@@ -142,7 +142,12 @@ fn mg_req_0704_polars_step_executes_in_run() {
     let size = RealFileSystem.read(&result).unwrap().len();
     assert_eq!(finished["bytes"], size, "{finished}");
 
-    // The candidate of every step is complete; nothing is left in scratch.
+    work_zone(&root);
+}
+
+/// The candidate of every step of the run in `root` is complete; nothing is left in scratch.
+#[cfg(test)]
+fn work_zone(root: &Path) {
     let candidates = root.join(".mergus").join("work").join("candidates");
     let complete = RealFileSystem
         .list_dir(&candidates)
