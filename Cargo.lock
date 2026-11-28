@@ -1570,6 +1570,7 @@ dependencies = [
  "mergus-plan",
  "mergus-ports",
  "mergus-project",
+ "mergus-security",
  "mergus-sim",
  "mergus-source",
  "serde_json",

@@ -1,4 +1,4 @@
-//! Opening the raw catalog encrypted (MG-REQ-0515).
+//! Opening the catalogs of raw and ops encrypted (MG-REQ-0515).
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -11,10 +11,13 @@ use mergus_ports::{
     LoadedExtension, PortError, ResultColumn, SqlValue,
 };
 
-use crate::{Catalog, RawError, ZoneStorage};
+use crate::{Catalog, RawError, Zone, ZoneStorage};
 
 /// The name the raw catalog is attached as, so that its tables read `raw.<table>`.
 pub const RAW_ALIAS: &str = "raw";
+
+/// The name the ops catalog is attached as, so that its tables read `ops.<table>`.
+pub const OPS_ALIAS: &str = "ops";
 
 /// Opens the DuckLake adapter of the raw zone `storage`, of the project at `root`, with its
 /// catalog attached encrypted (MG-REQ-0515.1). `connection` is the resolved value of the
@@ -35,9 +38,38 @@ pub fn open_raw(
     connection: Option<&str>,
     clock: Arc<dyn Clock>,
 ) -> Result<DuckLakeAdapter, RawError> {
+    open_zone(database, storage, root, connection, clock, Zone::Raw)
+}
+
+/// Opens the DuckLake adapter of the ops zone `storage`, which holds `ops.loads`, with the
+/// checks of [`open_raw`]: its catalog is attached encrypted as `ops`, and refused when it
+/// is unencrypted or a local one inside `root`.
+///
+/// # Errors
+///
+/// Fails as [`open_raw`] does, the errors naming the ops catalog.
+pub fn open_ops(
+    database: &dyn Database,
+    storage: &ZoneStorage,
+    root: &Path,
+    connection: Option<&str>,
+    clock: Arc<dyn Clock>,
+) -> Result<DuckLakeAdapter, RawError> {
+    open_zone(database, storage, root, connection, clock, Zone::Ops)
+}
+
+/// Opens the catalog of `zone` encrypted, attached as the zone's name.
+fn open_zone(
+    database: &dyn Database,
+    storage: &ZoneStorage,
+    root: &Path,
+    connection: Option<&str>,
+    clock: Arc<dyn Clock>,
+    zone: Zone,
+) -> Result<DuckLakeAdapter, RawError> {
     let name = match &storage.catalog {
         Catalog::DuckDb { file } | Catalog::Sqlite { file } => {
-            check_outside(file, root, &storage.catalog)?;
+            check_outside(file, root, &storage.catalog, zone)?;
             file.clone()
         }
         Catalog::Postgres { secret } => secret.clone(),
@@ -47,24 +79,32 @@ pub fn open_raw(
         .attach(connection)
         .and_then(|attach| attach.strip_prefix("ducklake:").map(str::to_owned))
         .ok_or_else(|| RawError::MissingConnection {
+            zone,
             secret: name.clone(),
         })?;
+    let alias = match zone {
+        Zone::Ops => OPS_ALIAS,
+        Zone::Raw | Zone::Gold => RAW_ALIAS,
+    };
     let catalog = DuckLakeCatalog {
-        alias: RAW_ALIAS.to_owned(),
+        alias: alias.to_owned(),
         metadata,
         data_path: storage.data_path.clone(),
     };
     DuckLakeAdapter::open(&Encrypted(database), &catalog, clock).map_err(|error| {
         if is_unencrypted(&error) {
-            RawError::UnencryptedCatalog { catalog: name }
+            RawError::UnencryptedCatalog {
+                zone,
+                catalog: name,
+            }
         } else {
             RawError::Storage(error)
         }
     })
 }
 
-/// Fails when the catalog file `file` resolves inside `root` (MG-REQ-0515.2).
-fn check_outside(file: &str, root: &Path, catalog: &Catalog) -> Result<(), RawError> {
+/// Fails when the catalog file `file` of `zone` resolves inside `root` (MG-REQ-0515.2).
+fn check_outside(file: &str, root: &Path, catalog: &Catalog, zone: Zone) -> Result<(), RawError> {
     let root = normalize(root);
     if !normalize(&root.join(file)).starts_with(&root) {
         return Ok(());
@@ -77,8 +117,9 @@ fn check_outside(file: &str, root: &Path, catalog: &Catalog) -> Result<(), RawEr
         Catalog::DuckDb { .. } | Catalog::Postgres { .. } => "catalog.ducklake",
     };
     let parent = root.parent().unwrap_or(&root);
-    let suggestion = parent.join(format!("{project}-raw")).join(file_name);
+    let suggestion = parent.join(format!("{project}-{zone}")).join(file_name);
     Err(RawError::CatalogInsideProject {
+        zone,
         path: file.to_owned(),
         suggestion: suggestion.display().to_string(),
     })

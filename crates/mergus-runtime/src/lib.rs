@@ -35,6 +35,10 @@
 //! keeps the scratch directory and the candidates (MG-REQ-0503, MG-REQ-0705), reuses finished
 //! work (MG-REQ-0707), executes the plan in stage 5 (MG-REQ-0704) and stops at its
 //! [`CancelToken`] (MG-REQ-0708).
+//!
+//! [`RunInputs::open`] prepares what stage 5 extracts before any segment: the tables and seeds
+//! the plan reads, from raw and ops opened with [`open_raw`] and [`open_ops`], with the
+//! columns each gives the models that read it (MG-REQ-0704, MG-REQ-0645, MG-REQ-0517).
 
 #![forbid(unsafe_code)]
 
@@ -42,6 +46,7 @@ mod chunk_load;
 mod chunk_read;
 mod chunk_rows;
 mod chunk_step;
+mod inputs;
 mod load_error;
 mod problem;
 mod raw_error;
@@ -57,11 +62,14 @@ mod separate;
 mod zone;
 
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, finished_changes, load_table};
+pub use inputs::{
+    Attach, CatalogSecrets, InputError, InputPorts, InputStores, RawOffTable, RunInputs,
+};
 pub use load_error::LoadError;
 pub use problem::StorageProblem;
 pub use raw_error::RawError;
 pub use raw_load::{Watermarks, load_raw, load_raw_off, load_raw_off_failed};
-pub use raw_open::{RAW_ALIAS, open_raw};
+pub use raw_open::{OPS_ALIAS, RAW_ALIAS, open_ops, open_raw};
 pub use raw_write::{RawLoad, write_raw};
 pub use registry::{
     LOADS, LoadMode, LoadRecord, LoadResult, last_watermark, new_load_id, record_load,

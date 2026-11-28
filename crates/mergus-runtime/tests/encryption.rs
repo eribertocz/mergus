@@ -87,7 +87,7 @@ fn unencrypted_is_refused(root: &Path, storage: &ZoneStorage) {
         .err()
         .unwrap();
     assert_eq!(error.code(), Some("MG-0503"));
-    let RawError::UnencryptedCatalog { catalog } = &error else {
+    let RawError::UnencryptedCatalog { catalog, .. } = &error else {
         panic!("{error}");
     };
     assert_eq!(catalog, "/srv/raw/catalog.ducklake");
@@ -307,7 +307,7 @@ fn plain_catalog_is_refused(database: &RealDatabase, dir: &Path, root: &Path) {
     let error = open_raw(database, &storage, root, None, Arc::new(RealClock::new()))
         .err()
         .unwrap();
-    let RawError::UnencryptedCatalog { catalog } = &error else {
+    let RawError::UnencryptedCatalog { catalog, .. } = &error else {
         panic!("{error}");
     };
     assert_eq!(catalog, &plain);

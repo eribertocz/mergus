@@ -3,24 +3,33 @@
 use arrow::error::ArrowError;
 use mergus_adapter::AdapterError;
 
+use crate::Zone;
+
 /// Why raw could not be opened or written.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum RawError {
-    /// A `local` or `shared` raw catalog lies inside the project root (MG-REQ-0515.2).
+    /// A `local` or `shared` catalog of raw or ops lies inside the project root
+    /// (MG-REQ-0515.2).
     #[error(
-        "the raw catalog `{path}` lies inside the project folder; it holds the encryption keys \
-         of raw, so place it in a directory outside the project, such as `{suggestion}`"
+        "the {zone} catalog `{path}` lies inside the project folder; it holds the encryption \
+         keys of {zone}, so place it in a directory outside the project, such as `{suggestion}`"
     )]
     CatalogInsideProject {
+        /// The zone of the catalog.
+        zone: Zone,
         /// The path of the catalog, as written.
         path: String,
         /// A path outside the project the catalog could take.
         suggestion: String,
     },
-    /// The raw catalog exists and is not encrypted (MG-REQ-0515.3).
-    #[error("the raw catalog `{catalog}` is not encrypted; Mergus never writes raw unencrypted")]
+    /// The catalog of raw or ops exists and is not encrypted (MG-REQ-0515.3).
+    #[error(
+        "the {zone} catalog `{catalog}` is not encrypted; Mergus never writes {zone} unencrypted"
+    )]
     UnencryptedCatalog {
+        /// The zone of the catalog.
+        zone: Zone,
         /// The catalog: its file, or the secret reference of its connection.
         catalog: String,
     },
@@ -37,9 +46,11 @@ pub enum RawError {
         /// The repeated key, as `column = value`, one pair per key column.
         key: String,
     },
-    /// A `cloud` raw catalog was opened without the value of its secret.
-    #[error("the raw catalog `{secret}` was opened without the value of its secret")]
+    /// A `cloud` catalog of raw or ops was opened without the value of its secret.
+    #[error("the {zone} catalog `{secret}` was opened without the value of its secret")]
     MissingConnection {
+        /// The zone of the catalog.
+        zone: Zone,
         /// The secret reference of the catalog's connection.
         secret: String,
     },

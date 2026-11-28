@@ -41,6 +41,18 @@ pub fn load_raw(
     previous: Option<&VersionRef>,
     watermarks: &Watermarks,
 ) -> Result<VersionRef, RawError> {
+    load_raw_recorded(raw, ops, clock, load, previous, watermarks).map(|(written, _)| written)
+}
+
+/// [`load_raw`], returning the version of the raw commit and that of the ops commit.
+pub(crate) fn load_raw_recorded(
+    raw: &mut dyn StorageAdapter,
+    ops: &mut dyn StorageAdapter,
+    clock: &dyn Clock,
+    load: &RawLoad,
+    previous: Option<&VersionRef>,
+    watermarks: &Watermarks,
+) -> Result<(VersionRef, VersionRef), RawError> {
     let mode = if load.table.incremental.is_some() && watermarks.before.is_some() {
         LoadMode::Incremental
     } else {
@@ -51,10 +63,10 @@ pub fn load_raw(
         Ok(_) => record(clock, load, mode, watermarks, Outcome::Ok),
         Err(error) => record(clock, load, mode, watermarks, Outcome::Failed(error.code())),
     };
-    if let Err(error) = record_load(ops, &record) {
-        return Err(written.err().unwrap_or(RawError::Registry(error)));
+    match record_load(ops, &record) {
+        Err(error) => Err(written.err().unwrap_or(RawError::Registry(error))),
+        Ok(recorded) => written.map(|written| (written, recorded)),
     }
-    written
 }
 
 /// Records in `ops.loads`, through `ops`, the extraction `load` of a source with

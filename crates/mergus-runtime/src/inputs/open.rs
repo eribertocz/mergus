@@ -1,0 +1,90 @@
+//! Opening raw and ops for the inputs of a run, with the secrets of `cloud` catalogs.
+
+use std::sync::Arc;
+
+use mergus_plan::Plan;
+use mergus_ports::{Clock, Environment, Keychain};
+use mergus_security::{ExposeSecret, SecretRef, resolve};
+
+use super::{Attach, InputError, InputPorts, InputStores, RunInputs, planned};
+use crate::{Catalog, RawError, ReadProject, Zone, ZoneStorage, open_ops, open_raw, zone_storage};
+
+/// What opening the catalogs needs besides [`InputPorts`].
+#[derive(Clone)]
+pub struct CatalogSecrets<'a> {
+    /// The environment the secrets of `cloud` catalogs resolve from first (MG-REQ-1001).
+    pub environment: &'a dyn Environment,
+    /// The keychain they resolve from next.
+    pub keychain: &'a dyn Keychain,
+    /// The clock of the DuckLake adapters.
+    pub clock: Arc<dyn Clock>,
+}
+
+impl<'a> RunInputs<'a> {
+    /// The inputs of `plan`, the entry point of a run: when the plan reads a raw table or a
+    /// seed, opens raw and ops encrypted (MG-REQ-0515), each at its latest version, then
+    /// prepares them as [`RunInputs::with_stores`] does. A plan that reads none opens
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// - [`InputError::NoZone`] when `project.toml` declares no `[raw]` or no `[ops]`;
+    /// - [`InputError::Secret`] when the secret of a `cloud` catalog does not resolve;
+    /// - [`InputError::Raw`] when a catalog cannot be opened or its versions read;
+    /// - [`InputError::Source`] when a source cannot be attached or described.
+    pub fn open(
+        ports: &InputPorts<'a>,
+        secrets: &CatalogSecrets<'_>,
+        project: &'a ReadProject,
+        plan: &Plan,
+        attach: &mut Attach<'_>,
+    ) -> Result<Self, InputError> {
+        if planned(project, plan).is_empty() {
+            return Ok(Self::none());
+        }
+        let zones = zone_storage(&project.configuration);
+        let zone = |wanted: Zone| {
+            zones
+                .iter()
+                .find(|storage| storage.zone == wanted)
+                .ok_or(InputError::NoZone(wanted))
+        };
+        let (raw_zone, ops_zone) = (zone(Zone::Raw)?, zone(Zone::Ops)?);
+        let database = ports.database;
+        let root = project.root.as_path();
+        let clock = || Arc::clone(&secrets.clock);
+        let value = connection(raw_zone, secrets)?;
+        let raw = open_raw(database, raw_zone, root, value.as_deref(), clock())
+            .map_err(InputError::Raw)?;
+        let value = connection(ops_zone, secrets)?;
+        let ops = open_ops(database, ops_zone, root, value.as_deref(), clock())
+            .map_err(InputError::Raw)?;
+        let latest = |error| InputError::Raw(RawError::Storage(error));
+        let stores = InputStores {
+            raw_version: raw.latest().map_err(latest)?,
+            ops_version: ops.latest().map_err(latest)?,
+            raw: Box::new(raw),
+            ops: Box::new(ops),
+        };
+        Self::with_stores(ports, project, plan, stores, attach)
+    }
+}
+
+/// The value of the secret of the catalog of `storage` when it is a `cloud` one.
+fn connection(
+    storage: &ZoneStorage,
+    secrets: &CatalogSecrets<'_>,
+) -> Result<Option<String>, InputError> {
+    let Catalog::Postgres { secret } = &storage.catalog else {
+        return Ok(None);
+    };
+    let reference = SecretRef::parse(secret).ok_or_else(|| {
+        InputError::Raw(RawError::MissingConnection {
+            zone: storage.zone,
+            secret: secret.clone(),
+        })
+    })?;
+    let value = resolve(&reference, secrets.environment, secrets.keychain)
+        .map_err(InputError::Secret)?;
+    Ok(Some(value.expose_secret().to_owned()))
+}
