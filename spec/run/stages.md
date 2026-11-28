@@ -58,6 +58,11 @@ first, then segments in topological order with independent branches in parallel:
 1. MG-REQ-0704.1: a segment starts only when every segment it reads has finished, and at most
    the plan's `max_parallel` segments run at once. A step whose action is `skip` runs nothing.
    Its result is the candidate or the stored result the plan names.
+2. MG-REQ-0704.2: the extraction extracts only the raw tables and seeds that the inputs of
+   the plan's steps name, `compute` and `skip` alike, compared in lowercase. A plan that reads
+   a raw table or a seed in a project that declares no `[raw]` zone, or no `[ops]` zone, is a
+   validation error with the next free `MG-07xx` code and exit code 1, naming the missing
+   zone, before anything is extracted.
 
 - Kind: behavior
 - Verify: test `mg_req_0704_execution_matches_plan`
