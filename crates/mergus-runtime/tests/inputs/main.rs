@@ -20,7 +20,7 @@ use arrow::array::AsArray;
 use arrow::datatypes::{DataType, Int64Type};
 use mergus_adapter::StorageAdapter;
 use mergus_ports::FileSystem;
-use mergus_runtime::{CancelToken, LOADS, Run, Work, table_loads};
+use mergus_runtime::{CancelToken, LOADS, Run, RunInputs, Work, table_loads};
 
 use world::{ERP, Probe, World, column_names, modes, texts};
 
@@ -47,25 +47,7 @@ fn mg_req_0704_extraction_runs_before_segments() {
     let adopted = run.adopt(&plan).unwrap();
     let inputs = world.inputs(&project, &plan);
 
-    // The columns of each raw table the plan reads, before anything executes: the source's,
-    // then the four metadata columns; a seed's, from its declaration.
-    assert_eq!(
-        column_names(&inputs.columns()["raw.erp__sales"]),
-        [
-            "sale_id BIGINT",
-            "amount BIGINT",
-            "updated_at TIMESTAMP",
-            "removed BOOLEAN",
-            "_load_id VARCHAR",
-            "_extracted_at TIMESTAMP WITH TIME ZONE",
-            "_deleted BOOLEAN",
-            "_deleted_at TIMESTAMP WITH TIME ZONE",
-        ]
-    );
-    assert_eq!(
-        column_names(&inputs.columns()["raw.seed__countries"]),
-        ["code VARCHAR", "population BIGINT"]
-    );
+    columns_before_anything_runs(&inputs);
     // Nothing is extracted before stage 5.
     assert!(!world.raw.has("erp__sales"));
 
@@ -94,6 +76,28 @@ fn mg_req_0704_extraction_runs_before_segments() {
     assert_eq!(loads.ok.len(), 1);
     let sales = world.raw.latest("erp__sales");
     assert_eq!(sales.num_rows(), 2);
+}
+
+/// The columns of each raw table the plan reads, before anything executes: the source's, then
+/// the four metadata columns; a seed's, from its declaration.
+fn columns_before_anything_runs(inputs: &RunInputs<'_>) {
+    assert_eq!(
+        column_names(&inputs.columns()["raw.erp__sales"]),
+        [
+            "sale_id BIGINT",
+            "amount BIGINT",
+            "updated_at TIMESTAMP",
+            "removed BOOLEAN",
+            "_load_id VARCHAR",
+            "_extracted_at TIMESTAMP WITH TIME ZONE",
+            "_deleted BOOLEAN",
+            "_deleted_at TIMESTAMP WITH TIME ZONE",
+        ]
+    );
+    assert_eq!(
+        column_names(&inputs.columns()["raw.seed__countries"]),
+        ["code VARCHAR", "population BIGINT"]
+    );
 }
 
 #[test]
