@@ -309,14 +309,7 @@ fn extension_unavailable(error: &RawError) -> bool {
 
 #[test]
 fn mg_req_0515_segment_errors_hide_the_raw_connection() {
-    let database = mergus_sim::SimDatabase::new(1, mergus_sim::DatabaseFaults::default());
-    database.record_unencrypted("postgres:password=hunter2");
-    // The session has no `icu` loaded.
-    database.record_query(
-        "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?",
-        vec![mergus_ports::SqlValue::Text("icu".to_owned())],
-        vec![],
-    );
+    let database = cloud_database();
     let raw = SqlCatalog {
         catalog: mergus_ports::DuckLakeCatalog {
             alias: "raw".to_owned(),
@@ -347,15 +340,30 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
         cancel: &cancel,
         raw_snapshot: Some(3),
     };
-    let failure = work.run(&context).err().unwrap();
-    assert!(!failure.message.contains("hunter2"), "{failure:?}");
-    assert!(
-        failure.message.contains("secret:raw_catalog"),
-        "{failure:?}"
-    );
+    hides_the_connection(&work.run(&context).err().unwrap());
 
     let failure = take_raw_snapshot(&database, raw)().err().unwrap();
     assert_eq!(failure.code, Some("MG-0503"));
+    hides_the_connection(&failure);
+}
+
+/// A simulated database whose cloud raw catalog, of connection `password=hunter2`, is not
+/// encrypted, and whose sessions have no `icu` loaded.
+#[cfg(test)]
+fn cloud_database() -> mergus_sim::SimDatabase {
+    let database = mergus_sim::SimDatabase::new(1, mergus_sim::DatabaseFaults::default());
+    database.record_unencrypted("postgres:password=hunter2");
+    database.record_query(
+        "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?",
+        vec![mergus_ports::SqlValue::Text("icu".to_owned())],
+        vec![],
+    );
+    database
+}
+
+/// `failure` names the raw catalog by its secret reference, never by its connection.
+#[cfg(test)]
+fn hides_the_connection(failure: &StepFailure) {
     assert!(!failure.message.contains("hunter2"), "{failure:?}");
     assert!(
         failure.message.contains("secret:raw_catalog"),

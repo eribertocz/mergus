@@ -118,12 +118,17 @@ impl ModelWork for SqlWork<'_> {
                 },
             },
         };
-        run_segment(self.database, self.files, &segment).map_err(|error| {
-            let message = self
-                .catalogs
-                .iter()
-                .fold(error.to_string(), |message, raw| raw.redact(&message));
-            failure(error.code(), message)
-        })
+        run_segment(self.database, self.files, &segment)
+            .map_err(|error| failure(error.code(), self.redact(error.to_string())))
+    }
+}
+
+impl SqlWork<'_> {
+    /// `message` with the resolved connection of each of its catalogs replaced by the
+    /// catalog's name (MG-REQ-0515.2).
+    fn redact(&self, message: String) -> String {
+        self.catalogs
+            .iter()
+            .fold(message, |message, raw| raw.redact(&message))
     }
 }
