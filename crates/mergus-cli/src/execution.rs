@@ -260,6 +260,9 @@ fn date(option: &'static str, given: &str) -> Result<Instant, CliError> {
     Instant::from_date(year, month, day).ok_or_else(invalid)
 }
 
+/// The Python of a run, `None` without a `.py` model, or the diagnostic of none found.
+type Located = Result<Option<Box<dyn Python>>, Box<Diagnostic>>;
+
 /// The Python of the Polars steps, located once for the run `run_id` of `project` when it
 /// has a `.py` model. Its children get only the allowlisted environment, with the run's
 /// scratch directory as their temporary directory (MG-REQ-0636.1).
@@ -269,11 +272,7 @@ fn date(option: &'static str, given: &str) -> Result<Instant, CliError> {
 /// # Errors
 ///
 /// Fails with [`CliError::Internal`] when locating it fails otherwise.
-fn interpreter(
-    ports: &Ports<'_>,
-    project: &Project,
-    run_id: &str,
-) -> Result<Result<Option<Box<dyn Python>>, Box<Diagnostic>>, CliError> {
+fn interpreter(ports: &Ports<'_>, project: &Project, run_id: &str) -> Result<Located, CliError> {
     if !project
         .models
         .iter()
