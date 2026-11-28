@@ -83,7 +83,13 @@ impl Stage<'_> {
             if self.cancel.is_cancelled() {
                 return Ok(Executed::Cancelled);
             }
-            extraction(self.cancel).map_err(RunError::Extraction)?;
+            if let Err(failure) = extraction(self.cancel) {
+                // An extraction stopped by the token ends the run cancelled (MG-REQ-0708).
+                if self.cancel.is_cancelled() {
+                    return Ok(Executed::Cancelled);
+                }
+                return Err(RunError::Extraction(failure));
+            }
         }
         let steps = &plan.document().steps;
         for step in steps

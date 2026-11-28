@@ -84,6 +84,7 @@ impl World {
             ops: &mut self.ops,
             clock: &self.clock,
             random: &self.random,
+            cancel: None,
         };
         let outcome = load_table(&mut stores, attached, &load);
         self.raw.crash = None;

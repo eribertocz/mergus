@@ -14,8 +14,8 @@ use super::planned::{Item, SEED, seed_table};
 use super::{InputPorts, InputStores, seed};
 use crate::raw_load::load_raw_recorded;
 use crate::{
-    RawError, RawLoad, StepFailure, Stores, TableLoad, TableLoads, Watermarks, load_raw_off,
-    load_table, new_load_id, table_loads,
+    CancelToken, RawError, RawLoad, StepFailure, Stores, TableLoad, TableLoads, Watermarks,
+    load_raw_off, load_table, new_load_id, table_loads,
 };
 
 /// The stores, the attached sources and the versions the extractions share.
@@ -41,8 +41,12 @@ impl<'a> Loader<'a> {
         }
     }
 
-    /// Extracts `item`.
-    pub(crate) fn load(&mut self, item: &Item<'a>) -> Result<(), StepFailure> {
+    /// Extracts `item`; a table load checks `cancel` between its chunks.
+    pub(crate) fn load(
+        &mut self,
+        item: &Item<'a>,
+        cancel: &CancelToken,
+    ) -> Result<(), StepFailure> {
         let name = item.table();
         let failure = |code: Option<&'static str>, message: String| StepFailure {
             name: name.clone(),
@@ -55,7 +59,7 @@ impl<'a> Loader<'a> {
                 source,
                 table,
                 raw: true,
-            } => self.load_table(source, table, &failure),
+            } => self.load_table(source, table, cancel, &failure),
             Item::Table { source, table, .. } => self.record_raw_off(source, table).map_err(raw),
             Item::Seed(found) => self.load_seed(found, &failure),
         }
@@ -66,6 +70,7 @@ impl<'a> Loader<'a> {
         &mut self,
         source: &'a Source,
         table: &DeclaredTable,
+        cancel: &CancelToken,
         failure: &dyn Fn(Option<&'static str>, String) -> StepFailure,
     ) -> Result<(), StepFailure> {
         let care = SourceCare::of(source, self.ports.environment);
@@ -85,6 +90,7 @@ impl<'a> Loader<'a> {
             ops: self.stores.ops.as_mut(),
             clock: self.ports.clock,
             random: self.ports.random,
+            cancel: Some(cancel),
         };
         let outcome = load_table(&mut stores, attached, &load)
             .map_err(|error| failure(error.code(), error.to_string()))?;

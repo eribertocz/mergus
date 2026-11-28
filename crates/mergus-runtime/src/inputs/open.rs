@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Environment, Keychain};
-use mergus_security::{ExposeSecret, SecretRef, resolve};
+use mergus_security::{ExposeSecret, SecretRef, SecretString, resolve};
 
 use super::{Attach, InputError, InputPorts, InputStores, RunInputs, planned};
 use crate::{Catalog, RawError, ReadProject, Zone, ZoneStorage, open_ops, open_raw, zone_storage};
@@ -54,11 +54,23 @@ impl<'a> RunInputs<'a> {
         let root = project.root.as_path();
         let clock = || Arc::clone(&secrets.clock);
         let value = connection(raw_zone, secrets)?;
-        let raw = open_raw(database, raw_zone, root, value.as_deref(), clock())
-            .map_err(InputError::Raw)?;
+        let raw = open_raw(
+            database,
+            raw_zone,
+            root,
+            value.as_ref().map(ExposeSecret::expose_secret),
+            clock(),
+        )
+        .map_err(InputError::Raw)?;
         let value = connection(ops_zone, secrets)?;
-        let ops = open_ops(database, ops_zone, root, value.as_deref(), clock())
-            .map_err(InputError::Raw)?;
+        let ops = open_ops(
+            database,
+            ops_zone,
+            root,
+            value.as_ref().map(ExposeSecret::expose_secret),
+            clock(),
+        )
+        .map_err(InputError::Raw)?;
         let latest = |error| InputError::Raw(RawError::Storage(error));
         let stores = InputStores {
             raw_version: raw.latest().map_err(latest)?,
@@ -70,11 +82,12 @@ impl<'a> RunInputs<'a> {
     }
 }
 
-/// The value of the secret of the catalog of `storage` when it is a `cloud` one.
+/// The value of the secret of the catalog of `storage` when it is a `cloud` one, kept in a
+/// [`SecretString`], which is zeroized when dropped (MG-REQ-1002).
 fn connection(
     storage: &ZoneStorage,
     secrets: &CatalogSecrets<'_>,
-) -> Result<Option<String>, InputError> {
+) -> Result<Option<SecretString>, InputError> {
     let Catalog::Postgres { secret } = &storage.catalog else {
         return Ok(None);
     };
@@ -86,5 +99,5 @@ fn connection(
     })?;
     let value =
         resolve(&reference, secrets.environment, secrets.keychain).map_err(InputError::Secret)?;
-    Ok(Some(value.expose_secret().to_owned()))
+    Ok(Some(value))
 }

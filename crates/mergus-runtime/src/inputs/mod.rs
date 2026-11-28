@@ -176,7 +176,7 @@ impl<'a> RunInputs<'a> {
                 let loader = Rc::clone(loader);
                 let item = item.clone();
                 let extraction: Extraction<'a> =
-                    Box::new(move |_cancel| loader.borrow_mut().load(&item));
+                    Box::new(move |cancel| loader.borrow_mut().load(&item, cancel));
                 extraction
             })
             .collect()

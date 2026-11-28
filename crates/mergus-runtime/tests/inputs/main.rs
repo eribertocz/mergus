@@ -208,3 +208,30 @@ fn a_seed_of_a_header_only_loads_no_rows() {
         &DataType::Int64
     );
 }
+
+#[test]
+fn a_cancelled_load_stops_between_chunks_and_resumes() {
+    let world = World::new(&[
+        ("project.toml", "name = \"sales\"\n"),
+        ("sources/erp.toml", ERP),
+        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
+    ]);
+    let project = world.read();
+    let plan = world::plan(&project, &Default::default());
+    let cancelled = CancelToken::new();
+    cancelled.cancel();
+    let mut extractions = world.inputs(&project, &plan).extractions();
+    assert!(extractions[0](&cancelled).is_err());
+
+    // The first chunk is committed to `__changes`, and the load is not recorded.
+    assert!(world.raw.has("erp__sales__changes"));
+    assert!(!world.raw.has("erp__sales"));
+    assert_eq!(world.ops.version(), None);
+
+    // The next run resumes it and records it.
+    world.extract();
+    let ops = world.ops.version().unwrap();
+    let loads = table_loads(&world.ops, &ops, "erp", "sales").unwrap();
+    assert_eq!(loads.ok.len(), 1);
+    assert_eq!(world.raw.latest("erp__sales").num_rows(), 2);
+}

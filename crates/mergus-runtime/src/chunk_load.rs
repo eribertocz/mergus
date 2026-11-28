@@ -18,7 +18,7 @@ use crate::chunk_step::{Step, finish, record_failed, record_only};
 use crate::load_error::LoadError;
 use crate::raw_rows::METADATA;
 use crate::registry_read::{TableLoads, table_loads};
-use crate::{RAW_ALIAS, RawError};
+use crate::{CancelToken, RAW_ALIAS, RawError};
 
 /// The stores and ports a load writes through.
 pub struct Stores<'a> {
@@ -30,6 +30,9 @@ pub struct Stores<'a> {
     pub clock: &'a dyn Clock,
     /// The bits of a new load id.
     pub random: &'a dyn Random,
+    /// The run's cancel token, checked before each chunk after the first; `None` never
+    /// cancels.
+    pub cancel: Option<&'a CancelToken>,
 }
 
 /// One table to load.

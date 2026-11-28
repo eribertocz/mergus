@@ -14,6 +14,10 @@ pub enum LoadError {
     /// Raw or the load registry could not be written or read.
     #[error(transparent)]
     Raw(#[from] RawError),
+    /// The run's cancel token was set between two chunks: the chunks committed stay for the
+    /// next load to resume (MG-REQ-0708, MG-REQ-0418.2).
+    #[error("the load was cancelled")]
+    Cancelled,
 }
 
 impl LoadError {
@@ -24,6 +28,7 @@ impl LoadError {
         match self {
             Self::Source(error) => error.code(),
             Self::Raw(error) => error.code(),
+            Self::Cancelled => None,
         }
     }
 }
