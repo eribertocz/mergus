@@ -89,6 +89,13 @@ models that read it:
    unknown type name are each a validation error. Their codes are the next free `MG-06xx`.
 3. MG-REQ-0645.3: a seed's hash is the SHA-256 of its file's bytes. It enters the fingerprint's
    `inputs` of each model that reads `raw.seed__<name>`, valued `sha256:<hex>`.
+4. MG-REQ-0645.4: a run loads a seed into `raw.seed__<name>` when its hash differs from the
+   one of its last successful load, and skips it otherwise. With `header = true` the first
+   line is skipped, and values match the declared columns by position; an empty unquoted value
+   is NULL. A file that is not UTF-8, has an unclosed quote or a record with another number of
+   values, or a value that cannot be cast to its declared type, fails the load with the next
+   free `MG-06xx` code and exit code 1, naming the seed, the line and the reason. The failure
+   is recorded in `ops.loads` as a failed load (MG-REQ-0514).
 
 - Kind: behavior
 - Verify: test `mg_req_0645_seed_declared_typed_and_hashed`

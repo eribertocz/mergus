@@ -9,6 +9,13 @@ use super::RunError;
 /// The folder of the scratch directories, relative to the project root (MG-REQ-0503.1).
 pub const RUNS: &str = ".mergus/work/runs";
 
+/// The scratch directory of the run `run_id` of the project at `root`:
+/// `<root>/.mergus/work/runs/<run_id>` (MG-REQ-0503.1). [`crate::Run`] creates it.
+#[must_use]
+pub fn scratch_dir(root: &Path, run_id: &str) -> PathBuf {
+    under(root, RUNS).join(run_id)
+}
+
 /// Deletes every entry of `.mergus/work/runs/` under `root`, left by a run that crashed,
 /// then creates the scratch directory of `run_id` and returns it (MG-REQ-0503.1).
 pub(crate) fn open_scratch(
@@ -36,7 +43,7 @@ pub(crate) fn open_scratch(
             remove_entry(files, &entry).map_err(|error| failed(&entry, error))?;
         }
     }
-    let scratch = runs.join(run_id);
+    let scratch = scratch_dir(root, run_id);
     files
         .create_dir_all(&scratch)
         .map_err(|error| failed(&scratch, error))?;

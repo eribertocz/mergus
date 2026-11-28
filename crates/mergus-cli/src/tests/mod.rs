@@ -31,7 +31,7 @@ use mergus_ports::{FileSystem, Random, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimRandom};
 use serde_json::Value;
 
-use crate::run::{Answers, Ports, SecretInput, run};
+use crate::run::{Answers, Interpreters, Ports, SecretInput, run};
 
 /// The root of the simulated project.
 pub(crate) const ROOT: &str = "/work/sales";
@@ -122,12 +122,32 @@ impl Setup<'_> {
         self.run_all(None, &SimKeychain::new(), &NoInput, Some(database))
     }
 
+    /// Runs the binary on simulated ports and `database`, its cancel token set before it
+    /// starts, as if Ctrl-C came at once.
+    pub(crate) fn run_cancelled(&self, database: &dyn Database) -> Outcome {
+        let cancel = mergus_runtime::CancelToken::new();
+        cancel.cancel();
+        self.run_with(None, &SimKeychain::new(), &NoInput, Some(database), cancel)
+    }
+
     fn run_all(
         &self,
         config_dir: Option<&str>,
         keychain: &dyn Keychain,
         stdin: &dyn SecretInput,
         database: Option<&dyn Database>,
+    ) -> Outcome {
+        let cancel = mergus_runtime::CancelToken::new();
+        self.run_with(config_dir, keychain, stdin, database, cancel)
+    }
+
+    fn run_with(
+        &self,
+        config_dir: Option<&str>,
+        keychain: &dyn Keychain,
+        stdin: &dyn SecretInput,
+        database: Option<&dyn Database>,
+        cancel: mergus_runtime::CancelToken,
     ) -> Outcome {
         let environment =
             SimEnvironment::new(self.vars.iter().copied(), config_dir.map(Into::into))
@@ -150,7 +170,8 @@ impl Setup<'_> {
             secret_input: stdin,
             keychain,
             database,
-            cancel: mergus_runtime::CancelToken::new(),
+            cancel,
+            python: &NoPython,
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
@@ -160,6 +181,21 @@ impl Setup<'_> {
             stderr: String::from_utf8(stderr).unwrap(),
             exit,
         }
+    }
+}
+
+/// A machine without a Python interpreter: the simulated ports run no child.
+pub(crate) struct NoPython;
+
+impl Interpreters for NoPython {
+    fn locate(
+        &self,
+        root: &Path,
+        _env: Vec<(String, String)>,
+    ) -> Result<Box<dyn mergus_ports::Python>, mergus_ports::PortError> {
+        Err(mergus_ports::PortError::PythonNotFound {
+            searched: vec![root.join(".venv/bin/python").display().to_string()],
+        })
     }
 }
 

@@ -154,18 +154,13 @@ const ERP: &str =
 
 #[test]
 fn mg_req_0710_run_names_what_it_cannot_execute_yet() {
-    let polars = "import polars as pl\n\n\ndef orders() -> pl.DataFrame:\n    \
-                  return pl.DataFrame({\"id\": [1]})\n";
-    let cases: [(&[(&str, &str)], &str); 2] = [
-        (
-            &[
-                ("sources/erp.toml", ERP),
-                ("models/stg_orders.sql", "SELECT * FROM raw.erp__orders"),
-            ],
-            "`raw.erp__orders`, whose extraction",
-        ),
-        (&[("models/orders.py", polars)], "Polars"),
-    ];
+    let cases: [(&[(&str, &str)], &str); 1] = [(
+        &[
+            ("sources/erp.toml", ERP),
+            ("models/stg_orders.sql", "SELECT * FROM raw.erp__orders"),
+        ],
+        "`raw.erp__orders`, whose extraction",
+    )];
     for (extra, missing) in cases {
         let mut all = vec![("project.toml", PROJECT)];
         all.extend_from_slice(extra);
@@ -190,6 +185,29 @@ fn mg_req_0710_run_names_what_it_cannot_execute_yet() {
     let outcome = run_on_duckdb(&files, &["run", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert_eq!(complete(&files), 1);
+}
+
+#[test]
+fn mg_req_0617_no_interpreter_is_mg_0629() {
+    let polars = "import polars as pl\n\n\ndef orders() -> pl.DataFrame:\n    \
+                  return pl.DataFrame({\"id\": [1]})\n";
+    let files = project(&[("project.toml", PROJECT), ("models/orders.py", polars)]);
+    let outcome = run_on_duckdb(&files, &["run", "--json"]);
+    assert_eq!(outcome.exit, 1, "{outcome:?}");
+    let diagnostics = outcome.of("diagnostic");
+    assert_eq!(diagnostics.len(), 1, "{outcome:?}");
+    assert_eq!(diagnostics[0]["code"], "MG-0629", "{outcome:?}");
+    let message = diagnostics[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("no Python interpreter was found"),
+        "{message}"
+    );
+    assert!(
+        message.contains("set `[python] interpreter` or create the project's `.venv` with polars"),
+        "{message}"
+    );
+    assert!(outcome.of("step_started").is_empty(), "{outcome:?}");
+    assert_eq!(complete(&files), 0);
 }
 
 #[test]

@@ -2,8 +2,11 @@
 
 use std::cell::RefCell;
 use std::io::{BufRead, Write};
+use std::path::Path;
 
-use mergus_ports::{Clock, Database, Environment, FileSystem, Keychain, Random, SqlParser};
+use mergus_ports::{
+    Clock, Database, Environment, FileSystem, Keychain, PortError, Python, Random, SqlParser,
+};
 use mergus_runtime::CancelToken;
 
 use crate::args::{self, Invocation};
@@ -56,6 +59,17 @@ pub(crate) trait SecretInput {
     fn all(&self) -> Option<String>;
 }
 
+/// Finds the Python interpreter of a project (MG-REQ-0617.1).
+pub(crate) trait Interpreters {
+    /// The interpreter of the project at `root`, whose children get exactly `env`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::PythonNotFound`] when there is none.
+    fn locate(&self, root: &Path, env: Vec<(String, String)>)
+    -> Result<Box<dyn Python>, PortError>;
+}
+
 /// The ports a run uses, created by `main` or by a test.
 pub(crate) struct Ports<'a> {
     pub(crate) environment: &'a dyn Environment,
@@ -78,6 +92,8 @@ pub(crate) struct Ports<'a> {
     pub(crate) database: Option<&'a dyn Database>,
     /// The cancel token of `run` and `backfill`, which Ctrl-C sets (MG-REQ-0710.4).
     pub(crate) cancel: CancelToken,
+    /// Where `run` and `backfill` find the Python of the Polars steps, once per run.
+    pub(crate) python: &'a dyn Interpreters,
 }
 
 /// Runs the command of the arguments of `ports.environment` and returns its exit code
@@ -91,15 +107,15 @@ pub(crate) fn run(ports: &Ports<'_>, stdout: &mut dyn Write, stderr: &mut dyn Wr
     let Some(invocation) = keyed else {
         return once(ports, &arguments, None, stdout, stderr);
     };
-    let path = match idempotency::find(ports, &invocation) {
-        Ok(Found::Fresh(path)) => path,
+    let claim = match idempotency::find(ports, &invocation) {
+        Ok(Found::Claimed(claim)) => claim,
         Ok(Found::Replay(outcome)) => {
             return match idempotency::replay(&outcome, stdout, stderr) {
                 Ok(()) => outcome.exit_code,
                 Err(_) => exit::INTERNAL,
             };
         }
-        Ok(Found::Conflict(error)) | Err(error) => {
+        Ok(Found::Refused(error)) | Err(error) => {
             return once(ports, &arguments, Some(error), stdout, stderr);
         }
     };
@@ -107,12 +123,15 @@ pub(crate) fn run(ports: &Ports<'_>, stdout: &mut dyn Write, stderr: &mut dyn Wr
     let mut out = Tee::new(stdout);
     let mut err = Tee::new(stderr);
     let exit_code = once(ports, &arguments, None, &mut out, &mut err);
+    if !idempotency::is_kept(exit_code) {
+        return exit_code;
+    }
     let kept = idempotency::Outcome {
         stdout: out.copy,
         stderr: err.copy,
         exit_code,
     };
-    if let Err(error) = idempotency::keep(ports, &invocation, &path, &kept) {
+    if let Err(error) = idempotency::keep(ports, &invocation, &claim.path, &kept) {
         let text = format!("error[{}]: {error}\n", error.code());
         if stderr.write_all(text.as_bytes()).is_err() {
             return exit::INTERNAL;
