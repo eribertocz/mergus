@@ -7,10 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::{Database, ResultColumn};
-use mergus_project::Seed;
 use mergus_project::{KnownTables, LayoutError, Macros, RunParameters, read_sql_step, sql_schema};
-use mergus_runtime::{ModelWork, ReadModel, ReadProject, SqlInput, SqlWork, Work};
-use mergus_source::copied_tables;
+use mergus_runtime::{ModelWork, ReadModel, ReadProject, RunInputs, SqlInput, SqlWork, Work};
 
 use crate::arrow_types::schema;
 use crate::diagnostic::Diagnostic;
@@ -28,41 +26,43 @@ pub(crate) struct Context<'a> {
     pub(crate) parameters: RunParameters,
 }
 
-/// The work of every step `plan` computes. Returns the diagnostics of a model whose schema
-/// cannot be described or carried.
+/// The work of every step `plan` computes, whose raw tables and seeds `inputs` extracts
+/// first. Every model is described before anything executes, a raw input with the columns
+/// `inputs` gives it. Returns the diagnostics of a model whose schema cannot be described or
+/// carried.
 ///
 /// # Errors
 ///
 /// Fails with [`CliError::Internal`], naming what is missing, for a plan the run cannot
-/// execute yet: a model that reads `raw.<table>` (#316), a Polars step (#317) or an
-/// extraction (#318); and when a port fails.
-pub(crate) fn work<'a>(
+/// execute yet: a computed model that reads `raw.<table>` (#316) or a Polars step (#317);
+/// and when a port fails.
+pub(crate) fn work<'w, 'a: 'w>(
     context: &Context<'a>,
     project: &ReadProject,
     plan: &Plan,
-) -> Result<Result<Work<'a>, Vec<Diagnostic>>, CliError> {
+    inputs: &RunInputs<'w>,
+) -> Result<Result<Work<'w>, Vec<Diagnostic>>, CliError> {
     let known = KnownTables::new(&project.layout, &project.configuration);
     let macros = macro_texts(context.ports, project)?;
-    let mut columns: BTreeMap<String, Vec<ResultColumn>> = BTreeMap::new();
-    let mut models: BTreeMap<String, Box<dyn ModelWork + 'a>> = BTreeMap::new();
-    let extracted = extracted(project);
+    let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
+    let mut models: BTreeMap<String, Box<dyn ModelWork + 'w>> = BTreeMap::new();
     for step in &plan.document().steps {
         let model = project
             .models
             .iter()
             .find(|model| model.options.name == step.model)
             .ok_or_else(|| CliError::Internal(format!("no model `{}`", step.model)))?;
-        if let Some(load) = step.inputs.iter().find(|input| extracted.contains(*input)) {
-            return Err(CliError::Internal(format!(
-                "`{}` reads `{load}`, whose extraction a run does not do yet (#318)",
-                model.options.path
-            )));
-        }
         let sql = match described(context, &known, model, &columns)? {
             Ok(described) => described,
             Err(diagnostics) => return Ok(Err(diagnostics)),
         };
         if step.action == StepAction::Compute {
+            if let Some(raw) = model.inputs.iter().find(|input| is_raw(input)) {
+                return Err(CliError::Internal(format!(
+                    "`{}` reads the raw input `{raw}`, which a SQL segment does not read yet (#316)",
+                    model.options.path
+                )));
+            }
             let work = match sql_work(context, model, &sql, &columns, macros.clone()) {
                 Ok(work) => work,
                 Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
@@ -72,24 +72,17 @@ pub(crate) fn work<'a>(
         columns.insert(step.model.clone(), sql.columns);
     }
     Ok(Ok(Work {
-        extractions: Vec::new(),
+        extractions: inputs.extractions(),
         models,
         // #307 measures the DuckLake files the plan reads; until then nothing is counted.
         bytes_scanned: 0,
     }))
 }
 
-/// The tables an extraction loads before any segment reads them: each copied table of a
-/// source, as `raw.<source>__<table>`, and each seed, as `raw.seed__<name>` (MG-REQ-0704).
-fn extracted(project: &ReadProject) -> BTreeSet<String> {
-    let tables = project.configuration.sources.iter().flat_map(|source| {
-        copied_tables(source)
-            .into_iter()
-            .map(|table| table.raw(&source.name).current)
-    });
-    tables
-        .chain(project.seeds.seeds.iter().map(Seed::table))
-        .collect()
+/// Whether the input `name` is a raw table or a seed, `raw.<table>`.
+fn is_raw(name: &str) -> bool {
+    name.get(..4)
+        .is_some_and(|schema| schema.eq_ignore_ascii_case("raw."))
 }
 
 /// A `.sql` model read as a step, with the columns of its result.
@@ -115,11 +108,14 @@ fn described(
     }
     let mut inputs = BTreeMap::new();
     for input in &model.inputs {
-        let found = columns.get(input).ok_or_else(|| {
-            CliError::Internal(format!(
-                "`{path}` reads the raw input `{input}`, which a SQL segment does not read yet (#316)"
-            ))
-        })?;
+        let found = columns
+            .get(input)
+            .or_else(|| columns.get(&input.to_lowercase()))
+            .ok_or_else(|| {
+                CliError::Internal(format!(
+                    "`{path}` reads `{input}`, whose columns are not known before it runs"
+                ))
+            })?;
         inputs.insert(input.clone(), found.clone());
     }
     let parser = context.ports.sql_parser;

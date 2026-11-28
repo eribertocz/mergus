@@ -41,6 +41,7 @@ mod explain;
 mod files;
 mod idempotency;
 mod init;
+mod inputs;
 mod layout;
 mod limits;
 mod mode;

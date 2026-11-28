@@ -46,7 +46,12 @@ impl StorageAdapter for Shared {
         self.0.lock().unwrap().capabilities()
     }
 
-    fn write(&mut self, table: &str, mode: WriteMode, data: BatchStream) -> Result<(), AdapterError> {
+    fn write(
+        &mut self,
+        table: &str,
+        mode: WriteMode,
+        data: BatchStream,
+    ) -> Result<(), AdapterError> {
         self.0.lock().unwrap().write(table, mode, data)
     }
 

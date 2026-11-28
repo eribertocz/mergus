@@ -2,7 +2,10 @@
 //! and the loads of its seeds (MG-REQ-0704, MG-REQ-0645, MG-REQ-0517), written through
 //! storage adapters in memory, from a source answered by the simulated `Database` port.
 
-#[allow(dead_code, reason = "shared with the incremental tests, which use all of it")]
+#[allow(
+    dead_code,
+    reason = "shared with the incremental tests, which use all of it"
+)]
 #[path = "../incremental/fixture.rs"]
 mod fixture;
 #[allow(dead_code, reason = "shared with the raw tests, which use all of it")]
@@ -106,7 +109,10 @@ fn mg_req_0645_unchanged_seed_not_loaded_again() {
     // `seed`, with its hash as `watermark_after`.
     let countries = world.raw.latest("seed__countries");
     let schema = countries.schema();
-    assert_eq!(schema.field_with_name("population").unwrap().data_type(), &DataType::Int64);
+    assert_eq!(
+        schema.field_with_name("population").unwrap().data_type(),
+        &DataType::Int64
+    );
     assert_eq!(texts(&countries, "code"), ["PE", "B,O"]);
     let population = countries.column_by_name("population").unwrap();
     let population = population.as_primitive::<Int64Type>();
@@ -125,7 +131,10 @@ fn mg_req_0645_unchanged_seed_not_loaded_again() {
     // A changed file is loaded again.
     world
         .files
-        .write(&world::at("seeds/countries.csv"), b"code,population\nCL,19000000\n")
+        .write(
+            &world::at("seeds/countries.csv"),
+            b"code,population\nCL,19000000\n",
+        )
         .unwrap();
     world.extract();
     assert_eq!(texts(&world.raw.latest("seed__countries"), "code"), ["CL"]);
@@ -136,7 +145,10 @@ fn mg_req_0645_unchanged_seed_not_loaded_again() {
 
 #[test]
 fn mg_req_0517_raw_off_source_read_in_same_run() {
-    let erp = ERP.replace("kind = \"database\"\n", "kind = \"database\"\nraw = false\n");
+    let erp = ERP.replace(
+        "kind = \"database\"\n",
+        "kind = \"database\"\nraw = false\n",
+    );
     let world = World::new(&[
         ("project.toml", "name = \"sales\"\n"),
         ("sources/erp.toml", &erp),
@@ -187,5 +199,8 @@ fn a_seed_of_a_header_only_loads_no_rows() {
     let countries = world.raw.latest("seed__countries");
     assert_eq!(countries.num_rows(), 0);
     let schema = countries.schema();
-    assert_eq!(schema.field_with_name("population").unwrap().data_type(), &DataType::Int64);
+    assert_eq!(
+        schema.field_with_name("population").unwrap().data_type(),
+        &DataType::Int64
+    );
 }

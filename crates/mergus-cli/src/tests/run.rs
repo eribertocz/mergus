@@ -162,7 +162,7 @@ fn mg_req_0710_run_names_what_it_cannot_execute_yet() {
                 ("sources/erp.toml", ERP),
                 ("models/stg_orders.sql", "SELECT * FROM raw.erp__orders"),
             ],
-            "`raw.erp__orders`, whose extraction",
+            "declares no `[raw]`",
         ),
         (&[("models/orders.py", polars)], "Polars"),
     ];

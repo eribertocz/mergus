@@ -217,12 +217,15 @@ fn described(
         })
         .collect();
     if raw {
-        columns.extend(METADATA.iter().zip(METADATA_TYPES).map(|(name, data_type)| {
-            ResultColumn {
-                name: (*name).to_owned(),
-                data_type: data_type.to_owned(),
-            }
-        }));
+        columns.extend(
+            METADATA
+                .iter()
+                .zip(METADATA_TYPES)
+                .map(|(name, data_type)| ResultColumn {
+                    name: (*name).to_owned(),
+                    data_type: data_type.to_owned(),
+                }),
+        );
     }
     Ok(columns)
 }

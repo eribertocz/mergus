@@ -84,7 +84,7 @@ fn connection(
             secret: secret.clone(),
         })
     })?;
-    let value = resolve(&reference, secrets.environment, secrets.keychain)
-        .map_err(InputError::Secret)?;
+    let value =
+        resolve(&reference, secrets.environment, secrets.keychain).map_err(InputError::Secret)?;
     Ok(Some(value.expose_secret().to_owned()))
 }

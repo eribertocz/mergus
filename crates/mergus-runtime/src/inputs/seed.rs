@@ -121,9 +121,15 @@ fn cast(
             data_type: "VARCHAR".to_owned(),
         })
         .collect();
-    let mut session = database.connect(&DatabaseLocation::InMemory).map_err(failed)?;
-    session.create_empty_table(None, TEXT, &as_text).map_err(failed)?;
-    session.create_empty_table(None, TYPED, columns).map_err(failed)?;
+    let mut session = database
+        .connect(&DatabaseLocation::InMemory)
+        .map_err(failed)?;
+    session
+        .create_empty_table(None, TEXT, &as_text)
+        .map_err(failed)?;
+    session
+        .create_empty_table(None, TYPED, columns)
+        .map_err(failed)?;
     // Without records, one row of NULLs gives DuckDB a batch, and so the Arrow types of the
     // columns; it is dropped below.
     let placeholder = [vec![None; columns.len()]];

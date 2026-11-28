@@ -12,8 +12,8 @@ use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{FileSystem, ResultColumn, Timestamp};
 use mergus_project::Source;
 use mergus_runtime::{
-    Executed, InputPorts, InputStores, ModelWork, ReadPorts, ReadProject, Run, RunInputs,
-    SqlWork, StepContext, StepFailure, plan_project, read_project,
+    Executed, InputPorts, InputStores, ModelWork, ReadPorts, ReadProject, Run, RunInputs, SqlWork,
+    StepContext, StepFailure, plan_project, read_project,
 };
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use mergus_source::{DEFAULT_OVERLAP, SourceCare};
@@ -120,7 +120,13 @@ impl World {
         let mut attach = |source: &Source, care: &SourceCare| {
             assert_eq!(source.name, "erp");
             let chunk = care.budget().chunk_rows.get();
-            Ok(fixture::attach(&rows, Some(chunk), DEFAULT_OVERLAP, None, &ALL))
+            Ok(fixture::attach(
+                &rows,
+                Some(chunk),
+                DEFAULT_OVERLAP,
+                None,
+                &ALL,
+            ))
         };
         RunInputs::with_stores(&ports, project, plan, stores, &mut attach).unwrap()
     }
@@ -257,8 +263,8 @@ pub fn column_names(columns: &[ResultColumn]) -> Vec<String> {
 /// The values of the text column `name` of `batch`.
 #[cfg(test)]
 pub fn texts(batch: &RecordBatch, name: &str) -> Vec<String> {
-    let column = arrow::compute::cast(batch.column_by_name(name).unwrap(), &DataType::Utf8)
-        .unwrap();
+    let column =
+        arrow::compute::cast(batch.column_by_name(name).unwrap(), &DataType::Utf8).unwrap();
     column
         .as_string::<i32>()
         .iter()
