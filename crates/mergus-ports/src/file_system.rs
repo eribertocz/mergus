@@ -10,6 +10,26 @@ pub trait SeekRead: Read + Seek + Send {}
 
 impl<T: Read + Seek + Send> SeekRead for T {}
 
+/// An exclusive lock on a file, held until it is dropped, or until the process ends.
+pub struct FileLock {
+    /// What holds the lock: the open file, for the real file system.
+    _held: Box<dyn Send>,
+}
+
+impl FileLock {
+    /// A lock held as long as `held` lives.
+    #[must_use]
+    pub fn new(held: Box<dyn Send>) -> Self {
+        Self { _held: held }
+    }
+}
+
+impl std::fmt::Debug for FileLock {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("FileLock")
+    }
+}
+
 /// Local files and directories.
 pub trait FileSystem: Send + Sync {
     /// Returns the contents of the file at `path`.
@@ -59,26 +79,22 @@ pub trait FileSystem: Send + Sync {
     /// [`PortError::Failed`] when the file cannot be written.
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError>;
 
-    /// Creates the file at `path` with `contents` only if nothing exists there, in one step,
-    /// so that of two callers that race for the same path one alone creates it. Its parent
-    /// must exist. Returns `false`, and changes nothing, when something already exists at
-    /// `path`.
+    /// Takes the exclusive lock of the file at `path`, creating the file if it does not
+    /// exist, without waiting. Returns `None` when another holder has it. The lock is released
+    /// when the returned [`FileLock`] is dropped, and by the operating system when the process
+    /// ends, even after a crash. The file is left in place.
     ///
-    /// The default checks [`FileSystem::exists`], then writes: it is not exclusive, and is
-    /// meant only for a file system that no other caller changes at the same time, such as
-    /// the simulator. The real file system creates the file exclusively, and whole: a reader
-    /// sees no file or all of `contents`.
+    /// The default grants every lock: it is not exclusive, and is meant only for a file system
+    /// that no other caller uses at the same time, such as the simulator. The real file system
+    /// takes an operating-system lock.
     ///
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the parent directory does not exist, and with
-    /// [`PortError::Failed`] when the file cannot be created.
-    fn create_new(&self, path: &Path, contents: &[u8]) -> Result<bool, PortError> {
-        if self.exists(path)? {
-            return Ok(false);
-        }
-        self.write(path, contents)?;
-        Ok(true)
+    /// [`PortError::Failed`] when the file cannot be opened or locked.
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        let _ = path;
+        Ok(Some(FileLock::new(Box::new(()))))
     }
 
     /// Removes the file at `path`.

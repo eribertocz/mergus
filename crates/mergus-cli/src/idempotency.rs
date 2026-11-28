@@ -1,15 +1,15 @@
 //! Idempotency keys (MG-REQ-1313): a command that changes state, given
 //! `--idempotency-key <key>`, keeps its result for 24 hours in
 //! `.mergus/idempotency/<sha256(key)>.json`, and a second call with the same key and the same
-//! arguments prints that result again and changes nothing. A call claims its key before it
-//! runs, and a retryable result releases the claim instead of being kept.
+//! arguments prints that result again and changes nothing. A call holds the lock of its key
+//! while it runs, and a retryable result is not kept.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use mergus_contracts::canonical_json;
 use mergus_contracts::hash::sha256_hex;
-use mergus_ports::{FileSystem, Random};
+use mergus_ports::{FileLock, Random};
 use serde_json::{Value, json};
 
 use crate::args::Invocation;
@@ -38,52 +38,56 @@ pub(crate) struct Outcome {
 pub(crate) enum Found {
     /// The record of the same arguments: its result is the answer.
     Replay(Outcome),
-    /// A live record of other arguments (MG-1314), or the claim of a call still running
+    /// A live record of other arguments (MG-1314), or a key held by a call still running
     /// (MG-1315): the command must fail and do nothing.
     Refused(CliError),
-    /// No live record: this call claimed the key, and keeps its result at this path.
-    Claimed(PathBuf),
+    /// No live record: this call holds the key, and keeps its result at the claim's path.
+    Claimed(Claim),
 }
 
-/// Looks up the key of `invocation`, which the caller checked is given, and claims it when no
-/// live record holds it (MG-REQ-1313.2).
+/// A key this call holds while its command runs: the lock of `<hash>.lock`, released when the
+/// claim is dropped, or by the operating system when the process ends, even after a crash.
+pub(crate) struct Claim {
+    /// The path of the record.
+    pub(crate) path: PathBuf,
+    _lock: FileLock,
+}
+
+/// Looks up the key of `invocation`, which the caller checked is given, holding its lock while
+/// it decides (MG-REQ-1313.2).
 ///
 /// # Errors
 ///
 /// Fails with [`CliError::Unreadable`] when the current directory or the record cannot be
-/// read, and with [`CliError::Unwritable`] when the claim cannot be written.
+/// read, and with [`CliError::Unwritable`] when the lock cannot be taken.
 pub(crate) fn find(ports: &Ports<'_>, invocation: &Invocation) -> Result<Found, CliError> {
     let key = invocation.value(IDEMPOTENCY_KEY).unwrap_or_default();
-    let path = folder(ports)?.join(format!("{}.json", sha256_hex(key.as_bytes())));
-    if claim(ports, invocation, &path)? {
-        return Ok(Found::Claimed(path));
-    }
-    let claimed = || {
-        Found::Refused(CliError::IdempotencyClaimed {
+    let hash = sha256_hex(key.as_bytes());
+    let folder = folder(ports)?;
+    let path = folder.join(format!("{hash}.json"));
+    let lock_path = folder.join(format!("{hash}.lock"));
+    ports
+        .files
+        .create_dir_all(&folder)
+        .map_err(|error| unwritable(&lock_path, &error))?;
+    let Some(lock) = ports
+        .files
+        .lock(&lock_path)
+        .map_err(|error| unwritable(&lock_path, &error))?
+    else {
+        return Ok(Found::Refused(CliError::IdempotencyClaimed {
             key: key.to_owned(),
-        })
+        }));
     };
-    let seen = match ports.files.read(&path) {
+    let bytes = match ports.files.read(&path) {
         Ok(bytes) => Some(bytes),
         Err(mergus_ports::PortError::NotFound(_)) => None,
         Err(error) => return Err(CliError::Unreadable(error.to_string())),
     };
-    let Some(record) = seen.as_deref().and_then(|bytes| live(ports, bytes)) else {
-        // Gone, expired, or not ours: moved aside, never deleted unseen, then claimed. A
-        // call that claims it first wins.
-        let free = match &seen {
-            Some(bytes) => reclaim(ports.files, ports.random, &path, bytes)?,
-            None => true,
-        };
-        return Ok(if free && claim(ports, invocation, &path)? {
-            Found::Claimed(path)
-        } else {
-            claimed()
-        });
+    // No record, an expired one, or one that is not ours: the command runs.
+    let Some(record) = bytes.as_deref().and_then(|bytes| live(ports, bytes)) else {
+        return Ok(Found::Claimed(Claim { path, _lock: lock }));
     };
-    if record["state"].as_str() == Some(RUNNING) {
-        return Ok(claimed());
-    }
     if record["arguments"].as_str() != Some(arguments_hash(invocation).as_str()) {
         return Ok(Found::Refused(CliError::IdempotencyConflict {
             key: key.to_owned(),
@@ -118,82 +122,12 @@ pub(crate) fn is_kept(exit_code: u8) -> bool {
     !matches!(exit_code, 3 | 4 | exit::CANCELLED)
 }
 
-/// Releases the claim at `path`, so that the key is free again (MG-REQ-1313.3).
-///
-/// # Errors
-///
-/// Fails with [`CliError::Unwritable`] when the claim cannot be removed.
-pub(crate) fn release(ports: &Ports<'_>, path: &Path) -> Result<(), CliError> {
-    ports
-        .files
-        .remove_file(path)
-        .map_err(|error| unwritable(path, &error))
-}
-
-/// The state of a claim, which a call writes before it runs and replaces with its result.
-const RUNNING: &str = "running";
-
-/// Creates the claim of `invocation` at `path` if nothing is there, and returns whether it
-/// did.
-fn claim(ports: &Ports<'_>, invocation: &Invocation, path: &Path) -> Result<bool, CliError> {
-    let record = json!({
-        "arguments": arguments_hash(invocation),
-        "created_unix_seconds": now_seconds(ports),
-        "state": RUNNING,
-    });
-    if let Some(parent) = path.parent() {
-        ports
-            .files
-            .create_dir_all(parent)
-            .map_err(|error| unwritable(path, &error))?;
-    }
-    ports
-        .files
-        .create_new(path, canonical_json(&record).as_bytes())
-        .map_err(|error| unwritable(path, &error))
-}
-
-/// The record `bytes` when it is ours and younger than 24 hours, a claim or a result.
+/// The record `bytes` when it is ours and younger than 24 hours.
 fn live(ports: &Ports<'_>, bytes: &[u8]) -> Option<Value> {
     let record = serde_json::from_slice::<Value>(bytes).ok()?;
     let created = record["created_unix_seconds"].as_i64().unwrap_or(i64::MIN);
     let expired = now_seconds(ports).saturating_sub(created) > LIFETIME_SECONDS;
     (!expired).then_some(record)
-}
-
-/// Moves the record at `path` aside if it is still `seen`, the record this call read, and
-/// returns whether it did. A record that changed in between is another call's: it is put
-/// back, unless a third call claimed the key meanwhile, and the key is not free.
-///
-/// # Errors
-///
-/// Fails with [`CliError::Unwritable`] when the record cannot be moved or removed, and with
-/// [`CliError::Unreadable`] when it cannot be read.
-pub(crate) fn reclaim(
-    files: &dyn FileSystem,
-    random: &dyn Random,
-    path: &Path,
-    seen: &[u8],
-) -> Result<bool, CliError> {
-    let aside = sibling(path, random, "stale");
-    match files.rename(path, &aside) {
-        Ok(()) => {}
-        Err(mergus_ports::PortError::NotFound(_)) => return Ok(true),
-        Err(error) => return Err(unwritable(path, &error)),
-    }
-    let moved = files
-        .read(&aside)
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
-    let stale = moved == seen;
-    if !stale {
-        files
-            .create_new(path, &moved)
-            .map_err(|error| unwritable(path, &error))?;
-    }
-    files
-        .remove_file(&aside)
-        .map_err(|error| unwritable(&aside, &error))?;
-    Ok(stale)
 }
 
 /// A path beside `path` that no other call uses: `<hash>.<random>.<suffix>`.
@@ -205,7 +139,7 @@ fn sibling(path: &Path, random: &dyn Random, suffix: &str) -> PathBuf {
     path.with_file_name(format!("{stem}.{:016x}.{suffix}", random.next_u64()))
 }
 
-/// Keeps `outcome` at `path`, the record of the key of `invocation`, in place of its claim.
+/// Keeps `outcome` at `path`, the record of the key of `invocation`, while its lock is held.
 ///
 /// # Errors
 ///

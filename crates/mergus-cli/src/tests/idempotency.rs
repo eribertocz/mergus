@@ -1,17 +1,19 @@
 //! MG-REQ-1313: idempotency keys.
 
+use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use mergus_contracts::hash::sha256_hex;
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealDatabase;
+use mergus_ports::{FileLock, FileSystem, PortError};
 use mergus_sim::{SimFileSystem, SimRandom};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::run::{orders, run_on_duckdb};
-use super::{PROJECT, ROOT, START, Setup, exists, mergus, project, text};
-use crate::idempotency::{Tee, reclaim};
+use super::{PROJECT, ROOT, Setup, exists, mergus, project, text};
+use crate::idempotency::Tee;
 
 #[test]
 fn mg_req_1313_same_key_has_no_second_effect() {
@@ -50,41 +52,82 @@ fn mg_req_1313_same_key_has_no_second_effect() {
     cancelled_call_runs_again();
 }
 
-/// The claim of a call still running, made `age` seconds before the simulated start.
-fn claim(files: &SimFileSystem, key: &[u8], age: i64) -> std::path::PathBuf {
-    let now = i64::try_from(START / 1_000_000_000).unwrap();
-    let claim = json!({
-        "arguments": "0".repeat(64),
-        "created_unix_seconds": now - age,
-        "state": "running",
-    });
-    let path = Path::new(ROOT).join(format!(".mergus/idempotency/{}.json", sha256_hex(key)));
-    files.create_dir_all(path.parent().unwrap()).unwrap();
-    files.write(&path, claim.to_string().as_bytes()).unwrap();
-    path
+/// A simulated file system whose locks are exclusive, kept in memory.
+struct Locking {
+    files: SimFileSystem,
+    held: Arc<Mutex<BTreeSet<PathBuf>>>,
 }
 
-/// MG-REQ-1313.2: a call that finds its key claimed by a call still running fails with
-/// MG-1315, exit code 3, and does nothing; a claim older than 24 hours has expired.
+/// Releases its path when dropped.
+struct Held {
+    path: PathBuf,
+    held: Arc<Mutex<BTreeSet<PathBuf>>>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.held.lock().unwrap().remove(&self.path);
+    }
+}
+
+impl FileSystem for Locking {
+    fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
+        self.files.read(path)
+    }
+    fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.files.write(path, contents)
+    }
+    fn remove_file(&self, path: &Path) -> Result<(), PortError> {
+        self.files.remove_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        self.files.rename(from, to)
+    }
+    fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
+        self.files.create_dir_all(path)
+    }
+    fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
+        self.files.list_dir(path)
+    }
+    fn exists(&self, path: &Path) -> Result<bool, PortError> {
+        self.files.exists(path)
+    }
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        if !self.held.lock().unwrap().insert(path.to_path_buf()) {
+            return Ok(None);
+        }
+        let held = Held {
+            path: path.to_path_buf(),
+            held: Arc::clone(&self.held),
+        };
+        Ok(Some(FileLock::new(Box::new(held))))
+    }
+}
+
+/// MG-REQ-1313.2: a call that finds its key held by a call still running fails with MG-1315,
+/// exit code 3, and does nothing; once the holder ends, the key runs, then replays.
 fn claimed_key_has_no_effect() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = Locking {
+        files: project(&[("project.toml", PROJECT)]),
+        held: Arc::default(),
+    };
     let args = ["new", "model", "orders", "--idempotency-key", "c1"];
-    let path = claim(&files, b"c1", 60);
-    let before = files.read(&path).unwrap();
+    let lock = Path::new(ROOT).join(format!(".mergus/idempotency/{}.lock", sha256_hex(b"c1")));
+    let running = files.lock(&lock).unwrap().unwrap();
     let claimed = mergus(&files, &args);
     assert_eq!(claimed.exit, 3, "{claimed:?}");
     assert!(claimed.stderr.contains("MG-1315"), "{claimed:?}");
     assert!(!exists(&files, "models/orders.sql"));
-    // The claim is the running call's: it is left as it was.
-    assert_eq!(files.read(&path).unwrap(), before);
+    let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"c1"));
+    assert!(!exists(&files, &record));
 
-    // A stale claim counts as expired: the command runs and keeps its result.
-    claim(&files, b"c1", 24 * 3600 + 1);
-    let stale = mergus(&files, &args);
-    assert_eq!(stale.exit, 0, "{stale:?}");
+    // The holder ends: the key runs, and the next call replays its result.
+    drop(running);
+    let ran = mergus(&files, &args);
+    assert_eq!(ran.exit, 0, "{ran:?}");
     assert!(exists(&files, "models/orders.sql"));
-    let stored: Value = serde_json::from_slice(&files.read(&path).unwrap()).unwrap();
-    assert_eq!(stored["exit_code"], 0);
+    assert!(files.held.lock().unwrap().is_empty());
+    assert_eq!(mergus(&files, &args), ran);
 }
 
 /// MG-REQ-1313.3: a cancelled call, exit code 7, keeps no result, so its retry runs again.
@@ -119,17 +162,15 @@ fn cancelled_call_runs_again() {
 fn mg_req_1313_record_is_written_whole_or_not_at_all() {
     let files = project(&[("project.toml", PROJECT)]);
     let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"k1"));
-    // The process dies just before the result is moved into place: the claim is left
-    // whole (MG-REQ-1313.2), not a truncated result.
+    // The process dies just before the record is moved into place: no record, not a
+    // truncated one, is left.
     files.crash_before_next_rename();
     let crashed = mergus(
         &files,
         &["new", "model", "orders", "--idempotency-key", "k1"],
     );
     assert!(exists(&files, "models/orders.sql"), "{crashed:?}");
-    let left: Value = serde_json::from_str(&text(&files, &record).unwrap()).unwrap();
-    assert_eq!(left["state"], "running", "{crashed:?}");
-    assert!(left.get("exit_code").is_none(), "{crashed:?}");
+    assert!(!exists(&files, &record), "{crashed:?}");
 
     let kept = mergus(
         &files,
@@ -191,30 +232,4 @@ fn mg_req_1313_key_expires_after_24_hours() {
     // An expired key is a new key: the command runs again.
     assert_eq!(mergus(&files, &args).exit, 0);
     assert!(exists(&files, "models/orders.sql"));
-}
-
-#[test]
-fn mg_req_1313_reclaim_never_removes_a_record_it_did_not_read() {
-    let files = project(&[("project.toml", PROJECT)]);
-    let random = SimRandom::new(7);
-    let folder = Path::new(ROOT).join(".mergus/idempotency");
-    files.create_dir_all(&folder).unwrap();
-    let path = folder.join("key.json");
-
-    // Another call claimed the key after this one read the expired record: its claim is put
-    // back, and the key is not free.
-    files.write(&path, b"fresh claim").unwrap();
-    assert!(!reclaim(&files, &random, &path, b"expired record").unwrap());
-    assert_eq!(files.read(&path).unwrap(), b"fresh claim");
-    assert_eq!(
-        files.list_dir(&folder).unwrap(),
-        std::slice::from_ref(&path)
-    );
-
-    // The record is still the one read: it is moved aside and removed, and the key is free.
-    assert!(reclaim(&files, &random, &path, b"fresh claim").unwrap());
-    assert!(files.list_dir(&folder).unwrap().is_empty());
-
-    // Nothing is there any more: the key is free.
-    assert!(reclaim(&files, &random, &path, b"fresh claim").unwrap());
 }
