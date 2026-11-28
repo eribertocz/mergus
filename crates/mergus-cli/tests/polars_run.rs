@@ -132,6 +132,15 @@ fn mg_req_0704_polars_step_executes_in_run() {
     assert_eq!(finished["step_id"], polars[0]["step_id"]);
     assert_eq!(finished["status"], "succeeded", "{finished}");
     assert_eq!(finished["rows"], 2, "{finished}");
+    let id = finished["step_id"].as_str().unwrap();
+    let result = root
+        .join(".mergus")
+        .join("work")
+        .join("candidates")
+        .join(id)
+        .join("result.arrow");
+    let size = RealFileSystem.read(&result).unwrap().len();
+    assert_eq!(finished["bytes"], size, "{finished}");
 
     // The candidate of every step is complete; nothing is left in scratch.
     let candidates = root.join(".mergus").join("work").join("candidates");

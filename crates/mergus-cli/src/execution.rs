@@ -15,8 +15,8 @@ use mergus_plan::{
 use mergus_ports::{Database, PortError, Python};
 use mergus_project::RunParameters;
 use mergus_runtime::{
-    Executed, RUNS, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport, child_environment,
-    plan_models, plan_project, read_project,
+    Executed, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport, child_environment,
+    plan_models, plan_project, read_project, scratch_dir,
 };
 
 use crate::args::Invocation;
@@ -280,10 +280,7 @@ fn interpreter(ports: &Ports<'_>, project: &Project, run_id: &str) -> Result<Loc
     {
         return Ok(Ok(None));
     }
-    let scratch = RUNS
-        .split('/')
-        .fold(project.root.clone(), |path, part| path.join(part))
-        .join(run_id);
+    let scratch = scratch_dir(&project.root, run_id);
     let env = child_environment(&scratch.display().to_string(), ports.environment);
     match ports.python.locate(&project.root, env) {
         Ok(python) => Ok(Ok(Some(python))),
