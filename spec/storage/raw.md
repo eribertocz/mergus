@@ -116,7 +116,9 @@ be reprocessed without the source. The choice MUST be recorded and shown by `pla
 - Kind: behavior
 
 1. MG-REQ-0517.1: each extraction of such a source records a row in `ops.loads` with
-   `mode = 'raw_off'` and writes nothing to raw;
+   `mode = 'raw_off'`, `rows` 0 and both watermarks NULL, and writes nothing to raw. A model
+   reads the source under `raw.<source>__<table>` with the source's columns only, without the
+   metadata columns of raw;
 2. MG-REQ-0517.2: the human output of `plan` lists only the sources with `raw = false`, one
    line each: `source <name>: raw = false`; the plan's JSON output shows it when the plan
    contract gains the field, in a later phase.
