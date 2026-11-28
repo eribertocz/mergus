@@ -1,14 +1,18 @@
 //! MG-REQ-1313: idempotency keys.
 
+use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use mergus_contracts::hash::sha256_hex;
-use mergus_ports::FileSystem;
+use mergus_ports::real::RealDatabase;
+use mergus_ports::{FileLock, FileSystem, PortError};
+use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
 
 use super::run::{orders, run_on_duckdb};
-use super::{PROJECT, ROOT, exists, mergus, project, text};
+use super::{PROJECT, ROOT, Setup, exists, mergus, project, text};
 use crate::idempotency::Tee;
 
 #[test]
@@ -43,6 +47,115 @@ fn mg_req_1313_same_key_has_no_second_effect() {
     assert_eq!(other.exit, 1, "{other:?}");
     assert!(other.stderr.contains("MG-1314"), "{other:?}");
     assert!(!exists(&files, "models/customers.sql"));
+
+    claimed_key_has_no_effect();
+    cancelled_call_runs_again();
+}
+
+/// A simulated file system whose locks are exclusive, kept in memory.
+struct Locking {
+    files: SimFileSystem,
+    held: Arc<Mutex<BTreeSet<PathBuf>>>,
+}
+
+/// Releases its path when dropped.
+struct Held {
+    path: PathBuf,
+    held: Arc<Mutex<BTreeSet<PathBuf>>>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.held.lock().unwrap().remove(&self.path);
+    }
+}
+
+impl FileSystem for Locking {
+    fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
+        self.files.read(path)
+    }
+    fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.files.write(path, contents)
+    }
+    fn remove_file(&self, path: &Path) -> Result<(), PortError> {
+        self.files.remove_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        self.files.rename(from, to)
+    }
+    fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
+        self.files.create_dir_all(path)
+    }
+    fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
+        self.files.list_dir(path)
+    }
+    fn exists(&self, path: &Path) -> Result<bool, PortError> {
+        self.files.exists(path)
+    }
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        if !self.held.lock().unwrap().insert(path.to_path_buf()) {
+            return Ok(None);
+        }
+        let held = Held {
+            path: path.to_path_buf(),
+            held: Arc::clone(&self.held),
+        };
+        Ok(Some(FileLock::new(Box::new(held))))
+    }
+}
+
+/// MG-REQ-1313.2: a call that finds its key held by a call still running fails with MG-1315,
+/// exit code 3, and does nothing; once the holder ends, the key runs, then replays.
+fn claimed_key_has_no_effect() {
+    let files = Locking {
+        files: project(&[("project.toml", PROJECT)]),
+        held: Arc::default(),
+    };
+    let args = ["new", "model", "orders", "--idempotency-key", "c1"];
+    let lock = Path::new(ROOT).join(format!(".mergus/idempotency/{}.lock", sha256_hex(b"c1")));
+    let running = files.lock(&lock).unwrap().unwrap();
+    let claimed = mergus(&files, &args);
+    assert_eq!(claimed.exit, 3, "{claimed:?}");
+    assert!(claimed.stderr.contains("MG-1315"), "{claimed:?}");
+    assert!(!exists(&files, "models/orders.sql"));
+    let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"c1"));
+    assert!(!exists(&files, &record));
+
+    // The holder ends: the key runs, and the next call replays its result.
+    drop(running);
+    let ran = mergus(&files, &args);
+    assert_eq!(ran.exit, 0, "{ran:?}");
+    assert!(exists(&files, "models/orders.sql"));
+    assert!(files.held.lock().unwrap().is_empty());
+    assert_eq!(mergus(&files, &args), ran);
+}
+
+/// MG-REQ-1313.3: a cancelled call, exit code 7, keeps no result, so its retry runs again.
+fn cancelled_call_runs_again() {
+    let files = orders();
+    let args = ["run", "--json", "--idempotency-key", "x1"];
+    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let random = SimRandom::new(7);
+    let cancelled = Setup {
+        files: &files,
+        cwd: ROOT,
+        args: &args,
+        vars: &[],
+        random: &random,
+        seed: 7,
+        terminal: false,
+        input: None,
+    }
+    .run_cancelled(&database);
+    assert_eq!(cancelled.exit, 7, "{cancelled:?}");
+    let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"x1"));
+    assert!(!exists(&files, &record), "{cancelled:?}");
+
+    let retried = run_on_duckdb(&files, &args);
+    assert_eq!(retried.exit, 0, "{retried:?}");
+    assert_eq!(retried.of("run_finished")[0]["exit_code"], 0);
+    let stored: Value = serde_json::from_str(&text(&files, &record).unwrap()).unwrap();
+    assert_eq!(stored["exit_code"], 0);
 }
 
 #[test]
