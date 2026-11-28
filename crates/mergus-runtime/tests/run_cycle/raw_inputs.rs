@@ -15,8 +15,8 @@ use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSyste
 use mergus_ports::{Environment, FileSystem, PortError, Random, Timestamp};
 use mergus_runtime::{
     CANDIDATES, CancelToken, Catalog, Clients, Executed, ModelWork, Profile, RESULT, RawError,
-    RawLoad, Run, RunError, SqlWork, StepFailure, Work, Zone, ZoneStorage, open_raw, raw_catalog,
-    raw_snapshot, write_raw,
+    RawLoad, Run, RunError, SqlCatalog, SqlWork, StepFailure, Work, Zone, ZoneStorage, open_raw,
+    raw_catalog, raw_snapshot, take_raw_snapshot, write_raw,
 };
 use mergus_sim::SimFileSystem;
 use mergus_source::DeclaredTable;
@@ -130,9 +130,19 @@ fn segment_cannot_write_raw(files: &SimFileSystem, database: &RealDatabase, stor
     let outcome = run.execute(&adopted, &cleared(), &mut work);
     drop(work);
     let error = outcome.clone().err().unwrap();
-    assert!(matches!(error, RunError::Step(_)), "{error}");
+    let RunError::Step(failure) = &error else {
+        panic!("{error}");
+    };
+    // DuckDB rejects the write itself: raw is attached read-only.
+    assert!(
+        failure.message.contains("attached in read-only mode"),
+        "{failure:?}"
+    );
     let _ = run.finish(outcome);
     assert_eq!(latest(database, storage), before, "raw was written");
+    // The snapshot the CLI takes after the extractions is raw's latest.
+    let take = take_raw_snapshot(database, sql_catalog(storage));
+    assert_eq!(take().unwrap(), before);
     let raw = open_raw(database, storage, root(), None, clock()).unwrap();
     let version = raw.latest().unwrap().unwrap();
     assert!(raw.read_at("intruder", &version).is_err());
@@ -157,7 +167,7 @@ fn named_work<'a>(
         params: Vec::new(),
         macros,
         inputs: Vec::new(),
-        catalogs: vec![raw_catalog(storage, root(), None).unwrap()],
+        catalogs: vec![sql_catalog(storage)],
         output,
     };
     let mut models: std::collections::BTreeMap<String, Box<dyn ModelWork + 'a>> =
@@ -168,6 +178,15 @@ fn named_work<'a>(
         raw_snapshot: None,
         models,
         bytes_scanned: 0,
+    }
+}
+
+/// The raw catalog of `storage`, as a segment reads it.
+#[cfg(test)]
+fn sql_catalog(storage: &ZoneStorage) -> SqlCatalog {
+    SqlCatalog {
+        catalog: raw_catalog(storage, root(), None).unwrap(),
+        name: storage.catalog.name().to_owned(),
     }
 }
 
@@ -286,4 +305,60 @@ fn extension_unavailable(error: &RawError) -> bool {
         inner.downcast_ref::<DuckLakeError>(),
         Some(DuckLakeError::Port(PortError::ExtensionUnavailable { .. }))
     )
+}
+
+#[test]
+fn mg_req_0515_segment_errors_hide_the_raw_connection() {
+    let database = mergus_sim::SimDatabase::new(1, mergus_sim::DatabaseFaults::default());
+    database.record_unencrypted("postgres:password=hunter2");
+    // The session has no `icu` loaded.
+    database.record_query(
+        "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?",
+        vec![mergus_ports::SqlValue::Text("icu".to_owned())],
+        vec![],
+    );
+    let raw = SqlCatalog {
+        catalog: mergus_ports::DuckLakeCatalog {
+            alias: "raw".to_owned(),
+            metadata: "postgres:password=hunter2".to_owned(),
+            data_path: "s3://raw/".to_owned(),
+        },
+        name: "secret:raw_catalog".to_owned(),
+    };
+    assert!(!format!("{raw:?}").contains("hunter2"), "{raw:?}");
+    let files = SimFileSystem::new();
+    let work = SqlWork {
+        database: &database,
+        files: &files,
+        sql: NAMED.to_owned(),
+        params: Vec::new(),
+        macros: Vec::new(),
+        inputs: Vec::new(),
+        catalogs: vec![raw.clone()],
+        output: Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)])),
+    };
+    let inputs = std::collections::BTreeMap::new();
+    let cancel = CancelToken::new();
+    let context = mergus_runtime::StepContext {
+        model: "named_orders",
+        inputs: &inputs,
+        output: Path::new("/work/result"),
+        scratch: Path::new("/work"),
+        cancel: &cancel,
+        raw_snapshot: Some(3),
+    };
+    let failure = work.run(&context).err().unwrap();
+    assert!(!failure.message.contains("hunter2"), "{failure:?}");
+    assert!(
+        failure.message.contains("secret:raw_catalog"),
+        "{failure:?}"
+    );
+
+    let failure = take_raw_snapshot(&database, raw)().err().unwrap();
+    assert_eq!(failure.code, Some("MG-0503"));
+    assert!(!failure.message.contains("hunter2"), "{failure:?}");
+    assert!(
+        failure.message.contains("secret:raw_catalog"),
+        "{failure:?}"
+    );
 }

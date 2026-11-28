@@ -121,15 +121,12 @@ impl DuckLakeAdapter {
     ///
     /// Returns [`AdapterError::Storage`] when the snapshots cannot be read.
     pub fn latest_snapshot(&self) -> Result<Option<i64>, AdapterError> {
-        let newest = self.newest()?;
-        Ok((newest > 0).then_some(newest))
+        latest_snapshot(self.connection().as_mut(), &self.alias)
     }
 
     /// Returns the id of the newest snapshot of the catalog.
     fn newest(&self) -> Result<i64, AdapterError> {
-        let rows = self.query(sql::LATEST, &[self.alias()])?;
-        Ok(snapshots::single_int(&rows, sql::LATEST)?
-            .ok_or_else(|| DuckLakeError::UnexpectedRows(sql::LATEST.to_owned()))?)
+        newest(self.connection().as_mut(), &self.alias)
     }
 
     /// Creates the staging table `stage` with `schema` and appends `data` to it.
@@ -166,6 +163,30 @@ impl DuckLakeAdapter {
         }
         Ok(())
     }
+}
+
+/// Returns the id of the latest snapshot of the DuckLake catalog attached to `connection` as
+/// `alias`, as [`DuckLakeAdapter::latest`] names it: `None` when the catalog has no commit of
+/// Mergus yet. A reader that attached the catalog read-only finds it without an adapter.
+///
+/// # Errors
+///
+/// Returns [`AdapterError::Storage`] when the snapshots cannot be read.
+pub fn latest_snapshot(
+    connection: &mut dyn DatabaseConnection,
+    alias: &str,
+) -> Result<Option<i64>, AdapterError> {
+    let newest = newest(connection, alias)?;
+    Ok((newest > 0).then_some(newest))
+}
+
+/// Returns the id of the newest snapshot of the catalog attached as `alias`.
+fn newest(connection: &mut dyn DatabaseConnection, alias: &str) -> Result<i64, AdapterError> {
+    let rows = connection
+        .query_arrow(sql::LATEST, &[SqlValue::Text(alias.to_owned())])
+        .map_err(port)?;
+    Ok(snapshots::single_int(&rows, sql::LATEST)?
+        .ok_or_else(|| DuckLakeError::UnexpectedRows(sql::LATEST.to_owned()))?)
 }
 
 impl StorageAdapter for DuckLakeAdapter {

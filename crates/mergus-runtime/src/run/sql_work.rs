@@ -18,6 +18,36 @@ pub struct SqlInput {
     pub boundary: Option<Boundary>,
 }
 
+/// A DuckLake catalog the SQL of a [`SqlWork`] reads directly, with the name its errors
+/// give it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SqlCatalog {
+    /// The catalog: raw's, from [`crate::raw_catalog`].
+    pub catalog: DuckLakeCatalog,
+    /// The name errors give it: its file, or the reference of its secret, never the
+    /// secret's value ([`crate::Catalog::name`]).
+    pub name: String,
+}
+
+impl SqlCatalog {
+    /// `message` with the catalog's metadata, which holds the resolved connection of a
+    /// PostgreSQL catalog, replaced by its name (MG-REQ-0515.2).
+    #[must_use]
+    pub fn redact(&self, message: &str) -> String {
+        let metadata = self.catalog.metadata.as_str();
+        let connection = ["postgres:", "sqlite:"]
+            .into_iter()
+            .find_map(|prefix| metadata.strip_prefix(prefix))
+            .unwrap_or(metadata);
+        [metadata, connection]
+            .into_iter()
+            .filter(|secret| !secret.is_empty())
+            .fold(message.to_owned(), |message, secret| {
+                message.replace(secret, &self.name)
+            })
+    }
+}
+
 /// A model of one DuckDB segment: its SQL, bound parameters, macros, inputs and declared
 /// output, run by [`run_segment`] in its own session.
 pub struct SqlWork<'a> {
@@ -33,10 +63,10 @@ pub struct SqlWork<'a> {
     pub macros: Vec<String>,
     /// Its inputs.
     pub inputs: Vec<SqlInput>,
-    /// The DuckLake catalogs its SQL reads directly: raw's, from [`crate::raw_catalog`],
-    /// when it reads `raw.<table>`. Each is attached encrypted and read-only, at the run's
+    /// The DuckLake catalogs its SQL reads directly: raw's when it reads `raw.<table>`.
+    /// Each is attached encrypted and read-only, at the run's
     /// [`StepContext::raw_snapshot`].
-    pub catalogs: Vec<DuckLakeCatalog>,
+    pub catalogs: Vec<SqlCatalog>,
     /// Its declared output columns and their types.
     pub output: SchemaRef,
 }
@@ -72,7 +102,11 @@ impl ModelWork for SqlWork<'_> {
             sql: self.sql.clone(),
             params: self.params.clone(),
             macros: self.macros.clone(),
-            catalogs: self.catalogs.clone(),
+            catalogs: self
+                .catalogs
+                .iter()
+                .map(|raw| raw.catalog.clone())
+                .collect(),
             snapshot: context.raw_snapshot,
             inputs,
             output: Table {
@@ -84,7 +118,12 @@ impl ModelWork for SqlWork<'_> {
                 },
             },
         };
-        run_segment(self.database, self.files, &segment)
-            .map_err(|error| failure(error.code(), error.to_string()))
+        run_segment(self.database, self.files, &segment).map_err(|error| {
+            let message = self
+                .catalogs
+                .iter()
+                .fold(error.to_string(), |message, raw| raw.redact(&message));
+            failure(error.code(), message)
+        })
     }
 }
