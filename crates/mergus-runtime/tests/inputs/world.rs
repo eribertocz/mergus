@@ -36,6 +36,9 @@ deletes = \"none\"\n";
 /// Every column of `erp.sales`.
 const ALL: [&str; 4] = ["sale_id", "amount", "updated_at", "removed"];
 
+/// What each probe saw: its model and the raw tables that existed when it started.
+pub type Seen = Arc<Mutex<Vec<(String, Vec<String>)>>>;
+
 /// The raw tables a probe looks for.
 const LOOKED_FOR: [&str; 2] = ["erp__sales", "seed__countries"];
 
@@ -150,7 +153,7 @@ impl World {
     pub fn probes<'a>(
         &'a self,
         project: &ReadProject,
-        seen: &Arc<Mutex<Vec<(String, Vec<String>)>>>,
+        seen: &Seen,
     ) -> BTreeMap<String, Box<dyn ModelWork + 'a>> {
         project
             .models
@@ -184,7 +187,7 @@ impl World {
 #[cfg(test)]
 pub struct Probe<'a> {
     raw: Shared,
-    seen: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+    seen: Seen,
     inner: SqlWork<'a>,
 }
 
