@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::port_error;
 use crate::file_system::SeekRead;
-use crate::{FileSystem, PortError};
+use crate::{FileLock, FileSystem, PortError};
 
 /// The operating system's file system.
 #[derive(Clone, Copy, Debug, Default)]
@@ -34,6 +34,21 @@ impl FileSystem for RealFileSystem {
 
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         fs::write(path, contents).map_err(|error| port_error(&shown(path), &error))
+    }
+
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|error| port_error(&shown(path), &error))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(FileLock::new(Box::new(file)))),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(error)) => Err(port_error(&shown(path), &error)),
+        }
     }
 
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
@@ -167,6 +182,23 @@ mod tests {
         assert!(!fs.exists(&dir.join("complete.json.tmp")).unwrap());
         assert!(matches!(
             fs.rename(&dir.join("missing"), &dir.join("other")),
+            Err(PortError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn real_file_system_locks_a_file_exclusively() {
+        let dir = scratch("lock");
+        let fs = RealFileSystem;
+        let path = dir.join("key.lock");
+        let held = fs.lock(&path).unwrap();
+        assert!(held.is_some());
+        assert!(fs.lock(&path).unwrap().is_none());
+        drop(held);
+        assert!(fs.lock(&path).unwrap().is_some());
+        assert!(fs.exists(&path).unwrap());
+        assert!(matches!(
+            fs.lock(&dir.join("no").join("parent")),
             Err(PortError::NotFound(_))
         ));
     }
