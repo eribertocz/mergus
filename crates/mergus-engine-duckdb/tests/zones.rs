@@ -10,7 +10,7 @@ use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{AS_OF, Boundary, Segment, Table, Transport, run_segment};
-use mergus_ports::{FileSystem, SqlValue};
+use mergus_ports::{CancelToken, FileSystem, SqlValue};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
 const MADRID: &str = "Europe/Madrid";
@@ -86,7 +86,7 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
     };
     let naive_table = "CREATE TABLE \"events\" (\"at\" TIMESTAMP)";
     database.record_execute(naive_table, vec![], 0);
-    let error = run_segment(&database, &files, &segment).unwrap_err();
+    let error = run_segment(&database, &files, &segment, &CancelToken::new()).unwrap_err();
     assert_eq!(error.code(), Some("MG-0101"), "{error}");
 
     // DuckDB keeps the instant of a TIMESTAMPTZ and gives it back in UTC.
@@ -94,7 +94,7 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
     database.record_execute(create, vec![], 0);
     database.record_query(SQL, vec![], vec![instants("UTC")]);
     segment.inputs = vec![events(zoned.clone())];
-    run_segment(&database, &files, &segment).unwrap();
+    run_segment(&database, &files, &segment, &CancelToken::new()).unwrap();
     assert_eq!(database.appended("events"), vec![instants(MADRID)]);
     let bytes = files.read(Path::new("/work/out.arrow")).unwrap();
     let reader = FileReader::try_new(Cursor::new(bytes), None).unwrap();

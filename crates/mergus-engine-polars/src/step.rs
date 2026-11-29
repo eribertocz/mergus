@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
-use mergus_ports::{Environment, FileSystem, ProcessOutput, Python};
+use mergus_ports::{CancelToken, Environment, FileSystem, ProcessOutput, Python, PythonRun};
 use serde::Deserialize;
 
 use crate::{PolarsError, StepFailure, ipc};
@@ -127,6 +127,9 @@ pub fn child_environment(work_dir: &str, environment: &dyn Environment) -> Vec<(
 /// arguments, and returns the schema of the LazyFrame it returns (MG-REQ-0617.2). The call
 /// runs in a fresh [`step_dir`] under `work_dir`.
 ///
+/// When `cancel` is set before the call, no child starts; when it is set while the child
+/// runs, the child is killed. Either way the step's directory is deleted (MG-REQ-0708).
+///
 /// # Errors
 ///
 /// Fails with [`PolarsError::StepFailed`] (`MG-0627`) when the step raises an exception or
@@ -136,29 +139,32 @@ pub fn child_environment(work_dir: &str, environment: &dyn Environment) -> Vec<(
 /// child cannot import `polars`, with [`PolarsError::InvalidName`] when the model or the step
 /// cannot name a directory, with [`PolarsError::Child`] when the child stops without a
 /// report, with [`PolarsError::Boundary`] when a file of the step cannot be read as Arrow
-/// IPC, and with [`PolarsError::Port`] when the interpreter or the file system fails.
+/// IPC, with [`PolarsError::Cancelled`] when `cancel` is set, and with [`PolarsError::Port`]
+/// when the interpreter or the file system fails.
 pub fn plan_step(
     python: &dyn Python,
     files: &dyn FileSystem,
     step: &Step,
     parameters: &[Parameter],
     work_dir: &Path,
+    cancel: &CancelToken,
 ) -> Result<SchemaRef, PolarsError> {
-    let dir = fresh_dir(files, work_dir, step)?;
+    let dir = fresh_dir(files, work_dir, step, cancel)?;
     let mut args = Vec::new();
     for (index, parameter) in parameters.iter().enumerate() {
         let path = dir.join(input_file(index));
         ipc::write(files, &path, &parameter.schema, &[])?;
         args.push((parameter.name.clone(), path));
     }
-    call(python, files, step, "plan", &args, &dir)?;
+    call(python, files, step, ("plan", &args), &dir, cancel)?;
     let (schema, _) = ipc::read(files, &dir.join(SCHEMA_FILE))?;
     Ok(schema)
 }
 
 /// Writes each input as an Arrow IPC file, calls `step` once with `pl.scan_ipc(<file>)` for
 /// each, as keyword arguments, and returns the result the child collected once
-/// (MG-REQ-0617.3). The call runs in a fresh [`step_dir`] under `work_dir`.
+/// (MG-REQ-0617.3). The call runs in a fresh [`step_dir`] under `work_dir`, and is cancelled
+/// as [`plan_step`]'s is.
 ///
 /// # Errors
 ///
@@ -169,15 +175,16 @@ pub fn execute_step(
     step: &Step,
     inputs: &[Frame],
     work_dir: &Path,
+    cancel: &CancelToken,
 ) -> Result<Output, PolarsError> {
-    let dir = fresh_dir(files, work_dir, step)?;
+    let dir = fresh_dir(files, work_dir, step, cancel)?;
     let mut args = Vec::new();
     for (index, input) in inputs.iter().enumerate() {
         let path = dir.join(input_file(index));
         ipc::write(files, &path, &input.schema, &input.batches)?;
         args.push((input.name.clone(), path));
     }
-    call(python, files, step, "execute", &args, &dir)?;
+    call(python, files, step, ("execute", &args), &dir, cancel)?;
     let (schema, batches) = ipc::read(files, &dir.join(OUTPUT_FILE))?;
     Ok(Output { schema, batches })
 }
@@ -188,8 +195,17 @@ fn input_file(index: usize) -> String {
 }
 
 /// Removes what an earlier call left in the step's directory and creates it empty
-/// (MG-REQ-0636.1). It never removes a directory outside `work_dir`.
-fn fresh_dir(files: &dyn FileSystem, work_dir: &Path, step: &Step) -> Result<PathBuf, PolarsError> {
+/// (MG-REQ-0636.1). It never removes a directory outside `work_dir`. When `cancel` is set,
+/// it creates nothing.
+fn fresh_dir(
+    files: &dyn FileSystem,
+    work_dir: &Path,
+    step: &Step,
+    cancel: &CancelToken,
+) -> Result<PathBuf, PolarsError> {
+    if cancel.is_cancelled() {
+        return Err(PolarsError::Cancelled);
+    }
     let dir = step_dir(work_dir, step)?;
     if !dir.starts_with(work_dir) {
         return Err(PolarsError::InvalidName {
@@ -203,14 +219,15 @@ fn fresh_dir(files: &dyn FileSystem, work_dir: &Path, step: &Step) -> Result<Pat
     Ok(dir)
 }
 
-/// Runs the child in `dir` and turns its report into a result.
+/// Runs the child in `dir` with `mode` and its inputs, and turns its report into a result. A
+/// cancelled child leaves nothing: `dir` is deleted.
 fn call(
     python: &dyn Python,
     files: &dyn FileSystem,
     step: &Step,
-    mode: &str,
-    inputs: &[(String, PathBuf)],
+    (mode, inputs): (&str, &[(String, PathBuf)]),
     dir: &Path,
+    cancel: &CancelToken,
 ) -> Result<(), PolarsError> {
     let mut args = vec![
         mode.to_owned(),
@@ -222,7 +239,13 @@ fn call(
         args.push(name.clone());
         args.push(path.display().to_string());
     }
-    let output = python.run(CHILD, &args, dir)?;
+    let output = match python.run_cancellable(CHILD, &args, dir, cancel)? {
+        PythonRun::Exited(output) => output,
+        PythonRun::Cancelled => {
+            files.remove_dir_all(dir)?;
+            return Err(PolarsError::Cancelled);
+        }
+    };
     let status = dir.join(STATUS_FILE);
     let report = if files.exists(&status)? {
         serde_json::from_slice::<Status>(&files.read(&status)?).ok()

@@ -235,7 +235,14 @@ impl Stage<'_> {
             cancel: self.cancel,
             raw_snapshot: snapshot,
         };
-        work.run(&context).map_err(RunError::Step)?;
+        if let Err(failure) = work.run(&context) {
+            // A step stopped by the token, its Polars child killed or its DuckDB segment
+            // stopped between batches, ends the run cancelled (MG-REQ-0708).
+            if self.cancel.is_cancelled() {
+                return Ok(None);
+            }
+            return Err(RunError::Step(failure));
+        }
         self.candidates.start(&step.fingerprint)?;
         let target = self.candidates.result_temporary(&step.fingerprint);
         let failed = |error| RunError::work(self.root, &target, &error);

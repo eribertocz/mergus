@@ -11,7 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::port_error;
-use crate::{PortError, ProcessOutput, Python, PythonTree};
+use crate::{CancelToken, PortError, ProcessOutput, Python, PythonRun, PythonTree};
 
 /// The script that prints the tree of the file read from standard input. It imports only
 /// `ast`, `json` and `sys`.
@@ -135,15 +135,19 @@ impl Python for RealPython {
         PythonTree::from_json(&json)
     }
 
-    fn run(
+    fn run_cancellable(
         &self,
         script: &str,
         args: &[String],
         current_dir: &Path,
-    ) -> Result<ProcessOutput, PortError> {
+        cancel: &CancelToken,
+    ) -> Result<PythonRun, PortError> {
         let shown = self.interpreter.display().to_string();
         if !current_dir.is_dir() {
             return Err(PortError::NotFound(current_dir.display().to_string()));
+        }
+        if cancel.is_cancelled() {
+            return Ok(PythonRun::Cancelled);
         }
         let mut child = Command::new(&self.interpreter)
             .args(OPTIONS)
@@ -161,12 +165,16 @@ impl Python for RealPython {
         // this process reads the other cannot block.
         let stdout = drain(child.stdout.take());
         let stderr = drain(child.stderr.take());
-        let status = child.wait().map_err(|error| port_error(&shown, &error))?;
-        Ok(ProcessOutput {
+        let Some(status) = wait_unless(&mut child, cancel, &shown)? else {
+            // The reading threads are not joined: a grandchild the program started can keep
+            // its pipes open after the kill. They end when the pipes close.
+            return Ok(PythonRun::Cancelled);
+        };
+        Ok(PythonRun::Exited(ProcessOutput {
             code: status.code(),
             stdout: joined(stdout, &shown)?,
             stderr: joined(stderr, &shown)?,
-        })
+        }))
     }
 }
 
@@ -188,6 +196,30 @@ fn wait(child: &mut Child, timeout: Duration, shown: &str) -> Result<ExitStatus,
                 program: shown.to_owned(),
                 after: timeout,
             });
+        }
+        thread::sleep(POLL);
+    }
+}
+
+/// Waits for `child` until it exits, or kills and reaps it once `cancel` is set and returns
+/// `None` (MG-REQ-0708.1).
+fn wait_unless(
+    child: &mut Child,
+    cancel: &CancelToken,
+    shown: &str,
+) -> Result<Option<ExitStatus>, PortError> {
+    loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|error| port_error(shown, &error))?
+        {
+            return Ok(Some(status));
+        }
+        if cancel.is_cancelled() {
+            // Killing a child that has just exited fails harmlessly; `wait` reaps it.
+            let _ignored = child.kill();
+            child.wait().map_err(|error| port_error(shown, &error))?;
+            return Ok(None);
         }
         thread::sleep(POLL);
     }
@@ -282,7 +314,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::RealPython;
-    use crate::{PortError, Python, PythonTree};
+    use crate::{CancelToken, PortError, Python, PythonRun, PythonTree};
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir()
@@ -414,5 +446,61 @@ mod tests {
             .remove("__CF_USER_TEXT_ENCODING");
         assert_eq!(seen[0], serde_json::json!(["-I", "-S", "-c"]));
         assert_eq!(seen[1], serde_json::json!({"MERGUS_GIVEN": "1"}));
+    }
+
+    /// Runs `python` in `dir`, retrying while the program is "Text file busy", as [`parse`]
+    /// does.
+    fn run(python: &RealPython, dir: &Path, cancel: &CancelToken) -> Result<PythonRun, PortError> {
+        for _ in 0..100 {
+            match python.run_cancellable("", &[], dir, cancel) {
+                Err(PortError::Failed(message)) if message.contains("os error 26") => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                result => return result,
+            }
+        }
+        python.run_cancellable("", &[], dir, cancel)
+    }
+
+    #[test]
+    fn mg_req_0708_cancel_kills_and_reaps_the_running_child() {
+        let root = scratch("cancel");
+        let step = root.join("step");
+        std::fs::create_dir_all(&step).unwrap();
+        // A child that writes its process id, then never ends by itself.
+        let hung = root.join("hung-python");
+        program(&hung, "#!/bin/sh\necho $$ > pid\nexec sleep 30\n");
+        let python = RealPython::locate(Some(&hung), &root, Vec::new()).unwrap();
+        let cancel = CancelToken::new();
+        let setter = cancel.clone();
+        let pid_file = step.join("pid");
+        let watcher = std::thread::spawn(move || {
+            while !pid_file.exists() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            setter.cancel();
+        });
+        let started = Instant::now();
+        assert_eq!(run(&python, &step, &cancel), Ok(PythonRun::Cancelled));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        watcher.join().unwrap();
+        // The child was killed and reaped: no process, not even a zombie, has its id.
+        let pid = std::fs::read_to_string(step.join("pid")).unwrap();
+        #[cfg(target_os = "linux")]
+        assert!(!Path::new("/proc").join(pid.trim()).exists());
+        #[cfg(not(target_os = "linux"))]
+        let _ = pid;
+    }
+
+    #[test]
+    fn mg_req_0708_cancelled_run_starts_no_child() {
+        let root = scratch("cancelled");
+        let marker = root.join("marker-python");
+        program(&marker, "#!/bin/sh\ntouch started\n");
+        let python = RealPython::locate(Some(&marker), &root, Vec::new()).unwrap();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        assert_eq!(run(&python, &root, &cancel), Ok(PythonRun::Cancelled));
+        assert!(!root.join("started").exists());
     }
 }

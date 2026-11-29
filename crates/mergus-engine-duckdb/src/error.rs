@@ -129,6 +129,11 @@ pub enum EngineError {
         /// Why the rollback failed.
         rollback: PortError,
     },
+    /// The run's cancel token was set: the segment stopped before its session opened or at
+    /// the next batch it streamed, and left no output file (MG-REQ-0708). The run ends with
+    /// exit code 7.
+    #[error("the segment was cancelled")]
+    Cancelled,
     /// DuckDB or the file system failed.
     #[error(transparent)]
     Port(#[from] PortError),
@@ -137,8 +142,9 @@ pub enum EngineError {
 impl EngineError {
     /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a port failure,
     /// which the caller reports with the code of its port error, for a boundary the run
-    /// itself wrote or read, and for a source read in place that cannot be attached, which
-    /// the caller reports with the code of its extraction.
+    /// itself wrote or read, for a source read in place that cannot be attached, which the
+    /// caller reports with the code of its extraction, and for a cancellation, which is not a
+    /// failure.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
@@ -155,6 +161,7 @@ impl EngineError {
             | Self::Hash { .. }
             | Self::DuckDbFileNotAttached { .. }
             | Self::PostgresNotAttached { .. }
+            | Self::Cancelled
             | Self::Port(_) => None,
         }
     }

@@ -6,7 +6,9 @@
 //! step's SQL with its bound parameters and leaves the rows at its output [`Boundary`] with the
 //! [`Transport`] the plan chose: Arrow IPC in the run's work directory, or Parquet in the work
 //! zone read lazily (MG-REQ-0633). [`table_hash`] hashes a table independently of the order
-//! of its rows (MG-REQ-0638).
+//! of its rows (MG-REQ-0638). A segment checks the run's cancel token before its session
+//! opens and between the batches it streams, and stops with [`EngineError::Cancelled`],
+//! which has no code (MG-REQ-0708.1).
 
 #![forbid(unsafe_code)]
 

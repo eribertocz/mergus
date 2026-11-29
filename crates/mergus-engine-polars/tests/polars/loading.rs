@@ -6,8 +6,8 @@ use std::path::Path;
 use mergus_engine_polars::{
     Frame, Parameter, PolarsError, Step, StepFailure, execute_step, plan_step, step_dir,
 };
-use mergus_ports::FileSystem;
 use mergus_ports::real::{RealFileSystem, RealPython};
+use mergus_ports::{CancelToken, FileSystem};
 
 use super::{batch, column, floats, python, read, scratch, write};
 
@@ -78,10 +78,26 @@ fn mg_req_0617_step_called_once_and_collected_once() {
     let (parameters, inputs) = joined();
     let counted = step_of(&root, "counted", "counted");
     let dir = step_dir(&work, &counted).unwrap();
-    plan_step(&python, &RealFileSystem, &counted, &parameters, &work).unwrap();
+    plan_step(
+        &python,
+        &RealFileSystem,
+        &counted,
+        &parameters,
+        &work,
+        &CancelToken::new(),
+    )
+    .unwrap();
     assert_eq!(read(&dir.join("calls")), "call\n");
     assert!(!RealFileSystem.exists(&dir.join("collects")).unwrap());
-    execute_step(&python, &RealFileSystem, &counted, &inputs, &work).unwrap();
+    execute_step(
+        &python,
+        &RealFileSystem,
+        &counted,
+        &inputs,
+        &work,
+        &CancelToken::new(),
+    )
+    .unwrap();
     assert_eq!(read(&dir.join("calls")), "call\n");
     assert_eq!(read(&dir.join("collects")), "collect\n");
 }
@@ -102,7 +118,15 @@ fn mg_req_0619_model_never_shadows_a_module() {
     let (_, inputs) = joined();
     let run = |python: &RealPython, file: &str| {
         let step = step_of(&root, file, file);
-        execute_step(python, &RealFileSystem, &step, &inputs, &work).unwrap()
+        execute_step(
+            python,
+            &RealFileSystem,
+            &step,
+            &inputs,
+            &work,
+            &CancelToken::new(),
+        )
+        .unwrap()
     };
     assert_eq!(
         column(&run(&python, "datetime").batches, "amount"),
@@ -135,13 +159,29 @@ fn mg_req_0617_exit_and_chdir_keep_the_report() {
     };
     let (parameters, inputs) = joined();
     let exits = step_of(&root, "restless", "exits");
-    let error = plan_step(&python, &RealFileSystem, &exits, &parameters, &work).unwrap_err();
+    let error = plan_step(
+        &python,
+        &RealFileSystem,
+        &exits,
+        &parameters,
+        &work,
+        &CancelToken::new(),
+    )
+    .unwrap_err();
     assert!(
         matches!(&error, PolarsError::StepFailed { failure: StepFailure::Exception { kind, .. }, .. }
             if kind == "SystemExit"),
         "{error:?}"
     );
     let wanders = step_of(&root, "restless", "wanders");
-    let output = execute_step(&python, &RealFileSystem, &wanders, &inputs, &work).unwrap();
+    let output = execute_step(
+        &python,
+        &RealFileSystem,
+        &wanders,
+        &inputs,
+        &work,
+        &CancelToken::new(),
+    )
+    .unwrap();
     assert_eq!(column(&output.batches, "amount"), [10.0, 2.0]);
 }

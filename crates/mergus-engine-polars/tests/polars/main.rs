@@ -15,9 +15,9 @@ use std::sync::Arc;
 use arrow::array::{Array, Float64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
-use mergus_engine_polars::{Step, child_environment};
+use mergus_engine_polars::{Frame, Output, Parameter, PolarsError, Step, child_environment};
 use mergus_ports::real::{RealEnvironment, RealFileSystem, RealPython, RealRandom};
-use mergus_ports::{Environment, FileSystem, Python, Random};
+use mergus_ports::{CancelToken, Environment, FileSystem, Python, Random};
 
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
@@ -136,4 +136,30 @@ fn run_script(python: &RealPython, script: &str, dir: &Path) {
     let mut stderr = std::io::stderr();
     stderr.write_all(&output.stderr).unwrap();
     assert_eq!(output.code, Some(0), "the script failed");
+}
+
+/// Plans `step` with a cancel token that is never set.
+#[cfg(test)]
+fn plan_step(
+    python: &dyn Python,
+    files: &dyn FileSystem,
+    step: &Step,
+    parameters: &[Parameter],
+    work_dir: &Path,
+) -> Result<SchemaRef, PolarsError> {
+    let cancel = CancelToken::new();
+    mergus_engine_polars::plan_step(python, files, step, parameters, work_dir, &cancel)
+}
+
+/// Executes `step` with a cancel token that is never set.
+#[cfg(test)]
+fn execute_step(
+    python: &dyn Python,
+    files: &dyn FileSystem,
+    step: &Step,
+    inputs: &[Frame],
+    work_dir: &Path,
+) -> Result<Output, PolarsError> {
+    let cancel = CancelToken::new();
+    mergus_engine_polars::execute_step(python, files, step, inputs, work_dir, &cancel)
 }

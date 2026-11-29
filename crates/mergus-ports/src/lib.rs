@@ -50,8 +50,36 @@ pub use object_store::ObjectStore;
 pub use process::{Process, ProcessCommand, ProcessOutput};
 pub use python::{
     PYTHON_TREE_VERSION, Python, PythonCall, PythonFunction, PythonImport, PythonParameter,
-    PythonParameterKind, PythonReturn, PythonReturned, PythonSegment, PythonTree,
+    PythonParameterKind, PythonReturn, PythonReturned, PythonRun, PythonSegment, PythonTree,
 };
 pub use random::Random;
 pub use source::{SourceConnector, SourceReader};
 pub use sql_parser::SqlParser;
+
+/// Whether a run is cancelled (MG-REQ-0708.1). Every clone shares one flag: it is set once,
+/// by the CLI on Ctrl-C, and read anywhere, so the run cycle and the engines it calls see the
+/// same token. [`Python::run`] polls it while its child runs.
+#[derive(Clone, Debug, Default)]
+pub struct CancelToken {
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl CancelToken {
+    /// Returns a token that is not cancelled.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Cancels the run. Cancelling twice changes nothing.
+    pub fn cancel(&self) {
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Returns whether the run is cancelled.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}

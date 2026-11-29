@@ -1,10 +1,11 @@
 //! MG-REQ-0611: the simulated `Python` port replays the trees recorded from the real one in
 //! `crates/mergus-ports/tests/fixtures/python/`, and runs nothing.
 //! MG-REQ-0617: it replays the recorded output of each program it is asked to run.
+//! MG-REQ-0708: it replays a run cancelled while its child ran.
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{PortError, ProcessOutput, Python, PythonTree};
+use mergus_ports::{CancelToken, PortError, ProcessOutput, Python, PythonRun, PythonTree};
 use mergus_sim::SimPython;
 
 const MODEL: &str = include_str!("../../mergus-ports/tests/fixtures/python/model.py");
@@ -81,5 +82,28 @@ fn mg_req_0617_sim_replays_recorded_runs() {
             ),
             ("print(1)\n".to_owned(), args, PathBuf::from("/work/other")),
         ]
+    );
+}
+
+#[test]
+fn mg_req_0708_sim_replays_a_cancelled_run() {
+    let python = SimPython::new();
+    let args = vec!["execute".to_owned()];
+    python.record_cancelled_run("print(1)\n", &args, "/work/step");
+    // Ctrl-C arrives while the child runs: the token is set and the run is cancelled.
+    let cancel = CancelToken::new();
+    assert_eq!(
+        python.run_cancellable("print(1)\n", &args, Path::new("/work/step"), &cancel),
+        Ok(PythonRun::Cancelled)
+    );
+    assert!(cancel.is_cancelled());
+    // With the token already set, no child starts, recorded or not.
+    assert_eq!(
+        python.run_cancellable("print(2)\n", &args, Path::new("/work/step"), &cancel),
+        Ok(PythonRun::Cancelled)
+    );
+    assert_eq!(
+        python.runs(),
+        [("print(1)\n".to_owned(), args, PathBuf::from("/work/step"))]
     );
 }

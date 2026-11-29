@@ -34,7 +34,7 @@
 | `plan_project`, `plan_models` | Stages 2 and 3, with the available candidates |
 | `Run`, `Adopted`, `Executed` | One run: scratch, candidates, the adopted plan, stage 5 |
 | `Work`, `ModelWork`, `StepContext`, `Extraction`, `SqlWork`, `SqlInput` | What stage 5 runs beyond the plan |
-| `CancelToken`, `RunError`, `StepFailure` | Cancellation, shared by every clone, and failures with their code |
+| `CancelToken`, `RunError`, `StepFailure` | Cancellation, the `mergus-ports` token shared by every clone and passed down to the engines, and failures with their code |
 | `Limits`, `Limit`, `LimitStop`, `RunReport` | Run limits and their stop; the finalizer's report |
 
 ## Data flow
