@@ -1,20 +1,12 @@
 //! Where each document is stored under the catalog root (MG-REQ-0245.2).
 
+pub use mergus_contracts::generated::mergus_manifest_v1::DocumentId;
+
 use crate::encode::encode;
 use crate::id::ManifestId;
 
 /// The directory of the manifests under the catalog root.
 const MANIFESTS: &str = "manifests";
-
-/// The identifier of a catalog document (MG-REQ-0211): the origin of the catalog and its
-/// snapshot.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DocumentId {
-    /// The origin of the catalog, such as `ducklake:prod`.
-    pub origin: String,
-    /// The snapshot of the catalog.
-    pub snapshot: String,
-}
 
 /// The two kinds of catalog document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

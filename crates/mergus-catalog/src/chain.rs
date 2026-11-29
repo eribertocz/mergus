@@ -2,8 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use mergus_contracts::canonical_json;
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::hash::sha256_hex;
+use mergus_contracts::{canonical_json, validate_manifest};
 use serde_json::{Map, Value};
 
 use crate::error::CatalogError;
@@ -106,25 +107,32 @@ pub fn manifest_hash(manifest: &Value) -> Result<String, ChainError> {
 }
 
 /// Seals `manifest`: sets its `previous_hash` to `previous_hash`, the `hash` of the manifest
-/// named by its `previous_manifest_id`, or null for the first manifest of an environment
-/// (MG-REQ-0250.2), then its `hash`, and returns its file bytes.
+/// named by its `previous_manifest_id`, absent for the first manifest of an environment
+/// (MG-REQ-0250.2, MG-REQ-0253.6), then its `hash`, validates it (MG-REQ-0253) and returns
+/// its file bytes.
 ///
 /// # Errors
 ///
-/// Fails with [`ChainError::Malformed`] when `manifest` is not a JSON object.
-pub fn seal(manifest: Value, previous_hash: Option<&str>) -> Result<Sealed, ChainError> {
-    let mut members = members(&manifest)?.clone();
-    members.remove(HASH);
-    let previous = previous_hash.map_or(Value::Null, |hash| Value::String(hash.to_owned()));
-    members.insert(PREVIOUS_HASH.to_owned(), previous);
-    let mut manifest = Value::Object(members);
-    let hash = manifest_hash(&manifest)?;
-    if let Value::Object(members) = &mut manifest {
-        members.insert(HASH.to_owned(), Value::String(hash.clone()));
-    }
+/// Fails with [`ChainError::Malformed`] when the manifest does not validate against its
+/// schema or its formats (MG-REQ-0253.8).
+pub fn seal(
+    mut manifest: MergusManifest,
+    previous_hash: Option<&str>,
+) -> Result<Sealed, ChainError> {
+    manifest.previous_hash = previous_hash.map(str::to_owned);
+    manifest.hash = String::new();
+    let invalid = |id: &str, reason: String| ChainError::Malformed {
+        manifest_id: id.to_owned(),
+        reason,
+    };
+    let value = serde_json::to_value(&manifest)
+        .map_err(|error| invalid(&manifest.manifest_id, error.to_string()))?;
+    manifest.hash = manifest_hash(&value)?;
+    let valid = validate_manifest(&manifest)
+        .map_err(|error| invalid(&manifest.manifest_id, error.to_string()))?;
     Ok(Sealed {
-        bytes: canonical_json(&manifest),
-        hash,
+        bytes: canonical_json(valid.value()),
+        hash: manifest.hash,
     })
 }
 
@@ -133,7 +141,7 @@ pub fn seal(manifest: Value, previous_hash: Option<&str>) -> Result<Sealed, Chai
 ///
 /// Each manifest must be stored, its file must be its canonical JSON, its `hash` the hash
 /// of its content, and its `previous_hash` the `hash` of the manifest its
-/// `previous_manifest_id` names, or null when that is null.
+/// `previous_manifest_id` names, or absent when that is absent.
 ///
 /// # Errors
 ///
@@ -160,7 +168,7 @@ pub fn verify_chain(store: &CatalogStore<'_>, head: &ManifestId) -> Result<usize
         }
         next = previous_id(&manifest, &id)?;
         expected_hash = match (&next, manifest.get(PREVIOUS_HASH)) {
-            (None, Some(Value::Null)) => None,
+            (None, None) => None,
             (Some(_), Some(Value::String(previous))) => Some(previous.clone()),
             _ => {
                 return Err(ChainError::BrokenLink {
@@ -201,14 +209,14 @@ fn read(store: &CatalogStore<'_>, id: &ManifestId) -> Result<Value, ChainError> 
 /// The manifest named by `previous_manifest_id`, `None` when it is null.
 fn previous_id(manifest: &Value, id: &ManifestId) -> Result<Option<ManifestId>, ChainError> {
     match manifest.get(PREVIOUS_ID) {
-        Some(Value::Null) => Ok(None),
+        None => Ok(None),
         Some(Value::String(text)) => ManifestId::parse(text).map(Some).ok_or_else(|| {
             malformed(
                 id,
                 "its `previous_manifest_id` is not a manifest identifier",
             )
         }),
-        _ => Err(malformed(id, "its `previous_manifest_id` is missing")),
+        Some(_) => Err(malformed(id, "its `previous_manifest_id` is not a string")),
     }
 }
 

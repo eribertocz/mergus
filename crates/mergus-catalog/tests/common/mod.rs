@@ -3,11 +3,15 @@
 #![allow(dead_code, reason = "each test file uses part of the helpers")]
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use mergus_catalog::{DocumentId, ManifestId};
-use mergus_ports::{FileSystem, ObjectStore, PortError};
-use serde_json::{Value, json};
+use mergus_catalog::{CatalogStore, DocumentId, ManifestId, seal};
+use mergus_contracts::generated::mergus_manifest_v1::{
+    Catalog, Freshness, Health, HealthStatus, MergusManifest, Pin, PinKind, Quality, QualityStatus,
+    Table, TableLevel,
+};
+use mergus_ports::{FileSystem, ObjectStore, PortError, Timestamp};
+use mergus_sim::{ClockFaults, ObjectStoreFaults, SimClock, SimObjectStore};
 
 /// A file system that records the name and path of every call, then passes it on.
 pub struct Recording<'a> {
@@ -138,22 +142,98 @@ pub fn manifest_id(digit: char) -> ManifestId {
     ManifestId::parse(&digit.to_string().repeat(32)).unwrap()
 }
 
-/// A manifest body, without `previous_hash` and `hash`, that names its predecessor.
-pub fn manifest(id: &ManifestId, previous: Option<&ManifestId>) -> Value {
-    json!({
-        "contract": "mergus_manifest",
-        "contract_version": 1,
-        "manifest_id": id.as_str(),
-        "environment": "prod",
-        "previous_manifest_id": previous.map(ManifestId::as_str),
-        "schema_document_id": {"origin": "ducklake:prod", "snapshot": "7"},
-        "state_document_id": {"origin": "ducklake:prod", "snapshot": "7"},
-        "published_at": "2026-11-29T12:00:00Z",
-        "readable_until": "2026-12-06T12:00:00Z",
-        "catalogs": [],
-        "tables": [],
-        "model_hash": "sha256:00",
-        "run_id": "0af7651916cd43dd8448eb211c80319c",
-        "mergus_version": "0.5.0"
-    })
+/// A manifest without `previous_hash` and `hash`, that names its predecessor: one DuckLake
+/// table at level A.
+pub fn manifest(id: &ManifestId, previous: Option<&ManifestId>) -> MergusManifest {
+    let document = DocumentId {
+        origin: "ducklake:prod".to_owned(),
+        snapshot: "7".to_owned(),
+    };
+    MergusManifest {
+        contract: "mergus_manifest".to_owned(),
+        contract_version: 1,
+        manifest_id: id.as_str().to_owned(),
+        environment: "prod".to_owned(),
+        previous_manifest_id: previous.map(|id| id.as_str().to_owned()),
+        schema_document_id: document.clone(),
+        state_document_id: document,
+        published_at: "2026-11-29T12:00:00.000Z".to_owned(),
+        readable_until: "2026-12-06T12:00:00.000Z".to_owned(),
+        catalogs: vec![Catalog {
+            engine: "ducklake".to_owned(),
+            location: "s3://lake/gold/".to_owned(),
+            snapshot_id: "7".to_owned(),
+        }],
+        tables: vec![table()],
+        model_hash: "sha256:00".to_owned(),
+        run_id: "0af7651916cd43dd8448eb211c80319c".to_owned(),
+        mergus_version: "0.5.0".to_owned(),
+        previous_hash: None,
+        hash: String::new(),
+    }
+}
+
+/// A DuckLake table at level A, pinned to snapshot 7.
+pub fn table() -> Table {
+    Table {
+        name: "orders".to_owned(),
+        physical: "gold.orders".to_owned(),
+        level: TableLevel::A,
+        engine: "ducklake".to_owned(),
+        location: "s3://lake/gold/".to_owned(),
+        encrypted: false,
+        data_version: Some("7".to_owned()),
+        data_token: Some("7".to_owned()),
+        row_count: Some(10),
+        live: false,
+        freshness: Freshness {
+            data_as_of: Some("2026-11-29T11:00:00.000Z".to_owned()),
+            fresh: Some("1h".to_owned()),
+        },
+        pin: Pin {
+            kind: PinKind::DucklakeSnapshot,
+            snapshot_id: Some("7".to_owned()),
+            version: None,
+            files: None,
+            table: None,
+        },
+        quality: Quality {
+            status: QualityStatus::Passed,
+            passed: 2,
+            warned: 0,
+            failed: 0,
+        },
+        health: Health {
+            status: HealthStatus::Healthy,
+            reason: None,
+        },
+    }
+}
+
+/// An object store without faults.
+pub fn objects() -> SimObjectStore {
+    SimObjectStore::new(
+        1,
+        ObjectStoreFaults::default(),
+        Arc::new(SimClock::new(
+            1,
+            Timestamp::from_unix_nanos(0),
+            ClockFaults::default(),
+        )),
+    )
+}
+
+/// Writes the chain `1 <- 2 <- 3` and returns the path of each manifest file.
+pub fn chain(store: &CatalogStore<'_>) -> Vec<String> {
+    let mut previous: Option<(mergus_catalog::ManifestId, String)> = None;
+    let mut paths = Vec::new();
+    for digit in ['1', '2', '3'] {
+        let id = manifest_id(digit);
+        let body = manifest(&id, previous.as_ref().map(|(id, _)| id));
+        let sealed = seal(body, previous.as_ref().map(|(_, hash)| hash.as_str())).unwrap();
+        store.write_manifest(&id, sealed.bytes()).unwrap();
+        paths.push(format!("/gold/catalog/manifests/{}.json", id.as_str()));
+        previous = Some((id, sealed.hash().to_owned()));
+    }
+    paths
 }

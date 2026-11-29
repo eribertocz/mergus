@@ -153,9 +153,40 @@ fn variants(choices: &Json, pointer: &str) -> Result<Vec<(String, String)>, Stri
     strings(choices)
         .ok_or_else(|| format!("{pointer}: `enum` must list strings"))?
         .into_iter()
-        .map(|value| pascal(&value).map(|variant| (value, variant)))
+        .map(|value| variant(&value).map(|variant| (value, variant)))
         .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| format!("{pointer}: every value of `enum` must be snake_case"))
+        .ok_or_else(|| format!("{pointer}: a value of `enum` has no variant name"))
+        .and_then(|values| {
+            let mut names: Vec<&str> = values.iter().map(|(_, name)| name.as_str()).collect();
+            names.sort_unstable();
+            if names.windows(2).any(|pair| pair[0] == pair[1]) {
+                return Err(format!("{pointer}: two values of `enum` have the same variant name"));
+            }
+            Ok(values)
+        })
+}
+
+/// Returns the variant name of a value of `enum`: its PascalCase name when it is snake_case,
+/// such as `run_started` or `RunStarted`. Otherwise its words of ASCII letters and digits,
+/// each starting in upper case, `+` reading as the word `plus`: `A-ext` is `AExt` and `C+`
+/// is `CPlus`. Returns `None` when the name would not start with a letter.
+pub(crate) fn variant(value: &str) -> Option<String> {
+    if let Some(name) = pascal(value) {
+        return Some(name);
+    }
+    let spelled = value.replace('+', "_plus_");
+    let mut out = String::new();
+    for word in spelled
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+    {
+        let mut chars = word.chars();
+        if let Some(first) = chars.next() {
+            out.push(first.to_ascii_uppercase());
+            out.extend(chars);
+        }
+    }
+    out.starts_with(|c: char| c.is_ascii_alphabetic()).then_some(out)
 }
 
 /// Returns the type of a node that is neither an object, an enum nor a reference: from its

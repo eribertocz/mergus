@@ -10,6 +10,9 @@
 //! [`validate_event`] also checks the fields each type of `mergus_events` requires
 //! (MG-REQ-0295).
 //!
+//! [`validate_manifest`] also checks the formats of `mergus_manifest` and the members of each
+//! `pin` (MG-REQ-0253.8).
+//!
 //! [`read`] reads a document of any minor version of a known major version (MG-REQ-0206).
 //! A document is hashed or signed only as its canonical JSON (RFC 8785):
 //! [`ValidDocument::hash_input`] and [`canonical_json`] give it (MG-REQ-0208).
@@ -35,4 +38,4 @@ pub use emit::{Contract, ContractSchema, EmitError, ValidDocument, validate};
 pub use events::{required_fields, validate_event};
 pub use read::{ReadError, read};
 pub use schema::{KEYWORDS, Schema, SchemaError};
-pub use validate::Violation;
+pub use validate::{Violation, validate_manifest};

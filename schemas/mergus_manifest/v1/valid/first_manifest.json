@@ -1,0 +1,58 @@
+{
+  "contract": "mergus_manifest",
+  "contract_version": 1,
+  "manifest_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "environment": "prod",
+  "schema_document_id": {
+    "origin": "ducklake:prod",
+    "snapshot": "42"
+  },
+  "state_document_id": {
+    "origin": "ducklake:prod",
+    "snapshot": "42"
+  },
+  "published_at": "2026-11-29T12:00:00.000Z",
+  "readable_until": "2026-12-06T12:00:00.000Z",
+  "catalogs": [
+    {
+      "engine": "ducklake",
+      "location": "s3://lake/gold/",
+      "snapshot_id": "42"
+    }
+  ],
+  "tables": [
+    {
+      "name": "orders",
+      "physical": "gold.orders",
+      "level": "A",
+      "engine": "ducklake",
+      "location": "s3://lake/gold/",
+      "encrypted": false,
+      "data_version": "42",
+      "data_token": "42",
+      "row_count": 1200,
+      "live": false,
+      "freshness": {
+        "data_as_of": "2026-11-29T11:58:00.000Z",
+        "fresh": "1h"
+      },
+      "pin": {
+        "kind": "ducklake_snapshot",
+        "snapshot_id": "42"
+      },
+      "quality": {
+        "status": "passed",
+        "passed": 3,
+        "warned": 0,
+        "failed": 0
+      },
+      "health": {
+        "status": "healthy"
+      }
+    }
+  ],
+  "model_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "run_id": "0af7651916cd43dd8448eb211c80319c",
+  "mergus_version": "0.5.0",
+  "hash": "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+}

@@ -1,30 +1,16 @@
 //! The hash chain of the manifests of an environment (MG-REQ-0250).
 
+#[cfg(test)]
 mod common;
 
 use std::path::Path;
 
-use common::{manifest, manifest_id};
-use mergus_catalog::{CatalogStore, ChainError, manifest_hash, seal, verify_chain};
+use common::{chain, manifest_id};
+use mergus_catalog::{CatalogStore, ChainError, manifest_hash, verify_chain};
 use mergus_contracts::{canonical_json, hash::sha256_hex};
 use mergus_ports::FileSystem;
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
-
-/// Writes the chain `1 <- 2 <- 3` and returns the path of each manifest file.
-fn chain(store: &CatalogStore<'_>) -> Vec<String> {
-    let mut previous: Option<(mergus_catalog::ManifestId, String)> = None;
-    let mut paths = Vec::new();
-    for digit in ['1', '2', '3'] {
-        let id = manifest_id(digit);
-        let body = manifest(&id, previous.as_ref().map(|(id, _)| id));
-        let sealed = seal(body, previous.as_ref().map(|(_, hash)| hash.as_str())).unwrap();
-        store.write_manifest(&id, sealed.bytes()).unwrap();
-        paths.push(format!("/gold/catalog/manifests/{}.json", id.as_str()));
-        previous = Some((id, sealed.hash().to_owned()));
-    }
-    paths
-}
 
 #[test]
 fn mg_req_0250_manifest_chain_verifies() {

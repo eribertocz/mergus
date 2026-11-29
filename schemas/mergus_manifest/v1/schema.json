@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_manifest/v1/schema.json",
+  "title": "mergus_manifest",
+  "description": "The publication manifest of an environment: the catalog documents it publishes, the tables a reader may read and the recipe that pins each one, chained to its predecessor by hash (`contracts/manifest.md`). A member that a rule calls null is absent (MG-REQ-0253.6).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "manifest_id",
+    "environment",
+    "schema_document_id",
+    "state_document_id",
+    "published_at",
+    "readable_until",
+    "catalogs",
+    "tables",
+    "model_hash",
+    "run_id",
+    "mergus_version",
+    "hash"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_manifest"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "manifest_id": {
+      "description": "The identifier of the manifest, drawn from the `Random` port when it is built: 32 lowercase hexadecimal characters, not all zero (MG-REQ-0296.1).",
+      "type": "string"
+    },
+    "environment": {
+      "description": "The name of the environment.",
+      "type": "string"
+    },
+    "previous_manifest_id": {
+      "description": "The manifest this one replaces; absent for the first manifest of the environment. 32 lowercase hexadecimal characters, not all zero (MG-REQ-0296.1).",
+      "type": "string"
+    },
+    "schema_document_id": {
+      "$ref": "#/$defs/document_id",
+      "description": "The `catalog_schema` document it publishes (MG-REQ-0245.4)."
+    },
+    "state_document_id": {
+      "$ref": "#/$defs/document_id",
+      "description": "The `catalog_state` document it publishes (MG-REQ-0245.4)."
+    },
+    "published_at": {
+      "description": "When it was published: RFC 3339 in UTC with milliseconds and `Z`, such as `2026-11-29T12:00:00.000Z` (MG-REQ-0296.3).",
+      "type": "string"
+    },
+    "readable_until": {
+      "description": "The end of its rollback window (MG-REQ-0255): RFC 3339 in UTC with milliseconds and `Z`, such as `2026-11-29T12:00:00.000Z` (MG-REQ-0296.3).",
+      "type": "string"
+    },
+    "catalogs": {
+      "description": "One entry per DuckLake catalog the tables are read from; empty when no table is in a DuckLake catalog (MG-REQ-0258).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/catalog",
+        "description": "One catalog."
+      }
+    },
+    "tables": {
+      "description": "One entry per gold, `connect` and `live` table (MG-REQ-0253).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/table",
+        "description": "One table."
+      }
+    },
+    "model_hash": {
+      "description": "The Ossie model hash the catalog was validated against: the `model_hash` of `integrity_checks`, copied verbatim (MG-REQ-0214).",
+      "type": "string"
+    },
+    "run_id": {
+      "description": "The run that produced it: 32 lowercase hexadecimal characters, not all zero (MG-REQ-0296.1).",
+      "type": "string"
+    },
+    "mergus_version": {
+      "description": "The Mergus version that produced it, as in the plan.",
+      "type": "string"
+    },
+    "previous_hash": {
+      "description": "The `hash` of the manifest named by `previous_manifest_id`; absent for the first manifest of the environment (MG-REQ-0250.2). `sha256:` and 64 lowercase hexadecimal digits (MG-REQ-0250.1).",
+      "type": "string"
+    },
+    "hash": {
+      "description": "The SHA-256 of the canonical JSON of the manifest without `hash`: `sha256:` and 64 lowercase hexadecimal digits (MG-REQ-0250.1).",
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "document_id": {
+      "description": "The identifier of a catalog document (MG-REQ-0211).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "snapshot"
+      ],
+      "properties": {
+        "origin": {
+          "description": "The origin of the catalog, such as `ducklake:prod`: a non-empty string (MG-REQ-0211.1).",
+          "type": "string"
+        },
+        "snapshot": {
+          "description": "The snapshot of the catalog. A string of the decimal digits of the storage's integer version, never a JSON number (MG-REQ-0253.7).",
+          "type": "string"
+        }
+      }
+    },
+    "catalog": {
+      "description": "A DuckLake catalog the tables are read from (MG-REQ-0258).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine",
+        "location",
+        "snapshot_id"
+      ],
+      "properties": {
+        "engine": {
+          "description": "The engine of the catalog.",
+          "const": "ducklake"
+        },
+        "location": {
+          "description": "The logical location of the catalog, with no credential (MG-REQ-0254).",
+          "type": "string"
+        },
+        "snapshot_id": {
+          "description": "The snapshot of the catalog. A string of the decimal digits of the storage's integer version, never a JSON number (MG-REQ-0253.7).",
+          "type": "string"
+        }
+      }
+    },
+    "table": {
+      "description": "One table a reader may read (MG-REQ-0253.1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "physical",
+        "level",
+        "engine",
+        "location",
+        "encrypted",
+        "live",
+        "freshness",
+        "pin",
+        "quality",
+        "health"
+      ],
+      "properties": {
+        "name": {
+          "description": "The logical name of the table.",
+          "type": "string"
+        },
+        "physical": {
+          "description": "The physical name of the table.",
+          "type": "string"
+        },
+        "level": {
+          "description": "The publication level of the table.",
+          "type": "string",
+          "enum": [
+            "A",
+            "A-ext",
+            "B",
+            "C",
+            "C+",
+            "F"
+          ]
+        },
+        "engine": {
+          "description": "The engine the table is read with: `ducklake`, `iceberg`, `delta`, `parquet`, or for a `connect` or `live` table the source's engine, such as `postgres` (MG-REQ-0254).",
+          "type": "string"
+        },
+        "location": {
+          "description": "The catalog URL, path or object-store prefix the table is read from, with no credential (MG-REQ-0254).",
+          "type": "string"
+        },
+        "encrypted": {
+          "description": "Whether the table is encrypted.",
+          "type": "boolean"
+        },
+        "data_version": {
+          "description": "The native version that `pin` reads; absent at levels C, C+ and F (MG-REQ-0253.7). A string of the decimal digits of the storage's integer version, never a JSON number (MG-REQ-0253.7).",
+          "type": "string"
+        },
+        "data_token": {
+          "description": "The data token of the table (MG-REQ-0251); a version for levels A, A-ext and B; absent at level F.",
+          "type": "string"
+        },
+        "row_count": {
+          "description": "The number of rows of the table; absent at level F. An integer from 0.",
+          "type": "integer"
+        },
+        "live": {
+          "description": "Whether the table is read live from its source.",
+          "type": "boolean"
+        },
+        "freshness": {
+          "$ref": "#/$defs/freshness",
+          "description": "How fresh the data of the table is (MG-REQ-0259)."
+        },
+        "pin": {
+          "$ref": "#/$defs/pin",
+          "description": "The recipe that reads the published version of the table (MG-REQ-0253.2)."
+        },
+        "quality": {
+          "$ref": "#/$defs/quality",
+          "description": "The quality tests of the table (MG-REQ-0253.3)."
+        },
+        "health": {
+          "$ref": "#/$defs/health",
+          "description": "The health of the table (MG-REQ-0253.3)."
+        }
+      }
+    },
+    "freshness": {
+      "description": "How fresh the data of a table is (MG-REQ-0259).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "data_as_of": {
+          "description": "When its data was extracted: `_extracted_at` truncated to milliseconds, RFC 3339 in UTC with milliseconds and `Z`, such as `2026-11-29T12:00:00.000Z` (MG-REQ-0296.3). Absent for `connect` and `live` tables, and without a raw load (MG-REQ-0259.1).",
+          "type": "string"
+        },
+        "fresh": {
+          "description": "The freshness the model declares: a positive integer followed by `m`, `h` or `d` (MG-REQ-0366.5). Absent when the model declares none (MG-REQ-0259.2).",
+          "type": "string"
+        }
+      }
+    },
+    "pin": {
+      "description": "The recipe of a table (MG-REQ-0249): `kind` and exactly the members of its kind (MG-REQ-0253.2).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "description": "The kind of the recipe.",
+          "type": "string",
+          "enum": [
+            "ducklake_snapshot",
+            "iceberg_snapshot",
+            "delta_version",
+            "parquet_files",
+            "connect",
+            "clickhouse_table",
+            "live"
+          ]
+        },
+        "snapshot_id": {
+          "description": "The snapshot read, for `ducklake_snapshot` and `iceberg_snapshot` only. A string of the decimal digits of the storage's integer version, never a JSON number (MG-REQ-0253.7).",
+          "type": "string"
+        },
+        "version": {
+          "description": "The version read, for `delta_version`, and for `connect` when the source has one. A string of the decimal digits of the storage's integer version, never a JSON number (MG-REQ-0253.7).",
+          "type": "string"
+        },
+        "files": {
+          "description": "The files read, for `parquet_files` only.",
+          "type": "array",
+          "items": {
+            "description": "A path relative to `location`, with `/` between its parts.",
+            "type": "string"
+          }
+        },
+        "table": {
+          "description": "The table read, for `clickhouse_table` only (MG-REQ-0244).",
+          "type": "string"
+        }
+      }
+    },
+    "quality": {
+      "description": "The quality tests of a table (MG-REQ-0253.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "passed",
+        "warned",
+        "failed"
+      ],
+      "properties": {
+        "status": {
+          "description": "The outcome of its tests.",
+          "type": "string",
+          "enum": [
+            "passed",
+            "warned",
+            "failed"
+          ]
+        },
+        "passed": {
+          "description": "The number of tests that passed. An integer from 0.",
+          "type": "integer"
+        },
+        "warned": {
+          "description": "The number of tests that warned. An integer from 0.",
+          "type": "integer"
+        },
+        "failed": {
+          "description": "The number of tests that failed. An integer from 0.",
+          "type": "integer"
+        }
+      }
+    },
+    "health": {
+      "description": "The health of a table (MG-REQ-0253.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "description": "The health status.",
+          "type": "string",
+          "enum": [
+            "healthy",
+            "stale",
+            "degraded"
+          ]
+        },
+        "reason": {
+          "description": "Why the table has this status; absent when the status has no reason.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

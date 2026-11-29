@@ -17,9 +17,10 @@ Catalog documents, manifests, pointer compare-and-swap.
 - Never overwrites a stored identifier: a second write fails with
   `CatalogError::AlreadyExists` and leaves the first as it is (MG-REQ-0245).
 - Never deletes a document: the store has no delete operation (MG-REQ-0257).
-- Seals a manifest with `seal`: sets `previous_hash` (null for the first manifest), then
-  `hash`, `sha256:` and the SHA-256 of its canonical JSON without `hash`, and gives its file
-  bytes, the canonical JSON of the whole manifest (MG-REQ-0250).
+- Seals a `mergus_manifest` document with `seal`: sets `previous_hash` (absent for the first
+  manifest, MG-REQ-0253.6), then `hash`, `sha256:` and the SHA-256 of its canonical JSON
+  without `hash`, validates it with `validate_manifest` of `mergus-contracts` (MG-REQ-0253),
+  and gives its file bytes, the canonical JSON of the whole manifest (MG-REQ-0250).
 - Verifies the chain that ends at a manifest with `verify_chain`: it detects a changed, a
   missing, a non-canonical or a wrongly linked manifest.
 - Draws a `ManifestId` from the `Random` port: 32 lowercase hexadecimal characters, never
@@ -29,7 +30,7 @@ Catalog documents, manifests, pointer compare-and-swap.
 
 ## What it does not
 
-- It does not build the manifest or the catalog documents, nor build a `document_id`.
+- It does not fill the manifest or the catalog documents, nor build a `document_id`.
 - It does not move the environment pointer nor order a publication; later 0.5 issues do.
 - It does not compute pins or data tokens.
 - It does not resolve the gold location from `project.toml`; the caller gives it.

@@ -1,27 +1,15 @@
 //! The catalog store: where documents go, and how they are written (MG-REQ-0245,
 //! MG-REQ-0246, MG-REQ-0257).
 
+#[cfg(test)]
 mod common;
 
 use std::path::Path;
-use std::sync::Arc;
 
-use common::{Recording, RecordingObjects, document_id, manifest_id};
+use common::{Recording, RecordingObjects, document_id, manifest_id, objects};
 use mergus_catalog::{CatalogError, CatalogStore, DocumentKind, encode};
-use mergus_ports::{FileSystem, ObjectStore, Timestamp};
-use mergus_sim::{ClockFaults, ObjectStoreFaults, SimClock, SimFileSystem, SimObjectStore};
-
-fn objects() -> SimObjectStore {
-    SimObjectStore::new(
-        1,
-        ObjectStoreFaults::default(),
-        Arc::new(SimClock::new(
-            1,
-            Timestamp::from_unix_nanos(0),
-            ClockFaults::default(),
-        )),
-    )
-}
+use mergus_ports::{FileSystem, ObjectStore};
+use mergus_sim::SimFileSystem;
 
 #[test]
 fn mg_req_0245_documents_never_overwritten() {
