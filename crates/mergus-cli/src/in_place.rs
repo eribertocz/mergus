@@ -76,18 +76,7 @@ pub(crate) fn in_place(
     if off.is_empty() {
         return Ok(Ok((attached, catalogs)));
     }
-    let read: BTreeSet<&str> = off.iter().map(|table| table.table.as_str()).collect();
-    for input in &model.inputs {
-        let lower = input.to_lowercase();
-        if crate::work::is_raw(input) && !read.contains(lower.as_str()) {
-            let name = unqualified(&lower);
-            attached.tables.push(InPlaceTable {
-                table: name.clone(),
-                name,
-                alias: RAW_IN_PLACE.to_owned(),
-            });
-        }
-    }
+    attached.tables.extend(raw_views(model, off));
     let catalogs = catalogs
         .into_iter()
         .map(|mut catalog| {
@@ -96,6 +85,26 @@ pub(crate) fn in_place(
         })
         .collect();
     Ok(Ok((attached, catalogs)))
+}
+
+/// A view of each table of the raw catalog `model` reads, other than the tables `off` it
+/// reads in place.
+fn raw_views(model: &ReadModel, off: &[&RawOffTable]) -> Vec<InPlaceTable> {
+    let read: BTreeSet<&str> = off.iter().map(|table| table.table.as_str()).collect();
+    model
+        .inputs
+        .iter()
+        .map(|input| input.to_lowercase())
+        .filter(|input| crate::work::is_raw(input) && !read.contains(input.as_str()))
+        .map(|input| {
+            let name = unqualified(&input);
+            InPlaceTable {
+                table: name.clone(),
+                name,
+                alias: RAW_IN_PLACE.to_owned(),
+            }
+        })
+        .collect()
 }
 
 /// `raw.<name>` without `raw.`.

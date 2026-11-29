@@ -2,7 +2,7 @@
 //! same run (MG-REQ-0517).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema};
@@ -11,7 +11,8 @@ use mergus_ports::real::{RealFileSystem, RealRandom};
 use mergus_ports::{Database, DatabaseLocation, FileSystem, Random};
 use mergus_project::Source;
 use mergus_runtime::{
-    CancelToken, Executed, InPlace, InPlaceTable, LOADS, ModelWork, Run, SqlWork, Work, table_loads,
+    CancelToken, Executed, InPlace, InPlaceTable, LOADS, ModelWork, Run, RunInputs, SqlWork,
+    StepFailure, Work, table_loads,
 };
 use mergus_source::{SourceCare, attach_duckdb_file};
 
@@ -59,17 +60,41 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
     let plan = world::plan(&project, run.available());
     let adopted = run.adopt(&plan).unwrap();
     let mut attach = |source: &Source, _care: &SourceCare| {
-        attach_duckdb_file(&world.database, &source.name, &path).map_err(|error| {
-            mergus_runtime::StepFailure {
-                name: source.name.clone(),
-                code: error.code(),
-                message: error.to_string(),
-            }
+        attach_duckdb_file(&world.database, &source.name, &path).map_err(|error| StepFailure {
+            name: source.name.clone(),
+            code: error.code(),
+            message: error.to_string(),
         })
     };
     let inputs = world.inputs_with(&project, &plan, &mut attach);
+    columns_and_tables(&inputs);
 
-    // The model reads the source under the name of its raw table, with its columns only.
+    // The segment attaches the source read-only and reads it in place.
+    let source_table = inputs.raw_off()[0].source_table.clone();
+    let mut models: BTreeMap<String, Box<dyn ModelWork + '_>> = BTreeMap::new();
+    models.insert(
+        "sales".to_owned(),
+        Box::new(read_in_place(&world, &path, source_table)),
+    );
+    let mut work = Work {
+        extractions: inputs.extractions(),
+        raw_snapshot: None,
+        models,
+        bytes_scanned: 0,
+    };
+    let executed = run.execute(&adopted, &world::cleared(), &mut work).unwrap();
+    drop(work);
+    world::end(run);
+    let Executed::Finished { rows } = executed else {
+        panic!("not finished: {executed:?}");
+    };
+    assert_eq!(rows["sales"], 2);
+    recorded_raw_off(&world);
+}
+
+/// The model reads the source under the name of its raw table, with its columns only.
+#[cfg(test)]
+fn columns_and_tables(inputs: &RunInputs<'_>) {
     assert_eq!(
         column_names(&inputs.columns()["raw.erp__sales"]),
         [
@@ -85,18 +110,21 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
         (read[0].table.as_str(), read[0].source.as_str()),
         ("raw.erp__sales", "erp")
     );
+}
 
-    // The segment attaches the source read-only and reads it in place.
+/// The work of `sales`, which reads `source_table` of the DuckDB file at `path` in place.
+#[cfg(test)]
+fn read_in_place<'a>(world: &'a World, path: &Path, source_table: String) -> SqlWork<'a> {
     let in_place = InPlace {
-        duckdb_files: vec![("erp".to_owned(), path.clone())],
+        duckdb_files: vec![("erp".to_owned(), path.to_path_buf())],
         postgres: Vec::new(),
         tables: vec![InPlaceTable {
             name: "erp__sales".to_owned(),
             alias: "erp".to_owned(),
-            table: read[0].source_table.clone(),
+            table: source_table,
         }],
     };
-    let work = SqlWork {
+    SqlWork {
         database: &world.database,
         files: &world.files,
         sql: "SELECT sale_id FROM raw.erp__sales WHERE NOT removed".to_owned(),
@@ -110,24 +138,12 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
             DataType::Int64,
             true,
         )])),
-    };
-    let mut models: BTreeMap<String, Box<dyn ModelWork + '_>> = BTreeMap::new();
-    models.insert("sales".to_owned(), Box::new(work));
-    let mut work = Work {
-        extractions: inputs.extractions(),
-        raw_snapshot: None,
-        models,
-        bytes_scanned: 0,
-    };
-    let executed = run.execute(&adopted, &world::cleared(), &mut work).unwrap();
-    drop(work);
-    world::end(run);
-    let Executed::Finished { rows } = executed else {
-        panic!("not finished: {executed:?}");
-    };
-    assert_eq!(rows["sales"], 2);
+    }
+}
 
-    // MG-REQ-0517.1: the extraction recorded a `raw_off` row and wrote nothing to raw.
+/// MG-REQ-0517.1: the extraction recorded a `raw_off` row and wrote nothing to raw.
+#[cfg(test)]
+fn recorded_raw_off(world: &World) {
     assert_eq!(world.raw.version(), None);
     let ops = world.ops.version().unwrap();
     let loads = world.ops.0.lock().unwrap().read_at(LOADS, &ops).unwrap();

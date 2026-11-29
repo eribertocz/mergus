@@ -64,11 +64,8 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
     let names: ArrayRef = Arc::new(StringArray::from(vec!["at"]));
     let types: ArrayRef = Arc::new(StringArray::from(vec!["TIMESTAMP WITH TIME ZONE"]));
     let description = RecordBatch::try_from_iter([("column_name", names), ("column_type", types)]);
-    database.record_query(
-        format!("DESCRIBE {SQL}"),
-        vec![],
-        vec![description.unwrap()],
-    );
+    let describe = format!("DESCRIBE {SQL}");
+    database.record_query(describe, vec![], vec![description.unwrap()]);
     write_ipc(&files, "/work/events.arrow", &instants(MADRID));
     let zoned = DataType::Timestamp(TimeUnit::Microsecond, Some(MADRID.into()));
     let naive = DataType::Timestamp(TimeUnit::Microsecond, None);

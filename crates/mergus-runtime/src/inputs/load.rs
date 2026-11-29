@@ -166,15 +166,19 @@ impl<'a> Loader<'a> {
         };
         load.schema = rows.schema();
         load.rows = vec![rows];
+        self.write_seed(&load, &watermarks).map_err(raw)
+    }
+
+    /// Writes the seed load `load` into raw and records it, chaining both versions.
+    fn write_seed(&mut self, load: &RawLoad, watermarks: &Watermarks) -> Result<(), RawError> {
         let (written, recorded) = load_raw_recorded(
             self.stores.raw.as_mut(),
             self.stores.ops.as_mut(),
             self.ports.clock,
-            &load,
+            load,
             self.stores.raw_version.as_ref(),
-            &watermarks,
-        )
-        .map_err(raw)?;
+            watermarks,
+        )?;
         self.stores.raw_version = Some(written);
         self.stores.ops_version = Some(recorded);
         Ok(())

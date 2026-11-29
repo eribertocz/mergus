@@ -20,74 +20,98 @@ pub(crate) struct Record {
 ///
 /// Fails with the line a quoted value starts on, and the reason, when it is never closed.
 pub(crate) fn records(text: &str, delimiter: char) -> Result<Vec<Record>, (usize, String)> {
-    let mut records = Vec::new();
-    let mut values = Vec::new();
-    let mut field = String::new();
-    let (mut quoted, mut in_quotes, mut started) = (false, false, false);
-    let (mut line, mut start, mut opened) = (1, 1, 1);
+    let mut read = Reader::default();
+    let (mut line, mut in_quotes, mut opened) = (1, false, 1);
     let mut chars = text.chars().peekable();
     while let Some(next) = chars.next() {
         if next == '\n' {
             line += 1;
         }
         if in_quotes {
-            match next {
-                '"' if chars.peek() == Some(&'"') => {
-                    chars.next();
-                    field.push('"');
-                }
-                '"' => in_quotes = false,
-                other => field.push(other),
-            }
+            in_quotes = quoted_char(next, &mut chars, &mut read.field);
             continue;
         }
-        if !started {
-            start = line;
+        if !read.started {
+            read.start = line;
         }
         match next {
-            '"' if field.is_empty() && !quoted => {
-                (in_quotes, quoted, started, opened) = (true, true, true, line);
+            '"' if read.field.is_empty() && !read.quoted => {
+                (in_quotes, read.quoted, read.started, opened) = (true, true, true, line);
             }
             '\r' if chars.peek() == Some(&'\n') => {}
-            '\n' => {
-                if started {
-                    values.push(value(&mut field, &mut quoted));
-                    let values = std::mem::take(&mut values);
-                    records.push(Record {
-                        line: start,
-                        values,
-                    });
-                }
-                started = false;
+            '\n' => read.end_record(),
+            other if other == delimiter => {
+                read.end_value();
+                read.started = true;
             }
             other => {
-                if other == delimiter {
-                    values.push(value(&mut field, &mut quoted));
-                } else {
-                    field.push(other);
-                }
-                started = true;
+                read.field.push(other);
+                read.started = true;
             }
         }
     }
     if in_quotes {
         return Err((opened, "a quoted value is never closed".to_owned()));
     }
-    if started {
-        values.push(value(&mut field, &mut quoted));
-        records.push(Record {
-            line: start,
-            values,
-        });
-    }
-    Ok(records)
+    read.end_record();
+    Ok(read.records)
 }
 
-/// The value read into `field`, which is then empty again.
-fn value(field: &mut String, quoted: &mut bool) -> Value {
-    let text = std::mem::take(field);
-    let was_quoted = std::mem::take(quoted);
-    (was_quoted || !text.is_empty()).then_some(text)
+/// The state of [`records`] between two characters outside quotes.
+#[derive(Default)]
+struct Reader {
+    records: Vec<Record>,
+    values: Vec<Value>,
+    field: String,
+    /// Whether the value being read was quoted.
+    quoted: bool,
+    /// Whether the record being read has a character.
+    started: bool,
+    /// The line the record being read starts on.
+    start: usize,
+}
+
+impl Reader {
+    /// Ends the value being read.
+    fn end_value(&mut self) {
+        let text = std::mem::take(&mut self.field);
+        let quoted = std::mem::take(&mut self.quoted);
+        self.values
+            .push((quoted || !text.is_empty()).then_some(text));
+    }
+
+    /// Ends the record being read, unless the line is empty.
+    fn end_record(&mut self) {
+        if std::mem::take(&mut self.started) {
+            self.end_value();
+            let values = std::mem::take(&mut self.values);
+            self.records.push(Record {
+                line: self.start,
+                values,
+            });
+        }
+    }
+}
+
+/// Reads `next`, a character inside a quoted value, into `field`; `""` is one quote. Returns
+/// whether the value is still open.
+fn quoted_char(
+    next: char,
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    field: &mut String,
+) -> bool {
+    match next {
+        '"' if chars.peek() == Some(&'"') => {
+            chars.next();
+            field.push('"');
+            true
+        }
+        '"' => false,
+        other => {
+            field.push(other);
+            true
+        }
+    }
 }
 
 #[cfg(test)]

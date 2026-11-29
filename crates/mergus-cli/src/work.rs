@@ -82,23 +82,10 @@ pub(crate) fn work<'w, 'a: 'w>(
             Err(diagnostics) => return Ok(Err(diagnostics)),
         };
         if step.action == StepAction::Compute {
-            let off = read_in_place(model, inputs.raw_off());
-            let catalogs = match raw_catalogs(context, project, model, &off, &mut raw)? {
-                Ok(catalogs) => catalogs,
+            let found = (&sql, &columns, macros.clone());
+            let work = match computed(context, project, model, inputs, found, &mut raw)? {
+                Ok(work) => work,
                 Err(diagnostic) => return Ok(Err(vec![diagnostic])),
-            };
-            let (in_place, catalogs) =
-                match in_place(context.ports, project, model, &off, catalogs)? {
-                    Ok(attached) => attached,
-                    Err(diagnostic) => return Ok(Err(vec![diagnostic])),
-                };
-            let work = match sql_work(context, model, &sql, &columns, macros.clone()) {
-                Ok(work) => SqlWork {
-                    catalogs,
-                    in_place,
-                    ..work
-                },
-                Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
             };
             models.insert(step.model.clone(), Box::new(work));
         }
@@ -111,6 +98,39 @@ pub(crate) fn work<'w, 'a: 'w>(
         // #307 measures the DuckLake files the plan reads; until then nothing is counted.
         bytes_scanned: 0,
     }))
+}
+
+/// The DuckDB work of the computed `.sql` model `model`, described as `sql` against
+/// `columns`, with `macros`: the raw catalog it reads, resolved once into `raw`, and the
+/// sources it reads in place.
+fn computed<'a>(
+    context: &Context<'a>,
+    project: &ReadProject,
+    model: &ReadModel,
+    inputs: &RunInputs<'_>,
+    (sql, columns, macros): (
+        &Described,
+        &BTreeMap<String, Vec<ResultColumn>>,
+        Vec<String>,
+    ),
+    raw: &mut Option<SqlCatalog>,
+) -> Result<Result<SqlWork<'a>, Diagnostic>, CliError> {
+    let off = read_in_place(model, inputs.raw_off());
+    let catalogs = match raw_catalogs(context, project, model, &off, raw)? {
+        Ok(catalogs) => catalogs,
+        Err(diagnostic) => return Ok(Err(diagnostic)),
+    };
+    let (in_place, catalogs) = match in_place(context.ports, project, model, &off, catalogs)? {
+        Ok(attached) => attached,
+        Err(diagnostic) => return Ok(Err(diagnostic)),
+    };
+    Ok(sql_work(context, model, sql, columns, macros)
+        .map(|work| SqlWork {
+            catalogs,
+            in_place,
+            ..work
+        })
+        .map_err(|diagnostic| *diagnostic))
 }
 
 /// The model of `step`.

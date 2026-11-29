@@ -96,22 +96,7 @@ fn cast(
         line: None,
         reason: error.to_string(),
     };
-    let as_text: Vec<ResultColumn> = columns
-        .iter()
-        .map(|column| ResultColumn {
-            name: column.name.clone(),
-            data_type: "VARCHAR".to_owned(),
-        })
-        .collect();
-    let mut session = database
-        .connect(&DatabaseLocation::InMemory)
-        .map_err(failed)?;
-    session
-        .create_empty_table(None, TEXT, &as_text)
-        .map_err(failed)?;
-    session
-        .create_empty_table(None, TYPED, columns)
-        .map_err(failed)?;
+    let mut session = session(database, columns).map_err(failed)?;
     // Without records, one row of NULLs gives DuckDB a batch, and so the Arrow types of the
     // columns; it is dropped below.
     let placeholder = [Record {
@@ -144,6 +129,25 @@ fn cast(
     } else {
         rows
     })
+}
+
+/// A new in-memory session of `database` with the text table and the typed table of
+/// `columns`.
+fn session(
+    database: &dyn Database,
+    columns: &[ResultColumn],
+) -> Result<Box<dyn DatabaseConnection>, PortError> {
+    let as_text: Vec<ResultColumn> = columns
+        .iter()
+        .map(|column| ResultColumn {
+            name: column.name.clone(),
+            data_type: "VARCHAR".to_owned(),
+        })
+        .collect();
+    let mut session = database.connect(&DatabaseLocation::InMemory)?;
+    session.create_empty_table(None, TEXT, &as_text)?;
+    session.create_empty_table(None, TYPED, columns)?;
+    Ok(session)
 }
 
 /// Appends `records` as text, then casts them into the typed table.

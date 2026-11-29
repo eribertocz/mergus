@@ -107,26 +107,9 @@ impl ModelWork for SqlWork<'_> {
             code,
             message,
         };
-        let mut inputs = Vec::with_capacity(self.inputs.len());
-        for input in &self.inputs {
-            let boundary = match &input.boundary {
-                Some(boundary) => boundary.clone(),
-                None => Boundary {
-                    transport: Transport::SharedMemory,
-                    path: context.inputs.get(&input.name).cloned().ok_or_else(|| {
-                        failure(
-                            None,
-                            format!("internal error: no result for `{}`", input.name),
-                        )
-                    })?,
-                },
-            };
-            inputs.push(Table {
-                name: input.name.clone(),
-                schema: input.schema.clone(),
-                boundary,
-            });
-        }
+        let inputs = self
+            .tables(context)
+            .map_err(|message| failure(None, message))?;
         let segment = Segment {
             sql: self.sql.clone(),
             params: self.params.clone(),
@@ -139,12 +122,7 @@ impl ModelWork for SqlWork<'_> {
             snapshot: context.raw_snapshot,
             duckdb_files: self.in_place.duckdb_files.clone(),
             postgres: self.in_place.postgres.clone(),
-            in_place: self
-                .in_place
-                .tables
-                .iter()
-                .map(|table| (table.name.clone(), table.alias.clone(), table.table.clone()))
-                .collect(),
+            in_place: self.in_place.views(),
             inputs,
             output: Table {
                 name: context.model.to_owned(),
@@ -160,7 +138,41 @@ impl ModelWork for SqlWork<'_> {
     }
 }
 
+impl InPlace {
+    /// Each table read in place as the segment takes it: `(name, alias, table)`.
+    fn views(&self) -> Vec<(String, String, String)> {
+        self.tables
+            .iter()
+            .map(|table| (table.name.clone(), table.alias.clone(), table.table.clone()))
+            .collect()
+    }
+}
+
 impl SqlWork<'_> {
+    /// The table of each input: at its boundary, or at the result `context` gives a step of
+    /// the plan.
+    fn tables(&self, context: &StepContext<'_>) -> Result<Vec<Table>, String> {
+        let mut inputs = Vec::with_capacity(self.inputs.len());
+        for input in &self.inputs {
+            let boundary =
+                match &input.boundary {
+                    Some(boundary) => boundary.clone(),
+                    None => Boundary {
+                        transport: Transport::SharedMemory,
+                        path: context.inputs.get(&input.name).cloned().ok_or_else(|| {
+                            format!("internal error: no result for `{}`", input.name)
+                        })?,
+                    },
+                };
+            inputs.push(Table {
+                name: input.name.clone(),
+                schema: input.schema.clone(),
+                boundary,
+            });
+        }
+        Ok(inputs)
+    }
+
     /// `message` with the resolved connection of each of its catalogs replaced by the
     /// catalog's name (MG-REQ-0515.2), and each catalog the segment could not attach named
     /// by that name rather than its alias.
