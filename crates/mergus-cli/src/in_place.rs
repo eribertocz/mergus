@@ -8,7 +8,10 @@
 use std::collections::BTreeSet;
 
 use mergus_project::Source;
-use mergus_runtime::{InPlace, InPlaceTable, RawOffTable, ReadModel, ReadProject, SqlCatalog};
+use mergus_runtime::{
+    InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, RawOffTable, ReadModel, ReadProject,
+    SqlCatalog,
+};
 use mergus_security::{ExposeSecret, SecretRef, resolve};
 use mergus_source::SourceCare;
 
@@ -144,9 +147,11 @@ fn attach(
             .ok_or_else(|| internal(format!("source `{name}` has no `location`")))?;
         let alias = source_alias(name);
         let path = project.root.join(location);
-        attached
-            .duckdb_files
-            .push((alias.clone(), path, format!("`{name}`")));
+        attached.duckdb_files.push(InPlaceFile {
+            source: name.to_owned(),
+            alias: alias.clone(),
+            path,
+        });
         return Ok(Ok(alias));
     }
     Ok(postgres(ports, source, attached)?.map(|()| source_alias(name)))
@@ -175,10 +180,11 @@ fn postgres(
         source.name,
         care.extraction_reference().unwrap_or_default()
     );
-    attached.postgres.push((
-        care.postgres_source(&source_alias(&source.name), connection),
+    attached.postgres.push(InPlacePostgres {
+        source: source.name.clone(),
+        postgres: care.postgres_source(&source_alias(&source.name), connection),
         shown,
-    ));
+    });
     Ok(Ok(()))
 }
 
