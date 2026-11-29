@@ -25,20 +25,8 @@ catalog/
 
 ## 2. Manifest fields
 
-| Field | Content |
-|---|---|
-| `contract`, `contract_version` | `mergus_manifest`, major version (MG-REQ-0204) |
-| `manifest_id` | Unique identifier (MG-REQ-0253.5) |
-| `environment` | Environment name |
-| `previous_manifest_id` | The manifest it replaces; null for the first |
-| `schema_document_id`, `state_document_id` | The catalog documents it publishes |
-| `published_at`, `readable_until` | Publication time and rollback-window end, RFC 3339 UTC (MG-REQ-0255) |
-| `catalogs[]` | One entry per DuckLake catalog the tables are read from (MG-REQ-0258) |
-| `tables[]` | One entry per gold, `connect` and `live` table (MG-REQ-0253) |
-| `model_hash` | Ossie model hash the catalog was validated against |
-| `run_id` | Run that produced it |
-| `mergus_version` | Version that produced it |
-| `previous_hash`, `hash` | Hash chain (RFC 8785, SHA-256, MG-REQ-0250) |
+The members of the manifest, of its objects and of the pointer, with their types, are in
+[manifest-schema](manifest-schema.md) with MG-REQ-0253.
 
 ### MG-REQ-0245 · Immutable documents
 
@@ -108,7 +96,8 @@ since the previous manifest and stays equal when the table was not written:
    not the newest version of the catalog;
 2. MG-REQ-0251.2: levels C and C+: the identifier of the publication that last wrote the
    table, valid because only publication writes gold (INV-02);
-3. MG-REQ-0251.3: level F (`live`): `null`, and the entry is marked live.
+3. MG-REQ-0251.3: level F (`live`): null, so absent (MG-REQ-0253.6), and the entry is marked
+   live.
 
 A rewrite with identical rows MAY change the token; equal tokens always mean equal data.
 
@@ -144,7 +133,7 @@ Each manifest MUST carry the hash of its predecessor and its own hash, so that
    other member, `previous_hash` included, is hashed.
 2. MG-REQ-0250.2: `previous_hash` is the `hash` of the manifest named by
    `previous_manifest_id`, and null when that is null, for the first manifest of an
-   environment.
+   environment. A null member is absent (MG-REQ-0253.6).
 3. MG-REQ-0250.3: the manifest file holds exactly the canonical JSON of the whole manifest,
    `hash` included, so its bytes are deterministic (MG-REQ-0005) and its hash can be
    recomputed from the file alone.
@@ -152,33 +141,6 @@ Each manifest MUST carry the hash of its predecessor and its own hash, so that
 - Kind: behavior
 - Verify: test `mg_req_0250_manifest_chain_verifies`
 - Decision: 0057
-
-### MG-REQ-0253 · Manifest schema
-
-The manifest MUST validate against the published JSON Schema
-`schemas/mergus_manifest/v1/schema.json`, which ships with valid and invalid examples and
-follows contract versioning (MG-REQ-0204). Each `tables[]` entry has exactly:
-
-1. MG-REQ-0253.1: `name` (logical), `physical`, `level` (`A`, `A-ext`, `B`, `C`, `C+`, `F`),
-   `engine` and `location` (MG-REQ-0254), `encrypted`, `data_version`, `data_token`
-   (MG-REQ-0251), `row_count` (null for `live`), `live` (boolean), `freshness`
-   (MG-REQ-0259).
-2. MG-REQ-0253.2: `pin`, the recipe of MG-REQ-0249: an object with `kind` and its fields:
-   `ducklake_snapshot` {`snapshot_id`}, `iceberg_snapshot` {`snapshot_id`}, `delta_version`
-   {`version`}, `parquet_files` {`files`: paths relative to `location`}, `connect` {`version`
-   or null}, `clickhouse_table` {`table`} (MG-REQ-0244), `live` {}.
-3. MG-REQ-0253.3: `quality` {`status`: `passed`, `warned` or `failed`; `passed`, `warned`,
-   `failed`: counts of tests} and `health` {`status`: `healthy`, `stale` or `degraded`;
-   `reason`: text or null}.
-4. MG-REQ-0253.4: the pointer `envs/<environment>/latest` is a JSON document {`manifest_id`,
-   `moved_at`}, validated by `schemas/mergus_manifest/v1/latest.schema.json`.
-5. MG-REQ-0253.5: `contract` is `mergus_manifest`, the contract name in snake case like every
-   Mergus contract, and `manifest_id` is 32 lowercase hexadecimal characters, not all zero,
-   drawn from the `Random` port when the manifest is built, like `run_id` (MG-REQ-0296.1).
-
-- Kind: behavior
-- Verify: test `mg_req_0253_manifest_validates_against_schema`
-- Decision: 0054, 0057
 
 ### MG-REQ-0254 · Engine and logical location
 
@@ -252,6 +214,7 @@ current a table is without querying it:
    rows were built from, RFC 3339 UTC. It is null for `connect` and `live` tables, whose loads
    Mergus does not see.
 2. MG-REQ-0259.2: `fresh`: the model's `fresh` target as declared (such as `6h`), or null.
+   A null member is absent (MG-REQ-0253.6).
 3. MG-REQ-0259.3: a reader computes the age as its own clock minus `data_as_of`. At
    publication, `health.status` is `stale` when that age already exceeds `fresh`
    (MG-REQ-0732).
