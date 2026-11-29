@@ -136,12 +136,25 @@ impl World {
 
     /// Reads the project, plans it and runs every extraction of its inputs.
     pub fn extract(&self) {
+        self.try_extract().unwrap();
+    }
+
+    /// [`World::extract`], returning the first failure.
+    pub fn try_extract(&self) -> Result<(), StepFailure> {
         let project = self.read();
         let plan = plan(&project, &BTreeSet::new());
         let inputs = self.inputs(&project, &plan);
         for mut extraction in inputs.extractions() {
-            extraction(&mergus_runtime::CancelToken::new()).unwrap();
+            extraction(&mergus_runtime::CancelToken::new())?;
         }
+        Ok(())
+    }
+
+    /// Writes `bytes` to the file `relative` of the project.
+    pub fn write(&self, relative: &str, bytes: &[u8]) {
+        let path = at(relative);
+        self.files.create_dir_all(path.parent().unwrap()).unwrap();
+        self.files.write(&path, bytes).unwrap();
     }
 
     /// The commits of raw and of ops.

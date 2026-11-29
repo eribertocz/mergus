@@ -11,6 +11,7 @@ mod fixture;
 #[allow(dead_code, reason = "shared with the raw tests, which use all of it")]
 #[path = "../raw/memory.rs"]
 mod memory;
+mod seeds;
 mod shared;
 mod world;
 
@@ -25,7 +26,7 @@ use mergus_runtime::{CancelToken, LOADS, Run, RunInputs, Work, table_loads};
 use world::{ERP, Probe, World, column_names, modes, texts};
 
 /// `project.toml`, with the seed `countries`.
-const PROJECT: &str = "name = \"sales\"\n\
+pub const PROJECT: &str = "name = \"sales\"\n\
 \n\
 [seeds.countries]\n\
 columns = { code = \"VARCHAR\", population = \"BIGINT\" }\n";

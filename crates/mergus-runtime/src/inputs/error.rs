@@ -4,13 +4,17 @@ use mergus_security::SecretError;
 
 use crate::{RawError, StepFailure, Zone};
 
+/// The code of a plan that reads raw in a project without `[raw]` or `[ops]`
+/// (MG-REQ-0704.2).
+pub(crate) const NO_ZONE: &str = "MG-0709";
+
 /// Why [`super::RunInputs`] could not be prepared; nothing was extracted.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum InputError {
     /// The plan reads a raw table or a seed, and `project.toml` declares no storage for
-    /// this zone.
-    #[error("internal error: the plan reads raw tables, but `project.toml` declares no `[{0}]`")]
+    /// this zone (MG-REQ-0704.2).
+    #[error("the plan reads raw tables or seeds, and `project.toml` declares no `[{0}]`")]
     NoZone(Zone),
     /// The secret of a `cloud` catalog does not resolve.
     #[error(transparent)]
@@ -24,12 +28,12 @@ pub enum InputError {
 }
 
 impl InputError {
-    /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for an internal error
-    /// and for a failure whose crate gave none.
+    /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a failure whose
+    /// crate gave none.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
-            Self::NoZone(_) => None,
+            Self::NoZone(_) => Some(NO_ZONE),
             Self::Secret(error) => Some(error.code()),
             Self::Raw(error) => error.code(),
             Self::Source(failure) => failure.code,

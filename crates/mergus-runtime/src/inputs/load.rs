@@ -12,10 +12,10 @@ use mergus_source::{AttachedSource, DeclaredTable, SourceCare};
 
 use super::planned::{Item, SEED, seed_table};
 use super::{InputPorts, InputStores, seed};
-use crate::raw_load::load_raw_recorded;
+use crate::raw_load::{Outcome, load_raw_recorded, record};
 use crate::{
-    CancelToken, RawError, RawLoad, StepFailure, Stores, TableLoad, TableLoads, Watermarks,
-    load_raw_off, load_table, new_load_id, table_loads,
+    CancelToken, LoadMode, RawError, RawLoad, StepFailure, Stores, TableLoad, TableLoads,
+    Watermarks, load_raw_off, load_table, new_load_id, record_load, table_loads,
 };
 
 /// The stores, the attached sources and the versions the extractions share.
@@ -143,15 +143,13 @@ impl<'a> Loader<'a> {
             .files
             .read(&self.root.join(&found.path))
             .map_err(|error| failure(error.code(), error.to_string()))?;
-        let rows = seed::typed(self.ports.database, found, &bytes)
-            .map_err(|message| failure(None, message))?;
-        let load = RawLoad {
+        let mut load = RawLoad {
             source: SEED.to_owned(),
             table,
             load_id: new_load_id(self.ports.clock, self.ports.random),
             extracted_at: self.ports.clock.now(),
-            schema: rows.schema(),
-            rows: vec![rows],
+            schema: Arc::new(Schema::empty()),
+            rows: Vec::new(),
             deleted: Vec::new(),
         };
         let watermarks = Watermarks {
@@ -159,6 +157,15 @@ impl<'a> Loader<'a> {
             after: Some(found.hash.clone()),
             deletes_checked_at: None,
         };
+        let rows = match seed::typed(self.ports.database, found, &bytes) {
+            Ok(rows) => rows,
+            Err(error) => {
+                self.record_failed(&load, &watermarks).map_err(raw)?;
+                return Err(failure(Some(seed::SEED_FAILED), error.message(found)));
+            }
+        };
+        load.schema = rows.schema();
+        load.rows = vec![rows];
         let (written, recorded) = load_raw_recorded(
             self.stores.raw.as_mut(),
             self.stores.ops.as_mut(),
@@ -169,6 +176,16 @@ impl<'a> Loader<'a> {
         )
         .map_err(raw)?;
         self.stores.raw_version = Some(written);
+        self.stores.ops_version = Some(recorded);
+        Ok(())
+    }
+
+    /// Records the seed load `load`, which failed, in `ops.loads` with the code of a seed that
+    /// cannot be loaded, 0 rows and its `watermark_before` (MG-REQ-0645.4, MG-REQ-0514.1).
+    fn record_failed(&mut self, load: &RawLoad, watermarks: &Watermarks) -> Result<(), RawError> {
+        let outcome = Outcome::Failed(Some(seed::SEED_FAILED));
+        let row = record(self.ports.clock, load, LoadMode::Full, watermarks, outcome);
+        let recorded = record_load(self.stores.ops.as_mut(), &row).map_err(RawError::Registry)?;
         self.stores.ops_version = Some(recorded);
         Ok(())
     }

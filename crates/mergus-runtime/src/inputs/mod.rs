@@ -18,6 +18,7 @@ mod load;
 mod open;
 mod planned;
 mod seed;
+mod seed_csv;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
