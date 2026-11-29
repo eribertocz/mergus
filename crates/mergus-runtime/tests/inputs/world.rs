@@ -12,8 +12,8 @@ use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{FileSystem, ResultColumn, Timestamp};
 use mergus_project::Source;
 use mergus_runtime::{
-    Attach, Executed, InPlace, InputPorts, InputStores, ModelWork, ReadPorts, ReadProject, Run,
-    RunInputs, SqlWork, StepContext, StepFailure, plan_project, read_project,
+    Attach, Executed, InPlace, InputPorts, InputStores, ModelWork, ReadError, ReadPorts,
+    ReadProject, Run, RunInputs, SqlWork, StepContext, StepFailure, plan_project, read_project,
 };
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use mergus_source::{DEFAULT_OVERLAP, SourceCare};
@@ -94,6 +94,11 @@ impl World {
 
     /// Stage 1.
     pub fn read(&self) -> ReadProject {
+        self.try_read().unwrap()
+    }
+
+    /// Stage 1, which may fail.
+    pub fn try_read(&self) -> Result<ReadProject, ReadError> {
         let parser = RealSqlParser::new();
         let ports = ReadPorts {
             files: &self.files,
@@ -101,7 +106,7 @@ impl World {
             python: None,
             database: None,
         };
-        read_project(&ports, root()).unwrap()
+        read_project(&ports, root())
     }
 
     /// The inputs of `plan`, the source `erp` holding two rows.

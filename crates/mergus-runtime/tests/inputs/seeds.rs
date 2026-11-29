@@ -88,3 +88,47 @@ fn mg_req_0517_raw_off_row_has_no_rows_and_no_watermarks() {
         );
     }
 }
+
+#[test]
+fn mg_req_0704_a_model_reading_changes_extracts_the_table() {
+    let world = World::new(&[
+        ("project.toml", "name = \"sales\"\n"),
+        ("sources/erp.toml", ERP),
+        (
+            "models/history.sql",
+            "SELECT sale_id FROM raw.erp__sales__changes",
+        ),
+    ]);
+    // Stage 1 knows the `__changes` of a source that keeps raw (MG-REQ-0667).
+    let project = world.read();
+    let plan = world::plan(&project, &Default::default());
+    let inputs = world.inputs(&project, &plan);
+    let columns = &inputs.columns()["raw.erp__sales__changes"];
+    assert_eq!(columns.len(), 8);
+    assert_eq!(columns, &inputs.columns()["raw.erp__sales"]);
+    let mut extractions = inputs.extractions();
+    assert_eq!(extractions.len(), 1);
+    extractions[0](&CancelToken::new()).unwrap();
+    assert!(world.raw.has("erp__sales__changes"));
+}
+
+#[test]
+fn mg_req_0667_changes_of_a_raw_off_source_are_unknown() {
+    let erp = ERP.replace(
+        "kind = \"database\"\n",
+        "kind = \"database\"\nraw = false\n",
+    );
+    let world = World::new(&[
+        ("project.toml", "name = \"sales\"\n"),
+        ("sources/erp.toml", &erp),
+        (
+            "models/history.sql",
+            "SELECT sale_id FROM raw.erp__sales__changes",
+        ),
+    ]);
+    let error = world.try_read().unwrap_err();
+    assert!(
+        format!("{error:?}").contains("UnknownReference"),
+        "{error:?}"
+    );
+}

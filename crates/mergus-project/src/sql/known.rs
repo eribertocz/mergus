@@ -10,7 +10,8 @@ use crate::{Configuration, Layout};
 const RAW: &str = "raw";
 
 /// The tables a `.sql` model may read: the models of the project, and in schema `raw` the
-/// tables of the declared sources and the seeds (MG-REQ-0373). Every name is lowercase.
+/// tables of the declared sources, the `__changes` of each table of a source that keeps raw
+/// (MG-REQ-0667), and the seeds (MG-REQ-0373). Every name is lowercase.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KnownTables {
     models: BTreeSet<String>,
@@ -19,13 +20,19 @@ pub struct KnownTables {
 
 impl KnownTables {
     /// Returns the tables of the models of `layout`, of the `[tables.<table>]` of each
-    /// source of `configuration` and of the `[seeds.<name>]` of its `project.toml`.
+    /// source of `configuration`, with their `__changes` unless the source sets
+    /// `raw = false`, and of the `[seeds.<name>]` of its `project.toml`.
     #[must_use]
     pub fn new(layout: &Layout, configuration: &Configuration) -> Self {
         let mut raw = BTreeSet::new();
         for source in &configuration.sources {
+            let keeps_raw = source.file.value.get("raw").and_then(Value::as_bool) != Some(false);
             for table in keys(&source.file.value, "tables") {
-                raw.insert(format!("{}__{table}", source.name).to_lowercase());
+                let current = format!("{}__{table}", source.name).to_lowercase();
+                if keeps_raw {
+                    raw.insert(format!("{current}__changes"));
+                }
+                raw.insert(current);
             }
         }
         for seed in keys(&configuration.project.value, "seeds") {
@@ -79,4 +86,39 @@ fn keys<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a String> {
         .and_then(Value::as_object)
         .into_iter()
         .flat_map(serde_json::Map::keys)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::KnownTables;
+    use crate::{ConfigFile, Configuration, Layout, Source};
+
+    fn source(name: &str, value: serde_json::Value) -> Source {
+        Source {
+            name: name.to_owned(),
+            file: ConfigFile {
+                path: format!("sources/{name}.toml"),
+                canonical: value.to_string(),
+                value,
+            },
+        }
+    }
+
+    #[test]
+    fn mg_req_0667_changes_known_only_for_sources_that_keep_raw() {
+        let configuration = Configuration {
+            sources: vec![
+                source("erp", json!({ "tables": { "sales": {} } })),
+                source("crm", json!({ "raw": false, "tables": { "leads": {} } })),
+            ],
+            project: source("project", json!({})).file,
+        };
+        let known = KnownTables::new(&Layout::default(), &configuration);
+        assert!(known.resolves("", "raw", "erp__sales"));
+        assert!(known.resolves("", "RAW", "ERP__SALES__CHANGES"));
+        assert!(known.resolves("", "raw", "crm__leads"));
+        assert!(!known.resolves("", "raw", "crm__leads__changes"));
+    }
 }
