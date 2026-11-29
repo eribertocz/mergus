@@ -171,8 +171,16 @@ MG-REQ-0207 and the CI matrix MUST test against the current and the next Menura 
 2. MG-REQ-0217.2: "the current and the next release" are the pinned release and the newest
    published Menura release of the same major version, when it is newer. The CI matrix runs
    the contract tests against both.
+3. MG-REQ-0217.3: the newer release is a fixed version, never looked up on the network,
+   written once as `MENURA_NEXT_VERSION` in `.github/workflows/ci.yml`. It changes only by a
+   specification change that names it, followed by an owner pull request (MG-REQ-1723). While
+   the pin is the newest 1.x release, as 1.2.0 is now, the variable is empty and the matrix
+   runs the pin alone. The job installs the newer release by MG-REQ-0299.3 with its own tag;
+   nothing of it is vendored, and Mergus still validates every document against the pin's
+   vendored schemas (MG-REQ-0299.5). The job proves only that the newer Menura accepts the
+   documents Mergus emits and that Mergus accepts the documents it prints.
 
 - Kind: behavior
 - Verify: test `mg_req_0217_contract_names_from_constants`
 - Depends: MG-REQ-0299
-- Decision: 0053, 0057, 0058
+- Decision: 0053, 0057, 0058, 0059
