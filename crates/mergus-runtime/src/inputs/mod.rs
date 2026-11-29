@@ -118,8 +118,8 @@ impl<'a> RunInputs<'a> {
         let mut columns = BTreeMap::new();
         let mut raw_off = Vec::new();
         for item in &items {
-            let (name, found) = match item {
-                Item::Seed(seed) => (item.table(), seed.columns.clone()),
+            let found = match item {
+                Item::Seed(seed) => seed.columns.clone(),
                 Item::Table { source, table, raw } => {
                     let care = SourceCare::of(source, ports.environment);
                     let connected = match attached.entry(source.name.clone()) {
@@ -136,10 +136,12 @@ impl<'a> RunInputs<'a> {
                             source_table: table.name.clone(),
                         });
                     }
-                    (item.table(), found)
+                    found
                 }
             };
-            columns.insert(name, found);
+            for name in item.names() {
+                columns.insert(name, found.clone());
+            }
         }
         let loader = Loader::new(*ports, &project.root, stores, attached);
         Ok(Self {
@@ -152,7 +154,8 @@ impl<'a> RunInputs<'a> {
 
     /// The columns of each raw table and seed the plan reads, by its lowercase name
     /// `raw.<table>`: a source's own, then the four metadata columns, for a table kept in
-    /// raw; the source's own for a source with `raw = false`; the declared ones for a seed.
+    /// raw, under its name and that of its `__changes`; the source's own for a source with
+    /// `raw = false`; the declared ones for a seed.
     #[must_use]
     pub fn columns(&self) -> &BTreeMap<String, Vec<ResultColumn>> {
         &self.columns

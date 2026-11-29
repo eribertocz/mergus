@@ -34,6 +34,22 @@ impl Item<'_> {
             Self::Seed(seed) => seed.table().to_lowercase(),
         }
     }
+
+    /// Every lowercase name the models can read the item by: a table kept in raw also as
+    /// `raw.<source>__<table>__changes`.
+    pub(crate) fn names(&self) -> Vec<String> {
+        match self {
+            Self::Table {
+                source,
+                table,
+                raw: true,
+            } => {
+                let names = table.raw(&source.name);
+                vec![names.current.to_lowercase(), names.changes.to_lowercase()]
+            }
+            Self::Table { .. } | Self::Seed(_) => vec![self.table()],
+        }
+    }
 }
 
 /// The declared table a seed loads as: named after the seed, lowercase, without a key or an
@@ -61,7 +77,7 @@ pub(crate) fn planned<'a>(project: &'a ReadProject, plan: &Plan) -> Vec<Item<'a>
         let raw = keeps_raw(source);
         for table in copied_tables(source) {
             let item = Item::Table { source, table, raw };
-            if read.contains(&item.table()) {
+            if item.names().iter().any(|name| read.contains(name)) {
                 items.push(item);
             }
         }
@@ -75,4 +91,48 @@ pub(crate) fn planned<'a>(project: &'a ReadProject, plan: &Plan) -> Vec<Item<'a>
             .filter(|item| read.contains(&item.table())),
     );
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use mergus_project::{ConfigFile, Source};
+    use mergus_source::DeclaredTable;
+
+    use super::Item;
+
+    fn source() -> Source {
+        Source {
+            name: "ERP".to_owned(),
+            file: ConfigFile {
+                path: "sources/ERP.toml".to_owned(),
+                canonical: String::new(),
+                value: serde_json::Value::Null,
+            },
+        }
+    }
+
+    fn table() -> DeclaredTable {
+        DeclaredTable {
+            name: "Sales".to_owned(),
+            key: Vec::new(),
+            incremental: None,
+        }
+    }
+
+    #[test]
+    fn a_table_kept_in_raw_is_read_also_by_its_changes() {
+        let source = source();
+        let kept = Item::Table {
+            source: &source,
+            table: table(),
+            raw: true,
+        };
+        assert_eq!(kept.names(), ["raw.erp__sales", "raw.erp__sales__changes"]);
+        let off = Item::Table {
+            source: &source,
+            table: table(),
+            raw: false,
+        };
+        assert_eq!(off.names(), ["raw.erp__sales"]);
+    }
 }
