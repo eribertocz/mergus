@@ -2,14 +2,17 @@
 //! (MG-REQ-0194), which attaches database sources read-only (MG-REQ-0196).
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
 
 use arrow::record_batch::RecordBatch;
 use duckdb::{Config, Connection};
 
 use crate::database::quote_identifier;
 use crate::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, PortError, ResultColumn, SqlValue,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
+    Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SqlValue,
 };
 
 #[cfg(test)]
@@ -22,6 +25,9 @@ mod tests;
 
 /// The host DuckDB downloads its extensions from (MG-REQ-0194.1).
 const HOST: &str = "extensions.duckdb.org";
+
+/// How often a running statement looks at its cancel token.
+const POLL: Duration = Duration::from_millis(10);
 
 /// DuckDB, unable to install or load any extension on its own and refusing unsigned ones. It
 /// installs only the extensions of [`Extension`], from `extensions.duckdb.org` at the version
@@ -103,6 +109,7 @@ impl Database for RealDatabase {
             extension_dir: self.extension_dir.clone(),
             host: self.host().to_owned(),
             loaded: Vec::new(),
+            cancel: None,
         }))
     }
 
@@ -120,6 +127,8 @@ struct RealConnection {
     host: String,
     /// The load registry: every extension loaded, with the version DuckDB reports.
     loaded: Vec<LoadedExtension>,
+    /// The token every statement watches, once [`DatabaseConnection::interrupt_on`] set it.
+    cancel: Option<CancelToken>,
 }
 
 impl RealConnection {
@@ -138,10 +147,17 @@ impl RealConnection {
 }
 
 impl DatabaseConnection for RealConnection {
+    fn interrupt_on(&mut self, cancel: &CancelToken) {
+        self.cancel = Some(cancel.clone());
+    }
+
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.connection
-            .execute(sql, duckdb::params_from_iter(params.iter().map(value)))
-            .map_err(failed)
+        let connection = &self.connection;
+        watched(connection, self.cancel.as_ref(), || {
+            connection
+                .execute(sql, duckdb::params_from_iter(params.iter().map(value)))
+                .map_err(failed)
+        })
     }
 
     fn query_arrow(
@@ -149,12 +165,15 @@ impl DatabaseConnection for RealConnection {
         sql: &str,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        let mut statement = self.connection.prepare(sql).map_err(failed)?;
-        let batches = statement
-            .query_arrow(duckdb::params_from_iter(params.iter().map(value)))
-            .map_err(failed)?
-            .collect();
-        Ok(batches)
+        let connection = &self.connection;
+        watched(connection, self.cancel.as_ref(), || {
+            let mut statement = connection.prepare(sql).map_err(failed)?;
+            let batches = statement
+                .query_arrow(duckdb::params_from_iter(params.iter().map(value)))
+                .map_err(failed)?
+                .collect();
+            Ok(batches)
+        })
     }
 
     /// Runs the statement with DuckDB's streaming execution (`stream_arrow`), so that DuckDB
@@ -166,14 +185,17 @@ impl DatabaseConnection for RealConnection {
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
-        let mut statement = self.connection.prepare(sql).map_err(failed)?;
-        let batches = statement
-            .stream_arrow(duckdb::params_from_iter(params.iter().map(value)))
-            .map_err(failed)?;
-        for batch in batches {
-            each(batch.map_err(failed)?)?;
-        }
-        Ok(())
+        let connection = &self.connection;
+        watched(connection, self.cancel.as_ref(), || {
+            let mut statement = connection.prepare(sql).map_err(failed)?;
+            let batches = statement
+                .stream_arrow(duckdb::params_from_iter(params.iter().map(value)))
+                .map_err(failed)?;
+            for batch in batches {
+                each(batch.map_err(failed)?)?;
+            }
+            Ok(())
+        })
     }
 
     /// Binds `sql` with `params` under `DESCRIBE`, which gives the names and types of its
@@ -276,6 +298,43 @@ impl DatabaseConnection for RealConnection {
                     failed(error)
                 }
             })
+    }
+}
+
+/// Runs `statement` on `connection`. With a `cancel` token, it fails with
+/// [`PortError::Cancelled`] without running when the token is set, and otherwise runs while
+/// a watcher interrupts `connection` every [`POLL`] once the token is set: DuckDB discards an
+/// interrupt that comes before the query starts executing, so it is repeated until the
+/// statement returns. A statement that fails once the token is set was interrupted.
+fn watched<T>(
+    connection: &Connection,
+    cancel: Option<&CancelToken>,
+    statement: impl FnOnce() -> Result<T, PortError>,
+) -> Result<T, PortError> {
+    let Some(cancel) = cancel else {
+        return statement();
+    };
+    if cancel.is_cancelled() {
+        return Err(PortError::Cancelled);
+    }
+    let handle = connection.interrupt_handle();
+    let (done, finished) = mpsc::channel::<()>();
+    let result = thread::scope(|scope| {
+        scope.spawn(move || {
+            while let Err(RecvTimeoutError::Timeout) = finished.recv_timeout(POLL) {
+                if cancel.is_cancelled() {
+                    handle.interrupt();
+                }
+            }
+        });
+        let result = statement();
+        // Dropping the sender ends the watcher at once, before the scope joins it.
+        drop(done);
+        result
+    });
+    match result {
+        Err(_) if cancel.is_cancelled() => Err(PortError::Cancelled),
+        result => result,
     }
 }
 

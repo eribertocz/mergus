@@ -11,7 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::port_error;
-use crate::{CancelToken, PortError, ProcessOutput, Python, PythonRun, PythonTree};
+use crate::{CancelToken, PortError, ProcessOutput, Python, PythonTree};
 
 /// The script that prints the tree of the file read from standard input. It imports only
 /// `ast`, `json` and `sys`.
@@ -141,13 +141,13 @@ impl Python for RealPython {
         args: &[String],
         current_dir: &Path,
         cancel: &CancelToken,
-    ) -> Result<PythonRun, PortError> {
+    ) -> Result<ProcessOutput, PortError> {
         let shown = self.interpreter.display().to_string();
         if !current_dir.is_dir() {
             return Err(PortError::NotFound(current_dir.display().to_string()));
         }
         if cancel.is_cancelled() {
-            return Ok(PythonRun::Cancelled);
+            return Err(PortError::Cancelled);
         }
         let mut child = Command::new(&self.interpreter)
             .args(OPTIONS)
@@ -168,13 +168,13 @@ impl Python for RealPython {
         let Some(status) = wait_unless(&mut child, cancel, &shown)? else {
             // The reading threads are not joined: a grandchild the program started can keep
             // its pipes open after the kill. They end when the pipes close.
-            return Ok(PythonRun::Cancelled);
+            return Err(PortError::Cancelled);
         };
-        Ok(PythonRun::Exited(ProcessOutput {
+        Ok(ProcessOutput {
             code: status.code(),
             stdout: joined(stdout, &shown)?,
             stderr: joined(stderr, &shown)?,
-        }))
+        })
     }
 }
 
@@ -314,7 +314,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::RealPython;
-    use crate::{CancelToken, PortError, Python, PythonRun, PythonTree};
+    use crate::{CancelToken, PortError, ProcessOutput, Python, PythonTree};
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir()
@@ -450,7 +450,11 @@ mod tests {
 
     /// Runs `python` in `dir`, retrying while the program is "Text file busy", as [`parse`]
     /// does.
-    fn run(python: &RealPython, dir: &Path, cancel: &CancelToken) -> Result<PythonRun, PortError> {
+    fn run(
+        python: &RealPython,
+        dir: &Path,
+        cancel: &CancelToken,
+    ) -> Result<ProcessOutput, PortError> {
         for _ in 0..100 {
             match python.run_cancellable("", &[], dir, cancel) {
                 Err(PortError::Failed(message)) if message.contains("os error 26") => {
@@ -481,7 +485,7 @@ mod tests {
             setter.cancel();
         });
         let started = Instant::now();
-        assert_eq!(run(&python, &step, &cancel), Ok(PythonRun::Cancelled));
+        assert_eq!(run(&python, &step, &cancel), Err(PortError::Cancelled));
         assert!(started.elapsed() < Duration::from_secs(10));
         watcher.join().unwrap();
         // The child was killed and reaped: no process, not even a zombie, has its id.
@@ -500,7 +504,7 @@ mod tests {
         let python = RealPython::locate(Some(&marker), &root, Vec::new()).unwrap();
         let cancel = CancelToken::new();
         cancel.cancel();
-        assert_eq!(run(&python, &root, &cancel), Ok(PythonRun::Cancelled));
+        assert_eq!(run(&python, &root, &cancel), Err(PortError::Cancelled));
         assert!(!root.join("started").exists());
     }
 }

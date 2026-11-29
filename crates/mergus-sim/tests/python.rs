@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{CancelToken, PortError, ProcessOutput, Python, PythonRun, PythonTree};
+use mergus_ports::{CancelToken, PortError, ProcessOutput, Python, PythonTree};
 use mergus_sim::SimPython;
 
 const MODEL: &str = include_str!("../../mergus-ports/tests/fixtures/python/model.py");
@@ -94,13 +94,13 @@ fn mg_req_0708_sim_replays_a_cancelled_run() {
     let cancel = CancelToken::new();
     assert_eq!(
         python.run_cancellable("print(1)\n", &args, Path::new("/work/step"), &cancel),
-        Ok(PythonRun::Cancelled)
+        Err(PortError::Cancelled)
     );
     assert!(cancel.is_cancelled());
     // With the token already set, no child starts, recorded or not.
     assert_eq!(
         python.run_cancellable("print(2)\n", &args, Path::new("/work/step"), &cancel),
-        Ok(PythonRun::Cancelled)
+        Err(PortError::Cancelled)
     );
     assert_eq!(
         python.runs(),

@@ -97,7 +97,7 @@ pub(crate) fn write_parquet(
 ) -> Result<(), EngineError> {
     let scratch = scratch(segment);
     remove(files, &scratch)?;
-    let written = gather_and_copy(session, (database, &scratch), segment, cancel);
+    let written = gather_and_copy(session, database, &scratch, segment, cancel);
     let removed = remove(files, &scratch);
     // A failure of the segment is the one reported; a failed removal after it is reported
     // only when the segment succeeded.
@@ -106,10 +106,11 @@ pub(crate) fn write_parquet(
 
 /// Gathers the rows of `segment` in the DuckDB file `scratch` and copies them to the Parquet
 /// file of its output. The second session is closed when this returns. Once `cancel` is set,
-/// nothing more is gathered and nothing is copied.
+/// nothing more is gathered, and the copy is not started or is interrupted.
 fn gather_and_copy(
     session: &mut dyn DatabaseConnection,
-    (database, scratch): (&dyn Database, &Path),
+    database: &dyn Database,
+    scratch: &Path,
     segment: &Segment,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
@@ -117,6 +118,7 @@ fn gather_and_copy(
     // This session runs no step SQL, only the statements below, so it needs no macros and no
     // `icu` guard: the port keeps the automatic loading of extensions off.
     let mut gathered = database.connect(&DatabaseLocation::File(scratch.to_path_buf()))?;
+    gathered.interrupt_on(cancel);
     create_table(
         gathered.as_mut(),
         &output.name,

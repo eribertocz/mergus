@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use arrow::record_batch::RecordBatch;
 
-use crate::PortError;
 use crate::column::{ResultColumn, is_column_type};
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
 use crate::macros::MacroRun;
 use crate::session::protected_connection;
+use crate::{CancelToken, PortError};
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
 /// concatenated into the SQL text (MG-REQ-0007).
@@ -140,6 +140,11 @@ pub trait Database: Send + Sync {
 
 /// An open DuckDB connection.
 pub trait DatabaseConnection: Send {
+    /// Makes every later statement watch `cancel`: one that starts or runs once it is set is
+    /// interrupted, even before its first batch, and fails with [`PortError::Cancelled`]
+    /// (MG-REQ-0708.1). The default does nothing: the caller checks between batches.
+    fn interrupt_on(&mut self, _cancel: &CancelToken) {}
+
     /// Runs the statement `sql` with `params` bound to its parameters, and returns the number
     /// of rows it changed.
     ///
