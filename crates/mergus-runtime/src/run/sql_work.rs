@@ -4,7 +4,7 @@ use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use std::path::PathBuf;
 
-use mergus_ports::{Database, DuckLakeCatalog, FileSystem, PortError, PostgresSource, SqlValue};
+use mergus_ports::{Database, DuckLakeCatalog, FileSystem, PostgresSource, SqlValue};
 
 use super::{ModelWork, StepContext, StepFailure};
 
@@ -65,9 +65,9 @@ pub struct InPlaceTable {
 /// The sources a [`SqlWork`] reads in place, each attached read-only in its segment's session.
 #[derive(Clone, Debug, Default)]
 pub struct InPlace {
-    /// Each DuckDB file source, as `(alias, path)`: the alias is the file name without its
-    /// extension.
-    pub duckdb_files: Vec<(String, PathBuf)>,
+    /// Each DuckDB file source, as `(alias, path, name)`: the name it is attached as, its
+    /// file, and the name its errors give it.
+    pub duckdb_files: Vec<(String, PathBuf, String)>,
     /// Each PostgreSQL source, with the name its errors give it: the source and the reference
     /// of its secret, never the secret's value.
     pub postgres: Vec<(PostgresSource, String)>,
@@ -134,7 +134,7 @@ impl ModelWork for SqlWork<'_> {
             },
         };
         run_segment(self.database, self.files, &segment)
-            .map_err(|error| failure(self.code(&error), self.redact(error.to_string())))
+            .map_err(|error| failure(Self::code(&error), self.redact(error.to_string())))
     }
 }
 
@@ -156,40 +156,15 @@ const DUCKDB_FILE_NOT_ATTACHED: &str = "MG-0404";
 const SOURCE_UNREACHABLE: &str = "MG-0408";
 
 impl SqlWork<'_> {
-    /// The code of `error`: the engine's, else its port error's, else, for a source the
-    /// segment could not attach, the code attaching it at extraction reports.
-    fn code(&self, error: &EngineError) -> Option<&'static str> {
-        if let Some(code) = error.code() {
-            return Some(code);
+    /// The code of `error`: the engine's, else, for a source the segment could not attach,
+    /// the code attaching it at extraction reports, else its port error's.
+    fn code(error: &EngineError) -> Option<&'static str> {
+        match error {
+            EngineError::DuckDbFileNotAttached { .. } => Some(DUCKDB_FILE_NOT_ATTACHED),
+            EngineError::PostgresNotAttached { .. } => Some(SOURCE_UNREACHABLE),
+            EngineError::Port(port) => port.code(),
+            other => other.code(),
         }
-        let EngineError::Port(port) = error else {
-            return None;
-        };
-        if let Some(code) = port.code() {
-            return Some(code);
-        }
-        let PortError::Failed(message) = port else {
-            return None;
-        };
-        let attached =
-            |what: &str| message.starts_with(&format!("{what} cannot be attached read-only: "));
-        if self
-            .in_place
-            .duckdb_files
-            .iter()
-            .any(|(alias, _)| attached(&format!("source `{alias}`")))
-        {
-            return Some(DUCKDB_FILE_NOT_ATTACHED);
-        }
-        if self
-            .in_place
-            .postgres
-            .iter()
-            .any(|(_, name)| attached(&format!("source {name}")))
-        {
-            return Some(SOURCE_UNREACHABLE);
-        }
-        None
     }
 
     /// The table of each input: at its boundary, or at the result `context` gives a step of
@@ -218,12 +193,66 @@ impl SqlWork<'_> {
 
     /// `message` with the resolved connection of each of its catalogs replaced by the
     /// catalog's name (MG-REQ-0515.2), and each catalog the segment could not attach named
-    /// by that name rather than its alias.
+    /// by that name rather than its alias; then with the connection of each PostgreSQL
+    /// source it reads in place replaced by the source's name.
     fn redact(&self, message: String) -> String {
-        self.catalogs.iter().fold(message, |message, raw| {
+        let message = self.catalogs.iter().fold(message, |message, raw| {
             let alias = format!("catalog `{}`", raw.catalog.alias);
             raw.redact(&message)
                 .replace(&alias, &format!("catalog `{}`", raw.name))
-        })
+        });
+        self.in_place
+            .postgres
+            .iter()
+            .filter(|(source, _)| !source.connection.is_empty())
+            .fold(message, |message, (source, name)| {
+                message.replace(source.connection.as_str(), name)
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use arrow::datatypes::Schema;
+    use mergus_ports::PostgresSource;
+    use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
+
+    use super::{InPlace, SqlWork};
+
+    #[test]
+    fn a_query_over_a_postgres_source_does_not_show_its_connection() {
+        let (database, files) = (
+            SimDatabase::new(0, DatabaseFaults::default()),
+            SimFileSystem::new(),
+        );
+        let connection = "postgresql://erp:hunter2@db.internal/erp";
+        let source = PostgresSource {
+            alias: "mergus_source_erp".to_owned(),
+            connection: connection.to_owned(),
+            max_connections: 1,
+            query_timeout: Duration::from_secs(1),
+        };
+        let work = SqlWork {
+            database: &database,
+            files: &files,
+            sql: String::new(),
+            params: Vec::new(),
+            macros: Vec::new(),
+            inputs: Vec::new(),
+            catalogs: Vec::new(),
+            in_place: InPlace {
+                postgres: vec![(source, "`erp` (`secret:erp`)".to_owned())],
+                ..InPlace::default()
+            },
+            output: Arc::new(Schema::empty()),
+        };
+        let message = format!("IO Error: Unable to connect to {connection}: timeout");
+        assert_eq!(
+            work.redact(message),
+            "IO Error: Unable to connect to `erp` (`secret:erp`): timeout"
+        );
     }
 }

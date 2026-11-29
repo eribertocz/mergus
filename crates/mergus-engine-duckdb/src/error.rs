@@ -101,6 +101,26 @@ pub enum EngineError {
         /// The key column.
         key: String,
     },
+    /// The DuckDB file of a source the segment reads in place cannot be attached read-only
+    /// (MG-REQ-0517.1). The caller reports it with the code attaching the file at extraction
+    /// reports.
+    #[error("source {name} cannot be attached read-only: {reason}")]
+    DuckDbFileNotAttached {
+        /// The source, as its errors name it.
+        name: String,
+        /// The kind of the failure, never DuckDB's text.
+        reason: String,
+    },
+    /// A PostgreSQL source the segment reads in place cannot be attached read-only
+    /// (MG-REQ-0517.1). The caller reports it with the code attaching the source at
+    /// extraction reports.
+    #[error("source {name} cannot be attached read-only: {reason}")]
+    PostgresNotAttached {
+        /// The source and the reference of its secret, never the secret's value.
+        name: String,
+        /// The kind of the failure, never DuckDB's text, which can hold its connection.
+        reason: String,
+    },
     /// A history run failed with `error`, and its `ROLLBACK` failed too with `rollback`.
     #[error("{error}; the rollback failed too: {rollback}")]
     RolledBack {
@@ -116,8 +136,9 @@ pub enum EngineError {
 
 impl EngineError {
     /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a port failure,
-    /// which the caller reports with the code of its port error, and for a boundary the run
-    /// itself wrote or read.
+    /// which the caller reports with the code of its port error, for a boundary the run
+    /// itself wrote or read, and for a source read in place that cannot be attached, which
+    /// the caller reports with the code of its extraction.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
@@ -129,9 +150,12 @@ impl EngineError {
             Self::HistoryByType { .. } => Some("MG-0609"),
             Self::HistoryNullKey { .. } => Some("MG-0610"),
             Self::RolledBack { error, .. } => error.code(),
-            Self::Boundary { .. } | Self::Scratch { .. } | Self::Hash { .. } | Self::Port(_) => {
-                None
-            }
+            Self::Boundary { .. }
+            | Self::Scratch { .. }
+            | Self::Hash { .. }
+            | Self::DuckDbFileNotAttached { .. }
+            | Self::PostgresNotAttached { .. }
+            | Self::Port(_) => None,
         }
     }
 }

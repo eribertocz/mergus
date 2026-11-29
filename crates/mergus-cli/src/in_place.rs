@@ -6,7 +6,6 @@
 //! one schema only.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use mergus_project::Source;
 use mergus_runtime::{InPlace, InPlaceTable, RawOffTable, ReadModel, ReadProject, SqlCatalog};
@@ -20,6 +19,15 @@ use crate::run::Ports;
 
 /// The name the raw catalog is attached as in a segment that also reads a source in place.
 pub(crate) const RAW_IN_PLACE: &str = "mergus_raw";
+
+/// The prefix of the name a source read in place is attached as in a segment: followed by the
+/// source's name, which is unique, it never equals `raw`, [`RAW_IN_PLACE`] or `memory`.
+const SOURCE_ALIAS_PREFIX: &str = "mergus_source_";
+
+/// The name the source `name` is attached as in a segment that reads it in place.
+fn source_alias(name: &str) -> String {
+    format!("{SOURCE_ALIAS_PREFIX}{name}")
+}
 
 /// The tables of `raw_off` that `model` reads.
 pub(crate) fn read_in_place<'r>(
@@ -115,9 +123,9 @@ fn unqualified(table: &str) -> String {
         .to_owned()
 }
 
-/// Adds the source `name` to `attached` and returns the alias its tables are read through:
-/// a DuckDB file at its `location`, named after the file; PostgreSQL with the value of its
-/// extraction secret, named after the source.
+/// Adds the source `name` to `attached` and returns the alias its tables are read through,
+/// [`source_alias`]: a DuckDB file at its `location`, or PostgreSQL with the value of its
+/// extraction secret.
 fn attach(
     ports: &Ports<'_>,
     project: &ReadProject,
@@ -134,16 +142,19 @@ fn attach(
     if text("engine") == Some("duckdb") {
         let location = text("location")
             .ok_or_else(|| internal(format!("source `{name}` has no `location`")))?;
+        let alias = source_alias(name);
         let path = project.root.join(location);
-        let alias = stem(&path);
-        attached.duckdb_files.push((alias.clone(), path));
+        attached
+            .duckdb_files
+            .push((alias.clone(), path, format!("`{name}`")));
         return Ok(Ok(alias));
     }
-    Ok(postgres(ports, source, attached)?.map(|()| source.name.clone()))
+    Ok(postgres(ports, source, attached)?.map(|()| source_alias(name)))
 }
 
 /// Adds the PostgreSQL source `source`, with the value of its extraction secret, to
-/// `attached`, named after the source and the reference of its secret.
+/// `attached` as [`source_alias`], named in errors after the source and the reference of its
+/// secret.
 fn postgres(
     ports: &Ports<'_>,
     source: &Source,
@@ -164,17 +175,11 @@ fn postgres(
         source.name,
         care.extraction_reference().unwrap_or_default()
     );
-    attached
-        .postgres
-        .push((care.postgres_source(&source.name, connection), shown));
+    attached.postgres.push((
+        care.postgres_source(&source_alias(&source.name), connection),
+        shown,
+    ));
     Ok(Ok(()))
-}
-
-/// The file name of `path` without its extension, as DuckDB names an attached file.
-fn stem(path: &Path) -> String {
-    path.file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 /// A defect of Mergus.
