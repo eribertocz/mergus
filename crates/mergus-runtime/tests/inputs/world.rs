@@ -169,6 +169,7 @@ impl World {
                         params: Vec::new(),
                         macros: Vec::new(),
                         inputs: Vec::new(),
+                        catalogs: Vec::new(),
                         output: Arc::new(Schema::new(vec![Field::new(
                             "id",
                             DataType::Int32,

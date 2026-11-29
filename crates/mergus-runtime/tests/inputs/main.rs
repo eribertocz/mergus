@@ -54,6 +54,7 @@ fn mg_req_0704_extraction_runs_before_segments() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut work = Work {
         extractions: inputs.extractions(),
+        raw_snapshot: None,
         models: world.probes(&project, &seen),
         bytes_scanned: 0,
     };

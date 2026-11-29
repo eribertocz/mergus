@@ -12,11 +12,11 @@ use mergus_plan::{
     Backfill, Cleared, Gate, GateCheck, GateInput, Instant, Plan, PlanError, PlanRequest,
     determinism, evaluate, type_passport,
 };
-use mergus_ports::Database;
+use mergus_ports::{Database, PortError, Python};
 use mergus_project::RunParameters;
 use mergus_runtime::{
-    Executed, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport, plan_models,
-    plan_project, read_project,
+    Executed, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport, child_environment,
+    plan_models, plan_project, read_project, scratch_dir,
 };
 
 use crate::args::Invocation;
@@ -40,6 +40,9 @@ const LATER: &str = "0.5";
 
 const SECONDS_PER_DAY: i64 = 86_400;
 
+/// The code of a project whose Python cannot run its Polars steps (MG-REQ-0617.4).
+const NO_PYTHON: &str = "MG-0629";
+
 /// Runs stages 1 to 5 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
 /// (MG-REQ-0710.1).
@@ -59,7 +62,11 @@ pub(crate) fn run(
     };
     let request = request(ports, invocation, &project)?;
     let database = ports.database.ok_or(CliError::NoDatabase)?;
-    let read = match read_stage(ports, database, &project.root)? {
+    let python = match interpreter(ports, &project, output.run_id())? {
+        Ok(python) => python,
+        Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
+    };
+    let read = match read_stage(ports, database, python.as_deref(), &project.root)? {
         Ok(read) => read,
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
@@ -78,6 +85,8 @@ pub(crate) fn run(
     let context = Context {
         ports,
         database,
+        python: python.as_deref(),
+        scratch: cycle.scratch().to_path_buf(),
         parameters: parameters(ports),
     };
     // A run that ends before stage 5 is finalized when `cycle` is dropped (MG-REQ-0709.1).
@@ -256,16 +265,51 @@ fn date(option: &'static str, given: &str) -> Result<Instant, CliError> {
     Instant::from_date(year, month, day).ok_or_else(invalid)
 }
 
+/// The Python of a run, `None` without a `.py` model, or the diagnostic of none found.
+type Located = Result<Option<Box<dyn Python>>, Box<Diagnostic>>;
+
+/// The Python of the Polars steps, located once for the run `run_id` of `project` when it
+/// has a `.py` model. Its children get only the allowlisted environment, with the run's
+/// scratch directory as their temporary directory (MG-REQ-0636.1).
+///
+/// Returns the `MG-0629` diagnostic when no interpreter is found (MG-REQ-0617.4).
+///
+/// # Errors
+///
+/// Fails with [`CliError::Internal`] when locating it fails otherwise.
+fn interpreter(ports: &Ports<'_>, project: &Project, run_id: &str) -> Result<Located, CliError> {
+    if !project
+        .models
+        .iter()
+        .any(|model| model.path().ends_with(".py"))
+    {
+        return Ok(Ok(None));
+    }
+    let scratch = scratch_dir(&project.root, run_id);
+    let env = child_environment(&scratch.display().to_string(), ports.environment);
+    match ports.python.locate(&project.root, env) {
+        Ok(python) => Ok(Ok(Some(python))),
+        Err(error @ PortError::PythonNotFound { .. }) => Ok(Err(Box::new(Diagnostic::of_code(
+            NO_PYTHON,
+            format!(
+                "{error}; set `[python] interpreter` or create the project's `.venv` with polars"
+            ),
+        )))),
+        Err(error) => Err(CliError::Internal(error.to_string())),
+    }
+}
+
 /// Stage 1 through the runtime, every error at once (MG-REQ-0702).
 fn read_stage(
     ports: &Ports<'_>,
     database: &dyn Database,
+    python: Option<&dyn Python>,
     root: &Path,
 ) -> Result<Result<ReadProject, Vec<Diagnostic>>, CliError> {
     let read_ports = ReadPorts {
         files: ports.files,
         parser: ports.sql_parser,
-        python: None,
+        python,
         database: Some(database),
     };
     match read_project(&read_ports, root) {

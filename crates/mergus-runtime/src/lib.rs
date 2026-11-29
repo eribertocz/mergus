@@ -34,7 +34,8 @@
 //! error at once (MG-REQ-0702, MG-REQ-0703); [`plan_project`] is stages 2 and 3; a [`Run`]
 //! keeps the scratch directory and the candidates (MG-REQ-0503, MG-REQ-0705), reuses finished
 //! work (MG-REQ-0707), executes the plan in stage 5 (MG-REQ-0704) and stops at its
-//! [`CancelToken`] (MG-REQ-0708).
+//! [`CancelToken`] (MG-REQ-0708). The caller gives the work of each model: a [`SqlWork`] for
+//! DuckDB, a [`PolarsWork`] for the Polars steps of a `.py` model.
 //!
 //! [`RunInputs::open`] prepares what stage 5 extracts before any segment: the tables and seeds
 //! the plan reads, from raw and ops opened with [`open_raw`] and [`open_ops`], with the
@@ -66,10 +67,15 @@ pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, RawOffTable, RunInputs,
 };
 pub use load_error::LoadError;
+/// The allowlisted environment of the Python child of a run (MG-REQ-0617.1), which the
+/// caller locates the interpreter with.
+pub use mergus_engine_polars::child_environment;
 pub use problem::StorageProblem;
 pub use raw_error::RawError;
 pub use raw_load::{Watermarks, load_raw, load_raw_off, load_raw_off_failed};
-pub use raw_open::{OPS_ALIAS, RAW_ALIAS, open_ops, open_raw};
+pub use raw_open::{
+    OPS_ALIAS, RAW_ALIAS, open_ops, open_raw, raw_catalog, raw_snapshot, take_raw_snapshot,
+};
 pub use raw_write::{RawLoad, write_raw};
 pub use registry::{
     LOADS, LoadMode, LoadRecord, LoadResult, last_watermark, new_load_id, record_load,
@@ -81,9 +87,10 @@ pub use retention::{
 };
 pub use run::{
     Adopted, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed, Extraction,
-    FileErrors, Limit, LimitStop, Limits, ModelWork, RESULT, RUNS, ReadError, ReadModel, ReadPorts,
-    ReadProject, Run, RunError, RunReport, SqlInput, SqlWork, StepContext, StepEnd, StepEvents,
-    StepFailure, Work, plan_models, plan_project, read_project,
+    FileErrors, Limit, LimitStop, Limits, ModelWork, PolarsInput, PolarsSource, PolarsStep,
+    PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run,
+    RunError, RunReport, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents,
+    StepFailure, Work, plan_models, plan_project, read_project, scratch_dir,
 };
 pub use separate::check_storage;
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

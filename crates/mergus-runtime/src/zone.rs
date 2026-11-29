@@ -93,6 +93,16 @@ pub enum Catalog {
 }
 
 impl Catalog {
+    /// The name errors give the catalog by: its file, or the reference of its secret, never
+    /// the secret's value (MG-REQ-0515.2).
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::DuckDb { file } | Self::Sqlite { file } => file,
+            Self::Postgres { secret } => secret,
+        }
+    }
+
     /// The DuckLake attach string of the catalog: `ducklake:<file>`,
     /// `ducklake:sqlite:<file>`, or `ducklake:postgres:<connection>`, where `connection` is
     /// the value of the secret. `None` for a PostgreSQL catalog when no value is given.
