@@ -1,0 +1,33 @@
+# mergus-quality
+
+Tests, contracts, monitors, gate decisions.
+
+## What it does
+
+- Parses each `checks` entry of a model, from the effective options `mergus-project` reads,
+  as `[block|warn] <test>(<arguments>)` with the tests of `quality/tests.md`
+  (MG-REQ-0801): `not_null`, `unique`, `accepted_values`, `range`, `relationship`, `expr`,
+  `row_count_change` and `freshness`. No prefix means `block`. Columns are bare names
+  `[A-Za-z_][A-Za-z0-9_]*`; `not_null` patterns add `*` and match without case.
+- Refuses an unknown test (`MG-0801`, with the closest test) and a malformed entry
+  (`MG-0802`, with the closest test and what is wrong), including a `relationship` to a model
+  the project does not define.
+- Checks the SQL of `expr` on the tree the `SqlParser` port gives for `SELECT <text>`
+  (MG-REQ-0193): it must parse as one expression, use no parameter but `$run_date` and
+  `$run_time`, and call no clock or random function such as `current_date` or `now()`
+  (`MG-0803`, MG-REQ-0804). A string literal never matches.
+- Compiles all the tests of a table into one query that reads the table once and returns one
+  `BIGINT` count of violations per test, `check_<n>`, then `checked_rows` (MG-REQ-0812).
+  Every literal, bound, published row count, `$run_date`, `$run_time` and period is bound.
+- For an incremental model by period, counts row-level violations only in the changed
+  periods; `unique` compares them with the whole candidate table, and `relationship` with the
+  whole referenced model (MG-REQ-0814).
+
+## What it does not
+
+- It does not run the query: the runtime runs it, with the values of `QualityQuery::bind`,
+  the run's start time read once per run and the published row count of the manifest.
+- It does not wire `read_checks` into project validation yet, nor decide whether a version is
+  published or write test messages: that is the stage-6 gate of a later issue.
+- It has no `quarantine` action; that comes after the MVP.
+- It has no contracts or monitors yet.
