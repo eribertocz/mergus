@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 
 use mergus_engine_polars::{Parameter, PolarsError, Step, execute_step, plan_step, step_dir};
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{
-    CancelToken, FileSystem, PortError, ProcessOutput, Python, PythonRun, PythonTree,
-};
+use mergus_ports::{CancelToken, FileSystem, PortError, ProcessOutput, Python, PythonTree};
 use mergus_sim::SimPython;
 
 use super::{floats, scratch};
@@ -29,15 +27,15 @@ impl Python for FakeChild {
         _: &[String],
         dir: &Path,
         _: &CancelToken,
-    ) -> Result<PythonRun, PortError> {
+    ) -> Result<ProcessOutput, PortError> {
         for (name, bytes) in &self.files {
             RealFileSystem.write(&dir.join(name), bytes)?;
         }
-        Ok(PythonRun::Exited(ProcessOutput {
+        Ok(ProcessOutput {
             code: Some(self.code),
             stdout: Vec::new(),
             stderr: b"Segmentation fault".to_vec(),
-        }))
+        })
     }
 }
 
@@ -181,7 +179,7 @@ impl Python for HungChild {
         _: &[String],
         dir: &Path,
         cancel: &CancelToken,
-    ) -> Result<PythonRun, PortError> {
+    ) -> Result<ProcessOutput, PortError> {
         RealFileSystem.write(&dir.join("output.arrow"), b"ARROW1")?;
         // Ctrl-C arrives from another thread while the child runs.
         let setter = cancel.clone();
@@ -190,7 +188,7 @@ impl Python for HungChild {
             .join()
             .map_err(|_| PortError::Failed("Ctrl-C".to_owned()))?;
         assert!(cancel.is_cancelled());
-        Ok(PythonRun::Cancelled)
+        Err(PortError::Cancelled)
     }
 }
 

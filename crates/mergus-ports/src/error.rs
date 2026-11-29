@@ -78,6 +78,10 @@ pub enum PortError {
         /// The column of the error, when the interpreter gives one.
         column: Option<u32>,
     },
+    /// The run's cancel token was set while the operation ran: DuckDB interrupted the
+    /// statement, which wrote nothing more (MG-REQ-0708.1). It is not a failure.
+    #[error("the operation was cancelled")]
+    Cancelled,
 }
 
 impl PortError {
@@ -95,7 +99,8 @@ impl PortError {
             | Self::UnencryptedCatalog { .. }
             | Self::PythonNotFound { .. }
             | Self::TimedOut { .. }
-            | Self::PythonSyntax { .. } => None,
+            | Self::PythonSyntax { .. }
+            | Self::Cancelled => None,
         }
     }
 }

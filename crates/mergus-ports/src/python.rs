@@ -21,7 +21,7 @@
 //!
 //! [`Python::run`] runs a Python program in a child process, with arguments and a working
 //! directory, and returns its [`ProcessOutput`], the output type of the `Process` port.
-//! [`Python::run_cancellable`] does the same, and returns [`PythonRun::Cancelled`] when the
+//! [`Python::run_cancellable`] does the same, and fails with [`PortError::Cancelled`] when the
 //! run's [`CancelToken`] is set before the child exits (MG-REQ-0708.1).
 
 use std::path::Path;
@@ -52,7 +52,8 @@ pub trait Python: Send + Sync {
     /// environment the interpreter was built with and nothing else. Its standard input is
     /// empty. There is no time limit.
     ///
-    /// It is [`Python::run_cancellable`] with a token that is never set.
+    /// It is [`Python::run_cancellable`] with a token that is never set, so it never fails
+    /// with [`PortError::Cancelled`].
     ///
     /// # Errors
     ///
@@ -66,39 +67,24 @@ pub trait Python: Send + Sync {
         args: &[String],
         current_dir: &Path,
     ) -> Result<ProcessOutput, PortError> {
-        match self.run_cancellable(script, args, current_dir, &CancelToken::new())? {
-            PythonRun::Exited(output) => Ok(output),
-            // Nothing can set the token created above.
-            PythonRun::Cancelled => Err(PortError::Failed(
-                "a Python run nothing could cancel was cancelled".to_owned(),
-            )),
-        }
+        self.run_cancellable(script, args, current_dir, &CancelToken::new())
     }
 
     /// Runs the Python program `script` as [`Python::run`] does, polling `cancel` while the
-    /// child runs. When it is set, the child is killed and reaped, and the call returns
-    /// [`PythonRun::Cancelled`]; when it is set before the call, no child is started
-    /// (MG-REQ-0708.1).
+    /// child runs. When it is set, the child is killed and reaped; when it is set before the
+    /// call, no child is started (MG-REQ-0708.1).
     ///
     /// # Errors
     ///
-    /// Fails as [`Python::run`] does.
+    /// Fails with [`PortError::Cancelled`] when `cancel` is set before the child exits, and
+    /// otherwise as [`Python::run`] does.
     fn run_cancellable(
         &self,
         script: &str,
         args: &[String],
         current_dir: &Path,
         cancel: &CancelToken,
-    ) -> Result<PythonRun, PortError>;
-}
-
-/// How a [`Python::run`] ended.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PythonRun {
-    /// The child exited by itself, or a signal ended it; its output says how.
-    Exited(ProcessOutput),
-    /// The run's token was set: the child was killed and reaped, or never started.
-    Cancelled,
+    ) -> Result<ProcessOutput, PortError>;
 }
 
 /// The tree of a Python file.

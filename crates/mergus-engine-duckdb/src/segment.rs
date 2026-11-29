@@ -83,8 +83,10 @@ pub struct Table {
 /// instants.
 ///
 /// `cancel` is checked before the session opens, between the batches of each shared-memory
-/// input it appends and between the batches of the output it streams; once it is set, the
-/// segment stops and removes its partial output (MG-REQ-0708.1).
+/// input it appends and between the batches of the output it streams, and every statement of
+/// its sessions is interrupted once it is set, so that a query that has not produced its
+/// first batch stops too; the segment then stops and removes its partial output
+/// (MG-REQ-0708.1).
 ///
 /// # Errors
 ///
@@ -111,6 +113,7 @@ pub fn run_segment(
     }
     unless_cancelled(cancel)?;
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
+    session.interrupt_on(cancel);
     without_icu(session.as_mut())?;
     let access = DuckLakeAccess {
         read_only: true,
@@ -153,16 +156,19 @@ fn attach_in_place(
     segment: &Segment,
 ) -> Result<(), EngineError> {
     for (alias, path, name) in &segment.duckdb_files {
-        attach_file(session, alias, path).map_err(|error| EngineError::DuckDbFileNotAttached {
-            name: name.clone(),
-            reason: reason(&error).to_owned(),
+        attach_file(session, alias, path).map_err(|error| match error {
+            PortError::Cancelled => EngineError::Cancelled,
+            _ => EngineError::DuckDbFileNotAttached {
+                name: name.clone(),
+                reason: reason(&error).to_owned(),
+            },
         })?;
     }
     for (source, name) in &segment.postgres {
         session
             .attach_postgres(source)
             .map_err(|error| match error {
-                PortError::SessionParameterSet { .. } => EngineError::Port(error),
+                PortError::SessionParameterSet { .. } | PortError::Cancelled => error.into(),
                 _ => EngineError::PostgresNotAttached {
                     name: name.clone(),
                     reason: reason(&error).to_owned(),
@@ -218,8 +224,8 @@ fn reason(error: &PortError) -> &'static str {
 
 /// The failure of `what`, a catalog, which cannot be attached because of `error`.
 fn not_attached(what: &str, error: &PortError) -> EngineError {
-    if let PortError::SessionParameterSet { .. } = error {
-        return EngineError::Port(error.clone());
+    if let PortError::SessionParameterSet { .. } | PortError::Cancelled = error {
+        return error.clone().into();
     }
     EngineError::Port(PortError::Failed(format!(
         "{what} cannot be attached read-only: {}",

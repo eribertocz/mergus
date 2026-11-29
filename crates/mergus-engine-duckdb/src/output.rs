@@ -106,7 +106,7 @@ pub(crate) fn write_parquet(
 
 /// Gathers the rows of `segment` in the DuckDB file `scratch` and copies them to the Parquet
 /// file of its output. The second session is closed when this returns. Once `cancel` is set,
-/// nothing more is gathered and nothing is copied.
+/// nothing more is gathered, and the copy is not started or is interrupted.
 fn gather_and_copy(
     session: &mut dyn DatabaseConnection,
     database: &dyn Database,
@@ -118,6 +118,7 @@ fn gather_and_copy(
     // This session runs no step SQL, only the statements below, so it needs no macros and no
     // `icu` guard: the port keeps the automatic loading of extensions off.
     let mut gathered = database.connect(&DatabaseLocation::File(scratch.to_path_buf()))?;
+    gathered.interrupt_on(cancel);
     create_table(
         gathered.as_mut(),
         &output.name,

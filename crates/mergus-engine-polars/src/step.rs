@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
-use mergus_ports::{CancelToken, Environment, FileSystem, ProcessOutput, Python, PythonRun};
+use mergus_ports::{CancelToken, Environment, FileSystem, PortError, ProcessOutput, Python};
 use serde::Deserialize;
 
 use crate::{PolarsError, StepFailure, ipc};
@@ -240,12 +240,13 @@ fn call(
         args.push(name.clone());
         args.push(path.display().to_string());
     }
-    let output = match python.run_cancellable(CHILD, &args, dir, cancel)? {
-        PythonRun::Exited(output) => output,
-        PythonRun::Cancelled => {
+    let output = match python.run_cancellable(CHILD, &args, dir, cancel) {
+        Ok(output) => output,
+        Err(PortError::Cancelled) => {
             files.remove_dir_all(dir)?;
             return Err(PolarsError::Cancelled);
         }
+        Err(error) => return Err(error.into()),
     };
     let status = dir.join(STATUS_FILE);
     let report = if files.exists(&status)? {

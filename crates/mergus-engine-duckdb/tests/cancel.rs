@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, FileSystem, PortError, Random, SeekRead};
+use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem, RealRandom};
+use mergus_ports::{CancelToken, Clock, FileSystem, PortError, Random, SeekRead};
 
 /// The step's SQL: 200,000 rows, many DuckDB batches of 2048 rows.
 const SQL: &str = "SELECT range AS id FROM range(200000)";
@@ -170,4 +170,41 @@ fn mg_req_0708_cancelled_segment_opens_no_session() {
             Vec::<PathBuf>::new()
         );
     }
+}
+
+#[test]
+fn mg_req_0708_cancel_interrupts_a_query_before_its_first_batch() {
+    let dir = scratch();
+    let database = RealDatabase::new(&dir.join("cache"));
+    for (transport, name) in [
+        (Transport::SharedMemory, "count.arrow"),
+        (Transport::Parquet, "count.parquet"),
+    ] {
+        let output = dir.join(name);
+        let mut segment = segment(transport, &output);
+        // One row, after DuckDB has counted far more rows than the test waits for: the
+        // query produces no batch before Ctrl-C.
+        segment.sql = "SELECT count(*) AS id FROM range(1000000000000)".to_owned();
+        let cancel = CancelToken::new();
+        let ctrl_c = cancel.clone();
+        let clock = RealClock::new();
+        let started = clock.monotonic();
+        let pressed = std::thread::spawn(move || {
+            RealClock::new().sleep(std::time::Duration::from_millis(300));
+            ctrl_c.cancel();
+        });
+        let error = run_segment(&database, &RealFileSystem, &segment, &cancel).unwrap_err();
+        pressed.join().unwrap();
+        assert!(matches!(error, EngineError::Cancelled), "{error:?}");
+        let ran = clock.monotonic().elapsed() - started.elapsed();
+        assert!(
+            ran < std::time::Duration::from_secs(10),
+            "the query ran {ran:?}"
+        );
+        assert!(!RealFileSystem.exists(&output).unwrap());
+    }
+    assert_eq!(
+        RealFileSystem.list_dir(&dir).unwrap(),
+        Vec::<PathBuf>::new()
+    );
 }
