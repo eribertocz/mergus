@@ -21,7 +21,7 @@ wins and this file is a defect.
 Mergus is pinned to Menura 1.2.0 (MG-REQ-0299, decision 0058), whose contracts are frozen at
 major version 1 (decision 0053), so it always emits both documents. In that release
 `catalog_schema` and `catalog_state` have contract version 1.2.0, `integrity_checks` 1.4.0 and
-`model_dependencies` 1.1.0; earlier minor versions are still accepted.
+`migration_report` 1.0.0; earlier minor versions are still accepted.
 
 ### MG-REQ-0210 · Documents follow Menura's schema
 
@@ -166,7 +166,7 @@ MG-REQ-0207 and the CI matrix MUST test against the current and the next Menura 
    and, through major version 1, a former `semantic_compiler.<name>`; Mergus uses only the
    first. The names are `menura.catalog_schema` and `menura.catalog_state`, which Mergus
    emits, and `menura.integrity_checks`, `menura.validation_report` and
-   `menura.model_dependencies`, which it reads (MG-REQ-0299.5). Each is written once as a
+   `menura.migration_report`, which it reads (MG-REQ-0299.5). Each is written once as a
    constant of MG-REQ-0207; no `semantic_compiler.*` name is emitted.
 2. MG-REQ-0217.2: "the current and the next release" are the pinned release and the newest
    published Menura release of the same major version, when it is newer. The CI matrix runs

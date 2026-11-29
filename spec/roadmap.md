@@ -88,9 +88,9 @@ the release tag (MG-REQ-0299.3).
 | Checks that fail to run are omitted | Menura | 0.7.0 | MG-REQ-0235 |
 | `describe`, `explain`, column lineage | Menura | 0.7.0 | UI cross-navigation |
 | `menura.*` contract names; former `semantic_compiler.*` names accepted through major version 1 | Menura | 1.2.0 | MG-REQ-0217 |
-| Model-dependencies document with `producer.compiler_version`, the version check | Menura | 1.2.0 (model dependencies 1.1.0) | MG-REQ-0299.4 |
+| `migrate` and its migration report with `producer.compiler_version`, the version check | Menura | 1.2.0 (migration report 1.0.0) | MG-REQ-0299.4 |
 | Model-dependencies contract (metric → fields → tables, per user) | Menura | to be specified | MG-REQ-1423 |
 | Half-open validity with a sentinel, and "as of" joins (Menura VAL, decision 0053) | Menura | 1.2.0 | MG-REQ-0663 |
-| ClickHouse dialect and pinned sessions | Menura | 1.2.0 (since 1.1.0) | Level C |
+| ClickHouse dialect | Menura | 1.2.0 (since 1.1.0) | Level C |
 | UI manifest, message protocol, W3C tokens, search index, stable references | Host / distribution | not scheduled | `ui/integration.md` |
 | Host and executor specifications | Ecosystem | not scheduled | `contracts/consumers.md` |

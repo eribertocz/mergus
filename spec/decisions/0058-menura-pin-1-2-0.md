@@ -18,7 +18,8 @@ show five differences:
 - There are no prebuilt binaries. The CLI is the crate `menura-cli`, binary `menura`.
 - There is no version command; `--help` is the only flag. Exit statuses are 0, 1 (a report with
   errors or a compile error) and 2 (cannot run). Only some documents carry a `producer`; the
-  validation report and `integrity_checks` do not.
+  validation report and `integrity_checks` do not, and the migration report of `migrate`, which
+  reads only the model, does.
 - `validate` takes no catalog state, and every command takes optional load options.
 
 Menura is licensed Apache-2.0, so its schemas may be vendored with its license.
@@ -26,18 +27,20 @@ Menura is licensed Apache-2.0, so its schemas may be vendored with its license.
 ## Decision
 1. The pin moves from 1.1.1 to 1.2.0 (MG-REQ-0299). It is compatible and carries the executor
    contract and the validity extension that MG-REQ-0663 needs.
-2. `vendor/menura/1.2.0/` holds the five schemas Mergus reads, copied from the release assets,
+2. `vendor/menura/1.2.0/` holds the five schemas Mergus reads (catalog schema, catalog state,
+   integrity checks, validation report, migration report), copied from the release assets,
    and Menura's `LICENSE`. `SOURCE` gives each file's URL and SHA-256, the asset `digest`
    GitHub gives (MG-REQ-0299.2). The CAT/CHK texts and the CLI reference are not vendored; the
    command spelling is written in Mergus's specification instead (MG-REQ-0230.2).
 3. CI and users install Menura with `cargo install --locked --git … --tag v1.2.0 menura-cli`.
    Mergus still finds `menura` on `PATH` and never installs it. CI no longer downloads a binary
    by URL and SHA-256 (MG-REQ-0299.3).
-4. The version is read from `producer.compiler_version` of the document `menura dependencies`
-   prints, with the same accept rule: same major version, not older than the pin. Because
-   `dependencies` needs a catalog schema, the check runs just before the first other Menura
-   command of a run, with that command's inputs, and a failure means nothing is published,
-   instead of "before any data is written" (MG-REQ-0299.4).
+4. The version is read from `producer.compiler_version` of the migration report that
+   `menura migrate` prints for the project's model, with the same accept rule: same major
+   version, not older than the pin. `migrate` needs no catalog file, so the check runs once,
+   before any data is written, as decision 0057 intended. The rest of the report is ignored
+   (MG-REQ-0299.4). `dependencies` would need a catalog schema, which a first run lacks, and
+   Mergus does not use it.
 5. A command that prints a compile error, or exits with 2, fails the run; a validation report
    with errors is a schema-gate result (MG-REQ-0299.5, MG-REQ-0299.6).
 6. `validate` is given only the model and the candidate schema. Mergus passes no load options,
@@ -48,5 +51,6 @@ Menura is licensed Apache-2.0, so its schemas may be vendored with its license.
 
 ## Consequences
 - The issue that vendors Menura copies the 1.2.0 assets, the `LICENSE` and the digests.
-- A model document with several semantic models does not load, since no `model_name` is
-  passed. Supporting one needs a new rule.
+- Mergus 0.5 supports one semantic model per model document. A document with several does not
+  load, since no `model_name` is passed, and a model that does not load fails the schema gate.
+  Supporting several needs a new rule.
