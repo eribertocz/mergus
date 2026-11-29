@@ -180,13 +180,16 @@ step, publish nothing, and end with a typed error naming the limit:
    is `string` for the first and `integer` for the others). An invalid value is an invalid
    command line or configuration (MG-REQ-0297). When a file value and a flag value are both
    set, the smaller one applies.
-2. MG-REQ-0718.2: bytes scanned are the sum of the sizes of the DuckLake files the plan reads.
-   They are checked before stage 5 starts. Rows written are counted per batch, and the run
-   stops before it writes the batch that would cross the limit. Wall time is measured from the
-   run's start, and checked before each segment and between batches.
+2. MG-REQ-0718.2: bytes scanned are the sum of the sizes of the DuckLake files the plan's
+   steps read, data files and delete files alike, at the raw snapshot the segments read
+   (MG-REQ-0704). They are checked once, after the extractions and before the first segment.
+   A table with no files at that snapshot counts 0, and a `raw = false` source counts 0.
+   Rows written are counted per batch, and the run stops before it writes the batch that
+   would cross the limit. Wall time is measured from the run's start, and checked before each
+   segment and between batches.
 3. MG-REQ-0718.3: a limit stop takes the next free `MG-07xx` code and exit code 1. It names the
    limit, its value and the amount reached, and it goes through the finalizer like any failure.
 
 - Kind: behavior
 - Verify: test `mg_req_0718_run_stops_at_limit_without_publishing`
-- Decision: 0010
+- Decision: 0010, 0056
