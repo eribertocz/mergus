@@ -70,6 +70,8 @@ mod reproducible;
 #[cfg(test)]
 mod secrets_door;
 mod simulation;
+#[cfg(test)]
+mod single_writers;
 mod traceability;
 mod unsafe_code;
 mod workspace;
