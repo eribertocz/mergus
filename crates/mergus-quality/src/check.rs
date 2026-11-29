@@ -66,14 +66,17 @@ pub enum Test {
     Expr {
         /// The SQL condition, without its quotes.
         sql: String,
+        /// The run parameters it uses, in the order of the text (MG-REQ-0804.2).
+        parameters: Vec<ExprParameter>,
     },
-    /// `row_count_change(max=<pct>)`: the row count changed by at most `max` percent since
-    /// the previous publication.
+    /// `row_count_change(max=<pct>)`: the row count changed by at most `max` percent from
+    /// the `row_count` of the table in the manifest the environment's pointer names.
     RowCountChange {
         /// The largest change allowed, in percent.
         max_percent: f64,
     },
-    /// `freshness(col, max=<duration>)`: the newest value is at most `max` old.
+    /// `freshness(col, max=<duration>)`: the newest value is at most `max` older than
+    /// `$run_time`.
     Freshness {
         /// The column.
         column: String,
@@ -98,4 +101,24 @@ pub struct Check {
     pub action: Action,
     /// The test.
     pub test: Test,
+}
+
+/// A run parameter an `expr` may use (MG-REQ-0804.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RunParameter {
+    /// `$run_date`: the `DATE` of the run's start time in UTC.
+    RunDate,
+    /// `$run_time`: the run's start time, a `TIMESTAMP` in UTC.
+    RunTime,
+}
+
+/// One use of a run parameter in the text of an `expr`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExprParameter {
+    /// The byte offset of its `$` in the text.
+    pub start: usize,
+    /// The byte offset after its name.
+    pub end: usize,
+    /// The parameter.
+    pub name: RunParameter,
 }

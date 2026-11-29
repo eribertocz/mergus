@@ -29,7 +29,7 @@ pub(crate) fn tokens(entry: &str) -> Option<Vec<Token>> {
         } else if "()[],=%".contains(first) {
             (Token::Punct(first), at + 1)
         } else if first.is_ascii_digit() || (first == '-' && next_is_digit(&chars, at)) {
-            let end = run(&chars, at + 1, |c| c.is_ascii_alphanumeric() || c == '.');
+            let end = number_end(&chars, at + 1);
             (Token::Number(chars[at..end].iter().collect()), end)
         } else if first.is_ascii_alphabetic() || first == '_' || first == '*' {
             let end = run(&chars, at, |c| {
@@ -47,6 +47,22 @@ pub(crate) fn tokens(entry: &str) -> Option<Vec<Token>> {
 
 fn next_is_digit(chars: &[char], at: usize) -> bool {
     chars.get(at + 1).is_some_and(char::is_ascii_digit)
+}
+
+/// The end of a number from `at`: letters, digits and `.`, and a sign right after an
+/// exponent `e` or `E` that a digit follows, such as `1.5e-3`.
+fn number_end(chars: &[char], mut at: usize) -> usize {
+    loop {
+        match chars.get(at) {
+            Some(c) if c.is_ascii_alphanumeric() || *c == '.' => at += 1,
+            Some('+' | '-')
+                if matches!(chars.get(at - 1), Some('e' | 'E')) && next_is_digit(chars, at) =>
+            {
+                at += 1;
+            }
+            _ => return at,
+        }
+    }
 }
 
 /// The index of the first character from `at` that `keep` refuses.

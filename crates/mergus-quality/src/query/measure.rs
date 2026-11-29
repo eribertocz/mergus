@@ -1,13 +1,16 @@
 //! The number of violations of each test, as an aggregate over the one scan of the table.
 
+use std::collections::BTreeMap;
+
 use mergus_ports::SqlValue;
 
-use super::{Parameter, quote};
-use crate::Test;
+use super::{CompileError, Parameter, qualified, quote};
+use crate::{ExprParameter, RunParameter, Test};
 
 /// The aggregates of the tests, with the window columns and joins they need.
 pub(super) struct Measures<'a> {
     columns: &'a [String],
+    references: &'a BTreeMap<String, Vec<String>>,
     /// The parameters of the aggregates, in order.
     pub(super) parameters: Vec<Parameter>,
     /// The window columns added to the scan, for `unique`.
@@ -17,9 +20,13 @@ pub(super) struct Measures<'a> {
 }
 
 impl<'a> Measures<'a> {
-    pub(super) fn new(columns: &'a [String]) -> Self {
+    pub(super) fn new(
+        columns: &'a [String],
+        references: &'a BTreeMap<String, Vec<String>>,
+    ) -> Self {
         Self {
             columns,
+            references,
             parameters: Vec::new(),
             windows: Vec::new(),
             joins: Vec::new(),
@@ -27,23 +34,23 @@ impl<'a> Measures<'a> {
     }
 
     /// The `BIGINT` aggregate counting the violations of `test`, the test number `index`.
-    pub(super) fn measure(&mut self, index: usize, test: &Test) -> String {
-        match test {
+    pub(super) fn measure(&mut self, index: usize, test: &Test) -> Result<String, CompileError> {
+        Ok(match test {
             Test::RowCountChange { max_percent } => self.row_count_change(*max_percent),
             Test::Freshness {
                 column,
                 max_minutes,
             } => self.freshness(column, *max_minutes),
             _ => {
-                let violation = self.violation(index, test);
+                let violation = self.violation(index, test)?;
                 format!("count(*) FILTER (WHERE t.__mergus_changed AND ({violation}))")
             }
-        }
+        })
     }
 
     /// The condition of a row that violates the row-level `test`.
-    fn violation(&mut self, index: usize, test: &Test) -> String {
-        match test {
+    fn violation(&mut self, index: usize, test: &Test) -> Result<String, CompileError> {
+        Ok(match test {
             Test::NotNull { columns } => self.not_null(columns),
             Test::Unique { columns } => self.unique(index, columns),
             Test::AcceptedValues { column, values } => {
@@ -60,10 +67,29 @@ impl<'a> Measures<'a> {
                 column,
                 model,
                 model_column,
-            } => self.relationship(index, column, model, model_column),
-            Test::Expr { sql } => format!("NOT coalesce(({sql}), false)"),
+            } => self.relationship(index, column, model, model_column)?,
+            Test::Expr { sql, parameters } => self.expr(sql, parameters),
             Test::RowCountChange { .. } | Test::Freshness { .. } => "false".to_owned(),
+        })
+    }
+
+    /// A row for which the condition is false or null. Each `$run_date` and `$run_time` of
+    /// the text, at the places the parser gave, becomes a bound placeholder (MG-REQ-0812.3).
+    fn expr(&mut self, sql: &str, parameters: &[ExprParameter]) -> String {
+        let mut text = String::new();
+        let mut at = 0;
+        for parameter in parameters {
+            text.push_str(sql.get(at..parameter.start).unwrap_or_default());
+            let (placeholder, bound) = match parameter.name {
+                RunParameter::RunDate => ("CAST(? AS DATE)", Parameter::RunDate),
+                RunParameter::RunTime => ("CAST(? AS TIMESTAMP)", Parameter::RunTime),
+            };
+            text.push_str(placeholder);
+            self.parameters.push(bound);
+            at = parameter.end;
         }
+        text.push_str(sql.get(at..).unwrap_or_default());
+        format!("NOT coalesce(({text}), false)")
     }
 
     fn values(&mut self, values: impl IntoIterator<Item = SqlValue>) {
@@ -75,7 +101,12 @@ impl<'a> Measures<'a> {
         let nulls: Vec<String> = self
             .columns
             .iter()
-            .filter(|column| patterns.iter().any(|pattern| matches(pattern, column)))
+            .filter(|column| {
+                let column = column.to_ascii_lowercase();
+                patterns
+                    .iter()
+                    .any(|pattern| matches(&pattern.to_ascii_lowercase(), &column))
+            })
             .map(|column| format!("{} IS NULL", column_of(column)))
             .collect();
         if nulls.is_empty() {
@@ -120,44 +151,58 @@ impl<'a> Measures<'a> {
     }
 
     /// A changed row whose value is missing from the whole referenced model, joined on its
-    /// distinct values so that no row is repeated.
-    fn relationship(&mut self, index: usize, column: &str, model: &str, target: &str) -> String {
+    /// distinct values so that no row is repeated (MG-REQ-0814.4).
+    fn relationship(
+        &mut self,
+        index: usize,
+        column: &str,
+        model: &str,
+        target: &str,
+    ) -> Result<String, CompileError> {
+        let relation =
+            self.references
+                .get(model)
+                .ok_or_else(|| CompileError::MissingReference {
+                    model: model.to_owned(),
+                })?;
         let alias = format!("__mergus_reference_{}", index + 1);
         let column = column_of(column);
         self.joins.push(format!(
             "LEFT JOIN (SELECT DISTINCT {} AS __mergus_key FROM {}) AS {alias} ON {column} = \
              {alias}.__mergus_key",
             quote(target),
-            quote(model)
+            qualified(relation)
         ));
-        format!("{column} IS NOT NULL AND {alias}.__mergus_key IS NULL")
+        Ok(format!(
+            "{column} IS NOT NULL AND {alias}.__mergus_key IS NULL"
+        ))
     }
 
-    /// 1 when the row count of the whole table moved by more than `max_percent` percent
-    /// from the previous publication, 0 when it did not or there is none.
+    /// 1 when the row count `n` of the whole table and the published count `p` give
+    /// `|n - p| * 100 > max * p`, 0 when they do not or `p` is null (MG-REQ-0812.2).
     fn row_count_change(&mut self, max_percent: f64) -> String {
         self.parameters.extend([
-            Parameter::PreviousRowCount,
-            Parameter::PreviousRowCount,
+            Parameter::PublishedRowCount,
+            Parameter::PublishedRowCount,
             Parameter::Value(SqlValue::Double(max_percent)),
-            Parameter::PreviousRowCount,
+            Parameter::PublishedRowCount,
         ]);
         "CAST(CASE WHEN CAST(? AS BIGINT) IS NULL THEN 0 WHEN abs(count(*) - CAST(? AS BIGINT)) \
          * 100.0 > CAST(? AS DOUBLE) * CAST(? AS BIGINT) THEN 1 ELSE 0 END AS BIGINT)"
             .to_owned()
     }
 
-    /// 1 when the newest value of the whole table is missing or older than `$run_date`
-    /// minus `max_minutes`, 0 otherwise.
+    /// 1 when the newest non-null value of the whole table is older than `$run_time` minus
+    /// `max_minutes`, or there is none; 0 otherwise. A `DATE` is read as midnight UTC.
     fn freshness(&mut self, column: &str, max_minutes: i64) -> String {
         self.parameters.extend([
-            Parameter::RunDate,
+            Parameter::RunTime,
             Parameter::Value(SqlValue::Integer(max_minutes)),
         ]);
-        let newest = format!("max({})", column_of(column));
+        let newest = format!("max(CAST({} AS TIMESTAMP))", column_of(column));
         format!(
-            "CAST(CASE WHEN {newest} IS NULL OR CAST({newest} AS TIMESTAMP) < CAST(? AS \
-             TIMESTAMP) - to_minutes(CAST(? AS BIGINT)) THEN 1 ELSE 0 END AS BIGINT)"
+            "CAST(CASE WHEN {newest} IS NULL OR {newest} < CAST(? AS TIMESTAMP) - \
+             to_minutes(CAST(? AS BIGINT)) THEN 1 ELSE 0 END AS BIGINT)"
         )
     }
 }

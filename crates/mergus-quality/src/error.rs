@@ -18,10 +18,12 @@ pub enum CheckError {
         closest: Option<&'static str>,
     },
     /// `MG-0802`: the entry does not parse as `[block|warn] <test>(<arguments>)`.
-    #[error("MG-0802: malformed check `{entry}`: expected `{expected}`")]
+    #[error("MG-0802: malformed check `{entry}`: {reason}; expected `{expected}`")]
     Malformed {
         /// The entry, as written.
         entry: String,
+        /// What is wrong (MG-REQ-0801.6).
+        reason: String,
         /// The form expected: the usage of the closest test, or the general form.
         expected: &'static str,
         /// The closest test, when the entry names one.

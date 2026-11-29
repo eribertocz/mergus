@@ -5,67 +5,112 @@ mod arguments;
 mod builders;
 mod lexer;
 
+use std::collections::BTreeSet;
+
+use mergus_ports::{PortError, SqlParser};
 use mergus_project::closest_name;
 
-use crate::clock::{first_clock, is_clock};
-use crate::{Action, Check, CheckError, TESTS};
+use crate::expr::{self, Refusal};
+use crate::{Action, Check, CheckError, TESTS, Test};
 use lexer::Token;
 
 /// The general form of an entry.
 const FORM: &str = "[block|warn] <test>(<arguments>)";
 
+/// What an entry is checked against.
+#[derive(Clone, Copy)]
+pub struct CheckContext<'a> {
+    /// The parser of the SQL of `expr` (MG-REQ-0193).
+    pub parser: &'a dyn SqlParser,
+    /// The names of the models the project defines, for `relationship`.
+    pub models: &'a BTreeSet<String>,
+}
+
 /// Parses one `checks` entry.
+///
+/// The outer result fails only when the parser cannot be reached; the inner one says whether
+/// the entry is valid.
 ///
 /// # Errors
 ///
-/// Fails with [`CheckError::UnknownTest`] for a name that is not a test,
-/// [`CheckError::Malformed`] for an entry that does not parse or whose arguments do not fit
-/// its test, and [`CheckError::NonDeterministic`] for an entry that uses a clock or random
-/// function such as `current_date` or `now()`.
-pub fn parse_check(entry: &str) -> Result<Check, CheckError> {
-    let malformed = |closest: Option<&'static str>| CheckError::Malformed {
+/// Fails with the [`PortError`] of [`SqlParser::parse_select_list`]. The inner error is
+/// [`CheckError::UnknownTest`] for a name that is not a test, [`CheckError::Malformed`] for an
+/// entry that does not parse or whose arguments do not fit its test, and
+/// [`CheckError::NonDeterministic`] for an `expr` that calls a clock or random function such
+/// as `current_date` or `now()`.
+pub fn parse_check(
+    entry: &str,
+    context: &CheckContext<'_>,
+) -> Result<Result<Check, CheckError>, PortError> {
+    let (action, test, arguments) = match tokens(entry) {
+        Ok(parts) => parts,
+        Err(error) => return Ok(Err(error)),
+    };
+    let test_name = test;
+    let malformed = |reason: String| CheckError::Malformed {
         entry: entry.to_owned(),
+        reason,
+        expected: builders::usage(test_name),
+        closest: Some(test_name),
+    };
+    let test = match builders::build(test, &arguments, context.models) {
+        Ok(test) => test,
+        Err(reason) => return Ok(Err(malformed(reason))),
+    };
+    let test = match test {
+        Test::Expr { sql, .. } => {
+            let tree = context.parser.parse_select_list(&sql)?;
+            match expr::check(&sql, &tree) {
+                Ok(parameters) => Test::Expr { sql, parameters },
+                Err(Refusal::Malformed(reason)) => return Ok(Err(malformed(reason))),
+                Err(Refusal::Clock(function)) => {
+                    return Ok(Err(CheckError::NonDeterministic {
+                        entry: entry.to_owned(),
+                        function,
+                    }));
+                }
+            }
+        }
+        other => other,
+    };
+    Ok(Ok(Check { action, test }))
+}
+
+/// Splits an entry into its action, its test and its arguments.
+fn tokens(entry: &str) -> Result<(Action, &'static str, Vec<arguments::Argument>), CheckError> {
+    let malformed = |reason: &str, closest: Option<&'static str>| CheckError::Malformed {
+        entry: entry.to_owned(),
+        reason: reason.to_owned(),
         expected: closest.map_or(FORM, builders::usage),
         closest,
     };
-    let tokens = lexer::tokens(entry).ok_or_else(|| malformed(leading_test(entry)))?;
-    let (action, rest) = action(&tokens);
+    let Some(tokens) = lexer::tokens(entry) else {
+        let reason = "a character outside every token, or an unterminated string";
+        return Err(malformed(reason, leading_test(entry)));
+    };
+    let (action, rest) = match tokens.as_slice() {
+        [Token::Word(prefix), Token::Word(_), ..] => {
+            let action = match prefix.as_str() {
+                "block" => Action::Block,
+                "warn" => Action::Warn,
+                _ => {
+                    let reason = format!("`{prefix}` is not a prefix: write `block` or `warn`");
+                    return Err(malformed(&reason, None));
+                }
+            };
+            (action, &tokens[1..])
+        }
+        _ => (Action::Block, tokens.as_slice()),
+    };
     let Some((Token::Word(name), rest)) = rest.split_first() else {
-        return Err(malformed(None));
+        return Err(malformed("no test name", None));
     };
     let Some(test) = TESTS.iter().copied().find(|test| test == name) else {
         return Err(unknown(entry, name, rest));
     };
-    if let Some(function) = clock_word(rest) {
-        return Err(CheckError::NonDeterministic {
-            entry: entry.to_owned(),
-            function,
-        });
-    }
-    let arguments = arguments::parse(rest).ok_or_else(|| malformed(Some(test)))?;
-    let test = builders::build(test, &arguments).ok_or_else(|| malformed(Some(test)))?;
-    if let crate::Test::Expr { sql } = &test
-        && let Some(function) = first_clock(sql)
-    {
-        return Err(CheckError::NonDeterministic {
-            entry: entry.to_owned(),
-            function,
-        });
-    }
-    Ok(Check { action, test })
-}
-
-/// Reads an optional `block` or `warn` prefix: a prefix word followed by another word.
-fn action(tokens: &[Token]) -> (Action, &[Token]) {
-    match tokens {
-        [Token::Word(prefix), Token::Word(_), ..] if prefix == "block" => {
-            (Action::Block, &tokens[1..])
-        }
-        [Token::Word(prefix), Token::Word(_), ..] if prefix == "warn" => {
-            (Action::Warn, &tokens[1..])
-        }
-        _ => (Action::Block, tokens),
-    }
+    let arguments = arguments::parse(rest)
+        .ok_or_else(|| malformed("the arguments are not `(<argument>, ...)`", Some(test)))?;
+    Ok((action, test, arguments))
 }
 
 /// The error of a name that is not a test: unknown when a `(` follows it, malformed
@@ -81,6 +126,7 @@ fn unknown(entry: &str, name: &str, rest: &[Token]) -> CheckError {
     } else {
         CheckError::Malformed {
             entry: entry.to_owned(),
+            reason: format!("`{name}` is not followed by `(`"),
             expected: closest.map_or(FORM, builders::usage),
             closest,
         }
@@ -89,35 +135,13 @@ fn unknown(entry: &str, name: &str, rest: &[Token]) -> CheckError {
 
 /// The closest test to the first name of an entry that does not split into tokens.
 fn leading_test(entry: &str) -> Option<&'static str> {
-    let name: String = entry
-        .trim_start()
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+    let words: Vec<&str> = entry
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|word| !word.is_empty())
         .collect();
-    let name = match name.as_str() {
-        "block" | "warn" => entry
-            .trim_start()
-            .get(name.len()..)
-            .map(|rest| rest.trim_start().chars())
-            .map(|chars| chars.take_while(|c| c.is_ascii_alphanumeric() || *c == '_'))
-            .map(Iterator::collect::<String>)
-            .unwrap_or_default(),
-        _ => name,
+    let name = match words.as_slice() {
+        ["block" | "warn", name, ..] | [name, ..] => *name,
+        [] => return None,
     };
-    closest_name(&name, TESTS)
-}
-
-/// The first word among the arguments that is a non-deterministic function.
-fn clock_word(tokens: &[Token]) -> Option<String> {
-    tokens
-        .iter()
-        .enumerate()
-        .find_map(|(index, token)| match token {
-            Token::Word(word)
-                if is_clock(word, tokens.get(index + 1) == Some(&Token::Punct('('))) =>
-            {
-                Some(word.clone())
-            }
-            _ => None,
-        })
+    closest_name(name, TESTS)
 }
