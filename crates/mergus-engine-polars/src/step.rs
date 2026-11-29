@@ -156,7 +156,7 @@ pub fn plan_step(
         ipc::write(files, &path, &parameter.schema, &[])?;
         args.push((parameter.name.clone(), path));
     }
-    call(python, files, step, ("plan", &args), &dir, cancel)?;
+    call(python, files, step, "plan", &args, &dir, cancel)?;
     let (schema, _) = ipc::read(files, &dir.join(SCHEMA_FILE))?;
     Ok(schema)
 }
@@ -184,7 +184,7 @@ pub fn execute_step(
         ipc::write(files, &path, &input.schema, &input.batches)?;
         args.push((input.name.clone(), path));
     }
-    call(python, files, step, ("execute", &args), &dir, cancel)?;
+    call(python, files, step, "execute", &args, &dir, cancel)?;
     let (schema, batches) = ipc::read(files, &dir.join(OUTPUT_FILE))?;
     Ok(Output { schema, batches })
 }
@@ -225,7 +225,8 @@ fn call(
     python: &dyn Python,
     files: &dyn FileSystem,
     step: &Step,
-    (mode, inputs): (&str, &[(String, PathBuf)]),
+    mode: &str,
+    inputs: &[(String, PathBuf)],
     dir: &Path,
     cancel: &CancelToken,
 ) -> Result<(), PolarsError> {

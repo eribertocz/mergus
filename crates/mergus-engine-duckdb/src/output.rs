@@ -97,7 +97,7 @@ pub(crate) fn write_parquet(
 ) -> Result<(), EngineError> {
     let scratch = scratch(segment);
     remove(files, &scratch)?;
-    let written = gather_and_copy(session, (database, &scratch), segment, cancel);
+    let written = gather_and_copy(session, database, &scratch, segment, cancel);
     let removed = remove(files, &scratch);
     // A failure of the segment is the one reported; a failed removal after it is reported
     // only when the segment succeeded.
@@ -109,7 +109,8 @@ pub(crate) fn write_parquet(
 /// nothing more is gathered and nothing is copied.
 fn gather_and_copy(
     session: &mut dyn DatabaseConnection,
-    (database, scratch): (&dyn Database, &Path),
+    database: &dyn Database,
+    scratch: &Path,
     segment: &Segment,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {

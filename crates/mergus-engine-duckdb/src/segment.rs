@@ -128,7 +128,7 @@ pub fn run_segment(
     }
     without_icu(session.as_mut())?;
     for (index, input) in segment.inputs.iter().enumerate() {
-        open_input(session.as_mut(), files, (index, input), cancel)?;
+        open_input(session.as_mut(), files, index, input, cancel)?;
     }
     let output = &segment.output;
     let describe = format!("DESCRIBE {}", segment.sql);
@@ -255,7 +255,8 @@ pub(crate) fn unless_cancelled(cancel: &CancelToken) -> Result<(), EngineError> 
 fn open_input(
     session: &mut dyn DatabaseConnection,
     files: &dyn FileSystem,
-    (index, input): (usize, &Table),
+    index: usize,
+    input: &Table,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
     match input.boundary.transport {
