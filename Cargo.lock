@@ -1559,6 +1559,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mergus-quality"
+version = "0.3.0"
+dependencies = [
+ "arrow",
+ "mergus-ports",
+ "mergus-project",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "mergus-runtime"
 version = "0.3.0"
 dependencies = [

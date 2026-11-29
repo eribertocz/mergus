@@ -1,0 +1,86 @@
+//! The validation errors of `checks` entries (MG-REQ-0801, MG-REQ-0804).
+
+use std::fmt;
+
+use mergus_project::Origin;
+
+/// Why a `checks` entry is refused.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CheckError {
+    /// `MG-0801`: the test is not one of `quality/tests.md`.
+    #[error("MG-0801: unknown test `{test}` in check `{entry}`{}", closest_suffix(*.closest))]
+    UnknownTest {
+        /// The entry, as written.
+        entry: String,
+        /// The test name, as written.
+        test: String,
+        /// The closest test by MG-REQ-0359, when one is close enough.
+        closest: Option<&'static str>,
+    },
+    /// `MG-0802`: the entry does not parse as `[block|warn] <test>(<arguments>)`.
+    #[error("MG-0802: malformed check `{entry}`: expected `{expected}`")]
+    Malformed {
+        /// The entry, as written.
+        entry: String,
+        /// The form expected: the usage of the closest test, or the general form.
+        expected: &'static str,
+        /// The closest test, when the entry names one.
+        closest: Option<&'static str>,
+    },
+    /// `MG-0803`: the entry uses a non-deterministic function.
+    #[error(
+        "MG-0803: check `{entry}` uses `{function}`, which is not deterministic: use a run \
+         parameter such as `$run_date`"
+    )]
+    NonDeterministic {
+        /// The entry, as written.
+        entry: String,
+        /// The function, as written.
+        function: String,
+    },
+}
+
+impl CheckError {
+    /// Returns the `MG-####` code of the error.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::UnknownTest { .. } => "MG-0801",
+            Self::Malformed { .. } => "MG-0802",
+            Self::NonDeterministic { .. } => "MG-0803",
+        }
+    }
+
+    /// Returns the closest test, when the error has one.
+    #[must_use]
+    pub fn closest(&self) -> Option<&'static str> {
+        match self {
+            Self::UnknownTest { closest, .. } | Self::Malformed { closest, .. } => *closest,
+            Self::NonDeterministic { .. } => None,
+        }
+    }
+}
+
+fn closest_suffix(closest: Option<&str>) -> String {
+    closest.map_or_else(String::new, |test| format!("; did you mean `{test}`?"))
+}
+
+/// A [`CheckError`] with the place of its entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocatedError {
+    /// Where the entry is written.
+    pub origin: Origin,
+    /// The error.
+    pub error: CheckError,
+}
+
+impl fmt::Display for LocatedError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.origin {
+            Origin::File { path, line } => write!(formatter, "{path}:{line}: {}", self.error),
+            Origin::Convention | Origin::Default => write!(formatter, "{}", self.error),
+        }
+    }
+}
+
+impl std::error::Error for LocatedError {}
