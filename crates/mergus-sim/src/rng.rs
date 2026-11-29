@@ -54,6 +54,15 @@ impl SimRng {
         if bound == 0 { 0 } else { draw % bound }
     }
 
+    /// Shuffles `items` in place (Fisher-Yates). It draws one number per item.
+    pub(crate) fn shuffle<T>(&mut self, items: &mut [T]) {
+        for last in (0..items.len()).rev() {
+            let bound = u64::try_from(last.saturating_add(1)).unwrap_or(u64::MAX);
+            let other = usize::try_from(self.below(bound)).unwrap_or(0);
+            items.swap(last, other.min(last));
+        }
+    }
+
     /// Returns whether a fault of `rate` happens now. It always draws one number, so the
     /// sequence does not depend on the rates.
     pub(crate) fn hits(&mut self, rate: Rate) -> bool {

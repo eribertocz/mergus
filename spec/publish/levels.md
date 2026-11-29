@@ -34,8 +34,14 @@ manifest.
 For A-ext tables, every publication MUST verify that the pinned version still exists; if not,
 the table's evidence is withdrawn and an incident raised.
 
+1. MG-REQ-0912.1: until the incident contract of `ops/` exists (phase 0.7), the incident is a
+   warning with its own next free `MG-09xx` code, whose catalog file gives exit code 0, naming
+   the table and the missing version. It is reported as a `diagnostic` event of severity
+   `warning` and does not change the exit code, like MG-REQ-0428.4.
+
 - Kind: behavior
 - Verify: test `mg_req_0912_external_version_checked`
+- Decision: 0057
 
 ### MG-REQ-0913 · Safe degradation for C and C+
 
@@ -52,3 +58,5 @@ Configuring an OLTP database as a managed gold store MUST be a validation error.
 
 - Kind: behavior
 - Verify: test `mg_req_0914_oltp_gold_rejected`
+- Phase: 1.2
+- Decision: 0057

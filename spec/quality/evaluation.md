@@ -52,6 +52,8 @@ Test results and counts MUST be stored in `ops.quality` even when the publicatio
 
 - Kind: behavior
 - Verify: test `mg_req_0813_metrics_stored_when_blocked`
+- Phase: 0.7
+- Decision: 0057
 
 ### MG-REQ-0814 · Incremental evaluation
 
@@ -81,6 +83,8 @@ zone, never in gold, with `pii` columns pseudonymized.
 
 - Kind: behavior
 - Verify: test `mg_req_0815_failing_rows_sampled_in_ops`
+- Phase: 0.7
+- Decision: 0057
 
 ### MG-REQ-0816 · Errors that explain
 
@@ -97,6 +101,8 @@ monitor based on run history, acting as `warn`.
 
 - Kind: behavior
 - Verify: test `mg_req_0817_volume_and_freshness_monitors`
+- Phase: 0.7
+- Decision: 0057
 
 ### MG-REQ-0818 · Column profile
 
@@ -105,6 +111,8 @@ minimum and maximum, stored in `ops.profiles`.
 
 - Kind: behavior
 - Verify: test `mg_req_0818_profile_in_same_pass`
+- Phase: 0.7
+- Decision: 0057
 
 ### MG-REQ-0819 · Quality travels with the data
 
