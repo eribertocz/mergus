@@ -9,12 +9,12 @@ use arrow::error::ArrowError;
 use arrow::row::OwnedRow;
 use mergus_source::{Chunk, IncrementalReader};
 
-use crate::RawError;
 use crate::chunk_load::{Stores, TableLoad, append, rows_error, source_schema};
 use crate::chunk_rows::{Current, count, stamped};
 use crate::chunk_step::{Progress, Shape, Step, record_failed};
 use crate::load_error::LoadError;
 use crate::raw_rows::{Metadata, raw_schema};
+use crate::{CancelToken, RawError};
 
 /// Reads every chunk of `reader`, appending and committing what each changes to `changes`
 /// before the read moves on (MG-REQ-0418.1). A key read twice in the load, across all its
@@ -32,12 +32,12 @@ pub(crate) fn read_chunks(
     let mut progress = start(load, already);
     let mut committed = step.resumed;
     let metadata = step.metadata();
+    let mut first = true;
     loop {
-        let chunk = match reader.next_chunk() {
-            Ok(Some(chunk)) => chunk,
-            Ok(None) => return Ok(progress),
-            Err(error) => return Err(record_failed(stores, step, committed, error.into())),
+        let Some(chunk) = next_chunk(stores, reader, step, committed, first)? else {
+            return Ok(progress);
         };
+        first = false;
         progress.read += chunk
             .rows
             .iter()
@@ -67,6 +67,24 @@ pub(crate) fn read_chunks(
         }
         reader.committed();
     }
+}
+
+/// The next chunk of `reader`, `None` after the last. Before a chunk after the `first`, fails
+/// with [`LoadError::Cancelled`] when the run's token is set, leaving the chunks committed for
+/// the next load to resume (MG-REQ-0418.2).
+fn next_chunk(
+    stores: &mut Stores<'_>,
+    reader: &mut IncrementalReader<'_>,
+    step: &Step<'_>,
+    committed: bool,
+    first: bool,
+) -> Result<Option<Chunk>, LoadError> {
+    if !first && stores.cancel.is_some_and(CancelToken::is_cancelled) {
+        return Err(LoadError::Cancelled);
+    }
+    reader
+        .next_chunk()
+        .map_err(|error| record_failed(stores, step, committed, error.into()))
 }
 
 /// The progress of a load before its first chunk: `already`, the rows a resumed load read

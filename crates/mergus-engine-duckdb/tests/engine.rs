@@ -72,6 +72,9 @@ fn segment(output: Boundary, inputs: Vec<Table>) -> Segment {
         macros: MACROS.iter().map(|text| (*text).to_owned()).collect(),
         catalogs: Vec::new(),
         snapshot: None,
+        duckdb_files: Vec::new(),
+        postgres: Vec::new(),
+        in_place: Vec::new(),
         inputs,
         output: table("orders_out", rows_schema(), output),
     }

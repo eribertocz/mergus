@@ -1,0 +1,235 @@
+//! The inputs of a run: the raw tables and seeds its plan reads, extracted before any
+//! segment runs (MG-REQ-0704), with the columns each one gives the models that read it.
+//!
+//! [`RunInputs::open`] is the one entry point: it opens raw and ops encrypted, attaches each
+//! source the plan reads, and gives the [`Extraction`]s of stage 5, in order:
+//!
+//! - each copied table of a source that keeps raw, loaded by chunks with [`crate::load_table`];
+//! - each table of a source with `raw = false`, recorded `raw_off` with
+//!   [`crate::load_raw_off`]; nothing is written to raw (MG-REQ-0517.1);
+//! - each seed, cast to its declared types and loaded as `raw.seed__<name>`, source `seed`,
+//!   with its hash as `watermark_after`; a seed whose hash is the one of its last load is not
+//!   loaded again (MG-REQ-0645).
+//!
+//! Every load chains the versions of raw and ops from the one before it.
+
+mod error;
+mod load;
+mod open;
+mod planned;
+mod seed;
+mod seed_csv;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use mergus_adapter::{StorageAdapter, VersionRef};
+use mergus_plan::Plan;
+use mergus_ports::{Clock, Database, FileSystem, Random, ResultColumn};
+use mergus_project::Source;
+use mergus_source::{AttachedSource, SourceCare, source_columns};
+
+use crate::raw_rows::METADATA;
+use crate::{Extraction, ReadProject, StepFailure};
+
+pub use error::InputError;
+pub use open::CatalogSecrets;
+
+use load::Loader;
+use planned::{Item, planned};
+
+/// The DuckDB types of the metadata columns of a raw table, in the order of
+/// [`METADATA`] (MG-REQ-0512).
+const METADATA_TYPES: [&str; 4] = [
+    "VARCHAR",
+    "TIMESTAMP WITH TIME ZONE",
+    "BOOLEAN",
+    "TIMESTAMP WITH TIME ZONE",
+];
+
+/// The ports the inputs of a run use.
+#[derive(Clone, Copy)]
+pub struct InputPorts<'a> {
+    /// The DuckDB that casts the seeds.
+    pub database: &'a dyn Database,
+    /// The project's files, which hold the seeds.
+    pub files: &'a dyn FileSystem,
+    /// The wall clock: `_extracted_at` and the duration of each load.
+    pub clock: &'a dyn Clock,
+    /// The bits of each new load id.
+    pub random: &'a dyn Random,
+    /// The environment the run plans for, which sets the load put on each source
+    /// (MG-REQ-0427).
+    pub environment: &'a str,
+}
+
+/// The stores the loads write through, with their latest versions.
+pub struct InputStores<'a> {
+    /// The storage adapter of raw.
+    pub raw: Box<dyn StorageAdapter + 'a>,
+    /// The storage adapter of ops, which holds `ops.loads`.
+    pub ops: Box<dyn StorageAdapter + 'a>,
+    /// The latest version of raw; `None` before its first commit.
+    pub raw_version: Option<VersionRef>,
+    /// The latest version of ops; `None` before its first commit.
+    pub ops_version: Option<VersionRef>,
+}
+
+/// A table of a source with `raw = false`, which the models that read it read from the
+/// source itself, under the name of its raw table (MG-REQ-0517).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawOffTable {
+    /// The name the models read it by, `raw.<source>__<table>`.
+    pub table: String,
+    /// The source.
+    pub source: String,
+    /// The declared table of the source.
+    pub source_table: String,
+}
+
+/// Attaches one source read-only, with the care the environment puts on it.
+pub type Attach<'f> = dyn FnMut(&Source, &SourceCare) -> Result<AttachedSource, StepFailure> + 'f;
+
+/// The inputs of one run.
+pub struct RunInputs<'a> {
+    items: Vec<Item<'a>>,
+    columns: BTreeMap<String, Vec<ResultColumn>>,
+    raw_off: Vec<RawOffTable>,
+    loader: Option<Rc<RefCell<Loader<'a>>>>,
+}
+
+impl<'a> RunInputs<'a> {
+    /// The inputs of `plan`, whose stores are `stores`: attaches each source of a table the
+    /// plan reads with `attach`, and reads the columns of each such table.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::Source`] when a source cannot be attached or described.
+    pub fn with_stores(
+        ports: &InputPorts<'a>,
+        project: &'a ReadProject,
+        plan: &Plan,
+        stores: InputStores<'a>,
+        attach: &mut Attach<'_>,
+    ) -> Result<Self, InputError> {
+        let items = planned(project, plan);
+        let mut attached: BTreeMap<String, AttachedSource> = BTreeMap::new();
+        let mut columns = BTreeMap::new();
+        let mut raw_off = Vec::new();
+        for item in &items {
+            let found = match item {
+                Item::Seed(seed) => seed.columns.clone(),
+                Item::Table { source, table, raw } => {
+                    let care = SourceCare::of(source, ports.environment);
+                    let connected = match attached.entry(source.name.clone()) {
+                        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                        std::collections::btree_map::Entry::Vacant(entry) => {
+                            entry.insert(attach(source, &care).map_err(InputError::Source)?)
+                        }
+                    };
+                    let found = described(connected, item, *raw)?;
+                    if !raw {
+                        raw_off.push(RawOffTable {
+                            table: item.table(),
+                            source: source.name.clone(),
+                            source_table: table.name.clone(),
+                        });
+                    }
+                    found
+                }
+            };
+            for name in item.names() {
+                columns.insert(name, found.clone());
+            }
+        }
+        let loader = Loader::new(*ports, &project.root, stores, attached);
+        Ok(Self {
+            items,
+            columns,
+            raw_off,
+            loader: Some(Rc::new(RefCell::new(loader))),
+        })
+    }
+
+    /// The columns of each raw table and seed the plan reads, by its lowercase name
+    /// `raw.<table>`: a source's own, then the four metadata columns, for a table kept in
+    /// raw, under its name and that of its `__changes`; the source's own for a source with
+    /// `raw = false`; the declared ones for a seed.
+    #[must_use]
+    pub fn columns(&self) -> &BTreeMap<String, Vec<ResultColumn>> {
+        &self.columns
+    }
+
+    /// The tables the plan reads from sources with `raw = false`.
+    #[must_use]
+    pub fn raw_off(&self) -> &[RawOffTable] {
+        &self.raw_off
+    }
+
+    /// The extractions of stage 5, one per table and seed the plan reads, in order: the
+    /// tables of each source, in the order of the configuration, then the seeds.
+    #[must_use]
+    pub fn extractions(&self) -> Vec<Extraction<'a>> {
+        let Some(loader) = &self.loader else {
+            return Vec::new();
+        };
+        self.items
+            .iter()
+            .map(|item| {
+                let loader = Rc::clone(loader);
+                let item = item.clone();
+                let extraction: Extraction<'a> =
+                    Box::new(move |cancel| loader.borrow_mut().load(&item, cancel));
+                extraction
+            })
+            .collect()
+    }
+
+    /// Inputs that extract nothing, for a plan that reads no raw table or seed.
+    fn none() -> Self {
+        Self {
+            items: Vec::new(),
+            columns: BTreeMap::new(),
+            raw_off: Vec::new(),
+            loader: None,
+        }
+    }
+}
+
+/// The columns of the table of `item` in `attached`, with the metadata columns when `raw`.
+fn described(
+    attached: &mut AttachedSource,
+    item: &Item<'_>,
+    raw: bool,
+) -> Result<Vec<ResultColumn>, InputError> {
+    let Item::Table { table, .. } = item else {
+        return Ok(Vec::new());
+    };
+    let found = source_columns(attached, table).map_err(|error| {
+        InputError::Source(StepFailure {
+            name: item.table(),
+            code: error.code(),
+            message: error.to_string(),
+        })
+    })?;
+    let mut columns: Vec<ResultColumn> = found
+        .into_iter()
+        .map(|column| ResultColumn {
+            name: column.name,
+            data_type: column.data_type,
+        })
+        .collect();
+    if raw {
+        columns.extend(
+            METADATA
+                .iter()
+                .zip(METADATA_TYPES)
+                .map(|(name, data_type)| ResultColumn {
+                    name: (*name).to_owned(),
+                    data_type: data_type.to_owned(),
+                }),
+        );
+    }
+    Ok(columns)
+}

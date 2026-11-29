@@ -11,8 +11,8 @@ use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, evalua
 use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{FileSystem, PortError, SeekRead};
 use mergus_runtime::{
-    Executed, ModelWork, ReadPorts, ReadProject, Run, SqlInput, SqlWork, StepContext, StepFailure,
-    Work, plan_project, read_project,
+    Executed, InPlace, ModelWork, ReadPorts, ReadProject, Run, SqlInput, SqlWork, StepContext,
+    StepFailure, Work, plan_project, read_project,
 };
 use mergus_sim::SimFileSystem;
 
@@ -181,6 +181,7 @@ pub fn models<'a>(
             params: Vec::new(),
             macros: Vec::new(),
             catalogs: Vec::new(),
+            in_place: InPlace::default(),
             inputs,
             output,
         };

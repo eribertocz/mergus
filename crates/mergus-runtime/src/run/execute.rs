@@ -84,7 +84,13 @@ impl Stage<'_> {
             if self.cancel.is_cancelled() {
                 return Ok(Executed::Cancelled);
             }
-            extraction(self.cancel).map_err(RunError::Extraction)?;
+            if let Err(failure) = extraction(self.cancel) {
+                // An extraction stopped by the token ends the run cancelled (MG-REQ-0708).
+                if self.cancel.is_cancelled() {
+                    return Ok(Executed::Cancelled);
+                }
+                return Err(RunError::Extraction(failure));
+            }
         }
         // One snapshot of raw for the whole run, taken once every extraction is done.
         let snapshot = match work.raw_snapshot.take() {

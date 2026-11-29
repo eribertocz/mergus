@@ -153,29 +153,29 @@ const ERP: &str =
     "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:erp\"\n[tables.orders]\n";
 
 #[test]
-fn mg_req_0710_run_names_what_it_cannot_execute_yet() {
-    let cases: [(&[(&str, &str)], &str); 1] = [(
-        &[
+fn mg_req_0704_raw_without_a_zone_is_a_validation_error() {
+    let raw_only = "name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = \"/srv/raw\"\n";
+    let cases = [(PROJECT, "`[raw]`"), (raw_only, "`[ops]`")];
+    for (project_toml, missing) in cases {
+        let files = project(&[
+            ("project.toml", project_toml),
             ("sources/erp.toml", ERP),
             ("models/stg_orders.sql", "SELECT * FROM raw.erp__orders"),
-        ],
-        "`raw.erp__orders`, whose extraction",
-    )];
-    for (extra, missing) in cases {
-        let mut all = vec![("project.toml", PROJECT)];
-        all.extend_from_slice(extra);
-        let files = project(&all);
+        ]);
         let outcome = run_on_duckdb(&files, &["run", "--json"]);
-        assert_ne!(outcome.exit, 0, "{missing}: {outcome:?}");
+        assert_eq!(outcome.exit, 1, "{missing}: {outcome:?}");
         let diagnostics = outcome.of("diagnostic");
         assert_eq!(diagnostics.len(), 1, "{missing}: {outcome:?}");
-        assert_eq!(diagnostics[0]["code"], "MG-1304", "{missing}: {outcome:?}");
+        assert_eq!(diagnostics[0]["code"], "MG-0709", "{missing}: {outcome:?}");
         let message = diagnostics[0]["message"].as_str().unwrap();
         assert!(message.contains(missing), "{missing}: {message}");
         assert!(outcome.of("step_started").is_empty(), "{outcome:?}");
         assert_eq!(complete(&files), 0);
     }
+}
 
+#[test]
+fn mg_req_0704_a_source_no_model_reads_is_not_extracted() {
     // A source no selected model reads needs no extraction: the run executes.
     let files = project(&[
         ("project.toml", PROJECT),

@@ -14,9 +14,9 @@ use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{Environment, FileSystem, PortError, Random, Timestamp};
 use mergus_runtime::{
-    CANDIDATES, CancelToken, Catalog, Clients, Executed, ModelWork, Profile, RESULT, RawError,
-    RawLoad, Run, RunError, SqlCatalog, SqlWork, StepFailure, Work, Zone, ZoneStorage, open_raw,
-    raw_catalog, raw_snapshot, take_raw_snapshot, write_raw,
+    CANDIDATES, CancelToken, Catalog, Clients, Executed, InPlace, ModelWork, Profile, RESULT,
+    RawError, RawLoad, Run, RunError, SqlCatalog, SqlWork, StepFailure, Work, Zone, ZoneStorage,
+    open_raw, raw_catalog, raw_snapshot, take_raw_snapshot, write_raw,
 };
 use mergus_sim::SimFileSystem;
 use mergus_source::DeclaredTable;
@@ -168,6 +168,7 @@ fn named_work<'a>(
         macros,
         inputs: Vec::new(),
         catalogs: vec![sql_catalog(storage)],
+        in_place: InPlace::default(),
         output,
     };
     let mut models: std::collections::BTreeMap<String, Box<dyn ModelWork + 'a>> =
@@ -328,6 +329,7 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
         macros: Vec::new(),
         inputs: Vec::new(),
         catalogs: vec![raw.clone()],
+        in_place: InPlace::default(),
         output: Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)])),
     };
     let inputs = std::collections::BTreeMap::new();

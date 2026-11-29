@@ -13,18 +13,17 @@ use arrow::datatypes::SchemaRef;
 use mergus_contracts::generated::mergus_plan_v1::{Step as PlanStep, StepAction};
 use mergus_plan::Plan;
 use mergus_ports::{Database, Python, ResultColumn};
-use mergus_project::Seed;
 use mergus_project::{KnownTables, LayoutError, Macros, RunParameters, read_sql_step, sql_schema};
 use mergus_runtime::{
-    Catalog, ModelWork, RAW_ALIAS, ReadModel, ReadProject, SqlCatalog, SqlInput, SqlWork, Work,
-    Zone, raw_catalog, take_raw_snapshot, zone_storage,
+    Catalog, InPlace, ModelWork, RAW_ALIAS, RawOffTable, ReadModel, ReadProject, RunInputs,
+    SqlCatalog, SqlInput, SqlWork, Work, Zone, raw_catalog, take_raw_snapshot, zone_storage,
 };
 use mergus_security::{ExposeSecret, SecretRef, resolve};
-use mergus_source::copied_tables;
 
 use crate::arrow_types::schema;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
+use crate::in_place::{in_place, read_in_place};
 use crate::polars::polars_work;
 use crate::run::Ports;
 
@@ -43,29 +42,30 @@ pub(crate) struct Context<'a> {
     pub(crate) parameters: RunParameters,
 }
 
-/// The work of every step `plan` computes. Returns the diagnostics of a model whose schema
-/// cannot be described or carried.
+/// The work of every step `plan` computes, whose raw tables and seeds `inputs` extracts
+/// first. Every model is described before anything executes, a raw input with the columns
+/// `inputs` gives it. Returns the diagnostics of a model whose schema cannot be described or
+/// carried.
 ///
 /// # Errors
 ///
 /// Fails with [`CliError::Internal`], naming what is missing, for a plan the run cannot
-/// execute yet: an extraction (#318), a project without a raw zone whose model reads
-/// `raw.<table>`, a `.sql` model that reads a `.py` one, or a `.py` model with a step that
+/// execute yet: a `.sql` model that reads a `.py` one, or a `.py` model with a step that
 /// returns SQL; and when a port fails.
-pub(crate) fn work<'a>(
+pub(crate) fn work<'w, 'a: 'w>(
     context: &Context<'a>,
     project: &ReadProject,
     plan: &Plan,
-) -> Result<Result<Work<'a>, Vec<Diagnostic>>, CliError> {
+    inputs: &RunInputs<'w>,
+) -> Result<Result<Work<'w>, Vec<Diagnostic>>, CliError> {
     let known = KnownTables::new(&project.layout, &project.configuration);
     let macros = macro_texts(context.ports, project)?;
-    let mut columns: BTreeMap<String, Vec<ResultColumn>> = BTreeMap::new();
+    let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
     let mut schemas: BTreeMap<String, SchemaRef> = BTreeMap::new();
-    let mut models: BTreeMap<String, Box<dyn ModelWork + 'a>> = BTreeMap::new();
-    let extracted = extracted(project);
+    let mut models: BTreeMap<String, Box<dyn ModelWork + 'w>> = BTreeMap::new();
     let mut raw = None;
     for step in &plan.document().steps {
-        let model = model_of(project, step, &extracted)?;
+        let model = model_of(project, step)?;
         if model.options.path.ends_with(".py") {
             let (work, schema) = match polars_work(context, project, model, &columns, &schemas)? {
                 Ok(planned) => planned,
@@ -82,20 +82,17 @@ pub(crate) fn work<'a>(
             Err(diagnostics) => return Ok(Err(diagnostics)),
         };
         if step.action == StepAction::Compute {
-            let catalogs = match raw_catalogs(context, project, model, &mut raw)? {
-                Ok(catalogs) => catalogs,
+            let found = (&sql, &columns, macros.clone());
+            let work = match computed(context, project, model, inputs, found, &mut raw)? {
+                Ok(work) => work,
                 Err(diagnostic) => return Ok(Err(vec![diagnostic])),
-            };
-            let work = match sql_work(context, model, &sql, &columns, macros.clone()) {
-                Ok(work) => SqlWork { catalogs, ..work },
-                Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
             };
             models.insert(step.model.clone(), Box::new(work));
         }
         columns.insert(step.model.clone(), sql.columns);
     }
     Ok(Ok(Work {
-        extractions: Vec::new(),
+        extractions: inputs.extractions(),
         raw_snapshot: raw.map(|raw| take_raw_snapshot(context.database, raw)),
         models,
         // #307 measures the DuckLake files the plan reads; until then nothing is counted.
@@ -103,56 +100,70 @@ pub(crate) fn work<'a>(
     }))
 }
 
-/// The model of `step`, which must read no table an extraction loads (#318).
-fn model_of<'p>(
-    project: &'p ReadProject,
-    step: &PlanStep,
-    extracted: &BTreeSet<String>,
-) -> Result<&'p ReadModel, CliError> {
-    let model = project
+/// The DuckDB work of the computed `.sql` model `model`, described as `sql` against
+/// `columns`, with `macros`: the raw catalog it reads, resolved once into `raw`, and the
+/// sources it reads in place.
+fn computed<'a>(
+    context: &Context<'a>,
+    project: &ReadProject,
+    model: &ReadModel,
+    inputs: &RunInputs<'_>,
+    (sql, columns, macros): (
+        &Described,
+        &BTreeMap<String, Vec<ResultColumn>>,
+        Vec<String>,
+    ),
+    raw: &mut Option<SqlCatalog>,
+) -> Result<Result<SqlWork<'a>, Diagnostic>, CliError> {
+    let off = read_in_place(model, inputs.raw_off());
+    let catalogs = match raw_catalogs(context, project, model, &off, raw)? {
+        Ok(catalogs) => catalogs,
+        Err(diagnostic) => return Ok(Err(diagnostic)),
+    };
+    let (in_place, catalogs) = match in_place(context.ports, project, model, &off, catalogs)? {
+        Ok(attached) => attached,
+        Err(diagnostic) => return Ok(Err(diagnostic)),
+    };
+    Ok(sql_work(context, model, sql, columns, macros)
+        .map(|work| SqlWork {
+            catalogs,
+            in_place,
+            ..work
+        })
+        .map_err(|diagnostic| *diagnostic))
+}
+
+/// The model of `step`.
+fn model_of<'p>(project: &'p ReadProject, step: &PlanStep) -> Result<&'p ReadModel, CliError> {
+    project
         .models
         .iter()
         .find(|model| model.options.name == step.model)
-        .ok_or_else(|| CliError::Internal(format!("no model `{}`", step.model)))?;
-    if let Some(load) = step.inputs.iter().find(|input| extracted.contains(*input)) {
-        return Err(CliError::Internal(format!(
-            "`{}` reads `{load}`, whose extraction a run does not do yet (#318)",
-            model.options.path
-        )));
-    }
-    Ok(model)
-}
-
-/// The tables an extraction loads before any segment reads them: each copied table of a
-/// source, as `raw.<source>__<table>`, and each seed, as `raw.seed__<name>` (MG-REQ-0704).
-fn extracted(project: &ReadProject) -> BTreeSet<String> {
-    let tables = project.configuration.sources.iter().flat_map(|source| {
-        copied_tables(source)
-            .into_iter()
-            .map(|table| table.raw(&source.name).current)
-    });
-    tables
-        .chain(project.seeds.seeds.iter().map(Seed::table))
-        .collect()
+        .ok_or_else(|| CliError::Internal(format!("no model `{}`", step.model)))
 }
 
 /// Whether the reference `input` names a table of raw.
-fn is_raw(input: &str) -> bool {
+pub(crate) fn is_raw(input: &str) -> bool {
     input
         .split_once('.')
         .is_some_and(|(schema, _)| schema.eq_ignore_ascii_case(RAW_ALIAS))
 }
 
-/// The catalogs `model` reads directly: raw's when it reads `raw.<table>`, resolved once
-/// into `raw` for the whole run, else none. Returns the diagnostic of a raw catalog that
-/// cannot be used.
+/// The catalogs `model` reads directly: raw's when it reads `raw.<table>` other than the
+/// tables `off` of sources it reads in place, resolved once into `raw` for the whole run,
+/// else none. Returns the diagnostic of a raw catalog that cannot be used.
 fn raw_catalogs(
     context: &Context<'_>,
     project: &ReadProject,
     model: &ReadModel,
+    off: &[&RawOffTable],
     raw: &mut Option<SqlCatalog>,
 ) -> Result<Result<Vec<SqlCatalog>, Diagnostic>, CliError> {
-    if !model.inputs.iter().any(|input| is_raw(input)) {
+    let in_raw = |input: &String| {
+        let lower = input.to_lowercase();
+        is_raw(input) && !off.iter().any(|table| table.table == lower)
+    };
+    if !model.inputs.iter().any(in_raw) {
         return Ok(Ok(Vec::new()));
     }
     if let Some(found) = raw {
@@ -301,6 +312,7 @@ fn sql_work<'a>(
         params: sql.params.clone(),
         macros,
         catalogs: Vec::new(),
+        in_place: InPlace::default(),
         inputs,
         output: carried(&model.options.name, &sql.columns)?,
     })

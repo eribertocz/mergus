@@ -24,6 +24,7 @@ use crate::commands::{Command, EXCLUDE, FROM, MAX_PARALLEL, MODEL, SELECTION, TO
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::exit;
+use crate::inputs::run_inputs;
 use crate::limits;
 use crate::models::{self, Project};
 use crate::output::{ENVIRONMENT, Output};
@@ -154,7 +155,11 @@ fn stages(
         Ok(cleared) => cleared,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let mut work = match work(context, read, &plan)? {
+    let inputs = match run_inputs(context, read, &plan)? {
+        Ok(inputs) => inputs,
+        Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
+    };
+    let mut work = match work(context, read, &plan, &inputs)? {
         Ok(work) => work,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };

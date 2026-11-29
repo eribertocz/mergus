@@ -19,6 +19,8 @@ mergus-engine-polars = { path = "../mergus-engine-polars" }
 mergus-plan = { path = "../mergus-plan" }
 mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }
+# The secrets of cloud catalogs, resolved when a run opens raw and ops.
+mergus-security = { path = "../mergus-security" }
 mergus-source = { path = "../mergus-source" }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"

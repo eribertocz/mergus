@@ -220,3 +220,28 @@ fn mg_req_0704_first_failure_in_plan_order() {
         end(run);
     }
 }
+
+#[test]
+fn an_extraction_stopped_by_the_token_cancels_the_run() {
+    let files = orders(COUNT);
+    let database = database();
+    let project = read(&files);
+    let token = CancelToken::new();
+    let run = Run::begin(&files, root(), "run1", token.clone()).unwrap();
+    let planned = plan(&project, run.available(), 2);
+    let adopted = run.adopt(&planned).unwrap();
+    let log = Log::default();
+    let mut work = models(&files, &database, &project, &log, None);
+    work.extractions.push(Box::new(move |cancel: &CancelToken| {
+        cancel.cancel();
+        Err(StepFailure {
+            name: "raw.erp__sales".to_owned(),
+            code: None,
+            message: "the load was cancelled".to_owned(),
+        })
+    }));
+    let executed = run.execute(&adopted, &cleared(), &mut work).unwrap();
+    end(run);
+    assert_eq!(executed, Executed::Cancelled);
+    assert!(log.events().is_empty());
+}
