@@ -18,6 +18,7 @@ use mergus_source::{SourceCare, attach_duckdb_file};
 use crate::world::{self, ERP, World, column_names, modes};
 
 /// A DuckDB file holding `sales` with three rows, in a new directory of the test target.
+#[cfg(test)]
 fn erp_file(database: &dyn Database) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "mergus-raw-off-{:016x}",
