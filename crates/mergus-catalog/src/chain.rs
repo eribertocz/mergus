@@ -1,0 +1,235 @@
+//! The hash chain of the manifests of an environment (MG-REQ-0250).
+
+use std::collections::BTreeSet;
+
+use mergus_contracts::canonical_json;
+use mergus_contracts::hash::sha256_hex;
+use serde_json::{Map, Value};
+
+use crate::error::CatalogError;
+use crate::id::ManifestId;
+use crate::store::CatalogStore;
+
+/// The member that holds the hash of a manifest.
+const HASH: &str = "hash";
+
+/// The member that holds the hash of its predecessor.
+const PREVIOUS_HASH: &str = "previous_hash";
+
+/// The member that names its predecessor.
+const PREVIOUS_ID: &str = "previous_manifest_id";
+
+/// The member that names the manifest itself.
+const ID: &str = "manifest_id";
+
+/// Why a chain of manifests does not verify. Each names the manifest where it breaks.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ChainError {
+    /// The manifest is not a JSON object with the members of the chain.
+    #[error("the manifest `{manifest_id}` is malformed: {reason}")]
+    Malformed {
+        /// The manifest.
+        manifest_id: String,
+        /// What is wrong with it.
+        reason: String,
+    },
+    /// A manifest of the chain is not stored.
+    #[error("the manifest `{manifest_id}` of the chain is missing")]
+    Missing {
+        /// The missing manifest.
+        manifest_id: String,
+    },
+    /// The hash of the manifest is not the hash of its content: it was changed.
+    #[error("the manifest `{manifest_id}` was changed: its hash does not match its content")]
+    Changed {
+        /// The changed manifest.
+        manifest_id: String,
+    },
+    /// The file of the manifest is not exactly its canonical JSON (MG-REQ-0250.3).
+    #[error("the file of the manifest `{manifest_id}` is not its canonical JSON")]
+    NotCanonical {
+        /// The manifest.
+        manifest_id: String,
+    },
+    /// The `previous_hash` of the manifest is not the `hash` of its predecessor
+    /// (MG-REQ-0250.2).
+    #[error(
+        "the `previous_hash` of the manifest `{manifest_id}` is not the hash of its predecessor"
+    )]
+    BrokenLink {
+        /// The manifest whose link is broken.
+        manifest_id: String,
+    },
+    /// The chain comes back to a manifest it already passed.
+    #[error("the chain of manifests loops at `{manifest_id}`")]
+    Loop {
+        /// The manifest met twice.
+        manifest_id: String,
+    },
+    /// The store failed.
+    #[error(transparent)]
+    Store(CatalogError),
+}
+
+/// A manifest with its hash: its file bytes and its `hash`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sealed {
+    bytes: String,
+    hash: String,
+}
+
+impl Sealed {
+    /// The bytes of its file: the canonical JSON of the whole manifest (MG-REQ-0250.3).
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_bytes()
+    }
+
+    /// Its `hash`, `sha256:<hex>`.
+    #[must_use]
+    pub fn hash(&self) -> &str {
+        &self.hash
+    }
+}
+
+/// Returns `sha256:` and the lowercase hexadecimal SHA-256 of the canonical JSON of
+/// `manifest` without its `hash` member (MG-REQ-0250.1).
+///
+/// # Errors
+///
+/// Fails with [`ChainError::Malformed`] when `manifest` is not a JSON object.
+pub fn manifest_hash(manifest: &Value) -> Result<String, ChainError> {
+    let mut members = members(manifest)?.clone();
+    members.remove(HASH);
+    let text = canonical_json(&Value::Object(members));
+    Ok(format!("sha256:{}", sha256_hex(text.as_bytes())))
+}
+
+/// Seals `manifest`: sets its `previous_hash` to `previous_hash`, the `hash` of the manifest
+/// named by its `previous_manifest_id`, or null for the first manifest of an environment
+/// (MG-REQ-0250.2), then its `hash`, and returns its file bytes.
+///
+/// # Errors
+///
+/// Fails with [`ChainError::Malformed`] when `manifest` is not a JSON object.
+pub fn seal(manifest: Value, previous_hash: Option<&str>) -> Result<Sealed, ChainError> {
+    let mut members = members(&manifest)?.clone();
+    members.remove(HASH);
+    let previous = previous_hash.map_or(Value::Null, |hash| Value::String(hash.to_owned()));
+    members.insert(PREVIOUS_HASH.to_owned(), previous);
+    let mut manifest = Value::Object(members);
+    let hash = manifest_hash(&manifest)?;
+    if let Value::Object(members) = &mut manifest {
+        members.insert(HASH.to_owned(), Value::String(hash.clone()));
+    }
+    Ok(Sealed {
+        bytes: canonical_json(&manifest),
+        hash,
+    })
+}
+
+/// Verifies the chain that ends at the manifest `head`, back to the first manifest of its
+/// environment, and returns how many manifests it holds.
+///
+/// Each manifest must be stored, its file must be its canonical JSON, its `hash` the hash
+/// of its content, and its `previous_hash` the `hash` of the manifest its
+/// `previous_manifest_id` names, or null when that is null.
+///
+/// # Errors
+///
+/// Fails with the [`ChainError`] of the first manifest, from `head` backwards, that breaks
+/// the chain.
+pub fn verify_chain(store: &CatalogStore<'_>, head: &ManifestId) -> Result<usize, ChainError> {
+    let mut seen = BTreeSet::new();
+    let mut next = Some(head.clone());
+    let mut expected_hash: Option<String> = None;
+    while let Some(id) = next {
+        if !seen.insert(id.clone()) {
+            return Err(ChainError::Loop {
+                manifest_id: id.to_string(),
+            });
+        }
+        let manifest = read(store, &id)?;
+        let hash = string(&manifest, HASH, &id)?;
+        if let Some(expected) = &expected_hash
+            && *expected != hash
+        {
+            return Err(ChainError::BrokenLink {
+                manifest_id: id.to_string(),
+            });
+        }
+        next = previous_id(&manifest, &id)?;
+        expected_hash = match (&next, manifest.get(PREVIOUS_HASH)) {
+            (None, Some(Value::Null)) => None,
+            (Some(_), Some(Value::String(previous))) => Some(previous.clone()),
+            _ => {
+                return Err(ChainError::BrokenLink {
+                    manifest_id: id.to_string(),
+                });
+            }
+        };
+    }
+    Ok(seen.len())
+}
+
+/// Reads the manifest `id` and checks its file and its own hash.
+fn read(store: &CatalogStore<'_>, id: &ManifestId) -> Result<Value, ChainError> {
+    let bytes = store.read_manifest(id).map_err(|error| match error {
+        CatalogError::NotFound { .. } => ChainError::Missing {
+            manifest_id: id.to_string(),
+        },
+        error => ChainError::Store(error),
+    })?;
+    let manifest: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| malformed(id, &format!("not JSON: {error}")))?;
+    if canonical_json(&manifest).as_bytes() != bytes.as_slice() {
+        return Err(ChainError::NotCanonical {
+            manifest_id: id.to_string(),
+        });
+    }
+    if string(&manifest, ID, id)? != id.as_str() {
+        return Err(malformed(id, "its `manifest_id` is not its file name"));
+    }
+    if string(&manifest, HASH, id)? != manifest_hash(&manifest)? {
+        return Err(ChainError::Changed {
+            manifest_id: id.to_string(),
+        });
+    }
+    Ok(manifest)
+}
+
+/// The manifest named by `previous_manifest_id`, `None` when it is null.
+fn previous_id(manifest: &Value, id: &ManifestId) -> Result<Option<ManifestId>, ChainError> {
+    match manifest.get(PREVIOUS_ID) {
+        Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => ManifestId::parse(text).map(Some).ok_or_else(|| {
+            malformed(
+                id,
+                "its `previous_manifest_id` is not a manifest identifier",
+            )
+        }),
+        _ => Err(malformed(id, "its `previous_manifest_id` is missing")),
+    }
+}
+
+fn string(manifest: &Value, member: &str, id: &ManifestId) -> Result<String, ChainError> {
+    manifest
+        .get(member)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| malformed(id, &format!("its `{member}` is not a string")))
+}
+
+fn members(manifest: &Value) -> Result<&Map<String, Value>, ChainError> {
+    manifest.as_object().ok_or_else(|| ChainError::Malformed {
+        manifest_id: String::new(),
+        reason: "a manifest is a JSON object".to_owned(),
+    })
+}
+
+fn malformed(id: &ManifestId, reason: &str) -> ChainError {
+    ChainError::Malformed {
+        manifest_id: id.to_string(),
+        reason: reason.to_owned(),
+    }
+}
