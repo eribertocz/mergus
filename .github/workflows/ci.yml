@@ -80,13 +80,25 @@ jobs:
           fi
           echo "dir=$cache/mergus/duckdb/extensions" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Cache the DuckDB extensions
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the DuckDB extensions
+        id: duckdb-extensions-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.duckdb-extensions.outputs.dir }}
           key: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb-extensions.outputs.version }}
       - name: Run every blocking check
         run: cargo xtask ci
+      - name: Save the DuckDB extensions
+        # Saved even when the checks fail, so a job keeps the extensions it downloaded.
+        # Skipped on an exact key hit: the cache is already there and unchanged.
+        if: >-
+          always()
+          && steps.duckdb-extensions.outputs.dir != ''
+          && steps.duckdb-extensions-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.duckdb-extensions.outputs.dir }}
+          key: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb-extensions.outputs.version }}
 
   traceability:
     # Fails when a behavior rule of the pull request's issue has no passing test.
