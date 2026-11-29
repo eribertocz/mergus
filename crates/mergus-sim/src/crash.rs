@@ -78,12 +78,12 @@ impl SimCrash {
         let step = state.taken;
         state.taken = state.taken.saturating_add(1);
         state.crashed |= self.at == Some(step);
-        if state.crashed {
-            return Err(PortError::Failed(format!(
-                "simulated crash: the process died before step {step}, {what}"
-            )));
+        match self.at {
+            Some(at) if state.crashed => Err(PortError::Failed(format!(
+                "simulated crash: the process died before step {at}; refused {what}"
+            ))),
+            _ => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -113,7 +113,7 @@ impl ObjectStore for CrashingObjectStore {
     }
 
     fn delete(&self, key: &str) -> Result<(), PortError> {
-        self.crash.enter(&format!("delete `{key}`"))?;
+        self.crash.enter(&format!("remove `{key}`"))?;
         self.inner.delete(key)
     }
 

@@ -1,5 +1,6 @@
 //! A simulated DuckLake: the simulated database, with catalog errors.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -15,8 +16,8 @@ use crate::rng::{Rate, SimRng, lock};
 /// The DuckLake faults to inject.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DuckLakeFaults {
-    /// How often attaching a DuckLake catalog fails, and how often a statement fails once a
-    /// catalog is attached to its connection.
+    /// How often attaching a DuckLake catalog fails, and how often a statement fails while a
+    /// DuckLake catalog is attached to its connection.
     pub catalog_error: Rate,
 }
 
@@ -52,7 +53,7 @@ impl Database for SimDuckLake {
             inner: self.database.connect(location)?,
             faults: self.faults,
             rng: Arc::clone(&self.rng),
-            attached: false,
+            attached: BTreeSet::new(),
         }))
     }
 
@@ -66,7 +67,8 @@ struct DuckLakeConnection {
     inner: Box<dyn DatabaseConnection>,
     faults: DuckLakeFaults,
     rng: Arc<Mutex<SimRng>>,
-    attached: bool,
+    /// The aliases of the DuckLake catalogs attached to this connection.
+    attached: BTreeSet<String>,
 }
 
 impl DuckLakeConnection {
@@ -74,7 +76,7 @@ impl DuckLakeConnection {
     /// catalog is attached.
     fn catalog(&self, what: &str, attaching: bool) -> Result<(), PortError> {
         let hits = lock(&self.rng).hits(self.faults.catalog_error);
-        if hits && (attaching || self.attached) {
+        if hits && (attaching || !self.attached.is_empty()) {
             return Err(PortError::Failed(format!(
                 "simulated DuckLake catalog error on {what}"
             )));
@@ -129,9 +131,9 @@ impl DatabaseConnection for DuckLakeConnection {
     }
 
     fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.catalog(&format!("attaching `{}`", catalog.alias), true)?;
+        self.catalog(&format!("catalog attach `{}`", catalog.alias), true)?;
         self.inner.attach_ducklake(catalog)?;
-        self.attached = true;
+        self.attached.insert(catalog.alias.clone());
         Ok(())
     }
 
@@ -140,9 +142,9 @@ impl DatabaseConnection for DuckLakeConnection {
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
-        self.catalog(&format!("attaching `{}`", catalog.alias), true)?;
+        self.catalog(&format!("catalog attach `{}`", catalog.alias), true)?;
         self.inner.attach_ducklake_encrypted(catalog, access)?;
-        self.attached = true;
+        self.attached.insert(catalog.alias.clone());
         Ok(())
     }
 
@@ -162,7 +164,10 @@ impl DatabaseConnection for DuckLakeConnection {
         self.inner.attach_postgres(source)
     }
 
+    /// Detaches `alias`; once no DuckLake catalog is attached, statements no longer fail.
     fn detach(&mut self, alias: &str) -> Result<(), PortError> {
-        self.inner.detach(alias)
+        self.inner.detach(alias)?;
+        self.attached.remove(alias);
+        Ok(())
     }
 }

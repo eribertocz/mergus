@@ -27,8 +27,8 @@ fn is_simulated(result: &Result<impl std::fmt::Debug, PortError>, what: &str) ->
     matches!(result, Err(PortError::Failed(message)) if message.starts_with(what))
 }
 
-#[cfg(test)]
 /// Writes `a`, `b` and `c`, one step each, and returns which writes the crash let through.
+#[cfg(test)]
 fn three_writes(crash: &Arc<SimCrash>) -> Vec<bool> {
     let inner = Arc::new(SimObjectStore::new(
         1,
@@ -173,6 +173,33 @@ fn ducklake_catalog_errors() {
 }
 
 #[cfg(test)]
+fn ducklake_catalog_errors_stop_after_detach() {
+    let database = SimDatabase::new(4, DatabaseFaults::default());
+    let insert = "INSERT INTO lake.items VALUES (1)";
+    database.record_execute(insert, Vec::new(), 1);
+    database.record_execute("DETACH \"lake\"", Vec::new(), 0);
+    database.record_execute(
+        "DROP TEMPORARY SECRET IF EXISTS \"mergus_source_lake\"",
+        Vec::new(),
+        0,
+    );
+    let faults = DuckLakeFaults {
+        catalog_error: Rate::per_million(500_000),
+    };
+    let lake = SimDuckLake::new(10, faults, database);
+    let mut connection = lake.connect(&DatabaseLocation::InMemory).unwrap();
+    while connection.attach_ducklake(&catalog()).is_err() {}
+    let attached: Vec<_> = (0..32).map(|_| connection.execute(insert, &[])).collect();
+    assert!(
+        attached
+            .iter()
+            .any(|result| is_simulated(result, "simulated DuckLake"))
+    );
+    connection.detach("lake").unwrap();
+    assert!((0..32).all(|_| connection.execute(insert, &[]) == Ok(1)));
+}
+
+#[cfg(test)]
 fn source_faults() {
     let read = |seed, faults| {
         let connector = SimSourceConnector::new(seed, faults);
@@ -186,10 +213,19 @@ fn source_faults() {
         Ok::<_, PortError>(read)
     };
     let change = SourceFaults {
-        change: Rate::ALWAYS,
+        change: Rate::per_million(400_000),
         ..SourceFaults::default()
     };
-    assert_eq!(read(6, change).unwrap(), ["v2-0", "v2-1", "v2-2"]);
+    // The source changes between two batches of one read: it yields both versions.
+    let mixes = |read: &[String]| {
+        read.iter().any(|batch| batch.starts_with("v1-"))
+            && read.iter().any(|batch| batch.starts_with("v2-"))
+    };
+    let seed = (0..64)
+        .find(|seed| mixes(&read(*seed, change).unwrap()))
+        .unwrap();
+    assert_eq!(read(seed, change), read(seed, change));
+    assert_eq!(read(seed, change).unwrap().len(), 3);
     let fail = SourceFaults {
         fail: Rate::ALWAYS,
         ..SourceFaults::default()
@@ -232,9 +268,9 @@ fn clock_faults() {
     );
 }
 
-#[cfg(test)]
 /// Two writers put versions of one object while a reader reads it, in an order drawn from
 /// the seed; returns what the reader saw.
+#[cfg(test)]
 fn concurrent_run(seed: u64) -> Vec<Turn<String>> {
     let store = SimObjectStore::new(
         seed,
@@ -310,6 +346,7 @@ fn mg_req_0161_simulator_injects_every_fault() {
     crash_at_any_step_between_two_writes();
     object_store_faults();
     ducklake_catalog_errors();
+    ducklake_catalog_errors_stop_after_detach();
     source_faults();
     clock_faults();
     concurrent_writers_and_readers();
