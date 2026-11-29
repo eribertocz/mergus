@@ -60,6 +60,31 @@ jobs:
           fi
           "$bin/python" -m pip install --require-hashes -r .github/python-requirements.txt
           echo "$bin" >> "$GITHUB_PATH"
+      - name: Locate the DuckDB extension cache
+        # MG-REQ-0194.2: extensions go into `mergus/duckdb/extensions/` under the user cache
+        # directory of `RealEnvironment::cache_dir`. The key holds the `duckdb` crate version
+        # of `Cargo.lock`, so a DuckDB upgrade fetches fresh extensions.
+        id: duckdb-extensions
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) cache="$LOCALAPPDATA" ;;
+            macOS) cache="$HOME/Library/Caches" ;;
+            *) cache="${XDG_CACHE_HOME:-$HOME/.cache}" ;;
+          esac
+          version="$(awk '$0 == "name = \"duckdb\"" { getline; gsub(/version = |"/, ""); print }' \
+            Cargo.lock)"
+          if [ -z "$version" ]; then
+            echo "::error::No duckdb crate in Cargo.lock."
+            exit 1
+          fi
+          echo "dir=$cache/mergus/duckdb/extensions" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache the DuckDB extensions
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.duckdb-extensions.outputs.dir }}
+          key: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb-extensions.outputs.version }}
       - name: Run every blocking check
         run: cargo xtask ci
 
