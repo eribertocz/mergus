@@ -11,6 +11,7 @@ mod fixture;
 #[allow(dead_code, reason = "shared with the raw tests, which use all of it")]
 #[path = "../raw/memory.rs"]
 mod memory;
+mod raw_off;
 mod seeds;
 mod shared;
 mod world;
@@ -19,11 +20,10 @@ use std::sync::{Arc, Mutex};
 
 use arrow::array::AsArray;
 use arrow::datatypes::{DataType, Int64Type};
-use mergus_adapter::StorageAdapter;
 use mergus_ports::FileSystem;
-use mergus_runtime::{CancelToken, LOADS, Run, RunInputs, Work, table_loads};
+use mergus_runtime::{CancelToken, Run, RunInputs, Work, table_loads};
 
-use world::{ERP, Probe, World, column_names, modes, texts};
+use world::{ERP, Probe, World, column_names, texts};
 
 /// `project.toml`, with the seed `countries`.
 pub const PROJECT: &str = "name = \"sales\"\n\
@@ -147,51 +147,6 @@ fn mg_req_0645_unchanged_seed_not_loaded_again() {
     let ops = world.ops.version().unwrap();
     let loads = table_loads(&world.ops, &ops, "seed", "countries").unwrap();
     assert_eq!(loads.ok.len(), 2);
-}
-
-#[test]
-fn mg_req_0517_raw_off_source_read_in_same_run() {
-    let erp = ERP.replace(
-        "kind = \"database\"\n",
-        "kind = \"database\"\nraw = false\n",
-    );
-    let world = World::new(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("sources/erp.toml", &erp),
-        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
-    ]);
-    let project = world.read();
-    let plan = world::plan(&project, &Default::default());
-    let inputs = world.inputs(&project, &plan);
-
-    // The model reads the source under the same name, with the source's columns.
-    assert_eq!(
-        column_names(&inputs.columns()["raw.erp__sales"]),
-        [
-            "sale_id BIGINT",
-            "amount BIGINT",
-            "updated_at TIMESTAMP",
-            "removed BOOLEAN",
-        ]
-    );
-    let read = inputs.raw_off();
-    assert_eq!(read.len(), 1);
-    assert_eq!(read[0].table, "raw.erp__sales");
-    assert_eq!(read[0].source, "erp");
-    assert_eq!(read[0].source_table, "sales");
-
-    // MG-REQ-0517.1: the extraction records a `raw_off` row and writes nothing to raw.
-    let mut extractions = inputs.extractions();
-    for extraction in &mut extractions {
-        extraction(&CancelToken::new()).unwrap();
-    }
-    assert_eq!(world.raw.version(), None);
-    let ops = world.ops.version().unwrap();
-    let loads = world.ops.0.lock().unwrap().read_at(LOADS, &ops).unwrap();
-    let loads: Vec<_> = loads.map(Result::unwrap).collect();
-    assert_eq!(modes(&loads), [("sales".to_owned(), "raw_off".to_owned())]);
-    let recorded = table_loads(&world.ops, &ops, "erp", "sales").unwrap();
-    assert_eq!(recorded.ok.len(), 1);
 }
 
 #[test]

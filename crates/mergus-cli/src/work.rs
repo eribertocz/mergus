@@ -15,14 +15,15 @@ use mergus_plan::Plan;
 use mergus_ports::{Database, Python, ResultColumn};
 use mergus_project::{KnownTables, LayoutError, Macros, RunParameters, read_sql_step, sql_schema};
 use mergus_runtime::{
-    Catalog, ModelWork, RAW_ALIAS, ReadModel, ReadProject, RunInputs, SqlCatalog, SqlInput,
-    SqlWork, Work, Zone, raw_catalog, take_raw_snapshot, zone_storage,
+    Catalog, InPlace, ModelWork, RAW_ALIAS, RawOffTable, ReadModel, ReadProject, RunInputs,
+    SqlCatalog, SqlInput, SqlWork, Work, Zone, raw_catalog, take_raw_snapshot, zone_storage,
 };
 use mergus_security::{ExposeSecret, SecretRef, resolve};
 
 use crate::arrow_types::schema;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
+use crate::in_place::{in_place, read_in_place};
 use crate::polars::polars_work;
 use crate::run::Ports;
 
@@ -81,12 +82,22 @@ pub(crate) fn work<'w, 'a: 'w>(
             Err(diagnostics) => return Ok(Err(diagnostics)),
         };
         if step.action == StepAction::Compute {
-            let catalogs = match raw_catalogs(context, project, model, &mut raw)? {
+            let off = read_in_place(model, inputs.raw_off());
+            let catalogs = match raw_catalogs(context, project, model, &off, &mut raw)? {
                 Ok(catalogs) => catalogs,
                 Err(diagnostic) => return Ok(Err(vec![diagnostic])),
             };
+            let (in_place, catalogs) =
+                match in_place(context.ports, project, model, &off, catalogs)? {
+                    Ok(attached) => attached,
+                    Err(diagnostic) => return Ok(Err(vec![diagnostic])),
+                };
             let work = match sql_work(context, model, &sql, &columns, macros.clone()) {
-                Ok(work) => SqlWork { catalogs, ..work },
+                Ok(work) => SqlWork {
+                    catalogs,
+                    in_place,
+                    ..work
+                },
                 Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
             };
             models.insert(step.model.clone(), Box::new(work));
@@ -112,22 +123,27 @@ fn model_of<'p>(project: &'p ReadProject, step: &PlanStep) -> Result<&'p ReadMod
 }
 
 /// Whether the reference `input` names a table of raw.
-fn is_raw(input: &str) -> bool {
+pub(crate) fn is_raw(input: &str) -> bool {
     input
         .split_once('.')
         .is_some_and(|(schema, _)| schema.eq_ignore_ascii_case(RAW_ALIAS))
 }
 
-/// The catalogs `model` reads directly: raw's when it reads `raw.<table>`, resolved once
-/// into `raw` for the whole run, else none. Returns the diagnostic of a raw catalog that
-/// cannot be used.
+/// The catalogs `model` reads directly: raw's when it reads `raw.<table>` other than the
+/// tables `off` of sources it reads in place, resolved once into `raw` for the whole run,
+/// else none. Returns the diagnostic of a raw catalog that cannot be used.
 fn raw_catalogs(
     context: &Context<'_>,
     project: &ReadProject,
     model: &ReadModel,
+    off: &[&RawOffTable],
     raw: &mut Option<SqlCatalog>,
 ) -> Result<Result<Vec<SqlCatalog>, Diagnostic>, CliError> {
-    if !model.inputs.iter().any(|input| is_raw(input)) {
+    let in_raw = |input: &String| {
+        let lower = input.to_lowercase();
+        is_raw(input) && !off.iter().any(|table| table.table == lower)
+    };
+    if !model.inputs.iter().any(in_raw) {
         return Ok(Ok(Vec::new()));
     }
     if let Some(found) = raw {
@@ -276,6 +292,7 @@ fn sql_work<'a>(
         params: sql.params.clone(),
         macros,
         catalogs: Vec::new(),
+        in_place: InPlace::default(),
         inputs,
         output: carried(&model.options.name, &sql.columns)?,
     })

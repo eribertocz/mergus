@@ -40,6 +40,7 @@ mod exit;
 mod explain;
 mod files;
 mod idempotency;
+mod in_place;
 mod init;
 mod inputs;
 mod layout;

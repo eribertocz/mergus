@@ -2,7 +2,9 @@
 
 use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{Boundary, Segment, Table, Transport, run_segment};
-use mergus_ports::{Database, DuckLakeCatalog, FileSystem, SqlValue};
+use std::path::PathBuf;
+
+use mergus_ports::{Database, DuckLakeCatalog, FileSystem, PostgresSource, SqlValue};
 
 use super::{ModelWork, StepContext, StepFailure};
 
@@ -48,6 +50,31 @@ impl SqlCatalog {
     }
 }
 
+/// One table a [`SqlWork`] reads in place, as `raw.<name>`, from a source with `raw = false`
+/// or a catalog attached under another name (MG-REQ-0517.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InPlaceTable {
+    /// The name the SQL reads it by, without `raw.`: `<source>__<table>`.
+    pub name: String,
+    /// The name its source or catalog is attached as.
+    pub alias: String,
+    /// The table of the source or catalog.
+    pub table: String,
+}
+
+/// The sources a [`SqlWork`] reads in place, each attached read-only in its segment's session.
+#[derive(Clone, Debug, Default)]
+pub struct InPlace {
+    /// Each DuckDB file source, as `(alias, path)`: the alias is the file name without its
+    /// extension.
+    pub duckdb_files: Vec<(String, PathBuf)>,
+    /// Each PostgreSQL source, with the name its errors give it: the source and the reference
+    /// of its secret, never the secret's value.
+    pub postgres: Vec<(PostgresSource, String)>,
+    /// The tables read in place.
+    pub tables: Vec<InPlaceTable>,
+}
+
 /// A model of one DuckDB segment: its SQL, bound parameters, macros, inputs and declared
 /// output, run by [`run_segment`] in its own session.
 pub struct SqlWork<'a> {
@@ -67,6 +94,8 @@ pub struct SqlWork<'a> {
     /// Each is attached encrypted and read-only, at the run's
     /// [`StepContext::raw_snapshot`].
     pub catalogs: Vec<SqlCatalog>,
+    /// The sources its SQL reads in place (MG-REQ-0517.1).
+    pub in_place: InPlace,
     /// Its declared output columns and their types.
     pub output: SchemaRef,
 }
@@ -108,6 +137,14 @@ impl ModelWork for SqlWork<'_> {
                 .map(|raw| raw.catalog.clone())
                 .collect(),
             snapshot: context.raw_snapshot,
+            duckdb_files: self.in_place.duckdb_files.clone(),
+            postgres: self.in_place.postgres.clone(),
+            in_place: self
+                .in_place
+                .tables
+                .iter()
+                .map(|table| (table.name.clone(), table.alias.clone(), table.table.clone()))
+                .collect(),
             inputs,
             output: Table {
                 name: context.model.to_owned(),

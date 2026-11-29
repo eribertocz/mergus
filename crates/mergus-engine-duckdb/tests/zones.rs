@@ -81,6 +81,9 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
         macros: vec![],
         catalogs: Vec::new(),
         snapshot: None,
+        duckdb_files: Vec::new(),
+        postgres: Vec::new(),
+        in_place: Vec::new(),
         inputs: vec![events(naive)],
         output,
     };

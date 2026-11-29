@@ -12,8 +12,8 @@ use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{FileSystem, ResultColumn, Timestamp};
 use mergus_project::Source;
 use mergus_runtime::{
-    Executed, InputPorts, InputStores, ModelWork, ReadPorts, ReadProject, Run, RunInputs, SqlWork,
-    StepContext, StepFailure, plan_project, read_project,
+    Attach, Executed, InPlace, InputPorts, InputStores, ModelWork, ReadPorts, ReadProject, Run,
+    RunInputs, SqlWork, StepContext, StepFailure, plan_project, read_project,
 };
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use mergus_source::{DEFAULT_OVERLAP, SourceCare};
@@ -106,6 +106,28 @@ impl World {
 
     /// The inputs of `plan`, the source `erp` holding two rows.
     pub fn inputs<'a>(&'a self, project: &'a ReadProject, plan: &Plan) -> RunInputs<'a> {
+        let rows = [row(1, 10, Some(1)), row(2, 20, Some(2))];
+        let mut attach = |source: &Source, care: &SourceCare| {
+            assert_eq!(source.name, "erp");
+            let chunk = care.budget().chunk_rows.get();
+            Ok(fixture::attach(
+                &rows,
+                Some(chunk),
+                DEFAULT_OVERLAP,
+                None,
+                &ALL,
+            ))
+        };
+        self.inputs_with(project, plan, &mut attach)
+    }
+
+    /// The inputs of `plan`, each source attached by `attach`.
+    pub fn inputs_with<'a>(
+        &'a self,
+        project: &'a ReadProject,
+        plan: &Plan,
+        attach: &mut Attach<'_>,
+    ) -> RunInputs<'a> {
         let ports = InputPorts {
             database: &self.database,
             files: &self.files,
@@ -119,19 +141,7 @@ impl World {
             raw_version: self.raw.version(),
             ops_version: self.ops.version(),
         };
-        let rows = [row(1, 10, Some(1)), row(2, 20, Some(2))];
-        let mut attach = |source: &Source, care: &SourceCare| {
-            assert_eq!(source.name, "erp");
-            let chunk = care.budget().chunk_rows.get();
-            Ok(fixture::attach(
-                &rows,
-                Some(chunk),
-                DEFAULT_OVERLAP,
-                None,
-                &ALL,
-            ))
-        };
-        RunInputs::with_stores(&ports, project, plan, stores, &mut attach).unwrap()
+        RunInputs::with_stores(&ports, project, plan, stores, attach).unwrap()
     }
 
     /// Reads the project, plans it and runs every extraction of its inputs.
@@ -183,6 +193,7 @@ impl World {
                         macros: Vec::new(),
                         inputs: Vec::new(),
                         catalogs: Vec::new(),
+                        in_place: InPlace::default(),
                         output: Arc::new(Schema::new(vec![Field::new(
                             "id",
                             DataType::Int32,

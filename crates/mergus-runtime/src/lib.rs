@@ -87,10 +87,10 @@ pub use retention::{
 };
 pub use run::{
     Adopted, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed, Extraction,
-    FileErrors, Limit, LimitStop, Limits, ModelWork, PolarsInput, PolarsSource, PolarsStep,
-    PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run,
-    RunError, RunReport, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents,
-    StepFailure, Work, plan_models, plan_project, read_project, scratch_dir,
+    FileErrors, InPlace, InPlaceTable, Limit, LimitStop, Limits, ModelWork, PolarsInput,
+    PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel,
+    ReadPorts, ReadProject, Run, RunError, RunReport, SqlCatalog, SqlInput, SqlWork, StepContext,
+    StepEnd, StepEvents, StepFailure, Work, plan_models, plan_project, read_project, scratch_dir,
 };
 pub use separate::check_storage;
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

@@ -74,6 +74,9 @@ fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
         macros: vec![MACRO.to_owned()],
         catalogs: Vec::new(),
         snapshot: None,
+        duckdb_files: Vec::new(),
+        postgres: Vec::new(),
+        in_place: Vec::new(),
         inputs,
         output,
     }

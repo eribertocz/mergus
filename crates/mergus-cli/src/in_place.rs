@@ -1,0 +1,174 @@
+//! The sources a `.sql` model reads in place, those with `raw = false`, attached read-only in
+//! its segment and read as `raw.<source>__<table>` (MG-REQ-0517.1).
+//!
+//! A model that reads such a source and raw too gets the raw catalog under [`RAW_IN_PLACE`]:
+//! its tables become views of `raw.<table>` like those of the sources, so that `raw` names
+//! one schema only.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use mergus_project::Source;
+use mergus_runtime::{InPlace, InPlaceTable, RawOffTable, ReadModel, ReadProject, SqlCatalog};
+use mergus_security::{ExposeSecret, SecretRef, resolve};
+use mergus_source::SourceCare;
+
+use crate::diagnostic::Diagnostic;
+use crate::error::CliError;
+use crate::output::ENVIRONMENT;
+use crate::run::Ports;
+
+/// The name the raw catalog is attached as in a segment that also reads a source in place.
+pub(crate) const RAW_IN_PLACE: &str = "mergus_raw";
+
+/// The tables of `raw_off` that `model` reads.
+pub(crate) fn read_in_place<'r>(
+    model: &ReadModel,
+    raw_off: &'r [RawOffTable],
+) -> Vec<&'r RawOffTable> {
+    let inputs: BTreeSet<String> = model
+        .inputs
+        .iter()
+        .map(|input| input.to_lowercase())
+        .collect();
+    raw_off
+        .iter()
+        .filter(|table| inputs.contains(&table.table))
+        .collect()
+}
+
+/// What `model`, which reads the tables `off` in place and the raw catalogs `catalogs`,
+/// attaches in its segment: each source of `off`, then the catalogs under [`RAW_IN_PLACE`]
+/// with each other raw table it reads as a view. Returns the diagnostic of a secret that
+/// does not resolve.
+///
+/// # Errors
+///
+/// Fails with [`CliError::Internal`] for a source of `off` the project does not declare as a
+/// database read by DuckDB.
+pub(crate) fn in_place(
+    ports: &Ports<'_>,
+    project: &ReadProject,
+    model: &ReadModel,
+    off: &[&RawOffTable],
+    catalogs: Vec<SqlCatalog>,
+) -> Result<Result<(InPlace, Vec<SqlCatalog>), Diagnostic>, CliError> {
+    let mut attached = InPlace::default();
+    let mut aliases: Vec<(String, String)> = Vec::new();
+    for table in off {
+        let alias = match aliases.iter().find(|(source, _)| *source == table.source) {
+            Some((_, alias)) => alias.clone(),
+            None => {
+                let alias = match attach(ports, project, &table.source, &mut attached)? {
+                    Ok(alias) => alias,
+                    Err(diagnostic) => return Ok(Err(diagnostic)),
+                };
+                aliases.push((table.source.clone(), alias.clone()));
+                alias
+            }
+        };
+        attached.tables.push(InPlaceTable {
+            name: unqualified(&table.table),
+            alias,
+            table: table.source_table.clone(),
+        });
+    }
+    if off.is_empty() {
+        return Ok(Ok((attached, catalogs)));
+    }
+    let read: BTreeSet<&str> = off.iter().map(|table| table.table.as_str()).collect();
+    for input in &model.inputs {
+        let lower = input.to_lowercase();
+        if crate::work::is_raw(input) && !read.contains(lower.as_str()) {
+            let name = unqualified(&lower);
+            attached.tables.push(InPlaceTable {
+                table: name.clone(),
+                name,
+                alias: RAW_IN_PLACE.to_owned(),
+            });
+        }
+    }
+    let catalogs = catalogs
+        .into_iter()
+        .map(|mut catalog| {
+            catalog.catalog.alias = RAW_IN_PLACE.to_owned();
+            catalog
+        })
+        .collect();
+    Ok(Ok((attached, catalogs)))
+}
+
+/// `raw.<name>` without `raw.`.
+fn unqualified(table: &str) -> String {
+    table
+        .split_once('.')
+        .map_or(table, |(_, name)| name)
+        .to_owned()
+}
+
+/// Adds the source `name` to `attached` and returns the alias its tables are read through:
+/// a DuckDB file at its `location`, named after the file; PostgreSQL with the value of its
+/// extraction secret, named after the source.
+fn attach(
+    ports: &Ports<'_>,
+    project: &ReadProject,
+    name: &str,
+    attached: &mut InPlace,
+) -> Result<Result<String, Diagnostic>, CliError> {
+    let source = project
+        .configuration
+        .sources
+        .iter()
+        .find(|source| source.name == name)
+        .ok_or_else(|| internal(format!("no source `{name}`")))?;
+    let text = |key: &str| source.file.value.get(key).and_then(|value| value.as_str());
+    if text("engine") == Some("duckdb") {
+        let location = text("location")
+            .ok_or_else(|| internal(format!("source `{name}` has no `location`")))?;
+        let path = project.root.join(location);
+        let alias = stem(&path);
+        attached.duckdb_files.push((alias.clone(), path));
+        return Ok(Ok(alias));
+    }
+    Ok(postgres(ports, source, attached)?.map(|()| source.name.clone()))
+}
+
+/// Adds the PostgreSQL source `source`, with the value of its extraction secret, to
+/// `attached`, named after the source and the reference of its secret.
+fn postgres(
+    ports: &Ports<'_>,
+    source: &Source,
+    attached: &mut InPlace,
+) -> Result<Result<(), Diagnostic>, CliError> {
+    let care = SourceCare::of(source, ENVIRONMENT);
+    let reference = care
+        .extraction_reference()
+        .and_then(SecretRef::parse)
+        .ok_or_else(|| internal(format!("source `{}` has no connection", source.name)))?;
+    let value = match resolve(&reference, ports.environment, ports.keychain) {
+        Ok(value) => value,
+        Err(error) => return Ok(Err(Diagnostic::of_secret(&error))),
+    };
+    let connection = value.expose_secret().to_owned();
+    let shown = format!(
+        "`{}` (`{}`)",
+        source.name,
+        care.extraction_reference().unwrap_or_default()
+    );
+    attached
+        .postgres
+        .push((care.postgres_source(&source.name, connection), shown));
+    Ok(Ok(()))
+}
+
+/// The file name of `path` without its extension, as DuckDB names an attached file.
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// A defect of Mergus.
+fn internal(message: String) -> CliError {
+    CliError::Internal(message)
+}

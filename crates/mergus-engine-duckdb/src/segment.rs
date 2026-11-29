@@ -1,10 +1,12 @@
 //! One segment: a DuckDB session that loads the project's macros, opens its inputs, runs the
 //! step's SQL and leaves its rows at its output boundary.
 
+use std::path::PathBuf;
+
 use arrow::datatypes::{Schema, SchemaRef};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, FileSystem,
-    PortError, SqlValue,
+    PortError, PostgresSource, SqlValue,
 };
 
 use crate::checks::{declared, described, without_icu};
@@ -28,6 +30,15 @@ pub struct Segment {
     pub catalogs: Vec<DuckLakeCatalog>,
     /// The snapshot every catalog is attached at; `None` attaches each at its latest.
     pub snapshot: Option<i64>,
+    /// The DuckDB files of the sources the SQL reads in place (MG-REQ-0517.1), each as
+    /// `(alias, path)`: attached read-only, named after the file name without its extension.
+    pub duckdb_files: Vec<(String, PathBuf)>,
+    /// The PostgreSQL sources the SQL reads in place, each attached read-only with the name
+    /// its errors give it: the source and the reference of its secret, never its value.
+    pub postgres: Vec<(PostgresSource, String)>,
+    /// The tables the SQL reads as `raw.<name>` from a catalog or source attached under
+    /// another name, each as `(name, alias, table)`: a view of `<alias>.<table>`.
+    pub in_place: Vec<(String, String, String)>,
     /// The boundaries the SQL reads, each as a table of its name.
     pub inputs: Vec<Table>,
     /// The step's output: its name, its declared columns and where its rows go.
@@ -98,6 +109,7 @@ pub fn run_segment(
     for catalog in &segment.catalogs {
         session.attach_ducklake_encrypted(catalog, &access)?;
     }
+    attach_in_place(session.as_mut(), segment)?;
     session.execute(AS_OF, &[])?;
     for text in &segment.macros {
         session.execute(text, &[])?;
@@ -119,6 +131,54 @@ pub fn run_segment(
         Transport::Parquet => write_parquet(session.as_mut(), database, files, segment),
     };
     written.map_err(|error| rejected(&output.name, error, false))
+}
+
+/// Attaches each source `segment` reads in place read-only, then makes each table it reads
+/// in place readable as `raw.<name>` (MG-REQ-0517.1). A source that cannot be attached is
+/// named, with the kind of the failure only: DuckDB's text can hold its connection.
+fn attach_in_place(
+    session: &mut dyn DatabaseConnection,
+    segment: &Segment,
+) -> Result<(), EngineError> {
+    for (alias, path) in &segment.duckdb_files {
+        session
+            .attach_duckdb_file(path)
+            .map_err(|error| not_attached(&format!("`{alias}`"), &error))?;
+    }
+    for (source, name) in &segment.postgres {
+        session
+            .attach_postgres(source)
+            .map_err(|error| not_attached(name, &error))?;
+    }
+    if segment.in_place.is_empty() {
+        return Ok(());
+    }
+    session.execute("CREATE SCHEMA raw", &[])?;
+    for (name, alias, table) in &segment.in_place {
+        let (name, alias, table) = (
+            quote_identifier(name),
+            quote_identifier(alias),
+            quote_identifier(table),
+        );
+        // sql: identifiers quoted by quote_identifier
+        let view = format!("CREATE VIEW raw.{name} AS SELECT * FROM {alias}.{table}");
+        session.execute(&view, &[])?;
+    }
+    Ok(())
+}
+
+/// The failure of the source `name`, which cannot be attached because of `error`: its kind,
+/// never its text.
+fn not_attached(name: &str, error: &PortError) -> EngineError {
+    let kind = match error {
+        PortError::SessionParameterSet { .. } => return EngineError::Port(error.clone()),
+        PortError::NotFound(_) => "it was not found",
+        PortError::ExtensionUnavailable { .. } => "its DuckDB extension is unavailable",
+        _ => "the connection failed",
+    };
+    EngineError::Port(PortError::Failed(format!(
+        "source {name} cannot be attached read-only: {kind}"
+    )))
 }
 
 /// `error`, or [`EngineError::Sql`] for `model` when it is DuckDB's rejection of the step's
