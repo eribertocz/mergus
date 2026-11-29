@@ -68,6 +68,8 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
     };
     let inputs = world.inputs_with(&project, &plan, &mut attach);
     columns_and_tables(&inputs);
+    // A table read from its source is not in DuckLake: it scans no file (MG-REQ-0718.2).
+    assert!(inputs.scanned(&plan).is_empty());
 
     // The segment attaches the source read-only and reads it in place.
     let source_table = inputs.raw_off()[0].source_table.clone();
@@ -80,7 +82,7 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
         extractions: inputs.extractions(),
         raw_snapshot: None,
         models,
-        bytes_scanned: 0,
+        bytes_scanned: None,
     };
     let executed = run.execute(&adopted, &world::cleared(), &mut work).unwrap();
     drop(work);

@@ -196,7 +196,7 @@ pub fn models<'a>(
         extractions: Vec::new(),
         raw_snapshot: None,
         models,
-        bytes_scanned: 0,
+        bytes_scanned: None,
     }
 }
 

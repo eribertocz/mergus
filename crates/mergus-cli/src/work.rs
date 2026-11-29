@@ -3,7 +3,8 @@
 //! describes it against empty inputs (MG-REQ-0604), and one Polars work per `.py` model
 //! ([`crate::polars`]). A model that reads `raw.<table>` gets the raw catalog, attached
 //! encrypted and read-only at the snapshot of raw the run takes once after its extractions
-//! (MG-REQ-0704, MG-REQ-0515).
+//! (MG-REQ-0704, MG-REQ-0515). The bytes the computed steps scan are measured at that
+//! snapshot (MG-REQ-0718.2).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -16,7 +17,8 @@ use mergus_ports::{Database, Python, ResultColumn};
 use mergus_project::{KnownTables, LayoutError, Macros, RunParameters, read_sql_step, sql_schema};
 use mergus_runtime::{
     Catalog, InPlace, ModelWork, RAW_ALIAS, RawOffTable, ReadModel, ReadProject, RunInputs,
-    SqlCatalog, SqlInput, SqlWork, Work, Zone, raw_catalog, take_raw_snapshot, zone_storage,
+    SqlCatalog, SqlInput, SqlWork, Work, Zone, measure_raw, raw_catalog, take_raw_snapshot,
+    zone_storage,
 };
 use mergus_security::{ExposeSecret, SecretRef, resolve};
 
@@ -93,10 +95,11 @@ pub(crate) fn work<'w, 'a: 'w>(
     }
     Ok(Ok(Work {
         extractions: inputs.extractions(),
+        bytes_scanned: raw
+            .clone()
+            .map(|raw| measure_raw(context.database, raw, inputs.scanned(plan))),
         raw_snapshot: raw.map(|raw| take_raw_snapshot(context.database, raw)),
         models,
-        // #307 measures the DuckLake files the plan reads; until then nothing is counted.
-        bytes_scanned: 0,
     }))
 }
 

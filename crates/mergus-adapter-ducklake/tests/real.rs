@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, RecordBatchIterator};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema};
-use mergus_adapter::{AdapterError, BatchStream, Retention, StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{
+    AdapterError, BatchStream, FileSizes, Retention, StorageAdapter, VersionRef, WriteMode,
+};
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{DuckLakeCatalog, Environment, FileSystem, PortError, Random};
@@ -122,4 +124,35 @@ fn ducklake_round_trip_keeps_uncommitted_rows_and_live_versions() {
         matches!(error, AdapterError::VersionUnavailable { .. }),
         "{error}"
     );
+}
+
+#[test]
+fn mg_req_0718_file_bytes_are_the_sizes_of_the_files_on_disk() {
+    let dir = scratch();
+    let catalog = DuckLakeCatalog {
+        alias: "lake".to_owned(),
+        metadata: dir.join("metadata.ducklake").display().to_string(),
+        data_path: dir.join("data").display().to_string(),
+    };
+    let Some(mut adapter) = open(&catalog) else {
+        return;
+    };
+    // Enough rows that DuckLake writes a Parquet file rather than inlining them.
+    adapter
+        .write("orders", WriteMode::Append, orders((0..100_000).collect()))
+        .unwrap();
+    let version = adapter.commit().unwrap();
+    let on_disk = bytes_under(&dir.join("data"));
+    assert!(on_disk > 0);
+    assert_eq!(adapter.file_bytes("orders", &version).unwrap(), on_disk);
+    assert_eq!(adapter.file_bytes("customers", &version).unwrap(), 0);
+}
+
+/// The bytes of every file under `path`, at any depth, read through the file system port.
+#[cfg(test)]
+fn bytes_under(path: &std::path::Path) -> u64 {
+    match RealFileSystem.list_dir(path) {
+        Ok(entries) => entries.iter().map(|entry| bytes_under(entry)).sum(),
+        Err(_) => u64::try_from(RealFileSystem.read(path).unwrap().len()).unwrap(),
+    }
 }
