@@ -88,7 +88,11 @@ fn mg_req_0253_manifest_validates_against_schema() {
         !sealed.bytes().windows(4).any(|w| w == b"null"),
         "no member is null"
     );
+}
 
+#[test]
+fn mg_req_0253_manifest_formats_are_checked() {
+    let id = manifest_id('e');
     let mut pin_member = manifest(&id, None);
     pin_member.tables[0].pin.files = Some(vec!["a.parquet".to_owned()]);
     let mut missing_member = manifest(&id, None);
@@ -127,5 +131,6 @@ fn mg_req_0253_manifest_validates_against_schema() {
     parquet.pin.files = Some(vec!["2026/part-0.parquet".to_owned()]);
     let mut valid = manifest(&manifest_id('d'), Some(&id));
     valid.tables.push(parquet);
-    assert!(seal(valid, Some(sealed.hash())).is_ok());
+    let first = seal(manifest(&id, None), None).unwrap();
+    assert!(seal(valid, Some(first.hash())).is_ok());
 }

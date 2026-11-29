@@ -52,7 +52,11 @@ fn mg_req_0245_documents_never_overwritten() {
         "{again:?}"
     );
     assert_eq!(store.read_manifest(&manifest).unwrap(), b"{}");
+}
 
+#[test]
+fn mg_req_0245_objects_never_overwritten() {
+    let id = document_id("ducklake:prod", "v/7");
     let objects = objects();
     let store = CatalogStore::object(&objects, "s3://bucket/gold/");
     store
