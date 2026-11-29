@@ -11,6 +11,9 @@ depends_on: [contracts-overview, MG-REQ-0140]
 
 ## 1. Layout
 
+The catalog root is `<gold location>/catalog/`, under the `location` of the environment's gold
+(MG-REQ-0245.1).
+
 ```
 catalog/
   <encoded origin>/
@@ -24,8 +27,8 @@ catalog/
 
 | Field | Content |
 |---|---|
-| `contract`, `contract_version` | `mergus.manifest`, major version (MG-REQ-0204) |
-| `manifest_id` | Unique identifier |
+| `contract`, `contract_version` | `mergus_manifest`, major version (MG-REQ-0204) |
+| `manifest_id` | Unique identifier (MG-REQ-0253.5) |
 | `environment` | Environment name |
 | `previous_manifest_id` | The manifest it replaces; null for the first |
 | `schema_document_id`, `state_document_id` | The catalog documents it publishes |
@@ -35,15 +38,30 @@ catalog/
 | `model_hash` | Ossie model hash the catalog was validated against |
 | `run_id` | Run that produced it |
 | `mergus_version` | Version that produced it |
-| `previous_hash`, `hash` | Hash chain (RFC 8785, SHA-256) |
+| `previous_hash`, `hash` | Hash chain (RFC 8785, SHA-256, MG-REQ-0250) |
 
 ### MG-REQ-0245 · Immutable documents
 
 Catalog documents and manifests MUST be stored under their identifier and never overwritten.
 They MUST NOT be deleted while referenced by a pointer or inside the rollback window.
 
+1. MG-REQ-0245.1: the catalog root is the directory or object-store prefix `catalog/` under
+   the `location` of the environment's `[gold]` (MG-REQ-0521), whatever its `catalog` and
+   `data_path`. Until environments exist, the environment is `prod` (MG-REQ-0296.5) and its gold
+   is the `[gold]` of `project.toml`.
+2. MG-REQ-0245.2: a catalog document whose `document_id` is {`origin`, `snapshot`}
+   (MG-REQ-0211) is stored at `<encoded origin>/schema/<encoded snapshot>.json` or
+   `<encoded origin>/state/<encoded snapshot>.json` under the root, and a manifest at
+   `manifests/<manifest_id>.json`.
+3. MG-REQ-0245.3: a value is encoded for a path by keeping the ASCII letters, digits, `-` and
+   `_`, and writing every other byte of its UTF-8 text as `%` and two uppercase hexadecimal
+   digits (RFC 3986 percent-encoding). `ducklake:prod` is `ducklake%3Aprod`.
+4. MG-REQ-0245.4: the manifest fields `schema_document_id` and `state_document_id` hold the
+   `document_id` objects of the two documents, so a reader finds them by MG-REQ-0245.2.
+
 - Kind: behavior
 - Verify: test `mg_req_0245_documents_never_overwritten`
+- Decision: 0057
 
 ### MG-REQ-0246 · Atomic writes
 
@@ -121,8 +139,19 @@ typed error naming the table and the version, never return other data:
 Each manifest MUST carry the hash of its predecessor and its own hash, so that
 `mergus audit verify` can verify the chain of an environment.
 
+1. MG-REQ-0250.1: `hash` is `sha256:` followed by the 64 lowercase hexadecimal digits of the
+   SHA-256 of the canonical JSON (MG-REQ-0208) of the manifest without its `hash` member. Every
+   other member, `previous_hash` included, is hashed.
+2. MG-REQ-0250.2: `previous_hash` is the `hash` of the manifest named by
+   `previous_manifest_id`, and null when that is null, for the first manifest of an
+   environment.
+3. MG-REQ-0250.3: the manifest file holds exactly the canonical JSON of the whole manifest,
+   `hash` included, so its bytes are deterministic (MG-REQ-0005) and its hash can be
+   recomputed from the file alone.
+
 - Kind: behavior
 - Verify: test `mg_req_0250_manifest_chain_verifies`
+- Decision: 0057
 
 ### MG-REQ-0253 · Manifest schema
 
@@ -143,10 +172,13 @@ follows contract versioning (MG-REQ-0204). Each `tables[]` entry has exactly:
    `reason`: text or null}.
 4. MG-REQ-0253.4: the pointer `envs/<environment>/latest` is a JSON document {`manifest_id`,
    `moved_at`}, validated by `schemas/mergus_manifest/v1/latest.schema.json`.
+5. MG-REQ-0253.5: `contract` is `mergus_manifest`, the contract name in snake case like every
+   Mergus contract, and `manifest_id` is 32 lowercase hexadecimal characters, not all zero,
+   drawn from the `Random` port when the manifest is built, like `run_id` (MG-REQ-0296.1).
 
 - Kind: behavior
 - Verify: test `mg_req_0253_manifest_validates_against_schema`
-- Decision: 0054
+- Decision: 0054, 0057
 
 ### MG-REQ-0254 · Engine and logical location
 
