@@ -129,6 +129,7 @@ fn read_in_place<'a>(world: &'a World, path: &Path, source_table: String) -> Sql
             alias: "mergus_source_erp".to_owned(),
             table: source_table,
         }],
+        aliases: vec![("mergus_source_erp".to_owned(), "erp".to_owned())],
     };
     SqlWork {
         database: &world.database,
@@ -170,6 +171,7 @@ fn a_source_that_cannot_be_attached_is_named_without_its_text() {
         )],
         postgres: Vec::new(),
         tables: Vec::new(),
+        aliases: vec![("mergus_source_erp".to_owned(), "erp".to_owned())],
     };
     let work = SqlWork {
         database: &world.database,

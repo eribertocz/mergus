@@ -1,0 +1,140 @@
+//! The errors of a segment over a source read in place name the source, never the name it is
+//! attached as, nor its connection (MG-REQ-0517.1).
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use arrow::datatypes::{DataType, Field, Schema};
+use mergus_ports::real::{RealFileSystem, RealRandom};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, PostgresSource, Random};
+use mergus_runtime::{
+    CancelToken, InPlace, InPlaceTable, ModelWork, SqlWork, StepContext, StepFailure,
+};
+
+use crate::world::{self, World};
+
+/// The name the source `erp` is attached as in a segment.
+const ALIAS: &str = "mergus_source_erp";
+
+/// A DuckDB file holding the table `sales`, in a new directory of the test target.
+#[cfg(test)]
+fn erp_file(database: &dyn Database) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "mergus-in-place-errors-{:016x}",
+        RealRandom::new().next_u64()
+    ));
+    RealFileSystem.create_dir_all(&dir).unwrap();
+    let path = dir.join("erp.duckdb");
+    let mut file = database
+        .connect(&DatabaseLocation::File(path.clone()))
+        .unwrap();
+    file.execute("CREATE TABLE sales (sale_id BIGINT)", &[])
+        .unwrap();
+    path
+}
+
+/// The PostgreSQL source `erp`, attached as [`ALIAS`], whose resolved connection is
+/// `connection`.
+#[cfg(test)]
+fn postgres(connection: &str) -> (PostgresSource, String) {
+    let source = PostgresSource {
+        alias: ALIAS.to_owned(),
+        connection: connection.to_owned(),
+        max_connections: 1,
+        query_timeout: Duration::from_secs(1),
+    };
+    (source, "`erp` (`secret:erp`)".to_owned())
+}
+
+/// How the model `sales`, reading `in_place`, fails in a segment of `world`.
+#[cfg(test)]
+fn failure(world: &World, in_place: InPlace) -> StepFailure {
+    let work = SqlWork {
+        database: &world.database,
+        files: &world.files,
+        sql: "SELECT sale_id FROM raw.erp__sales".to_owned(),
+        params: Vec::new(),
+        macros: Vec::new(),
+        inputs: Vec::new(),
+        catalogs: Vec::new(),
+        in_place,
+        output: Arc::new(Schema::new(vec![Field::new(
+            "sale_id",
+            DataType::Int64,
+            true,
+        )])),
+    };
+    let inputs = BTreeMap::new();
+    let scratch = world::at("scratch");
+    world.files.create_dir_all(&scratch).unwrap();
+    let output = scratch.join("result.arrow");
+    let context = StepContext {
+        model: "sales",
+        inputs: &inputs,
+        output: &output,
+        scratch: &scratch,
+        cancel: &CancelToken::new(),
+        raw_snapshot: None,
+    };
+    work.run(&context).unwrap_err()
+}
+
+/// The source `erp`, attached as [`ALIAS`].
+#[cfg(test)]
+fn erp_alias() -> Vec<(String, String)> {
+    vec![(ALIAS.to_owned(), "erp".to_owned())]
+}
+
+#[test]
+fn mg_req_0517_in_place_errors_name_the_source() {
+    let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
+
+    // DuckDB's error about a table the source does not have.
+    let path = erp_file(&world.database);
+    let in_place = InPlace {
+        duckdb_files: vec![(ALIAS.to_owned(), path, "`erp`".to_owned())],
+        tables: vec![InPlaceTable {
+            name: "erp__sales".to_owned(),
+            alias: ALIAS.to_owned(),
+            table: "orders".to_owned(),
+        }],
+        aliases: erp_alias(),
+        ..InPlace::default()
+    };
+    let failed = failure(&world, in_place);
+    assert!(!failed.message.contains(ALIAS), "{}", failed.message);
+    assert!(failed.message.contains("erp"), "{}", failed.message);
+
+    // MG-0410: a connection value that sets a parameter Mergus sets.
+    let connection = "postgresql://erp:hunter2@db.internal/erp?application_name=mine";
+    let in_place = InPlace {
+        postgres: vec![postgres(connection)],
+        aliases: erp_alias(),
+        ..InPlace::default()
+    };
+    let failed = failure(&world, in_place);
+    assert_eq!(failed.code, Some("MG-0410"));
+    assert_eq!(
+        failed.message,
+        "the connection value of source `erp` already sets `application_name`, which Mergus \
+         sets for every source session"
+    );
+}
+
+#[test]
+fn a_postgres_source_that_cannot_be_attached_is_mg_0408() {
+    let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
+    // Nothing listens on port 1 of the loopback address.
+    let connection = "host=127.0.0.1 port=1 dbname=erp user=erp password=hunter2 connect_timeout=1";
+    let in_place = InPlace {
+        postgres: vec![postgres(connection)],
+        aliases: erp_alias(),
+        ..InPlace::default()
+    };
+    let failed = failure(&world, in_place);
+    assert_eq!(failed.code, Some("MG-0408"), "{}", failed.message);
+    assert!(failed.message.contains("`erp`"), "{}", failed.message);
+    assert!(!failed.message.contains("hunter2"), "{}", failed.message);
+}

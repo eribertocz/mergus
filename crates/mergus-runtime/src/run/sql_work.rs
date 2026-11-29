@@ -73,6 +73,9 @@ pub struct InPlace {
     pub postgres: Vec<(PostgresSource, String)>,
     /// The tables read in place.
     pub tables: Vec<InPlaceTable>,
+    /// Each source read in place, as `(alias, name)`: the name it is attached as, and the
+    /// source's name, which its errors give instead.
+    pub aliases: Vec<(String, String)>,
 }
 
 /// A model of one DuckDB segment: its SQL, bound parameters, macros, inputs and declared
@@ -194,20 +197,34 @@ impl SqlWork<'_> {
     /// `message` with the resolved connection of each of its catalogs replaced by the
     /// catalog's name (MG-REQ-0515.2), and each catalog the segment could not attach named
     /// by that name rather than its alias; then with the connection of each PostgreSQL
-    /// source it reads in place replaced by the source's name.
+    /// source it reads in place replaced by the source's name; last with the alias each
+    /// source it reads in place is attached as replaced by the source's name
+    /// (MG-REQ-0517.1).
     fn redact(&self, message: String) -> String {
         let message = self.catalogs.iter().fold(message, |message, raw| {
             let alias = format!("catalog `{}`", raw.catalog.alias);
             raw.redact(&message)
                 .replace(&alias, &format!("catalog `{}`", raw.name))
         });
-        self.in_place
+        let message = self
+            .in_place
             .postgres
             .iter()
             .filter(|(source, _)| !source.connection.is_empty())
             .fold(message, |message, (source, name)| {
                 message.replace(source.connection.as_str(), name)
-            })
+            });
+        // The longest first, so that an alias that begins another is not replaced inside it.
+        let mut aliases: Vec<&(String, String)> = self
+            .in_place
+            .aliases
+            .iter()
+            .filter(|(alias, _)| !alias.is_empty())
+            .collect();
+        aliases.sort_by_key(|(alias, _)| std::cmp::Reverse(alias.len()));
+        aliases.into_iter().fold(message, |message, (alias, name)| {
+            message.replace(alias, name)
+        })
     }
 }
 

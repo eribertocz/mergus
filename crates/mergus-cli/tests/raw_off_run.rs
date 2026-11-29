@@ -1,11 +1,14 @@
 //! MG-REQ-0517: `mergus run`, the real binary on real DuckDB files, reads the sources with
-//! `raw = false` in place, in the same run as the seeds it loads into raw.
+//! `raw = false` in place, in the same run as the seeds it loads into raw. The tests skip
+//! when the DuckDB extensions the run loads are not cached and cannot be downloaded and `CI`
+//! is unset; in CI they fail instead.
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealProcess, RealRandom};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
 use mergus_ports::{
-    Database, DatabaseLocation, FileSystem, Process, ProcessCommand, Random, SqlValue,
+    Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
+    ProcessCommand, Random, SqlValue,
 };
 use serde_json::Value;
 
@@ -87,6 +90,27 @@ fn raw_off_source(root: &Path, name: &str, location: &str, ids: &[i64]) {
     }
 }
 
+/// Whether the DuckDB extensions `mergus run` loads for raw, `ducklake` and `httpfs`, are in
+/// its cache or can be downloaded. `false` skips the test, unless `CI` is set: then it fails.
+#[cfg(test)]
+fn has_extensions() -> bool {
+    let ci = RealEnvironment.var("CI").is_some();
+    let Some(cache_dir) = RealEnvironment.cache_dir() else {
+        assert!(!ci, "no user cache directory in CI");
+        return false;
+    };
+    let database = RealDatabase::new(&cache_dir);
+    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
+    for extension in [Extension::DuckLake, Extension::Httpfs] {
+        match session.load_extension(extension) {
+            Ok(()) => {}
+            Err(PortError::ExtensionUnavailable { .. }) if !ci => return false,
+            Err(error) => panic!("the DuckDB extension `{}`: {error}", extension.name()),
+        }
+    }
+    true
+}
+
 /// The events `mergus run --json` printed in `root`, its exit code and its standard error.
 #[cfg(test)]
 fn run(root: &Path) -> (Vec<Value>, Option<i32>, String) {
@@ -120,6 +144,9 @@ fn rows(events: &[Value], model: &str) -> Value {
 
 #[test]
 fn mg_req_0517_cli_run_reads_raw_off_source_in_place() {
+    if !has_extensions() {
+        return;
+    }
     let root = new_project("raw-off-run");
     raw_off_source(&root, "erp", "erp.duckdb", &[1, 2, 3]);
     // One model reads the source in place and raw together, another raw only.
@@ -135,6 +162,9 @@ fn mg_req_0517_cli_run_reads_raw_off_source_in_place() {
 
 #[test]
 fn mg_req_0517_raw_off_sources_with_same_file_stem_do_not_collide() {
+    if !has_extensions() {
+        return;
+    }
     let root = new_project("raw-off-stems");
     // Two sources whose files share the stem `erp`, and one whose file is named `raw`.
     raw_off_source(&root, "east", "east/erp.duckdb", &[1, 2]);

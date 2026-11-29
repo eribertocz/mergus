@@ -72,6 +72,7 @@ pub(crate) fn in_place(
                     Err(diagnostic) => return Ok(Err(diagnostic)),
                 };
                 aliases.push((table.source.clone(), alias.clone()));
+                attached.aliases.push((alias.clone(), table.source.clone()));
                 alias
             }
         };
