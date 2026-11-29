@@ -76,6 +76,7 @@ pub fn open(real: &Real, catalog: &DuckLakeCatalog) -> Option<DuckLakeAdapter> {
                     Some(DuckLakeError::Port(PortError::ExtensionUnavailable { .. }))
                 ) =>
         {
+            eprintln!("skipped outside CI: the `ducklake` extension is unavailable: {error}");
             None
         }
         Err(error) => panic!("{error}"),

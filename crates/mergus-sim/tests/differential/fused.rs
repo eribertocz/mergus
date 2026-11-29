@@ -68,6 +68,17 @@ pub fn agree(real: &Real, seed: u64) {
     let [crossing] = planned.boundaries.as_slice() else {
         panic!("one crossing expected: {planned:?}");
     };
+    // Column pruning: of the columns of `twice`, only those `score` reads cross.
+    let crossed: Vec<(&str, &str)> = crossing
+        .columns
+        .iter()
+        .map(|column| (column.step.as_str(), column.name.as_str()))
+        .collect();
+    assert_eq!(
+        crossed,
+        [("twice", "id"), ("twice", "twice")],
+        "{planned:?}"
+    );
 
     let one_by_one = one_by_one(real, &python, &root, &input);
     let fused = fused(real, &python, &root, &input, crossing);

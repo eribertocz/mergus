@@ -33,15 +33,48 @@ mod rows;
 /// The seeds of the pull-request sample, which must fit the CI budget of MG-REQ-0166.
 const SEEDS: u64 = 4;
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+/// A pair: it runs both sides on one seed and fails unless they agree.
+#[cfg(test)]
+type Pair = fn(&real::Real, u64);
+
+/// The pairs, by name.
+#[cfg(test)]
+const PAIRS: [(&str, Pair); 4] = [
+    ("step in DuckDB / in Polars", engines::agree),
+    ("fused and pruned / one by one", fused::agree),
+    ("incremental by periods / full rebuild", incremental::agree),
+    ("pinned read / direct read", pinned::agree),
+];
+
 #[test]
 fn mg_req_0164_differential_pairs_agree() {
     let Some(real) = real::Real::find() else {
         return;
     };
     for seed in 0..SEEDS {
-        engines::agree(&real, seed);
-        fused::agree(&real, seed);
-        incremental::agree(&real, seed);
-        pinned::agree(&real, seed);
+        for (name, pair) in PAIRS {
+            run(name, seed, || pair(&real, seed));
+        }
+    }
+}
+
+/// Runs the pair `name` on `seed`. Any failure inside it, an assertion or an `unwrap`, fails
+/// the test with a message that names the pair and the seed, so the seed replays it
+/// (MG-REQ-0160).
+#[cfg(test)]
+fn run(name: &str, seed: u64, pair: impl FnOnce()) {
+    eprintln!("pair `{name}`, seed {seed}");
+    let Err(payload) = catch_unwind(AssertUnwindSafe(pair)) else {
+        return;
+    };
+    let message = payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied());
+    match message {
+        Some(message) => panic!("the pair `{name}` failed on seed {seed}: {message}"),
+        None => resume_unwind(payload),
     }
 }

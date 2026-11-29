@@ -1,6 +1,7 @@
 //! The real engines the pairs run on, and the scratch directories they write in.
 
 use std::io::Cursor;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use arrow::array::RecordBatch;
@@ -24,6 +25,7 @@ impl Real {
         let in_ci = RealEnvironment.var("CI").is_some();
         let Some(cache_dir) = RealEnvironment.cache_dir() else {
             assert!(!in_ci, "no user cache directory in CI");
+            eprintln!("skipped outside CI: no user cache directory for DuckDB's extensions");
             return None;
         };
         Some(Self {
@@ -40,6 +42,7 @@ impl Real {
             Ok(python) => python,
             Err(error) => {
                 assert!(!self.in_ci, "no Python interpreter in CI: {error}");
+                eprintln!("skipped outside CI: no Python interpreter: {error}");
                 return None;
             }
         };
@@ -49,23 +52,44 @@ impl Real {
         if check.code == Some(0) {
             return Some(python);
         }
+        let stderr = String::from_utf8_lossy(&check.stderr);
         assert!(
             !self.in_ci,
-            "the Python of CI cannot import polars: {}",
-            String::from_utf8_lossy(&check.stderr)
+            "the Python of CI cannot import polars: {stderr}"
         );
+        eprintln!("skipped outside CI: the Python found cannot import polars: {stderr}");
         None
     }
 }
 
+/// A scratch directory, removed when dropped unless the test is failing, so that a failure
+/// leaves its files to look at.
+pub struct Scratch(PathBuf);
+
+impl Deref for Scratch {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = RealFileSystem.remove_dir_all(&self.0);
+        }
+    }
+}
+
 /// A new, empty directory for the pair `name`, under the target directory of the tests.
-pub fn scratch(name: &str) -> PathBuf {
+pub fn scratch(name: &str) -> Scratch {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "mergus-differential-{name}-{:016x}",
         RealRandom::new().next_u64()
     ));
     RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    Scratch(dir)
 }
 
 /// Writes `contents` at `path`, creating its parents.

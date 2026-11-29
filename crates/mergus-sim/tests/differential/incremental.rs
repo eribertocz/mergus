@@ -84,10 +84,15 @@ fn source() -> Source {
     }
 }
 
-/// The changes of `period`: new rows, at least one in the first period, and new amounts of some earlier rows, each at an hour
-/// of the period.
+/// The changes of `period`: new rows, at least one in the first period, and new amounts of
+/// some earlier rows, each at an hour of the period or, sometimes, at the latest hour of the
+/// earlier periods, the watermark itself.
 fn change(draw: &Draw, period: i64, rows: &mut BTreeMap<i64, Row>) {
-    let hour = |draw: &Draw| period * PERIOD + i64::try_from(draw.between(0, 9)).unwrap();
+    let watermark = rows.values().map(|row| row.2).max();
+    let hour = |draw: &Draw| match watermark {
+        Some(watermark) if draw.chance(15) => watermark,
+        _ => period * PERIOD + i64::try_from(draw.between(0, 9)).unwrap(),
+    };
     let amount = |draw: &Draw| i64::try_from(draw.between(0, 1_000)).unwrap();
     for row in rows.values_mut() {
         if draw.chance(30) {
