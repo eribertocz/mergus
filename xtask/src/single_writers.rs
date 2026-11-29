@@ -2,13 +2,20 @@
 //! catalog documents and moves the environment pointer.
 //!
 //! The check reads the library code of each member, the Rust files under its `src`
-//! directory. Tests and their fakes write no storage, so they are not read.
+//! directory. The `tests` directories are not read: their fakes write no storage. The
+//! `#[cfg(test)]` modules under `src` are read like the rest of the library code.
 //!
 //! - A member writes storage when its library code implements `StorageAdapter`, the
-//!   contract through which storage is written.
+//!   contract through which storage is written. Whitespace is ignored, so an `impl` that
+//!   rustfmt wrapped onto two lines is found.
 //! - A member writes catalog documents or moves the pointer when its library code names
-//!   their location: the catalog root `catalog/` or the directory `manifests`. The
-//!   pointer lives under the catalog root.
+//!   their location ([`LOCATIONS`]): the catalog root, as a string that starts with
+//!   `catalog/` or as the argument of `join`; the directory `manifests`; or the directory
+//!   `envs`, which holds the pointer `envs/<environment>/latest` and the rollback markers.
+//!   The string `catalog` alone is not matched, because it is also a configuration key.
+//!
+//! The check matches text: a location built another way, such as from a variable, is not
+//! found.
 
 use std::path::{Path, PathBuf};
 
@@ -23,16 +30,19 @@ const CATALOG: &str = "mergus-catalog";
 /// The adapter contract crate; the adapters are named after it, `mergus-adapter-<name>`.
 const ADAPTER: &str = "mergus-adapter";
 
-/// What a type that writes storage names, built in two parts so that this file does not
-/// name it.
-const IMPLEMENTS: &str = concat!("StorageAdapter", " for ");
+/// What a type that writes storage names once whitespace is removed, built in two parts so
+/// that this file does not name it.
+const IMPLEMENTS: &str = concat!("StorageAdapter", "for");
 
 /// What a member that writes catalog documents names, each built in two parts so that this
 /// file does not name them.
-const LOCATIONS: [&str; 3] = [
+const LOCATIONS: [&str; 6] = [
     concat!("\"catalog", "/"),
+    concat!("join(\"cat", "alog\")"),
     concat!("\"manif", "ests/"),
     concat!("\"manif", "ests\""),
+    concat!("\"en", "vs/"),
+    concat!("\"en", "vs\""),
 ];
 
 /// Lists every member other than the adapter crates whose library code implements
@@ -48,7 +58,8 @@ pub(crate) fn problems(workspace: &Workspace) -> Result<Vec<String>, Failure> {
         for file in library_files(&member.dir.join("src"))? {
             let text = workspace::read(&file)?;
             let shown = workspace.show(&file);
-            if !is_adapter(&member.name) && text.contains(IMPLEMENTS) {
+            let compact: String = text.split_whitespace().collect();
+            if !is_adapter(&member.name) && compact.contains(IMPLEMENTS) {
                 problems.push(format!(
                     "MG-REQ-0122: `{shown}` implements `StorageAdapter`"
                 ));
@@ -118,7 +129,10 @@ mod tests {
             [
                 "MG-REQ-0122: `crates/mergus-adapter/src/lib.rs` names the catalog documents",
                 "MG-REQ-0122: `crates/mergus-cli/src/lib.rs` names the catalog documents",
+                "MG-REQ-0122: `crates/mergus-ops/src/lib.rs` names the catalog documents",
+                "MG-REQ-0122: `crates/mergus-quality/src/lib.rs` names the catalog documents",
                 "MG-REQ-0122: `crates/mergus-runtime/src/lib.rs` implements `StorageAdapter`",
+                "MG-REQ-0122: `crates/mergus-runtime/src/wrapped.rs` implements `StorageAdapter`",
             ]
         );
     }
