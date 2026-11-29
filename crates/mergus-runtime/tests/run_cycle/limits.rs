@@ -51,7 +51,7 @@ fn limited(
         };
         work.models.insert(slow.to_owned(), Box::new(slow_work));
     }
-    work.bytes_scanned = scanned;
+    work.bytes_scanned = Some(Box::new(move |_snapshot| Ok(scanned)));
     let executed = run.execute(&adopted, &cleared(), &mut work);
     drop(work);
     let report = run.finish(executed);
@@ -113,7 +113,7 @@ fn mg_req_0718_rows_up_to_the_limit_are_written() {
 }
 
 #[test]
-fn mg_req_0718_bytes_scanned_checked_before_stage_5() {
+fn mg_req_0718_bytes_scanned_checked_before_the_first_segment() {
     let bytes = Limits {
         bytes_scanned: Some(100),
         ..Limits::default()

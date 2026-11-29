@@ -2,7 +2,8 @@
 //! order, then the snapshot of raw every segment reads is taken once; then each computed
 //! step starts once every step it reads has finished, with at most the plan's
 //! `max_parallel` running at once. A `skip` step runs nothing. The bytes the plan reads are
-//! checked before anything runs, and wall time before each segment (MG-REQ-0718.2).
+//! measured at that snapshot and checked once, before the first segment, and wall time
+//! before each segment (MG-REQ-0718.2).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{self, AssertUnwindSafe};
@@ -77,9 +78,6 @@ impl Stage<'_> {
         work: &mut Work<'_>,
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
-        self.meter
-            .check_bytes(work.bytes_scanned)
-            .map_err(RunError::Limit)?;
         for extraction in &mut work.extractions {
             if self.cancel.is_cancelled() {
                 return Ok(Executed::Cancelled);
@@ -97,6 +95,11 @@ impl Stage<'_> {
             Some(take) => take().map_err(RunError::RawSnapshot)?,
             None => None,
         };
+        let scanned = match work.bytes_scanned.take() {
+            Some(measure) => measure(snapshot).map_err(RunError::RawSnapshot)?,
+            None => 0,
+        };
+        self.meter.check_bytes(scanned).map_err(RunError::Limit)?;
         let steps = &plan.document().steps;
         for step in steps
             .iter()
