@@ -9,7 +9,7 @@ use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use arrow::ipc::reader::FileReader;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, PortError, Random};
+use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, Random};
 
 /// A new, empty directory under the target directory of the tests.
 #[cfg(test)]
@@ -37,7 +37,7 @@ fn duckdb_file(database: &RealDatabase, path: &Path, create: &str) {
 fn segment(
     dir: &Path,
     sql: &str,
-    files: Vec<(String, PathBuf)>,
+    files: Vec<(String, PathBuf, String)>,
     in_place: Vec<(String, String, String)>,
 ) -> Segment {
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
@@ -60,6 +60,12 @@ fn segment(
             },
         },
     }
+}
+
+/// The DuckDB file at `path`, attached under its file stem `stem` and named after it.
+#[cfg(test)]
+fn file(stem: &str, path: PathBuf) -> (String, PathBuf, String) {
+    (stem.to_owned(), path, format!("`{stem}`"))
 }
 
 #[cfg(test)]
@@ -92,8 +98,8 @@ fn mg_req_0517_source_read_in_place_as_its_raw_name() {
     let codes = "CREATE TABLE seed__codes AS SELECT * FROM (VALUES (2), (3)) t(id)";
     duckdb_file(&database, &lake, codes);
     let files = vec![
-        ("erp".to_owned(), erp.clone()),
-        ("lake".to_owned(), lake.clone()),
+        file("erp", erp.clone()),
+        ("lake".to_owned(), lake.clone(), "`lake`".to_owned()),
     ];
     let in_place = vec![
         (
@@ -114,8 +120,38 @@ fn mg_req_0517_source_read_in_place_as_its_raw_name() {
 
     // The sources are attached read-only: the session cannot write to them.
     let write = "INSERT INTO erp.sales VALUES (9) RETURNING id";
-    let segment = self::segment(&dir, write, vec![("erp".to_owned(), erp)], Vec::new());
+    let segment = self::segment(&dir, write, vec![file("erp", erp)], Vec::new());
     assert!(run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).is_err());
+}
+
+#[test]
+fn files_with_the_same_stem_are_attached_under_their_aliases() {
+    let dir = scratch();
+    let database = RealDatabase::new(&dir.join("cache"));
+    let (east, west) = (dir.join("east"), dir.join("west"));
+    RealFileSystem.create_dir_all(&east).unwrap();
+    RealFileSystem.create_dir_all(&west).unwrap();
+    let (east, west) = (east.join("raw.duckdb"), west.join("raw.duckdb"));
+    duckdb_file(
+        &database,
+        &east,
+        "CREATE TABLE sales AS SELECT 1::BIGINT AS id",
+    );
+    duckdb_file(
+        &database,
+        &west,
+        "CREATE TABLE sales AS SELECT 2::BIGINT AS id",
+    );
+    let files = vec![
+        ("a_east".to_owned(), east, "`east`".to_owned()),
+        ("a_west".to_owned(), west, "`west`".to_owned()),
+    ];
+    let view = |name: &str, alias: &str| (name.to_owned(), alias.to_owned(), "sales".to_owned());
+    let in_place = vec![view("east__sales", "a_east"), view("west__sales", "a_west")];
+    let sql = "SELECT id FROM raw.east__sales UNION ALL SELECT id FROM raw.west__sales ORDER BY id";
+    let segment = segment(&dir, sql, files, in_place);
+    run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap();
+    assert_eq!(ids(&dir.join("ids.arrow")), [1, 2]);
 }
 
 #[test]
@@ -126,15 +162,16 @@ fn a_source_that_cannot_be_attached_is_named_with_the_kind_only() {
     let segment = segment(
         &dir,
         "SELECT 1::BIGINT AS id",
-        vec![("erp".to_owned(), missing)],
+        vec![("mergus_source_erp".to_owned(), missing, "`erp`".to_owned())],
         Vec::new(),
     );
     let error = run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap_err();
-    let EngineError::Port(PortError::Failed(message)) = &error else {
-        panic!("{error:?}");
-    };
+    assert!(
+        matches!(&error, EngineError::DuckDbFileNotAttached { name, .. } if name == "`erp`"),
+        "{error:?}"
+    );
     assert_eq!(
-        message,
+        error.to_string(),
         "source `erp` cannot be attached read-only: the connection failed"
     );
 }

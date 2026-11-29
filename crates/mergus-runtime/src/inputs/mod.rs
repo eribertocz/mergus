@@ -96,7 +96,9 @@ pub struct RunInputs<'a> {
     items: Vec<Item<'a>>,
     columns: BTreeMap<String, Vec<ResultColumn>>,
     raw_off: Vec<RawOffTable>,
-    loader: Option<Rc<RefCell<Loader<'a>>>>,
+    /// The loader of the extractions; emptied by the last one, which releases the stores
+    /// and the attached sources.
+    loader: Option<Rc<RefCell<Option<Loader<'a>>>>>,
 }
 
 impl<'a> RunInputs<'a> {
@@ -148,7 +150,7 @@ impl<'a> RunInputs<'a> {
             items,
             columns,
             raw_off,
-            loader: Some(Rc::new(RefCell::new(loader))),
+            loader: Some(Rc::new(RefCell::new(Some(loader)))),
         })
     }
 
@@ -169,18 +171,39 @@ impl<'a> RunInputs<'a> {
 
     /// The extractions of stage 5, one per table and seed the plan reads, in order: the
     /// tables of each source, in the order of the configuration, then the seeds.
+    ///
+    /// The last one, once it ran, releases raw, ops and the sources attached for the
+    /// extractions, so that no file of theirs is still open when the snapshot of raw is taken
+    /// and the segments attach raw and the sources read-only: Windows keeps a file a session
+    /// opened for writing locked against any other.
     #[must_use]
     pub fn extractions(&self) -> Vec<Extraction<'a>> {
         let Some(loader) = &self.loader else {
             return Vec::new();
         };
+        let last = self.items.len().saturating_sub(1);
         self.items
             .iter()
-            .map(|item| {
+            .enumerate()
+            .map(|(index, item)| {
                 let loader = Rc::clone(loader);
                 let item = item.clone();
-                let extraction: Extraction<'a> =
-                    Box::new(move |cancel| loader.borrow_mut().load(&item, cancel));
+                let extraction: Extraction<'a> = Box::new(move |cancel| {
+                    let mut held = loader.borrow_mut();
+                    let loaded = match held.as_mut() {
+                        Some(open) => open.load(&item, cancel),
+                        None => Err(StepFailure {
+                            name: item.table(),
+                            code: None,
+                            message: "internal error: the stores of the run are released"
+                                .to_owned(),
+                        }),
+                    };
+                    if index == last {
+                        *held = None;
+                    }
+                    loaded
+                });
                 extraction
             })
             .collect()

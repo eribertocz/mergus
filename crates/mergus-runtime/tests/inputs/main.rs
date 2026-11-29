@@ -192,3 +192,28 @@ fn a_cancelled_load_stops_between_chunks_and_resumes() {
     assert_eq!(loads.ok.len(), 1);
     assert_eq!(world.raw.latest("erp__sales").num_rows(), 2);
 }
+
+#[test]
+fn the_last_extraction_releases_the_stores() {
+    let world = World::new(&[
+        ("project.toml", PROJECT),
+        ("sources/erp.toml", ERP),
+        ("seeds/countries.csv", COUNTRIES),
+        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
+        ("models/codes.sql", "SELECT code FROM raw.seed__countries"),
+    ]);
+    let project = world.read();
+    let plan = world::plan(&project, &Default::default());
+    let inputs = world.inputs(&project, &plan);
+    let mut extractions = inputs.extractions();
+    assert_eq!(extractions.len(), 2);
+    extractions[0](&CancelToken::new()).unwrap();
+    // The stores stay open while an extraction is left.
+    assert_eq!(Arc::strong_count(&world.raw.0), 2);
+    extractions[1](&CancelToken::new()).unwrap();
+    // Raw and ops are closed before any segment attaches them, though the inputs live on.
+    assert_eq!(Arc::strong_count(&world.raw.0), 1);
+    assert_eq!(Arc::strong_count(&world.ops.0), 1);
+    assert!(extractions[0](&CancelToken::new()).is_err());
+    drop(inputs);
+}

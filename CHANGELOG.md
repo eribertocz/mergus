@@ -2,6 +2,152 @@
 
 All notable changes to Mergus. Generated from the commit messages of `main`.
 
+## 0.3.0 - 2026-11-29
+
+Phase 0.3, Extract: sources, loads and source care, storage, the adapter contract and
+secrets. Sources land in encrypted raw on DuckLake, and an interrupted load resumes.
+It also carries the first work of phase 0.4 (SQL and Python models, the plan's
+execution fields), merged before the release's simulation campaign.
+
+### Features
+
+- feat(project): close the source schema with the keys of MG-REQ-0376 (#149)
+- feat(xtask): only mergus-ports depends on keyring, under real (#148)
+- feat(security): secret resolution chain over a Keychain port (#148)
+- feat(adapter): StorageAdapter trait and capability check (#150)
+- feat(ports): Database port with the ducklake extension pinned and cached (#157)
+- feat(project): accept `engine` in database and files sources (#152)
+- feat(source): check engines, incremental keys and delete policies (#152)
+- feat(project): accept a DuckDB file source without a connection (#182)
+- feat(xtask): treat mergus-adapter as a shared layer-3 crate (#179)
+- feat(security): mergus secret set stores a value read from standard input (#153)
+- feat(adapter): add AdapterError::VersionUnavailable, mark it non-exhaustive (#158)
+- feat(adapter-ducklake): DuckLake adapter, invisible until commit, safe expire (#158)
+- feat(security): mergus secret set accepts --dry-run (#153)
+- feat(ports): read DuckDB files and PostgreSQL read-only through DuckDB (#163)
+- feat(runtime): storage profiles of each zone, separate raw and gold stores (#197)
+- feat(cli): mergus validate reports MG-0501 from mergus-runtime (#197)
+- feat(security): mergus doctor shows the origin of each secret reference (#204)
+- feat(source): require engine postgresql or duckdb on copy database sources (#183)
+- feat(source): attach DuckDB files read-only and identify the engine (#183)
+- feat(source): read declared tables with pushdown and keyset chunks (#193)
+- feat(adapter): structured pin recipe, pin_recipe takes the table (#212)
+- feat(certify): conformance kit that runs on the DuckLake adapter (#192)
+- feat(ports): encrypted DuckLake attach, timestamps and decimals in DuckLake (#194)
+- feat(runtime): write raw encrypted, with current and changes tables (#194)
+- feat(source): connect and live not copied, breaking changes stop the table, read times (#199)
+- feat(source): source care: replica, load budget, brake, window, index check, plan impact (#200)
+- feat(runtime): load registry, raw retention and raw off (#195)
+- feat(cli): plan shows raw-off sources and raw retention (#195)
+- feat(ports): protected PostgreSQL session parameters (#223)
+- feat(source): incremental loads by chunks with overlap, deletes, resume and late rows (#198)
+- feat(plan): evaluate every gate of stage 4 before execution (#242)
+- feat(security): clean environment for the Python process (#241)
+- feat(security): the Python environment is an allowlist (#241)
+- feat(engine-duckdb): segment sessions with macros, adaptive transport, order-free hashes, exact values (#243)
+- feat(project): SQL models as steps with bound parameters and a prepared schema (#240)
+- feat(security): python_command returns the finished Python command (#241)
+- feat(project): typed run parameters, schema on empty inputs, MG-0601 to MG-0603 (#240)
+- feat(ports, engine-duckdb): stream Arrow IPC boundaries batch by batch (#243)
+- feat(contracts): plan contract 1.1.0 with execution fields (#245)
+- feat(plan): leave the plan 1.1.0 execution fields unset (#245)
+- feat(ports, engine-duckdb): stream the step's result batch by batch to both transports (#243)
+- feat(plan): segments, boundaries, type passport, Polars level and non-determinism (#261)
+- feat(project): macros in a sandboxed session, unique safe names, fingerprint by use, typed small seeds (#258)
+- feat(engine-duckdb): history tables with change detection, deletes, as_of and the changes view (#263)
+- feat(project): reserve Mergus's own macro name as_of (#258)
+- feat(ports): parse a scalar macro's select list with the definition bound (#258)
+- feat(plan): full, incremental by period or key, backfill, history options and storage (#262)
+- feat(ports): Python port that reads a file's tree without importing it (#257)
+- feat(plan): backfill full and confirmed history models whole (#262)
+- feat(project): model options by and deletes (#262)
+- feat(project): Python model steps, engines, wiring, eager calls and lib fingerprints (#259)
+
+### Fixes
+
+- fix(ports): use keyring 3 with the synchronous Secret Service (#148)
+- fix(ports): put the ATTACH waiver directly above its literal (#157)
+- fix(certify): call pin_recipe with the table, refuse an empty recipe (#192)
+- fix(source): start a table's read before its DESCRIBE, cover dropped and added columns (#199)
+- fix(source): answer the review of #227: budget chunks, key order, typed errors (#200)
+- fix(runtime): order the last watermark and record failed raw-off loads (#195)
+- fix(runtime): give every failed raw load an error code (#195)
+- fix(source): answer the review of #234 from decision 0049 (#198)
+- fix(runtime): rows read, watermark and readers on resume (#198)
+- fix(plan): take the existence map and report not_applicable gates (#242)
+- fix(engine-duckdb): put the SQL waiver above the literal it covers (#243)
+- fix(plan): answer the review of #249 (#242)
+- fix(engine-duckdb): declared output schema, checked Parquet inputs, kept zones, typed hashes (#243)
+- fix(engine-duckdb): check declared schemas and results with no rows, guard against icu (#243)
+- fix(engine-duckdb): accept exact widenings, check icu after macros, remove failed boundaries (#243)
+- fix(project): period parameters are TIMESTAMPTZ, refusals apart from faults (#240)
+- fix(runtime): EncryptedConnection forwards describe and create_empty_table (#240)
+- fix(contracts): incremental steps as step.incremental, real gate names in examples (#245)
+- fix(ports, engine-duckdb): stream with DuckDB's streaming execution, clean up scratch spills (#243)
+- fix(engine-duckdb): report an unremovable scratch database as itself (#243)
+- fix(project): keep the tests of #258 within the size limits and SQL formatting rules (#258)
+- fix(project): seed columns in declaration order, overloads parsed in their own form, stronger sandbox tests (#258)
+- fix(plan): one segment per .sql model, window calls, OFFSET alone, columns by step (#261)
+- fix(engine-duckdb): history ranges never inverted, by column must be a time (#263)
+- fix(engine-duckdb): NULL history keys fail, rollback keeps the run's error (#263)
+- fix(plan): give the fingerprint test's model the fields of main (#258)
+- fix(project): by and deletes only in a model's options (#262)
+- fix(ports): Python port timeout, iterative tree walk, skipped empty interpreters (#257)
+- fix(plan): refresh errors take MG-0604 to MG-0606 (#262)
+- fix(cli): refresh errors of the plan are coded diagnostics (#262)
+- fix(project): reject every binary-operation return as MG-REQ-0613.2 now says (#259)
+- fix(project): positional-only parameters, syntax errors and async steps reported once (#259)
+
+### Refactoring
+
+- refactor(source): locate keys with mergus-project, not toml (#152)
+- refactor(source): share one quote_identifier between the read and DESCRIBE (#199)
+- refactor(project): move the accessors of ProjectError to their own file (#240)
+- refactor(project): move the message helpers of ProjectError to their own file (#258)
+- refactor(project): read the seed declarations in their own function (#258)
+- refactor(project): record the macros of a file in their own function (#258)
+- refactor(errors): renumber history errors MG-0604..0607 to MG-0607..0610 (#263)
+
+### Style
+
+- style(runtime): collapse nested ifs that clippy reports (#197)
+
+### Tests
+
+- test(security): split the MG-REQ-1001.3 assertions into their own test (#148)
+- test(adapter): keep the MG-REQ-0287 test under 50 lines (#150)
+- test(xtask): only mergus-security resolves secrets (#151)
+- test(adapter-ducklake): log attaches without an SQL-like literal (#158)
+- test(adapter-ducklake): let the real test install ducklake on first use (#158)
+- test(adapter-ducklake): fail the real DuckLake test in CI when ducklake is missing (#158)
+- test(ports): install the signed extensions in CI and check the attach error (#163)
+- test(runtime): test helpers return errors instead of unwrapping (#197)
+- test(runtime): split the profile tests under the size limits (#197)
+- test(adapter-ducklake): delegate the new Database extension methods in the test wrapper (#158)
+- test(runtime): split raw tests into functions of at most 50 lines (#194)
+- test(source): split the MG-REQ-0407 tests and place the SQL waiver for the stricter checks (#199)
+- test(source): split the source care tests, bind the recorded answers (#200)
+- test(cli): build the DuckDB file path with the platform separator (#200)
+- test(runtime): split registry and retention tests into functions of at most 50 lines (#195)
+- test(cli): record the protected secret value in the care tests (#223)
+- test(source): expect the protected secret value in the replica test (#223)
+- test(sim): INV-04 under the simulator, per pull request and in the release campaign (#239)
+- test(sim): keep the scenario's step within the function size limit (#239)
+- test(sim): compare every raw row and simulate 24 hours in the campaign (#239)
+- test(plan): pin the plan contract to 1.1.0 (#245)
+- test(plan): describe boundary widths in prose (#261)
+- test(project): by and deletes are model options (#262)
+- test(plan): mark the refresh tests as test code (#262)
+- test(plan): split the refresh tests under the size limits (#262)
+- test(ports): macOS CoreFoundation variable and busy scripts in Python tests (#257)
+- test(cli): mergus plan reports MG-0604 and MG-0605 (#262)
+- test(runtime): INV-04 fixture compares a missing __changes as a state (#290)
+
+### Build
+
+- build(ports): link Parquet into the bundled DuckDB (#163)
+- build: build the bundled DuckDB without DEBUG in dev builds (#163)
+
 ## 0.2.0 - 2026-11-24
 
 Phase 0.2, Read and plan: project layout and configuration, the plan, the commands

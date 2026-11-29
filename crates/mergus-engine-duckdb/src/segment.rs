@@ -1,7 +1,7 @@
 //! One segment: a DuckDB session that loads the project's macros, opens its inputs, runs the
 //! step's SQL and leaves its rows at its output boundary.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use arrow::datatypes::{Schema, SchemaRef};
 use mergus_ports::{
@@ -31,8 +31,9 @@ pub struct Segment {
     /// The snapshot every catalog is attached at; `None` attaches each at its latest.
     pub snapshot: Option<i64>,
     /// The DuckDB files of the sources the SQL reads in place (MG-REQ-0517.1), each as
-    /// `(alias, path)`: attached read-only, named after the file name without its extension.
-    pub duckdb_files: Vec<(String, PathBuf)>,
+    /// `(alias, path, name)`: attached read-only as `alias`, with the name its errors give
+    /// it.
+    pub duckdb_files: Vec<(String, PathBuf, String)>,
     /// The PostgreSQL sources the SQL reads in place, each attached read-only with the name
     /// its errors give it: the source and the reference of its secret, never its value.
     pub postgres: Vec<(PostgresSource, String)>,
@@ -93,6 +94,8 @@ pub struct Table {
 /// another type, whatever the number of rows; or when a value cannot be represented exactly
 /// in its declared type, before anything is written. Fails with
 /// [`EngineError::ZoneExtensionLoaded`] (`MG-0102`) when the session has `icu` loaded;
+/// with [`EngineError::DuckDbFileNotAttached`] or [`EngineError::PostgresNotAttached`] when
+/// a source it reads in place cannot be attached;
 /// with [`EngineError::Sql`] (`MG-0708`) when DuckDB rejects the step's SQL, naming the
 /// output; with [`EngineError::Boundary`] when a boundary file is not Arrow IPC; and with
 /// [`EngineError::Port`] when DuckDB or the file system fails. Stops with
@@ -149,15 +152,22 @@ fn attach_in_place(
     session: &mut dyn DatabaseConnection,
     segment: &Segment,
 ) -> Result<(), EngineError> {
-    for (alias, path) in &segment.duckdb_files {
-        session
-            .attach_duckdb_file(path)
-            .map_err(|error| not_attached(&format!("source `{alias}`"), &error))?;
+    for (alias, path, name) in &segment.duckdb_files {
+        attach_file(session, alias, path).map_err(|error| EngineError::DuckDbFileNotAttached {
+            name: name.clone(),
+            reason: reason(&error).to_owned(),
+        })?;
     }
     for (source, name) in &segment.postgres {
         session
             .attach_postgres(source)
-            .map_err(|error| not_attached(&format!("source {name}"), &error))?;
+            .map_err(|error| match error {
+                PortError::SessionParameterSet { .. } => EngineError::Port(error),
+                _ => EngineError::PostgresNotAttached {
+                    name: name.clone(),
+                    reason: reason(&error).to_owned(),
+                },
+            })?;
     }
     if segment.in_place.is_empty() {
         return Ok(());
@@ -176,18 +186,44 @@ fn attach_in_place(
     Ok(())
 }
 
-/// The failure of `what`, a source or a catalog, which cannot be attached because of `error`:
-/// its kind, never its text, which can hold a connection.
-fn not_attached(what: &str, error: &PortError) -> EngineError {
-    let kind = match error {
-        PortError::SessionParameterSet { .. } => return EngineError::Port(error.clone()),
+/// Attaches the DuckDB file at `path` read-only as `alias`, whatever its file name.
+fn attach_file(
+    session: &mut dyn DatabaseConnection,
+    alias: &str,
+    path: &Path,
+) -> Result<(), PortError> {
+    let path = path.to_str().ok_or_else(|| {
+        PortError::Failed(format!(
+            "the DuckDB file `{}` is not valid Unicode",
+            path.display()
+        ))
+    })?;
+    // sql: identifiers quoted by quote_identifier
+    let attach = format!("ATTACH ? AS {} (READ_ONLY)", quote_identifier(alias));
+    session
+        .execute(&attach, &[SqlValue::Text(path.to_owned())])
+        .map(|_| ())
+}
+
+/// Why a source or a catalog cannot be attached because of `error`: its kind, never its
+/// text, which can hold a connection.
+fn reason(error: &PortError) -> &'static str {
+    match error {
         PortError::NotFound(_) => "it was not found",
         PortError::ExtensionUnavailable { .. } => "its DuckDB extension is unavailable",
         PortError::UnencryptedCatalog { .. } => "it is not encrypted",
         _ => "the connection failed",
-    };
+    }
+}
+
+/// The failure of `what`, a catalog, which cannot be attached because of `error`.
+fn not_attached(what: &str, error: &PortError) -> EngineError {
+    if let PortError::SessionParameterSet { .. } = error {
+        return EngineError::Port(error.clone());
+    }
     EngineError::Port(PortError::Failed(format!(
-        "{what} cannot be attached read-only: {kind}"
+        "{what} cannot be attached read-only: {}",
+        reason(error)
     )))
 }
 
