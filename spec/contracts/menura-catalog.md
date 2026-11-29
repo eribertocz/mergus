@@ -18,8 +18,10 @@ wins and this file is a defect.
 | `catalog_schema` | Relations, columns, logical types, nullability | 0.2.0 |
 | `catalog_state` | Versions per relation and period, summary builds, check results | 0.6.0 |
 
-Mergus is pinned to Menura 1.1.1 (MG-REQ-0299), whose contracts are frozen at major version 1
-(decision 0053), so it always emits both documents.
+Mergus is pinned to Menura 1.2.0 (MG-REQ-0299, decision 0058), whose contracts are frozen at
+major version 1 (decision 0053), so it always emits both documents. In that release
+`catalog_schema` and `catalog_state` have contract version 1.2.0, `integrity_checks` 1.4.0 and
+`model_dependencies` 1.1.0; earlier minor versions are still accepted.
 
 ### MG-REQ-0210 · Documents follow Menura's schema
 
@@ -58,8 +60,16 @@ with; `aggregate_build.definition_hash` is the hash Menura computed; `integrity_
 reports the result of the query Menura generated over the versions in `verified`;
 `partitions.versions` lists every period with rows.
 
+1. MG-REQ-0212.1: Mergus also keeps CAT-7.1.6 to CAT-7.1.9 of the pinned release: a check
+   result reports only a check that ran to completion (MG-REQ-0235), and a summary without a
+   completed check on its current build is omitted; `aggregate_build.time_zone` is the time
+   zone bound for the build and its check (MG-REQ-0237.2); `aggregate_build.built_from` lists
+   every base period the summary was built from, and only those; `aggregate_build` describes
+   the rows the summary holds when the state is published.
+
 - Kind: behavior
 - Verify: test `mg_req_0212_producer_guarantees_hold_across_publications`
+- Decision: 0058
 
 ### MG-REQ-0213 · Tokens per period
 
@@ -151,10 +161,13 @@ Until Menura releases its alias version, Mergus MUST emit `semantic_compiler.*` 
 that release, only `menura.*`. The switch MUST be a change of the constants of
 MG-REQ-0207 and the CI matrix MUST test against the current and the next Menura release.
 
-1. MG-REQ-0217.1: the pinned Menura 1.1.1 (MG-REQ-0299) comes after that release, so Mergus
-   emits only `menura.*` names. Each name is the `contract` value of the vendored schema of
-   MG-REQ-0299.2, written once as a constant of MG-REQ-0207; no `semantic_compiler.*` name is
-   emitted.
+1. MG-REQ-0217.1: the pinned Menura 1.2.0 (MG-REQ-0299) comes after that release, so Mergus
+   emits only `menura.*` names. Each vendored schema of MG-REQ-0299.2 accepts a `menura.<name>`
+   and, through major version 1, a former `semantic_compiler.<name>`; Mergus uses only the
+   first. The names are `menura.catalog_schema` and `menura.catalog_state`, which Mergus
+   emits, and `menura.integrity_checks`, `menura.validation_report` and
+   `menura.model_dependencies`, which it reads (MG-REQ-0299.5). Each is written once as a
+   constant of MG-REQ-0207; no `semantic_compiler.*` name is emitted.
 2. MG-REQ-0217.2: "the current and the next release" are the pinned release and the newest
    published Menura release of the same major version, when it is newer. The CI matrix runs
    the contract tests against both.
@@ -162,4 +175,4 @@ MG-REQ-0207 and the CI matrix MUST test against the current and the next Menura 
 - Kind: behavior
 - Verify: test `mg_req_0217_contract_names_from_constants`
 - Depends: MG-REQ-0299
-- Decision: 0053, 0057
+- Decision: 0053, 0057, 0058
