@@ -69,10 +69,15 @@ impl DuckLakeAdapter {
         })
     }
 
-    fn connection(&self) -> MutexGuard<'_, Box<dyn DatabaseConnection>> {
+    pub(crate) fn connection(&self) -> MutexGuard<'_, Box<dyn DatabaseConnection>> {
         self.connection
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The name the catalog is attached as.
+    pub(crate) fn alias_name(&self) -> &str {
+        &self.alias
     }
 
     fn alias(&self) -> SqlValue {
@@ -93,7 +98,7 @@ impl DuckLakeAdapter {
     }
 
     /// Returns whether `version` names a snapshot of the catalog.
-    fn exists(&self, version: &VersionRef) -> Result<bool, AdapterError> {
+    pub(crate) fn exists(&self, version: &VersionRef) -> Result<bool, AdapterError> {
         let Some(id) = snapshot_id(version) else {
             return Ok(false);
         };

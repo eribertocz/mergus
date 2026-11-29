@@ -8,6 +8,9 @@
 //!
 //! [`check_capabilities`] compares what a run needs with what the adapter declares and refuses
 //! any undeclared write mode or feature before data is read (MG-REQ-0287).
+//!
+//! [`FileSizes`], beside the contract, measures the files of a table at a version from the
+//! storage's metadata, for the run limit on bytes scanned (MG-REQ-0718.2).
 
 #![forbid(unsafe_code)]
 
@@ -15,10 +18,12 @@ mod adapter;
 mod capabilities;
 mod check;
 mod error;
+mod files;
 mod version;
 
 pub use adapter::{BatchStream, StorageAdapter};
 pub use capabilities::{Capabilities, Versioning, WriteMode};
 pub use check::{Requirement, check_capabilities};
 pub use error::{AdapterError, CapabilityError};
+pub use files::FileSizes;
 pub use version::{PinRecipe, Retention, VersionRef};
