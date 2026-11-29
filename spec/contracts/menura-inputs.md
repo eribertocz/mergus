@@ -14,59 +14,90 @@ process and reads the documents it prints. The Ossie semantic model is opaque to
 
 | Document | Obtained by | Used for |
 |---|---|---|
-| Validation report | Menura `validate` (model + candidate catalog documents) | Schema gate and CAT-8 before publishing |
-| `integrity_checks` | Menura `integrity-checks` (model + schema + load options + dialect) | Checks run before publishing, and the summaries to build (decision 0053) |
+| `menura.migration_report` | Menura `migrate` (model only) | The version check of MG-REQ-0299.4; the rest is ignored |
+| `menura.validation_report` | Menura `validate` (model + candidate `catalog_schema`) | Schema gate and CAT-8 before publishing |
+| `menura.integrity_checks` | Menura `integrity-checks` (model + schema + dialect) | Checks run before publishing, and the summaries to build (decision 0053) |
 
 Menura never shipped `producer_requirements`; `integrity_checks` replaces it (decision 0053).
+Menura is licensed Apache-2.0 and publishes no prebuilt binaries: its release assets are its
+JSON Schemas and a compatibility matrix (decision 0058).
 
 ### MG-REQ-0299 · Pinned Menura release
 
-Mergus MUST be pinned to exactly one Menura release, 1.1.1, and use only that release's
+Mergus MUST be pinned to exactly one Menura release, 1.2.0, and use only that release's
 contracts and command-line interface:
 
 1. MG-REQ-0299.1: the pin is written once, as the constant `MENURA_VERSION` of
    `mergus-contracts` (MG-REQ-0207), next to the program name `menura`.
 2. MG-REQ-0299.2: the repository holds, under `vendor/menura/<version>/`, a byte-for-byte copy
-   of the files that release publishes for its producers: the JSON Schemas of `catalog_schema`,
-   `catalog_state`, `integrity_checks` and the validation report, its catalog and checks
-   specifications (the CAT and CHK rules) and its command-line reference, with a file `SOURCE`
-   that gives the URL and SHA-256 of each copied file. Exactly one `<version>` directory
-   exists, and it equals the pin. Mergus never fetches a schema at run time.
+   of the release assets Mergus reads: `catalog-schema.schema.json`,
+   `catalog-state.schema.json`, `integrity-checks.schema.json`, `compile-error.schema.json`
+   (the schema of the validation report) and `migration-report.schema.json`, each from
+   `https://github.com/eribertocz/menura/releases/download/v<version>/<name>`. It also holds
+   Menura's `LICENSE` of the tag `v<version>`, as `vendor/menura/<version>/LICENSE`, and a file
+   `SOURCE` that gives the URL and SHA-256 of each copied file; the SHA-256 of a release asset
+   is the `digest` GitHub gives for it. Exactly one `<version>` directory exists, and it equals
+   the pin. Mergus never fetches a schema at run time.
 3. MG-REQ-0299.3: Mergus runs the program `menura` found on `PATH`, read through the
-   `Environment` port. Mergus does not install Menura. CI installs the pinned release from the
-   URLs and SHA-256 recorded in `SOURCE`, and refuses a download whose sum differs.
-4. MG-REQ-0299.4: before its first Menura command in a run, Mergus reads the program's version
-   with the version command of the vendored reference. A missing program, or a version with
-   another major version than the pin or older than the pin, fails before any data is written,
-   with its own next free `MG-02xx` code, exit code 1, naming the version found and the pin.
+   `Environment` port. Mergus does not install Menura. Menura has no prebuilt binaries: CI, and
+   users, install the pinned release from its source with
+   `cargo install --locked --git https://github.com/eribertocz/menura --tag v<version> menura-cli`
+   (crate `menura-cli`, binary `menura`). The newer release of MG-REQ-0217.2 is installed the
+   same way, with its own tag.
+4. MG-REQ-0299.4: Menura has no version command. Once per run, before any data is written,
+   Mergus runs `migrate` (MG-REQ-0230.1) on the project's model and reads the program's
+   version from `producer.compiler_version` of the `menura.migration_report` it prints; it
+   ignores the rest of the report and never uses the migrated model. The validation report and
+   `integrity_checks` carry no `producer`. A missing program, or a version with another major
+   version than the pin or older than the pin, fails the run before any data is written, with
+   its own next free `MG-02xx` code, exit code 1, naming the version found and the pin. The
+   message of a missing program also gives the install command of MG-REQ-0299.3. A model that
+   `migrate` cannot read gives a compile error, handled by MG-REQ-0299.5.
 5. MG-REQ-0299.5: every document a Menura command prints is validated against its vendored
-   schema before use. A command that prints no document valid against its schema fails the run
-   with its own next free `MG-02xx` code, exit code 1, naming the command and Menura's message.
+   schema before use, and its `contract` MUST be the one that command prints:
+   `menura.migration_report` for `migrate`, `menura.validation_report` for `validate`
+   and `menura.integrity_checks` for `integrity-checks`. A command that prints no such
+   document, such as one that prints a compile error or exits with status 2, fails the run
+   with its own next free `MG-02xx` code, exit code 1, naming the command and Menura's message:
+   the `message` of each entry of the compile error's `errors`, or the standard error of
+   status 2.
+6. MG-REQ-0299.6: Menura writes its document as JSON on standard output and exits with 0 for a
+   document without errors, 1 for a validation report with errors or a compile error, and 2
+   when the command cannot run. Mergus reads standard output for status 0 and 1; a validation
+   report with errors is a result of the schema gate (MG-REQ-0232), not a failed command.
 
 - Kind: behavior
 - Verify: test `mg_req_0299_menura_pinned_and_checked`
-- Decision: 0053, 0057
+- Decision: 0053, 0057, 0058
 
 ### MG-REQ-0230 · Menura runs as an external process
 
 Mergus MUST obtain every Menura document by running the Menura program as a child process
-through the `Process` port. It MUST depend on the command and its inputs, not on flag
-spelling, and MUST NOT import Menura crates.
+through the `Process` port. It MUST keep the spelling of the commands in one place and MUST
+NOT import Menura crates.
 
-1. MG-REQ-0230.1: Mergus uses these commands of the vendored reference (MG-REQ-0299.2) and no
-   other: the version command (MG-REQ-0299.4); `validate`, given the Ossie model file
-   (MG-REQ-0231) and the candidate `catalog_schema`, and `catalog_state` when one is published,
-   which prints the validation report; `integrity-checks`, given the model, the
-   `catalog_schema`, the load options and the DuckDB dialect, which prints `integrity_checks`.
-2. MG-REQ-0230.2: the spelling of each command, its arguments and where it prints its document
-   are taken from the vendored reference and written in one module of `mergus-menura`. When
-   the reference gives no way to pass an input of MG-REQ-0230.1, that is a specification
-   defect, not a choice of the implementer.
+1. MG-REQ-0230.1: Mergus uses these commands of the pinned release and no other:
+   `migrate`, given the Ossie model file (MG-REQ-0231) alone, which prints
+   `menura.migration_report` (MG-REQ-0299.4); `validate`, given the model and the
+   candidate `catalog_schema`, which prints the validation report; `integrity-checks`, given
+   the model, the `catalog_schema` and the DuckDB dialect, which prints `integrity_checks`.
+   `validate` takes no `catalog_state`: only Menura `compile`, `explain` and `describe` do.
+2. MG-REQ-0230.2: the commands are spelled as below, flags in the form `--flag <value>`, and
+   written in one module of `mergus-menura`:
+   `menura migrate --model <path>`,
+   `menura validate --model <path> --catalog-schema <path>` and
+   `menura integrity-checks --model <path> --catalog-schema <path> --dialect duckdb`.
+3. MG-REQ-0230.3: Mergus passes no `--load-options`, so every load option takes Menura's
+   default: `ossie_format` `release`, `namespace` `menura`, `grant_authenticated_to_all`
+   `false`, `data_source` the `origin` of the `catalog_schema`, and no `model_name`. So Mergus
+   supports one semantic model per model document: a document with more than one does not
+   load in `validate` (Menura `E0B-07`), and a model that does not load fails the schema gate
+   (MG-REQ-0232). `migrate` ignores `model_name` and reads such a document.
 
 - Kind: behavior
 - Verify: check `boundaries`
 - Depends: MG-REQ-0299
-- Decision: 0057
+- Decision: 0057, 0058
 
 ### MG-REQ-0231 · The semantic model is opaque
 
@@ -103,8 +134,12 @@ Each integrity check MUST run with the pipeline identity and no row policies, an
 it returns zero rows. Returned rows are stored for diagnosis up to a configurable limit
 (default 100 per check).
 
+1. MG-REQ-0234.1: each parameter of a check is bound by `position`: a `value` unchanged, and a
+   `time_zone` slot to `UTC` (Menura CHK-7.3), as for summaries (MG-REQ-0237.2).
+
 - Kind: behavior
 - Verify: test `mg_req_0234_integrity_check_passes_on_zero_rows`
+- Decision: 0058
 
 ### MG-REQ-0235 · A check that cannot run is omitted, not failed
 
@@ -137,12 +172,14 @@ one per summary the semantic model declares. The user does not write pipelines f
 1. MG-REQ-0237.1: a summary is built only by its check's `build` {`sql`, `parameters`,
    `columns`}, never by `compile`; the result has exactly `build.columns`, in that order.
 2. MG-REQ-0237.2: a parameter has a fixed `value` or a `binding`. Mergus binds `time_zone` to
-   `UTC`, the same in the build and in its check, and `period_from` and `period_to` to an
-   inclusive range of whole canonical periods at the grain of the base table's `partition_by`.
+   `UTC`, the same in the build and in its check, and reports it as `aggregate_build.time_zone`
+   (CAT-7.1.7). It binds `period_from` and `period_to` to an inclusive range of whole canonical
+   periods at the grain of the base table's `partition_by`, the same in the build and in its
+   check, that covers whole periods of the summary's coverage grain (CHK-5.6, CHK-7.4).
 
 - Kind: behavior
 - Verify: test `mg_req_0237_summaries_built_from_requirements_only`
-- Decision: 0053, 0057
+- Decision: 0053, 0057, 0058
 
 ### MG-REQ-0238 · Summaries are read only by the executor
 

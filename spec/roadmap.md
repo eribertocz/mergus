@@ -25,9 +25,9 @@ prints every rule with its phase and state. The specifier files the issues of a 
 | 0.2 | Read and plan | project (layout, TOML), run/plan, cli (commands, output, errors), contracts/events | `mergus validate`, `plan`, `ls`, `--json` | — |
 | 0.3 | Extract | extract (sources, loads, source care), storage, contracts/adapter, security/secrets | Sources land in encrypted raw on DuckLake; resume works | — |
 | 0.4 | Transform | model, run (stages, gates) | SQL and Python models run end to end into work | — |
-| 0.5 | Test and publish | quality, publish, contracts (manifest, Menura catalog and inputs) | First verified publication with catalog validated by Menura; `init --demo` | 1.1.1, pinned (MG-REQ-0299) |
+| 0.5 | Test and publish | quality, publish, contracts (manifest, Menura catalog and inputs) | First verified publication with catalog validated by Menura; `init --demo` | 1.2.0, pinned (MG-REQ-0299) |
 | 0.6 | Protect | security (identities, PII, protection) | PII handled at the door, gold gate, audit chain | — |
-| 0.7 | Operate | observability, environments, run/scheduling, contracts/ops-tables | `status`, `lineage`, environments, `promote`, `rollback`, `schedule` | 1.1.1 (since 0.7.0) for `describe`/`explain` links |
+| 0.7 | Operate | observability, environments, run/scheduling, contracts/ops-tables | `status`, `lineage`, environments, `promote`, `rollback`, `schedule` | 1.2.0 (since 0.7.0) for `describe`/`explain` links |
 | 0.8 | Reach | extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) | REST APIs, project tools, documentation site, agent guide, MCP adapter | — |
 | 0.9 | Harden and ship | ops, distribution, cli/performance, governance/privacy | Recovery, upgrades, signed channels, performance targets met | — |
 | **1.0** | **MVP** | No new rules | Release candidate becomes 1.0.0 | The pinned 1.x release (`menura.*` names) |
@@ -72,22 +72,25 @@ Post-MVP items become rules with `Phase: 1.x` when the specifier details them.
 
 ## 5. External dependencies
 
-Mergus is pinned to Menura 1.1.1, whose contracts are frozen at major version 1 (decision
-0053, MG-REQ-0299). Every Menura need with a released version below is available in that
-release; its files are vendored under `vendor/menura/1.1.1/` (MG-REQ-0299.2).
+Mergus is pinned to Menura 1.2.0, whose contracts are frozen at major version 1 (decisions
+0053 and 0058, MG-REQ-0299). Every Menura need with a released version below is available in
+that release; its schemas and license are vendored under `vendor/menura/1.2.0/`
+(MG-REQ-0299.2). Menura has no prebuilt binaries: it is installed with `cargo install` from
+the release tag (MG-REQ-0299.3).
 
 | Need | From | Version | Affects |
 |---|---|---|---|
-| `validation_report` schema and CLI output | Menura | 1.1.1 (since 0.2.0) | Schema gate (MG-REQ-0232) |
-| Official type mapping JSON, invalid examples, producer suite | Menura | 1.1.1 (since 0.2.0) | MG-REQ-0215, CI |
-| Summary build SQL and time zone, from `integrity_checks` checks of kind `summary` (decision 0053) | Menura | 1.1.1 | MG-REQ-0237 |
-| Summary without catalog `source` does not reject the model; expression coverage; several grains | Menura | 1.1.1 (since 0.6.0) | Summaries |
-| `catalog_state` consumed | Menura | 1.1.1 (since 0.6.0) | MG-REQ-0210, always emitted |
+| `validation_report` schema and CLI output | Menura | 1.2.0 (since 0.2.0) | Schema gate (MG-REQ-0232) |
+| Official type mapping JSON, invalid examples, producer suite | Menura | 1.2.0 (since 0.2.0) | MG-REQ-0215, CI |
+| Summary build SQL and time zone, from `integrity_checks` checks of kind `summary` (decision 0053) | Menura | 1.2.0 | MG-REQ-0237 |
+| Summary without catalog `source` does not reject the model; expression coverage; several grains | Menura | 1.2.0 (since 0.6.0) | Summaries |
+| `catalog_state` consumed | Menura | 1.2.0 (since 0.6.0) | MG-REQ-0210, always emitted |
 | Checks that fail to run are omitted | Menura | 0.7.0 | MG-REQ-0235 |
 | `describe`, `explain`, column lineage | Menura | 0.7.0 | UI cross-navigation |
-| Contract-name aliases, then `menura.*` only | Menura | alias after 0.2.0, removed in 1.0.0 | MG-REQ-0217 |
+| `menura.*` contract names; former `semantic_compiler.*` names accepted through major version 1 | Menura | 1.2.0 | MG-REQ-0217 |
+| `migrate` and its migration report with `producer.compiler_version`, the version check | Menura | 1.2.0 (migration report 1.0.0) | MG-REQ-0299.4 |
 | Model-dependencies contract (metric → fields → tables, per user) | Menura | to be specified | MG-REQ-1423 |
-| Half-open validity with a sentinel, and "as of" joins, in `populations` (decision 0053) | Menura | `consumer-request` to file | MG-REQ-0663 |
-| ClickHouse dialect and pinned sessions | Menura | 1.1.0 | Level C |
+| Half-open validity with a sentinel, and "as of" joins (Menura VAL, decision 0053) | Menura | 1.2.0 | MG-REQ-0663 |
+| ClickHouse dialect | Menura | 1.2.0 (since 1.1.0) | Level C |
 | UI manifest, message protocol, W3C tokens, search index, stable references | Host / distribution | not scheduled | `ui/integration.md` |
 | Host and executor specifications | Ecosystem | not scheduled | `contracts/consumers.md` |
