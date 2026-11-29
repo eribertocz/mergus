@@ -1,0 +1,134 @@
+//! The work of a model run by DuckDB in one segment, through `mergus-engine-duckdb`.
+
+use arrow::datatypes::SchemaRef;
+use mergus_engine_duckdb::{Boundary, Segment, Table, Transport, run_segment};
+use mergus_ports::{Database, DuckLakeCatalog, FileSystem, SqlValue};
+
+use super::{ModelWork, StepContext, StepFailure};
+
+/// One input of a [`SqlWork`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SqlInput {
+    /// The name the SQL reads it by.
+    pub name: String,
+    /// Its declared columns and their types.
+    pub schema: SchemaRef,
+    /// Where its rows are; `None` for an input that is a step of the plan, whose result
+    /// file stage 5 gives as shared memory.
+    pub boundary: Option<Boundary>,
+}
+
+/// A DuckLake catalog the SQL of a [`SqlWork`] reads directly, with the name its errors
+/// give it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SqlCatalog {
+    /// The catalog: raw's, from [`crate::raw_catalog`].
+    pub catalog: DuckLakeCatalog,
+    /// The name errors give it: its file, or the reference of its secret, never the
+    /// secret's value ([`crate::Catalog::name`]).
+    pub name: String,
+}
+
+impl SqlCatalog {
+    /// `message` with the catalog's metadata, which holds the resolved connection of a
+    /// PostgreSQL catalog, replaced by its name (MG-REQ-0515.2).
+    #[must_use]
+    pub fn redact(&self, message: &str) -> String {
+        let metadata = self.catalog.metadata.as_str();
+        let connection = ["postgres:", "sqlite:"]
+            .into_iter()
+            .find_map(|prefix| metadata.strip_prefix(prefix))
+            .unwrap_or(metadata);
+        [metadata, connection]
+            .into_iter()
+            .filter(|secret| !secret.is_empty())
+            .fold(message.to_owned(), |message, secret| {
+                message.replace(secret, &self.name)
+            })
+    }
+}
+
+/// A model of one DuckDB segment: its SQL, bound parameters, macros, inputs and declared
+/// output, run by [`run_segment`] in its own session.
+pub struct SqlWork<'a> {
+    /// The database the segment's session opens on.
+    pub database: &'a dyn Database,
+    /// The file system of the boundaries.
+    pub files: &'a dyn FileSystem,
+    /// The step's SQL.
+    pub sql: String,
+    /// The values bound to its parameters, in order (MG-REQ-0007).
+    pub params: Vec<SqlValue>,
+    /// The project's macro texts, in the order they are loaded.
+    pub macros: Vec<String>,
+    /// Its inputs.
+    pub inputs: Vec<SqlInput>,
+    /// The DuckLake catalogs its SQL reads directly: raw's when it reads `raw.<table>`.
+    /// Each is attached encrypted and read-only, at the run's
+    /// [`StepContext::raw_snapshot`].
+    pub catalogs: Vec<SqlCatalog>,
+    /// Its declared output columns and their types.
+    pub output: SchemaRef,
+}
+
+impl ModelWork for SqlWork<'_> {
+    fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
+        let failure = |code, message| StepFailure {
+            name: context.model.to_owned(),
+            code,
+            message,
+        };
+        let mut inputs = Vec::with_capacity(self.inputs.len());
+        for input in &self.inputs {
+            let boundary = match &input.boundary {
+                Some(boundary) => boundary.clone(),
+                None => Boundary {
+                    transport: Transport::SharedMemory,
+                    path: context.inputs.get(&input.name).cloned().ok_or_else(|| {
+                        failure(
+                            None,
+                            format!("internal error: no result for `{}`", input.name),
+                        )
+                    })?,
+                },
+            };
+            inputs.push(Table {
+                name: input.name.clone(),
+                schema: input.schema.clone(),
+                boundary,
+            });
+        }
+        let segment = Segment {
+            sql: self.sql.clone(),
+            params: self.params.clone(),
+            macros: self.macros.clone(),
+            catalogs: self
+                .catalogs
+                .iter()
+                .map(|raw| raw.catalog.clone())
+                .collect(),
+            snapshot: context.raw_snapshot,
+            inputs,
+            output: Table {
+                name: context.model.to_owned(),
+                schema: self.output.clone(),
+                boundary: Boundary {
+                    transport: Transport::SharedMemory,
+                    path: context.output.to_path_buf(),
+                },
+            },
+        };
+        run_segment(self.database, self.files, &segment)
+            .map_err(|error| failure(error.code(), self.redact(error.to_string())))
+    }
+}
+
+impl SqlWork<'_> {
+    /// `message` with the resolved connection of each of its catalogs replaced by the
+    /// catalog's name (MG-REQ-0515.2).
+    fn redact(&self, message: String) -> String {
+        self.catalogs
+            .iter()
+            .fold(message, |message, raw| raw.redact(&message))
+    }
+}

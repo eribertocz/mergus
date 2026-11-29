@@ -133,7 +133,10 @@ same isolation as execution:
 4. MG-REQ-0617.4: an exception in the call, or a return value that is not a LazyFrame, is a
    typed error with the next free `MG-06xx` code and exit code 1. It names the model, the step,
    and the exception's type and message. A child that cannot import `polars` gets its own
-   next free `MG-06xx` code, with the fix "install polars in the project's Python".
+   next free `MG-06xx` code, with the fix "install polars in the project's Python". The same
+   code, exit code 1, covers a project where no interpreter is found at all (the configured
+   `[python] interpreter`, the project's `.venv`, then `python3` on the search path), with the
+   fix "set `[python] interpreter` or create the project's `.venv` with polars".
 5. MG-REQ-0617.5: the step's own failures, an exception in the call and an exception while
    the result is collected, share the code of MG-REQ-0617.4. A model file that cannot be
    loaded, because importing it raises or the step's function is not in the module, is a

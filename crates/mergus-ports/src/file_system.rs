@@ -10,6 +10,26 @@ pub trait SeekRead: Read + Seek + Send {}
 
 impl<T: Read + Seek + Send> SeekRead for T {}
 
+/// An exclusive lock on a file, held until it is dropped, or until the process ends.
+pub struct FileLock {
+    /// What holds the lock: the open file, for the real file system.
+    _held: Box<dyn Send>,
+}
+
+impl FileLock {
+    /// A lock held as long as `held` lives.
+    #[must_use]
+    pub fn new(held: Box<dyn Send>) -> Self {
+        Self { _held: held }
+    }
+}
+
+impl std::fmt::Debug for FileLock {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("FileLock")
+    }
+}
+
 /// Local files and directories.
 pub trait FileSystem: Send + Sync {
     /// Returns the contents of the file at `path`.
@@ -59,6 +79,24 @@ pub trait FileSystem: Send + Sync {
     /// [`PortError::Failed`] when the file cannot be written.
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError>;
 
+    /// Takes the exclusive lock of the file at `path`, creating the file if it does not
+    /// exist, without waiting. Returns `None` when another holder has it. The lock is released
+    /// when the returned [`FileLock`] is dropped, and by the operating system when the process
+    /// ends, even after a crash. The file is left in place.
+    ///
+    /// The default grants every lock: it is not exclusive, and is meant only for a file system
+    /// that no other caller uses at the same time, such as the simulator. The real file system
+    /// takes an operating-system lock.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when the parent directory does not exist, and with
+    /// [`PortError::Failed`] when the file cannot be opened or locked.
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        let _ = path;
+        Ok(Some(FileLock::new(Box::new(()))))
+    }
+
     /// Removes the file at `path`.
     ///
     /// # Errors
@@ -79,6 +117,24 @@ pub trait FileSystem: Send + Sync {
         Err(PortError::Failed(format!(
             "this file system cannot remove the directory `{}`",
             path.display()
+        )))
+    }
+
+    /// Moves the file at `from` to `to` in one step, replacing the file at `to` if there is
+    /// one, so a reader sees either the old entry or the new one, never a part of it. Both
+    /// paths must be on the same file system.
+    ///
+    /// The default fails: a file system that does not implement it cannot rename files.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when `from` or the parent of `to` does not exist,
+    /// and with [`PortError::Failed`] when the file cannot be moved.
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        Err(PortError::Failed(format!(
+            "this file system cannot rename `{}` to `{}`",
+            from.display(),
+            to.display()
         )))
     }
 

@@ -2,7 +2,10 @@
 //! step's SQL and leaves its rows at its output boundary.
 
 use arrow::datatypes::{Schema, SchemaRef};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, SqlValue};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, FileSystem,
+    PortError, SqlValue,
+};
 
 use crate::checks::{declared, described, without_icu};
 use crate::exact::{Zones, conform, duckdb_type, unrepresentable};
@@ -20,6 +23,11 @@ pub struct Segment {
     pub params: Vec<SqlValue>,
     /// The text of each of the project's macro files, in the order they are loaded.
     pub macros: Vec<String>,
+    /// The DuckLake catalogs the SQL reads directly, such as raw's as `raw`, each attached
+    /// encrypted and read-only before the macros.
+    pub catalogs: Vec<DuckLakeCatalog>,
+    /// The snapshot every catalog is attached at; `None` attaches each at its latest.
+    pub snapshot: Option<i64>,
     /// The boundaries the SQL reads, each as a table of its name.
     pub inputs: Vec<Table>,
     /// The step's output: its name, its declared columns and where its rows go.
@@ -38,8 +46,10 @@ pub struct Table {
     pub boundary: Boundary,
 }
 
-/// Runs `segment` in a new in-memory DuckDB session of `database`: executes the built-in
-/// `as_of` macro (MG-REQ-0666), then each macro text (MG-REQ-0643), opens each input, runs the SQL, conforms its rows
+/// Runs `segment` in a new in-memory DuckDB session of `database`: attaches each of its
+/// catalogs encrypted, read-only and at its snapshot, so that the session cannot write to
+/// them, executes the built-in `as_of` macro (MG-REQ-0666), then each macro text
+/// (MG-REQ-0643), opens each input, runs the SQL, conforms its rows
 /// to the declared output schema and writes them with the transport the plan recorded
 /// (MG-REQ-0633).
 ///
@@ -68,7 +78,8 @@ pub struct Table {
 /// another type, whatever the number of rows; or when a value cannot be represented exactly
 /// in its declared type, before anything is written. Fails with
 /// [`EngineError::ZoneExtensionLoaded`] (`MG-0102`) when the session has `icu` loaded;
-/// with [`EngineError::Boundary`] when a boundary file is not Arrow IPC; and with
+/// with [`EngineError::Sql`] (`MG-0708`) when DuckDB rejects the step's SQL, naming the
+/// output; with [`EngineError::Boundary`] when a boundary file is not Arrow IPC; and with
 /// [`EngineError::Port`] when DuckDB or the file system fails.
 pub fn run_segment(
     database: &dyn Database,
@@ -80,6 +91,13 @@ pub fn run_segment(
     }
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
     without_icu(session.as_mut())?;
+    let access = DuckLakeAccess {
+        read_only: true,
+        snapshot: segment.snapshot,
+    };
+    for catalog in &segment.catalogs {
+        session.attach_ducklake_encrypted(catalog, &access)?;
+    }
     session.execute(AS_OF, &[])?;
     for text in &segment.macros {
         session.execute(text, &[])?;
@@ -91,11 +109,30 @@ pub fn run_segment(
     let output = &segment.output;
     let describe = format!("DESCRIBE {}", segment.sql);
     let result = ("the step's result", true);
-    described(session.as_mut(), &describe, &segment.params, output, result)?;
+    // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
+    // DuckDB rejecting that SQL.
+    described(session.as_mut(), &describe, &segment.params, output, result)
+        .map_err(|error| rejected(&output.name, error, true))?;
     without_icu(session.as_mut())?;
-    match output.boundary.transport {
+    let written = match output.boundary.transport {
         Transport::SharedMemory => write_shared(session.as_mut(), files, segment),
         Transport::Parquet => write_parquet(session.as_mut(), database, files, segment),
+    };
+    written.map_err(|error| rejected(&output.name, error, false))
+}
+
+/// `error`, or [`EngineError::Sql`] for `model` when it is DuckDB's rejection of the step's
+/// SQL (MG-REQ-0710.2): a refusal of a statement's text, or, when `describing` the step's
+/// SQL, any failure of DuckDB.
+fn rejected(model: &str, error: EngineError, describing: bool) -> EngineError {
+    let sql = |message| EngineError::Sql {
+        model: model.to_owned(),
+        message,
+    };
+    match error {
+        EngineError::Port(PortError::Refused(message)) => sql(message),
+        EngineError::Port(PortError::Failed(message)) if describing => sql(message),
+        other => other,
     }
 }
 

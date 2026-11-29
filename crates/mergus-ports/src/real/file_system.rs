@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::port_error;
 use crate::file_system::SeekRead;
-use crate::{FileSystem, PortError};
+use crate::{FileLock, FileSystem, PortError};
 
 /// The operating system's file system.
 #[derive(Clone, Copy, Debug, Default)]
@@ -36,12 +36,45 @@ impl FileSystem for RealFileSystem {
         fs::write(path, contents).map_err(|error| port_error(&shown(path), &error))
     }
 
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|error| port_error(&shown(path), &error))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(FileLock::new(Box::new(file)))),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(error)) => Err(port_error(&shown(path), &error)),
+        }
+    }
+
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
         fs::remove_file(path).map_err(|error| port_error(&shown(path), &error))
     }
 
     fn remove_dir_all(&self, path: &Path) -> Result<(), PortError> {
         fs::remove_dir_all(path).map_err(|error| port_error(&shown(path), &error))
+    }
+
+    /// Flushes the file at `from` to the disk first, so that after a power loss `to` holds
+    /// either the old entry or every byte of the new one; on Unix it then flushes the
+    /// directory of `to`, so the rename itself is on the disk.
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        let failed = |error: std::io::Error| port_error(&shown(from), &error);
+        // Windows flushes only a file opened for writing; nothing is written or truncated.
+        let source = fs::OpenOptions::new().read(true).write(true).open(from);
+        source.and_then(|file| file.sync_all()).map_err(failed)?;
+        fs::rename(from, to).map_err(failed)?;
+        #[cfg(unix)]
+        if let Some(parent) = to.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            File::open(parent)
+                .and_then(|directory| directory.sync_all())
+                .map_err(|error| port_error(&shown(parent), &error))?;
+        }
+        Ok(())
     }
 
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
@@ -133,6 +166,39 @@ mod tests {
         ));
         assert!(matches!(
             fs.create(&dir.join("no").join("parent")),
+            Err(PortError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn real_file_system_renames_in_one_step() {
+        let dir = scratch("rename");
+        let fs = RealFileSystem;
+        fs.write(&dir.join("complete.json.tmp"), b"new").unwrap();
+        fs.write(&dir.join("complete.json"), b"old").unwrap();
+        fs.rename(&dir.join("complete.json.tmp"), &dir.join("complete.json"))
+            .unwrap();
+        assert_eq!(fs.read(&dir.join("complete.json")).unwrap(), b"new");
+        assert!(!fs.exists(&dir.join("complete.json.tmp")).unwrap());
+        assert!(matches!(
+            fs.rename(&dir.join("missing"), &dir.join("other")),
+            Err(PortError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn real_file_system_locks_a_file_exclusively() {
+        let dir = scratch("lock");
+        let fs = RealFileSystem;
+        let path = dir.join("key.lock");
+        let held = fs.lock(&path).unwrap();
+        assert!(held.is_some());
+        assert!(fs.lock(&path).unwrap().is_none());
+        drop(held);
+        assert!(fs.lock(&path).unwrap().is_some());
+        assert!(fs.exists(&path).unwrap());
+        assert!(matches!(
+            fs.lock(&dir.join("no").join("parent")),
             Err(PortError::NotFound(_))
         ));
     }

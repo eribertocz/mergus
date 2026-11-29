@@ -2,7 +2,7 @@
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 82] = [
+const FILES: [(&str, &str); 93] = [
     ("MG-0101", include_str!("../errors/MG-0101.md")),
     ("MG-0102", include_str!("../errors/MG-0102.md")),
     ("MG-0301", include_str!("../errors/MG-0301.md")),
@@ -40,6 +40,7 @@ const FILES: [(&str, &str); 82] = [
     ("MG-0505", include_str!("../errors/MG-0505.md")),
     ("MG-0506", include_str!("../errors/MG-0506.md")),
     ("MG-0507", include_str!("../errors/MG-0507.md")),
+    ("MG-0508", include_str!("../errors/MG-0508.md")),
     ("MG-0601", include_str!("../errors/MG-0601.md")),
     ("MG-0602", include_str!("../errors/MG-0602.md")),
     ("MG-0603", include_str!("../errors/MG-0603.md")),
@@ -66,9 +67,17 @@ const FILES: [(&str, &str); 82] = [
     ("MG-0624", include_str!("../errors/MG-0624.md")),
     ("MG-0625", include_str!("../errors/MG-0625.md")),
     ("MG-0626", include_str!("../errors/MG-0626.md")),
+    ("MG-0627", include_str!("../errors/MG-0627.md")),
+    ("MG-0628", include_str!("../errors/MG-0628.md")),
+    ("MG-0629", include_str!("../errors/MG-0629.md")),
     ("MG-0701", include_str!("../errors/MG-0701.md")),
     ("MG-0702", include_str!("../errors/MG-0702.md")),
     ("MG-0703", include_str!("../errors/MG-0703.md")),
+    ("MG-0704", include_str!("../errors/MG-0704.md")),
+    ("MG-0705", include_str!("../errors/MG-0705.md")),
+    ("MG-0706", include_str!("../errors/MG-0706.md")),
+    ("MG-0707", include_str!("../errors/MG-0707.md")),
+    ("MG-0708", include_str!("../errors/MG-0708.md")),
     ("MG-1001", include_str!("../errors/MG-1001.md")),
     ("MG-1002", include_str!("../errors/MG-1002.md")),
     ("MG-1003", include_str!("../errors/MG-1003.md")),
@@ -85,6 +94,8 @@ const FILES: [(&str, &str); 82] = [
     ("MG-1311", include_str!("../errors/MG-1311.md")),
     ("MG-1312", include_str!("../errors/MG-1312.md")),
     ("MG-1313", include_str!("../errors/MG-1313.md")),
+    ("MG-1314", include_str!("../errors/MG-1314.md")),
+    ("MG-1315", include_str!("../errors/MG-1315.md")),
 ];
 
 /// What the catalog says about one code.
