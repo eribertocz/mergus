@@ -11,8 +11,8 @@ use mergus_ports::real::{RealFileSystem, RealRandom};
 use mergus_ports::{Database, DatabaseLocation, FileSystem, Random};
 use mergus_project::Source;
 use mergus_runtime::{
-    CancelToken, Executed, InPlace, InPlaceTable, LOADS, ModelWork, Run, RunInputs, SqlWork,
-    StepFailure, Work, table_loads,
+    CancelToken, Executed, InPlace, InPlaceFile, InPlaceTable, LOADS, ModelWork, Run, RunInputs,
+    SqlWork, StepFailure, Work, table_loads,
 };
 use mergus_source::{SourceCare, attach_duckdb_file};
 
@@ -118,18 +118,17 @@ fn columns_and_tables(inputs: &RunInputs<'_>) {
 #[cfg(test)]
 fn read_in_place<'a>(world: &'a World, path: &Path, source_table: String) -> SqlWork<'a> {
     let in_place = InPlace {
-        duckdb_files: vec![(
-            "mergus_source_erp".to_owned(),
-            path.to_path_buf(),
-            "`erp`".to_owned(),
-        )],
+        duckdb_files: vec![InPlaceFile {
+            source: "erp".to_owned(),
+            alias: "mergus_source_erp".to_owned(),
+            path: path.to_path_buf(),
+        }],
         postgres: Vec::new(),
         tables: vec![InPlaceTable {
             name: "erp__sales".to_owned(),
             alias: "mergus_source_erp".to_owned(),
             table: source_table,
         }],
-        aliases: vec![("mergus_source_erp".to_owned(), "erp".to_owned())],
     };
     SqlWork {
         database: &world.database,
@@ -164,14 +163,13 @@ fn recorded_raw_off(world: &World) {
 fn a_source_that_cannot_be_attached_is_named_without_its_text() {
     let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
     let in_place = InPlace {
-        duckdb_files: vec![(
-            "mergus_source_erp".to_owned(),
-            PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("no-such-dir/erp.duckdb"),
-            "`erp`".to_owned(),
-        )],
+        duckdb_files: vec![InPlaceFile {
+            source: "erp".to_owned(),
+            alias: "mergus_source_erp".to_owned(),
+            path: PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("no-such-dir/erp.duckdb"),
+        }],
         postgres: Vec::new(),
         tables: Vec::new(),
-        aliases: vec![("mergus_source_erp".to_owned(), "erp".to_owned())],
     };
     let work = SqlWork {
         database: &world.database,

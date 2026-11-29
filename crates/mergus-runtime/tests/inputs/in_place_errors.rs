@@ -7,10 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arrow::datatypes::{DataType, Field, Schema};
-use mergus_ports::real::{RealFileSystem, RealRandom};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, PostgresSource, Random};
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::{
+    Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, PostgresSource,
+    Random,
+};
 use mergus_runtime::{
-    CancelToken, InPlace, InPlaceTable, ModelWork, SqlWork, StepContext, StepFailure,
+    CancelToken, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, ModelWork, SqlWork,
+    StepContext, StepFailure,
 };
 
 use crate::world::{self, World};
@@ -38,14 +42,30 @@ fn erp_file(database: &dyn Database) -> PathBuf {
 /// The PostgreSQL source `erp`, attached as [`ALIAS`], whose resolved connection is
 /// `connection`.
 #[cfg(test)]
-fn postgres(connection: &str) -> (PostgresSource, String) {
-    let source = PostgresSource {
-        alias: ALIAS.to_owned(),
-        connection: connection.to_owned(),
-        max_connections: 1,
-        query_timeout: Duration::from_secs(1),
-    };
-    (source, "`erp` (`secret:erp`)".to_owned())
+fn postgres(connection: &str) -> InPlacePostgres {
+    InPlacePostgres {
+        source: "erp".to_owned(),
+        postgres: PostgresSource {
+            alias: ALIAS.to_owned(),
+            connection: connection.to_owned(),
+            max_connections: 1,
+            query_timeout: Duration::from_secs(1),
+        },
+        shown: "`erp` (`secret:erp`)".to_owned(),
+    }
+}
+
+/// Whether `database` has the DuckDB extension `postgres` cached, or can download it.
+/// `false` skips the test, unless `CI` is set: then it fails.
+#[cfg(test)]
+fn has_postgres(database: &dyn Database) -> bool {
+    let ci = RealEnvironment.var("CI").is_some();
+    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
+    match session.load_extension(Extension::Postgres) {
+        Ok(()) => true,
+        Err(PortError::ExtensionUnavailable { .. }) if !ci => false,
+        Err(error) => panic!("the DuckDB extension `postgres`: {error}"),
+    }
 }
 
 /// How the model `sales`, reading `in_place`, fails in a segment of `world`.
@@ -81,12 +101,6 @@ fn failure(world: &World, in_place: InPlace) -> StepFailure {
     work.run(&context).unwrap_err()
 }
 
-/// The source `erp`, attached as [`ALIAS`].
-#[cfg(test)]
-fn erp_alias() -> Vec<(String, String)> {
-    vec![(ALIAS.to_owned(), "erp".to_owned())]
-}
-
 #[test]
 fn mg_req_0517_in_place_errors_name_the_source() {
     let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
@@ -94,13 +108,16 @@ fn mg_req_0517_in_place_errors_name_the_source() {
     // DuckDB's error about a table the source does not have.
     let path = erp_file(&world.database);
     let in_place = InPlace {
-        duckdb_files: vec![(ALIAS.to_owned(), path, "`erp`".to_owned())],
+        duckdb_files: vec![InPlaceFile {
+            source: "erp".to_owned(),
+            alias: ALIAS.to_owned(),
+            path,
+        }],
         tables: vec![InPlaceTable {
             name: "erp__sales".to_owned(),
             alias: ALIAS.to_owned(),
             table: "orders".to_owned(),
         }],
-        aliases: erp_alias(),
         ..InPlace::default()
     };
     let failed = failure(&world, in_place);
@@ -111,7 +128,6 @@ fn mg_req_0517_in_place_errors_name_the_source() {
     let connection = "postgresql://erp:hunter2@db.internal/erp?application_name=mine";
     let in_place = InPlace {
         postgres: vec![postgres(connection)],
-        aliases: erp_alias(),
         ..InPlace::default()
     };
     let failed = failure(&world, in_place);
@@ -126,15 +142,21 @@ fn mg_req_0517_in_place_errors_name_the_source() {
 #[test]
 fn a_postgres_source_that_cannot_be_attached_is_mg_0408() {
     let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
+    // Without the extension, attaching fails before it tries the address.
+    if !has_postgres(&world.database) {
+        return;
+    }
     // Nothing listens on port 1 of the loopback address.
     let connection = "host=127.0.0.1 port=1 dbname=erp user=erp password=hunter2 connect_timeout=1";
     let in_place = InPlace {
         postgres: vec![postgres(connection)],
-        aliases: erp_alias(),
         ..InPlace::default()
     };
     let failed = failure(&world, in_place);
     assert_eq!(failed.code, Some("MG-0408"), "{}", failed.message);
-    assert!(failed.message.contains("`erp`"), "{}", failed.message);
+    assert_eq!(
+        failed.message,
+        "source `erp` (`secret:erp`) cannot be attached read-only: the connection failed"
+    );
     assert!(!failed.message.contains("hunter2"), "{}", failed.message);
 }
