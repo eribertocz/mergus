@@ -81,24 +81,46 @@ jobs:
           echo "dir=$cache/mergus/duckdb/extensions" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Restore the DuckDB extensions
+        # A key can be saved only once, so each run saves under its own key and restores the
+        # newest entry of this OS and DuckDB version by prefix. Each run starts from the most
+        # recent cache and adds what it downloaded; GitHub evicts old entries.
         id: duckdb-extensions-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.duckdb-extensions.outputs.dir }}
-          key: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb-extensions.outputs.version }}
+          key: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb-extensions.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb-extensions.outputs.version }}-
+      - name: List the restored DuckDB extensions
+        id: duckdb-extensions-before
+        shell: bash
+        env:
+          DIR: ${{ steps.duckdb-extensions.outputs.dir }}
+        run: echo "files=$(find "$DIR" -type f 2>/dev/null | sort | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
       - name: Run every blocking check
         run: cargo xtask ci
+      - name: List the downloaded DuckDB extensions
+        # Runs even when the checks fail, so a job keeps the extensions it downloaded.
+        id: duckdb-extensions-after
+        if: always() && steps.duckdb-extensions.outputs.dir != ''
+        shell: bash
+        env:
+          DIR: ${{ steps.duckdb-extensions.outputs.dir }}
+        run: |
+          count="$(find "$DIR" -type f 2>/dev/null | wc -l | tr -d ' ')"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "files=$(find "$DIR" -type f 2>/dev/null | sort | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
       - name: Save the DuckDB extensions
-        # Saved even when the checks fail, so a job keeps the extensions it downloaded.
-        # Skipped on an exact key hit: the cache is already there and unchanged.
+        # Skipped when the directory has no files, and when it holds exactly the files that
+        # were restored, so an unchanged cache is not uploaded again.
         if: >-
           always()
-          && steps.duckdb-extensions.outputs.dir != ''
-          && steps.duckdb-extensions-cache.outputs.cache-hit != 'true'
+          && steps.duckdb-extensions-after.outputs.count != ''
+          && steps.duckdb-extensions-after.outputs.count != '0'
+          && steps.duckdb-extensions-after.outputs.files != steps.duckdb-extensions-before.outputs.files
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.duckdb-extensions.outputs.dir }}
-          key: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb-extensions.outputs.version }}
+          key: ${{ steps.duckdb-extensions-cache.outputs.cache-primary-key }}
 
   traceability:
     # Fails when a behavior rule of the pull request's issue has no passing test.
