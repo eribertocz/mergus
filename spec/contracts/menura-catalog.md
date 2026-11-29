@@ -18,14 +18,24 @@ wins and this file is a defect.
 | `catalog_schema` | Relations, columns, logical types, nullability | 0.2.0 |
 | `catalog_state` | Versions per relation and period, summary builds, check results | 0.6.0 |
 
+Mergus is pinned to Menura 1.1.1 (MG-REQ-0299), whose contracts are frozen at major version 1
+(decision 0053), so it always emits both documents.
+
 ### MG-REQ-0210 · Documents follow Menura's schema
 
 Mergus MUST emit both documents valid against the JSON Schemas of the Menura release it is
 pinned to, selected by `contract` and `contract_version`, never by `$id` URL. Validation runs
 at both levels (schema and Menura's semantic rules CAT-8) before publication.
 
+1. MG-REQ-0210.1: the JSON Schemas are the vendored copies of MG-REQ-0299.2; Mergus validates
+   each document against them itself, before it runs Menura.
+2. MG-REQ-0210.2: the semantic level (CAT-8) is checked by running Menura `validate` on the
+   documents, as MG-REQ-0230 describes; a document Menura reports an error for is not published.
+
 - Kind: behavior
 - Verify: test `mg_req_0210_catalog_valid_against_pinned_menura`
+- Depends: MG-REQ-0299
+- Decision: 0057
 
 ### MG-REQ-0211 · Document identity
 
@@ -33,8 +43,12 @@ Each document MUST carry `document_id = {origin, snapshot}`. `origin` is stable 
 the storage and environment (for example `ducklake:prod`). `snapshot` is the real storage
 version where the data was last written. A new document always gets a new `document_id`.
 
+1. MG-REQ-0211.1: `origin` is `<engine>:<environment>`: the `engine` of the environment's gold
+   (`ducklake` in the MVP, MG-REQ-0254) and the environment name, such as `ducklake:prod`.
+
 - Kind: behavior
 - Verify: test `mg_req_0211_document_id_is_origin_and_storage_snapshot`
+- Decision: 0057
 
 ### MG-REQ-0212 · Producer guarantees
 
@@ -119,8 +133,17 @@ Storage types MUST map to catalog logical types as follows; any other type maps 
 `nullable` MUST be `true` unless Mergus enforces NOT NULL on the column; when declared NOT
 NULL, Mergus MUST guarantee it before publication.
 
+1. MG-REQ-0216.1: a column is declared NOT NULL when a blocking `not_null` test of its model
+   (a `checks` entry without prefix or with `block`, MG-REQ-0801) names it, directly or by
+   pattern. Such a test blocks the publication when it fails (MG-REQ-0803), which is the
+   guarantee; its column has `nullable = false`.
+2. MG-REQ-0216.2: every other column has `nullable = true`, including one covered only by a
+   `warn not_null` test, and one that is never null in the data but has no blocking test.
+
 - Kind: behavior
 - Verify: test `mg_req_0216_not_null_enforced_when_declared`
+- Depends: MG-REQ-0801, MG-REQ-0803
+- Decision: 0057
 
 ### MG-REQ-0217 · Contract names follow Menura's rename
 
@@ -128,5 +151,15 @@ Until Menura releases its alias version, Mergus MUST emit `semantic_compiler.*` 
 that release, only `menura.*`. The switch MUST be a change of the constants of
 MG-REQ-0207 and the CI matrix MUST test against the current and the next Menura release.
 
+1. MG-REQ-0217.1: the pinned Menura 1.1.1 (MG-REQ-0299) comes after that release, so Mergus
+   emits only `menura.*` names. Each name is the `contract` value of the vendored schema of
+   MG-REQ-0299.2, written once as a constant of MG-REQ-0207; no `semantic_compiler.*` name is
+   emitted.
+2. MG-REQ-0217.2: "the current and the next release" are the pinned release and the newest
+   published Menura release of the same major version, when it is newer. The CI matrix runs
+   the contract tests against both.
+
 - Kind: behavior
 - Verify: test `mg_req_0217_contract_names_from_constants`
+- Depends: MG-REQ-0299
+- Decision: 0053, 0057

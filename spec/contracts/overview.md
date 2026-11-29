@@ -15,7 +15,7 @@ Schema lives in `schemas/`; its Rust types are generated into `mergus-contracts`
 | Contract | Owner | Mergus role | Consumers | File |
 |---|---|---|---|---|
 | `catalog_schema`, `catalog_state` | Menura | Producer | Menura, via host | [menura-catalog](menura-catalog.md) |
-| `producer_requirements`, `integrity_checks`, validation report | Menura | Consumer | Mergus | [menura-inputs](menura-inputs.md) |
+| `integrity_checks`, validation report | Menura | Consumer | Mergus | [menura-inputs](menura-inputs.md) |
 | Publication manifest and pointer | Mergus | Owner, producer | Host, executor | [manifest](manifest.md) |
 | `--json` events and exit codes | Mergus | Owner, producer | CI, orchestrators, AI agents | [events](events.md) |
 | Ops tables | Mergus | Owner, producer | Users, BI, Menura | [ops-tables](ops-tables.md) |
