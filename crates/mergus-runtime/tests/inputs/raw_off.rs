@@ -192,4 +192,6 @@ fn a_source_that_cannot_be_attached_is_named_without_its_text() {
         failure.message,
         "source `erp` cannot be attached read-only: the connection failed"
     );
+    // The code attaching the file at extraction reports, never an internal error.
+    assert_eq!(failure.code, Some("MG-0404"));
 }

@@ -1,10 +1,10 @@
 //! The work of a model run by DuckDB in one segment, through `mergus-engine-duckdb`.
 
 use arrow::datatypes::SchemaRef;
-use mergus_engine_duckdb::{Boundary, Segment, Table, Transport, run_segment};
+use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use std::path::PathBuf;
 
-use mergus_ports::{Database, DuckLakeCatalog, FileSystem, PostgresSource, SqlValue};
+use mergus_ports::{Database, DuckLakeCatalog, FileSystem, PortError, PostgresSource, SqlValue};
 
 use super::{ModelWork, StepContext, StepFailure};
 
@@ -134,7 +134,7 @@ impl ModelWork for SqlWork<'_> {
             },
         };
         run_segment(self.database, self.files, &segment)
-            .map_err(|error| failure(error.code(), self.redact(error.to_string())))
+            .map_err(|error| failure(self.code(&error), self.redact(error.to_string())))
     }
 }
 
@@ -148,7 +148,50 @@ impl InPlace {
     }
 }
 
+/// The code of a DuckDB file source that cannot be attached, as its extraction reports it:
+/// DuckDB refuses a file of another format (MG-REQ-0410).
+const DUCKDB_FILE_NOT_ATTACHED: &str = "MG-0404";
+
+/// The code of a PostgreSQL source that cannot be reached, as its extraction reports it.
+const SOURCE_UNREACHABLE: &str = "MG-0408";
+
 impl SqlWork<'_> {
+    /// The code of `error`: the engine's, else its port error's, else, for a source the
+    /// segment could not attach, the code attaching it at extraction reports.
+    fn code(&self, error: &EngineError) -> Option<&'static str> {
+        if let Some(code) = error.code() {
+            return Some(code);
+        }
+        let EngineError::Port(port) = error else {
+            return None;
+        };
+        if let Some(code) = port.code() {
+            return Some(code);
+        }
+        let PortError::Failed(message) = port else {
+            return None;
+        };
+        let attached =
+            |what: &str| message.starts_with(&format!("{what} cannot be attached read-only: "));
+        if self
+            .in_place
+            .duckdb_files
+            .iter()
+            .any(|(alias, _)| attached(&format!("source `{alias}`")))
+        {
+            return Some(DUCKDB_FILE_NOT_ATTACHED);
+        }
+        if self
+            .in_place
+            .postgres
+            .iter()
+            .any(|(_, name)| attached(&format!("source {name}")))
+        {
+            return Some(SOURCE_UNREACHABLE);
+        }
+        None
+    }
+
     /// The table of each input: at its boundary, or at the result `context` gives a step of
     /// the plan.
     fn tables(&self, context: &StepContext<'_>) -> Result<Vec<Table>, String> {
