@@ -1,6 +1,8 @@
 //! Validation of a JSON value against a [`Schema`], following JSON Schema 2020-12 for the
 //! supported keywords, and [`validate_manifest`], which also checks the formats of a manifest
 //! that the schema types as strings (MG-REQ-0253.8).
+// size: issue #350 lets the manifest format checks of MG-REQ-0253.8 live only in this file
+// of `mergus-contracts`, next to the schema validator; a later issue may move them out.
 
 use std::fmt;
 
@@ -201,25 +203,29 @@ pub fn validate_manifest(manifest: &MergusManifest) -> Result<ValidDocument, Emi
     let valid = crate::emit::validate(manifest)?;
     let mut out = Vec::new();
     let value = valid.value();
-    for (member, format) in [
-        ("manifest_id", Format::Id),
-        ("previous_manifest_id", Format::Id),
-        ("run_id", Format::Id),
-        ("published_at", Format::Time),
-        ("readable_until", Format::Time),
-        ("previous_hash", Format::Hash),
-        ("hash", Format::Hash),
-    ] {
-        check_format(value, "", member, format, &mut out);
-    }
+    use Format::{Hash, Id, NonEmpty, Time, Version};
+    let root = [
+        ("manifest_id", Id),
+        ("previous_manifest_id", Id),
+        ("run_id", Id),
+        ("published_at", Time),
+        ("readable_until", Time),
+        ("previous_hash", Hash),
+        ("hash", Hash),
+    ];
+    check_formats(value, "", &root, &mut out);
     for document in ["schema_document_id", "state_document_id"] {
-        let at = format!("/{document}");
-        check_format(&value[document], &at, "origin", Format::NonEmpty, &mut out);
-        check_format(&value[document], &at, "snapshot", Format::Version, &mut out);
+        let members = [("origin", NonEmpty), ("snapshot", Version)];
+        check_formats(
+            &value[document],
+            &format!("/{document}"),
+            &members,
+            &mut out,
+        );
     }
     for (index, catalog) in entries(value, "catalogs") {
         let at = format!("/catalogs/{index}");
-        check_format(catalog, &at, "snapshot_id", Format::Version, &mut out);
+        check_formats(catalog, &at, &[("snapshot_id", Version)], &mut out);
     }
     for (index, table) in entries(value, "tables") {
         check_table(table, &format!("/tables/{index}"), &mut out);
@@ -245,51 +251,84 @@ fn entries<'a>(value: &'a Value, member: &str) -> impl Iterator<Item = (usize, &
 
 /// Checks the formats of one table entry and the members of its `pin`.
 fn check_table(table: &Value, at: &str, out: &mut Vec<Violation>) {
-    check_format(table, at, "data_version", Format::Version, out);
+    use Format::{Count, Duration, Time, Version};
+    check_formats(
+        table,
+        at,
+        &[("data_version", Version), ("row_count", Count)],
+        out,
+    );
     if VERSIONED_LEVELS.contains(&table["level"].as_str().unwrap_or_default()) {
-        check_format(table, at, "data_token", Format::Version, out);
+        check_formats(table, at, &[("data_token", Version)], out);
     }
-    check_format(table, at, "row_count", Format::Count, out);
-    let freshness = format!("{at}/freshness");
-    check_format(
+    check_presence(table, at, out);
+    let freshness = [("data_as_of", Time), ("fresh", Duration)];
+    check_formats(
         &table["freshness"],
+        &format!("{at}/freshness"),
         &freshness,
-        "data_as_of",
-        Format::Time,
         out,
     );
-    check_format(
-        &table["freshness"],
-        &freshness,
-        "fresh",
-        Format::Duration,
-        out,
-    );
-    let quality = format!("{at}/quality");
-    for count in ["passed", "warned", "failed"] {
-        check_format(&table["quality"], &quality, count, Format::Count, out);
-    }
-    let pin = &table["pin"];
+    let counts = [("passed", Count), ("warned", Count), ("failed", Count)];
+    check_formats(&table["quality"], &format!("{at}/quality"), &counts, out);
     let at = format!("{at}/pin");
-    check_format(pin, &at, "snapshot_id", Format::Version, out);
-    check_format(pin, &at, "version", Format::Version, out);
+    check_formats(
+        &table["pin"],
+        &at,
+        &[("snapshot_id", Version), ("version", Version)],
+        out,
+    );
+    check_pin(&table["pin"], &at, out);
+}
+
+/// Checks that `pin` has exactly the members of its `kind` (MG-REQ-0253.2).
+fn check_pin(pin: &Value, at: &str, out: &mut Vec<Violation>) {
     let kind = pin["kind"].as_str().unwrap_or_default();
     let Some((_, members)) = PIN_MEMBERS.iter().find(|(name, _)| *name == kind) else {
         return;
     };
     for (name, required) in *members {
         if *required && pin.get(*name).is_none() {
-            out.push(violation(&at, format!("a `{kind}` pin needs `{name}`")));
+            out.push(violation(at, format!("a `{kind}` pin needs `{name}`")));
         }
     }
-    let members_of_pin = pin.as_object().into_iter().flat_map(|object| object.keys());
-    for name in members_of_pin {
+    for name in pin.as_object().into_iter().flat_map(|object| object.keys()) {
         if name != "kind" && !members.iter().any(|(member, _)| member == name) {
-            out.push(violation(
-                &format!("{at}/{name}"),
-                format!("a `{kind}` pin has no `{name}`"),
-            ));
+            let message = format!("a `{kind}` pin has no `{name}`");
+            out.push(violation(&format!("{at}/{name}"), message));
         }
+    }
+}
+
+/// Checks the members a table entry lacks at its level, and that `data_version` is the
+/// version its `pin` reads (MG-REQ-0253.7).
+fn check_presence(table: &Value, at: &str, out: &mut Vec<Violation>) {
+    let level = table["level"].as_str().unwrap_or_default();
+    let mut absent: &[&str] = &[];
+    if ["C", "C+"].contains(&level) {
+        absent = &["data_version"];
+    } else if level == "F" {
+        absent = &["data_version", "data_token", "row_count"];
+    }
+    for member in absent {
+        if table.get(*member).is_some() {
+            let message = format!("a table at level {level} has no `{member}`");
+            out.push(violation(&format!("{at}/{member}"), message));
+        }
+    }
+    if let Some(version) = table.get("data_version") {
+        let pin = &table["pin"];
+        if pin.get("snapshot_id") != Some(version) && pin.get("version") != Some(version) {
+            let message = "the value is not the version its `pin` reads".to_owned();
+            out.push(violation(&format!("{at}/data_version"), message));
+        }
+    }
+}
+
+/// Checks the format of each listed member of `object` that is present.
+fn check_formats(object: &Value, at: &str, members: &[(&str, Format)], out: &mut Vec<Violation>) {
+    for (member, format) in members {
+        check_format(object, at, member, *format, out);
     }
 }
 
@@ -359,8 +398,8 @@ fn is_duration(text: &str) -> bool {
     is_digits(count) && count.bytes().any(|byte| byte != b'0')
 }
 
-/// Whether `text` is `YYYY-MM-DDTHH:MM:SS.mmmZ` with a valid month, day, hour, minute and
-/// second.
+/// Whether `text` is `YYYY-MM-DDTHH:MM:SS.mmmZ` with a valid month, a day of that month,
+/// hour, minute and second.
 fn is_time(text: &str) -> bool {
     let bytes = text.as_bytes();
     let shape = b"0000-00-00T00:00:00.000Z";
@@ -379,9 +418,17 @@ fn is_time(text: &str) -> bool {
             .and_then(|part| part.parse::<u32>().ok())
             .unwrap_or(u32::MAX)
     };
+    let (year, month) = (number(0..4), number(5..7));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
     matches
-        && (1..=12).contains(&number(5..7))
-        && (1..=31).contains(&number(8..10))
+        && (1..=12).contains(&month)
+        && (1..=days).contains(&number(8..10))
         && number(11..13) < 24
         && number(14..16) < 60
         && number(17..19) < 61

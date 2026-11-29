@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::error::CatalogError;
 use crate::id::ManifestId;
+use crate::location::{LocationError, check_location};
 use crate::store::CatalogStore;
 
 /// The member that holds the hash of a manifest.
@@ -67,6 +68,17 @@ pub enum ChainError {
         /// The manifest met twice.
         manifest_id: String,
     },
+    /// A table or catalog location carries a credential (MG-REQ-0254). The error names the
+    /// member, never the value.
+    #[error("the manifest `{manifest_id}` has a location at `{pointer}` that is refused: {error}")]
+    Location {
+        /// The manifest.
+        manifest_id: String,
+        /// The JSON pointer of the location.
+        pointer: String,
+        /// Why it is refused.
+        error: LocationError,
+    },
     /// The store failed.
     #[error(transparent)]
     Store(CatalogError),
@@ -113,27 +125,60 @@ pub fn manifest_hash(manifest: &Value) -> Result<String, ChainError> {
 ///
 /// # Errors
 ///
-/// Fails with [`ChainError::Malformed`] when the manifest does not validate against its
-/// schema or its formats (MG-REQ-0253.8).
+/// Fails with [`ChainError::Location`] when a table or catalog location carries a
+/// credential (MG-REQ-0254), with [`ChainError::BrokenLink`] when `previous_hash` is given
+/// without a `previous_manifest_id` or the other way round, and with
+/// [`ChainError::Malformed`] when the manifest does not validate against its schema or its
+/// formats (MG-REQ-0253.8).
 pub fn seal(
     mut manifest: MergusManifest,
     previous_hash: Option<&str>,
 ) -> Result<Sealed, ChainError> {
+    let id = manifest.manifest_id.clone();
+    if manifest.previous_manifest_id.is_some() != previous_hash.is_some() {
+        return Err(ChainError::BrokenLink { manifest_id: id });
+    }
+    check_locations(&manifest)?;
     manifest.previous_hash = previous_hash.map(str::to_owned);
     manifest.hash = String::new();
-    let invalid = |id: &str, reason: String| ChainError::Malformed {
-        manifest_id: id.to_owned(),
+    let invalid = |reason: String| ChainError::Malformed {
+        manifest_id: id.clone(),
         reason,
     };
-    let value = serde_json::to_value(&manifest)
-        .map_err(|error| invalid(&manifest.manifest_id, error.to_string()))?;
+    let value = serde_json::to_value(&manifest).map_err(|error| invalid(error.to_string()))?;
     manifest.hash = manifest_hash(&value)?;
-    let valid = validate_manifest(&manifest)
-        .map_err(|error| invalid(&manifest.manifest_id, error.to_string()))?;
+    let valid = validate_manifest(&manifest).map_err(|error| invalid(error.to_string()))?;
     Ok(Sealed {
         bytes: canonical_json(valid.value()),
         hash: manifest.hash,
     })
+}
+
+/// Checks the location of every table and catalog of `manifest` (MG-REQ-0254).
+fn check_locations(manifest: &MergusManifest) -> Result<(), ChainError> {
+    let tables = manifest
+        .tables
+        .iter()
+        .enumerate()
+        .map(|(index, table)| (format!("/tables/{index}/location"), table.location.as_str()));
+    let catalogs = manifest
+        .catalogs
+        .iter()
+        .enumerate()
+        .map(|(index, catalog)| {
+            (
+                format!("/catalogs/{index}/location"),
+                catalog.location.as_str(),
+            )
+        });
+    for (pointer, location) in tables.chain(catalogs) {
+        check_location(location).map_err(|error| ChainError::Location {
+            manifest_id: manifest.manifest_id.clone(),
+            pointer,
+            error,
+        })?;
+    }
+    Ok(())
 }
 
 /// Verifies the chain that ends at the manifest `head`, back to the first manifest of its
@@ -150,7 +195,8 @@ pub fn seal(
 pub fn verify_chain(store: &CatalogStore<'_>, head: &ManifestId) -> Result<usize, ChainError> {
     let mut seen = BTreeSet::new();
     let mut next = Some(head.clone());
-    let mut expected_hash: Option<String> = None;
+    // The `previous_hash` of the successor just read, and that successor.
+    let mut expected: Option<(String, ManifestId)> = None;
     while let Some(id) = next {
         if !seen.insert(id.clone()) {
             return Err(ChainError::Loop {
@@ -159,17 +205,17 @@ pub fn verify_chain(store: &CatalogStore<'_>, head: &ManifestId) -> Result<usize
         }
         let manifest = read(store, &id)?;
         let hash = string(&manifest, HASH, &id)?;
-        if let Some(expected) = &expected_hash
-            && *expected != hash
+        if let Some((previous_hash, successor)) = &expected
+            && *previous_hash != hash
         {
             return Err(ChainError::BrokenLink {
-                manifest_id: id.to_string(),
+                manifest_id: successor.to_string(),
             });
         }
         next = previous_id(&manifest, &id)?;
-        expected_hash = match (&next, manifest.get(PREVIOUS_HASH)) {
+        expected = match (&next, manifest.get(PREVIOUS_HASH)) {
             (None, None) => None,
-            (Some(_), Some(Value::String(previous))) => Some(previous.clone()),
+            (Some(_), Some(Value::String(previous))) => Some((previous.clone(), id.clone())),
             _ => {
                 return Err(ChainError::BrokenLink {
                     manifest_id: id.to_string(),

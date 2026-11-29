@@ -26,13 +26,23 @@
    - on an object store: check that the key does not exist, then put the object once.
    An existing identifier fails with `AlreadyExists` before anything is written.
 3. `read_document` and `read_manifest` read the same path or key.
-4. A publication seals a `MergusManifest` with `seal(manifest, previous_hash)`, which
-   validates it against its schema and formats, and writes its bytes.
+4. A publication seals a `MergusManifest` with `seal(manifest, previous_hash)`. It refuses
+   a `previous_hash` without a `previous_manifest_id` and the other way round, and a table
+   or catalog location that carries a credential (`check_location`, MG-REQ-0254); then it
+   validates the manifest against its schema and formats, and returns its bytes.
 5. `verify_chain(store, head)` reads each manifest from `head` back to the one whose
-   `previous_manifest_id` is null. For each, it checks that the file is its canonical JSON,
+   `previous_manifest_id` is absent. For each, it checks that the file is its canonical JSON,
    that its `manifest_id` is its file name, that its `hash` is the hash of its content, and
    that the `previous_hash` of its successor is its `hash`; the first has neither
    `previous_manifest_id` nor `previous_hash`. A manifest met twice is a loop.
+
+## Concurrency
+
+The store assumes one writer per catalog root at a time. The existence check and the write
+are two port calls, because neither port has a create-only write: two writers of the same
+identifier race, and the last rename or put wins. The temporary file has a fixed name,
+`.<name>.tmp`, so two writers of the same file also share it. The issue of the pointer
+compare-and-swap adds the conditional write that closes this race.
 
 ## Dependencies
 

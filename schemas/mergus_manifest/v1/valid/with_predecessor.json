@@ -108,7 +108,7 @@
   "model_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
   "run_id": "0af7651916cd43dd8448eb211c80319c",
   "mergus_version": "0.5.0",
-  "hash": "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
   "previous_manifest_id": "4bf92f3577b34da6a3ce929d0e0e4736",
-  "previous_hash": "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+  "previous_hash": "sha256:720b96781a007bb6d623ae83e87457462c32e2e4bb5a0edc1c4922f914405856",
+  "hash": "sha256:2f4fbdb46957ee932cdd27f58aa9905f8b2a5d8fad1606ced9f15f7a175a870f"
 }

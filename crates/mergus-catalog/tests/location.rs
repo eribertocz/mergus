@@ -1,6 +1,10 @@
 //! A table location carries no credential (MG-REQ-0254).
 
-use mergus_catalog::{LocationError, check_location};
+#[cfg(test)]
+mod common;
+
+use common::{manifest, manifest_id};
+use mergus_catalog::{ChainError, LocationError, check_location, seal};
 
 #[test]
 fn mg_req_0254_location_has_no_credentials() {
@@ -38,6 +42,28 @@ fn mg_req_0254_location_has_no_credentials() {
         assert_eq!(error, expected, "{location}");
         assert!(
             !error.to_string().contains("hunter2"),
+            "the value is never shown"
+        );
+    }
+}
+
+#[test]
+fn mg_req_0254_seal_refuses_a_credential_in_a_location() {
+    let mut in_table = manifest(&manifest_id('1'), None);
+    in_table.tables[0].location = "postgres://u:p@db/x".to_owned();
+    let mut in_catalog = manifest(&manifest_id('1'), None);
+    in_catalog.catalogs[0].location = "s3://lake/gold/?X-Amz-Security-Token=p".to_owned();
+    for (broken, at) in [
+        (in_table, "/tables/0/location"),
+        (in_catalog, "/catalogs/0/location"),
+    ] {
+        let error = seal(broken, None).unwrap_err();
+        assert!(
+            matches!(&error, ChainError::Location { pointer, .. } if pointer == at),
+            "{error:?}"
+        );
+        assert!(
+            !error.to_string().contains("u:p"),
             "the value is never shown"
         );
     }

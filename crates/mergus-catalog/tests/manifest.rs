@@ -6,7 +6,7 @@ mod common;
 use std::path::Path;
 
 use common::{manifest, manifest_id, table};
-use mergus_catalog::{ManifestId, seal};
+use mergus_catalog::{ManifestId, manifest_hash, seal};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, TableLevel};
 use mergus_contracts::{Contract, Schema, validate_manifest};
 use mergus_ports::real::RealFileSystem;
@@ -66,9 +66,27 @@ use support::{Zeros, accepted, examples};
 fn mg_req_0253_manifest_validates_against_schema() {
     assert_eq!(MergusManifest::NAME, "mergus_manifest");
     assert_eq!(MergusManifest::SEMANTIC_VERSION, "1.0.0");
+    let mut valid = Vec::new();
     for (path, example) in examples("valid") {
         assert!(accepted(&example), "{path} is a manifest");
+        assert_eq!(
+            Value::String(manifest_hash(&example).unwrap()),
+            example["hash"],
+            "{path} has the hash of its content"
+        );
+        valid.push((path, example));
     }
+    let named = |end: &str| {
+        &valid
+            .iter()
+            .find(|(path, _)| path.ends_with(end))
+            .unwrap()
+            .1
+    };
+    let (first, second) = (named("first_manifest.json"), named("with_predecessor.json"));
+    assert!(first.get("previous_hash").is_none());
+    assert_eq!(second["previous_manifest_id"], first["manifest_id"]);
+    assert_eq!(second["previous_hash"], first["hash"]);
     for (path, example) in examples("invalid") {
         assert!(!accepted(&example), "{path} is not a manifest");
     }
@@ -133,4 +151,41 @@ fn mg_req_0253_manifest_formats_are_checked() {
     valid.tables.push(parquet);
     let first = seal(manifest(&id, None), None).unwrap();
     assert!(seal(valid, Some(first.hash())).is_ok());
+}
+
+#[test]
+fn mg_req_0253_level_and_pin_version_are_checked() {
+    let id = manifest_id('f');
+    let mut other_version = manifest(&id, None);
+    other_version.tables[0].data_version = Some("8".to_owned());
+    let mut versioned_c = manifest(&id, None);
+    versioned_c.tables[0].level = TableLevel::C;
+    let mut token_f = manifest(&id, None);
+    token_f.tables[0].level = TableLevel::F;
+    token_f.tables[0].data_version = None;
+    token_f.tables[0].row_count = None;
+    let mut rows_f = manifest(&id, None);
+    rows_f.tables[0].level = TableLevel::F;
+    rows_f.tables[0].data_version = None;
+    rows_f.tables[0].data_token = None;
+    let mut day = manifest(&id, None);
+    day.readable_until = "2026-02-31T12:00:00.000Z".to_owned();
+    for (what, broken) in [
+        ("a data version the pin does not read", other_version),
+        ("a data version at level C", versioned_c),
+        ("a data token at level F", token_f),
+        ("a row count at level F", rows_f),
+        ("February 31", day),
+    ] {
+        assert!(seal(broken, None).is_err(), "{what} is refused");
+    }
+    let mut level_f = manifest(&id, None);
+    level_f.tables[0].level = TableLevel::F;
+    level_f.tables[0].data_version = None;
+    level_f.tables[0].data_token = None;
+    level_f.tables[0].row_count = None;
+    assert!(
+        seal(level_f, None).is_ok(),
+        "a level-F entry without them is valid"
+    );
 }
