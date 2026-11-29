@@ -147,11 +147,40 @@ Each manifest MUST carry the hash of its predecessor and its own hash, so that
 Each table entry MUST name its `engine` (`ducklake`, `iceberg`, `delta`, `parquet`, or for a
 `connect` or `live` table the source's engine, such as `postgres`) and a logical `location`: the
 catalog URL, path or object-store prefix the table is read from. A location MUST NOT contain a
-credential, a secret reference or a query parameter that carries one.
+credential, a secret reference or a query parameter that carries one. Every `location` of
+`tables[]` and `catalogs[]` is checked as follows, and only by these checks:
+
+1. MG-REQ-0254.1: a location is a URL `<scheme>://<authority>[<path>][?<query>][#<fragment>]`
+   (RFC 3986), object-store URLs such as `s3://`, `gs://` and `abfss://` included; a local
+   path; or one of these after an engine prefix, such as `ducklake:` or `ducklake:sqlite:`.
+2. MG-REQ-0254.2: it MUST NOT contain the text `secret:` in any letter case (MG-REQ-1001).
+3. MG-REQ-0254.3: it MUST NOT contain user information: for each `://` in it, the authority,
+   the text after it up to the first `/`, `?`, `#` or the end, MUST NOT contain `@`. The one
+   exception is the schemes `abfs`, `abfss`, `wasb` and `wasbs`, whose `<container>@<account>`
+   is allowed when the part before `@` contains no `:`.
+4. MG-REQ-0254.4: its parameters are the items of its query and of its fragment, split on
+   `&`, and its keyword pairs: a run of ASCII letters, digits, `_` and `-` that starts the
+   location or follows a space, a tab, `:` or `;`, and is followed by optional spaces and `=`,
+   as in a libpq keyword string `host=db password=x`. The key of a parameter is its text
+   before the first `=`, or all of it.
+5. MG-REQ-0254.5: a key is percent-decoded, put in ASCII lower case with every `-` written
+   `_`, and refused when it equals one of: `password`, `passwd`, `pwd`, `sslpassword`,
+   `secret`, `client_secret`, `token`, `access_token`, `session_token`, `access_key`,
+   `secret_key`, `accountkey`, `sharedaccesssignature`, `sas`, `sig`, `signature`,
+   `x_amz_signature`, `x_amz_credential`, `x_amz_security_token`, `x_goog_signature`,
+   `x_goog_credential`, `api_key`, `apikey`, `key`. Only whole keys match: `author`,
+   `keyspace` or `monkey` never do, and a path segment such as `/key=1/` is not a parameter.
+6. MG-REQ-0254.6: a refused location fails the publication before the manifest is written,
+   with its own next free `MG-02xx` code, exit code 1. The error names the member (its JSON
+   pointer, such as `/tables/3/location`), the check that failed and, for a parameter, its
+   key, and never the value of the location or any part of it.
+7. MG-REQ-0254.7: a credential needed to read a location is never in the manifest. Mergus
+   resolves its own through secret references (MG-REQ-1001), and a consumer through its own
+   configuration.
 
 - Kind: behavior
 - Verify: test `mg_req_0254_location_has_no_credentials`
-- Decision: 0054
+- Decision: 0054, 0061
 
 ### MG-REQ-0255 · Readable until
 
