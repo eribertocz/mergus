@@ -14,45 +14,53 @@ use mergus_ports::{FileSystem, Random};
 use mergus_sim::SimRandom;
 use serde_json::Value;
 
-/// A `Random` that draws only zeros.
-struct Zeros;
+/// The helpers of the test.
+#[cfg(test)]
+mod support {
+    use super::*;
 
-impl Random for Zeros {
-    fn next_u64(&self) -> u64 {
-        0
+    /// A `Random` that draws only zeros.
+    pub struct Zeros;
+
+    impl Random for Zeros {
+        fn next_u64(&self) -> u64 {
+            0
+        }
+
+        fn fill(&self, bytes: &mut [u8]) {
+            bytes.fill(0);
+        }
     }
 
-    fn fill(&self, bytes: &mut [u8]) {
-        bytes.fill(0);
+    pub fn examples(kind: &str) -> Vec<(String, Value)> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../schemas/mergus_manifest/v1")
+            .join(kind);
+        let fs = RealFileSystem;
+        fs.list_dir(&dir)
+            .unwrap()
+            .into_iter()
+            .map(|path| {
+                let text = fs.read(&path).unwrap();
+                (
+                    path.display().to_string(),
+                    serde_json::from_slice(&text).unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    /// Whether `value` is a manifest: it matches the schema, reads as the type and passes the
+    /// format checks.
+    pub fn accepted(value: &Value) -> bool {
+        let schema = Schema::parse(MergusManifest::SCHEMA).unwrap();
+        schema.validate(value).is_empty()
+            && serde_json::from_value::<MergusManifest>(value.clone())
+                .is_ok_and(|manifest| validate_manifest(&manifest).is_ok())
     }
 }
 
-fn examples(kind: &str) -> Vec<(String, Value)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../schemas/mergus_manifest/v1")
-        .join(kind);
-    let fs = RealFileSystem;
-    fs.list_dir(&dir)
-        .unwrap()
-        .into_iter()
-        .map(|path| {
-            let text = fs.read(&path).unwrap();
-            (
-                path.display().to_string(),
-                serde_json::from_slice(&text).unwrap(),
-            )
-        })
-        .collect()
-}
-
-/// Whether `value` is a manifest: it matches the schema, reads as the type and passes the
-/// format checks.
-fn accepted(value: &Value) -> bool {
-    let schema = Schema::parse(MergusManifest::SCHEMA).unwrap();
-    schema.validate(value).is_empty()
-        && serde_json::from_value::<MergusManifest>(value.clone())
-            .is_ok_and(|manifest| validate_manifest(&manifest).is_ok())
-}
+use support::{Zeros, accepted, examples};
 
 #[test]
 fn mg_req_0253_manifest_validates_against_schema() {

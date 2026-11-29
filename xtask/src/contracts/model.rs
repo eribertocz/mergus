@@ -160,7 +160,9 @@ fn variants(choices: &Json, pointer: &str) -> Result<Vec<(String, String)>, Stri
             let mut names: Vec<&str> = values.iter().map(|(_, name)| name.as_str()).collect();
             names.sort_unstable();
             if names.windows(2).any(|pair| pair[0] == pair[1]) {
-                return Err(format!("{pointer}: two values of `enum` have the same variant name"));
+                return Err(format!(
+                    "{pointer}: two values of `enum` have the same variant name"
+                ));
             }
             Ok(values)
         })
@@ -186,7 +188,8 @@ pub(crate) fn variant(value: &str) -> Option<String> {
             out.extend(chars);
         }
     }
-    out.starts_with(|c: char| c.is_ascii_alphabetic()).then_some(out)
+    out.starts_with(|c: char| c.is_ascii_alphabetic())
+        .then_some(out)
 }
 
 /// Returns the type of a node that is neither an object, an enum nor a reference: from its
