@@ -25,7 +25,11 @@
    `SqlParser` port for the tree of `SELECT <text>` and walks it: the tree must be exactly
    one expression with no clause, no `FUNCTION` node (nor a bare `COLUMN_REF`, which is how
    DuckDB writes `current_date`) may name a clock or random function, and every `PARAMETER`
-   must be `$run_date` or `$run_time`, whose places in the text are kept.
+   must be `$run_date` or `$run_time`, whose places in the text are kept. Bare `COLUMN_REF`s
+   match only the five names DuckDB binds without parentheses, so a column `uuid` is valid.
+   A second parse of the text as the query splices it, `NOT coalesce((<text>\n), false)`,
+   refuses what the first tree drops, such as an unused `WINDOW`; the newline ends a line
+   comment.
 3. `compile` writes one `SELECT` over one scan of the candidate table. The scan adds
    `__mergus_changed` (true in `Scope::Full`, the bound half-open ranges of the
    `partition_by` column in `Scope::Changed`) and, per `unique`, a `lag`/`lead` window that

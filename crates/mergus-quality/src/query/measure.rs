@@ -89,7 +89,7 @@ impl<'a> Measures<'a> {
             at = parameter.end;
         }
         text.push_str(sql.get(at..).unwrap_or_default());
-        format!("NOT coalesce(({text}), false)")
+        crate::expr::negated(&text)
     }
 
     fn values(&mut self, values: impl IntoIterator<Item = SqlValue>) {

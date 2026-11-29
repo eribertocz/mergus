@@ -29,7 +29,7 @@ const NOV_26_13H: i64 = 1_795_698_000_000_000;
 const NOV_30_0H: i64 = 1_795_996_800_000_000;
 const NOV_30_0H01: i64 = 1_795_996_860_000_000;
 
-const CHECKS: [&str; 11] = [
+const CHECKS: [&str; 12] = [
     "not_null(ID, *_ID)",
     "unique(id)",
     "accepted_values(status, ['open', 'closed'])",
@@ -41,6 +41,7 @@ const CHECKS: [&str; 11] = [
     "warn not_null(status)",
     "expr('loaded_at < $run_time AND CAST(loaded_at AS DATE) < $run_date')",
     "freshness(day, max=1d)",
+    "expr('amount < 150 -- a note')",
 ];
 
 #[cfg(test)]
@@ -90,7 +91,7 @@ fn mg_req_0812_single_pass_per_table() {
         |time, published| common::counts(&mut connection, &query, &query.bind(time, published));
     assert_eq!(
         run(NOV_29_11H, Some(4)),
-        [2, 2, 1, 2, 1, 2, 1, 0, 1, 0, 0, 5]
+        [2, 2, 1, 2, 1, 2, 1, 0, 1, 0, 0, 1, 5]
     );
     // The time of day decides `freshness`: the newest `loaded_at` is 2026-11-28 12:00.
     assert_eq!(run(NOV_29_13H, Some(5))[6..8], [0, 1]);

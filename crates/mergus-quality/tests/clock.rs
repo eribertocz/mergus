@@ -36,6 +36,10 @@ fn mg_req_0804_tests_reject_clock_functions() {
         "expr('note <> ''now()''')",
         "expr('now_flag OR today_count > 0')",
         "expr('x.random_value > 0')",
+        "expr('uuid IS NOT NULL')",
+        "expr('today > 0')",
+        "expr('random > 0')",
+        "expr('\"now\" > 0')",
         "accepted_values(source, ['now', 'current_date'])",
     ] {
         assert!(parse(entry).is_ok(), "{entry}: {:?}", parse(entry));
@@ -77,6 +81,9 @@ fn run_parameters_only() {
         "expr('1 FROM orders')",
         "expr('x) FROM t; SELECT (1')",
         "expr('')",
+        "expr('x > 0 AS b')",
+        "expr('*')",
+        "expr('x WINDOW w AS ()')",
     ] {
         let error = parse(entry).unwrap_err();
         assert_eq!(error.code(), "MG-0802", "{entry}: {error}");

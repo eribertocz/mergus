@@ -61,6 +61,12 @@ pub fn parse_check(
         Test::Expr { sql, .. } => {
             let tree = context.parser.parse_select_list(&sql)?;
             match expr::check(&sql, &tree) {
+                Ok(_)
+                    if !expr::splices(&context.parser.parse_select_list(&expr::negated(&sql))?) =>
+                {
+                    let reason = "the condition is not one SQL expression".to_owned();
+                    return Ok(Err(malformed(reason)));
+                }
                 Ok(parameters) => Test::Expr { sql, parameters },
                 Err(Refusal::Malformed(reason)) => return Ok(Err(malformed(reason))),
                 Err(Refusal::Clock(function)) => {

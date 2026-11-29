@@ -155,8 +155,8 @@ fn range(positional: &[&Value], named: &[(&str, &Value)]) -> Result<Test, Wrong>
     if min.is_none() && max.is_none() {
         return Err("missing argument `min` or `max`".to_owned());
     }
-    if let (Some((_, low)), Some((_, high))) = (&min, &max)
-        && low > high
+    if let (Some(low), Some(high)) = (&min, &max)
+        && exceeds(low, high)
     {
         return Err("`min` exceeds `max`".to_owned());
     }
@@ -165,6 +165,15 @@ fn range(positional: &[&Value], named: &[(&str, &Value)]) -> Result<Test, Wrong>
         min: min.map(|(value, _)| value),
         max: max.map(|(value, _)| value),
     })
+}
+
+/// Whether the bound `low` is above `high`: as integers when both are, so that large
+/// integers keep their precision.
+fn exceeds(low: &(SqlValue, f64), high: &(SqlValue, f64)) -> bool {
+    match (&low.0, &high.0) {
+        (SqlValue::Integer(low), SqlValue::Integer(high)) => low > high,
+        _ => low.1 > high.1,
+    }
 }
 
 fn relationship(positional: &[&Value], models: &BTreeSet<String>) -> Result<Test, Wrong> {

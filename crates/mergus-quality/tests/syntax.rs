@@ -172,7 +172,7 @@ fn unknown_test_names_the_closest() {
 
 /// MG-REQ-0801.6: entries that do not follow the grammar, with their closest test and a
 /// part of what the error says is wrong.
-const MALFORMED: [(&str, Option<&str>, &str); 30] = [
+const MALFORMED: [(&str, Option<&str>, &str); 31] = [
     ("not_null()", Some("not_null"), "missing argument"),
     ("not_null(id", Some("not_null"), "arguments"),
     ("not_null(id) extra", Some("not_null"), "arguments"),
@@ -207,6 +207,11 @@ const MALFORMED: [(&str, Option<&str>, &str); 30] = [
     ),
     (
         "range(amount, min=5, max=1)",
+        Some("range"),
+        "`min` exceeds `max`",
+    ),
+    (
+        "range(amount, min=9007199254740993, max=9007199254740992)",
         Some("range"),
         "`min` exceeds `max`",
     ),

@@ -23,8 +23,33 @@ const CLOCK: [&str; 13] = [
     "gen_random_uuid",
 ];
 
+/// The clock functions DuckDB binds without parentheses, which its tree writes as a
+/// one-part column.
+const BARE: [&str; 5] = [
+    "current_date",
+    "current_time",
+    "current_timestamp",
+    "localtime",
+    "localtimestamp",
+];
+
 /// The length of `SELECT `, before the text in the locations of the tree.
 const PREFIX: usize = "SELECT ".len();
+
+/// The violation of the condition `text` as the query writes it: false or null. The
+/// newline ends a line comment the text may end with.
+pub(crate) fn negated(text: &str) -> String {
+    format!("NOT coalesce(({text}\n), false)")
+}
+
+/// Whether the tree `tree` of [`negated`] has no parse error: a clause the tree of
+/// `SELECT <text>` drops, such as an unused `WINDOW`, cannot be spliced into the query.
+pub(crate) fn splices(tree: &str) -> bool {
+    serde_json::from_str::<Value>(tree)
+        .ok()
+        .and_then(|tree| tree.get("error").and_then(Value::as_bool))
+        == Some(false)
+}
 
 /// Why the SQL of an `expr` is refused.
 #[derive(Debug, PartialEq, Eq)]
@@ -88,6 +113,7 @@ fn condition(tree: &Value) -> Option<&Value> {
             "qualify",
             "sample",
             "modifiers",
+            "windows",
         ]
         .iter()
         .all(|key| empty(key))
@@ -99,7 +125,9 @@ fn condition(tree: &Value) -> Option<&Value> {
     let [condition] = node.get("select_list")?.as_array()?.as_slice() else {
         return None;
     };
-    bare.then_some(condition)
+    // An alias or a lone `*` parses, but cannot be a condition.
+    let plain = text(condition, "alias").is_empty() && text(condition, "class") != "STAR";
+    (bare && plain).then_some(condition)
 }
 
 fn text<'a>(node: &'a Value, key: &str) -> &'a str {
@@ -132,15 +160,19 @@ impl Walk<'_> {
             .and_then(Value::as_str)
             .unwrap_or_default();
         let called = match class {
-            "FUNCTION" => node.get("function_name").and_then(Value::as_str),
+            "FUNCTION" => node
+                .get("function_name")
+                .and_then(Value::as_str)
+                .filter(|name| CLOCK.contains(&name.to_ascii_lowercase().as_str())),
             // DuckDB reads `current_date` and its kin without parentheses as a column that
-            // it binds to the function.
+            // it binds to the function; a column such as `uuid` or `today` is not a call.
             "COLUMN_REF" => match node
                 .get("column_names")
                 .and_then(Value::as_array)
                 .map(Vec::as_slice)
             {
-                Some([Value::String(name)]) => Some(name.as_str()),
+                Some([Value::String(name)]) => Some(name.as_str())
+                    .filter(|name| BARE.contains(&name.to_ascii_lowercase().as_str())),
                 _ => None,
             },
             "PARAMETER" => {
@@ -151,7 +183,6 @@ impl Walk<'_> {
         };
         if let Some(name) = called
             && self.clock.is_none()
-            && CLOCK.contains(&name.to_ascii_lowercase().as_str())
         {
             self.clock = Some(name.to_owned());
         }
