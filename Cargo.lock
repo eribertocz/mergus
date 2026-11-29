@@ -1595,7 +1595,15 @@ name = "mergus-sim"
 version = "0.3.0"
 dependencies = [
  "arrow",
+ "mergus-adapter",
+ "mergus-adapter-ducklake",
+ "mergus-engine-duckdb",
+ "mergus-engine-polars",
+ "mergus-plan",
  "mergus-ports",
+ "mergus-project",
+ "mergus-runtime",
+ "mergus-source",
 ]
 
 [[package]]

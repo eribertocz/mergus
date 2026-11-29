@@ -12,5 +12,21 @@ description = "Deterministic simulator."
 arrow = { version = "60.2.0", default-features = false }
 mergus-ports = { path = "../mergus-ports" }
 
+# The differential pairs of MG-REQ-0164 run the real engines and DuckLake (issue #352). These
+# are dev-dependencies only: MG-REQ-0126.2 allows layers 0 to 4 and MG-REQ-0126.5 ignores
+# dev-dependencies.
+[dev-dependencies]
+# `ipc` writes and reads the Arrow IPC files of the boundaries; the version of the engines.
+arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
+mergus-adapter = { path = "../mergus-adapter" }
+mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
+mergus-engine-duckdb = { path = "../mergus-engine-duckdb" }
+mergus-engine-polars = { path = "../mergus-engine-polars" }
+mergus-plan = { path = "../mergus-plan" }
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
+mergus-project = { path = "../mergus-project" }
+mergus-runtime = { path = "../mergus-runtime" }
+mergus-source = { path = "../mergus-source" }
+
 [lints]
 workspace = true
