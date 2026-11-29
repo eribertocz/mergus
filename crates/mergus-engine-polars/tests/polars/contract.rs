@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use mergus_engine_polars::{Parameter, PolarsError, Step, execute_step, plan_step, step_dir};
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{FileSystem, PortError, ProcessOutput, Python, PythonTree};
+use mergus_ports::{
+    CancelToken, FileSystem, PortError, ProcessOutput, Python, PythonRun, PythonTree,
+};
 use mergus_sim::SimPython;
 
 use super::{floats, scratch};
@@ -21,15 +23,21 @@ impl Python for FakeChild {
         SimPython::new().parse(source)
     }
 
-    fn run(&self, _: &str, _: &[String], dir: &Path) -> Result<ProcessOutput, PortError> {
+    fn run_cancellable(
+        &self,
+        _: &str,
+        _: &[String],
+        dir: &Path,
+        _: &CancelToken,
+    ) -> Result<PythonRun, PortError> {
         for (name, bytes) in &self.files {
             RealFileSystem.write(&dir.join(name), bytes)?;
         }
-        Ok(ProcessOutput {
+        Ok(PythonRun::Exited(ProcessOutput {
             code: Some(self.code),
             stdout: Vec::new(),
             stderr: b"Segmentation fault".to_vec(),
-        })
+        }))
     }
 }
 
@@ -59,7 +67,15 @@ fn mg_req_0617_child_without_a_valid_report_is_a_child_error() {
         files: Vec::new(),
         code: -11,
     };
-    let error = plan_step(&missing, &RealFileSystem, &step, &parameters(), &work).unwrap_err();
+    let error = plan_step(
+        &missing,
+        &RealFileSystem,
+        &step,
+        &parameters(),
+        &work,
+        &CancelToken::new(),
+    )
+    .unwrap_err();
     assert!(
         matches!(&error, PolarsError::Child { reason, .. } if reason.contains("Segmentation fault")),
         "{error:?}"
@@ -69,7 +85,15 @@ fn mg_req_0617_child_without_a_valid_report_is_a_child_error() {
         files: vec![("status.json", b"{\"status\": ".to_vec())],
         code: 0,
     };
-    let error = plan_step(&corrupt, &RealFileSystem, &step, &parameters(), &work).unwrap_err();
+    let error = plan_step(
+        &corrupt,
+        &RealFileSystem,
+        &step,
+        &parameters(),
+        &work,
+        &CancelToken::new(),
+    )
+    .unwrap_err();
     assert!(matches!(&error, PolarsError::Child { .. }), "{error:?}");
 }
 
@@ -84,7 +108,15 @@ fn mg_req_0617_truncated_output_is_a_boundary_error() {
         ],
         code: 0,
     };
-    let error = execute_step(&truncated, &RealFileSystem, &step, &[], &work).unwrap_err();
+    let error = execute_step(
+        &truncated,
+        &RealFileSystem,
+        &step,
+        &[],
+        &work,
+        &CancelToken::new(),
+    )
+    .unwrap_err();
     assert!(matches!(&error, PolarsError::Boundary { .. }), "{error:?}");
     assert_eq!(error.code(), None);
 }
@@ -124,6 +156,7 @@ fn mg_req_0636_names_never_leave_the_work_directory() {
             &step,
             &parameters(),
             &work,
+            &CancelToken::new(),
         );
         assert!(matches!(error, Err(PolarsError::InvalidName { .. })));
     }
@@ -131,4 +164,59 @@ fn mg_req_0636_names_never_leave_the_work_directory() {
     assert!(RealFileSystem.exists(&outside).unwrap());
     let good = step_dir(&work, &named("sales", "in_usd")).unwrap();
     assert_eq!(good, work.join("polars").join("sales").join("in_usd"));
+}
+
+/// A child that leaves a partial output, then runs until the run's token is set, when the
+/// port kills it, as Ctrl-C does.
+struct HungChild;
+
+impl Python for HungChild {
+    fn parse(&self, source: &str) -> Result<PythonTree, PortError> {
+        SimPython::new().parse(source)
+    }
+
+    fn run_cancellable(
+        &self,
+        _: &str,
+        _: &[String],
+        dir: &Path,
+        cancel: &CancelToken,
+    ) -> Result<PythonRun, PortError> {
+        RealFileSystem.write(&dir.join("output.arrow"), b"ARROW1")?;
+        // Ctrl-C arrives from another thread while the child runs.
+        let setter = cancel.clone();
+        let ctrl_c = std::thread::spawn(move || setter.cancel());
+        ctrl_c
+            .join()
+            .map_err(|_| PortError::Failed("Ctrl-C".to_owned()))?;
+        assert!(cancel.is_cancelled());
+        Ok(PythonRun::Cancelled)
+    }
+}
+
+#[test]
+fn mg_req_0708_cancel_cleans_and_exits_7() {
+    // The engine's part of a cancelled run: the running child is stopped, the step's
+    // directory with its inputs and partial output is deleted, and the error is the typed
+    // cancellation, with no code, that the run maps to exit code 7.
+    let work = scratch("contract-cancel");
+    let step = named("sales", "in_usd");
+    let dir = step_dir(&work, &step).unwrap();
+    let cancel = CancelToken::new();
+    let error = plan_step(
+        &HungChild,
+        &RealFileSystem,
+        &step,
+        &parameters(),
+        &work,
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(matches!(error, PolarsError::Cancelled), "{error:?}");
+    assert_eq!(error.code(), None);
+    assert!(!RealFileSystem.exists(&dir).unwrap());
+    // With the token set, a step starts no child and writes nothing.
+    let error = execute_step(&HungChild, &RealFileSystem, &step, &[], &work, &cancel).unwrap_err();
+    assert!(matches!(error, PolarsError::Cancelled), "{error:?}");
+    assert!(!RealFileSystem.exists(&dir).unwrap());
 }

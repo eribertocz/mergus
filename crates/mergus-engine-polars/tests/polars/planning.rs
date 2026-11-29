@@ -1,14 +1,12 @@
 //! MG-REQ-0617: the step is called once with empty LazyFrames for its plan and schema, and
 //! once with `pl.scan_ipc` inputs for its result; its failures are typed.
 
-use mergus_engine_polars::{
-    Frame, Parameter, PolarsError, Step, StepFailure, execute_step, plan_step, step_dir,
-};
+use mergus_engine_polars::{Frame, Parameter, PolarsError, Step, StepFailure, step_dir};
 use std::path::Path;
 
 use mergus_ports::real::{RealFileSystem, RealPython};
 
-use super::{batch, column, floats, python, read, scratch, step, write};
+use super::{batch, column, execute_step, floats, plan_step, python, read, scratch, step, write};
 
 const MODEL: &str = r#"import polars as pl
 from helpers import usd

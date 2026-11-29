@@ -4,10 +4,12 @@
 use std::path::{Path, PathBuf};
 
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError};
+use mergus_ports::{
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError,
+};
 
 use crate::exact::{Zones, conform, nullable};
-use crate::segment::{create_table, path_value, quote_identifier};
+use crate::segment::{create_table, path_value, quote_identifier, unless_cancelled};
 use crate::transport::ArrowSink;
 use crate::{EngineError, Segment};
 
@@ -15,16 +17,19 @@ use crate::{EngineError, Segment};
 const OUTPUT_TABLE: &str = "mergus_output";
 
 /// Streams the rows of the step's SQL out of `session`, conforms each batch to the declared
-/// output schema and gives it to `sink`, so that Rust never holds more than one batch.
+/// output schema and gives it to `sink`, so that Rust never holds more than one batch. It
+/// stops at the first batch that comes once `cancel` is set (MG-REQ-0708.1).
 fn stream(
     session: &mut dyn DatabaseConnection,
     segment: &Segment,
+    cancel: &CancelToken,
     sink: &mut dyn FnMut(&RecordBatch) -> Result<(), EngineError>,
 ) -> Result<(), EngineError> {
     let output = &segment.output;
     let mut failure = None;
     let streamed = session.query_arrow_each(&segment.sql, &segment.params, &mut |batch| {
-        let handled = conform(&output.name, &batch, &output.schema, Zones::Restore)
+        let handled = unless_cancelled(cancel)
+            .and_then(|()| conform(&output.name, &batch, &output.schema, Zones::Restore))
             .and_then(|batch| sink(&batch));
         handled.map_err(|error| {
             failure = Some(error);
@@ -44,6 +49,7 @@ pub(crate) fn write_shared(
     session: &mut dyn DatabaseConnection,
     files: &dyn FileSystem,
     segment: &Segment,
+    cancel: &CancelToken,
 ) -> Result<(), EngineError> {
     let path = &segment.output.boundary.path;
     let mut sink = match ArrowSink::create(files, path, &nullable(&segment.output.schema)) {
@@ -53,7 +59,7 @@ pub(crate) fn write_shared(
             return Err(error);
         }
     };
-    let streamed = stream(session, segment, &mut |batch| sink.write(batch));
+    let streamed = stream(session, segment, cancel, &mut |batch| sink.write(batch));
     let written = match streamed {
         Ok(()) => sink.finish(),
         Err(error) => {
@@ -87,10 +93,11 @@ pub(crate) fn write_parquet(
     database: &dyn Database,
     files: &dyn FileSystem,
     segment: &Segment,
+    cancel: &CancelToken,
 ) -> Result<(), EngineError> {
     let scratch = scratch(segment);
     remove(files, &scratch)?;
-    let written = gather_and_copy(session, database, segment, &scratch);
+    let written = gather_and_copy(session, (database, &scratch), segment, cancel);
     let removed = remove(files, &scratch);
     // A failure of the segment is the one reported; a failed removal after it is reported
     // only when the segment succeeded.
@@ -98,12 +105,13 @@ pub(crate) fn write_parquet(
 }
 
 /// Gathers the rows of `segment` in the DuckDB file `scratch` and copies them to the Parquet
-/// file of its output. The second session is closed when this returns.
+/// file of its output. The second session is closed when this returns. Once `cancel` is set,
+/// nothing more is gathered and nothing is copied.
 fn gather_and_copy(
     session: &mut dyn DatabaseConnection,
-    database: &dyn Database,
+    (database, scratch): (&dyn Database, &Path),
     segment: &Segment,
-    scratch: &Path,
+    cancel: &CancelToken,
 ) -> Result<(), EngineError> {
     let output = &segment.output;
     // This session runs no step SQL, only the statements below, so it needs no macros and no
@@ -116,11 +124,12 @@ fn gather_and_copy(
         &output.schema,
     )?;
     let table = OUTPUT_TABLE;
-    stream(session, segment, &mut |batch| {
+    stream(session, segment, cancel, &mut |batch| {
         gathered
             .append_arrow(table, batch)
             .map_err(EngineError::from)
     })?;
+    unless_cancelled(cancel)?;
     let path = path_value(&output.boundary)?;
     let quoted = quote_identifier(OUTPUT_TABLE);
     // sql: identifiers quoted by quote_identifier

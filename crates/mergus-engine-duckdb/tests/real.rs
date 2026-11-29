@@ -12,7 +12,7 @@ use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, Random, SqlValue};
+use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, Random, SqlValue};
 
 const MADRID: &str = "Europe/Madrid";
 const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
@@ -123,6 +123,7 @@ fn run(dir: &Path, segment: &Segment) -> Result<(), EngineError> {
         &RealDatabase::new(&dir.join("cache")),
         &RealFileSystem,
         segment,
+        &CancelToken::new(),
     )
 }
 

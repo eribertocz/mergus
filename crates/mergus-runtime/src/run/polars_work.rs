@@ -11,7 +11,7 @@ use arrow::datatypes::SchemaRef;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_engine_polars::{Frame, Parameter, PolarsError, Step, execute_step, plan_step};
-use mergus_ports::{FileSystem, Python};
+use mergus_ports::{CancelToken, FileSystem, Python};
 
 use super::{ModelWork, StepContext, StepFailure};
 
@@ -63,7 +63,8 @@ pub struct PolarsWork<'a> {
 
 impl PolarsWork<'_> {
     /// Plans every step against the schemas of its inputs, in fresh directories under
-    /// `work_dir`, and returns the schema of the result (MG-REQ-0617.2).
+    /// `work_dir`, and returns the schema of the result (MG-REQ-0617.2). Planning comes before
+    /// stage 5, which alone checks the run's token (MG-REQ-0708.1): it is not cancelled.
     ///
     /// # Errors
     ///
@@ -89,6 +90,7 @@ impl PolarsWork<'_> {
                 &self.step(step),
                 &parameters,
                 work_dir,
+                &CancelToken::new(),
             )
             .map_err(|error| self.failure(&error))?;
             planned.insert(&step.name, schema.clone());
@@ -209,6 +211,7 @@ impl ModelWork for PolarsWork<'_> {
                 &self.step(step),
                 &inputs,
                 context.scratch,
+                context.cancel,
             )
             .map_err(|error| self.failure(&error))?;
             done.insert(

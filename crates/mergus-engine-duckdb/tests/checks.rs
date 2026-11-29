@@ -9,12 +9,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use arrow::array::{Array, ArrayRef, Int32Array, Int64Array, StringArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use arrow::record_batch::RecordBatch;
-use mergus_engine_duckdb::{AS_OF, Boundary, EngineError, Segment, Table, Transport, run_segment};
+use mergus_engine_duckdb::{AS_OF, Boundary, EngineError, Segment, Table, Transport};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem, LoadedExtension,
-    PortError, SeekRead, SqlValue,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem,
+    LoadedExtension, PortError, SeekRead, SqlValue,
 };
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
+
+/// Runs `segment` with a cancel token that is never set.
+#[cfg(test)]
+fn run_segment(
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    segment: &Segment,
+) -> Result<(), EngineError> {
+    mergus_engine_duckdb::run_segment(database, files, segment, &CancelToken::new())
+}
 
 const SQL: &str = "SELECT id FROM orders";
 const LOADED_ICU: &str =

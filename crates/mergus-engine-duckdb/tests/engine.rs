@@ -10,10 +10,20 @@ use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{
-    AS_OF, Boundary, EngineError, MEMORY_BUDGET, Segment, Table, Transport, run_segment, table_hash,
+    AS_OF, Boundary, EngineError, MEMORY_BUDGET, Segment, Table, Transport, table_hash,
 };
-use mergus_ports::{FileSystem, SqlValue};
+use mergus_ports::{CancelToken, Database, FileSystem, SqlValue};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
+
+/// Runs `segment` with a cancel token that is never set.
+#[cfg(test)]
+fn run_segment(
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    segment: &Segment,
+) -> Result<(), EngineError> {
+    mergus_engine_duckdb::run_segment(database, files, segment, &CancelToken::new())
+}
 
 const SQL: &str = "SELECT id, name FROM orders WHERE id > ?";
 const MACROS: [&str; 2] = [

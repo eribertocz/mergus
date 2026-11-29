@@ -10,7 +10,7 @@ use mergus_engine_duckdb::{
     AS_OF, Boundary, EngineError, Segment, Table, Transport, run_segment, table_hash,
 };
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlValue,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlValue,
 };
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
@@ -114,8 +114,8 @@ fn mg_req_0643_macros_loaded_in_each_session() {
         inner: database(),
         locations: Mutex::new(Vec::new()),
     };
-    run_segment(&database, &files, &segment()).unwrap();
-    run_segment(&database, &files, &segment()).unwrap();
+    run_segment(&database, &files, &segment(), &CancelToken::new()).unwrap();
+    run_segment(&database, &files, &segment(), &CancelToken::new()).unwrap();
     // Each segment runs in its own in-memory session; its Parquet output is gathered in a
     // second session, on a scratch file, which runs no step SQL.
     let scratch = DatabaseLocation::File(PathBuf::from("/zone/work/a.parquet.duckdb"));
@@ -159,7 +159,7 @@ fn mg_req_0633_parquet_output_streams_through_a_scratch_file() {
     };
     let parts = vec![id(vec![1]), id(vec![2, 3]), id(vec![4])];
     database.record_query(SQL, vec![], parts.clone());
-    run_segment(&database, &files, &segment()).unwrap();
+    run_segment(&database, &files, &segment(), &CancelToken::new()).unwrap();
     let appended = database.appended("mergus_output");
     assert_eq!(appended.len(), 3);
     assert_eq!(table_hash(&appended).unwrap(), table_hash(&parts).unwrap());
@@ -215,7 +215,7 @@ fn mg_req_0633_stale_scratch_that_cannot_be_removed_fails_first() {
         inner: database(),
         locations: Mutex::new(Vec::new()),
     };
-    let error = run_segment(&database, &files, &segment()).unwrap_err();
+    let error = run_segment(&database, &files, &segment(), &CancelToken::new()).unwrap_err();
     // The engine names the scratch file after the output file, next to it.
     let output = segment().output.boundary.path;
     let shown = output

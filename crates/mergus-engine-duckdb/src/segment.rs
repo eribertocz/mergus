@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use arrow::datatypes::{Schema, SchemaRef};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, FileSystem,
-    PortError, PostgresSource, SqlValue,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
+    FileSystem, PortError, PostgresSource, SqlValue,
 };
 
 use crate::checks::{declared, described, without_icu};
@@ -81,6 +81,10 @@ pub struct Table {
 /// gives it back in UTC whatever the host's zone; the declared zone is put back on the same
 /// instants.
 ///
+/// `cancel` is checked before the session opens, between the batches of each shared-memory
+/// input it appends and between the batches of the output it streams; once it is set, the
+/// segment stops and removes its partial output (MG-REQ-0708.1).
+///
 /// # Errors
 ///
 /// Fails with [`EngineError::Unrepresentable`] (`MG-0101`) when a declared schema has a type
@@ -91,15 +95,18 @@ pub struct Table {
 /// [`EngineError::ZoneExtensionLoaded`] (`MG-0102`) when the session has `icu` loaded;
 /// with [`EngineError::Sql`] (`MG-0708`) when DuckDB rejects the step's SQL, naming the
 /// output; with [`EngineError::Boundary`] when a boundary file is not Arrow IPC; and with
-/// [`EngineError::Port`] when DuckDB or the file system fails.
+/// [`EngineError::Port`] when DuckDB or the file system fails. Stops with
+/// [`EngineError::Cancelled`] when `cancel` is set.
 pub fn run_segment(
     database: &dyn Database,
     files: &dyn FileSystem,
     segment: &Segment,
+    cancel: &CancelToken,
 ) -> Result<(), EngineError> {
     for table in segment.inputs.iter().chain([&segment.output]) {
         declared(table)?;
     }
+    unless_cancelled(cancel)?;
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
     without_icu(session.as_mut())?;
     let access = DuckLakeAccess {
@@ -118,7 +125,7 @@ pub fn run_segment(
     }
     without_icu(session.as_mut())?;
     for (index, input) in segment.inputs.iter().enumerate() {
-        open_input(session.as_mut(), files, index, input)?;
+        open_input(session.as_mut(), files, (index, input), cancel)?;
     }
     let output = &segment.output;
     let describe = format!("DESCRIBE {}", segment.sql);
@@ -129,8 +136,8 @@ pub fn run_segment(
         .map_err(|error| rejected(&output.name, error, true))?;
     without_icu(session.as_mut())?;
     let written = match output.boundary.transport {
-        Transport::SharedMemory => write_shared(session.as_mut(), files, segment),
-        Transport::Parquet => write_parquet(session.as_mut(), database, files, segment),
+        Transport::SharedMemory => write_shared(session.as_mut(), files, segment, cancel),
+        Transport::Parquet => write_parquet(session.as_mut(), database, files, segment, cancel),
     };
     written.map_err(|error| rejected(&output.name, error, false))
 }
@@ -199,12 +206,21 @@ fn rejected(model: &str, error: EngineError, describing: bool) -> EngineError {
     }
 }
 
-/// Makes `input`, the `index`-th of its segment, readable by its name.
+/// Fails with [`EngineError::Cancelled`] when `cancel` is set (MG-REQ-0708.1).
+pub(crate) fn unless_cancelled(cancel: &CancelToken) -> Result<(), EngineError> {
+    if cancel.is_cancelled() {
+        return Err(EngineError::Cancelled);
+    }
+    Ok(())
+}
+
+/// Makes `input`, the `index`-th of its segment, readable by its name, checking `cancel`
+/// before each batch it appends.
 fn open_input(
     session: &mut dyn DatabaseConnection,
     files: &dyn FileSystem,
-    index: usize,
-    input: &Table,
+    (index, input): (usize, &Table),
+    cancel: &CancelToken,
 ) -> Result<(), EngineError> {
     match input.boundary.transport {
         Transport::SharedMemory => {
@@ -212,6 +228,7 @@ fn open_input(
             let reader = open_arrow(files, path)?;
             create_table(session, &input.name, &input.name, &input.schema)?;
             for batch in reader {
+                unless_cancelled(cancel)?;
                 let batch = batch.map_err(|error| boundary(path, &error))?;
                 let batch = conform(&input.name, &batch, &input.schema, Zones::Keep)?;
                 session.append_arrow(&input.name, &batch)?;

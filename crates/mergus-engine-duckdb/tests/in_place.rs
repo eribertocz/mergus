@@ -9,7 +9,7 @@ use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use arrow::ipc::reader::FileReader;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, PortError, Random};
+use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, PortError, Random};
 
 /// A new, empty directory under the target directory of the tests.
 #[cfg(test)]
@@ -109,13 +109,13 @@ fn mg_req_0517_source_read_in_place_as_its_raw_name() {
     ];
     let sql = "SELECT id FROM raw.erp__sales UNION ALL SELECT id FROM raw.seed__codes ORDER BY id";
     let segment = segment(&dir, sql, files, in_place);
-    run_segment(&database, &RealFileSystem, &segment).unwrap();
+    run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap();
     assert_eq!(ids(&dir.join("ids.arrow")), [1, 2, 2, 3]);
 
     // The sources are attached read-only: the session cannot write to them.
     let write = "INSERT INTO erp.sales VALUES (9) RETURNING id";
     let segment = self::segment(&dir, write, vec![("erp".to_owned(), erp)], Vec::new());
-    assert!(run_segment(&database, &RealFileSystem, &segment).is_err());
+    assert!(run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).is_err());
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn a_source_that_cannot_be_attached_is_named_with_the_kind_only() {
         vec![("erp".to_owned(), missing)],
         Vec::new(),
     );
-    let error = run_segment(&database, &RealFileSystem, &segment).unwrap_err();
+    let error = run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap_err();
     let EngineError::Port(PortError::Failed(message)) = &error else {
         panic!("{error:?}");
     };
@@ -149,7 +149,7 @@ fn a_catalog_that_cannot_be_attached_is_named_without_its_connection() {
         metadata: "postgres:host=nowhere.invalid password=hunter2".to_owned(),
         data_path: dir.join("data").display().to_string(),
     }];
-    let error = run_segment(&database, &RealFileSystem, &segment).unwrap_err();
+    let error = run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap_err();
     let message = error.to_string();
     assert!(
         message.starts_with("catalog `raw` cannot be attached read-only: "),

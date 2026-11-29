@@ -10,6 +10,10 @@
 //! `pl.scan_ipc(<file>)`, collects the result once and returns it (MG-REQ-0617.3). The child
 //! imports the model file by its path and adds nothing to its module, so a step stays a
 //! plain function a Python test can call (MG-REQ-0619.1).
+//!
+//! Both take the run's cancel token: once it is set, a running child is killed, no other
+//! starts, the step's directory is deleted and the step fails with
+//! [`PolarsError::Cancelled`], which has no code (MG-REQ-0708.1).
 
 #![forbid(unsafe_code)]
 

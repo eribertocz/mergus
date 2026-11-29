@@ -71,6 +71,10 @@ pub enum PolarsError {
         /// What went wrong.
         reason: String,
     },
+    /// The run's cancel token was set: the step's child was killed, or never started, and
+    /// the step's directory was deleted (MG-REQ-0708). The run ends with exit code 7.
+    #[error("the step was cancelled")]
+    Cancelled,
     /// The interpreter or the file system failed.
     #[error(transparent)]
     Port(#[from] PortError),
@@ -98,8 +102,8 @@ pub enum StepFailure {
 impl PolarsError {
     /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a port failure,
     /// which the caller reports with the code of its port error, for a child that stopped
-    /// without a report, for a name the plan never gives, and for a file the run itself wrote
-    /// or read.
+    /// without a report, for a name the plan never gives, for a file the run itself wrote or
+    /// read, and for a cancellation, which is not a failure.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
@@ -109,6 +113,7 @@ impl PolarsError {
             Self::Child { .. }
             | Self::InvalidName { .. }
             | Self::Boundary { .. }
+            | Self::Cancelled
             | Self::Port(_) => None,
         }
     }

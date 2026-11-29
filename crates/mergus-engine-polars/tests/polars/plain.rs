@@ -2,6 +2,7 @@
 //! with a LazyFrame built by hand, and gets what Mergus gets on the same data.
 
 use mergus_engine_polars::{Frame, execute_step};
+use mergus_ports::CancelToken;
 use mergus_ports::real::RealFileSystem;
 
 use super::{batch, column, floats, python, read_ipc, run_script, scratch, step, write};
@@ -61,6 +62,7 @@ fn mg_req_0619_step_callable_in_pytest() {
         &step(&root, "sales", "in_usd"),
         &inputs,
         &work,
+        &CancelToken::new(),
     )
     .unwrap();
     assert_eq!(*output.schema, *by_hand[0].schema());

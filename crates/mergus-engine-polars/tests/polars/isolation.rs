@@ -4,12 +4,12 @@
 
 use std::path::Path;
 
-use mergus_engine_polars::{Parameter, plan_step, step_dir};
+use mergus_engine_polars::{Parameter, step_dir};
 use mergus_ports::real::{RealEnvironment, RealFileSystem};
 use mergus_ports::{Environment, FileSystem};
 use mergus_sim::SimEnvironment;
 
-use super::{floats, python_with, read, scratch, step, write};
+use super::{floats, plan_step, python_with, read, scratch, step, write};
 
 const MODEL: &str = r#"import json, os, sys
 

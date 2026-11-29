@@ -133,7 +133,7 @@ impl ModelWork for SqlWork<'_> {
                 },
             },
         };
-        run_segment(self.database, self.files, &segment)
+        run_segment(self.database, self.files, &segment, context.cancel)
             .map_err(|error| failure(self.code(&error), self.redact(error.to_string())))
     }
 }

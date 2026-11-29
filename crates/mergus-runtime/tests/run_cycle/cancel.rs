@@ -1,0 +1,93 @@
+//! MG-REQ-0708: Ctrl-C while an engine runs. The token reaches the Polars child, which the
+//! port kills, and the run ends cancelled with exit code 7, its work zone cleaned.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use mergus_ports::{CancelToken, PortError, Python, PythonRun, PythonTree};
+use mergus_runtime::{
+    CANCELLED_EXIT_CODE, CANDIDATES, Executed, PolarsInput, PolarsSource, PolarsStep, PolarsWork,
+    Run,
+};
+
+use crate::fixture::{
+    COUNT, Log, at, cleared, database, end, fingerprint, models, orders, plan, read, root, tree,
+};
+
+/// An interpreter whose child runs until Ctrl-C, then is killed, as the real port does.
+#[cfg(test)]
+struct CtrlC;
+
+#[cfg(test)]
+impl Python for CtrlC {
+    fn parse(&self, _: &str) -> Result<PythonTree, PortError> {
+        Err(PortError::Failed("not parsed here".to_owned()))
+    }
+
+    fn run_cancellable(
+        &self,
+        _: &str,
+        _: &[String],
+        _: &Path,
+        cancel: &CancelToken,
+    ) -> Result<PythonRun, PortError> {
+        cancel.cancel();
+        Ok(PythonRun::Cancelled)
+    }
+}
+
+#[test]
+fn mg_req_0708_cancel_kills_polars_child_and_exits_7() {
+    let files = orders(COUNT);
+    let database = database();
+    let project = read(&files);
+    let cancel = CancelToken::new();
+    let run = Run::begin(&files, root(), "run1", cancel.clone()).unwrap();
+    let planned = plan(&project, run.available(), 1);
+    let log = Log::default();
+    let mut work = models(&files, &database, &project, &log, None);
+    // `orders_big` is a Polars step whose child is running when Ctrl-C arrives.
+    let polars = PolarsWork {
+        python: &CtrlC,
+        files: &files,
+        model: "orders_big".to_owned(),
+        module: PathBuf::from("/p/models/orders_big.py"),
+        lib: PathBuf::from("/p/lib"),
+        steps: vec![PolarsStep {
+            name: "big".to_owned(),
+            inputs: vec![PolarsInput {
+                parameter: "orders".to_owned(),
+                source: PolarsSource::Model("stg_orders".to_owned()),
+            }],
+        }],
+        schemas: BTreeMap::new(),
+    };
+    work.models
+        .insert("orders_big".to_owned(), Box::new(polars));
+    let executed = run
+        .execute(&run.adopt(&planned).unwrap(), &cleared(), &mut work)
+        .unwrap();
+    assert!(cancel.is_cancelled());
+    assert_eq!(executed, Executed::Cancelled);
+    assert_eq!(executed.exit_code(), CANCELLED_EXIT_CODE);
+    assert_eq!(CANCELLED_EXIT_CODE, 7);
+    // `orders_count` never started.
+    assert_eq!(log.events(), ["start stg_orders", "end stg_orders"]);
+    let scratch = run.scratch().to_path_buf();
+    end(run);
+    assert!(
+        !tree(&files, &scratch)
+            .iter()
+            .any(|path| path.contains("polars"))
+    );
+    assert!(tree(&files, &at(".mergus/work/runs")).is_empty());
+    let stg = format!("{CANDIDATES}/{}", fingerprint(&planned, "stg_orders"));
+    assert_eq!(
+        tree(&files, &at(CANDIDATES)),
+        [
+            stg.clone(),
+            format!("{stg}/complete.json"),
+            format!("{stg}/result.arrow")
+        ]
+    );
+}
