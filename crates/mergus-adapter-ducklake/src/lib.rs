@@ -12,5 +12,5 @@ mod error;
 mod snapshots;
 mod sql;
 
-pub use adapter::DuckLakeAdapter;
+pub use adapter::{DuckLakeAdapter, latest_snapshot};
 pub use error::DuckLakeError;

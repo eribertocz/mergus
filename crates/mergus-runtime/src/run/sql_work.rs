@@ -2,7 +2,7 @@
 
 use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{Boundary, Segment, Table, Transport, run_segment};
-use mergus_ports::{Database, FileSystem, SqlValue};
+use mergus_ports::{Database, DuckLakeCatalog, FileSystem, SqlValue};
 
 use super::{ModelWork, StepContext, StepFailure};
 
@@ -16,6 +16,36 @@ pub struct SqlInput {
     /// Where its rows are; `None` for an input that is a step of the plan, whose result
     /// file stage 5 gives as shared memory.
     pub boundary: Option<Boundary>,
+}
+
+/// A DuckLake catalog the SQL of a [`SqlWork`] reads directly, with the name its errors
+/// give it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SqlCatalog {
+    /// The catalog: raw's, from [`crate::raw_catalog`].
+    pub catalog: DuckLakeCatalog,
+    /// The name errors give it: its file, or the reference of its secret, never the
+    /// secret's value ([`crate::Catalog::name`]).
+    pub name: String,
+}
+
+impl SqlCatalog {
+    /// `message` with the catalog's metadata, which holds the resolved connection of a
+    /// PostgreSQL catalog, replaced by its name (MG-REQ-0515.2).
+    #[must_use]
+    pub fn redact(&self, message: &str) -> String {
+        let metadata = self.catalog.metadata.as_str();
+        let connection = ["postgres:", "sqlite:"]
+            .into_iter()
+            .find_map(|prefix| metadata.strip_prefix(prefix))
+            .unwrap_or(metadata);
+        [metadata, connection]
+            .into_iter()
+            .filter(|secret| !secret.is_empty())
+            .fold(message.to_owned(), |message, secret| {
+                message.replace(secret, &self.name)
+            })
+    }
 }
 
 /// A model of one DuckDB segment: its SQL, bound parameters, macros, inputs and declared
@@ -33,6 +63,10 @@ pub struct SqlWork<'a> {
     pub macros: Vec<String>,
     /// Its inputs.
     pub inputs: Vec<SqlInput>,
+    /// The DuckLake catalogs its SQL reads directly: raw's when it reads `raw.<table>`.
+    /// Each is attached encrypted and read-only, at the run's
+    /// [`StepContext::raw_snapshot`].
+    pub catalogs: Vec<SqlCatalog>,
     /// Its declared output columns and their types.
     pub output: SchemaRef,
 }
@@ -68,6 +102,12 @@ impl ModelWork for SqlWork<'_> {
             sql: self.sql.clone(),
             params: self.params.clone(),
             macros: self.macros.clone(),
+            catalogs: self
+                .catalogs
+                .iter()
+                .map(|raw| raw.catalog.clone())
+                .collect(),
+            snapshot: context.raw_snapshot,
             inputs,
             output: Table {
                 name: context.model.to_owned(),
@@ -79,6 +119,16 @@ impl ModelWork for SqlWork<'_> {
             },
         };
         run_segment(self.database, self.files, &segment)
-            .map_err(|error| failure(error.code(), error.to_string()))
+            .map_err(|error| failure(error.code(), self.redact(error.to_string())))
+    }
+}
+
+impl SqlWork<'_> {
+    /// `message` with the resolved connection of each of its catalogs replaced by the
+    /// catalog's name (MG-REQ-0515.2).
+    fn redact(&self, message: String) -> String {
+        self.catalogs
+            .iter()
+            .fold(message, |message, raw| raw.redact(&message))
     }
 }
