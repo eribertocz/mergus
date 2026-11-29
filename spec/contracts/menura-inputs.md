@@ -136,10 +136,16 @@ it returns zero rows. Returned rows are stored for diagnosis up to a configurabl
 
 1. MG-REQ-0234.1: each parameter of a check is bound by `position`: a `value` unchanged, and a
    `time_zone` slot to `UTC` (Menura CHK-7.3), as for summaries (MG-REQ-0237.2).
+2. MG-REQ-0234.2: until the ops zone exists (phase 0.7), Mergus keeps no returned row and
+   reports no row value, because rows can hold `pii` values and the log API carries metadata
+   only (MG-REQ-1103). It reports the number of rows a check returns as `failing_rows` of that
+   check's `quality_result` event. From phase 0.7, the returned rows are stored like the
+   failing-row sample of MG-REQ-0815, in the ops zone, with the same limit, its default and
+   pseudonymized `pii` columns.
 
 - Kind: behavior
 - Verify: test `mg_req_0234_integrity_check_passes_on_zero_rows`
-- Decision: 0058
+- Decision: 0058, 0059
 
 ### MG-REQ-0235 · A check that cannot run is omitted, not failed
 
