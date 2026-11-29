@@ -14,6 +14,10 @@
 | `SimProcess` | Programs answer with outputs set by the test; `runs` returns every command run |
 | `SimEnvironment` | Arguments, current directory, variables, a configuration and a cache directory set by the test |
 | `SimDatabase`, `DatabaseFaults` | Results and extension versions recorded with the real `Database`, replayed batch by batch by `query_arrow_each`; the statements run, appended batches and attached catalogs, encrypted or not; catalogs recorded unencrypted; errors |
+| `SimDuckLake`, `DuckLakeFaults` | A `SimDatabase` whose DuckLake attaches fail, and whose statements fail once a catalog is attached |
+| `SimCrash`, `CrashingObjectStore`, `CrashingFileSystem` | A crash at a chosen step: each call of a wrapped port is one step; the crash step and every later call fail |
+| `SimScheduler`, `Turn` | Concurrent actors, such as writers and readers, interleaved in a seeded order that keeps each actor's own order |
+| `SimTriggers` | Triggers at instants of a `SimClock`; those due at the same instant fire together, in a seeded order |
 | `SimPython` | Python trees recorded with the real `Python` port, by source text, read with `PythonTree::from_json` |
 | `SimKeychain` | Keychain entries in memory, by service and account, set by the test |
 | `Scenario` | What a caller simulates: how a seed draws steps, the world, one step |
