@@ -12,6 +12,7 @@ mod fixture;
 #[path = "../raw/memory.rs"]
 mod memory;
 mod raw_off;
+mod scanned;
 mod seeds;
 mod shared;
 mod world;
@@ -31,7 +32,8 @@ pub const PROJECT: &str = "name = \"sales\"\n\
 [seeds.countries]\n\
 columns = { code = \"VARCHAR\", population = \"BIGINT\" }\n";
 
-const COUNTRIES: &str = "code,population\nPE,34000000\n\"B,O\",12000000\n";
+/// `seeds/countries.csv`, two rows.
+pub const COUNTRIES: &str = "code,population\nPE,34000000\n\"B,O\",12000000\n";
 
 #[test]
 fn mg_req_0704_extraction_runs_before_segments() {
@@ -57,7 +59,7 @@ fn mg_req_0704_extraction_runs_before_segments() {
         extractions: inputs.extractions(),
         raw_snapshot: None,
         models: world.probes(&project, &seen),
-        bytes_scanned: 0,
+        bytes_scanned: None,
     };
     run.execute(&adopted, &world::cleared(), &mut work).unwrap();
     drop(work);

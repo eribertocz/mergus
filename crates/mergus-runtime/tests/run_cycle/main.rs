@@ -11,4 +11,5 @@ mod fixture;
 mod limits;
 mod raw_inputs;
 mod resume;
+mod scanned;
 mod stages;

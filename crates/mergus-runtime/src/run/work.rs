@@ -46,6 +46,11 @@ pub type Extraction<'a> = Box<dyn FnMut(&CancelToken) -> Result<(), StepFailure>
 /// segments attach raw read-only without it.
 pub type RawSnapshot<'a> = Box<dyn FnOnce() -> Result<Option<i64>, StepFailure> + 'a>;
 
+/// Measures the bytes the plan scans at the snapshot of raw the segments read, once the
+/// extractions ran: typically [`crate::measure_raw`] of the raw tables the computed steps
+/// read (MG-REQ-0718.2).
+pub type BytesScanned<'a> = Box<dyn FnOnce(Option<i64>) -> Result<u64, StepFailure> + 'a>;
+
 /// What stage 5 runs, beyond the plan.
 pub struct Work<'a> {
     /// The extractions, run in order before any segment.
@@ -55,7 +60,8 @@ pub struct Work<'a> {
     pub raw_snapshot: Option<RawSnapshot<'a>>,
     /// The work of each model, by name. Every model the plan computes needs one.
     pub models: BTreeMap<String, Box<dyn ModelWork + 'a>>,
-    /// The bytes the plan reads: the sum of the sizes of the DuckLake files it reads,
-    /// checked against `bytes_scanned` before stage 5 starts (MG-REQ-0718.2).
-    pub bytes_scanned: u64,
+    /// Measures the bytes the plan reads, the sum of the sizes of the DuckLake files it
+    /// reads at the snapshot of raw, checked against `bytes_scanned` once, after the
+    /// extractions and before the first segment (MG-REQ-0718.2); `None` reads no file.
+    pub bytes_scanned: Option<BytesScanned<'a>>,
 }

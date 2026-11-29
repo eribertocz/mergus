@@ -54,6 +54,7 @@ mod raw_error;
 mod raw_load;
 mod raw_open;
 mod raw_rows;
+mod raw_scan;
 mod raw_write;
 mod registry;
 mod registry_read;
@@ -76,6 +77,7 @@ pub use raw_load::{Watermarks, load_raw, load_raw_off, load_raw_off_failed};
 pub use raw_open::{
     OPS_ALIAS, RAW_ALIAS, open_ops, open_raw, raw_catalog, raw_snapshot, take_raw_snapshot,
 };
+pub use raw_scan::measure_raw;
 pub use raw_write::{RawLoad, write_raw};
 pub use registry::{
     LOADS, LoadMode, LoadRecord, LoadResult, last_watermark, new_load_id, record_load,
@@ -86,11 +88,12 @@ pub use retention::{
     source_retention,
 };
 pub use run::{
-    Adopted, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed, Extraction,
-    FileErrors, InPlace, InPlaceTable, Limit, LimitStop, Limits, ModelWork, PolarsInput,
-    PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel,
-    ReadPorts, ReadProject, Run, RunError, RunReport, SqlCatalog, SqlInput, SqlWork, StepContext,
-    StepEnd, StepEvents, StepFailure, Work, plan_models, plan_project, read_project, scratch_dir,
+    Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,
+    Extraction, FileErrors, InPlace, InPlaceTable, Limit, LimitStop, Limits, ModelWork,
+    PolarsInput, PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError,
+    ReadModel, ReadPorts, ReadProject, Run, RunError, RunReport, SqlCatalog, SqlInput, SqlWork,
+    StepContext, StepEnd, StepEvents, StepFailure, Work, plan_models, plan_project, read_project,
+    scratch_dir,
 };
 pub use separate::check_storage;
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

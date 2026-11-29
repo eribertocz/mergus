@@ -70,6 +70,14 @@ pub(crate) const SNAPSHOTS: &str = "SELECT snapshot_id, epoch_us(snapshot_time) 
 pub(crate) const EXPIRE: &str = "CALL ducklake_expire_snapshots(?, versions => [?])";
 /// Deletes the files of expired snapshots of a catalog.
 pub(crate) const CLEANUP: &str = "CALL ducklake_cleanup_old_files(?, cleanup_all => true)";
+/// Whether the catalog bound first holds a table named as bound second.
+pub(crate) const TABLE_EXISTS: &str =
+    "SELECT count(*) AS found FROM ducklake_table_info(?) WHERE table_name = ?";
+/// The bytes of the data files and delete files of the table bound second, of the catalog
+/// bound first, at the snapshot bound third.
+pub(crate) const FILE_BYTES: &str = "SELECT CAST(coalesce(sum(data_file_size_bytes), 0) \
+                                     + coalesce(sum(delete_file_size_bytes), 0) AS BIGINT) AS bytes \
+                                     FROM ducklake_list_files(?, ?, snapshot_version => ?)";
 pub(crate) const BEGIN: &str = "BEGIN TRANSACTION";
 pub(crate) const COMMIT: &str = "COMMIT";
 pub(crate) const ROLLBACK: &str = "ROLLBACK";

@@ -4,13 +4,17 @@
 //! DuckLake catalog, reached only through the `Database` port of `mergus-ports`
 //! (MG-REQ-0194). Written rows stay outside the catalog until `commit` (MG-REQ-0286), and
 //! `expire` never deletes a live snapshot or one inside the rollback window (MG-REQ-0288).
+//! Its `FileSizes`, and [`file_bytes`] on a connection, read the size of a table's files at
+//! a snapshot from the catalog's metadata, for the run limit on bytes scanned (MG-REQ-0718.2).
 
 #![forbid(unsafe_code)]
 
 mod adapter;
 mod error;
+mod files;
 mod snapshots;
 mod sql;
 
 pub use adapter::{DuckLakeAdapter, latest_snapshot};
 pub use error::DuckLakeError;
+pub use files::file_bytes;

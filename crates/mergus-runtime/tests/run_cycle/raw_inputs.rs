@@ -47,7 +47,16 @@ fn mg_req_0704_sql_segment_reads_raw_read_only() {
         }
         Err(error) => panic!("{error}"),
     }
-    let files = project(&[
+    let files = raw_project();
+    run_reads_raw(&files, &database, &storage);
+    segment_cannot_write_raw(&files, &database, &storage);
+}
+
+/// The project: the model `named_orders` reads the source table `app.orders` and the seed
+/// `countries` from raw.
+#[cfg(test)]
+pub(crate) fn raw_project() -> SimFileSystem {
+    project(&[
         (
             "project.toml",
             "name = \"sales\"\n\n[seeds.countries]\n\
@@ -60,9 +69,7 @@ fn mg_req_0704_sql_segment_reads_raw_read_only() {
              [tables.orders]\nkey = \"id\"\n",
         ),
         ("models/named_orders.sql", NAMED),
-    ]);
-    run_reads_raw(&files, &database, &storage);
-    segment_cannot_write_raw(&files, &database, &storage);
+    ])
 }
 
 /// The run extracts the orders and the seed into raw, takes its snapshot, then commits one
@@ -150,7 +157,7 @@ fn segment_cannot_write_raw(files: &SimFileSystem, database: &RealDatabase, stor
 
 /// The work of the run: the model `named_orders`, which reads raw directly, with `macros`.
 #[cfg(test)]
-fn named_work<'a>(
+pub(crate) fn named_work<'a>(
     files: &'a SimFileSystem,
     database: &'a RealDatabase,
     storage: &ZoneStorage,
@@ -178,13 +185,13 @@ fn named_work<'a>(
         extractions: Vec::new(),
         raw_snapshot: None,
         models,
-        bytes_scanned: 0,
+        bytes_scanned: None,
     }
 }
 
 /// The raw catalog of `storage`, as a segment reads it.
 #[cfg(test)]
-fn sql_catalog(storage: &ZoneStorage) -> SqlCatalog {
+pub(crate) fn sql_catalog(storage: &ZoneStorage) -> SqlCatalog {
     SqlCatalog {
         catalog: raw_catalog(storage, root(), None).unwrap(),
         name: storage.catalog.name().to_owned(),
@@ -209,14 +216,14 @@ fn named_rows(files: &SimFileSystem, path: &Path) -> Vec<(i64, String)> {
 
 /// The latest snapshot of raw.
 #[cfg(test)]
-fn latest(database: &RealDatabase, storage: &ZoneStorage) -> Option<i64> {
+pub(crate) fn latest(database: &RealDatabase, storage: &ZoneStorage) -> Option<i64> {
     let raw = open_raw(database, storage, root(), None, clock()).unwrap();
     raw_snapshot(&raw).unwrap()
 }
 
 /// The load of `app.orders` holding `rows`, each `(id, country)`.
 #[cfg(test)]
-fn orders(rows: &[(i64, &str)]) -> RawLoad {
+pub(crate) fn orders(rows: &[(i64, &str)]) -> RawLoad {
     let schema = Arc::new(Schema::new(vec![
         Field::new("id", DataType::Int64, false),
         Field::new("country", DataType::Utf8, false),
@@ -240,7 +247,7 @@ fn orders(rows: &[(i64, &str)]) -> RawLoad {
 
 /// Writes the seed `countries` to `raw.seed__countries`, as a seed load would.
 #[cfg(test)]
-fn write_seed(raw: &mut DuckLakeAdapter) {
+pub(crate) fn write_seed(raw: &mut DuckLakeAdapter) {
     let schema = Arc::new(Schema::new(vec![
         Field::new("code", DataType::Utf8, true),
         Field::new("name", DataType::Utf8, true),
@@ -256,7 +263,7 @@ fn write_seed(raw: &mut DuckLakeAdapter) {
 
 /// The local raw zone with its catalog and data under `dir`, outside the project.
 #[cfg(test)]
-fn raw_storage(dir: &Path) -> ZoneStorage {
+pub(crate) fn raw_storage(dir: &Path) -> ZoneStorage {
     let data = dir.join("data").display().to_string();
     ZoneStorage {
         zone: Zone::Raw,
@@ -272,7 +279,7 @@ fn raw_storage(dir: &Path) -> ZoneStorage {
 
 /// A new, empty directory under the target directory of the tests.
 #[cfg(test)]
-fn scratch() -> PathBuf {
+pub(crate) fn scratch() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "mergus-raw-inputs-{:016x}",
         RealRandom::new().next_u64()
@@ -282,7 +289,7 @@ fn scratch() -> PathBuf {
 }
 
 #[cfg(test)]
-fn clock() -> Arc<dyn mergus_ports::Clock> {
+pub(crate) fn clock() -> Arc<dyn mergus_ports::Clock> {
     Arc::new(RealClock::new())
 }
 
@@ -298,7 +305,7 @@ fn failure(error: RawError) -> StepFailure {
 
 /// Whether `error` says an extension is not cached and cannot be downloaded.
 #[cfg(test)]
-fn extension_unavailable(error: &RawError) -> bool {
+pub(crate) fn extension_unavailable(error: &RawError) -> bool {
     let RawError::Storage(AdapterError::Storage(inner)) = error else {
         return false;
     };
