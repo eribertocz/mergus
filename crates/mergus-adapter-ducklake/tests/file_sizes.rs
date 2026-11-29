@@ -11,8 +11,13 @@ use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 
 const SNAPSHOT_EXISTS: &str =
     "SELECT count(*) AS found FROM ducklake_snapshots(?) WHERE snapshot_id = ?";
-const TABLE_EXISTS: &str =
-    "SELECT count(*) AS found FROM ducklake_table_info(?) WHERE table_name = ?";
+const TABLE_EXISTS: &str = "SELECT count(*) AS found \
+                            FROM \"__ducklake_metadata_lake\".ducklake_table AS t \
+                            JOIN \"__ducklake_metadata_lake\".ducklake_schema AS s \
+                            ON s.schema_id = t.schema_id \
+                            WHERE s.schema_name = 'main' AND t.table_name = ? \
+                            AND t.begin_snapshot <= ? \
+                            AND (t.end_snapshot IS NULL OR t.end_snapshot > ?)";
 const FILE_BYTES: &str = "SELECT CAST(coalesce(sum(data_file_size_bytes), 0) \
                           + coalesce(sum(delete_file_size_bytes), 0) AS BIGINT) AS bytes \
                           FROM ducklake_list_files(?, ?, snapshot_version => ?)";
@@ -49,7 +54,7 @@ fn record_snapshot(database: &SimDatabase, id: i64, found: i64) {
 fn mg_req_0718_file_bytes_sums_the_files_of_the_table_at_the_version() {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     record_snapshot(&database, 3, 1);
-    let table = vec![text("lake"), text("orders")];
+    let table = vec![text("orders"), SqlValue::Integer(3), SqlValue::Integer(3)];
     database.record_query(TABLE_EXISTS, table, one("found", 1));
     let files = vec![text("lake"), text("orders"), SqlValue::Integer(3)];
     database.record_query(FILE_BYTES, files, one("bytes", 4096));
@@ -71,7 +76,7 @@ fn mg_req_0718_file_bytes_sums_the_files_of_the_table_at_the_version() {
 fn mg_req_0718_file_bytes_of_a_table_not_in_the_catalog_is_zero() {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     record_snapshot(&database, 3, 1);
-    let table = vec![text("lake"), text("orders")];
+    let table = vec![text("orders"), SqlValue::Integer(3), SqlValue::Integer(3)];
     database.record_query(TABLE_EXISTS, table, one("found", 0));
     let adapter = open(&database);
     let bytes = adapter.file_bytes("orders", &VersionRef::new("3")).unwrap();

@@ -70,9 +70,23 @@ pub(crate) const SNAPSHOTS: &str = "SELECT snapshot_id, epoch_us(snapshot_time) 
 pub(crate) const EXPIRE: &str = "CALL ducklake_expire_snapshots(?, versions => [?])";
 /// Deletes the files of expired snapshots of a catalog.
 pub(crate) const CLEANUP: &str = "CALL ducklake_cleanup_old_files(?, cleanup_all => true)";
-/// Whether the catalog bound first holds a table named as bound second.
-pub(crate) const TABLE_EXISTS: &str =
-    "SELECT count(*) AS found FROM ducklake_table_info(?) WHERE table_name = ?";
+/// The prefix DuckLake gives the alias of the metadata catalog of the catalog it attaches.
+const METADATA_PREFIX: &str = "__ducklake_metadata_";
+
+/// The query whether the catalog attached as `alias` holds, in its schema `main`, a table
+/// named as bound first at the snapshot bound second and third: read from its metadata,
+/// since `ducklake_table_info` lists the tables of the current snapshot only.
+pub(crate) fn table_exists(alias: &str) -> String {
+    let metadata = quote(&format!("{METADATA_PREFIX}{alias}"));
+    format!(
+        // sql: identifiers quoted by quote
+        "SELECT count(*) AS found FROM {metadata}.ducklake_table AS t \
+         JOIN {metadata}.ducklake_schema AS s \
+         ON s.schema_id = t.schema_id \
+         WHERE s.schema_name = 'main' AND t.table_name = ? \
+         AND t.begin_snapshot <= ? AND (t.end_snapshot IS NULL OR t.end_snapshot > ?)"
+    )
+}
 /// The bytes of the data files and delete files of the table bound second, of the catalog
 /// bound first, at the snapshot bound third.
 pub(crate) const FILE_BYTES: &str = "SELECT CAST(coalesce(sum(data_file_size_bytes), 0) \
