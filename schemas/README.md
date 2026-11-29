@@ -26,6 +26,14 @@ schemas/
   `$ref` (to `#/$defs/<name>` only), `type` (one type), `const`, `enum` (of strings),
   `properties`, `required`, `additionalProperties` and `items`. The generator and the
   validator of `mergus-contracts` refuse any other keyword, so none is silently ignored.
+- A value of `enum` becomes a Rust variant: a snake_case value its PascalCase name
+  (`run_started` is `RunStarted`); any other value its words of ASCII letters and digits,
+  each starting in upper case, with `+` read as the word `plus` (`A-ext` is `AExt`, `C+` is
+  `CPlus`). The generator refuses a value whose name does not start with a letter, and two
+  values of one `enum` with the same name.
+- The subset has no `null` type and no union: a member that may be missing is an optional
+  property, absent from the document, never `null`. Formats are plain strings, described in
+  `description` and checked in code, such as `validate_manifest` for `mergus_manifest`.
 
 ## Versions
 

@@ -152,6 +152,22 @@ fn mg_req_0202_pascal_case_names() {
 }
 
 #[test]
+fn mg_req_0202_enum_variant_names() {
+    assert_eq!(model::variant("run_started").as_deref(), Some("RunStarted"));
+    assert_eq!(model::variant("A").as_deref(), Some("A"));
+    assert_eq!(model::variant("A-ext").as_deref(), Some("AExt"));
+    assert_eq!(model::variant("C+").as_deref(), Some("CPlus"));
+    assert_eq!(model::variant("+"), Some("Plus".to_owned()));
+    assert_eq!(model::variant("2x"), None);
+    let clash = r#"{"description": "d", "type": "object", "additionalProperties": false,
+        "properties": {"a": {"description": "d", "enum": ["C+", "c_plus"]}}}"#;
+    assert_eq!(
+        model_error(clash),
+        "/properties/a: two values of `enum` have the same variant name"
+    );
+}
+
+#[test]
 fn mg_req_0189_include_paths_are_relative_with_slashes() {
     let root = Path::new("w");
     let out = root.join("crates").join("c").join("src").join("generated");
