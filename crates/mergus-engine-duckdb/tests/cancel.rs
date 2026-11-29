@@ -11,8 +11,8 @@ use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
 use mergus_ports::{CancelToken, FileSystem, PortError, Random, SeekRead};
 
-/// The rows of the output: many DuckDB batches of 2048 rows.
-const ROWS: u64 = 200_000;
+/// The step's SQL: 200,000 rows, many DuckDB batches of 2048 rows.
+const SQL: &str = "SELECT range AS id FROM range(200000)";
 
 /// The bytes after which Ctrl-C arrives: a few batches into the output.
 const CTRL_C_AFTER: u64 = 64 * 1024;
@@ -104,12 +104,12 @@ fn scratch() -> PathBuf {
     dir
 }
 
-/// A segment of `ROWS` rows whose output goes to `path` with `transport`.
+/// A segment of the rows of `SQL` whose output goes to `path` with `transport`.
 #[cfg(test)]
 fn segment(transport: Transport, path: &Path) -> Segment {
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
     Segment {
-        sql: format!("SELECT range AS id FROM range({ROWS})"),
+        sql: SQL.to_owned(),
         params: vec![],
         macros: vec![],
         catalogs: Vec::new(),

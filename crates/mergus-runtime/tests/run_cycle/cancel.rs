@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{CancelToken, PortError, Python, PythonRun, PythonTree};
+use mergus_ports::{CancelToken, FileSystem, PortError, Python, PythonRun, PythonTree};
 use mergus_runtime::{
     CANCELLED_EXIT_CODE, CANDIDATES, Executed, PolarsInput, PolarsSource, PolarsStep, PolarsWork,
     Run,
@@ -36,20 +36,13 @@ impl Python for CtrlC {
     }
 }
 
-#[test]
-fn mg_req_0708_cancel_kills_polars_child_and_exits_7() {
-    let files = orders(COUNT);
-    let database = database();
-    let project = read(&files);
-    let cancel = CancelToken::new();
-    let run = Run::begin(&files, root(), "run1", cancel.clone()).unwrap();
-    let planned = plan(&project, run.available(), 1);
-    let log = Log::default();
-    let mut work = models(&files, &database, &project, &log, None);
-    // `orders_big` is a Polars step whose child is running when Ctrl-C arrives.
-    let polars = PolarsWork {
+/// `orders_big` as a Polars step of one function, `big`, which reads `stg_orders`, run by
+/// [`CtrlC`].
+#[cfg(test)]
+fn polars_big(files: &dyn FileSystem) -> PolarsWork<'_> {
+    PolarsWork {
         python: &CtrlC,
-        files: &files,
+        files,
         model: "orders_big".to_owned(),
         module: PathBuf::from("/p/models/orders_big.py"),
         lib: PathBuf::from("/p/lib"),
@@ -61,9 +54,22 @@ fn mg_req_0708_cancel_kills_polars_child_and_exits_7() {
             }],
         }],
         schemas: BTreeMap::new(),
-    };
+    }
+}
+
+#[test]
+fn mg_req_0708_cancel_kills_polars_child_and_exits_7() {
+    let files = orders(COUNT);
+    let database = database();
+    let project = read(&files);
+    let cancel = CancelToken::new();
+    let run = Run::begin(&files, root(), "run1", cancel.clone()).unwrap();
+    let planned = plan(&project, run.available(), 1);
+    let log = Log::default();
+    let mut work = models(&files, &database, &project, &log, None);
+    // `orders_big` is a Polars step whose child is running when Ctrl-C arrives.
     work.models
-        .insert("orders_big".to_owned(), Box::new(polars));
+        .insert("orders_big".to_owned(), Box::new(polars_big(&files)));
     let executed = run
         .execute(&run.adopt(&planned).unwrap(), &cleared(), &mut work)
         .unwrap();
