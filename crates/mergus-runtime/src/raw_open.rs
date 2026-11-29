@@ -148,12 +148,20 @@ pub fn take_raw_snapshot<'a>(database: &'a dyn Database, raw: SqlCatalog) -> Raw
             code: error.code(),
             message: raw.redact(&error.to_string()),
         };
+        // DuckDB's text can hold the catalog's connection: only its kind is kept.
         let port = |error: PortError| match error {
             PortError::UnencryptedCatalog { .. } => RawError::UnencryptedCatalog {
                 zone: Zone::Raw,
                 catalog: raw.name.clone(),
             },
-            other => RawError::Storage(DuckLakeError::Port(other).into()),
+            other => {
+                let message = format!(
+                    "the raw catalog `{}` cannot be attached read-only: {}",
+                    raw.name,
+                    attach_kind(&other)
+                );
+                RawError::Storage(DuckLakeError::Port(PortError::Failed(message)).into())
+            }
         };
         let access = DuckLakeAccess {
             read_only: true,
@@ -168,6 +176,16 @@ pub fn take_raw_snapshot<'a>(database: &'a dyn Database, raw: SqlCatalog) -> Raw
         latest_snapshot(session.as_mut(), &raw.catalog.alias)
             .map_err(|error| failure(RawError::Storage(error)))
     })
+}
+
+/// The kind of the failure `error` of an attach, without its text.
+fn attach_kind(error: &PortError) -> &'static str {
+    match error {
+        PortError::NotFound(_) => "it was not found",
+        PortError::ExtensionUnavailable { .. } => "its DuckDB extension is unavailable",
+        PortError::UnencryptedCatalog { .. } => "it is not encrypted",
+        _ => "the connection failed",
+    }
 }
 
 /// Fails when the catalog file `file` of `zone` resolves inside `root` (MG-REQ-0515.2).

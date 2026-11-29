@@ -107,7 +107,9 @@ pub fn run_segment(
         snapshot: segment.snapshot,
     };
     for catalog in &segment.catalogs {
-        session.attach_ducklake_encrypted(catalog, &access)?;
+        session
+            .attach_ducklake_encrypted(catalog, &access)
+            .map_err(|error| not_attached(&format!("catalog `{}`", catalog.alias), &error))?;
     }
     attach_in_place(session.as_mut(), segment)?;
     session.execute(AS_OF, &[])?;
@@ -143,12 +145,12 @@ fn attach_in_place(
     for (alias, path) in &segment.duckdb_files {
         session
             .attach_duckdb_file(path)
-            .map_err(|error| not_attached(&format!("`{alias}`"), &error))?;
+            .map_err(|error| not_attached(&format!("source `{alias}`"), &error))?;
     }
     for (source, name) in &segment.postgres {
         session
             .attach_postgres(source)
-            .map_err(|error| not_attached(name, &error))?;
+            .map_err(|error| not_attached(&format!("source {name}"), &error))?;
     }
     if segment.in_place.is_empty() {
         return Ok(());
@@ -167,17 +169,18 @@ fn attach_in_place(
     Ok(())
 }
 
-/// The failure of the source `name`, which cannot be attached because of `error`: its kind,
-/// never its text.
-fn not_attached(name: &str, error: &PortError) -> EngineError {
+/// The failure of `what`, a source or a catalog, which cannot be attached because of `error`:
+/// its kind, never its text, which can hold a connection.
+fn not_attached(what: &str, error: &PortError) -> EngineError {
     let kind = match error {
         PortError::SessionParameterSet { .. } => return EngineError::Port(error.clone()),
         PortError::NotFound(_) => "it was not found",
         PortError::ExtensionUnavailable { .. } => "its DuckDB extension is unavailable",
+        PortError::UnencryptedCatalog { .. } => "it is not encrypted",
         _ => "the connection failed",
     };
     EngineError::Port(PortError::Failed(format!(
-        "source {name} cannot be attached read-only: {kind}"
+        "{what} cannot be attached read-only: {kind}"
     )))
 }
 

@@ -162,10 +162,13 @@ impl ModelWork for SqlWork<'_> {
 
 impl SqlWork<'_> {
     /// `message` with the resolved connection of each of its catalogs replaced by the
-    /// catalog's name (MG-REQ-0515.2).
+    /// catalog's name (MG-REQ-0515.2), and each catalog the segment could not attach named
+    /// by that name rather than its alias.
     fn redact(&self, message: String) -> String {
-        self.catalogs
-            .iter()
-            .fold(message, |message, raw| raw.redact(&message))
+        self.catalogs.iter().fold(message, |message, raw| {
+            let alias = format!("catalog `{}`", raw.catalog.alias);
+            raw.redact(&message)
+                .replace(&alias, &format!("catalog `{}`", raw.name))
+        })
     }
 }

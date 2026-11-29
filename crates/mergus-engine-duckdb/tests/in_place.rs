@@ -138,3 +138,22 @@ fn a_source_that_cannot_be_attached_is_named_with_the_kind_only() {
         "source `erp` cannot be attached read-only: the connection failed"
     );
 }
+
+#[test]
+fn a_catalog_that_cannot_be_attached_is_named_without_its_connection() {
+    let dir = scratch();
+    let database = RealDatabase::new(&dir.join("cache"));
+    let mut segment = segment(&dir, "SELECT 1::BIGINT AS id", Vec::new(), Vec::new());
+    segment.catalogs = vec![mergus_ports::DuckLakeCatalog {
+        alias: "raw".to_owned(),
+        metadata: "postgres:host=nowhere.invalid password=hunter2".to_owned(),
+        data_path: dir.join("data").display().to_string(),
+    }];
+    let error = run_segment(&database, &RealFileSystem, &segment).unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.starts_with("catalog `raw` cannot be attached read-only: "),
+        "{message}"
+    );
+    assert!(!message.contains("hunter2"), "{message}");
+}
