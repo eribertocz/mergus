@@ -20,10 +20,31 @@ is never visible.
 ### MG-REQ-0812 · One pass per table
 
 All tests of a table MUST be compiled into one query that reads the data once and counts the
-violations of each test.
+violations of each test:
+
+1. MG-REQ-0812.1: the result has one row. For the `n`-th test of the model's effective
+   `checks` (MG-REQ-0333), counted from 1 whatever its prefix, it has a `BIGINT` column
+   `check_<n>` holding the test's violations, and it has a `BIGINT` column `checked_rows`,
+   the number of rows the row-level tests read (MG-REQ-0814).
+2. MG-REQ-0812.2: violations are counted as:
+   - `not_null`: rows with a null in any column its patterns name;
+   - `unique`: rows with no null in the columns whose values appear in more than one row;
+   - `accepted_values`: rows whose value is not null and not in the list;
+   - `range`: rows whose value is not null and lower than `min` or greater than `max`;
+   - `relationship`: rows whose value is not null and absent from the other model's column;
+   - `expr`: rows for which the condition is false or null;
+   - `row_count_change`: 1 when `|n - p| * 100 > max * p`, `n` being the new row count and
+     `p` the `row_count` of the table's entry in the manifest that the environment's pointer
+     names (MG-REQ-0253); 0 when there is no such entry or its `row_count` is null;
+   - `freshness`: 1 when the newest non-null value of the column is older than `$run_time`
+     minus the duration, or when the column has no non-null value; otherwise 0. A `DATE`
+     value is read as midnight UTC.
+3. MG-REQ-0812.3: every literal, bound, `p`, `$run_date`, `$run_time` and changed period is a
+   bound parameter (MG-REQ-0007).
 
 - Kind: behavior
 - Verify: test `mg_req_0812_single_pass_per_table`
+- Depends: MG-REQ-0007, MG-REQ-0253, MG-REQ-0333, MG-REQ-0801, MG-REQ-0804
 
 ### MG-REQ-0813 · Metrics even when blocked
 
@@ -37,10 +58,23 @@ Test results and counts MUST be stored in `ops.quality` even when the publicatio
 ### MG-REQ-0814 · Incremental evaluation
 
 For incremental models, row-level tests MUST evaluate only changed periods; `unique` and
-`relationship` MUST compare new rows with existing ones.
+`relationship` MUST compare new rows with existing ones:
+
+1. MG-REQ-0814.1: the row-level tests are `not_null`, `unique`, `accepted_values`, `range`,
+   `relationship` and `expr`. `row_count_change` and `freshness` always read the whole
+   candidate table.
+2. MG-REQ-0814.2: for a model by period, the changed periods are the `step.periods` of the
+   plan (MG-REQ-0652.3), each the half-open range `[start, end)` of the `partition_by` column,
+   bound as parameters. A row-level test counts only the rows inside one of them; with no
+   period it counts none. A model by key (MG-REQ-0653) or not incremental is tested whole.
+3. MG-REQ-0814.3: `unique` counts the rows inside the changed periods whose values appear in
+   more than one row of the whole candidate table.
+4. MG-REQ-0814.4: `relationship` looks a value up in the whole other model: its candidate when
+   the run builds it, otherwise its published version.
 
 - Kind: behavior
 - Verify: test `mg_req_0814_incremental_tests_on_changed_periods`
+- Depends: MG-REQ-0652, MG-REQ-0653, MG-REQ-0812
 
 ### MG-REQ-0815 · Failing rows sample
 

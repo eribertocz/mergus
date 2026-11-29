@@ -30,6 +30,11 @@ Deterministic simulator.
 - Shrinks a failing run to a minimal case that still fails on the same seed (MG-REQ-0162).
 - Advances simulated time without waiting, so hours of schedules and retries run in
   milliseconds (MG-REQ-0163).
+- Checks the differential pairs of MG-REQ-0164 in its tests (`tests/differential/`), on real
+  DuckDB, DuckLake and Polars, with inputs drawn from each seed by `SimRandom`: incremental
+  loads by periods against a full rebuild, a step in DuckDB against the same step in Polars,
+  fused segments with pruned columns against steps run one by one, and a pinned read against
+  a direct read of the snapshot. This is the pull-request sample of four seeds.
 - Never retries a failing run: a failure is reported with its seed and its steps, so it can
   be replayed and quarantined (MG-REQ-0160).
 
