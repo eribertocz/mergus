@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use mergus_adapter::{StorageAdapter, VersionRef};
+use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, FileSystem, Random, ResultColumn};
 use mergus_project::Source;
@@ -165,6 +166,27 @@ impl<'a> RunInputs<'a> {
     #[must_use]
     pub fn raw_off(&self) -> &[RawOffTable] {
         &self.raw_off
+    }
+
+    /// The raw tables the computed steps of `plan` read from DuckLake, each `raw.<table>`,
+    /// whose files [`crate::measure_raw`] sums (MG-REQ-0718.2): a `skip` step reads nothing,
+    /// and a table of a source with `raw = false` is read from the source.
+    #[must_use]
+    pub fn scanned(&self, plan: &Plan) -> Vec<String> {
+        let read: std::collections::BTreeSet<String> = plan
+            .document()
+            .steps
+            .iter()
+            .filter(|step| step.action == StepAction::Compute)
+            .flat_map(|step| step.inputs.iter())
+            .map(|input| input.to_lowercase())
+            .collect();
+        self.items
+            .iter()
+            .filter(|item| !matches!(item, Item::Table { raw: false, .. }))
+            .flat_map(Item::names)
+            .filter(|name| read.contains(name))
+            .collect()
     }
 
     /// The extractions of stage 5, one per table and seed the plan reads, in order: the

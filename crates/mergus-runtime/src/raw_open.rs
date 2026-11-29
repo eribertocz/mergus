@@ -179,7 +179,7 @@ pub fn take_raw_snapshot<'a>(database: &'a dyn Database, raw: SqlCatalog) -> Raw
 }
 
 /// The kind of the failure `error` of an attach, without its text.
-fn attach_kind(error: &PortError) -> &'static str {
+pub(crate) fn attach_kind(error: &PortError) -> &'static str {
     match error {
         PortError::NotFound(_) => "it was not found",
         PortError::ExtensionUnavailable { .. } => "its DuckDB extension is unavailable",
