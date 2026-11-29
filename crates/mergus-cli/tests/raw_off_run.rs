@@ -10,7 +10,8 @@ use mergus_ports::{
 use serde_json::Value;
 
 /// `project.toml`: raw and ops in local DuckLake catalogs, whose catalog files are in
-/// `outside`, and the seed `codes`.
+/// `outside`, and the seed `codes`. Each catalog is a TOML literal string, so the
+/// backslashes of a Windows path are not escapes.
 #[cfg(test)]
 fn project(outside: &Path) -> String {
     let catalog = |zone: &str| {
@@ -21,8 +22,8 @@ fn project(outside: &Path) -> String {
     };
     format!(
         "name = \"sales\"\n\n[raw]\nprofile = \"local\"\nlocation = \"lake/raw\"\n\
-         catalog = \"{}\"\n\n[ops]\nprofile = \"local\"\nlocation = \"lake/ops\"\n\
-         catalog = \"{}\"\n\n[seeds.codes]\ncolumns = {{ id = \"BIGINT\" }}\n",
+         catalog = '{}'\n\n[ops]\nprofile = \"local\"\nlocation = \"lake/ops\"\n\
+         catalog = '{}'\n\n[seeds.codes]\ncolumns = {{ id = \"BIGINT\" }}\n",
         catalog("raw"),
         catalog("ops")
     )
