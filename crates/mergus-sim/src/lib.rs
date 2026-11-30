@@ -11,7 +11,9 @@
 #![forbid(unsafe_code)]
 
 mod clock;
+mod crash;
 mod database;
+mod ducklake;
 mod environment;
 mod file_system;
 mod keychain;
@@ -21,12 +23,15 @@ mod process;
 mod python;
 mod random;
 mod rng;
+mod schedule;
 mod simulation;
 mod source;
 mod sql_parser;
 
 pub use clock::{ClockFaults, SimClock};
+pub use crash::{CrashingFileSystem, CrashingObjectStore, SimCrash};
 pub use database::{CreatedTable, DatabaseFaults, SimDatabase};
+pub use ducklake::{DuckLakeFaults, SimDuckLake};
 pub use environment::SimEnvironment;
 pub use file_system::SimFileSystem;
 pub use keychain::SimKeychain;
@@ -36,6 +41,7 @@ pub use process::SimProcess;
 pub use python::SimPython;
 pub use random::SimRandom;
 pub use rng::Rate;
+pub use schedule::{SimScheduler, SimTriggers, Turn};
 pub use simulation::{Failure, Outcome, Replay, Scenario, Simulator, StepRecord, Violation};
 pub use source::{SimSourceConnector, SourceFaults};
 pub use sql_parser::SimSqlParser;

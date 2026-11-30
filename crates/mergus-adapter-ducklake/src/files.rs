@@ -28,7 +28,7 @@ impl FileSizes for DuckLakeAdapter {
 
 /// Returns the bytes of the data files and the delete files DuckLake lists for `table` at
 /// `snapshot`, in the catalog attached to `connection` as `alias`: a reader of the table
-/// reads both. A table the catalog does not hold counts 0. A reader that attached the
+/// reads both. A table the catalog does not hold at `snapshot` counts 0. A reader that attached the
 /// catalog read-only measures it without an adapter.
 ///
 /// # Errors
@@ -40,15 +40,16 @@ pub fn file_bytes(
     table: &str,
     snapshot: i64,
 ) -> Result<u64, AdapterError> {
-    let alias = SqlValue::Text(alias.to_owned());
+    let exists = sql::table_exists(alias);
     let name = SqlValue::Text(table.to_owned());
+    let at = SqlValue::Integer(snapshot);
     let found = connection
-        .query_arrow(sql::TABLE_EXISTS, &[alias.clone(), name.clone()])
+        .query_arrow(&exists, &[name.clone(), at.clone(), at.clone()])
         .map_err(port)?;
-    if snapshots::single_int(&found, sql::TABLE_EXISTS)?.unwrap_or(0) == 0 {
+    if snapshots::single_int(&found, &exists)?.unwrap_or(0) == 0 {
         return Ok(0);
     }
-    let params = [alias, name, SqlValue::Integer(snapshot)];
+    let params = [SqlValue::Text(alias.to_owned()), name, at];
     let rows = connection
         .query_arrow(sql::FILE_BYTES, &params)
         .map_err(port)?;

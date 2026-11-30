@@ -29,8 +29,9 @@ Implementers never use this map: they use `just spec-context`.
 | Product guarantees (correctness, measured efficiency, optional AI, owners) | architecture | [principles](architecture/principles.md) |
 | Which contracts exist, versioning, compatibility | contracts | [overview](contracts/overview.md) |
 | catalog_schema / catalog_state for Menura, tokens, type mapping | contracts | [menura-catalog](contracts/menura-catalog.md) |
-| validate, producer_requirements, integrity checks, schema gate | contracts | [menura-inputs](contracts/menura-inputs.md) |
+| Pinned Menura release, install, version check, validate, integrity checks, summaries, schema gate | contracts | [menura-inputs](contracts/menura-inputs.md) |
 | Manifest, pointer, catalog layout | contracts | [manifest](contracts/manifest.md) |
+| Manifest schema, member types and formats | contracts | [manifest-schema](contracts/manifest-schema.md) |
 | `--json` events, exit codes | contracts | [events](contracts/events.md) |
 | Ops tables | contracts | [ops-tables](contracts/ops-tables.md) |
 | Storage adapter trait, conformance kit | contracts | [adapter](contracts/adapter.md) |

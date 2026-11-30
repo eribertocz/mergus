@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{CancelToken, FileSystem, PortError, Python, PythonRun, PythonTree};
+use mergus_ports::{CancelToken, FileSystem, PortError, ProcessOutput, Python, PythonTree};
 use mergus_runtime::{
     CANCELLED_EXIT_CODE, CANDIDATES, Executed, PolarsInput, PolarsSource, PolarsStep, PolarsWork,
     Run,
@@ -30,9 +30,9 @@ impl Python for CtrlC {
         _: &[String],
         _: &Path,
         cancel: &CancelToken,
-    ) -> Result<PythonRun, PortError> {
+    ) -> Result<ProcessOutput, PortError> {
         cancel.cancel();
-        Ok(PythonRun::Cancelled)
+        Err(PortError::Cancelled)
     }
 }
 

@@ -129,14 +129,25 @@ pub enum EngineError {
         /// Why the rollback failed.
         rollback: PortError,
     },
-    /// The run's cancel token was set: the segment stopped before its session opened or at
-    /// the next batch it streamed, and left no output file (MG-REQ-0708). The run ends with
-    /// exit code 7.
+    /// The run's cancel token was set: the segment stopped before its session opened, at
+    /// the next batch it streamed, or when DuckDB interrupted the statement it ran, and left
+    /// no output file (MG-REQ-0708). The run ends with exit code 7.
     #[error("the segment was cancelled")]
     Cancelled,
     /// DuckDB or the file system failed.
     #[error(transparent)]
-    Port(#[from] PortError),
+    Port(PortError),
+}
+
+impl From<PortError> for EngineError {
+    /// A statement DuckDB interrupted for the cancel token is [`EngineError::Cancelled`];
+    /// any other failure is [`EngineError::Port`].
+    fn from(error: PortError) -> Self {
+        match error {
+            PortError::Cancelled => Self::Cancelled,
+            error => Self::Port(error),
+        }
+    }
 }
 
 impl EngineError {

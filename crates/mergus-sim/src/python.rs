@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mergus_ports::{CancelToken, PortError, ProcessOutput, Python, PythonRun, PythonTree};
+use mergus_ports::{CancelToken, PortError, ProcessOutput, Python, PythonTree};
 
 use crate::rng::lock;
 
@@ -16,7 +16,7 @@ use crate::rng::lock;
 #[derive(Debug, Default)]
 pub struct SimPython {
     trees: Mutex<BTreeMap<String, String>>,
-    runs: Mutex<BTreeMap<Run, PythonRun>>,
+    runs: Mutex<BTreeMap<Run, Result<ProcessOutput, PortError>>>,
     calls: Mutex<Vec<Run>>,
 }
 
@@ -46,14 +46,13 @@ impl SimPython {
         output: ProcessOutput,
     ) {
         let run = (script.into(), args.to_vec(), current_dir.into());
-        lock(&self.runs).insert(run, PythonRun::Exited(output));
+        lock(&self.runs).insert(run, Ok(output));
     }
 
     /// Records that the run of `script` with `args` in `current_dir` is cancelled while its
     /// child runs, as when Ctrl-C arrives then. Each [`Python::run_cancellable`] of the same
-    /// three sets
-    /// its token and returns [`PythonRun::Cancelled`], as the real port does once it has
-    /// killed the child.
+    /// three sets its token and fails with [`PortError::Cancelled`], as the real port does
+    /// once it has killed the child.
     pub fn record_cancelled_run(
         &self,
         script: impl Into<String>,
@@ -61,7 +60,7 @@ impl SimPython {
         current_dir: impl Into<PathBuf>,
     ) {
         let run = (script.into(), args.to_vec(), current_dir.into());
-        lock(&self.runs).insert(run, PythonRun::Cancelled);
+        lock(&self.runs).insert(run, Err(PortError::Cancelled));
     }
 
     /// Returns every [`Python::run`] and [`Python::run_cancellable`] that started a child so
@@ -89,24 +88,24 @@ impl Python for SimPython {
         args: &[String],
         current_dir: &Path,
         cancel: &CancelToken,
-    ) -> Result<PythonRun, PortError> {
+    ) -> Result<ProcessOutput, PortError> {
         if cancel.is_cancelled() {
-            return Ok(PythonRun::Cancelled);
+            return Err(PortError::Cancelled);
         }
         let run = (script.to_owned(), args.to_vec(), current_dir.to_path_buf());
         lock(&self.calls).push(run.clone());
         let reply = lock(&self.runs).get(&run).cloned();
-        if reply == Some(PythonRun::Cancelled) {
+        if reply == Some(Err(PortError::Cancelled)) {
             cancel.cancel();
         }
-        reply.ok_or_else(|| {
+        reply.unwrap_or_else(|| {
             let first = script.lines().next().unwrap_or_default();
-            PortError::NotFound(format!(
+            Err(PortError::NotFound(format!(
                 "a recorded Python run of the program whose first line is `{first}`, with {} \
                  arguments, in `{}`",
                 args.len(),
                 current_dir.display()
-            ))
+            )))
         })
     }
 }

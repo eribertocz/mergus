@@ -17,12 +17,24 @@ Deterministic simulator.
   - clock: jumps and skew;
   - sources: changes, failures and partial data mid-extraction;
   - network: errors, latency and partial responses;
-  - database: errors.
+  - database: errors;
+  - DuckLake: catalog errors, on attach and on statements once a catalog is attached
+    (`SimDuckLake`).
+- Injects the other faults of MG-REQ-0161, each drawn from a seed:
+  - a process crash at any chosen step, including between two writes (`SimCrash`, with
+    `CrashingObjectStore` and `CrashingFileSystem`);
+  - concurrent writers and readers, interleaved in a seeded order (`SimScheduler`);
+  - simultaneous triggers, due at the same simulated instant (`SimTriggers`).
 - Runs a `Scenario` given by the caller from a seed with `Simulator`: the seed draws the steps
   and seeds the world, so a seed replays a failure exactly, step by step (MG-REQ-0162).
 - Shrinks a failing run to a minimal case that still fails on the same seed (MG-REQ-0162).
 - Advances simulated time without waiting, so hours of schedules and retries run in
   milliseconds (MG-REQ-0163).
+- Checks the differential pairs of MG-REQ-0164 in its tests (`tests/differential/`), on real
+  DuckDB, DuckLake and Polars, with inputs drawn from each seed by `SimRandom`: incremental
+  loads by periods against a full rebuild, a step in DuckDB against the same step in Polars,
+  fused segments with pruned columns against steps run one by one, and a pinned read against
+  a direct read of the snapshot. This is the pull-request sample of four seeds.
 - Never retries a failing run: a failure is reported with its seed and its steps, so it can
   be replayed and quarantined (MG-REQ-0160).
 
@@ -34,7 +46,7 @@ Deterministic simulator.
   the real runtime on these ports. `cargo xtask simulation` runs it over 1,000 seeds on every
   pull request and in the release campaign (MG-REQ-0198); a `mergus-sim` command comes with
   later phases.
-- Its ports do not inject process crashes: the INV-04 scenario crashes a load itself, after
-  the commit its seed chooses, through the crashing stores of the runtime's tests. Concurrent
-  writers and simultaneous triggers come in later phases.
+- Its faults are not yet used by an invariant scenario: those come in later issues. The
+  INV-04 scenario still crashes a load itself, through the crashing stores of the runtime's
+  tests.
 - It is never a normal dependency of a product crate (MG-REQ-0126.8).

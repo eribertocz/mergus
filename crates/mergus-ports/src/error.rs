@@ -12,6 +12,10 @@ pub enum PortError {
     /// The operation failed.
     #[error("{0}")]
     Failed(String),
+    /// A conditional write was refused, and nothing was written: the file or object already
+    /// exists, or it changed since it was read.
+    #[error("`{0}` already exists or changed since it was read")]
+    Conflict(String),
     /// DuckDB refused a statement: a parser, catalog or binder error in its text, which the
     /// user can fix. The message is DuckDB's.
     #[error("{0}")]
@@ -78,6 +82,10 @@ pub enum PortError {
         /// The column of the error, when the interpreter gives one.
         column: Option<u32>,
     },
+    /// The run's cancel token was set while the operation ran: DuckDB interrupted the
+    /// statement, which wrote nothing more (MG-REQ-0708.1). It is not a failure.
+    #[error("the operation was cancelled")]
+    Cancelled,
 }
 
 impl PortError {
@@ -89,13 +97,15 @@ impl PortError {
             Self::SessionParameterSet { .. } => Some("MG-0410"),
             Self::NotFound(_)
             | Self::Failed(_)
+            | Self::Conflict(_)
             | Self::Refused(_)
             | Self::UnsupportedType(_)
             | Self::ExtensionUnavailable { .. }
             | Self::UnencryptedCatalog { .. }
             | Self::PythonNotFound { .. }
             | Self::TimedOut { .. }
-            | Self::PythonSyntax { .. } => None,
+            | Self::PythonSyntax { .. }
+            | Self::Cancelled => None,
         }
     }
 }

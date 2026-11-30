@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
-use mergus_ports::{CancelToken, Environment, FileSystem, ProcessOutput, Python, PythonRun};
+use mergus_ports::{CancelToken, Environment, FileSystem, PortError, ProcessOutput, Python};
 use serde::Deserialize;
 
 use crate::{PolarsError, StepFailure, ipc};
@@ -156,7 +156,7 @@ pub fn plan_step(
         ipc::write(files, &path, &parameter.schema, &[])?;
         args.push((parameter.name.clone(), path));
     }
-    call(python, files, step, ("plan", &args), &dir, cancel)?;
+    call(python, files, step, "plan", &args, &dir, cancel)?;
     let (schema, _) = ipc::read(files, &dir.join(SCHEMA_FILE))?;
     Ok(schema)
 }
@@ -184,7 +184,7 @@ pub fn execute_step(
         ipc::write(files, &path, &input.schema, &input.batches)?;
         args.push((input.name.clone(), path));
     }
-    call(python, files, step, ("execute", &args), &dir, cancel)?;
+    call(python, files, step, "execute", &args, &dir, cancel)?;
     let (schema, batches) = ipc::read(files, &dir.join(OUTPUT_FILE))?;
     Ok(Output { schema, batches })
 }
@@ -225,7 +225,8 @@ fn call(
     python: &dyn Python,
     files: &dyn FileSystem,
     step: &Step,
-    (mode, inputs): (&str, &[(String, PathBuf)]),
+    mode: &str,
+    inputs: &[(String, PathBuf)],
     dir: &Path,
     cancel: &CancelToken,
 ) -> Result<(), PolarsError> {
@@ -239,12 +240,13 @@ fn call(
         args.push(name.clone());
         args.push(path.display().to_string());
     }
-    let output = match python.run_cancellable(CHILD, &args, dir, cancel)? {
-        PythonRun::Exited(output) => output,
-        PythonRun::Cancelled => {
+    let output = match python.run_cancellable(CHILD, &args, dir, cancel) {
+        Ok(output) => output,
+        Err(PortError::Cancelled) => {
             files.remove_dir_all(dir)?;
             return Err(PolarsError::Cancelled);
         }
+        Err(error) => return Err(error.into()),
     };
     let status = dir.join(STATUS_FILE);
     let report = if files.exists(&status)? {

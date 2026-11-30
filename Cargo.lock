@@ -1455,6 +1455,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mergus-catalog"
+version = "0.4.0"
+dependencies = [
+ "mergus-contracts",
+ "mergus-ports",
+ "mergus-sim",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "mergus-certify"
 version = "0.4.0"
 dependencies = [
@@ -1559,6 +1570,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mergus-quality"
+version = "0.4.0"
+dependencies = [
+ "arrow",
+ "mergus-ports",
+ "mergus-project",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "mergus-runtime"
 version = "0.4.0"
 dependencies = [
@@ -1595,7 +1617,15 @@ name = "mergus-sim"
 version = "0.4.0"
 dependencies = [
  "arrow",
+ "mergus-adapter",
+ "mergus-adapter-ducklake",
+ "mergus-engine-duckdb",
+ "mergus-engine-polars",
+ "mergus-plan",
  "mergus-ports",
+ "mergus-project",
+ "mergus-runtime",
+ "mergus-source",
 ]
 
 [[package]]

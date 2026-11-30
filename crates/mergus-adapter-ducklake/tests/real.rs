@@ -1,4 +1,4 @@
-//! MG-REQ-0286 and MG-REQ-0288 on a real DuckLake catalog. The real `Database` installs the
+//! MG-REQ-0286, MG-REQ-0288 and MG-REQ-0718.2 on a real DuckLake catalog. The real `Database` installs the
 //! signed `ducklake` extension into the user cache the first time; the test returns at once
 //! when the extension is not cached and cannot be downloaded.
 
@@ -11,9 +11,12 @@ use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use mergus_adapter::{
     AdapterError, BatchStream, FileSizes, Retention, StorageAdapter, VersionRef, WriteMode,
 };
-use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
+use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError, file_bytes, latest_snapshot};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
-use mergus_ports::{DuckLakeCatalog, Environment, FileSystem, PortError, Random};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem,
+    PortError, Random,
+};
 
 /// Opens the adapter on `catalog` with the real `Database`, which installs `ducklake` into
 /// the user cache the first time (MG-REQ-0194). Returns `None` when the extension is not
@@ -155,4 +158,74 @@ fn bytes_under(path: &std::path::Path) -> u64 {
         Ok(entries) => entries.iter().map(|entry| bytes_under(entry)).sum(),
         Err(_) => u64::try_from(RealFileSystem.read(path).unwrap().len()).unwrap(),
     }
+}
+
+/// A session of the real `Database` with `catalog` attached, the adapter's closed first.
+#[cfg(test)]
+fn session(catalog: &DuckLakeCatalog) -> Box<dyn DatabaseConnection> {
+    let cache_dir = RealEnvironment.cache_dir().unwrap();
+    let mut session = RealDatabase::new(&cache_dir)
+        .connect(&DatabaseLocation::InMemory)
+        .unwrap();
+    session.attach_ducklake(catalog).unwrap();
+    session
+}
+
+#[test]
+fn mg_req_0718_delete_files_count_in_bytes_scanned() {
+    let dir = scratch();
+    let catalog = DuckLakeCatalog {
+        alias: "lake".to_owned(),
+        metadata: dir.join("metadata.ducklake").display().to_string(),
+        data_path: dir.join("data").display().to_string(),
+    };
+    let Some(mut adapter) = open(&catalog) else {
+        return;
+    };
+    adapter
+        .write("orders", WriteMode::Append, orders((0..100_000).collect()))
+        .unwrap();
+    let written = adapter.commit().unwrap();
+    let data_only = adapter.file_bytes("orders", &written).unwrap();
+    drop(adapter);
+    // A delete of some rows of a Parquet file writes a delete file beside it.
+    let mut session = session(&catalog);
+    session
+        .execute("DELETE FROM lake.orders WHERE id % 7 = 0", &[])
+        .unwrap();
+    let deleted = latest_snapshot(session.as_mut(), "lake").unwrap().unwrap();
+    let bytes = file_bytes(session.as_mut(), "lake", "orders", deleted).unwrap();
+    assert!(bytes > data_only, "{bytes} <= {data_only}");
+    assert_eq!(bytes, bytes_under(&dir.join("data")));
+}
+
+#[test]
+fn mg_req_0718_table_existence_is_read_at_the_snapshot() {
+    let dir = scratch();
+    let catalog = DuckLakeCatalog {
+        alias: "lake".to_owned(),
+        metadata: dir.join("metadata.ducklake").display().to_string(),
+        data_path: dir.join("data").display().to_string(),
+    };
+    let Some(mut adapter) = open(&catalog) else {
+        return;
+    };
+    adapter
+        .write("orders", WriteMode::Append, orders((0..100_000).collect()))
+        .unwrap();
+    let first = adapter.commit().unwrap();
+    let measured = adapter.file_bytes("orders", &first).unwrap();
+    assert!(measured > 0);
+    let snapshot: i64 = first.as_str().parse().unwrap();
+    drop(adapter);
+    // `orders` is dropped after the snapshot, and `customers` created after it.
+    let mut session = session(&catalog);
+    session.execute("DROP TABLE lake.orders", &[]).unwrap();
+    session
+        .execute("CREATE TABLE lake.customers AS SELECT 1 AS id", &[])
+        .unwrap();
+    let at_first = file_bytes(session.as_mut(), "lake", "orders", snapshot).unwrap();
+    assert_eq!(at_first, measured);
+    let later = file_bytes(session.as_mut(), "lake", "customers", snapshot).unwrap();
+    assert_eq!(later, 0);
 }
