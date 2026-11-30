@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::error::CatalogError;
 use crate::id::ManifestId;
+use crate::layout::DocumentId;
 use crate::location::{LocationError, check_location};
 use crate::store::CatalogStore;
 
@@ -23,6 +24,9 @@ const PREVIOUS_ID: &str = "previous_manifest_id";
 
 /// The member that names the manifest itself.
 const ID: &str = "manifest_id";
+
+/// The code of a manifest whose location carries a credential (MG-REQ-0254.6).
+const REFUSED_LOCATION: &str = "MG-0202";
 
 /// Why a chain of manifests does not verify. Each names the manifest where it breaks.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -84,14 +88,69 @@ pub enum ChainError {
     Store(CatalogError),
 }
 
-/// A manifest with its hash: its file bytes and its `hash`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+impl ChainError {
+    /// Returns the `MG-####` code of the error: `MG-0202` for a refused location
+    /// (MG-REQ-0254.6), the code of the store error for [`ChainError::Store`], and `None`
+    /// for the others, which the caller reports with its own code.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Location { .. } => Some(REFUSED_LOCATION),
+            Self::Store(error) => error.code(),
+            Self::Malformed { .. }
+            | Self::Missing { .. }
+            | Self::Changed { .. }
+            | Self::NotCanonical { .. }
+            | Self::BrokenLink { .. }
+            | Self::Loop { .. } => None,
+        }
+    }
+}
+
+/// A manifest with its hash: its file bytes and its `hash`, and the members a publication
+/// writes it with.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Sealed {
     bytes: String,
     hash: String,
+    manifest_id: ManifestId,
+    previous_manifest_id: Option<ManifestId>,
+    environment: String,
+    schema_document_id: DocumentId,
+    state_document_id: DocumentId,
 }
 
 impl Sealed {
+    /// Its `manifest_id`.
+    #[must_use]
+    pub fn manifest_id(&self) -> &ManifestId {
+        &self.manifest_id
+    }
+
+    /// Its `previous_manifest_id`, `None` for the first manifest of an environment.
+    #[must_use]
+    pub fn previous_manifest_id(&self) -> Option<&ManifestId> {
+        self.previous_manifest_id.as_ref()
+    }
+
+    /// Its `environment`.
+    #[must_use]
+    pub fn environment(&self) -> &str {
+        &self.environment
+    }
+
+    /// Its `schema_document_id`.
+    #[must_use]
+    pub fn schema_document_id(&self) -> &DocumentId {
+        &self.schema_document_id
+    }
+
+    /// Its `state_document_id`.
+    #[must_use]
+    pub fn state_document_id(&self) -> &DocumentId {
+        &self.state_document_id
+    }
+
     /// The bytes of its file: the canonical JSON of the whole manifest (MG-REQ-0250.3).
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
@@ -148,9 +207,24 @@ pub fn seal(
     let value = serde_json::to_value(&manifest).map_err(|error| invalid(error.to_string()))?;
     manifest.hash = manifest_hash(&value)?;
     let valid = validate_manifest(&manifest).map_err(|error| invalid(error.to_string()))?;
+    let identifier = |text: &str, member: &str| {
+        ManifestId::parse(text)
+            .ok_or_else(|| invalid(format!("its `{member}` is not a manifest identifier")))
+    };
+    let manifest_id = identifier(&manifest.manifest_id, ID)?;
+    let previous_manifest_id = manifest
+        .previous_manifest_id
+        .as_deref()
+        .map(|text| identifier(text, PREVIOUS_ID))
+        .transpose()?;
     Ok(Sealed {
         bytes: canonical_json(valid.value()),
         hash: manifest.hash,
+        manifest_id,
+        previous_manifest_id,
+        environment: manifest.environment,
+        schema_document_id: manifest.schema_document_id,
+        state_document_id: manifest.state_document_id,
     })
 }
 

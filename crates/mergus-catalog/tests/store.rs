@@ -5,11 +5,12 @@
 mod common;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use common::{Recording, RecordingObjects, document_id, manifest_id, objects};
 use mergus_catalog::{CatalogError, CatalogStore, DocumentKind, encode};
 use mergus_ports::{FileSystem, ObjectStore};
-use mergus_sim::SimFileSystem;
+use mergus_sim::{CrashingFileSystem, SimCrash, SimFileSystem};
 
 #[test]
 fn mg_req_0245_documents_never_overwritten() {
@@ -92,23 +93,27 @@ fn mg_req_0246_document_writes_are_atomic() {
     assert!(
         calls
             .iter()
-            .any(|(name, path)| name == "rename" && path == target),
-        "the document appears by one rename: {calls:?}"
+            .any(|(name, path)| name == "write_new" && path == target),
+        "the document appears by one create-new write: {calls:?}"
     );
 
-    fs.crash_before_next_rename();
+    // The process dies at the create-new write, step 1.
+    let shared: Arc<dyn FileSystem> = Arc::new(SimFileSystem::new());
+    let crashing = CrashingFileSystem::new(Arc::clone(&shared), Arc::new(SimCrash::at(1)));
+    let store = CatalogStore::local(&crashing, Path::new("/gold"));
     let crashed = store.write_document(DocumentKind::State, &id, b"doc");
     assert!(crashed.is_err());
     let state = Path::new("/gold/catalog/ducklake%3Aprod/state/3.json");
-    assert!(
-        !fs.exists(state).unwrap(),
-        "a crash leaves no partial document"
-    );
+    assert!(!shared.exists(state).unwrap(), "no partial document");
+    let store = CatalogStore::local(&*shared, Path::new("/gold"));
     store
         .write_document(DocumentKind::State, &id, b"doc")
         .unwrap();
-    assert_eq!(fs.read(state).unwrap(), b"doc");
+    assert_eq!(shared.read(state).unwrap(), b"doc");
+}
 
+#[test]
+fn mg_req_0246_object_writes_are_one_put() {
     let objects = objects();
     let recording = RecordingObjects::new(&objects);
     let store = CatalogStore::object(&recording, "gold");
@@ -116,7 +121,7 @@ fn mg_req_0246_document_writes_are_atomic() {
     let puts: Vec<String> = recording
         .calls()
         .into_iter()
-        .filter(|(name, _)| name == "put")
+        .filter(|(name, _)| name.starts_with("put"))
         .map(|(_, key)| key)
         .collect();
     let key = format!("gold/catalog/manifests/{}.json", manifest_id('b').as_str());

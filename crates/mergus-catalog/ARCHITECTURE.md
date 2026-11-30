@@ -14,6 +14,11 @@
 | `manifest_hash` | `sha256:<hex>` of the canonical JSON of a manifest without `hash` |
 | `verify_chain`, `ChainError` | Walks the chain back from a manifest and reports where it breaks |
 | `check_location`, `LocationError` | Refuses a table location that carries a credential |
+| `Publication`, `CatalogStore::publish` | The documents and sealed manifest of one publication, written in order, then the pointer swap |
+| `CatalogStore::latest` | The manifest the pointer of an environment names |
+| `data_token`, `TableData` | The `data_token` of a table entry from its level |
+| `freshness`, `TableFreshness` | The `freshness` of a table entry, and whether it is stale at publication |
+| `readable_until`, `rfc3339`, `DEFAULT_ROLLBACK_WINDOW` | The times of a manifest |
 
 ## Data flow
 
@@ -21,10 +26,10 @@
    root is `<gold>/catalog/`.
 2. `write_document` and `write_manifest` compute the path from the identifier (`layout`),
    then:
-   - on a file system: check that the path does not exist, create its directory, write a
-     temporary file `.<name>.tmp` next to it, and rename it onto the path;
-   - on an object store: check that the key does not exist, then put the object once.
-   An existing identifier fails with `AlreadyExists` before anything is written.
+   - on a file system: create its directory, then one `write_new`, which the port makes
+     atomic and refuses when the path exists;
+   - on an object store: one `put_if(key, bytes, None)`, refused when the key exists.
+   An existing identifier fails with `AlreadyExists` and nothing is written.
 3. `read_document` and `read_manifest` read the same path or key.
 4. A publication seals a `MergusManifest` with `seal(manifest, previous_hash)`. It refuses
    a `previous_hash` without a `previous_manifest_id` and the other way round, and a table
@@ -36,13 +41,23 @@
    that the `previous_hash` of its successor is its `hash`; the first has neither
    `previous_manifest_id` nor `previous_hash`. A manifest met twice is a loop.
 
+6. `publish(publication)` reads the pointer and fails with `Conflict` when it does not name
+   the manifest's `previous_manifest_id`, before writing anything. Then it writes the
+   schema document (if given), the state document and the manifest, and swaps the pointer:
+   - on a file system: under the lock `envs/<environment>/.latest.lock` (`FileSystem::lock`,
+     released by the operating system if the process dies), it reads the pointer again,
+     compares it, writes `.latest.tmp` and renames it onto `latest`;
+   - on an object store: it reads the pointer again, compares it, and puts the new pointer
+     with `put_if(key, bytes, Some(old bytes))`.
+   A pointer that changed, or a lock held by another writer, fails with `Conflict`.
+
 ## Concurrency
 
-The store assumes one writer per catalog root at a time. The existence check and the write
-are two port calls, because neither port has a create-only write: two writers of the same
-identifier race, and the last rename or put wins. The temporary file has a fixed name,
-`.<name>.tmp`, so two writers of the same file also share it. The issue of the pointer
-compare-and-swap adds the conditional write that closes this race.
+Documents and manifests use the conditional write of the port, so two writers of the same
+identifier never both succeed. Two publications of the same environment race on the pointer:
+exactly one moves it; the other fails with `Conflict` and leaves it as the winner moved it.
+The documents and the manifest a loser wrote stay, unreferenced, because documents are never
+deleted (MG-REQ-0257).
 
 ## Dependencies
 
