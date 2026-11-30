@@ -1458,6 +1458,8 @@ dependencies = [
 name = "mergus-catalog"
 version = "0.3.0"
 dependencies = [
+ "arrow",
+ "mergus-adapter",
  "mergus-contracts",
  "mergus-ports",
  "mergus-sim",

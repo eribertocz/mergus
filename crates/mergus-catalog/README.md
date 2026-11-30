@@ -38,12 +38,23 @@ Catalog documents, manifests, pointer compare-and-swap.
   fragment or keyword parameter whose key carries a credential, with `check_location`
   (MG-REQ-0254.1 to MG-REQ-0254.5); `seal` reports it as `ChainError::Location`, code
   `MG-0202`, before the manifest is written (MG-REQ-0254.6).
+- Turns the recipe of a storage adapter into the `pin` of a table entry, so a reader reads
+  every table at its exact version from the manifest alone (`pin`, `pinned_tables`,
+  MG-REQ-0249).
+- Gives `catalogs[]` one snapshot per DuckLake catalog, and refuses to seal a manifest whose
+  DuckLake tables are not all pinned at their catalog's snapshot (`ducklake_catalogs`,
+  `check_catalogs`, MG-REQ-0258).
+- Reads a pinned version with `CatalogStore::read_pinned`; a version the storage no longer
+  holds fails with `ReadError::Expired`, code `MG-0204`, when a manifest of the environment
+  pins it, and with `ReadError::NeverExisted`, code `MG-0205`, otherwise, both exit code 1,
+  naming the table and the version (MG-REQ-0252).
 
 ## What it does not
 
 - It does not fill the manifest or the catalog documents, nor build a `document_id`.
-- It does not compute pins, nor the level of a table, nor which tables a publication wrote:
-  the caller gives them.
+- It does not ask the adapter for a recipe, nor compute the level of a table, nor which
+  tables a publication wrote: the caller gives them.
 - It does not resolve the gold location from `project.toml`; the caller gives it.
-- It gives a user-facing code only to a lost race and a refused location; the caller reports
-  its other errors with its own codes.
+- It gives a user-facing code only to a lost race, a refused location, a malformed pointer
+  and a pinned version that cannot be read; the caller reports its other errors with its own
+  codes.
