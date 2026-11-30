@@ -12,7 +12,7 @@ use crate::layout::{self, DocumentId, DocumentKind};
 const ROOT: &str = "catalog";
 
 /// Where the catalog is stored.
-enum Backend<'a> {
+pub(crate) enum Backend<'a> {
     /// A directory of a local file system.
     Files {
         fs: &'a dyn FileSystem,
@@ -27,12 +27,12 @@ enum Backend<'a> {
 
 /// The catalog documents and manifests of an environment, under its catalog root.
 ///
-/// It writes each one once and atomically: a temporary file then a rename on a local file
-/// system, one object write on an object store (MG-REQ-0246). It refuses to write an
-/// identifier that is already stored (MG-REQ-0245), and offers no operation that deletes one
-/// (MG-REQ-0257).
+/// It writes each one once and atomically, with the conditional write of its port: a
+/// create-new write on a local file system, a put-if-absent on an object store
+/// (MG-REQ-0246). It refuses to write an identifier that is already stored (MG-REQ-0245),
+/// even when two writers race, and offers no operation that deletes one (MG-REQ-0257).
 pub struct CatalogStore<'a> {
-    backend: Backend<'a>,
+    pub(crate) backend: Backend<'a>,
 }
 
 impl<'a> CatalogStore<'a> {
@@ -138,47 +138,38 @@ impl<'a> CatalogStore<'a> {
     }
 }
 
-/// Writes a new file: its bytes into a temporary file of the same directory, then one
-/// rename onto its path, so a reader never sees a part of it.
+/// Writes a new file with one create-new write, after creating its directory.
 fn write_file(fs: &dyn FileSystem, path: &Path, bytes: &[u8]) -> Result<(), CatalogError> {
     let key = shown(path);
-    let failed = |error: PortError| CatalogError::Port {
-        key: key.clone(),
-        source: error,
+    let failed = |error: PortError| match error {
+        PortError::Conflict(_) => CatalogError::AlreadyExists { key: key.clone() },
+        source => CatalogError::Port {
+            key: key.clone(),
+            source,
+        },
     };
-    if fs.exists(path).map_err(failed)? {
-        return Err(CatalogError::AlreadyExists { key });
+    if let Some(parent) = path.parent() {
+        fs.create_dir_all(parent).map_err(failed)?;
     }
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(failed(PortError::Failed(
-            "the path has no file name".to_owned(),
-        )));
-    };
-    fs.create_dir_all(parent).map_err(failed)?;
-    let temporary = parent.join(format!(".{}.tmp", name.to_string_lossy()));
-    fs.write(&temporary, bytes).map_err(failed)?;
-    fs.rename(&temporary, path).map_err(failed)
+    fs.write_new(path, bytes).map_err(failed)
 }
 
-/// Writes a new object with one put.
+/// Writes a new object with one put-if-absent.
 fn write_object(store: &dyn ObjectStore, key: &str, bytes: &[u8]) -> Result<(), CatalogError> {
-    match store.get(key) {
-        Ok(_) => Err(CatalogError::AlreadyExists {
+    store.put_if(key, bytes, None).map_err(|error| match error {
+        PortError::Conflict(_) => CatalogError::AlreadyExists {
             key: key.to_owned(),
-        }),
-        Err(PortError::NotFound(_)) => store
-            .put(key, bytes)
-            .map_err(|error| CatalogError::port(key, error)),
-        Err(error) => Err(CatalogError::port(key, error)),
-    }
+        },
+        error => CatalogError::port(key, error),
+    })
 }
 
-fn join(root: &Path, parts: &[String]) -> PathBuf {
+pub(crate) fn join(root: &Path, parts: &[String]) -> PathBuf {
     parts
         .iter()
         .fold(root.to_path_buf(), |path, part| path.join(part))
 }
 
-fn shown(path: &Path) -> String {
+pub(crate) fn shown(path: &Path) -> String {
     path.display().to_string()
 }

@@ -10,7 +10,7 @@ use mergus_contracts::generated::mergus_manifest_v1::{
     Catalog, Freshness, Health, HealthStatus, MergusManifest, Pin, PinKind, Quality, QualityStatus,
     Table, TableLevel,
 };
-use mergus_ports::{FileSystem, ObjectStore, PortError, Timestamp};
+use mergus_ports::{FileLock, FileSystem, ObjectStore, PortError, Timestamp};
 use mergus_sim::{ClockFaults, ObjectStoreFaults, SimClock, SimObjectStore};
 
 /// A file system that records the name and path of every call, then passes it on.
@@ -48,6 +48,16 @@ impl FileSystem for Recording<'_> {
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         self.record("write", path);
         self.inner.write(path, contents)
+    }
+
+    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.record("write_new", path);
+        self.inner.write_new(path, contents)
+    }
+
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        self.record("lock", path);
+        self.inner.lock(path)
     }
 
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
@@ -116,6 +126,11 @@ impl ObjectStore for RecordingObjects<'_> {
     fn put(&self, key: &str, bytes: &[u8]) -> Result<(), PortError> {
         self.record("put", key);
         self.inner.put(key, bytes)
+    }
+
+    fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
+        self.record("put_if", key);
+        self.inner.put_if(key, bytes, expected)
     }
 
     fn delete(&self, key: &str) -> Result<(), PortError> {

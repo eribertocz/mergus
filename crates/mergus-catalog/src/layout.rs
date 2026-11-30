@@ -8,6 +8,12 @@ use crate::id::ManifestId;
 /// The directory of the manifests under the catalog root.
 const MANIFESTS: &str = "manifests";
 
+/// The directory of the environment pointers under the catalog root.
+const ENVIRONMENTS: &str = "envs";
+
+/// The file name of the pointer of an environment.
+const LATEST: &str = "latest";
+
 /// The two kinds of catalog document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DocumentKind {
@@ -40,4 +46,15 @@ pub(crate) fn document(kind: DocumentKind, id: &DocumentId) -> [String; 3] {
 /// `manifests/<manifest_id>.json`.
 pub(crate) fn manifest(id: &ManifestId) -> [String; 2] {
     [MANIFESTS.to_owned(), format!("{}.json", id.as_str())]
+}
+
+/// The parts of the directory of the pointer of `environment` under the catalog root:
+/// `envs/<encoded environment>`.
+pub(crate) fn environment(environment: &str) -> [String; 2] {
+    [ENVIRONMENTS.to_owned(), encode(environment)]
+}
+
+/// The file name of the pointer in the directory of its environment.
+pub(crate) const fn latest() -> &'static str {
+    LATEST
 }
