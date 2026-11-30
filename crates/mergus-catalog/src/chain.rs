@@ -11,6 +11,7 @@ use crate::error::CatalogError;
 use crate::id::ManifestId;
 use crate::layout::DocumentId;
 use crate::location::{LocationError, check_location};
+use crate::pin::check_catalogs;
 use crate::store::CatalogStore;
 
 /// The member that holds the hash of a manifest.
@@ -188,7 +189,8 @@ pub fn manifest_hash(manifest: &Value) -> Result<String, ChainError> {
 /// credential (MG-REQ-0254), with [`ChainError::BrokenLink`] when `previous_hash` is given
 /// without a `previous_manifest_id` or the other way round, and with
 /// [`ChainError::Malformed`] when the manifest does not validate against its schema or its
-/// formats (MG-REQ-0253.8).
+/// formats (MG-REQ-0253.8) or its DuckLake catalogs have no single snapshot
+/// (MG-REQ-0258).
 pub fn seal(
     mut manifest: MergusManifest,
     previous_hash: Option<&str>,
@@ -198,6 +200,10 @@ pub fn seal(
         return Err(ChainError::BrokenLink { manifest_id: id });
     }
     check_locations(&manifest)?;
+    check_catalogs(&manifest).map_err(|error| ChainError::Malformed {
+        manifest_id: id.clone(),
+        reason: error.to_string(),
+    })?;
     manifest.previous_hash = previous_hash.map(str::to_owned);
     manifest.hash = String::new();
     let invalid = |reason: String| ChainError::Malformed {

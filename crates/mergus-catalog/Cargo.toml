@@ -8,6 +8,8 @@ publish.workspace = true
 description = "Catalog documents, manifests, pointer compare-and-swap."
 
 [dependencies]
+# The pin recipe and the pinned read of a table version (MG-REQ-0249, MG-REQ-0252).
+mergus-adapter = { path = "../mergus-adapter" }
 # Canonical JSON (MG-REQ-0208) and SHA-256 (MG-REQ-0186) of the hash chain.
 mergus-contracts = { path = "../mergus-contracts" }
 # The `FileSystem`, `ObjectStore` and `Random` ports, without the feature `real`.
@@ -21,5 +23,7 @@ workspace = true
 # The test of MG-REQ-0253 reads the schema examples through the real file system port.
 # Dev-dependencies are not linked into other crates (MG-REQ-0126.5).
 [dev-dependencies]
+# The test adapter of the pinned read returns Arrow batches.
+arrow = { version = "60.2.0", default-features = false }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }

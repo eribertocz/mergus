@@ -19,6 +19,10 @@
 | `data_token`, `TableData` | The `data_token` of a table entry from its level |
 | `freshness`, `TableFreshness` | The `freshness` of a table entry, and whether it is stale at publication |
 | `readable_until`, `rfc3339`, `DEFAULT_ROLLBACK_WINDOW` | The times of a manifest |
+| `pin`, `PinError` | The `pin` of a table entry from its adapter's recipe |
+| `ducklake_catalogs`, `check_catalogs` | `catalogs[]`, one snapshot per DuckLake catalog, and its check |
+| `pinned_tables`, `PinnedTable` | How to read every table of a manifest at its pin, from the manifest alone |
+| `CatalogStore::read_pinned`, `ReadError` | A pinned read that fails typed when the version expired or never existed |
 
 ## Data flow
 
@@ -56,6 +60,18 @@
    Only a pointer that names another manifest fails with `Conflict` (`MG-0201`). A pointer
    that is not exactly `{manifest_id, moved_at}` fails with `MalformedPointer` (`MG-0203`).
 
+7. A publication turns each adapter recipe {`format`, `table`, `version`} into a `pin`
+   {`kind`: `ducklake_snapshot`, `snapshot_id`} with `pin`, and builds `catalogs[]` with
+   `ducklake_catalogs`: one entry per distinct `location` of the tables pinned at a DuckLake
+   snapshot, refused when two of them are pinned at different snapshots or a level A, A-ext or
+   B `data_token` is newer than the snapshot. `seal` runs `check_catalogs`, which also refuses
+   a `catalogs[]` entry without a table or listed twice.
+8. A reader gets `pinned_tables(manifest)`: for each table its location, physical table and
+   version, and the adapter's recipe again with `PinnedTable::recipe`. `read_pinned` calls the
+   adapter's `read_at`; on `VersionUnavailable` it walks the chain of the environment from
+   its latest manifest back: a version some manifest pins the table at fails with `Expired`
+   (`MG-0204`), any other with `NeverExisted` (`MG-0205`). Other adapter errors pass through.
+
 ## Concurrency
 
 Documents and manifests use the conditional write of the port, so two writers of the same
@@ -78,5 +94,6 @@ process ends; it does not flush directories.
   traits.
 - `mergus-contracts`: the generated `mergus_manifest` types, `validate_manifest`,
   `canonical_json` (MG-REQ-0208) and SHA-256 (MG-REQ-0186).
+- `mergus-adapter`: `PinRecipe`, `VersionRef` and the `StorageAdapter` of the pinned read.
 - `serde_json`: manifests are JSON values.
 - `thiserror`: the error types.
