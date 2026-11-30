@@ -1,0 +1,24 @@
+[package]
+name = "mergus-menura"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Bridge to Menura contracts."
+
+[dependencies]
+jsonschema = { version = "0.63.0", default-features = false }
+mergus-contracts = { version = "0.4.0", path = "../mergus-contracts" }
+mergus-ports = { path = "../mergus-ports" }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+
+[lints]
+workspace = true
+
+# The test reads the vendored files and the CI workflow through the real file system port.
+# Dev-dependencies are not linked into other crates (MG-REQ-0126.5).
+[dev-dependencies]
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
+mergus-sim = { path = "../mergus-sim" }
