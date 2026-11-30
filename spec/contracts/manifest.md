@@ -54,7 +54,15 @@ They MUST NOT be deleted while referenced by a pointer or inside the rollback wi
 ### MG-REQ-0246 · Atomic writes
 
 Every document MUST be written atomically: temporary file plus rename on local disks, one
-object write on object stores.
+object write on object stores:
+
+1. MG-REQ-0246.1: a writer MAY create, in the directory of the file it writes, working files
+   whose names begin with `.`: a temporary file renamed onto the document, and, for the pointer,
+   a lock file. They are not part of the layout of §1.
+2. MG-REQ-0246.2: a temporary file is renamed or removed before the write returns. One left by a
+   crash is removed or overwritten by the next writer; the lock file MAY stay.
+3. MG-REQ-0246.3: a reader of the catalog MUST ignore every entry whose name begins with `.`.
+   Object stores need no working files.
 
 - Kind: behavior
 - Verify: test `mg_req_0246_document_writes_are_atomic`
@@ -71,7 +79,13 @@ the `catalog_state`, the manifest, and finally the pointer.
 
 The pointer `envs/<environment>/latest` MUST be moved with compare-and-swap against the
 `previous_manifest_id`. If another writer moved it first, the run MUST end with exit code 4
-and no visible effect (INV-08).
+and no visible effect (INV-08):
+
+1. MG-REQ-0248.1: the lost race is retryable after a new plan, as exit code 4 states
+   (MG-REQ-0262): its diagnostic and `run_finished` carry `retryable: true`.
+2. MG-REQ-0248.2: on a local disk the compare-and-swap holds an operating-system lock on a lock
+   file beside the pointer (MG-REQ-0246.1) while it reads, compares and renames; the lock is
+   released when the process ends, so a crash never leaves the pointer locked.
 
 - Kind: behavior
 - Verify: test `mg_req_0248_pointer_moves_by_compare_and_swap`
