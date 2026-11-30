@@ -2,15 +2,16 @@
 //! (MG-REQ-0247, MG-REQ-0248).
 
 use std::path::Path;
+use std::time::Duration;
 
 use mergus_contracts::canonical_json;
-use mergus_ports::{FileSystem, ObjectStore, PortError, Timestamp};
+use mergus_ports::{Clock, FileLock, FileSystem, ObjectStore, PortError, Timestamp};
 use serde_json::{Value, json};
 
 use crate::chain::Sealed;
 use crate::error::CatalogError;
 use crate::id::ManifestId;
-use crate::layout::{self, DocumentKind};
+use crate::layout::{self, DocumentId, DocumentKind};
 use crate::store::{Backend, CatalogStore, join, shown};
 use crate::time::rfc3339;
 
@@ -20,9 +21,18 @@ const LOCK: &str = ".latest.lock";
 /// The temporary file a local file system writes the new pointer into, next to it.
 const TEMPORARY: &str = ".latest.tmp";
 
+/// How many times a local file system tries the lock of the pointer before it gives up.
+const LOCK_ATTEMPTS: u32 = 200;
+
+/// How long it waits between two tries of the lock.
+const LOCK_PAUSE: Duration = Duration::from_millis(10);
+
+/// The members of a pointer document (MG-REQ-0253.4).
+const POINTER_MEMBERS: [&str; 2] = ["manifest_id", "moved_at"];
+
 /// One publication: the catalog documents and the sealed manifest it writes, and the time
 /// its pointer moves.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Publication<'p> {
     /// The new `catalog_schema`, stored under the manifest's `schema_document_id`, when the
     /// structure changed; `None` when it did not, and the manifest names a stored one.
@@ -33,6 +43,8 @@ pub struct Publication<'p> {
     pub manifest: &'p Sealed,
     /// The `moved_at` of the pointer.
     pub moved_at: Timestamp,
+    /// The clock that waits between two tries of a pointer lock another writer holds.
+    pub clock: &'p dyn Clock,
 }
 
 impl CatalogStore<'_> {
@@ -67,10 +79,15 @@ impl CatalogStore<'_> {
         if self.latest(environment)?.as_ref() != manifest.previous_manifest_id() {
             return Err(conflict(environment));
         }
-        if let Some(schema) = publication.schema {
-            self.write_document(DocumentKind::Schema, manifest.schema_document_id(), schema)?;
+        match publication.schema {
+            Some(schema) => {
+                self.keep_document(DocumentKind::Schema, manifest.schema_document_id(), schema)?;
+            }
+            None => {
+                self.read_document(DocumentKind::Schema, manifest.schema_document_id())?;
+            }
         }
-        self.write_document(
+        self.keep_document(
             DocumentKind::State,
             manifest.state_document_id(),
             publication.state,
@@ -81,15 +98,38 @@ impl CatalogStore<'_> {
             "moved_at": rfc3339(publication.moved_at),
         });
         self.swap_pointer(
+            publication.clock,
             environment,
             manifest.previous_manifest_id(),
             canonical_json(&pointer).as_bytes(),
         )
     }
 
+    /// Stores the document `id` of kind `kind`, or keeps the stored one when it holds the
+    /// same bytes: a publication that wrote no gold table keeps the previous snapshot, so its
+    /// documents are already stored (MG-REQ-0258.2).
+    fn keep_document(
+        &self,
+        kind: DocumentKind,
+        id: &DocumentId,
+        bytes: &[u8],
+    ) -> Result<(), CatalogError> {
+        match self.write_document(kind, id, bytes) {
+            Err(error @ CatalogError::AlreadyExists { .. }) => {
+                if self.read_document(kind, id)? == bytes {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            }
+            written => written,
+        }
+    }
+
     /// Replaces the pointer of `environment` with `bytes` when it names `expected`.
     fn swap_pointer(
         &self,
+        clock: &dyn Clock,
         environment: &str,
         expected: Option<&ManifestId>,
         bytes: &[u8],
@@ -97,7 +137,7 @@ impl CatalogStore<'_> {
         match &self.backend {
             Backend::Files { fs, root } => {
                 let directory = join(root, &layout::environment(environment));
-                swap_file(*fs, &directory, environment, expected, bytes)
+                swap_file(*fs, clock, &directory, environment, expected, bytes)
             }
             Backend::Objects { store, root } => {
                 let key = object_key(root, environment);
@@ -137,9 +177,11 @@ impl CatalogStore<'_> {
 
 /// The compare-and-swap of the pointer file in `directory`: under the lock of the pointer,
 /// it checks the manifest the pointer names, writes a temporary file and renames it onto the
-/// pointer. The operating system releases the lock if the process dies.
+/// pointer (MG-REQ-0248.2). A lock held by another writer is tried again for about two
+/// seconds; the operating system releases it if that writer dies.
 fn swap_file(
     fs: &dyn FileSystem,
+    clock: &dyn Clock,
     directory: &Path,
     environment: &str,
     expected: Option<&ManifestId>,
@@ -149,9 +191,7 @@ fn swap_file(
     let key = shown(&path);
     let failed = |error: PortError| CatalogError::port(&key, error);
     fs.create_dir_all(directory).map_err(failed)?;
-    let Some(_held) = fs.lock(&directory.join(LOCK)).map_err(failed)? else {
-        return Err(conflict(environment));
-    };
+    let _held = lock(fs, clock, &directory.join(LOCK)).map_err(failed)?;
     let current = read_file(fs, &path)?;
     if parse(current.as_deref(), &key)?.as_ref() != expected {
         return Err(conflict(environment));
@@ -159,6 +199,22 @@ fn swap_file(
     let temporary = directory.join(TEMPORARY);
     fs.write(&temporary, bytes).map_err(failed)?;
     fs.rename(&temporary, &path).map_err(failed)
+}
+
+/// Takes the lock `path`, trying again while another holder has it.
+fn lock(fs: &dyn FileSystem, clock: &dyn Clock, path: &Path) -> Result<FileLock, PortError> {
+    for attempt in 0..LOCK_ATTEMPTS {
+        if let Some(held) = fs.lock(path)? {
+            return Ok(held);
+        }
+        if attempt + 1 < LOCK_ATTEMPTS {
+            clock.sleep(LOCK_PAUSE);
+        }
+    }
+    Err(PortError::Failed(format!(
+        "the lock `{}` stayed held by another writer",
+        shown(path)
+    )))
 }
 
 fn read_file(fs: &dyn FileSystem, path: &Path) -> Result<Option<Vec<u8>>, CatalogError> {
@@ -185,20 +241,40 @@ fn object_key(root: &str, environment: &str) -> String {
     )
 }
 
-/// The manifest the pointer `bytes` names, `None` when there is no pointer.
+/// The manifest the pointer `bytes` names, `None` when there is no pointer. A pointer is a
+/// JSON object with exactly `manifest_id`, an identifier, and `moved_at`, a time of
+/// MG-REQ-0253.8 (MG-REQ-0253.4).
 fn parse(bytes: Option<&[u8]>, key: &str) -> Result<Option<ManifestId>, CatalogError> {
     let Some(bytes) = bytes else {
         return Ok(None);
     };
-    serde_json::from_slice::<Value>(bytes)
-        .ok()
-        .as_ref()
-        .and_then(|pointer| pointer.get("manifest_id"))
+    let pointer = serde_json::from_slice::<Value>(bytes).ok();
+    let members = pointer.as_ref().and_then(Value::as_object);
+    let closed = members.is_some_and(|members| {
+        members.len() == POINTER_MEMBERS.len()
+            && members
+                .get("moved_at")
+                .and_then(Value::as_str)
+                .is_some_and(is_time)
+    });
+    members
+        .filter(|_| closed)
+        .and_then(|members| members.get("manifest_id"))
         .and_then(Value::as_str)
         .and_then(ManifestId::parse)
         .map(Some)
         .ok_or_else(|| CatalogError::MalformedPointer {
             key: key.to_owned(),
+        })
+}
+
+/// Whether `text` is `YYYY-MM-DDTHH:MM:SS.mmmZ` (MG-REQ-0253.8).
+fn is_time(text: &str) -> bool {
+    const SHAPE: &[u8] = b"dddd-dd-ddTdd:dd:dd.dddZ";
+    text.len() == SHAPE.len()
+        && text.bytes().zip(SHAPE).all(|(byte, shape)| match shape {
+            b'd' => byte.is_ascii_digit(),
+            other => byte == *other,
         })
 }
 

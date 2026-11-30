@@ -43,13 +43,18 @@
 
 6. `publish(publication)` reads the pointer and fails with `Conflict` when it does not name
    the manifest's `previous_manifest_id`, before writing anything. Then it writes the
-   schema document (if given), the state document and the manifest, and swaps the pointer:
+   schema document when one is given, or checks that the one the manifest names is stored;
+   the state document; the manifest; and last swaps the pointer. A document already stored
+   with the same bytes is kept, so a publication at an unchanged snapshot publishes again
+   (MG-REQ-0258.2); different bytes still fail with `AlreadyExists`. The pointer swap:
    - on a file system: under the lock `envs/<environment>/.latest.lock` (`FileSystem::lock`,
-     released by the operating system if the process dies), it reads the pointer again,
+     released by the operating system if the process dies, MG-REQ-0248.2), tried again
+     every 10 ms for about 2 s while another writer holds it, it reads the pointer again,
      compares it, writes `.latest.tmp` and renames it onto `latest`;
    - on an object store: it reads the pointer again, compares it, and puts the new pointer
      with `put_if(key, bytes, Some(old bytes))`.
-   A pointer that changed, or a lock held by another writer, fails with `Conflict`.
+   Only a pointer that names another manifest fails with `Conflict` (`MG-0201`). A pointer
+   that is not exactly `{manifest_id, moved_at}` fails with `MalformedPointer` (`MG-0203`).
 
 ## Concurrency
 
@@ -58,6 +63,14 @@ identifier never both succeed. Two publications of the same environment race on 
 exactly one moves it; the other fails with `Conflict` and leaves it as the winner moved it.
 The documents and the manifest a loser wrote stay, unreferenced, because documents are never
 deleted (MG-REQ-0257).
+
+The real `write_new` hard-links a flushed temporary file onto the path. FAT, exFAT and many
+network or FUSE mounts have no hard links; there it renames the temporary file under a lock
+on `.<name>.lock` beside the path, after checking that the path does not exist, which holds
+only against writers that take the same lock. On NFS, operating-system locks depend on the
+server and the client, so two hosts publishing the same environment on one NFS gold may both
+pass the lock. Windows renames atomically on NTFS and releases `LockFileEx` locks when the
+process ends; it does not flush directories.
 
 ## Dependencies
 

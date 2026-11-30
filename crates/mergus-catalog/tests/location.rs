@@ -106,33 +106,60 @@ fn mg_req_0254_location_has_no_credentials() {
         let location = format!("https://x/lake?a=1&{key}=hunter2");
         assert_eq!(check_location(&location), Err(credential(key)), "{key}");
     }
+    support::refused_before_the_manifest();
+    support::sealed_manifest_holds_no_credential();
 }
 
 fn credential(key: &str) -> LocationError {
     LocationError::CredentialParameter(key.to_owned())
 }
 
-#[test]
-fn mg_req_0254_seal_refuses_a_credential_in_a_location() {
-    let mut in_table = manifest(&manifest_id('1'), None);
-    in_table.tables[0].location = "postgres://u:p@db/x".to_owned();
-    let mut in_catalog = manifest(&manifest_id('1'), None);
-    in_catalog.catalogs[0].location = "s3://lake/gold/?X-Amz-Security-Token=p".to_owned();
-    for (broken, at) in [
-        (in_table, "/tables/0/location"),
-        (in_catalog, "/catalogs/0/location"),
-    ] {
-        let error = seal(broken, None).unwrap_err();
-        assert!(
-            matches!(&error, ChainError::Location { pointer, .. } if pointer == at),
-            "{error:?}"
-        );
-        // MG-REQ-0254.6: its own code, with the member and the check, never the value.
-        assert_eq!(error.code(), Some("MG-0202"));
-        assert!(error.to_string().contains(at), "{error}");
-        assert!(
-            !error.to_string().contains("u:p"),
-            "the value is never shown"
-        );
+/// The helpers that unwrap.
+#[cfg(test)]
+mod support {
+    use super::*;
+
+    /// MG-REQ-0254.6: `seal` refuses a credential in a table or catalog location before the
+    /// manifest is written, with code `MG-0202`, the JSON pointer of the member and the
+    /// check, never the value.
+    pub fn refused_before_the_manifest() {
+        let mut in_table = manifest(&manifest_id('1'), None);
+        in_table.tables[0].location = "postgres://u:hunter2@db/x".to_owned();
+        let mut in_catalog = manifest(&manifest_id('1'), None);
+        in_catalog.catalogs[0].location = "s3://lake/gold/?X-Amz-Security-Token=hunter2".to_owned();
+        for (broken, at, check) in [
+            (in_table, "/tables/0/location", "user information"),
+            (in_catalog, "/catalogs/0/location", "`X-Amz-Security-Token`"),
+        ] {
+            let error = seal(broken, None).unwrap_err();
+            assert!(
+                matches!(&error, ChainError::Location { pointer, .. } if pointer == at),
+                "{error:?}"
+            );
+            assert_eq!(error.code(), Some("MG-0202"));
+            let shown = error.to_string();
+            assert!(shown.contains(at) && shown.contains(check), "{shown}");
+            assert!(!shown.contains("hunter2"), "the value is never shown");
+        }
+    }
+
+    /// MG-REQ-0254.7: a sealed manifest holds no credential: every location in it passes
+    /// every check, and its bytes hold no secret reference.
+    pub fn sealed_manifest_holds_no_credential() {
+        let sealed = seal(manifest(&manifest_id('1'), None), None).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(sealed.bytes()).unwrap();
+        let locations = ["tables", "catalogs"].into_iter().flat_map(|member| {
+            value[member]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| entry["location"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        });
+        for location in locations {
+            assert_eq!(check_location(&location), Ok(()), "{location}");
+        }
+        let text = String::from_utf8(sealed.bytes().to_vec()).unwrap();
+        assert!(!text.to_ascii_lowercase().contains("secret:"));
     }
 }
