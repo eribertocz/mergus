@@ -79,6 +79,26 @@ pub trait FileSystem: Send + Sync {
     /// [`PortError::Failed`] when the file cannot be written.
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError>;
 
+    /// Creates the file at `path` with `contents` only when nothing exists at `path`, in one
+    /// step: a reader sees no file or every byte of it, and of two writers of the same path
+    /// exactly one succeeds. Its parent must exist.
+    ///
+    /// The default fails: a file system that does not implement it cannot create files
+    /// conditionally.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Conflict`] when something exists at `path`, which is left as
+    /// it is, with [`PortError::NotFound`] when the parent directory does not exist, and with
+    /// [`PortError::Failed`] when the file cannot be written.
+    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        let _ = contents;
+        Err(PortError::Failed(format!(
+            "this file system cannot create `{}` conditionally",
+            path.display()
+        )))
+    }
+
     /// Takes the exclusive lock of the file at `path`, creating the file if it does not
     /// exist, without waiting. Returns `None` when another holder has it. The lock is released
     /// when the returned [`FileLock`] is dropped, and by the operating system when the process

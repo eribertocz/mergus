@@ -1,12 +1,17 @@
 //! The local file system.
 
 use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::port_error;
 use crate::file_system::SeekRead;
 use crate::{FileLock, FileSystem, PortError};
+
+/// The number of temporary files [`FileSystem::write_new`] has named in this process, so
+/// that two writers never share one.
+static TEMPORARIES: AtomicU64 = AtomicU64::new(0);
 
 /// The operating system's file system.
 #[derive(Clone, Copy, Debug, Default)]
@@ -34,6 +39,26 @@ impl FileSystem for RealFileSystem {
 
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         fs::write(path, contents).map_err(|error| port_error(&shown(path), &error))
+    }
+
+    /// Writes a temporary file of its own next to `path` and flushes it to the disk, then
+    /// hard-links it to `path`, which the operating system refuses when `path` exists, and
+    /// removes the temporary name. On Unix it then flushes the directory of `path`. The file
+    /// system must support hard links.
+    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        let temporary = temporary(path)?;
+        let linked =
+            write_synced(&temporary, contents).and_then(|()| fs::hard_link(&temporary, path));
+        // Whatever happened, the temporary name goes: a failure to remove it leaves a hidden
+        // file next to `path`, never a part of `path`.
+        let _ = fs::remove_file(&temporary);
+        match linked {
+            Ok(()) => sync_directory(path),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                Err(PortError::Conflict(shown(path)))
+            }
+            Err(error) => Err(port_error(&shown(path), &error)),
+        }
     }
 
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
@@ -95,6 +120,43 @@ impl FileSystem for RealFileSystem {
         path.try_exists()
             .map_err(|error| port_error(&shown(path), &error))
     }
+}
+
+/// A temporary path next to `path` that no other call of this process uses:
+/// `.<name>.<process>.<count>.new`.
+fn temporary(path: &Path) -> Result<PathBuf, PortError> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| PortError::Failed(format!("`{}` has no file name", shown(path))))?;
+    let count = TEMPORARIES.fetch_add(1, Ordering::Relaxed);
+    let process = std::process::id();
+    Ok(path.with_file_name(format!(".{}.{process}.{count}.new", name.to_string_lossy())))
+}
+
+/// Creates the new file `path` with `contents` and flushes it to the disk.
+fn write_synced(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(contents)?;
+    file.sync_all()
+}
+
+/// On Unix, flushes the directory of `path`, so that its new entry is on the disk.
+fn sync_directory(path: &Path) -> Result<(), PortError> {
+    #[cfg(unix)]
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        File::open(parent)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| port_error(&shown(parent), &error))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -182,6 +244,28 @@ mod tests {
         assert!(!fs.exists(&dir.join("complete.json.tmp")).unwrap());
         assert!(matches!(
             fs.rename(&dir.join("missing"), &dir.join("other")),
+            Err(PortError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn real_file_system_creates_a_new_file_only_once() {
+        let dir = scratch("write-new");
+        let fs = RealFileSystem;
+        let path = dir.join("document.json");
+        fs.write_new(&path, b"first").unwrap();
+        assert!(matches!(
+            fs.write_new(&path, b"second"),
+            Err(PortError::Conflict(_))
+        ));
+        assert_eq!(fs.read(&path).unwrap(), b"first");
+        assert_eq!(
+            fs.list_dir(&dir).unwrap(),
+            [path],
+            "no temporary file is left"
+        );
+        assert!(matches!(
+            fs.write_new(&dir.join("no").join("parent"), b"x"),
             Err(PortError::NotFound(_))
         ));
     }
