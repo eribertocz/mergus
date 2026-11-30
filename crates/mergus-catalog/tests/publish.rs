@@ -110,11 +110,11 @@ fn publication(manifest: &Sealed) -> Publication<'_> {
 }
 
 /// The paths a recording file system wrote, created or renamed onto, in order.
-fn written(calls: Vec<(String, PathBuf)>) -> Vec<String> {
+fn written(calls: Vec<(String, PathBuf)>) -> Vec<PathBuf> {
     calls
         .into_iter()
         .filter(|(name, _)| ["write_new", "rename"].contains(&name.as_str()))
-        .map(|(_, path)| path.display().to_string())
+        .map(|(_, path)| path)
         .collect()
 }
 
@@ -132,7 +132,8 @@ fn mg_req_0247_publication_write_order() {
         manifest.as_str(),
         POINTER,
     ];
-    assert_eq!(written(recording.calls()), expected);
+    // Paths compare by component, so `/` and `\` are the same separator on Windows.
+    assert_eq!(written(recording.calls()), expected.map(PathBuf::from));
     let pointer: Value = serde_json::from_slice(&fs.read(Path::new(POINTER)).unwrap()).unwrap();
     let moved = serde_json::json!({
         "manifest_id": first.manifest_id().as_str(),
