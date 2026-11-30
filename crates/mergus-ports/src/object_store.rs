@@ -19,6 +19,23 @@ pub trait ObjectStore: Send + Sync {
     /// Fails with [`PortError::Failed`] when the store fails.
     fn put(&self, key: &str, bytes: &[u8]) -> Result<(), PortError>;
 
+    /// Creates or replaces the object `key` with `bytes` only when it holds exactly
+    /// `expected`, or, with `None`, only when it does not exist: a put-if-absent or a
+    /// put-if-match, decided and written in one step, so two writers never both succeed.
+    ///
+    /// The default fails: a store that does not implement it cannot write conditionally.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Conflict`] when the object is not as expected, which is left
+    /// as it is, and with [`PortError::Failed`] when the store fails.
+    fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
+        let _ = (bytes, expected);
+        Err(PortError::Failed(format!(
+            "this object store cannot write `{key}` conditionally"
+        )))
+    }
+
     /// Deletes the object `key`.
     ///
     /// # Errors

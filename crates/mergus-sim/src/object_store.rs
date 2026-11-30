@@ -93,6 +93,18 @@ impl ObjectStore for SimObjectStore {
         Ok(())
     }
 
+    /// Decides and writes under one lock. Latency and errors are injected as for `put`; a
+    /// conditional write is never lost.
+    fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
+        let mut state = lock(&self.state);
+        self.enter(&mut state, "put_if", key)?;
+        if state.objects.get(key).map(Vec::as_slice) != expected {
+            return Err(PortError::Conflict(key.to_owned()));
+        }
+        state.objects.insert(key.to_owned(), bytes.to_vec());
+        Ok(())
+    }
+
     fn delete(&self, key: &str) -> Result<(), PortError> {
         let mut state = lock(&self.state);
         self.enter(&mut state, "delete", key)?;

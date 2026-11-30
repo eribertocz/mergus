@@ -112,6 +112,11 @@ impl ObjectStore for CrashingObjectStore {
         self.inner.put(key, bytes)
     }
 
+    fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
+        self.crash.enter(&format!("put `{key}`"))?;
+        self.inner.put_if(key, bytes, expected)
+    }
+
     fn delete(&self, key: &str) -> Result<(), PortError> {
         self.crash.enter(&format!("remove `{key}`"))?;
         self.inner.delete(key)
@@ -162,6 +167,11 @@ impl FileSystem for CrashingFileSystem {
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         self.enter("write", path)?;
         self.inner.write(path, contents)
+    }
+
+    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.enter("write", path)?;
+        self.inner.write_new(path, contents)
     }
 
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
