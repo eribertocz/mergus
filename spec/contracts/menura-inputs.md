@@ -30,14 +30,15 @@ contracts and command-line interface:
 1. MG-REQ-0299.1: the pin is written once, as the constant `MENURA_VERSION` of
    `mergus-contracts` (MG-REQ-0207), next to the program name `menura`.
 2. MG-REQ-0299.2: the repository holds, under `vendor/menura/<version>/`, a byte-for-byte copy
-   of the release assets Mergus reads: `catalog-schema.schema.json`,
-   `catalog-state.schema.json`, `integrity-checks.schema.json`, `compile-error.schema.json`
-   (the schema of the validation report) and `migration-report.schema.json`, each from
-   `https://github.com/eribertocz/menura/releases/download/v<version>/<name>`. It also holds
-   Menura's `LICENSE` of the tag `v<version>`, as `vendor/menura/<version>/LICENSE`, and a file
-   `SOURCE` that gives the URL and SHA-256 of each copied file; the SHA-256 of a release asset
-   is the `digest` GitHub gives for it. Exactly one `<version>` directory exists, and it equals
-   the pin. Mergus never fetches a schema at run time.
+   of the schemas Mergus reads: `catalog-schema.schema.json`, `catalog-state.schema.json`,
+   `integrity-checks.schema.json`, `compile-error.schema.json` (the schema of the validation
+   report) and `migration-report.schema.json`, each taken from `spec/contracts/schemas/<name>`
+   of the tag `v<version>` of the Git repository `https://github.com/eribertocz/menura`. Menura
+   attaches those same files, unchanged, as the release assets of that tag. It also holds
+   Menura's `LICENSE` of the same tag, as `vendor/menura/<version>/LICENSE`, and a file `SOURCE`
+   that gives the repository URL, the tag, the commit it points to, and for each copied file its
+   path in the tag and its SHA-256, computed from the copied bytes. Exactly one `<version>`
+   directory exists, and it equals the pin. Mergus never fetches a schema at run time.
 3. MG-REQ-0299.3: Mergus runs the program `menura` found on `PATH`, read through the
    `Environment` port. Mergus does not install Menura. Menura has no prebuilt binaries: CI, and
    users, install the pinned release from its source with
@@ -68,7 +69,7 @@ contracts and command-line interface:
 
 - Kind: behavior
 - Verify: test `mg_req_0299_menura_pinned_and_checked`
-- Decision: 0053, 0057, 0058
+- Decision: 0053, 0057, 0058, 0062
 
 ### MG-REQ-0230 · Menura runs as an external process
 
@@ -185,7 +186,7 @@ one per summary the semantic model declares. The user does not write pipelines f
 
 - Kind: behavior
 - Verify: test `mg_req_0237_summaries_built_from_requirements_only`
-- Decision: 0053, 0057, 0058
+- Decision: 0053, 0057, 0058, 0062
 
 ### MG-REQ-0238 · Summaries are read only by the executor
 
