@@ -1435,7 +1435,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-adapter"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "thiserror",
@@ -1443,7 +1443,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-adapter-ducklake"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "mergus-adapter",
@@ -1456,7 +1456,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-catalog"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "mergus-contracts",
  "mergus-ports",
@@ -1467,7 +1467,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-certify"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "mergus-adapter",
@@ -1478,7 +1478,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "ctrlc",
@@ -1497,7 +1497,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-contracts"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "mergus-ports",
  "serde",
@@ -1508,7 +1508,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-engine-duckdb"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "mergus-contracts",
@@ -1520,7 +1520,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-engine-polars"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "mergus-ports",
@@ -1533,7 +1533,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-plan"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "mergus-contracts",
  "mergus-ports",
@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-ports"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "duckdb",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-project"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "jsonschema",
  "mergus-contracts",
@@ -1571,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-quality"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "mergus-ports",
@@ -1582,7 +1582,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-runtime"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "mergus-adapter",
@@ -1602,7 +1602,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-security"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "mergus-ports",
  "mergus-project",
@@ -1614,7 +1614,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-sim"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "mergus-adapter",
@@ -1630,7 +1630,7 @@ dependencies = [
 
 [[package]]
 name = "mergus-source"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "mergus-ports",
@@ -2940,7 +2940,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "zbus"

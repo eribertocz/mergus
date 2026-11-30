@@ -2,6 +2,105 @@
 
 All notable changes to Mergus. Generated from the commit messages of `main`.
 
+## 0.4.0 - 2026-11-30
+
+Phase 0.4, Transform: models and the run's stages and gates. SQL and Python models run end
+to end into work. The first phase 0.4 work, merged before the 0.3.0 campaign, is listed
+under 0.3.0.
+
+### Features
+
+- feat(engine-polars): subprocess level with schema from empty frames and an isolated child (#260)
+- feat(engine-polars): a model file that does not load is MG-0619 (#260)
+- feat(ports): FileSystem::rename, real and simulated with a crash before or after it (#264)
+- feat(runtime): run cycle with stages, plan-driven execution, candidates, resume and cancellation (#264)
+- feat(runtime): run finalizer and run limits (#265)
+- feat(cli): run and backfill commands, with idempotency keys (#266)
+- feat(project): the [limits] of project.toml in Configuration (#266)
+- feat(cli): step_started and step_finished for each computed step (#266)
+- feat(cli): a run names the raw input, Polars step or extraction it cannot execute yet (#266)
+- feat(cli): idempotency keys claim exclusively and release retryable results (#320)
+- feat(runtime): run the Polars steps of a .py model in a run (#317)
+- feat(project): one cycle check over .sql and .py models, with exact lines (#314)
+- feat(runtime): SQL segments read raw and seeds, attached read-only at one snapshot (#316)
+- feat(runtime): extractions and seed loads before segments (#318)
+- feat(cli): a run prepares its inputs and extracts before segments (#318)
+- feat(runtime): a load stops between chunks when the run is cancelled (#318)
+- feat(runtime): MG-0630 for a seed that cannot be loaded, MG-0709 for a missing zone (#318)
+- feat(runtime): a read of raw.<source>__<table>__changes extracts the table (#318)
+- feat(runtime): a model reads a raw = false source in place in its segment (#318)
+- feat(project): raw.<source>__<table>__changes is known for sources that keep raw (#318)
+- feat(engines): cancellation stops a running Polars child and DuckDB segment (#297)
+- feat(adapter): size of a table's DuckLake files at a snapshot (#307)
+- feat(runtime): bytes scanned measured at the raw snapshot, for the run limit (#307)
+
+### Fixes
+
+- fix(engine-polars): test helpers under cfg(test), unused import (#260)
+- fix(engine-polars): next free codes MG-0611 and MG-0612, sizes, no secret prefix in tests (#260)
+- fix(engine-polars): renumber the codes to MG-0618 and MG-0620 after main (#260)
+- fix(engine-polars): renumber the codes to MG-0627, MG-0628 and MG-0629 after main (#260)
+- fix(engine-polars): no module shadowing, names kept inside the work directory, robust child, CI venv (#260)
+- fix(runtime): catalog size for MG-0704, test helpers only in tests, no sleep (#264)
+- fix(runtime): split stage 1 and the long tests, MG-0704 lists run rules, shorter architecture (#264)
+- fix(runtime): review of #299: identifiers and mixed cycles in stage 1, layout order, adopted plan, panics, first failure, run id, durable rename (#264)
+- fix(runtime): build work-zone paths one component at a time, so Windows separators match (#264)
+- fix(runtime): re-review of #299: MG-0508 for the scratch directory, layout.md order, rows renamed before complete.json, no extra reads without Python (#264)
+- fix(runtime): test wall time before each segment, clean scratch on a failed start (#265)
+- fix(engine-duckdb): a rejected SQL is MG-0708, listing MG-REQ-0710 (#266)
+- fix(cli): an idempotency record is written whole, and keyed output streams (#266)
+- fix(cli): a run fails for an extraction only when a planned step reads its table (#266)
+- fix(project): a [limits] wall_time too large to hold is an invalid configuration (#266)
+- fix(cli): a crashed keyed call leaves its claim whole, the catalog holds MG-1315 (#320)
+- fix(cli): claims appear whole, a reclaim moves only the record it read, temporary names are unique (#320)
+- fix(cli): no Python interpreter for the Polars steps is MG-0629 (#317)
+- fix(cli): MG-0629 covers a missing interpreter; check the bytes of a Polars step (#317)
+- fix(cli): an idempotency key is held by an operating-system lock for the whole call (#320)
+- fix(runtime): raw segments hide the raw connection, and a run wires raw into SQL steps (#316)
+- fix(runtime): attach failures name the catalog or source with the kind only (#318)
+- fix(runtime): a source a segment cannot attach takes its extraction's code (#318)
+- fix(runtime): in-place sources attach under their source name, with typed errors (#330)
+- fix(runtime): the last extraction releases raw, ops and the attached sources (#330)
+
+### Refactoring
+
+- refactor(runtime): a step's panic guard in a function of its own, under the size limit (#266)
+- refactor(ports): DuckLakeCatalog in a module of its own (#316)
+- refactor(cli): find the model of a step in its own function (#317)
+- refactor(cli): the outcome of a record in a function of its own, under the size limit (#320)
+- refactor(cli): name the type of a located Python (#317)
+- refactor(runtime): shorter SqlWork::run and leak test, under the size limit (#316)
+- refactor(runtime): the next chunk of a load in a function of its own (#318)
+- refactor(runtime): functions under the size limit (#318)
+- refactor(ports): the run's cancel token lives in mergus-ports (#297)
+
+### Style
+
+- style: format the Polars work (#317)
+
+### Tests
+
+- test(engine-polars): split the isolation test under the size limit (#260)
+- test(engine-polars): the isolation test passes every allowlisted variable, counters end lines with LF (#260)
+- test(project): the limits of Configuration in a test of their own, under the size limit (#266)
+- test(cli): a step the result does not read returns a LazyFrame (#317)
+- test(cli): run the binary through the Process port (#317)
+- test(project): split the cycle test under the size limit (#314)
+- test(cli): compare the listing without a clone (#320)
+- test(runtime): name the type of what the probes saw (#318)
+- test(runtime): the columns of the inputs in a function of their own (#318)
+- test(cli): check the work zone of a Polars run in its own function (#317)
+- test(runtime): the DuckDB file of the raw-off test is test code (#318)
+- test(cli): bind the sale ids of the raw = false source files (#330)
+- test(cli): write the catalog paths as TOML literal strings (#330)
+- test(engines): cancellation tests meet the size and SQL checks (#297)
+- test(runtime): split the bytes-scanned limit test under 50 lines (#307)
+
+### Continuous integration
+
+- ci: install hash-pinned polars before the blocking checks (#260)
+- ci(engine-polars): macOS CoreFoundation variable, python3 in the Windows venv, polars for traceability (#260)
+
 ## 0.3.0 - 2026-11-29
 
 Phase 0.3, Extract: sources, loads and source care, storage, the adapter contract and
