@@ -1,12 +1,17 @@
 //! The local file system.
 
 use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::port_error;
 use crate::file_system::SeekRead;
 use crate::{FileLock, FileSystem, PortError};
+
+/// The number of temporary files [`FileSystem::write_new`] has named in this process, so
+/// that two writers never share one.
+static TEMPORARIES: AtomicU64 = AtomicU64::new(0);
 
 /// The operating system's file system.
 #[derive(Clone, Copy, Debug, Default)]
@@ -34,6 +39,29 @@ impl FileSystem for RealFileSystem {
 
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         fs::write(path, contents).map_err(|error| port_error(&shown(path), &error))
+    }
+
+    /// Writes a temporary file of its own next to `path` and flushes it to the disk, then
+    /// hard-links it to `path`, which the operating system refuses when `path` exists, and
+    /// removes the temporary name. On a file system without hard links (FAT, exFAT, some
+    /// network or FUSE mounts) it renames the temporary file onto `path` instead, under an
+    /// operating-system lock on `.<name>.lock` beside it, after checking that `path` does
+    /// not exist; that check holds only against writers that take the same lock. On Unix it
+    /// then flushes the directory of `path`.
+    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        let temporary = temporary(path)?;
+        let created = write_synced(&temporary, contents)
+            .map_err(|error| port_error(&shown(path), &error))
+            .and_then(|()| link_new(&temporary, path));
+        // Whatever happened, the temporary name goes: a failure to remove it leaves a hidden
+        // file next to `path`, never a part of `path`, and the next write of the same
+        // temporary name overwrites it.
+        let _ = fs::remove_file(&temporary);
+        created?;
+        // The file exists from here on, so a failed flush of its directory is not reported:
+        // a retry would find the file and fail with a conflict.
+        let _ = sync_directory(path);
+        Ok(())
     }
 
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
@@ -95,6 +123,82 @@ impl FileSystem for RealFileSystem {
         path.try_exists()
             .map_err(|error| port_error(&shown(path), &error))
     }
+}
+
+/// A temporary path next to `path` that no other call of this process uses:
+/// `.<name>.<process>.<count>.new`.
+fn temporary(path: &Path) -> Result<PathBuf, PortError> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| PortError::Failed(format!("`{}` has no file name", shown(path))))?;
+    let count = TEMPORARIES.fetch_add(1, Ordering::Relaxed);
+    let process = std::process::id();
+    Ok(path.with_file_name(format!(".{}.{process}.{count}.new", name.to_string_lossy())))
+}
+
+/// Gives `path` the contents of `temporary` when nothing exists at `path`: a hard link, or,
+/// on a file system without hard links, [`rename_new`].
+fn link_new(temporary: &Path, path: &Path) -> Result<(), PortError> {
+    match fs::hard_link(temporary, path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            Err(PortError::Conflict(shown(path)))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Err(port_error(&shown(path), &error))
+        }
+        Err(_) => rename_new(temporary, path),
+    }
+}
+
+/// Renames `temporary` onto `path` when nothing exists at `path`, holding an
+/// operating-system lock on `.<name>.lock` beside `path` while it checks and renames. The
+/// operating system releases the lock when the process ends.
+fn rename_new(temporary: &Path, path: &Path) -> Result<(), PortError> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| PortError::Failed(format!("`{}` has no file name", shown(path))))?;
+    let lock = path.with_file_name(format!(".{}.lock", name.to_string_lossy()));
+    let failed = |error: io::Error| port_error(&shown(path), &error);
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock)
+        .map_err(failed)?;
+    held.lock().map_err(failed)?;
+    if path.try_exists().map_err(failed)? {
+        return Err(PortError::Conflict(shown(path)));
+    }
+    fs::rename(temporary, path).map_err(failed)
+}
+
+/// Creates or truncates the file `path`, writes `contents` and flushes it to the disk.
+fn write_synced(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)?;
+    file.write_all(contents)?;
+    file.sync_all()
+}
+
+/// On Unix, flushes the directory of `path`, so that its new entry is on the disk.
+fn sync_directory(path: &Path) -> Result<(), PortError> {
+    #[cfg(unix)]
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        File::open(parent)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| port_error(&shown(parent), &error))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -184,6 +288,84 @@ mod tests {
             fs.rename(&dir.join("missing"), &dir.join("other")),
             Err(PortError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn real_file_system_creates_a_new_file_only_once() {
+        let dir = scratch("write-new");
+        let fs = RealFileSystem;
+        let path = dir.join("document.json");
+        fs.write_new(&path, b"first").unwrap();
+        assert!(matches!(
+            fs.write_new(&path, b"second"),
+            Err(PortError::Conflict(_))
+        ));
+        assert_eq!(fs.read(&path).unwrap(), b"first");
+        assert_eq!(
+            fs.list_dir(&dir).unwrap(),
+            [path],
+            "no temporary file is left"
+        );
+        assert!(matches!(
+            fs.write_new(&dir.join("no").join("parent"), b"x"),
+            Err(PortError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn real_file_system_renames_a_new_file_without_hard_links() {
+        let dir = scratch("rename-new");
+        let fs = RealFileSystem;
+        let path = dir.join("document.json");
+        fs.write(&dir.join("first.tmp"), b"first").unwrap();
+        super::rename_new(&dir.join("first.tmp"), &path).unwrap();
+        fs.write(&dir.join("second.tmp"), b"second").unwrap();
+        assert!(matches!(
+            super::rename_new(&dir.join("second.tmp"), &path),
+            Err(PortError::Conflict(_))
+        ));
+        assert_eq!(fs.read(&path).unwrap(), b"first");
+    }
+
+    #[test]
+    fn real_file_system_overwrites_a_leftover_temporary_file() {
+        let dir = scratch("leftover");
+        // A crash left a temporary file under the name the next call uses.
+        let leftover = dir.join(".document.json.1.0.new");
+        RealFileSystem
+            .write(&leftover, b"a longer leftover")
+            .unwrap();
+        super::write_synced(&leftover, b"new").unwrap();
+        assert_eq!(RealFileSystem.read(&leftover).unwrap(), b"new");
+    }
+
+    #[test]
+    fn real_file_system_creates_a_new_file_once_across_threads() {
+        let dir = scratch("write-new-race");
+        let path = dir.join("document.json");
+        let barrier = std::sync::Barrier::new(8);
+        let results: Vec<Result<(), PortError>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8_u8)
+                .map(|writer| {
+                    let (path, barrier) = (&path, &barrier);
+                    scope.spawn(move || {
+                        barrier.wait();
+                        RealFileSystem.write_new(path, &[writer])
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let winners: Vec<u8> = (0..8_u8)
+            .filter(|w| results[usize::from(*w)].is_ok())
+            .collect();
+        assert_eq!(winners.len(), 1, "{results:?}");
+        assert!(
+            results
+                .iter()
+                .all(|result| result.is_ok() || matches!(result, Err(PortError::Conflict(_))))
+        );
+        assert_eq!(RealFileSystem.read(&path).unwrap(), winners);
     }
 
     #[test]

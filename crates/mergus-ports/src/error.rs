@@ -12,6 +12,10 @@ pub enum PortError {
     /// The operation failed.
     #[error("{0}")]
     Failed(String),
+    /// A conditional write was refused, and nothing was written: the file or object already
+    /// exists, or it changed since it was read.
+    #[error("`{0}` already exists or changed since it was read")]
+    Conflict(String),
     /// DuckDB refused a statement: a parser, catalog or binder error in its text, which the
     /// user can fix. The message is DuckDB's.
     #[error("{0}")]
@@ -93,6 +97,7 @@ impl PortError {
             Self::SessionParameterSet { .. } => Some("MG-0410"),
             Self::NotFound(_)
             | Self::Failed(_)
+            | Self::Conflict(_)
             | Self::Refused(_)
             | Self::UnsupportedType(_)
             | Self::ExtensionUnavailable { .. }

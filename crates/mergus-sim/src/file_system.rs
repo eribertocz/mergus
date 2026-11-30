@@ -140,6 +140,18 @@ impl FileSystem for SimFileSystem {
         Ok(())
     }
 
+    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        let mut nodes = lock(&self.nodes);
+        if !is_directory(&nodes, path.parent()) {
+            return Err(PortError::NotFound(shown(path)));
+        }
+        if nodes.contains_key(path) {
+            return Err(PortError::Conflict(shown(path)));
+        }
+        nodes.insert(path.to_path_buf(), Node::File(contents.to_vec()));
+        Ok(())
+    }
+
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
         let mut nodes = lock(&self.nodes);
         match nodes.get(path) {

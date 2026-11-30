@@ -2,14 +2,38 @@
 
 use mergus_ports::PortError;
 
-/// Why the catalog store could not read or write a document. Its user-facing code comes
-/// with the publication that reports it.
+/// The code of a publication that lost the race for the pointer (MG-REQ-0248).
+const LOST_RACE: &str = "MG-0201";
+
+/// The code of a pointer that is not a pointer document (MG-REQ-0253.4).
+const MALFORMED_POINTER: &str = "MG-0203";
+
+/// Why the catalog store could not read or write a document or the pointer.
+/// [`CatalogError::code`] gives the code of a lost race and of a malformed pointer; the
+/// publication that reports the others gives theirs.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CatalogError {
     /// A document or manifest is already stored under this identifier; it is never
     /// overwritten (MG-REQ-0245).
     #[error("the catalog document `{key}` already exists and is never overwritten")]
     AlreadyExists {
+        /// Its path or key.
+        key: String,
+    },
+    /// Another publication moved the pointer of the environment first: this one moved
+    /// nothing (MG-REQ-0248, INV-08).
+    #[error(
+        "another publication moved the pointer of environment `{environment}` first; this run \
+         published nothing"
+    )]
+    Conflict {
+        /// The environment.
+        environment: String,
+    },
+    /// The pointer of an environment is not a JSON object with exactly a `manifest_id` and a
+    /// `moved_at` (MG-REQ-0253.4).
+    #[error("the pointer `{key}` is malformed")]
+    MalformedPointer {
         /// Its path or key.
         key: String,
     },
@@ -30,6 +54,17 @@ pub enum CatalogError {
 }
 
 impl CatalogError {
+    /// Returns the `MG-####` code of the error: `MG-0201` for a lost race, `MG-0203` for a
+    /// malformed pointer, `None` for the others, which the caller reports with its own code.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Conflict { .. } => Some(LOST_RACE),
+            Self::MalformedPointer { .. } => Some(MALFORMED_POINTER),
+            Self::AlreadyExists { .. } | Self::NotFound { .. } | Self::Port { .. } => None,
+        }
+    }
+
     /// The error of a port call on `key`: [`CatalogError::NotFound`] when the port did not
     /// find it, [`CatalogError::Port`] otherwise.
     pub(crate) fn port(key: &str, source: PortError) -> Self {

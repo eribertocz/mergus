@@ -14,6 +14,11 @@
 | `manifest_hash` | `sha256:<hex>` of the canonical JSON of a manifest without `hash` |
 | `verify_chain`, `ChainError` | Walks the chain back from a manifest and reports where it breaks |
 | `check_location`, `LocationError` | Refuses a table location that carries a credential |
+| `Publication`, `CatalogStore::publish` | The documents and sealed manifest of one publication, written in order, then the pointer swap |
+| `CatalogStore::latest` | The manifest the pointer of an environment names |
+| `data_token`, `TableData` | The `data_token` of a table entry from its level |
+| `freshness`, `TableFreshness` | The `freshness` of a table entry, and whether it is stale at publication |
+| `readable_until`, `rfc3339`, `DEFAULT_ROLLBACK_WINDOW` | The times of a manifest |
 
 ## Data flow
 
@@ -21,10 +26,10 @@
    root is `<gold>/catalog/`.
 2. `write_document` and `write_manifest` compute the path from the identifier (`layout`),
    then:
-   - on a file system: check that the path does not exist, create its directory, write a
-     temporary file `.<name>.tmp` next to it, and rename it onto the path;
-   - on an object store: check that the key does not exist, then put the object once.
-   An existing identifier fails with `AlreadyExists` before anything is written.
+   - on a file system: create its directory, then one `write_new`, which the port makes
+     atomic and refuses when the path exists;
+   - on an object store: one `put_if(key, bytes, None)`, refused when the key exists.
+   An existing identifier fails with `AlreadyExists` and nothing is written.
 3. `read_document` and `read_manifest` read the same path or key.
 4. A publication seals a `MergusManifest` with `seal(manifest, previous_hash)`. It refuses
    a `previous_hash` without a `previous_manifest_id` and the other way round, and a table
@@ -36,13 +41,36 @@
    that the `previous_hash` of its successor is its `hash`; the first has neither
    `previous_manifest_id` nor `previous_hash`. A manifest met twice is a loop.
 
+6. `publish(publication)` reads the pointer and fails with `Conflict` when it does not name
+   the manifest's `previous_manifest_id`, before writing anything. Then it writes the
+   schema document when one is given, or checks that the one the manifest names is stored;
+   the state document; the manifest; and last swaps the pointer. A document already stored
+   with the same bytes is kept, so a publication at an unchanged snapshot publishes again
+   (MG-REQ-0258.2); different bytes still fail with `AlreadyExists`. The pointer swap:
+   - on a file system: under the lock `envs/<environment>/.latest.lock` (`FileSystem::lock`,
+     released by the operating system if the process dies, MG-REQ-0248.2), tried again
+     every 10 ms for about 2 s while another writer holds it, it reads the pointer again,
+     compares it, writes `.latest.tmp` and renames it onto `latest`;
+   - on an object store: it reads the pointer again, compares it, and puts the new pointer
+     with `put_if(key, bytes, Some(old bytes))`.
+   Only a pointer that names another manifest fails with `Conflict` (`MG-0201`). A pointer
+   that is not exactly `{manifest_id, moved_at}` fails with `MalformedPointer` (`MG-0203`).
+
 ## Concurrency
 
-The store assumes one writer per catalog root at a time. The existence check and the write
-are two port calls, because neither port has a create-only write: two writers of the same
-identifier race, and the last rename or put wins. The temporary file has a fixed name,
-`.<name>.tmp`, so two writers of the same file also share it. The issue of the pointer
-compare-and-swap adds the conditional write that closes this race.
+Documents and manifests use the conditional write of the port, so two writers of the same
+identifier never both succeed. Two publications of the same environment race on the pointer:
+exactly one moves it; the other fails with `Conflict` and leaves it as the winner moved it.
+The documents and the manifest a loser wrote stay, unreferenced, because documents are never
+deleted (MG-REQ-0257).
+
+The real `write_new` hard-links a flushed temporary file onto the path. FAT, exFAT and many
+network or FUSE mounts have no hard links; there it renames the temporary file under a lock
+on `.<name>.lock` beside the path, after checking that the path does not exist, which holds
+only against writers that take the same lock. On NFS, operating-system locks depend on the
+server and the client, so two hosts publishing the same environment on one NFS gold may both
+pass the lock. Windows renames atomically on NTFS and releases `LockFileEx` locks when the
+process ends; it does not flush directories.
 
 ## Dependencies
 
