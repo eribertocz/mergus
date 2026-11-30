@@ -131,6 +131,11 @@ typed error naming the table and the version, never return other data:
    never existed, both
    exit code 1. A consumer reading the storage directly gets the storage's own error; it uses
    `readable_until` (MG-REQ-0255) to refuse such reads before it makes them.
+2. MG-REQ-0252.2: Mergus tells the two apart from the manifests of the environment, not from
+   the storage: when the adapter reports the version unavailable, the version is expired if a
+   manifest of the environment's chain pins that table at that version, and never existed
+   otherwise. A version that existed but no manifest pinned is reported as never existed.
+   The adapter contract keeps one unavailable-version error.
 
 - Kind: behavior
 - Verify: test `mg_req_0252_expired_version_fails_typed`
