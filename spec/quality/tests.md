@@ -87,8 +87,17 @@ A model with `output = "locked"` MUST produce exactly the columns, types and nul
 A failing test without prefix MUST block the publication of the whole run (exit code 2). A
 `warn` test MUST publish and attach the warning to the table.
 
+1. MG-REQ-0803.1: a blocking failure is an error with the next free `MG-08xx` code, exit code
+   2, not retryable, returned by step 1 of stage 6 (MG-REQ-0901) before any commit. A command
+   ends with it once it runs stage 6.
+2. MG-REQ-0803.2: step 1 returns, per tested gold table, its counts of passed, warned and
+   failed tests. Stage 6 writes them into the table's `quality` entry of the manifest
+   (MG-REQ-0253.3), with status `warned` when a test warned and none failed. Propagation
+   through lineage and clearing are MG-REQ-0819.
+
 - Kind: behavior
 - Verify: test `mg_req_0803_block_default_warn_publishes`
+- Depends: MG-REQ-0253, MG-REQ-0901
 
 ### MG-REQ-0804 · Tests use run parameters, not clocks
 
