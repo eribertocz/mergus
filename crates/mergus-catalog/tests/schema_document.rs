@@ -93,85 +93,139 @@ fn mg_req_0214_menura_hashes_copied_verbatim() {
     ));
 }
 
+/// Every row of the table of MG-REQ-0215, and `unsupported` for any other type: each storage
+/// type and its logical type as `catalog_schema` writes it.
+const TYPE_MAPPING: [(&str, &str); 34] = [
+    (
+        "TINYINT",
+        r#"{"kind": "integer", "bits": 8, "signed": true}"#,
+    ),
+    (
+        "SMALLINT",
+        r#"{"kind": "integer", "bits": 16, "signed": true}"#,
+    ),
+    (
+        "INTEGER",
+        r#"{"kind": "integer", "bits": 32, "signed": true}"#,
+    ),
+    (
+        "BIGINT",
+        r#"{"kind": "integer", "bits": 64, "signed": true}"#,
+    ),
+    (
+        "HUGEINT",
+        r#"{"kind": "integer", "bits": 128, "signed": true}"#,
+    ),
+    (
+        "UTINYINT",
+        r#"{"kind": "integer", "bits": 8, "signed": false}"#,
+    ),
+    (
+        "USMALLINT",
+        r#"{"kind": "integer", "bits": 16, "signed": false}"#,
+    ),
+    (
+        "UINTEGER",
+        r#"{"kind": "integer", "bits": 32, "signed": false}"#,
+    ),
+    (
+        "UBIGINT",
+        r#"{"kind": "integer", "bits": 64, "signed": false}"#,
+    ),
+    (
+        "UHUGEINT",
+        r#"{"kind": "integer", "bits": 128, "signed": false}"#,
+    ),
+    (
+        "DECIMAL(18,2)",
+        r#"{"kind": "decimal", "precision": 18, "scale": 2}"#,
+    ),
+    ("FLOAT", r#"{"kind": "float", "bits": 32}"#),
+    ("DOUBLE", r#"{"kind": "float", "bits": 64}"#),
+    ("VARCHAR", r#"{"kind": "text"}"#),
+    ("BLOB", r#"{"kind": "binary"}"#),
+    ("UUID", r#"{"kind": "uuid"}"#),
+    ("BOOLEAN", r#"{"kind": "boolean"}"#),
+    ("DATE", r#"{"kind": "date"}"#),
+    ("TIME", r#"{"kind": "time"}"#),
+    ("INTERVAL", r#"{"kind": "interval"}"#),
+    (
+        "TIMESTAMP",
+        r#"{"kind": "timestamp", "precision": "us", "with_time_zone": false}"#,
+    ),
+    (
+        "TIMESTAMP_S",
+        r#"{"kind": "timestamp", "precision": "s", "with_time_zone": false}"#,
+    ),
+    (
+        "TIMESTAMP_MS",
+        r#"{"kind": "timestamp", "precision": "ms", "with_time_zone": false}"#,
+    ),
+    (
+        "TIMESTAMP_NS",
+        r#"{"kind": "timestamp", "precision": "ns", "with_time_zone": false}"#,
+    ),
+    (
+        "TIMESTAMPTZ",
+        r#"{"kind": "timestamp", "precision": "us", "with_time_zone": true}"#,
+    ),
+    (
+        "TIMESTAMP WITH TIME ZONE",
+        r#"{"kind": "timestamp", "precision": "us", "with_time_zone": true}"#,
+    ),
+    (
+        "UBIGINT[]",
+        r#"{"kind": "list", "element": {"kind": "integer", "bits": 64, "signed": false}}"#,
+    ),
+    (
+        "LIST(VARCHAR)",
+        r#"{"kind": "list", "element": {"kind": "text"}}"#,
+    ),
+    ("JSON", r#"{"kind": "unsupported"}"#),
+    ("STRUCT(a INTEGER)", r#"{"kind": "unsupported"}"#),
+    ("MAP(VARCHAR, INTEGER)", r#"{"kind": "unsupported"}"#),
+    ("JSON[]", r#"{"kind": "unsupported"}"#),
+    ("DECIMAL(40,2)", r#"{"kind": "unsupported"}"#),
+    ("DECIMAL(4,5)", r#"{"kind": "unsupported"}"#),
+];
+
 /// Every row of the table of MG-REQ-0215, and `unsupported` for any other type.
 #[test]
 fn mg_req_0215_type_mapping_table() {
-    let integer = |bits, signed| LogicalType::Integer { bits, signed };
-    let cases = [
-        ("TINYINT", integer(8, true)),
-        ("SMALLINT", integer(16, true)),
-        ("INTEGER", integer(32, true)),
-        ("BIGINT", integer(64, true)),
-        ("HUGEINT", integer(128, true)),
-        ("UTINYINT", integer(8, false)),
-        ("USMALLINT", integer(16, false)),
-        ("UINTEGER", integer(32, false)),
-        ("UBIGINT", integer(64, false)),
-        ("UHUGEINT", integer(128, false)),
-        (
-            "DECIMAL(18,2)",
-            LogicalType::Decimal {
-                precision: 18,
-                scale: 2,
-            },
-        ),
-        ("FLOAT", LogicalType::Float { bits: 32 }),
-        ("DOUBLE", LogicalType::Float { bits: 64 }),
-        ("VARCHAR", LogicalType::Text),
-        ("BLOB", LogicalType::Binary),
-        ("UUID", LogicalType::Uuid),
-        ("BOOLEAN", LogicalType::Boolean),
-        ("DATE", LogicalType::Date),
-        ("TIME", LogicalType::Time),
-        ("INTERVAL", LogicalType::Interval),
-        ("TIMESTAMP", timestamp(TimePrecision::Us, false)),
-        ("TIMESTAMP_S", timestamp(TimePrecision::S, false)),
-        ("TIMESTAMP_MS", timestamp(TimePrecision::Ms, false)),
-        ("TIMESTAMP_NS", timestamp(TimePrecision::Ns, false)),
-        ("TIMESTAMPTZ", timestamp(TimePrecision::Us, true)),
-        (
-            "TIMESTAMP WITH TIME ZONE",
-            timestamp(TimePrecision::Us, true),
-        ),
-        ("INTEGER[]", LogicalType::List(Box::new(integer(32, true)))),
-        (
-            "LIST(VARCHAR)",
-            LogicalType::List(Box::new(LogicalType::Text)),
-        ),
-        ("JSON", LogicalType::Unsupported),
-        ("STRUCT(a INTEGER)", LogicalType::Unsupported),
-        ("MAP(VARCHAR, INTEGER)", LogicalType::Unsupported),
-        ("JSON[]", LogicalType::Unsupported),
-        ("DECIMAL(40,2)", LogicalType::Unsupported),
-        ("DECIMAL(4,5)", LogicalType::Unsupported),
-    ];
-    for (storage, expected) in cases {
-        assert_eq!(logical_type(storage), expected, "{storage}");
+    for (storage, expected) in TYPE_MAPPING {
+        let expected: Value = serde_json::from_str(expected).unwrap();
+        assert_eq!(logical_type(storage).to_json(), expected, "{storage}");
     }
+    assert_eq!(
+        logical_type("DECIMAL(18,2)"),
+        LogicalType::Decimal {
+            precision: 18,
+            scale: 2
+        }
+    );
+    assert_eq!(
+        logical_type("TIMESTAMP_MS"),
+        LogicalType::Timestamp {
+            precision: TimePrecision::Ms,
+            with_time_zone: false
+        }
+    );
+    assert_eq!(
+        logical_type("INTEGER[]"),
+        LogicalType::List(Box::new(LogicalType::Integer {
+            bits: 32,
+            signed: true
+        }))
+    );
+    unsupported_type_warns();
+}
 
-    assert_eq!(
-        logical_type("DECIMAL(18,2)").to_json(),
-        json!({"kind": "decimal", "precision": 18, "scale": 2})
-    );
-    assert_eq!(
-        logical_type("TIMESTAMPTZ").to_json(),
-        json!({"kind": "timestamp", "precision": "us", "with_time_zone": true})
-    );
-    assert_eq!(
-        logical_type("UBIGINT[]").to_json(),
-        json!({"kind": "list", "element": {"kind": "integer", "bits": 64, "signed": false}})
-    );
-
-    // A gold model that uses an unsupported type gets the column and a warning.
+/// A gold model that uses an unsupported type gets the column and a warning.
+#[cfg(test)]
+fn unsupported_type_warns() {
     let id = document_id("ducklake", "prod", "1").unwrap();
-    let schema = catalog_schema(
-        &id,
-        &engine(),
-        &[relation(
-            vec![column("id", "BIGINT"), column("payload", "JSON")],
-            &[],
-        )],
-    );
+    let columns = vec![column("id", "BIGINT"), column("payload", "JSON")];
+    let schema = catalog_schema(&id, &engine(), &[relation(columns, &[])]);
     let columns = &schema.document["relations"][0]["columns"];
     assert_eq!(columns[1]["logical_type"], json!({"kind": "unsupported"}));
     assert_eq!(columns[1]["physical_type"], "JSON");
@@ -179,13 +233,6 @@ fn mg_req_0215_type_mapping_table() {
     assert_eq!(schema.warnings[0].relation, "orders");
     assert_eq!(schema.warnings[0].column, "payload");
     assert_eq!(schema.warnings[0].storage_type, "JSON");
-}
-
-fn timestamp(precision: TimePrecision, with_time_zone: bool) -> LogicalType {
-    LogicalType::Timestamp {
-        precision,
-        with_time_zone,
-    }
 }
 
 /// `nullable` is `false` only for the columns that a blocking `not_null` test names, which

@@ -9,7 +9,7 @@ use mergus_catalog::{
     DocumentError, Grain, Partitioning, PeriodRows, PeriodVersion, catalog_state, check_data_token,
     check_live_relations, document_id, period_tokens,
 };
-use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table, TableLevel};
 use mergus_contracts::names::{MENURA_CATALOG_CONTRACT_VERSION, MENURA_CATALOG_STATE};
 use serde_json::json;
 
@@ -132,7 +132,15 @@ fn mg_req_0218_relation_versions_are_data_tokens() {
         })
     );
 
-    // A table that is not live and has no `data_token` cannot be versioned.
+    unversioned_table_fails();
+    data_token_follows_period_tokens();
+}
+
+/// A table that is not live and has no `data_token` cannot be versioned.
+#[cfg(test)]
+fn unversioned_table_fails() {
+    let id = document_id("ducklake", "prod", "9").unwrap();
+    let schema_id = document_id("ducklake", "prod", "8").unwrap();
     let unversioned = [table("orders", TableLevel::A, None)];
     assert_eq!(
         catalog_state(&id, &schema_id, &unversioned, &BTreeMap::new()),
@@ -140,7 +148,12 @@ fn mg_req_0218_relation_versions_are_data_tokens() {
             relation: "orders".to_owned()
         })
     );
+}
 
+/// The `data_token` of a partitioned table changes exactly when a period token changes
+/// (MG-REQ-0218.2).
+#[cfg(test)]
+fn data_token_follows_period_tokens() {
     let before = [version("2026-01", "p1")];
     let changed = [version("2026-01", "p2")];
     assert!(check_data_token("sales", Some(("t1", &before)), "t1", &before).is_ok());
@@ -188,10 +201,16 @@ fn mg_req_0219_live_relations_omitted_and_others_listed() {
     );
     assert_eq!(error.code(), Some("MG-0208"));
     assert!(error.to_string().contains("`events`"));
+    missing_or_unknown_relations_fail(&schema, &manifest);
+}
 
+/// A relation that is not live and missing from the state, or that names no manifest table,
+/// fails with `MG-0208`.
+#[cfg(test)]
+fn missing_or_unknown_relations_fail(schema: &serde_json::Value, manifest: &MergusManifest) {
     // A relation that is not live, missing from the state.
     let missing = json!({"relations": []});
-    let error = check_live_relations(&schema, &missing, &manifest).unwrap_err();
+    let error = check_live_relations(schema, &missing, manifest).unwrap_err();
     assert_eq!(
         error,
         DocumentError::LiveMismatch {
@@ -204,7 +223,7 @@ fn mg_req_0219_live_relations_omitted_and_others_listed() {
 
     // A relation whose `source` is no manifest table `name`, even listed (MG-REQ-0219.1).
     let physical = json!({"relations": [{"source": "gold.orders"}]});
-    let error = check_live_relations(&physical, &physical, &manifest).unwrap_err();
+    let error = check_live_relations(&physical, &physical, manifest).unwrap_err();
     assert_eq!(
         error,
         DocumentError::UnknownRelation {
