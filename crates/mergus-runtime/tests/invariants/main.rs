@@ -29,7 +29,6 @@ mod world;
 #[cfg(test)]
 mod writers;
 
-use std::fmt::Debug;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use mergus_sim::{Outcome, Scenario, Simulator, Violation};
@@ -39,6 +38,10 @@ const DEFAULT_SEEDS: u64 = 16;
 
 /// Runs the seeds `cargo xtask simulation` chooses of `scenario`, which checks `invariant`,
 /// and fails on the first seed that breaks it, with its minimal case and its replay command.
+///
+/// # Panics
+///
+/// Panics on the first seed that breaks the invariant, or when the seeds overflow.
 #[cfg(test)]
 pub fn simulate<S: Scenario>(invariant: &str, scenario: S) {
     let first = number("MERGUS_SIMULATION_FIRST_SEED", 0);
@@ -72,6 +75,10 @@ pub fn simulate<S: Scenario>(invariant: &str, scenario: S) {
 }
 
 /// Runs `run`, a panic becoming a violation.
+///
+/// # Errors
+///
+/// Fails with the violation of `run`, or the message of its panic.
 #[cfg(test)]
 pub fn guarded<T>(run: impl FnOnce() -> Result<T, Violation>) -> Result<T, Violation> {
     catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|panic| {
@@ -85,6 +92,10 @@ pub fn guarded<T>(run: impl FnOnce() -> Result<T, Violation>) -> Result<T, Viola
 }
 
 /// Fails with `message` unless `holds`.
+///
+/// # Errors
+///
+/// Fails with a violation of `message` when `holds` is false.
 #[cfg(test)]
 pub fn ensure(holds: bool, message: impl FnOnce() -> String) -> Result<(), Violation> {
     if holds {
@@ -92,12 +103,6 @@ pub fn ensure(holds: bool, message: impl FnOnce() -> String) -> Result<(), Viola
     } else {
         Err(Violation::new(message()))
     }
-}
-
-/// Shows `value` in a violation.
-#[cfg(test)]
-pub fn shown(value: &impl Debug) -> String {
-    format!("{value:?}")
 }
 
 /// Reads the environment variable `name` as a number, or `default` when it is not set.
