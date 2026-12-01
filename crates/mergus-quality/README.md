@@ -22,12 +22,18 @@ Tests, contracts, monitors, gate decisions.
 - For an incremental model by period, counts row-level violations only in the changed
   periods; `unique` compares them with the whole candidate table, and `relationship` with the
   whole referenced model (MG-REQ-0814).
+- Decides step 1 of stage 6 on the result of every test (MG-REQ-0803): a failing test
+  without prefix or with `block` blocks the whole run with `MG-0804`; a failing `warn` test
+  only warns, and the table's tally counts it. The message of a blocked run names each
+  failing test, its model, its failing and total rows, up to three example keys and the
+  manifest that stays visible (MG-REQ-0816). `compile_examples` builds the query of the keys,
+  the columns of the model's `key`, ordered by the key.
 
 ## What it does not
 
 - It does not run the query: the runtime runs it, with the values of `QualityQuery::bind`,
   the run's start time read once per run and the published row count of the manifest.
-- It does not wire `read_checks` into project validation yet, nor decide whether a version is
-  published or write test messages: that is the stage-6 gate of a later issue.
+- It does not wire `read_checks` into project validation yet.
+- It does not store results in `ops.quality`, sample failing rows or propagate warnings.
 - It has no `quarantine` action; that comes after the MVP.
 - It has no contracts or monitors yet.

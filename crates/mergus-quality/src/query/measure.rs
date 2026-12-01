@@ -49,7 +49,7 @@ impl<'a> Measures<'a> {
     }
 
     /// The condition of a row that violates the row-level `test`.
-    fn violation(&mut self, index: usize, test: &Test) -> Result<String, CompileError> {
+    pub(super) fn violation(&mut self, index: usize, test: &Test) -> Result<String, CompileError> {
         Ok(match test {
             Test::NotNull { columns } => self.not_null(columns),
             Test::Unique { columns } => self.unique(index, columns),
@@ -208,7 +208,7 @@ impl<'a> Measures<'a> {
 }
 
 /// The column `name` of the scan.
-fn column_of(name: &str) -> String {
+pub(super) fn column_of(name: &str) -> String {
     let mut column = String::from("t.");
     column.push_str(&quote(name));
     column

@@ -93,6 +93,13 @@ Run cycle and scheduling; wires ports to crates.
   candidates, and returns the `RunReport`: the run's outcome, with its error code, and the
   finalizer's own failures as warnings after it. A `Run` dropped without `finish` is finalized
   on drop. Notifications are a no-op (MG-REQ-0503.1, MG-REQ-0708, MG-REQ-0709).
+- Runs the tests of the candidates in step 1 of stage 6 with `test_candidates`, before the
+  commit to gold (MG-REQ-0811): one query per table, then up to three keys of each failing
+  row-level test, each result given to the caller as a `quality_result`. A failing test
+  without prefix or with `block` stops `publish` with `MG-0804` (exit code 2), naming the
+  test, the model, the failing and total rows, the example keys and the manifest that stays
+  visible (MG-REQ-0803, MG-REQ-0816); a failing `warn` test publishes, and the table's
+  `quality` entry is `warned` with its counts.
 
 ## What it does not
 

@@ -2,7 +2,7 @@
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 106] = [
+const FILES: [(&str, &str); 107] = [
     ("MG-0101", include_str!("../errors/MG-0101.md")),
     ("MG-0102", include_str!("../errors/MG-0102.md")),
     ("MG-0201", include_str!("../errors/MG-0201.md")),
@@ -91,6 +91,7 @@ const FILES: [(&str, &str); 106] = [
     ("MG-0801", include_str!("../errors/MG-0801.md")),
     ("MG-0802", include_str!("../errors/MG-0802.md")),
     ("MG-0803", include_str!("../errors/MG-0803.md")),
+    ("MG-0804", include_str!("../errors/MG-0804.md")),
     ("MG-1001", include_str!("../errors/MG-1001.md")),
     ("MG-1002", include_str!("../errors/MG-1002.md")),
     ("MG-1003", include_str!("../errors/MG-1003.md")),
@@ -201,6 +202,15 @@ mod tests {
         let missing = entry("MG-0701").unwrap();
         assert_eq!(missing.exit_code, 6);
         assert!(!missing.retryable);
+    }
+
+    #[test]
+    fn mg_req_0803_blocked_publication_exits_2() {
+        // A failing blocking test ends the run with exit code 2; running again with the same
+        // data fails the same way.
+        let blocked = entry("MG-0804").unwrap();
+        assert_eq!(blocked.exit_code, 2);
+        assert!(!blocked.retryable);
     }
 
     #[test]

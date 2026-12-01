@@ -1,6 +1,7 @@
 //! All the tests of a table compiled into one query that reads it once (MG-REQ-0812), on
 //! the changed periods of an incremental model (MG-REQ-0814).
 
+mod examples;
 mod measure;
 
 use std::collections::BTreeMap;
@@ -8,6 +9,7 @@ use std::collections::BTreeMap;
 use mergus_ports::SqlValue;
 
 use crate::Test;
+pub use examples::{EXAMPLE_KEYS, compile_examples};
 use measure::Measures;
 
 /// Microseconds in a day.

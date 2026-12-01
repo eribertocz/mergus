@@ -1608,6 +1608,7 @@ dependencies = [
  "mergus-plan",
  "mergus-ports",
  "mergus-project",
+ "mergus-quality",
  "mergus-security",
  "mergus-sim",
  "mergus-source",

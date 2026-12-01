@@ -18,6 +18,7 @@ use mergus_contracts::generated::mergus_manifest_v1::{
     Freshness, Health, HealthStatus, Pin, PinKind, Quality, QualityStatus, Table, TableLevel,
 };
 use mergus_ports::{FileLock, FileSystem, PortError, Timestamp};
+use mergus_quality::Gate;
 use mergus_runtime::{Documents, GoldTable, PublicationChecks, Stage6, StepFailure};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use serde_json::json;
@@ -127,6 +128,8 @@ pub struct Checks {
     pub log: Log,
     pub fail: Option<&'static str>,
     pub snapshot: Option<String>,
+    /// The results step 1 gives.
+    pub gate: Gate,
 }
 
 impl Checks {
@@ -135,6 +138,7 @@ impl Checks {
             log: log.clone(),
             fail: None,
             snapshot: None,
+            gate: Gate::default(),
         }
     }
 
@@ -152,8 +156,9 @@ impl Checks {
 }
 
 impl PublicationChecks for Checks {
-    fn run_tests(&mut self) -> Result<(), StepFailure> {
-        self.call("tests")
+    fn run_tests(&mut self) -> Result<Gate, StepFailure> {
+        self.call("tests")?;
+        Ok(self.gate.clone())
     }
 
     fn check_integrity(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
