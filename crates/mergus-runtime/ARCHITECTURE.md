@@ -36,6 +36,7 @@
 | `Work`, `ModelWork`, `StepContext`, `Extraction`, `SqlWork`, `SqlInput` | What stage 5 runs beyond the plan |
 | `CancelToken`, `RunError`, `StepFailure` | Cancellation, the `mergus-ports` token shared by every clone and passed down to the engines, and failures with their code |
 | `Limits`, `Limit`, `LimitStop`, `RunReport` | Run limits and their stop; the finalizer's report |
+| `test_candidates`, `TableTests` | Step 1 of stage 6: the tests of the candidates, their example keys, the `Gate` of `mergus-quality` |
 
 ## Data flow
 
@@ -137,13 +138,12 @@ window of `raw_retention`: the longest `retention` of the sources without `raw =
 ## Dependencies
 
 - `arrow`: raw's record batches, keys and filters, the candidates' Arrow IPC files.
-- `mergus-adapter`, `mergus-adapter-ducklake`: the `StorageAdapter` contract and the DuckLake
-  adapter raw is written through and stored in.
+- `mergus-adapter`, `mergus-adapter-ducklake`: the `StorageAdapter` contract; raw's adapter.
 - `mergus-ports`: the `FileSystem`, `Database` and `Clock` ports, and `PortError`.
 - `mergus-source`: `DeclaredTable` and the raw table names (MG-REQ-0403), and the
   incremental reads, deletes and very late rows of `load_table`.
 - `mergus-project`: `Configuration`, and `key_line`, so this crate parses no TOML (MG-REQ-0186).
 - `serde_json`: the JSON of `project.toml` and `complete.json`; `thiserror`: the errors.
 - `mergus-plan`, `mergus-contracts`: the plan, its steps, `Cleared`; `mergus-engine-duckdb`.
-- Dev-dependencies only: `mergus-sim`, the simulated file system, `Database` and `Python`;
-  `mergus-ports` with `real`, the real DuckDB and SQL parser of the tests.
+- `mergus-quality`: the tests of the candidates and their `Gate`, at step 1 of stage 6.
+- Dev-dependencies only: `mergus-sim`, the simulated ports; `mergus-ports` with `real`.

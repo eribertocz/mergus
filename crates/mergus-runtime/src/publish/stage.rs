@@ -9,8 +9,10 @@ use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::{
     CatalogError, CatalogStore, DocumentId, DocumentKind, ManifestId, Publication,
 };
+use mergus_contracts::generated::mergus_manifest_v1::{Quality, QualityStatus};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_ports::{Clock, Random};
+use mergus_quality::{BLOCKED, Gate};
 
 use super::error::{PublicationStep, PublishError};
 use super::manifest::{Previous, entries, manifest, previous};
@@ -19,12 +21,13 @@ use crate::StepFailure;
 /// The steps of stage 6 that the caller gives: the tests of the candidates, Menura's
 /// integrity checks and summaries, and the catalog documents of the publication.
 pub trait PublicationChecks {
-    /// Step 1: runs the tests of every candidate (`quality/evaluation.md`).
+    /// Step 1: runs the tests of every candidate, before anything is written to gold
+    /// (MG-REQ-0811), and returns their results, as [`crate::test_candidates`] does.
     ///
     /// # Errors
     ///
-    /// Fails when a candidate cannot be published.
-    fn run_tests(&mut self) -> Result<(), StepFailure>;
+    /// Fails when the tests cannot run.
+    fn run_tests(&mut self) -> Result<Gate, StepFailure>;
 
     /// Step 3: runs Menura's integrity checks on the committed `version`.
     ///
@@ -125,7 +128,9 @@ pub fn publish(
     checks: &mut dyn PublicationChecks,
 ) -> Result<Published, PublishError> {
     let levels = levels(stage, &tables)?;
-    checks.run_tests().map_err(check(PublicationStep::Tests))?;
+    let mut tables = tables;
+    let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
+    gated(stage, &gate, &mut tables)?;
     let (version, written) = commit(gold, tables)?;
     checks
         .check_integrity(&version)
@@ -158,6 +163,48 @@ pub fn publish(
         manifest_id,
         version,
     })
+}
+
+/// Step 1, decided: a failing blocking test stops the run with [`BLOCKED`] and the manifest
+/// that stays visible (MG-REQ-0803, MG-REQ-0816); otherwise each tested table carries the
+/// counts of its tests, `warned` when a `warn` test failed.
+fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<(), PublishError> {
+    if let Some(first) = gate.failures().next() {
+        let visible =
+            stage
+                .catalog
+                .latest(stage.environment)
+                .map_err(|source| PublishError::Catalog {
+                    step: PublicationStep::Tests,
+                    source,
+                })?;
+        let message = gate
+            .message(visible.as_ref().map(ManifestId::as_str))
+            .unwrap_or_default();
+        return Err(PublishError::Check {
+            step: PublicationStep::Tests,
+            failure: StepFailure {
+                name: first.model.clone(),
+                code: Some(BLOCKED),
+                message,
+            },
+        });
+    }
+    for table in tables {
+        if let Some(tally) = gate.tally(&table.model) {
+            table.entry.quality = Quality {
+                status: if tally.warned > 0 {
+                    QualityStatus::Warned
+                } else {
+                    QualityStatus::Passed
+                },
+                passed: i64::from(tally.passed),
+                warned: i64::from(tally.warned),
+                failed: i64::from(tally.failed),
+            };
+        }
+    }
+    Ok(())
 }
 
 /// What the manifest of a publication is built from.

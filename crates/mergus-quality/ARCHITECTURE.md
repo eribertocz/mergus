@@ -15,6 +15,10 @@
 | `compile`, `CompileError` | Turns the tests of one table into one `QualityQuery` |
 | `Relation`, `Scope` | The candidate table, its columns and referenced relations; every row, or the changed periods |
 | `QualityQuery`, `Parameter` | The SQL, its parameters in placeholder order, its result columns |
+| `compile_examples` | The query of up to three keys of the rows that fail one row-level test |
+| `example_columns` | The `key` columns, else those of the first `unique` test |
+| `TestResult`, `Outcome`, `Examples` | One test's rows and example keys, no key, or whole table; passed, warned or failed |
+| `Gate`, `Tally`, `BLOCKED` | Whether the run is blocked, each model's counts, the blocked message |
 
 ## Data flow
 
@@ -42,6 +46,11 @@
    `freshness` the newest value, a `DATE` read as midnight UTC, with the bound `$run_time`
    minus the duration. `checked_rows` counts the changed rows.
 5. The runtime binds `QualityQuery::bind` and runs the query; the result is one row.
+6. For each row-level test that failed, the runtime runs `compile_examples`: the same scan,
+   joins and violation, grouped by the key columns, ordered by them, limited to three.
+7. The runtime gives every `TestResult` to a `Gate`. A failed test without prefix or with
+   `block` makes `Gate::blocks` true and `Gate::message` the text of `MG-0804`; a failed
+   `warn` test only counts in the model's `Tally`.
 
 ## Dependencies
 

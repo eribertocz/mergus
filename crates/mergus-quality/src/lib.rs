@@ -13,18 +13,29 @@
 //! the rows of the changed periods, while `unique` and `relationship` compare them with the
 //! whole candidate table and the whole referenced model (MG-REQ-0814). The crate builds the
 //! query; the runtime runs it, with the values of [`QualityQuery::bind`].
+//!
+//! [`Gate`] decides step 1 of stage 6 on the [`TestResult`] of every test (MG-REQ-0803): a
+//! failing test without prefix or with `block` blocks the whole run with [`BLOCKED`], a
+//! failing `warn` test only warns. [`Gate::message`] names each failing test, its model, its
+//! failing and total rows, up to three keys that [`compile_examples`] finds, and the manifest
+//! that stays visible (MG-REQ-0816).
 
 #![forbid(unsafe_code)]
 
 mod check;
 mod error;
 mod expr;
+mod gate;
 mod query;
 mod read;
 mod syntax;
 
 pub use check::{Action, Check, ExprParameter, RunParameter, TESTS, Test};
 pub use error::{CheckError, LocatedError};
-pub use query::{CompileError, Parameter, QualityQuery, Relation, Scope, compile};
+pub use gate::{BLOCKED, Examples, Gate, Outcome, Tally, TestResult};
+pub use query::{
+    CompileError, EXAMPLE_KEYS, Parameter, QualityQuery, Relation, Scope, compile,
+    compile_examples, example_columns,
+};
 pub use read::{CheckEntry, ReadError, read_checks};
 pub use syntax::{CheckContext, parse_check};

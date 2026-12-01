@@ -6,6 +6,8 @@
 mod fixture;
 #[cfg(test)]
 mod levels;
+#[cfg(test)]
+mod quality;
 
 use std::time::Duration;
 
