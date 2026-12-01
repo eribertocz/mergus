@@ -50,6 +50,21 @@ DuckLake attach strings:
 Validation MUST compute and show, for each gold table, its guarantee level, and the reason
 when it is not Verified.
 
+1. MG-REQ-0522.1: `mergus validate` computes the level from the capabilities of the adapter that
+   the `[gold]` profile names, without opening the storage. It computes the level only when stage
+   1 finds no error. In the MVP every profile is DuckLake, so every gold table is level A and
+   Verified.
+2. MG-REQ-0522.2: human output prints, after the diagnostics on standard error, one line per gold
+   table in model order: `guarantee <table>: <Guarantee> (level <level>)`. When the guarantee
+   is not Verified, the line adds `: <reason>`.
+3. MG-REQ-0522.3: the reason is fixed text, one per guarantee:
+   - Correct: `copy over an unversioned store: no rollback or per-version audit`;
+   - Live: `live mode: no summaries`.
+4. MG-REQ-0522.4: with `--json`, a gold table that is not Verified gives a `diagnostic` of
+   severity `warning`. It uses the next free `MG-05xx` code, names the table in `location`, and
+   its `message` is the line of MG-REQ-0522.2. A Verified table emits no event. The
+   `mergus_events` contract does not change.
+
 - Kind: behavior
 - Verify: test `mg_req_0522_guarantee_level_per_table`
 - Phase: 0.5
