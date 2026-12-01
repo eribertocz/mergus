@@ -48,13 +48,31 @@ Catalog documents, manifests, pointer compare-and-swap.
   holds fails with `ReadError::Expired`, code `MG-0204`, when a manifest of the environment
   pins it, and with `ReadError::NeverExisted`, code `MG-0205`, otherwise, both exit code 1,
   naming the table and the version (MG-REQ-0252).
+- Builds the two documents Menura reads, contract version 1.2.0. `document_id` gives
+  `{origin: "<engine>:<environment>", snapshot}` (MG-REQ-0211). `catalog_schema` maps each
+  storage type to its logical type, `unsupported` with a warning for a type the table of
+  MG-REQ-0215 does not list, and sets `nullable = false` only for the columns the caller
+  names as covered by a blocking `not_null` test (MG-REQ-0216). `catalog_state` gives an
+  unpartitioned relation `version` with its table's `data_token`, a partitioned one
+  `partitions` with its period tokens, and omits `live` tables (MG-REQ-0218, MG-REQ-0219).
+- Gives period tokens with `period_tokens`: a changed period gets a new token, an unchanged
+  one keeps it, an empty one leaves the list (MG-REQ-0213); `check_data_token` checks that a
+  partitioned table's `data_token` changes exactly when a period token changes
+  (MG-REQ-0218.2).
+- Checks with `check_live_relations` that the relations missing from the state are exactly
+  the `live` tables of the manifest, a relation matching the table whose `name` is its
+  `source`; otherwise `DocumentError::LiveMismatch` or `UnknownRelation`, code `MG-0208`,
+  exit code 10, names the relation (MG-REQ-0219).
+- Copies `model_hash` and `definition_hash` verbatim from Menura's documents with
+  `copy_hash`; it never computes them (MG-REQ-0214).
 
 ## What it does not
 
-- It does not fill the manifest or the catalog documents, nor build a `document_id`.
+- It does not fill the manifest, nor read the storage types, the blocking `not_null` tests
+  or the period row counts: the caller gives them.
 - It does not ask the adapter for a recipe, nor compute the level of a table, nor which
   tables a publication wrote: the caller gives them.
 - It does not resolve the gold location from `project.toml`; the caller gives it.
 - It gives a user-facing code only to a lost race, a refused location, a malformed pointer
-  and a pinned version that cannot be read; the caller reports its other errors with its own
+  a pinned version that cannot be read and a state that does not match the live tables; the caller reports its other errors with its own
   codes.
