@@ -106,6 +106,13 @@ relation of the schema missing from the state is `live`, and that every relation
 `live` is listed; any other result fails the publication with a typed error that names the
 relation.
 
+1. MG-REQ-0219.1: a relation's `source` is the logical `name` of its manifest table, never
+   `physical`; the executor resolves it to the physical table and version (`contracts/consumers.md`).
+   The check matches each relation to the manifest table whose `name` equals its `source`, and a
+   relation with no such table fails the same way.
+2. MG-REQ-0219.2: Mergus builds the schema, the state and the manifest itself, so a failed check is
+   a defect of Mergus: the error is the next free MG-02xx code, exit code 10, not retryable.
+
 - Kind: behavior
 - Verify: test `mg_req_0219_live_relations_omitted_and_others_listed`
 - Depends: MG-REQ-0218, MG-REQ-0251
