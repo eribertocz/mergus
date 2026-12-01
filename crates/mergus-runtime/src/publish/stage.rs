@@ -15,6 +15,7 @@ use mergus_ports::{Clock, Random};
 use mergus_quality::{BLOCKED, Gate};
 
 use super::error::{PublicationStep, PublishError};
+use super::invariant::check_complete;
 use super::manifest::{Previous, entries, manifest, previous};
 use crate::StepFailure;
 
@@ -128,6 +129,10 @@ pub fn publish(
     checks: &mut dyn PublicationChecks,
 ) -> Result<Published, PublishError> {
     let levels = levels(stage, &tables)?;
+    let expected: Vec<String> = tables
+        .iter()
+        .map(|table| table.entry.name.clone())
+        .collect();
     let mut tables = tables;
     let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
     gated(stage, &gate, &mut tables)?;
@@ -157,6 +162,8 @@ pub fn publish(
         previous: previous.as_ref(),
         documents: &documents,
         tables,
+        expected: &expected,
+        version: &version,
     };
     write_manifest(stage, body)?;
     Ok(Published {
@@ -213,10 +220,14 @@ struct Body<'b> {
     previous: Option<&'b Previous>,
     documents: &'b Documents,
     tables: Vec<Table>,
+    /// The logical names of the tables of the plan, in order.
+    expected: &'b [String],
+    /// The version committed in step 2.
+    version: &'b VersionRef,
 }
 
-/// Steps 7 and 8: seals the manifest, writes it and moves the pointer through the writer of
-/// `mergus-catalog`.
+/// Steps 7 and 8: checks that the manifest is complete (INV-01), seals it, writes it and
+/// moves the pointer through the writer of `mergus-catalog`.
 fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), PublishError> {
     let now = stage.clock.now();
     let Body {
@@ -224,8 +235,11 @@ fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), PublishError
         previous,
         documents,
         tables,
+        expected,
+        version,
     } = body;
     let manifest = manifest(stage, manifest_id, previous, documents, tables, now)?;
+    check_complete(&manifest, expected, version)?;
     let sealed =
         mergus_catalog::seal(manifest, previous.map(Previous::hash)).map_err(|source| {
             PublishError::Chain {

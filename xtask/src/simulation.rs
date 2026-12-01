@@ -27,11 +27,38 @@ pub(crate) const PULL_REQUEST_SEEDS: u64 = 1_000;
 /// The seeds of one batch of a campaign.
 const BATCH: u64 = 2_000;
 /// The scenarios, as `(package, test target, test)`.
-const SCENARIOS: [(&str, &str, &str); 1] = [(
-    "mergus-runtime",
-    "incremental",
-    "simulation::mg_req_0143_resume_is_exactly_once_under_the_simulator",
-)];
+const SCENARIOS: [(&str, &str, &str); 6] = [
+    (
+        "mergus-runtime",
+        "incremental",
+        "simulation::mg_req_0143_resume_is_exactly_once_under_the_simulator",
+    ),
+    (
+        "mergus-runtime",
+        "invariants",
+        "pointer::mg_req_0140_pointer_advances_only_to_complete_manifest",
+    ),
+    (
+        "mergus-runtime",
+        "invariants",
+        "failures::mg_req_0706_failure_at_each_stage",
+    ),
+    (
+        "mergus-runtime",
+        "invariants",
+        "writers::mg_req_0147_one_concurrent_writer_publishes",
+    ),
+    (
+        "mergus-runtime",
+        "invariants",
+        "readers::mg_req_0144_pinned_reader_sees_one_version",
+    ),
+    (
+        "mergus-runtime",
+        "invariants",
+        "readers::mg_req_0525_no_mixed_versions_at_any_level",
+    ),
+];
 
 /// Which seeds to run.
 #[derive(Debug, PartialEq, Eq)]

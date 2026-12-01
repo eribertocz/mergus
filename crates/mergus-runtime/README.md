@@ -100,6 +100,12 @@ Run cycle and scheduling; wires ports to crates.
   test, the model, the failing and total rows, the example keys and the manifest that stays
   visible (MG-REQ-0803, MG-REQ-0816); a failing `warn` test publishes, and the table's
   `quality` entry is `warned` with its counts.
+- Asserts INV-01 before the manifest is written: the manifest has one entry per table of the
+  plan, and every table and catalog read at a version is read at the version committed in
+  step 2. A violation stops `publish` with `PublishError::Invariant`, `MG-1304`, an internal
+  error, and nothing is published (MG-REQ-0140). The invariants of publication run under the
+  simulator in `tests/invariants/` (MG-REQ-0140, MG-REQ-0706, MG-REQ-0147, MG-REQ-0144,
+  MG-REQ-0525).
 
 ## What it does not
 

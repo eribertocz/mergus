@@ -6,6 +6,9 @@ use mergus_catalog::{CatalogError, ChainError, PinError, TokenError};
 
 use crate::StepFailure;
 
+/// The code of an internal error, a runtime invariant that does not hold (MG-1304).
+const INTERNAL: &str = "MG-1304";
+
 /// The eight steps of stage 6, in their order (MG-REQ-0901).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PublicationStep {
@@ -93,6 +96,15 @@ pub enum PublishError {
         /// The error of the store.
         source: CatalogError,
     },
+    /// A runtime invariant does not hold (`architecture/invariants.md`): the manifest is not
+    /// complete, so the publication stopped before it was written (MG-REQ-0140).
+    #[error("internal error: {invariant} does not hold: {reason}; nothing was published")]
+    Invariant {
+        /// The invariant, such as `INV-01`.
+        invariant: &'static str,
+        /// What breaks it.
+        reason: String,
+    },
     /// Stage 2 gave the model no level (MG-REQ-0911); nothing was done.
     #[error("internal error: the gold model `{model}` has no level")]
     NoLevel {
@@ -111,6 +123,7 @@ impl PublishError {
             | Self::Chain { step, .. }
             | Self::Catalog { step, .. } => Some(*step),
             Self::Pin(_) | Self::Token(_) | Self::NoToken { .. } => Some(PublicationStep::Tokens),
+            Self::Invariant { .. } => Some(PublicationStep::Manifest),
             Self::NoLevel { .. } => None,
         }
     }
@@ -122,6 +135,7 @@ impl PublishError {
             Self::Check { failure, .. } => failure.code,
             Self::Chain { source, .. } => source.code(),
             Self::Catalog { source, .. } => source.code(),
+            Self::Invariant { .. } => Some(INTERNAL),
             Self::Gold { .. }
             | Self::Pin(_)
             | Self::Token(_)

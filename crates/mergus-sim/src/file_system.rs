@@ -1,11 +1,11 @@
 //! A simulated file system held in memory.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use mergus_ports::{FileSystem, PortError, SeekRead};
+use mergus_ports::{FileLock, FileSystem, PortError, SeekRead};
 
 use crate::rng::lock;
 
@@ -19,10 +19,25 @@ enum Node {
 /// with no parent, such as `/` or a single name, always has an existing parent. A stream from
 /// [`FileSystem::open`] reads the file as it was when opened; one from
 /// [`FileSystem::create`] stores what it holds each time it is flushed, and when dropped.
+/// A lock of [`FileSystem::lock`] is exclusive, as the operating system's: no other holder
+/// gets it until it is dropped, which a process that dies does.
 #[derive(Debug, Default)]
 pub struct SimFileSystem {
     nodes: Arc<Mutex<BTreeMap<PathBuf, Node>>>,
     crash: Mutex<Option<RenameCrash>>,
+    locks: Arc<Mutex<BTreeSet<PathBuf>>>,
+}
+
+/// A lock of [`SimFileSystem`]: the path stays locked until it is dropped.
+struct HeldLock {
+    locks: Arc<Mutex<BTreeSet<PathBuf>>>,
+    path: PathBuf,
+}
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        lock(&self.locks).remove(&self.path);
+    }
 }
 
 /// Where the next [`FileSystem::rename`] of a [`SimFileSystem`] crashes.
@@ -138,6 +153,36 @@ impl FileSystem for SimFileSystem {
         }
         nodes.insert(path.to_path_buf(), Node::File(contents.to_vec()));
         Ok(())
+    }
+
+    /// Creates the file `path` if it does not exist, then locks it unless another holder has
+    /// it.
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        {
+            let mut nodes = lock(&self.nodes);
+            if !is_directory(&nodes, path.parent()) {
+                return Err(PortError::NotFound(shown(path)));
+            }
+            match nodes.get(path) {
+                Some(Node::Directory) => {
+                    return Err(PortError::Failed(format!(
+                        "`{}` is a directory",
+                        shown(path)
+                    )));
+                }
+                Some(Node::File(_)) => {}
+                None => {
+                    nodes.insert(path.to_path_buf(), Node::File(Vec::new()));
+                }
+            }
+        }
+        if !lock(&self.locks).insert(path.to_path_buf()) {
+            return Ok(None);
+        }
+        Ok(Some(FileLock::new(Box::new(HeldLock {
+            locks: Arc::clone(&self.locks),
+            path: path.to_path_buf(),
+        }))))
     }
 
     fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {

@@ -5,6 +5,7 @@
 
 mod error;
 mod expire;
+mod invariant;
 mod level;
 mod manifest;
 mod quality;

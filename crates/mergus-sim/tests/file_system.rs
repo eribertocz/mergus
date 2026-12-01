@@ -1,5 +1,5 @@
 //! The rename of the simulated file system: one step, replacing the target, and a crash
-//! before or after it on demand.
+//! before or after it on demand; and its exclusive locks.
 
 use std::path::Path;
 
@@ -72,4 +72,24 @@ fn sim_file_system_crashes_after_a_rename() {
     assert!(matches!(renamed, Err(PortError::Failed(_))));
     assert!(!files.exists(Path::new("/c/complete.json.tmp")).unwrap());
     assert_eq!(files.read(Path::new("/c/complete.json")).unwrap(), b"new");
+}
+
+#[test]
+fn sim_file_system_lock_is_exclusive_until_dropped() {
+    let files = with_temporary();
+    let path = Path::new("/c/.latest.lock");
+    let held = files.lock(path).unwrap();
+    assert!(held.is_some());
+    // The lock file exists, as the real one creates it, and no other holder gets the lock.
+    assert!(files.exists(path).unwrap());
+    assert!(files.lock(path).unwrap().is_none());
+    // Another file has its own lock.
+    assert!(files.lock(Path::new("/c/other.lock")).unwrap().is_some());
+    drop(held);
+    assert!(files.lock(path).unwrap().is_some());
+    // A lock in a directory that does not exist is not found.
+    assert!(matches!(
+        files.lock(Path::new("/none/x.lock")),
+        Err(PortError::NotFound(_))
+    ));
 }
