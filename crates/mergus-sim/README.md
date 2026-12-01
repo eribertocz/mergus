@@ -10,6 +10,9 @@ Deterministic simulator.
   recorded with the real `Python` port and runs nothing (MG-REQ-0611), and `SimDatabase`, which
   answers from results recorded with the real `Database`, macro runs included, and logs the
   statements run (MG-REQ-0194, MG-REQ-0196, MG-REQ-0641).
+- Gives `SimFileSystem` exclusive locks, as the operating system's: a lock is held until it
+  is dropped, which a process that dies does, so concurrent writers meet the lock of a
+  pointer as they do on a real disk.
 - Makes each one deterministic: created with the same seed and called the same way, it
   returns the same results.
 - Injects the faults of MG-REQ-0161 that belong to a port, at a `Rate` per call:
