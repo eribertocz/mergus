@@ -147,17 +147,40 @@ pub fn publish(
         .documents(&version, &tables)
         .map_err(check(PublicationStep::Documents))?;
     write_documents(stage.catalog, &documents)?;
-    let now = stage.clock.now();
-    let body = manifest(
-        stage,
-        &manifest_id,
-        previous.as_ref(),
-        &documents,
+    let body = Body {
+        manifest_id: &manifest_id,
+        previous: previous.as_ref(),
+        documents: &documents,
         tables,
-        now,
-    )?;
+    };
+    write_manifest(stage, body)?;
+    Ok(Published {
+        manifest_id,
+        version,
+    })
+}
+
+/// What the manifest of a publication is built from.
+struct Body<'b> {
+    manifest_id: &'b ManifestId,
+    previous: Option<&'b Previous>,
+    documents: &'b Documents,
+    tables: Vec<Table>,
+}
+
+/// Steps 7 and 8: seals the manifest, writes it and moves the pointer through the writer of
+/// `mergus-catalog`.
+fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), PublishError> {
+    let now = stage.clock.now();
+    let Body {
+        manifest_id,
+        previous,
+        documents,
+        tables,
+    } = body;
+    let manifest = manifest(stage, manifest_id, previous, documents, tables, now)?;
     let sealed =
-        mergus_catalog::seal(body, previous.as_ref().map(Previous::hash)).map_err(|source| {
+        mergus_catalog::seal(manifest, previous.map(Previous::hash)).map_err(|source| {
             PublishError::Chain {
                 step: PublicationStep::Manifest,
                 source,
@@ -176,11 +199,7 @@ pub fn publish(
         .map_err(|source| PublishError::Catalog {
             step: written_at(&source),
             source,
-        })?;
-    Ok(Published {
-        manifest_id,
-        version,
-    })
+        })
 }
 
 /// The level of each table, in the order of `tables`, before any step runs.

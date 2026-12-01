@@ -160,16 +160,16 @@ fn mg_req_0901_manifest_written_before_the_pointer_moves() {
     assert!(manifest < pointer);
 }
 
+/// A failure before the commit commits nothing; a failure after it publishes nothing: the
+/// pointer stays where it was.
 #[test]
 fn mg_req_0902_run_publishes_all_or_nothing() {
-    // A failure before the commit commits nothing.
     let mut world = World::new();
     world.gold.fail = Some("write gold.b".to_owned());
     world.publish(vec![written("a"), written("b")]).unwrap_err();
     assert!(!world.log.entries().contains(&"commit".to_owned()));
     assert_eq!(world.latest(), None);
 
-    // A failure after the commit publishes nothing: the pointer stays where it was.
     for index in [4, 5, 7, 8, 9, 10, 11, 12] {
         let mut world = World::new();
         let first = world.publish(vec![written("a"), written("b")]).unwrap();
@@ -181,9 +181,12 @@ fn mg_req_0902_run_publishes_all_or_nothing() {
             "failure at {index}"
         );
     }
+}
 
-    // A success publishes every table of the plan, the one this run did not write included,
-    // all in the one committed version.
+/// A success publishes every table of the plan, the one this run did not write included, all
+/// in the one committed version.
+#[test]
+fn mg_req_0902_run_publishes_every_table() {
     let mut world = World::new();
     let first = world.publish(vec![written("a"), written("b")]).unwrap();
     let second = world.publish(vec![kept("a"), written("b")]).unwrap();
@@ -271,8 +274,8 @@ fn mg_req_0502_data_flows_one_way() {
                 && !["tests", "integrity", "summaries", "documents"].contains(&entry.as_str())
         })
         .collect();
-    // Gold is written only from the candidates handed to stage 6, then committed and pinned;
-    // nothing is read back from gold or expired by the publication.
+    // Gold is written only from the candidates handed to stage 6, then committed and pinned.
+    // Nothing is read back from gold or expired by the publication.
     assert_eq!(gold, ["write gold.a", "commit", "pin gold.a", "pin gold.b"]);
     let last = world.gold.written.last().cloned();
     assert_eq!(last, Some(("gold.a".to_owned(), WriteMode::Replace, 3)));

@@ -47,9 +47,9 @@ fn project() -> SimFileSystem {
     files
 }
 
+/// The level of the table of `publish/levels.md`, from the adapter and the mode.
 #[test]
 fn mg_req_0911_level_stored_per_table() {
-    // The level of the table of `publish/levels.md`, from the adapter and the mode.
     let native = capabilities(Versioning::Native, true);
     let cases = [
         (&native, TableMode::Copy, TableLevel::A),
@@ -79,8 +79,12 @@ fn mg_req_0911_level_stored_per_table() {
     for (capabilities, mode, level) in cases {
         assert_eq!(table_level(capabilities, mode), level, "{mode:?}");
     }
+}
 
-    // Stage 2 gives every gold model of the plan its level, and no intermediate model one.
+/// Stage 2 gives every gold model of the plan its level, and no intermediate model one.
+#[test]
+fn mg_req_0911_level_computed_at_stage_2() {
+    let native = capabilities(Versioning::Native, true);
     let files = project();
     let parser = RealSqlParser::new();
     let ports = ReadPorts {
@@ -104,8 +108,11 @@ fn mg_req_0911_level_stored_per_table() {
     ]
     .into();
     assert_eq!(levels, expected);
+}
 
-    // Stage 6 stores the level of each table in the manifest.
+/// Stage 6 stores the level of each table in the manifest.
+#[test]
+fn mg_req_0911_level_stored_in_the_manifest() {
     let log = Log::default();
     let files = Files::new(&log);
     let store = catalog(&files);
@@ -124,8 +131,11 @@ fn mg_req_0911_level_stored_per_table() {
             write: None,
         },
     ];
-    let mut levels = levels;
-    levels.insert("visits".to_owned(), TableLevel::F);
+    let levels: BTreeMap<String, TableLevel> = [
+        ("orders".to_owned(), TableLevel::A),
+        ("visits".to_owned(), TableLevel::F),
+    ]
+    .into();
     let stage6 = stage(&store, &levels, &clock, &random);
     let published = publish(&stage6, &mut gold, tables, &mut Checks::new(&log)).unwrap();
     let bytes = store.read_manifest(&published.manifest_id).unwrap();
@@ -146,8 +156,13 @@ fn mg_req_0911_level_stored_per_table() {
         (visits.data_version.as_ref(), visits.data_token.as_ref()),
         (None, None)
     );
+}
 
-    // A table that stage 2 gave no level is refused before anything is written.
+/// A table that stage 2 gave no level is refused before anything is written.
+#[test]
+fn mg_req_0911_table_without_level_refused() {
+    let levels = BTreeMap::new();
+    let (clock, random) = (clock(), SimRandom::new(7));
     let log = Log::default();
     let files = Files::new(&log);
     let store = catalog(&files);
