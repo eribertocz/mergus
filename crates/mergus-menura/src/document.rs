@@ -1,0 +1,135 @@
+//! The documents Menura prints, checked against the vendored schemas (MG-REQ-0299.5,
+//! MG-REQ-0299.6).
+
+use mergus_contracts::names::{
+    MENURA_INTEGRITY_CHECKS, MENURA_MIGRATION_REPORT, MENURA_VALIDATION_REPORT,
+};
+use mergus_ports::ProcessOutput;
+use serde_json::Value;
+
+use crate::MenuraError;
+
+/// The schema of the migration report of the pinned release.
+const MIGRATION_REPORT: &str =
+    include_str!("../../../vendor/menura/1.2.0/migration-report.schema.json");
+
+/// The schema of the validation report and the compile error of the pinned release.
+const COMPILE_ERROR: &str = include_str!("../../../vendor/menura/1.2.0/compile-error.schema.json");
+
+/// The schema of the integrity checks of the pinned release.
+const INTEGRITY_CHECKS: &str =
+    include_str!("../../../vendor/menura/1.2.0/integrity-checks.schema.json");
+
+/// A document a Menura command prints on success.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Document {
+    /// `menura.migration_report`, printed by `migrate`.
+    MigrationReport,
+    /// `menura.validation_report`, printed by `validate`.
+    ValidationReport,
+    /// `menura.integrity_checks`, printed by `integrity-checks`.
+    IntegrityChecks,
+}
+
+impl Document {
+    /// Returns the contract name the document carries.
+    #[must_use]
+    pub fn contract(self) -> &'static str {
+        match self {
+            Self::MigrationReport => MENURA_MIGRATION_REPORT,
+            Self::ValidationReport => MENURA_VALIDATION_REPORT,
+            Self::IntegrityChecks => MENURA_INTEGRITY_CHECKS,
+        }
+    }
+
+    /// Returns the text of its vendored schema.
+    fn schema(self) -> &'static str {
+        match self {
+            Self::MigrationReport => MIGRATION_REPORT,
+            Self::ValidationReport => COMPILE_ERROR,
+            Self::IntegrityChecks => INTEGRITY_CHECKS,
+        }
+    }
+}
+
+/// Reads the document `expected` from the output of the Menura command `command`, such as
+/// `migrate`.
+///
+/// Standard output is read for status 0 and 1. It must be valid against the vendored schema of
+/// `expected` and carry its contract; status 1 is accepted only for a validation report, whose
+/// errors are a result, not a failure.
+///
+/// # Errors
+///
+/// Fails with [`MenuraError::Command`] when the command printed a compile error (its messages),
+/// exited with another status (its standard error), or printed no valid `expected` document.
+pub fn read_output(
+    expected: Document,
+    command: &str,
+    output: &ProcessOutput,
+) -> Result<Value, MenuraError> {
+    let failed = |message: String| MenuraError::Command {
+        command: command.to_owned(),
+        message,
+    };
+    match output.code {
+        Some(0 | 1) => {}
+        _ => return Err(failed(stderr(output))),
+    }
+    let document: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| failed(format!("its output is not JSON: {error}")))?;
+    let accepted = output.code == Some(0) || expected == Document::ValidationReport;
+    if accepted && carries(&document, expected.contract()) {
+        check(expected.schema(), &document).map_err(&failed)?;
+        return Ok(document);
+    }
+    if output.code == Some(1) && check(COMPILE_ERROR, &document).is_ok() {
+        return Err(failed(messages(&document)));
+    }
+    Err(failed(format!(
+        "it printed no valid `{}` document",
+        expected.contract()
+    )))
+}
+
+/// Whether `document` carries the contract `name`.
+fn carries(document: &Value, name: &str) -> bool {
+    document.get("contract").and_then(Value::as_str) == Some(name)
+}
+
+/// Validates `document` against `schema`, giving the first violation.
+fn check(schema: &str, document: &Value) -> Result<(), String> {
+    let schema: Value = serde_json::from_str(schema)
+        .map_err(|error| format!("the vendored schema is not JSON: {error}"))?;
+    let validator = jsonschema::draft202012::new(&schema)
+        .map_err(|error| format!("the vendored schema does not compile: {error}"))?;
+    match validator.iter_errors(document).next() {
+        None => Ok(()),
+        Some(error) => Err(format!(
+            "its document does not match the vendored schema at `{}`: {error}",
+            error.instance_path()
+        )),
+    }
+}
+
+/// The `message` of every entry of a compile error's `errors`, joined by `; `.
+fn messages(document: &Value) -> String {
+    document
+        .get("errors")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("message").and_then(Value::as_str))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The standard error of the command, trimmed.
+fn stderr(output: &ProcessOutput) -> String {
+    let text = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    match output.code {
+        Some(code) if text.is_empty() => format!("it exited with status {code}"),
+        None if text.is_empty() => "a signal ended it".to_owned(),
+        _ => text,
+    }
+}
