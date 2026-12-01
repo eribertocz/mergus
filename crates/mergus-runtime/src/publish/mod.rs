@@ -10,5 +10,5 @@ mod stage;
 
 pub use error::{PublicationStep, PublishError};
 pub use expire::{ExpireError, expire_gold};
-pub use level::{Guarantee, TableMode, guarantee, plan_levels, table_level};
+pub use level::{Guarantee, TableMode, gold_capabilities, guarantee, plan_levels, table_level};
 pub use stage::{Documents, GoldTable, PublicationChecks, Published, Stage6, publish};

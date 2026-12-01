@@ -37,6 +37,18 @@ pub fn table_level(capabilities: &Capabilities, mode: TableMode) -> TableLevel {
     }
 }
 
+/// The capabilities of the gold adapter that decide a level, known without opening the
+/// storage (MG-REQ-0522.1): every profile of the MVP names the DuckLake adapter, which keeps
+/// native versions and commits several tables at once.
+#[must_use]
+pub fn gold_capabilities() -> Capabilities {
+    Capabilities {
+        versioning: Versioning::Native,
+        multi_table_transactions: true,
+        ..Capabilities::default()
+    }
+}
+
 /// Stage 2: the level of every gold table of `plan`, by model, for the gold adapter that
 /// declares `capabilities` (MG-REQ-0911). Every published model is a copy: the project
 /// declares no `connect` or `live` table yet.

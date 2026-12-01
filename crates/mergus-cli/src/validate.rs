@@ -3,14 +3,17 @@
 
 use std::path::Path;
 
+use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_ports::FileSystem;
 use mergus_project::{
-    LayoutError, check_sql_models, read_configuration, read_layout, read_model_options,
+    Layout, LayoutError, check_sql_models, read_configuration, read_layout, read_model_options,
 };
-use mergus_runtime::check_storage;
+use mergus_runtime::{
+    Guarantee, TableMode, check_storage, gold_capabilities, guarantee, table_level,
+};
 use mergus_source::check_sources;
 
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
 use crate::project;
 use crate::run::Ports;
@@ -24,11 +27,15 @@ use crate::run::Ports;
 /// sources only when the configuration is valid; the `.sql` models only when both are, since the
 /// configuration declares the tables they may read.
 /// Each diagnostic with a line carries the text of that line when its file can be read.
+/// When none of them is an error, it also returns the guarantee of each gold table, in model
+/// order (MG-REQ-0522.1).
 ///
 /// # Errors
 ///
 /// Fails when the project cannot be found or read, or a bundled schema is broken.
-pub(crate) fn validate(ports: &Ports<'_>) -> Result<Vec<Diagnostic>, CliError> {
+pub(crate) fn validate(
+    ports: &Ports<'_>,
+) -> Result<(Vec<Diagnostic>, Vec<GoldGuarantee>), CliError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let layout = collect(read_layout(ports.files, &root), &mut diagnostics)?;
@@ -56,7 +63,93 @@ pub(crate) fn validate(ports: &Ports<'_>) -> Result<Vec<Diagnostic>, CliError> {
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);
     }
-    Ok(diagnostics)
+    let clean = configuration.is_some() && diagnostics.iter().all(|found| found.warning);
+    let guarantees = match &layout {
+        Some(layout) if clean => gold_guarantees(layout),
+        _ => Vec::new(),
+    };
+    Ok((diagnostics, guarantees))
+}
+
+/// The code of the warning of a gold table that is not Verified (MG-REQ-0522.4).
+const NOT_VERIFIED: &str = "MG-0509";
+
+/// The guarantee of one gold table (MG-REQ-0522).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GoldGuarantee {
+    /// The published name, `gold.<schema>.<table>`.
+    table: String,
+    /// The file of its model, relative to the project root.
+    file: String,
+    level: TableLevel,
+    guarantee: Guarantee,
+}
+
+impl GoldGuarantee {
+    /// The guarantee of `table`, computed by `file`, at `level`.
+    pub(crate) fn new(table: &str, file: &str, level: TableLevel) -> Self {
+        Self {
+            table: table.to_owned(),
+            file: file.to_owned(),
+            level,
+            guarantee: guarantee(level),
+        }
+    }
+
+    /// `guarantee <table>: <Guarantee> (level <level>)`, and `: <reason>` when it is not
+    /// Verified (MG-REQ-0522.2, MG-REQ-0522.3).
+    pub(crate) fn line(&self) -> String {
+        let line = format!(
+            "guarantee {}: {} (level {})",
+            self.table,
+            self.guarantee,
+            level_name(self.level)
+        );
+        match self.guarantee.reason() {
+            Some(reason) => format!("{line}: {reason}"),
+            None => line,
+        }
+    }
+
+    /// The warning of `--json` for a table that is not Verified, located at the first line of
+    /// its model; `None` for a Verified table (MG-REQ-0522.4).
+    pub(crate) fn warning(&self) -> Option<Diagnostic> {
+        self.guarantee.reason()?;
+        Some(Diagnostic {
+            location: Some(Location {
+                file: self.file.clone(),
+                line: Some(1),
+                column: None,
+            }),
+            ..Diagnostic::warning_of_code(NOT_VERIFIED, self.line())
+        })
+    }
+}
+
+/// The guarantee of every gold model of `layout`, in model order. Every gold table is a copy
+/// written by the adapter of the `[gold]` profile (MG-REQ-0522.1).
+fn gold_guarantees(layout: &Layout) -> Vec<GoldGuarantee> {
+    let level = table_level(&gold_capabilities(), TableMode::Copy);
+    layout
+        .models
+        .iter()
+        .filter_map(|model| {
+            let table = model.published_name()?;
+            Some(GoldGuarantee::new(&table, &model.path, level))
+        })
+        .collect()
+}
+
+/// The level as the manifest writes it.
+fn level_name(level: TableLevel) -> &'static str {
+    match level {
+        TableLevel::A => "A",
+        TableLevel::AExt => "A-ext",
+        TableLevel::B => "B",
+        TableLevel::C => "C",
+        TableLevel::CPlus => "C+",
+        TableLevel::F => "F",
+    }
 }
 
 /// The text of the line of the location of `diagnostic`, without its line ending; `None`

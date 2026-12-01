@@ -6,6 +6,7 @@ mod diagnostics;
 mod doctor;
 mod explain;
 mod formats;
+mod guarantee;
 mod human;
 mod idempotency;
 mod init;

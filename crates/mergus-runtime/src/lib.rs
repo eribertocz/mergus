@@ -82,7 +82,8 @@ pub use mergus_engine_polars::child_environment;
 pub use problem::StorageProblem;
 pub use publish::{
     Documents, ExpireError, GoldTable, Guarantee, PublicationChecks, PublicationStep, PublishError,
-    Published, Stage6, TableMode, expire_gold, guarantee, plan_levels, publish, table_level,
+    Published, Stage6, TableMode, expire_gold, gold_capabilities, guarantee, plan_levels, publish,
+    table_level,
 };
 pub use raw_error::RawError;
 pub use raw_load::{Watermarks, load_raw, load_raw_off, load_raw_off_failed};
