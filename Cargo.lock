@@ -1601,6 +1601,7 @@ dependencies = [
  "arrow",
  "mergus-adapter",
  "mergus-adapter-ducklake",
+ "mergus-catalog",
  "mergus-contracts",
  "mergus-engine-duckdb",
  "mergus-engine-polars",

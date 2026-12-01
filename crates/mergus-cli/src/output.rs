@@ -33,6 +33,8 @@ pub(crate) struct Output<'a> {
     started: MonotonicTime,
     stdout: &'a mut dyn Write,
     stderr: &'a mut dyn Write,
+    /// The lines printed on standard error after the diagnostics.
+    after: Vec<String>,
 }
 
 impl<'a> Output<'a> {
@@ -55,7 +57,31 @@ impl<'a> Output<'a> {
             started: clock.monotonic(),
             stdout,
             stderr,
+            after: Vec::new(),
         }
+    }
+
+    /// Whether the run prints events (`--json`).
+    pub(crate) fn json(&self) -> bool {
+        self.json
+    }
+
+    /// Keeps `line` to print on standard error after the diagnostics, such as the guarantee
+    /// of a gold table (MG-REQ-0522.2).
+    pub(crate) fn after_diagnostics(&mut self, line: String) {
+        self.after.push(line);
+    }
+
+    /// Prints the lines kept by [`Output::after_diagnostics`]; nothing with `--quiet`, which
+    /// shows only errors (MG-REQ-1347.3).
+    pub(crate) fn print_after_diagnostics(&mut self) -> Result<(), CliError> {
+        let lines = std::mem::take(&mut self.after);
+        if self.verbosity == Verbosity::Quiet {
+            return Ok(());
+        }
+        lines
+            .iter()
+            .try_for_each(|line| write(self.stderr, &format!("{line}\n")))
     }
 
     /// Sets how much human output the rest of the run shows.

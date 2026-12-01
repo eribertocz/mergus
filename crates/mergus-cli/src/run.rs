@@ -205,6 +205,7 @@ fn drive(
     for diagnostic in &group(diagnostics) {
         code = code.max(output.diagnostic(diagnostic)?);
     }
+    output.print_after_diagnostics()?;
     output.finished(code)?;
     Ok(code)
 }
@@ -216,14 +217,7 @@ fn execute(
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
     let plan = match invocation.command {
-        Command::Validate => {
-            let begin = ports.clock.monotonic().elapsed();
-            let diagnostics =
-                validate(ports).unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]);
-            let end = ports.clock.monotonic().elapsed();
-            output.stage(1, end.saturating_sub(begin))?;
-            return Ok(diagnostics);
-        }
+        Command::Validate => return validate_command(ports, output),
         Command::Ls => return ls(ports, invocation, output),
         Command::Doctor => return doctor(ports, invocation, output),
         Command::SecretSet => return secret_set(ports, invocation, output),
@@ -254,6 +248,28 @@ fn execute(
         output.report(&next_steps())?;
     }
     Ok(Vec::new())
+}
+
+/// `mergus validate`: the diagnostics of stage 1, then the guarantee of each gold table, as
+/// a line after the diagnostics or, with `--json`, as a warning when it is not Verified
+/// (MG-REQ-0522).
+fn validate_command(
+    ports: &Ports<'_>,
+    output: &mut Output<'_>,
+) -> Result<Vec<Diagnostic>, CliError> {
+    let begin = ports.clock.monotonic().elapsed();
+    let (mut diagnostics, guarantees) =
+        validate(ports).unwrap_or_else(|error| (vec![Diagnostic::of_cli(&error)], Vec::new()));
+    let end = ports.clock.monotonic().elapsed();
+    output.stage(1, end.saturating_sub(begin))?;
+    for table in &guarantees {
+        if output.json() {
+            diagnostics.extend(table.warning());
+        } else {
+            output.after_diagnostics(table.line());
+        }
+    }
+    Ok(diagnostics)
 }
 
 /// `mergus ls [<selection>]`: every selected model and why (MG-REQ-1305).

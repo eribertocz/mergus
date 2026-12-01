@@ -37,6 +37,13 @@
 //! [`CancelToken`] (MG-REQ-0708). The caller gives the work of each model: a [`SqlWork`] for
 //! DuckDB, a [`PolarsWork`] for the Polars steps of a `.py` model.
 //!
+//! Stage 6 is [`publish`]: the eight steps of MG-REQ-0901 in order, stopping at the first
+//! failure, the pointer last, so a run publishes every table or none (MG-REQ-0902); it is the
+//! only writer of gold (MG-REQ-0502). [`plan_levels`] gives each gold table its level at
+//! stage 2 (MG-REQ-0911), which the manifest stores, and [`guarantee`] its guarantee
+//! (MG-REQ-0522). [`expire_gold`] keeps every version a manifest inside the rollback window
+//! references (MG-REQ-0904).
+//!
 //! [`RunInputs::open`] prepares what stage 5 extracts before any segment: the tables and seeds
 //! the plan reads, from raw and ops opened with [`open_raw`] and [`open_ops`], with the
 //! columns each gives the models that read it (MG-REQ-0704, MG-REQ-0645, MG-REQ-0517).
@@ -50,6 +57,7 @@ mod chunk_step;
 mod inputs;
 mod load_error;
 mod problem;
+mod publish;
 mod raw_error;
 mod raw_load;
 mod raw_open;
@@ -72,6 +80,11 @@ pub use load_error::LoadError;
 /// caller locates the interpreter with.
 pub use mergus_engine_polars::child_environment;
 pub use problem::StorageProblem;
+pub use publish::{
+    Documents, ExpireError, GoldTable, Guarantee, PublicationChecks, PublicationStep, PublishError,
+    Published, Stage6, TableMode, expire_gold, gold_capabilities, guarantee, plan_levels, publish,
+    table_level,
+};
 pub use raw_error::RawError;
 pub use raw_load::{Watermarks, load_raw, load_raw_off, load_raw_off_failed};
 pub use raw_open::{
