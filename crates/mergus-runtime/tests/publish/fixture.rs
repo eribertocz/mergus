@@ -2,7 +2,7 @@
 //! log, and the tables of a small publication.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -215,8 +215,8 @@ impl Files {
         path: &Path,
         write: impl FnOnce() -> Result<(), PortError>,
     ) -> Result<(), PortError> {
-        let shown = path.display().to_string();
-        let entry = format!("file {}", shown.trim_start_matches("/gold/catalog/"));
+        let shown = slashed(path);
+        let entry = format!("file {}", shown.trim_start_matches("gold/catalog/"));
         if let Some(part) = self.fail.lock().unwrap().as_deref()
             && shown.contains(part)
         {
@@ -227,6 +227,17 @@ impl Files {
         self.log.push(entry);
         Ok(())
     }
+}
+
+/// The components of `path` after its root, separated by `/` whatever the platform.
+fn slashed(path: &Path) -> String {
+    path.components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 impl FileSystem for Files {
