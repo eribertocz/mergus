@@ -117,6 +117,17 @@ impl Scenario for PointerAdvances {
     }
 }
 
+/// The faults of the gold under `fault`.
+fn gold_faults(fault: &Fault) -> GoldFaults {
+    GoldFaults {
+        call: match fault {
+            Fault::Gold(call) => Some((*call).to_owned()),
+            _ => None,
+        },
+        stale_pin: *fault == Fault::StalePin,
+    }
+}
+
 fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
     state.runs += 1;
     let world = &state.world;
@@ -126,14 +137,7 @@ fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
         _ => SimCrash::never(),
     });
     let files = RunFiles::new(&world.files, &crash, None);
-    let faults = GoldFaults {
-        call: match step.fault {
-            Fault::Gold(call) => Some(call.to_owned()),
-            _ => None,
-        },
-        stale_pin: step.fault == Fault::StalePin,
-    };
-    let mut gold = SimGold::new(&world.lake, &crash, None).with_faults(faults);
+    let mut gold = SimGold::new(&world.lake, &crash, None).with_faults(gold_faults(&step.fault));
     let mut checks = Checks {
         fail: match step.fault {
             Fault::Check(failing) => Some(failing),

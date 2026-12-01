@@ -3,7 +3,7 @@
 //! manifest is written, and is reported as an internal error (`architecture/invariants.md`).
 
 use mergus_adapter::VersionRef;
-use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, TableLevel};
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, Table, TableLevel};
 
 use super::error::PublishError;
 
@@ -34,28 +34,16 @@ pub(super) fn check_complete(
         )));
     }
     let committed = Some(version.as_str());
-    for table in &manifest.tables {
-        let live = table.level == TableLevel::F;
-        let pinned = [&table.pin.snapshot_id, &table.pin.version]
-            .into_iter()
-            .find_map(Option::as_deref);
-        let pin_holds = if live {
-            table.pin.kind == PinKind::Live
-        } else {
-            table.pin.kind != PinKind::Live && pinned == committed
-        };
-        let versioned = matches!(
-            table.level,
-            TableLevel::A | TableLevel::AExt | TableLevel::B
-        );
-        let version_holds = table.data_version.as_deref() == committed.filter(|_| versioned);
-        if !pin_holds || !version_holds {
-            return Err(broken(format!(
-                "the table `{}` is not read at the committed version `{}`",
-                table.name,
-                version.as_str()
-            )));
-        }
+    if let Some(table) = manifest
+        .tables
+        .iter()
+        .find(|table| !read_at(table, committed))
+    {
+        return Err(broken(format!(
+            "the table `{}` is not read at the committed version `{}`",
+            table.name,
+            version.as_str()
+        )));
     }
     if let Some(catalog) = manifest
         .catalogs
@@ -69,6 +57,24 @@ pub(super) fn check_complete(
         )));
     }
     Ok(())
+}
+
+/// Whether `table` is read at `committed`: pinned there, or live at level F, with its
+/// `data_version` there at a versioned level.
+fn read_at(table: &Table, committed: Option<&str>) -> bool {
+    let pinned = [&table.pin.snapshot_id, &table.pin.version]
+        .into_iter()
+        .find_map(Option::as_deref);
+    let pin_holds = if table.level == TableLevel::F {
+        table.pin.kind == PinKind::Live
+    } else {
+        table.pin.kind != PinKind::Live && pinned == committed
+    };
+    let versioned = matches!(
+        table.level,
+        TableLevel::A | TableLevel::AExt | TableLevel::B
+    );
+    pin_holds && table.data_version.as_deref() == committed.filter(|_| versioned)
 }
 
 fn broken(reason: String) -> PublishError {

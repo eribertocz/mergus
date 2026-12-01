@@ -82,11 +82,7 @@ impl Scenario for OneWriterPublishes {
 type Outcome = (Vec<Result<Published, PublishError>>, Vec<(usize, String)>);
 
 /// Runs both publications of `race` on threads whose calls take turns.
-fn run_race(
-    state: &Raced,
-    race: &Race,
-    published: bool,
-) -> Outcome {
+fn run_race(state: &Raced, race: &Race, published: bool) -> Outcome {
     let world = &state.world;
     let turns = Turns::new(race.order, 2);
     let results = thread::scope(|scope| {

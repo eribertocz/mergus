@@ -126,7 +126,8 @@ fn apply(state: &mut Project, attempt: &Attempt) -> Result<(), Violation> {
     state.runs += 1;
     let world = &state.world;
     let fault = attempt.fault;
-    let sql = format!("SELECT {} AS id", attempt.value);
+    let sql = ["SELECT 0 AS id", "SELECT 1 AS id", "SELECT 2 AS id"];
+    let sql = sql[usize::try_from(attempt.value).unwrap()];
     world
         .files
         .write(&at("models/stg_orders.sql"), sql.as_bytes())
