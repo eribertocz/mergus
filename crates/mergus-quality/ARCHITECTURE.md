@@ -16,7 +16,8 @@
 | `Relation`, `Scope` | The candidate table, its columns and referenced relations; every row, or the changed periods |
 | `QualityQuery`, `Parameter` | The SQL, its parameters in placeholder order, its result columns |
 | `compile_examples` | The query of up to three keys of the rows that fail one row-level test |
-| `TestResult`, `Outcome` | One test's failing and total rows and example keys; passed, warned or failed |
+| `example_columns` | The `key` columns, else those of the first `unique` test |
+| `TestResult`, `Outcome`, `Examples` | One test's rows and example keys, no key, or whole table; passed, warned or failed |
 | `Gate`, `Tally`, `BLOCKED` | Whether the run is blocked, each model's counts, the blocked message |
 
 ## Data flow

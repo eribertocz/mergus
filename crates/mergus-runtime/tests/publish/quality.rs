@@ -8,7 +8,9 @@ use mergus_contracts::generated::mergus_manifest_v1::QualityStatus;
 use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{Database, DatabaseConnection, DatabaseLocation};
 use mergus_project::Origin;
-use mergus_quality::{CheckContext, CheckEntry, Gate, Relation, Scope, TestResult, parse_check};
+use mergus_quality::{
+    CheckContext, CheckEntry, Examples, Gate, Relation, Scope, TestResult, parse_check,
+};
 use mergus_runtime::{PublishError, TableTests, test_candidates};
 
 use super::World;
@@ -57,11 +59,17 @@ fn entries(checks: &[&str]) -> Vec<CheckEntry> {
 
 /// Runs `checks` on the candidate of `a`, keyed by `id`, and reports each result.
 fn gate(checks: &[&str]) -> (Gate, Vec<TestResult>) {
+    gate_of(checks, &["id"], None)
+}
+
+/// Runs `checks` on the candidate of `a` with the `key` option `key` and the published row
+/// count `published_rows`, and reports each result.
+fn gate_of(checks: &[&str], key: &[&str], published_rows: Option<i64>) -> (Gate, Vec<TestResult>) {
     let checks = entries(checks);
     let name = ["candidate_a".to_owned()];
     let columns = ["id", "status", "amount"].map(str::to_owned);
     let references = BTreeMap::new();
-    let key = ["id".to_owned()];
+    let key: Vec<String> = key.iter().map(|column| (*column).to_owned()).collect();
     let table = TableTests {
         model: "a",
         relation: Relation {
@@ -72,7 +80,7 @@ fn gate(checks: &[&str]) -> (Gate, Vec<TestResult>) {
         checks: &checks,
         scope: Scope::Full,
         key: &key,
-        published_rows: None,
+        published_rows,
     };
     let mut reported = Vec::new();
     let mut connection = connection();
@@ -164,6 +172,28 @@ fn mg_req_0816_failure_message_contents() {
         "test `not_null(status)` of `a` failed on 2 of 5 rows; example keys: 3, 4\n\
          nothing was published: no version was published before"
     ));
+
+    // MG-REQ-0816.1. A model without a `key` option is named by its first `unique` test,
+    // and one with neither has no key.
+    let cases = [
+        (
+            gate_of(&["warn unique(status)", "not_null(status)"], &[], None).0,
+            "test `not_null(status)` of `a` failed on 2 of 5 rows; example keys: NULL\n",
+        ),
+        (
+            gate_of(&["not_null(status)"], &[], None).0,
+            "test `not_null(status)` of `a` failed on 2 of 5 rows; the model has no key\n",
+        ),
+        // MG-REQ-0816.3. A test that judges the whole table prints no row counts and no keys.
+        (
+            gate_of(&["row_count_change(max=10%)"], &["id"], Some(100)).0,
+            "test `row_count_change(max=10%)` of `a` failed: the test judges the whole table\n",
+        ),
+    ];
+    for (gate, expected) in cases {
+        let message = gate.message(None).unwrap();
+        assert!(message.starts_with(expected), "{message}");
+    }
 }
 
 /// A key of several columns reads `(a, b)`, a null part `NULL`, and a test with no failing
@@ -192,15 +222,17 @@ fn mg_req_0816_example_keys_of_a_composite_key() {
     let keys: Vec<_> = gate
         .results()
         .iter()
-        .map(|result| result.example_keys.clone())
+        .map(|result| result.examples.clone())
         .collect();
     assert_eq!(
         keys,
         [
-            ["(open, 2)", "(open, 5)", "(NULL, 3)"]
-                .map(str::to_owned)
-                .to_vec(),
-            Vec::new()
+            Examples::Keys(
+                ["(open, 2)", "(open, 5)", "(NULL, 3)"]
+                    .map(str::to_owned)
+                    .to_vec()
+            ),
+            Examples::Keys(Vec::new())
         ]
     );
 }

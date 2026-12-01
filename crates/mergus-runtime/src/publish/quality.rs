@@ -4,7 +4,8 @@
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_ports::{DatabaseConnection, PortError};
 use mergus_quality::{
-    CheckEntry, Gate, QualityQuery, Relation, Scope, Test, TestResult, compile, compile_examples,
+    CheckEntry, Examples, Gate, QualityQuery, Relation, Scope, Test, TestResult, compile,
+    compile_examples, example_columns,
 };
 
 use crate::StepFailure;
@@ -20,7 +21,8 @@ pub struct TableTests<'a> {
     pub checks: &'a [CheckEntry],
     /// The rows its row-level tests read (MG-REQ-0814).
     pub scope: Scope,
-    /// The columns of its key, whose values name the failing rows; empty for none.
+    /// The columns of its `key` option; empty for none. The failing rows are named by them,
+    /// else by the columns of its first `unique` test (MG-REQ-0816.1).
     pub key: &'a [String],
     /// The `row_count` of the table in the manifest the environment's pointer names.
     pub published_rows: Option<i64>,
@@ -61,20 +63,18 @@ pub fn test_candidates(
             .and_then(|batches| counts(&batches))
             .map_err(|e| failed(e.to_string()))?;
         let total_rows = counts.last().copied().unwrap_or_default();
+        let key = example_columns(table.key, &tests);
         for (entry, failing_rows) in table.checks.iter().zip(counts) {
-            let example_keys = if failing_rows > 0 {
-                examples(connection, table, &entry.check.test, run_time)
-                    .map_err(|e| failed(e.to_string()))?
-            } else {
-                Vec::new()
-            };
+            let test = &entry.check.test;
+            let examples = examples_of(connection, table, key, test, failing_rows, run_time)
+                .map_err(|e| failed(e.to_string()))?;
             let result = TestResult {
                 model: table.model.to_owned(),
                 test: entry.text.clone(),
                 action: entry.check.action,
                 failing_rows,
                 total_rows,
-                example_keys,
+                examples,
             };
             report(&result);
             results.push(result);
@@ -125,14 +125,36 @@ fn counts(batches: &[RecordBatch]) -> Result<Vec<i64>, QueryError> {
         .collect()
 }
 
-/// Up to three keys of the rows of `table` that fail `test`.
+/// What names the failing rows of `test` in the message of a blocked run (MG-REQ-0816.1,
+/// MG-REQ-0816.3).
+fn examples_of(
+    connection: &mut dyn DatabaseConnection,
+    table: &TableTests<'_>,
+    key: &[String],
+    test: &Test,
+    failing_rows: i64,
+    run_time: i64,
+) -> Result<Examples, QueryError> {
+    Ok(if !test.is_row_level() {
+        Examples::WholeTable
+    } else if key.is_empty() {
+        Examples::NoKey
+    } else if failing_rows > 0 {
+        Examples::Keys(examples(connection, table, key, test, run_time)?)
+    } else {
+        Examples::Keys(Vec::new())
+    })
+}
+
+/// Up to three values of the `key` columns of the rows of `table` that fail `test`.
 fn examples(
     connection: &mut dyn DatabaseConnection,
     table: &TableTests<'_>,
+    key: &[String],
     test: &Test,
     run_time: i64,
 ) -> Result<Vec<String>, QueryError> {
-    let Some(query) = compile_examples(&table.relation, test, &table.scope, table.key)? else {
+    let Some(query) = compile_examples(&table.relation, test, &table.scope, key)? else {
         return Ok(Vec::new());
     };
     let mut keys = Vec::new();

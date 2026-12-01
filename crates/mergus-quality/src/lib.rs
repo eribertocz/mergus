@@ -32,9 +32,10 @@ mod syntax;
 
 pub use check::{Action, Check, ExprParameter, RunParameter, TESTS, Test};
 pub use error::{CheckError, LocatedError};
-pub use gate::{BLOCKED, Gate, Outcome, Tally, TestResult};
+pub use gate::{BLOCKED, Examples, Gate, Outcome, Tally, TestResult};
 pub use query::{
-    CompileError, EXAMPLE_KEYS, Parameter, QualityQuery, Relation, Scope, compile, compile_examples,
+    CompileError, EXAMPLE_KEYS, Parameter, QualityQuery, Relation, Scope, compile,
+    compile_examples, example_columns,
 };
 pub use read::{CheckEntry, ReadError, read_checks};
 pub use syntax::{CheckContext, parse_check};

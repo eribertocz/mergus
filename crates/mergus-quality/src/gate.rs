@@ -31,6 +31,18 @@ impl Outcome {
     }
 }
 
+/// What names the failing rows of a test in the message of a blocked run (MG-REQ-0816.1,
+/// MG-REQ-0816.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Examples {
+    /// Up to three keys of failing rows, in the order of the key; empty when none failed.
+    Keys(Vec<String>),
+    /// The model has neither a `key` option nor a `unique` test.
+    NoKey,
+    /// `row_count_change` or `freshness`: the test judges the whole table.
+    WholeTable,
+}
+
 /// The result of one test on the candidate of one model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestResult {
@@ -40,13 +52,13 @@ pub struct TestResult {
     pub test: String,
     /// The action of its prefix.
     pub action: Action,
-    /// The rows that fail it; for `row_count_change` and `freshness`, 1 when the table
-    /// fails it and 0 otherwise.
+    /// The rows that fail it, its violations; for a test that judges the whole table, 1
+    /// when the table fails it and 0 otherwise.
     pub failing_rows: i64,
-    /// The rows it read.
+    /// The rows it read, `checked_rows` (MG-REQ-0816.2).
     pub total_rows: i64,
-    /// Up to three keys of failing rows, in the order of the key.
-    pub example_keys: Vec<String>,
+    /// What names its failing rows.
+    pub examples: Examples,
 }
 
 impl TestResult {
@@ -120,24 +132,34 @@ impl Gate {
     }
 
     /// The message of a blocked publication (MG-REQ-0816): each failing test with its
-    /// model, its failing and total row counts and up to three example keys, then the
-    /// manifest that stays visible, `visible`, or that none does. `None` when nothing
-    /// blocks.
+    /// model, its failing and total row counts and up to three example keys, or that the
+    /// model has no key, or that the test judges the whole table; then the manifest that
+    /// stays visible, `visible`, or that none does. `None` when nothing blocks.
     #[must_use]
     pub fn message(&self, visible: Option<&str>) -> Option<String> {
         let mut message = String::new();
         for result in self.failures() {
             let _ = write!(
                 message,
-                "test `{}` of `{}` failed on {} of {} rows",
-                result.test, result.model, result.failing_rows, result.total_rows
+                "test `{}` of `{}` failed",
+                result.test, result.model
             );
-            if !result.example_keys.is_empty() {
-                let _ = write!(
-                    message,
-                    "; example keys: {}",
-                    result.example_keys.join(", ")
-                );
+            match &result.examples {
+                Examples::WholeTable => message.push_str(": the test judges the whole table"),
+                examples => {
+                    let _ = write!(
+                        message,
+                        " on {} of {} rows",
+                        result.failing_rows, result.total_rows
+                    );
+                    match examples {
+                        Examples::Keys(keys) if !keys.is_empty() => {
+                            let _ = write!(message, "; example keys: {}", keys.join(", "));
+                        }
+                        Examples::NoKey => message.push_str("; the model has no key"),
+                        _ => {}
+                    }
+                }
             }
             message.push('\n');
         }

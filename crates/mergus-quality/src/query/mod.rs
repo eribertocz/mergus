@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use mergus_ports::SqlValue;
 
 use crate::Test;
-pub use examples::{EXAMPLE_KEYS, compile_examples};
+pub use examples::{EXAMPLE_KEYS, compile_examples, example_columns};
 use measure::Measures;
 
 /// Microseconds in a day.

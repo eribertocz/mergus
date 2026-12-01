@@ -26,8 +26,10 @@ Tests, contracts, monitors, gate decisions.
   without prefix or with `block` blocks the whole run with `MG-0804`; a failing `warn` test
   only warns, and the table's tally counts it. The message of a blocked run names each
   failing test, its model, its failing and total rows, up to three example keys and the
-  manifest that stays visible (MG-REQ-0816). `compile_examples` builds the query of the keys,
-  the columns of the model's `key`, ordered by the key.
+  manifest that stays visible (MG-REQ-0816). The keys are the columns of the model's `key`,
+  else of its first `unique` test (`example_columns`); with neither, the message says the
+  model has no key. `row_count_change` and `freshness` print no counts: they judge the whole
+  table. `compile_examples` builds the query of the keys, ordered by the key.
 
 ## What it does not
 
