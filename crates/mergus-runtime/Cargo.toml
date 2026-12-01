@@ -12,6 +12,8 @@ description = "Run cycle and scheduling; wires ports to crates."
 arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
 mergus-adapter = { path = "../mergus-adapter" }
 mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
+# Stage 6 writes the catalog documents, the manifest and the pointer through it (MG-REQ-0901).
+mergus-catalog = { path = "../mergus-catalog" }
 mergus-contracts = { path = "../mergus-contracts" }
 mergus-engine-duckdb = { path = "../mergus-engine-duckdb" }
 # The Polars steps of a `.py` model (MG-REQ-0617, MG-REQ-0704).

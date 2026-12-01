@@ -1,0 +1,376 @@
+//! A gold adapter, publication checks and a file system that write every call to one shared
+//! log, and the tables of a small publication.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use arrow::array::{Int64Array, RecordBatch, RecordBatchIterator};
+use arrow::datatypes::{DataType, Field, Schema};
+use mergus_adapter::{
+    AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
+    Versioning, WriteMode,
+};
+use mergus_catalog::{CatalogStore, DocumentId};
+use mergus_contracts::canonical_json;
+use mergus_contracts::generated::mergus_manifest_v1::{
+    Freshness, Health, HealthStatus, Pin, PinKind, Quality, QualityStatus, Table, TableLevel,
+};
+use mergus_ports::{FileLock, FileSystem, PortError, Timestamp};
+use mergus_runtime::{Documents, GoldTable, PublicationChecks, Stage6, StepFailure};
+use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
+use serde_json::json;
+
+/// The gold location of the tests.
+pub const GOLD: &str = "/gold";
+
+/// The first publication time of the tests: 2026-11-29T12:00:00Z.
+pub const START: i128 = 1_795_953_600_000_000_000;
+
+/// One log shared by every fake, in the order of the calls.
+#[derive(Clone, Default)]
+pub struct Log(Arc<Mutex<Vec<String>>>);
+
+impl Log {
+    pub fn push(&self, entry: impl Into<String>) {
+        self.0.lock().unwrap().push(entry.into());
+    }
+
+    pub fn entries(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// A gold adapter at level A that logs its calls, and fails the call whose log entry is
+/// `fail`.
+pub struct Gold {
+    pub log: Log,
+    pub fail: Option<String>,
+    pub version: u64,
+    pub written: Vec<(String, WriteMode, usize)>,
+    pub retention: Option<Retention>,
+}
+
+impl Gold {
+    pub fn new(log: &Log) -> Self {
+        Self {
+            log: log.clone(),
+            fail: None,
+            version: 0,
+            written: Vec::new(),
+            retention: None,
+        }
+    }
+
+    fn call(&self, entry: String) -> Result<(), AdapterError> {
+        self.log.push(entry.clone());
+        if self.fail.as_deref() == Some(entry.as_str()) {
+            return Err(AdapterError::Storage(format!("`{entry}` failed").into()));
+        }
+        Ok(())
+    }
+}
+
+impl StorageAdapter for Gold {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            versioning: Versioning::Native,
+            multi_table_transactions: true,
+            concurrent_clients: true,
+            exact_types: Vec::new(),
+            write_modes: vec![WriteMode::Replace],
+        }
+    }
+
+    fn write(
+        &mut self,
+        table: &str,
+        mode: WriteMode,
+        data: BatchStream,
+    ) -> Result<(), AdapterError> {
+        self.call(format!("write {table}"))?;
+        let mut rows = 0;
+        for batch in data {
+            rows += batch?.num_rows();
+        }
+        self.written.push((table.to_owned(), mode, rows));
+        Ok(())
+    }
+
+    fn commit(&mut self) -> Result<VersionRef, AdapterError> {
+        self.call("commit".to_owned())?;
+        self.version += 1;
+        Ok(VersionRef::new(self.version.to_string()))
+    }
+
+    fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
+        self.call(format!("pin {table}"))?;
+        let recipe = json!({"format": "ducklake", "table": table, "version": version.as_str()});
+        Ok(PinRecipe::new(canonical_json(&recipe)))
+    }
+
+    fn read_at(&self, table: &str, _version: &VersionRef) -> Result<BatchStream, AdapterError> {
+        self.call(format!("read {table}"))?;
+        Ok(stream(0))
+    }
+
+    fn expire(&mut self, retention: &Retention) -> Result<(), AdapterError> {
+        self.call("expire".to_owned())?;
+        self.retention = Some(retention.clone());
+        Ok(())
+    }
+}
+
+/// Publication checks that log their calls and fail the step `fail`, by its log entry.
+pub struct Checks {
+    pub log: Log,
+    pub fail: Option<&'static str>,
+    pub snapshot: Option<String>,
+}
+
+impl Checks {
+    pub fn new(log: &Log) -> Self {
+        Self {
+            log: log.clone(),
+            fail: None,
+            snapshot: None,
+        }
+    }
+
+    fn call(&self, entry: &'static str) -> Result<(), StepFailure> {
+        self.log.push(entry);
+        if self.fail == Some(entry) {
+            return Err(StepFailure {
+                name: entry.to_owned(),
+                code: None,
+                message: format!("`{entry}` failed"),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl PublicationChecks for Checks {
+    fn run_tests(&mut self) -> Result<(), StepFailure> {
+        self.call("tests")
+    }
+
+    fn check_integrity(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
+        self.call("integrity")
+    }
+
+    fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
+        self.call("summaries")
+    }
+
+    fn documents(
+        &mut self,
+        version: &VersionRef,
+        _tables: &[Table],
+    ) -> Result<Documents, StepFailure> {
+        self.call("documents")?;
+        let id = DocumentId {
+            origin: "ducklake:prod".to_owned(),
+            snapshot: version.as_str().to_owned(),
+        };
+        let schema = (self.snapshot.as_deref() != Some(version.as_str()))
+            .then(|| format!("schema {}", version.as_str()).into_bytes());
+        self.snapshot = Some(version.as_str().to_owned());
+        Ok(Documents {
+            schema_document_id: id.clone(),
+            schema,
+            state_document_id: id,
+            state: format!("state {}", version.as_str()).into_bytes(),
+            model_hash: "sha256:00".to_owned(),
+        })
+    }
+}
+
+/// A file system that logs the files it creates or renames onto, as `file <path>` relative
+/// to the catalog root, and fails a write whose path contains `fail`.
+pub struct Files {
+    pub inner: SimFileSystem,
+    pub log: Log,
+    pub fail: Mutex<Option<String>>,
+}
+
+impl Files {
+    pub fn new(log: &Log) -> Self {
+        Self {
+            inner: SimFileSystem::new(),
+            log: log.clone(),
+            fail: Mutex::new(None),
+        }
+    }
+
+    pub fn fail_on(&self, part: &str) {
+        *self.fail.lock().unwrap() = Some(part.to_owned());
+    }
+
+    /// Logs the write of `path` when it fails as asked or `write` succeeds: a write refused
+    /// because the file exists is not logged.
+    fn written(
+        &self,
+        path: &Path,
+        write: impl FnOnce() -> Result<(), PortError>,
+    ) -> Result<(), PortError> {
+        let shown = path.display().to_string();
+        let entry = format!("file {}", shown.trim_start_matches("/gold/catalog/"));
+        if let Some(part) = self.fail.lock().unwrap().as_deref()
+            && shown.contains(part)
+        {
+            self.log.push(entry);
+            return Err(PortError::Failed(format!("`{shown}` failed")));
+        }
+        write()?;
+        self.log.push(entry);
+        Ok(())
+    }
+}
+
+impl FileSystem for Files {
+    fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
+        self.inner.read(path)
+    }
+
+    fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.inner.write(path, contents)
+    }
+
+    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.written(path, || self.inner.write_new(path, contents))
+    }
+
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        self.inner.lock(path)
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<(), PortError> {
+        self.inner.remove_file(path)
+    }
+
+    fn remove_dir_all(&self, path: &Path) -> Result<(), PortError> {
+        self.inner.remove_dir_all(path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        self.written(to, || self.inner.rename(from, to))
+    }
+
+    fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
+        self.inner.create_dir_all(path)
+    }
+
+    fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
+        self.inner.list_dir(path)
+    }
+
+    fn exists(&self, path: &Path) -> Result<bool, PortError> {
+        self.inner.exists(path)
+    }
+}
+
+/// A clock at `START`, moved forward by the tests.
+pub fn clock() -> SimClock {
+    SimClock::new(1, Timestamp::from_unix_nanos(START), ClockFaults::default())
+}
+
+/// A stream of one `BIGINT` column with `rows` rows.
+pub fn stream(rows: i64) -> BatchStream {
+    let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]));
+    let batch = RecordBatch::try_new(
+        Arc::clone(&schema),
+        vec![Arc::new(Int64Array::from_iter_values(0..rows))],
+    )
+    .unwrap();
+    Box::new(RecordBatchIterator::new(vec![Ok(batch)], schema))
+}
+
+/// The manifest entry of `name`, stored as `gold.<name>`, before stage 6 fills its level,
+/// version, token and pin.
+pub fn entry(name: &str) -> Table {
+    Table {
+        name: name.to_owned(),
+        physical: format!("gold.{name}"),
+        level: TableLevel::C,
+        engine: "ducklake".to_owned(),
+        location: "/gold/lake/".to_owned(),
+        encrypted: false,
+        data_version: None,
+        data_token: None,
+        row_count: Some(3),
+        live: false,
+        freshness: Freshness {
+            data_as_of: None,
+            fresh: None,
+        },
+        pin: Pin {
+            kind: PinKind::Live,
+            snapshot_id: None,
+            version: None,
+            files: None,
+            table: None,
+        },
+        quality: Quality {
+            status: QualityStatus::Passed,
+            passed: 0,
+            warned: 0,
+            failed: 0,
+        },
+        health: Health {
+            status: HealthStatus::Healthy,
+            reason: None,
+        },
+    }
+}
+
+/// The gold table of model `name`, written with three rows.
+pub fn written(name: &str) -> GoldTable {
+    GoldTable {
+        model: name.to_owned(),
+        entry: entry(name),
+        write: Some((WriteMode::Replace, stream(3))),
+    }
+}
+
+/// The gold table of model `name`, not written by this run.
+pub fn kept(name: &str) -> GoldTable {
+    GoldTable {
+        model: name.to_owned(),
+        entry: entry(name),
+        write: None,
+    }
+}
+
+/// Level A for every model of `names`.
+pub fn levels(names: &[&str]) -> BTreeMap<String, TableLevel> {
+    names
+        .iter()
+        .map(|name| ((*name).to_owned(), TableLevel::A))
+        .collect()
+}
+
+/// The publication of `prod` by the run `run_id` into `catalog`, with a 7-day window.
+pub fn stage<'a>(
+    catalog: &'a CatalogStore<'a>,
+    levels: &'a BTreeMap<String, TableLevel>,
+    clock: &'a SimClock,
+    random: &'a SimRandom,
+) -> Stage6<'a> {
+    Stage6 {
+        catalog,
+        environment: "prod",
+        levels,
+        run_id: "0af7651916cd43dd8448eb211c80319c",
+        mergus_version: "0.5.0",
+        rollback_window: Duration::from_secs(7 * 86_400),
+        clock,
+        random,
+    }
+}
+
+/// The catalog under the gold location of `files`.
+pub fn catalog(files: &dyn FileSystem) -> CatalogStore<'_> {
+    CatalogStore::local(files, Path::new(GOLD))
+}

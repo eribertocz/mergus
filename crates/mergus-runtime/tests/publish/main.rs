@@ -1,0 +1,282 @@
+//! Stage 6: the publication steps in order, all or nothing, the level and the guarantee of
+//! each gold table, the rollback window and the one direction of data (MG-REQ-0901,
+//! MG-REQ-0902, MG-REQ-0904, MG-REQ-0911, MG-REQ-0522, MG-REQ-0502).
+
+#[cfg(test)]
+mod fixture;
+#[cfg(test)]
+mod levels;
+
+use std::time::Duration;
+
+use fixture::{Checks, Files, Gold, Log, catalog, clock, kept, levels, stage, written};
+use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
+use mergus_catalog::{CatalogStore, ManifestId};
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_ports::Clock;
+use mergus_runtime::{PublicationStep, PublishError, Published, expire_gold, publish};
+use mergus_sim::{SimClock, SimRandom};
+
+/// The log of a publication of `a` and `b` that wrote both, with nothing published before.
+const IN_ORDER: [&str; 13] = [
+    "tests",
+    "write gold.a",
+    "write gold.b",
+    "commit",
+    "integrity",
+    "summaries",
+    "pin gold.a",
+    "pin gold.b",
+    "documents",
+    "file ducklake%3Aprod/schema/1.json",
+    "file ducklake%3Aprod/state/1.json",
+    "file manifests/",
+    "file envs/prod/latest",
+];
+
+/// Where each failure stops the log, by its index in [`IN_ORDER`], and the step it names.
+const FAILURES: [(usize, PublicationStep); 11] = [
+    (0, PublicationStep::Tests),
+    (2, PublicationStep::Commit),
+    (3, PublicationStep::Commit),
+    (4, PublicationStep::Integrity),
+    (5, PublicationStep::Summaries),
+    (7, PublicationStep::Tokens),
+    (8, PublicationStep::Documents),
+    (9, PublicationStep::Documents),
+    (10, PublicationStep::Documents),
+    (11, PublicationStep::Manifest),
+    (12, PublicationStep::Pointer),
+];
+
+/// The signature of stage 6, the one entry of the runtime that takes the gold adapter.
+type Stage6Fn = fn(
+    &mergus_runtime::Stage6<'_>,
+    &mut dyn StorageAdapter,
+    Vec<mergus_runtime::GoldTable>,
+    &mut dyn mergus_runtime::PublicationChecks,
+) -> Result<Published, PublishError>;
+
+/// One world: the shared log, the fakes and the catalog.
+struct World {
+    log: Log,
+    files: Files,
+    gold: Gold,
+    checks: Checks,
+    clock: SimClock,
+    random: SimRandom,
+}
+
+#[cfg(test)]
+impl World {
+    fn new() -> Self {
+        let log = Log::default();
+        Self {
+            files: Files::new(&log),
+            gold: Gold::new(&log),
+            checks: Checks::new(&log),
+            clock: clock(),
+            random: SimRandom::new(7),
+            log,
+        }
+    }
+
+    /// Publishes `tables` of models `a` and `b` at level A.
+    fn publish(
+        &mut self,
+        tables: Vec<mergus_runtime::GoldTable>,
+    ) -> Result<Published, PublishError> {
+        let store = catalog(&self.files);
+        let levels = levels(&["a", "b"]);
+        let stage = stage(&store, &levels, &self.clock, &self.random);
+        publish(&stage, &mut self.gold, tables, &mut self.checks)
+    }
+
+    fn latest(&self) -> Option<ManifestId> {
+        catalog(&self.files).latest("prod").unwrap()
+    }
+
+    fn manifest(&self, id: &ManifestId) -> MergusManifest {
+        let bytes = catalog(&self.files).read_manifest(id).unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// The log with the manifest identifier cut from its file entry.
+    fn entries(&self) -> Vec<String> {
+        self.log
+            .entries()
+            .into_iter()
+            .map(|entry| match entry.find("manifests/") {
+                Some(at) => entry[..at + "manifests/".len()].to_owned(),
+                None => entry,
+            })
+            .collect()
+    }
+
+    /// Makes the call at `index` of [`IN_ORDER`] fail.
+    fn fail_at(&mut self, index: usize) {
+        let entry = IN_ORDER[index];
+        match entry {
+            "tests" | "integrity" | "summaries" | "documents" => self.checks.fail = Some(entry),
+            _ if entry.starts_with("file ") => {
+                // By directory, so that a later publication fails at the same step.
+                let file = entry.trim_start_matches("file ");
+                self.files
+                    .fail_on(file.rsplit_once('/').map_or(file, |(dir, _)| dir));
+            }
+            _ => self.gold.fail = Some(entry.to_owned()),
+        }
+    }
+}
+
+#[test]
+fn mg_req_0901_publication_steps_in_order() {
+    let mut world = World::new();
+    let published = world.publish(vec![written("a"), written("b")]).unwrap();
+    assert_eq!(world.entries(), IN_ORDER);
+    assert_eq!(published.version, VersionRef::new("1"));
+    assert_eq!(world.latest().as_ref(), Some(&published.manifest_id));
+
+    for (index, step) in FAILURES {
+        let mut world = World::new();
+        world.fail_at(index);
+        let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
+        assert_eq!(world.entries(), IN_ORDER[..=index], "failure at {index}");
+        assert_eq!(error.step(), Some(step), "failure at {index}");
+    }
+}
+
+#[test]
+fn mg_req_0901_manifest_written_before_the_pointer_moves() {
+    let mut world = World::new();
+    let published = world.publish(vec![written("a"), written("b")]).unwrap();
+    let path = format!("file manifests/{}.json", published.manifest_id.as_str());
+    let log = world.log.entries();
+    let manifest = log.iter().position(|entry| *entry == path).unwrap();
+    let pointer = log
+        .iter()
+        .position(|entry| entry == "file envs/prod/latest")
+        .unwrap();
+    assert!(manifest < pointer);
+}
+
+#[test]
+fn mg_req_0902_run_publishes_all_or_nothing() {
+    // A failure before the commit commits nothing.
+    let mut world = World::new();
+    world.gold.fail = Some("write gold.b".to_owned());
+    world.publish(vec![written("a"), written("b")]).unwrap_err();
+    assert!(!world.log.entries().contains(&"commit".to_owned()));
+    assert_eq!(world.latest(), None);
+
+    // A failure after the commit publishes nothing: the pointer stays where it was.
+    for index in [4, 5, 7, 8, 9, 10, 11, 12] {
+        let mut world = World::new();
+        let first = world.publish(vec![written("a"), written("b")]).unwrap();
+        world.fail_at(index);
+        world.publish(vec![written("a"), written("b")]).unwrap_err();
+        assert_eq!(
+            world.latest().as_ref(),
+            Some(&first.manifest_id),
+            "failure at {index}"
+        );
+    }
+
+    // A success publishes every table of the plan, the one this run did not write included,
+    // all in the one committed version.
+    let mut world = World::new();
+    let first = world.publish(vec![written("a"), written("b")]).unwrap();
+    let second = world.publish(vec![kept("a"), written("b")]).unwrap();
+    let manifest = world.manifest(&second.manifest_id);
+    let names: Vec<_> = manifest
+        .tables
+        .iter()
+        .map(|table| table.name.as_str())
+        .collect();
+    assert_eq!(names, ["a", "b"]);
+    assert_eq!(
+        manifest.previous_manifest_id.as_deref(),
+        Some(first.manifest_id.as_str())
+    );
+    let a = &manifest.tables[0];
+    let b = &manifest.tables[1];
+    assert_eq!(
+        a.data_token.as_deref(),
+        Some("1"),
+        "a last changed at version 1"
+    );
+    assert_eq!(b.data_token.as_deref(), Some("2"));
+    assert_eq!(a.data_version.as_deref(), Some("2"));
+    assert_eq!(b.data_version.as_deref(), Some("2"));
+    assert_eq!(manifest.catalogs.len(), 1);
+    assert_eq!(manifest.catalogs[0].snapshot_id, "2");
+    assert_eq!(
+        world.gold.written,
+        [
+            ("gold.a".to_owned(), WriteMode::Replace, 3),
+            ("gold.b".to_owned(), WriteMode::Replace, 3),
+            ("gold.b".to_owned(), WriteMode::Replace, 3),
+        ]
+    );
+}
+
+#[test]
+fn mg_req_0904_rollback_window_kept() {
+    let mut world = World::new();
+    let day = Duration::from_secs(86_400);
+    world.publish(vec![written("a"), written("b")]).unwrap();
+    world.clock.advance(6 * day);
+    world.publish(vec![written("a"), kept("b")]).unwrap();
+    world.clock.advance(3 * day);
+    world.publish(vec![written("a"), kept("b")]).unwrap();
+    world.clock.advance(day);
+
+    let files = &world.files;
+    let store: CatalogStore<'_> = catalog(files);
+    let window = Duration::from_secs(7 * 86_400);
+    let now = world.clock.now();
+    let retention = expire_gold(&mut world.gold, &store, "prod", now, window).unwrap();
+    // Version 1 is in the first manifest only, out of the window since day 7; `b` of the
+    // live manifest still reads version 1 as its token, but is pinned at version 3.
+    let versions: Vec<_> = retention.live.iter().map(VersionRef::as_str).collect();
+    assert_eq!(versions, ["2", "3"]);
+    assert_eq!(retention.rollback_window, window);
+    assert_eq!(world.gold.retention, Some(retention));
+
+    // Within the window of the first manifest, its version is kept too.
+    let mut world = World::new();
+    world.publish(vec![written("a"), written("b")]).unwrap();
+    world.clock.advance(6 * day);
+    world.publish(vec![written("a"), kept("b")]).unwrap();
+    let store = catalog(&world.files);
+    let now = world.clock.now();
+    let retention = expire_gold(&mut world.gold, &store, "prod", now, window).unwrap();
+    let versions: Vec<_> = retention.live.iter().map(VersionRef::as_str).collect();
+    assert_eq!(versions, ["1", "2"]);
+}
+
+#[test]
+fn mg_req_0502_data_flows_one_way() {
+    let mut world = World::new();
+    world.publish(vec![written("a"), written("b")]).unwrap();
+    let before = world.log.entries().len();
+    world.publish(vec![written("a"), kept("b")]).unwrap();
+    let gold: Vec<_> = world
+        .log
+        .entries()
+        .into_iter()
+        .skip(before)
+        .filter(|entry| {
+            !entry.starts_with("file ")
+                && !["tests", "integrity", "summaries", "documents"].contains(&entry.as_str())
+        })
+        .collect();
+    // Gold is written only from the candidates handed to stage 6, then committed and pinned;
+    // nothing is read back from gold or expired by the publication.
+    assert_eq!(gold, ["write gold.a", "commit", "pin gold.a", "pin gold.b"]);
+    let last = world.gold.written.last().cloned();
+    assert_eq!(last, Some(("gold.a".to_owned(), WriteMode::Replace, 3)));
+    assert_eq!(world.gold.written.len(), 3);
+    // Stage 6 takes the gold adapter; no other stage of the runtime's API does.
+    let _: Stage6Fn = publish;
+}
