@@ -91,8 +91,18 @@ zone, never in gold, with `pii` columns pseudonymized.
 A blocking failure MUST print the test, the model, failing and total row counts, up to three
 example keys, and which published version stays visible.
 
+1. MG-REQ-0816.1: the example keys are the values, in the failing rows, of the columns of the
+   model's `key` option (MG-REQ-0653); with no `key`, of the columns of the model's first
+   `unique` test; with neither, the message prints no example key and says that the model has
+   no key. Example keys are printed, never stored.
+2. MG-REQ-0816.2: for a row-level test (MG-REQ-0814.1) the failing count is its violations and
+   the total is `checked_rows` (MG-REQ-0812.1).
+3. MG-REQ-0816.3: `row_count_change` and `freshness` judge the whole table: their message
+   prints no row counts and no example keys, and says that the test judges the whole table.
+
 - Kind: behavior
 - Verify: test `mg_req_0816_failure_message_contents`
+- Depends: MG-REQ-0653, MG-REQ-0812, MG-REQ-0814
 
 ### MG-REQ-0817 · Automatic monitors
 
