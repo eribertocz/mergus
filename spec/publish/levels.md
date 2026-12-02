@@ -49,8 +49,15 @@ For levels C and C+, Mergus MUST first publish a reduced state that omits the af
 summaries, the base relations about to change and their checks; then change the data; then
 rebuild summaries, run checks and publish the full state.
 
+1. MG-REQ-0913.1: levels C and C+ come with their adapters in phase 1.2 (`roadmap.md`); no
+   gold adapter before then has them. That phase also specifies how the reduced publication
+   relates to MG-REQ-0902, MG-REQ-0706, INV-01 and INV-08, which move the pointer only after
+   the data commit, and gives the reduced `catalog_state` its own document identifier
+   (MG-REQ-0211, MG-REQ-0253).
+
 - Kind: behavior
 - Verify: test `mg_req_0913_safe_degradation_sequence`
+- Phase: 1.2
 
 ### MG-REQ-0914 · OLTP never as gold
 
