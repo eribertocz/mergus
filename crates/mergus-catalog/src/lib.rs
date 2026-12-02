@@ -27,7 +27,8 @@
 //! [`document_id`] (MG-REQ-0211), the [`logical_type`] of each column (MG-REQ-0215) and its
 //! nullability (MG-REQ-0216), the [`period_tokens`] of partitioned relations (MG-REQ-0213) and
 //! the version of each relation from the manifest's data tokens (MG-REQ-0218), live relations
-//! omitted. [`check_data_token`] and [`check_live_relations`] check them before publication
+//! omitted; [`add_checks`] lists the integrity checks that ran, a check that could not run
+//! omitted (MG-REQ-0235). [`check_data_token`] and [`check_live_relations`] check them before publication
 //! (MG-REQ-0218.2, MG-REQ-0219); [`copy_hash`] copies a hash from Menura's documents
 //! (MG-REQ-0214).
 
@@ -56,10 +57,10 @@ pub use id::ManifestId;
 pub use layout::{DocumentId, DocumentKind};
 pub use location::{LocationError, check_location};
 pub use menura::{
-    CatalogSchema, DocumentError, EngineVersion, Grain, LogicalType, Partitioning, PeriodRows,
-    PeriodVersion, SchemaColumn, SchemaRelation, TimePrecision, UnsupportedType, catalog_schema,
-    catalog_state, check_data_token, check_live_relations, copy_hash, document_id, logical_type,
-    period_tokens,
+    CatalogSchema, CheckState, DocumentError, EngineVersion, Grain, LogicalType, Partitioning,
+    PeriodRows, PeriodVersion, SchemaColumn, SchemaRelation, TimePrecision, UnsupportedType,
+    add_checks, catalog_schema, catalog_state, check_data_token, check_live_relations, copy_hash,
+    document_id, logical_type, period_tokens,
 };
 pub use pin::{PinError, PinnedTable, check_catalogs, ducklake_catalogs, pin, pinned_tables};
 pub use pointer::Publication;

@@ -1,0 +1,259 @@
+//! Step 3 of stage 6: Menura's integrity checks on the committed version. A check passes on
+//! zero rows, and only the number of rows it returns is reported (MG-REQ-0234); a check that
+//! errors or runs past the time limit is omitted and reported as a warning (MG-REQ-0235).
+
+use std::thread;
+use std::time::Duration;
+
+use arrow::array::RecordBatch;
+use mergus_contracts::generated::mergus_events_v1::MergusEventsSeverity;
+use mergus_menura::{Check, CheckKind, bind};
+use mergus_ports::{CancelToken, Clock, DatabaseConnection, PortError, SqlValue};
+
+use crate::StepFailure;
+
+/// The code of an integrity check that could not run: a warning, exit code 0 (MG-REQ-0235.1).
+pub const CHECK_OMITTED: &str = "MG-0210";
+
+/// How long a check may run before it is cancelled and has timed out (MG-REQ-0235.2).
+pub const CHECK_TIME_LIMIT: Duration = Duration::from_secs(600);
+
+/// How a check that ran ended, as the `status` of its `quality_result` event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckStatus {
+    /// It returned no row.
+    Passed,
+    /// It returned rows: violations.
+    Failed,
+}
+
+impl CheckStatus {
+    /// The status as `quality_result` and `catalog_state` spell it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// The result of a check that ran: the `quality_result` event of the check, whose `test` is
+/// `check_id` and whose `model` is `target`. No returned row is kept (MG-REQ-0234.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckResult {
+    /// The check.
+    pub check_id: String,
+    /// The relation it verifies.
+    pub target: String,
+    /// What it verifies.
+    pub kind: CheckKind,
+    /// The hash of its definition.
+    pub definition_hash: String,
+    /// The relations it read, each at its pinned version.
+    pub sources: Vec<String>,
+    /// Passed on zero rows, failed otherwise.
+    pub status: CheckStatus,
+    /// The number of rows it returned.
+    pub failing_rows: i64,
+}
+
+/// Why a check could not run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OmitCause {
+    /// Its query failed, with the database's message.
+    Error(String),
+    /// Its query did not finish in time.
+    Timeout,
+}
+
+/// A check that could not run: omitted from `catalog_state`, reported as a warning
+/// (MG-REQ-0235.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OmittedCheck {
+    /// The check.
+    pub check_id: String,
+    /// The relation it verifies.
+    pub target: String,
+    /// Why it could not run.
+    pub cause: OmitCause,
+}
+
+impl OmittedCheck {
+    /// Its code, [`CHECK_OMITTED`].
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        CHECK_OMITTED
+    }
+
+    /// The severity of its `diagnostic` event: a warning, which does not change the exit
+    /// code.
+    #[must_use]
+    pub fn severity(&self) -> MergusEventsSeverity {
+        MergusEventsSeverity::Warning
+    }
+
+    /// Its message, naming the check, its relation and the cause.
+    #[must_use]
+    pub fn message(&self) -> String {
+        let (cause, detail) = match &self.cause {
+            OmitCause::Error(message) => ("error", message.as_str()),
+            OmitCause::Timeout => ("timeout", "its query ran longer than 10 minutes"),
+        };
+        format!(
+            "the integrity check `{}` of `{}` could not run ({cause}): {detail}; it is omitted \
+             and the rest publishes",
+            self.check_id, self.target
+        )
+    }
+}
+
+/// What a check reports as it ends.
+#[derive(Clone, Copy, Debug)]
+pub enum CheckEvent<'a> {
+    /// A `quality_result` event.
+    Result(&'a CheckResult),
+    /// A `diagnostic` event of severity `warning`.
+    Omitted(&'a OmittedCheck),
+}
+
+/// The checks of a publication: those that ran, in order, and those omitted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Integrity {
+    /// The checks that ran, which `catalog_state` lists.
+    pub results: Vec<CheckResult>,
+    /// The checks that could not run, which it omits.
+    pub omitted: Vec<OmittedCheck>,
+}
+
+/// Where the checks run: a connection on which each source name reads its pinned version
+/// ([`crate::pin_sources`], MG-REQ-0234.3), the clock that times each check, and the run's
+/// cancel token.
+pub struct CheckSession<'a> {
+    /// The connection, with the pipeline identity and no row policies.
+    pub connection: &'a mut dyn DatabaseConnection,
+    /// The clock of the time limit.
+    pub clock: &'a dyn Clock,
+    /// The run's token: cancelling it fails the step instead of omitting a check.
+    pub cancel: &'a CancelToken,
+}
+
+/// Runs, in order, every check of `checks` whose kind is not `summary` (MG-REQ-0901,
+/// MG-REQ-0237.3), each with its parameters bound by position and its SQL unchanged
+/// (MG-REQ-0234.1, MG-REQ-0234.3). A check passes when it returns zero rows; only the number
+/// of rows is kept (MG-REQ-0234.2). A check whose query errors, or runs longer than
+/// [`CHECK_TIME_LIMIT`] and is cancelled, is omitted, and the rest still run (MG-REQ-0235).
+/// `report` gets each event in order.
+///
+/// # Errors
+///
+/// Fails, naming the check, when its parameters cannot be bound or the run is cancelled.
+pub fn run_checks(
+    session: &mut CheckSession<'_>,
+    checks: &[Check],
+    report: &mut dyn FnMut(CheckEvent<'_>),
+) -> Result<Integrity, StepFailure> {
+    let mut integrity = Integrity::default();
+    for check in checks.iter().filter(|check| !check.is_summary()) {
+        let failed = |message: String| StepFailure {
+            name: check.check_id.clone(),
+            code: None,
+            message,
+        };
+        let params = bind(&check.parameters)
+            .map_err(|error| failed(format!("internal error: the check {error}")))?;
+        match timed(session, &check.sql, &params) {
+            Ok(failing_rows) => {
+                let result = CheckResult {
+                    check_id: check.check_id.clone(),
+                    target: check.target.clone(),
+                    kind: check.kind,
+                    definition_hash: check.definition_hash.clone(),
+                    sources: check.sources.clone(),
+                    status: if failing_rows == 0 {
+                        CheckStatus::Passed
+                    } else {
+                        CheckStatus::Failed
+                    },
+                    failing_rows,
+                };
+                report(CheckEvent::Result(&result));
+                integrity.results.push(result);
+            }
+            Err(Ended::Cancelled) => return Err(failed(PortError::Cancelled.to_string())),
+            Err(Ended::Omitted(cause)) => {
+                let omitted = OmittedCheck {
+                    check_id: check.check_id.clone(),
+                    target: check.target.clone(),
+                    cause,
+                };
+                report(CheckEvent::Omitted(&omitted));
+                integrity.omitted.push(omitted);
+            }
+        }
+    }
+    Ok(integrity)
+}
+
+/// How a check query ended without a row count.
+enum Ended {
+    /// The run was cancelled.
+    Cancelled,
+    /// The check errored or timed out.
+    Omitted(OmitCause),
+}
+
+/// How often the watcher of a check looks at the clock and the run's token.
+const POLL: Duration = Duration::from_millis(100);
+
+/// Runs the query with a watcher that cancels it after [`CHECK_TIME_LIMIT`], or when the run
+/// is cancelled (MG-REQ-0235.2), then gives the connection back the run's token.
+fn timed(session: &mut CheckSession<'_>, sql: &str, params: &[SqlValue]) -> Result<i64, Ended> {
+    let check = CancelToken::new();
+    let done = CancelToken::new();
+    let timed_out = CancelToken::new();
+    session.connection.interrupt_on(&check);
+    let (clock, run) = (session.clock, session.cancel);
+    let result = thread::scope(|scope| {
+        scope.spawn(|| {
+            let start = clock.monotonic().elapsed();
+            while !done.is_cancelled() {
+                if run.is_cancelled() {
+                    check.cancel();
+                    break;
+                }
+                if clock.monotonic().elapsed().saturating_sub(start) >= CHECK_TIME_LIMIT {
+                    timed_out.cancel();
+                    check.cancel();
+                    break;
+                }
+                clock.sleep(POLL);
+            }
+        });
+        let result = count_rows(session.connection, sql, params);
+        done.cancel();
+        result
+    });
+    session.connection.interrupt_on(run);
+    match result {
+        Ok(rows) => Ok(rows),
+        Err(_) if timed_out.is_cancelled() => Err(Ended::Omitted(OmitCause::Timeout)),
+        Err(PortError::Cancelled) if run.is_cancelled() => Err(Ended::Cancelled),
+        Err(PortError::TimedOut { .. }) => Err(Ended::Omitted(OmitCause::Timeout)),
+        Err(error) => Err(Ended::Omitted(OmitCause::Error(error.to_string()))),
+    }
+}
+
+/// The number of rows the query returns, counted batch by batch: no row is kept.
+fn count_rows(
+    connection: &mut dyn DatabaseConnection,
+    sql: &str,
+    params: &[SqlValue],
+) -> Result<i64, PortError> {
+    let mut rows: usize = 0;
+    connection.query_arrow_each(sql, params, &mut |batch: RecordBatch| {
+        rows = rows.saturating_add(batch.num_rows());
+        Ok(())
+    })?;
+    Ok(i64::try_from(rows).unwrap_or(i64::MAX))
+}

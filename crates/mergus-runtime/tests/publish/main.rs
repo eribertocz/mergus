@@ -5,7 +5,11 @@
 #[cfg(test)]
 mod fixture;
 #[cfg(test)]
+mod integrity;
+#[cfg(test)]
 mod levels;
+#[cfg(test)]
+mod omitted;
 #[cfg(test)]
 mod quality;
 
@@ -138,6 +142,8 @@ fn mg_req_0901_publication_steps_in_order() {
     assert_eq!(world.entries(), IN_ORDER);
     assert_eq!(published.version, VersionRef::new("1"));
     assert_eq!(world.latest().as_ref(), Some(&published.manifest_id));
+    // Steps 3 and 4 run on the version committed in step 2 (MG-REQ-0234, MG-REQ-0237).
+    assert_eq!(world.checks.checked, ["integrity 1", "summaries 1"]);
 
     for (index, step) in FAILURES {
         let mut world = World::new();

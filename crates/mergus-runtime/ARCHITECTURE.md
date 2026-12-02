@@ -37,7 +37,7 @@
 | `CancelToken`, `RunError`, `StepFailure` | Cancellation, the `mergus-ports` token shared by every clone and passed down to the engines, and failures with their code |
 | `Limits`, `Limit`, `LimitStop`, `RunReport` | Run limits and their stop; the finalizer's report |
 | `schema_gate`, `SchemaChange`, `PublishedSchema` | The schema gate of stage 4: Menura `validate`, errors and new `W0*` warnings (MG-REQ-0232) |
-| `test_candidates`, `TableTests` | Step 1 of stage 6: the tests of the candidates, their example keys, the `Gate` of `mergus-quality` |
+| `test_candidates`, `TableTests`; `run_checks`, `pin_sources` | Step 1 of stage 6: the tests of the candidates, the `Gate` of `mergus-quality`; step 3: Menura's checks on the pinned versions (zero rows pass, `MG-0210` omits) |
 
 ## Data flow
 

@@ -42,7 +42,11 @@
 //! only writer of gold (MG-REQ-0502). [`plan_levels`] gives each gold table its level at
 //! stage 2 (MG-REQ-0911), which the manifest stores, and [`guarantee`] its guarantee
 //! (MG-REQ-0522). [`expire_gold`] keeps every version a manifest inside the rollback window
-//! references (MG-REQ-0904).
+//! references (MG-REQ-0904). [`run_checks`] runs Menura's integrity checks, except those of
+//! kind `summary`, on a session where [`pin_sources`] makes each source name read its pinned
+//! version: zero rows pass, only the row count is reported, and a check that errors or runs
+//! past [`CHECK_TIME_LIMIT`] is omitted with an `MG-0210` warning (MG-REQ-0234,
+//! MG-REQ-0235, MG-REQ-0237.3).
 //!
 //! Stage 4 checks the schema gate with [`schema_gate`]: Menura `validate` on the candidate
 //! `catalog_schema`, blocking on its errors and new `W0*` warnings (MG-REQ-0232).
@@ -85,9 +89,11 @@ pub use load_error::LoadError;
 pub use mergus_engine_polars::child_environment;
 pub use problem::StorageProblem;
 pub use publish::{
-    Documents, ExpireError, GoldTable, Guarantee, PublicationChecks, PublicationStep, PublishError,
-    Published, Stage6, TableMode, TableTests, expire_gold, gold_capabilities, guarantee,
-    plan_levels, publish, table_level, test_candidates,
+    CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession, CheckStatus, Documents,
+    ExpireError, GoldTable, Guarantee, Integrity, OmitCause, OmittedCheck, PublicationChecks,
+    PublicationStep, PublishError, Published, Stage6, TableMode, TableTests, expire_gold,
+    gold_capabilities, guarantee, pin_sources, plan_levels, publish, run_checks, table_level,
+    test_candidates,
 };
 pub use raw_error::RawError;
 pub use raw_load::{Watermarks, load_raw, load_raw_off, load_raw_off_failed};

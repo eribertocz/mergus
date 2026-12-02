@@ -22,6 +22,9 @@ Bridge to Menura contracts.
 - Runs `menura integrity-checks --model <path> --catalog-schema <path> --dialect duckdb`,
   unless the document it is given was generated for the same `model_hash` and
   `schema_document_id` (MG-REQ-0236). No `--load-options` is passed (MG-REQ-0230.3).
+- Reads the checks of `integrity_checks` and binds the parameters of a check by `position`:
+  a `value` unchanged and `time_zone` to `UTC` (MG-REQ-0234.1). A period binding, which only
+  a summary has, is refused: no summary is built before phase 0.6 (MG-REQ-0237.3).
 - Checks every document Menura prints against its vendored schema and its contract. A compile
   error, status 2, or no valid document fails with `MG-0207`, naming the command and Menura's
   message; a validation report with errors at status 1 is returned as a result
@@ -30,6 +33,7 @@ Bridge to Menura contracts.
 ## What it does not
 
 - It never imports Menura crates and never installs Menura (MG-REQ-0299.3).
-- It does not store `integrity_checks`, run them or build summaries, and nothing calls the
-  version probe from `mergus run` yet; later issues add them.
+- It does not store `integrity_checks`, run them or build summaries: it reads their checks
+  (`IntegrityChecks::checks`) and binds their parameters (`bind`), and `mergus-runtime` runs
+  them. Nothing calls the version probe from `mergus run` yet.
 - It does not emit `catalog_schema` or `catalog_state`.
