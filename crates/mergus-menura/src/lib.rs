@@ -14,12 +14,14 @@
 //! [`ValidationReport::blocking`] gives what blocks the schema gate: every error and every new
 //! `W0*` warning (MG-REQ-0232). [`Menura::integrity_checks`] runs `menura integrity-checks`
 //! unless the given document was generated for the same `model_hash` and `schema_document_id`
-//! (MG-REQ-0236).
+//! (MG-REQ-0236). [`IntegrityChecks::checks`] reads its checks, and [`bind`] binds their
+//! parameters by position: a `value` unchanged and `time_zone` to `UTC` (MG-REQ-0234.1).
 //!
 //! [`MENURA_VERSION`]: mergus_contracts::names::MENURA_VERSION
 
 #![forbid(unsafe_code)]
 
+mod check;
 mod command;
 mod document;
 mod error;
@@ -31,6 +33,9 @@ use std::path::Path;
 
 use mergus_ports::{Environment, Process};
 
+pub use check::{
+    Argument, BOUND_TIME_ZONE, BindError, Binding, Build, Check, CheckKind, Parameter, bind,
+};
 pub use command::install_command;
 pub use document::{Document, read_output};
 pub use error::MenuraError;

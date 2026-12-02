@@ -1,11 +1,13 @@
 //! The two documents Mergus produces for Menura, `catalog_schema` and `catalog_state`.
 
+mod checks;
 mod error;
 mod live;
 mod schema;
 mod state;
 mod types;
 
+pub use checks::{CheckState, add_checks};
 pub use error::DocumentError;
 pub use live::check_live_relations;
 pub use schema::{

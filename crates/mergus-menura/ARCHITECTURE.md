@@ -9,6 +9,8 @@
 | `Menura::validate` | Runs `validate` and returns its `ValidationReport` (MG-REQ-0232) |
 | `ValidationReport::blocking` | The errors and new `W0*` warnings that block the schema gate |
 | `Menura::integrity_checks` | Keeps `IntegrityChecks` for the same model and schema, else regenerates (MG-REQ-0236) |
+| `IntegrityChecks::checks` | The `Check`s of the document, with their `Parameter`s and a summary's `Build` |
+| `bind` | Binds parameters by position: a value unchanged, `time_zone` to `UTC` (MG-REQ-0234.1); a period binding is refused (MG-REQ-0237.3) |
 | `Document` | A document Menura prints: migration report, validation report, integrity checks |
 | `read_output` | Reads a command's output: status, vendored schema, contract (MG-REQ-0299.5, .6) |
 | `MenuraError` | `Missing` and `Version` (`MG-0206`), `Command` (`MG-0207`) |
@@ -26,7 +28,9 @@
    `MenuraError::Command`.
 4. `validate` reads the report into `Finding`s; `integrity_checks` keeps the document with the
    `model_hash` and `schema_document_id` the caller gave.
-5. `probe_version` reads `producer.compiler_version` and compares it with `MENURA_VERSION`.
+5. `IntegrityChecks::checks` reads the checks; `bind` gives the values of a query's
+   parameters in position order, for `mergus-runtime` to run.
+6. `probe_version` reads `producer.compiler_version` and compares it with `MENURA_VERSION`.
 
 ## Dependencies
 

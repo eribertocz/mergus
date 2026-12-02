@@ -28,6 +28,7 @@
 | `logical_type`, `LogicalType` | The logical type of a storage type |
 | `catalog_state`, `Partitioning` | The `catalog_state` JSON from the manifest tables, without the live ones |
 | `period_tokens`, `check_data_token` | Period tokens of a partitioned relation and the check of its `data_token` |
+| `add_checks`, `CheckState` | The `checks` of `catalog_state`: the integrity checks that ran, at their sources' versions |
 | `check_live_relations` | The check that the relations missing from the state are the live ones |
 | `copy_hash` | A hash copied verbatim from a Menura document |
 | `DocumentError` | Why a catalog document cannot be built or published; `LiveMismatch` is `MG-0208` |

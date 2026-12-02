@@ -63,6 +63,9 @@ Catalog documents, manifests, pointer compare-and-swap.
   the `live` tables of the manifest, a relation matching the table whose `name` is its
   `source`; otherwise `DocumentError::LiveMismatch` or `UnknownRelation`, code `MG-0208`,
   exit code 10, names the relation (MG-REQ-0219).
+- Adds with `add_checks` the `checks` of `catalog_state`: each integrity check that ran, with
+  its `status` and, in `verified`, each source at its table's `data_token`. A check that could
+  not run is not given, so it is omitted (MG-REQ-0235).
 - Copies `model_hash` and `definition_hash` verbatim from Menura's documents with
   `copy_hash`; it never computes them (MG-REQ-0214).
 

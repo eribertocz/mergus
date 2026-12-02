@@ -105,6 +105,14 @@ Run cycle and scheduling; wires ports to crates.
   with the current model, through `mergus-menura`; every error, and every `W0*` warning the
   report of the published schema lacks with the same code and location, is an `MG-0209`
   error of the gate (exit code 5). With nothing published, every `W0*` warning is new.
+- Runs Menura's integrity checks with `run_checks`, every check whose kind is not `summary`,
+  on a session where `pin_sources` makes each source name read the version the manifest
+  being built pins, with the check's SQL unchanged and each parameter bound by `position`
+  (`time_zone` to `UTC`). A check passes on zero rows; only the number of rows it returns is
+  reported, as `failing_rows` of its `quality_result`, and no row is kept (MG-REQ-0234). A
+  check whose query errors, or runs past `CHECK_TIME_LIMIT` (10 minutes) and is cancelled, is
+  omitted from the results `catalog_state` lists and reported as an `MG-0210` warning (exit
+  code 0) naming the check, its relation and the cause; the rest still run (MG-REQ-0235).
 - Asserts INV-01 before the manifest is written: the manifest has one entry per table of the
   plan, and every table and catalog read at a version is read at the version committed in
   step 2. A violation stops `publish` with `PublishError::Invariant`, `MG-1304`, an internal
@@ -123,6 +131,8 @@ Run cycle and scheduling; wires ports to crates.
 - `write_raw` does not detect deletes: its load carries the keys found deleted. `load_table`
   has `mergus-source` detect them.
 - The current table is rewritten in full at each load.
+- It builds no summary and runs no check of kind `summary` before phase 0.6
+  (MG-REQ-0237.3).
 - The run cycle does not publish (stage 6), emit events or handle Ctrl-C: the CLI sets the
   token and emits `run_finished` from the `RunReport`: the exit code `Executed::exit_code`
   gives, or the catalog's for the error's code. It does not read `[limits]` or the flags, nor

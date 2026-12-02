@@ -130,6 +130,9 @@ pub struct Checks {
     pub snapshot: Option<String>,
     /// The results step 1 gives.
     pub gate: Gate,
+    /// The version steps 3 and 4 were given, as `integrity <version>` and
+    /// `summaries <version>`.
+    pub checked: Vec<String>,
 }
 
 impl Checks {
@@ -139,6 +142,7 @@ impl Checks {
             fail: None,
             snapshot: None,
             gate: Gate::default(),
+            checked: Vec::new(),
         }
     }
 
@@ -161,11 +165,13 @@ impl PublicationChecks for Checks {
         Ok(self.gate.clone())
     }
 
-    fn check_integrity(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<(), StepFailure> {
+        self.checked.push(format!("integrity {}", version.as_str()));
         self.call("integrity")
     }
 
-    fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
+    fn build_summaries(&mut self, version: &VersionRef) -> Result<(), StepFailure> {
+        self.checked.push(format!("summaries {}", version.as_str()));
         self.call("summaries")
     }
 
