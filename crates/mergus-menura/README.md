@@ -16,6 +16,12 @@ Bridge to Menura contracts.
   `producer.compiler_version` of the migration report, accepted with the pin's major version
   and not older than the pin (MG-REQ-0299.4). A missing program or another version fails with
   `MG-0206`; the message of a missing program gives the install command.
+- Runs `menura validate --model <path> --catalog-schema <path>` and reads its report; gives
+  what blocks the schema gate: every error and every `W0*` warning that the report of the
+  published schema lacks with the same code and location (MG-REQ-0232).
+- Runs `menura integrity-checks --model <path> --catalog-schema <path> --dialect duckdb`,
+  unless the document it is given was generated for the same `model_hash` and
+  `schema_document_id` (MG-REQ-0236). No `--load-options` is passed (MG-REQ-0230.3).
 - Checks every document Menura prints against its vendored schema and its contract. A compile
   error, status 2, or no valid document fails with `MG-0207`, naming the command and Menura's
   message; a validation report with errors at status 1 is returned as a result
@@ -24,6 +30,6 @@ Bridge to Menura contracts.
 ## What it does not
 
 - It never imports Menura crates and never installs Menura (MG-REQ-0299.3).
-- It does not run `validate` or `integrity-checks` yet, and nothing calls the version probe
-  from `mergus run` yet; later issues add them.
+- It does not store `integrity_checks`, run them or build summaries, and nothing calls the
+  version probe from `mergus run` yet; later issues add them.
 - It does not emit `catalog_schema` or `catalog_state`.

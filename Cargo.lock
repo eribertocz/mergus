@@ -1605,6 +1605,7 @@ dependencies = [
  "mergus-contracts",
  "mergus-engine-duckdb",
  "mergus-engine-polars",
+ "mergus-menura",
  "mergus-plan",
  "mergus-ports",
  "mergus-project",
