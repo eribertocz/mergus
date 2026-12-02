@@ -129,6 +129,9 @@ relation.
    relation with no such table fails the same way.
 2. MG-REQ-0219.2: Mergus builds the schema, the state and the manifest itself, so a failed check is
    a defect of Mergus: the error is the next free MG-02xx code, exit code 10, not retryable.
+3. MG-REQ-0219.3: a relation whose evidence is withdrawn under MG-REQ-0903 or MG-REQ-0912 is
+   also omitted from the state. The check counts it with the `live` ones: it passes for a
+   relation that is missing and withdrawn, and fails for one that is withdrawn but still listed.
 
 - Kind: behavior
 - Verify: test `mg_req_0219_live_relations_omitted_and_others_listed`
