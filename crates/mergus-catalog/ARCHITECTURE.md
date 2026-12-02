@@ -23,6 +23,14 @@
 | `ducklake_catalogs`, `check_catalogs` | `catalogs[]`, one snapshot per DuckLake catalog, and its check |
 | `pinned_tables`, `PinnedTable` | How to read every table of a manifest at its pin, from the manifest alone |
 | `CatalogStore::read_pinned`, `ReadError` | A pinned read that fails typed when the version expired or never existed |
+| `document_id` | The `{origin, snapshot}` of a catalog document, `origin` = `<engine>:<environment>` |
+| `catalog_schema`, `SchemaRelation`, `CatalogSchema` | The `catalog_schema` JSON and its warnings for unsupported types |
+| `logical_type`, `LogicalType` | The logical type of a storage type |
+| `catalog_state`, `Partitioning` | The `catalog_state` JSON from the manifest tables, without the live ones |
+| `period_tokens`, `check_data_token` | Period tokens of a partitioned relation and the check of its `data_token` |
+| `check_live_relations` | The check that the relations missing from the state are the live ones |
+| `copy_hash` | A hash copied verbatim from a Menura document |
+| `DocumentError` | Why a catalog document cannot be built or published; `LiveMismatch` is `MG-0208` |
 
 ## Data flow
 
@@ -72,6 +80,14 @@
    its latest manifest back: a version some manifest pins the table at fails with `Expired`
    (`MG-0204`), any other with `NeverExisted` (`MG-0205`). Other adapter errors pass through.
 
+9. The publisher builds `document_id`s, `catalog_schema` from the storage types of the gold
+   relations and the columns their blocking `not_null` tests name, and `catalog_state` from
+   the sealed manifest's tables and the period tokens of the partitioned ones. The documents
+   are `serde_json::Value`s whose member names are the constants of
+   `mergus_contracts::names::catalog` (MG-REQ-0207). Before publication it runs
+   `check_live_relations(schema, state, manifest)`. A relation's `source` is the manifest
+   table's `name`.
+
 ## Concurrency
 
 Documents and manifests use the conditional write of the port, so two writers of the same
@@ -95,5 +111,5 @@ process ends; it does not flush directories.
 - `mergus-contracts`: the generated `mergus_manifest` types, `validate_manifest`,
   `canonical_json` (MG-REQ-0208) and SHA-256 (MG-REQ-0186).
 - `mergus-adapter`: `PinRecipe`, `VersionRef` and the `StorageAdapter` of the pinned read.
-- `serde_json`: manifests are JSON values.
+- `serde_json`: manifests and catalog documents are JSON values.
 - `thiserror`: the error types.

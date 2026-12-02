@@ -22,6 +22,14 @@
 //! catalog's snapshot (MG-REQ-0258); [`seal`] runs it. [`pinned_tables`] reads how to read
 //! every table from the manifest alone, and [`CatalogStore::read_pinned`] reads one pinned
 //! version, failing with [`ReadError`] when it expired or never existed (MG-REQ-0252).
+//!
+//! [`catalog_schema`] and [`catalog_state`] build the two documents Menura reads: their
+//! [`document_id`] (MG-REQ-0211), the [`logical_type`] of each column (MG-REQ-0215) and its
+//! nullability (MG-REQ-0216), the [`period_tokens`] of partitioned relations (MG-REQ-0213) and
+//! the version of each relation from the manifest's data tokens (MG-REQ-0218), live relations
+//! omitted. [`check_data_token`] and [`check_live_relations`] check them before publication
+//! (MG-REQ-0218.2, MG-REQ-0219); [`copy_hash`] copies a hash from Menura's documents
+//! (MG-REQ-0214).
 
 #![forbid(unsafe_code)]
 
@@ -32,6 +40,7 @@ mod freshness;
 mod id;
 mod layout;
 mod location;
+mod menura;
 mod pin;
 mod pointer;
 mod read;
@@ -46,6 +55,12 @@ pub use freshness::{FreshnessError, TableFreshness, freshness};
 pub use id::ManifestId;
 pub use layout::{DocumentId, DocumentKind};
 pub use location::{LocationError, check_location};
+pub use menura::{
+    CatalogSchema, DocumentError, EngineVersion, Grain, LogicalType, Partitioning, PeriodRows,
+    PeriodVersion, SchemaColumn, SchemaRelation, TimePrecision, UnsupportedType, catalog_schema,
+    catalog_state, check_data_token, check_live_relations, copy_hash, document_id, logical_type,
+    period_tokens,
+};
 pub use pin::{PinError, PinnedTable, check_catalogs, ducklake_catalogs, pin, pinned_tables};
 pub use pointer::Publication;
 pub use read::ReadError;
