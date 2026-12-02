@@ -20,8 +20,9 @@ wins and this file is a defect.
 
 Mergus is pinned to Menura 1.2.0 (MG-REQ-0299, decision 0058), whose contracts are frozen at
 major version 1 (decision 0053), so it always emits both documents. In that release
-`catalog_schema` and `catalog_state` have contract version 1.2.0, `integrity_checks` 1.4.0 and
-`migration_report` 1.0.0; earlier minor versions are still accepted.
+`catalog_schema` has contract version 1.1.0, `catalog_state` 1.2.0 (Menura CAT-2.1),
+`integrity_checks` 1.4.0 and `migration_report` 1.0.0; earlier minor versions are still
+accepted. Mergus writes each document with its own version.
 
 ### MG-REQ-0210 · Documents follow Menura's schema
 
