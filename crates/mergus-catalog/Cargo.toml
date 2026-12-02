@@ -8,6 +8,8 @@ publish.workspace = true
 description = "Catalog documents, manifests, pointer compare-and-swap."
 
 [dependencies]
+# The check of the catalog documents against Menura's vendored JSON Schemas (MG-REQ-0210.1).
+jsonschema = { version = "0.63.0", default-features = false }
 # The pin recipe and the pinned read of a table version (MG-REQ-0249, MG-REQ-0252).
 mergus-adapter = { path = "../mergus-adapter" }
 # Canonical JSON (MG-REQ-0208) and SHA-256 (MG-REQ-0186) of the hash chain.

@@ -7,14 +7,12 @@
 /// The name of the Mergus binary.
 pub const BINARY: &str = "mergus";
 
-/// The Menura contract that describes the catalog schema; Mergus produces it.
-pub const MENURA_CATALOG_SCHEMA: &str = "catalog_schema";
+/// The Menura contract that describes the catalog schema; Mergus produces it
+/// (MG-REQ-0217.1).
+pub const MENURA_CATALOG_SCHEMA: &str = "menura.catalog_schema";
 
-/// The Menura contract that describes the catalog state; Mergus produces it.
-pub const MENURA_CATALOG_STATE: &str = "catalog_state";
-
-/// The Menura contract that states what a producer must provide; Mergus consumes it.
-pub const MENURA_PRODUCER_REQUIREMENTS: &str = "producer_requirements";
+/// The Menura contract that describes the catalog state; Mergus produces it (MG-REQ-0217.1).
+pub const MENURA_CATALOG_STATE: &str = "menura.catalog_state";
 
 /// The Menura contract that lists the integrity checks; Mergus reads it (MG-REQ-0217.1).
 pub const MENURA_INTEGRITY_CHECKS: &str = "menura.integrity_checks";
@@ -32,9 +30,13 @@ pub const MENURA_VERSION: &str = "1.2.0";
 /// The name of the Menura program, found on `PATH` (MG-REQ-0299.1, MG-REQ-0299.3).
 pub const MENURA_PROGRAM: &str = "menura";
 
-/// The contract version of the `catalog_schema` and `catalog_state` documents Mergus produces
-/// for the pinned release.
-pub const MENURA_CATALOG_CONTRACT_VERSION: &str = "1.2.0";
+/// The contract version of the `catalog_schema` documents Mergus produces for the pinned
+/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.2.0).
+pub const MENURA_CATALOG_SCHEMA_VERSION: &str = "1.1.0";
+
+/// The contract version of the `catalog_state` documents Mergus produces for the pinned
+/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.2.0).
+pub const MENURA_CATALOG_STATE_VERSION: &str = "1.2.0";
 
 /// The field and value names of Menura's `catalog_schema` and `catalog_state` documents, and
 /// of the members Mergus copies from Menura's other documents.

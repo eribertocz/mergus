@@ -7,7 +7,7 @@ use mergus_contracts::names::catalog::{
     COLUMNS, CONTRACT, CONTRACT_VERSION, DOCUMENT_ID, ENGINE, LOGICAL_TYPE, NAME, NULLABLE, ORIGIN,
     PHYSICAL_TYPE, RELATIONS, SNAPSHOT, SOURCE, VERSION,
 };
-use mergus_contracts::names::{MENURA_CATALOG_CONTRACT_VERSION, MENURA_CATALOG_SCHEMA};
+use mergus_contracts::names::{MENURA_CATALOG_SCHEMA, MENURA_CATALOG_SCHEMA_VERSION};
 use serde_json::{Value, json};
 
 use super::error::DocumentError;
@@ -112,7 +112,7 @@ pub fn catalog_schema(
         .collect();
     let document = json!({
         CONTRACT: MENURA_CATALOG_SCHEMA,
-        CONTRACT_VERSION: MENURA_CATALOG_CONTRACT_VERSION,
+        CONTRACT_VERSION: MENURA_CATALOG_SCHEMA_VERSION,
         DOCUMENT_ID: token(&id.origin, &id.snapshot),
         ENGINE: {NAME: engine.name, VERSION: engine.version},
         RELATIONS: relations,

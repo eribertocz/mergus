@@ -5,7 +5,7 @@ use mergus_catalog::{
     catalog_schema, copy_hash, document_id, logical_type,
 };
 use mergus_contracts::hash::sha256_hex;
-use mergus_contracts::names::{MENURA_CATALOG_CONTRACT_VERSION, MENURA_CATALOG_SCHEMA};
+use mergus_contracts::names::{MENURA_CATALOG_SCHEMA, MENURA_CATALOG_SCHEMA_VERSION};
 use serde_json::{Value, json};
 
 fn engine() -> EngineVersion {
@@ -48,7 +48,7 @@ fn mg_req_0211_document_id_is_origin_and_storage_snapshot() {
     assert_eq!(schema.document["contract"], MENURA_CATALOG_SCHEMA);
     assert_eq!(
         schema.document["contract_version"],
-        MENURA_CATALOG_CONTRACT_VERSION
+        MENURA_CATALOG_SCHEMA_VERSION
     );
     assert_eq!(
         schema.document["engine"],

@@ -48,8 +48,10 @@
 //! past [`CHECK_TIME_LIMIT`] is omitted with an `MG-0210` warning (MG-REQ-0234,
 //! MG-REQ-0235, MG-REQ-0237.3).
 //!
-//! Stage 4 checks the schema gate with [`schema_gate`]: Menura `validate` on the candidate
-//! `catalog_schema`, blocking on its errors and new `W0*` warnings (MG-REQ-0232).
+//! Stage 4 checks the schema gate with [`schema_gate`]: the candidate `catalog_schema` against
+//! the vendored JSON Schema of the pinned Menura release (MG-REQ-0210.1), then Menura
+//! `validate` on it, blocking on its errors and new `W0*` warnings (MG-REQ-0210.2,
+//! MG-REQ-0232). Stage 6 writes no catalog document that does not match its vendored schema.
 //!
 //! [`RunInputs::open`] prepares what stage 5 extracts before any segment: the tables and seeds
 //! the plan reads, from raw and ops opened with [`open_raw`] and [`open_ops`], with the
@@ -118,6 +120,8 @@ pub use run::{
     SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work,
     plan_models, plan_project, read_project, scratch_dir,
 };
-pub use schema_gate::{PublishedSchema, SCHEMA_GATE_BLOCKED, SchemaChange, schema_gate};
+pub use schema_gate::{
+    PublishedSchema, SCHEMA_GATE_BLOCKED, SchemaChange, SchemaGateError, schema_gate,
+};
 pub use separate::check_storage;
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

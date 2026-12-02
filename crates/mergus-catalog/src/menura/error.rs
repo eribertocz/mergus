@@ -4,9 +4,12 @@
 /// (MG-REQ-0219).
 const LIVE_MISMATCH: &str = "MG-0208";
 
+/// The code of a state that breaks a CAT-8 rule Mergus checks itself (MG-REQ-0210.3).
+const STATE_RULE: &str = "MG-0211";
+
 /// Why a `catalog_schema` or `catalog_state` cannot be built, or fails its check before
-/// publication. [`DocumentError::code`] gives the code of the check of MG-REQ-0219; the
-/// others are errors of the caller, which reports them with its own code.
+/// publication. [`DocumentError::code`] gives the codes of the checks of MG-REQ-0219 and
+/// MG-REQ-0210.3; the others are errors of the caller, which reports them with its own code.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DocumentError {
     /// The `origin` of a document is not ASCII (MG-REQ-0211).
@@ -76,22 +79,64 @@ pub enum DocumentError {
         /// The relation.
         relation: String,
     },
+    /// No vendored schema of the pinned Menura release has the document's `contract` and
+    /// `contract_version` (MG-REQ-0210).
+    #[error("no schema of the pinned Menura release is for contract `{contract}` {version}")]
+    UnknownContract {
+        /// The `contract` of the document, empty when it has none.
+        contract: String,
+        /// Its `contract_version`, empty when it has none.
+        version: String,
+    },
+    /// The document does not match the vendored schema of its contract (MG-REQ-0210.1).
+    #[error("the `{contract}` document does not match Menura's schema at `{pointer}`: {message}")]
+    SchemaViolation {
+        /// The contract of the document.
+        contract: String,
+        /// The JSON pointer of the first place that does not match.
+        pointer: String,
+        /// What does not match.
+        message: String,
+    },
+    /// The `catalog_state` breaks a CAT-8 rule that Mergus checks itself against the schema it
+    /// names (MG-REQ-0210.3).
+    #[error("the relation `{relation}` of catalog_state breaks Menura's {rule}: {reason}")]
+    StateRule {
+        /// The relation, by its `source`.
+        relation: String,
+        /// The rule, such as `CAT-8.6`.
+        rule: &'static str,
+        /// How it is broken.
+        reason: String,
+    },
+    /// The vendored schema of a contract cannot be used (MG-REQ-0210.1).
+    #[error("the vendored Menura schema of `{contract}` cannot be used: {reason}")]
+    VendoredSchema {
+        /// The contract.
+        contract: String,
+        /// Why.
+        reason: String,
+    },
 }
 
 impl DocumentError {
-    /// Returns the `MG-####` code of the error: `MG-0208` for the check of MG-REQ-0219, `None`
-    /// for the others.
+    /// Returns the `MG-####` code of the error: `MG-0208` for the check of MG-REQ-0219,
+    /// `MG-0211` for that of MG-REQ-0210.3, `None` for the others.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::LiveMismatch { .. } | Self::UnknownRelation { .. } => Some(LIVE_MISMATCH),
+            Self::StateRule { .. } => Some(STATE_RULE),
             Self::NonAsciiOrigin { .. }
             | Self::EmptySnapshot
             | Self::MissingHash { .. }
             | Self::TokenReused { .. }
             | Self::UnversionedPeriod { .. }
             | Self::MissingToken { .. }
-            | Self::DataTokenMismatch { .. } => None,
+            | Self::DataTokenMismatch { .. }
+            | Self::UnknownContract { .. }
+            | Self::SchemaViolation { .. }
+            | Self::VendoredSchema { .. } => None,
         }
     }
 }

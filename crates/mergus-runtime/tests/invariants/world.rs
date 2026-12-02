@@ -267,12 +267,28 @@ impl PublicationChecks for Checks {
             origin: "ducklake:prod".to_owned(),
             snapshot: version.as_str().to_owned(),
         };
+        let (schema, state) = empty_documents(&id);
         Ok(Documents {
             schema_document_id: id.clone(),
-            schema: Some(format!("schema {}", version.as_str()).into_bytes()),
+            schema: Some(schema),
             state_document_id: id,
-            state: format!("state {}", version.as_str()).into_bytes(),
+            state,
             model_hash: "sha256:00".to_owned(),
         })
     }
+}
+
+/// A `catalog_schema` and a `catalog_state` of no relation, valid against Menura's schemas
+/// (MG-REQ-0210.1), whose identifiers are `id`.
+fn empty_documents(id: &DocumentId) -> (Vec<u8>, Vec<u8>) {
+    let engine = mergus_catalog::EngineVersion {
+        name: "duckdb".to_owned(),
+        version: "1.4.2".to_owned(),
+    };
+    let schema = mergus_catalog::catalog_schema(id, &engine, &[]).document;
+    let state = mergus_catalog::catalog_state(id, id, &[], &BTreeMap::new()).unwrap();
+    (
+        schema.to_string().into_bytes(),
+        state.to_string().into_bytes(),
+    )
 }

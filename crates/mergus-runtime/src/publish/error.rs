@@ -2,11 +2,12 @@
 
 use std::fmt;
 
-use mergus_catalog::{CatalogError, ChainError, PinError, TokenError};
+use mergus_catalog::{CatalogError, ChainError, DocumentError, PinError, TokenError};
 
 use crate::StepFailure;
 
-/// The code of an internal error, a runtime invariant that does not hold (MG-1304).
+/// The code of an internal error: a runtime invariant that does not hold, or a catalog
+/// document Mergus built that does not match Menura's schema (MG-1304).
 const INTERNAL: &str = "MG-1304";
 
 /// The eight steps of stage 6, in their order (MG-REQ-0901).
@@ -105,6 +106,17 @@ pub enum PublishError {
         /// What breaks it.
         reason: String,
     },
+    /// A catalog document of the publication does not match the vendored JSON Schema of the
+    /// pinned Menura release (MG-REQ-0210.1), so it was not written.
+    #[error("internal error: {reason}; nothing was published")]
+    InvalidDocument {
+        /// Why the document does not match.
+        reason: String,
+    },
+    /// The `catalog_state` breaks a CAT-8 rule Mergus checks itself (MG-REQ-0210.3), a defect
+    /// of Mergus; nothing was written.
+    #[error("internal error: {0}; nothing was published")]
+    StateRule(DocumentError),
     /// Stage 2 gave the model no level (MG-REQ-0911); nothing was done.
     #[error("internal error: the gold model `{model}` has no level")]
     NoLevel {
@@ -124,6 +136,7 @@ impl PublishError {
             | Self::Catalog { step, .. } => Some(*step),
             Self::Pin(_) | Self::Token(_) | Self::NoToken { .. } => Some(PublicationStep::Tokens),
             Self::Invariant { .. } => Some(PublicationStep::Manifest),
+            Self::InvalidDocument { .. } | Self::StateRule(_) => Some(PublicationStep::Documents),
             Self::NoLevel { .. } => None,
         }
     }
@@ -134,8 +147,9 @@ impl PublishError {
         match self {
             Self::Check { failure, .. } => failure.code,
             Self::Chain { source, .. } => source.code(),
+            Self::StateRule(source) => source.code(),
             Self::Catalog { source, .. } => source.code(),
-            Self::Invariant { .. } => Some(INTERNAL),
+            Self::Invariant { .. } | Self::InvalidDocument { .. } => Some(INTERNAL),
             Self::Gold { .. }
             | Self::Pin(_)
             | Self::Token(_)

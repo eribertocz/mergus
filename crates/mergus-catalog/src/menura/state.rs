@@ -8,7 +8,7 @@ use mergus_contracts::names::catalog::{
     COLUMN, CONTRACT, CONTRACT_VERSION, DOCUMENT_ID, GRAIN, PARTITIONS, PERIOD, RELATIONS,
     ROW_COUNT_ESTIMATE, SCHEMA_DOCUMENT_ID, SOURCE, VERSION, VERSIONS, grain,
 };
-use mergus_contracts::names::{MENURA_CATALOG_CONTRACT_VERSION, MENURA_CATALOG_STATE};
+use mergus_contracts::names::{MENURA_CATALOG_STATE, MENURA_CATALOG_STATE_VERSION};
 use serde_json::{Value, json};
 
 use super::error::DocumentError;
@@ -168,7 +168,7 @@ pub fn catalog_state(
         .collect::<Result<Vec<Value>, DocumentError>>()?;
     Ok(json!({
         CONTRACT: MENURA_CATALOG_STATE,
-        CONTRACT_VERSION: MENURA_CATALOG_CONTRACT_VERSION,
+        CONTRACT_VERSION: MENURA_CATALOG_STATE_VERSION,
         DOCUMENT_ID: token(&id.origin, &id.snapshot),
         SCHEMA_DOCUMENT_ID: token(&schema_id.origin, &schema_id.snapshot),
         RELATIONS: relations,

@@ -1459,6 +1459,7 @@ name = "mergus-catalog"
 version = "0.4.0"
 dependencies = [
  "arrow",
+ "jsonschema",
  "mergus-adapter",
  "mergus-contracts",
  "mergus-ports",

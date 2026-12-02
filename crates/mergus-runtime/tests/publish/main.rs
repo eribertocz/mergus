@@ -3,6 +3,8 @@
 //! MG-REQ-0902, MG-REQ-0904, MG-REQ-0911, MG-REQ-0522, MG-REQ-0502).
 
 #[cfg(test)]
+mod documents;
+#[cfg(test)]
 mod fixture;
 #[cfg(test)]
 mod integrity;
