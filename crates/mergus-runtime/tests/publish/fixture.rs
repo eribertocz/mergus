@@ -43,8 +43,7 @@ impl Log {
     }
 }
 
-/// A gold adapter at level A that logs its calls, and fails the call whose log entry is
-/// `fail`.
+/// A gold adapter at level A that logs its calls and fails the call logged as `fail`.
 pub struct Gold {
     pub log: Log,
     pub fail: Option<String>,
@@ -176,6 +175,10 @@ impl PublicationChecks for Checks {
     fn build_summaries(&mut self, version: &VersionRef) -> Result<(), StepFailure> {
         self.checked.push(format!("summaries {}", version.as_str()));
         self.call("summaries")
+    }
+
+    fn version_exists(&mut self, _table: &Table) -> Result<bool, StepFailure> {
+        Ok(true)
     }
 
     fn documents(

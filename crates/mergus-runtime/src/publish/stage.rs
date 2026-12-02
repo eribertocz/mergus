@@ -2,13 +2,11 @@
 //! (MG-REQ-0901); the pointer moves last, so a run publishes every table or none
 //! (MG-REQ-0902). Only this stage writes gold (MG-REQ-0502).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
-use mergus_catalog::{
-    CatalogError, CatalogStore, DocumentId, DocumentKind, ManifestId, Publication,
-};
+use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::{Quality, QualityStatus};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_ports::{Clock, Random};
@@ -16,8 +14,9 @@ use mergus_quality::{BLOCKED, Gate};
 
 use super::conform::conform;
 use super::error::{PublicationStep, PublishError};
-use super::invariant::check_complete;
-use super::manifest::{Previous, entries, manifest, previous};
+use super::evidence::{MissingVersion, check_external, withdraw};
+use super::manifest::{entries, previous};
+use super::write::{Body, write_documents, write_manifest};
 use crate::StepFailure;
 
 /// The steps of stage 6 that the caller gives: the tests of the candidates, Menura's
@@ -44,6 +43,14 @@ pub trait PublicationChecks {
     ///
     /// Fails when a summary cannot be built.
     fn build_summaries(&mut self, version: &VersionRef) -> Result<(), StepFailure>;
+
+    /// Step 5: whether the version the A-ext `table` is pinned at, its `data_version`,
+    /// still exists in its storage (MG-REQ-0912).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the storage cannot be asked.
+    fn version_exists(&mut self, table: &Table) -> Result<bool, StepFailure>;
 
     /// The catalog documents of `version`, whose table entries are `tables`, that step 6
     /// writes.
@@ -112,6 +119,9 @@ pub struct Published {
     pub manifest_id: ManifestId,
     /// The data version committed in step 2.
     pub version: VersionRef,
+    /// The A-ext tables whose pinned version no longer exists, whose evidence was withdrawn
+    /// (MG-REQ-0912): each a `diagnostic` event of severity `warning`.
+    pub warnings: Vec<MissingVersion>,
 }
 
 /// Runs stage 6: publishes `tables` to `gold` and the catalog of `stage` in the eight steps
@@ -154,11 +164,7 @@ pub fn publish(
         previous.as_ref(),
         &manifest_id,
     )?;
-    let documents = checks
-        .documents(&version, &tables)
-        .map_err(check(PublicationStep::Documents))?;
-    conform(stage.catalog, &documents)?;
-    write_documents(stage.catalog, &documents)?;
+    let (documents, warnings) = evidence(stage, checks, &version, &tables)?;
     let body = Body {
         manifest_id: &manifest_id,
         previous: previous.as_ref(),
@@ -171,7 +177,31 @@ pub fn publish(
     Ok(Published {
         manifest_id,
         version,
+        warnings,
     })
+}
+
+/// Steps 5 and 6: checks the versions of the A-ext tables (MG-REQ-0912), then builds the
+/// catalog documents, checks them, withdraws the evidence Mergus cannot vouch for
+/// (MG-REQ-0903) and stores them.
+fn evidence(
+    stage: &Stage6<'_>,
+    checks: &mut dyn PublicationChecks,
+    version: &VersionRef,
+    tables: &[Table],
+) -> Result<(Documents, Vec<MissingVersion>), PublishError> {
+    let warnings = check_external(checks, tables)?;
+    let mut documents = checks
+        .documents(version, tables)
+        .map_err(check(PublicationStep::Documents))?;
+    conform(stage.catalog, &documents)?;
+    let withdrawn: BTreeSet<&str> = warnings.iter().map(|w| w.table.as_str()).collect();
+    if let Some(state) = withdraw(&documents.state, tables, &withdrawn)? {
+        documents.state = state;
+        conform(stage.catalog, &documents)?;
+    }
+    write_documents(stage.catalog, &documents)?;
+    Ok((documents, warnings))
 }
 
 /// Step 1, decided: a failing blocking test stops the run with [`BLOCKED`] and the manifest
@@ -216,55 +246,6 @@ fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<()
     Ok(())
 }
 
-/// What the manifest of a publication is built from.
-struct Body<'b> {
-    manifest_id: &'b ManifestId,
-    previous: Option<&'b Previous>,
-    documents: &'b Documents,
-    tables: Vec<Table>,
-    /// The logical names of the tables of the plan, in order.
-    expected: &'b [String],
-    /// The version committed in step 2.
-    version: &'b VersionRef,
-}
-
-/// Steps 7 and 8: checks that the manifest is complete (INV-01), seals it, writes it and
-/// moves the pointer through the writer of `mergus-catalog`.
-fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), PublishError> {
-    let now = stage.clock.now();
-    let Body {
-        manifest_id,
-        previous,
-        documents,
-        tables,
-        expected,
-        version,
-    } = body;
-    let manifest = manifest(stage, manifest_id, previous, documents, tables, now)?;
-    check_complete(&manifest, expected, version)?;
-    let sealed =
-        mergus_catalog::seal(manifest, previous.map(Previous::hash)).map_err(|source| {
-            PublishError::Chain {
-                step: PublicationStep::Manifest,
-                source,
-            }
-        })?;
-    let publication = Publication {
-        schema: documents.schema.as_deref(),
-        state: &documents.state,
-        manifest: &sealed,
-        moved_at: now,
-        clock: stage.clock,
-    };
-    stage
-        .catalog
-        .publish(&publication)
-        .map_err(|source| PublishError::Catalog {
-            step: written_at(&source),
-            source,
-        })
-}
-
 /// The level of each table, in the order of `tables`, before any step runs.
 fn levels(stage: &Stage6<'_>, tables: &[GoldTable]) -> Result<Vec<TableLevel>, PublishError> {
     tables
@@ -301,70 +282,6 @@ fn commit(
     }
     let version = gold.commit().map_err(failed)?;
     Ok((version, entries))
-}
-
-/// Step 6: stores the new `catalog_schema`, then the `catalog_state`. A document already
-/// stored with the same bytes is kept: a publication that wrote no table keeps the previous
-/// snapshot.
-fn write_documents(catalog: &CatalogStore<'_>, documents: &Documents) -> Result<(), PublishError> {
-    let failed = |source| PublishError::Catalog {
-        step: PublicationStep::Documents,
-        source,
-    };
-    if let Some(schema) = &documents.schema {
-        keep(
-            catalog,
-            DocumentKind::Schema,
-            &documents.schema_document_id,
-            schema,
-        )
-        .map_err(failed)?;
-    }
-    keep(
-        catalog,
-        DocumentKind::State,
-        &documents.state_document_id,
-        &documents.state,
-    )
-    .map_err(failed)
-}
-
-fn keep(
-    catalog: &CatalogStore<'_>,
-    kind: DocumentKind,
-    id: &DocumentId,
-    bytes: &[u8],
-) -> Result<(), CatalogError> {
-    match catalog.write_document(kind, id, bytes) {
-        Err(error @ CatalogError::AlreadyExists { .. }) => {
-            if catalog.read_document(kind, id)? == bytes {
-                Ok(())
-            } else {
-                Err(error)
-            }
-        }
-        written => written,
-    }
-}
-
-/// The step of a failure of the writer, which checks the documents step 6 already wrote,
-/// writes the manifest (step 7), then moves the pointer (step 8): a failure that is not the
-/// pointer's is the manifest's.
-fn written_at(error: &CatalogError) -> PublicationStep {
-    match error {
-        CatalogError::Conflict { .. } | CatalogError::MalformedPointer { .. } => {
-            PublicationStep::Pointer
-        }
-        CatalogError::AlreadyExists { key }
-        | CatalogError::NotFound { key }
-        | CatalogError::Port { key, .. } => {
-            if key.ends_with("latest") {
-                PublicationStep::Pointer
-            } else {
-                PublicationStep::Manifest
-            }
-        }
-    }
 }
 
 fn check(step: PublicationStep) -> impl Fn(StepFailure) -> PublishError {

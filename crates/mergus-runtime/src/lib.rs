@@ -92,10 +92,10 @@ pub use mergus_engine_polars::child_environment;
 pub use problem::StorageProblem;
 pub use publish::{
     CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession, CheckStatus, Documents,
-    ExpireError, GoldTable, Guarantee, Integrity, OmitCause, OmittedCheck, PublicationChecks,
-    PublicationStep, PublishError, Published, Stage6, TableMode, TableTests, expire_gold,
-    gold_capabilities, guarantee, pin_sources, plan_levels, publish, run_checks, table_level,
-    test_candidates,
+    ExpireError, GoldTable, Guarantee, Integrity, MissingVersion, OmitCause, OmittedCheck,
+    PublicationChecks, PublicationStep, PublishError, Published, Stage6, TableMode, TableTests,
+    VERSION_MISSING, expire_gold, gold_capabilities, guarantee, pin_sources, plan_levels, publish,
+    run_checks, table_level, test_candidates,
 };
 pub use raw_error::RawError;
 pub use raw_load::{Watermarks, load_raw, load_raw_off, load_raw_off_failed};
