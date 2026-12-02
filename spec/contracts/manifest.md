@@ -19,6 +19,7 @@ catalog/
   <encoded origin>/
     schema/<snapshot>.json
     state/<snapshot>.json
+  integrity_checks/<model_hash>/<encoded origin>/<snapshot>.json
   manifests/<manifest_id>.json
   envs/<environment>/latest
 ```
