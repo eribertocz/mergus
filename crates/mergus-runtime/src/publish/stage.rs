@@ -2,7 +2,7 @@
 //! (MG-REQ-0901); the pointer moves last, so a run publishes every table or none
 //! (MG-REQ-0902). Only this stage writes gold (MG-REQ-0502).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
@@ -14,6 +14,7 @@ use mergus_quality::{BLOCKED, Gate};
 
 use super::conform::conform;
 use super::error::{PublicationStep, PublishError};
+use super::evidence::{MissingVersion, check_external, withdraw};
 use super::manifest::{entries, previous};
 use super::write::{Body, write_documents, write_manifest};
 use crate::StepFailure;
@@ -42,6 +43,14 @@ pub trait PublicationChecks {
     ///
     /// Fails when a summary cannot be built.
     fn build_summaries(&mut self, version: &VersionRef) -> Result<(), StepFailure>;
+
+    /// Step 5: whether the version the A-ext `table` is pinned at, its `data_version`,
+    /// still exists in its storage (MG-REQ-0912).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the storage cannot be asked.
+    fn version_exists(&mut self, table: &Table) -> Result<bool, StepFailure>;
 
     /// The catalog documents of `version`, whose table entries are `tables`, that step 6
     /// writes.
@@ -110,6 +119,9 @@ pub struct Published {
     pub manifest_id: ManifestId,
     /// The data version committed in step 2.
     pub version: VersionRef,
+    /// The A-ext tables whose pinned version no longer exists, whose evidence was withdrawn
+    /// (MG-REQ-0912): each a `diagnostic` event of severity `warning`.
+    pub warnings: Vec<MissingVersion>,
 }
 
 /// Runs stage 6: publishes `tables` to `gold` and the catalog of `stage` in the eight steps
@@ -152,11 +164,7 @@ pub fn publish(
         previous.as_ref(),
         &manifest_id,
     )?;
-    let documents = checks
-        .documents(&version, &tables)
-        .map_err(check(PublicationStep::Documents))?;
-    conform(stage.catalog, &documents)?;
-    write_documents(stage.catalog, &documents)?;
+    let (documents, warnings) = evidence(stage, checks, &version, &tables)?;
     let body = Body {
         manifest_id: &manifest_id,
         previous: previous.as_ref(),
@@ -169,7 +177,31 @@ pub fn publish(
     Ok(Published {
         manifest_id,
         version,
+        warnings,
     })
+}
+
+/// Steps 5 and 6: checks the versions of the A-ext tables (MG-REQ-0912), then builds the
+/// catalog documents, checks them, withdraws the evidence Mergus cannot vouch for
+/// (MG-REQ-0903) and stores them.
+fn evidence(
+    stage: &Stage6<'_>,
+    checks: &mut dyn PublicationChecks,
+    version: &VersionRef,
+    tables: &[Table],
+) -> Result<(Documents, Vec<MissingVersion>), PublishError> {
+    let warnings = check_external(checks, tables)?;
+    let mut documents = checks
+        .documents(version, tables)
+        .map_err(check(PublicationStep::Documents))?;
+    conform(stage.catalog, &documents)?;
+    let withdrawn: BTreeSet<&str> = warnings.iter().map(|w| w.table.as_str()).collect();
+    if let Some(state) = withdraw(&documents.state, tables, &withdrawn)? {
+        documents.state = state;
+        conform(stage.catalog, &documents)?;
+    }
+    write_documents(stage.catalog, &documents)?;
+    Ok((documents, warnings))
 }
 
 /// Step 1, decided: a failing blocking test stops the run with [`BLOCKED`] and the manifest

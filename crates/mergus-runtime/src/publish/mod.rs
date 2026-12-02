@@ -6,6 +6,7 @@
 
 mod conform;
 mod error;
+mod evidence;
 mod expire;
 mod integrity;
 mod invariant;
@@ -17,6 +18,7 @@ mod stage;
 mod write;
 
 pub use error::{PublicationStep, PublishError};
+pub use evidence::{MissingVersion, VERSION_MISSING};
 pub use expire::{ExpireError, expire_gold};
 pub use integrity::{
     CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession, CheckStatus, Integrity,

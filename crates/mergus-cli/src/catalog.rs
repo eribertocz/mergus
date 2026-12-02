@@ -2,7 +2,7 @@
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 111] = [
+const FILES: [(&str, &str); 112] = [
     ("MG-0101", include_str!("../errors/MG-0101.md")),
     ("MG-0102", include_str!("../errors/MG-0102.md")),
     ("MG-0201", include_str!("../errors/MG-0201.md")),
@@ -96,6 +96,7 @@ const FILES: [(&str, &str); 111] = [
     ("MG-0802", include_str!("../errors/MG-0802.md")),
     ("MG-0803", include_str!("../errors/MG-0803.md")),
     ("MG-0804", include_str!("../errors/MG-0804.md")),
+    ("MG-0901", include_str!("../errors/MG-0901.md")),
     ("MG-1001", include_str!("../errors/MG-1001.md")),
     ("MG-1002", include_str!("../errors/MG-1002.md")),
     ("MG-1003", include_str!("../errors/MG-1003.md")),
@@ -215,6 +216,15 @@ mod tests {
         let blocked = entry("MG-0804").unwrap();
         assert_eq!(blocked.exit_code, 2);
         assert!(!blocked.retryable);
+    }
+
+    #[test]
+    fn mg_req_0912_missing_external_version_is_a_warning() {
+        // MG-REQ-0912.1: the warning of a missing A-ext version does not change the exit code.
+        let missing = entry("MG-0901").unwrap();
+        assert_eq!(missing.exit_code, 0);
+        assert!(!missing.retryable);
+        assert_eq!(missing.code, mergus_runtime::VERSION_MISSING);
     }
 
     #[test]

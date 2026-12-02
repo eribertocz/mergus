@@ -257,6 +257,10 @@ impl PublicationChecks for Checks {
         self.step(PublicationStep::Summaries)
     }
 
+    fn version_exists(&mut self, _table: &Table) -> Result<bool, StepFailure> {
+        Ok(true)
+    }
+
     fn documents(
         &mut self,
         version: &VersionRef,
