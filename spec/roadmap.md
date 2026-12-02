@@ -83,6 +83,7 @@ the release tag (MG-REQ-0299.3).
 | `validation_report` schema and CLI output | Menura | 1.2.0 (since 0.2.0) | Schema gate (MG-REQ-0232) |
 | Official type mapping JSON, invalid examples, producer suite | Menura | 1.2.0 (since 0.2.0) | MG-REQ-0215, CI |
 | Summary build SQL and time zone, from `integrity_checks` checks of kind `summary` (decision 0053) | Menura | 1.2.0 | MG-REQ-0237 |
+| Coverage grain and base relation of each `summary` check (decision 0063) | Menura | to be specified | MG-REQ-0237, MG-REQ-0258.2 |
 | Summary without catalog `source` does not reject the model; expression coverage; several grains | Menura | 1.2.0 (since 0.6.0) | Summaries |
 | `catalog_state` consumed | Menura | 1.2.0 (since 0.6.0) | MG-REQ-0210, always emitted |
 | Checks that fail to run are omitted | Menura | 0.7.0 | MG-REQ-0235 |

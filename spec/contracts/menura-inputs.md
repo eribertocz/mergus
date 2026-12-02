@@ -203,8 +203,13 @@ one per summary the semantic model declares. The user does not write pipelines f
    check, that covers whole periods of the summary's coverage grain (CHK-5.6, CHK-7.4).
 
 - Kind: behavior
+3. MG-REQ-0237.3: until this rule's phase, Mergus builds no summary, runs no check of kind
+   `summary`, and writes no `aggregate_build`. A relation that the model declares as a summary
+   is not published.
+
 - Verify: test `mg_req_0237_summaries_built_from_requirements_only`
-- Decision: 0053, 0057, 0058, 0062
+- Phase: 0.6
+- Decision: 0053, 0057, 0058, 0062, 0063
 
 ### MG-REQ-0238 · Summaries are read only by the executor
 
