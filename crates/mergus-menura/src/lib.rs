@@ -10,6 +10,12 @@
 //! `menura migrate` and accepts only the pin's major version, not older than the pin
 //! (MG-REQ-0299.4).
 //!
+//! [`Menura::validate`] runs `menura validate` with the model and a candidate `catalog_schema`;
+//! [`ValidationReport::blocking`] gives what blocks the schema gate: every error and every new
+//! `W0*` warning (MG-REQ-0232). [`Menura::integrity_checks`] runs `menura integrity-checks`
+//! unless the given document was generated for the same `model_hash` and `schema_document_id`
+//! (MG-REQ-0236).
+//!
 //! [`MENURA_VERSION`]: mergus_contracts::names::MENURA_VERSION
 
 #![forbid(unsafe_code)]
@@ -17,6 +23,8 @@
 mod command;
 mod document;
 mod error;
+mod integrity;
+mod report;
 mod version;
 
 use std::path::Path;
@@ -26,6 +34,8 @@ use mergus_ports::{Environment, Process};
 pub use command::install_command;
 pub use document::{Document, read_output};
 pub use error::MenuraError;
+pub use integrity::{IntegrityChecks, IntegrityInputs};
+pub use report::{Finding, ValidationReport};
 
 /// The Menura program, reached through the ports given by the caller.
 pub struct Menura<'a> {
@@ -70,5 +80,62 @@ impl<'a> Menura<'a> {
         } else {
             Err(MenuraError::Version { found })
         }
+    }
+
+    /// Runs `menura validate --model <model> --catalog-schema <catalog_schema>` and returns
+    /// its report. A report with errors is a result, not a failure (MG-REQ-0299.6).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`MenuraError::Missing`] when the program is not on `PATH`, and with
+    /// [`MenuraError::Command`] when `validate` prints no valid validation report
+    /// (MG-REQ-0299.5).
+    pub fn validate(
+        &self,
+        model: &Path,
+        catalog_schema: &Path,
+    ) -> Result<ValidationReport, MenuraError> {
+        let report = command::run(
+            self.process,
+            self.environment,
+            command::Command::Validate {
+                model,
+                catalog_schema,
+            },
+        )?;
+        Ok(ValidationReport::read(&report))
+    }
+
+    /// Returns `cached` when it was generated for the `model_hash` and the
+    /// `schema_document_id` of `inputs`; otherwise runs
+    /// `menura integrity-checks --model <model> --catalog-schema <schema> --dialect duckdb`
+    /// and returns its document for them (MG-REQ-0236).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`MenuraError::Missing`] when the program is not on `PATH`, and with
+    /// [`MenuraError::Command`] when the command prints no valid `integrity_checks`
+    /// (MG-REQ-0299.5).
+    pub fn integrity_checks(
+        &self,
+        cached: Option<IntegrityChecks>,
+        inputs: &IntegrityInputs<'_>,
+    ) -> Result<IntegrityChecks, MenuraError> {
+        if let Some(cached) = cached.filter(|cached| cached.is_current(inputs)) {
+            return Ok(cached);
+        }
+        let document = command::run(
+            self.process,
+            self.environment,
+            command::Command::IntegrityChecks {
+                model: inputs.model,
+                catalog_schema: inputs.catalog_schema,
+            },
+        )?;
+        Ok(IntegrityChecks {
+            model_hash: inputs.model_hash.to_owned(),
+            schema_document_id: inputs.schema_document_id.to_owned(),
+            document,
+        })
     }
 }

@@ -44,6 +44,9 @@
 //! (MG-REQ-0522). [`expire_gold`] keeps every version a manifest inside the rollback window
 //! references (MG-REQ-0904).
 //!
+//! Stage 4 checks the schema gate with [`schema_gate`]: Menura `validate` on the candidate
+//! `catalog_schema`, blocking on its errors and new `W0*` warnings (MG-REQ-0232).
+//!
 //! [`RunInputs::open`] prepares what stage 5 extracts before any segment: the tables and seeds
 //! the plan reads, from raw and ops opened with [`open_raw`] and [`open_ops`], with the
 //! columns each gives the models that read it (MG-REQ-0704, MG-REQ-0645, MG-REQ-0517).
@@ -68,6 +71,7 @@ mod registry;
 mod registry_read;
 mod retention;
 mod run;
+mod schema_gate;
 mod separate;
 mod zone;
 
@@ -108,5 +112,6 @@ pub use run::{
     SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work,
     plan_models, plan_project, read_project, scratch_dir,
 };
+pub use schema_gate::{PublishedSchema, SCHEMA_GATE_BLOCKED, SchemaChange, schema_gate};
 pub use separate::check_storage;
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

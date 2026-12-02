@@ -100,6 +100,11 @@ Run cycle and scheduling; wires ports to crates.
   test, the model, the failing and total rows, the example keys and the manifest that stays
   visible (MG-REQ-0803, MG-REQ-0816); a failing `warn` test publishes, and the table's
   `quality` entry is `warned` with its counts.
+- Checks the schema gate of stage 4 with `schema_gate` (MG-REQ-0232): a candidate
+  `catalog_schema` that differs from the published one is validated by Menura `validate`
+  with the current model, through `mergus-menura`; every error, and every `W0*` warning the
+  report of the published schema lacks with the same code and location, is an `MG-0209`
+  error of the gate (exit code 5). With nothing published, every `W0*` warning is new.
 - Asserts INV-01 before the manifest is written: the manifest has one entry per table of the
   plan, and every table and catalog read at a version is read at the version committed in
   step 2. A violation stops `publish` with `PublishError::Invariant`, `MG-1304`, an internal
