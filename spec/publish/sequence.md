@@ -25,6 +25,9 @@ Stage 6 MUST run these steps in this order, stopping at the first failure:
 7. Write the manifest.
 8. Move the environment pointer by compare-and-swap.
 
+Step 3 runs every check of `integrity_checks` whose kind is not `summary`. The check of a summary
+runs in step 4, right after that summary is built, because it compares the summary with its base.
+
 - Kind: behavior
 - Verify: test `mg_req_0901_publication_steps_in_order`
 - Depends: MG-REQ-0247

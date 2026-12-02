@@ -149,6 +149,10 @@ it returns zero rows. Returned rows are stored for diagnosis up to a configurabl
    check's `quality_result` event. From phase 0.7, the returned rows are stored like the
    failing-row sample of MG-REQ-0815, in the ops zone, with the same limit, its default and
    pseudonymized `pii` columns.
+3. MG-REQ-0234.3: a check runs on a session where each name in its `sources`, the logical
+   `name` of a manifest table (MG-REQ-0219.1), resolves to the version of that table that the
+   manifest being built pins (MG-REQ-0249), as the executor reads it (`contracts/consumers.md`).
+   Mergus changes no SQL and no parameter of the check.
 
 - Kind: behavior
 - Verify: test `mg_req_0234_integrity_check_passes_on_zero_rows`
@@ -164,6 +168,8 @@ found violations.
    warning with its own next free `MG-02xx` code, whose catalog file gives exit code 0, naming
    the check, its relation and the cause (error or timeout). It is reported as a `diagnostic`
    event of severity `warning` and does not change the exit code, like MG-REQ-0428.4.
+2. MG-REQ-0235.2: until run time limits exist (MG-REQ-0739, phase 0.7), a check that runs
+   longer than 10 minutes is cancelled and has timed out.
 
 - Kind: behavior
 - Verify: test `mg_req_0235_check_error_omitted_and_reported`
