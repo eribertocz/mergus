@@ -102,8 +102,9 @@ struct History {
     data_of_token: BTreeMap<(String, String), &'static str>,
 }
 
-fn publish(history: &mut History, step: &Step, schema_id: &DocumentId) -> Value {
-    let id = document_id("ducklake", "prod", step.snapshot).unwrap();
+/// The period tokens of `sales` after `step`, and its data token, both checked
+/// (MG-REQ-0213, MG-REQ-0218.2).
+fn sales_tokens(history: &mut History, step: &Step) -> (Vec<PeriodVersion>, String) {
     for written in step.sales {
         history
             .rows
@@ -130,6 +131,12 @@ fn publish(history: &mut History, step: &Step, schema_id: &DocumentId) -> Value 
         .as_deref()
         .map(|token| (token, history.versions.as_slice()));
     check_data_token("sales", previous, &sales_token, &versions).unwrap();
+    (versions, sales_token)
+}
+
+fn publish(history: &mut History, step: &Step, schema_id: &DocumentId) -> Value {
+    let id = document_id("ducklake", "prod", step.snapshot).unwrap();
+    let (versions, sales_token) = sales_tokens(history, step);
     if step.orders_written {
         step.snapshot.clone_into(&mut history.orders_token);
     }

@@ -145,6 +145,7 @@ fn mg_req_0210_catalog_valid_against_pinned_menura() {
     );
     let mut swapped = schema.clone();
     swapped["contract"] = json!(MENURA_CATALOG_STATE);
+    swapped["contract_version"] = json!(MENURA_CATALOG_STATE_VERSION);
     assert!(matches!(
         check_document(&swapped),
         Err(DocumentError::SchemaViolation { .. })
