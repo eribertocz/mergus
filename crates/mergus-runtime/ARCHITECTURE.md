@@ -141,11 +141,9 @@ window of `raw_retention`: the longest `retention` of the sources without `raw =
 - `arrow`: raw's record batches, keys and filters, the candidates' Arrow IPC files.
 - `mergus-adapter`, `mergus-adapter-ducklake`: the `StorageAdapter` contract; raw's adapter.
 - `mergus-ports`: the `FileSystem`, `Database` and `Clock` ports, and `PortError`.
-- `mergus-source`: `DeclaredTable` and the raw table names (MG-REQ-0403), and the
-  incremental reads, deletes and very late rows of `load_table`.
+- `mergus-source`: `DeclaredTable`, raw names (MG-REQ-0403), what `load_table` reads and deletes.
 - `mergus-project`: `Configuration`, and `key_line`, so this crate parses no TOML (MG-REQ-0186).
 - `serde_json`: the JSON of `project.toml` and `complete.json`; `thiserror`: the errors.
 - `mergus-plan`, `mergus-contracts`: the plan, its steps, `Cleared`; `mergus-engine-duckdb`.
-- `mergus-quality`: the tests of the candidates and their `Gate`, at step 1 of stage 6.
-- `mergus-menura`: Menura `validate` and its report, for the schema gate.
+- `mergus-quality`: step 1's tests and their `Gate`; `mergus-menura`: Menura `validate`.
 - Dev-dependencies only: `mergus-sim`, the simulated ports; `mergus-ports` with `real`.
