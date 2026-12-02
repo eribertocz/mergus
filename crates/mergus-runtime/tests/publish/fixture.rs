@@ -12,7 +12,7 @@ use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
     Versioning, WriteMode,
 };
-use mergus_catalog::{CatalogStore, DocumentId};
+use mergus_catalog::CatalogStore;
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{
     Freshness, Health, HealthStatus, Pin, PinKind, Quality, QualityStatus, Table, TableLevel,
@@ -133,6 +133,8 @@ pub struct Checks {
     /// The version steps 3 and 4 were given, as `integrity <version>` and
     /// `summaries <version>`.
     pub checked: Vec<String>,
+    /// The `catalog_state` the documents step gives instead of an empty one.
+    pub state: Option<serde_json::Value>,
 }
 
 impl Checks {
@@ -143,6 +145,7 @@ impl Checks {
             snapshot: None,
             gate: Gate::default(),
             checked: Vec::new(),
+            state: None,
         }
     }
 
@@ -181,18 +184,14 @@ impl PublicationChecks for Checks {
         _tables: &[Table],
     ) -> Result<Documents, StepFailure> {
         self.call("documents")?;
-        let id = DocumentId {
-            origin: "ducklake:prod".to_owned(),
-            snapshot: version.as_str().to_owned(),
-        };
-        let schema = (self.snapshot.as_deref() != Some(version.as_str()))
-            .then(|| format!("schema {}", version.as_str()).into_bytes());
+        let (id, schema, state) = super::documents::documents(version, self.state.as_ref());
+        let schema = (self.snapshot.as_deref() != Some(version.as_str())).then_some(schema);
         self.snapshot = Some(version.as_str().to_owned());
         Ok(Documents {
             schema_document_id: id.clone(),
             schema,
             state_document_id: id,
-            state: format!("state {}", version.as_str()).into_bytes(),
+            state,
             model_hash: "sha256:00".to_owned(),
         })
     }

@@ -1,15 +1,19 @@
 //! The two documents Mergus produces for Menura, `catalog_schema` and `catalog_state`.
 
 mod checks;
+mod conform;
 mod error;
 mod live;
+mod rules;
 mod schema;
 mod state;
 mod types;
 
 pub use checks::{CheckState, add_checks};
+pub use conform::check_document;
 pub use error::DocumentError;
 pub use live::check_live_relations;
+pub use rules::check_state_rules;
 pub use schema::{
     CatalogSchema, EngineVersion, SchemaColumn, SchemaRelation, UnsupportedType, catalog_schema,
     copy_hash, document_id,

@@ -10,7 +10,7 @@ use mergus_catalog::{
     check_live_relations, document_id, period_tokens,
 };
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table, TableLevel};
-use mergus_contracts::names::{MENURA_CATALOG_CONTRACT_VERSION, MENURA_CATALOG_STATE};
+use mergus_contracts::names::{MENURA_CATALOG_STATE, MENURA_CATALOG_STATE_VERSION};
 use serde_json::json;
 
 fn version(period: &str, token: &str) -> PeriodVersion {
@@ -103,7 +103,7 @@ fn mg_req_0218_relation_versions_are_data_tokens() {
     )]);
     let state = catalog_state(&id, &schema_id, &tables, &partitioned).unwrap();
     assert_eq!(state["contract"], MENURA_CATALOG_STATE);
-    assert_eq!(state["contract_version"], MENURA_CATALOG_CONTRACT_VERSION);
+    assert_eq!(state["contract_version"], MENURA_CATALOG_STATE_VERSION);
     assert_eq!(
         state["schema_document_id"],
         json!({"origin": "ducklake:prod", "snapshot": "8"})

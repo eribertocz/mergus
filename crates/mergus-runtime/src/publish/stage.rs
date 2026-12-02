@@ -14,6 +14,7 @@ use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_ports::{Clock, Random};
 use mergus_quality::{BLOCKED, Gate};
 
+use super::conform::conform;
 use super::error::{PublicationStep, PublishError};
 use super::invariant::check_complete;
 use super::manifest::{Previous, entries, manifest, previous};
@@ -156,6 +157,7 @@ pub fn publish(
     let documents = checks
         .documents(&version, &tables)
         .map_err(check(PublicationStep::Documents))?;
+    conform(stage.catalog, &documents)?;
     write_documents(stage.catalog, &documents)?;
     let body = Body {
         manifest_id: &manifest_id,

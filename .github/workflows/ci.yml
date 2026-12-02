@@ -17,6 +17,11 @@ concurrency:
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: 0
+  # MG-REQ-0217.2, .3: the newest published Menura release of the pin's major version, when it
+  # is newer than the pin. It is a fixed version, never looked up on the network, and changes
+  # only by a specification change that names it, followed by an owner pull request. Empty
+  # while the pin is the newest 1.x release: the contract tests then run against the pin alone.
+  MENURA_NEXT_VERSION: ""
 
 jobs:
   ci:
@@ -125,6 +130,60 @@ jobs:
         with:
           path: ${{ steps.duckdb-extensions.outputs.dir }}
           key: ${{ steps.duckdb-extensions-cache.outputs.cache-primary-key }}
+
+  menura-releases:
+    # MG-REQ-0217.2: the Menura releases the contract tests run against: the pin, and the next
+    # release when `MENURA_NEXT_VERSION` is not empty.
+    name: menura releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      releases: ${{ steps.releases.outputs.releases }}
+    steps:
+      - name: List the releases
+        id: releases
+        run: |
+          if [ -z "$MENURA_NEXT_VERSION" ]; then
+            echo 'releases=["pin"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'releases=["pin", "next"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  contracts:
+    # MG-REQ-0217.2, .3: the Menura release on `PATH` accepts the documents Mergus emits, and
+    # Mergus accepts the documents it prints. Nothing of the next release is vendored: every
+    # document is still checked against the pin's vendored schemas (MG-REQ-0299.5).
+    name: contracts (menura ${{ matrix.menura }})
+    needs: menura-releases
+    runs-on: ubuntu-latest
+    # MG-REQ-0166, decision 0029: thirty minutes covers a build on a cold cache.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        menura: ${{ fromJSON(needs.menura-releases.outputs.releases) }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Cache the build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the pinned Menura
+        # MG-REQ-0299.3: Menura has no prebuilt binaries; the pin, `MENURA_VERSION` of
+        # `mergus-contracts`, is installed from its tag. Nothing is downloaded by URL.
+        if: matrix.menura == 'pin'
+        run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.2.0 menura-cli
+      - name: Install the next Menura release
+        # MG-REQ-0217.3: installed the same way as the pin, with its own tag.
+        if: matrix.menura == 'next'
+        run: cargo install --locked --git https://github.com/eribertocz/menura --tag "v$MENURA_NEXT_VERSION" menura-cli
+      - name: Run the contract tests
+        run: |
+          cargo test --locked -p mergus-runtime --test menura_contract --test schema_gate
+          cargo test --locked -p mergus-catalog --test menura_contract
 
   traceability:
     # Fails when a behavior rule of the pull request's issue has no passing test.

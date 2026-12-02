@@ -1,13 +1,47 @@
-//! The schema gate of stage 4 (MG-REQ-0232): Menura `validate` on the candidate
-//! `catalog_schema`, compared with the report of the published one.
+//! The schema gate of stage 4 (MG-REQ-0232): the candidate `catalog_schema` checked against
+//! Menura's vendored schema (MG-REQ-0210.1), then Menura `validate` on it, compared with the
+//! report of the published one (MG-REQ-0210.2).
 
 use std::path::Path;
 
+use mergus_catalog::check_document;
 use mergus_menura::{Finding, Menura, MenuraError};
 use mergus_plan::{Gate, GateCheck, GateError};
+use serde_json::Value;
 
 /// The code of an error or a new warning that blocks a publication (MG-REQ-0232).
 pub const SCHEMA_GATE_BLOCKED: &str = "MG-0209";
+
+/// The code of an internal error: a candidate Mergus built that does not match Menura's
+/// schema (MG-1304).
+const INTERNAL: &str = "MG-1304";
+
+/// Why the schema gate could not decide.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SchemaGateError {
+    /// Menura is missing or printed no valid validation report.
+    #[error(transparent)]
+    Menura(#[from] MenuraError),
+    /// The candidate does not match the vendored JSON Schema of the pinned Menura release
+    /// (MG-REQ-0210.1), so Menura was not run and nothing is published.
+    #[error("internal error: {reason}; nothing was published")]
+    InvalidCandidate {
+        /// Why the candidate does not match.
+        reason: String,
+    },
+}
+
+impl SchemaGateError {
+    /// Returns the `MG-####` code of the error: Menura's, or `MG-1304` for a candidate that
+    /// does not match the schema.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Menura(error) => error.code(),
+            Self::InvalidCandidate { .. } => INTERNAL,
+        }
+    }
+}
 
 /// The published `catalog_schema`, as the candidate compares with it.
 #[derive(Clone, Copy, Debug)]
@@ -27,12 +61,16 @@ pub struct SchemaChange<'a> {
     pub model: &'a Path,
     /// The file of the candidate `catalog_schema`.
     pub candidate: &'a Path,
+    /// The candidate `catalog_schema`, as that file holds it.
+    pub candidate_document: &'a Value,
     /// The published schema.
     pub published: PublishedSchema<'a>,
 }
 
 /// Checks the schema gate (MG-REQ-0232). A candidate equal to the published schema passes
-/// without running Menura. Otherwise Menura `validate` runs with the current model and the
+/// without running Menura. Otherwise the candidate is checked against the vendored JSON Schema
+/// of the pinned Menura release (MG-REQ-0210.1), then Menura `validate` runs with the current
+/// model and the
 /// candidate, then, when a schema is published, with the published one; every error of the
 /// candidate's report, and every `W0*` warning the published report lacks with the same code
 /// and location (all of them when nothing is published), is one `MG-0209` error of
@@ -40,17 +78,23 @@ pub struct SchemaChange<'a> {
 ///
 /// # Errors
 ///
-/// Fails with the [`MenuraError`] of a program that is missing or prints no valid validation
-/// report.
+/// Fails with [`SchemaGateError::InvalidCandidate`] when the candidate does not match the
+/// vendored schema, and with the [`MenuraError`] of a program that is missing or prints no
+/// valid validation report.
 pub fn schema_gate(
     menura: &Menura<'_>,
     change: &SchemaChange<'_>,
-) -> Result<GateCheck, MenuraError> {
+) -> Result<GateCheck, SchemaGateError> {
     let published = match change.published {
         PublishedSchema::Same => return Ok(GateCheck::Checked(Vec::new())),
         PublishedSchema::None => None,
         PublishedSchema::Different(path) => Some(path),
     };
+    check_document(change.candidate_document).map_err(|error| {
+        SchemaGateError::InvalidCandidate {
+            reason: error.to_string(),
+        }
+    })?;
     let candidate = menura.validate(change.model, change.candidate)?;
     let published = published
         .map(|path| menura.validate(change.model, path))

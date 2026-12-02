@@ -1,14 +1,16 @@
 //! MG-REQ-0232: the schema gate runs Menura `validate` on the candidate and the published
-//! `catalog_schema`, and blocks on any error or any new `W0*` warning.
+//! `catalog_schema`, and blocks on any error or any new `W0*` warning; MG-REQ-0210: it checks
+//! the candidate against Menura's vendored schema first.
 
 use std::path::Path;
 use std::sync::Mutex;
 
+use mergus_catalog::{EngineVersion, catalog_schema, document_id};
 use mergus_contracts::names::MENURA_VALIDATION_REPORT;
-use mergus_menura::{Menura, MenuraError};
+use mergus_menura::Menura;
 use mergus_plan::{Gate, GateCheck};
 use mergus_ports::{PortError, Process, ProcessCommand, ProcessOutput};
-use mergus_runtime::{PublishedSchema, SchemaChange, schema_gate};
+use mergus_runtime::{PublishedSchema, SchemaChange, SchemaGateError, schema_gate};
 use mergus_sim::SimEnvironment;
 use serde_json::{Value, json};
 
@@ -76,14 +78,34 @@ fn report(errors: &[Value], warnings: &[Value]) -> Value {
     })
 }
 
-fn gate(menura: &FakeMenura, published: PublishedSchema<'_>) -> Result<GateCheck, MenuraError> {
+/// A candidate `catalog_schema` of no relation, as Mergus builds it.
+#[cfg(test)]
+fn candidate() -> Value {
+    let id = document_id("ducklake", "prod", "1").unwrap();
+    let engine = EngineVersion {
+        name: "duckdb".to_owned(),
+        version: "1.4.2".to_owned(),
+    };
+    catalog_schema(&id, &engine, &[]).document
+}
+
+fn gate_with(
+    menura: &FakeMenura,
+    published: PublishedSchema<'_>,
+    document: &Value,
+) -> Result<GateCheck, SchemaGateError> {
     let environment = SimEnvironment::new([("PATH", "/fake/bin")], None);
     let change = SchemaChange {
         model: Path::new(MODEL),
         candidate: Path::new(CANDIDATE),
+        candidate_document: document,
         published,
     };
     schema_gate(&Menura::new(menura, &environment), &change)
+}
+
+fn gate(menura: &FakeMenura, published: PublishedSchema<'_>) -> Result<GateCheck, SchemaGateError> {
+    gate_with(menura, published, &candidate())
 }
 
 /// The messages of the errors of `check`, each of the schema gate with `MG-0209`; `None` when
@@ -148,4 +170,25 @@ fn mg_req_0232_schema_gate_blocks_new_errors_and_warnings() {
     let check = gate(&menura, PublishedSchema::Same).unwrap();
     assert_eq!(blocked(&check).unwrap(), Vec::<String>::new());
     assert!(menura.runs().is_empty());
+}
+
+/// MG-REQ-0210.1: a candidate that does not match the vendored schema is refused before Menura
+/// runs; MG-REQ-0210.2: one that matches goes to Menura `validate`, whose errors block.
+#[test]
+fn mg_req_0210_schema_gate_checks_the_candidate_before_menura() {
+    let menura = FakeMenura::new(report(&[], &[]), report(&[], &[]));
+    let mut invalid = candidate();
+    invalid["engine"] = json!({"name": "duckdb"});
+    let error = gate_with(&menura, PublishedSchema::None, &invalid).unwrap_err();
+    assert!(matches!(error, SchemaGateError::InvalidCandidate { .. }));
+    assert_eq!(error.code(), "MG-1304");
+    assert!(menura.runs().is_empty());
+
+    let menura = FakeMenura::new(
+        report(&[entry("E0C-03", "/relations/0")], &[]),
+        report(&[], &[]),
+    );
+    let check = gate(&menura, PublishedSchema::None).unwrap();
+    assert_eq!(blocked(&check).unwrap().len(), 1);
+    assert_eq!(menura.runs().len(), 1);
 }

@@ -4,6 +4,7 @@
 //! (MG-REQ-0811, MG-REQ-0803, MG-REQ-0816), Menura's integrity checks on the committed version
 //! on a session that reads the pinned versions (MG-REQ-0234, MG-REQ-0235).
 
+mod conform;
 mod error;
 mod expire;
 mod integrity;

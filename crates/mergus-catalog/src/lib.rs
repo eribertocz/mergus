@@ -30,7 +30,10 @@
 //! omitted; [`add_checks`] lists the integrity checks that ran, a check that could not run
 //! omitted (MG-REQ-0235). [`check_data_token`] and [`check_live_relations`] check them before publication
 //! (MG-REQ-0218.2, MG-REQ-0219); [`copy_hash`] copies a hash from Menura's documents
-//! (MG-REQ-0214).
+//! (MG-REQ-0214). [`check_document`] checks either document against the vendored JSON Schema
+//! of the pinned Menura release that its `contract` and `contract_version` select
+//! (MG-REQ-0210.1); [`check_state_rules`] checks the CAT-8 rules of a `catalog_state` against the
+//! `catalog_schema` it names (MG-REQ-0210.3).
 
 #![forbid(unsafe_code)]
 
@@ -59,8 +62,8 @@ pub use location::{LocationError, check_location};
 pub use menura::{
     CatalogSchema, CheckState, DocumentError, EngineVersion, Grain, LogicalType, Partitioning,
     PeriodRows, PeriodVersion, SchemaColumn, SchemaRelation, TimePrecision, UnsupportedType,
-    add_checks, catalog_schema, catalog_state, check_data_token, check_live_relations, copy_hash,
-    document_id, logical_type, period_tokens,
+    add_checks, catalog_schema, catalog_state, check_data_token, check_document,
+    check_live_relations, check_state_rules, copy_hash, document_id, logical_type, period_tokens,
 };
 pub use pin::{PinError, PinnedTable, check_catalogs, ducklake_catalogs, pin, pinned_tables};
 pub use pointer::Publication;
