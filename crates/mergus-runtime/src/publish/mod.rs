@@ -14,6 +14,7 @@ mod manifest;
 mod quality;
 mod sources;
 mod stage;
+mod write;
 
 pub use error::{PublicationStep, PublishError};
 pub use expire::{ExpireError, expire_gold};
