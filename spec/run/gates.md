@@ -28,6 +28,11 @@ model, the step and the fix.
 Mergus MUST evaluate every gate of this table in stage 4 and MUST NOT start stage 5 if any
 gate blocks.
 
+1. MG-REQ-0720.1: a gate that the current phase does not check yet is reported as not
+   applicable with the phase that checks it: SQL safety 0.6, PII 0.6, Output contract 0.8,
+   Storage rules 0.9. The schema gate is checked from the phase in which `mergus run` reaches
+   stage 6 (0.5); until then the current phase stays 0.4.
+
 - Kind: behavior
 - Verify: test `mg_req_0720_blocked_gate_prevents_execution`
 

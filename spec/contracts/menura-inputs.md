@@ -116,6 +116,12 @@ block the publication if the report has any error or any warning `W0*` not prese
 report of the published schema (compared by code and location). A blocked publication changes
 no data, schema or state, and the run ends with exit code 5.
 
+1. MG-REQ-0232.1: a blocked gate reports one error per Menura error and per new `W0*` warning,
+   each with the code `MG-0209`, exit code 5, not retryable, naming Menura's code, location and
+   message.
+2. MG-REQ-0232.2: with no published schema, the comparison is against an empty report: every
+   `W0*` warning is new and blocks.
+
 - Kind: behavior
 - Verify: test `mg_req_0232_schema_gate_blocks_new_errors_and_warnings`
 
@@ -167,6 +173,12 @@ found violations.
 
 Mergus MUST regenerate `integrity_checks` when the model or the schema changes, detected by
 `model_hash` and `schema_document_id`.
+
+1. MG-REQ-0236.1: a generated `integrity_checks` document is stored, never overwritten, at
+   `integrity_checks/<model_hash>/<encoded origin>/<encoded snapshot>.json` under the catalog
+   root (MG-REQ-0245.1), where origin and snapshot are those of the `schema_document_id` it was
+   generated for, encoded as in MG-REQ-0245.3. It is stale when no document exists at the path
+   of the current `model_hash` and `schema_document_id`.
 
 - Kind: behavior
 - Verify: test `mg_req_0236_stale_integrity_checks_regenerated`
