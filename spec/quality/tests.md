@@ -127,5 +127,11 @@ parameters such as `$run_date`:
 With `strict_integrity = true` in `project.toml`, a failed Menura integrity check MUST also
 block publication. By default it does not.
 
+1. MG-REQ-0805.1: a check blocks only when it is `failed`, meaning it returned rows
+   (MG-REQ-0234). A check omitted for an error or a timeout (MG-REQ-0235) never blocks. The
+   block stops the publication after step 3, so the pointer does not move and nothing is
+   published (MG-REQ-0902). The error is the next free `MG-08xx` code, exit code 2, not
+   retryable, naming each failed check, its relation and the number of rows it returned.
+
 - Kind: behavior
 - Verify: test `mg_req_0805_strict_integrity_blocks`
