@@ -9,6 +9,8 @@ mod integrity;
 #[cfg(test)]
 mod levels;
 #[cfg(test)]
+mod omitted;
+#[cfg(test)]
 mod quality;
 
 use std::time::Duration;

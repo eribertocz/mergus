@@ -30,23 +30,27 @@ pub fn pin_sources(
             ))
         })?;
         let variable = format!("{PIN_VARIABLE}{index}");
+        let name = quote_identifier(&variable);
         // sql: identifiers quoted by quote_identifier
-        let set = format!("SET VARIABLE {} = ?", quote_identifier(&variable));
+        let set = format!("SET VARIABLE {name} = ?");
         connection.execute(&set, &[SqlValue::Integer(snapshot)])?;
         let view = quote_identifier(&table.name);
-        let source = format!(
-            "{}.{}",
-            quote_identifier(alias),
-            quote_identifier(&table.table)
-        );
-        // sql: identifiers quoted by quote_identifier
+        let catalog = quote_identifier(alias);
+        let physical = quote_identifier(&table.table);
+        let pinned = quote_literal(&variable);
         let create = format!(
-            "CREATE OR REPLACE TEMP VIEW {view} AS SELECT * FROM {source} \
-             AT (VERSION => getvariable('{variable}'))"
+            // sql: identifiers quoted by quote_identifier, the variable name by quote_literal
+            "CREATE OR REPLACE TEMP VIEW {view} AS SELECT * FROM {catalog}.{physical} \
+             AT (VERSION => getvariable({pinned}))"
         );
         connection.execute(&create, &[])?;
     }
     Ok(())
+}
+
+/// `text` as a DuckDB string literal.
+fn quote_literal(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
 }
 
 /// `identifier` as a DuckDB quoted identifier.
