@@ -31,13 +31,29 @@ at both levels (schema and Menura's semantic rules CAT-8) before publication.
 
 1. MG-REQ-0210.1: the JSON Schemas are the vendored copies of MG-REQ-0299.2; Mergus validates
    each document against them itself, before it runs Menura.
-2. MG-REQ-0210.2: the semantic level (CAT-8) is checked by running Menura `validate` on the
-   documents, as MG-REQ-0230 describes; a document Menura reports an error for is not published.
+2. MG-REQ-0210.2: the semantic level (CAT-8) of `catalog_schema` is checked by running Menura
+   `validate` on it, as MG-REQ-0230 describes; a schema Menura reports an error for is not
+   published. `validate` takes no `catalog_state` (MG-REQ-0230.1).
+3. MG-REQ-0210.3: Mergus checks the CAT-8 rules of a `catalog_state` itself, against the
+   `catalog_schema` it names, before publication:
+   - CAT-8.1: each `source` appears once;
+   - CAT-8.4: each `source` is a relation of that schema;
+   - CAT-8.6: each period is in the canonical form of its grain (the relation's
+     `partitioning` grain, or the grain its shape denotes where none is declared), names a real
+     calendar date or ISO week, and is not repeated in its list; in `checks[].verified` each
+     pair of `source` and period appears once.
+
+   A violation is a defect of Mergus, which builds the state: the error is the next free
+   MG-02xx code, exit code 10, not retryable, naming the relation and the CAT-8 rule, and
+   nothing is published. CAT-8.9 is the producer guarantee of MG-REQ-0212 and MG-REQ-0213,
+   kept by building the period tokens from the data, not by a separate check. CAT-8.7 and
+   CAT-8.8 apply only to `aggregate_build`, which Mergus does not write before MG-REQ-0237's
+   phase (MG-REQ-0237.3); they are checked from then.
 
 - Kind: behavior
 - Verify: test `mg_req_0210_catalog_valid_against_pinned_menura`
 - Depends: MG-REQ-0299
-- Decision: 0057
+- Decision: 0057, 0064
 
 ### MG-REQ-0211 · Document identity
 
