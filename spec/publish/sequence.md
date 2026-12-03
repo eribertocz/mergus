@@ -39,25 +39,31 @@ manifest becomes garbage that maintenance removes after the retention.
 
 1. MG-REQ-0902.1: rows committed by a run that never moves the pointer MUST NOT reach readers
    through a later publication, neither in a table the later run writes nor in one it keeps.
-2. MG-REQ-0902.2: before step 2, stage 6 writes the pending record
-   `envs/<environment>/pending`, atomically (MG-REQ-0246), under the catalog root. It is a JSON
-   object with three members: `run_id`; `manifest_id`, the manifest the run builds on, or null
-   before the first publication; and `tables`, the sorted names of every gold and summary table
-   the run will commit. A successful pointer move (step 8) deletes the record. A failed run
-   leaves it in place. Readers of the catalog ignore it.
-3. MG-REQ-0902.3: before step 2, a run that finds a pending record restores each table the
-   record lists to its current manifest. A table that manifest pins is read at its pinned
-   version (`read_at`) and written back with `replace`. A table it does not name is written
-   with `replace` and no rows. These writes join the run's own commit in step 2, and a
-   restored table counts as written (MG-REQ-0142.1). The run's own pending record lists both
-   its tables and the restored ones, so a crash before its commit loses nothing to restore.
+2. MG-REQ-0902.2: before step 2, stage 6 writes its pending record
+   `envs/<environment>/pending/<run_id>.json`, atomically (MG-REQ-0246), under the catalog root,
+   and holds an operating-system lock on `envs/<environment>/pending/<run_id>.lock` until the
+   process ends. The record is a JSON object with three members: `run_id`; `manifest_id`, the
+   manifest the run builds on, or null before the first publication; and `tables`, the sorted
+   physical names (`schema.table`) of every table the run will commit through the adapter. A
+   successful pointer move (step 8) deletes the run's own record. A failed run leaves it in
+   place. The lock file MAY stay. Readers of the catalog ignore the `pending` directory.
+3. MG-REQ-0902.3: before step 2, a run takes the lock of every other record it finds. A record
+   whose lock it cannot take belongs to a run still under way, and the run skips it. For each
+   record whose lock it holds, it restores each listed table to its current manifest: a table
+   that manifest pins is read at its pinned version (`read_at`) and written back with `replace`.
+   A table that manifest does not name is not restored. These writes join the run's own commit
+   in step 2, and a restored table counts as written (MG-REQ-0142.1). The run's own record lists
+   both its tables and the restored ones, so a crash before its commit loses nothing to restore.
+   A successful pointer move also deletes the records the run restored. A run MUST write with
+   `replace` every table its current manifest does not name, so rows a failed run left in such a
+   table never reach readers.
 4. MG-REQ-0902.4: in 0.5 this applies to level A, the only level whose adapter Mergus writes
    in 0.5. Levels B, C and C+ apply it with their adapters (MG-REQ-0913.1). A-ext and F tables
    are not written by Mergus.
 
 - Kind: behavior
 - Verify: test `mg_req_0902_run_publishes_all_or_nothing`
-- Decision: 0066
+- Decision: 0066, 0067
 
 ### MG-REQ-0903 · State never lies
 
