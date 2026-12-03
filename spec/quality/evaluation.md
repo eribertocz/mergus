@@ -129,5 +129,15 @@ minimum and maximum, stored in `ops.profiles`.
 The manifest MUST carry, per table, passed tests and active warnings. A warning MUST propagate
 through lineage to downstream gold tables and MUST clear when a later run passes.
 
+1. MG-REQ-0819.1: a gold table is warned when one of its own tests warned, or when a gold table
+   upstream of it in lineage is warned in the manifest being written. Upstream is transitive,
+   through models of any layer. Its `quality.status` is then `warned`. `passed`, `warned` and
+   `failed` stay the counts of its own tests (MG-REQ-0253.3), so `warned` can be 0 when the
+   warning comes only from upstream.
+2. MG-REQ-0819.2: a table the run does not recompute keeps its own counts from the previous
+   manifest. Its propagated warning is recomputed on every run from the current statuses of its
+   upstream gold tables. A warning clears once the table's own tests and every upstream gold
+   table pass.
+
 - Kind: behavior
 - Verify: test `mg_req_0819_warning_propagates_and_clears`
