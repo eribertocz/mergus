@@ -67,7 +67,8 @@ An `incremental` model without `partition_by` and without `key` MUST be a valida
 ### MG-REQ-0655 · Lookback
 
 With `lookback = n`, the last `n` periods MUST be recomputed on every run, in addition to the
-affected ones. A recomputed period whose content did not change keeps its token.
+affected ones. A recomputed period is a written period, so it gets a new token
+(MG-REQ-0142.1).
 
 1. MG-REQ-0655.1: the last `n` periods are the `n` periods of the model's `partition_by` grain
    (MG-REQ-0652.1) that end with the period containing the run's start instant. They include
@@ -76,14 +77,14 @@ affected ones. A recomputed period whose content did not change keeps its token.
    recomputed to nothing.
 2. MG-REQ-0655.2: the plan adds these periods to `step.periods`, merged and sorted with the
    affected ones as MG-REQ-0652.3 states. The plan itself shows the lookback.
-3. MG-REQ-0655.3: a recomputed period keeps its token when its data did not change. That is
-   MG-REQ-0142 (INV-03), which decides "changed" and is tested by its own rule. The test of
-   this rule checks the plan.
+3. MG-REQ-0655.3: the tokens of recomputed periods follow MG-REQ-0142.1, which its own rule
+   tests. The test of this rule checks the plan.
 
 - Kind: behavior
 - Verify: test `mg_req_0655_lookback_recomputes_without_token_noise`
 - Phase: 0.5
 - Depends: MG-REQ-0213
+- Decision: 0065
 
 ### MG-REQ-0656 · Intermediates are computed on the fly
 

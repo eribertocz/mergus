@@ -94,9 +94,14 @@ A change to any row of a period, including a partial correction, MUST produce a 
 that period. A period without changes MUST keep its token. A period left without rows MUST
 leave the list.
 
+1. MG-REQ-0213.1: a period "without changes" is one the run did not write (MG-REQ-0142.1). A
+   period the run rewrote with identical rows gets a new token, which CAT-7.1.1 allows: a token
+   is never reused for different data.
+
 - Kind: behavior
 - Verify: test `mg_req_0213_period_tokens_track_row_changes`
 - Depends: MG-REQ-0142
+- Decision: 0065
 
 ### MG-REQ-0218 · Relation versions are the data tokens
 
