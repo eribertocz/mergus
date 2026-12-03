@@ -22,6 +22,7 @@ catalog/
   integrity_checks/<model_hash>/<encoded origin>/<snapshot>.json
   manifests/<manifest_id>.json
   envs/<environment>/latest
+  envs/<environment>/pending      (only while a publication is under way, MG-REQ-0902.2)
 ```
 
 ## 2. Manifest fields
