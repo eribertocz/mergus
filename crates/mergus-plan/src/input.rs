@@ -122,6 +122,10 @@ pub struct PlanRequest {
     /// last run, and every period as one range for a changed input without the partition
     /// column. A model with none recomputes no period.
     pub affected: BTreeMap<String, Vec<Range>>,
+    /// The instant the run starts, which the plan reads no clock for (MG-REQ-0004): the last
+    /// `lookback` periods of a model incremental by period end with the period holding it
+    /// (MG-REQ-0655.1). Without it, no lookback period is added.
+    pub run_start: Option<Instant>,
     /// The backfills of the run, by model name (MG-REQ-0657).
     pub backfill: BTreeMap<String, Backfill>,
     /// Whether the run confirms the rebuild of history tables (MG-REQ-0665), which a backfill
@@ -141,8 +145,8 @@ pub struct Backfill {
 
 impl PlanRequest {
     /// A request for `selected` with the default `max_parallel`, no available result, no
-    /// input version, no engine version, no row estimate, no affected period, no backfill,
-    /// and no history rebuild confirmed.
+    /// input version, no engine version, no row estimate, no affected period, no run start,
+    /// no backfill, and no history rebuild confirmed.
     #[must_use]
     pub fn new(mergus_version: &str, environment: &str, selected: BTreeSet<String>) -> Self {
         Self {
@@ -155,6 +159,7 @@ impl PlanRequest {
             engines: BTreeMap::new(),
             rows: BTreeMap::new(),
             affected: BTreeMap::new(),
+            run_start: None,
             backfill: BTreeMap::new(),
             history_rebuild_confirmed: false,
         }

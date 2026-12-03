@@ -1,9 +1,10 @@
-//! The refresh fields of the steps (MG-REQ-0652.3, MG-REQ-0653.1, MG-REQ-0657, MG-REQ-0747.4)
-//! and where each result is stored (MG-REQ-0656).
+//! The refresh fields of the steps (MG-REQ-0652.3, MG-REQ-0653.1, MG-REQ-0655, MG-REQ-0657,
+//! MG-REQ-0747.4) and where each result is stored (MG-REQ-0656).
 
 use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_plan_v1::{Incremental, IncrementalMode, Period};
+use serde_json::Value;
 
 use crate::graph::Graph;
 use crate::period::{Range, merge};
@@ -15,6 +16,8 @@ pub(crate) struct Refreshes<'a> {
     pub(crate) refresh: BTreeMap<&'a str, Refresh>,
     /// Where each model's result is stored, by name.
     pub(crate) storage: BTreeMap<&'a str, Storage>,
+    /// The `lookback` of each model, by name; 0 when unset (MG-REQ-0655).
+    pub(crate) lookback: BTreeMap<&'a str, u64>,
 }
 
 /// The refresh fields of one step.
@@ -35,7 +38,8 @@ pub(crate) struct Fields {
 /// Fails with [`PlanError::Refresh`] holding every refresh error, in model name order
 /// (MG-REQ-0654, MG-REQ-0657.2, MG-REQ-0661); with [`PlanError::UnknownBackfill`] when a
 /// backfill names a model that is not selected; with [`PlanError::InvertedBackfill`] when one
-/// ends before it starts; and with [`PlanError::BadOption`].
+/// ends before it starts; and with [`PlanError::BadOption`], also when `lookback` is not a
+/// non-negative integer.
 pub(crate) fn resolve<'a>(
     graph: &Graph<'a>,
     request: &PlanRequest,
@@ -57,10 +61,12 @@ pub(crate) fn resolve<'a>(
     let mut found = Refreshes {
         refresh: BTreeMap::new(),
         storage: BTreeMap::new(),
+        lookback: BTreeMap::new(),
     };
     let mut errors = Vec::new();
     for (name, model) in &graph.models {
         found.storage.insert(name, storage(model)?);
+        found.lookback.insert(name, lookback(model)?);
         match refresh(model) {
             Ok(refresh) => {
                 errors.extend(backfill_error(model, &refresh, request));
@@ -74,6 +80,18 @@ pub(crate) fn resolve<'a>(
         Ok(found)
     } else {
         Err(PlanError::Refresh(errors))
+    }
+}
+
+/// The `lookback` of `model`: the number of last periods recomputed on every run, 0 when
+/// unset (MG-REQ-0655).
+fn lookback(model: &PlanModel) -> Result<u64, PlanError> {
+    match model.config.get("lookback") {
+        None | Some(Value::Null) => Ok(0),
+        Some(value) => value.as_u64().ok_or_else(|| PlanError::BadOption {
+            model: model.name.clone(),
+            option: "lookback".to_owned(),
+        }),
     }
 }
 
@@ -103,13 +121,25 @@ fn backfill_error(
     })
 }
 
-/// The refresh fields of the step of `name`, refreshed as `refresh`, for `request`. A
-/// backfilled `full` or `history` model is computed whole, with no periods (MG-REQ-0657.4).
-pub(crate) fn fields(name: &str, refresh: Option<&Refresh>, request: &PlanRequest) -> Fields {
+/// The refresh fields of the step of `name`, refreshed as `refresh` with `lookback`, for
+/// `request`. A model incremental by period adds its last `lookback` periods to the affected
+/// ones (MG-REQ-0655.2). A backfilled `full` or `history` model is computed whole, with no
+/// periods (MG-REQ-0657.4).
+pub(crate) fn fields(
+    name: &str,
+    refresh: Option<&Refresh>,
+    lookback: u64,
+    request: &PlanRequest,
+) -> Fields {
     let backfilled = request.backfill.contains_key(name);
     match refresh {
         Some(Refresh::Period { grain, .. }) => {
             let mut ranges: Vec<Range> = request.affected.get(name).cloned().unwrap_or_default();
+            ranges.extend(
+                request
+                    .run_start
+                    .and_then(|start| grain.last(start, lookback)),
+            );
             let backfill = request.backfill.get(name);
             if let Some(backfill) = backfill
                 && let Some(range) = Range::new(

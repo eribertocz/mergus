@@ -179,7 +179,9 @@ fn steps(
                 if let Some(model) = graph.models.get(name) {
                     let print = fingerprints.get(name).cloned().unwrap_or_default();
                     let rows = request.rows.get(*name).copied();
-                    let fields = incremental::fields(name, refreshes.refresh.get(name), request);
+                    let lookback = refreshes.lookback.get(name).copied().unwrap_or(0);
+                    let refresh = refreshes.refresh.get(name);
+                    let fields = incremental::fields(name, refresh, lookback, request);
                     steps.push(step(model, print, group, &request.available, rows, fields));
                 }
             }

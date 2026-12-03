@@ -134,6 +134,24 @@ impl Grain {
             end: Instant(end * DAY),
         }
     }
+
+    /// The last `count` periods of this grain, ending with the one that holds `at`, as one
+    /// range (MG-REQ-0655.1); `None` when `count` is zero. Periods before the first instant
+    /// the planner handles are left out.
+    pub(crate) fn last(self, at: Instant, count: u64) -> Option<Range> {
+        let current = self.period(at);
+        let mut first = current;
+        for _ in 1..count {
+            match Instant::from_unix_seconds(first.start.0 - 1) {
+                Some(before) => first = self.period(before),
+                None => break,
+            }
+        }
+        (count > 0).then_some(Range {
+            start: first.start,
+            end: current.end,
+        })
+    }
 }
 
 /// The days of `count` months from the first of `year-month`, as `(first, after)`.
