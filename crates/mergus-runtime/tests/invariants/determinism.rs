@@ -164,7 +164,7 @@ fn model((name, _, inputs): &(&str, TableLevel, &[&str])) -> PlanModel {
     PlanModel {
         name: (*name).to_owned(),
         model_id: format!("mdl_{:a<16}", name.replace('_', "")),
-        code: format!("select * from {}\n", inputs.join(", ")),
+        code: ["select * from ", &inputs.join(", "), "\n"].concat(),
         config: BTreeMap::from([("refresh".to_owned(), Value::from("full"))]),
         inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
         published: true,
