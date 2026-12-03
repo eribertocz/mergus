@@ -20,6 +20,8 @@ mod propagation;
 mod quality;
 #[cfg(test)]
 mod strict;
+#[cfg(test)]
+mod tables;
 
 use std::collections::BTreeMap;
 use std::time::Duration;
