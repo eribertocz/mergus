@@ -190,7 +190,7 @@ pub fn catalog(files: &dyn FileSystem) -> CatalogStore<'_> {
 }
 
 /// The manifest entry of `name`, stored as `gold.<name>`, before stage 6 fills it.
-fn entry(name: &str) -> Table {
+pub fn entry(name: &str) -> Table {
     Table {
         name: name.to_owned(),
         physical: format!("gold.{name}"),

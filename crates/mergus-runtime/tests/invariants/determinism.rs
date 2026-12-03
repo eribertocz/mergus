@@ -1,0 +1,264 @@
+//! MG-REQ-0149, INV-10: the same project, the same input data and the same version give the
+//! same tokens, hashes, manifests and catalog documents, on every platform. A fixed project
+//! of three gold models is planned and published twice, its models and its rows given in an
+//! order a seed shuffles; what it outputs is compared byte for byte with the outputs of Linux
+//! x86_64, committed in `tests/fixtures/determinism/linux-x86_64.txt`. CI runs this test on
+//! every platform of MG-REQ-1606.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use mergus_adapter::{VersionRef, WriteMode};
+use mergus_catalog::{EngineVersion, SchemaColumn, SchemaRelation, document_id};
+use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_plan::{PlanModel, PlanRequest, plan};
+use mergus_ports::Random;
+use mergus_quality::Gate;
+use mergus_runtime::{Documents, Integrity, PublicationChecks, Stage6, StepFailure, publish};
+use mergus_sim::{SimCrash, SimRandom};
+use serde_json::Value;
+
+use crate::lake::{SimGold, stream};
+use crate::world::{ENVIRONMENT, World, catalog, entry};
+
+/// The outputs of Linux x86_64, the reference of every platform (MG-REQ-0149).
+const LINUX_X86_64: &[u8] = include_bytes!("../fixtures/determinism/linux-x86_64.txt");
+
+/// The models of the project: name, level and the tables it reads.
+const PROJECT: [(&str, TableLevel, &[&str]); 3] = [
+    ("dim_customer", TableLevel::A, &[]),
+    ("fact_sales", TableLevel::C, &["dim_customer", "stg_orders"]),
+    ("stg_orders", TableLevel::B, &["raw.erp__orders"]),
+];
+
+/// What each publication writes, by model: the rows replacing the table; a model absent
+/// from a publication is kept, with its token.
+const RUNS: [&[(&str, &[i64])]; 2] = [
+    &[
+        ("dim_customer", &[3, 1, 2]),
+        ("fact_sales", &[30, 10, 20, 40]),
+        ("stg_orders", &[7, 5, 6]),
+    ],
+    &[("fact_sales", &[50, 30, 10, 20, 40])],
+];
+
+/// The Mergus version of the plan and the manifests.
+const VERSION: &str = "0.5.0";
+
+/// Everything the project outputs when its inputs come in the order `seed` shuffles: the
+/// plan, then, for each publication, its manifest and catalog documents, each after a line
+/// naming it.
+fn outputs(seed: u64) -> Vec<u8> {
+    let random = SimRandom::new(seed);
+    let mut models: Vec<PlanModel> = PROJECT.iter().map(model).collect();
+    shuffle(&random, &mut models);
+    let selected: BTreeSet<String> = models.iter().map(|model| model.name.clone()).collect();
+    let planned = plan(&models, &PlanRequest::new(VERSION, ENVIRONMENT, selected)).unwrap();
+    let mut out = Vec::new();
+    section(&mut out, "plan", &planned.bytes());
+    let names: Vec<String> = PROJECT
+        .iter()
+        .map(|(name, ..)| (*name).to_owned())
+        .collect();
+    let levels: Vec<TableLevel> = PROJECT.iter().map(|(_, level, _)| *level).collect();
+    let world = World::named(&names, &levels);
+    let order: Vec<String> = planned
+        .document()
+        .steps
+        .iter()
+        .map(|step| step.model.clone())
+        .collect();
+    let mut counts = BTreeMap::new();
+    for (index, run) in RUNS.iter().enumerate() {
+        let mut documents = Recorded::default();
+        let published = Run {
+            world: &world,
+            order: &order,
+            writes: run,
+            random: &random,
+            index,
+        }
+        .publish(&mut counts, &mut documents);
+        let bytes = catalog(&*world.files).read_manifest(&published).unwrap();
+        section(&mut out, &format!("manifest {index}"), &bytes);
+        section(
+            &mut out,
+            &format!("catalog_schema {index}"),
+            &documents.schema,
+        );
+        section(
+            &mut out,
+            &format!("catalog_state {index}"),
+            &documents.state,
+        );
+    }
+    out
+}
+
+/// One publication of the project.
+struct Run<'a> {
+    world: &'a World,
+    /// The gold tables, in the order of the plan's steps.
+    order: &'a [String],
+    writes: &'a [(&'a str, &'a [i64])],
+    /// The shuffle of the rows.
+    random: &'a dyn Random,
+    /// Its number, which alone draws the manifest identifier.
+    index: usize,
+}
+
+impl Run<'_> {
+    /// Publishes the tables with the writes of the run, their rows shuffled; `counts` holds
+    /// the row count of each table, which a kept table keeps.
+    fn publish(
+        &self,
+        counts: &mut BTreeMap<String, i64>,
+        documents: &mut Recorded,
+    ) -> mergus_catalog::ManifestId {
+        let (world, writes, random) = (self.world, self.writes, self.random);
+        let tables = self.order.iter().map(|name| {
+            let rows = writes
+                .iter()
+                .find(|(model, _)| model == name)
+                .map(|(_, rows)| {
+                    let mut rows = rows.to_vec();
+                    shuffle(random, &mut rows);
+                    rows
+                });
+            if let Some(rows) = &rows {
+                counts.insert(name.clone(), i64::try_from(rows.len()).unwrap());
+            }
+            let mut entry = entry(name);
+            entry.row_count = counts.get(name).copied();
+            mergus_runtime::GoldTable {
+                model: name.clone(),
+                entry,
+                write: rows.map(|rows| (WriteMode::Replace, stream(rows))),
+            }
+        });
+        let tables = tables.collect();
+        let catalog = catalog(&*world.files);
+        let manifest_random = SimRandom::new(u64::try_from(self.index).unwrap());
+        let stage = Stage6 {
+            catalog: &catalog,
+            environment: ENVIRONMENT,
+            levels: &world.levels,
+            run_id: "0af7651916cd43dd8448eb211c80319c",
+            mergus_version: VERSION,
+            rollback_window: Duration::from_secs(7 * 86_400),
+            clock: &world.clock,
+            random: &manifest_random,
+            strict_integrity: false,
+            lineage: &BTreeMap::new(),
+        };
+        let mut gold = SimGold::new(&world.lake, &Arc::new(SimCrash::never()), None);
+        publish(&stage, &mut gold, tables, documents)
+            .unwrap()
+            .manifest_id
+    }
+}
+
+/// The model `name` at `level` reading `inputs`.
+fn model((name, _, inputs): &(&str, TableLevel, &[&str])) -> PlanModel {
+    PlanModel {
+        name: (*name).to_owned(),
+        model_id: format!("mdl_{:a<16}", name.replace('_', "")),
+        code: ["select * from ", &inputs.join(", "), "\n"].concat(),
+        config: BTreeMap::from([("refresh".to_owned(), Value::from("full"))]),
+        inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
+        published: true,
+        steps: Vec::new(),
+    }
+}
+
+/// Shuffles `items` with `random` (Fisher–Yates).
+fn shuffle<T>(random: &dyn Random, items: &mut [T]) {
+    for last in (1..items.len()).rev() {
+        let bound = u64::try_from(last + 1).unwrap();
+        items.swap(last, usize::try_from(random.next_u64() % bound).unwrap());
+    }
+}
+
+/// Appends `bytes` to `out` after a line naming them.
+fn section(out: &mut Vec<u8>, name: &str, bytes: &[u8]) {
+    out.extend_from_slice(format!("== {name}\n").as_bytes());
+    out.extend_from_slice(bytes);
+    out.push(b'\n');
+}
+
+/// Publication checks that pass and build the catalog documents of the tables, keeping
+/// their bytes.
+#[derive(Default)]
+struct Recorded {
+    schema: Vec<u8>,
+    state: Vec<u8>,
+}
+
+impl PublicationChecks for Recorded {
+    fn run_tests(&mut self) -> Result<Gate, StepFailure> {
+        Ok(Gate::default())
+    }
+
+    fn check_integrity(&mut self, _version: &VersionRef) -> Result<Integrity, StepFailure> {
+        Ok(Integrity::default())
+    }
+
+    fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
+        Ok(())
+    }
+
+    fn version_exists(&mut self, _table: &Table) -> Result<bool, StepFailure> {
+        Ok(true)
+    }
+
+    fn documents(
+        &mut self,
+        version: &VersionRef,
+        tables: &[Table],
+    ) -> Result<Documents, StepFailure> {
+        let id = document_id("ducklake", ENVIRONMENT, version.as_str()).unwrap();
+        let relations: Vec<SchemaRelation> = tables
+            .iter()
+            .map(|table| SchemaRelation {
+                source: table.name.clone(),
+                columns: vec![SchemaColumn {
+                    name: "n".to_owned(),
+                    storage_type: "BIGINT".to_owned(),
+                }],
+                not_null: BTreeSet::from(["n".to_owned()]),
+            })
+            .collect();
+        let engine = EngineVersion {
+            name: "duckdb".to_owned(),
+            version: "1.4.2".to_owned(),
+        };
+        let schema = mergus_catalog::catalog_schema(&id, &engine, &relations).document;
+        let state = mergus_catalog::catalog_state(&id, &id, tables, &BTreeMap::new()).unwrap();
+        self.schema = mergus_contracts::canonical_json(&schema).into_bytes();
+        self.state = mergus_contracts::canonical_json(&state).into_bytes();
+        Ok(Documents {
+            schema_document_id: id.clone(),
+            schema: Some(self.schema.clone()),
+            state_document_id: id,
+            state: self.state.clone(),
+            model_hash: "sha256:00".to_owned(),
+        })
+    }
+}
+
+#[test]
+fn mg_req_0149_identical_outputs_for_identical_inputs() {
+    let reference = outputs(0);
+    for seed in 1..8 {
+        assert!(
+            outputs(seed) == reference,
+            "the inputs in the order of seed {seed} change the outputs"
+        );
+    }
+    assert!(
+        reference == LINUX_X86_64,
+        "the outputs differ from those of Linux x86_64:\n{}",
+        String::from_utf8_lossy(&reference)
+    );
+}

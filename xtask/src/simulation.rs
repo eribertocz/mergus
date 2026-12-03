@@ -27,7 +27,7 @@ pub(crate) const PULL_REQUEST_SEEDS: u64 = 1_000;
 /// The seeds of one batch of a campaign.
 const BATCH: u64 = 2_000;
 /// The scenarios, as `(package, test target, test)`.
-const SCENARIOS: [(&str, &str, &str); 6] = [
+const SCENARIOS: [(&str, &str, &str); 7] = [
     (
         "mergus-runtime",
         "incremental",
@@ -57,6 +57,11 @@ const SCENARIOS: [(&str, &str, &str); 6] = [
         "mergus-runtime",
         "invariants",
         "readers::mg_req_0525_no_mixed_versions_at_any_level",
+    ),
+    (
+        "mergus-runtime",
+        "invariants",
+        "tokens::mg_req_0142_tokens_change_only_with_data",
     ),
 ];
 
