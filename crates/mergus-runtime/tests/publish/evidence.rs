@@ -13,7 +13,8 @@ use mergus_contracts::generated::mergus_events_v1::MergusEventsSeverity;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table, TableLevel};
 use mergus_quality::Gate;
 use mergus_runtime::{
-    Documents, GoldTable, PublicationChecks, PublishError, Published, StepFailure, publish,
+    Documents, GoldTable, Integrity, PublicationChecks, PublishError, Published, StepFailure,
+    publish,
 };
 use mergus_sim::SimRandom;
 use serde_json::{Value, json};
@@ -107,9 +108,9 @@ impl PublicationChecks for Evidence {
         Ok(Gate::default())
     }
 
-    fn check_integrity(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
+    fn check_integrity(&mut self, _version: &VersionRef) -> Result<Integrity, StepFailure> {
         self.log.push("integrity");
-        Ok(())
+        Ok(Integrity::default())
     }
 
     fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {

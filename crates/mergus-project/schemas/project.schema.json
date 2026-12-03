@@ -28,6 +28,10 @@
       "description": "The storage of the ops zone.",
       "$ref": "#/$defs/zone"
     },
+    "strict_integrity": {
+      "description": "Whether a failed Menura integrity check also blocks the publication; false by default (MG-REQ-0805).",
+      "type": "boolean"
+    },
     "limits": {
       "description": "The limits of a run; with a flag of the same limit, the smaller value applies (MG-REQ-0718.1).",
       "type": "object",

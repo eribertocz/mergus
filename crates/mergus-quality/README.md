@@ -30,12 +30,15 @@ Tests, contracts, monitors, gate decisions.
   else of its first `unique` test (`example_columns`); with neither, the message says the
   model has no key. `row_count_change` and `freshness` print no counts: they judge the whole
   table. `compile_examples` builds the query of the keys, ordered by the key.
+- Finds the tables a warning reaches (`propagate`): the warned tables and every table
+  downstream of one through lineage of any layer, never upstream (MG-REQ-0819.1). The runtime
+  sets `quality.status = warned` on the gold tables it reaches.
 
 ## What it does not
 
 - It does not run the query: the runtime runs it, with the values of `QualityQuery::bind`,
   the run's start time read once per run and the published row count of the manifest.
 - It does not wire `read_checks` into project validation yet.
-- It does not store results in `ops.quality`, sample failing rows or propagate warnings.
+- It does not store results in `ops.quality` or sample failing rows.
 - It has no `quarantine` action; that comes after the MVP.
 - It has no contracts or monitors yet.

@@ -7,7 +7,7 @@ use mergus_catalog::{
     readable_until, rfc3339,
 };
 use mergus_contracts::generated::mergus_manifest_v1::{
-    MergusManifest, Pin, PinKind, Table, TableLevel,
+    MergusManifest, Pin, PinKind, Quality, Table, TableLevel,
 };
 use mergus_ports::Timestamp;
 
@@ -30,6 +30,15 @@ impl Previous {
     /// Its `hash`, the `previous_hash` of the new manifest.
     pub(super) fn hash(&self) -> &str {
         &self.manifest.hash
+    }
+
+    /// The `quality` of the table `name` in it.
+    pub(super) fn quality(&self, name: &str) -> Option<&Quality> {
+        self.manifest
+            .tables
+            .iter()
+            .find(|table| table.name == name)
+            .map(|table| &table.quality)
     }
 
     /// The `data_token` of the table `name` in it.

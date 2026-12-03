@@ -1,4 +1,4 @@
-//! The `[limits]` of `project.toml` (MG-REQ-0718.1).
+//! The `[limits]` (MG-REQ-0718.1) and `strict_integrity` (MG-REQ-0805) of `project.toml`.
 
 use std::time::Duration;
 
@@ -28,6 +28,17 @@ impl Configuration {
             rows_written: value("rows_written").and_then(serde_json::Value::as_u64),
             bytes_scanned: value("bytes_scanned").and_then(serde_json::Value::as_u64),
         }
+    }
+
+    /// Returns `strict_integrity` of `project.toml`: whether a failed Menura integrity check
+    /// also blocks the publication; `false` when unset (MG-REQ-0805).
+    #[must_use]
+    pub fn strict_integrity(&self) -> bool {
+        self.project
+            .value
+            .get("strict_integrity")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
     }
 }
 

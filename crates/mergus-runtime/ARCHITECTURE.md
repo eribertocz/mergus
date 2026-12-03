@@ -37,7 +37,7 @@
 | `CancelToken`, `RunError`, `StepFailure` | Cancellation, the `mergus-ports` token shared by every clone and passed down to the engines, and failures with their code |
 | `Limits`, `Limit`, `LimitStop`, `RunReport` | Run limits and their stop; the finalizer's report |
 | `schema_gate`, `SchemaChange`, `PublishedSchema` | The schema gate of stage 4: Menura `validate`, errors and new `W0*` warnings (MG-REQ-0232) |
-| `test_candidates`, `TableTests`; `run_checks`, `pin_sources` | Step 1 of stage 6: the tests of the candidates, the `Gate` of `mergus-quality`; step 3: Menura's checks on the pinned versions (zero rows pass, `MG-0210` omits) |
+| `test_candidates`, `TableTests`; `run_checks`, `pin_sources` | Step 1 of stage 6: the tests of the candidates, the `Gate` of `mergus-quality`; step 3: Menura's checks on the pinned versions (zero rows pass, `MG-0210` omits, `MG-0805` blocks under `strict_integrity`) |
 
 ## Data flow
 
@@ -145,5 +145,5 @@ window of `raw_retention`: the longest `retention` of the sources without `raw =
 - `mergus-project`: `Configuration`, and `key_line`, so this crate parses no TOML (MG-REQ-0186).
 - `serde_json`: the JSON of `project.toml` and `complete.json`; `thiserror`: the errors.
 - `mergus-plan`, `mergus-contracts`: the plan, its steps, `Cleared`; `mergus-engine-duckdb`.
-- `mergus-quality`: step 1's tests and their `Gate`; `mergus-menura`: Menura `validate`.
+- `mergus-quality`: tests, `Gate`, `propagate`; `mergus-menura`: Menura `validate`.
 - Dev-dependencies only: `mergus-sim`, the simulated ports; `mergus-ports` with `real`.

@@ -257,7 +257,8 @@ fn children(map: &serde_json::Map<String, serde_json::Value>) -> Vec<(String, &s
 fn mg_req_0362_only_due_keys_are_known() {
     let project: serde_json::Value = serde_json::from_str(ConfigKind::Project.schema()).unwrap();
     let keys = project["properties"].as_object().unwrap().keys();
-    assert!(keys.eq(["gold", "limits", "mergus", "name", "ops", "raw", "seeds"]));
+    let due = "gold limits mergus name ops raw seeds strict_integrity";
+    assert!(keys.eq(due.split_whitespace()));
     assert_eq!(project["required"], serde_json::json!(["name"]));
     let zone = &project["$defs"]["zone"]["properties"];
     let zone_keys: Vec<&String> = zone.as_object().unwrap().keys().collect();
@@ -271,12 +272,9 @@ fn mg_req_0362_only_due_keys_are_known() {
                 [ops]\nprofile = \"shared\"\nlocation = \"/data/ops\"\n";
     assert!(read(&[("project.toml", full)]).is_ok());
 
-    let later = problems!(&[(
-        "project.toml",
-        "name = \"sales\"\nstrict_integrity = true\n[environments.prod]\n",
-    )]);
+    let later = problems!(&[("project.toml", "name = \"sales\"\n[environments.prod]\n",)]);
     let keys: Vec<Option<&str>> = later.iter().map(ProjectError::key).collect();
-    assert_eq!(keys, [Some("strict_integrity"), Some("environments")]);
+    assert_eq!(keys, [Some("environments")]);
 
     // MG-REQ-0362.3: from phase 0.3 the source schema holds the keys of MG-REQ-0376, and a
     // REST source stays open (MG-REQ-0376.7).

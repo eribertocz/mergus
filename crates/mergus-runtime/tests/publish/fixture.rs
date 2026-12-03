@@ -14,14 +14,14 @@ use mergus_adapter::{
 };
 use mergus_catalog::CatalogStore;
 use mergus_contracts::canonical_json;
-use mergus_contracts::generated::mergus_manifest_v1::{
-    Freshness, Health, HealthStatus, Pin, PinKind, Quality, QualityStatus, Table, TableLevel,
-};
+use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_ports::{FileLock, FileSystem, PortError, Timestamp};
 use mergus_quality::Gate;
-use mergus_runtime::{Documents, GoldTable, PublicationChecks, Stage6, StepFailure};
+use mergus_runtime::{Documents, Integrity, PublicationChecks, Stage6, StepFailure};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use serde_json::json;
+
+pub use super::tables::{entry, kept, written};
 
 /// The gold location of the tests.
 pub const GOLD: &str = "/gold";
@@ -134,6 +134,8 @@ pub struct Checks {
     pub checked: Vec<String>,
     /// The `catalog_state` the documents step gives instead of an empty one.
     pub state: Option<serde_json::Value>,
+    /// The results step 3 gives.
+    pub integrity: Integrity,
 }
 
 impl Checks {
@@ -145,6 +147,7 @@ impl Checks {
             gate: Gate::default(),
             checked: Vec::new(),
             state: None,
+            integrity: Integrity::default(),
         }
     }
 
@@ -167,9 +170,10 @@ impl PublicationChecks for Checks {
         Ok(self.gate.clone())
     }
 
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<(), StepFailure> {
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<Integrity, StepFailure> {
         self.checked.push(format!("integrity {}", version.as_str()));
-        self.call("integrity")
+        self.call("integrity")?;
+        Ok(self.integrity.clone())
     }
 
     fn build_summaries(&mut self, version: &VersionRef) -> Result<(), StepFailure> {
@@ -311,62 +315,6 @@ pub fn stream(rows: i64) -> BatchStream {
     Box::new(RecordBatchIterator::new(vec![Ok(batch)], schema))
 }
 
-/// The manifest entry of `name`, stored as `gold.<name>`, before stage 6 fills its level,
-/// version, token and pin.
-pub fn entry(name: &str) -> Table {
-    Table {
-        name: name.to_owned(),
-        physical: format!("gold.{name}"),
-        level: TableLevel::C,
-        engine: "ducklake".to_owned(),
-        location: "/gold/lake/".to_owned(),
-        encrypted: false,
-        data_version: None,
-        data_token: None,
-        row_count: Some(3),
-        live: false,
-        freshness: Freshness {
-            data_as_of: None,
-            fresh: None,
-        },
-        pin: Pin {
-            kind: PinKind::Live,
-            snapshot_id: None,
-            version: None,
-            files: None,
-            table: None,
-        },
-        quality: Quality {
-            status: QualityStatus::Passed,
-            passed: 0,
-            warned: 0,
-            failed: 0,
-        },
-        health: Health {
-            status: HealthStatus::Healthy,
-            reason: None,
-        },
-    }
-}
-
-/// The gold table of model `name`, written with three rows.
-pub fn written(name: &str) -> GoldTable {
-    GoldTable {
-        model: name.to_owned(),
-        entry: entry(name),
-        write: Some((WriteMode::Replace, stream(3))),
-    }
-}
-
-/// The gold table of model `name`, not written by this run.
-pub fn kept(name: &str) -> GoldTable {
-    GoldTable {
-        model: name.to_owned(),
-        entry: entry(name),
-        write: None,
-    }
-}
-
 /// Level A for every model of `names`.
 pub fn levels(names: &[&str]) -> BTreeMap<String, TableLevel> {
     names
@@ -375,7 +323,11 @@ pub fn levels(names: &[&str]) -> BTreeMap<String, TableLevel> {
         .collect()
 }
 
-/// The publication of `prod` by the run `run_id` into `catalog`, with a 7-day window.
+/// No model has an upstream model.
+pub static NO_LINEAGE: BTreeMap<String, Vec<String>> = BTreeMap::new();
+
+/// The publication of `prod` by the run `run_id` into `catalog`, with a 7-day window, no
+/// `strict_integrity` and no lineage.
 pub fn stage<'a>(
     catalog: &'a CatalogStore<'a>,
     levels: &'a BTreeMap<String, TableLevel>,
@@ -391,6 +343,8 @@ pub fn stage<'a>(
         rollback_window: Duration::from_secs(7 * 86_400),
         clock,
         random,
+        strict_integrity: false,
+        lineage: &NO_LINEAGE,
     }
 }
 
