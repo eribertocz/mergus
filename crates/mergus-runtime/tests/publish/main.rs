@@ -15,6 +15,8 @@ mod levels;
 #[cfg(test)]
 mod omitted;
 #[cfg(test)]
+mod pending;
+#[cfg(test)]
 mod propagation;
 #[cfg(test)]
 mod quality;
@@ -35,8 +37,9 @@ use mergus_runtime::{PublicationStep, PublishError, Published, expire_gold, publ
 use mergus_sim::{SimClock, SimRandom};
 
 /// The log of a publication of `a` and `b` that wrote both, with nothing published before.
-const IN_ORDER: [&str; 13] = [
+const IN_ORDER: [&str; 14] = [
     "tests",
+    "file envs/prod/pending/0af7651916cd43dd8448eb211c80319c.json",
     "write gold.a",
     "write gold.b",
     "commit",
@@ -52,18 +55,19 @@ const IN_ORDER: [&str; 13] = [
 ];
 
 /// Where each failure stops the log, by its index in [`IN_ORDER`], and the step it names.
-const FAILURES: [(usize, PublicationStep); 11] = [
+const FAILURES: [(usize, PublicationStep); 12] = [
     (0, PublicationStep::Tests),
-    (2, PublicationStep::Commit),
+    (1, PublicationStep::Commit),
     (3, PublicationStep::Commit),
-    (4, PublicationStep::Integrity),
-    (5, PublicationStep::Summaries),
-    (7, PublicationStep::Tokens),
-    (8, PublicationStep::Documents),
+    (4, PublicationStep::Commit),
+    (5, PublicationStep::Integrity),
+    (6, PublicationStep::Summaries),
+    (8, PublicationStep::Tokens),
     (9, PublicationStep::Documents),
     (10, PublicationStep::Documents),
-    (11, PublicationStep::Manifest),
-    (12, PublicationStep::Pointer),
+    (11, PublicationStep::Documents),
+    (12, PublicationStep::Manifest),
+    (13, PublicationStep::Pointer),
 ];
 
 /// The signature of stage 6, the one entry of the runtime that takes the gold adapter.
@@ -144,10 +148,14 @@ impl World {
         match entry {
             "tests" | "integrity" | "summaries" | "documents" => self.checks.fail = Some(entry),
             _ if entry.starts_with("file ") => {
-                // By directory, so that a later publication fails at the same step.
+                // By directory, so that a later publication fails at the same step; the
+                // pending record and the pointer share theirs.
                 let file = entry.trim_start_matches("file ");
-                self.files
-                    .fail_on(file.rsplit_once('/').map_or(file, |(dir, _)| dir));
+                let part = match file.rsplit_once('/') {
+                    Some((dir, _)) if !file.starts_with("envs/") => dir,
+                    _ => file,
+                };
+                self.files.fail_on(part);
             }
             _ => self.gold.fail = Some(entry.to_owned()),
         }
@@ -188,7 +196,8 @@ fn mg_req_0901_manifest_written_before_the_pointer_moves() {
 }
 
 /// A failure before the commit commits nothing; a failure after it publishes nothing: the
-/// pointer stays where it was.
+/// pointer stays where it was, and the rows it committed never reach a later publication
+/// (MG-REQ-0902.1 to .3).
 #[test]
 fn mg_req_0902_run_publishes_all_or_nothing() {
     let mut world = World::new();
@@ -197,7 +206,7 @@ fn mg_req_0902_run_publishes_all_or_nothing() {
     assert!(!world.log.entries().contains(&"commit".to_owned()));
     assert_eq!(world.latest(), None);
 
-    for index in [4, 5, 7, 8, 9, 10, 11, 12] {
+    for index in [5, 6, 8, 9, 10, 11, 12, 13] {
         let mut world = World::new();
         let first = world.publish(vec![written("a"), written("b")]).unwrap();
         world.fail_at(index);
@@ -208,6 +217,11 @@ fn mg_req_0902_run_publishes_all_or_nothing() {
             "failure at {index}"
         );
     }
+    pending::failed_rows_never_reach_a_kept_table();
+    pending::append_lands_on_published_rows();
+    pending::record_lists_restored_tables();
+    pending::unnamed_table_is_replaced();
+    pending::locked_record_is_skipped();
 }
 
 /// A success publishes every table of the plan, the one this run did not write included, all

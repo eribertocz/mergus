@@ -87,11 +87,13 @@ impl World {
     ) -> Result<Published, PublishError> {
         let catalog = catalog(files);
         let random = SimRandom::new(manifest_seed);
+        // Each run has an identifier of its own (MG-REQ-0902.2).
+        let run_id = format!("{manifest_seed:032x}");
         let stage = Stage6 {
             catalog: &catalog,
             environment: ENVIRONMENT,
             levels: &self.levels,
-            run_id: "0af7651916cd43dd8448eb211c80319c",
+            run_id: &run_id,
             mergus_version: "0.5.0",
             rollback_window: Duration::from_secs(7 * 86_400),
             clock: &self.clock,

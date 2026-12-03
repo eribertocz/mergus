@@ -37,6 +37,13 @@ pub enum CatalogError {
         /// Its path or key.
         key: String,
     },
+    /// The pending record of an environment is not a JSON object with exactly a `run_id`, a
+    /// `manifest_id` and `tables` (MG-REQ-0902.2).
+    #[error("the pending record `{key}` is malformed")]
+    MalformedPending {
+        /// Its path or key.
+        key: String,
+    },
     /// No document or manifest is stored under this identifier.
     #[error("the catalog document `{key}` does not exist")]
     NotFound {
@@ -61,7 +68,10 @@ impl CatalogError {
         match self {
             Self::Conflict { .. } => Some(LOST_RACE),
             Self::MalformedPointer { .. } => Some(MALFORMED_POINTER),
-            Self::AlreadyExists { .. } | Self::NotFound { .. } | Self::Port { .. } => None,
+            Self::AlreadyExists { .. }
+            | Self::MalformedPending { .. }
+            | Self::NotFound { .. }
+            | Self::Port { .. } => None,
         }
     }
 

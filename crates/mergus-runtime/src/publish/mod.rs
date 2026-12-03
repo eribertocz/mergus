@@ -15,6 +15,7 @@ mod invariant;
 mod level;
 mod lineage;
 mod manifest;
+mod pending;
 mod quality;
 mod sources;
 mod stage;

@@ -27,6 +27,29 @@ pub(super) struct Previous {
 }
 
 impl Previous {
+    /// Its identifier.
+    pub(super) fn id(&self) -> &ManifestId {
+        &self.id
+    }
+
+    /// Whether it names the table stored as `physical`.
+    pub(super) fn names(&self, physical: &str) -> bool {
+        self.manifest
+            .tables
+            .iter()
+            .any(|table| table.physical == physical)
+    }
+
+    /// The version it pins the table stored as `physical` at, `None` when it pins none.
+    pub(super) fn pinned(&self, physical: &str) -> Option<VersionRef> {
+        self.manifest
+            .tables
+            .iter()
+            .find(|table| table.physical == physical)
+            .and_then(|table| table.data_version.as_deref())
+            .map(VersionRef::new)
+    }
+
     /// Its `hash`, the `previous_hash` of the new manifest.
     pub(super) fn hash(&self) -> &str {
         &self.manifest.hash
@@ -51,23 +74,20 @@ impl Previous {
     }
 }
 
-/// Reads the manifest the pointer of `environment` names, `None` when it names none.
+/// Reads the manifest the pointer of `environment` names, `None` when it names none: the
+/// manifest the run builds on, read before step 2.
 pub(super) fn previous(
     catalog: &CatalogStore<'_>,
     environment: &str,
 ) -> Result<Option<Previous>, PublishError> {
-    let failed = |source| PublishError::Catalog {
-        step: PublicationStep::Tokens,
-        source,
-    };
+    let step = PublicationStep::Commit;
+    let failed = |source| PublishError::Catalog { step, source };
     let Some(id) = catalog.latest(environment).map_err(failed)? else {
         return Ok(None);
     };
     let bytes = catalog.read_manifest(&id).map_err(failed)?;
-    let manifest = read_manifest(&id, &bytes).map_err(|source| PublishError::Chain {
-        step: PublicationStep::Tokens,
-        source,
-    })?;
+    let manifest =
+        read_manifest(&id, &bytes).map_err(|source| PublishError::Chain { step, source })?;
     Ok(Some(Previous { id, manifest }))
 }
 

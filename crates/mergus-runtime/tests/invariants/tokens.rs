@@ -3,7 +3,10 @@
 //! writes (MG-REQ-0142.1): after each publication, every table it did not write keeps its
 //! data token, and every table it wrote gets a token the table never had, even when the rows
 //! written are the rows it held; a failed publication changes no visible token
-//! (MG-REQ-0142.2). A table read live, at level F, has no token.
+//! (MG-REQ-0142.2). A table read live, at level F, has no token. A table a run restores from
+//! the pending record of a failed run counts as written (MG-REQ-0902.3), and a table at level
+//! A it keeps reads, at its new pin, the rows of its previous pin: equal tokens mean equal
+//! data, so the rows of a failed run never reach it (MG-REQ-0902.1).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -16,7 +19,7 @@ use mergus_sim::{Scenario, SimCrash, Simulator, Violation};
 use crate::files::RunFiles;
 use crate::lake::SimGold;
 use crate::pointer::{Fault, Publication, draw_fault, gold_faults};
-use crate::world::{Checks, View, World, Write, first};
+use crate::world::{Checks, ENVIRONMENT, View, World, Write, catalog, first, pinned};
 use crate::{ensure, guarded, simulate};
 
 /// How many tables a world has.
@@ -99,6 +102,7 @@ fn apply(state: &mut Tokened, step: &Publication) -> Result<(), Violation> {
         },
     };
     let writes = first(&step.writes, before.is_some());
+    let restoring = restoring(world, before.as_ref());
     let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.runs);
     let result = world.publish(&files, &mut gold, seed, &writes, &mut checks);
     let after = world.check_pointer()?;
@@ -112,8 +116,67 @@ fn apply(state: &mut Tokened, step: &Publication) -> Result<(), Violation> {
             "INV-03: nothing is visible after a publication",
         ));
     };
-    let written: Vec<bool> = writes.iter().map(Option::is_some).collect();
-    check_tokens(before.as_ref(), &after, &written, &mut state.seen)
+    let written: Vec<bool> = writes
+        .iter()
+        .zip(world.levels.keys())
+        .map(|(write, name)| write.is_some() || restoring.contains(&format!("gold.{name}")))
+        .collect();
+    check_tokens(before.as_ref(), &after, &written, &mut state.seen)?;
+    let kept: Vec<bool> = writes.iter().map(Option::is_none).collect();
+    check_kept_rows(world, before.as_ref(), &after, &kept)
+}
+
+/// The tables the pending records of `world` list that `before` pins at a version, which
+/// the next run restores (MG-REQ-0902.3).
+fn restoring(world: &World, before: Option<&View>) -> BTreeSet<String> {
+    let files: &dyn mergus_ports::FileSystem = &*world.files;
+    let pinned: BTreeSet<&String> = before
+        .map(|view| &view.manifest.tables)
+        .into_iter()
+        .flatten()
+        .filter(|table| table.data_version.is_some())
+        .map(|table| &table.physical)
+        .collect();
+    catalog(files)
+        .pending(ENVIRONMENT)
+        .unwrap()
+        .into_iter()
+        .flat_map(|record| record.tables)
+        .filter(|table| pinned.contains(table))
+        .collect()
+}
+
+/// Checks that every table at level A the publication of `after` kept, where `kept` says,
+/// restored or not, reads at its new pin the rows it read at its pin in `before`
+/// (MG-REQ-0902.1).
+fn check_kept_rows(
+    world: &World,
+    before: Option<&View>,
+    after: &View,
+    kept: &[bool],
+) -> Result<(), Violation> {
+    let Some(before) = before else {
+        return Ok(());
+    };
+    for (table, kept) in after.manifest.tables.iter().zip(kept) {
+        if !*kept || table.level != TableLevel::A {
+            continue;
+        }
+        let old = before.manifest.tables.iter().find(|t| t.name == table.name);
+        let rows = |pinned: Option<mergus_adapter::VersionRef>| {
+            pinned
+                .and_then(|version| world.lake.at(version.as_str()))
+                .and_then(|contents| contents.get(&table.physical).cloned())
+        };
+        let (was, is) = (rows(old.and_then(pinned)), rows(pinned(table)));
+        ensure(was == is, || {
+            format!(
+                "INV-03: kept `{}` held {was:?} and now reads {is:?}",
+                table.name
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// The `(table, data_token)` of every table `view` shows.
