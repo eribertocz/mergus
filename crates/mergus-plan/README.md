@@ -19,6 +19,10 @@ Resolve, order and fingerprint the work; produce the plan.
     overlap or touch merged, sorted by `start`, as RFC 3339 UTC timestamps. The list is empty
     when nothing is recomputed. A period is the half-open UTC range of one grain, and weeks
     start on Monday.
+  - With `lookback = n` (0 by default), such a model also recomputes its last `n` periods on
+    every run: the `n` periods of its grain ending with the one that holds the run start the
+    caller gives, that period included even when not complete. They are merged and sorted
+    with the affected periods; without a run start none is added (MG-REQ-0655).
   - `incremental` with `key` only: `{mode: key}` and no periods.
   - `incremental` with neither: `MG-0604`.
   - `history` needs `key` and `by` (`MG-0605` otherwise), and `deletes` defaults to `ignore`.

@@ -31,7 +31,8 @@
 //!
 //! Each model is refreshed as its options say ([`refresh`]): `full` by default (MG-REQ-0651);
 //! `incremental` by period, writing the affected periods the caller gives, merged and sorted
-//! (MG-REQ-0652), or by key (MG-REQ-0653); `history` with its `key`, `by` and `deletes`
+//! (MG-REQ-0652), with the last `lookback` periods up to the run start the caller gives
+//! (MG-REQ-0655), or by key (MG-REQ-0653); `history` with its `key`, `by` and `deletes`
 //! (MG-REQ-0661). A [`Backfill`] adds its range, widened to whole periods (MG-REQ-0657).
 //! [`Plan::storage`] says whether each result is stored (MG-REQ-0656).
 //!
