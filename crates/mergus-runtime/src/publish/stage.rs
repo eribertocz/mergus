@@ -1,6 +1,7 @@
 //! Stage 6: the eight steps of a publication, in order, stopping at the first failure
-//! (MG-REQ-0901); the pointer moves last, so a run publishes every table or none
-//! (MG-REQ-0902). Only this stage writes gold (MG-REQ-0502).
+//! (MG-REQ-0901); the pointer moves last, so a run publishes every table or none, and the
+//! tables a failed run committed are restored before the next commit (MG-REQ-0902). Only
+//! this stage writes gold (MG-REQ-0502).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -17,6 +18,7 @@ use super::evidence::{MissingVersion, check_external, withdraw};
 use super::integrity::Integrity;
 use super::lineage::qualities;
 use super::manifest::{entries, previous};
+use super::pending::restore;
 use super::write::{Body, write_documents, write_manifest};
 use crate::StepFailure;
 
@@ -135,7 +137,9 @@ pub struct Published {
 /// Runs stage 6: publishes `tables` to `gold` and the catalog of `stage` in the eight steps
 /// of MG-REQ-0901, stopping at the first failure. Every table this run computed is written
 /// before the one commit of step 2, and the pointer moves last, so a failure publishes
-/// nothing; data committed without a manifest is left for `expire` (MG-REQ-0902).
+/// nothing; data committed without a manifest is left for `expire` (MG-REQ-0902). Before
+/// step 2, the run writes its pending record and restores the tables a failed run left in
+/// one (MG-REQ-0902.2, MG-REQ-0902.3).
 ///
 /// # Errors
 ///
@@ -153,9 +157,10 @@ pub fn publish(
     let mut tables = tables;
     let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
     gated(stage, &gate, &mut tables)?;
-    let (version, written) = commit(gold, tables)?;
-    verify(stage, checks, &version)?;
     let previous = previous(stage.catalog, stage.environment)?;
+    let restored = restore(stage, gold, &tables, &levels, previous.as_ref())?;
+    let (version, written) = commit(gold, tables, &restored)?;
+    verify(stage, checks, &version)?;
     let manifest_id = ManifestId::draw(stage.random);
     let recomputed: Vec<bool> = written.iter().map(|(_, written)| *written).collect();
     let mut tables = entries(
@@ -287,10 +292,12 @@ fn levels(stage: &Stage6<'_>, tables: &[GoldTable]) -> Result<Vec<TableLevel>, P
         .collect()
 }
 
-/// Step 2: writes every candidate, then commits them all at once.
+/// Step 2: writes every candidate, then commits them all at once with the `restored`
+/// tables, which count as written.
 fn commit(
     gold: &mut dyn StorageAdapter,
     tables: Vec<GoldTable>,
+    restored: &BTreeSet<String>,
 ) -> Result<(VersionRef, Vec<(Table, bool)>), PublishError> {
     let failed = |error: mergus_adapter::AdapterError| PublishError::Gold {
         step: PublicationStep::Commit,
@@ -298,7 +305,7 @@ fn commit(
     };
     let mut entries = Vec::with_capacity(tables.len());
     for table in tables {
-        let written = table.write.is_some();
+        let written = table.write.is_some() || restored.contains(&table.entry.physical);
         if let Some((mode, data)) = table.write {
             gold.write(&table.entry.physical, mode, data)
                 .map_err(failed)?;

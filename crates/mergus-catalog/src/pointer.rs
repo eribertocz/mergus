@@ -65,7 +65,10 @@ impl CatalogStore<'_> {
     /// the rename on a local file system, with a put-if-match on an object store.
     ///
     /// The pointer is checked before anything is written too, so a publication that already
-    /// lost writes nothing.
+    /// lost writes nothing. Once the pointer moved, the pending record of the environment is
+    /// deleted (MG-REQ-0902.2). The publication is done once the pointer moved, so a record
+    /// that cannot be deleted stays: the next run restores its tables to the manifest just
+    /// published, which they already hold.
     ///
     /// # Errors
     ///
@@ -102,7 +105,10 @@ impl CatalogStore<'_> {
             environment,
             manifest.previous_manifest_id(),
             canonical_json(&pointer).as_bytes(),
-        )
+        )?;
+        // Best effort: the pointer already moved, so the publication must not fail here.
+        self.remove_pending(environment).ok();
+        Ok(())
     }
 
     /// Stores the document `id` of kind `kind`, or keeps the stored one when it holds the
@@ -202,7 +208,11 @@ fn swap_file(
 }
 
 /// Takes the lock `path`, trying again while another holder has it.
-fn lock(fs: &dyn FileSystem, clock: &dyn Clock, path: &Path) -> Result<FileLock, PortError> {
+pub(crate) fn lock(
+    fs: &dyn FileSystem,
+    clock: &dyn Clock,
+    path: &Path,
+) -> Result<FileLock, PortError> {
     for attempt in 0..LOCK_ATTEMPTS {
         if let Some(held) = fs.lock(path)? {
             return Ok(held);

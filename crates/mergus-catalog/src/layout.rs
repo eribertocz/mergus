@@ -14,6 +14,9 @@ const ENVIRONMENTS: &str = "envs";
 /// The file name of the pointer of an environment.
 const LATEST: &str = "latest";
 
+/// The file name of the pending record of an environment (MG-REQ-0902.2).
+const PENDING: &str = "pending";
+
 /// The two kinds of catalog document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DocumentKind {
@@ -57,4 +60,9 @@ pub(crate) fn environment(environment: &str) -> [String; 2] {
 /// The file name of the pointer in the directory of its environment.
 pub(crate) const fn latest() -> &'static str {
     LATEST
+}
+
+/// The file name of the pending record in the directory of its environment.
+pub(crate) const fn pending() -> &'static str {
+    PENDING
 }

@@ -12,7 +12,8 @@
 //! [`check_location`] refuses a table location that carries a credential (MG-REQ-0254).
 //!
 //! [`CatalogStore::publish`] writes a [`Publication`] in the order of MG-REQ-0247 and moves
-//! the pointer `envs/<environment>/latest` by compare-and-swap (MG-REQ-0248). The members of
+//! the pointer `envs/<environment>/latest` by compare-and-swap (MG-REQ-0248), then deletes the
+//! [`Pending`] record a run writes before its data commit (MG-REQ-0902.2). The members of
 //! a table entry come from [`data_token`] (MG-REQ-0251) and [`freshness`] (MG-REQ-0259), and
 //! `readable_until` from [`readable_until`] (MG-REQ-0255).
 //!
@@ -45,6 +46,7 @@ mod id;
 mod layout;
 mod location;
 mod menura;
+mod pending;
 mod pin;
 mod pointer;
 mod read;
@@ -65,6 +67,7 @@ pub use menura::{
     add_checks, catalog_schema, catalog_state, check_data_token, check_document,
     check_live_relations, check_state_rules, copy_hash, document_id, logical_type, period_tokens,
 };
+pub use pending::Pending;
 pub use pin::{PinError, PinnedTable, check_catalogs, ducklake_catalogs, pin, pinned_tables};
 pub use pointer::Publication;
 pub use read::ReadError;

@@ -113,9 +113,9 @@ fn keep(
 /// pointer's is the manifest's.
 fn written_at(error: &CatalogError) -> PublicationStep {
     match error {
-        CatalogError::Conflict { .. } | CatalogError::MalformedPointer { .. } => {
-            PublicationStep::Pointer
-        }
+        CatalogError::Conflict { .. }
+        | CatalogError::MalformedPointer { .. }
+        | CatalogError::MalformedPending { .. } => PublicationStep::Pointer,
         CatalogError::AlreadyExists { key }
         | CatalogError::NotFound { key }
         | CatalogError::Port { key, .. } => {

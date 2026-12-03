@@ -2,6 +2,8 @@
 //! draws, and after each one the pointer names a complete manifest, valid against its
 //! schema, whose data the lake committed. A gold that pins a version it did not commit is
 //! stopped by the runtime check of INV-01, as an internal error, with nothing published.
+//! A crash after the pointer moved, while the pending record is deleted, leaves the
+//! publication done and the record in place (MG-REQ-0902.2).
 
 use std::sync::Arc;
 
@@ -13,7 +15,7 @@ use mergus_sim::{Scenario, SimCrash, Violation};
 
 use crate::files::RunFiles;
 use crate::lake::{GoldFaults, SimGold};
-use crate::world::{Checks, World, Write, first};
+use crate::world::{Checks, ENVIRONMENT, World, Write, catalog, first};
 use crate::{ensure, guarded, simulate};
 
 /// How many tables a world has.
@@ -151,9 +153,12 @@ fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
     let names = |view: &Option<crate::world::View>| view.as_ref().map(|view| view.id.clone());
     match &result {
         Ok(published) => {
-            ensure(step.fault == Fault::None || !crash.crashed(), || {
-                format!("{:?} did not stop the publication", step.fault)
-            })?;
+            let files: &dyn mergus_ports::FileSystem = &*world.files;
+            let record_kept = catalog(files).pending(ENVIRONMENT).unwrap().is_some();
+            ensure(
+                step.fault == Fault::None || !crash.crashed() || record_kept,
+                || format!("{:?} did not stop the publication", step.fault),
+            )?;
             ensure(names(&after) == Some(published.manifest_id.clone()), || {
                 "the pointer does not name the published manifest".to_owned()
             })
