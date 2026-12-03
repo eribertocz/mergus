@@ -36,9 +36,16 @@ Gold tables MUST be written only through the writer identity of `security/identi
 A period whose data did not change MUST keep its data token; a period whose data changed
 MUST receive a new token.
 
+1. MG-REQ-0142.1: a run decides "changed" by what it writes, never by comparing rows. A table
+   or period the run did not write keeps its token. One it wrote gets a new token, even when
+   its rows are identical, as MG-REQ-0251 allows. So equal tokens always mean equal data, and
+   a new token does not prove the data changed.
+2. MG-REQ-0142.2: a run that does not publish changes no token that consumers see.
+
 - Kind: behavior
 - Verify: test `mg_req_0142_tokens_change_only_with_data`
 - Phase: 0.5
+- Decision: 0065
 
 ### MG-REQ-0143 · INV-04 Resuming never duplicates or loses rows
 
