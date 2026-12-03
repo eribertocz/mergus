@@ -19,6 +19,7 @@
 | `example_columns` | The `key` columns, else those of the first `unique` test |
 | `TestResult`, `Outcome`, `Examples` | One test's rows and example keys, no key, or whole table; passed, warned or failed |
 | `Gate`, `Tally`, `BLOCKED` | Whether the run is blocked, each model's counts, the blocked message |
+| `propagate` | The models a warning reaches downstream through lineage |
 
 ## Data flow
 
@@ -51,6 +52,9 @@
 7. The runtime gives every `TestResult` to a `Gate`. A failed test without prefix or with
    `block` makes `Gate::blocks` true and `Gate::message` the text of `MG-0804`; a failed
    `warn` test only counts in the model's `Tally`.
+8. After the commit, the runtime gives `propagate` the direct upstream models of each model
+   and the gold models whose own tests warned; it repeats one pass over the models, adding
+   each one an upstream model of which is already reached, until a pass adds none.
 
 ## Dependencies
 

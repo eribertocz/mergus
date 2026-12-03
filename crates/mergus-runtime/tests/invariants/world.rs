@@ -16,8 +16,8 @@ use mergus_contracts::validate_manifest;
 use mergus_ports::{FileSystem, Random, Timestamp};
 use mergus_quality::Gate;
 use mergus_runtime::{
-    Documents, GoldTable, PublicationChecks, PublicationStep, PublishError, Published, Stage6,
-    StepFailure, publish,
+    Documents, GoldTable, Integrity, PublicationChecks, PublicationStep, PublishError, Published,
+    Stage6, StepFailure, publish,
 };
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom, Violation};
 
@@ -96,6 +96,8 @@ impl World {
             rollback_window: Duration::from_secs(7 * 86_400),
             clock: &self.clock,
             random: &random,
+            strict_integrity: false,
+            lineage: &BTreeMap::new(),
         };
         let tables = self
             .levels
@@ -249,8 +251,9 @@ impl PublicationChecks for Checks {
         Ok(Gate::default())
     }
 
-    fn check_integrity(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
-        self.step(PublicationStep::Integrity)
+    fn check_integrity(&mut self, _version: &VersionRef) -> Result<Integrity, StepFailure> {
+        self.step(PublicationStep::Integrity)?;
+        Ok(Integrity::default())
     }
 
     fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {

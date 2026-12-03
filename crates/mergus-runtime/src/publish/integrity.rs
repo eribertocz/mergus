@@ -2,6 +2,7 @@
 //! zero rows, and only the number of rows it returns is reported (MG-REQ-0234); a check that
 //! errors or runs past the time limit is omitted and reported as a warning (MG-REQ-0235).
 
+use std::fmt::Write as _;
 use std::thread;
 use std::time::Duration;
 
@@ -14,6 +15,10 @@ use crate::StepFailure;
 
 /// The code of an integrity check that could not run: a warning, exit code 0 (MG-REQ-0235.1).
 pub const CHECK_OMITTED: &str = "MG-0210";
+
+/// The code of a publication blocked by a failed integrity check under `strict_integrity`
+/// (MG-REQ-0805.1).
+pub const INTEGRITY_BLOCKED: &str = "MG-0805";
 
 /// How long a check may run before it is cancelled and has timed out (MG-REQ-0235.2).
 pub const CHECK_TIME_LIMIT: Duration = Duration::from_secs(600);
@@ -124,6 +129,35 @@ pub struct Integrity {
     pub results: Vec<CheckResult>,
     /// The checks that could not run, which it omits.
     pub omitted: Vec<OmittedCheck>,
+}
+
+impl Integrity {
+    /// The failure of a publication under `strict_integrity = true` (MG-REQ-0805.1): every
+    /// check that returned rows, with its relation and its number of returned rows, under
+    /// [`INTEGRITY_BLOCKED`]. `None` when no check failed; an omitted check never blocks.
+    #[must_use]
+    pub fn strict_failure(&self) -> Option<StepFailure> {
+        let failed: Vec<&CheckResult> = self
+            .results
+            .iter()
+            .filter(|result| result.status == CheckStatus::Failed)
+            .collect();
+        let first = failed.first()?;
+        let mut message = String::new();
+        for result in &failed {
+            let _ = writeln!(
+                message,
+                "the integrity check `{}` of `{}` returned {} rows",
+                result.check_id, result.target, result.failing_rows
+            );
+        }
+        message.push_str("nothing was published: strict_integrity is true");
+        Some(StepFailure {
+            name: first.check_id.clone(),
+            code: Some(INTEGRITY_BLOCKED),
+            message,
+        })
+    }
 }
 
 /// Where the checks run: a connection on which each source name reads its pinned version

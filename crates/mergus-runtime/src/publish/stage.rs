@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
-use mergus_contracts::generated::mergus_manifest_v1::{Quality, QualityStatus};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_ports::{Clock, Random};
 use mergus_quality::{BLOCKED, Gate};
@@ -15,6 +14,8 @@ use mergus_quality::{BLOCKED, Gate};
 use super::conform::conform;
 use super::error::{PublicationStep, PublishError};
 use super::evidence::{MissingVersion, check_external, withdraw};
+use super::integrity::Integrity;
+use super::lineage::qualities;
 use super::manifest::{entries, previous};
 use super::write::{Body, write_documents, write_manifest};
 use crate::StepFailure;
@@ -30,12 +31,13 @@ pub trait PublicationChecks {
     /// Fails when the tests cannot run.
     fn run_tests(&mut self) -> Result<Gate, StepFailure>;
 
-    /// Step 3: runs Menura's integrity checks on the committed `version`.
+    /// Step 3: runs Menura's integrity checks on the committed `version` and returns their
+    /// results, as [`crate::run_checks`] does.
     ///
     /// # Errors
     ///
     /// Fails when the version cannot be published.
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<(), StepFailure>;
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<Integrity, StepFailure>;
 
     /// Step 4: builds and commits the summary tables of `version`.
     ///
@@ -110,6 +112,12 @@ pub struct Stage6<'a> {
     pub clock: &'a dyn Clock,
     /// The source of the manifest identifier.
     pub random: &'a dyn Random,
+    /// `strict_integrity` of `project.toml`: whether a failed integrity check blocks the
+    /// publication (MG-REQ-0805).
+    pub strict_integrity: bool,
+    /// The direct upstream models of each model of the plan, of any layer, through which a
+    /// warning propagates (MG-REQ-0819.1).
+    pub lineage: &'a BTreeMap<String, Vec<String>>,
 }
 
 /// A publication that moved the pointer.
@@ -144,19 +152,16 @@ pub fn publish(
         .iter()
         .map(|table| table.entry.name.clone())
         .collect();
+    let models: Vec<String> = tables.iter().map(|table| table.model.clone()).collect();
     let mut tables = tables;
     let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
     gated(stage, &gate, &mut tables)?;
     let (version, written) = commit(gold, tables)?;
-    checks
-        .check_integrity(&version)
-        .map_err(check(PublicationStep::Integrity))?;
-    checks
-        .build_summaries(&version)
-        .map_err(check(PublicationStep::Summaries))?;
+    verify(stage, checks, &version)?;
     let previous = previous(stage.catalog, stage.environment)?;
     let manifest_id = ManifestId::draw(stage.random);
-    let tables = entries(
+    let recomputed: Vec<bool> = written.iter().map(|(_, written)| *written).collect();
+    let mut tables = entries(
         gold,
         written,
         &levels,
@@ -164,6 +169,13 @@ pub fn publish(
         previous.as_ref(),
         &manifest_id,
     )?;
+    qualities(
+        stage.lineage,
+        &models,
+        &recomputed,
+        previous.as_ref(),
+        &mut tables,
+    );
     let (documents, warnings) = evidence(stage, checks, &version, &tables)?;
     let body = Body {
         manifest_id: &manifest_id,
@@ -179,6 +191,29 @@ pub fn publish(
         version,
         warnings,
     })
+}
+
+/// Steps 3 and 4: the integrity checks of `version`, which block under `strict_integrity`
+/// when one returned rows (MG-REQ-0805.1), then the summaries.
+fn verify(
+    stage: &Stage6<'_>,
+    checks: &mut dyn PublicationChecks,
+    version: &VersionRef,
+) -> Result<(), PublishError> {
+    let integrity = checks
+        .check_integrity(version)
+        .map_err(check(PublicationStep::Integrity))?;
+    if stage.strict_integrity
+        && let Some(failure) = integrity.strict_failure()
+    {
+        return Err(PublishError::Check {
+            step: PublicationStep::Integrity,
+            failure,
+        });
+    }
+    checks
+        .build_summaries(version)
+        .map_err(check(PublicationStep::Summaries))
 }
 
 /// Steps 5 and 6: checks the versions of the A-ext tables (MG-REQ-0912), then builds the
@@ -206,7 +241,7 @@ fn evidence(
 
 /// Step 1, decided: a failing blocking test stops the run with [`BLOCKED`] and the manifest
 /// that stays visible (MG-REQ-0803, MG-REQ-0816); otherwise each tested table carries the
-/// counts of its tests, `warned` when a `warn` test failed.
+/// counts of its tests, whose status [`qualities`] sets.
 fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<(), PublishError> {
     if let Some(first) = gate.failures().next() {
         let visible =
@@ -231,16 +266,9 @@ fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<()
     }
     for table in tables {
         if let Some(tally) = gate.tally(&table.model) {
-            table.entry.quality = Quality {
-                status: if tally.warned > 0 {
-                    QualityStatus::Warned
-                } else {
-                    QualityStatus::Passed
-                },
-                passed: i64::from(tally.passed),
-                warned: i64::from(tally.warned),
-                failed: i64::from(tally.failed),
-            };
+            table.entry.quality.passed = i64::from(tally.passed);
+            table.entry.quality.warned = i64::from(tally.warned);
+            table.entry.quality.failed = i64::from(tally.failed);
         }
     }
     Ok(())

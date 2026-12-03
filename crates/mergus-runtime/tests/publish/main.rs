@@ -15,8 +15,13 @@ mod levels;
 #[cfg(test)]
 mod omitted;
 #[cfg(test)]
+mod propagation;
+#[cfg(test)]
 mod quality;
+#[cfg(test)]
+mod strict;
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use fixture::{Checks, Files, Gold, Log, catalog, clock, kept, levels, stage, written};
@@ -75,6 +80,10 @@ struct World {
     checks: Checks,
     clock: SimClock,
     random: SimRandom,
+    /// `strict_integrity` of the project.
+    strict: bool,
+    /// The direct upstream models of each model.
+    lineage: BTreeMap<String, Vec<String>>,
 }
 
 #[cfg(test)]
@@ -87,6 +96,8 @@ impl World {
             checks: Checks::new(&log),
             clock: clock(),
             random: SimRandom::new(7),
+            strict: false,
+            lineage: BTreeMap::new(),
             log,
         }
     }
@@ -98,7 +109,9 @@ impl World {
     ) -> Result<Published, PublishError> {
         let store = catalog(&self.files);
         let levels = levels(&["a", "b"]);
-        let stage = stage(&store, &levels, &self.clock, &self.random);
+        let mut stage = stage(&store, &levels, &self.clock, &self.random);
+        stage.strict_integrity = self.strict;
+        stage.lineage = &self.lineage;
         publish(&stage, &mut self.gold, tables, &mut self.checks)
     }
 

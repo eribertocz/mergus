@@ -19,6 +19,9 @@
 //! failing `warn` test only warns. [`Gate::message`] names each failing test, its model, its
 //! failing and total rows, up to three keys that [`compile_examples`] finds, and the manifest
 //! that stays visible (MG-REQ-0816).
+//!
+//! [`propagate`] finds the tables a warning reaches: the warned tables and every table
+//! downstream of one through lineage, of any layer (MG-REQ-0819.1).
 
 #![forbid(unsafe_code)]
 
@@ -26,6 +29,7 @@ mod check;
 mod error;
 mod expr;
 mod gate;
+mod lineage;
 mod query;
 mod read;
 mod syntax;
@@ -33,6 +37,7 @@ mod syntax;
 pub use check::{Action, Check, ExprParameter, RunParameter, TESTS, Test};
 pub use error::{CheckError, LocatedError};
 pub use gate::{BLOCKED, Examples, Gate, Outcome, Tally, TestResult};
+pub use lineage::propagate;
 pub use query::{
     CompileError, EXAMPLE_KEYS, Parameter, QualityQuery, Relation, Scope, compile,
     compile_examples, example_columns,

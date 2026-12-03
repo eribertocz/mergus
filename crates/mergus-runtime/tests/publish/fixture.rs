@@ -19,7 +19,7 @@ use mergus_contracts::generated::mergus_manifest_v1::{
 };
 use mergus_ports::{FileLock, FileSystem, PortError, Timestamp};
 use mergus_quality::Gate;
-use mergus_runtime::{Documents, GoldTable, PublicationChecks, Stage6, StepFailure};
+use mergus_runtime::{Documents, GoldTable, Integrity, PublicationChecks, Stage6, StepFailure};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use serde_json::json;
 
@@ -134,6 +134,8 @@ pub struct Checks {
     pub checked: Vec<String>,
     /// The `catalog_state` the documents step gives instead of an empty one.
     pub state: Option<serde_json::Value>,
+    /// The results step 3 gives.
+    pub integrity: Integrity,
 }
 
 impl Checks {
@@ -145,6 +147,7 @@ impl Checks {
             gate: Gate::default(),
             checked: Vec::new(),
             state: None,
+            integrity: Integrity::default(),
         }
     }
 
@@ -167,9 +170,10 @@ impl PublicationChecks for Checks {
         Ok(self.gate.clone())
     }
 
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<(), StepFailure> {
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<Integrity, StepFailure> {
         self.checked.push(format!("integrity {}", version.as_str()));
-        self.call("integrity")
+        self.call("integrity")?;
+        Ok(self.integrity.clone())
     }
 
     fn build_summaries(&mut self, version: &VersionRef) -> Result<(), StepFailure> {
@@ -375,7 +379,11 @@ pub fn levels(names: &[&str]) -> BTreeMap<String, TableLevel> {
         .collect()
 }
 
-/// The publication of `prod` by the run `run_id` into `catalog`, with a 7-day window.
+/// No model has an upstream model.
+pub static NO_LINEAGE: BTreeMap<String, Vec<String>> = BTreeMap::new();
+
+/// The publication of `prod` by the run `run_id` into `catalog`, with a 7-day window, no
+/// `strict_integrity` and no lineage.
 pub fn stage<'a>(
     catalog: &'a CatalogStore<'a>,
     levels: &'a BTreeMap<String, TableLevel>,
@@ -391,6 +399,8 @@ pub fn stage<'a>(
         rollback_window: Duration::from_secs(7 * 86_400),
         clock,
         random,
+        strict_integrity: false,
+        lineage: &NO_LINEAGE,
     }
 }
 

@@ -100,6 +100,11 @@ Run cycle and scheduling; wires ports to crates.
   test, the model, the failing and total rows, the example keys and the manifest that stays
   visible (MG-REQ-0803, MG-REQ-0816); a failing `warn` test publishes, and the table's
   `quality` entry is `warned` with its counts.
+- Sets each table's `quality` in the manifest (MG-REQ-0819): the counts of its own tests,
+  kept from the previous manifest when the run did not recompute it, and `warned` when its
+  own tests warned or a gold table upstream of it, through `Stage6::lineage` of any layer, is
+  warned; otherwise `passed`. A warning clears once the table and every upstream gold table
+  pass.
 - Checks the schema gate of stage 4 with `schema_gate` (MG-REQ-0232): a candidate
   `catalog_schema` that differs from the published one is validated by Menura `validate`
   with the current model, through `mergus-menura`; every error, and every `W0*` warning the
@@ -113,6 +118,9 @@ Run cycle and scheduling; wires ports to crates.
   check whose query errors, or runs past `CHECK_TIME_LIMIT` (10 minutes) and is cancelled, is
   omitted from the results `catalog_state` lists and reported as an `MG-0210` warning (exit
   code 0) naming the check, its relation and the cause; the rest still run (MG-REQ-0235).
+  With `Stage6::strict_integrity`, from `strict_integrity` of `project.toml`, a check that
+  returned rows stops `publish` after step 3 with `MG-0805` (exit code 2), naming each
+  failed check, its relation and its row count; an omitted check never blocks (MG-REQ-0805).
 - Asserts INV-01 before the manifest is written: the manifest has one entry per table of the
   plan, and every table and catalog read at a version is read at the version committed in
   step 2. A violation stops `publish` with `PublishError::Invariant`, `MG-1304`, an internal
