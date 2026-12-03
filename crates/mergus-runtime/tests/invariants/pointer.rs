@@ -154,7 +154,7 @@ fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
     match &result {
         Ok(published) => {
             let files: &dyn mergus_ports::FileSystem = &*world.files;
-            let record_kept = catalog(files).pending(ENVIRONMENT).unwrap().is_some();
+            let record_kept = !catalog(files).pending(ENVIRONMENT).unwrap().is_empty();
             ensure(
                 step.fault == Fault::None || !crash.crashed() || record_kept,
                 || format!("{:?} did not stop the publication", step.fault),

@@ -102,7 +102,7 @@ fn apply(state: &mut Tokened, step: &Publication) -> Result<(), Violation> {
         },
     };
     let writes = first(&step.writes, before.is_some());
-    let restoring = restoring(world);
+    let restoring = restoring(world, before.as_ref());
     let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.runs);
     let result = world.publish(&files, &mut gold, seed, &writes, &mut checks);
     let after = world.check_pointer()?;
@@ -126,14 +126,24 @@ fn apply(state: &mut Tokened, step: &Publication) -> Result<(), Violation> {
     check_kept_rows(world, before.as_ref(), &after, &kept)
 }
 
-/// The tables the pending record of `world` lists, which the next run restores.
-fn restoring(world: &World) -> BTreeSet<String> {
+/// The tables the pending records of `world` list that `before` pins at a version, which
+/// the next run restores (MG-REQ-0902.3).
+fn restoring(world: &World, before: Option<&View>) -> BTreeSet<String> {
     let files: &dyn mergus_ports::FileSystem = &*world.files;
+    let pinned: BTreeSet<&String> = before
+        .map(|view| &view.manifest.tables)
+        .into_iter()
+        .flatten()
+        .filter(|table| table.data_version.is_some())
+        .map(|table| &table.physical)
+        .collect();
     catalog(files)
         .pending(ENVIRONMENT)
         .unwrap()
-        .map(|record| record.tables.into_iter().collect())
-        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|record| record.tables)
+        .filter(|table| pinned.contains(table))
+        .collect()
 }
 
 /// Checks that every table at level A the publication of `after` kept, where `kept` says,

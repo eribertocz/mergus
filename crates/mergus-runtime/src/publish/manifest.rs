@@ -32,6 +32,14 @@ impl Previous {
         &self.id
     }
 
+    /// Whether it names the table stored as `physical`.
+    pub(super) fn names(&self, physical: &str) -> bool {
+        self.manifest
+            .tables
+            .iter()
+            .any(|table| table.physical == physical)
+    }
+
     /// The version it pins the table stored as `physical` at, `None` when it pins none.
     pub(super) fn pinned(&self, physical: &str) -> Option<VersionRef> {
         self.manifest

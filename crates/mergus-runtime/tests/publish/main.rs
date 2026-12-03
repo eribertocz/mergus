@@ -39,7 +39,7 @@ use mergus_sim::{SimClock, SimRandom};
 /// The log of a publication of `a` and `b` that wrote both, with nothing published before.
 const IN_ORDER: [&str; 14] = [
     "tests",
-    "file envs/prod/pending",
+    "file envs/prod/pending/0af7651916cd43dd8448eb211c80319c.json",
     "write gold.a",
     "write gold.b",
     "commit",
@@ -220,7 +220,8 @@ fn mg_req_0902_run_publishes_all_or_nothing() {
     pending::failed_rows_never_reach_a_kept_table();
     pending::append_lands_on_published_rows();
     pending::record_lists_restored_tables();
-    pending::unnamed_table_restored_empty();
+    pending::unnamed_table_is_replaced();
+    pending::locked_record_is_skipped();
 }
 
 /// A success publishes every table of the plan, the one this run did not write included, all

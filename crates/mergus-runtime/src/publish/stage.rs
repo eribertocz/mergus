@@ -17,8 +17,8 @@ use super::error::{PublicationStep, PublishError};
 use super::evidence::{MissingVersion, check_external, withdraw};
 use super::integrity::Integrity;
 use super::lineage::qualities;
-use super::manifest::{entries, previous};
-use super::pending::restore;
+use super::manifest::{Previous, entries, previous};
+use super::pending::{Restored, restore, settle};
 use super::write::{Body, write_documents, write_manifest};
 use crate::StepFailure;
 
@@ -158,8 +158,8 @@ pub fn publish(
     let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
     gated(stage, &gate, &mut tables)?;
     let previous = previous(stage.catalog, stage.environment)?;
-    let restored = restore(stage, gold, &tables, &levels, previous.as_ref())?;
-    let (version, written) = commit(gold, tables, &restored)?;
+    let restored = restore(stage, gold, &tables, previous.as_ref())?;
+    let (version, written) = commit(gold, tables, &restored, previous.as_ref())?;
     verify(stage, checks, &version)?;
     let manifest_id = ManifestId::draw(stage.random);
     let recomputed: Vec<bool> = written.iter().map(|(_, written)| *written).collect();
@@ -188,6 +188,7 @@ pub fn publish(
         version: &version,
     };
     write_manifest(stage, body)?;
+    settle(stage, &restored);
     Ok(Published {
         manifest_id,
         version,
@@ -293,11 +294,13 @@ fn levels(stage: &Stage6<'_>, tables: &[GoldTable]) -> Result<Vec<TableLevel>, P
 }
 
 /// Step 2: writes every candidate, then commits them all at once with the `restored`
-/// tables, which count as written.
+/// tables, which count as written. A table `previous` does not name is written with
+/// `replace`, so rows a failed run left in it never reach readers (MG-REQ-0902.3).
 fn commit(
     gold: &mut dyn StorageAdapter,
     tables: Vec<GoldTable>,
-    restored: &BTreeSet<String>,
+    restored: &Restored,
+    previous: Option<&Previous>,
 ) -> Result<(VersionRef, Vec<(Table, bool)>), PublishError> {
     let failed = |error: mergus_adapter::AdapterError| PublishError::Gold {
         step: PublicationStep::Commit,
@@ -305,8 +308,11 @@ fn commit(
     };
     let mut entries = Vec::with_capacity(tables.len());
     for table in tables {
-        let written = table.write.is_some() || restored.contains(&table.entry.physical);
+        let physical = &table.entry.physical;
+        let written = table.write.is_some() || restored.tables.contains(physical);
         if let Some((mode, data)) = table.write {
+            let named = previous.is_some_and(|previous| previous.names(physical));
+            let mode = if named { mode } else { WriteMode::Replace };
             gold.write(&table.entry.physical, mode, data)
                 .map_err(failed)?;
         }

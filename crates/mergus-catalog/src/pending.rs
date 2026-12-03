@@ -1,36 +1,37 @@
-//! The pending record `envs/<environment>/pending`: the tables a publication under way will
-//! commit, written before its data commit and deleted when its pointer moves
-//! (MG-REQ-0902.2).
+//! The pending records `envs/<environment>/pending/<run_id>.json`: the tables a publication
+//! under way will commit, each written before its data commit under the lock
+//! `<run_id>.lock`, and deleted when a pointer move publishes or restores them
+//! (MG-REQ-0902.2, MG-REQ-0902.3).
+
+use std::path::{Path, PathBuf};
 
 use mergus_contracts::canonical_json;
-use mergus_ports::{Clock, PortError};
+use mergus_ports::{FileLock, PortError};
 use serde_json::{Value, json};
 
+use crate::encode::encode;
 use crate::error::CatalogError;
 use crate::id::ManifestId;
 use crate::layout;
-use crate::pointer::lock;
 use crate::store::{Backend, CatalogStore, join, shown};
 
-/// The temporary file a local file system writes the record into, next to it
-/// (MG-REQ-0246.1).
-const TEMPORARY: &str = ".pending.tmp";
+/// The extension of a record.
+const RECORD: &str = ".json";
 
-/// The lock a local file system holds while it writes the record, next to it
-/// (MG-REQ-0246.1), so that two runs never share the temporary file.
-const LOCK: &str = ".pending.lock";
+/// The extension of the lock of a record.
+const LOCK: &str = ".lock";
 
 /// The members of a pending record.
 const MEMBERS: [&str; 3] = ["manifest_id", "run_id", "tables"];
 
-/// The pending record of a publication under way (MG-REQ-0902.2).
+/// The pending record of a publication under way or failed (MG-REQ-0902.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {
     /// The run that wrote it.
     pub run_id: String,
     /// The manifest the run builds on, `None` before the first publication.
     pub manifest_id: Option<ManifestId>,
-    /// The physical names of the gold tables the run will commit, sorted, each once.
+    /// The physical names of the tables the run will commit, sorted, each once.
     pub tables: Vec<String>,
 }
 
@@ -93,62 +94,113 @@ impl Pending {
 }
 
 impl CatalogStore<'_> {
-    /// Returns the pending record of `environment`, `None` when there is none.
+    /// Returns every pending record of `environment`, by `run_id`.
     ///
     /// # Errors
     ///
-    /// Fails with [`CatalogError::MalformedPending`] when the record is not a JSON object
-    /// with exactly a `run_id`, a `manifest_id` and `tables`, and with [`CatalogError::Port`]
-    /// when the port fails.
-    pub fn pending(&self, environment: &str) -> Result<Option<Pending>, CatalogError> {
-        let key = self.pending_key(environment);
-        let bytes = match &self.backend {
-            Backend::Files { fs, root } => fs.read(&pending_path(root, environment)),
-            Backend::Objects { store, .. } => store.get(&key),
+    /// Fails with [`CatalogError::MalformedPending`] when a record is not a JSON object with
+    /// exactly a `run_id`, a `manifest_id` and `tables`, and with [`CatalogError::Port`] when
+    /// the port fails.
+    pub fn pending(&self, environment: &str) -> Result<Vec<Pending>, CatalogError> {
+        let parts = layout::pending(environment);
+        let keys: Vec<String> = match &self.backend {
+            Backend::Files { fs, root } => {
+                let directory = join(root, &parts);
+                match fs.list_dir(&directory) {
+                    Ok(paths) => paths
+                        .iter()
+                        .filter(|p| is_record(p))
+                        .map(|p| shown(p))
+                        .collect(),
+                    Err(PortError::NotFound(_)) => Vec::new(),
+                    Err(error) => return Err(CatalogError::port(&shown(&directory), error)),
+                }
+            }
+            Backend::Objects { store, root } => {
+                let prefix = format!("{root}{}/", parts.join("/"));
+                let keys = store
+                    .list(&prefix)
+                    .map_err(|error| CatalogError::port(&prefix, error))?;
+                keys.into_iter()
+                    .filter(|key| is_record(Path::new(key)))
+                    .collect()
+            }
         };
-        match bytes {
-            Ok(bytes) => Pending::parse(&bytes, &key).map(Some),
-            Err(PortError::NotFound(_)) => Ok(None),
-            Err(error) => Err(CatalogError::port(&key, error)),
-        }
+        let mut records = keys
+            .iter()
+            .map(|key| {
+                let bytes = match &self.backend {
+                    Backend::Files { fs, .. } => fs.read(Path::new(key)),
+                    Backend::Objects { store, .. } => store.get(key),
+                };
+                let bytes = bytes.map_err(|error| CatalogError::port(key, error))?;
+                Pending::parse(&bytes, key)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        records.sort_by(|a, b| a.run_id.cmp(&b.run_id));
+        Ok(records)
     }
 
-    /// Writes `record` as the pending record of `environment`, atomically, replacing the one
-    /// stored (MG-REQ-0246): on a local file system, a temporary file renamed onto it under a
-    /// lock, which `clock` paces the tries of while another writer holds it; one object write
-    /// on an object store.
+    /// Takes the lock of the record of `run_id` without waiting, `None` when another process
+    /// holds it (MG-REQ-0902.3). The lock is released when the returned lock is dropped, or
+    /// when the process ends. An object store has no lock: the result is always `None`.
     ///
     /// # Errors
     ///
-    /// Fails with [`CatalogError::Port`] when the port fails or the lock stays held.
-    pub fn write_pending(
+    /// Fails with [`CatalogError::Port`] when the port fails.
+    pub fn lock_pending(
         &self,
-        clock: &dyn Clock,
         environment: &str,
-        record: &Pending,
-    ) -> Result<(), CatalogError> {
-        let key = self.pending_key(environment);
-        let failed = |error: PortError| CatalogError::port(&key, error);
+        run_id: &str,
+    ) -> Result<Option<FileLock>, CatalogError> {
+        let Backend::Files { fs, root } = &self.backend else {
+            return Ok(None);
+        };
+        let directory = join(root, &layout::pending(environment));
+        let path = file(&directory, run_id, LOCK);
+        let failed = |error| CatalogError::port(&shown(&path), error);
+        fs.create_dir_all(&directory).map_err(failed)?;
+        fs.lock(&path).map_err(failed)
+    }
+
+    /// Writes `record` as the pending record of its run, atomically (MG-REQ-0246): a
+    /// temporary file of its own renamed onto it on a local file system, one object write on
+    /// an object store.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CatalogError::Port`] when the port fails.
+    pub fn write_pending(&self, environment: &str, record: &Pending) -> Result<(), CatalogError> {
         let bytes = record.bytes();
         match &self.backend {
             Backend::Files { fs, root } => {
-                let directory = join(root, &layout::environment(environment));
+                let directory = join(root, &layout::pending(environment));
+                let path = file(&directory, &record.run_id, RECORD);
+                let failed = |error| CatalogError::port(&shown(&path), error);
                 fs.create_dir_all(&directory).map_err(failed)?;
-                let _held = lock(*fs, clock, &directory.join(LOCK)).map_err(failed)?;
-                let temporary = directory.join(TEMPORARY);
+                let name = format!(".{}{RECORD}.tmp", encode(&record.run_id));
+                let temporary = directory.join(name);
                 fs.write(&temporary, &bytes).map_err(failed)?;
-                fs.rename(&temporary, &directory.join(layout::pending()))
-                    .map_err(failed)
+                fs.rename(&temporary, &path).map_err(failed)
             }
-            Backend::Objects { store, .. } => store.put(&key, &bytes).map_err(failed),
+            Backend::Objects { store, .. } => {
+                let key = self.record_key(environment, &record.run_id);
+                store
+                    .put(&key, &bytes)
+                    .map_err(|error| CatalogError::port(&key, error))
+            }
         }
     }
 
-    /// Deletes the pending record of `environment`, when there is one.
-    pub(crate) fn remove_pending(&self, environment: &str) -> Result<(), CatalogError> {
-        let key = self.pending_key(environment);
+    /// Deletes the pending record of `run_id`, when there is one; its lock file stays.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CatalogError::Port`] when the port fails.
+    pub fn remove_pending(&self, environment: &str, run_id: &str) -> Result<(), CatalogError> {
+        let key = self.record_key(environment, run_id);
         let removed = match &self.backend {
-            Backend::Files { fs, root } => fs.remove_file(&pending_path(root, environment)),
+            Backend::Files { fs, .. } => fs.remove_file(Path::new(&key)),
             Backend::Objects { store, .. } => store.delete(&key),
         };
         match removed {
@@ -157,19 +209,26 @@ impl CatalogStore<'_> {
         }
     }
 
-    /// The path or key of the pending record of `environment`.
-    fn pending_key(&self, environment: &str) -> String {
+    /// The path or key of the record of `run_id`.
+    fn record_key(&self, environment: &str, run_id: &str) -> String {
+        let parts = layout::pending(environment);
         match &self.backend {
-            Backend::Files { root, .. } => shown(&pending_path(root, environment)),
-            Backend::Objects { root, .. } => format!(
-                "{root}{}/{}",
-                layout::environment(environment).join("/"),
-                layout::pending()
-            ),
+            Backend::Files { root, .. } => shown(&file(&join(root, &parts), run_id, RECORD)),
+            Backend::Objects { root, .. } => {
+                format!("{root}{}/{}{RECORD}", parts.join("/"), encode(run_id))
+            }
         }
     }
 }
 
-fn pending_path(root: &std::path::Path, environment: &str) -> std::path::PathBuf {
-    join(root, &layout::environment(environment)).join(layout::pending())
+/// The file `<run_id><extension>` in `directory`.
+fn file(directory: &Path, run_id: &str, extension: &str) -> PathBuf {
+    directory.join(format!("{}{extension}", encode(run_id)))
+}
+
+/// Whether `path` names a record: not a working file starting with `.`, nor a lock.
+fn is_record(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| !name.starts_with('.') && name.ends_with(RECORD))
 }

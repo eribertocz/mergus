@@ -118,6 +118,13 @@ pub struct LakeWorld {
     pub lake: Lake,
     clock: SimClock,
     random: SimRandom,
+    /// How many runs started; the run `n` has the identifier `n` in hexadecimal.
+    pub runs: u64,
+}
+
+/// The identifier of the run `n`.
+pub fn run_id(n: u64) -> String {
+    format!("{n:032x}")
 }
 
 impl LakeWorld {
@@ -128,6 +135,7 @@ impl LakeWorld {
             lake: Lake::default(),
             clock: clock(),
             random: SimRandom::new(7),
+            runs: 0,
             log,
         }
     }
@@ -138,7 +146,10 @@ impl LakeWorld {
         *self.files.fail.lock().unwrap() = crash.then(|| "envs/prod/latest".to_owned());
         let store = catalog(&self.files);
         let levels = levels(&["a", "b"]);
-        let stage = stage(&store, &levels, &self.clock, &self.random);
+        self.runs += 1;
+        let run = run_id(self.runs);
+        let mut stage = stage(&store, &levels, &self.clock, &self.random);
+        stage.run_id = &run;
         let tables = ["a", "b"]
             .into_iter()
             .zip(writes)
@@ -158,7 +169,8 @@ impl LakeWorld {
         assert_eq!(error.step(), Some(PublicationStep::Pointer), "{error}");
     }
 
-    pub fn pending(&self) -> Option<Pending> {
+    /// The pending records, one per run that has not published.
+    pub fn pending(&self) -> Vec<Pending> {
         catalog(&self.files).pending("prod").unwrap()
     }
 
@@ -179,17 +191,18 @@ const REPLACE: WriteMode = WriteMode::Replace;
 const APPEND: WriteMode = WriteMode::Append;
 
 /// The scenario of #428: `b` appended, committed, then the run dies before the pointer
-/// moves; the next run writes only `a`. Readers see `b` without the failed rows.
+/// moves; the next run writes only `a`. Readers see `b` without the failed rows, and the
+/// pointer move deletes both records.
 pub fn failed_rows_never_reach_a_kept_table() {
     let mut world = LakeWorld::new();
     let first = world
         .run([Some((REPLACE, &[1])), Some((REPLACE, &[10, 11]))], false)
         .unwrap();
-    assert_eq!(world.pending(), None, "the pointer move deletes the record");
+    assert_eq!(world.pending(), [], "the pointer move deletes the record");
     world.crash([None, Some((APPEND, &[12]))]);
-    let record = world.pending().unwrap();
-    assert_eq!(record.manifest_id.as_ref(), Some(&first.manifest_id));
-    assert_eq!(record.tables, ["gold.b"]);
+    let records = world.pending();
+    let expected = Pending::new(&run_id(2), Some(&first.manifest_id), ["gold.b".to_owned()]);
+    assert_eq!(records, [expected]);
     assert_eq!(world.lake.rows("gold.b", "2"), [10, 11, 12]);
 
     let third = world.run([Some((REPLACE, &[2])), None], false).unwrap();
@@ -200,7 +213,7 @@ pub fn failed_rows_never_reach_a_kept_table() {
         token, "3",
         "a restored table counts as written (MG-REQ-0142.1)"
     );
-    assert_eq!(world.pending(), None);
+    assert_eq!(world.pending(), []);
 }
 
 /// An append to a table that holds the rows of a failed run appends to its published rows.
@@ -220,32 +233,50 @@ pub fn append_lands_on_published_rows() {
     );
 }
 
-/// A run that dies after the restore leaves a record that lists the restored tables too, so
-/// the next run still restores them.
+/// A run that dies after a restore leaves a record that lists the restored tables too, so
+/// the next run still restores them, and deletes every record it restored.
 pub fn record_lists_restored_tables() {
     let mut world = LakeWorld::new();
-    let first = world
+    world
         .run([Some((REPLACE, &[1])), Some((REPLACE, &[10]))], false)
         .unwrap();
     world.crash([None, Some((APPEND, &[11]))]);
     world.crash([Some((APPEND, &[2])), None]);
-    let record = world.pending().unwrap();
-    assert_eq!(record.manifest_id.as_ref(), Some(&first.manifest_id));
-    assert_eq!(record.tables, ["gold.a", "gold.b"]);
+    let records = world.pending();
+    let tables: Vec<_> = records.iter().map(|r| r.tables.clone()).collect();
+    assert_eq!(tables, [vec!["gold.b"], vec!["gold.a", "gold.b"]]);
     let fourth = world.run([None, None], false).unwrap();
     assert_eq!(world.read(&fourth, 0).0, [1]);
     assert_eq!(world.read(&fourth, 1).0, [10]);
+    assert_eq!(world.pending(), []);
 }
 
-/// A table no manifest names, because nothing was published yet, is restored with no rows.
-pub fn unnamed_table_restored_empty() {
+/// A table no manifest names is not restored, but written with `replace`, even by an
+/// append, so the rows of the failed run never reach readers.
+pub fn unnamed_table_is_replaced() {
     let mut world = LakeWorld::new();
     world.crash([Some((APPEND, &[1])), Some((APPEND, &[10]))]);
-    let record = world.pending().unwrap();
-    assert_eq!(record.manifest_id, None);
+    assert_eq!(world.pending()[0].manifest_id, None);
     let published = world
         .run([Some((APPEND, &[2])), Some((APPEND, &[20]))], false)
         .unwrap();
     assert_eq!(world.read(&published, 0).0, [2]);
     assert_eq!(world.read(&published, 1).0, [20]);
+}
+
+/// A record whose lock another run holds belongs to a run under way: it is skipped and
+/// kept.
+pub fn locked_record_is_skipped() {
+    let mut world = LakeWorld::new();
+    world
+        .run([Some((REPLACE, &[1])), Some((REPLACE, &[10]))], false)
+        .unwrap();
+    world.crash([None, Some((APPEND, &[11]))]);
+    let store = catalog(&world.files);
+    let held = store.lock_pending("prod", &run_id(2)).unwrap();
+    assert!(held.is_some());
+    let third = world.run([Some((REPLACE, &[2])), None], false).unwrap();
+    assert_eq!(world.read(&third, 1).1, "1", "`b` was not restored");
+    let runs: Vec<_> = world.pending().into_iter().map(|r| r.run_id).collect();
+    assert_eq!(runs, [run_id(2)]);
 }
