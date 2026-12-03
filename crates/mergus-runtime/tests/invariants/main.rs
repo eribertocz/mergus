@@ -1,6 +1,8 @@
 //! The invariants of publication under `mergus-sim` (MG-REQ-0198): INV-01 (MG-REQ-0140), the
 //! failure semantics of every stage (MG-REQ-0706), INV-08 (MG-REQ-0147), INV-05
-//! (MG-REQ-0144) and no mixed versions at any level (MG-REQ-0525).
+//! (MG-REQ-0144), no mixed versions at any level (MG-REQ-0525) and INV-03 (MG-REQ-0142);
+//! and INV-10 (MG-REQ-0149), the outputs of a fixed project compared with those of Linux
+//! x86_64.
 //!
 //! Each is a seeded scenario: the seed draws its runs and the faults of MG-REQ-0161 they meet
 //! (a crash between any two writes, a DuckLake catalog error, a failed step, concurrent
@@ -10,6 +12,8 @@
 //! `MERGUS_SIMULATION_FIRST_SEED` and `MERGUS_SIMULATION_SEEDS` (by default 16 seeds from 0),
 //! and `MERGUS_SIMULATION_COMMIT`, the commit named in the replay command of a failure.
 
+#[cfg(test)]
+mod determinism;
 #[cfg(test)]
 mod failures;
 #[cfg(test)]
@@ -22,6 +26,8 @@ mod pointer;
 mod readers;
 #[cfg(test)]
 mod stages;
+#[cfg(test)]
+mod tokens;
 #[cfg(test)]
 mod turns;
 #[cfg(test)]

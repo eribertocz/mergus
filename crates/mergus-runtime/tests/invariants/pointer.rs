@@ -60,7 +60,7 @@ pub fn draw_writes(random: &dyn Random, index: u64, tables: usize) -> Vec<Write>
         .collect()
 }
 
-fn draw_fault(random: &dyn Random) -> Fault {
+pub fn draw_fault(random: &dyn Random) -> Fault {
     let draw = random.next_u64();
     let pick = draw / 8;
     match draw % 8 {
@@ -118,7 +118,7 @@ impl Scenario for PointerAdvances {
 }
 
 /// The faults of the gold under `fault`.
-fn gold_faults(fault: &Fault) -> GoldFaults {
+pub fn gold_faults(fault: &Fault) -> GoldFaults {
     GoldFaults {
         call: match fault {
             Fault::Gold(call) => Some((*call).to_owned()),
