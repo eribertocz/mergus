@@ -145,6 +145,5 @@ window of `raw_retention`: the longest `retention` of the sources without `raw =
 - `mergus-project`: `Configuration`, and `key_line`, so this crate parses no TOML (MG-REQ-0186).
 - `serde_json`: the JSON of `project.toml` and `complete.json`; `thiserror`: the errors.
 - `mergus-plan`, `mergus-contracts`: the plan, its steps, `Cleared`; `mergus-engine-duckdb`.
-- `mergus-quality`: step 1's tests and their `Gate`, and `propagate` for the warnings of
-  the manifest; `mergus-menura`: Menura `validate`.
+- `mergus-quality`: tests, `Gate`, `propagate`; `mergus-menura`: Menura `validate`.
 - Dev-dependencies only: `mergus-sim`, the simulated ports; `mergus-ports` with `real`.

@@ -148,11 +148,8 @@ pub fn publish(
     checks: &mut dyn PublicationChecks,
 ) -> Result<Published, PublishError> {
     let levels = levels(stage, &tables)?;
-    let expected: Vec<String> = tables
-        .iter()
-        .map(|table| table.entry.name.clone())
-        .collect();
-    let models: Vec<String> = tables.iter().map(|table| table.model.clone()).collect();
+    let expected: Vec<String> = tables.iter().map(|t| t.entry.name.clone()).collect();
+    let models: Vec<String> = tables.iter().map(|t| t.model.clone()).collect();
     let mut tables = tables;
     let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
     gated(stage, &gate, &mut tables)?;

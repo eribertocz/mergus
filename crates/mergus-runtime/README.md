@@ -100,11 +100,9 @@ Run cycle and scheduling; wires ports to crates.
   test, the model, the failing and total rows, the example keys and the manifest that stays
   visible (MG-REQ-0803, MG-REQ-0816); a failing `warn` test publishes, and the table's
   `quality` entry is `warned` with its counts.
-- Sets each table's `quality` in the manifest (MG-REQ-0819): the counts of its own tests,
-  kept from the previous manifest when the run did not recompute it, and `warned` when its
-  own tests warned or a gold table upstream of it, through `Stage6::lineage` of any layer, is
-  warned; otherwise `passed`. A warning clears once the table and every upstream gold table
-  pass.
+- Sets each table's `quality` (MG-REQ-0819): its own counts, kept from the previous manifest
+  when not recomputed, and `warned` while it or a gold table upstream through
+  `Stage6::lineage`, of any layer, warns; otherwise `passed`.
 - Checks the schema gate of stage 4 with `schema_gate` (MG-REQ-0232): a candidate
   `catalog_schema` that differs from the published one is validated by Menura `validate`
   with the current model, through `mergus-menura`; every error, and every `W0*` warning the
