@@ -18,4 +18,6 @@ warm-cache target of ten minutes does not change.
   again.
 - `ci-duration` still measures the ten minutes on a warm cache. This limit only stops a job
   that hangs.
+- `.github/workflows/ci.yml` is an owner file (MG-REQ-1723): its `timeout-minutes` changes
+  in an `impl` issue labelled `owner-authorized`.
 - Approved by the maintainer on 2026-12-04.

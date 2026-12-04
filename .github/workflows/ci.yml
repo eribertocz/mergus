@@ -27,9 +27,9 @@ jobs:
   ci:
     name: ci (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # MG-REQ-0166, decisions 0029, 0030 and 0069: under ten minutes on a warm cache; a cold
-    # cache may take up to sixty on Linux and Windows, thirty on macOS, which are the limits.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 30 || 60 }}
+    # MG-REQ-0166, decisions 0029 and 0030: under ten minutes on a warm cache; a cold cache may
+    # take up to thirty, sixty on Windows, which are the limits.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 30 }}
     strategy:
       fail-fast: false
       matrix:
