@@ -2,7 +2,8 @@
 //! failure semantics of every stage (MG-REQ-0706), INV-08 (MG-REQ-0147), INV-05
 //! (MG-REQ-0144), no mixed versions at any level (MG-REQ-0525) and INV-03 (MG-REQ-0142);
 //! and INV-10 (MG-REQ-0149), the outputs of a fixed project compared with those of Linux
-//! x86_64.
+//! x86_64; and MG-REQ-0102, a reader polling the pointer during a publication that fails at
+//! each step of stage 6.
 //!
 //! Each is a seeded scenario: the seed draws its runs and the faults of MG-REQ-0161 they meet
 //! (a crash between any two writes, a DuckLake catalog error, a failed step, concurrent
@@ -30,6 +31,8 @@ mod stages;
 mod tokens;
 #[cfg(test)]
 mod turns;
+#[cfg(test)]
+mod visibility;
 #[cfg(test)]
 mod world;
 #[cfg(test)]
