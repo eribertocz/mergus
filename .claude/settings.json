@@ -67,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "git config core.hooksPath .claude/git-hooks"
+            "command": "git -C \"$CLAUDE_PROJECT_DIR\" config core.hooksPath .claude/git-hooks 2>/dev/null || true"
           }
         ]
       }
