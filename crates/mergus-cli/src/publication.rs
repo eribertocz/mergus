@@ -25,8 +25,8 @@ pub(crate) enum Stage6 {
         manifest_id: String,
         warnings: Vec<Diagnostic>,
     },
-    /// Stage 6 failed with this diagnostic; nothing was published.
-    Failed(Diagnostic),
+    /// Stage 6 failed with these diagnostics; nothing was published.
+    Failed(Vec<Diagnostic>),
 }
 
 /// Where the run of `read` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5), or
@@ -60,7 +60,7 @@ pub(crate) struct RunContext<'a> {
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
 /// succeeded or was skipped and the run publishes (MG-REQ-0710.3, MG-REQ-0719), `None`
-/// otherwise. Any failure is a [`Stage6::Failed`] diagnostic, so that the caller still
+/// otherwise. Any failure is a [`Stage6::Failed`] with its diagnostics, so that the caller still
 /// finishes the run cycle and reports the finalizer's warnings with it.
 pub(crate) fn after_stage5(
     ports: &Ports<'_>,
@@ -73,7 +73,7 @@ pub(crate) fn after_stage5(
     match (outcome, target) {
         (Ok(Executed::Finished { .. }), Some(target)) => Some(
             publish(ports, run, read, plan, target)
-                .unwrap_or_else(|error| Stage6::Failed(Diagnostic::of_cli(&error))),
+                .unwrap_or_else(|error| Stage6::Failed(vec![Diagnostic::of_cli(&error)])),
         ),
         _ => None,
     }
@@ -133,11 +133,18 @@ fn publish(
     }
 }
 
-/// The diagnostic of a failed stage 6; an error without a code is a defect of Mergus.
-fn failed(error: &PublishError) -> Result<Diagnostic, CliError> {
+/// The diagnostics of a failed stage 6: one per error of a blocked schema gate
+/// (MG-REQ-0232.1), else one; an error without a code is a defect of Mergus.
+fn failed(error: &PublishError) -> Result<Vec<Diagnostic>, CliError> {
+    if let PublishError::SchemaGate(errors) = error {
+        return Ok(errors
+            .iter()
+            .map(|error| Diagnostic::of_code(error.code, error.to_string()))
+            .collect());
+    }
     error
         .code()
-        .map(|code| Diagnostic::of_code(code, error.to_string()))
+        .map(|code| vec![Diagnostic::of_code(code, error.to_string())])
         .ok_or_else(|| CliError::Internal(error.to_string()))
 }
 

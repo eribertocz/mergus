@@ -123,7 +123,7 @@ fn ended(
             output.report(&publication::summary(plan, Some(&manifest_id)))?;
             (exit::SUCCESS, warnings)
         }
-        (Ok(_), Some(Stage6::Failed(diagnostic))) => (exit::SUCCESS, vec![diagnostic]),
+        (Ok(_), Some(Stage6::Failed(diagnostics))) => (exit::SUCCESS, diagnostics),
         (Ok(Executed::Cancelled), _) => {
             output.report("run cancelled; nothing was published\n")?;
             (exit::CANCELLED, Vec::new())
@@ -343,7 +343,7 @@ fn read_stage(
     }
 }
 
-/// Stage 4: the gates this phase checks, the others waiting for a later phase.
+/// Stage 4: the gates this phase checks, the schema gate in stage 6, the others waiting.
 fn gates(read: &ReadProject) -> Result<Result<Cleared, Vec<Diagnostic>>, CliError> {
     let models = plan_models(read);
     // A gate this phase does not check yet waits for the phase of MG-REQ-0720.1.
@@ -360,7 +360,7 @@ fn gates(read: &ReadProject) -> Result<Result<Cleared, Vec<Diagnostic>>, CliErro
                 Gate::SqlSafety | Gate::Pii => later("0.6"),
                 Gate::OutputContract => later("0.8"),
                 Gate::StorageRules => later("0.9"),
-                _ => later("0.5"),
+                _ => GateCheck::InStage6,
             };
             (gate, check)
         })

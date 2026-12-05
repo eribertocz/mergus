@@ -1,6 +1,6 @@
-//! The schema gate of stage 4 (MG-REQ-0232): the candidate `catalog_schema` checked against
-//! Menura's vendored schema (MG-REQ-0210.1), then Menura `validate` on it, compared with the
-//! report of the published one (MG-REQ-0210.2).
+//! The schema gate, run in stage 6, step 1 (MG-REQ-0232, MG-REQ-0720.2): the candidate
+//! `catalog_schema` checked against Menura's vendored schema (MG-REQ-0210.1), then Menura
+//! `validate` on it, compared with the report of the published one (MG-REQ-0210.2).
 
 use std::path::Path;
 

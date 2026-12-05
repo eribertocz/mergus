@@ -1,5 +1,6 @@
-//! MG-REQ-0719, MG-REQ-0901: step 2 releases the gold adapter once it has committed, before
-//! the integrity checks of step 3 open the same storage, and a later step gets it again.
+//! MG-REQ-0719, MG-REQ-0901: the gold adapter is released before the schema gate of step 1 and
+//! once step 2 has committed, before the integrity checks of step 3 open the same storage, and a
+//! later step gets it again.
 
 use mergus_adapter::{AdapterError, StorageAdapter};
 use mergus_runtime::{GoldStorage, publish};
@@ -29,6 +30,21 @@ impl GoldStorage for Released {
     }
 }
 
+/// The gold calls of a publication around steps 1, 2, 3 and 5: the schema gate of step 1 runs
+/// with the adapter released (MG-REQ-0720.2); step 2 opens it again, commits and releases it
+/// before step 3; step 5 pins on the adapter opened again.
+const ORDER: [&str; 9] = [
+    "tests",
+    "release",
+    "schema",
+    "open",
+    "commit",
+    "release",
+    "integrity",
+    "open",
+    "pin gold.a",
+];
+
 #[test]
 fn mg_req_0719_gold_is_released_before_the_integrity_checks() {
     let log = Log::default();
@@ -50,12 +66,10 @@ fn mg_req_0719_gold_is_released_before_the_integrity_checks() {
         &mut checks,
     )
     .unwrap();
-    let entries = log.entries();
-    let at = |entry: &str| entries.iter().position(|e| e == entry).unwrap();
-    assert!(at("commit") < at("release"), "{entries:?}");
-    assert!(at("release") < at("integrity"), "{entries:?}");
-    // Step 5 pins the tables on the adapter opened again.
-    assert!(at("integrity") < at("open"), "{entries:?}");
-    assert!(at("open") < at("pin gold.a"), "{entries:?}");
-    assert_eq!(entries.iter().filter(|e| *e == "release").count(), 1);
+    let entries: Vec<String> = log
+        .entries()
+        .into_iter()
+        .filter(|entry| ORDER.contains(&entry.as_str()))
+        .collect();
+    assert_eq!(entries, ORDER);
 }

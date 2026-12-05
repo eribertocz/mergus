@@ -15,6 +15,7 @@ use mergus_adapter::{
 use mergus_catalog::CatalogStore;
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_plan::GateError;
 use mergus_ports::{FileLock, FileSystem, PortError, Timestamp};
 use mergus_quality::Gate;
 use mergus_runtime::{Documents, Integrity, PublicationChecks, Stage6, StepFailure};
@@ -129,6 +130,8 @@ pub struct Checks {
     pub snapshot: Option<String>,
     /// The results step 1 gives.
     pub gate: Gate,
+    /// The errors the schema gate of step 1 gives.
+    pub schema: Vec<GateError>,
     /// The version steps 3 and 4 were given, as `integrity <version>` and
     /// `summaries <version>`.
     pub checked: Vec<String>,
@@ -145,6 +148,7 @@ impl Checks {
             fail: None,
             snapshot: None,
             gate: Gate::default(),
+            schema: Vec::new(),
             checked: Vec::new(),
             state: None,
             integrity: Integrity::default(),
@@ -168,6 +172,11 @@ impl PublicationChecks for Checks {
     fn run_tests(&mut self) -> Result<Gate, StepFailure> {
         self.call("tests")?;
         Ok(self.gate.clone())
+    }
+
+    fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure> {
+        self.call("schema")?;
+        Ok(self.schema.clone())
     }
 
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Integrity, StepFailure> {
