@@ -20,16 +20,51 @@ const CONTRACT: &str = "mergus_manifest";
 /// The major version of the manifest contract.
 const CONTRACT_VERSION: i64 = 1;
 
-/// The manifest the pointer named before this publication.
-pub(super) struct Previous {
+/// The manifest the pointer named before this publication, read once before step 1: every
+/// table the run keeps, the new manifest's chain and the base of its documents come from it
+/// (MG-REQ-0905.5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Previous {
     id: ManifestId,
     manifest: MergusManifest,
 }
 
 impl Previous {
+    /// Reads the manifest the pointer of `environment` names in `catalog`, `None` when it
+    /// names none.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PublishError::Catalog`] when the pointer or the manifest cannot be read,
+    /// and with [`PublishError::Chain`] when the manifest is malformed.
+    pub fn read(
+        catalog: &CatalogStore<'_>,
+        environment: &str,
+    ) -> Result<Option<Self>, PublishError> {
+        let step = PublicationStep::Tests;
+        let Some(id) = catalog
+            .latest(environment)
+            .map_err(PublishError::catalog(step))?
+        else {
+            return Ok(None);
+        };
+        let bytes = catalog
+            .read_manifest(&id)
+            .map_err(PublishError::catalog(step))?;
+        let manifest = read_manifest(&id, &bytes).map_err(PublishError::chain(step))?;
+        Ok(Some(Self { id, manifest }))
+    }
+
     /// Its identifier.
-    pub(super) fn id(&self) -> &ManifestId {
+    #[must_use]
+    pub fn id(&self) -> &ManifestId {
         &self.id
+    }
+
+    /// The manifest.
+    #[must_use]
+    pub fn manifest(&self) -> &MergusManifest {
+        &self.manifest
     }
 
     /// Whether it names the table stored as `physical`.
@@ -74,26 +109,6 @@ impl Previous {
     }
 }
 
-/// Reads the manifest the pointer of `environment` names, `None` when it names none: the
-/// manifest the run builds on, read before step 2.
-pub(super) fn previous(
-    catalog: &CatalogStore<'_>,
-    environment: &str,
-) -> Result<Option<Previous>, PublishError> {
-    let step = PublicationStep::Commit;
-    let Some(id) = catalog
-        .latest(environment)
-        .map_err(PublishError::catalog(step))?
-    else {
-        return Ok(None);
-    };
-    let bytes = catalog
-        .read_manifest(&id)
-        .map_err(PublishError::catalog(step))?;
-    let manifest = read_manifest(&id, &bytes).map_err(PublishError::chain(step))?;
-    Ok(Some(Previous { id, manifest }))
-}
-
 /// Parses the stored manifest `id`.
 pub(super) fn read_manifest(id: &ManifestId, bytes: &[u8]) -> Result<MergusManifest, ChainError> {
     serde_json::from_slice(bytes).map_err(|error| ChainError::Malformed {
@@ -106,6 +121,7 @@ pub(super) fn read_manifest(id: &ManifestId, bytes: &[u8]) -> Result<MergusManif
 /// and its data token: the version for a table this run wrote, the previous token for one it
 /// did not (MG-REQ-0251).
 pub(super) fn entries(
+    location: &str,
     gold: &dyn StorageAdapter,
     tables: Vec<(Table, bool)>,
     levels: &[TableLevel],
@@ -132,7 +148,7 @@ pub(super) fn entries(
             };
             table.data_token = data_token(*level, data, publication)?;
             table.data_version = versioned(*level).then(|| version.as_str().to_owned());
-            table.pin = table_pin(gold, &table, *level, version)?;
+            table.pin = table_pin(location, gold, &table, *level, version)?;
             table.level = *level;
             Ok(table)
         })
@@ -146,6 +162,7 @@ fn versioned(level: TableLevel) -> bool {
 
 /// The pin of `table` at `version`: the recipe of the gold adapter, or `live` at level F.
 fn table_pin(
+    location: &str,
     gold: &dyn StorageAdapter,
     table: &Table,
     level: TableLevel,
@@ -162,7 +179,11 @@ fn table_pin(
     }
     let recipe = gold
         .pin_recipe(&table.physical, version)
-        .map_err(PublishError::gold(PublicationStep::Tokens))?;
+        .map_err(PublishError::gold(
+            location,
+            PublicationStep::Tokens,
+            &format!("pin `{}`", table.physical),
+        ))?;
     Ok(pin(&recipe)?)
 }
 

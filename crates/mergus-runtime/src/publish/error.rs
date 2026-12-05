@@ -4,12 +4,21 @@ use std::fmt;
 
 use mergus_adapter::AdapterError;
 use mergus_catalog::{CatalogError, ChainError, DocumentError, PinError, TokenError};
+use mergus_ports::PortError;
 
 use crate::StepFailure;
 
 /// The code of an internal error: a runtime invariant that does not hold, or a catalog
 /// document Mergus built that does not match Menura's schema (MG-1304).
 const INTERNAL: &str = "MG-1304";
+
+/// The code of gold storage that cannot be opened, read or written: exit code 3, retryable
+/// (MG-REQ-0905.1).
+pub const GOLD_STORAGE: &str = "MG-0902";
+
+/// The code of a candidate column whose type the gold adapter does not store exactly: exit
+/// code 1 (MG-REQ-0905.3).
+pub const UNSTORABLE_TYPE: &str = "MG-0903";
 
 /// The eight steps of stage 6, in their order (MG-REQ-0901).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -60,13 +69,48 @@ pub enum PublishError {
         /// What failed.
         failure: StepFailure,
     },
-    /// The gold adapter failed.
-    #[error("publication stopped at the {step}: gold failed: {message}")]
+    /// The gold adapter failed (MG-REQ-0905.1).
+    #[error(
+        "publication stopped at the {step}: the gold `{location}` cannot {operation}: {source}"
+    )]
     Gold {
         /// The step.
         step: PublicationStep,
+        /// The gold location.
+        location: String,
+        /// What stage 6 asked of it.
+        operation: String,
         /// What the adapter reported.
-        message: String,
+        source: Box<AdapterError>,
+    },
+    /// A file or a DuckDB session of stage 6 outside the adapter failed: the data directory
+    /// of the gold, or a scratch file (MG-REQ-0905.1, MG-REQ-0905.2).
+    #[error(
+        "publication stopped at the {step}: the gold `{location}` cannot {operation}: {source}"
+    )]
+    Storage {
+        /// The step.
+        step: PublicationStep,
+        /// The gold location.
+        location: String,
+        /// What stage 6 asked of it.
+        operation: String,
+        /// What the port reported.
+        source: Box<PortError>,
+    },
+    /// A candidate has a column whose type the gold adapter does not store exactly; nothing
+    /// was tested or committed (MG-REQ-0905.3).
+    #[error(
+        "the column `{column}` of the model `{model}` has the type `{data_type}`, which the gold \
+         storage does not store exactly; nothing was tested or committed"
+    )]
+    UnstorableType {
+        /// The model.
+        model: String,
+        /// The column.
+        column: String,
+        /// Its Arrow type.
+        data_type: String,
     },
     /// A pin recipe or the catalogs of the tables were refused.
     #[error("publication stopped at the tokens: {0}")]
@@ -127,11 +171,31 @@ pub enum PublishError {
 }
 
 impl PublishError {
-    /// The error of the gold storage at `step`.
-    pub(crate) fn gold(step: PublicationStep) -> impl Fn(AdapterError) -> Self {
-        move |error| Self::Gold {
+    /// The error of the gold adapter at `location`, asked to `operation` at `step`.
+    pub(crate) fn gold(
+        location: &str,
+        step: PublicationStep,
+        operation: &str,
+    ) -> impl FnOnce(AdapterError) -> Self {
+        move |source| Self::Gold {
             step,
-            message: error.to_string(),
+            location: location.to_owned(),
+            operation: operation.to_owned(),
+            source: Box::new(source),
+        }
+    }
+
+    /// The error of a port of the gold at `location`, asked to `operation` at `step`.
+    pub(crate) fn storage(
+        location: &str,
+        step: PublicationStep,
+        operation: &str,
+    ) -> impl FnOnce(PortError) -> Self {
+        move |source| Self::Storage {
+            step,
+            location: location.to_owned(),
+            operation: operation.to_owned(),
+            source: Box::new(source),
         }
     }
 
@@ -156,29 +220,52 @@ impl PublishError {
         match self {
             Self::Check { step, .. }
             | Self::Gold { step, .. }
+            | Self::Storage { step, .. }
             | Self::Chain { step, .. }
             | Self::Catalog { step, .. } => Some(*step),
             Self::Pin(_) | Self::Token(_) | Self::NoToken { .. } => Some(PublicationStep::Tokens),
             Self::Invariant { .. } => Some(PublicationStep::Manifest),
             Self::InvalidDocument { .. } | Self::StateRule(_) => Some(PublicationStep::Documents),
-            Self::NoLevel { .. } => None,
+            Self::NoLevel { .. } | Self::UnstorableType { .. } => None,
         }
     }
 
-    /// The `MG-####` code of the error (MG-REQ-0008), when the crate that found it gives one.
+    /// The `MG-####` code of the error (MG-REQ-0008, MG-REQ-0905). A failure of a step the
+    /// caller gives without a code, a broken invariant and a document Mergus built wrong are
+    /// defects of Mergus (MG-1304); every other failure has its own code.
     #[must_use]
-    pub fn code(&self) -> Option<&'static str> {
+    pub fn code(&self) -> &'static str {
         match self {
-            Self::Check { failure, .. } => failure.code,
-            Self::Chain { source, .. } => source.code(),
-            Self::StateRule(source) => source.code(),
-            Self::Catalog { source, .. } => source.code(),
-            Self::Invariant { .. } | Self::InvalidDocument { .. } => Some(INTERNAL),
-            Self::Gold { .. }
+            Self::Check { failure, .. } => failure.code.unwrap_or(INTERNAL),
+            Self::Gold { .. } | Self::Storage { .. } => GOLD_STORAGE,
+            Self::UnstorableType { .. } => UNSTORABLE_TYPE,
+            Self::Chain { source, .. } => chain_code(source),
+            Self::StateRule(source) => source.code().unwrap_or(INTERNAL),
+            Self::Catalog { source, .. } => catalog_code(source),
+            Self::Invariant { .. }
+            | Self::InvalidDocument { .. }
             | Self::Pin(_)
             | Self::Token(_)
             | Self::NoToken { .. }
-            | Self::NoLevel { .. } => None,
+            | Self::NoLevel { .. } => INTERNAL,
         }
+    }
+}
+
+/// The code of a failure of the catalog store: its own, else [`GOLD_STORAGE`] for a file of
+/// the catalog that cannot be read or written, else a defect of Mergus.
+fn catalog_code(error: &CatalogError) -> &'static str {
+    error.code().unwrap_or(match error {
+        CatalogError::Port { .. } | CatalogError::NotFound { .. } => GOLD_STORAGE,
+        _ => INTERNAL,
+    })
+}
+
+/// The code of a failure of the manifest chain: its own, else that of its store, else a
+/// defect of Mergus.
+fn chain_code(error: &ChainError) -> &'static str {
+    match error {
+        ChainError::Store(store) => catalog_code(store),
+        _ => error.code().unwrap_or(INTERNAL),
     }
 }

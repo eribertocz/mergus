@@ -124,7 +124,7 @@ fn ended(
             (exit::SUCCESS, warnings)
         }
         (Ok(_), Some(Stage6::Failed(diagnostic))) => (exit::SUCCESS, vec![diagnostic]),
-        (Ok(Executed::Cancelled), _) => {
+        (Ok(Executed::Cancelled), _) | (Ok(_), Some(Stage6::Cancelled)) => {
             output.report("run cancelled; nothing was published\n")?;
             (exit::CANCELLED, Vec::new())
         }

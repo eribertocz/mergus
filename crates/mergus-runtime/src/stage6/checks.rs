@@ -11,14 +11,14 @@ use mergus_menura::{IntegrityChecks, IntegrityInputs, Menura};
 use mergus_ports::DatabaseConnection;
 use mergus_quality::Gate;
 
-use super::RunPublication;
 use super::documents::{self, Relation, Schema};
 use super::gold::{GOLD_ALIAS, GoldLake};
 use super::quality;
 use super::tables::Tables;
+use super::{INTERNAL, MENURA, RunPublication, failure};
 use crate::{
-    CheckEvent, CheckSession, Documents, PublicationChecks, ReadProject, StepFailure, Verified,
-    pin_sources, run_checks,
+    CheckEvent, CheckSession, Documents, GOLD_STORAGE, PublicationChecks, ReadProject, StepFailure,
+    Verified, pin_sources, run_checks,
 };
 
 /// The file the candidate `catalog_schema` is written to for Menura, in the scratch
@@ -73,7 +73,7 @@ impl<'a> ProjectChecks<'a> {
         let mut relations = Vec::new();
         for table in &self.tables.planned {
             let entries = quality::checks(self.ports.parser, self.read, &table.model)
-                .map_err(|message| failure(&table.model, message))?;
+                .map_err(|message| failure(&table.model, INTERNAL, message))?;
             let columns = table.rows.as_ref().map(super::candidate::Rows::columns);
             relations.push(Relation {
                 name: &table.name,
@@ -96,7 +96,17 @@ impl<'a> ProjectChecks<'a> {
             relations,
             previous,
         )
-        .map_err(|message| failure("catalog_schema", message))
+        .map_err(|message| self.storage("catalog_schema", "be described", &message))
+    }
+
+    /// A failure of the gold storage, asked to `operation` for `name` (MG-REQ-0905.1).
+    fn storage(&self, name: &str, operation: &str, message: &str) -> StepFailure {
+        let location = &self.gold.location;
+        failure(
+            name,
+            GOLD_STORAGE,
+            format!("the gold `{location}` cannot {operation}: {message}"),
+        )
     }
 
     /// Runs `menura integrity-checks` on the model and `schema`.
@@ -107,7 +117,10 @@ impl<'a> ProjectChecks<'a> {
             .files
             .create_dir_all(self.ports.scratch)
             .and_then(|()| self.ports.files.write(&path, &bytes))
-            .map_err(|error| failure(SCHEMA_FILE, error.to_string()))?;
+            .map_err(|error| {
+                let operation = format!("write the scratch file `{}`", path.display());
+                self.storage(SCHEMA_FILE, &operation, &error.to_string())
+            })?;
         let schema_id = format!("{}@{}", schema.id.origin, schema.id.snapshot);
         let inputs = IntegrityInputs {
             model: self.model,
@@ -150,6 +163,7 @@ impl PublicationChecks for ProjectChecks<'_> {
             self.read,
             self.tables,
             run_time,
+            self.ports.cancel,
         )
     }
 
@@ -157,13 +171,18 @@ impl PublicationChecks for ProjectChecks<'_> {
         let mut connection = self.gold.session.connection();
         let schema = self.build_schema(connection.as_mut(), version)?;
         let generated = self.generate(&schema)?;
+        let unreadable = |error: String| {
+            let message =
+                format!("the output of `menura integrity-checks` cannot be read: {error}");
+            failure("integrity_checks", MENURA, message)
+        };
         let model_hash = copy_hash(&generated.document, MODEL_HASH)
-            .map_err(|error| failure("integrity_checks", error.to_string()))?;
+            .map_err(|error| unreadable(error.to_string()))?;
         let checks = generated
             .checks()
-            .map_err(|error| failure("integrity_checks", error.to_string()))?;
+            .map_err(|error| unreadable(error.to_string()))?;
         pin_sources(connection.as_mut(), GOLD_ALIAS, &self.pinned(version))
-            .map_err(|error| failure(GOLD_ALIAS, error.to_string()))?;
+            .map_err(|error| self.storage(GOLD_ALIAS, "pin the versions", &error.to_string()))?;
         let mut session = CheckSession {
             connection: connection.as_mut(),
             clock: self.ports.clock,
@@ -191,7 +210,7 @@ impl PublicationChecks for ProjectChecks<'_> {
             tables,
             &verified.integrity.results,
         )
-        .map_err(|message| failure("catalog_state", message))?;
+        .map_err(|message| failure("catalog_state", INTERNAL, message))?;
         Ok(Documents {
             schema_document_id: verified.schema_document_id.clone(),
             schema: verified.schema.clone(),
@@ -199,14 +218,5 @@ impl PublicationChecks for ProjectChecks<'_> {
             state,
             model_hash: verified.model_hash.clone(),
         })
-    }
-}
-
-/// A failure of stage 6 that names `name` and has no code of its own.
-fn failure(name: &str, message: String) -> StepFailure {
-    StepFailure {
-        name: name.to_owned(),
-        code: None,
-        message,
     }
 }

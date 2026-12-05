@@ -67,7 +67,7 @@ const MODELS: [(&str, &str); 6] = [
 ];
 
 /// The project of [`MODELS`] with its Ossie model, publishing to a `local` gold at `gold`.
-fn publishing(gold: &Path) -> SimFileSystem {
+pub(crate) fn publishing(gold: &Path) -> SimFileSystem {
     let toml = format!(
         "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"{}\"\n",
         gold.display().to_string().replace('\\', "/")
@@ -84,7 +84,7 @@ fn publishing(gold: &Path) -> SimFileSystem {
 
 /// A fresh directory of the real file system for the gold of the test `test`, and a DuckDB
 /// whose `ducklake` extension is cached; `None` outside CI when it cannot be downloaded.
-fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
+pub(crate) fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
     let in_ci = RealEnvironment.var("CI").is_some();
     let Some(cache_dir) = RealEnvironment.cache_dir() else {
         assert!(!in_ci, "no user cache directory in CI");
@@ -114,7 +114,12 @@ fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
 
 /// Runs `mergus <args>` in [`ROOT`] of `files` on `database`, drawing identifiers from
 /// `seed`.
-fn run_on(files: &dyn FileSystem, database: &dyn Database, seed: u64, args: &[&str]) -> Outcome {
+pub(crate) fn run_on(
+    files: &dyn FileSystem,
+    database: &dyn Database,
+    seed: u64,
+    args: &[&str],
+) -> Outcome {
     let random = SimRandom::new(seed);
     Setup {
         files,
@@ -130,7 +135,7 @@ fn run_on(files: &dyn FileSystem, database: &dyn Database, seed: u64, args: &[&s
 }
 
 /// The manifest the pointer of `prod` names in the gold at `gold`.
-fn published(files: &SimFileSystem, gold: &Path) -> Option<MergusManifest> {
+pub(crate) fn published(files: &SimFileSystem, gold: &Path) -> Option<MergusManifest> {
     let catalog = CatalogStore::local(files, gold);
     let id = catalog.latest("prod").unwrap()?;
     Some(serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap())

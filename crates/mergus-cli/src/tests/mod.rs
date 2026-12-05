@@ -21,6 +21,7 @@ mod secret;
 mod selection;
 mod settings;
 mod sources;
+mod stage6_errors;
 mod storage;
 
 use std::cell::RefCell;
@@ -132,6 +133,18 @@ impl Setup<'_> {
         self.run_with(None, &SimKeychain::new(), &NoInput, Some(database), cancel)
     }
 
+    /// Runs the binary on simulated ports and `database`, with `process` as the child
+    /// processes and `cancel` as the run's token.
+    pub(crate) fn run_with_process(
+        &self,
+        database: &dyn Database,
+        process: &dyn mergus_ports::Process,
+        cancel: mergus_runtime::CancelToken,
+    ) -> Outcome {
+        let keychain = SimKeychain::new();
+        self.run_ports(None, &keychain, &NoInput, Some(database), cancel, process)
+    }
+
     fn run_all(
         &self,
         config_dir: Option<&str>,
@@ -150,6 +163,19 @@ impl Setup<'_> {
         stdin: &dyn SecretInput,
         database: Option<&dyn Database>,
         cancel: mergus_runtime::CancelToken,
+    ) -> Outcome {
+        let process = publish::FakeMenura;
+        self.run_ports(config_dir, keychain, stdin, database, cancel, &process)
+    }
+
+    fn run_ports(
+        &self,
+        config_dir: Option<&str>,
+        keychain: &dyn Keychain,
+        stdin: &dyn SecretInput,
+        database: Option<&dyn Database>,
+        cancel: mergus_runtime::CancelToken,
+        process: &dyn mergus_ports::Process,
     ) -> Outcome {
         let environment =
             SimEnvironment::new(self.vars.iter().copied(), config_dir.map(Into::into))
@@ -174,7 +200,7 @@ impl Setup<'_> {
             database,
             cancel,
             python: &NoPython,
-            process: &publish::FakeMenura,
+            process,
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();

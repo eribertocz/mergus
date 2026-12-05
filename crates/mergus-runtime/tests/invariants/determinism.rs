@@ -16,7 +16,8 @@ use mergus_plan::{PlanModel, PlanRequest, plan};
 use mergus_ports::Random;
 use mergus_quality::Gate;
 use mergus_runtime::{
-    Documents, Integrity, PublicationChecks, Stage6, StepFailure, Verified, publish,
+    CancelToken, Documents, Integrity, Previous, PublicationChecks, Stage6, StepFailure, Verified,
+    publish,
 };
 use mergus_sim::{SimCrash, SimRandom};
 use serde_json::Value;
@@ -142,6 +143,7 @@ impl Run<'_> {
         let tables = tables.collect();
         let catalog = catalog(&*world.files);
         let manifest_random = SimRandom::new(u64::try_from(self.index).unwrap());
+        let previous = Previous::read(&catalog, ENVIRONMENT).unwrap();
         let stage = Stage6 {
             catalog: &catalog,
             environment: ENVIRONMENT,
@@ -153,9 +155,13 @@ impl Run<'_> {
             random: &manifest_random,
             strict_integrity: false,
             lineage: &BTreeMap::new(),
+            location: "/gold",
+            previous: previous.as_ref(),
+            cancel: &CancelToken::new(),
         };
         let mut gold = SimGold::new(&world.lake, &Arc::new(SimCrash::never()), None);
         publish(&stage, &mut gold, tables, documents)
+            .unwrap()
             .unwrap()
             .manifest_id
     }

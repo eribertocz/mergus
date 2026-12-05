@@ -48,6 +48,8 @@ pub(super) fn catalog(root: &Path, storage: &ZoneStorage) -> Result<DuckLakeCata
 
 /// The gold of one publication: its DuckLake catalog, attached once on `session`.
 pub(super) struct GoldLake {
+    /// The gold location, which a failure of its storage names (MG-REQ-0905.1).
+    pub(super) location: String,
     /// The catalog.
     pub(super) catalog: DuckLakeCatalog,
     /// The one connection where it is attached.
@@ -55,24 +57,37 @@ pub(super) struct GoldLake {
 }
 
 /// Creates the data directory of `catalog`, then attaches it, once for the whole
-/// publication: the adapter and every check borrow the connection of this session.
+/// publication: the adapter and every check borrow the connection of this session, which the
+/// run's cancel token interrupts (MG-REQ-0905.4).
 ///
 /// # Errors
 ///
-/// Fails with [`PublishError::Gold`] when the directory cannot be created or the catalog
-/// cannot be attached.
+/// Fails with [`PublishError::Storage`] when the directory cannot be created, and with
+/// [`PublishError::Gold`] when the catalog cannot be attached; both name `location`.
 pub(super) fn open(
     ports: &RunPublication<'_>,
+    location: &str,
     catalog: DuckLakeCatalog,
 ) -> Result<GoldLake, PublishError> {
+    let step = PublicationStep::Commit;
+    let data = &catalog.data_path;
     ports
         .files
-        .create_dir_all(Path::new(&catalog.data_path))
-        .map_err(|error| PublishError::Gold {
-            step: PublicationStep::Commit,
-            message: error.to_string(),
-        })?;
-    let session = DuckLakeSession::open(ports.database, &catalog)
-        .map_err(PublishError::gold(PublicationStep::Commit))?;
-    Ok(GoldLake { catalog, session })
+        .create_dir_all(Path::new(data))
+        .map_err(PublishError::storage(
+            location,
+            step,
+            &format!("create `{data}`"),
+        ))?;
+    let session = DuckLakeSession::open(ports.database, &catalog).map_err(PublishError::gold(
+        location,
+        step,
+        "be attached",
+    ))?;
+    session.connection().interrupt_on(ports.cancel);
+    Ok(GoldLake {
+        location: location.to_owned(),
+        catalog,
+        session,
+    })
 }

@@ -23,7 +23,9 @@ use mergus_ports::{
 
 pub use target::{CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, TargetError, publication_target};
 
-use crate::{PublicationStep, PublishError, Published, ReadProject, Stage6, StepFailure, publish};
+use crate::{
+    Previous, PublicationStep, PublishError, Published, ReadProject, Stage6, StepFailure, publish,
+};
 use checks::ProjectChecks;
 
 /// The ports and settings of the publication of one run.
@@ -60,7 +62,11 @@ pub struct RunPublication<'a> {
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
-/// into `target` (MG-REQ-0719).
+/// into `target` (MG-REQ-0719). The published manifest is read once, before step 1
+/// (MG-REQ-0905.5); the gold catalog is attached once, and its connection, like every other
+/// one of stage 6, is interrupted by the run's cancel token (MG-REQ-0905.4).
+///
+/// Returns `None` when the run was cancelled: nothing is published then.
 ///
 /// # Errors
 ///
@@ -70,15 +76,23 @@ pub fn publish_run(
     read: &ReadProject,
     plan: &Plan,
     target: &PublishTarget,
-) -> Result<Published, PublishError> {
+) -> Result<Option<Published>, PublishError> {
     let gold_dir = resolve(&read.root, &target.gold.location);
+    let location = gold_dir.display().to_string();
     let catalog = CatalogStore::local(ports.files, &gold_dir);
-    let previous = documents::previous_manifest(&catalog, ports.environment)?;
-    let tables = tables::tables(ports.files, read, plan, previous.as_ref())
-        .map_err(|error| failed(PublicationStep::Tests, "candidates", &error.to_string()))?;
+    let previous = Previous::read(&catalog, ports.environment)?;
+    let manifest = previous.as_ref().map(Previous::manifest);
+    let tables = tables::tables(ports.files, read, plan, manifest).map_err(|error| {
+        failed(
+            PublicationStep::Tests,
+            "candidates",
+            CANDIDATE,
+            error.to_string(),
+        )
+    })?;
     let lake = gold::catalog(&read.root, &target.gold)
-        .map_err(|message| failed(PublicationStep::Commit, "gold", &message))?;
-    let gold = gold::open(ports, lake)?;
+        .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
+    let gold = gold::open(ports, &location, lake)?;
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let stage = Stage6 {
         catalog: &catalog,
@@ -91,16 +105,12 @@ pub fn publish_run(
         random: ports.random,
         strict_integrity: read.configuration.strict_integrity(),
         lineage: &tables.lineage,
+        location: &location,
+        previous: previous.as_ref(),
+        cancel: ports.cancel,
     };
-    let mut checks = ProjectChecks::new(
-        ports,
-        read,
-        &tables,
-        &gold,
-        &target.model,
-        &catalog,
-        previous.as_ref(),
-    );
+    let model = &target.model;
+    let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
     publish(&stage, &mut adapter, tables.gold(&target.gold), &mut checks)
 }
 
@@ -119,14 +129,29 @@ pub(crate) fn resolve(root: &Path, location: &str) -> PathBuf {
     }
 }
 
-/// The failure of `step` of stage 6, naming `name`.
-fn failed(step: PublicationStep, name: &str, message: &str) -> PublishError {
+/// The code of a defect of Mergus (MG-1304).
+const INTERNAL: &str = "MG-1304";
+
+/// The code of a candidate that cannot be used (MG-0704).
+const CANDIDATE: &str = "MG-0704";
+
+/// The code of a Menura command that cannot run, or whose output Mergus cannot read
+/// (MG-REQ-0905.2).
+const MENURA: &str = "MG-0207";
+
+/// The failure of `step` of stage 6, naming `name`, with `code`.
+fn failed(step: PublicationStep, name: &str, code: &'static str, message: String) -> PublishError {
     PublishError::Check {
         step,
-        failure: StepFailure {
-            name: name.to_owned(),
-            code: None,
-            message: message.to_owned(),
-        },
+        failure: failure(name, code, message),
+    }
+}
+
+/// A failure of a step of stage 6, naming `name`, with `code`.
+fn failure(name: &str, code: &'static str, message: String) -> StepFailure {
+    StepFailure {
+        name: name.to_owned(),
+        code: Some(code),
+        message,
     }
 }

@@ -29,11 +29,21 @@ pub(crate) static TYPES: LazyLock<Vec<(DataType, String)>> = LazyLock::new(|| {
     let decimals = (1..=MAX_DECIMAL_PRECISION).flat_map(|precision| {
         (0..=precision).map(move |scale| {
             let data_type = DataType::Decimal128(precision, scale.cast_signed());
-            (data_type, format!("DECIMAL({precision}, {scale})"))
+            (data_type, format!("DECIMAL({precision},{scale})"))
         })
     });
     fixed.chain(timestamps).chain(decimals).collect()
 });
+
+/// The DuckDB type the adapter stores a column of `data_type` as, `None` for a type it does
+/// not store exactly: the one mapping of Arrow types to gold storage types.
+#[must_use]
+pub fn storage_type(data_type: &DataType) -> Option<&'static str> {
+    TYPES
+        .iter()
+        .find(|(stored, _)| stored == data_type)
+        .map(|(_, duckdb_type)| duckdb_type.as_str())
+}
 
 /// The Arrow types with one DuckDB type each.
 const FIXED: [(DataType, &str); 14] = [
@@ -105,11 +115,8 @@ pub(crate) const ROLLBACK: &str = "ROLLBACK";
 pub(crate) fn create_stage(stage: &str, schema: &Schema) -> Result<String, DuckLakeError> {
     let mut columns = Vec::new();
     for field in schema.fields() {
-        let duckdb_type = TYPES
-            .iter()
-            .find(|(data_type, _)| data_type == field.data_type())
-            .map(|(_, duckdb_type)| duckdb_type)
-            .ok_or_else(|| DuckLakeError::UnsupportedType {
+        let duckdb_type =
+            storage_type(field.data_type()).ok_or_else(|| DuckLakeError::UnsupportedType {
                 column: field.name().clone(),
                 data_type: field.data_type().clone(),
             })?;

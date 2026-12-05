@@ -8,7 +8,7 @@ use mergus_quality::{
     compile_examples, example_columns,
 };
 
-use crate::StepFailure;
+use crate::{GOLD_STORAGE, StepFailure};
 
 /// The tests of the candidate of one model.
 pub struct TableTests<'a> {
@@ -44,10 +44,10 @@ pub fn test_candidates(
 ) -> Result<Gate, StepFailure> {
     let mut results = Vec::new();
     for table in tables {
-        let failed = |message: String| StepFailure {
+        let failed = |error: QueryError| StepFailure {
             name: table.model.to_owned(),
-            code: None,
-            message,
+            code: Some(error.code()),
+            message: error.to_string(),
         };
         let tests: Vec<Test> = table
             .checks
@@ -55,19 +55,19 @@ pub fn test_candidates(
             .map(|entry| entry.check.test.clone())
             .collect();
         let Some(query) =
-            compile(&table.relation, &tests, &table.scope).map_err(|e| failed(e.to_string()))?
+            compile(&table.relation, &tests, &table.scope).map_err(|e| failed(e.into()))?
         else {
             continue;
         };
         let counts = run(connection, &query, run_time, table.published_rows)
             .and_then(|batches| counts(&batches))
-            .map_err(|e| failed(e.to_string()))?;
+            .map_err(failed)?;
         let total_rows = counts.last().copied().unwrap_or_default();
         let key = example_columns(table.key, &tests);
         for (entry, failing_rows) in table.checks.iter().zip(counts) {
             let test = &entry.check.test;
             let examples = examples_of(connection, table, key, test, failing_rows, run_time)
-                .map_err(|e| failed(e.to_string()))?;
+                .map_err(failed)?;
             let result = TestResult {
                 model: table.model.to_owned(),
                 test: entry.text.clone(),
@@ -93,6 +93,20 @@ enum QueryError {
     #[error("internal error: the tests gave {0}")]
     Shape(&'static str),
 }
+
+impl QueryError {
+    /// Its code: the DuckDB session of the tests failing is a failure of stage 6's storage
+    /// (MG-REQ-0905.1); a query Mergus built wrong is a defect of Mergus.
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Port(_) => GOLD_STORAGE,
+            Self::Compile(_) | Self::Shape(_) => INTERNAL,
+        }
+    }
+}
+
+/// The code of a defect of Mergus (MG-1304).
+const INTERNAL: &str = "MG-1304";
 
 fn run(
     connection: &mut dyn DatabaseConnection,

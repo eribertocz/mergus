@@ -16,8 +16,8 @@ use mergus_contracts::validate_manifest;
 use mergus_ports::{FileSystem, Random, Timestamp};
 use mergus_quality::Gate;
 use mergus_runtime::{
-    Documents, GoldTable, Integrity, PublicationChecks, PublicationStep, PublishError, Published,
-    Stage6, StepFailure, Verified, publish,
+    CancelToken, Documents, GoldTable, Integrity, Previous, PublicationChecks, PublicationStep,
+    PublishError, Published, Stage6, StepFailure, Verified, publish,
 };
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom, Violation};
 
@@ -89,6 +89,7 @@ impl World {
         let random = SimRandom::new(manifest_seed);
         // Each run has an identifier of its own (MG-REQ-0902.2).
         let run_id = format!("{manifest_seed:032x}");
+        let previous = Previous::read(&catalog, ENVIRONMENT)?;
         let stage = Stage6 {
             catalog: &catalog,
             environment: ENVIRONMENT,
@@ -100,6 +101,9 @@ impl World {
             random: &random,
             strict_integrity: false,
             lineage: &BTreeMap::new(),
+            location: GOLD,
+            previous: previous.as_ref(),
+            cancel: &CancelToken::new(),
         };
         let tables = self
             .levels
@@ -112,6 +116,7 @@ impl World {
             })
             .collect();
         publish(&stage, gold, tables, checks)
+            .map(|published| published.expect("the publication was not cancelled"))
     }
 
     /// Checks INV-01 on what the pointer names and returns it: a manifest whose chain

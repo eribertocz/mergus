@@ -104,7 +104,10 @@ impl StorageAdapter for SimGold {
             versioning: Versioning::Native,
             multi_table_transactions: true,
             concurrent_clients: true,
-            exact_types: Vec::new(),
+            exact_types: vec![
+                arrow::datatypes::DataType::Int64,
+                arrow::datatypes::DataType::Utf8,
+            ],
             write_modes: vec![WriteMode::Replace, WriteMode::Append],
         }
     }

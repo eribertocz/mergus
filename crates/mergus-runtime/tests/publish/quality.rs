@@ -117,7 +117,7 @@ fn mg_req_0803_block_default_warn_publishes() {
         world.checks.gate = gate(&["not_null(id)", check]).0;
         let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
         assert!(matches!(error, PublishError::Check { .. }), "{check}");
-        assert_eq!(error.code(), Some("MG-0804"), "{check}");
+        assert_eq!(error.code(), "MG-0804", "{check}");
         assert!(!world.log.entries().contains(&"commit".to_owned()));
         assert_eq!(world.latest(), None, "{check}");
     }

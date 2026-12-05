@@ -17,7 +17,7 @@ use mergus_runtime::{GoldTable, PublicationStep, PublishError, Published, publis
 use mergus_sim::{SimClock, SimRandom};
 use serde_json::json;
 
-use super::fixture::{Checks, Files, Log, catalog, clock, entry, levels, stage};
+use super::fixture::{Checks, Files, Log, catalog, clock, done, entry, levels, stage};
 
 /// The rows of every table at one version.
 type Contents = BTreeMap<String, Vec<i64>>;
@@ -35,7 +35,10 @@ impl StorageAdapter for Lake {
             versioning: Versioning::Native,
             multi_table_transactions: true,
             concurrent_clients: true,
-            exact_types: Vec::new(),
+            exact_types: vec![
+                arrow::datatypes::DataType::Int64,
+                arrow::datatypes::DataType::Utf8,
+            ],
             write_modes: vec![WriteMode::Replace, WriteMode::Append],
         }
     }
@@ -160,7 +163,7 @@ impl LakeWorld {
             })
             .collect();
         let mut checks = Checks::new(&self.log);
-        publish(&stage, &mut self.lake, tables, &mut checks)
+        done(publish(&stage, &mut self.lake, tables, &mut checks))
     }
 
     /// Runs `writes`, which fail at the pointer after their commit.

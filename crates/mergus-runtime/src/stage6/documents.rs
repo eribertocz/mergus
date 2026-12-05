@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_adapter::VersionRef;
 use mergus_catalog::{
-    CatalogStore, CheckState, DocumentId, DocumentKind, EngineVersion, ManifestId, SchemaColumn,
+    CatalogStore, CheckState, DocumentId, DocumentKind, EngineVersion, SchemaColumn,
     SchemaRelation, add_checks, catalog_schema, catalog_state, document_id,
 };
 use mergus_contracts::canonical_json;
@@ -15,37 +15,13 @@ use mergus_ports::{DatabaseConnection, SqlValue, quote_identifier};
 use serde_json::Value;
 
 use super::gold::GOLD_ALIAS;
-use crate::{CheckResult, CheckStatus, PublicationStep, PublishError};
+use crate::{CheckResult, CheckStatus};
 
 /// The engine of the gold's origin (MG-REQ-0211.1).
 const ORIGIN_ENGINE: &str = "ducklake";
 
 /// The engine that stores the gold relations.
 const ENGINE: &str = "duckdb";
-
-/// The manifest the pointer of `environment` names, `None` when it names none.
-///
-/// # Errors
-///
-/// Fails when the pointer or the manifest cannot be read.
-pub(super) fn previous_manifest(
-    catalog: &CatalogStore<'_>,
-    environment: &str,
-) -> Result<Option<MergusManifest>, PublishError> {
-    let failed = PublishError::catalog(PublicationStep::Tests);
-    let Some(id) = catalog.latest(environment).map_err(&failed)? else {
-        return Ok(None);
-    };
-    let bytes = catalog.read_manifest(&id).map_err(failed)?;
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|error| PublishError::InvalidDocument {
-            reason: format!(
-                "the manifest `{}` cannot be read: {error}",
-                ManifestId::as_str(&id)
-            ),
-        })
-}
 
 /// A `catalog_schema` built for one publication.
 pub(super) struct Schema {

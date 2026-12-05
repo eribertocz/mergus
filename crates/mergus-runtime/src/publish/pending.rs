@@ -55,11 +55,19 @@ pub(super) fn restore(
         .map_err(PublishError::catalog(PublicationStep::Commit))?;
     for table in &restored {
         if let Some(version) = previous.and_then(|previous| previous.pinned(table)) {
-            let data = gold
-                .read_at(table, &version)
-                .map_err(PublishError::gold(PublicationStep::Commit))?;
+            let step = PublicationStep::Commit;
+            let reading = format!("read `{table}` at version {}", version.as_str());
+            let data = gold.read_at(table, &version).map_err(PublishError::gold(
+                stage.location,
+                step,
+                &reading,
+            ))?;
             gold.write(table, WriteMode::Replace, data)
-                .map_err(PublishError::gold(PublicationStep::Commit))?;
+                .map_err(PublishError::gold(
+                    stage.location,
+                    step,
+                    &format!("write `{table}`"),
+                ))?;
         }
     }
     Ok(Restored {

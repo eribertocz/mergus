@@ -18,7 +18,7 @@ use mergus_runtime::{
 use mergus_sim::SimRandom;
 use serde_json::{Value, json};
 
-use super::fixture::{Files, Gold, Log, catalog, clock, stage, written};
+use super::fixture::{Files, Gold, Log, catalog, clock, done, stage, written};
 
 /// The origin of every catalog document of these tests.
 const ORIGIN: &str = "ducklake:prod";
@@ -165,7 +165,7 @@ impl World {
         let (clock, random) = (clock(), SimRandom::new(self.seed));
         self.seed += 1;
         let stage = stage(&store, &self.levels, &clock, &random);
-        publish(&stage, &mut self.gold, tables, &mut self.checks)
+        done(publish(&stage, &mut self.gold, tables, &mut self.checks))
     }
 
     fn store(&self) -> CatalogStore<'_> {

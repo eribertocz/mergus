@@ -22,3 +22,4 @@ pub use adapter::{DuckLakeAdapter, latest_snapshot};
 pub use error::DuckLakeError;
 pub use files::file_bytes;
 pub use session::DuckLakeSession;
+pub use sql::storage_type;

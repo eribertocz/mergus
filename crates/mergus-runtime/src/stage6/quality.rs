@@ -4,17 +4,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_ports::{Database, DatabaseLocation, SqlParser};
+use mergus_ports::{CancelToken, Database, DatabaseLocation, PortError, SqlParser};
 use mergus_project::{Effective, ModelOptions};
 use mergus_quality::{Action, CheckContext, CheckEntry, Gate, ReadError, Relation, Scope, Test};
 use serde_json::Value;
 
 use super::candidate::{self, Rows};
 use super::tables::{PlanTable, Tables};
-use crate::{ReadProject, StepFailure, TableTests, test_candidates};
+use super::{INTERNAL, failure};
+use crate::{GOLD_STORAGE, ReadProject, StepFailure, TableTests, test_candidates};
 
-/// Runs the tests of every candidate of `tables` that the run writes. `run_time` is the run's
-/// start time in microseconds since 1970-01-01 00:00:00 UTC.
+/// Runs the tests of every candidate of `tables` that the run writes, on a session that
+/// `cancel` interrupts. `run_time` is the run's start time in microseconds since 1970-01-01
+/// 00:00:00 UTC.
 ///
 /// # Errors
 ///
@@ -26,15 +28,16 @@ pub(super) fn run_tests(
     read: &ReadProject,
     tables: &Tables,
     run_time: i64,
+    cancel: &CancelToken,
 ) -> Result<Gate, StepFailure> {
-    let failed = |name: &str, message: String| StepFailure {
-        name: name.to_owned(),
-        code: None,
-        message,
+    let failed = |name: &str, error: PortError| {
+        let message = format!("the DuckDB session of the tests cannot load the candidate: {error}");
+        failure(name, GOLD_STORAGE, message)
     };
     let mut connection = database
         .connect(&DatabaseLocation::InMemory)
-        .map_err(|error| failed("tests", error.to_string()))?;
+        .map_err(|error| failed("tests", error))?;
+    connection.interrupt_on(cancel);
     let written: Vec<_> = tables
         .planned
         .iter()
@@ -43,7 +46,7 @@ pub(super) fn run_tests(
     let mut references = BTreeMap::new();
     for (table, rows) in &written {
         candidate::load(connection.as_mut(), &table.model, rows)
-            .map_err(|error| failed(&table.model, error.to_string()))?;
+            .map_err(|error| failed(&table.model, error))?;
         references.insert(table.model.clone(), vec![table.model.clone()]);
     }
     let prepared = prepare(parser, read, &written)?;
@@ -87,11 +90,8 @@ fn prepare<'t>(
 ) -> Result<Vec<Prepared<'t>>, StepFailure> {
     let mut prepared = Vec::new();
     for (table, rows) in written {
-        let entries = checks(parser, read, &table.model).map_err(|message| StepFailure {
-            name: table.model.clone(),
-            code: None,
-            message,
-        })?;
+        let entries = checks(parser, read, &table.model)
+            .map_err(|message| failure(&table.model, INTERNAL, message))?;
         if entries.is_empty() {
             continue;
         }

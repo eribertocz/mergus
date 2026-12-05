@@ -9,7 +9,7 @@ use std::time::Duration;
 use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
-use mergus_ports::{Clock, Random};
+use mergus_ports::{CancelToken, Clock, Random};
 use mergus_quality::{BLOCKED, Gate};
 
 use super::conform::conform;
@@ -17,8 +17,9 @@ use super::error::{PublicationStep, PublishError};
 use super::evidence::withdraw;
 use super::integrity::{Integrity, OmittedCheck};
 use super::lineage::qualities;
-use super::manifest::{Previous, entries, previous};
+use super::manifest::{Previous, entries};
 use super::pending::{Restored, restore, settle};
+use super::storable::storable;
 use super::write::{Body, write_documents, write_manifest};
 use crate::StepFailure;
 
@@ -121,6 +122,12 @@ pub struct Stage6<'a> {
     /// The direct upstream models of each model of the plan, of any layer, through which a
     /// warning propagates (MG-REQ-0819.1).
     pub lineage: &'a BTreeMap<String, Vec<String>>,
+    /// The gold location, which a failure of its storage names (MG-REQ-0905.1).
+    pub location: &'a str,
+    /// The manifest the pointer named, read once before step 1 (MG-REQ-0905.5).
+    pub previous: Option<&'a Previous>,
+    /// The run's cancel token, checked before each step (MG-REQ-0905.4).
+    pub cancel: &'a CancelToken,
 }
 
 /// A publication that moved the pointer.
@@ -138,44 +145,84 @@ pub struct Published {
 /// of MG-REQ-0901, stopping at the first failure. Every table this run computed is written
 /// before the one commit of step 2, and the pointer moves last, so a failure publishes
 /// nothing; data committed without a manifest is left for `expire` (MG-REQ-0902). Before
-/// step 2, the run writes its pending record and restores the tables a failed run left in
-/// one (MG-REQ-0902.2, MG-REQ-0902.3).
+/// step 1, every candidate column must have a type gold stores exactly (MG-REQ-0905.3).
+/// Before step 2, the run writes its pending record and restores the tables a failed run
+/// left in one (MG-REQ-0902.2, MG-REQ-0902.3). The run's cancel token is checked before each
+/// step, and a step that fails once it is set ends the publication as cancelled
+/// (MG-REQ-0905.4).
+///
+/// Returns `None` when the publication was cancelled: the pointer did not move.
 ///
 /// # Errors
 ///
-/// Fails with [`PublishError::NoLevel`] before any step when a table has no level, and
-/// otherwise with the error of the step that failed.
+/// Fails with [`PublishError::NoLevel`] or [`PublishError::UnstorableType`] before any step,
+/// and otherwise with the error of the step that failed.
 pub fn publish(
     stage: &Stage6<'_>,
     gold: &mut dyn StorageAdapter,
     tables: Vec<GoldTable>,
     checks: &mut dyn PublicationChecks,
-) -> Result<Published, PublishError> {
+) -> Result<Option<Published>, PublishError> {
+    match steps(stage, gold, tables, checks) {
+        Ok(published) => Ok(Some(published)),
+        Err(Stop::Cancelled) => Ok(None),
+        Err(Stop::Failed(_)) if stage.cancel.is_cancelled() => Ok(None),
+        Err(Stop::Failed(error)) => Err(error),
+    }
+}
+
+/// Why the steps stopped.
+enum Stop {
+    /// The run's cancel token was set before a step.
+    Cancelled,
+    /// A step failed.
+    Failed(PublishError),
+}
+
+impl From<PublishError> for Stop {
+    fn from(error: PublishError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// Stops when the run's cancel token is set.
+fn proceed(stage: &Stage6<'_>) -> Result<(), Stop> {
+    if stage.cancel.is_cancelled() {
+        Err(Stop::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+/// The steps of [`publish`], in order.
+fn steps(
+    stage: &Stage6<'_>,
+    gold: &mut dyn StorageAdapter,
+    mut tables: Vec<GoldTable>,
+    checks: &mut dyn PublicationChecks,
+) -> Result<Published, Stop> {
     let levels = levels(stage, &tables)?;
+    storable(gold, &tables)?;
     let expected: Vec<String> = tables.iter().map(|t| t.entry.name.clone()).collect();
     let models: Vec<String> = tables.iter().map(|t| t.model.clone()).collect();
-    let mut tables = tables;
+    proceed(stage)?;
     let gate = checks
         .run_tests()
         .map_err(PublishError::check(PublicationStep::Tests))?;
     gated(stage, &gate, &mut tables)?;
-    let previous = previous(stage.catalog, stage.environment)?;
-    let restored = restore(stage, gold, &tables, previous.as_ref())?;
-    let (version, written) = commit(gold, tables, &restored, previous.as_ref())?;
+    proceed(stage)?;
+    let restored = restore(stage, gold, &tables, stage.previous)?;
+    let (version, written) = commit(stage, gold, tables, &restored)?;
+    proceed(stage)?;
     let verified = verify(stage, checks, &version)?;
-    let (manifest_id, tables) = step5(
-        stage,
-        gold,
-        written,
-        &levels,
-        &models,
-        &version,
-        previous.as_ref(),
-    )?;
+    proceed(stage)?;
+    let (manifest_id, tables) = step5(stage, gold, written, &levels, &models, &version)?;
+    proceed(stage)?;
     let documents = evidence(stage, checks, &version, &verified, &tables)?;
+    proceed(stage)?;
     let body = Body {
         manifest_id: &manifest_id,
-        previous: previous.as_ref(),
+        previous: stage.previous,
         documents: &documents,
         tables,
         expected: &expected,
@@ -199,11 +246,19 @@ fn step5(
     levels: &[TableLevel],
     models: &[String],
     version: &VersionRef,
-    previous: Option<&Previous>,
 ) -> Result<(ManifestId, Vec<Table>), PublishError> {
     let manifest_id = ManifestId::draw(stage.random);
+    let previous = stage.previous;
     let recomputed: Vec<bool> = written.iter().map(|(_, written)| *written).collect();
-    let mut tables = entries(gold, written, levels, version, previous, &manifest_id)?;
+    let mut tables = entries(
+        stage.location,
+        gold,
+        written,
+        levels,
+        version,
+        previous,
+        &manifest_id,
+    )?;
     qualities(stage.lineage, models, &recomputed, previous, &mut tables);
     Ok((manifest_id, tables))
 }
@@ -255,13 +310,8 @@ fn evidence(
 /// counts of its tests, whose status [`qualities`] sets.
 fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<(), PublishError> {
     if let Some(first) = gate.failures().next() {
-        let visible = stage
-            .catalog
-            .latest(stage.environment)
-            .map_err(PublishError::catalog(PublicationStep::Tests))?;
-        let message = gate
-            .message(visible.as_ref().map(ManifestId::as_str))
-            .unwrap_or_default();
+        let visible = stage.previous.map(|previous| previous.id().as_str());
+        let message = gate.message(visible).unwrap_or_default();
         return Err(PublishError::Check {
             step: PublicationStep::Tests,
             failure: StepFailure {
@@ -301,27 +351,32 @@ fn levels(stage: &Stage6<'_>, tables: &[GoldTable]) -> Result<Vec<TableLevel>, P
 type Written = Vec<(Table, bool)>;
 
 /// Step 2: writes every candidate, then commits them all at once with the `restored`
-/// tables, which count as written. A table `previous` does not name is written with
-/// `replace`, so rows a failed run left in it never reach readers (MG-REQ-0902.3).
+/// tables, which count as written. A table the previous manifest does not name is written
+/// with `replace`, so rows a failed run left in it never reach readers (MG-REQ-0902.3).
 fn commit(
+    stage: &Stage6<'_>,
     gold: &mut dyn StorageAdapter,
     tables: Vec<GoldTable>,
     restored: &Restored,
-    previous: Option<&Previous>,
 ) -> Result<(VersionRef, Written), PublishError> {
-    let failed = PublishError::gold(PublicationStep::Commit);
+    let step = PublicationStep::Commit;
     let mut entries = Vec::with_capacity(tables.len());
     for table in tables {
         let physical = &table.entry.physical;
         let written = table.write.is_some() || restored.tables.contains(physical);
         if let Some((mode, data)) = table.write {
-            let named = previous.is_some_and(|previous| previous.names(physical));
+            let named = stage
+                .previous
+                .is_some_and(|previous| previous.names(physical));
             let mode = if named { mode } else { WriteMode::Replace };
-            gold.write(&table.entry.physical, mode, data)
-                .map_err(&failed)?;
+            let writing = format!("write `{physical}`");
+            gold.write(physical, mode, data)
+                .map_err(PublishError::gold(stage.location, step, &writing))?;
         }
         entries.push((table.entry, written));
     }
-    let version = gold.commit().map_err(failed)?;
+    let version = gold
+        .commit()
+        .map_err(PublishError::gold(stage.location, step, "commit"))?;
     Ok((version, entries))
 }

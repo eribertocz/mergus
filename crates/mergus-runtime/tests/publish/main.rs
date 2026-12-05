@@ -24,11 +24,13 @@ mod quality;
 mod strict;
 #[cfg(test)]
 mod tables;
+#[cfg(test)]
+mod typed;
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use fixture::{Checks, Files, Gold, Log, catalog, clock, kept, levels, stage, written};
+use fixture::{Checks, Files, Gold, Log, catalog, clock, done, kept, levels, stage, written};
 use mergus_adapter::{VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
@@ -74,7 +76,7 @@ type Stage6Fn = fn(
     &mut dyn mergus_adapter::StorageAdapter,
     Vec<mergus_runtime::GoldTable>,
     &mut dyn mergus_runtime::PublicationChecks,
-) -> Result<Published, PublishError>;
+) -> Result<Option<Published>, PublishError>;
 
 /// One world: the shared log, the fakes and the catalog.
 struct World {
@@ -116,7 +118,7 @@ impl World {
         let mut stage = stage(&store, &levels, &self.clock, &self.random);
         stage.strict_integrity = self.strict;
         stage.lineage = &self.lineage;
-        publish(&stage, &mut self.gold, tables, &mut self.checks)
+        done(publish(&stage, &mut self.gold, tables, &mut self.checks))
     }
 
     fn latest(&self) -> Option<ManifestId> {

@@ -8,7 +8,7 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
 use mergus_runtime::{
-    Executed, PublishError, PublishTarget, ReadProject, RunError, RunPublication, TargetError,
+    Executed, PublishTarget, ReadProject, RunError, RunPublication, TargetError,
     publication_target, publish_run,
 };
 
@@ -27,6 +27,8 @@ pub(crate) enum Stage6 {
     },
     /// Stage 6 failed with this diagnostic; nothing was published.
     Failed(Diagnostic),
+    /// The run's cancel token stopped stage 6; nothing was published (MG-REQ-0905.4).
+    Cancelled,
 }
 
 /// Where the run of `read` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5), or
@@ -83,8 +85,8 @@ pub(crate) fn after_stage5(
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::NoDatabase`] without DuckDB, and with [`CliError::Internal`] for
-/// a failure of stage 6 without a code.
+/// Fails with [`CliError::NoDatabase`] without DuckDB; every failure of stage 6 is a
+/// [`Stage6::Failed`] diagnostic with its own code (MG-REQ-0905).
 fn publish(
     ports: &Ports<'_>,
     run: &RunContext<'_>,
@@ -110,25 +112,18 @@ fn publish(
         mergus_version: env!("CARGO_PKG_VERSION"),
         scratch: run.scratch,
     };
-    match publish_run(&publication, read, plan, target) {
-        Ok(published) => Ok(Stage6::Published {
+    Ok(match publish_run(&publication, read, plan, target) {
+        Ok(Some(published)) => Stage6::Published {
             manifest_id: published.manifest_id.as_str().to_owned(),
             warnings: published
                 .omitted
                 .iter()
                 .map(|omitted| warning(omitted.code(), omitted.message()))
                 .collect(),
-        }),
-        Err(error) => failed(&error).map(Stage6::Failed),
-    }
-}
-
-/// The diagnostic of a failed stage 6; an error without a code is a defect of Mergus.
-fn failed(error: &PublishError) -> Result<Diagnostic, CliError> {
-    error
-        .code()
-        .map(|code| Diagnostic::of_code(code, error.to_string()))
-        .ok_or_else(|| CliError::Internal(error.to_string()))
+        },
+        Ok(None) => Stage6::Cancelled,
+        Err(error) => Stage6::Failed(Diagnostic::of_code(error.code(), error.to_string())),
+    })
 }
 
 /// A warning diagnostic of `code`.
