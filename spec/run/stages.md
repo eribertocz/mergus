@@ -176,8 +176,8 @@ run stage 6 (`publish/sequence.md`) on the run's candidates:
    the project declares no `[gold]` or has no gold model. Stages 1 to 5 run as in
    MG-REQ-0710, and no Ossie model is required.
 6. MG-REQ-0719.6: in 0.5, a `[gold]` of kind `cloud` in a run that would publish ends in
-   stages 1 to 4 with the next free `MG-07xx` code and exit code 1, naming the phase that adds
-   it. Nothing is executed then.
+   stages 1 to 4 with the next free `MG-07xx` code and exit code 1, saying that this release
+   does not publish to it. Nothing is executed then.
 
 - Kind: behavior
 - Verify: test `mg_req_0719_run_publishes_gold`
