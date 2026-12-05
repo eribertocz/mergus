@@ -60,11 +60,8 @@ pub(crate) struct RunContext<'a> {
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
 /// succeeded or was skipped and the run publishes (MG-REQ-0710.3, MG-REQ-0719), `None`
-/// otherwise.
-///
-/// # Errors
-///
-/// Fails as [`publish`] does.
+/// otherwise. Any failure is a [`Stage6::Failed`] diagnostic, so that the caller still
+/// finishes the run cycle and reports the finalizer's warnings with it.
 pub(crate) fn after_stage5(
     ports: &Ports<'_>,
     run: &RunContext<'_>,
@@ -72,12 +69,13 @@ pub(crate) fn after_stage5(
     plan: &Plan,
     target: Option<&PublishTarget>,
     outcome: &Result<Executed, RunError>,
-) -> Result<Option<Stage6>, CliError> {
+) -> Option<Stage6> {
     match (outcome, target) {
-        (Ok(Executed::Finished { .. }), Some(target)) => {
-            publish(ports, run, read, plan, target).map(Some)
-        }
-        _ => Ok(None),
+        (Ok(Executed::Finished { .. }), Some(target)) => Some(
+            publish(ports, run, read, plan, target)
+                .unwrap_or_else(|error| Stage6::Failed(Diagnostic::of_cli(&error))),
+        ),
+        _ => None,
     }
 }
 
