@@ -29,7 +29,7 @@ specification pull request.
   > Implementer: one issue, one pull request. MANDATORY from the first turn: write nothing in
   > the chat, no narration, plan or summary (AGENTS.md §5); a turn that must end with text
   > ends with at most ten words. Talk only through comments on the issue or the pull request.
-  > Do not message the specifier session unless you are blocked. GitHub: `gh api` REST only,
+  > Message the specifier session only with your pull request's number, once, or when blocked. GitHub: `gh api` REST only,
   > never the word "merge" in a command or a body. `just` is not installed: use
   > `python3 -I scripts/spec_tool.py issue <n>`. Run only the fast local checks of AGENTS.md §4
   > and let CI run the full suite. Never
