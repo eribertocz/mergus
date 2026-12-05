@@ -21,5 +21,6 @@ one after a clear or a new one, knows only what the repository says. Write it do
    - `## Decisions pending`: what the owner has been asked and not yet answered.
    - `## Lessons`: CI or process problems found in this phase that the next one must avoid,
      each in one line.
-4. Open the specification pull request. The owner merges it before starting the next session.
-5. Stop.
+4. Update `.claude/specifier.md` with every rule the owner gave in the chat that it lacks.
+5. Open the specification pull request. The owner merges it before starting the next session.
+6. Stop.
