@@ -13,6 +13,7 @@ Your role comes from the label of the issue or pull request you were given:
 | Review pull request #N | Specifier | `review-pr` |
 | Change the specification, or file issues for a phase | Specifier | `create-issues` / `answer-spec-defect` |
 | Prepare release X.Y.Z | Release preparer | `prepare-release` |
+| Close a released phase | Specifier | `close-phase` |
 
 If you cannot tell your role, stop and ask. One session has one role. An implementer session
 has one issue and one pull request, never more (MG-REQ-1702). The specifier also reviews
@@ -23,7 +24,8 @@ implementation pull requests, never one it wrote code in (MG-REQ-1703).
 1. `spec/kernel.md`, always. It holds the rules every session follows.
 2. **Implementer:** run `just spec-context <issue-number>` and read its output.
    It contains every rule you need. Do not open other files under `spec/`.
-3. **Specifier:** `spec/README.md`, `spec/MAP.md`, then only the area you change. When
+3. **Specifier:** `.claude/specifier.md` and `.claude/handoff.md` first: how the specifier
+   works, and where the previous specifier session stopped. Then `spec/README.md`, `spec/MAP.md`, then only the area you change. When
    reviewing a pull request, start from `just spec-context <issue-number>`.
 4. You may read any code and test in the repository, and other modules' public contracts.
 5. Never read `spec/decisions/`, `spec/roadmap.md` or the output of `just spec-status` unless you are the
