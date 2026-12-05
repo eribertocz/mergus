@@ -10,7 +10,7 @@ use crate::PlanError;
 const MISSING_SECRET: &str = "MG-0701";
 
 /// The current phase: a gate due in it or before is always evaluated (MG-REQ-0720).
-pub(crate) const CURRENT_PHASE: &str = "0.4";
+pub(crate) const CURRENT_PHASE: &str = "0.5";
 
 /// One gate of stage 4, in the order of the gate table of `run/gates.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -113,6 +113,8 @@ pub enum GateResult {
         /// The phase whose checks the gate waits for.
         phase: String,
     },
+    /// The schema gate, checked in stage 6 before any commit (MG-REQ-0720.2): no block.
+    InStage6,
 }
 
 impl GateResult {
@@ -123,7 +125,7 @@ impl GateResult {
     }
 }
 
-/// Shows `passes`, `blocks: <n> errors`, or `not_applicable until phase <phase>`.
+/// Shows `passes`, `blocks: <n> errors`, `not_applicable until phase <p>`, `checked in stage 6`.
 impl fmt::Display for GateResult {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -132,6 +134,7 @@ impl fmt::Display for GateResult {
             Self::NotApplicable { phase } => {
                 write!(formatter, "not_applicable until phase {phase}")
             }
+            Self::InStage6 => formatter.write_str("checked in stage 6"),
         }
     }
 }
@@ -146,6 +149,8 @@ pub enum GateCheck {
         /// The phase whose checks the gate waits for.
         phase: String,
     },
+    /// The gate is checked in stage 6, step 1: only [`Gate::SchemaGate`] (MG-REQ-0720.2).
+    InStage6,
 }
 
 /// Whether a secret reference resolves, as the caller's existence check found it. No type
@@ -214,7 +219,7 @@ impl GateReport {
             .iter()
             .filter_map(|(_, result)| match result {
                 GateResult::Blocked(errors) => Some(errors.iter().cloned()),
-                GateResult::Passed | GateResult::NotApplicable { .. } => None,
+                _ => None,
             })
             .flatten()
             .collect();
@@ -276,12 +281,13 @@ impl fmt::Display for Blocked {
 
 /// Evaluates every gate of stage 4 (MG-REQ-0720). The credentials gate blocks on each
 /// required reference that `input.existence` marks missing, and sees no value (MG-REQ-0721).
-/// Every error of every gate is kept (MG-REQ-0722).
+/// Every error of every gate is kept (MG-REQ-0722). The schema gate is in stage 6 (MG-REQ-0720.2).
 ///
 /// # Errors
 ///
 /// Fails with an internal [`PlanError`] when `input.checks` lacks a gate other than
-/// [`Gate::Credentials`], or `input.existence` lacks a required reference.
+/// [`Gate::Credentials`] or puts another gate than the schema gate in stage 6, or when
+/// `input.existence` lacks a required reference.
 pub fn evaluate(input: &GateInput) -> Result<GateReport, PlanError> {
     let mut results = Vec::with_capacity(Gate::ALL.len());
     for gate in Gate::ALL {
@@ -296,6 +302,7 @@ pub fn evaluate(input: &GateInput) -> Result<GateReport, PlanError> {
         };
         let result = match check {
             GateCheck::NotApplicable { phase } => GateResult::NotApplicable { phase },
+            GateCheck::InStage6 => GateResult::InStage6,
             GateCheck::Checked(errors) if errors.is_empty() => GateResult::Passed,
             GateCheck::Checked(errors) => GateResult::Blocked(errors),
         };
@@ -304,8 +311,7 @@ pub fn evaluate(input: &GateInput) -> Result<GateReport, PlanError> {
     Ok(GateReport { results })
 }
 
-/// Returns `check` when its errors all name `gate` and, when not applicable, its phase is a
-/// version after [`CURRENT_PHASE`].
+/// Returns `check` when its errors name `gate`, its phase is later and its stage is right.
 fn checked(gate: Gate, check: &GateCheck) -> Result<&GateCheck, PlanError> {
     match check {
         GateCheck::Checked(errors) => {
@@ -328,6 +334,10 @@ fn checked(gate: Gate, check: &GateCheck) -> Result<&GateCheck, PlanError> {
                 });
             }
         }
+        GateCheck::InStage6 if gate != Gate::SchemaGate => {
+            return Err(PlanError::NotInStage6(gate));
+        }
+        GateCheck::InStage6 => {}
     }
     Ok(check)
 }

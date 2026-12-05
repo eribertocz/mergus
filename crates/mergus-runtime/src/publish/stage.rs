@@ -9,6 +9,7 @@ use std::time::Duration;
 use mergus_adapter::{AdapterError, BatchStream, StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_plan::GateError;
 use mergus_ports::{Clock, Random};
 use mergus_quality::{BLOCKED, Gate};
 
@@ -32,6 +33,14 @@ pub trait PublicationChecks {
     ///
     /// Fails when the tests cannot run.
     fn run_tests(&mut self) -> Result<Gate, StepFailure>;
+
+    /// Step 1, after the tests: the schema gate on the `catalog_schema` described from the
+    /// candidates (MG-REQ-0720.2); every error that blocks, none when it passes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the gate cannot decide.
+    fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure>;
 
     /// Step 3: runs Menura's integrity checks on the committed `version` and returns their
     /// results, as [`crate::run_checks`] does.
@@ -176,8 +185,7 @@ pub fn publish(
     let expected: Vec<String> = tables.iter().map(|t| t.entry.name.clone()).collect();
     let models: Vec<String> = tables.iter().map(|t| t.model.clone()).collect();
     let mut tables = tables;
-    let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
-    gated(stage, &gate, &mut tables)?;
+    step1(stage, checks, &mut tables)?;
     let previous = previous(stage.catalog, stage.environment)?;
     let (restored, version, written) = step2(stage, gold, tables, previous.as_ref())?;
     verify(stage, checks, &version)?;
@@ -214,6 +222,24 @@ pub fn publish(
         version,
         warnings,
     })
+}
+
+/// Step 1: the tests, then the schema gate, blocking before any commit (MG-REQ-0720.2).
+fn step1(
+    stage: &Stage6<'_>,
+    checks: &mut dyn PublicationChecks,
+    tables: &mut [GoldTable],
+) -> Result<(), PublishError> {
+    let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
+    gated(stage, &gate, tables)?;
+    let blocked = checks
+        .check_schema()
+        .map_err(check(PublicationStep::Tests))?;
+    if blocked.is_empty() {
+        Ok(())
+    } else {
+        Err(PublishError::SchemaGate(blocked))
+    }
 }
 
 /// Steps 3 and 4: the integrity checks of `version`, which block under `strict_integrity`

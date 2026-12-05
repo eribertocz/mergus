@@ -253,6 +253,10 @@ impl PublicationChecks for Checks {
         Ok(Gate::default())
     }
 
+    fn check_schema(&mut self) -> Result<Vec<mergus_plan::GateError>, StepFailure> {
+        Ok(Vec::new())
+    }
+
     fn check_integrity(&mut self, _version: &VersionRef) -> Result<Integrity, StepFailure> {
         self.step(PublicationStep::Integrity)?;
         Ok(Integrity::default())
