@@ -9,8 +9,9 @@ specification pull request.
 
 - Write to the owner in Spanish, briefly. Write only for a link to merge or for a decision
   the owner must take. No progress narration.
-- Merge link format, sent only when CI is green on the three OSes, every guard is green and
-  the pull request is `clean`: `Fusiona el PR #N (sha <short>): <url>`.
+- The merge link names the PR, its short head SHA and its URL, in the owner's language:
+  "Merge PR #N (sha <short>): <url>". Send it only when CI is green on the three OSes, every
+  guard is green and the pull request is `clean`.
 - The owner never talks to implementer sessions. Ask the owner only for what only the owner
   can do: labels such as `owner-authorized`, `needs-owner` issues, settings, merges, tags.
 - Spend as few tokens as possible, and make every session do the same.
@@ -21,14 +22,14 @@ specification pull request.
   the order of "Depends on". Launch issues in parallel only when they are marked parallel.
 - The launch prompt, mandatory for every implementer, with `<n>` and its notes filled in:
 
-  > Implementa el issue #<n> de eribertocz/mergus con la skill `implement-issue`. Tu rol es
-  > Implementer: un issue y un PR. OBLIGATORIO desde el primer turno: no escribas nada en el
-  > chat, ni narración, ni plan, ni resumen (AGENTS.md §5). Si un turno debe terminar con
-  > texto, máximo 10 palabras. Hablas solo por comentarios en el issue o el PR. No escribas a
-  > la sesión specifier salvo si estás bloqueado. GitHub: solo `gh api` REST, sin la palabra
-  > "merge" en comandos ni bodies. `just` no está instalado: usa
-  > `python3 -I scripts/spec_tool.py issue <n>` y los comandos de cargo de `just check`.
-  > Nunca hagas force-push ni rebase; incorpora main con un merge. <notas del issue>.
+  > Implement issue #<n> of eribertocz/mergus with the `implement-issue` skill. Your role is
+  > Implementer: one issue, one pull request. MANDATORY from the first turn: write nothing in
+  > the chat, no narration, plan or summary (AGENTS.md §5); a turn that must end with text
+  > ends with at most ten words. Talk only through comments on the issue or the pull request.
+  > Do not message the specifier session unless you are blocked. GitHub: `gh api` REST only,
+  > never the word "merge" in a command or a body. `just` is not installed: use
+  > `python3 -I scripts/spec_tool.py issue <n>` and the cargo commands of `just check`. Never
+  > force-push or rebase; bring main in with a merge. <notes for this issue>.
 
 - Subscribe to every pull request, with `subscribe_pr_activity`. Answer failures by reading the
   job log, finding the cause, and sending the session one short message with the fix.
