@@ -21,6 +21,8 @@ mod propagation;
 #[cfg(test)]
 mod quality;
 #[cfg(test)]
+mod release;
+#[cfg(test)]
 mod strict;
 #[cfg(test)]
 mod tables;
@@ -29,7 +31,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use fixture::{Checks, Files, Gold, Log, catalog, clock, kept, levels, stage, written};
-use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::Clock;
@@ -73,7 +75,7 @@ const FAILURES: [(usize, PublicationStep); 12] = [
 /// The signature of stage 6, the one entry of the runtime that takes the gold adapter.
 type Stage6Fn = fn(
     &mergus_runtime::Stage6<'_>,
-    &mut dyn StorageAdapter,
+    &mut dyn mergus_runtime::GoldStorage,
     Vec<mergus_runtime::GoldTable>,
     &mut dyn mergus_runtime::PublicationChecks,
 ) -> Result<Published, PublishError>;

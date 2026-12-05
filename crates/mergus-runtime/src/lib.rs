@@ -48,6 +48,12 @@
 //! past [`CHECK_TIME_LIMIT`] is omitted with an `MG-0210` warning (MG-REQ-0234,
 //! MG-REQ-0235, MG-REQ-0237.3).
 //!
+//! A run publishes with [`publish_run`] once stage 5 has no failed step (MG-REQ-0719): the gold
+//! models of the plan from their candidates, with the tests, the integrity checks of the
+//! project's Ossie model and the catalog documents built from the project.
+//! [`publication_target`] tells, before anything is executed, whether a run publishes and
+//! refuses one that cannot (MG-REQ-0719.4 to .6).
+//!
 //! Stage 4 checks the schema gate with [`schema_gate`]: the candidate `catalog_schema` against
 //! the vendored JSON Schema of the pinned Menura release (MG-REQ-0210.1), then Menura
 //! `validate` on it, blocking on its errors and new `W0*` warnings (MG-REQ-0210.2,
@@ -79,6 +85,7 @@ mod retention;
 mod run;
 mod schema_gate;
 mod separate;
+mod stage6;
 mod zone;
 
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, finished_changes, load_table};
@@ -92,9 +99,9 @@ pub use mergus_engine_polars::child_environment;
 pub use problem::StorageProblem;
 pub use publish::{
     CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession, CheckStatus, Documents,
-    ExpireError, GoldTable, Guarantee, INTEGRITY_BLOCKED, Integrity, MissingVersion, OmitCause,
-    OmittedCheck, PublicationChecks, PublicationStep, PublishError, Published, Stage6, TableMode,
-    TableTests, VERSION_MISSING, expire_gold, gold_capabilities, guarantee, pin_sources,
+    ExpireError, GoldStorage, GoldTable, Guarantee, INTEGRITY_BLOCKED, Integrity, MissingVersion,
+    OmitCause, OmittedCheck, PublicationChecks, PublicationStep, PublishError, Published, Stage6,
+    TableMode, TableTests, VERSION_MISSING, expire_gold, gold_capabilities, guarantee, pin_sources,
     plan_levels, publish, run_checks, table_level, test_candidates,
 };
 pub use raw_error::RawError;
@@ -124,4 +131,8 @@ pub use schema_gate::{
     PublishedSchema, SCHEMA_GATE_BLOCKED, SchemaChange, SchemaGateError, schema_gate,
 };
 pub use separate::check_storage;
+pub use stage6::{
+    CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, RunPublication, RunPublished, TargetError,
+    publication_target, publish_run,
+};
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

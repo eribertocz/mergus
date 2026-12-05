@@ -35,4 +35,6 @@ thiserror = "2.0.21"
 workspace = true
 
 [dev-dependencies]
+# MG-REQ-0719: the tests read the manifest and the documents a run publishes.
+mergus-catalog = { path = "../mergus-catalog" }
 mergus-sim = { path = "../mergus-sim" }

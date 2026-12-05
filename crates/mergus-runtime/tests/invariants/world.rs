@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId, verify_chain};
 use mergus_contracts::generated::mergus_manifest_v1::{
     Freshness, Health, HealthStatus, MergusManifest, Pin, PinKind, Quality, QualityStatus, Table,
@@ -16,8 +16,8 @@ use mergus_contracts::validate_manifest;
 use mergus_ports::{FileSystem, Random, Timestamp};
 use mergus_quality::Gate;
 use mergus_runtime::{
-    Documents, GoldTable, Integrity, PublicationChecks, PublicationStep, PublishError, Published,
-    Stage6, StepFailure, publish,
+    Documents, GoldStorage, GoldTable, Integrity, PublicationChecks, PublicationStep, PublishError,
+    Published, Stage6, StepFailure, publish,
 };
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom, Violation};
 
@@ -80,7 +80,7 @@ impl World {
     pub fn publish(
         &self,
         files: &dyn FileSystem,
-        gold: &mut dyn StorageAdapter,
+        gold: &mut dyn GoldStorage,
         manifest_seed: u64,
         writes: &[Write],
         checks: &mut Checks,

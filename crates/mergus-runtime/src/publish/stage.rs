@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{AdapterError, BatchStream, StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_ports::{Clock, Random};
@@ -96,6 +96,27 @@ pub struct GoldTable {
     pub write: Option<(WriteMode, BatchStream)>,
 }
 
+/// The gold of a publication. Step 2 commits through its adapter, then releases it, so that
+/// steps 3 and 4 can open the same storage; a later step that needs the adapter gets it again.
+pub trait GoldStorage {
+    /// The adapter, opened again when it was released.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the storage cannot be opened.
+    fn adapter(&mut self) -> Result<&mut dyn StorageAdapter, AdapterError>;
+
+    /// Releases the adapter once step 2 has committed; nothing by default.
+    fn release(&mut self) {}
+}
+
+/// An adapter that stays open for the whole publication.
+impl<A: StorageAdapter> GoldStorage for A {
+    fn adapter(&mut self) -> Result<&mut dyn StorageAdapter, AdapterError> {
+        Ok(self)
+    }
+}
+
 /// What a publication needs besides its tables and the gold adapter.
 pub struct Stage6<'a> {
     /// The catalog of the gold (MG-REQ-0245.1).
@@ -147,7 +168,7 @@ pub struct Published {
 /// otherwise with the error of the step that failed.
 pub fn publish(
     stage: &Stage6<'_>,
-    gold: &mut dyn StorageAdapter,
+    gold: &mut dyn GoldStorage,
     tables: Vec<GoldTable>,
     checks: &mut dyn PublicationChecks,
 ) -> Result<Published, PublishError> {
@@ -158,13 +179,12 @@ pub fn publish(
     let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
     gated(stage, &gate, &mut tables)?;
     let previous = previous(stage.catalog, stage.environment)?;
-    let restored = restore(stage, gold, &tables, previous.as_ref())?;
-    let (version, written) = commit(gold, tables, &restored, previous.as_ref())?;
+    let (restored, version, written) = step2(stage, gold, tables, previous.as_ref())?;
     verify(stage, checks, &version)?;
     let manifest_id = ManifestId::draw(stage.random);
     let recomputed: Vec<bool> = written.iter().map(|(_, written)| *written).collect();
     let mut tables = entries(
-        gold,
+        gold.adapter().map_err(failed(PublicationStep::Tokens))?,
         written,
         &levels,
         &version,
@@ -291,6 +311,33 @@ fn levels(stage: &Stage6<'_>, tables: &[GoldTable]) -> Result<Vec<TableLevel>, P
                 })
         })
         .collect()
+}
+
+/// Each table's entry after step 2, and whether the run wrote it.
+type Written = Vec<(Table, bool)>;
+
+/// Restores the tables a failed run left, then step 2, then releases the adapter of `gold`,
+/// whether the commit succeeded or not.
+fn step2(
+    stage: &Stage6<'_>,
+    gold: &mut dyn GoldStorage,
+    tables: Vec<GoldTable>,
+    previous: Option<&Previous>,
+) -> Result<(Restored, VersionRef, Written), PublishError> {
+    let adapter = gold.adapter().map_err(failed(PublicationStep::Commit))?;
+    let restored = restore(stage, adapter, &tables, previous)?;
+    let committed = commit(adapter, tables, &restored, previous);
+    gold.release();
+    let (version, written) = committed?;
+    Ok((restored, version, written))
+}
+
+/// The failure of the gold storage at `step`.
+fn failed(step: PublicationStep) -> impl Fn(mergus_adapter::AdapterError) -> PublishError {
+    move |error| PublishError::Gold {
+        step,
+        message: error.to_string(),
+    }
 }
 
 /// Step 2: writes every candidate, then commits them all at once with the `restored`

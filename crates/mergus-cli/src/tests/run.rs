@@ -78,6 +78,21 @@ fn mg_req_0710_run_executes_into_candidates() {
 
     step_events(&files, &outcome);
 
+    // Every step succeeded, so the run ends with stage 6, which is skipped: the project
+    // declares no `[gold]` and has no gold model, and needs no Ossie model (MG-REQ-0710.3,
+    // MG-REQ-0719.5).
+    let toml = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n";
+    let declared = orders();
+    declared
+        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .unwrap();
+    let skipped = run_on_duckdb(&declared, &["run", "--json"]);
+    assert_eq!(skipped.exit, 0, "{skipped:?}");
+    assert!(
+        skipped.stderr.contains("nothing was published"),
+        "{skipped:?}"
+    );
+
     // A second run reuses every candidate, and a `skip` step has no step events.
     let again = run_on_duckdb(&files, &["run", "--json"]);
     assert_eq!(again.exit, 0, "{again:?}");

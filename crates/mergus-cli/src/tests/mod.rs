@@ -13,6 +13,7 @@ mod init;
 mod layout;
 mod plan;
 mod project;
+mod publish;
 mod run;
 mod scaffold;
 mod schema;
@@ -173,6 +174,7 @@ impl Setup<'_> {
             database,
             cancel,
             python: &NoPython,
+            process: &publish::FakeMenura,
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
