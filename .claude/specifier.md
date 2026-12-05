@@ -33,7 +33,10 @@ specification pull request.
   > never the word "merge" in a command or a body. `just` is not installed: use
   > `python3 -I scripts/spec_tool.py issue <n>`. Run only the fast local checks of AGENTS.md §4
   > and let CI run the full suite. Never
-  > force-push or rebase; bring main in with a merge. <notes for this issue>.
+  > force-push or rebase; bring main in with a merge. Known failures to avoid: functions over
+  > 50 lines and files over 400 (run `cargo xtask size`); on Windows, a DuckDB or DuckLake
+  > connection left open locks its file, so drop it before another step attaches it; paths
+  > built with `\` instead of `/`. <notes for this issue>.
 
 - Subscribe to every pull request, with `subscribe_pr_activity`. Answer failures by reading the
   job log, finding the cause, and sending the session one short message with the fix.
@@ -63,6 +66,10 @@ specification pull request.
   labels `owner-authorized`. The `scope` guard rejects it on `spec/` branches.
 - CI runs on Ubuntu, macOS and Windows. A cold cache takes up to 60 minutes on Linux and
   Windows (MG-REQ-0166). Windows fails on file handles left open and on `\` in paths.
+
+## Known failures
+
+Add every CI failure that happened twice here, and to the launch prompt above.
 
 ## End of a phase
 
