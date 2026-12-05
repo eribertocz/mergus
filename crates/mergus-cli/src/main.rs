@@ -52,6 +52,7 @@ mod output;
 mod planning;
 mod polars;
 mod project;
+mod publication;
 mod run;
 mod scaffold;
 mod secret;
@@ -68,8 +69,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use mergus_ports::real::{
-    RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealPython, RealRandom,
-    RealSqlParser,
+    RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealProcess,
+    RealPython, RealRandom, RealSqlParser,
 };
 use mergus_ports::{Database, Environment, PortError, Python};
 use mergus_runtime::CancelToken;
@@ -134,6 +135,7 @@ fn main() -> ExitCode {
         database: database.as_ref().map(|database| database as &dyn Database),
         cancel,
         python: &ProjectPython,
+        process: &RealProcess,
     };
     let code = run::run(&ports, &mut std::io::stdout(), &mut std::io::stderr());
     ExitCode::from(code)

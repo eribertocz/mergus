@@ -5,7 +5,8 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 use mergus_ports::{
-    Clock, Database, Environment, FileSystem, Keychain, PortError, Python, Random, SqlParser,
+    Clock, Database, Environment, FileSystem, Keychain, PortError, Process, Python, Random,
+    SqlParser,
 };
 use mergus_runtime::CancelToken;
 
@@ -94,6 +95,8 @@ pub(crate) struct Ports<'a> {
     pub(crate) cancel: CancelToken,
     /// Where `run` and `backfill` find the Python of the Polars steps, once per run.
     pub(crate) python: &'a dyn Interpreters,
+    /// The child processes of a run: Menura, which stage 6 runs (MG-REQ-0719.4).
+    pub(crate) process: &'a dyn Process,
 }
 
 /// Runs the command of the arguments of `ports.environment` and returns its exit code

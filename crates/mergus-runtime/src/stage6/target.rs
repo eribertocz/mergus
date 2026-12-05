@@ -1,0 +1,120 @@
+//! What a publishing run needs, checked before anything is executed (MG-REQ-0719.4 to .6):
+//! the gold zone, at least one gold model and the project's Ossie model.
+
+use std::path::{Path, PathBuf};
+
+use mergus_ports::{FileSystem, PortError};
+
+use crate::{Profile, ReadProject, Zone, ZoneStorage, zone_storage};
+
+/// The code of a publishing run whose project has no Ossie model (MG-REQ-0719.4).
+pub const NO_OSSIE_MODEL: &str = "MG-0710";
+
+/// The code of a publishing run whose gold is `cloud` (MG-REQ-0719.6).
+pub const CLOUD_GOLD: &str = "MG-0711";
+
+/// The folder of the Ossie models, relative to the project root (MG-REQ-0231).
+const OSSIE: &str = "ossie";
+
+/// The file under [`OSSIE`] that names the current model.
+const LATEST: &str = "latest";
+
+/// The phase that adds a `cloud` gold to a publishing run.
+const CLOUD_PHASE: &str = "0.7";
+
+/// Where a run publishes: the gold zone and the Ossie model given to Menura.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublishTarget {
+    /// The storage of `[gold]`, of profile `local` or `shared`.
+    pub gold: ZoneStorage,
+    /// The Ossie model file that `ossie/latest` names.
+    pub model: PathBuf,
+}
+
+/// Why a run that would publish cannot start (MG-REQ-0719.4, MG-REQ-0719.6).
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum TargetError {
+    /// The project has no `ossie/latest`, or it names no file.
+    #[error(
+        "the run would publish and the project has no Ossie model: {reason}; nothing was executed"
+    )]
+    NoOssieModel {
+        /// What is missing.
+        reason: String,
+    },
+    /// `[gold]` is of profile `cloud`.
+    #[error(
+        "the run would publish to a `cloud` gold, which phase {CLOUD_PHASE} adds; nothing was executed"
+    )]
+    CloudGold,
+    /// The files of the project cannot be read.
+    #[error("the Ossie model cannot be read: {0}")]
+    Port(#[from] PortError),
+}
+
+impl TargetError {
+    /// The `MG-####` code of the error; `None` when a port failed.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::NoOssieModel { .. } => Some(NO_OSSIE_MODEL),
+            Self::CloudGold => Some(CLOUD_GOLD),
+            Self::Port(_) => None,
+        }
+    }
+}
+
+/// Where the run of `read` publishes, or `None` when stage 6 is skipped: the project declares
+/// no `[gold]` or has no gold model (MG-REQ-0719.5).
+///
+/// # Errors
+///
+/// Fails with [`TargetError::CloudGold`] for a `cloud` gold, with
+/// [`TargetError::NoOssieModel`] when `ossie/latest` is missing, empty or names no file, and
+/// with [`TargetError::Port`] when it cannot be read.
+pub fn publication_target(
+    files: &dyn FileSystem,
+    read: &ReadProject,
+) -> Result<Option<PublishTarget>, TargetError> {
+    let gold = zone_storage(&read.configuration)
+        .into_iter()
+        .find(|storage| storage.zone == Zone::Gold);
+    let has_gold_model = read
+        .layout
+        .models
+        .iter()
+        .any(|model| model.published_name().is_some());
+    let Some(gold) = gold.filter(|_| has_gold_model) else {
+        return Ok(None);
+    };
+    if gold.profile == Profile::Cloud {
+        return Err(TargetError::CloudGold);
+    }
+    let model = ossie_model(files, &read.root)?;
+    Ok(Some(PublishTarget { gold, model }))
+}
+
+/// The file under `<root>/ossie/` that `ossie/latest` names: its first line, trimmed.
+fn ossie_model(files: &dyn FileSystem, root: &Path) -> Result<PathBuf, TargetError> {
+    let folder = root.join(OSSIE);
+    let latest = folder.join(LATEST);
+    let missing = |reason: &str| TargetError::NoOssieModel {
+        reason: reason.to_owned(),
+    };
+    if !files.exists(&latest)? {
+        return Err(missing("`ossie/latest` does not exist"));
+    }
+    let text = String::from_utf8(files.read(&latest)?)
+        .map_err(|_| missing("`ossie/latest` is not UTF-8"))?;
+    let name = text.lines().next().unwrap_or_default().trim();
+    if name.is_empty() || name.contains(['/', '\\']) || name == LATEST {
+        return Err(missing("`ossie/latest` names no file of `ossie/`"));
+    }
+    let model = folder.join(name);
+    if !files.exists(&model)? {
+        return Err(TargetError::NoOssieModel {
+            reason: format!("`ossie/latest` names `ossie/{name}`, which does not exist"),
+        });
+    }
+    Ok(model)
+}

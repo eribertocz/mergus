@@ -1,0 +1,264 @@
+//! MG-REQ-0719: `mergus run` publishes its gold models through stage 6; MG-REQ-0103: only
+//! gold models reach the catalog.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::{
+    Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, PortError, Process,
+    ProcessCommand, ProcessOutput, Random,
+};
+use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
+use serde_json::{Value, json};
+
+use super::{NoInput, Outcome, ROOT, Setup, project};
+
+/// The `model_hash` the fake Menura prints.
+pub(crate) const MODEL_HASH: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// A Menura on the `PATH` that prints `integrity_checks` with no check for any model.
+pub(crate) struct FakeMenura;
+
+impl Process for FakeMenura {
+    fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
+        if command.args.first().map(String::as_str) != Some("integrity-checks") {
+            return Err(PortError::NotFound(command.program.clone()));
+        }
+        let document = json!({
+            "contract": "menura.integrity_checks",
+            "contract_version": "1.4.0",
+            "model_hash": MODEL_HASH,
+            "dialect": "duckdb",
+            "checks": [],
+        });
+        Ok(ProcessOutput {
+            code: Some(0),
+            stdout: document.to_string().into_bytes(),
+            stderr: Vec::new(),
+        })
+    }
+}
+
+/// A source (raw), intermediate models and gold models; the source is not read, so the run
+/// extracts nothing.
+const MODELS: [(&str, &str); 6] = [
+    (
+        "sources/shop.toml",
+        "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:shop\"\n[tables.orders]\n",
+    ),
+    (
+        "models/stg_orders.sql",
+        "SELECT 1 AS id UNION ALL SELECT 2 AS id UNION ALL SELECT 3 AS id",
+    ),
+    (
+        "models/marts/gold/not_gold.sql",
+        "SELECT id FROM stg_orders",
+    ),
+    ("models/gold/sales/orders.sql", "SELECT id FROM stg_orders"),
+    (
+        "models/gold/finance/revenue.sql",
+        "SELECT count(*) AS n FROM stg_orders",
+    ),
+    ("ossie/latest", "sales.yaml\n"),
+];
+
+/// The project of [`MODELS`] with its Ossie model, publishing to a `local` gold at `gold`.
+fn publishing(gold: &Path) -> SimFileSystem {
+    let toml = format!(
+        "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"{}\"\n",
+        gold.display().to_string().replace('\\', "/")
+    );
+    let files = project(&MODELS);
+    files
+        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .unwrap();
+    files
+        .write(&Path::new(ROOT).join("ossie/sales.yaml"), b"model: sales\n")
+        .unwrap();
+    files
+}
+
+/// A fresh directory of the real file system for the gold of the test `test`, and a DuckDB
+/// whose `ducklake` extension is cached; `None` outside CI when it cannot be downloaded.
+fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
+    let in_ci = RealEnvironment.var("CI").is_some();
+    let Some(cache_dir) = RealEnvironment.cache_dir() else {
+        assert!(!in_ci, "no user cache directory in CI");
+        return None;
+    };
+    let gold = cache_dir.join("mergus-tests").join(format!(
+        "publish-{test}-{:016x}",
+        RealRandom::new().next_u64()
+    ));
+    RealFileSystem.create_dir_all(&gold.join("data")).unwrap();
+    let database = RealDatabase::new(&cache_dir);
+    let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+    let probe = DuckLakeCatalog {
+        alias: "probe".to_owned(),
+        metadata: gold.join("probe.ducklake").display().to_string(),
+        data_path: format!("{}/", gold.join("data").display()),
+    };
+    match connection.attach_ducklake(&probe) {
+        Ok(()) => Some((gold, database)),
+        Err(error @ PortError::ExtensionUnavailable { .. }) => {
+            assert!(!in_ci, "an extension is unavailable in CI: {error}");
+            None
+        }
+        Err(error) => panic!("{error}"),
+    }
+}
+
+/// Runs `mergus <args>` in [`ROOT`] of `files` on `database`, drawing identifiers from
+/// `seed`.
+fn run_on(files: &dyn FileSystem, database: &dyn Database, seed: u64, args: &[&str]) -> Outcome {
+    let random = SimRandom::new(seed);
+    Setup {
+        files,
+        cwd: ROOT,
+        args,
+        vars: &[("PATH", "/usr/bin")],
+        random: &random,
+        seed,
+        terminal: false,
+        input: None,
+    }
+    .run_all(None, &SimKeychain::new(), &NoInput, Some(database))
+}
+
+/// The manifest the pointer of `prod` names in the gold at `gold`.
+fn published(files: &SimFileSystem, gold: &Path) -> Option<MergusManifest> {
+    let catalog = CatalogStore::local(files, gold);
+    let id = catalog.latest("prod").unwrap()?;
+    Some(serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap())
+}
+
+/// The `source` of every relation of the `catalog_schema` `manifest` names.
+fn schema_sources(
+    files: &SimFileSystem,
+    gold: &Path,
+    manifest: &MergusManifest,
+) -> BTreeSet<String> {
+    let id = DocumentId {
+        origin: manifest.schema_document_id.origin.clone(),
+        snapshot: manifest.schema_document_id.snapshot.clone(),
+    };
+    let catalog = CatalogStore::local(files, gold);
+    let bytes = catalog.read_document(DocumentKind::Schema, &id).unwrap();
+    let document: Value = serde_json::from_slice(&bytes).unwrap();
+    document["relations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|relation| relation["source"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The published names of the gold models of [`MODELS`].
+fn gold_names() -> BTreeSet<String> {
+    ["gold.finance.revenue", "gold.sales.orders"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn mg_req_0719_run_publishes_gold() {
+    let Some((gold, database)) = lake("publishes") else {
+        return;
+    };
+    let files = publishing(&gold);
+    let outcome = run_on(&files, &database, 7, &["run", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    let manifest = published(&files, &gold).expect("a manifest is published");
+    assert!(
+        outcome
+            .stderr
+            .contains(&format!("published the manifest {}", manifest.manifest_id)),
+        "{outcome:?}"
+    );
+    let tables: BTreeSet<String> = manifest.tables.iter().map(|t| t.name.clone()).collect();
+    assert_eq!(tables, gold_names());
+    assert_eq!(manifest.model_hash, MODEL_HASH);
+    let orders = manifest
+        .tables
+        .iter()
+        .find(|t| t.name == "gold.sales.orders");
+    assert_eq!(orders.and_then(|t| t.row_count), Some(3));
+
+    // A second run computes nothing and publishes again, keeping every gold table.
+    let again = run_on(&files, &database, 8, &["run", "--json"]);
+    assert_eq!(again.exit, 0, "{again:?}");
+    assert!(again.stderr.contains("0 computed"), "{again:?}");
+    let second = published(&files, &gold).unwrap();
+    assert_ne!(second.manifest_id, manifest.manifest_id);
+    let kept: BTreeSet<String> = second.tables.iter().map(|t| t.name.clone()).collect();
+    assert_eq!(kept, gold_names());
+}
+
+#[test]
+fn mg_req_0103_only_gold_in_catalog() {
+    let Some((gold, database)) = lake("only-gold") else {
+        return;
+    };
+    let files = publishing(&gold);
+    let outcome = run_on(&files, &database, 7, &["run", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    let manifest = published(&files, &gold).unwrap();
+    assert_eq!(schema_sources(&files, &gold, &manifest), gold_names());
+}
+
+#[test]
+fn mg_req_0719_failed_stage6_publishes_nothing() {
+    let Some((gold, database)) = lake("blocked") else {
+        return;
+    };
+    let files = publishing(&gold);
+    let checks = "[orders]\nchecks = [\"accepted_values(id, [1, 2])\"]\n";
+    files
+        .write(
+            &Path::new(ROOT).join("models/gold/sales/mergus.toml"),
+            checks.as_bytes(),
+        )
+        .unwrap();
+    let outcome = run_on(&files, &database, 7, &["run", "--json"]);
+    assert_ne!(outcome.exit, 0, "{outcome:?}");
+    let diagnostics = outcome.of("diagnostic");
+    assert_eq!(diagnostics.len(), 1, "{outcome:?}");
+    assert_eq!(diagnostics[0]["code"], "MG-0804", "{outcome:?}");
+    assert_eq!(outcome.exit, 2, "{outcome:?}");
+    let finished = outcome.of("run_finished");
+    assert_eq!(finished[0]["exit_code"], outcome.exit);
+    assert_eq!(finished[0]["status"], "failed", "{outcome:?}");
+    assert!(published(&files, &gold).is_none());
+}
+
+/// MG-REQ-0719.4, .6: a run that would publish without an Ossie model, or to a `cloud` gold,
+/// executes nothing. No DuckLake is needed: the run stops before stage 5.
+#[test]
+fn mg_req_0719_run_that_cannot_publish_executes_nothing() {
+    let gold = Path::new("/srv/gold");
+    let missing = publishing(gold);
+    missing
+        .remove_file(&Path::new(ROOT).join("ossie/latest"))
+        .unwrap();
+    let cloud = publishing(gold);
+    let toml = "name = \"sales\"\n[gold]\nprofile = \"cloud\"\nlocation = \"s3://lake/gold\"\n\
+                catalog = \"secret:gold\"\n";
+    cloud
+        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .unwrap();
+    let database = RealDatabase::new(Path::new("/nonexistent"));
+    for (files, code) in [(&missing, "MG-0710"), (&cloud, "MG-0711")] {
+        let outcome = run_on(files, &database, 7, &["run", "--json"]);
+        assert_eq!(outcome.exit, 1, "{code}: {outcome:?}");
+        let diagnostics = outcome.of("diagnostic");
+        assert_eq!(diagnostics.len(), 1, "{code}: {outcome:?}");
+        assert_eq!(diagnostics[0]["code"], code, "{outcome:?}");
+        assert!(outcome.of("plan_ready").is_empty(), "{outcome:?}");
+        assert!(!files.exists(&Path::new(ROOT).join(".mergus/work")).unwrap());
+    }
+}

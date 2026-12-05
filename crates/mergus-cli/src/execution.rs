@@ -1,13 +1,11 @@
 //! `mergus run [<selection>]` and `mergus backfill <model> --from <date> [--to <date>]`
 //! (MG-REQ-0710): stages 1 to 4 as `plan` does them, then stage 5 into candidates in work,
-//! through the run cycle of `mergus-runtime`. Nothing is published until a phase adds
-//! stage 6 (MG-REQ-0710.3).
+//! through the run cycle of `mergus-runtime`, then stage 6 when every step succeeded or was
+//! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::path::Path;
 
-use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{
     Backfill, Cleared, Gate, GateCheck, GateInput, Instant, Plan, PlanError, PlanRequest,
     determinism, evaluate, type_passport,
@@ -15,8 +13,8 @@ use mergus_plan::{
 use mergus_ports::{Database, PortError, Python};
 use mergus_project::RunParameters;
 use mergus_runtime::{
-    Executed, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport, child_environment,
-    plan_models, plan_project, read_project, scratch_dir,
+    Executed, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport,
+    child_environment, plan_models, plan_project, read_project, scratch_dir,
 };
 
 use crate::args::Invocation;
@@ -29,6 +27,7 @@ use crate::limits;
 use crate::models::{self, Project};
 use crate::output::{ENVIRONMENT, Output};
 use crate::planning::{refresh_diagnostics, steps};
+use crate::publication::{self, RunContext, Stage6};
 use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
@@ -66,7 +65,7 @@ pub(crate) fn run(
         Ok(python) => python,
         Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
     };
-    let read = match read_stage(ports, database, python.as_deref(), &project.root)? {
+    let (read, target) = match read_stage(ports, database, python.as_deref(), &project.root)? {
         Ok(read) => read,
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
@@ -94,27 +93,44 @@ pub(crate) fn run(
         Staged::Refused(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
         Staged::Ran { plan, outcome } => (plan, outcome),
     };
-    ended(&cycle.finish(outcome), &plan, output)
+    let run = RunContext {
+        run_id: output.run_id(),
+        scratch: cycle.scratch(),
+    };
+    let stage6 = publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome)?;
+    ended(&cycle.finish(outcome), &plan, stage6, output)
 }
 
-/// The exit code and the diagnostics of the run `report` of `plan`, after its human summary
-/// (MG-REQ-0710.3); the finalizer's failures are warnings after the run's own error
-/// (MG-REQ-0709.2).
+/// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
+/// it ran, after its human summary, which names the manifest published (MG-REQ-0719.3); the
+/// finalizer's failures are warnings after the run's own error (MG-REQ-0709.2).
 fn ended(
     report: &RunReport,
     plan: &Plan,
+    stage6: Option<Stage6>,
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    let (code, mut diagnostics) = match &report.outcome {
-        Ok(Executed::Finished { .. }) => {
-            output.report(&summary(plan))?;
+    let (code, mut diagnostics) = match (&report.outcome, stage6) {
+        (Ok(Executed::Finished { .. }), None) => {
+            output.report(&publication::summary(plan, None))?;
             (exit::SUCCESS, Vec::new())
         }
-        Ok(Executed::Cancelled) => {
+        (
+            Ok(Executed::Finished { .. }),
+            Some(Stage6::Published {
+                manifest_id,
+                warnings,
+            }),
+        ) => {
+            output.report(&publication::summary(plan, Some(&manifest_id)))?;
+            (exit::SUCCESS, warnings)
+        }
+        (Ok(_), Some(Stage6::Failed(diagnostic))) => (exit::SUCCESS, vec![diagnostic]),
+        (Ok(Executed::Cancelled), _) => {
             output.report("run cancelled; nothing was published\n")?;
             (exit::CANCELLED, Vec::new())
         }
-        Err(error) => (exit::SUCCESS, vec![of_run(error)?]),
+        (Err(error), _) => (exit::SUCCESS, vec![of_run(error)?]),
     };
     for error in &report.warnings {
         let mut warning = of_run(error)?;
@@ -299,13 +315,17 @@ fn interpreter(ports: &Ports<'_>, project: &Project, run_id: &str) -> Result<Loc
     }
 }
 
-/// Stage 1 through the runtime, every error at once (MG-REQ-0702).
+/// The read project, and where its run publishes; `None` when it does not.
+type Stage1 = (ReadProject, Option<PublishTarget>);
+
+/// Stage 1 through the runtime, every error at once (MG-REQ-0702), and where the run
+/// publishes, refused before anything is executed when it cannot (MG-REQ-0719.4, .6).
 fn read_stage(
     ports: &Ports<'_>,
     database: &dyn Database,
     python: Option<&dyn Python>,
     root: &Path,
-) -> Result<Result<ReadProject, Vec<Diagnostic>>, CliError> {
+) -> Result<Result<Stage1, Vec<Diagnostic>>, CliError> {
     let read_ports = ReadPorts {
         files: ports.files,
         parser: ports.sql_parser,
@@ -313,7 +333,9 @@ fn read_stage(
         database: Some(database),
     };
     match read_project(&read_ports, root) {
-        Ok(read) => Ok(Ok(read)),
+        Ok(read) => Ok(publication::target(ports, &read)?
+            .map(|target| (read, target))
+            .map_err(|diagnostic| vec![*diagnostic])),
         Err(ReadError::Invalid(files)) => Ok(Err(files
             .iter()
             .flat_map(|file| file.errors.iter().map(Diagnostic::of_project))
@@ -359,23 +381,6 @@ fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
         .code()
         .map(|code| Diagnostic::of_code(code, error.to_string()))
         .ok_or_else(|| CliError::Internal(error.to_string()))
-}
-
-/// What a finished run prints for a person (MG-REQ-0710.3).
-fn summary(plan: &Plan) -> String {
-    let steps = &plan.document().steps;
-    let computed = steps
-        .iter()
-        .filter(|step| step.action == StepAction::Compute)
-        .count();
-    let mut text = String::new();
-    // Writing to a `String` cannot fail.
-    let _ = writeln!(
-        text,
-        "run: {computed} computed, {} skipped; nothing was published, the results stay as candidates in work",
-        steps.len() - computed
-    );
-    text
 }
 
 /// The run parameters: `$run_date` is the day the run starts.
