@@ -16,7 +16,8 @@ is only moving the pointer to a small document that names the current version of
 
 Stage 6 MUST run these steps in this order, stopping at the first failure:
 
-1. Run the tests of every candidate (`quality/evaluation.md`).
+1. Run the tests of every candidate (`quality/evaluation.md`), then the schema gate
+   (MG-REQ-0232, MG-REQ-0720.2) on the `catalog_schema` described from the candidates.
 2. Commit candidates to gold through the adapter and get the data version.
 3. Run Menura's integrity checks on that version.
 4. Build and commit summary tables.

@@ -9,7 +9,8 @@ depends_on: [run-plan]
 
 # Gates
 
-All gates run in stage 4. If any blocks, no data moves and each error names the gate, the
+All gates run in stage 4, except the schema gate, which runs in stage 6 before any data is
+committed (MG-REQ-0720.2). If any blocks, no data moves and each error names the gate, the
 model, the step and the fix.
 
 | Gate | Blocks when | Rule |
@@ -30,8 +31,13 @@ gate blocks.
 
 1. MG-REQ-0720.1: a gate that the current phase does not check yet is reported as not
    applicable with the phase that checks it: SQL safety 0.6, PII 0.6, Output contract 0.8,
-   Storage rules 0.9. The schema gate is checked from the phase in which `mergus run` reaches
-   stage 6 (0.5); until then the current phase stays 0.4.
+   Storage rules 0.9.
+2. MG-REQ-0720.2: the schema gate is the exception. It needs the storage types of the gold
+   relations, which exist only once stage 5 has computed them, so it runs in stage 6, step 1
+   (MG-REQ-0901), on the `catalog_schema` the candidates would produce. Stage 4 reports it as
+   checked in stage 6. A blocked schema gate ends the run as MG-REQ-0232 says, with exit code
+   5 and nothing committed. The current phase is 0.5 once this check runs; until then it stays
+   0.4.
 
 - Kind: behavior
 - Verify: test `mg_req_0720_blocked_gate_prevents_execution`
