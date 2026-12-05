@@ -77,7 +77,7 @@ pub(super) fn open(
         .map_err(PublishError::storage(
             location,
             step,
-            &format!("create `{data}`"),
+            &["create `", data, "`"].concat(),
         ))?;
     let session = DuckLakeSession::open(ports.database, &catalog).map_err(PublishError::gold(
         location,
