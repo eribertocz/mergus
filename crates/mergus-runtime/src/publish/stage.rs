@@ -34,8 +34,7 @@ pub trait PublicationChecks {
     /// Fails when the tests cannot run.
     fn run_tests(&mut self) -> Result<Gate, StepFailure>;
 
-    /// Step 1, after the tests: the schema gate on the `catalog_schema` described from the
-    /// candidates (MG-REQ-0720.2); every error that blocks, none when it passes.
+    /// Step 1, after the tests: every error of the schema gate on the candidates (MG-REQ-0720.2).
     ///
     /// # Errors
     ///
@@ -105,8 +104,8 @@ pub struct GoldTable {
     pub write: Option<(WriteMode, BatchStream)>,
 }
 
-/// The gold of a publication. Step 2 commits through its adapter, then releases it, so that
-/// steps 3 and 4 can open the same storage; a later step that needs the adapter gets it again.
+/// The gold of a publication. It is released before the schema gate and after step 2 commits,
+/// so that they can open the same storage; a later step that needs the adapter gets it again.
 pub trait GoldStorage {
     /// The adapter, opened again when it was released.
     ///
@@ -115,7 +114,7 @@ pub trait GoldStorage {
     /// Fails when the storage cannot be opened.
     fn adapter(&mut self) -> Result<&mut dyn StorageAdapter, AdapterError>;
 
-    /// Releases the adapter once step 2 has committed; nothing by default.
+    /// Releases the adapter; nothing by default.
     fn release(&mut self) {}
 }
 
@@ -185,7 +184,7 @@ pub fn publish(
     let expected: Vec<String> = tables.iter().map(|t| t.entry.name.clone()).collect();
     let models: Vec<String> = tables.iter().map(|t| t.model.clone()).collect();
     let mut tables = tables;
-    step1(stage, checks, &mut tables)?;
+    step1(stage, gold, checks, &mut tables)?;
     let previous = previous(stage.catalog, stage.environment)?;
     let (restored, version, written) = step2(stage, gold, tables, previous.as_ref())?;
     verify(stage, checks, &version)?;
@@ -227,19 +226,20 @@ pub fn publish(
 /// Step 1: the tests, then the schema gate, blocking before any commit (MG-REQ-0720.2).
 fn step1(
     stage: &Stage6<'_>,
+    gold: &mut dyn GoldStorage,
     checks: &mut dyn PublicationChecks,
     tables: &mut [GoldTable],
 ) -> Result<(), PublishError> {
     let gate = checks.run_tests().map_err(check(PublicationStep::Tests))?;
     gated(stage, &gate, tables)?;
+    gold.release();
     let blocked = checks
         .check_schema()
         .map_err(check(PublicationStep::Tests))?;
-    if blocked.is_empty() {
-        Ok(())
-    } else {
-        Err(PublishError::SchemaGate(blocked))
+    if !blocked.is_empty() {
+        return Err(PublishError::SchemaGate(blocked));
     }
+    Ok(())
 }
 
 /// Steps 3 and 4: the integrity checks of `version`, which block under `strict_integrity`
