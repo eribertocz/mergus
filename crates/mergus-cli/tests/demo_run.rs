@@ -104,6 +104,21 @@ fn published(root: &Path) -> (MergusManifest, PathBuf) {
     (manifest, path)
 }
 
+/// The model and the rows of each `step_finished` event of the events `stdout`.
+fn steps(stdout: &str) -> Vec<(String, Value)> {
+    stdout
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|event| event["type"] == "step_finished")
+        .map(|event| {
+            (
+                event["model"].as_str().unwrap().to_owned(),
+                event["rows"].clone(),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn mg_req_1302_demo_runs_end_to_end() {
     if !ready() {
@@ -118,23 +133,8 @@ fn mg_req_1302_demo_runs_end_to_end() {
     let elapsed = clock.monotonic().elapsed().saturating_sub(start.elapsed());
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
 
-    let events: Vec<Value> = stdout
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    let finished: Vec<(&str, &Value)> = events
-        .iter()
-        .filter(|event| event["type"] == "step_finished")
-        .map(|event| (event["model"].as_str().unwrap(), &event["rows"]))
-        .collect();
-    assert_eq!(
-        finished,
-        [
-            ("stg_orders", &Value::from(1000)),
-            ("orders", &Value::from(1000))
-        ],
-        "{stdout}"
-    );
+    let step = |model: &str| (model.to_owned(), Value::from(1000));
+    assert_eq!(steps(&stdout), [step("stg_orders"), step("orders")]);
 
     let (manifest, schema) = published(&root);
     assert!(
