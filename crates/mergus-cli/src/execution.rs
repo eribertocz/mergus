@@ -32,10 +32,8 @@ use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
 use crate::step_events::Events;
+use crate::time::run_start;
 use crate::work::{Context, work};
-
-/// The phase whose checks the gates this phase does not check wait for.
-const LATER: &str = "0.5";
 
 const SECONDS_PER_DAY: i64 = 86_400;
 
@@ -86,7 +84,7 @@ pub(crate) fn run(
         database,
         python: python.as_deref(),
         scratch: cycle.scratch().to_path_buf(),
-        parameters: parameters(ports),
+        parameters: parameters(&request),
     };
     // A run that ends before stage 5 is finalized when `cycle` is dropped (MG-REQ-0709.1).
     let (plan, outcome) = match stages(&context, &project, &read, &request, &cycle, output)? {
@@ -210,8 +208,8 @@ fn engines(read: &ReadProject) -> BTreeMap<String, &'static str> {
         .collect()
 }
 
-/// The plan request of `invocation`:the selection, or the backfilled model and its range
-/// (MG-REQ-0657), and `max_parallel`.
+/// The plan request of `invocation`: the selection, or the backfilled model and its range
+/// (MG-REQ-0657), `max_parallel`, and the run's start, read once (MG-REQ-0655.1).
 fn request(
     ports: &Ports<'_>,
     invocation: &Invocation,
@@ -230,22 +228,23 @@ fn request(
     let setting = max_parallel(flag, ports.environment, ports.files)?;
     let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ENVIRONMENT, names);
     request.max_parallel = setting.value;
+    let start = run_start(ports.clock)?;
+    request.run_start = Some(start);
     if let (true, Some(model)) = (backfill, invocation.value(MODEL)) {
         request
             .backfill
-            .insert(model.to_owned(), range(ports, invocation)?);
+            .insert(model.to_owned(), range(invocation, start)?);
     }
     Ok(request)
 }
 
 /// The range of a backfill: `--from`, and `--to` or the run's start (MG-REQ-0657.1).
-fn range(ports: &Ports<'_>, invocation: &Invocation) -> Result<Backfill, CliError> {
+fn range(invocation: &Invocation, start: Instant) -> Result<Backfill, CliError> {
     let from_text = invocation.value(FROM).unwrap_or_default();
     let from = date(FROM, from_text)?;
     let to = match invocation.value(TO) {
         Some(text) => date(TO, text)?,
-        None => Instant::from_unix_seconds(now_seconds(ports))
-            .ok_or_else(|| CliError::Internal("the clock is out of range".to_owned()))?,
+        None => start,
     };
     if to < from {
         return Err(CliError::InvertedBackfill {
@@ -347,6 +346,10 @@ fn read_stage(
 /// Stage 4: the gates this phase checks, the others waiting for a later phase.
 fn gates(read: &ReadProject) -> Result<Result<Cleared, Vec<Diagnostic>>, CliError> {
     let models = plan_models(read);
+    // A gate this phase does not check yet waits for the phase of MG-REQ-0720.1.
+    let later = |phase: &str| GateCheck::NotApplicable {
+        phase: phase.to_owned(),
+    };
     let checks = Gate::ALL
         .into_iter()
         .filter(|gate| *gate != Gate::Credentials)
@@ -354,9 +357,10 @@ fn gates(read: &ReadProject) -> Result<Result<Cleared, Vec<Diagnostic>>, CliErro
             let check = match gate {
                 Gate::TypePassport => GateCheck::Checked(type_passport(&models)),
                 Gate::Determinism => GateCheck::Checked(determinism(&models)),
-                _ => GateCheck::NotApplicable {
-                    phase: LATER.to_owned(),
-                },
+                Gate::SqlSafety | Gate::Pii => later("0.6"),
+                Gate::OutputContract => later("0.8"),
+                Gate::StorageRules => later("0.9"),
+                _ => later("0.5"),
             };
             (gate, check)
         })
@@ -383,16 +387,14 @@ fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
         .ok_or_else(|| CliError::Internal(error.to_string()))
 }
 
-/// The run parameters: `$run_date` is the day the run starts.
-fn parameters(ports: &Ports<'_>) -> RunParameters {
-    let days = now_seconds(ports).div_euclid(SECONDS_PER_DAY);
+/// The run parameters: `$run_date` is the day the run of `request` starts.
+fn parameters(request: &PlanRequest) -> RunParameters {
+    let days = request
+        .run_start
+        .map_or(0, Instant::unix_seconds)
+        .div_euclid(SECONDS_PER_DAY);
     RunParameters {
         run_date: i32::try_from(days).unwrap_or_default(),
         ..RunParameters::default()
     }
-}
-
-fn now_seconds(ports: &Ports<'_>) -> i64 {
-    let seconds = ports.clock.now().unix_nanos().div_euclid(1_000_000_000);
-    i64::try_from(seconds).unwrap_or(i64::MAX)
 }

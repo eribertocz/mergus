@@ -37,4 +37,6 @@ workspace = true
 [dev-dependencies]
 # MG-REQ-0719: the tests read the manifest and the documents a run publishes.
 mergus-catalog = { path = "../mergus-catalog" }
+# MG-REQ-1302: the demo test validates the published catalog with the Menura on `PATH`.
+mergus-menura = { path = "../mergus-menura" }
 mergus-sim = { path = "../mergus-sim" }

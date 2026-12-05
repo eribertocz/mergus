@@ -1487,6 +1487,7 @@ dependencies = [
  "ctrlc",
  "mergus-catalog",
  "mergus-contracts",
+ "mergus-menura",
  "mergus-plan",
  "mergus-ports",
  "mergus-project",

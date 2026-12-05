@@ -1,5 +1,6 @@
 //! Every command and the arguments it accepts, defined once: the parser of [`crate::args`]
 //! reads them and `mergus schema` prints them (MG-REQ-0263, MG-REQ-1348).
+// size: every command and its arguments are defined once, here (MG-REQ-0263, MG-REQ-1348)
 
 /// The option that asks for events on standard output.
 pub(crate) const JSON: &str = "--json";
@@ -277,13 +278,14 @@ const BACKFILL: [Argument; 11] = [
     GLOBAL[2],
 ];
 
-const INIT: [Argument; 9] = [
+const INIT: [Argument; 10] = [
     option("--name", None),
     Argument {
         values: &PROFILES,
         ..option("--profile", Some(PROFILES[0]))
     },
     option("--location", Some("gold")),
+    flag(crate::init::DEMO),
     flag("--yes"),
     flag(DRY_RUN),
     KEY,

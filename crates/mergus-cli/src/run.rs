@@ -246,7 +246,7 @@ fn execute(
         output.report(&plan.listing(ports.files)?)?;
         return Ok(Vec::new());
     }
-    plan.apply(ports.files)?;
+    plan.apply(ports.files, ports.database)?;
     if invocation.command == Command::Init {
         output.report(&next_steps())?;
     }
