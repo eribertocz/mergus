@@ -6,6 +6,7 @@ mod candidate;
 mod checks;
 mod documents;
 mod gold;
+mod lake;
 mod quality;
 mod tables;
 mod target;
@@ -89,11 +90,7 @@ pub fn publish_run(
         .map_err(|error| failed(PublicationStep::Tests, "candidates", &error.to_string()))?;
     let lake = gold::catalog(&read.root, &target.gold)
         .map_err(|message| failed(PublicationStep::Commit, "gold", &message))?;
-    ports
-        .files
-        .create_dir_all(Path::new(&lake.data_path))
-        .map_err(|error| failed(PublicationStep::Commit, "gold", &error.to_string()))?;
-    let mut adapter = gold::open(ports.database, &lake, Arc::clone(&ports.adapter_clock))?;
+    let mut adapter = gold::open(ports, &lake)?;
     let strict_integrity = read.configuration.strict_integrity();
     let stage = Stage6 {
         catalog: &catalog,

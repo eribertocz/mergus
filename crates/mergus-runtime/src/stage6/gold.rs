@@ -4,9 +4,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mergus_adapter_ducklake::DuckLakeAdapter;
-use mergus_ports::{Clock, Database, DuckLakeCatalog};
+use mergus_ports::DuckLakeCatalog;
 
-use super::resolve;
+use super::lake::GoldLake;
+use super::{RunPublication, resolve};
 use crate::{Catalog, PublicationStep, PublishError, ZoneStorage};
 
 /// The name the gold catalog is attached as.
@@ -47,18 +48,27 @@ pub(super) fn catalog(root: &Path, storage: &ZoneStorage) -> Result<DuckLakeCata
     })
 }
 
-/// Opens the gold adapter of `catalog`.
+/// Creates the data directory of `catalog`, then opens its gold adapter. Steps 3 and 4
+/// attach the catalog again, so the adapter closes it once step 2 commits.
 ///
 /// # Errors
 ///
-/// Fails with [`PublishError::Gold`] when the catalog cannot be attached.
-pub(super) fn open(
-    database: &dyn Database,
+/// Fails with [`PublishError::Gold`] when the directory cannot be created or the catalog
+/// cannot be attached.
+pub(super) fn open<'a>(
+    ports: &RunPublication<'a>,
     catalog: &DuckLakeCatalog,
-    clock: Arc<dyn Clock>,
-) -> Result<DuckLakeAdapter, PublishError> {
-    DuckLakeAdapter::open(database, catalog, clock).map_err(|error| PublishError::Gold {
+) -> Result<GoldLake<'a>, PublishError> {
+    let failed = |message: String| PublishError::Gold {
         step: PublicationStep::Commit,
-        message: error.to_string(),
-    })
+        message,
+    };
+    ports
+        .files
+        .create_dir_all(Path::new(&catalog.data_path))
+        .map_err(|error| failed(error.to_string()))?;
+    let clock = Arc::clone(&ports.adapter_clock);
+    let adapter = DuckLakeAdapter::open(ports.database, catalog, Arc::clone(&clock))
+        .map_err(|error| failed(error.to_string()))?;
+    Ok(GoldLake::new(ports.database, catalog, clock, adapter))
 }
