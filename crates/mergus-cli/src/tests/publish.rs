@@ -251,14 +251,65 @@ fn mg_req_0719_run_that_cannot_publish_executes_nothing() {
     cloud
         .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
         .unwrap();
+    let dangling = publishing(gold);
+    dangling
+        .write(&Path::new(ROOT).join("ossie/latest"), b"gone.yaml\n")
+        .unwrap();
     let database = RealDatabase::new(Path::new("/nonexistent"));
-    for (files, code) in [(&missing, "MG-0710"), (&cloud, "MG-0711")] {
+    let cases = [
+        (&missing, "MG-0710", "`ossie/latest` does not exist"),
+        (
+            &dangling,
+            "MG-0710",
+            "names `ossie/gone.yaml`, which does not exist",
+        ),
+        (&cloud, "MG-0711", "this release does not publish to it"),
+    ];
+    for (files, code, said) in cases {
         let outcome = run_on(files, &database, 7, &["run", "--json"]);
         assert_eq!(outcome.exit, 1, "{code}: {outcome:?}");
         let diagnostics = outcome.of("diagnostic");
         assert_eq!(diagnostics.len(), 1, "{code}: {outcome:?}");
         assert_eq!(diagnostics[0]["code"], code, "{outcome:?}");
+        let message = diagnostics[0]["message"].as_str().unwrap();
+        assert!(message.contains(said), "{code}: {message}");
         assert!(outcome.of("plan_ready").is_empty(), "{outcome:?}");
         assert!(!files.exists(&Path::new(ROOT).join(".mergus/work")).unwrap());
     }
+}
+
+/// MG-REQ-0719.4: `ossie/latest` is trimmed text; whitespace around the file name is ignored.
+#[test]
+fn mg_req_0719_ossie_latest_is_trimmed() {
+    let Some((gold, database)) = lake("trimmed") else {
+        return;
+    };
+    let files = publishing(&gold);
+    files
+        .write(&Path::new(ROOT).join("ossie/latest"), b"  sales.yaml \n\n")
+        .unwrap();
+    let outcome = run_on(&files, &database, 7, &["run", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    assert!(published(&files, &gold).is_some(), "{outcome:?}");
+}
+
+/// MG-REQ-0719.5: gold models without `[gold]` skip stage 6, and no Ossie model is needed.
+#[test]
+fn mg_req_0719_no_gold_zone_skips_stage6() {
+    let files = project(&MODELS);
+    files
+        .remove_file(&Path::new(ROOT).join("ossie/latest"))
+        .unwrap();
+    files
+        .write(&Path::new(ROOT).join("project.toml"), b"name = \"sales\"\n")
+        .unwrap();
+    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let outcome = run_on(&files, &database, 7, &["run", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    assert!(outcome.of("diagnostic").is_empty(), "{outcome:?}");
+    assert!(outcome.stderr.contains("4 computed"), "{outcome:?}");
+    assert!(
+        outcome.stderr.contains("nothing was published"),
+        "{outcome:?}"
+    );
 }

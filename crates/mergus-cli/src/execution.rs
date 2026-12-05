@@ -97,7 +97,9 @@ pub(crate) fn run(
         run_id: output.run_id(),
         scratch: cycle.scratch(),
     };
-    let stage6 = publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome)?;
+    // A failure of stage 6 is reported with the finalizer's warnings, never instead of them.
+    let stage6 = publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome)
+        .unwrap_or_else(|error| Some(Stage6::Failed(Diagnostic::of_cli(&error))));
     ended(&cycle.finish(outcome), &plan, stage6, output)
 }
 
