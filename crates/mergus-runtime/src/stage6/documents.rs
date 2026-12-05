@@ -2,7 +2,7 @@
 //! committed gold tables, kept when its structure did not change, and the `catalog_state`
 //! with the integrity checks that ran.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use mergus_adapter::VersionRef;
 use mergus_catalog::{
@@ -58,45 +58,27 @@ pub(super) struct Schema {
     pub(super) document: Value,
 }
 
-/// One gold table as the `catalog_schema` describes it.
-pub(super) struct Relation<'a> {
-    /// Its logical name, the relation's `source`.
-    pub(super) name: &'a str,
-    /// Its table in the gold catalog.
-    pub(super) physical: &'a str,
-    /// The columns a blocking `not_null` test names.
-    pub(super) not_null: BTreeSet<String>,
-}
-
-/// Builds the `catalog_schema` of `relations` at `version`, read on `connection` where the
-/// gold catalog is attached. The previous schema, `previous`, is kept when the relations and
-/// the engine did not change.
+/// Builds the `catalog_schema` `snapshot` of the `described` relations, stored by the DuckDB
+/// of `connection`. The previous schema, `previous`, is kept when the relations and the engine
+/// did not change.
 ///
 /// # Errors
 ///
-/// Fails, with a message, when a table cannot be described.
+/// Fails, with a message, when the version of DuckDB cannot be read or `snapshot` is empty.
 pub(super) fn schema(
     connection: &mut dyn DatabaseConnection,
     environment: &str,
-    version: &VersionRef,
-    relations: Vec<Relation<'_>>,
+    snapshot: &str,
+    described: &[SchemaRelation],
     previous: Option<(DocumentId, Value)>,
 ) -> Result<Schema, String> {
     let engine = EngineVersion {
         name: ENGINE.to_owned(),
         version: engine_version(connection)?,
     };
-    let mut described = Vec::with_capacity(relations.len());
-    for relation in relations {
-        described.push(SchemaRelation {
-            source: relation.name.to_owned(),
-            columns: columns(connection, relation.physical, version)?,
-            not_null: relation.not_null,
-        });
-    }
-    let id = document_id(ORIGIN_ENGINE, environment, version.as_str())
-        .map_err(|error| error.to_string())?;
-    let document = catalog_schema(&id, &engine, &described).document;
+    let id =
+        document_id(ORIGIN_ENGINE, environment, snapshot).map_err(|error| error.to_string())?;
+    let document = catalog_schema(&id, &engine, described).document;
     if let Some((previous_id, previous)) = previous
         && same_structure(&previous, &document)
     {
@@ -137,22 +119,49 @@ fn engine_version(connection: &mut dyn DatabaseConnection) -> Result<String, Str
     Ok(text.trim_start_matches('v').to_owned())
 }
 
-/// The columns of the gold table `physical` at `version`, with their storage types.
-fn columns(
+/// The columns of the gold table `physical` at `version`, or at the latest version when
+/// `None`, with their storage types.
+pub(super) fn gold_columns(
     connection: &mut dyn DatabaseConnection,
     physical: &str,
-    version: &VersionRef,
+    version: Option<&VersionRef>,
 ) -> Result<Vec<SchemaColumn>, String> {
+    let table = format!("{}.{}", quote(GOLD_ALIAS), quote(physical));
+    let Some(version) = version else {
+        // sql: identifiers quoted by quote
+        return describe(connection, physical, &format!("SELECT * FROM {table}"), &[]);
+    };
     let snapshot: i64 = version
         .as_str()
         .parse()
         .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))?;
-    let table = format!("{}.{}", quote(GOLD_ALIAS), quote(physical));
     // sql: identifiers quoted by quote
     let sql = format!("SELECT * FROM {table} AT (VERSION => ?)");
+    describe(connection, physical, &sql, &[SqlValue::Integer(snapshot)])
+}
+
+/// The columns of the table `table` of the main schema of `connection`, with their storage
+/// types.
+pub(super) fn local_columns(
+    connection: &mut dyn DatabaseConnection,
+    table: &str,
+) -> Result<Vec<SchemaColumn>, String> {
+    // sql: identifiers quoted by quote
+    let sql = format!("SELECT * FROM {}", quote(table));
+    describe(connection, table, &sql, &[])
+}
+
+/// The columns `sql` returns on `connection`, with their storage types; `name` names the
+/// table in the error.
+fn describe(
+    connection: &mut dyn DatabaseConnection,
+    name: &str,
+    sql: &str,
+    params: &[SqlValue],
+) -> Result<Vec<SchemaColumn>, String> {
     let described = connection
-        .describe(&sql, &[SqlValue::Integer(snapshot)])
-        .map_err(|error| format!("`{physical}` cannot be described: {error}"))?;
+        .describe(sql, params)
+        .map_err(|error| format!("`{name}` cannot be described: {error}"))?;
     Ok(described
         .into_iter()
         .map(|column| SchemaColumn {

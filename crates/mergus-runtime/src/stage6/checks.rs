@@ -1,29 +1,54 @@
 //! The steps of stage 6 that Mergus builds from the project for a run (MG-REQ-0719.2): the
-//! tests of the candidates, Menura's integrity checks on the committed version and the
-//! catalog documents.
+//! tests of the candidates, the schema gate on the `catalog_schema` described from them
+//! (MG-REQ-0720.2), Menura's integrity checks on the committed version and the catalog
+//! documents.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_adapter::VersionRef;
-use mergus_catalog::{CatalogStore, PinnedTable, copy_hash};
+use mergus_catalog::{CatalogStore, PinnedTable, SchemaRelation, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_menura::{IntegrityChecks, IntegrityInputs, Menura};
+use mergus_plan::{GateCheck, GateError};
 use mergus_ports::{DatabaseConnection, DatabaseLocation, DuckLakeCatalog};
 use mergus_quality::Gate;
+use serde_json::Value;
 
 use super::RunPublication;
-use super::documents::{self, Relation, Schema};
+use super::candidate::{self, Rows};
+use super::documents::{self, Schema};
 use super::gold::GOLD_ALIAS;
 use super::quality;
 use super::tables::Tables;
 use crate::{
     CheckEvent, CheckResult, CheckSession, Documents, Integrity, OmittedCheck, PublicationChecks,
-    ReadProject, StepFailure, pin_sources, run_checks,
+    PublishedSchema, ReadProject, SchemaChange, StepFailure, pin_sources, run_checks, schema_gate,
 };
 
-/// The file the candidate `catalog_schema` is written to for Menura, in the scratch
-/// directory.
+/// The file the `catalog_schema` of the committed version is written to for Menura, in the
+/// scratch directory.
 const SCHEMA_FILE: &str = "catalog_schema.json";
+
+/// The file the candidate `catalog_schema` is written to for the schema gate, in the scratch
+/// directory.
+const CANDIDATE_FILE: &str = "candidate_catalog_schema.json";
+
+/// The file the published `catalog_schema` is written to for the schema gate, in the scratch
+/// directory.
+const PUBLISHED_FILE: &str = "published_catalog_schema.json";
+
+/// One gold table as the `catalog_schema` describes it.
+struct Relation<'t> {
+    /// Its logical name, the relation's `source`.
+    name: &'t str,
+    /// Its table in the gold catalog.
+    physical: &'t str,
+    /// The columns a blocking `not_null` test names.
+    not_null: BTreeSet<String>,
+    /// The rows of its candidate, when this run writes it.
+    rows: Option<&'t Rows>,
+}
 
 /// The field of `integrity_checks` the manifest copies (MG-REQ-0214).
 const MODEL_HASH: &str = "model_hash";
@@ -88,51 +113,121 @@ impl<'a> ProjectChecks<'a> {
         Ok(connection)
     }
 
-    /// The `catalog_schema` of the gold tables at `version`, written to the scratch
-    /// directory for Menura.
-    fn build_schema(
-        &self,
-        connection: &mut dyn DatabaseConnection,
-        version: &VersionRef,
-    ) -> Result<Schema, StepFailure> {
+    /// Every gold table, planned then kept, as the `catalog_schema` describes it.
+    fn relations(&self) -> Result<Vec<Relation<'_>>, StepFailure> {
         let mut relations = Vec::new();
         for table in &self.tables.planned {
             let entries = quality::checks(self.ports.parser, self.read, &table.model)
                 .map_err(|message| failure(&table.model, message))?;
-            let columns = table.rows.as_ref().map(super::candidate::Rows::columns);
+            let columns = table.rows.as_ref().map(Rows::columns);
             relations.push(Relation {
                 name: &table.name,
                 physical: &table.name,
                 not_null: quality::not_null(&entries, &columns.unwrap_or_default()),
+                rows: table.rows.as_ref(),
             });
         }
         for table in &self.tables.kept {
             relations.push(Relation {
                 name: &table.name,
                 physical: &table.physical,
-                not_null: Default::default(),
+                not_null: BTreeSet::new(),
+                rows: None,
             });
         }
+        Ok(relations)
+    }
+
+    /// The `catalog_schema` of the gold tables at `version`.
+    fn build_schema(
+        &self,
+        connection: &mut dyn DatabaseConnection,
+        version: &VersionRef,
+    ) -> Result<Schema, StepFailure> {
+        let mut described = Vec::new();
+        for relation in self.relations()? {
+            let columns = documents::gold_columns(connection, relation.physical, Some(version))
+                .map_err(|message| failure("catalog_schema", message))?;
+            described.push(SchemaRelation {
+                source: relation.name.to_owned(),
+                columns,
+                not_null: relation.not_null,
+            });
+        }
+        self.assemble(connection, version.as_str(), &described)
+    }
+
+    /// The `catalog_schema` the candidates would produce, before anything is committed
+    /// (MG-REQ-0720.2): each written table described from its candidate, each other table
+    /// from the latest version of gold. Its snapshot is the run, as no version exists yet.
+    fn candidate_schema(&self) -> Result<Schema, StepFailure> {
+        let schema_failure = |message: String| failure("catalog_schema", message);
+        let mut candidates = self
+            .ports
+            .database
+            .connect(&DatabaseLocation::InMemory)
+            .map_err(|error| schema_failure(error.to_string()))?;
+        let mut gold: Option<Box<dyn DatabaseConnection>> = None;
+        let mut described = Vec::new();
+        for relation in self.relations()? {
+            let columns = if let Some(rows) = relation.rows {
+                candidate::load(candidates.as_mut(), relation.name, rows)
+                    .map_err(|error| failure(relation.name, error.to_string()))?;
+                documents::local_columns(candidates.as_mut(), relation.name)
+            } else {
+                let connection = match &mut gold {
+                    Some(connection) => connection,
+                    None => gold.insert(self.gold_session()?),
+                };
+                documents::gold_columns(connection.as_mut(), relation.physical, None)
+            };
+            described.push(SchemaRelation {
+                source: relation.name.to_owned(),
+                columns: columns.map_err(schema_failure)?,
+                not_null: relation.not_null,
+            });
+        }
+        self.assemble(candidates.as_mut(), self.ports.run_id, &described)
+    }
+
+    /// The `catalog_schema` `snapshot` of `described`, the previous one when its structure is
+    /// the same.
+    fn assemble(
+        &self,
+        connection: &mut dyn DatabaseConnection,
+        snapshot: &str,
+        described: &[SchemaRelation],
+    ) -> Result<Schema, StepFailure> {
         let previous = documents::previous_schema(self.catalog, self.previous.as_ref());
         documents::schema(
             connection,
             self.ports.environment,
-            version,
-            relations,
+            snapshot,
+            described,
             previous,
         )
         .map_err(|message| failure("catalog_schema", message))
     }
 
-    /// Runs `menura integrity-checks` on the model and `schema`.
-    fn generate(&self, schema: &Schema) -> Result<IntegrityChecks, StepFailure> {
-        let path = self.ports.scratch.join(SCHEMA_FILE);
-        let bytes = mergus_contracts::canonical_json(&schema.document).into_bytes();
+    /// Writes `document` to the file `name` of the scratch directory and returns its path.
+    fn scratch_file(
+        &self,
+        name: &str,
+        document: &Value,
+    ) -> Result<std::path::PathBuf, StepFailure> {
+        let path = self.ports.scratch.join(name);
+        let bytes = mergus_contracts::canonical_json(document).into_bytes();
         self.ports
             .files
             .create_dir_all(self.ports.scratch)
             .and_then(|()| self.ports.files.write(&path, &bytes))
-            .map_err(|error| failure(SCHEMA_FILE, error.to_string()))?;
+            .map_err(|error| failure(name, error.to_string()))?;
+        Ok(path)
+    }
+
+    /// Runs `menura integrity-checks` on the model and `schema`.
+    fn generate(&self, schema: &Schema) -> Result<IntegrityChecks, StepFailure> {
+        let path = self.scratch_file(SCHEMA_FILE, &schema.document)?;
         let schema_id = format!("{}@{}", schema.id.origin, schema.id.snapshot);
         let inputs = IntegrityInputs {
             model: self.model,
@@ -176,6 +271,40 @@ impl PublicationChecks for ProjectChecks<'_> {
             self.tables,
             run_time,
         )
+    }
+
+    fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure> {
+        let candidate = self.candidate_schema()?;
+        let candidate_path = self.scratch_file(CANDIDATE_FILE, &candidate.document)?;
+        let previous = documents::previous_schema(self.catalog, self.previous.as_ref());
+        let published_path = match (&candidate.bytes, previous) {
+            (Some(_), Some((_, document))) => Some(self.scratch_file(PUBLISHED_FILE, &document)?),
+            _ => None,
+        };
+        let published = match (&candidate.bytes, &published_path) {
+            (None, _) => PublishedSchema::Same,
+            (Some(_), None) => PublishedSchema::None,
+            (Some(_), Some(path)) => PublishedSchema::Different(path),
+        };
+        let change = SchemaChange {
+            model: self.model,
+            candidate: &candidate_path,
+            candidate_document: &candidate.document,
+            published,
+        };
+        let menura = Menura::new(self.ports.process, self.ports.environment_variables);
+        match schema_gate(&menura, &change) {
+            Ok(GateCheck::Checked(errors)) => Ok(errors),
+            Ok(GateCheck::NotApplicable { .. } | GateCheck::InStage6) => Err(failure(
+                "schema_gate",
+                "internal error: the schema gate was not checked".to_owned(),
+            )),
+            Err(error) => Err(StepFailure {
+                name: "schema_gate".to_owned(),
+                code: Some(error.code()),
+                message: error.to_string(),
+            }),
+        }
     }
 
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Integrity, StepFailure> {

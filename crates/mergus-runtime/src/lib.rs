@@ -54,7 +54,8 @@
 //! [`publication_target`] tells, before anything is executed, whether a run publishes and
 //! refuses one that cannot (MG-REQ-0719.4 to .6).
 //!
-//! Stage 4 checks the schema gate with [`schema_gate`]: the candidate `catalog_schema` against
+//! Stage 6, step 1, checks the schema gate with [`schema_gate`], before anything is committed
+//! (MG-REQ-0720.2): the candidate `catalog_schema` described from the candidates, against
 //! the vendored JSON Schema of the pinned Menura release (MG-REQ-0210.1), then Menura
 //! `validate` on it, blocking on its errors and new `W0*` warnings (MG-REQ-0210.2,
 //! MG-REQ-0232). Stage 6 writes no catalog document that does not match its vendored schema.

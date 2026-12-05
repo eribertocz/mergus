@@ -42,6 +42,9 @@ pub enum PlanError {
         /// The phase given.
         phase: String,
     },
+    /// A gate other than the schema gate is said to be checked in stage 6 (MG-REQ-0720.2).
+    #[error("internal error: the gate `{0}` is checked in stage 4, not in stage 6")]
+    NotInStage6(Gate),
     /// The execution fields of a step break a condition of MG-REQ-0747.4 that the schema
     /// cannot express.
     #[error("internal error: the step of `{model}` breaks MG-REQ-0747.4: {broken}")]

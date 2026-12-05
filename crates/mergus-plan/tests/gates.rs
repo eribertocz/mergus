@@ -82,6 +82,31 @@ fn mg_req_0720_blocked_gate_prevents_execution() {
     assert!(!report.blocks());
     assert!(report.clear().is_ok());
 
+    // MG-REQ-0720.2: stage 4 reports the schema gate as checked in stage 6, and it does not
+    // block stage 5.
+    let mut deferred = clean.clone();
+    deferred
+        .checks
+        .insert(Gate::SchemaGate, GateCheck::InStage6);
+    let report = evaluate(&deferred).unwrap();
+    let schema = result(&report, Gate::SchemaGate);
+    assert_eq!(schema, &GateResult::InStage6);
+    assert!(!schema.blocks());
+    assert!(report.clear().is_ok());
+    assert!(
+        report
+            .to_string()
+            .contains("schema_gate: checked in stage 6\n"),
+        "{report}"
+    );
+    // Only the schema gate is checked in stage 6.
+    let mut wrong = clean.clone();
+    wrong.checks.insert(Gate::Determinism, GateCheck::InStage6);
+    assert!(matches!(
+        evaluate(&wrong),
+        Err(PlanError::NotInStage6(Gate::Determinism))
+    ));
+
     let mut blocked = clean.clone();
     blocked.checks.insert(
         Gate::SqlSafety,
@@ -239,8 +264,10 @@ fn mg_req_0720_not_applicable_needs_a_later_phase() {
         );
         evaluate(&given)
     };
-    // Gates due in 0.4 or before are always evaluated.
-    for phase in ["", "0.4", "0.4.0", "0.3", "0.1.9", "x", "0.", "1..2"] {
+    // Gates due in 0.5, the current phase, or before are always evaluated.
+    for phase in [
+        "", "0.5", "0.5.0", "0.4", "0.4.1", "0.3", "0.1.9", "x", "0.", "1..2",
+    ] {
         assert!(
             matches!(
                 with_phase(phase),
@@ -253,7 +280,7 @@ fn mg_req_0720_not_applicable_needs_a_later_phase() {
         );
     }
     // Phases are compared as versions, not as text.
-    for phase in ["0.5", "0.10", "0.4.1", "1.0"] {
+    for phase in ["0.6", "0.10", "0.5.1", "1.0"] {
         assert!(with_phase(phase).is_ok(), "{phase:?}");
     }
 }

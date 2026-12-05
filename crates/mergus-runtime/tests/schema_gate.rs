@@ -119,7 +119,7 @@ fn blocked(check: &GateCheck) -> Option<Vec<String>> {
                     .then(|| error.message.clone())
             })
             .collect(),
-        GateCheck::NotApplicable { .. } => None,
+        GateCheck::NotApplicable { .. } | GateCheck::InStage6 => None,
     }
 }
 
