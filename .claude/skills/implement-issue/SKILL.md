@@ -7,7 +7,8 @@ description: Implement one Mergus issue labelled impl, from reading it to openin
 
 **Mandatory, from the first turn: write nothing in the chat** (AGENTS.md §5). No narration, plan
 or summary; a turn that must end with text ends with one line of at most ten words. Do not
-message the specifier session except when blocked: pushes and comments already reach it.
+message the specifier session except to give it your pull request's number, or when
+blocked: later pushes and comments reach it through GitHub.
 
 Use the GitHub MCP tools (`mcp__github__*`) for issues, pull requests and comments; load them with
 ToolSearch if they are not listed. `gh` is only for search (`gh api -X GET search/...`).
@@ -20,7 +21,9 @@ ToolSearch if they are not listed. `gh` is only for search (`gh api -X GET searc
 5. `git switch -c issue-<n>-<short-name>` from an up-to-date `main`.
    Within your first 15 minutes, push a first commit (the failing tests) and open the pull
    request as a draft, so that every later push, question and CI result reaches the
-   specifier at once. Mark it ready for review when step 11 is done.
+   specifier at once. Right after opening it, send the specifier session one line with its
+   number: GitHub does not tell the specifier that a new pull request exists. Mark it ready
+   for review when step 11 is done.
 6. For each behavior rule, write the test `mg_req_<id>_<what>` first, run it, see it fail.
 7. Write the smallest code that makes the tests pass, inside the issue's crate only.
 8. Run the fast local checks of AGENTS.md §4 on the crates you changed, not the whole
