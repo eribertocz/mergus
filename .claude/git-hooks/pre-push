@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Runs the fast checks of AGENTS.md §4 before every push, so that a failure CI would catch
+# in minutes is caught here in seconds. Installed by the SessionStart hook of
+# .claude/settings.json (git config core.hooksPath .claude/git-hooks).
+set -euo pipefail
+
+base=$(git merge-base HEAD origin/main 2>/dev/null || echo origin/main)
+changed=$(git diff --name-only "$base"...HEAD)
+
+# A push that changes no Rust code (a specification pull request) needs no cargo check.
+if ! printf '%s\n' "$changed" | grep -qE '^(crates|xtask)/|^Cargo\.(toml|lock)$'; then
+    exit 0
+fi
+
+cargo fmt --all --check
+cargo xtask size
+
+crates=$(printf '%s\n' "$changed" | sed -nE 's#^crates/([^/]+)/.*#\1#p' | sort -u)
+for crate in $crates; do
+    cargo clippy -p "$crate" --all-targets -- -D warnings
+    cargo test -p "$crate"
+done
