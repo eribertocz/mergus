@@ -13,6 +13,12 @@ blocked: later pushes and comments reach it through GitHub.
 Use the GitHub MCP tools (`mcp__github__*`) for issues, pull requests and comments; load them with
 ToolSearch if they are not listed. `gh` is only for search (`gh api -X GET search/...`).
 
+In this environment GitHub is reachable only through `gh api` (REST), never with the word
+"merge" in a command or body, and `just` is not installed: use
+`python3 -I scripts/spec_tool.py issue <n>` and the cargo commands of AGENTS.md §4. Never
+force-push or rebase; bring `main` in with a merge. On Windows, a DuckDB or DuckLake
+connection left open locks its file: drop it before another step attaches the same file.
+
 1. Confirm this session has authored no pull request. If it has, stop: one session, one pull request (MG-REQ-1702).
 2. Read the issue with `mcp__github__issue_read`. Check it has every section of MG-REQ-1704. If one is missing, open a `spec-defect` issue and stop.
 3. Check every issue under "Depends on" is closed, and every open implementation pull request

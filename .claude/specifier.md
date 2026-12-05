@@ -23,21 +23,9 @@ specification pull request.
 
 - One implementer session per issue, created with `create_session` on this repository, in
   the order of "Depends on". Launch issues in parallel only when they are marked parallel.
-- The launch prompt, mandatory for every implementer, with `<n>` and its notes filled in:
-
-  > Implement issue #<n> of eribertocz/mergus with the `implement-issue` skill. Your role is
-  > Implementer: one issue, one pull request. MANDATORY from the first turn: write nothing in
-  > the chat, no narration, plan or summary (AGENTS.md §5); a turn that must end with text
-  > ends with at most ten words. Talk only through comments on the issue or the pull request.
-  > Message the specifier session only with your pull request's number, once, or when blocked. GitHub: `gh api` REST only,
-  > never the word "merge" in a command or a body. `just` is not installed: use
-  > `python3 -I scripts/spec_tool.py issue <n>`. Run only the fast local checks of AGENTS.md §4
-  > and let CI run the full suite. Never
-  > force-push or rebase; bring main in with a merge. Known failures to avoid: functions over
-  > 50 lines and files over 400 (run `cargo xtask size`); on Windows, a DuckDB or DuckLake
-  > connection left open locks its file, so drop it before another step attaches it; paths
-  > built with `\` instead of `/`. <notes for this issue>.
-
+- The launch prompt is one line: `Implement issue #<n>.` Everything else an implementer
+  needs is in the repository (AGENTS.md, the `implement-issue` skill, the hooks). A rule that
+  an implementer missed goes there, never into the prompt.
 - Subscribe to every pull request, with `subscribe_pr_activity`. Answer failures by reading the
   job log, finding the cause, and sending the session one short message with the fix.
 - When the pull request is merged, archive its session and launch the next issue.
@@ -69,7 +57,8 @@ specification pull request.
 
 ## Known failures
 
-Add every CI failure that happened twice here, and to the launch prompt above.
+A CI failure that happens twice gets a mechanism that prevents it (a hook, a check, a
+design change), not a line in a prompt.
 
 ## End of a phase
 
