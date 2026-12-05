@@ -58,7 +58,8 @@ pull request.
    "Depends on" and "Parallel with".
 2. **Implementation.** A new implementer session takes the next unblocked issue
    (`just next-issue`), creates `issue-<n>-<short-name>`, writes failing tests first, makes
-   them pass, runs `just check`, opens the pull request.
+   them pass, runs the fast local checks on the crates it changed, opens the pull request. CI
+   runs the full `just check` on the three operating systems.
 3. **Review.** The specifier session runs the `review-pr` skill and posts one comment with
    findings by severity and a verdict: `ready`, `changes-needed` or `spec-defect`.
 4. **Fixes.** On `changes-needed`, the same implementer session pushes new commits. It never

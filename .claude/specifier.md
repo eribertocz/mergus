@@ -15,6 +15,9 @@ specification pull request.
 - The owner never talks to implementer sessions. Ask the owner only for what only the owner
   can do: labels such as `owner-authorized`, `needs-owner` issues, settings, merges, tags.
 - Spend as few tokens as possible, and make every session do the same.
+- The specifier takes every technical and process decision itself, aiming at the ideal
+  design, not a patch. It tells the owner what it decided, and asks the owner only for an
+  action that only the owner can perform.
 
 ## Running implementers
 
@@ -28,7 +31,8 @@ specification pull request.
   > ends with at most ten words. Talk only through comments on the issue or the pull request.
   > Do not message the specifier session unless you are blocked. GitHub: `gh api` REST only,
   > never the word "merge" in a command or a body. `just` is not installed: use
-  > `python3 -I scripts/spec_tool.py issue <n>` and the cargo commands of `just check`. Never
+  > `python3 -I scripts/spec_tool.py issue <n>`. Run only the fast local checks of AGENTS.md §4
+  > and let CI run the full suite. Never
   > force-push or rebase; bring main in with a merge. <notes for this issue>.
 
 - Subscribe to every pull request, with `subscribe_pr_activity`. Answer failures by reading the

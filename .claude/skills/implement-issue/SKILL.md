@@ -20,7 +20,9 @@ ToolSearch if they are not listed. `gh` is only for search (`gh api -X GET searc
 5. `git switch -c issue-<n>-<short-name>` from an up-to-date `main`.
 6. For each behavior rule, write the test `mg_req_<id>_<what>` first, run it, see it fail.
 7. Write the smallest code that makes the tests pass, inside the issue's crate only.
-8. Run `just check`. Fix everything; never weaken a check.
+8. Run the fast local checks of AGENTS.md §4 on the crates you changed, not the whole
+   workspace. Push, and let CI run the full `just check`. Fix every failure, local or in CI,
+   with a new commit; never weaken a check.
 9. Review your diff: scope, no `unwrap`, no commented-out code, public items documented.
 10. Commit (Conventional Commits, issue number, trailers `Co-Authored-By` and `Claude-Session`). Push.
 11. Open the pull request with `mcp__github__create_pull_request` and the template filled, then

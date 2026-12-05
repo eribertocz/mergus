@@ -44,8 +44,11 @@ If the context is not enough to work without guessing about observable behavior,
 
 ## 4. Before you push
 
-Run `just check`. It runs formatting, lints, tests, `cargo deny`, the boundary check and the
-specification check. Every commit carries the trailers `Co-Authored-By` and `Claude-Session`
+Run the fast local checks: `cargo fmt --check`, then `cargo clippy -p <crate> --all-targets
+-- -D warnings` and `cargo test -p <crate>` for each crate you changed, then `cargo xtask size`.
+Do not run the whole workspace's tests locally. CI runs the full `just check` (formatting,
+lints, all tests, `cargo deny`, the boundary and specification checks) on three operating
+systems, with a build cache. A failure there is fixed with a new commit. Every commit carries the trailers `Co-Authored-By` and `Claude-Session`
 (MG-REQ-1708).
 
 ## 5. No chat output
