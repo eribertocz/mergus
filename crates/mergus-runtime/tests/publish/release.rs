@@ -30,6 +30,21 @@ impl GoldStorage for Released {
     }
 }
 
+/// The gold calls of a publication around steps 1, 2, 3 and 5: the schema gate of step 1 runs
+/// with the adapter released (MG-REQ-0720.2); step 2 opens it again, commits and releases it
+/// before step 3; step 5 pins on the adapter opened again.
+const ORDER: [&str; 9] = [
+    "tests",
+    "release",
+    "schema",
+    "open",
+    "commit",
+    "release",
+    "integrity",
+    "open",
+    "pin gold.a",
+];
+
 #[test]
 fn mg_req_0719_gold_is_released_before_the_integrity_checks() {
     let log = Log::default();
@@ -51,34 +66,10 @@ fn mg_req_0719_gold_is_released_before_the_integrity_checks() {
         &mut checks,
     )
     .unwrap();
-    let kept = [
-        "tests",
-        "release",
-        "schema",
-        "open",
-        "commit",
-        "integrity",
-        "pin gold.a",
-    ];
     let entries: Vec<String> = log
         .entries()
         .into_iter()
-        .filter(|entry| kept.contains(&entry.as_str()))
+        .filter(|entry| ORDER.contains(&entry.as_str()))
         .collect();
-    // The schema gate of step 1 runs with the adapter released (MG-REQ-0720.2); step 2 opens it
-    // again, commits and releases it before step 3; step 5 pins on the adapter opened again.
-    assert_eq!(
-        entries,
-        [
-            "tests",
-            "release",
-            "schema",
-            "open",
-            "commit",
-            "release",
-            "integrity",
-            "open",
-            "pin gold.a"
-        ],
-    );
+    assert_eq!(entries, ORDER);
 }
