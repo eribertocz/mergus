@@ -101,21 +101,7 @@ fn mg_req_0232_schema_gate_blocks_new_errors_and_warnings() {
         .unwrap();
     ossie(&files, "breaks.yaml");
     let blocked = run_on(&files, &database, 9, &["run", "--json"]);
-    assert_eq!(blocked.exit, 5, "{blocked:?}");
-    let found = diagnostics(&blocked);
-    let codes: Vec<&str> = found.iter().map(|(code, _)| code.as_str()).collect();
-    assert_eq!(codes, ["MG-0209", "MG-0209"], "{blocked:?}");
-    assert!(
-        found[0]
-            .1
-            .contains("`E0B-01` at `catalog_schema/relations/1`"),
-        "{found:?}"
-    );
-    assert!(found[1].1.contains("`W0A-02`"), "{found:?}");
-    assert!(
-        found.iter().all(|(_, m)| !m.contains("W0A-01")),
-        "{found:?}"
-    );
+    assert_only_error_and_new_warning(&blocked);
     let still = published(&files, &gold).unwrap();
     assert_eq!(still.manifest_id, manifest.manifest_id);
 
@@ -126,5 +112,21 @@ fn mg_req_0232_schema_gate_blocks_new_errors_and_warnings() {
     assert_ne!(
         published(&files, &gold).unwrap().manifest_id,
         manifest.manifest_id
+    );
+}
+
+/// `outcome` exits 5 with one `MG-0209` diagnostic for the error `E0B-01` and one for the new
+/// warning `W0A-02`, and none for `W0A-01`, which the published schema has too.
+fn assert_only_error_and_new_warning(outcome: &Outcome) {
+    assert_eq!(outcome.exit, 5, "{outcome:?}");
+    let found = diagnostics(outcome);
+    let codes: Vec<&str> = found.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["MG-0209", "MG-0209"], "{outcome:?}");
+    let error = "`E0B-01` at `catalog_schema/relations/1`";
+    assert!(found[0].1.contains(error), "{found:?}");
+    assert!(found[1].1.contains("`W0A-02`"), "{found:?}");
+    assert!(
+        found.iter().all(|(_, m)| !m.contains("W0A-01")),
+        "{found:?}"
     );
 }
