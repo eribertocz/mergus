@@ -5,6 +5,10 @@ description: Implement one Mergus issue labelled impl, from reading it to openin
 
 # Implement an issue
 
+**Mandatory, from the first turn: write nothing in the chat** (AGENTS.md §5). No narration, plan
+or summary; a turn that must end with text ends with one line of at most ten words. Do not
+message the specifier session except when blocked: pushes and comments already reach it.
+
 Use the GitHub MCP tools (`mcp__github__*`) for issues, pull requests and comments; load them with
 ToolSearch if they are not listed. `gh` is only for search (`gh api -X GET search/...`).
 
