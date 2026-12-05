@@ -202,3 +202,30 @@ fn mg_req_0654_0661_plan_reports_refresh_errors() {
         assert!(human.stderr.contains(file), "{}", human.stderr);
     }
 }
+
+#[test]
+fn mg_req_0655_plan_recomputes_the_period_holding_the_run_start() {
+    let files = super::project(&[
+        ("project.toml", super::PROJECT),
+        (
+            "models/orders.sql",
+            "select 1 as id, timestamp '2026-01-01' as sold_at\n",
+        ),
+        (
+            "models/mergus.toml",
+            "[orders]\nrefresh = \"incremental\"\npartition_by = \"sold_at:day\"\nlookback = 2\n",
+        ),
+    ]);
+    let outcome = mergus(&files, &["plan", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    let plans = files
+        .list_dir(&Path::new(ROOT).join(".mergus/plans"))
+        .unwrap();
+    let path = &plans[0];
+    let plan: Value = serde_json::from_slice(&files.read(path).unwrap()).unwrap();
+    // The clock reads 2026-11-22T23:15:14Z: the last two days end with that one.
+    assert_eq!(
+        plan["steps"][0]["periods"],
+        serde_json::json!([{"start": "2026-11-21T00:00:00Z", "end": "2026-11-23T00:00:00Z"}])
+    );
+}

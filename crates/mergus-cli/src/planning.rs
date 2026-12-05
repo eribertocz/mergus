@@ -23,6 +23,7 @@ use crate::output::{ENVIRONMENT, Output};
 use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
+use crate::time::run_start;
 use crate::validate::collect;
 
 /// The folder of the plans, relative to the project root.
@@ -66,6 +67,7 @@ pub(crate) fn plan(
     let names: BTreeSet<String> = selected.into_keys().collect();
     let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ENVIRONMENT, names);
     request.max_parallel = setting.value;
+    request.run_start = Some(run_start(ports.clock)?);
     let plan = match mergus_plan::plan(&planned, &request) {
         Ok(plan) => plan,
         Err(PlanError::Refresh(errors)) => return Ok(refresh_diagnostics(&project, &errors)),

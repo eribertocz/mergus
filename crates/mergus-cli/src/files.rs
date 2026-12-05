@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem;
+use mergus_ports::{Database, DatabaseLocation, FileSystem};
 
 use crate::error::CliError;
 
@@ -14,6 +14,9 @@ pub(crate) enum Entry {
     Folder(String),
     /// A file with its text; its missing parent folders are created with it.
     File(String, String),
+    /// A DuckDB file built by these statements; its missing parent folders are created with
+    /// it.
+    Database(String, Vec<String>),
 }
 
 /// What a command creates under `root`, in order.
@@ -31,7 +34,7 @@ impl Plan {
     /// Also fails with [`CliError::Unreadable`] when the file system cannot tell.
     pub(crate) fn check(&self, files: &dyn FileSystem) -> Result<(), CliError> {
         for entry in &self.entries {
-            if let Entry::File(path, _) = entry
+            if let Entry::File(path, _) | Entry::Database(path, _) = entry
                 && exists(files, &self.root.join(path))?
             {
                 return Err(CliError::FileExists { path: path.clone() });
@@ -51,7 +54,9 @@ impl Plan {
         let mut text = String::new();
         for entry in &self.entries {
             match entry {
-                Entry::File(path, _) => text.push_str(&format!("{path}\n")),
+                Entry::File(path, _) | Entry::Database(path, _) => {
+                    text.push_str(&format!("{path}\n"))
+                }
                 Entry::Folder(path) => {
                     if !exists(files, &self.root.join(path))? {
                         text.push_str(&format!("{path}/\n"));
@@ -62,12 +67,17 @@ impl Plan {
         Ok(text)
     }
 
-    /// Creates every entry, in order.
+    /// Creates every entry, in order; a DuckDB file on `database`.
     ///
     /// # Errors
     ///
-    /// Fails with [`CliError::Unwritable`] for the first entry the file system refuses.
-    pub(crate) fn apply(&self, files: &dyn FileSystem) -> Result<(), CliError> {
+    /// Fails with [`CliError::Unwritable`] for the first entry the file system or DuckDB
+    /// refuses, and with [`CliError::NoDatabase`] for a DuckDB file without `database`.
+    pub(crate) fn apply(
+        &self,
+        files: &dyn FileSystem,
+        database: Option<&dyn Database>,
+    ) -> Result<(), CliError> {
         for entry in &self.entries {
             let (path, result) = match entry {
                 Entry::Folder(path) => (path, files.create_dir_all(&self.root.join(path))),
@@ -77,6 +87,18 @@ impl Plan {
                     let result = files
                         .create_dir_all(parent)
                         .and_then(|()| files.write(&full, text.as_bytes()));
+                    (path, result)
+                }
+                Entry::Database(path, statements) => {
+                    let database = database.ok_or(CliError::NoDatabase)?;
+                    let full = self.root.join(path);
+                    let parent = full.parent().unwrap_or(&self.root);
+                    let result = files.create_dir_all(parent).and_then(|()| {
+                        let mut connection = database.connect(&DatabaseLocation::File(full))?;
+                        statements
+                            .iter()
+                            .try_for_each(|sql| connection.execute(sql, &[]).map(|_| ()))
+                    });
                     (path, result)
                 }
             };
