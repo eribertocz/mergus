@@ -66,6 +66,33 @@ manifest becomes garbage that maintenance removes after the retention.
 - Verify: test `mg_req_0902_run_publishes_all_or_nothing`
 - Decision: 0066, 0067
 
+### MG-REQ-0905 · Stage-6 failures are typed
+
+Every failure of stage 6 MUST carry its own code and an exit code of the table in
+`contracts/events.md`. An exit code 10 to 19 is reserved for a broken invariant of Mergus
+itself, never for an input, a resource or an outside program:
+
+1. MG-REQ-0905.1: gold storage that cannot be opened, read or written (a catalog held by
+   another process, a full disk, a DuckDB extension that cannot be loaded) fails with the
+   next free `MG-09xx` code, exit code 3, retryable. The message names the gold location and
+   the operation, and carries the storage's own error text.
+2. MG-REQ-0905.2: a Menura command that cannot run, or whose output Mergus cannot read, fails
+   with `MG-0207`. A scratch file of stage 6 that cannot be written fails as in .1.
+3. MG-REQ-0905.3: before step 1, Mergus checks each candidate's column types against the
+   types the gold adapter stores exactly. A type it cannot store fails with the next free
+   `MG-09xx` code, exit code 1. It names the model, the column and the type. Nothing is
+   tested or committed.
+4. MG-REQ-0905.4: stage 6 checks the run's cancel token (MG-REQ-0708.1) before each step,
+   and every connection it opens is interrupted by it. A cancelled publication ends as
+   MG-REQ-0902 requires, nothing reaching readers, and the run exits with code 7.
+5. MG-REQ-0905.5: stage 6 reads the published manifest once, before step 1. Every table it
+   keeps, the new manifest's chain and the base of the documents come from that one read.
+   A publication that another writer overtakes fails at step 8 with exit code 4.
+
+- Kind: behavior
+- Verify: test `mg_req_0905_stage6_failures_are_typed`
+- Depends: MG-REQ-0262, MG-REQ-0708, MG-REQ-0902
+
 ### MG-REQ-0903 · State never lies
 
 A published `catalog_state` MUST never describe data different from what the executor reads.
