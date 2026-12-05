@@ -21,6 +21,8 @@ mod propagation;
 #[cfg(test)]
 mod quality;
 #[cfg(test)]
+mod release;
+#[cfg(test)]
 mod strict;
 #[cfg(test)]
 mod tables;
