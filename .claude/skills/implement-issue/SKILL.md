@@ -18,6 +18,9 @@ ToolSearch if they are not listed. `gh` is only for search (`gh api -X GET searc
    (`mcp__github__list_pull_requests`) belongs to an issue listed under "Parallel with" (MG-REQ-1714). If not, stop and name it.
 4. Read `spec/kernel.md`, then run `just spec-context <n>` and read its output. Read nothing else under `spec/`.
 5. `git switch -c issue-<n>-<short-name>` from an up-to-date `main`.
+   Within your first 15 minutes, push a first commit (the failing tests) and open the pull
+   request as a draft, so that every later push, question and CI result reaches the
+   specifier at once. Mark it ready for review when step 11 is done.
 6. For each behavior rule, write the test `mg_req_<id>_<what>` first, run it, see it fail.
 7. Write the smallest code that makes the tests pass, inside the issue's crate only.
 8. Run the fast local checks of AGENTS.md §4 on the crates you changed, not the whole
@@ -30,8 +33,8 @@ ToolSearch if they are not listed. `gh` is only for search (`gh api -X GET searc
 12. Stop. Do not review, merge or tag.
 
 Write everything on GitHub, nothing in the chat. The pull request description is the report of
-finished work. Questions go in a comment on the pull request, or on the issue before the pull
-request exists. When you stop for any other reason (a `spec-defect`, a denied command, a missing
+finished work. Questions go in a comment on the pull request, never on the issue: only the pull request
+wakes the specifier. When you stop for any other reason (a `spec-defect`, a denied command, a missing
 dependency), post one short comment on the issue saying what blocks you and what you need,
 then stop. Your chat messages are one line at most: the link to what you posted. Spend no tokens
 on chat summaries.
