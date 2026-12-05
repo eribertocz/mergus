@@ -9,8 +9,8 @@ use mergus_project::{Effective, ModelOptions};
 use mergus_quality::{Action, CheckContext, CheckEntry, Gate, ReadError, Relation, Scope, Test};
 use serde_json::Value;
 
-use super::candidate;
-use super::tables::Tables;
+use super::candidate::{self, Rows};
+use super::tables::{PlanTable, Tables};
 use crate::{ReadProject, StepFailure, TableTests, test_candidates};
 
 /// Runs the tests of every candidate of `tables` that the run writes. `run_time` is the run's
@@ -46,42 +46,65 @@ pub(super) fn run_tests(
             .map_err(|error| failed(&table.model, error.to_string()))?;
         references.insert(table.model.clone(), vec![table.model.clone()]);
     }
+    let prepared = prepare(parser, read, &written)?;
+    let tests: Vec<TableTests<'_>> = prepared
+        .iter()
+        .map(|table| TableTests {
+            model: table.model,
+            relation: Relation {
+                name: &table.name,
+                columns: &table.columns,
+                references: &references,
+            },
+            checks: &table.entries,
+            scope: Scope::Full,
+            key: &table.key,
+            published_rows: table.published,
+        })
+        .collect();
+    test_candidates(connection.as_mut(), &tests, run_time, &mut |_| {})
+}
+
+/// What the tests of one written candidate read.
+struct Prepared<'t> {
+    model: &'t str,
+    name: Vec<String>,
+    columns: Vec<String>,
+    entries: Vec<CheckEntry>,
+    key: Vec<String>,
+    published: Option<i64>,
+}
+
+/// The tests of each written candidate that has `checks`.
+///
+/// # Errors
+///
+/// Fails, naming the model, when its checks cannot be read.
+fn prepare<'t>(
+    parser: &dyn SqlParser,
+    read: &ReadProject,
+    written: &[(&'t PlanTable, &'t Rows)],
+) -> Result<Vec<Prepared<'t>>, StepFailure> {
     let mut prepared = Vec::new();
-    for (table, rows) in &written {
-        let entries =
-            checks(parser, read, &table.model).map_err(|message| failed(&table.model, message))?;
+    for (table, rows) in written {
+        let entries = checks(parser, read, &table.model).map_err(|message| StepFailure {
+            name: table.model.clone(),
+            code: None,
+            message,
+        })?;
         if entries.is_empty() {
             continue;
         }
-        let key = options(read, &table.model).map(key).unwrap_or_default();
-        let published = table.previous.as_ref().and_then(|entry| entry.row_count);
-        prepared.push((
-            table.model.as_str(),
-            vec![table.model.clone()],
-            rows.columns(),
+        prepared.push(Prepared {
+            model: table.model.as_str(),
+            name: vec![table.model.clone()],
+            columns: rows.columns(),
             entries,
-            key,
-            published,
-        ));
+            key: options(read, &table.model).map(key).unwrap_or_default(),
+            published: table.previous.as_ref().and_then(|entry| entry.row_count),
+        });
     }
-    let tests: Vec<TableTests<'_>> = prepared
-        .iter()
-        .map(
-            |(model, name, columns, entries, key, published)| TableTests {
-                model,
-                relation: Relation {
-                    name,
-                    columns,
-                    references: &references,
-                },
-                checks: entries,
-                scope: Scope::Full,
-                key,
-                published_rows: *published,
-            },
-        )
-        .collect();
-    test_candidates(connection.as_mut(), &tests, run_time, &mut |_| {})
+    Ok(prepared)
 }
 
 /// The effective options of `model`.

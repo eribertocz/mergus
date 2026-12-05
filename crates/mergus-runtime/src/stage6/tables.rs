@@ -54,6 +54,39 @@ pub(super) fn tables(
     plan: &Plan,
     previous: Option<&MergusManifest>,
 ) -> Result<Tables, PortError> {
+    let planned = planned(files, read, plan, previous)?;
+    let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
+    let kept: Vec<Table> = previous
+        .map(|manifest| manifest.tables.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter(|table| !names.contains(table.name.as_str()))
+        .cloned()
+        .collect();
+    let mut levels = plan_levels(plan, &gold_capabilities());
+    for table in &kept {
+        levels.insert(table.name.clone(), table.level);
+    }
+    let lineage = lineage(plan);
+    Ok(Tables {
+        planned,
+        kept,
+        levels,
+        lineage,
+    })
+}
+
+/// The gold models of `plan`, each with the rows of its candidate when it is written.
+///
+/// # Errors
+///
+/// Fails when a candidate cannot be read.
+fn planned(
+    files: &dyn FileSystem,
+    read: &ReadProject,
+    plan: &Plan,
+    previous: Option<&MergusManifest>,
+) -> Result<Vec<PlanTable>, PortError> {
     let published: BTreeMap<&str, String> = read
         .layout
         .models
@@ -83,25 +116,7 @@ pub(super) fn tables(
             previous,
         });
     }
-    let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
-    let kept: Vec<Table> = previous
-        .map(|manifest| manifest.tables.as_slice())
-        .unwrap_or_default()
-        .iter()
-        .filter(|table| !names.contains(table.name.as_str()))
-        .cloned()
-        .collect();
-    let mut levels = plan_levels(plan, &gold_capabilities());
-    for table in &kept {
-        levels.insert(table.name.clone(), table.level);
-    }
-    let lineage = lineage(plan);
-    Ok(Tables {
-        planned,
-        kept,
-        levels,
-        lineage,
-    })
+    Ok(planned)
 }
 
 /// The direct upstream models of each model of `plan`.

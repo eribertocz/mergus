@@ -19,9 +19,6 @@ const OSSIE: &str = "ossie";
 /// The file under [`OSSIE`] that names the current model.
 const LATEST: &str = "latest";
 
-/// The phase that adds a `cloud` gold to a publishing run.
-const CLOUD_PHASE: &str = "0.7";
-
 /// Where a run publishes: the gold zone and the Ossie model given to Menura.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PublishTarget {
@@ -44,7 +41,8 @@ pub enum TargetError {
     },
     /// `[gold]` is of profile `cloud`.
     #[error(
-        "the run would publish to a `cloud` gold, which phase {CLOUD_PHASE} adds; nothing was executed"
+        "the run would publish to a `cloud` gold, and this release does not publish to it; \
+         nothing was executed"
     )]
     CloudGold,
     /// The files of the project cannot be read.
@@ -94,7 +92,8 @@ pub fn publication_target(
     Ok(Some(PublishTarget { gold, model }))
 }
 
-/// The file under `<root>/ossie/` that `ossie/latest` names: its first line, trimmed.
+/// The file under `<root>/ossie/` that `ossie/latest` names: its text, surrounding whitespace
+/// ignored (MG-REQ-0719.4).
 fn ossie_model(files: &dyn FileSystem, root: &Path) -> Result<PathBuf, TargetError> {
     let folder = root.join(OSSIE);
     let latest = folder.join(LATEST);
@@ -106,8 +105,8 @@ fn ossie_model(files: &dyn FileSystem, root: &Path) -> Result<PathBuf, TargetErr
     }
     let text = String::from_utf8(files.read(&latest)?)
         .map_err(|_| missing("`ossie/latest` is not UTF-8"))?;
-    let name = text.lines().next().unwrap_or_default().trim();
-    if name.is_empty() || name.contains(['/', '\\']) || name == LATEST {
+    let name = text.trim();
+    if name.is_empty() || name.contains(['/', '\\', '\n']) || name == LATEST {
         return Err(missing("`ossie/latest` names no file of `ossie/`"));
     }
     let model = folder.join(name);
