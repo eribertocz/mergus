@@ -166,12 +166,24 @@ run stage 6 (`publish/sequence.md`) on the run's candidates:
 3. MG-REQ-0719.3: a failure in stage 6 ends the run with the exit code of its error and
    `run_finished` with status `failed`. The human output of a successful run names the
    manifest it published.
+4. MG-REQ-0719.4: the Menura inputs are the project's Ossie model: the file under the
+   project's `ossie/` that `ossie/latest` names (MG-REQ-0231). `ossie/latest` is a UTF-8 text
+   file holding that file's name relative to `ossie/`, surrounding whitespace ignored. Stage 6 passes it to every
+   Menura command of MG-REQ-0230. A run that would publish and finds no `ossie/latest`, or
+   finds one that names no file, ends in stages 1 to 4 with the next free `MG-07xx` code and
+   exit code 1. Nothing is executed then.
+5. MG-REQ-0719.5: stage 6 is skipped, and the human output says nothing was published, when
+   the project declares no `[gold]` or has no gold model. Stages 1 to 5 run as in
+   MG-REQ-0710, and no Ossie model is required.
+6. MG-REQ-0719.6: in 0.5, a `[gold]` of kind `cloud` in a run that would publish ends in
+   stages 1 to 4 with the next free `MG-07xx` code and exit code 1, saying that this release
+   does not publish to it. Nothing is executed then.
 
 - Kind: behavior
 - Verify: test `mg_req_0719_run_publishes_gold`
 - Phase: 0.5
 - Depends: MG-REQ-0710, MG-REQ-0901
-- Decision: 0068
+- Decision: 0068, 0070
 
 ### MG-REQ-0709 · Finalizer always runs
 
