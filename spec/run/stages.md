@@ -142,14 +142,36 @@ MG-REQ-0657:
    cancelled. A step whose engine rejects the user's SQL at execution fails with the next free
    `MG-07xx` code, the area of this rule (MG-REQ-1335.3), and exit code 1, naming the model and
    the engine's message.
-3. MG-REQ-0710.3: until a phase adds publication (stage 6), a run ends with its results as
-   candidates in work. The human output says how many steps were computed and skipped, and that
-   nothing was published.
+3. MG-REQ-0710.3: a run ends with stage 6 when every step succeeded or was skipped
+   (MG-REQ-0719). A run with a failed or cancelled step publishes nothing and keeps its
+   candidates in work (MG-REQ-0706).
 4. MG-REQ-0710.4: Ctrl-C sets the run's cancel token (MG-REQ-0708.1). A second Ctrl-C does not
    skip the finalizer.
 
 - Kind: behavior
 - Verify: test `mg_req_0710_run_executes_into_candidates`
+
+### MG-REQ-0719 · Run publishes
+
+When every step of stage 5 succeeded or was skipped, `mergus run` and `mergus backfill` MUST
+run stage 6 (`publish/sequence.md`) on the run's candidates:
+
+1. MG-REQ-0719.1: the tables stage 6 writes are the gold models of the project
+   (MG-REQ-0103), each at its published name `gold.<schema>.<table>`. Every other gold model
+   the current manifest names is kept. A raw or intermediate model is never written to gold
+   and never named in `catalog_schema` or `catalog_state`.
+2. MG-REQ-0719.2: the tests, integrity checks, summaries, `catalog_schema` and `catalog_state`
+   of stage 6 are built by Mergus from the project and its Menura inputs. No step of stage 6
+   is left to a caller.
+3. MG-REQ-0719.3: a failure in stage 6 ends the run with the exit code of its error and
+   `run_finished` with status `failed`. The human output of a successful run names the
+   manifest it published.
+
+- Kind: behavior
+- Verify: test `mg_req_0719_run_publishes_gold`
+- Phase: 0.5
+- Depends: MG-REQ-0710, MG-REQ-0901
+- Decision: 0068
 
 ### MG-REQ-0709 · Finalizer always runs
 
