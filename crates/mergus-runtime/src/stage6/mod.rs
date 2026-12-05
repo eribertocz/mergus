@@ -6,7 +6,6 @@ mod candidate;
 mod checks;
 mod documents;
 mod gold;
-mod lake;
 mod quality;
 mod tables;
 mod target;
@@ -15,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_catalog::{CatalogStore, DEFAULT_ROLLBACK_WINDOW};
 use mergus_plan::Plan;
 use mergus_ports::{
@@ -23,10 +23,7 @@ use mergus_ports::{
 
 pub use target::{CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, TargetError, publication_target};
 
-use crate::{
-    OmittedCheck, PublicationStep, PublishError, Published, ReadProject, Stage6, StepFailure,
-    publish,
-};
+use crate::{PublicationStep, PublishError, Published, ReadProject, Stage6, StepFailure, publish};
 use checks::ProjectChecks;
 
 /// The ports and settings of the publication of one run.
@@ -62,15 +59,6 @@ pub struct RunPublication<'a> {
     pub scratch: &'a Path,
 }
 
-/// What a publication reported besides its manifest.
-#[derive(Debug)]
-pub struct RunPublished {
-    /// The publication.
-    pub published: Published,
-    /// The integrity checks that could not run (MG-REQ-0235): each an `MG-0210` warning.
-    pub omitted: Vec<OmittedCheck>,
-}
-
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
 /// into `target` (MG-REQ-0719).
 ///
@@ -82,7 +70,7 @@ pub fn publish_run(
     read: &ReadProject,
     plan: &Plan,
     target: &PublishTarget,
-) -> Result<RunPublished, PublishError> {
+) -> Result<Published, PublishError> {
     let gold_dir = resolve(&read.root, &target.gold.location);
     let catalog = CatalogStore::local(ports.files, &gold_dir);
     let previous = documents::previous_manifest(&catalog, ports.environment)?;
@@ -90,8 +78,8 @@ pub fn publish_run(
         .map_err(|error| failed(PublicationStep::Tests, "candidates", &error.to_string()))?;
     let lake = gold::catalog(&read.root, &target.gold)
         .map_err(|message| failed(PublicationStep::Commit, "gold", &message))?;
-    let mut adapter = gold::open(ports, &lake)?;
-    let strict_integrity = read.configuration.strict_integrity();
+    let gold = gold::open(ports, lake)?;
+    let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let stage = Stage6 {
         catalog: &catalog,
         environment: ports.environment,
@@ -101,24 +89,19 @@ pub fn publish_run(
         rollback_window: rollback_window(),
         clock: ports.clock,
         random: ports.random,
-        strict_integrity,
+        strict_integrity: read.configuration.strict_integrity(),
         lineage: &tables.lineage,
     };
     let mut checks = ProjectChecks::new(
         ports,
         read,
         &tables,
-        &lake,
+        &gold,
         &target.model,
         &catalog,
-        previous,
+        previous.as_ref(),
     );
-    let gold_tables = tables.gold(&target.gold);
-    let published = publish(&stage, &mut adapter, gold_tables, &mut checks)?;
-    Ok(RunPublished {
-        published,
-        omitted: checks.into_omitted(),
-    })
+    publish(&stage, &mut adapter, tables.gold(&target.gold), &mut checks)
 }
 
 /// The rollback window of the environment (MG-REQ-0904).

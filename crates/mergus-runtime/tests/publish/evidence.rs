@@ -1,6 +1,6 @@
-//! MG-REQ-0903, MG-REQ-0912: a published `catalog_state` never describes data other than
-//! what the executor reads. Entries Mergus cannot vouch for are withdrawn: those at a version
-//! the manifest does not read, and those of an A-ext table whose pinned version is gone.
+//! MG-REQ-0903: a published `catalog_state` never describes data other than what the
+//! executor reads. Entries Mergus cannot vouch for, those at a version the manifest does not
+//! read, are withdrawn.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,12 +9,11 @@ use mergus_catalog::{
     CatalogStore, CheckState, DocumentId, DocumentKind, EngineVersion, ManifestId, SchemaColumn,
     SchemaRelation, add_checks, catalog_schema, catalog_state,
 };
-use mergus_contracts::generated::mergus_events_v1::MergusEventsSeverity;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table, TableLevel};
 use mergus_quality::Gate;
 use mergus_runtime::{
     Documents, GoldTable, Integrity, PublicationChecks, PublishError, Published, StepFailure,
-    publish,
+    Verified, publish,
 };
 use mergus_sim::SimRandom;
 use serde_json::{Value, json};
@@ -28,8 +27,6 @@ const ORIGIN: &str = "ducklake:prod";
 /// passing `key_uniqueness` check per table, and log what stage 6 asks of them.
 struct Evidence {
     log: Log,
-    /// The A-ext tables whose pinned version no longer exists.
-    missing: BTreeSet<String>,
     /// A table whose relation and check the documents give at a version no manifest reads.
     stale: Option<String>,
 }
@@ -38,7 +35,6 @@ impl Evidence {
     fn new(log: &Log) -> Self {
         Self {
             log: log.clone(),
-            missing: BTreeSet::new(),
             stale: None,
         }
     }
@@ -108,25 +104,20 @@ impl PublicationChecks for Evidence {
         Ok(Gate::default())
     }
 
-    fn check_integrity(&mut self, _version: &VersionRef) -> Result<Integrity, StepFailure> {
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         self.log.push("integrity");
-        Ok(Integrity::default())
-    }
-
-    fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
-        self.log.push("summaries");
-        Ok(())
-    }
-
-    fn version_exists(&mut self, table: &Table) -> Result<bool, StepFailure> {
-        let version = table.data_version.clone().unwrap_or_default();
-        self.log.push(format!("exists {} {version}", table.name));
-        Ok(!self.missing.contains(&table.name))
+        Ok(Verified {
+            integrity: Integrity::default(),
+            schema_document_id: id(version.as_str()),
+            schema: None,
+            model_hash: "sha256:00".to_owned(),
+        })
     }
 
     fn documents(
         &mut self,
         version: &VersionRef,
+        _verified: &Verified,
         tables: &[Table],
     ) -> Result<Documents, StepFailure> {
         self.log.push("documents");
@@ -147,7 +138,6 @@ impl PublicationChecks for Evidence {
 
 /// A world of the tables `a` and `b` at `levels`.
 struct World {
-    log: Log,
     files: Files,
     gold: Gold,
     checks: Evidence,
@@ -167,7 +157,6 @@ impl World {
                 .zip(levels)
                 .collect(),
             seed: 7,
-            log,
         }
     }
 
@@ -192,13 +181,6 @@ impl World {
         let id = &manifest.state_document_id;
         let bytes = self.store().read_document(DocumentKind::State, id).unwrap();
         serde_json::from_slice(&bytes).unwrap()
-    }
-
-    /// The index of the first log entry at or after `from` equal to `entry`.
-    fn at(&self, entry: &str, from: usize) -> usize {
-        let log = self.log.entries();
-        let found = log[from..].iter().position(|e| e == entry);
-        from + found.unwrap_or_else(|| panic!("no `{entry}` after {from} in {log:?}"))
     }
 }
 
@@ -266,49 +248,6 @@ fn mg_req_0903_state_matches_executor_reads() {
     assert_eq!(listed(&state), (names(&["b"]), checked(&["b"])));
     assert_matches_reads(&state, &manifest);
     // The manifest still publishes every table: only the evidence is withdrawn.
-    let tables: Vec<_> = manifest.tables.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(tables, ["a", "b"]);
-    assert!(published.warnings.is_empty());
-}
-
-/// Every publication checks the pinned version of each A-ext table; a missing one withdraws
-/// the table's evidence and raises the warning `MG-0901` naming the table and the version.
-#[test]
-fn mg_req_0912_external_version_checked() {
-    let mut world = World::new([TableLevel::A, TableLevel::AExt]);
-    let published = world.publish(vec![written("a"), written("b")]).unwrap();
-    assert!(published.warnings.is_empty());
-    let log = world.log.entries();
-    let exists: Vec<_> = log.iter().filter(|e| e.starts_with("exists")).collect();
-    assert_eq!(exists, ["exists b 1"]);
-    let manifest = world.manifest(published.manifest_id.as_str());
-    let state = world.state(&manifest);
-    assert_eq!(listed(&state), (names(&["a", "b"]), checked(&["a", "b"])));
-
-    world.checks.missing.insert("b".to_owned());
-    let from = world.log.entries().len();
-    let published = world.publish(vec![written("a"), written("b")]).unwrap();
-    // Checked before the documents are built, at the version the manifest pins.
-    let exists = world.at("exists b 2", from);
-    world.at("documents", exists);
-    let [warning] = published.warnings.as_slice() else {
-        panic!("{:?}", published.warnings);
-    };
-    assert_eq!(warning.code(), "MG-0901");
-    assert_eq!(warning.severity(), MergusEventsSeverity::Warning);
-    assert_eq!(
-        (warning.table.as_str(), warning.version.as_str()),
-        ("b", "2")
-    );
-    let message = warning.message();
-    assert!(
-        message.contains("`b`") && message.contains("`2`"),
-        "{message}"
-    );
-    let manifest = world.manifest(published.manifest_id.as_str());
-    let state = world.state(&manifest);
-    assert_eq!(listed(&state), (names(&["a"]), checked(&["a"])));
-    assert_matches_reads(&state, &manifest);
     let tables: Vec<_> = manifest.tables.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(tables, ["a", "b"]);
 }

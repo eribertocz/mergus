@@ -15,7 +15,9 @@ use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_plan::{PlanModel, PlanRequest, plan};
 use mergus_ports::Random;
 use mergus_quality::Gate;
-use mergus_runtime::{Documents, Integrity, PublicationChecks, Stage6, StepFailure, publish};
+use mergus_runtime::{
+    Documents, Integrity, PublicationChecks, Stage6, StepFailure, Verified, publish,
+};
 use mergus_sim::{SimCrash, SimRandom};
 use serde_json::Value;
 
@@ -200,21 +202,19 @@ impl PublicationChecks for Recorded {
         Ok(Gate::default())
     }
 
-    fn check_integrity(&mut self, _version: &VersionRef) -> Result<Integrity, StepFailure> {
-        Ok(Integrity::default())
-    }
-
-    fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
-        Ok(())
-    }
-
-    fn version_exists(&mut self, _table: &Table) -> Result<bool, StepFailure> {
-        Ok(true)
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
+        Ok(Verified {
+            integrity: Integrity::default(),
+            schema_document_id: document_id("ducklake", ENVIRONMENT, version.as_str()).unwrap(),
+            schema: None,
+            model_hash: "sha256:00".to_owned(),
+        })
     }
 
     fn documents(
         &mut self,
         version: &VersionRef,
+        _verified: &Verified,
         tables: &[Table],
     ) -> Result<Documents, StepFailure> {
         let id = document_id("ducklake", ENVIRONMENT, version.as_str()).unwrap();

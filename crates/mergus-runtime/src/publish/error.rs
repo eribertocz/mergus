@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use mergus_adapter::AdapterError;
 use mergus_catalog::{CatalogError, ChainError, DocumentError, PinError, TokenError};
 
 use crate::StepFailure;
@@ -50,8 +51,8 @@ impl fmt::Display for PublicationStep {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum PublishError {
-    /// A step given by the caller failed: the tests, the integrity checks, the summaries or
-    /// the catalog documents.
+    /// A step given by the caller failed: the tests, the integrity checks or the catalog
+    /// documents.
     #[error("publication stopped at the {step}: {failure}")]
     Check {
         /// The step.
@@ -126,6 +127,29 @@ pub enum PublishError {
 }
 
 impl PublishError {
+    /// The error of the gold storage at `step`.
+    pub(crate) fn gold(step: PublicationStep) -> impl Fn(AdapterError) -> Self {
+        move |error| Self::Gold {
+            step,
+            message: error.to_string(),
+        }
+    }
+
+    /// The error of the catalog store at `step`.
+    pub(crate) fn catalog(step: PublicationStep) -> impl Fn(CatalogError) -> Self {
+        move |source| Self::Catalog { step, source }
+    }
+
+    /// The error of the manifest chain at `step`.
+    pub(crate) fn chain(step: PublicationStep) -> impl Fn(ChainError) -> Self {
+        move |source| Self::Chain { step, source }
+    }
+
+    /// The failure of the caller's `step`.
+    pub(crate) fn check(step: PublicationStep) -> impl Fn(StepFailure) -> Self {
+        move |failure| Self::Check { step, failure }
+    }
+
     /// The step that failed; `None` when no step started.
     #[must_use]
     pub fn step(&self) -> Option<PublicationStep> {

@@ -8,17 +8,17 @@ use mergus_adapter::VersionRef;
 use mergus_catalog::{CatalogStore, PinnedTable, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_menura::{IntegrityChecks, IntegrityInputs, Menura};
-use mergus_ports::{DatabaseConnection, DatabaseLocation, DuckLakeCatalog};
+use mergus_ports::DatabaseConnection;
 use mergus_quality::Gate;
 
 use super::RunPublication;
 use super::documents::{self, Relation, Schema};
-use super::gold::GOLD_ALIAS;
+use super::gold::{GOLD_ALIAS, GoldLake};
 use super::quality;
 use super::tables::Tables;
 use crate::{
-    CheckEvent, CheckResult, CheckSession, Documents, Integrity, OmittedCheck, PublicationChecks,
-    ReadProject, StepFailure, pin_sources, run_checks,
+    CheckEvent, CheckSession, Documents, PublicationChecks, ReadProject, StepFailure, Verified,
+    pin_sources, run_checks,
 };
 
 /// The file the candidate `catalog_schema` is written to for Menura, in the scratch
@@ -28,64 +28,39 @@ const SCHEMA_FILE: &str = "catalog_schema.json";
 /// The field of `integrity_checks` the manifest copies (MG-REQ-0214).
 const MODEL_HASH: &str = "model_hash";
 
-/// The publication checks of one run.
+/// The publication checks of one run. They hold no state between steps: what step 3 found
+/// is the value it returns.
 pub(super) struct ProjectChecks<'a> {
     ports: &'a RunPublication<'a>,
     read: &'a ReadProject,
     tables: &'a Tables,
-    lake: &'a DuckLakeCatalog,
+    gold: &'a GoldLake,
     model: &'a Path,
     catalog: &'a CatalogStore<'a>,
-    previous: Option<MergusManifest>,
-    schema: Option<Schema>,
-    model_hash: String,
-    results: Vec<CheckResult>,
-    omitted: Vec<OmittedCheck>,
+    previous: Option<&'a MergusManifest>,
 }
 
 impl<'a> ProjectChecks<'a> {
-    /// The checks of the run of `read`, publishing `tables` to the gold catalog `lake` with
-    /// the Ossie `model`.
+    /// The checks of the run of `read`, publishing `tables` to `gold` with the Ossie
+    /// `model`.
     pub(super) fn new(
         ports: &'a RunPublication<'a>,
         read: &'a ReadProject,
         tables: &'a Tables,
-        lake: &'a DuckLakeCatalog,
+        gold: &'a GoldLake,
         model: &'a Path,
         catalog: &'a CatalogStore<'a>,
-        previous: Option<MergusManifest>,
+        previous: Option<&'a MergusManifest>,
     ) -> Self {
         Self {
             ports,
             read,
             tables,
-            lake,
+            gold,
             model,
             catalog,
             previous,
-            schema: None,
-            model_hash: String::new(),
-            results: Vec::new(),
-            omitted: Vec::new(),
         }
-    }
-
-    /// The integrity checks that could not run.
-    pub(super) fn into_omitted(self) -> Vec<OmittedCheck> {
-        self.omitted
-    }
-
-    /// A DuckDB session where the gold catalog is attached.
-    fn gold_session(&self) -> Result<Box<dyn DatabaseConnection>, StepFailure> {
-        let mut connection = self
-            .ports
-            .database
-            .connect(&DatabaseLocation::InMemory)
-            .map_err(|error| failure(GOLD_ALIAS, error.to_string()))?;
-        connection
-            .attach_ducklake(self.lake)
-            .map_err(|error| failure(GOLD_ALIAS, error.to_string()))?;
-        Ok(connection)
     }
 
     /// The `catalog_schema` of the gold tables at `version`, written to the scratch
@@ -113,7 +88,7 @@ impl<'a> ProjectChecks<'a> {
                 not_null: Default::default(),
             });
         }
-        let previous = documents::previous_schema(self.catalog, self.previous.as_ref());
+        let previous = documents::previous_schema(self.catalog, self.previous);
         documents::schema(
             connection,
             self.ports.environment,
@@ -157,7 +132,7 @@ impl<'a> ProjectChecks<'a> {
             .chain(kept)
             .map(|(name, physical)| PinnedTable {
                 name: name.clone(),
-                location: self.lake.data_path.clone(),
+                location: self.gold.catalog.data_path.clone(),
                 table: physical.clone(),
                 version: version.clone(),
             })
@@ -178,11 +153,11 @@ impl PublicationChecks for ProjectChecks<'_> {
         )
     }
 
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<Integrity, StepFailure> {
-        let mut connection = self.gold_session()?;
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
+        let mut connection = self.gold.session.connection();
         let schema = self.build_schema(connection.as_mut(), version)?;
         let generated = self.generate(&schema)?;
-        self.model_hash = copy_hash(&generated.document, MODEL_HASH)
+        let model_hash = copy_hash(&generated.document, MODEL_HASH)
             .map_err(|error| failure("integrity_checks", error.to_string()))?;
         let checks = generated
             .checks()
@@ -195,43 +170,34 @@ impl PublicationChecks for ProjectChecks<'_> {
             cancel: self.ports.cancel,
         };
         let integrity = run_checks(&mut session, &checks, &mut |_: CheckEvent<'_>| {})?;
-        self.results.clone_from(&integrity.results);
-        self.omitted.clone_from(&integrity.omitted);
-        self.schema = Some(schema);
-        Ok(integrity)
-    }
-
-    fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
-        Ok(())
-    }
-
-    fn version_exists(&mut self, _table: &Table) -> Result<bool, StepFailure> {
-        Ok(true)
+        Ok(Verified {
+            integrity,
+            schema_document_id: schema.id,
+            schema: schema.bytes,
+            model_hash,
+        })
     }
 
     fn documents(
         &mut self,
         version: &VersionRef,
+        verified: &Verified,
         tables: &[Table],
     ) -> Result<Documents, StepFailure> {
-        let schema = self
-            .schema
-            .as_ref()
-            .ok_or_else(|| failure("catalog_schema", "internal error: no schema".to_owned()))?;
         let (state_id, state) = documents::state(
             self.ports.environment,
             version,
-            &schema.id,
+            &verified.schema_document_id,
             tables,
-            &self.results,
+            &verified.integrity.results,
         )
         .map_err(|message| failure("catalog_state", message))?;
         Ok(Documents {
-            schema_document_id: schema.id.clone(),
-            schema: schema.bytes.clone(),
+            schema_document_id: verified.schema_document_id.clone(),
+            schema: verified.schema.clone(),
             state_document_id: state_id,
             state,
-            model_hash: self.model_hash.clone(),
+            model_hash: verified.model_hash.clone(),
         })
     }
 }

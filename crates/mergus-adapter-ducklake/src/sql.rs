@@ -1,9 +1,10 @@
 //! The SQL text of the adapter. Values are always bound; identifiers are quoted by
-//! [`quote`] (MG-REQ-0007).
+//! [`quote_identifier`] (MG-REQ-0007).
 
 use std::sync::LazyLock;
 
 use arrow::datatypes::{DataType, Schema, TimeUnit};
+use mergus_ports::quote_identifier;
 
 use crate::DuckLakeError;
 
@@ -77,9 +78,9 @@ const METADATA_PREFIX: &str = "__ducklake_metadata_";
 /// named as bound first at the snapshot bound second and third: read from its metadata,
 /// since `ducklake_table_info` lists the tables of the current snapshot only.
 pub(crate) fn table_exists(alias: &str) -> String {
-    let metadata = quote(&format!("{METADATA_PREFIX}{alias}"));
+    let metadata = quote_identifier(&format!("{METADATA_PREFIX}{alias}"));
     format!(
-        // sql: identifiers quoted by quote
+        // sql: identifiers quoted by quote_identifier
         "SELECT count(*) AS found FROM {metadata}.ducklake_table AS t \
          JOIN {metadata}.ducklake_schema AS s \
          ON s.schema_id = t.schema_id \
@@ -95,11 +96,6 @@ pub(crate) const FILE_BYTES: &str = "SELECT CAST(coalesce(sum(data_file_size_byt
 pub(crate) const BEGIN: &str = "BEGIN TRANSACTION";
 pub(crate) const COMMIT: &str = "COMMIT";
 pub(crate) const ROLLBACK: &str = "ROLLBACK";
-
-/// Quotes `identifier` for DuckDB: in double quotes, with each double quote doubled.
-pub(crate) fn quote(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
-}
 
 /// The statement that creates the staging table `stage` with the columns of `schema`.
 ///
@@ -117,45 +113,45 @@ pub(crate) fn create_stage(stage: &str, schema: &Schema) -> Result<String, DuckL
                 column: field.name().clone(),
                 data_type: field.data_type().clone(),
             })?;
-        columns.push(format!("{} {duckdb_type}", quote(field.name())));
+        columns.push(format!("{} {duckdb_type}", quote_identifier(field.name())));
     }
-    let stage = quote(stage);
+    let stage = quote_identifier(stage);
     let columns = columns.join(", ");
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     Ok(format!("CREATE TABLE {stage} ({columns})"))
 }
 
 /// `table` of the catalog `alias`, quoted.
 pub(crate) fn qualified(alias: &str, table: &str) -> String {
-    format!("{}.{}", quote(alias), quote(table))
+    format!("{}.{}", quote_identifier(alias), quote_identifier(table))
 }
 
 /// The statement that creates `target` with the columns of `stage` when it does not exist.
 pub(crate) fn create_target(target: &str, stage: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("CREATE TABLE IF NOT EXISTS {target} AS SELECT * FROM {stage} LIMIT 0")
 }
 
 /// The statement that deletes every row of `target`.
 pub(crate) fn delete_all(target: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("DELETE FROM {target}")
 }
 
 /// The statement that inserts the rows of `stage` into `target`, matching columns by name.
 pub(crate) fn insert(target: &str, stage: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("INSERT INTO {target} BY NAME SELECT * FROM {stage}")
 }
 
 /// The statement that drops the staging table `stage`.
 pub(crate) fn drop_stage(stage: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("DROP TABLE {stage}")
 }
 
 /// The query that reads `target` at the snapshot bound first.
 pub(crate) fn read_at(target: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("SELECT * FROM {target} AT (VERSION => ?)")
 }

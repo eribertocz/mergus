@@ -11,7 +11,7 @@ use mergus_catalog::{
 };
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_ports::{DatabaseConnection, SqlValue};
+use mergus_ports::{DatabaseConnection, SqlValue, quote_identifier};
 use serde_json::Value;
 
 use super::gold::GOLD_ALIAS;
@@ -32,9 +32,8 @@ pub(super) fn previous_manifest(
     catalog: &CatalogStore<'_>,
     environment: &str,
 ) -> Result<Option<MergusManifest>, PublishError> {
-    let step = PublicationStep::Tests;
-    let failed = |source| PublishError::Catalog { step, source };
-    let Some(id) = catalog.latest(environment).map_err(failed)? else {
+    let failed = PublishError::catalog(PublicationStep::Tests);
+    let Some(id) = catalog.latest(environment).map_err(&failed)? else {
         return Ok(None);
     };
     let bytes = catalog.read_manifest(&id).map_err(failed)?;
@@ -147,8 +146,12 @@ fn columns(
         .as_str()
         .parse()
         .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))?;
-    let table = format!("{}.{}", quote(GOLD_ALIAS), quote(physical));
-    // sql: identifiers quoted by quote
+    let table = format!(
+        "{}.{}",
+        quote_identifier(GOLD_ALIAS),
+        quote_identifier(physical)
+    );
+    // sql: identifiers quoted by quote_identifier
     let sql = format!("SELECT * FROM {table} AT (VERSION => ?)");
     let described = connection
         .describe(&sql, &[SqlValue::Integer(snapshot)])
@@ -206,9 +209,4 @@ pub(super) fn state(
         .collect();
     add_checks(&mut state, &id, tables, &checks).map_err(|error| error.to_string())?;
     Ok((id, canonical_json(&state).into_bytes()))
-}
-
-/// `identifier` as a DuckDB quoted identifier.
-fn quote(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
 }

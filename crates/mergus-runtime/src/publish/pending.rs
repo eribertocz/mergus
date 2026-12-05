@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use mergus_adapter::{AdapterError, StorageAdapter, WriteMode};
-use mergus_catalog::{CatalogError, Pending};
+use mergus_adapter::{StorageAdapter, WriteMode};
+use mergus_catalog::Pending;
 use mergus_ports::FileLock;
 
 use super::error::{PublicationStep, PublishError};
@@ -37,7 +37,7 @@ pub(super) fn restore(
     let environment = stage.environment;
     let mut locks: Vec<FileLock> = catalog
         .lock_pending(environment, stage.run_id)
-        .map_err(failed)?
+        .map_err(PublishError::catalog(PublicationStep::Commit))?
         .into_iter()
         .collect();
     let (restored, records) = take_records(stage, previous, &mut locks)?;
@@ -52,12 +52,14 @@ pub(super) fn restore(
     );
     catalog
         .write_pending(environment, &record)
-        .map_err(failed)?;
+        .map_err(PublishError::catalog(PublicationStep::Commit))?;
     for table in &restored {
         if let Some(version) = previous.and_then(|previous| previous.pinned(table)) {
-            let data = gold.read_at(table, &version).map_err(adapter)?;
+            let data = gold
+                .read_at(table, &version)
+                .map_err(PublishError::gold(PublicationStep::Commit))?;
             gold.write(table, WriteMode::Replace, data)
-                .map_err(adapter)?;
+                .map_err(PublishError::gold(PublicationStep::Commit))?;
         }
     }
     Ok(Restored {
@@ -76,14 +78,18 @@ fn take_records(
 ) -> Result<(BTreeSet<String>, Vec<String>), PublishError> {
     let mut restored = BTreeSet::new();
     let mut records = Vec::new();
-    for record in stage.catalog.pending(stage.environment).map_err(failed)? {
+    for record in stage
+        .catalog
+        .pending(stage.environment)
+        .map_err(PublishError::catalog(PublicationStep::Commit))?
+    {
         if record.run_id == stage.run_id {
             continue;
         }
         let Some(lock) = stage
             .catalog
             .lock_pending(stage.environment, &record.run_id)
-            .map_err(failed)?
+            .map_err(PublishError::catalog(PublicationStep::Commit))?
         else {
             continue;
         };
@@ -105,19 +111,5 @@ pub(super) fn settle(stage: &Stage6<'_>, restored: &Restored) {
     let runs = std::iter::once(stage.run_id).chain(restored.records.iter().map(String::as_str));
     for run in runs {
         stage.catalog.remove_pending(stage.environment, run).ok();
-    }
-}
-
-fn failed(source: CatalogError) -> PublishError {
-    PublishError::Catalog {
-        step: PublicationStep::Commit,
-        source,
-    }
-}
-
-fn adapter(error: AdapterError) -> PublishError {
-    PublishError::Gold {
-        step: PublicationStep::Commit,
-        message: error.to_string(),
     }
 }

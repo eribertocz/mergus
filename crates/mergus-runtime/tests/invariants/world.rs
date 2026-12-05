@@ -16,8 +16,8 @@ use mergus_contracts::validate_manifest;
 use mergus_ports::{FileSystem, Random, Timestamp};
 use mergus_quality::Gate;
 use mergus_runtime::{
-    Documents, GoldStorage, GoldTable, Integrity, PublicationChecks, PublicationStep, PublishError,
-    Published, Stage6, StepFailure, publish,
+    Documents, GoldTable, Integrity, PublicationChecks, PublicationStep, PublishError, Published,
+    Stage6, StepFailure, Verified, publish,
 };
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom, Violation};
 
@@ -80,7 +80,7 @@ impl World {
     pub fn publish(
         &self,
         files: &dyn FileSystem,
-        gold: &mut dyn GoldStorage,
+        gold: &mut dyn mergus_adapter::StorageAdapter,
         manifest_seed: u64,
         writes: &[Write],
         checks: &mut Checks,
@@ -253,22 +253,15 @@ impl PublicationChecks for Checks {
         Ok(Gate::default())
     }
 
-    fn check_integrity(&mut self, _version: &VersionRef) -> Result<Integrity, StepFailure> {
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         self.step(PublicationStep::Integrity)?;
-        Ok(Integrity::default())
-    }
-
-    fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
-        self.step(PublicationStep::Summaries)
-    }
-
-    fn version_exists(&mut self, _table: &Table) -> Result<bool, StepFailure> {
-        Ok(true)
+        Ok(verified(version))
     }
 
     fn documents(
         &mut self,
         version: &VersionRef,
+        _verified: &Verified,
         _tables: &[Table],
     ) -> Result<Documents, StepFailure> {
         self.step(PublicationStep::Documents)?;
@@ -284,6 +277,19 @@ impl PublicationChecks for Checks {
             state,
             model_hash: "sha256:00".to_owned(),
         })
+    }
+}
+
+/// What step 3 gives at `version`: no check, and the schema the documents name.
+fn verified(version: &VersionRef) -> Verified {
+    Verified {
+        integrity: Integrity::default(),
+        schema_document_id: DocumentId {
+            origin: "ducklake:prod".to_owned(),
+            snapshot: version.as_str().to_owned(),
+        },
+        schema: None,
+        model_hash: "sha256:00".to_owned(),
     }
 }
 

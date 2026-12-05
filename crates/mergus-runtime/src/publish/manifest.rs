@@ -81,13 +81,16 @@ pub(super) fn previous(
     environment: &str,
 ) -> Result<Option<Previous>, PublishError> {
     let step = PublicationStep::Commit;
-    let failed = |source| PublishError::Catalog { step, source };
-    let Some(id) = catalog.latest(environment).map_err(failed)? else {
+    let Some(id) = catalog
+        .latest(environment)
+        .map_err(PublishError::catalog(step))?
+    else {
         return Ok(None);
     };
-    let bytes = catalog.read_manifest(&id).map_err(failed)?;
-    let manifest =
-        read_manifest(&id, &bytes).map_err(|source| PublishError::Chain { step, source })?;
+    let bytes = catalog
+        .read_manifest(&id)
+        .map_err(PublishError::catalog(step))?;
+    let manifest = read_manifest(&id, &bytes).map_err(PublishError::chain(step))?;
     Ok(Some(Previous { id, manifest }))
 }
 
@@ -159,10 +162,7 @@ fn table_pin(
     }
     let recipe = gold
         .pin_recipe(&table.physical, version)
-        .map_err(|error| PublishError::Gold {
-            step: PublicationStep::Tokens,
-            message: error.to_string(),
-        })?;
+        .map_err(PublishError::gold(PublicationStep::Tokens))?;
     Ok(pin(&recipe)?)
 }
 

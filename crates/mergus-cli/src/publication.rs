@@ -20,7 +20,7 @@ use crate::run::Ports;
 /// How stage 6 ended.
 pub(crate) enum Stage6 {
     /// The pointer names the manifest `manifest_id`; `warnings` are the checks that could
-    /// not run and the evidence withdrawn.
+    /// not run.
     Published {
         manifest_id: String,
         warnings: Vec<Diagnostic>,
@@ -111,24 +111,14 @@ fn publish(
         scratch: run.scratch,
     };
     match publish_run(&publication, read, plan, target) {
-        Ok(published) => {
-            let mut warnings: Vec<Diagnostic> = published
+        Ok(published) => Ok(Stage6::Published {
+            manifest_id: published.manifest_id.as_str().to_owned(),
+            warnings: published
                 .omitted
                 .iter()
                 .map(|omitted| warning(omitted.code(), omitted.message()))
-                .collect();
-            warnings.extend(
-                published
-                    .published
-                    .warnings
-                    .iter()
-                    .map(|missing| warning(missing.code(), missing.message())),
-            );
-            Ok(Stage6::Published {
-                manifest_id: published.published.manifest_id.as_str().to_owned(),
-                warnings,
-            })
-        }
+                .collect(),
+        }),
         Err(error) => failed(&error).map(Stage6::Failed),
     }
 }

@@ -38,13 +38,8 @@ pub(super) fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), P
     } = body;
     let manifest = manifest(stage, manifest_id, previous, documents, tables, now)?;
     check_complete(&manifest, expected, version)?;
-    let sealed =
-        mergus_catalog::seal(manifest, previous.map(Previous::hash)).map_err(|source| {
-            PublishError::Chain {
-                step: PublicationStep::Manifest,
-                source,
-            }
-        })?;
+    let sealed = mergus_catalog::seal(manifest, previous.map(Previous::hash))
+        .map_err(PublishError::chain(PublicationStep::Manifest))?;
     let publication = Publication {
         schema: documents.schema.as_deref(),
         state: &documents.state,
@@ -68,10 +63,7 @@ pub(super) fn write_documents(
     catalog: &CatalogStore<'_>,
     documents: &Documents,
 ) -> Result<(), PublishError> {
-    let failed = |source| PublishError::Catalog {
-        step: PublicationStep::Documents,
-        source,
-    };
+    let failed = PublishError::catalog(PublicationStep::Documents);
     if let Some(schema) = &documents.schema {
         keep(
             catalog,
@@ -79,7 +71,7 @@ pub(super) fn write_documents(
             &documents.schema_document_id,
             schema,
         )
-        .map_err(failed)?;
+        .map_err(&failed)?;
     }
     keep(
         catalog,

@@ -22,7 +22,6 @@ mod stage;
 mod write;
 
 pub use error::{PublicationStep, PublishError};
-pub use evidence::{MissingVersion, VERSION_MISSING};
 pub use expire::{ExpireError, expire_gold};
 pub use integrity::{
     CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession, CheckStatus,
@@ -31,4 +30,4 @@ pub use integrity::{
 pub use level::{Guarantee, TableMode, gold_capabilities, guarantee, plan_levels, table_level};
 pub use quality::{TableTests, test_candidates};
 pub use sources::pin_sources;
-pub use stage::{Documents, GoldStorage, GoldTable, PublicationChecks, Published, Stage6, publish};
+pub use stage::{Documents, GoldTable, PublicationChecks, Published, Stage6, Verified, publish};

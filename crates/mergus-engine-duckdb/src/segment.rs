@@ -334,7 +334,5 @@ pub(crate) fn path_value(boundary: &Boundary) -> Result<SqlValue, EngineError> {
         })
 }
 
-/// Quotes `identifier` for DuckDB: in double quotes, with each double quote doubled.
-pub(crate) fn quote_identifier(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
-}
+/// The one quoting function of DuckDB identifiers, from the ports.
+pub(crate) use mergus_ports::quote_identifier;

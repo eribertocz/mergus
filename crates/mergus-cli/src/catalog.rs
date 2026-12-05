@@ -227,7 +227,6 @@ mod tests {
         let missing = entry("MG-0901").unwrap();
         assert_eq!(missing.exit_code, 0);
         assert!(!missing.retryable);
-        assert_eq!(missing.code, mergus_runtime::VERSION_MISSING);
     }
 
     #[test]
