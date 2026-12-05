@@ -167,7 +167,8 @@ run stage 6 (`publish/sequence.md`) on the run's candidates:
    `run_finished` with status `failed`. The human output of a successful run names the
    manifest it published.
 4. MG-REQ-0719.4: the Menura inputs are the project's Ossie model: the file under the
-   project's `ossie/` that `ossie/latest` names (MG-REQ-0231). Stage 6 passes it to every
+   project's `ossie/` that `ossie/latest` names (MG-REQ-0231). `ossie/latest` is a UTF-8 text
+   file holding that file's name relative to `ossie/`, surrounding whitespace ignored. Stage 6 passes it to every
    Menura command of MG-REQ-0230. A run that would publish and finds no `ossie/latest`, or
    finds one that names no file, ends in stages 1 to 4 with the next free `MG-07xx` code and
    exit code 1. Nothing is executed then.
