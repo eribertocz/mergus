@@ -128,8 +128,8 @@ fn mg_req_1033_normal_forms() {
 
 #[test]
 fn mg_req_1033_short_form_hashes_as_cast() {
-    // MG-REQ-1033.2: the short form names no form, so the value is hashed exactly as cast;
-    // neither the detector nor the data chooses one.
+    // MG-REQ-1033.2: the short form names no form, so the value is hashed exactly as cast.
+    // Neither the detector nor the data chooses a form.
     let key = PiiKey::new(SecretString::from(KEY)).unwrap();
     let email = Some(" Ana@Example.COM ");
     assert_ne!(

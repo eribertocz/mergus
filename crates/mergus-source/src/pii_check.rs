@@ -23,43 +23,71 @@ pub(crate) fn pii_problems(
         let Some((table, column)) = key.split_once('.') else {
             continue;
         };
-        let path = source.file.path.clone();
-        let source_name = source.name.clone();
-        let line = line(&["pii", key]);
+        let at = Key {
+            path: source.file.path.clone(),
+            line: line(&["pii", key]),
+            source_name: source.name.clone(),
+            key: key.clone(),
+        };
         let Some(options) = tables.and_then(|tables| tables.get(table)) else {
-            problems.push(SourceProblem::PiiUnknownTable {
-                path,
-                line,
-                source_name,
-                key: key.clone(),
-                table: table.to_owned(),
-            });
+            problems.push(at.unknown(table));
             continue;
         };
         if !removes(decision) {
             continue;
         }
         if let Some(how) = not_copied {
-            problems.push(SourceProblem::PiiNotCopied {
-                path,
-                line,
-                source_name,
-                key: key.clone(),
-                how,
-            });
+            problems.push(at.not_copied(how));
         } else if let Some(role) = role(options, column) {
-            problems.push(SourceProblem::PiiOnStructuralColumn {
-                path,
-                line,
-                source_name,
-                key: key.clone(),
-                table: table.to_owned(),
-                column: column.to_owned(),
-                role,
-            });
+            problems.push(at.structural(table, column, role));
         }
     }
     problems
+}
+
+/// Where a `[pii]` key is: the problems it can have.
+struct Key {
+    path: String,
+    line: usize,
+    source_name: String,
+    key: String,
+}
+
+impl Key {
+    /// MG-REQ-1031.1: it names no declared table.
+    fn unknown(self, table: &str) -> SourceProblem {
+        SourceProblem::PiiUnknownTable {
+            path: self.path,
+            line: self.line,
+            source_name: self.source_name,
+            key: self.key,
+            table: table.to_owned(),
+        }
+    }
+
+    /// MG-REQ-1031.5: its source is not copied into raw.
+    fn not_copied(self, how: &'static str) -> SourceProblem {
+        SourceProblem::PiiNotCopied {
+            path: self.path,
+            line: self.line,
+            source_name: self.source_name,
+            key: self.key,
+            how,
+        }
+    }
+
+    /// MG-REQ-1031.4: it removes a column Mergus needs.
+    fn structural(self, table: &str, column: &str, role: &'static str) -> SourceProblem {
+        SourceProblem::PiiOnStructuralColumn {
+            path: self.path,
+            line: self.line,
+            source_name: self.source_name,
+            key: self.key,
+            table: table.to_owned(),
+            column: column.to_owned(),
+            role,
+        }
+    }
 }
 
 /// Whether `decision` keeps the column's values out of raw: `block` or `pseudonymize`.
