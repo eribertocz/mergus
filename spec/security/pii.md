@@ -43,12 +43,22 @@ pseudonymized values never reach raw.
 3. MG-REQ-1031.3: a raw column takes the label `pii` from `allow` and `pseudonymized` from
    `pseudonymize`; a blocked column is absent from raw; a column decided `none` has no label
    and is never held by the detector. Labels are not stored in raw: lineage (MG-REQ-1035) and
-   the manifest (MG-REQ-1037) take them from the source's `[pii]` decisions of the run.
+   the manifest (MG-REQ-1037) take them from the source's `[pii]` decisions of the run;
+4. MG-REQ-1031.4: `block` or `pseudonymize` on a column that is the table's `key`, its
+   `incremental` column or its `deletes = "column:<name>"` column is a validation error with
+   its own next free `MG-10xx` code and exit code 1, before any source is read. It names the
+   table, the column and what Mergus uses it for: Mergus needs the column's real values to
+   resume, to find new rows and to detect deletes;
+5. MG-REQ-1031.5: `block` or `pseudonymize` on a source that is not copied into raw
+   (`mode = "connect"`, `mode = "live"` or `raw = false`) is a validation error with its own
+   next free `MG-10xx` code and exit code 1, before any source is read, naming the source and
+   the column, with the fix `mode = "copy"` and `raw = true`. Mergus never accepts a decision
+   it does not apply.
 
 - Kind: behavior
 - Verify: test `mg_req_1031_pii_applied_before_raw`
 - Depends: MG-REQ-0146
-- Decision: 0076
+- Decision: 0076, 0080
 
 ### MG-REQ-1032 · Detector
 
@@ -62,9 +72,10 @@ phones). The detector is local and deterministic, without AI or external service
 
 ### MG-REQ-1033 · Keyed pseudonyms
 
-Pseudonyms MUST use a per-environment key from the secret chain. Values MUST be normalized
-before hashing (trimmed; emails lowercase; document numbers digits only) so that the same
-value yields the same pseudonym across sources of one environment.
+Pseudonyms MUST use a per-environment key from the secret chain. Mergus MUST NOT clean or
+change a value on its own: a value is hashed as it comes, unless its decision names a form, so
+that the same value always yields the same pseudonym across loads and sources of one
+environment.
 
 1. MG-REQ-1033.1: the key is the secret `pii_key` (MG-REQ-1001), resolved once per run; its
    bytes are the HMAC key and MUST be at least 32 bytes. A project with any `pseudonymize`
@@ -72,16 +83,17 @@ value yields the same pseudonym across sources of one environment.
    and the fix `mergus secret set pii_key`; `mergus doctor` lists `pii_key` with its origin
    (MG-REQ-1004). Until environments are due, the project has one environment and one key;
 2. MG-REQ-1033.2: the value is cast to `VARCHAR` as DuckDB writes it, then normalized by the
-   decision's form: `{ pseudonymize = "text" }` trims; `"email"` trims and lowercases;
-   `"digits"` keeps only the characters `0` to `9`. The short form `"pseudonymize"` uses
-   `email` when the detector names the column an email, `digits` when it names a document or
-   phone number, and `text` otherwise;
+   form the decision names, if any: `{ pseudonymize = "text" }` trims; `"email"` trims and
+   lowercases; `"digits"` keeps only the characters `0` to `9`. The short form
+   `"pseudonymize"` names no form: the value is hashed exactly as cast. Neither the detector
+   nor the data ever chooses a form;
 3. MG-REQ-1033.3: the pseudonym is the lowercase hex of HMAC-SHA256 over the normalized UTF-8
    bytes, a `VARCHAR` of 64 characters; NULL stays NULL. The computation is done by Mergus
    between reading and writing raw, never by sending the key to the source.
 
 - Kind: behavior
 - Verify: test `mg_req_1033_pseudonym_keyed_and_normalized`
+- Decision: 0080
 
 ### MG-REQ-1034 · Key rotation is explicit
 
