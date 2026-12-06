@@ -68,3 +68,23 @@ MG-REQ-0264 when one is set, with its `id`, `kind` and `on_behalf_of`, under the
 - Verify: test `mg_req_1107_audit_records_trusted_actor`
 - Depends: MG-REQ-0264, MG-REQ-1054
 - Decision: 0008, 0015
+
+### MG-REQ-1108 · Every run names who started it
+
+Every run and every action that changes something MUST record who started it, as the
+`actor` of MG-REQ-0264, in its journal entries, its run report (MG-REQ-1106) and its audit
+entries. Mergus takes the actor only from these places, never from a project file, an
+argument or an environment variable:
+
+1. MG-REQ-1108.1: the CLI: kind `person`, `id` the account the operating system reports for
+   the process, read from the system, not from the environment;
+2. MG-REQ-1108.2: a trigger (MG-REQ-0733): kind `service`, `id` `trigger:<name>`;
+3. MG-REQ-1108.3: the UI (MG-REQ-1409) and the MCP adapter (MG-REQ-0290), as their rules say.
+
+A run with no actor is not possible: the CLI always has one.
+
+- Kind: behavior
+- Verify: test `mg_req_1108_run_records_who_started_it`
+- Depends: MG-REQ-0264, MG-REQ-1107
+- Decision: 0081
+
