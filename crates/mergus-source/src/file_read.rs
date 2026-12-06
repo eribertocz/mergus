@@ -26,7 +26,7 @@ pub struct FileScan<'a> {
     /// The CSV keys of the table.
     pub csv: &'a CsvOptions,
     /// A JSON file holding one top-level array of objects, rather than one object per line
-    /// (MG-REQ-0454.2); see [`json_layout`].
+    /// (MG-REQ-0454.2); see [`crate::json_layout`].
     pub json_array: bool,
 }
 
