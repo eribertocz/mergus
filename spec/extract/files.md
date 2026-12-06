@@ -185,9 +185,12 @@ except `names` of a CSV without header, which are given in field order:
    this order: the raw columns that exist, then the files in the order of MG-REQ-0452.3,
    each in field order. The report says, for each name given a new raw name this way,
    `<file>: <name> is stored as <raw name>, because <taken name> exists`;
-4. MG-REQ-0455.4: the name in the file of each raw column is recorded in its column comment,
-   and a raw name once given is held: a later file with the same exact name lands in the same
-   raw column;
+4. MG-REQ-0455.4: the name in the file of each raw column is recorded in `ops.raw_columns`,
+   one row per raw column the load gives a name to, written with the load's `ops.loads` row and
+   ignored unless that row has `result = 'ok'`: `load_id`, `source` and `table` as in
+   `ops.loads`, `raw_name` and `file_name` (`VARCHAR`), the name `rename` or the file gave.
+   A raw name once given is held: a later file with the same exact name lands in the same raw
+   column, and a raw name with no row holds its own name;
 5. MG-REQ-0455.5: `key`, `columns`, `deletes = "column:<name>"` and `[pii]` use raw names,
    written as a quoted TOML string when the name needs it; a `[pii]` key `"<table>.<column>"`
    splits at its first `.`, since a table name has none (MG-REQ-0305); nested `STRUCT` field
@@ -195,7 +198,7 @@ except `names` of a CSV without header, which are given in field order:
 
 - Kind: behavior
 - Verify: test `mg_req_0455_raw_keeps_file_names`
-- Decision: 0075
+- Decision: 0075, 0083
 
 ### MG-REQ-0456 · Types are inferred once, then held
 
