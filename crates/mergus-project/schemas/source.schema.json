@@ -147,7 +147,7 @@
           "additionalProperties": false,
           "required": ["path", "format"],
           "properties": {
-            "key": { "description": "The business key, in raw names.", "$ref": "#/$defs/key" },
+            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "none or column:<name>: the file is the unit of change (MG-REQ-0451.4).", "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
             "format": { "description": "parquet or json.", "type": "string", "enum": ["parquet", "json"] },
@@ -163,7 +163,7 @@
           "additionalProperties": false,
           "required": ["path", "format", "header", "names"],
           "properties": {
-            "key": { "description": "The business key, in raw names.", "$ref": "#/$defs/key" },
+            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "none or column:<name>: the file is the unit of change (MG-REQ-0451.4).", "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
             "format": { "description": "csv.", "const": "csv" },
@@ -186,7 +186,7 @@
           "additionalProperties": false,
           "required": ["path", "format"],
           "properties": {
-            "key": { "description": "The business key, in raw names.", "$ref": "#/$defs/key" },
+            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "none or column:<name>: the file is the unit of change (MG-REQ-0451.4).", "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
             "format": { "description": "csv.", "const": "csv" },
@@ -264,6 +264,18 @@
         { "description": "The empty list, which also matches the list above, so oneOf rejects it.", "const": [] }
       ]
     },
+    "raw_key": {
+      "description": "A raw name, or a non-empty list of raw names, as the table gives them (MG-REQ-0455.5).",
+      "oneOf": [
+        { "description": "One column.", "$ref": "#/$defs/text" },
+        {
+          "description": "Several columns.",
+          "type": "array",
+          "items": { "description": "A column.", "$ref": "#/$defs/text" }
+        },
+        { "description": "The empty list, which also matches the list above, so oneOf rejects it.", "const": [] }
+      ]
+    },
     "text": {
       "description": "A non-empty string.",
       "type": "string",
@@ -287,9 +299,9 @@
       ]
     },
     "file_deletes": {
-      "description": "none or column:<name>, a raw name (MG-REQ-0451.4).",
+      "description": "none or column:<name>, a raw name (MG-REQ-0451.4, MG-REQ-0455.5).",
       "type": "string",
-      "pattern": "^(column:[a-z][a-z0-9_]{0,62}|none)$"
+      "pattern": "^(column:[\\s\\S]+|none)$"
     },
     "vanished": {
       "description": "keep or delete (MG-REQ-0451.2).",
@@ -297,11 +309,11 @@
       "enum": ["keep", "delete"]
     },
     "column_types": {
-      "description": "Raw names to DuckDB type names (MG-REQ-0451.2).",
+      "description": "Raw names to DuckDB type names (MG-REQ-0451.2, MG-REQ-0455.5).",
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}$": { "description": "The DuckDB type name of the column of this raw name.", "$ref": "#/$defs/text" }
+        "[\\s\\S]": { "description": "The DuckDB type name of the column of this raw name.", "$ref": "#/$defs/text" }
       }
     },
     "renames": {
@@ -309,7 +321,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "[\\s\\S]": { "description": "The raw name of the column of this name in the file.", "$ref": "#/$defs/name" }
+        "[\\s\\S]": { "description": "The raw name of the column of this name in the file (MG-REQ-0455.1).", "$ref": "#/$defs/text" }
       }
     },
     "character": {

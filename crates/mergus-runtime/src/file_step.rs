@@ -8,10 +8,12 @@ use arrow::compute::cast;
 use arrow::datatypes::{DataType, TimeUnit, TimestampMicrosecondType};
 use mergus_adapter::VersionRef;
 use mergus_ports::Timestamp;
+use mergus_source::RawColumn;
 
 use crate::file_current::texts;
 use crate::file_error::FileLoadError;
 use crate::file_load::FileLoad;
+use crate::file_names::stage_names;
 use crate::file_registry::{FileRecord, stage_files};
 use crate::file_rows::FILE_COLUMNS;
 use crate::raw_rows::{METADATA, Metadata};
@@ -99,21 +101,19 @@ impl FileStep {
         }
     }
 
-    /// Writes its `ops.load_files` rows `files` and its `ops.loads` row, `ok`, in one commit
-    /// of the ops store (MG-REQ-0458).
+    /// Writes its `ops.load_files` rows `files`, its `ops.raw_columns` rows `given` and its
+    /// `ops.loads` row, `ok`, in one commit of the ops store (MG-REQ-0455.4, MG-REQ-0458).
     pub(crate) fn register(
         &self,
         stores: &mut Stores<'_>,
         rows: i64,
         files: &[FileRecord],
+        given: &[RawColumn],
     ) -> Result<VersionRef, RawError> {
         let record = self.record(stores, rows, LoadResult::Ok);
-        stage_files(
-            stores.ops,
-            [&self.load_id, &self.source, &self.table],
-            files,
-        )
-        .map_err(RawError::Registry)?;
+        let load = [self.load_id.as_str(), &self.source, &self.table];
+        stage_files(stores.ops, load, files).map_err(RawError::Registry)?;
+        stage_names(stores.ops, load, given).map_err(RawError::Registry)?;
         record_load(stores.ops, &record).map_err(RawError::Registry)
     }
 }

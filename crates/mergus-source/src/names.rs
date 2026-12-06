@@ -1,121 +1,220 @@
-//! The raw names of the columns of a file (MG-REQ-0455).
+//! The raw names of the columns of a file (MG-REQ-0455): the name the file or `rename` gives,
+//! kept as it is, unless it is taken.
 
 use std::collections::BTreeMap;
 
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
-
-/// The longest raw name, in characters (MG-REQ-0305).
-const LONGEST: usize = 63;
-
-/// One column of a file: its name in the file and its raw name.
+/// One raw column: the name the file or `rename` gave it, and its raw name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawColumn {
-    /// The name in the file, such as `Customer Name`.
-    pub original: String,
-    /// The raw name, such as `customer_name`.
+    /// The name the file or `rename` gives, such as `Nombre Cliente`, or `column<p>` for an
+    /// empty name.
+    pub name: String,
+    /// The raw name: `name` itself, or `<name>_<n>` when `name` is taken.
     pub raw: String,
 }
 
-/// Two names of one file give the same raw name; the table fails (`MG-0415`,
+/// A name given the raw name `<name>_<n>` because it was taken (MG-REQ-0455.3).
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{file}: {name} is stored as {raw}, because {taken} exists")]
+pub struct Renumbered {
+    /// The file, by its path relative to the location.
+    pub file: String,
+    /// The name the file or `rename` gives.
+    pub name: String,
+    /// The raw name it is stored as.
+    pub raw: String,
+    /// The name that took it.
+    pub taken: String,
+}
+
+/// A `rename` target that equals an existing raw column but for letter case (`MG-0419`,
 /// MG-REQ-0455.2).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "file `{file}` has columns `{first}` and `{second}`, which both give the raw name `{raw}`; \
-     add a `rename` entry for one of them to the table"
+    "`rename` maps `{name}` to `{target}`, which equals the raw column `{existing}` but for \
+     letter case; rename it to `{existing}` exactly, or to another name"
 )]
-pub struct NameClash {
-    /// The file, by its path relative to the location.
-    pub file: String,
-    /// The first name, in the file's order.
-    pub first: String,
-    /// The second name.
-    pub second: String,
-    /// The raw name both give.
-    pub raw: String,
+pub struct RenameCase {
+    /// The name in the file that `rename` maps.
+    pub name: String,
+    /// Its target.
+    pub target: String,
+    /// The existing raw column.
+    pub existing: String,
 }
 
-impl NameClash {
+impl RenameCase {
     /// Returns the `MG-####` code of the error (MG-REQ-0008).
     #[must_use]
     pub fn code(&self) -> &'static str {
-        "MG-0415"
+        "MG-0419"
     }
 }
 
-/// The raw name of `name`, a name in a file (MG-REQ-0455.1): Unicode NFKD with combining
-/// marks removed, lowercase, every run of characters outside `a-z0-9` replaced by `_`,
-/// leading and trailing `_` removed, `c_` prefixed when the result is empty or starts with a
-/// digit, and cut to 63 characters. The result matches `^[a-z][a-z0-9_]{0,62}$`.
-#[must_use]
-pub fn raw_name(name: &str) -> String {
-    let lower: String = name
-        .nfkd()
-        .filter(|character| !is_combining_mark(*character))
-        .flat_map(char::to_lowercase)
-        .collect();
-    let mut joined = String::new();
-    let mut gap = false;
-    for character in lower.chars() {
-        if character.is_ascii_lowercase() || character.is_ascii_digit() {
-            if gap && !joined.is_empty() {
-                joined.push('_');
+/// One name of a file with the raw column it lands in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assigned {
+    /// The name and the raw name.
+    pub column: RawColumn,
+    /// Whether the raw column is new: no raw column of the table has it yet.
+    pub new: bool,
+    /// The report line when the name was taken.
+    pub renumbered: Option<Renumbered>,
+}
+
+/// The raw columns of a table while a load gives names: those that exist, each with the
+/// name it holds, then those the load adds (MG-REQ-0455.3, MG-REQ-0455.4).
+#[derive(Clone, Debug, Default)]
+pub struct RawNames {
+    /// Every raw column, in order, with the name it holds.
+    columns: Vec<RawColumn>,
+    /// The columns Mergus adds (MG-REQ-0457, MG-REQ-0512).
+    reserved: Vec<String>,
+    /// The raw columns the load adds, in order.
+    given: Vec<RawColumn>,
+    /// The report lines of the names the load renumbered.
+    renumbered: Vec<Renumbered>,
+}
+
+impl RawNames {
+    /// The raw columns `existing` of a table, in order, each with the name it holds, and the
+    /// columns Mergus adds, `reserved`.
+    #[must_use]
+    pub fn new(existing: Vec<RawColumn>, reserved: &[&str]) -> Self {
+        Self {
+            columns: existing,
+            reserved: reserved.iter().map(|name| (*name).to_owned()).collect(),
+            given: Vec::new(),
+            renumbered: Vec::new(),
+        }
+    }
+
+    /// Fails when a target of `rename` equals an existing raw column but for letter case
+    /// (MG-REQ-0455.2).
+    ///
+    /// # Errors
+    ///
+    /// Returns the first such target, in the order of `rename`, as a [`RenameCase`].
+    pub fn check_rename(&self, rename: &BTreeMap<String, String>) -> Result<(), RenameCase> {
+        for (name, target) in rename {
+            let clash = self
+                .columns
+                .iter()
+                .find(|column| column.raw != *target && same(&column.raw, target));
+            if let Some(column) = clash {
+                return Err(RenameCase {
+                    name: name.clone(),
+                    target: target.clone(),
+                    existing: column.raw.clone(),
+                });
             }
-            gap = false;
-            joined.push(character);
-        } else {
-            gap = true;
         }
+        Ok(())
     }
-    if !joined.starts_with(|character: char| character.is_ascii_lowercase()) {
-        joined.insert_str(0, "c_");
-    }
-    joined.chars().take(LONGEST).collect()
-}
 
-/// The raw columns of one file, `names` in the file's order: each by `rename` when listed
-/// there, else by [`raw_name`] (MG-REQ-0455.1).
-///
-/// # Errors
-///
-/// Fails with a [`NameClash`] naming `file` when two names give the same raw name
-/// (MG-REQ-0455.2).
-pub fn raw_columns(
-    file: &str,
-    names: &[String],
-    rename: &BTreeMap<String, String>,
-) -> Result<Vec<RawColumn>, NameClash> {
-    let mut seen: BTreeMap<String, &str> = BTreeMap::new();
-    let mut columns = Vec::with_capacity(names.len());
-    for name in names {
-        let raw = rename.get(name).cloned().unwrap_or_else(|| raw_name(name));
-        if let Some(first) = seen.insert(raw.clone(), name) {
-            return Err(NameClash {
+    /// The raw column of each of `names`, the names of `file` in field order: the name
+    /// `rename` gives, else the name in the file, an empty one read as `column<p>`. A name
+    /// held by a raw column lands in it; a taken name gets `<name>_<n>`, the smallest `n`
+    /// from 1 not taken (MG-REQ-0455.1 to .4). Nothing is added until [`RawNames::keep`].
+    #[must_use]
+    pub fn assign(
+        &self,
+        file: &str,
+        names: &[String],
+        rename: &BTreeMap<String, String>,
+    ) -> Vec<Assigned> {
+        let mut used: Vec<String> = Vec::new();
+        let mut assigned = Vec::with_capacity(names.len());
+        for (position, in_file) in names.iter().enumerate() {
+            let read = if in_file.is_empty() {
+                format!("column{position}")
+            } else {
+                in_file.clone()
+            };
+            let name = rename.get(&read).cloned().unwrap_or(read);
+            let one = self.one(file, name, &used);
+            used.push(one.column.raw.clone());
+            assigned.push(one);
+        }
+        assigned
+    }
+
+    /// The raw column of `name`, with `used` the raw names given earlier in its file.
+    fn one(&self, file: &str, name: String, used: &[String]) -> Assigned {
+        let held = self
+            .columns
+            .iter()
+            .find(|column| column.name == name && !used.contains(&column.raw));
+        if let Some(column) = held {
+            return Assigned {
+                column: column.clone(),
+                new: false,
+                renumbered: None,
+            };
+        }
+        let Some(taken) = self.taken(&name, used) else {
+            return Assigned {
+                column: RawColumn {
+                    raw: name.clone(),
+                    name,
+                },
+                new: true,
+                renumbered: None,
+            };
+        };
+        let raw = (1_u64..)
+            .map(|number| format!("{name}_{number}"))
+            .find(|candidate| self.taken(candidate, used).is_none())
+            .unwrap_or_default();
+        Assigned {
+            renumbered: Some(Renumbered {
                 file: file.to_owned(),
-                first: first.to_owned(),
-                second: name.clone(),
-                raw,
-            });
+                name: name.clone(),
+                raw: raw.clone(),
+                taken,
+            }),
+            column: RawColumn { name, raw },
+            new: true,
         }
-        columns.push(RawColumn {
-            original: name.clone(),
-            raw,
-        });
     }
-    Ok(columns)
+
+    /// The name that takes `candidate`, letter case aside: a column Mergus adds, a raw
+    /// column of the table, or a raw name given earlier in the file; `None` when it is free.
+    fn taken(&self, candidate: &str, used: &[String]) -> Option<String> {
+        self.reserved
+            .iter()
+            .chain(self.columns.iter().map(|column| &column.raw))
+            .chain(used)
+            .find(|name| same(name, candidate))
+            .cloned()
+    }
+
+    /// Adds `assigned` to the raw columns of the table when it is new, with its report line.
+    pub fn keep(&mut self, assigned: Assigned) {
+        if !assigned.new || self.columns.iter().any(|c| c.raw == assigned.column.raw) {
+            return;
+        }
+        self.columns.push(assigned.column.clone());
+        self.given.push(assigned.column);
+        self.renumbered.extend(assigned.renumbered);
+    }
+
+    /// The raw columns the load added, in order, each with the name it holds: the rows of
+    /// `ops.raw_columns` (MG-REQ-0455.4).
+    #[must_use]
+    pub fn given(&self) -> &[RawColumn] {
+        &self.given
+    }
+
+    /// The report lines of the names the load stored under another raw name
+    /// (MG-REQ-0455.3).
+    #[must_use]
+    pub fn renumbered(&self) -> &[Renumbered] {
+        &self.renumbered
+    }
 }
 
-/// The comment of each raw column: its name as first found in a file, the files taken in
-/// the order given (MG-REQ-0455.3).
-#[must_use]
-pub fn column_comments<'a>(
-    files: impl IntoIterator<Item = &'a [RawColumn]>,
-) -> BTreeMap<String, String> {
-    let mut comments = BTreeMap::new();
-    for column in files.into_iter().flatten() {
-        comments
-            .entry(column.raw.clone())
-            .or_insert_with(|| column.original.clone());
-    }
-    comments
+/// Whether `left` and `right` are equal but for letter case.
+fn same(left: &str, right: &str) -> bool {
+    left == right || left.to_lowercase() == right.to_lowercase()
 }

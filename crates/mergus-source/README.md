@@ -113,11 +113,13 @@ Extract from databases (ADBC) and files.
   does not exist or is not a directory is `MG-0414`; no matching file is not an error, and the
   report says `no files match <globs>`. With `hive_partitioning`, each `name=value` directory
   is a `VARCHAR` column (`hive_partitions`).
-- Gives each column of a file its raw name (`raw_name`, `raw_columns`, MG-REQ-0455): by the
-  table's `rename`, else by NFKD without combining marks, lowercase, runs of other characters
-  as one `_`, trimmed, `c_` before an empty name or a leading digit, cut to 63 characters. Two
-  names of one file that give one raw name are `MG-0415`. `column_comments` keeps the name of
-  each raw column as first found in a file.
+- Gives each column of a file its raw name (`RawNames`, MG-REQ-0455): the name the table's
+  `rename` gives, else the name in the file, every character kept, an empty one read as
+  `column<p>`. A name already held by a raw column lands in it; a name equal but for letter
+  case to a raw column holding another name, to a name earlier in its file or to a column
+  Mergus adds is stored as `<name>_<n>`, the smallest free `n`, with a report line
+  (`Renumbered`). A `rename` target equal to an existing raw column but for letter case is
+  `MG-0419` (`RenameCase`).
 - Reads one file with DuckDB, strictly, through a connection limited to the location
   (`read_file`, MG-REQ-0454): a malformed record or a value that does not cast is `MG-0417`,
   an encrypted Parquet file `MG-0418`; no row is skipped. `common_type` and `lossless` decide

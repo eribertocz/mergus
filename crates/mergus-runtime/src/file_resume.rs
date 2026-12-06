@@ -72,7 +72,7 @@ pub(crate) fn begin(
 /// keeps the columns of the projection and the key (MG-REQ-0454.3).
 pub(crate) fn prepare_all(
     ports: (&mut dyn DatabaseConnection, &dyn FileSystem),
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     plan: &Plan,
 ) -> Result<(Vec<Prepared>, Vec<Planned>), FileLoadError> {
     let (connection, fs) = ports;
@@ -99,10 +99,10 @@ pub(crate) fn prepare_all(
         let directory = ctx.load.directory;
         let prepared = prepare(
             (&mut *connection, fs),
-            directory,
-            ctx.options,
+            (directory, ctx.options),
             planned.clone(),
             wanted.as_ref(),
+            &mut ctx.names,
         )?;
         files.push(prepared);
     }

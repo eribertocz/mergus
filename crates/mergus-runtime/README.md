@@ -55,10 +55,10 @@ Run cycle and scheduling; wires ports to crates.
   same id after its largest key, or only recorded when its last commit was made; without
   `key` it is ignored and the table read again.
   `finished_changes` gives the rows of `__changes` readers see.
-- Loads a table of a `files` source with `load_files` (MG-REQ-0453 to MG-REQ-0459): files are
-  read only when their content is new, each in a commit of its own, through a DuckDB
-  connection limited to the location; `_source_file` and `_source_row` follow the source's
-  columns; the current table is defined by file; `ops.load_files` records each file.
+- Loads a table of a `files` source with `load_files` (MG-REQ-0453 to MG-REQ-0459): new content
+  only, one commit per file, through DuckDB limited to the location; `_source_file` and
+  `_source_row` follow the columns; the current table is by file; `ops.load_files` records each
+  file, `ops.raw_columns` the file's name of each new raw column (MG-REQ-0455).
 - Runs the cycle of a run (MG-REQ-0701): stage 1, `read_project`, reads the project and
   returns every error at once, grouped by file in the order of the layout (`project.toml`,
   `ids.toml`, `sources/`, `models/`, `macros/`, `lib/`, `seeds/`, `contracts/`, then the

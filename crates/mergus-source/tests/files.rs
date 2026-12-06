@@ -1,16 +1,11 @@
-//! Tests of the files of a file table and the raw names of their columns (MG-REQ-0452,
-//! MG-REQ-0455).
+//! Tests of the files of a file table and their hive columns (MG-REQ-0452).
 
-use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
 
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_sim::SimFileSystem;
-use mergus_source::{
-    FileTable, ListedFile, ListingError, RawColumn, column_comments, hive_partitions, list_files,
-    raw_columns, raw_name,
-};
+use mergus_source::{FileTable, ListedFile, ListingError, hive_partitions, list_files};
 
 /// The result of a check: a failed step of the simulated file system is an error.
 type Checked<T = ()> = Result<T, Box<dyn Error>>;
@@ -183,136 +178,22 @@ fn missing_location_and_no_match() -> Checked {
     Ok(())
 }
 
-/// MG-REQ-0452.6: each `name=value` directory is a column, normalized by MG-REQ-0455.
+/// MG-REQ-0452.6: each `name=value` directory is a column, its name kept as the path gives
+/// it (MG-REQ-0455), its value the text after the first `=`.
 fn hive_columns() -> Checked {
-    let none = BTreeMap::new();
-    let partitions = hive_partitions("events/Year=2026/month=05/x=a=b/part.parquet", &none);
-    let partitions = partitions?;
-    let shown: Vec<(&str, &str, &str)> = partitions
-        .iter()
-        .map(|(column, value)| {
-            (
-                column.original.as_str(),
-                column.raw.as_str(),
-                value.as_str(),
-            )
-        })
-        .collect();
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
+    };
     assert_eq!(
-        shown,
-        [
-            ("Year", "year", "2026"),
-            ("month", "month", "05"),
-            ("x", "x", "a=b")
-        ]
+        hive_partitions("events/Year=2026/month=05/x=a=b/part.parquet"),
+        pairs(&[("Year", "2026"), ("month", "05"), ("x", "a=b")])
     );
-    let rename = BTreeMap::from([("Year".to_owned(), "y".to_owned())]);
-    let renamed = hive_partitions("Year=2026/a.parquet", &rename)?;
-    assert_eq!(renamed[0].0.raw, "y");
-    assert_eq!(hive_partitions("year=2026.parquet", &none)?, []);
-    let clash = hive_partitions("Year=1/year=2/a.parquet", &none)
-        .err()
-        .ok_or("expected an error")?;
-    assert_eq!(clash.code(), "MG-0415");
-    Ok(())
-}
-
-#[test]
-fn mg_req_0455_columns_matched_by_normalized_name() -> Checked {
-    normalization();
-    rename_and_clash()?;
-    comments()
-}
-
-/// MG-REQ-0455.1: NFKD without marks, lowercase, runs outside `a-z0-9` to `_`, trimmed,
-/// `c_` before an empty or digit start, cut to 63 characters, a name of MG-REQ-0305.
-fn normalization() {
-    for (name, raw) in [
-        ("Customer Name", "customer_name"),
-        ("customer_name", "customer_name"),
-        ("Fecha de alta", "fecha_de_alta"),
-        ("Año", "ano"),
-        ("Crème  Brûlée!!", "creme_brulee"),
-        ("ﬁle", "file"),
-        ("Ｓｕｍ²", "sum2"),
-        ("__id__", "id"),
-        ("2024 sales", "c_2024_sales"),
-        ("", "c_"),
-        ("???", "c_"),
-        ("日本", "c_"),
-        ("a-b.c/d", "a_b_c_d"),
-    ] {
-        assert_eq!(raw_name(name), raw, "{name}");
-    }
-    let long = "x".repeat(70);
-    assert_eq!(raw_name(&long), "x".repeat(63));
-    let digits = "1".repeat(70);
-    assert_eq!(raw_name(&digits), format!("c_{}", "1".repeat(61)));
-    for name in ["Customer Name", "", "9", &long, "Ωmega", "a\u{301}"] {
-        let raw = raw_name(name);
-        let valid = raw.len() <= 63
-            && raw.starts_with(|c: char| c.is_ascii_lowercase())
-            && raw
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-        assert!(valid, "{name}: {raw}");
-    }
-}
-
-/// MG-REQ-0455.1 and MG-REQ-0455.2: `rename` wins over normalization, and two names giving
-/// one raw name fail with `MG-0415` naming the file and both names.
-fn rename_and_clash() -> Checked {
-    let names = |list: &[&str]| -> Vec<String> { list.iter().map(|n| (*n).to_owned()).collect() };
-    let none = BTreeMap::new();
-    let columns = raw_columns("a.csv", &names(&["Customer Name", "ID"]), &none)?;
+    assert_eq!(hive_partitions("year=2026.parquet"), []);
     assert_eq!(
-        columns,
-        [
-            RawColumn {
-                original: "Customer Name".to_owned(),
-                raw: "customer_name".to_owned(),
-            },
-            RawColumn {
-                original: "ID".to_owned(),
-                raw: "id".to_owned(),
-            },
-        ]
-    );
-    let both = names(&["Customer Name", "customer_name"]);
-    let clash = raw_columns("orders/a.csv", &both, &none)
-        .err()
-        .ok_or("expected an error")?;
-    assert_eq!(clash.code(), "MG-0415");
-    assert_eq!(
-        clash.to_string(),
-        "file `orders/a.csv` has columns `Customer Name` and `customer_name`, which both give \
-         the raw name `customer_name`; add a `rename` entry for one of them to the table"
-    );
-    let rename = BTreeMap::from([("Customer Name".to_owned(), "display_name".to_owned())]);
-    let fixed = raw_columns("orders/a.csv", &both, &rename)?;
-    let raw: Vec<&str> = fixed.iter().map(|c| c.raw.as_str()).collect();
-    assert_eq!(raw, ["display_name", "customer_name"]);
-    let onto = BTreeMap::from([("A".to_owned(), "b".to_owned())]);
-    assert!(raw_columns("a.csv", &names(&["A", "B"]), &onto).is_err());
-    Ok(())
-}
-
-/// MG-REQ-0455.3: each raw column keeps its name as first found, in the order of files.
-fn comments() -> Checked {
-    let none = BTreeMap::new();
-    let first = raw_columns("a.csv", &["Customer Name".to_owned()], &none)?;
-    let second = raw_columns(
-        "b.csv",
-        &["customer_name".to_owned(), "Total €".to_owned()],
-        &none,
-    )?;
-    let comments = column_comments([first.as_slice(), second.as_slice()]);
-    assert_eq!(
-        comments,
-        BTreeMap::from([
-            ("customer_name".to_owned(), "Customer Name".to_owned()),
-            ("total".to_owned(), "Total €".to_owned()),
-        ])
+        hive_partitions("Year=1/year=2/a.parquet"),
+        pairs(&[("Year", "1"), ("year", "2")])
     );
     Ok(())
 }

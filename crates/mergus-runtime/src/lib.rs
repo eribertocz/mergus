@@ -33,8 +33,9 @@
 //! the key [`RunInputs::open`] resolves once, before any source is read (MG-REQ-1033.1).
 //!
 //! [`load_files`] loads a table of a `files` source: content decides what is read, each file
-//! read is one commit, the current table is defined by file, and `ops.load_files` records
-//! every file considered (MG-REQ-0453, MG-REQ-0454, MG-REQ-0456 to MG-REQ-0459).
+//! read is one commit, the current table is defined by file, `ops.load_files` records
+//! every file considered, and `ops.raw_columns` the name each new raw column holds
+//! (MG-REQ-0453 to MG-REQ-0459).
 //!
 //! It runs the cycle of a run (MG-REQ-0701): [`read_project`] is stage 1 and finds every
 //! error at once (MG-REQ-0702, MG-REQ-0703); [`plan_project`] is stages 2 and 3; a [`Run`]
@@ -79,6 +80,7 @@ mod chunk_step;
 mod file_current;
 mod file_error;
 mod file_load;
+mod file_names;
 mod file_plan;
 mod file_prepare;
 mod file_read;
@@ -109,6 +111,7 @@ mod zone;
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, finished_changes, load_table};
 pub use file_error::FileLoadError;
 pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
+pub use file_names::RAW_COLUMNS;
 pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
 pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, RawOffTable, RunInputs,

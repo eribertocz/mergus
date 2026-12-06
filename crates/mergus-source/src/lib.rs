@@ -50,10 +50,10 @@
 //!
 //! [`list_files`] lists the files of a file table, the regular files under its location
 //! that match its globs, in the order of their relative paths (MG-REQ-0452), with
-//! [`hive_partitions`] for `hive_partitioning`. [`raw_name`] and [`raw_columns`] give the
-//! raw name of each column of a file, by `rename` or normalization, and fail with a
-//! [`NameClash`] when two names give one; [`column_comments`] keeps each column's name as
-//! first found (MG-REQ-0455).
+//! [`hive_partitions`] for `hive_partitioning`. [`RawNames`] gives each column of a file its
+//! raw name: the name the file or `rename` gives, kept as it is, numbered `<name>_<n>` when
+//! taken ([`Renumbered`]), and held once given; a `rename` target equal to an existing raw
+//! column but for letter case is a [`RenameCase`] (MG-REQ-0455).
 //!
 //! [`file_options`] reads the options of a file table. [`sniff_dialect`], [`file_columns`]
 //! and [`read_file`] read one file with DuckDB, strictly, through a connection whose
@@ -69,6 +69,7 @@ mod compare;
 mod copied;
 mod engine;
 mod file_layout;
+mod file_names;
 mod file_options;
 mod file_read;
 mod file_sql;
@@ -116,7 +117,7 @@ pub use index::{IndexWarning, PG_INDEXES, SCHEMA_INDEXES, Unindexed, check_index
 pub use inspect::{ImpactUnknown, InspectError};
 pub use kind::{Mode, SourceKind};
 pub use listing::{FileTable, ListedFile, Listing, ListingError, hive_partitions, list_files};
-pub use names::{NameClash, RawColumn, column_comments, raw_columns, raw_name};
+pub use names::{Assigned, RawColumn, RawNames, RenameCase, Renumbered};
 pub use options::{DEFAULT_OVERLAP, DeleteCheck, DeletePolicy, LoadOptions, load_options};
 pub use problem::{Severity, SourceProblem};
 pub use read::{Projection, ReadOptions, TableExtraction, TableReader, extract_source, read_table};

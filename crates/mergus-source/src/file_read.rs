@@ -7,6 +7,7 @@ use arrow::compute::cast;
 use arrow::datatypes::DataType;
 use mergus_ports::{DatabaseConnection, PortError, SqlValue, quote_identifier};
 
+use crate::file_names::names_in_file;
 use crate::file_options::{CsvOptions, FileFormat};
 use crate::file_sql::{csv_options, csv_types, selection, source};
 
@@ -175,7 +176,9 @@ pub fn sniff_dialect(
 
 /// The columns of the file of `scan` that `keep` keeps, by their name in the file, with
 /// their types and whether each has a value; none for an empty file or one without rows
-/// (MG-REQ-0454.5, MG-REQ-0456.2). Only the columns kept are read (MG-REQ-0454.3).
+/// (MG-REQ-0454.5, MG-REQ-0456.2). `keep` is called once, with every name of the file in
+/// field order as the file writes them, and says for each whether it is kept; only the columns kept are read
+/// (MG-REQ-0454.3).
 ///
 /// # Errors
 ///
@@ -185,7 +188,7 @@ pub fn file_columns(
     connection: &mut dyn DatabaseConnection,
     scan: FileScan<'_>,
     dialect: Option<&Dialect>,
-    keep: &dyn Fn(&str) -> bool,
+    keep: &mut dyn FnMut(&[String]) -> Vec<bool>,
 ) -> Result<Vec<FileColumn>, FileReadError> {
     let (from, params) = source(scan, dialect, None);
     // sql: identifiers quoted by quote_identifier; the source binds every value
@@ -194,9 +197,13 @@ pub fn file_columns(
         .describe(&all, &params)
         .map_err(|error| read_error(scan, error))?;
     fields(scan, dialect, described.len())?;
+    let described_names = described.iter().map(|column| column.name.clone()).collect();
+    let names = names_in_file(connection, scan, dialect, described_names)?;
+    let flags = keep(&names);
     let kept: Vec<_> = described
         .into_iter()
-        .filter(|column| keep(&column.name))
+        .zip(flags.iter().chain(std::iter::repeat(&false)))
+        .filter_map(|(column, kept)| kept.then_some(column))
         .collect();
     let mut counts = vec!["count(*)".to_owned()];
     counts.extend(
