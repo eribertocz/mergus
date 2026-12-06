@@ -77,16 +77,18 @@ fn common_keys() {
     for (line, key) in [
         ("vanished = \"drop\"\n", "vanished"),
         ("hive_partitioning = \"yes\"\n", "hive_partitioning"),
-        ("columns = { Placed = \"DATE\" }\n", "columns"),
         ("columns = { placed = \"\" }\n", "columns.placed"),
         ("columns = { placed = 1 }\n", "columns.placed"),
         ("rename = { \"A b\" = \"A b\" }\n", "rename.A b"),
-        ("rename = { \"\" = \"a\" }\n", "rename"),
         ("columns = \"DATE\"\n", "columns"),
     ] {
         assert_eq!(table(&format!("{base}{line}")), invalid(key), "{line}");
     }
     assert_eq!(table(&format!("{base}filter = \"x\"\n")), unknown("filter"));
+    let upper = format!("{base}columns = {{ Placed = \"DATE\" }}\n");
+    assert_eq!(table(&upper), unknown("columns.Placed"));
+    let empty = format!("{base}rename = {{ \"\" = \"a\" }}\n");
+    assert_eq!(table(&empty), unknown("rename."));
 }
 
 /// MG-REQ-0451.3: the dialect keys of a CSV table, refused with another format.
@@ -121,7 +123,7 @@ fn csv_keys() {
         ] {
             let source = format!("path = \"o/*\"\nformat = \"{format}\"\n{line}");
             let key = line.split(' ').next().unwrap_or_default();
-            assert_eq!(table(&source), invalid(key), "{format} {line}");
+            assert_eq!(table(&source), unknown(key), "{format} {line}");
         }
     }
 }
@@ -134,9 +136,13 @@ fn header_and_names() {
     assert_eq!(table(&format!("{base}header = false\n")), invalid("names"));
     for header in ["", "header = true\n"] {
         let source = format!("{base}{header}names = [\"id\"]\n");
-        assert_eq!(table(&source), invalid("names"), "{header}");
+        assert_eq!(table(&source), unknown("names"), "{header}");
     }
-    for names in ["[]", "[\"Id\"]", "[\"id\", \"id\"]"] {
+    assert_eq!(
+        table(&format!("{base}header = \"no\"\n")),
+        invalid("header")
+    );
+    for names in ["[]", "[\"Id\"]", "\"id\""] {
         let source = format!("{base}header = false\nnames = {names}\n");
         let problems = table(&source);
         assert!(!problems.is_empty(), "{names}");
@@ -149,8 +155,7 @@ fn header_and_names() {
     }
     let json = "path = \"o/*\"\nformat = \"json\"\nheader = false\nnames = [\"id\"]\n";
     let problems = table(json);
-    assert!(problems.contains(&invalid("header")[0]), "{problems:?}");
-    assert!(problems.contains(&invalid("names")[0]), "{problems:?}");
+    assert_eq!(problems, [unknown("header"), unknown("names")].concat());
 }
 
 /// MG-REQ-0451.4: the incremental keys are refused, and `deletes` is `none` or

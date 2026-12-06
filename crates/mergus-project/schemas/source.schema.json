@@ -127,88 +127,67 @@
     },
     "file_table": {
       "description": "The keys of a table of a files source (MG-REQ-0376.6, MG-REQ-0451): the CSV keys only with format csv, and names exactly when header is false.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["path", "format"],
-      "properties": {
-        "key": { "description": "The business key, in raw names.", "$ref": "#/$defs/key" },
-        "deletes": {
-          "description": "none or column:<name>, a raw name: the file is the unit of change (MG-REQ-0451.4).",
-          "type": "string",
-          "pattern": "^(column:[a-z][a-z0-9_]{0,62}|none)$"
-        },
-        "path": { "description": "One glob or a non-empty list of globs under the location of the source (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
-        "format": {
-          "description": "parquet, csv or json.",
-          "type": "string",
-          "enum": ["parquet", "csv", "json"]
-        },
-        "vanished": {
-          "description": "What a vanished file does to its rows: keep, the default, or delete (MG-REQ-0451.2).",
-          "type": "string",
-          "enum": ["keep", "delete"]
-        },
-        "columns": {
-          "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).",
-          "type": "object",
-          "propertyNames": { "description": "A raw name.", "$ref": "#/$defs/name" },
-          "additionalProperties": { "description": "A DuckDB type name.", "$ref": "#/$defs/text" }
-        },
-        "rename": {
-          "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).",
-          "type": "object",
-          "propertyNames": { "description": "A name in the file.", "minLength": 1 },
-          "additionalProperties": { "description": "A raw name.", "$ref": "#/$defs/name" }
-        },
-        "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "type": "boolean" },
-        "delimiter": { "description": "The CSV delimiter of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
-        "quote": { "description": "The CSV quote of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
-        "escape": { "description": "The CSV escape of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
-        "header": { "description": "Whether every CSV file has a header (MG-REQ-0451.3).", "type": "boolean" },
-        "null": { "description": "The CSV text of NULL in every file (MG-REQ-0451.3).", "type": "string" },
-        "encoding": {
-          "description": "The CSV encoding of every file (MG-REQ-0451.3).",
-          "type": "string",
-          "enum": ["utf-8", "utf-16", "latin-1"]
-        },
-        "names": {
-          "description": "The raw names of the fields of a CSV without header, in field order (MG-REQ-0451.3).",
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "description": "A raw name.", "$ref": "#/$defs/name" }
-        }
-      },
-      "allOf": [
+      "oneOf": [
         {
-          "description": "The CSV keys are refused unless format is csv (MG-REQ-0451.3).",
-          "if": {
-            "description": "A CSV table.",
-            "required": ["format"],
-            "properties": { "format": { "description": "csv.", "const": "csv" } }
-          },
-          "else": {
-            "description": "Not a CSV table.",
-            "properties": {
-              "delimiter": false,
-              "quote": false,
-              "escape": false,
-              "header": false,
-              "null": false,
-              "encoding": false,
-              "names": false
-            }
+          "description": "A Parquet or JSON table, without the CSV keys (MG-REQ-0451.3).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "format"],
+          "properties": {
+            "key": { "description": "The business key, in raw names.", "$ref": "#/$defs/key" },
+            "deletes": { "description": "none or column:<name>: the file is the unit of change (MG-REQ-0451.4).", "$ref": "#/$defs/file_deletes" },
+            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
+            "format": { "description": "parquet or json.", "type": "string", "enum": ["parquet", "json"] },
+            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "$ref": "#/$defs/vanished" },
+            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "$ref": "#/$defs/column_types" },
+            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "$ref": "#/$defs/renames" },
+            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "type": "boolean" }
           }
         },
         {
-          "description": "names is required when header is false, and refused otherwise (MG-REQ-0451.3).",
-          "if": {
-            "description": "A CSV without header.",
-            "required": ["header"],
-            "properties": { "header": { "description": "false.", "const": false } }
-          },
-          "then": { "description": "The names are given.", "required": ["names"] },
-          "else": { "description": "The header gives the names.", "properties": { "names": false } }
+          "description": "A CSV table without header, whose names are given (MG-REQ-0451.3).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "format", "header", "names"],
+          "properties": {
+            "key": { "description": "The business key, in raw names.", "$ref": "#/$defs/key" },
+            "deletes": { "description": "none or column:<name>: the file is the unit of change (MG-REQ-0451.4).", "$ref": "#/$defs/file_deletes" },
+            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
+            "format": { "description": "csv.", "const": "csv" },
+            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "$ref": "#/$defs/vanished" },
+            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "$ref": "#/$defs/column_types" },
+            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "$ref": "#/$defs/renames" },
+            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "type": "boolean" },
+            "delimiter": { "description": "The delimiter of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
+            "quote": { "description": "The quote of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
+            "escape": { "description": "The escape of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
+            "header": { "description": "The files have no header.", "const": false },
+            "null": { "description": "The text of NULL in every file (MG-REQ-0451.3).", "type": "string" },
+            "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "$ref": "#/$defs/encoding" },
+            "names": { "description": "The raw names of the fields, in field order (MG-REQ-0451.3).", "$ref": "#/$defs/raw_names" }
+          }
+        },
+        {
+          "description": "A CSV table with a header, or one detected per file: names are refused (MG-REQ-0451.3).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "format"],
+          "properties": {
+            "key": { "description": "The business key, in raw names.", "$ref": "#/$defs/key" },
+            "deletes": { "description": "none or column:<name>: the file is the unit of change (MG-REQ-0451.4).", "$ref": "#/$defs/file_deletes" },
+            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
+            "format": { "description": "csv.", "const": "csv" },
+            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "$ref": "#/$defs/vanished" },
+            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "$ref": "#/$defs/column_types" },
+            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "$ref": "#/$defs/renames" },
+            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "type": "boolean" },
+            "delimiter": { "description": "The delimiter of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
+            "quote": { "description": "The quote of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
+            "escape": { "description": "The escape of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
+            "header": { "description": "Whether every file has a header; detected per file when not set.", "enum": [true] },
+            "null": { "description": "The text of NULL in every file (MG-REQ-0451.3).", "type": "string" },
+            "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "$ref": "#/$defs/encoding" }
+          }
         }
       ]
     },
@@ -235,14 +214,9 @@
       "pattern": "[\\s\\S]"
     },
     "local_location": {
-      "description": "A non-empty string that is not an object-store URL (MG-REQ-0451.5).",
-      "allOf": [
-        { "description": "Not empty.", "$ref": "#/$defs/text" },
-        {
-          "description": "Not an object-store URL.",
-          "not": { "description": "An object-store URL.", "pattern": "^(s3|gs|az|https)://" }
-        }
-      ]
+      "description": "A non-empty string that is not an object-store URL s3://, gs://, az:// or https:// (MG-REQ-0451.5).",
+      "type": "string",
+      "pattern": "^(?!(s3|gs|az|https)://)[\\s\\S]"
     },
     "globs": {
       "description": "One glob, or a non-empty list of globs (MG-REQ-0451.1).",
@@ -251,16 +225,57 @@
         {
           "description": "Several globs.",
           "type": "array",
-          "minItems": 1,
           "items": { "description": "A glob.", "$ref": "#/$defs/text" }
-        }
+        },
+        { "description": "The empty list, which also matches the list above, so oneOf rejects it.", "const": [] }
       ]
+    },
+    "file_deletes": {
+      "description": "none or column:<name>, a raw name (MG-REQ-0451.4).",
+      "type": "string",
+      "pattern": "^(column:[a-z][a-z0-9_]{0,62}|none)$"
+    },
+    "vanished": {
+      "description": "keep or delete (MG-REQ-0451.2).",
+      "type": "string",
+      "enum": ["keep", "delete"]
+    },
+    "column_types": {
+      "description": "Raw names to DuckDB type names (MG-REQ-0451.2).",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-z0-9_]{0,62}$": { "description": "The DuckDB type name of the column of this raw name.", "$ref": "#/$defs/text" }
+      }
+    },
+    "renames": {
+      "description": "Names in the file to raw names (MG-REQ-0451.2).",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "[\\s\\S]": { "description": "The raw name of the column of this name in the file.", "$ref": "#/$defs/name" }
+      }
     },
     "character": {
       "description": "Exactly one character.",
       "type": "string",
-      "minLength": 1,
-      "maxLength": 1
+      "pattern": "^[\\s\\S]$"
+    },
+    "encoding": {
+      "description": "utf-8, utf-16 or latin-1 (MG-REQ-0451.3).",
+      "type": "string",
+      "enum": ["utf-8", "utf-16", "latin-1"]
+    },
+    "raw_names": {
+      "description": "A non-empty list of raw names.",
+      "oneOf": [
+        {
+          "description": "The names.",
+          "type": "array",
+          "items": { "description": "A raw name.", "$ref": "#/$defs/name" }
+        },
+        { "description": "The empty list, which also matches the list above, so oneOf rejects it.", "const": [] }
+      ]
     },
     "secret": {
       "description": "A secret reference secret:<name>, the name of MG-REQ-0305 (MG-REQ-1001).",
