@@ -31,7 +31,7 @@ fn hash(digit: char) -> String {
 fn document(run: usize) -> Value {
     json!({
         "contract": MENURA_INTEGRITY_CHECKS,
-        "contract_version": "1.4.0",
+        "contract_version": "1.5.0",
         "model_hash": hash(char::from_digit(u32::try_from(run % 10).unwrap_or_default(), 10).unwrap_or('0')),
         "dialect": "duckdb",
         "checks": [],

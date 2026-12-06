@@ -12,11 +12,11 @@ use super::error::DocumentError;
 
 /// The vendored schema of `catalog_schema` of the pinned release (MG-REQ-0299.2).
 const CATALOG_SCHEMA: &str =
-    include_str!("../../../../vendor/menura/1.2.0/catalog-schema.schema.json");
+    include_str!("../../../../vendor/menura/1.3.0/catalog-schema.schema.json");
 
 /// The vendored schema of `catalog_state` of the pinned release (MG-REQ-0299.2).
 const CATALOG_STATE: &str =
-    include_str!("../../../../vendor/menura/1.2.0/catalog-state.schema.json");
+    include_str!("../../../../vendor/menura/1.3.0/catalog-state.schema.json");
 
 /// The documents Mergus emits: their `contract`, `contract_version` and vendored schema.
 const SCHEMAS: [(&str, &str, &str); 2] = [

@@ -11,14 +11,14 @@ use crate::MenuraError;
 
 /// The schema of the migration report of the pinned release.
 const MIGRATION_REPORT: &str =
-    include_str!("../../../vendor/menura/1.2.0/migration-report.schema.json");
+    include_str!("../../../vendor/menura/1.3.0/migration-report.schema.json");
 
 /// The schema of the validation report and the compile error of the pinned release.
-const COMPILE_ERROR: &str = include_str!("../../../vendor/menura/1.2.0/compile-error.schema.json");
+const COMPILE_ERROR: &str = include_str!("../../../vendor/menura/1.3.0/compile-error.schema.json");
 
 /// The schema of the integrity checks of the pinned release.
 const INTEGRITY_CHECKS: &str =
-    include_str!("../../../vendor/menura/1.2.0/integrity-checks.schema.json");
+    include_str!("../../../vendor/menura/1.3.0/integrity-checks.schema.json");
 
 /// A document a Menura command prints on success.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

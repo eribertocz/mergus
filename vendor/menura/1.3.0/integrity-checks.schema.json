@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://eribertocz.github.io/menura/spec/contracts/integrity-checks/1.4.0",
+  "$id": "https://eribertocz.github.io/menura/spec/contracts/integrity-checks/1.5.0",
   "title": "Integrity checks document",
   "type": "object",
   "additionalProperties": false,
@@ -110,6 +110,18 @@
                 }
               }
             }
+          },
+          "coverage_grain": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "year"
+            ]
+          },
+          "base": {
+            "type": "string"
           }
         },
         "if": {
@@ -129,8 +141,22 @@
         },
         "else": {
           "not": {
-            "required": [
-              "build"
+            "anyOf": [
+              {
+                "required": [
+                  "build"
+                ]
+              },
+              {
+                "required": [
+                  "coverage_grain"
+                ]
+              },
+              {
+                "required": [
+                  "base"
+                ]
+              }
             ]
           }
         }

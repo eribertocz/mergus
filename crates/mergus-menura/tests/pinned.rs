@@ -114,6 +114,7 @@ fn probe(menura: &FakeMenura) -> Result<String, MenuraError> {
 #[test]
 fn mg_req_0299_menura_pinned_and_checked() {
     let fs = RealFileSystem;
+    assert_eq!(MENURA_VERSION, "1.3.0");
     let vendor = root().join("vendor/menura");
     assert_eq!(names_in(&vendor), [MENURA_VERSION]);
     let dir = vendor.join(MENURA_VERSION);
@@ -160,14 +161,14 @@ fn mg_req_0299_menura_pinned_and_checked() {
 /// MG-REQ-0299.1, MG-REQ-0217.1: the pin, the program and the names Mergus reads.
 #[test]
 fn mg_req_0299_names_are_the_pinned_ones() {
-    assert_eq!(MENURA_VERSION, "1.2.0");
+    assert_eq!(MENURA_VERSION, "1.3.0");
     assert_eq!(MENURA_PROGRAM, "menura");
     assert_eq!(MENURA_MIGRATION_REPORT, "menura.migration_report");
     assert_eq!(MENURA_VALIDATION_REPORT, "menura.validation_report");
     assert_eq!(MENURA_INTEGRITY_CHECKS, "menura.integrity_checks");
     assert_eq!(
         install_command(),
-        "cargo install --locked --git https://github.com/eribertocz/menura --tag v1.2.0 menura-cli"
+        "cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli"
     );
 }
 
@@ -186,8 +187,8 @@ fn mg_req_0299_ci_installs_the_pin() {
 /// is accepted with the pin's major version and not older than the pin.
 #[test]
 fn mg_req_0299_version_probe() {
-    let menura = FakeMenura::answering(0, &migration_report("1.2.0"), "");
-    assert_eq!(probe(&menura).unwrap(), "1.2.0");
+    let menura = FakeMenura::answering(0, &migration_report("1.3.0"), "");
+    assert_eq!(probe(&menura).unwrap(), "1.3.0");
     let runs = menura.runs.lock().unwrap().clone();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].program, "menura");
@@ -201,12 +202,12 @@ fn mg_req_0299_version_probe() {
     let newer = FakeMenura::answering(0, &migration_report("1.10.3"), "");
     assert_eq!(probe(&newer).unwrap(), "1.10.3");
 
-    for found in ["1.1.9", "2.0.0", "0.9.0"] {
+    for found in ["1.2.9", "1.1.9", "2.0.0", "0.9.0"] {
         let error = probe(&FakeMenura::answering(0, &migration_report(found), "")).unwrap_err();
         assert_eq!(error.code(), "MG-0206", "{found}");
         let message = error.to_string();
         assert!(
-            message.contains(found) && message.contains("1.2.0"),
+            message.contains(found) && message.contains("1.3.0"),
             "{message}"
         );
     }
@@ -214,7 +215,7 @@ fn mg_req_0299_version_probe() {
     let error = probe(&FakeMenura::missing()).unwrap_err();
     assert_eq!(error.code(), "MG-0206");
     assert!(error.to_string().contains(&install_command()), "{error}");
-    assert!(error.to_string().contains("1.2.0"), "{error}");
+    assert!(error.to_string().contains("1.3.0"), "{error}");
 }
 
 /// MG-REQ-0299.5, .6: a compile error, status 2, a document that fails its schema or has
@@ -235,7 +236,7 @@ fn mg_req_0299_failed_commands() {
     assert_eq!(error.code(), "MG-0207");
     assert!(error.to_string().contains("cannot read model"), "{error}");
 
-    let mut invalid = migration_report("1.2.0");
+    let mut invalid = migration_report("1.3.0");
     invalid["producer"]
         .as_object_mut()
         .unwrap()

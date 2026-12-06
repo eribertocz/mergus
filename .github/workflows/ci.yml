@@ -104,7 +104,7 @@ jobs:
       - name: Install the pinned Menura
         # MG-REQ-0299.3: Menura has no prebuilt binaries; the pin, `MENURA_VERSION` of
         # `mergus-contracts`, is installed from its tag. Nothing is downloaded by URL.
-        run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.2.0 menura-cli
+        run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli
       - name: Run every blocking check
         run: cargo xtask ci
       - name: List the downloaded DuckDB extensions
@@ -175,7 +175,7 @@ jobs:
         # MG-REQ-0299.3: Menura has no prebuilt binaries; the pin, `MENURA_VERSION` of
         # `mergus-contracts`, is installed from its tag. Nothing is downloaded by URL.
         if: matrix.menura == 'pin'
-        run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.2.0 menura-cli
+        run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli
       - name: Install the next Menura release
         # MG-REQ-0217.3: installed the same way as the pin, with its own tag.
         if: matrix.menura == 'next'
@@ -243,7 +243,7 @@ jobs:
         # MG-REQ-0299.3: Menura has no prebuilt binaries; the pin, `MENURA_VERSION` of
         # `mergus-contracts`, is installed from its tag. Nothing is downloaded by URL.
         if: steps.rules.outputs.rules != ''
-        run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.2.0 menura-cli
+        run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli
       - name: Check the rules of the issue
         if: steps.rules.outputs.rules != ''
         run: cargo xtask traceability --issue-rules "$RULES"

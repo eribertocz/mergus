@@ -23,8 +23,9 @@ mod tests {
 
     #[test]
     fn same_major_not_older() {
-        assert!(accepted("1.2.0"));
-        assert!(accepted("1.2.1"));
+        assert!(accepted("1.3.0"));
+        assert!(accepted("1.3.1"));
+        assert!(!accepted("1.2.9"));
         assert!(accepted("1.10.0"));
         assert!(!accepted("1.1.99"));
         assert!(!accepted("2.0.0"));

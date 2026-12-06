@@ -29,7 +29,7 @@ impl Process for FakeMenura {
         let document = match command.args.first().map(String::as_str) {
             Some("integrity-checks") => json!({
                 "contract": "menura.integrity_checks",
-                "contract_version": "1.4.0",
+                "contract_version": "1.5.0",
                 "model_hash": MODEL_HASH,
                 "dialect": "duckdb",
                 "checks": [],

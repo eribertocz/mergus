@@ -37,5 +37,5 @@
 - `mergus-contracts`: the pin, the program name and the contract names (MG-REQ-0207).
 - `mergus-ports`: the `Process` and `Environment` ports.
 - `jsonschema`, `serde_json`: validation of the printed documents against the schemas
-  embedded from `vendor/menura/1.2.0/`.
+  embedded from `vendor/menura/1.3.0/`.
 - `thiserror`: `MenuraError`.
