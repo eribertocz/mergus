@@ -60,15 +60,31 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "location"],
+      "oneOf": [
+        {
+          "description": "Read in copy mode, the default: the location is not an object-store URL (MG-REQ-0451.5).",
+          "properties": {
+            "mode": { "description": "copy.", "enum": ["copy"] },
+            "location": { "description": "A local directory.", "$ref": "#/$defs/local_location" }
+          }
+        },
+        {
+          "description": "Read in connect or live mode.",
+          "required": ["mode"],
+          "properties": {
+            "mode": { "description": "connect or live.", "enum": ["connect", "live"] }
+          }
+        }
+      ],
       "properties": {
         "kind": { "description": "The kind of this source.", "const": "files" },
-        "mode": { "description": "How the source is read.", "$ref": "#/$defs/mode" },
+        "mode": { "description": "How the source is read: copy, the default, connect or live; the branches above check it." },
         "engine": { "description": "The engine of a connect or live source, which MG-REQ-0409 checks (MG-REQ-0376.2).", "$ref": "#/$defs/name" },
         "raw": { "description": "Whether the source is kept in the raw zone.", "type": "boolean" },
         "retention": { "description": "How long raw data is kept.", "$ref": "#/$defs/duration" },
         "connection": { "description": "The connection.", "$ref": "#/$defs/secret" },
         "replica": { "description": "The connection of a replica.", "$ref": "#/$defs/secret" },
-        "location": { "description": "A local directory relative to the project root, not yet an object-store URL (MG-REQ-0451.5).", "$ref": "#/$defs/local_location" },
+        "location": { "description": "A local directory, or in connect or live mode an object-store URL prefix (MG-REQ-0376.4, MG-REQ-0451.5).", "$ref": "#/$defs/text" },
         "load": { "description": "The load put on the source.", "$ref": "#/$defs/load" },
         "max_connections": { "description": "The most connections opened at once.", "$ref": "#/$defs/max_connections" },
         "window": { "description": "When the source may be read.", "$ref": "#/$defs/window" },

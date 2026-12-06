@@ -177,7 +177,8 @@ fn no_incremental_keys() {
     }
 }
 
-/// MG-REQ-0451.5: a `files` source reads a local directory, not an object-store URL.
+/// MG-REQ-0451.5: a `files` source in `copy` mode, the default, reads a local directory,
+/// not an object-store URL; `connect` and `live` keep their URL.
 fn local_location_only() {
     assert_eq!(found(&format!("{FILES}mode = \"copy\"\n")), []);
     for location in [
@@ -190,6 +191,23 @@ fn local_location_only() {
         let expected = [("MG-0305".to_owned(), "location".to_owned())];
         assert_eq!(found(&source), expected, "{location}");
     }
+    for mode in ["connect", "live"] {
+        let source =
+            format!("kind = \"files\"\nlocation = \"s3://bucket/crm/\"\nmode = \"{mode}\"\n");
+        assert_eq!(found(&source), [], "{mode}");
+        let local = format!("{FILES}mode = \"{mode}\"\n");
+        assert_eq!(found(&local), [], "{mode}");
+    }
+    let copy = "kind = \"files\"\nlocation = \"s3://bucket/crm/\"\nmode = \"copy\"\n";
+    let expected = [("MG-0305".to_owned(), "location".to_owned())];
+    assert_eq!(found(copy), expected);
+    let wrong = format!("{FILES}mode = \"stream\"\n");
+    assert_eq!(found(&wrong), [("MG-0305".to_owned(), "mode".to_owned())]);
+    let empty = "kind = \"files\"\nlocation = \"\"\nmode = \"live\"\n";
+    assert_eq!(
+        found(empty),
+        [("MG-0305".to_owned(), "location".to_owned())]
+    );
     for location in ["data/exports", "../shared/exports", "/srv/exports"] {
         let source = format!("kind = \"files\"\nlocation = \"{location}\"\n");
         assert_eq!(found(&source), [], "{location}");
