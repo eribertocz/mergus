@@ -107,6 +107,18 @@ variable or a file; Mergus writes and maintains the code around it:
 - Verify: test `mg_req_1408_steps_edited_in_the_ui`
 - Decision: 0078
 
+### MG-REQ-1409 · The signed-in user is the actor
+
+Every UI action MUST reach the runtime with the `actor` of MG-REQ-0264 set by the host, or by
+the mini-host in standalone mode, from the user signed in: kind `person` and the host's
+identifier of that user. An agent acting through the UI or the MCP adapter has kind `agent`
+and `on_behalf_of` the signed-in person. The UI never lets the user type an actor.
+
+- Kind: behavior
+- Verify: test `mg_req_1409_ui_action_records_signed_in_user`
+- Depends: MG-REQ-1108
+- Decision: 0081
+
 ### MG-REQ-1410 · Users and roles belong to the host
 
 Mergus MUST keep no users, roles or permissions of its own:
