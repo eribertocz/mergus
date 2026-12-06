@@ -2,6 +2,106 @@
 
 All notable changes to Mergus. Generated from the commit messages of `main`.
 
+## 0.5.0 - 2026-12-06
+
+Phase 0.5, Test and publish: tests, quality gates and the verified publication of gold, with
+its catalog validated by Menura, and `init --demo`. Commits merged after the 0.4.0 campaign
+commit are listed here.
+
+### Features
+
+- feat(sim): inject every fault of MG-REQ-0161 (#341)
+- feat(quality): check syntax, no clock functions, one query per table, incremental scope (#342)
+- feat(catalog): catalog document store, manifest ids, hash chain and location check (#350)
+- feat(contracts): mergus_manifest v1 schema, format checks and sealed manifests (#350)
+- feat(ports): add a create-new write and a conditional put (#362)
+- feat(catalog): publish in order and move the pointer by compare-and-swap (#362)
+- feat(catalog): pin recipe per table, one snapshot per DuckLake catalog, typed pinned reads (#372)
+- feat(mergus-menura): pin Menura 1.2.0 and check its documents (#373)
+- feat(runtime): stage 6 publishes in order, all or nothing, with a level per table (#374)
+- feat(cli): mergus validate shows the guarantee of each gold table (#374)
+- feat(quality): tests before commit, block by default and warn, failure messages (#375)
+- feat(catalog): catalog_schema and catalog_state documents (#377)
+- feat(menura): validate and integrity-checks commands, schema gate, stale integrity checks (#378)
+- feat(runtime): integrity checks on pinned versions, omitted checks, catalog_state checks (#379)
+- feat(catalog): validate catalog documents against Menura 1.2.0, menura.* names (#380)
+- feat(catalog): MG-0211 error file, contract version fixes in tests (#380)
+- feat(runtime): withdraw evidence the executor does not read, check A-ext versions (#381)
+- feat(project): add strict_integrity to project.toml (#382)
+- feat(quality): strict integrity blocks with MG-0805, warnings propagate through lineage (#382)
+- feat(plan): recompute the last lookback periods up to the run start (#383)
+- feat(runtime): restore a failed run's tables from the pending record (#431)
+- feat(runtime): one pending record per run, under its own lock (#431)
+- feat(runtime): mergus run publishes its gold models through stage 6 (#441)
+- feat(cli): init --demo creates a sample project that runs end to end (#386)
+- feat(runtime): run the schema gate in stage 6 and move the phase to 0.5 (#452)
+- feat(runtime): stage-6 failures are typed (#458)
+
+### Fixes
+
+- fix(sim): address the review of #345 (#341)
+- fix(xtask): address the review of #353 (#351)
+- fix(quality): apply the review of #346 against the answer to #343 (#342)
+- fix(quality): apply the re-review of #346 (#342)
+- fix(catalog): sealed examples, location and link checks in seal, level checks (#350)
+- fix(runtime): in-place source errors name the source (#338)
+- fix(runtime): derive in-place aliases from the attached sources (#338)
+- fix(ports): interrupt a cancelled DuckDB query and type cancellation (#339)
+- fix(adapter-ducklake): read table existence at the measured snapshot; test bytes scanned end to end (#340)
+- fix(catalog): apply the review of #368 (#362)
+- fix(quality): example keys from the first unique test, whole-table tests, bound SQL (#375)
+- fix(runtime): quote the pinned-source view literal and split the integrity tests (#379)
+- fix(runtime): split stage-6 helpers and align MG-0711 with decision 0070 (#441)
+- fix(runtime): release the gold catalog after the commit of step 2 (#441)
+- fix(runtime): release the gold adapter before the schema gate (#452)
+- fix(runtime): skip pending records deleted by the winning run (#500)
+
+### Refactoring
+
+- refactor(engines): unpack the tuple parameters added in #335 (#339)
+- refactor(cli): share the real-run test helpers of raw_off_run (#340)
+- refactor(runtime): split stage 6 and its tests within the size limits (#374)
+- refactor(runtime): move the stage 6 writers to their own module (#381)
+- refactor(runtime): move the table fixtures of the publish tests to their own file (#382)
+- refactor(cli): stage 6 reports its own failure as a diagnostic (#441)
+- refactor(runtime): one gold session per publication (#458)
+
+### Tests
+
+- test(xtask): only adapters write storage, only mergus-catalog writes catalog documents (#351)
+- test(sim): check the differential pairs of MG-REQ-0164 (#352)
+- test(sim): name the seed of every failure and check pruning (#352)
+- test(catalog): keep test helpers in cfg(test) modules; format (#350)
+- test(catalog): split long tests under the size limit (#350)
+- test(catalog): compare written paths by component (#362)
+- test(runtime): log catalog paths with `/` on every platform (#374)
+- test(runtime): INV-01, INV-05, INV-08 and failure semantics under the simulator (#376)
+- test(runtime): document the simulation helpers and name the race outcome (#376)
+- test(runtime): fit the size and SQL checks in the invariant scenarios (#376)
+- test(catalog): split the catalog document tests to fit the size check (#377)
+- test(runtime): simulate INV-03 and check INV-10 against Linux x86_64 outputs (#384)
+- test(runtime): build the INV-10 model code without a format placeholder (#384)
+- test(runtime): reader never sees a partial publication (#385)
+- test(runtime): only gold models reach catalog_schema (#385)
+- test(runtime): step 2 releases the gold before the integrity checks (#441)
+- test(cli): cover MG-REQ-0719.4 to .6 and keep the finalizer's warnings (#441)
+- test(cli): keep the demo test under the function size limit (#386)
+- test(cli): keep the schema gate test under 50 lines (#452)
+- test(runtime): keep the release test under 50 lines (#452)
+- test(runtime): keep stage-6 helpers within the size and SQL checks (#458)
+
+### Continuous integration
+
+- ci: cache the DuckDB extensions directory between runs (#348)
+- ci: save the DuckDB extension cache even when the job fails (#359)
+- ci: save the DuckDB extensions under a unique key per run (#359)
+- ci: allow sixty minutes for a cold cache on Linux (MG-REQ-0166)
+- ci: sixty-minute cold-cache limit on Linux (#439)
+
+### Chores
+
+- chore(deps): update yanked pin-project-lite 0.2.18 to 0.2.19 (#380)
+
 ## 0.4.0 - 2026-11-30
 
 Phase 0.4, Transform: models and the run's stages and gates. SQL and Python models run end
