@@ -52,6 +52,11 @@
 //! raw name of each column of a file, by `rename` or normalization, and fail with a
 //! [`NameClash`] when two names give one; [`column_comments`] keeps each column's name as
 //! first found (MG-REQ-0455).
+//!
+//! [`file_options`] reads the options of a file table. [`sniff_dialect`], [`file_columns`]
+//! and [`read_file`] read one file with DuckDB, strictly, through a connection whose
+//! external access is limited to the location (MG-REQ-0454); [`common_type`] and
+//! [`lossless`] decide and hold the raw type of each column (MG-REQ-0456).
 
 #![forbid(unsafe_code)]
 
@@ -61,6 +66,10 @@ mod check;
 mod compare;
 mod copied;
 mod engine;
+mod file_options;
+mod file_read;
+mod file_sql;
+mod file_types;
 mod glob;
 mod impact;
 mod incremental;
@@ -89,6 +98,12 @@ pub use engine::{
     AttachedSource, ConnectError, DatabaseEngine, EngineIdentity, attach_duckdb_file,
     attach_postgres,
 };
+pub use file_options::{CsvOptions, FileFormat, FileOptions, Vanished, file_options};
+pub use file_read::{
+    Dialect, FileColumn, FileReadError, FileScan, ReadColumn, file_columns, read_file,
+    sniff_dialect,
+};
+pub use file_types::{common_type, lossless, sql_type};
 pub use impact::{PG_ESTIMATES, SCHEMA_ESTIMATES, TableImpact, source_impact};
 pub use incremental::{Chunk, IncrementalReader, Start};
 pub use incremental_error::{ExtractError, LateRows};

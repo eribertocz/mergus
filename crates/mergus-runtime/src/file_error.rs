@@ -1,0 +1,84 @@
+//! The failures of a load of a file table.
+
+use mergus_ports::PortError;
+use mergus_source::{FileReadError, ListingError, NameClash};
+
+use crate::RawError;
+
+/// Why a load of a file table failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum FileLoadError {
+    /// The files could not be listed (`MG-0414`, MG-REQ-0452).
+    #[error(transparent)]
+    Listing(#[from] ListingError),
+    /// Two names of one file give one raw name (`MG-0415`, MG-REQ-0455).
+    #[error(transparent)]
+    Names(#[from] NameClash),
+    /// A file could not be read (`MG-0417`, `MG-0418`, MG-REQ-0454).
+    #[error(transparent)]
+    Read(#[from] FileReadError),
+    /// A file changed while it was read (`MG-0416`, MG-REQ-0453.5): nothing of it was kept,
+    /// and the next run reads it again.
+    #[error(
+        "file `{file}` of table `{table}` changed while it was read; nothing of it was \
+         loaded, and the next run reads it again"
+    )]
+    Changed {
+        /// The declared table.
+        table: String,
+        /// The file, relative to the location.
+        file: String,
+    },
+    /// A Parquet column whose type cannot be read into its raw type without loss
+    /// (`MG-0405`, MG-REQ-0456.3, MG-REQ-0407).
+    #[error(
+        "column `{column}` of file `{file}` is {file_type}, which raw column `{column}` of type \
+         {raw_type} cannot take without loss"
+    )]
+    Incompatible {
+        /// The file, relative to the location.
+        file: String,
+        /// The raw column.
+        column: String,
+        /// The type raw holds.
+        raw_type: String,
+        /// The type of the file.
+        file_type: String,
+    },
+    /// The table is not a table of a `files` source.
+    #[error("table `{table}` of source `{source_name}` is not a table of a files source")]
+    NotFiles {
+        /// The source.
+        source_name: String,
+        /// The declared table.
+        table: String,
+    },
+    /// The file system or the database failed.
+    #[error(transparent)]
+    Port(#[from] PortError),
+    /// Raw or the registry could not be written or read.
+    #[error(transparent)]
+    Raw(#[from] RawError),
+    /// The run's cancel token was set between two files: the files committed stay for the
+    /// next load to resume (MG-REQ-0418.2).
+    #[error("the load was cancelled")]
+    Cancelled,
+}
+
+impl FileLoadError {
+    /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a port failure, a
+    /// failure of the registry or a cancellation.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Listing(error) => error.code(),
+            Self::Names(error) => Some(error.code()),
+            Self::Read(error) => error.code(),
+            Self::Changed { .. } => Some("MG-0416"),
+            Self::Incompatible { .. } => Some("MG-0405"),
+            Self::Raw(error) => error.code(),
+            Self::NotFiles { .. } | Self::Port(_) | Self::Cancelled => None,
+        }
+    }
+}

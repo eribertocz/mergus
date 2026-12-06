@@ -1,0 +1,219 @@
+//! A load of one file table: each file read is one commit to `__changes`, the last commit
+//! rewrites the current table by file, and only then are the load's `ops.loads` row and its
+//! `ops.load_files` rows written (MG-REQ-0453 to MG-REQ-0459).
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use arrow::array::RecordBatch;
+use mergus_adapter::{StorageAdapter, VersionRef};
+use mergus_ports::{Database, FileSystem};
+use mergus_project::Source;
+use mergus_source::{DeclaredTable, FileTable, file_options, list_files};
+
+use crate::chunk_rows::read_or_none;
+use crate::file_error::FileLoadError;
+use crate::file_plan::{Action, plan};
+use crate::file_read::{Ctx, finish, read_files};
+use crate::file_registry::{FileRecord, PathState, recorded_files};
+use crate::file_rows::held_types;
+use crate::file_step::{FileStep, fail, unfinished};
+use crate::registry_read::{TableLoads, table_loads};
+use crate::{LoadMode, RAW_ALIAS, RawError, Stores};
+
+/// One file table to load.
+#[derive(Clone, Debug)]
+pub struct FileLoad<'a> {
+    /// The source, as `mergus-project` validated it.
+    pub source: &'a Source,
+    /// The declared table.
+    pub table: &'a DeclaredTable,
+    /// The `location` of the source, as written, for errors.
+    pub location: &'a str,
+    /// The directory `location` names, resolved against the project root.
+    pub directory: &'a Path,
+    /// The raw columns the project uses; `None` reads every column. Only Parquet files are
+    /// read with fewer columns, the key always among them (MG-REQ-0454.3, MG-REQ-0404).
+    pub projection: Option<&'a [String]>,
+    /// The latest version of raw; `None` before its first commit.
+    pub raw_version: Option<VersionRef>,
+    /// The latest version of the ops store; `None` before its first commit.
+    pub ops_version: Option<VersionRef>,
+}
+
+/// The ports a file load reads through: the files are listed and hashed through the file
+/// system, read only through a connection of the database limited to the location.
+#[derive(Clone, Copy)]
+pub struct FilePorts<'a> {
+    /// The file system.
+    pub fs: &'a dyn FileSystem,
+    /// The database whose connection reads the files.
+    pub database: &'a dyn Database,
+}
+
+/// What a file load did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileOutcome {
+    /// The load id, that of the unfinished load it resumed if any (MG-REQ-0453.4).
+    pub load_id: String,
+    /// Whether it resumed an unfinished load.
+    pub resumed: bool,
+    /// Its `mode`: `full` for the table's first load, `incremental` after (MG-REQ-0453.6).
+    pub mode: LoadMode,
+    /// The latest version of raw after the load.
+    pub raw_version: Option<VersionRef>,
+    /// The version of the commit of its registry rows.
+    pub ops_version: VersionRef,
+    /// The rows read.
+    pub rows: i64,
+    /// Its rows of `ops.load_files`, in the order of their paths (MG-REQ-0458).
+    pub files: Vec<FileRecord>,
+    /// Each duplicate, with the path it duplicates, for the report (MG-REQ-0453.3).
+    pub duplicates: Vec<(String, String)>,
+    /// Each file that lacks raw columns, with them, for the report (MG-REQ-0456.4).
+    pub missing_columns: Vec<(String, Vec<String>)>,
+    /// `no files match <globs>` when no file matches (MG-REQ-0452.5).
+    pub no_match: Option<String>,
+}
+
+/// Loads the file table `load.table` into raw and records it in `ops.loads` and
+/// `ops.load_files`.
+///
+/// - A listed file whose path, size and modification time equal its latest recorded row is
+///   not opened; any other is hashed, and read only when its content is not loaded: a hash
+///   recorded for its path is a touched file, one of another current file a duplicate
+///   (MG-REQ-0453.1 to .3).
+/// - Each file read is one commit to `__changes`; an interrupted load resumes with the same
+///   load id and skips the files it committed (MG-REQ-0453.4). A file that changed while it
+///   was read fails the table with `MG-0416` before its rows are committed (MG-REQ-0453.5).
+/// - Files are read by DuckDB, strictly, through a connection limited to the location
+///   (MG-REQ-0454); types are inferred on the first load and held after (MG-REQ-0456).
+/// - The last commit rewrites the current table by file (MG-REQ-0457).
+///
+/// A load that fails before any commit is recorded as `failed` with its code; one that fails
+/// later is left unfinished for the next load to resume, except a repeated key, recorded
+/// `failed` with `MG-0504`.
+///
+/// # Errors
+///
+/// Returns a [`FileLoadError`] when the table cannot be listed, read or written.
+pub fn load_files(
+    stores: &mut Stores<'_>,
+    ports: FilePorts<'_>,
+    load: &FileLoad<'_>,
+) -> Result<FileOutcome, FileLoadError> {
+    let options =
+        file_options(load.source, &load.table.name).ok_or_else(|| FileLoadError::NotFiles {
+            source_name: load.source.name.clone(),
+            table: load.table.name.clone(),
+        })?;
+    let names = load.table.raw(&load.source.name);
+    let changes = in_catalog(&names.changes);
+    let loads = match &load.ops_version {
+        Some(version) => registry(stores.ops, version, load)?,
+        None => TableLoads::default(),
+    };
+    let states = recorded_files(
+        stores.ops,
+        load.ops_version.as_ref(),
+        [&load.source.name, &load.table.name],
+        &loads.ok_order,
+    )?;
+    let history = read_or_none(stores.raw, &changes, load.raw_version.as_ref())?;
+    let resume = match &history {
+        Some(history) => unfinished(history, &loads.recorded)?,
+        None => None,
+    };
+    let mode = if loads.ok.is_empty() {
+        LoadMode::Full
+    } else {
+        LoadMode::Incremental
+    };
+    let step = FileStep::new(stores, load, mode, resume);
+    let mut ctx = Ctx {
+        options: &options,
+        load,
+        step: &step,
+        changes,
+        current: in_catalog(&names.current),
+        raw_version: load.raw_version.clone(),
+        committed: false,
+    };
+    match run(stores, ports, &mut ctx, &states, history) {
+        Ok(outcome) => Ok(outcome),
+        Err(error) => Err(fail(stores, &step, ctx.committed, error)),
+    }
+}
+
+/// Lists, plans, reads and finishes the load of `ctx`.
+fn run(
+    stores: &mut Stores<'_>,
+    ports: FilePorts<'_>,
+    ctx: &mut Ctx<'_>,
+    states: &BTreeMap<String, PathState>,
+    history: Option<RecordBatch>,
+) -> Result<FileOutcome, FileLoadError> {
+    let load = ctx.load;
+    let table = FileTable {
+        source_name: &load.source.name,
+        table: &load.table.name,
+        location: load.location,
+        directory: load.directory,
+    };
+    let listing = list_files(ports.fs, table, &ctx.options.globs)?;
+    let plan = plan(
+        ports.fs,
+        load.directory,
+        &listing.files,
+        states,
+        ctx.options.vanished,
+    )?;
+    let held = history
+        .as_ref()
+        .map(held_types)
+        .transpose()
+        .map_err(|error| rows_error(load, error))?;
+    let read = read_files(stores, ports, ctx, &plan, history.as_ref(), held)?;
+    let mut outcome = finish(stores, ctx, &plan, read)?;
+    outcome.no_match = listing.report();
+    outcome.duplicates = plan
+        .files
+        .iter()
+        .filter_map(|planned| match &planned.action {
+            Action::Duplicate(of) => Some((planned.file.path.clone(), of.clone())),
+            Action::Read | Action::Touched => None,
+        })
+        .collect();
+    Ok(outcome)
+}
+
+/// The loads of the table recorded at `version` of the ops store; none when `ops.loads` does
+/// not exist yet.
+fn registry(
+    ops: &dyn StorageAdapter,
+    version: &VersionRef,
+    load: &FileLoad<'_>,
+) -> Result<TableLoads, RawError> {
+    match table_loads(ops, version, &load.source.name, &load.table.name) {
+        Err(RawError::Registry(mergus_adapter::AdapterError::VersionUnavailable { .. })) => {
+            Ok(TableLoads::default())
+        }
+        other => other,
+    }
+}
+
+/// An Arrow failure on the rows of `load`.
+pub(crate) fn rows_error(load: &FileLoad<'_>, error: arrow::error::ArrowError) -> RawError {
+    RawError::Rows {
+        table: load.table.name.clone(),
+        error,
+    }
+}
+
+/// The name of the raw table `name`, `raw.<table>`, inside the raw catalog.
+fn in_catalog(name: &str) -> String {
+    name.strip_prefix(RAW_ALIAS)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .unwrap_or(name)
+        .to_owned()
+}

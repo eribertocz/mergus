@@ -113,6 +113,33 @@ impl Database for RealDatabase {
         }))
     }
 
+    /// Opens an in-memory connection with the configuration of every connection, then sets
+    /// `allowed_directories` to `location`, turns external access off and locks the
+    /// configuration.
+    fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        let directory = location.to_str().ok_or_else(|| {
+            PortError::Failed(format!(
+                "the location `{}` is not valid Unicode",
+                location.display()
+            ))
+        })?;
+        let directory = format!("{}/", directory.trim_end_matches('/'));
+        let connection = Connection::open_in_memory_with_flags(self.config()?).map_err(failed)?;
+        connection
+            .execute("SET allowed_directories = [?]", [directory.as_str()])
+            .map_err(failed)?;
+        connection
+            .execute_batch("SET enable_external_access = false; SET lock_configuration = true")
+            .map_err(failed)?;
+        Ok(Box::new(RealConnection {
+            connection,
+            extension_dir: self.extension_dir.clone(),
+            host: self.host().to_owned(),
+            loaded: Vec::new(),
+            cancel: None,
+        }))
+    }
+
     /// Opens the session with the configuration of every connection, then turns external
     /// access off and locks the configuration.
     fn run_macros(&self, script: &str) -> Result<MacroRun, PortError> {

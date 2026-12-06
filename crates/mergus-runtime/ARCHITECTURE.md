@@ -30,6 +30,7 @@
 | `LoadError` | Why `load_table` failed, with its code |
 | `table_loads`, `TableLoads`, `LastLoad` | The last load of a table and the ids of its recorded loads |
 | `finished_changes` | The rows of `__changes` of recorded loads, those readers see |
+| `load_files`, `FileLoad`, `FilePorts`, `FileOutcome`, `FileLoadError` | A load of a file table (`MG-0416`; MG-REQ-0453 to MG-REQ-0459): plan by size, time and SHA-256, one commit per file read, then the current table by file and `ops.load_files` (`FileRecord`, `FileStatus`, `LOAD_FILES`) with `ops.loads` in one ops commit |
 | `read_project`, `ReadPorts`, `ReadProject`, `ReadModel`, `ReadError`, `FileErrors` | Stage 1, and its errors by file |
 | `plan_project`, `plan_models` | Stages 2 and 3, with the available candidates |
 | `Run`, `Adopted`, `Executed` | One run: scratch, candidates, the adopted plan, stage 5 |
@@ -41,17 +42,15 @@
 
 ## Data flow
 
-1. The caller reads the project with `mergus_project::read_configuration`; only a valid
-   configuration is used, so each zone has a known profile, a location and, with `cloud`, a
-   catalog secret reference.
+1. Only a valid configuration is used: each zone has a profile, a location and, with
+   `cloud`, a catalog secret reference.
 2. `zone_storage` takes raw, gold and ops in that order and fills in the defaults of the
    profile, then the overrides `catalog` and `data_path`.
 3. `check_storage` compares raw and gold. Locations are compared by their parts between `/`
    or `\`, ignoring empty and `.` parts, so `lake` and `./lake/` are the same location and
    `lake/raw` lies inside `lake` but `lake/rawgold` does not. Locations are compared when both
    zones are `local` or `shared`, or both `cloud`; catalog secrets when both are `cloud`.
-4. It reads `project.toml` again through the `FileSystem` port only to find the line of the
-   key of gold with `mergus_project::key_line`.
+4. It reads `project.toml` again only for the line of gold's key (`key_line`).
 
 ## Writing raw
 
@@ -144,6 +143,6 @@ window of `raw_retention`: the longest `retention` of the sources without `raw =
 - `mergus-source`: `DeclaredTable`, raw names (MG-REQ-0403), what `load_table` reads and deletes.
 - `mergus-project`: `Configuration`, and `key_line`, so this crate parses no TOML (MG-REQ-0186).
 - `serde_json`: the JSON of `project.toml` and `complete.json`; `thiserror`: the errors.
-- `mergus-plan`, `mergus-contracts`: the plan, its steps, `Cleared`; `mergus-engine-duckdb`.
-- `mergus-quality`: tests, `Gate`, `propagate`; `mergus-menura`: Menura `validate`.
+- `mergus-plan`, `mergus-contracts`, `mergus-engine-duckdb`, `mergus-quality` (tests,
+  `Gate`), `mergus-menura`.
 - Dev-dependencies only: `mergus-sim`, the simulated ports; `mergus-ports` with `real`.

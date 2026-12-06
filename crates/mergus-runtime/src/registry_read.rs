@@ -39,6 +39,9 @@ pub struct TableLoads {
     /// When the last `compare` of the table ran: the latest non-NULL `deletes_checked_at`
     /// (MG-REQ-0415.3).
     pub deletes_checked_at: Option<Timestamp>,
+    /// The ids of the loads recorded `ok`, by `started_at`, then load id: the order of the
+    /// loads of a file table (MG-REQ-0457.2).
+    pub ok_order: Vec<String>,
 }
 
 impl TableLoads {
@@ -69,6 +72,7 @@ pub fn table_loads(
 ) -> Result<TableLoads, RawError> {
     let mut loads = TableLoads::default();
     let mut last: Option<(i64, LastLoad)> = None;
+    let mut order: Vec<(i64, String)> = Vec::new();
     for batch in ops.read_at(LOADS, version).map_err(RawError::Registry)? {
         let batch = batch.map_err(unreadable)?;
         let text = |name: &str| {
@@ -96,7 +100,11 @@ pub fn table_loads(
                 deletes_checked_at: checked.as_ref().and_then(|checked| checked[index]),
             };
             let at = started[index].map_or(i64::MIN, micros);
-            loads.add(&row, results.value(index) == "ok");
+            let ok = results.value(index) == "ok";
+            if ok {
+                order.push((at, row.load_id.clone()));
+            }
+            loads.add(&row, ok);
             if last
                 .as_ref()
                 .is_none_or(|(known, load)| (at, &row.load_id) > (*known, &load.load_id))
@@ -106,6 +114,8 @@ pub fn table_loads(
         }
     }
     loads.last = last.map(|(_, load)| load);
+    order.sort();
+    loads.ok_order = order.into_iter().map(|(_, id)| id).collect();
     Ok(loads)
 }
 
