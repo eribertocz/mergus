@@ -228,6 +228,9 @@ pub struct Files {
     pub inner: SimFileSystem,
     pub log: Log,
     pub fail: Mutex<Option<String>>,
+    /// The lock file whose taking first deletes its record, as the run that wrote it does
+    /// when it publishes.
+    pub vanish: Mutex<Option<String>>,
 }
 
 impl Files {
@@ -236,6 +239,7 @@ impl Files {
             inner: SimFileSystem::new(),
             log: log.clone(),
             fail: Mutex::new(None),
+            vanish: Mutex::new(None),
         }
     }
 
@@ -289,6 +293,13 @@ impl FileSystem for Files {
     }
 
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        if let Some(part) = self.vanish.lock().unwrap().as_deref()
+            && slashed(path).ends_with(part)
+        {
+            self.inner
+                .remove_file(&path.with_extension("json"))
+                .unwrap();
+        }
         self.inner.lock(path)
     }
 

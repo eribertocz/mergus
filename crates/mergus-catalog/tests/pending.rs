@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use common::{Recording, manifest_id, objects};
 use mergus_catalog::{CatalogError, CatalogStore, Pending};
-use mergus_ports::{FileSystem, ObjectStore};
+use mergus_ports::{FileLock, FileSystem, ObjectStore, PortError};
 use mergus_sim::SimFileSystem;
 
 const RUN: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -123,4 +123,121 @@ fn mg_req_0902_malformed_pending_record_is_refused() {
         );
         assert_eq!(error.code(), None);
     }
+}
+
+/// A file system on which the run that wrote `vanish` deletes it right after this one lists
+/// the pending directory, and on which reading `broken` fails.
+struct Vanishing<'a> {
+    inner: &'a SimFileSystem,
+    vanish: PathBuf,
+    broken: Option<PathBuf>,
+}
+
+impl FileSystem for Vanishing<'_> {
+    fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
+        if self.broken.as_deref() == Some(path) {
+            return Err(PortError::Failed("disk error".to_owned()));
+        }
+        self.inner.read(path)
+    }
+    fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.inner.write(path, contents)
+    }
+    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.inner.write_new(path, contents)
+    }
+    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        self.inner.lock(path)
+    }
+    fn remove_file(&self, path: &Path) -> Result<(), PortError> {
+        self.inner.remove_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        self.inner.rename(from, to)
+    }
+    fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
+        self.inner.create_dir_all(path)
+    }
+    fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
+        let listed = self.inner.list_dir(path)?;
+        self.inner.remove_file(&self.vanish).ok();
+        Ok(listed)
+    }
+    fn exists(&self, path: &Path) -> Result<bool, PortError> {
+        self.inner.exists(path)
+    }
+}
+
+/// An object store on which the run that wrote `vanish` deletes it right after this one
+/// lists the pending prefix.
+struct VanishingObjects<'a> {
+    inner: &'a dyn ObjectStore,
+    vanish: String,
+}
+
+impl ObjectStore for VanishingObjects<'_> {
+    fn get(&self, key: &str) -> Result<Vec<u8>, PortError> {
+        self.inner.get(key)
+    }
+    fn put(&self, key: &str, bytes: &[u8]) -> Result<(), PortError> {
+        self.inner.put(key, bytes)
+    }
+    fn delete(&self, key: &str) -> Result<(), PortError> {
+        self.inner.delete(key)
+    }
+    fn list(&self, prefix: &str) -> Result<Vec<String>, PortError> {
+        let listed = self.inner.list(prefix)?;
+        self.inner.delete(&self.vanish).ok();
+        Ok(listed)
+    }
+}
+
+#[test]
+fn mg_req_0147_record_removed_between_listing_and_reading_is_skipped() {
+    let fs = SimFileSystem::new();
+    CatalogStore::local(&fs, Path::new("/gold"))
+        .write_pending("prod", &record(RUN, None))
+        .unwrap();
+    CatalogStore::local(&fs, Path::new("/gold"))
+        .write_pending("prod", &record(OTHER, Some('1')))
+        .unwrap();
+    let vanishing = Vanishing {
+        inner: &fs,
+        vanish: pending(&format!("{RUN}.json")),
+        broken: None,
+    };
+    let store = CatalogStore::local(&vanishing, Path::new("/gold"));
+    assert_eq!(store.pending("prod").unwrap(), [record(OTHER, Some('1'))]);
+
+    let objects = objects();
+    let plain = CatalogStore::object(&objects, "lake/gold");
+    plain.write_pending("prod", &record(RUN, None)).unwrap();
+    plain.write_pending("prod", &record(OTHER, None)).unwrap();
+    let vanishing = VanishingObjects {
+        inner: &objects,
+        vanish: format!("lake/gold/catalog/envs/prod/pending/{OTHER}.json"),
+    };
+    let store = CatalogStore::object(&vanishing, "lake/gold");
+    assert_eq!(store.pending("prod").unwrap(), [record(RUN, None)]);
+}
+
+#[test]
+fn mg_req_0147_other_read_error_of_a_record_still_fails() {
+    let fs = SimFileSystem::new();
+    CatalogStore::local(&fs, Path::new("/gold"))
+        .write_pending("prod", &record(RUN, None))
+        .unwrap();
+    let path = pending(&format!("{RUN}.json"));
+    let broken = Vanishing {
+        inner: &fs,
+        vanish: pending("absent.json"),
+        broken: Some(path.clone()),
+    };
+    let store = CatalogStore::local(&broken, Path::new("/gold"));
+    let error = store.pending("prod").unwrap_err();
+    let shown = path.display().to_string();
+    assert!(
+        matches!(&error, CatalogError::Port { key, .. } if *key == shown),
+        "{error:?}"
+    );
 }
