@@ -1,5 +1,6 @@
-# One job of the simulation campaign (MG-REQ-0198.2): new seeds from `first` for 288 minutes
-# of simulation, the build not counted, then the next seed for the following job.
+# One job of the simulation campaign (MG-REQ-0198.2, decision 0077), on the head of the release
+# branch `release/<version>`: new seeds from `first` for 288 minutes of simulation, the build
+# not counted, then the next seed for the following job.
 name: simulation-campaign-part
 
 on:
@@ -36,10 +37,11 @@ jobs:
       next: ${{ steps.simulate.outputs.next }}
       seconds: ${{ steps.simulate.outputs.seconds }}
     steps:
-      - name: Start on main only
+      - name: Start on a release branch only
         run: |
-          if [ "$REF" != "refs/heads/main" ]; then
-            echo "::error::The campaign runs on main, not $REF (MG-REQ-0198.2)."
+          number='(0|[1-9][0-9]*)'
+          if [[ ! "$REF" =~ ^refs/heads/release/$number\.$number\.$number$ ]]; then
+            echo "::error::The campaign runs on a release branch, not $REF (MG-REQ-0198.2)."
             exit 1
           fi
         env:

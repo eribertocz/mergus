@@ -1,5 +1,6 @@
-# The release campaign of the invariants under `mergus-sim` (MG-REQ-0198.2, decision 0050):
-# started by hand on `main`, it chains five jobs of at most six hours. Each simulates for
+# The release campaign of the invariants under `mergus-sim` (MG-REQ-0198.2, decisions 0050
+# and 0077): started by hand on the head of the release branch `release/<version>`, the
+# commit the tag will name, it chains five jobs of at most six hours. Each simulates for
 # 288 minutes, its build not counted, so the campaign simulates at least 24 hours, each job
 # running new seeds from where the last one stopped. Its successful run is the evidence of
 # the Invariants gate; its summary records the seeds run, the time simulated and the commit.

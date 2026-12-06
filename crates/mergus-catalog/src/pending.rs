@@ -94,7 +94,8 @@ impl Pending {
 }
 
 impl CatalogStore<'_> {
-    /// Returns every pending record of `environment`, by `run_id`.
+    /// Returns every pending record of `environment`, by `run_id`. A record deleted between
+    /// the listing and its reading is left out.
     ///
     /// # Errors
     ///
@@ -126,19 +127,43 @@ impl CatalogStore<'_> {
                     .collect()
             }
         };
-        let mut records = keys
-            .iter()
-            .map(|key| {
-                let bytes = match &self.backend {
-                    Backend::Files { fs, .. } => fs.read(Path::new(key)),
-                    Backend::Objects { store, .. } => store.get(key),
-                };
-                let bytes = bytes.map_err(|error| CatalogError::port(key, error))?;
-                Pending::parse(&bytes, key)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut records = Vec::new();
+        for key in &keys {
+            // A record deleted since the listing was published or restored by its run.
+            if let Some(record) = self.read_record(key)? {
+                records.push(record);
+            }
+        }
         records.sort_by(|a, b| a.run_id.cmp(&b.run_id));
         Ok(records)
+    }
+
+    /// Returns the pending record of `run_id`, `None` when there is none: its run published,
+    /// or another run restored it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CatalogError::MalformedPending`] when the record is malformed, and with
+    /// [`CatalogError::Port`] when the port fails.
+    pub fn read_pending(
+        &self,
+        environment: &str,
+        run_id: &str,
+    ) -> Result<Option<Pending>, CatalogError> {
+        self.read_record(&self.record_key(environment, run_id))
+    }
+
+    /// Reads the record stored at `key`, `None` when there is none.
+    fn read_record(&self, key: &str) -> Result<Option<Pending>, CatalogError> {
+        let bytes = match &self.backend {
+            Backend::Files { fs, .. } => fs.read(Path::new(key)),
+            Backend::Objects { store, .. } => store.get(key),
+        };
+        match bytes {
+            Ok(bytes) => Pending::parse(&bytes, key).map(Some),
+            Err(PortError::NotFound(_)) => Ok(None),
+            Err(error) => Err(CatalogError::port(key, error)),
+        }
     }
 
     /// Takes the lock of the record of `run_id` without waiting, `None` when another process

@@ -101,6 +101,15 @@ fn take_records(
         else {
             continue;
         };
+        // A record deleted before its lock was taken was published or restored by the run
+        // that deleted it: restoring its tables now could undo a publication.
+        let Some(record) = stage
+            .catalog
+            .read_pending(stage.environment, &record.run_id)
+            .map_err(PublishError::catalog(PublicationStep::Commit))?
+        else {
+            continue;
+        };
         locks.push(lock);
         let pinned = record
             .tables
