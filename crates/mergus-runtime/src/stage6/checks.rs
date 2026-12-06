@@ -1,17 +1,22 @@
 //! The steps of stage 6 that Mergus builds from the project for a run (MG-REQ-0719.2): the
-//! tests of the candidates, Menura's integrity checks on the committed version and the
-//! catalog documents.
+//! tests of the candidates, the schema gate on the `catalog_schema` described from them
+//! (MG-REQ-0720.2), Menura's integrity checks on the committed version and the catalog
+//! documents.
 
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use mergus_adapter::VersionRef;
-use mergus_catalog::{CatalogStore, PinnedTable, copy_hash};
+use mergus_catalog::{CatalogStore, PinnedTable, SchemaRelation, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_menura::{IntegrityChecks, IntegrityInputs, Menura};
+use mergus_plan::GateError;
 use mergus_ports::DatabaseConnection;
 use mergus_quality::Gate;
+use serde_json::Value;
 
-use super::documents::{self, Relation, Schema};
+use super::candidate::Rows;
+use super::documents::{self, Schema};
 use super::gold::{GOLD_ALIAS, GoldLake};
 use super::quality;
 use super::tables::Tables;
@@ -21,9 +26,21 @@ use crate::{
     Verified, pin_sources, run_checks,
 };
 
-/// The file the candidate `catalog_schema` is written to for Menura, in the scratch
-/// directory.
+/// The file the `catalog_schema` of the committed version is written to for Menura, in the
+/// scratch directory.
 const SCHEMA_FILE: &str = "catalog_schema.json";
+
+/// One gold table as the `catalog_schema` describes it.
+pub(super) struct Relation<'t> {
+    /// Its logical name, the relation's `source`.
+    pub(super) name: &'t str,
+    /// Its table in the gold catalog.
+    pub(super) physical: &'t str,
+    /// The columns a blocking `not_null` test names.
+    pub(super) not_null: BTreeSet<String>,
+    /// The rows of its candidate, when this run writes it.
+    pub(super) rows: Option<&'t Rows>,
+}
 
 /// The field of `integrity_checks` the manifest copies (MG-REQ-0214).
 const MODEL_HASH: &str = "model_hash";
@@ -31,13 +48,13 @@ const MODEL_HASH: &str = "model_hash";
 /// The publication checks of one run. They hold no state between steps: what step 3 found
 /// is the value it returns.
 pub(super) struct ProjectChecks<'a> {
-    ports: &'a RunPublication<'a>,
+    pub(super) ports: &'a RunPublication<'a>,
     read: &'a ReadProject,
     tables: &'a Tables,
-    gold: &'a GoldLake,
-    model: &'a Path,
-    catalog: &'a CatalogStore<'a>,
-    previous: Option<&'a MergusManifest>,
+    pub(super) gold: &'a GoldLake,
+    pub(super) model: &'a Path,
+    pub(super) catalog: &'a CatalogStore<'a>,
+    pub(super) previous: Option<&'a MergusManifest>,
 }
 
 impl<'a> ProjectChecks<'a> {
@@ -63,44 +80,8 @@ impl<'a> ProjectChecks<'a> {
         }
     }
 
-    /// The `catalog_schema` of the gold tables at `version`, written to the scratch
-    /// directory for Menura.
-    fn build_schema(
-        &self,
-        connection: &mut dyn DatabaseConnection,
-        version: &VersionRef,
-    ) -> Result<Schema, StepFailure> {
-        let mut relations = Vec::new();
-        for table in &self.tables.planned {
-            let entries = quality::checks(self.ports.parser, self.read, &table.model)
-                .map_err(|message| failure(&table.model, INTERNAL, message))?;
-            let columns = table.rows.as_ref().map(super::candidate::Rows::columns);
-            relations.push(Relation {
-                name: &table.name,
-                physical: &table.name,
-                not_null: quality::not_null(&entries, &columns.unwrap_or_default()),
-            });
-        }
-        for table in &self.tables.kept {
-            relations.push(Relation {
-                name: &table.name,
-                physical: &table.physical,
-                not_null: Default::default(),
-            });
-        }
-        let previous = documents::previous_schema(self.catalog, self.previous);
-        documents::schema(
-            connection,
-            self.ports.environment,
-            version,
-            relations,
-            previous,
-        )
-        .map_err(|message| self.storage("catalog_schema", "be described", &message))
-    }
-
     /// A failure of the gold storage, asked to `operation` for `name` (MG-REQ-0905.1).
-    fn storage(&self, name: &str, operation: &str, message: &str) -> StepFailure {
+    pub(super) fn storage(&self, name: &str, operation: &str, message: &str) -> StepFailure {
         let location = &self.gold.location;
         failure(
             name,
@@ -109,18 +90,91 @@ impl<'a> ProjectChecks<'a> {
         )
     }
 
-    /// Runs `menura integrity-checks` on the model and `schema`.
-    fn generate(&self, schema: &Schema) -> Result<IntegrityChecks, StepFailure> {
-        let path = self.ports.scratch.join(SCHEMA_FILE);
-        let bytes = mergus_contracts::canonical_json(&schema.document).into_bytes();
+    /// Every gold table, planned then kept, as the `catalog_schema` describes it.
+    pub(super) fn relations(&self) -> Result<Vec<Relation<'_>>, StepFailure> {
+        let mut relations = Vec::new();
+        for table in &self.tables.planned {
+            let entries = quality::checks(self.ports.parser, self.read, &table.model)
+                .map_err(|message| failure(&table.model, INTERNAL, message))?;
+            let columns = table.rows.as_ref().map(Rows::columns);
+            relations.push(Relation {
+                name: &table.name,
+                physical: &table.name,
+                not_null: quality::not_null(&entries, &columns.unwrap_or_default()),
+                rows: table.rows.as_ref(),
+            });
+        }
+        for table in &self.tables.kept {
+            relations.push(Relation {
+                name: &table.name,
+                physical: &table.physical,
+                not_null: BTreeSet::new(),
+                rows: None,
+            });
+        }
+        Ok(relations)
+    }
+
+    /// The `catalog_schema` of the gold tables at `version`.
+    fn build_schema(
+        &self,
+        connection: &mut dyn DatabaseConnection,
+        version: &VersionRef,
+    ) -> Result<Schema, StepFailure> {
+        let mut described = Vec::new();
+        for relation in self.relations()? {
+            let columns = documents::gold_columns(connection, relation.physical, Some(version))
+                .map_err(|message| self.storage("catalog_schema", "be described", &message))?;
+            described.push(SchemaRelation {
+                source: relation.name.to_owned(),
+                columns,
+                not_null: relation.not_null,
+            });
+        }
+        self.assemble(connection, version.as_str(), &described)
+    }
+
+    /// The `catalog_schema` `snapshot` of `described`, the previous one when its structure is
+    /// the same.
+    pub(super) fn assemble(
+        &self,
+        connection: &mut dyn DatabaseConnection,
+        snapshot: &str,
+        described: &[SchemaRelation],
+    ) -> Result<Schema, StepFailure> {
+        let previous = documents::previous_schema(self.catalog, self.previous);
+        documents::schema(
+            connection,
+            self.ports.environment,
+            snapshot,
+            described,
+            previous,
+        )
+        .map_err(|message| self.storage("catalog_schema", "be described", &message))
+    }
+
+    /// Writes `document` to the file `name` of the scratch directory and returns its path.
+    pub(super) fn scratch_file(
+        &self,
+        name: &str,
+        document: &Value,
+    ) -> Result<PathBuf, StepFailure> {
+        let path = self.ports.scratch.join(name);
+        let bytes = mergus_contracts::canonical_json(document).into_bytes();
         self.ports
             .files
             .create_dir_all(self.ports.scratch)
             .and_then(|()| self.ports.files.write(&path, &bytes))
             .map_err(|error| {
                 let operation = format!("write the scratch file `{}`", path.display());
-                self.storage(SCHEMA_FILE, &operation, &error.to_string())
+                self.storage(name, &operation, &error.to_string())
             })?;
+        Ok(path)
+    }
+
+    /// Runs `menura integrity-checks` on the model and `schema`.
+    fn generate(&self, schema: &Schema) -> Result<IntegrityChecks, StepFailure> {
+        let path = self.scratch_file(SCHEMA_FILE, &schema.document)?;
         let schema_id = format!("{}@{}", schema.id.origin, schema.id.snapshot);
         let inputs = IntegrityInputs {
             model: self.model,
@@ -165,6 +219,10 @@ impl PublicationChecks for ProjectChecks<'_> {
             run_time,
             self.ports.cancel,
         )
+    }
+
+    fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure> {
+        self.schema_errors()
     }
 
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {

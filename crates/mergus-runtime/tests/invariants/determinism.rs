@@ -222,6 +222,10 @@ impl PublicationChecks for Recorded {
         Ok(Gate::default())
     }
 
+    fn check_schema(&mut self) -> Result<Vec<mergus_plan::GateError>, StepFailure> {
+        Ok(Vec::new())
+    }
+
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         Ok(Verified {
             integrity: Integrity::default(),

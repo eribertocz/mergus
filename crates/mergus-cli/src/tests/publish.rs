@@ -20,27 +20,73 @@ use super::{NoInput, Outcome, ROOT, Setup, project};
 pub(crate) const MODEL_HASH: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 
-/// A Menura on the `PATH` that prints `integrity_checks` with no check for any model.
+/// A Menura on the `PATH` that prints `integrity_checks` with no check for any model, and a
+/// validation report chosen by the name of the Ossie model (see [`validation`]).
 pub(crate) struct FakeMenura;
 
 impl Process for FakeMenura {
     fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
-        if command.args.first().map(String::as_str) != Some("integrity-checks") {
-            return Err(PortError::NotFound(command.program.clone()));
-        }
-        let document = json!({
-            "contract": "menura.integrity_checks",
-            "contract_version": "1.4.0",
-            "model_hash": MODEL_HASH,
-            "dialect": "duckdb",
-            "checks": [],
-        });
+        let document = match command.args.first().map(String::as_str) {
+            Some("integrity-checks") => json!({
+                "contract": "menura.integrity_checks",
+                "contract_version": "1.4.0",
+                "model_hash": MODEL_HASH,
+                "dialect": "duckdb",
+                "checks": [],
+            }),
+            Some("validate") => validation(&command.args),
+            _ => return Err(PortError::NotFound(command.program.clone())),
+        };
+        let errors = document["errors"].as_array().map_or(0, Vec::len);
         Ok(ProcessOutput {
-            code: Some(0),
+            code: Some(i32::from(errors > 0)),
             stdout: document.to_string().into_bytes(),
             stderr: Vec::new(),
         })
     }
+}
+
+/// One entry of a validation report.
+fn finding(code: &str, pointer: &str) -> Value {
+    json!({
+        "code": code,
+        "message": format!("{code} found"),
+        "location": {"document": "catalog_schema", "pointer": pointer},
+    })
+}
+
+/// The validation report of `validate <args>`: clean for the model `sales.yaml`; the warning
+/// `W0A-01` for `warns.yaml`; for `breaks.yaml`, `W0A-01` on the published schema, and on the
+/// candidate the error `E0B-01`, `W0A-01` and the new warning `W0A-02`.
+fn validation(args: &[String]) -> Value {
+    let flag = |name: &str| {
+        args.iter()
+            .position(|arg| arg == name)
+            .and_then(|at| args.get(at + 1))
+            .map_or("", String::as_str)
+    };
+    let model = flag("--model");
+    let published = flag("--catalog-schema").contains("published");
+    let breaks = model.ends_with("breaks.yaml");
+    let (errors, warnings) = if model.ends_with("warns.yaml") || (breaks && published) {
+        (vec![], vec![finding("W0A-01", "/relations/0")])
+    } else if breaks {
+        (
+            vec![finding("E0B-01", "/relations/1")],
+            vec![
+                finding("W0A-01", "/relations/0"),
+                finding("W0A-02", "/relations/0/columns/0"),
+            ],
+        )
+    } else {
+        (vec![], vec![])
+    };
+    json!({
+        "contract": "menura.validation_report",
+        "contract_version": "1.2.0",
+        "errors": errors,
+        "warnings": warnings,
+    })
 }
 
 /// A source (raw), intermediate models and gold models; the source is not read, so the run
@@ -67,7 +113,7 @@ const MODELS: [(&str, &str); 6] = [
 ];
 
 /// The project of [`MODELS`] with its Ossie model, publishing to a `local` gold at `gold`.
-pub(crate) fn publishing(gold: &Path) -> SimFileSystem {
+pub(super) fn publishing(gold: &Path) -> SimFileSystem {
     let toml = format!(
         "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"{}\"\n",
         gold.display().to_string().replace('\\', "/")
@@ -84,7 +130,7 @@ pub(crate) fn publishing(gold: &Path) -> SimFileSystem {
 
 /// A fresh directory of the real file system for the gold of the test `test`, and a DuckDB
 /// whose `ducklake` extension is cached; `None` outside CI when it cannot be downloaded.
-pub(crate) fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
+pub(super) fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
     let in_ci = RealEnvironment.var("CI").is_some();
     let Some(cache_dir) = RealEnvironment.cache_dir() else {
         assert!(!in_ci, "no user cache directory in CI");
@@ -114,7 +160,7 @@ pub(crate) fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
 
 /// Runs `mergus <args>` in [`ROOT`] of `files` on `database`, drawing identifiers from
 /// `seed`.
-pub(crate) fn run_on(
+pub(super) fn run_on(
     files: &dyn FileSystem,
     database: &dyn Database,
     seed: u64,
@@ -135,7 +181,7 @@ pub(crate) fn run_on(
 }
 
 /// The manifest the pointer of `prod` names in the gold at `gold`.
-pub(crate) fn published(files: &SimFileSystem, gold: &Path) -> Option<MergusManifest> {
+pub(super) fn published(files: &SimFileSystem, gold: &Path) -> Option<MergusManifest> {
     let catalog = CatalogStore::local(files, gold);
     let id = catalog.latest("prod").unwrap()?;
     Some(serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap())

@@ -1,0 +1,98 @@
+//! Step 1 of stage 6, after the tests: the schema gate on the `catalog_schema` the candidates
+//! would produce, before anything is committed (MG-REQ-0720.2).
+
+use mergus_catalog::SchemaRelation;
+use mergus_menura::Menura;
+use mergus_plan::{GateCheck, GateError};
+use mergus_ports::DatabaseLocation;
+
+use super::checks::{ProjectChecks, Relation};
+use super::documents::{self, Schema};
+use super::{INTERNAL, candidate, failure};
+use crate::{GOLD_STORAGE, PublishedSchema, SchemaChange, StepFailure, schema_gate};
+
+/// The file the candidate `catalog_schema` is written to for the schema gate, in the scratch
+/// directory.
+const CANDIDATE_FILE: &str = "candidate_catalog_schema.json";
+
+/// The file the published `catalog_schema` is written to for the schema gate, in the scratch
+/// directory.
+const PUBLISHED_FILE: &str = "published_catalog_schema.json";
+
+impl ProjectChecks<'_> {
+    /// The `catalog_schema` the candidates would produce: each written table described from
+    /// its candidate, on a session the run's token interrupts, each other table from the
+    /// latest version of gold. Its snapshot is the run, as no version exists yet.
+    fn candidate_schema(&self) -> Result<Schema, StepFailure> {
+        let storage = |name: &str, message: String| {
+            failure(
+                name,
+                GOLD_STORAGE,
+                format!("the candidates cannot be described: {message}"),
+            )
+        };
+        let mut candidates = self
+            .ports
+            .database
+            .connect(&DatabaseLocation::InMemory)
+            .map_err(|error| storage("catalog_schema", error.to_string()))?;
+        candidates.interrupt_on(self.ports.cancel);
+        let mut described = Vec::new();
+        for relation in self.relations()? {
+            let Relation {
+                name,
+                physical,
+                not_null,
+                rows,
+            } = relation;
+            let columns = if let Some(rows) = rows {
+                candidate::load(candidates.as_mut(), name, rows)
+                    .map_err(|error| storage(name, error.to_string()))?;
+                documents::local_columns(candidates.as_mut(), name)
+                    .map_err(|message| storage(name, message))?
+            } else {
+                let mut gold = self.gold.session.connection();
+                documents::gold_columns(gold.as_mut(), physical, None)
+                    .map_err(|message| self.storage(name, "be described", &message))?
+            };
+            described.push(SchemaRelation {
+                source: name.to_owned(),
+                columns,
+                not_null,
+            });
+        }
+        self.assemble(candidates.as_mut(), self.ports.run_id, &described)
+    }
+
+    /// Every error of the schema gate on the candidates.
+    pub(super) fn schema_errors(&self) -> Result<Vec<GateError>, StepFailure> {
+        let candidate = self.candidate_schema()?;
+        let candidate_path = self.scratch_file(CANDIDATE_FILE, &candidate.document)?;
+        let previous = documents::previous_schema(self.catalog, self.previous);
+        let published_path = match (&candidate.bytes, previous) {
+            (Some(_), Some((_, document))) => Some(self.scratch_file(PUBLISHED_FILE, &document)?),
+            _ => None,
+        };
+        let published = match (&candidate.bytes, &published_path) {
+            (None, _) => PublishedSchema::Same,
+            (Some(_), None) => PublishedSchema::None,
+            (Some(_), Some(path)) => PublishedSchema::Different(path),
+        };
+        let change = SchemaChange {
+            model: self.model,
+            candidate: &candidate_path,
+            candidate_document: &candidate.document,
+            published,
+        };
+        let menura = Menura::new(self.ports.process, self.ports.environment_variables);
+        match schema_gate(&menura, &change) {
+            Ok(GateCheck::Checked(errors)) => Ok(errors),
+            Ok(GateCheck::NotApplicable { .. } | GateCheck::InStage6) => Err(failure(
+                "schema_gate",
+                INTERNAL,
+                "internal error: the schema gate was not checked".to_owned(),
+            )),
+            Err(error) => Err(failure("schema_gate", error.code(), error.to_string())),
+        }
+    }
+}

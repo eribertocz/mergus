@@ -17,6 +17,7 @@ mod publish;
 mod run;
 mod scaffold;
 mod schema;
+mod schema_gate;
 mod secret;
 mod selection;
 mod settings;

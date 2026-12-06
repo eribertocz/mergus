@@ -8,7 +8,7 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
 use mergus_runtime::{
-    Executed, PublishTarget, ReadProject, RunError, RunPublication, TargetError,
+    Executed, PublishError, PublishTarget, ReadProject, RunError, RunPublication, TargetError,
     publication_target, publish_run,
 };
 
@@ -25,8 +25,8 @@ pub(crate) enum Stage6 {
         manifest_id: String,
         warnings: Vec<Diagnostic>,
     },
-    /// Stage 6 failed with this diagnostic; nothing was published.
-    Failed(Diagnostic),
+    /// Stage 6 failed with these diagnostics; nothing was published.
+    Failed(Vec<Diagnostic>),
     /// The run's cancel token stopped stage 6; nothing was published (MG-REQ-0905.4).
     Cancelled,
 }
@@ -62,7 +62,7 @@ pub(crate) struct RunContext<'a> {
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
 /// succeeded or was skipped and the run publishes (MG-REQ-0710.3, MG-REQ-0719), `None`
-/// otherwise. Any failure is a [`Stage6::Failed`] diagnostic, so that the caller still
+/// otherwise. Any failure is a [`Stage6::Failed`] with its diagnostics, so that the caller still
 /// finishes the run cycle and reports the finalizer's warnings with it.
 pub(crate) fn after_stage5(
     ports: &Ports<'_>,
@@ -75,7 +75,7 @@ pub(crate) fn after_stage5(
     match (outcome, target) {
         (Ok(Executed::Finished { .. }), Some(target)) => Some(
             publish(ports, run, read, plan, target)
-                .unwrap_or_else(|error| Stage6::Failed(Diagnostic::of_cli(&error))),
+                .unwrap_or_else(|error| Stage6::Failed(vec![Diagnostic::of_cli(&error)])),
         ),
         _ => None,
     }
@@ -122,8 +122,20 @@ fn publish(
                 .collect(),
         },
         Ok(None) => Stage6::Cancelled,
-        Err(error) => Stage6::Failed(Diagnostic::of_code(error.code(), error.to_string())),
+        Err(error) => Stage6::Failed(failed(&error)),
     })
+}
+
+/// The diagnostics of a failed stage 6: one per error of a blocked schema gate
+/// (MG-REQ-0232.1), else one with the error's code (MG-REQ-0905).
+fn failed(error: &PublishError) -> Vec<Diagnostic> {
+    if let PublishError::SchemaGate(errors) = error {
+        return errors
+            .iter()
+            .map(|error| Diagnostic::of_code(error.code, error.to_string()))
+            .collect();
+    }
+    vec![Diagnostic::of_code(error.code(), error.to_string())]
 }
 
 /// A warning diagnostic of `code`.

@@ -39,8 +39,9 @@ use mergus_runtime::{PublicationStep, PublishError, Published, expire_gold, publ
 use mergus_sim::{SimClock, SimRandom};
 
 /// The log of a publication of `a` and `b` that wrote both, with nothing published before.
-const IN_ORDER: [&str; 13] = [
+const IN_ORDER: [&str; 14] = [
     "tests",
+    "schema",
     "file envs/prod/pending/0af7651916cd43dd8448eb211c80319c.json",
     "write gold.a",
     "write gold.b",
@@ -56,18 +57,19 @@ const IN_ORDER: [&str; 13] = [
 ];
 
 /// Where each failure stops the log, by its index in [`IN_ORDER`], and the step it names.
-const FAILURES: [(usize, PublicationStep); 11] = [
+const FAILURES: [(usize, PublicationStep); 12] = [
     (0, PublicationStep::Tests),
-    (1, PublicationStep::Commit),
-    (3, PublicationStep::Commit),
+    (1, PublicationStep::Tests),
+    (2, PublicationStep::Commit),
     (4, PublicationStep::Commit),
-    (5, PublicationStep::Integrity),
-    (7, PublicationStep::Tokens),
-    (8, PublicationStep::Documents),
+    (5, PublicationStep::Commit),
+    (6, PublicationStep::Integrity),
+    (8, PublicationStep::Tokens),
     (9, PublicationStep::Documents),
     (10, PublicationStep::Documents),
-    (11, PublicationStep::Manifest),
-    (12, PublicationStep::Pointer),
+    (11, PublicationStep::Documents),
+    (12, PublicationStep::Manifest),
+    (13, PublicationStep::Pointer),
 ];
 
 /// The signature of stage 6, the one entry of the runtime that takes the gold adapter.
@@ -146,7 +148,7 @@ impl World {
     fn fail_at(&mut self, index: usize) {
         let entry = IN_ORDER[index];
         match entry {
-            "tests" | "integrity" | "documents" => self.checks.fail = Some(entry),
+            "tests" | "schema" | "integrity" | "documents" => self.checks.fail = Some(entry),
             _ if entry.starts_with("file ") => {
                 // By directory, so that a later publication fails at the same step; the
                 // pending record and the pointer share theirs.
@@ -181,6 +183,29 @@ fn mg_req_0901_publication_steps_in_order() {
     }
 }
 
+/// MG-REQ-0720.2: the schema gate runs in step 1, after the tests and before step 2; when it
+/// blocks, nothing is committed and every error is `MG-0209`.
+#[test]
+fn mg_req_0720_2_blocked_schema_gate_commits_nothing() {
+    let mut world = World::new();
+    let blocked = mergus_plan::GateError {
+        gate: mergus_plan::Gate::SchemaGate,
+        code: "MG-0209",
+        model: None,
+        step: None,
+        message: "Menura `validate` reports `E0A-01` at `/relations/0`: broken".to_owned(),
+        fix: "change the model".to_owned(),
+    };
+    world.checks.schema = vec![blocked.clone(), blocked];
+    let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
+    assert_eq!(world.entries(), IN_ORDER[..2]);
+    assert_eq!(error.step(), Some(PublicationStep::Tests));
+    assert_eq!(error.code(), "MG-0209");
+    assert!(matches!(&error, PublishError::SchemaGate(errors) if errors.len() == 2));
+    assert!(world.gold.written.is_empty());
+    assert!(world.latest().is_none());
+}
+
 #[test]
 fn mg_req_0901_manifest_written_before_the_pointer_moves() {
     let mut world = World::new();
@@ -206,7 +231,7 @@ fn mg_req_0902_run_publishes_all_or_nothing() {
     assert!(!world.log.entries().contains(&"commit".to_owned()));
     assert_eq!(world.latest(), None);
 
-    for index in [5, 7, 8, 9, 10, 11, 12] {
+    for index in [6, 8, 9, 10, 11, 12, 13] {
         let mut world = World::new();
         let first = world.publish(vec![written("a"), written("b")]).unwrap();
         world.fail_at(index);
@@ -312,7 +337,7 @@ fn mg_req_0502_data_flows_one_way() {
         .skip(before)
         .filter(|entry| {
             !entry.starts_with("file ")
-                && !["tests", "integrity", "documents"].contains(&entry.as_str())
+                && !["tests", "schema", "integrity", "documents"].contains(&entry.as_str())
         })
         .collect();
     // Gold is written only from the candidates handed to stage 6, then committed and pinned.

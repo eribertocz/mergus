@@ -42,7 +42,7 @@ fn mg_req_0905_stage6_failures_are_typed() {
         world.fail_at(index);
         let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
         assert_eq!(error.step(), Some(step), "{entry}");
-        let caller = ["tests", "integrity", "documents"].contains(&entry);
+        let caller = ["tests", "schema", "integrity", "documents"].contains(&entry);
         let code = if caller { "MG-0207" } else { GOLD_STORAGE };
         assert_eq!(error.code(), code, "{entry}: {error}");
         assert_ne!(error.code(), INTERNAL, "{entry}: {error}");

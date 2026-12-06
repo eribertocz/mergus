@@ -7,6 +7,7 @@ mod checks;
 mod documents;
 mod gold;
 mod quality;
+mod schema;
 mod tables;
 mod target;
 

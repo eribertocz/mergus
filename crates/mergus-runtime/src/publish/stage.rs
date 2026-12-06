@@ -9,8 +9,9 @@ use std::time::Duration;
 use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_plan::GateError;
 use mergus_ports::{CancelToken, Clock, Random};
-use mergus_quality::{BLOCKED, Gate};
+use mergus_quality::Gate;
 
 use super::conform::conform;
 use super::error::{PublicationStep, PublishError};
@@ -19,6 +20,7 @@ use super::integrity::{Integrity, OmittedCheck};
 use super::lineage::qualities;
 use super::manifest::{Previous, entries};
 use super::pending::{Restored, restore, settle};
+use super::step1::step1;
 use super::storable::storable;
 use super::write::{Body, write_documents, write_manifest};
 use crate::StepFailure;
@@ -33,6 +35,14 @@ pub trait PublicationChecks {
     ///
     /// Fails when the tests cannot run.
     fn run_tests(&mut self) -> Result<Gate, StepFailure>;
+
+    /// Step 1, after the tests: every error of the schema gate on the candidates
+    /// (MG-REQ-0720.2).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the gate cannot decide.
+    fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure>;
 
     /// Step 3: runs Menura's integrity checks on the committed `version` and returns their
     /// results, as [`crate::run_checks`] does, with the `catalog_schema` they read and the
@@ -172,7 +182,7 @@ pub fn publish(
 }
 
 /// Why the steps stopped.
-enum Stop {
+pub(super) enum Stop {
     /// The run's cancel token was set before a step.
     Cancelled,
     /// A step failed.
@@ -186,7 +196,7 @@ impl From<PublishError> for Stop {
 }
 
 /// Stops when the run's cancel token is set.
-fn proceed(stage: &Stage6<'_>) -> Result<(), Stop> {
+pub(super) fn proceed(stage: &Stage6<'_>) -> Result<(), Stop> {
     if stage.cancel.is_cancelled() {
         Err(Stop::Cancelled)
     } else {
@@ -206,10 +216,7 @@ fn steps(
     let expected: Vec<String> = tables.iter().map(|t| t.entry.name.clone()).collect();
     let models: Vec<String> = tables.iter().map(|t| t.model.clone()).collect();
     proceed(stage)?;
-    let gate = checks
-        .run_tests()
-        .map_err(PublishError::check(PublicationStep::Tests))?;
-    gated(stage, &gate, &mut tables)?;
+    step1(stage, checks, &mut tables)?;
     proceed(stage)?;
     let restored = restore(stage, gold, &tables, stage.previous)?;
     let (version, written) = commit(stage, gold, tables, &restored)?;
@@ -303,32 +310,6 @@ fn evidence(
     }
     write_documents(stage.catalog, &documents)?;
     Ok(documents)
-}
-
-/// Step 1, decided: a failing blocking test stops the run with [`BLOCKED`] and the manifest
-/// that stays visible (MG-REQ-0803, MG-REQ-0816); otherwise each tested table carries the
-/// counts of its tests, whose status [`qualities`] sets.
-fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<(), PublishError> {
-    if let Some(first) = gate.failures().next() {
-        let visible = stage.previous.map(|previous| previous.id().as_str());
-        let message = gate.message(visible).unwrap_or_default();
-        return Err(PublishError::Check {
-            step: PublicationStep::Tests,
-            failure: StepFailure {
-                name: first.model.clone(),
-                code: Some(BLOCKED),
-                message,
-            },
-        });
-    }
-    for table in tables {
-        if let Some(tally) = gate.tally(&table.model) {
-            table.entry.quality.passed = i64::from(tally.passed);
-            table.entry.quality.warned = i64::from(tally.warned);
-            table.entry.quality.failed = i64::from(tally.failed);
-        }
-    }
-    Ok(())
 }
 
 /// The level of each table, in the order of `tables`, before any step runs.

@@ -4,6 +4,7 @@ use std::fmt;
 
 use mergus_adapter::AdapterError;
 use mergus_catalog::{CatalogError, ChainError, DocumentError, PinError, TokenError};
+use mergus_plan::GateError;
 use mergus_ports::PortError;
 
 use crate::StepFailure;
@@ -23,7 +24,7 @@ pub const UNSTORABLE_TYPE: &str = "MG-0903";
 /// The eight steps of stage 6, in their order (MG-REQ-0901).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PublicationStep {
-    /// 1. Run the tests of every candidate.
+    /// 1. Run the tests of every candidate, then the schema gate.
     Tests,
     /// 2. Commit the candidates to gold and get the data version.
     Commit,
@@ -69,6 +70,13 @@ pub enum PublishError {
         /// What failed.
         failure: StepFailure,
     },
+    /// The schema gate blocks in step 1 (MG-REQ-0232, MG-REQ-0720.2): every `MG-0209`
+    /// error; nothing was committed.
+    #[error(
+        "publication stopped at the tests: the schema gate blocks{}",
+        .0.iter().map(|error| format!("\n{error}")).collect::<String>()
+    )]
+    SchemaGate(Vec<GateError>),
     /// The gold adapter failed (MG-REQ-0905.1).
     #[error(
         "publication stopped at the {step}: the gold `{location}` cannot {operation}: {source}"
@@ -218,6 +226,7 @@ impl PublishError {
     #[must_use]
     pub fn step(&self) -> Option<PublicationStep> {
         match self {
+            Self::SchemaGate(_) => Some(PublicationStep::Tests),
             Self::Check { step, .. }
             | Self::Gold { step, .. }
             | Self::Storage { step, .. }
@@ -237,6 +246,7 @@ impl PublishError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Check { failure, .. } => failure.code.unwrap_or(INTERNAL),
+            Self::SchemaGate(_) => crate::SCHEMA_GATE_BLOCKED,
             Self::Gold { .. } | Self::Storage { .. } => GOLD_STORAGE,
             Self::UnstorableType { .. } => UNSTORABLE_TYPE,
             Self::Chain { source, .. } => chain_code(source),
