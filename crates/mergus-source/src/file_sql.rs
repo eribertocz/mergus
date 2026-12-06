@@ -55,6 +55,35 @@ pub(crate) fn source(
     }
 }
 
+/// The `read_csv` of the file of a CSV `scan` with header in `dialect`, read without header
+/// and as text, so that its first row is the header as the file writes it, and its bound
+/// values.
+pub(crate) fn header_source(scan: FileScan<'_>, dialect: &Dialect) -> (String, Vec<SqlValue>) {
+    let mut plain = dialect.clone();
+    plain.header = false;
+    let (mut options, mut params) = csv_options(scan, Some(&plain));
+    options.push_str(", all_varchar = true");
+    params.insert(0, SqlValue::Text(scan.path.to_string_lossy().into_owned()));
+    (format!("read_csv(?{options})"), params)
+}
+
+/// The `read_json_objects` of the file of a JSON `scan`, one JSON value per record, and its
+/// bound values.
+pub(crate) fn objects_source(scan: FileScan<'_>) -> (String, Vec<SqlValue>) {
+    let format = if scan.json_array {
+        "array"
+    } else {
+        "newline_delimited"
+    };
+    (
+        "read_json_objects(?, format = ?)".to_owned(),
+        vec![
+            SqlValue::Text(scan.path.to_string_lossy().into_owned()),
+            SqlValue::Text(format.to_owned()),
+        ],
+    )
+}
+
 /// The options of `read_csv` or `sniff_csv` after the path, and their bound values: the
 /// dialect when known, else the keys that are set, and the declared `names` of files without
 /// header; the sniffer reads the whole file, and nothing is ever skipped.

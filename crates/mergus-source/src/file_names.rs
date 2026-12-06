@@ -8,51 +8,61 @@ use arrow::datatypes::{DataType, Int64Type};
 use mergus_ports::{DatabaseConnection, SqlValue};
 
 use crate::file_options::FileFormat;
-use crate::file_read::{Dialect, FileReadError, FileScan, read_error};
-use crate::file_sql::source;
+use crate::file_read::{Dialect, FileReadError, FileScan, malformed, read_error};
+use crate::file_sql::{header_source, objects_source};
 
 /// The names of the file of `scan` as it writes them, in field order, given `described`,
-/// the names DuckDB gave its columns. When DuckDB renamed none, they are `described`;
-/// otherwise the header of a CSV file and the footer of a Parquet file are read, and any other
-/// renamed name is taken back to the name it was renamed from.
+/// the names DuckDB gave its columns. When DuckDB may have renamed one, the file's names are
+/// read exactly: the header of a CSV file, the declared `names` of one without, the footer of
+/// a Parquet file, the keys of a JSON file in the order first found.
+///
+/// # Errors
+///
+/// Fails with [`FileReadError::Malformed`] when the file's names cannot be read, or are not
+/// as many as DuckDB's.
 pub(crate) fn names_in_file(
     connection: &mut dyn DatabaseConnection,
     scan: FileScan<'_>,
     dialect: Option<&Dialect>,
     described: Vec<String>,
 ) -> Result<Vec<String>, FileReadError> {
-    if (0..described.len()).all(|index| renamed_from(&described, index).is_none()) {
+    if !(0..described.len()).any(|index| maybe_renamed(&described, index)) {
         return Ok(described);
     }
     let read = match (scan.format, dialect) {
         (FileFormat::Csv, Some(dialect)) if dialect.header => header(connection, scan, dialect)?,
+        (FileFormat::Csv, _) => scan.csv.names.clone().unwrap_or_default(),
         (FileFormat::Parquet, _) => footer(connection, scan)?,
-        _ => Vec::new(),
+        (FileFormat::Json, _) => keys(connection, scan)?,
     };
-    if read.len() == described.len() {
-        return Ok(read);
+    if read.len() != described.len() {
+        return Err(malformed(
+            scan,
+            format!(
+                "DuckDB reads {} columns and the file names {}, so the names of its columns \
+                 cannot be told",
+                described.len(),
+                read.len()
+            ),
+        ));
     }
-    Ok(described
-        .iter()
-        .enumerate()
-        .map(|(index, name)| renamed_from(&described, index).unwrap_or(name).to_owned())
-        .collect())
+    Ok(read)
 }
 
-/// The name `names[index]` was renamed from: `<name>` when it is `<name>_<n>` and an earlier
-/// name equals `<name>` but for letter case.
-fn renamed_from(names: &[String], index: usize) -> Option<&str> {
-    let name = names.get(index)?;
-    let (base, number) = name.rsplit_once('_')?;
+/// Whether DuckDB may have renamed `names[index]`: it is `<name>_<n>` and an earlier name
+/// equals `<name>` but for letter case.
+fn maybe_renamed(names: &[String], index: usize) -> bool {
+    let Some((base, number)) = names.get(index).and_then(|name| name.rsplit_once('_')) else {
+        return false;
+    };
     if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
+        return false;
     }
     let lower = base.to_lowercase();
     names
         .iter()
         .take(index)
         .any(|earlier| earlier.to_lowercase() == lower)
-        .then_some(base)
 }
 
 /// The first record of a CSV file with header, read as text: its names.
@@ -61,10 +71,7 @@ fn header(
     scan: FileScan<'_>,
     dialect: &Dialect,
 ) -> Result<Vec<String>, FileReadError> {
-    let mut plain = dialect.clone();
-    plain.header = false;
-    let (from, params) = source(scan, Some(&plain), None);
-    let from = from.replacen("read_csv(?", "read_csv(?, all_varchar = true", 1);
+    let (from, params) = header_source(scan, dialect);
     // sql: identifiers quoted by quote_identifier; the source binds every value
     let sql = format!("SELECT * FROM {from} LIMIT 1");
     let batches = connection
@@ -82,6 +89,35 @@ fn header(
         } else {
             column.value(0).to_owned()
         });
+    }
+    Ok(names)
+}
+
+/// The keys of the records of a JSON file, each once, in the order first found.
+fn keys(
+    connection: &mut dyn DatabaseConnection,
+    scan: FileScan<'_>,
+) -> Result<Vec<String>, FileReadError> {
+    let (from, params) = objects_source(scan);
+    // sql: identifiers quoted by quote_identifier; the source binds every value
+    let sql = format!("SELECT json_keys(json) AS names FROM {from}");
+    let batches = connection
+        .query_arrow(&sql, &params)
+        .map_err(|error| read_error(scan, error))?;
+    let mut names: Vec<String> = Vec::new();
+    for batch in &batches {
+        let lists = cast(batch.column(0), &DataType::new_list(DataType::Utf8, true))
+            .map_err(|error| arrow_error(scan, &error))?;
+        let lists = lists.as_list::<i32>();
+        for row in (0..lists.len()).filter(|row| !lists.is_null(*row)) {
+            let keys = lists.value(row);
+            let keys = keys.as_string::<i32>();
+            for key in keys.iter().flatten() {
+                if !names.iter().any(|name| name == key) {
+                    names.push(key.to_owned());
+                }
+            }
+        }
     }
     Ok(names)
 }
@@ -140,5 +176,5 @@ fn schema_rows(batch: &RecordBatch) -> Result<Vec<(String, i64)>, arrow::error::
 
 /// An Arrow failure on the names of the file of `scan`.
 fn arrow_error(scan: FileScan<'_>, error: &arrow::error::ArrowError) -> FileReadError {
-    crate::file_read::malformed(scan, error.to_string())
+    malformed(scan, error.to_string())
 }

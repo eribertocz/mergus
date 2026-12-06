@@ -186,6 +186,11 @@ fn mg_req_0455_3_taken_in_one_file() {
             [Some("eva".to_owned())]
         );
     }
+    own_names_kept();
+}
+
+/// MG-REQ-0455.1: a name that only looks like one DuckDB renames is the file's own name.
+fn own_names_kept() {
     // A Parquet file's names are read from its footer: `A_1` there is its own name, not a
     // name DuckDB gave `A`, so nothing is renumbered.
     let mut world = World::new("taken-parquet");
@@ -197,4 +202,15 @@ fn mg_req_0455_3_taken_in_one_file() {
     let outcome = world.load(&orders).unwrap();
     assert_eq!(raw_columns(&world), ["a", "s", "A_1"]);
     assert!(outcome.renumbered.is_empty());
+    // Nor are the keys of a JSON file: `nombre_1` there is its own name.
+    let mut world = World::new("taken-json-keys");
+    world.write("a.json", b"{\"Nombre\": \"ana\", \"nombre_1\": \"eva\"}\n");
+    let orders = source(json!({ "path": "a.json", "format": "json" }));
+    let outcome = world.load(&orders).unwrap();
+    assert_eq!(raw_columns(&world), ["Nombre", "nombre_1"]);
+    assert!(outcome.renumbered.is_empty());
+    assert_eq!(
+        recorded(&world, &outcome.load_id),
+        ["Nombre <- Nombre", "nombre_1 <- nombre_1"]
+    );
 }
