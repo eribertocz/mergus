@@ -76,7 +76,7 @@ Execute DuckDB steps.
 - It does not plan segments or choose a boundary's transport: `mergus-plan` does, and the
   plan records it.
 - It does not wire a run: `mergus-runtime` maps the plan onto `Segment` and calls it.
-- It does not read the `[resources]` section: the budget is fixed until phase 0.9.
+- It does not read the `[resources]` section: the budget is fixed until phase 0.11.
 - It does not memory-map Arrow IPC files. Reading streams them, so peak memory is one batch
   plus what DuckDB holds, with no `unsafe`.
 - It does not parse `--rebuild-history` or ask for its confirmation: the CLI does, and
