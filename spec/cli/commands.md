@@ -129,7 +129,7 @@ that does not exist. The document MUST contain no data values and no secrets.
 
 - Kind: behavior
 - Verify: test `mg_req_1312_describe_shows_only_what_is_visible`
-- Phase: 0.6
+- Phase: 1.1
 - Depends: MG-REQ-1404
 - Decision: 0008
 

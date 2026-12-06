@@ -11,7 +11,7 @@ depends_on: [governance-workflow]
 
 For the specifier, the release preparer and the owner. Implementers never read it.
 
-Current phase: 0.5
+Current phase: 0.6
 
 Every rule belongs to a phase: the `phase` of its file, or its own `Phase`. `just spec-status`
 prints every rule with its phase and state. The specifier files the issues of a phase with the
@@ -26,8 +26,8 @@ prints every rule with its phase and state. The specifier files the issues of a 
 | 0.3 | Extract | extract (sources, loads, source care), storage, contracts/adapter, security/secrets | Sources land in encrypted raw on DuckLake; resume works | — |
 | 0.4 | Transform | model, run (stages, gates) | SQL and Python models run end to end into work | — |
 | 0.5 | Test and publish | quality, publish, contracts (manifest, Menura catalog and inputs) | First verified publication with catalog validated by Menura; `init --demo` | 1.2.0, pinned (MG-REQ-0299) |
-| 0.6 | Protect | security (identities, PII, protection), extract/files | PII handled at the door, gold gate, audit chain | — |
-| 0.7 | Operate | observability, environments, run/scheduling, contracts/ops-tables | `status`, `lineage`, environments, `promote`, `rollback`, `schedule` | 1.2.0 (since 0.7.0) for `describe`/`explain` links |
+| 0.6 | Protect | security (PII, protection), extract/files | Files read into raw, PII handled at the door, gold gate, summaries | 1.3.0, pinned (MG-REQ-0299) |
+| 0.7 | Operate | security/identities, observability, environments, run/scheduling, contracts/ops-tables | `status`, `lineage`, environments, `promote`, `rollback`, `schedule` | 1.2.0 (since 0.7.0) for `describe`/`explain` links |
 | 0.8 | Reach | extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) | REST APIs, project tools, documentation site, agent guide, MCP adapter | — |
 | 0.9 | Harden and ship | ops, distribution, cli/performance, governance/privacy | Recovery, upgrades, signed channels, performance targets met | — |
 | **1.0** | **MVP** | No new rules | Release candidate becomes 1.0.0 | The pinned 1.x release (`menura.*` names) |
@@ -72,9 +72,9 @@ Post-MVP items become rules with `Phase: 1.x` when the specifier details them.
 
 ## 5. External dependencies
 
-Mergus is pinned to Menura 1.2.0, whose contracts are frozen at major version 1 (decisions
-0053 and 0058, MG-REQ-0299). Every Menura need with a released version below is available in
-that release; its schemas and license are vendored under `vendor/menura/1.2.0/`
+Mergus is pinned to Menura 1.3.0, whose contracts are frozen at major version 1 (decisions
+0053, 0058 and 0074, MG-REQ-0299). Every Menura need with a released version below is available
+in that release; its schemas and license are vendored under `vendor/menura/1.3.0/`
 (MG-REQ-0299.2). Menura has no prebuilt binaries: it is installed with `cargo install` from
 the release tag (MG-REQ-0299.3).
 
@@ -83,7 +83,7 @@ the release tag (MG-REQ-0299.3).
 | `validation_report` schema and CLI output | Menura | 1.2.0 (since 0.2.0) | Schema gate (MG-REQ-0232) |
 | Official type mapping JSON, invalid examples, producer suite | Menura | 1.2.0 (since 0.2.0) | MG-REQ-0215, CI |
 | Summary build SQL and time zone, from `integrity_checks` checks of kind `summary` (decision 0053) | Menura | 1.2.0 | MG-REQ-0237 |
-| Coverage grain and base relation of each `summary` check (decision 0063) | Menura | to be specified | MG-REQ-0237, MG-REQ-0258.2 |
+| Coverage grain and base relation of each `summary` check (decision 0063) | Menura | 1.3.0 (integrity checks 1.5.0) | MG-REQ-0237, MG-REQ-0258.2 |
 | Summary without catalog `source` does not reject the model; expression coverage; several grains | Menura | 1.2.0 (since 0.6.0) | Summaries |
 | `catalog_state` consumed | Menura | 1.2.0 (since 0.6.0) | MG-REQ-0210, always emitted |
 | Checks that fail to run are omitted | Menura | 0.7.0 | MG-REQ-0235 |
