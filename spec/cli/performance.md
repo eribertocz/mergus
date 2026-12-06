@@ -2,7 +2,7 @@
 id: cli-performance
 title: Performance targets
 crate: mergus-cli
-phase: "0.9"
+phase: "0.11"
 status: draft
 depends_on: [architecture-principles]
 ---

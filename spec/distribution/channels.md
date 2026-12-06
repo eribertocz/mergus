@@ -2,7 +2,7 @@
 id: distribution-channels
 title: Platforms, channels and releases
 crate: none
-phase: "0.9"
+phase: "0.11"
 status: draft
 depends_on: [security-protection]
 ---

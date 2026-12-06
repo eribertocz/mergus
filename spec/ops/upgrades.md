@@ -2,7 +2,7 @@
 id: ops-upgrades
 title: State migrations, upgrade checks and deprecation
 crate: mergus-runtime
-phase: "0.9"
+phase: "0.11"
 status: draft
 depends_on: [ops-recovery]
 ---

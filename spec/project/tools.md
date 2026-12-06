@@ -77,3 +77,24 @@ possibly incompatible, or affecting history.
 
 - Kind: behavior
 - Verify: test `mg_req_0358_plan_classifies_configuration_impact`
+
+### MG-REQ-0377 · Model steps edited through the runtime
+
+The runtime MUST offer operations that add, edit, reorder and delete the steps of a model and
+set each step's engine, writing the model file itself, so that no client writes model code:
+
+1. MG-REQ-0377.1: a model of one DuckDB step is written as a `.sql` file; any other model as a
+   `.py` file with one function per step, as `model/python.md` defines; Mergus writes the
+   function definitions, their parameters and their returns, and the client gives only each
+   step's engine, inputs and transformation;
+2. MG-REQ-0377.2: reading a written file gives back the same steps, engines, inputs and
+   transformations, byte for byte;
+3. MG-REQ-0377.3: a file edited by hand that `model/python.md` accepts is read as steps the
+   same way; a file whose code is not one transformation per step is shown as one block,
+   edited as text;
+4. MG-REQ-0377.4: the operations are the ones the UI (MG-REQ-1408) and the MCP adapter
+   (MG-REQ-0290) use, with the CLI's validation and errors.
+
+- Kind: behavior
+- Verify: test `mg_req_0377_model_steps_round_trip`
+- Decision: 0078

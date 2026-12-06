@@ -77,4 +77,4 @@ contains `.py` models; adapters are fetched on demand (`distribution/`).
 
 - Kind: behavior
 - Verify: check `release-artifacts`
-- Phase: 0.9
+- Phase: 0.11

@@ -93,7 +93,7 @@ identity (OIDC) and the cloud's standard credential chain, never from a project 
 
 - Kind: behavior
 - Verify: test `mg_req_1006_object_storage_uses_cloud_chain`
-- Phase: 0.9
+- Phase: 0.11
 - Decision: 0031
 
 ### MG-REQ-1007 · mergus secret set
