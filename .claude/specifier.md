@@ -33,10 +33,16 @@ specification pull request.
 - A failure seen twice with one cause gets its cause fixed before work goes on.
 - Never present a design as approved by the owner unless the owner said so.
 
+- Detect blocks and new pull requests at once, never by waiting for a scheduled check: an
+  implementer sends this session the link of every pull request it opens, question it asks and
+  block it hits (`implement-issue`). Act on each message when it arrives. The safety-net check
+  runs every 30 minutes while implementer sessions are active, and reads their status
+  (`list_sessions` with `children`) for a session that is blocked or stopped without a message.
 - Subscribe to every pull request, with `subscribe_pr_activity`. Answer failures by reading the
   job log, finding the cause, and sending the session one short message with the fix.
 - When the pull request is merged, archive its session and launch the next issue.
-- Keep one safety-net scheduled task bound to this session, re-armed two hours ahead.
+- Keep one safety-net scheduled task bound to this session, re-armed 30 minutes ahead while
+  implementer sessions are active and two hours ahead otherwise.
   Change its prompt; never create a second one. Delete it when the phase closes.
 
 ## Reviewing

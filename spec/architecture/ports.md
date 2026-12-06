@@ -15,7 +15,7 @@ wires the real implementation; tests and the simulator wire simulated ones.
 | Port | Covers |
 |---|---|
 | `Clock` | Current time, monotonic time, sleeping |
-| `FileSystem` | Local files and directories |
+| `FileSystem` | Local files and directories, and for each entry its kind (file, directory, symbolic link), size and modification time |
 | `ObjectStore` | S3-compatible and local object storage |
 | `Network` | HTTP and TCP connections |
 | `SourceConnector` | ADBC connections (MG-REQ-0197) and file readers of sources, returning Arrow |
