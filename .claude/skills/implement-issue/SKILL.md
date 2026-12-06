@@ -6,16 +6,23 @@ description: Implement one Mergus issue labelled impl, from reading it to openin
 # Implement an issue
 
 **Mandatory, from the first turn: write nothing in the chat** (AGENTS.md §5). No narration, plan
-or summary; a turn that must end with text ends with one line of at most ten words. Do not
-message the specifier session except when blocked: pushes and comments already reach it.
+or summary; a turn that must end with text ends with one line of at most ten words.
 
-Use the GitHub MCP tools (`mcp__github__*`) for issues, pull requests and comments; load them with
-ToolSearch if they are not listed. `gh` is only for search (`gh api -X GET search/...`).
+GitHub: `gh api` REST only (`repos/eribertocz/mergus/...`). GraphQL, `gh pr`, `gh issue` and the
+GitHub MCP tools do not work here.
+If `just` is not installed, run `python3 -I scripts/spec_tool.py context <n>` for step 4 and,
+for step 8, the commands of the `check` recipe in `justfile` one by one.
+
+**Signal the specifier at once.** GitHub does not tell the specifier when a pull request opens or
+an issue gets a comment. Every time you end a turn waiting on someone (pull request opened, a
+question asked, blocked for any reason), send the specifier session one `send_message` with the
+link to what you posted and nothing else. The specifier session is this session's
+`parent_session_id` (`get_session` with no argument).
 
 1. Confirm this session has authored no pull request. If it has, stop: one session, one pull request (MG-REQ-1702).
-2. Read the issue with `mcp__github__issue_read`. Check it has every section of MG-REQ-1704. If one is missing, open a `spec-defect` issue and stop.
+2. Read the issue (`gh api repos/eribertocz/mergus/issues/<n>`). Check it has every section of MG-REQ-1704. If one is missing, open a `spec-defect` issue and stop.
 3. Check every issue under "Depends on" is closed, and every open implementation pull request
-   (`mcp__github__list_pull_requests`) belongs to an issue listed under "Parallel with" (MG-REQ-1714). If not, stop and name it.
+   (`gh api 'repos/eribertocz/mergus/pulls?state=open'`) belongs to an issue listed under "Parallel with" (MG-REQ-1714). If not, stop and name it.
 4. Read `spec/kernel.md`, then run `just spec-context <n>` and read its output. Read nothing else under `spec/`.
 5. `git switch -c issue-<n>-<short-name>` from an up-to-date `main`.
 6. For each behavior rule, write the test `mg_req_<id>_<what>` first, run it, see it fail.
@@ -23,13 +30,13 @@ ToolSearch if they are not listed. `gh` is only for search (`gh api -X GET searc
 8. Run `just check`. Fix everything; never weaken a check.
 9. Review your diff: scope, no `unwrap`, no commented-out code, public items documented.
 10. Commit (Conventional Commits, issue number, trailers `Co-Authored-By` and `Claude-Session`). Push.
-11. Open the pull request with `mcp__github__create_pull_request` and the template filled, then
-    add label `impl` with `mcp__github__issue_write`.
-12. Stop. Do not review, merge or tag.
+11. Open the pull request (`gh api repos/eribertocz/mergus/pulls --input <json>`) with the
+    template filled, then add the label `impl` (`gh api repos/eribertocz/mergus/issues/<pr>/labels`).
+12. Send the specifier the pull request's link (see above), then stop. Do not review, merge or tag.
 
 Write everything on GitHub, nothing in the chat. The pull request description is the report of
 finished work. Questions go in a comment on the pull request, or on the issue before the pull
 request exists. When you stop for any other reason (a `spec-defect`, a denied command, a missing
 dependency), post one short comment on the issue saying what blocks you and what you need,
-then stop. Your chat messages are one line at most: the link to what you posted. Spend no tokens
+send the specifier its link, then stop. Your chat messages are one line at most: the link to what you posted. Spend no tokens
 on chat summaries.
