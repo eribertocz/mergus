@@ -114,7 +114,7 @@ impl Database for RealDatabase {
         }))
     }
 
-    /// Opens an in-memory connection limited to `location` by [`files::limited`].
+    /// Opens an in-memory connection limited to `location`, its configuration locked.
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
         Ok(Box::new(RealConnection {
             connection: files::limited(self.config()?, location)?,
