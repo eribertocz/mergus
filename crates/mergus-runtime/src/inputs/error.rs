@@ -27,7 +27,7 @@ pub enum InputError {
     /// A `[pii]` key names no declared table, or blocks or pseudonymizes a column Mergus
     /// needs or a source not copied into raw (MG-REQ-1031.1, MG-REQ-1031.4, MG-REQ-1031.5).
     #[error(transparent)]
-    Pii(SourceProblem),
+    Pii(Box<SourceProblem>),
     /// The catalog of raw or ops cannot be opened.
     #[error(transparent)]
     Raw(RawError),

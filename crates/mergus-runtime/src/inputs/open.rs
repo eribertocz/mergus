@@ -62,7 +62,7 @@ impl<'a> RunInputs<'a> {
                 })
             })?;
         if let Some(problem) = problems.into_iter().next() {
-            return Err(InputError::Pii(problem));
+            return Err(InputError::Pii(Box::new(problem)));
         }
         let pii_key = run_pii_key(
             &project.configuration.sources,
