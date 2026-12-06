@@ -204,7 +204,7 @@ The schema of `sources/*.toml` MUST hold exactly these keys, and every other key
    `overlap`, `deletes` (`column:<name>`, `compare` or `none`), `delete_check` (`every_run`,
    `hourly`, `daily` or `weekly`) and `delete_window` (a duration); with `kind = "files"`,
    also `path` (required: a glob under `location`) and `format` (required: `parquet`, `csv` or
-   `json`);
+   `json`), and from phase 0.6 the keys of MG-REQ-0451;
 7. MG-REQ-0376.7: with `kind = "rest"`, until the rules of `extract/rest.md` are due, the
    source is the one open object of MG-REQ-0361: any other key is accepted.
 
