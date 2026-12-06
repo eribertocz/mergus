@@ -1,6 +1,6 @@
 //! Why the inputs of a run could not be prepared.
 
-use mergus_security::SecretError;
+use mergus_security::{PiiKeyError, SecretError};
 
 use crate::{RawError, StepFailure, Zone};
 
@@ -19,6 +19,10 @@ pub enum InputError {
     /// The secret of a `cloud` catalog does not resolve.
     #[error(transparent)]
     Secret(SecretError),
+    /// A `[pii]` decision pseudonymizes and the key `pii_key` is missing or too short
+    /// (MG-REQ-1033.1).
+    #[error(transparent)]
+    PiiKey(PiiKeyError),
     /// The catalog of raw or ops cannot be opened.
     #[error(transparent)]
     Raw(RawError),
@@ -35,6 +39,7 @@ impl InputError {
         match self {
             Self::NoZone(_) => Some(NO_ZONE),
             Self::Secret(error) => Some(error.code()),
+            Self::PiiKey(error) => Some(error.code()),
             Self::Raw(error) => error.code(),
             Self::Source(failure) => failure.code,
         }

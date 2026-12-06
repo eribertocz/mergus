@@ -1,9 +1,12 @@
 //! MG-REQ-1032 and MG-REQ-1033: the PII detector and keyed pseudonyms.
 
+use mergus_project::{ConfigFile, Source};
 use mergus_security::{
-    NormalForm, PII_KEY, PiiKey, PiiKind, SecretString, detect, detect_name, detect_sample, pii_key,
+    NormalForm, PII_KEY, PiiDecision, PiiDecisions, PiiKey, PiiKind, PiiLabel, SecretString,
+    detect, detect_name, detect_sample, pii_key, run_pii_key,
 };
 use mergus_sim::{SimEnvironment, SimKeychain};
+use serde_json::{Value, json};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 
@@ -156,4 +159,64 @@ fn mg_req_1033_key_is_secret_pii_key() {
         assert_eq!(error.fix(), "mergus secret set pii_key");
         assert!(!error.to_string().contains("too-short"));
     }
+}
+
+/// The source `erp` with the `[pii]` table `pii`.
+fn source(pii: Value) -> Source {
+    let value = json!({ "kind": "database", "engine": "duckdb", "pii": pii });
+    Source {
+        name: "erp".to_owned(),
+        file: ConfigFile {
+            path: "sources/erp.toml".to_owned(),
+            canonical: value.to_string(),
+            value,
+        },
+    }
+}
+
+#[test]
+fn mg_req_1031_decisions_and_labels() {
+    let decided = source(json!({
+        "customers.email": "pseudonymize",
+        "customers.phone": "block",
+        "customers.notes": { "allow": true, "reason": "support notes" },
+        "customers.tax_id": { "pseudonymize": "digits" },
+        "products.name": { "none": true, "reason": "not a person" },
+    }));
+    let decisions = PiiDecisions::of(&decided);
+    assert_eq!(
+        decisions.tables().collect::<Vec<_>>(),
+        ["customers", "products"]
+    );
+    let customers = decisions.table("customers");
+    assert_eq!(customers["email"], PiiDecision::Pseudonymize(None));
+    assert_eq!(customers["phone"], PiiDecision::Block);
+    assert_eq!(customers["notes"], PiiDecision::Allow);
+    assert_eq!(
+        customers["tax_id"],
+        PiiDecision::Pseudonymize(Some(NormalForm::Digits))
+    );
+    assert_eq!(decisions.table("products")["name"], PiiDecision::None);
+    assert!(decisions.table("orders").is_empty());
+    // MG-REQ-1031.3: `allow` gives `pii`, `pseudonymize` gives `pseudonymized`; `none` and
+    // `block` give none.
+    assert_eq!(PiiDecision::Allow.label(), Some(PiiLabel::Pii));
+    assert_eq!(
+        PiiDecision::Pseudonymize(None).label(),
+        Some(PiiLabel::Pseudonymized)
+    );
+    assert_eq!(PiiDecision::None.label(), None);
+    assert_eq!(PiiDecision::Block.label(), None);
+    assert_eq!(PiiLabel::Pseudonymized.as_str(), "pseudonymized");
+    assert!(decisions.pseudonymizes());
+
+    // MG-REQ-1033.1: the key is resolved only when a decision pseudonymizes.
+    let none = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None);
+    let empty = SimKeychain::new();
+    let blocked = source(json!({ "customers.phone": "block" }));
+    assert!(run_pii_key(&[blocked], &none, &empty).unwrap().is_none());
+    let error = run_pii_key(std::slice::from_ref(&decided), &none, &empty).unwrap_err();
+    assert_eq!(error.code(), "MG-1003");
+    let keychain = SimKeychain::with_entries([("mergus", "pii_key", KEY)]);
+    assert!(run_pii_key(&[decided], &none, &keychain).unwrap().is_some());
 }

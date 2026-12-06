@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Environment, Keychain};
-use mergus_security::{ExposeSecret, SecretRef, SecretString, resolve};
+use mergus_security::{ExposeSecret, SecretRef, SecretString, resolve, run_pii_key};
 
 use super::{Attach, InputError, InputPorts, InputStores, RunInputs, planned};
 use crate::{Catalog, RawError, ReadProject, Zone, ZoneStorage, open_ops, open_raw, zone_storage};
@@ -29,6 +29,8 @@ impl<'a> RunInputs<'a> {
     /// # Errors
     ///
     /// - [`InputError::NoZone`] when `project.toml` declares no `[raw]` or no `[ops]`;
+    /// - [`InputError::PiiKey`] when a decision pseudonymizes and `pii_key` is missing or too
+    ///   short, before any source is read (MG-REQ-1033.1);
     /// - [`InputError::Secret`] when the secret of a `cloud` catalog does not resolve;
     /// - [`InputError::Raw`] when a catalog cannot be opened or its versions read;
     /// - [`InputError::Source`] when a source cannot be attached or described.
@@ -42,6 +44,13 @@ impl<'a> RunInputs<'a> {
         if planned(project, plan).is_empty() {
             return Ok(Self::none());
         }
+        // MG-REQ-1033.1: resolved once, before any source is read.
+        let pii_key = run_pii_key(
+            &project.configuration.sources,
+            secrets.environment,
+            secrets.keychain,
+        )
+        .map_err(InputError::PiiKey)?;
         let zones = zone_storage(&project.configuration);
         let zone = |wanted: Zone| {
             zones
@@ -77,6 +86,7 @@ impl<'a> RunInputs<'a> {
             ops_version: ops.latest().map_err(latest)?,
             raw: Box::new(raw),
             ops: Box::new(ops),
+            pii_key,
         };
         Self::with_stores(ports, project, plan, stores, attach)
     }

@@ -26,6 +26,15 @@ pub enum Projection {
     /// The columns the project uses, given by the caller. The table's key and incremental
     /// columns are added when missing, since chunks and marks are read from them.
     Columns(Vec<String>),
+    /// The columns `columns`, in their order, each of `as_text` read cast to `VARCHAR`, as
+    /// DuckDB writes it, under its own name (MG-REQ-1033.2). The table's key and incremental
+    /// columns are added when missing, and never cast.
+    Text {
+        /// The columns read.
+        columns: Vec<String>,
+        /// Those read as text.
+        as_text: Vec<String>,
+    },
 }
 
 /// How the caller wants a declared table read.
@@ -225,8 +234,10 @@ fn keyset_condition(key: &[String]) -> String {
 
 /// The quoted select list of `projection`, with the key and incremental columns added.
 fn select_list(table: &DeclaredTable, projection: &Projection) -> String {
-    let Projection::Columns(columns) = projection else {
-        return "*".to_owned();
+    let (columns, as_text) = match projection {
+        Projection::All => return "*".to_owned(),
+        Projection::Columns(columns) => (columns, &[][..]),
+        Projection::Text { columns, as_text } => (columns, as_text.as_slice()),
     };
     let mut selected: Vec<&String> = Vec::new();
     let needed = columns.iter().chain(&table.key).chain(&table.incremental);
@@ -235,9 +246,18 @@ fn select_list(table: &DeclaredTable, projection: &Projection) -> String {
             selected.push(column);
         }
     }
+    let structural =
+        |column: &String| table.key.contains(column) || table.incremental.as_ref() == Some(column);
     selected
         .iter()
-        .map(|column| quote_identifier(column))
+        .map(|column| {
+            let quoted = quote_identifier(column);
+            if as_text.contains(column) && !structural(column) {
+                format!("CAST({quoted} AS VARCHAR) AS {quoted}")
+            } else {
+                quoted
+            }
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }

@@ -21,9 +21,14 @@
 //! it never stores (MG-REQ-1032). [`pii_key`] resolves the secret `pii_key` into a
 //! [`PiiKey`], whose [`PiiKey::pseudonym`] is the hex HMAC-SHA256 of a value normalized by a
 //! [`NormalForm`] (MG-REQ-1033).
+//!
+//! [`PiiDecisions`] reads the `[pii]` table of a source: a [`PiiDecision`] per column, and
+//! the [`PiiLabel`] it gives the raw column (MG-REQ-1031). [`run_pii_key`] resolves the key
+//! once per run, only when a decision pseudonymizes (MG-REQ-1033.1).
 
 #![forbid(unsafe_code)]
 
+mod decision;
 mod detect;
 mod error;
 mod pseudonym;
@@ -32,6 +37,7 @@ mod reference;
 mod resolve;
 mod store;
 
+pub use decision::{PiiDecision, PiiDecisions, PiiLabel, run_pii_key};
 pub use detect::{PiiKind, detect, detect_name, detect_sample};
 pub use error::SecretError;
 pub use pseudonym::{NormalForm, PII_KEY, PII_KEY_MIN_BYTES, PiiKey, PiiKeyError, pii_key};

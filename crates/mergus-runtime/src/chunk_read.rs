@@ -13,6 +13,7 @@ use crate::chunk_load::{Stores, TableLoad, append, rows_error, source_schema};
 use crate::chunk_rows::{Current, count, stamped};
 use crate::chunk_step::{Progress, Shape, Step, record_failed};
 use crate::load_error::LoadError;
+use crate::pii::TablePii;
 use crate::raw_rows::{Metadata, raw_schema};
 use crate::{CancelToken, RawError};
 
@@ -22,7 +23,7 @@ use crate::{CancelToken, RawError};
 /// even after commits, so readers ignore its chunks (MG-REQ-0518.3).
 pub(crate) fn read_chunks(
     stores: &mut Stores<'_>,
-    reader: &mut IncrementalReader<'_>,
+    (reader, pii): (&mut IncrementalReader<'_>, &mut TablePii<'_>),
     step: &Step<'_>,
     current_rows: Option<&RecordBatch>,
     changes: &str,
@@ -37,6 +38,8 @@ pub(crate) fn read_chunks(
         let Some(chunk) = next_chunk(stores, reader, step, committed, first)? else {
             return Ok(progress);
         };
+        // MG-REQ-1031: between reading and writing raw.
+        let chunk = pii.chunk(chunk).map_err(|error| rows_error(load, error))?;
         first = false;
         progress.read += chunk
             .rows
