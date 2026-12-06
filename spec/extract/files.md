@@ -53,7 +53,7 @@ format = "json"
 | Same column, other type | Read into the raw type when lossless, else the table stops (MG-REQ-0407) |
 | Different delimiters, quotes or headers | Each file's dialect is detected, unless declared |
 | `Customer Name` in raw | Kept exactly as `Customer Name`; Mergus renames nothing, `rename` and models do |
-| `Customer Name` and `customer_name` | Two names; joined only by `rename`. Names DuckDB cannot tell apart are an error whose fix is `rename` |
+| `Customer Name` and `customer_name` | Two columns; joined only by `rename`. DuckDB cannot tell `Nombre` from `nombre`, so the later one is stored as `nombre_1` and the report says so |
 | File changed (new content) | Read again; its rows replace the rows it gave |
 | File only touched, or copied under another name | Not read again: same content |
 | File vanished | `keep` (default): rows stay; `delete`: its rows are marked deleted |
@@ -165,21 +165,30 @@ or record; no row is ever skipped.
 
 ### MG-REQ-0455 · Raw keeps the names of the file
 
-A raw column MUST carry its name exactly as the file gives it; Mergus never renames a column by
-itself. Columns of different files are matched by that exact name, never by position or by a
-similar name, except `names` of a CSV without header, which are given in field order:
+A raw column MUST carry its name exactly as the file gives it, unless `rename` gives another or
+the name is taken; Mergus never joins two different names by itself. Columns of different
+files are matched by their exact name in the file, never by position or by a similar name,
+except `names` of a CSV without header, which are given in field order:
 
 1. MG-REQ-0455.1: the raw name of a column is its name in the file, every character kept
-   (`nombre.c`, `Nombre Cliente` and `nombreCliente` stay as they are), unless `rename` gives
-   it another; models choose the names of gold;
-2. MG-REQ-0455.2: `rename` is the only way to join two different names into one raw column,
-   or to give a name another raw name; it applies to every file of the table;
-3. MG-REQ-0455.3: the table fails with a typed error with its own next free `MG-04xx` code
-   and exit code 1, naming the files and the names, whose fix is a `rename` entry, when two
-   raw names of the table would differ only in letter case (DuckDB does not tell them apart),
-   when one file has the same name twice, when a name is empty, or when a name is
-   the name of a column Mergus adds (MG-REQ-0457, MG-REQ-0512);
-4. MG-REQ-0455.4: `key`, `columns`, `deletes = "column:<name>"` and `[pii]` use raw names,
+   (`nombre.c`, `Nombre Cliente` and `nombreCliente` stay as they are), or the one `rename`
+   gives it; models choose the names of gold;
+2. MG-REQ-0455.2: `rename` is the only way to join two different names into one raw column:
+   every name it maps to one raw name lands in that column, in every file of the table; a
+   `rename` target that equals an existing raw column but for letter case is a validation
+   error with its own next free `MG-04xx` code and exit code 1;
+3. MG-REQ-0455.3: a name is taken when it equals, letter case aside (DuckDB does not tell
+   `Nombre` from `nombre`), a raw column of the table that holds another name, a name earlier
+   in the same file, or a column Mergus adds (MG-REQ-0457, MG-REQ-0512). A taken name gets
+   the raw name `<name>_<n>`, with the smallest `n` from 1 that is not taken; an empty name is
+   first read as `column<p>`, `p` its zero-based position in the file. Names are taken in
+   this order: the raw columns that exist, then the files in the order of MG-REQ-0452.3,
+   each in field order. The report says, for each name given a new raw name this way,
+   `<file>: <name> is stored as <raw name>, because <taken name> exists`;
+4. MG-REQ-0455.4: the name in the file of each raw column is recorded in its column comment,
+   and a raw name once given is held: a later file with the same exact name lands in the same
+   raw column;
+5. MG-REQ-0455.5: `key`, `columns`, `deletes = "column:<name>"` and `[pii]` use raw names,
    written as a quoted TOML string when the name needs it; a `[pii]` key `"<table>.<column>"`
    splits at its first `.`, since a table name has none (MG-REQ-0305); nested `STRUCT` field
    names are kept as in the file.
