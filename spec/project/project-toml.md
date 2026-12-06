@@ -205,6 +205,9 @@ The schema of `sources/*.toml` MUST hold exactly these keys, and every other key
    `hourly`, `daily` or `weekly`) and `delete_window` (a duration); with `kind = "files"`,
    also `path` (required: a glob under `location`) and `format` (required: `parquet`, `csv` or
    `json`), and from phase 0.6 the keys of MG-REQ-0451;
+   from phase 0.6, the source table `pii` of `security/pii.md`, whose keys MG-REQ-1031.1 checks
+   and whose values are `"block"`, `"pseudonymize"`, `{ pseudonymize = "text" | "email" |
+   "digits" }` or `{ allow = true, reason = <non-empty string> }`;
 7. MG-REQ-0376.7: with `kind = "rest"`, until the rules of `extract/rest.md` are due, the
    source is the one open object of MG-REQ-0361: any other key is accepted.
 

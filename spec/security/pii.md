@@ -15,6 +15,7 @@ depends_on: [security-secrets, extract-sources]
 "customers.email"    = "pseudonymize"
 "customers.phone"    = "block"
 "customers.notes"    = { allow = true, reason = "free-text support notes, legal basis X" }
+"customers.tax_id"   = { pseudonymize = "digits" }
 ```
 
 | Decision | Effect |
@@ -27,6 +28,15 @@ depends_on: [security-secrets, extract-sources]
 
 PII decisions MUST be applied during extraction, from the first load, so that blocked and
 pseudonymized values never reach raw.
+
+1. MG-REQ-1031.1: a key of `[pii]` is `"<table>.<column>"` of a declared table; a key that
+   names no declared table, or a column the source does not have when the table is read, is a
+   typed error (`MG-10xx`);
+2. MG-REQ-1031.2: on every extraction, the first one included, a column the detector flags
+   (MG-REQ-1032) that has no decision is held as MG-REQ-0406 says: it is not read, the other
+   columns load, and the incident names it;
+3. MG-REQ-1031.3: a raw column takes the label `pii` from `allow` and `pseudonymized` from
+   `pseudonymize`; a blocked column is absent from raw.
 
 - Kind: behavior
 - Verify: test `mg_req_1031_pii_applied_before_raw`
@@ -48,6 +58,20 @@ Pseudonyms MUST use a per-environment key from the secret chain. Values MUST be 
 before hashing (trimmed; emails lowercase; document numbers digits only) so that the same
 value yields the same pseudonym across sources of one environment.
 
+1. MG-REQ-1033.1: the key is the secret `pii_key` (MG-REQ-1001), resolved once per run; its
+   bytes are the HMAC key and MUST be at least 32 bytes. A project with any `pseudonymize`
+   decision and no `pii_key`, or a shorter one, fails before any source is read with `MG-1003`
+   and the fix `mergus secret set pii_key`; `mergus doctor` lists `pii_key` with its origin
+   (MG-REQ-1004). Until environments are due, the project has one environment and one key;
+2. MG-REQ-1033.2: the value is cast to `VARCHAR` as DuckDB writes it, then normalized by the
+   decision's form: `{ pseudonymize = "text" }` trims; `"email"` trims and lowercases;
+   `"digits"` keeps only the characters `0` to `9`. The short form `"pseudonymize"` uses
+   `email` when the detector names the column an email, `digits` when it names a document or
+   phone number, and `text` otherwise;
+3. MG-REQ-1033.3: the pseudonym is the lowercase hex of HMAC-SHA256 over the normalized UTF-8
+   bytes, a `VARCHAR` of 64 characters; NULL stays NULL. The computation is done by Mergus
+   between reading and writing raw, never by sending the key to the source.
+
 - Kind: behavior
 - Verify: test `mg_req_1033_pseudonym_keyed_and_normalized`
 
@@ -58,12 +82,25 @@ affected raw and gold tables and is audited.
 
 - Kind: behavior
 - Verify: test `mg_req_1034_pii_rotation_rebuilds_and_audits`
+- Phase: 0.7
 
 ### MG-REQ-1035 · Labels follow lineage
 
 Every column derived from a `pii` column MUST inherit the label. When lineage cannot prove
 independence (for example opaque Polars code), the output inherits it. A label MAY be removed
-only with `pii = "none"` and a reason, which is audited.
+only with a `none` entry and a reason, which is audited (MG-REQ-1055).
+
+1. MG-REQ-1035.1: the labels are `pii` and `pseudonymized`; a column holding both takes `pii`;
+2. MG-REQ-1035.2: in a SQL model, an output column takes the labels of every input column
+   that its select expression references, through common table expressions, subqueries and
+   `*`, as DuckDB's parser gives them; a column referenced only in `WHERE`, `JOIN ... ON`,
+   `GROUP BY`, `HAVING`, `QUALIFY` or `ORDER BY` passes no label;
+3. MG-REQ-1035.3: in a Python model, and in a SQL model whose parse does not resolve an output
+   column to input columns, every output column takes the labels of every input column of the
+   model;
+4. MG-REQ-1035.4: a model removes the labels of one of its output columns with
+   `pii = { <column> = { none = true, reason = "..." } }` in its options; an empty reason or an
+   unknown column is a validation error.
 
 - Kind: behavior
 - Verify: test `mg_req_1035_pii_label_inherited_conservatively`

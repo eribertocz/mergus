@@ -23,8 +23,18 @@ configured. (After the MVP.)
 
 ### MG-REQ-1052 · TLS everywhere
 
-Connections to sources, storage and remote catalogs MUST use TLS (rustls). `tls = "insecure"`
-MUST be accepted only in the `local` profile.
+Connections to sources, storage and remote catalogs MUST use TLS. A connection without
+verified TLS MUST be accepted only when it is local:
+
+1. MG-REQ-1052.1: a PostgreSQL connection, of a source or of a catalog, MUST verify the server's
+   certificate and host name (`sslmode=verify-full`) against the system's trust roots; a
+   resolved connection whose `sslmode` is weaker is refused with a typed error (`MG-10xx`)
+   that shows the connection without password (MG-REQ-1002), before connecting;
+2. MG-REQ-1052.2: a connection without `sslmode` gets `verify-full`; there is no `tls` key, and
+   only a connection to a loopback address (`localhost`, `127.0.0.0/8`, `::1`) or a Unix socket
+   MAY use a weaker `sslmode`, which is what local means here;
+3. MG-REQ-1052.3: TLS is the one of the driver that opens the connection (the DuckDB
+   `postgres` extension for PostgreSQL); rustls applies to the connections Mergus opens itself.
 
 - Kind: behavior
 - Verify: test `mg_req_1052_tls_required_outside_local`
@@ -33,6 +43,15 @@ MUST be accepted only in the `local` profile.
 
 Raw MUST be encrypted (MG-REQ-0515). Gold MAY be encrypted with `encrypted = true`. Spill
 files MUST be readable only by the running user and deleted at the end of the run.
+
+1. MG-REQ-1053.1: `encrypted` is a boolean of `[gold]` in `project.toml`, default false; when
+   true, the gold catalog is attached encrypted, an existing unencrypted gold catalog is
+   refused as MG-REQ-0515 refuses raw, and each manifest table entry says `encrypted: true`;
+2. MG-REQ-1053.2: DuckDB's temporary directory and the Python child's `TMPDIR` are one
+   directory per run, created readable and writable only by the running user (mode `0700`, or
+   an access list with the user alone on Windows), and removed with its content when the run
+   ends, whether it succeeded, failed or was cancelled; a directory left by a crashed run is
+   removed by the next run.
 
 - Kind: behavior
 - Verify: test `mg_req_1053_spill_files_private_and_deleted`
@@ -55,6 +74,7 @@ identity.
 
 - Kind: behavior
 - Verify: test `mg_req_1055_sensitive_actions_journaled`
+- Phase: 0.7
 
 ### MG-REQ-1056 · Right to be forgotten
 
@@ -74,11 +94,16 @@ SBOM attached. `cargo-deny` and `cargo-audit` MUST pass on every pull request.
 
 - Kind: process
 - Verify: check `release-signing`
+- Phase: 0.9
 
 ### MG-REQ-1058 · Verified extensions
 
 DuckDB extensions and ADBC drivers MUST be loaded only from signed sources or pinned by hash,
 never downloaded unverified at run time.
+
+1. MG-REQ-1058.1: DuckDB runs with `allow_unsigned_extensions` false and autoinstall and
+   autoload off; an extension whose signature DuckDB rejects fails with the typed error of
+   the extension that cannot load, and Mergus never retries it unsigned.
 
 - Kind: behavior
 - Verify: test `mg_req_1058_unverified_extension_refused`

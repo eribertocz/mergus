@@ -18,10 +18,10 @@ wins and this file is a defect.
 | `catalog_schema` | Relations, columns, logical types, nullability | 0.2.0 |
 | `catalog_state` | Versions per relation and period, summary builds, check results | 0.6.0 |
 
-Mergus is pinned to Menura 1.2.0 (MG-REQ-0299, decision 0058), whose contracts are frozen at
-major version 1 (decision 0053), so it always emits both documents. In that release
+Mergus is pinned to Menura 1.3.0 (MG-REQ-0299, decisions 0058 and 0074), whose contracts are
+frozen at major version 1 (decision 0053), so it always emits both documents. In that release
 `catalog_schema` has contract version 1.1.0, `catalog_state` 1.2.0 (Menura CAT-2.1),
-`integrity_checks` 1.4.0 and `migration_report` 1.0.0; earlier minor versions are still
+`integrity_checks` 1.5.0 and `migration_report` 1.0.0; earlier minor versions are still
 accepted. Mergus writes each document with its own version.
 
 ### MG-REQ-0210 · Documents follow Menura's schema
@@ -193,7 +193,7 @@ Until Menura releases its alias version, Mergus MUST emit `semantic_compiler.*` 
 that release, only `menura.*`. The switch MUST be a change of the constants of
 MG-REQ-0207 and the CI matrix MUST test against the current and the next Menura release.
 
-1. MG-REQ-0217.1: the pinned Menura 1.2.0 (MG-REQ-0299) comes after that release, so Mergus
+1. MG-REQ-0217.1: the pinned Menura 1.3.0 (MG-REQ-0299) comes after that release, so Mergus
    emits only `menura.*` names. Each vendored schema of MG-REQ-0299.2 accepts a `menura.<name>`
    and, through major version 1, a former `semantic_compiler.<name>`; Mergus uses only the
    first. The names are `menura.catalog_schema` and `menura.catalog_state`, which Mergus
@@ -206,7 +206,7 @@ MG-REQ-0207 and the CI matrix MUST test against the current and the next Menura 
 3. MG-REQ-0217.3: the newer release is a fixed version, never looked up on the network,
    written once as `MENURA_NEXT_VERSION` in `.github/workflows/ci.yml`. It changes only by a
    specification change that names it, followed by an owner pull request (MG-REQ-1723). While
-   the pin is the newest 1.x release, as 1.2.0 is now, the variable is empty and the matrix
+   the pin is the newest 1.x release, as 1.3.0 is now, the variable is empty and the matrix
    runs the pin alone. The job installs the newer release by MG-REQ-0299.3 with its own tag;
    nothing of it is vendored, and Mergus still validates every document against the pin's
    vendored schemas (MG-REQ-0299.5). The job proves only that the newer Menura accepts the

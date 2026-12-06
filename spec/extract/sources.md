@@ -79,7 +79,7 @@ summaries. Extraction of such a source returns no table and reads nothing; it is
 A column that appears in a source after its first extraction MUST pass through the PII
 detector (`security/pii.md`). If it looks personal, it MUST NOT be read until it is
 classified; extraction of the other columns continues and an incident lists it with the
-command to classify it. If it does not look personal, it passes with a notice in the report.
+`[pii]` lines that would classify it, one per decision, to add to `sources/<source>.toml`. If it does not look personal, it passes with a notice in the report.
 
 - Kind: behavior
 - Verify: test `mg_req_0406_suspected_pii_column_held`

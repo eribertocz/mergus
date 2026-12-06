@@ -28,7 +28,7 @@ Gold tables MUST be written only through the writer identity of `security/identi
 
 - Kind: behavior
 - Verify: test `mg_req_0141_gold_written_only_by_writer_identity`
-- Phase: 0.6
+- Phase: 0.7
 - Decision: 0057
 
 ### MG-REQ-0142 · INV-03 Tokens follow changes

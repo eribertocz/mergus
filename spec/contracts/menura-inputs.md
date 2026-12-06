@@ -24,7 +24,7 @@ JSON Schemas and a compatibility matrix (decision 0058).
 
 ### MG-REQ-0299 · Pinned Menura release
 
-Mergus MUST be pinned to exactly one Menura release, 1.2.0, and use only that release's
+Mergus MUST be pinned to exactly one Menura release, 1.3.0, and use only that release's
 contracts and command-line interface:
 
 1. MG-REQ-0299.1: the pin is written once, as the constant `MENURA_VERSION` of
@@ -69,7 +69,7 @@ contracts and command-line interface:
 
 - Kind: behavior
 - Verify: test `mg_req_0299_menura_pinned_and_checked`
-- Decision: 0053, 0057, 0058, 0062
+- Decision: 0053, 0057, 0058, 0062, 0074
 
 ### MG-REQ-0230 · Menura runs as an external process
 
@@ -199,17 +199,19 @@ one per summary the semantic model declares. The user does not write pipelines f
 2. MG-REQ-0237.2: a parameter has a fixed `value` or a `binding`. Mergus binds `time_zone` to
    `UTC`, the same in the build and in its check, and reports it as `aggregate_build.time_zone`
    (CAT-7.1.7). It binds `period_from` and `period_to` to an inclusive range of whole canonical
-   periods at the grain of the base table's `partition_by`, the same in the build and in its
-   check, that covers whole periods of the summary's coverage grain (CHK-5.6, CHK-7.4).
-
-- Kind: behavior
+   periods at the grain of the `partition_by` of the check's `base` relation, the same in the
+   build and in its check, that covers whole periods of the check's `coverage_grain` (CHK-5.6,
+   CHK-7.4). A `summary` check without `coverage_grain` or `base`, which a contract version
+   before 1.5.0 allows, fails the run with its own `MG-02xx` code, exit code 1, naming the
+   summary; Mergus never infers either.
 3. MG-REQ-0237.3: until this rule's phase, Mergus builds no summary, runs no check of kind
    `summary`, and writes no `aggregate_build`. A relation that the model declares as a summary
    is not published.
 
+- Kind: behavior
 - Verify: test `mg_req_0237_summaries_built_from_requirements_only`
 - Phase: 0.6
-- Decision: 0053, 0057, 0058, 0062, 0063
+- Decision: 0053, 0057, 0058, 0062, 0063, 0074
 
 ### MG-REQ-0238 · Summaries are read only by the executor
 
@@ -217,5 +219,5 @@ Summary tables MUST be readable only by the executor identity.
 
 - Kind: behavior
 - Verify: test `mg_req_0238_summary_tables_executor_only`
-- Phase: 0.6
+- Phase: 0.7
 - Decision: 0057

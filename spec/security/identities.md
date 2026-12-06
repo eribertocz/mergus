@@ -2,7 +2,7 @@
 id: security-identities
 title: The four identities and least privilege
 crate: mergus-security
-phase: "0.6"
+phase: "0.7"
 status: draft
 depends_on: [security-secrets, storage-zones]
 ---
@@ -38,6 +38,7 @@ Source connections MUST be opened read-only whenever the driver supports it.
 
 - Kind: behavior
 - Verify: test `mg_req_1013_source_connection_read_only`
+- Phase: 0.6
 
 ### MG-REQ-1014 · Production promotion identity
 
