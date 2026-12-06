@@ -98,7 +98,7 @@ The files of a table MUST be the regular files under `location` whose path relat
 4. MG-REQ-0452.4: a file is listed with its relative path, its size in bytes and its
    modification time truncated to the second, in UTC;
 5. MG-REQ-0452.5: a `location` that does not exist or is not a directory fails the table with a
-   typed error (`MG-04xx`); no matching file is not an error: the table loads nothing and the
+   typed error with its own next free `MG-04xx` code and exit code 1; no matching file is not an error: the table loads nothing and the
    report says `no files match <globs>`;
 6. MG-REQ-0452.6: with `hive_partitioning`, each `name=value` directory of the relative path is
    a `VARCHAR` column `name`, normalized by MG-REQ-0455; two files whose partition names
@@ -124,7 +124,8 @@ A load MUST read a file only when its content is not already loaded in the table
    load resumes with the same `load_id` and skips the files already committed in it
    (MG-REQ-0418.2);
 5. MG-REQ-0453.5: a file whose size, modification time or hash after reading differs from what
-   was listed changed while being read: the table fails with a typed error (`MG-04xx`) naming
+   was listed changed while being read: the table fails with its own next free `MG-04xx` code and exit code 3
+   (retryable), naming
    it, and the next run reads it again;
 6. MG-REQ-0453.6: `ops.loads.mode` is `full` for the first load of a table and `incremental`
    after; both watermarks are NULL.
@@ -138,7 +139,8 @@ A load MUST read a file only when its content is not already loaded in the table
 Files MUST be read by DuckDB through the `Database` port of the extraction connection, with
 external access limited to `location`, strictly: a malformed record, a record with too many
 or too few fields, or a value that does not cast to its column's type fails the table with a
-typed error (`MG-04xx`) naming the file and the line or record; no row is ever skipped.
+typed error with its own next free `MG-04xx` code and exit code 1, naming the file and the line
+or record; no row is ever skipped.
 
 1. MG-REQ-0454.1: CSV: a dialect key that is set applies to every file; each one that is not is
    detected per file by DuckDB's sniffer over the whole file, so the result depends only on
@@ -150,7 +152,7 @@ typed error (`MG-04xx`) naming the file and the line or record; no row is ever s
    types; a record that is not an object fails as malformed; a key absent from a record is
    NULL there;
 3. MG-REQ-0454.3: Parquet: names and types come from each file's footer; only the columns the
-   project uses are read (MG-REQ-0404); an encrypted Parquet file fails with a typed error;
+   project uses are read (MG-REQ-0404); an encrypted Parquet file fails with its own next free `MG-04xx` code and exit code 1;
 4. MG-REQ-0454.4: CSV and JSON files ending in `.gz` or `.zst` are decompressed;
 5. MG-REQ-0454.5: an empty file, or a CSV file with a header and no rows, gives zero rows and no
    column.
@@ -170,7 +172,7 @@ Columns of different files MUST be matched by their raw name, never by position,
    prefixed when the result is empty or starts with a digit; the result is cut to 63
    characters and MUST match MG-REQ-0305;
 2. MG-REQ-0455.2: two names of one file that give the same raw name fail the table with a typed
-   error (`MG-04xx`) naming the file and both names, whose fix is a `rename` entry;
+   error with its own next free `MG-04xx` code and exit code 1, naming the file and both names, whose fix is a `rename` entry;
 3. MG-REQ-0455.3: the name of each raw column as first found in a file is recorded in the
    table's column comment, so `Customer Name` stays visible;
 4. MG-REQ-0455.4: `key`, `columns`, `deletes = "column:<name>"` and `[pii]` use raw names;

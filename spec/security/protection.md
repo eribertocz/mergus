@@ -28,8 +28,8 @@ verified TLS MUST be accepted only when it is local:
 
 1. MG-REQ-1052.1: a PostgreSQL connection, of a source or of a catalog, MUST verify the server's
    certificate and host name (`sslmode=verify-full`) against the system's trust roots; a
-   resolved connection whose `sslmode` is weaker is refused with a typed error (`MG-10xx`)
-   that shows the connection without password (MG-REQ-1002), before connecting;
+   resolved connection whose `sslmode` is weaker is refused before connecting, with its own next free `MG-10xx` code and exit
+   code 1, whose message shows the connection without password (MG-REQ-1002);
 2. MG-REQ-1052.2: a connection without `sslmode` gets `verify-full`; there is no `tls` key, and
    only a connection to a loopback address (`localhost`, `127.0.0.0/8`, `::1`) or a Unix socket
    MAY use a weaker `sslmode`, which is what local means here;
