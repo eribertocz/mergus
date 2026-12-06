@@ -28,7 +28,9 @@
 //!
 //! [`load_table`] loads an incremental table by chunks, each a commit, records it only once
 //! its last commit is done, and resumes an interrupted load from its last committed chunk
-//! (MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0418, MG-REQ-0420, MG-REQ-0143).
+//! (MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0418, MG-REQ-0420, MG-REQ-0143). It applies
+//! the source's `[pii]` decisions to every chunk before raw is written (MG-REQ-1031), with
+//! the key [`RunInputs::open`] resolves once, before any source is read (MG-REQ-1033.1).
 //!
 //! [`load_files`] loads a table of a `files` source: content decides what is read, each file
 //! read is one commit, the current table is defined by file, and `ops.load_files` records
@@ -86,6 +88,7 @@ mod file_rows;
 mod file_step;
 mod inputs;
 mod load_error;
+mod pii;
 mod problem;
 mod publish;
 mod raw_error;

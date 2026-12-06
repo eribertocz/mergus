@@ -134,6 +134,27 @@ impl<'a> IncrementalReader<'a> {
         })
     }
 
+    /// Reads the table without the columns `skipped`, and with the columns `as_text` cast to
+    /// `VARCHAR` by DuckDB, in the order of the source (MG-REQ-1031, MG-REQ-1033.2). Called
+    /// before the first chunk; validation keeps the key, incremental and delete columns out
+    /// of both (MG-REQ-1031.4).
+    pub fn project(&mut self, skipped: &[String], as_text: &[String]) {
+        if skipped.is_empty() && as_text.is_empty() {
+            return;
+        }
+        let columns = self
+            .columns
+            .iter()
+            .map(|column| &column.name)
+            .filter(|name| !skipped.contains(name))
+            .cloned()
+            .collect();
+        self.read.projection = Projection::Text {
+            columns,
+            as_text: as_text.to_vec(),
+        };
+    }
+
     /// The load options of the table.
     #[must_use]
     pub fn options(&self) -> &LoadOptions {

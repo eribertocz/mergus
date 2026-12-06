@@ -151,3 +151,52 @@ fn events_of_a_read_command() {
     assert_eq!(dry.exit, 1, "{dry:?}");
     assert!(dry.stdout.is_empty(), "{dry:?}");
 }
+
+/// Runs `mergus doctor` on a project whose source `erp` pseudonymizes a column, with
+/// `pii_key` in the keychain when `key` is true.
+fn doctor_pii(key: bool) -> Outcome {
+    let files = project(&[
+        ("project.toml", PROJECT),
+        (
+            "sources/erp.toml",
+            "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"data/erp.duckdb\"\n\n\
+             [tables.customers]\nkey = \"id\"\n\n[pii]\n\"customers.email\" = \"pseudonymize\"\n",
+        ),
+    ]);
+    let entries: Vec<(&str, &str, &str)> = if key {
+        vec![("mergus", "pii_key", "0123456789abcdef0123456789abcdef")]
+    } else {
+        Vec::new()
+    };
+    let keychain = SimKeychain::with_entries(entries);
+    let random = SimRandom::new(7);
+    Setup {
+        files: &files,
+        cwd: ROOT,
+        args: &["doctor"],
+        vars: &[],
+        random: &random,
+        seed: 7,
+        terminal: false,
+        input: None,
+    }
+    .run_on(&keychain, &NoInput)
+}
+
+#[test]
+fn mg_req_1033_doctor_lists_pii_key() {
+    // MG-REQ-1033.1: a project that pseudonymizes lists `pii_key` with its origin.
+    let found = doctor_pii(true);
+    assert_eq!(found.exit, 0, "{found:?}");
+    assert_eq!(found.stdout, "pii_key: keychain mergus/pii_key\n");
+    assert!(!found.stdout.contains("0123456789abcdef"));
+    let missing = doctor_pii(false);
+    assert_eq!(missing.exit, 1, "{missing:?}");
+    assert_eq!(missing.stdout, "pii_key: missing\n");
+    assert!(
+        missing.stderr.starts_with("error[MG-1003]")
+            && missing.stderr.contains("mergus secret set pii_key"),
+        "{}",
+        missing.stderr
+    );
+}

@@ -88,6 +88,66 @@ pub enum SourceProblem {
         /// `deletes` for `compare` without `key`, `delete_window` without `incremental`.
         option: &'static str,
     },
+    /// A key of `[pii]` names no declared table of the source (MG-REQ-1031.1).
+    #[error(
+        "`{path}` line {line}: `[pii]` key `{key}` of source `{source_name}` names table \
+         `{table}`, which the source does not declare under `[tables]`"
+    )]
+    PiiUnknownTable {
+        /// The path of the source file.
+        path: String,
+        /// The line of the key, from 1.
+        line: usize,
+        /// The source name.
+        source_name: String,
+        /// The key, `<table>.<column>`.
+        key: String,
+        /// The table it names.
+        table: String,
+    },
+    /// A `[pii]` key blocks or pseudonymizes the key, incremental or delete column of its
+    /// table (MG-REQ-1031.4).
+    #[error(
+        "`{path}` line {line}: `[pii]` key `{key}` of source `{source_name}` blocks or \
+         pseudonymizes column `{column}`, the {role} of table `{table}`; Mergus needs the \
+         real values of that column to resume a load, to find new rows and to detect deletes"
+    )]
+    PiiOnStructuralColumn {
+        /// The path of the source file.
+        path: String,
+        /// The line of the key, from 1.
+        line: usize,
+        /// The source name.
+        source_name: String,
+        /// The key, `<table>.<column>`.
+        key: String,
+        /// The table.
+        table: String,
+        /// The column.
+        column: String,
+        /// What Mergus uses it for: `key`, `incremental column` or `delete column`.
+        role: &'static str,
+    },
+    /// A `[pii]` key blocks or pseudonymizes a column of a source that is not copied into
+    /// raw (MG-REQ-1031.5).
+    #[error(
+        "`{path}` line {line}: `[pii]` key `{key}` of source `{source_name}` blocks or \
+         pseudonymizes a column, but the source declares `{how}` and is not copied into raw, \
+         so the decision would not be applied; set `mode = \"copy\"` and `raw = true`"
+    )]
+    PiiNotCopied {
+        /// The path of the source file.
+        path: String,
+        /// The line of the key, from 1.
+        line: usize,
+        /// The source name.
+        source_name: String,
+        /// The key, `<table>.<column>`.
+        key: String,
+        /// How the source is not copied: `mode = "connect"`, `mode = "live"` or
+        /// `raw = false`.
+        how: &'static str,
+    },
 }
 
 /// Why the delete detection named by `option` cannot run.
@@ -143,6 +203,9 @@ impl SourceProblem {
             Self::EngineNotAllowed { .. } => "MG-0402",
             Self::NoDeletePolicy { .. } => "MG-0403",
             Self::DeletesNotRunnable { .. } => "MG-0413",
+            Self::PiiUnknownTable { .. } => "MG-1004",
+            Self::PiiOnStructuralColumn { .. } => "MG-1006",
+            Self::PiiNotCopied { .. } => "MG-1007",
         }
     }
 
@@ -152,7 +215,10 @@ impl SourceProblem {
         match self {
             Self::IncrementalWithoutKey { .. }
             | Self::EngineNotAllowed { .. }
-            | Self::DeletesNotRunnable { .. } => Severity::Error,
+            | Self::DeletesNotRunnable { .. }
+            | Self::PiiUnknownTable { .. }
+            | Self::PiiOnStructuralColumn { .. }
+            | Self::PiiNotCopied { .. } => Severity::Error,
             Self::NoDeletePolicy { .. } => Severity::Warning,
         }
     }
@@ -164,7 +230,10 @@ impl SourceProblem {
             Self::IncrementalWithoutKey { path, .. }
             | Self::EngineNotAllowed { path, .. }
             | Self::NoDeletePolicy { path, .. }
-            | Self::DeletesNotRunnable { path, .. } => path,
+            | Self::DeletesNotRunnable { path, .. }
+            | Self::PiiUnknownTable { path, .. }
+            | Self::PiiOnStructuralColumn { path, .. }
+            | Self::PiiNotCopied { path, .. } => path,
         }
     }
 
@@ -175,7 +244,10 @@ impl SourceProblem {
             Self::IncrementalWithoutKey { line, .. }
             | Self::EngineNotAllowed { line, .. }
             | Self::NoDeletePolicy { line, .. }
-            | Self::DeletesNotRunnable { line, .. } => *line,
+            | Self::DeletesNotRunnable { line, .. }
+            | Self::PiiUnknownTable { line, .. }
+            | Self::PiiOnStructuralColumn { line, .. }
+            | Self::PiiNotCopied { line, .. } => *line,
         }
     }
 
@@ -187,6 +259,9 @@ impl SourceProblem {
                 format!("tables.{table}.incremental")
             }
             Self::DeletesNotRunnable { table, option, .. } => format!("tables.{table}.{option}"),
+            Self::PiiUnknownTable { key, .. }
+            | Self::PiiOnStructuralColumn { key, .. }
+            | Self::PiiNotCopied { key, .. } => format!("pii.\"{key}\""),
             Self::EngineNotAllowed {
                 engine: None,
                 mode: Mode::Copy,

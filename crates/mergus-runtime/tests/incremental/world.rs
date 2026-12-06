@@ -78,6 +78,7 @@ impl World {
             chunk_rows: chunk.and_then(NonZeroU32::new),
             raw_version: self.raw_version(),
             ops_version: self.ops_version(),
+            pii_key: None,
         };
         let mut stores = Stores {
             raw: &mut self.raw,

@@ -4,10 +4,14 @@ use std::sync::Arc;
 
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Environment, Keychain};
-use mergus_security::{ExposeSecret, SecretRef, SecretString, resolve};
+use mergus_security::{ExposeSecret, PiiKey, SecretRef, SecretString, resolve, run_pii_key};
+use mergus_source::check_pii;
 
 use super::{Attach, InputError, InputPorts, InputStores, RunInputs, planned};
-use crate::{Catalog, RawError, ReadProject, Zone, ZoneStorage, open_ops, open_raw, zone_storage};
+use crate::{
+    Catalog, RawError, ReadProject, StepFailure, Zone, ZoneStorage, open_ops, open_raw,
+    zone_storage,
+};
 
 /// What opening the catalogs needs besides [`InputPorts`].
 #[derive(Clone)]
@@ -29,6 +33,11 @@ impl<'a> RunInputs<'a> {
     /// # Errors
     ///
     /// - [`InputError::NoZone`] when `project.toml` declares no `[raw]` or no `[ops]`;
+    /// - [`InputError::Pii`] when a `[pii]` key names no declared table, or blocks or
+    ///   pseudonymizes a key, incremental or delete column or a column of a source not
+    ///   copied into raw;
+    /// - [`InputError::PiiKey`] when a decision pseudonymizes and `pii_key` is missing or too
+    ///   short, before any source is read (MG-REQ-1033.1);
     /// - [`InputError::Secret`] when the secret of a `cloud` catalog does not resolve;
     /// - [`InputError::Raw`] when a catalog cannot be opened or its versions read;
     /// - [`InputError::Source`] when a source cannot be attached or described.
@@ -42,44 +51,75 @@ impl<'a> RunInputs<'a> {
         if planned(project, plan).is_empty() {
             return Ok(Self::none());
         }
-        let zones = zone_storage(&project.configuration);
-        let zone = |wanted: Zone| {
-            zones
-                .iter()
-                .find(|storage| storage.zone == wanted)
-                .ok_or(InputError::NoZone(wanted))
-        };
-        let (raw_zone, ops_zone) = (zone(Zone::Raw)?, zone(Zone::Ops)?);
-        let database = ports.database;
-        let root = project.root.as_path();
-        let clock = || Arc::clone(&secrets.clock);
-        let value = connection(raw_zone, secrets)?;
-        let raw = open_raw(
-            database,
-            raw_zone,
-            root,
-            value.as_ref().map(ExposeSecret::expose_secret),
-            clock(),
+        // MG-REQ-1031: the decisions are valid, and the key resolved once, before any
+        // source is read (MG-REQ-1033.1).
+        let problems =
+            check_pii(ports.files, &project.root, &project.configuration).map_err(|error| {
+                InputError::Source(StepFailure {
+                    name: "sources".to_owned(),
+                    code: error.code(),
+                    message: error.to_string(),
+                })
+            })?;
+        if let Some(problem) = problems.into_iter().next() {
+            return Err(InputError::Pii(Box::new(problem)));
+        }
+        let pii_key = run_pii_key(
+            &project.configuration.sources,
+            secrets.environment,
+            secrets.keychain,
         )
-        .map_err(InputError::Raw)?;
-        let value = connection(ops_zone, secrets)?;
-        let ops = open_ops(
-            database,
-            ops_zone,
-            root,
-            value.as_ref().map(ExposeSecret::expose_secret),
-            clock(),
-        )
-        .map_err(InputError::Raw)?;
-        let latest = |error| InputError::Raw(RawError::Storage(error));
-        let stores = InputStores {
-            raw_version: raw.latest().map_err(latest)?,
-            ops_version: ops.latest().map_err(latest)?,
-            raw: Box::new(raw),
-            ops: Box::new(ops),
-        };
+        .map_err(InputError::PiiKey)?;
+        let stores = stores(ports, secrets, project, pii_key)?;
         Self::with_stores(ports, project, plan, stores, attach)
     }
+}
+
+/// Raw and ops opened encrypted, each at its latest version, with the key of pseudonyms.
+fn stores<'a>(
+    ports: &InputPorts<'a>,
+    secrets: &CatalogSecrets<'_>,
+    project: &ReadProject,
+    pii_key: Option<PiiKey>,
+) -> Result<InputStores<'a>, InputError> {
+    let zones = zone_storage(&project.configuration);
+    let zone = |wanted: Zone| {
+        zones
+            .iter()
+            .find(|storage| storage.zone == wanted)
+            .ok_or(InputError::NoZone(wanted))
+    };
+    let (raw_zone, ops_zone) = (zone(Zone::Raw)?, zone(Zone::Ops)?);
+    let database = ports.database;
+    let root = project.root.as_path();
+    let clock = || Arc::clone(&secrets.clock);
+    let value = connection(raw_zone, secrets)?;
+    let raw = open_raw(
+        database,
+        raw_zone,
+        root,
+        value.as_ref().map(ExposeSecret::expose_secret),
+        clock(),
+    )
+    .map_err(InputError::Raw)?;
+    let value = connection(ops_zone, secrets)?;
+    let ops = open_ops(
+        database,
+        ops_zone,
+        root,
+        value.as_ref().map(ExposeSecret::expose_secret),
+        clock(),
+    )
+    .map_err(InputError::Raw)?;
+    let latest = |error| InputError::Raw(RawError::Storage(error));
+    let stores = InputStores {
+        raw_version: raw.latest().map_err(latest)?,
+        ops_version: ops.latest().map_err(latest)?,
+        raw: Box::new(raw),
+        ops: Box::new(ops),
+        pii_key,
+    };
+    Ok(stores)
 }
 
 /// The value of the secret of the catalog of `storage` when it is a `cloud` one, kept in a

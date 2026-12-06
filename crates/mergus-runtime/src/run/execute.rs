@@ -69,6 +69,10 @@ struct Progress<'p> {
     cancelled: bool,
 }
 
+/// The codes of an extraction failure that stops its table only: a decided column the source
+/// lacks (`MG-1005`, MG-REQ-1031.1) and a breaking change (`MG-0405`, MG-REQ-0407).
+const TABLE_ONLY: [&str; 2] = ["MG-1005", "MG-0405"];
+
 impl Stage<'_> {
     /// Runs the extractions of `work`, then the steps of `plan`, reporting each computed step
     /// to `events`.
@@ -78,17 +82,8 @@ impl Stage<'_> {
         work: &mut Work<'_>,
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
-        for extraction in &mut work.extractions {
-            if self.cancel.is_cancelled() {
-                return Ok(Executed::Cancelled);
-            }
-            if let Err(failure) = extraction(self.cancel) {
-                // An extraction stopped by the token ends the run cancelled (MG-REQ-0708).
-                if self.cancel.is_cancelled() {
-                    return Ok(Executed::Cancelled);
-                }
-                return Err(RunError::Extraction(failure));
-            }
+        if let Some(cancelled) = self.extract(work)? {
+            return Ok(cancelled);
         }
         // One snapshot of raw for the whole run, taken once every extraction is done.
         let snapshot = match work.raw_snapshot.take() {
@@ -113,6 +108,33 @@ impl Stage<'_> {
             .unwrap_or(1)
             .max(1);
         self.schedule(steps, &work.models, limit, snapshot, events)
+    }
+
+    /// Runs the extractions of `work` in order; `Some` when the token cancelled them. A
+    /// failure that stops one table only lets the other extractions run, then fails the run
+    /// (MG-REQ-1031.1, MG-REQ-0407).
+    fn extract(&self, work: &mut Work<'_>) -> Result<Option<Executed>, RunError> {
+        let mut stopped = None;
+        for extraction in &mut work.extractions {
+            if self.cancel.is_cancelled() {
+                return Ok(Some(Executed::Cancelled));
+            }
+            if let Err(failure) = extraction(self.cancel) {
+                // An extraction stopped by the token ends the run cancelled (MG-REQ-0708).
+                if self.cancel.is_cancelled() {
+                    return Ok(Some(Executed::Cancelled));
+                }
+                if failure.code.is_some_and(|code| TABLE_ONLY.contains(&code)) {
+                    stopped.get_or_insert(failure);
+                    continue;
+                }
+                return Err(RunError::Extraction(failure));
+            }
+        }
+        match stopped {
+            Some(failure) => Err(RunError::Extraction(failure)),
+            None => Ok(None),
+        }
     }
 
     /// Runs the computed steps in dependency order, at most `limit` at once, each reading

@@ -11,11 +11,13 @@ use arrow::error::ArrowError;
 use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
 use mergus_ports::{Clock, Random};
 use mergus_project::Source;
+use mergus_security::PiiKey;
 use mergus_source::{AttachedSource, DeclaredTable, IncrementalReader, LateRows, Start};
 
 use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, rows_of, unfinished};
 use crate::chunk_step::{Step, finish, record_failed, record_only};
 use crate::load_error::LoadError;
+use crate::pii::TablePii;
 use crate::raw_rows::METADATA;
 use crate::registry_read::{TableLoads, table_loads};
 use crate::{CancelToken, RAW_ALIAS, RawError};
@@ -48,6 +50,9 @@ pub struct TableLoad<'a> {
     pub raw_version: Option<VersionRef>,
     /// The latest version of the ops store; `None` before its first commit.
     pub ops_version: Option<VersionRef>,
+    /// The key of pseudonyms, resolved once for the run; `None` when no decision
+    /// pseudonymizes (MG-REQ-1033.1).
+    pub pii_key: Option<&'a PiiKey>,
 }
 
 /// What a load did.
@@ -84,6 +89,12 @@ pub struct LoadOutcome {
 ///   largest key, when the table has a `key`; without one it is ignored and the table read
 ///   again whole (MG-REQ-0418.2, MG-REQ-0418.3).
 ///
+/// - The `[pii]` decisions of the table apply from the first load (MG-REQ-1031): a blocked
+///   column is not read, a pseudonymized one is read as DuckDB's `VARCHAR` and its values
+///   replaced by their pseudonyms with `load.pii_key` (MG-REQ-1033) before raw is written.
+///   A decided column the source lacks stops the table: `MG-1005`, or `MG-0405` for a
+///   column of the last load.
+///
 /// A load that fails before any commit is recorded as `failed` with its code; one that fails
 /// later is left unfinished for the next load to resume, not recorded as failed
 /// (MG-REQ-0418.2), except a repeated key, recorded `failed` with `MG-0504` (MG-REQ-0518.3).
@@ -114,10 +125,8 @@ pub fn load_table(
         watermark: step.before.clone(),
         resume_after: resume.as_ref().map(|resume| resume.last.clone()),
     };
-    let mut reader = match IncrementalReader::open(attached, load.source, load.table, start) {
-        Ok(reader) => reader,
-        Err(error) => return Err(record_failed(stores, &step, step.resumed, error.into())),
-    };
+    let (mut reader, pii) = open_reader(attached, load, start, current_rows.as_ref())
+        .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
     if let (true, Some(prior)) = (done, &prior) {
         // The last commit was made before the crash: only the registry row is missing
         // (MG-REQ-0418.2).
@@ -131,13 +140,29 @@ pub fn load_table(
     };
     let progress = crate::chunk_read::read_chunks(
         stores,
-        &mut reader,
+        (&mut reader, &pii),
         &step,
         current_rows.as_ref(),
         &changes,
         (prior, already),
     )?;
     finish(stores, &mut reader, &step, progress, &changes, &current)
+}
+
+/// Opens the read of `load` at `start`, with the `[pii]` decisions of its table applied: the
+/// decisions are read, and the key checked, before the source is; a decided column must be
+/// in the source (MG-REQ-1031, MG-REQ-1033.1).
+fn open_reader<'r, 'k>(
+    attached: &'r mut AttachedSource,
+    load: &TableLoad<'k>,
+    start: Start,
+    current_rows: Option<&RecordBatch>,
+) -> Result<(IncrementalReader<'r>, TablePii<'k>), LoadError> {
+    let pii = TablePii::of(load.source, &load.table.name, load.pii_key)?;
+    let mut reader = IncrementalReader::open(attached, load.source, load.table, start)?;
+    pii.check(reader.columns(), current_rows)?;
+    reader.project(&pii.blocked(), &pii.pseudonymized());
+    Ok((reader, pii))
 }
 
 /// The load to run: a new one, or the unfinished one of `changes` to resume, with the key

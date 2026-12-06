@@ -31,7 +31,9 @@
 //!
 //! [`IncrementalReader`] reads an incremental table from `watermark − overlap`
 //! (MG-REQ-0412), chunk by chunk, and moves past a chunk only once the caller committed it
-//! (MG-REQ-0413, MG-REQ-0418); [`IncrementalReader::watermark`] is the watermark of committed rows. It detects
+//! (MG-REQ-0413, MG-REQ-0418); [`IncrementalReader::watermark`] is the watermark of committed rows. [`IncrementalReader::project`]
+//! leaves out the columns a `[pii]` decision blocks and reads those it pseudonymizes as
+//! `VARCHAR` (MG-REQ-1031, MG-REQ-1033.2). It detects
 //! deletes as [`load_options`] declare them (MG-REQ-0415) and reports very late rows,
 //! [`LateRows`] (MG-REQ-0420).
 //!
@@ -82,6 +84,7 @@ mod listing;
 mod marks;
 mod names;
 mod options;
+mod pii_check;
 mod problem;
 mod read;
 mod schema_change;
@@ -92,7 +95,7 @@ mod window;
 
 pub use brake::{AfterFailure, Brake, SourceIncident, read_with_brake};
 pub use care::{Budget, Load, SourceCare};
-pub use check::check_sources;
+pub use check::{check_pii, check_sources};
 pub use compare::Comparison;
 pub use copied::copied_tables;
 pub use engine::{

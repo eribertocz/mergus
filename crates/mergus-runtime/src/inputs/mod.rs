@@ -29,6 +29,7 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, FileSystem, Random, ResultColumn};
 use mergus_project::Source;
+use mergus_security::PiiKey;
 use mergus_source::{AttachedSource, SourceCare, source_columns};
 
 use crate::raw_rows::METADATA;
@@ -75,6 +76,9 @@ pub struct InputStores<'a> {
     pub raw_version: Option<VersionRef>,
     /// The latest version of ops; `None` before its first commit.
     pub ops_version: Option<VersionRef>,
+    /// The key of pseudonyms, resolved once before any source is read; `None` when no
+    /// decision pseudonymizes (MG-REQ-1033.1).
+    pub pii_key: Option<PiiKey>,
 }
 
 /// A table of a source with `raw = false`, which the models that read it read from the
@@ -248,7 +252,7 @@ fn described(
     item: &Item<'_>,
     raw: bool,
 ) -> Result<Vec<ResultColumn>, InputError> {
-    let Item::Table { table, .. } = item else {
+    let Item::Table { source, table, .. } = item else {
         return Ok(Vec::new());
     };
     let found = source_columns(attached, table).map_err(|error| {
@@ -266,6 +270,8 @@ fn described(
         })
         .collect();
     if raw {
+        // MG-REQ-1031.3: raw holds no blocked column, and pseudonyms as `VARCHAR`.
+        columns = crate::pii::raw_columns(source, &table.name, columns);
         columns.extend(
             METADATA
                 .iter()

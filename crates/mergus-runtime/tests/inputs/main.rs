@@ -12,6 +12,7 @@ mod in_place_errors;
 #[allow(dead_code, reason = "shared with the raw tests, which use all of it")]
 #[path = "../raw/memory.rs"]
 mod memory;
+mod pii;
 mod raw_off;
 mod scanned;
 mod seeds;

@@ -1,5 +1,6 @@
-//! `mergus doctor` (MG-REQ-1004): for each secret reference of the sources, which link of the
-//! resolution chain answers (MG-REQ-1001), and never its value. With `--source <name>`, it
+//! `mergus doctor` (MG-REQ-1004): for each secret reference of the sources, and `pii_key` when
+//! a `[pii]` decision pseudonymizes (MG-REQ-1033.1), which link of the resolution chain
+//! answers (MG-REQ-1001), and never its value. With `--source <name>`, it
 //! also warns for each key or incremental column of that source without an index
 //! (MG-REQ-0431).
 
@@ -7,7 +8,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_project::{Configuration, closest_name, read_configuration};
-use mergus_security::{SecretRef, origin};
+use mergus_security::{PII_KEY, PiiDecisions, SecretRef, origin};
 use mergus_source::{InspectError, SourceCare, check_indexes};
 
 use crate::args::Invocation;
@@ -111,8 +112,13 @@ fn indexes(
     }
 }
 
-/// Every secret reference the sources of `configuration` use, once each, sorted by name.
+/// Every secret reference the sources of `configuration` use, once each, sorted by name,
+/// with `pii_key` when a `[pii]` decision pseudonymizes (MG-REQ-1033.1).
 fn references(configuration: &Configuration) -> BTreeSet<SecretRef> {
+    let pseudonymizes = configuration
+        .sources
+        .iter()
+        .any(|source| PiiDecisions::of(source).pseudonymizes());
     configuration
         .sources
         .iter()
@@ -122,5 +128,10 @@ fn references(configuration: &Configuration) -> BTreeSet<SecretRef> {
                 .filter_map(|key| source.file.value.get(*key)?.as_str())
         })
         .filter_map(SecretRef::parse)
+        .chain(
+            pseudonymizes
+                .then(|| SecretRef::from_name(PII_KEY))
+                .flatten(),
+        )
         .collect()
 }
