@@ -120,12 +120,7 @@ pub fn load_files(
         Some(version) => registry(stores.ops, version, load)?,
         None => TableLoads::default(),
     };
-    let states = recorded_files(
-        stores.ops,
-        load.ops_version.as_ref(),
-        [&load.source.name, &load.table.name],
-        &loads.ok_order,
-    )?;
+    let (states, recorded) = recorded(stores, load, &loads)?;
     let history = read_or_none(stores.raw, &changes, load.raw_version.as_ref())?;
     let resume = match &history {
         Some(history) => unfinished(history, &loads.recorded)?,
@@ -137,12 +132,6 @@ pub fn load_files(
         LoadMode::Incremental
     };
     let step = FileStep::new(stores, load, mode, resume);
-    let recorded = recorded_names(
-        stores.ops,
-        load.ops_version.as_ref(),
-        [&load.source.name, &load.table.name],
-        &loads.ok,
-    );
     let mut ctx = Ctx {
         options: &options,
         load,
@@ -153,13 +142,27 @@ pub fn load_files(
         committed: false,
         names: RawNames::default(),
     };
-    let ran = recorded
-        .map_err(FileLoadError::from)
-        .and_then(|recorded| run(stores, ports, &mut ctx, (&states, &recorded), history));
-    match ran {
+    match run(stores, ports, &mut ctx, (&states, &recorded), history) {
         Ok(outcome) => Ok(outcome),
         Err(error) => Err(fail(stores, &step, ctx.committed, error)),
     }
+}
+
+/// The name each raw column holds, by raw name (MG-REQ-0455.4).
+type Held = BTreeMap<String, String>;
+
+/// What `ops` records of the table of `load` in its loads `ok`: the state of each path in
+/// `ops.load_files`, and the name each raw column holds in `ops.raw_columns`.
+fn recorded(
+    stores: &Stores<'_>,
+    load: &FileLoad<'_>,
+    loads: &TableLoads,
+) -> Result<(BTreeMap<String, PathState>, Held), RawError> {
+    let table = [load.source.name.as_str(), &load.table.name];
+    let version = load.ops_version.as_ref();
+    let states = recorded_files(&*stores.ops, version, table, &loads.ok_order)?;
+    let names = recorded_names(&*stores.ops, version, table, &loads.ok)?;
+    Ok((states, names))
 }
 
 /// Lists, plans, reads and finishes the load of `ctx`.

@@ -242,11 +242,19 @@ mod tests {
 
     #[test]
     fn every_catalog_file_is_compiled_in_and_well_formed() {
+        // A retired code (`- Status: retired`) is never given, so no source names it
+        // (MG-REQ-1335.4) and it is not compiled in.
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("errors");
         let on_disk: Vec<String> = RealFileSystem
             .list_dir(&dir)
             .unwrap()
             .iter()
+            .filter(|path| {
+                let text = String::from_utf8(RealFileSystem.read(path).unwrap()).unwrap();
+                !text
+                    .lines()
+                    .any(|line| line.trim_end() == "- Status: retired")
+            })
             .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
         let compiled: Vec<&str> = FILES.iter().map(|(code, _)| *code).collect();

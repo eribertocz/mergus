@@ -79,14 +79,16 @@ fn common_keys() {
         ("hive_partitioning = \"yes\"\n", "hive_partitioning"),
         ("columns = { placed = \"\" }\n", "columns.placed"),
         ("columns = { placed = 1 }\n", "columns.placed"),
-        ("rename = { \"A b\" = \"A b\" }\n", "rename.A b"),
         ("columns = \"DATE\"\n", "columns"),
     ] {
         assert_eq!(table(&format!("{base}{line}")), invalid(key), "{line}");
     }
     assert_eq!(table(&format!("{base}filter = \"x\"\n")), unknown("filter"));
-    let upper = format!("{base}columns = {{ Placed = \"DATE\" }}\n");
-    assert_eq!(table(&upper), unknown("columns.Placed"));
+    // MG-REQ-0455.5: `columns` and `rename` take raw names as the file gives them.
+    let upper = format!(
+        "{base}columns = {{ \"Placed At\" = \"DATE\" }}\nrename = {{ \"A b\" = \"A b\" }}\n"
+    );
+    assert_eq!(table(&upper), []);
     let empty = format!("{base}rename = {{ \"\" = \"a\" }}\n");
     assert_eq!(table(&empty), unknown("rename."));
 }
@@ -167,11 +169,17 @@ fn no_incremental_keys() {
         let source = format!("{base}{key} = \"{value}\"\n");
         assert_eq!(table(&source), unknown(key), "{key}");
     }
-    for deletes in ["none", "column:deleted"] {
+    // MG-REQ-0455.5: the column is a raw name as the file gives it.
+    for deletes in [
+        "none",
+        "column:deleted",
+        "column:Deleted",
+        "column:Is Deleted",
+    ] {
         let source = format!("{base}deletes = \"{deletes}\"\n");
         assert_eq!(table(&source), [], "{deletes}");
     }
-    for deletes in ["compare", "column:Deleted", "column:"] {
+    for deletes in ["compare", "column:"] {
         let source = format!("{base}deletes = \"{deletes}\"\n");
         assert_eq!(table(&source), invalid("deletes"), "{deletes}");
     }

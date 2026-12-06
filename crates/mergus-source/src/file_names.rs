@@ -65,7 +65,7 @@ fn header(
     plain.header = false;
     let (from, params) = source(scan, Some(&plain), None);
     let from = from.replacen("read_csv(?", "read_csv(?, all_varchar = true", 1);
-    // sql: the source binds every value
+    // sql: identifiers quoted by quote_identifier; the source binds every value
     let sql = format!("SELECT * FROM {from} LIMIT 1");
     let batches = connection
         .query_arrow(&sql, &params)

@@ -122,28 +122,52 @@ pub(crate) fn prepare(
         return Ok(prepared);
     }
     let dialect = layout((&mut *connection, fs), options, &mut prepared)?;
+    let scan = prepared.scan(options);
+    let (columns, hive_assigned) = named_columns(
+        connection,
+        (scan, dialect.as_ref()),
+        (&hive_names, wanted, &options.rename),
+        names,
+    )?;
+    prepared.columns = columns;
+    prepared.hive = kept_hive(names, hive_assigned, hive);
+    prepared.dialect = dialect;
+    Ok(prepared)
+}
+
+/// The columns of a file, each with its raw name.
+type Named = Vec<(FileColumn, String)>;
+
+/// The columns of the file of `scan` with their raw names, given by `names` to every name of
+/// the file, by `rename`, then to `hive`, its hive names, and the hive columns' raw names; a Parquet file
+/// keeps only the columns `wanted`, when given (MG-REQ-0454.3). The raw columns of the columns
+/// kept are added to `names`.
+fn named_columns(
+    connection: &mut dyn DatabaseConnection,
+    (scan, dialect): (FileScan<'_>, Option<&Dialect>),
+    (hive, wanted, rename): (
+        &[String],
+        Option<&BTreeSet<String>>,
+        &BTreeMap<String, String>,
+    ),
+    names: &mut RawNames,
+) -> Result<(Named, Vec<Assigned>), FileLoadError> {
     let mut assigned: Vec<Assigned> = Vec::new();
     let mut flags: Vec<bool> = Vec::new();
-    // Only the Parquet columns the project uses are read (MG-REQ-0454.3).
     let mut keep = |all: &[String]| {
-        let every: Vec<String> = all.iter().chain(&hive_names).cloned().collect();
-        assigned = names.assign(&file, &every, &options.rename);
+        let every: Vec<String> = all.iter().chain(hive).cloned().collect();
+        assigned = names.assign(scan.relative, &every, rename);
         flags = assigned
             .iter()
             .take(all.len())
             .map(|field| {
-                options.format != FileFormat::Parquet
+                scan.format != FileFormat::Parquet
                     || wanted.is_none_or(|wanted| wanted.contains(&field.column.raw))
             })
             .collect();
         flags.clone()
     };
-    let columns = file_columns(
-        connection,
-        prepared.scan(options),
-        dialect.as_ref(),
-        &mut keep,
-    )?;
+    let columns = file_columns(connection, scan, dialect, &mut keep)?;
     let hive_assigned = assigned.split_off(flags.len());
     let kept: Vec<Assigned> = assigned
         .into_iter()
@@ -151,7 +175,7 @@ pub(crate) fn prepare(
         .filter_map(|(field, kept)| kept.then_some(field))
         .take(columns.len())
         .collect();
-    prepared.columns = columns
+    let columns = columns
         .into_iter()
         .zip(&kept)
         .map(|(column, field)| (column, field.column.raw.clone()))
@@ -159,9 +183,7 @@ pub(crate) fn prepare(
     for field in kept {
         names.keep(field);
     }
-    prepared.hive = kept_hive(names, hive_assigned, hive);
-    prepared.dialect = dialect;
-    Ok(prepared)
+    Ok((columns, hive_assigned))
 }
 
 /// Adds the hive columns `assigned` to `names`, and returns each one's raw name with its
