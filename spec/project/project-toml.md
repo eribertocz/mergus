@@ -74,7 +74,7 @@ cached version, it MUST stop with exit code 1 before doing any work.
 
 - Kind: behavior
 - Verify: test `mg_req_0319_out_of_range_binary_switches_or_stops`
-- Phase: 0.9
+- Phase: 0.11
 - Decision: 0018
 
 ### MG-REQ-0320 · Secrets only by reference

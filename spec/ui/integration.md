@@ -2,15 +2,17 @@
 id: ui-integration
 title: UI architecture, ecosystem rule, two modes and security
 crate: none
-phase: "1.1"
+phase: "0.9"
 status: draft
 depends_on: [contracts-overview]
 ---
 
 # UI integration
 
-The UI answers "are my data OK?" in three seconds and leads to cause and action. It observes
-and operates; it never edits code (Git is the source of truth). It comes after the MVP.
+The UI answers "are my data OK?" in three seconds and leads to cause and action. It lets the
+user write transformations step by step (MG-REQ-1408), observes and operates. The code it
+writes lives in the project's files, so Git stays the source of truth. It is part of the MVP:
+phase 0.9 brings the host, the step editor and runs, phase 0.10 the rest of the experience.
 
 Ecosystem rule, agreed with Menura: **the host is the only owner of the experience. Modules
 contribute isolated pieces declared in a manifest and data through contracts, share a design
@@ -86,3 +88,21 @@ is the only exception to "no third-party scripts" of MG-REQ-1406.
 - Verify: test `mg_req_1407_only_declared_pieces_mount`
 - Depends: MG-REQ-1402, MG-REQ-1406
 - Decision: 0008
+
+### MG-REQ-1408 · Transformations written step by step
+
+In the UI the user MUST write only the transformation of each step, never a function, a
+variable or a file; Mergus writes and maintains the code around it:
+
+1. MG-REQ-1408.1: a model is shown as its ordered steps, each with its engine (DuckDB SQL,
+   Polars, or Polars SQL) and its transformation; the user adds, edits, reorders and deletes
+   steps, in any number and any order of engines;
+2. MG-REQ-1408.2: Mergus saves the model as the project file that `model/sql.md` and
+   `model/python.md` define, through the step operations of MG-REQ-0377, and shows a file
+   edited by hand as its steps again;
+3. MG-REQ-1408.3: saving is an action of MG-REQ-1405: it goes through the runtime, is audited,
+   and shows its equivalent CLI command.
+
+- Kind: behavior
+- Verify: test `mg_req_1408_steps_edited_in_the_ui`
+- Decision: 0078

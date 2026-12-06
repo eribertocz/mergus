@@ -2,7 +2,7 @@
 id: ui-experience
 title: Sections, capabilities, identity and quality of the UI
 crate: none
-phase: "1.1"
+phase: "0.10"
 status: draft
 depends_on: [ui-integration]
 ---

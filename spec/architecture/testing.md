@@ -149,7 +149,7 @@ on Linux and Windows; thirty on macOS. `cargo xtask ci` MUST run locally exactly
 
 - Kind: process
 - Verify: check `agent-compatibility`
-- Phase: 0.9
+- Phase: 0.11
 - Depends: MG-REQ-0182, MG-REQ-1312
 - Decision: 0008
 
@@ -161,6 +161,6 @@ job never blocks a release.
 
 - Kind: process
 - Verify: check `agent-benchmark`
-- Phase: 0.9
+- Phase: 0.11
 - Depends: MG-REQ-0168
 - Decision: 0011

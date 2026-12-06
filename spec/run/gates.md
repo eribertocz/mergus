@@ -31,7 +31,7 @@ gate blocks.
 
 1. MG-REQ-0720.1: a gate that the current phase does not check yet is reported as not
    applicable with the phase that checks it: SQL safety 0.6, PII 0.6, Output contract 0.8,
-   Storage rules 0.9.
+   Storage rules 0.11.
 2. MG-REQ-0720.2: the schema gate is the exception. It needs the storage types of the gold
    relations, which exist only once stage 5 has computed them, so it runs in stage 6, step 1
    (MG-REQ-0901), on the `catalog_schema` the candidates would produce. Stage 4 reports it as

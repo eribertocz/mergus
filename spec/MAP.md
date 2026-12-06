@@ -75,8 +75,8 @@ Implementers never use this map: they use `just spec-context`.
 | Error code catalog | cli | [errors](cli/errors.md) |
 | Idempotency keys | cli | [idempotency](cli/idempotency.md) |
 | Performance targets | cli | [performance](cli/performance.md) |
-| UI architecture and ecosystem rule (post-MVP) | ui | [integration](ui/integration.md) |
-| UI sections, capabilities, identity (post-MVP) | ui | [experience](ui/experience.md) |
+| UI architecture, ecosystem rule, step editor (phase 0.9) | ui | [integration](ui/integration.md) |
+| UI sections, capabilities, identity (phase 0.10) | ui | [experience](ui/experience.md) |
 | Resource governor | ops | [resources](ops/resources.md) |
 | Backups and recovery | ops | [recovery](ops/recovery.md) |
 | Migrations and upgrades | ops | [upgrades](ops/upgrades.md) |
