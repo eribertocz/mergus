@@ -32,18 +32,23 @@ PII decisions MUST be applied during extraction, from the first load, so that bl
 pseudonymized values never reach raw.
 
 1. MG-REQ-1031.1: a key of `[pii]` is `"<table>.<column>"` of a declared table; a key that
-   names no declared table, or a column the source does not have when the table is read, is a
-   typed error with its own next free `MG-10xx` code and exit code 1;
+   names no declared table is a validation error with its own next free `MG-10xx` code and
+   exit code 1, before any source is read. A key naming a column the table does not have when
+   it is read stops that table only, as MG-REQ-0407 does, with its own next free `MG-10xx` code
+   and exit code 1, naming the table and the column; the other tables of the source load. A
+   column of the last load that is missing is reported by MG-REQ-0407.2 instead;
 2. MG-REQ-1031.2: on every extraction, the first one included, a column the detector flags
    (MG-REQ-1032) that has no decision is held as MG-REQ-0406 says: it is not read, the other
    columns load, and the incident names it;
 3. MG-REQ-1031.3: a raw column takes the label `pii` from `allow` and `pseudonymized` from
    `pseudonymize`; a blocked column is absent from raw; a column decided `none` has no label
-   and is never held by the detector.
+   and is never held by the detector. Labels are not stored in raw: lineage (MG-REQ-1035) and
+   the manifest (MG-REQ-1037) take them from the source's `[pii]` decisions of the run.
 
 - Kind: behavior
 - Verify: test `mg_req_1031_pii_applied_before_raw`
 - Depends: MG-REQ-0146
+- Decision: 0076
 
 ### MG-REQ-1032 · Detector
 
