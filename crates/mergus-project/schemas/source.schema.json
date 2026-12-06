@@ -209,7 +209,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$": { "description": "The decision of the column `<table>.<column>`, two names of MG-REQ-0305.", "$ref": "#/$defs/pii_decision" }
+        "^[a-z][a-z0-9_]{0,62}\\.[\\s\\S]+$": { "description": "The decision of the column `<table>.<column>`: a table name of MG-REQ-0305, then the column exactly as the table gives it (MG-REQ-0305.1).", "$ref": "#/$defs/pii_decision" }
       }
     },
     "pii_decision": {

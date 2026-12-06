@@ -185,6 +185,8 @@ fn mg_req_1031_decisions_and_labels() {
         "customers.notes": { "allow": true, "reason": "support notes" },
         "customers.tax_id": { "pseudonymize": "digits" },
         "products.name": { "none": true, "reason": "not a person" },
+        "customers.Nombre Cliente": "block",
+        "customers.e.mail": "block",
     }));
     let decisions = PiiDecisions::of(&decided);
     assert_eq!(
@@ -194,6 +196,9 @@ fn mg_req_1031_decisions_and_labels() {
     let customers = decisions.table("customers");
     assert_eq!(customers["email"], PiiDecision::Pseudonymize(None));
     assert_eq!(customers["phone"], PiiDecision::Block);
+    // MG-REQ-0305.1: the column is all that follows the first `.`, exactly.
+    assert_eq!(customers["Nombre Cliente"], PiiDecision::Block);
+    assert_eq!(customers["e.mail"], PiiDecision::Block);
     assert_eq!(customers["notes"], PiiDecision::Allow);
     assert_eq!(
         customers["tax_id"],

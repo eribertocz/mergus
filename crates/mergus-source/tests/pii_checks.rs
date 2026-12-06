@@ -66,6 +66,12 @@ fn mg_req_1031_pii_keys_name_declared_tables() {
          \"customers.city\" = {{ none = true, reason = \"not a person\" }}\n"
     );
     assert_eq!(found(&decided), Vec::new());
+    // MG-REQ-0305.1: the column is written exactly as the table gives it.
+    let free = format!(
+        "{DATABASE}\n[tables.customers]\nkey = \"id\"\n\n[pii]\n\"customers.Nombre Cliente\" = \"block\"\n\
+         \"customers.e.mail\" = \"block\"\n"
+    );
+    assert_eq!(found(&free), Vec::new());
     // MG-REQ-1031.1: a key that names no declared table is an error before any source is
     // read, with its own code.
     let unknown = format!(
