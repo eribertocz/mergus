@@ -73,16 +73,18 @@ Every invariant due by the current phase MUST be checked under `mergus-sim`:
 1. MG-REQ-0198.1: on every pull request, over 1,000 seeds, each seed choosing where the crash
    faults the invariant needs fall (MG-REQ-0161), with simulated time (MG-REQ-0163), inside
    the ten minutes of MG-REQ-0166;
-2. MG-REQ-0198.2: before every release, in a campaign of 24 hours of simulation on `main`
-   with new seeds, run by a workflow started by hand that chains jobs of at most six hours;
-   its successful run is the evidence of the Invariants gate;
+2. MG-REQ-0198.2: before every release, in a campaign of 24 hours of simulation with new
+   seeds on the head of the release branch `release/<version>`, the commit the tag will name,
+   run by a workflow started by hand that chains jobs of at most six hours; the workflow
+   refuses any other branch, its successful run on that commit is the evidence of the
+   Invariants gate, and a later push to the branch needs a new campaign;
 3. MG-REQ-0198.3: a failing seed fails the run and is reported with the command that replays
    it (MG-REQ-0162).
 
 - Kind: process
 - Verify: check `simulation`
 - Phase: 0.3
-- Decision: 0050
+- Decision: 0050, 0077
 
 ## 3. Differential tests
 
