@@ -4,10 +4,10 @@ Bridge to Menura contracts.
 
 ## What it does
 
-- Holds the pin: Mergus uses one Menura release, `MENURA_VERSION` (1.2.0) of
+- Holds the pin: Mergus uses one Menura release, `MENURA_VERSION` (1.3.0) of
   `mergus-contracts`, and the program `menura` (MG-REQ-0299.1).
 - Embeds the schemas of that release, vendored byte for byte under
-  `vendor/menura/1.2.0/` with Menura's `LICENSE` and a `SOURCE` file giving the tag, its
+  `vendor/menura/1.3.0/` with Menura's `LICENSE` and a `SOURCE` file giving the tag, its
   commit and the SHA-256 of each copied file (MG-REQ-0299.2). No schema is fetched at run time.
 - Runs `menura` found on the `PATH` read through the `Environment` port, as a child process
   through the `Process` port; the commands are spelled in one module, `command.rs`

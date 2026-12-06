@@ -16,7 +16,7 @@ const REPOSITORY: &str = "https://github.com/eribertocz/menura";
 const CLI_CRATE: &str = "menura-cli";
 
 /// Returns the command that installs the pinned release from its source (MG-REQ-0299.3):
-/// `cargo install --locked --git https://github.com/eribertocz/menura --tag v1.2.0 menura-cli`.
+/// `cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli`.
 #[must_use]
 pub fn install_command() -> String {
     format!("cargo install --locked --git {REPOSITORY} --tag v{MENURA_VERSION} {CLI_CRATE}")

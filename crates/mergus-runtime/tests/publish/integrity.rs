@@ -52,7 +52,7 @@ pub(super) fn checks(checks: Vec<Value>) -> Vec<Check> {
         schema_document_id: "schema-1".to_owned(),
         document: json!({
             "contract": "menura.integrity_checks",
-            "contract_version": "1.4.0",
+            "contract_version": "1.5.0",
             "model_hash": hash('a'),
             "dialect": "duckdb",
             "checks": checks,

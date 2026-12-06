@@ -25,17 +25,17 @@ pub const MENURA_VALIDATION_REPORT: &str = "menura.validation_report";
 pub const MENURA_MIGRATION_REPORT: &str = "menura.migration_report";
 
 /// The one Menura release Mergus is pinned to (MG-REQ-0299.1).
-pub const MENURA_VERSION: &str = "1.2.0";
+pub const MENURA_VERSION: &str = "1.3.0";
 
 /// The name of the Menura program, found on `PATH` (MG-REQ-0299.1, MG-REQ-0299.3).
 pub const MENURA_PROGRAM: &str = "menura";
 
 /// The contract version of the `catalog_schema` documents Mergus produces for the pinned
-/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.2.0).
+/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.3.0).
 pub const MENURA_CATALOG_SCHEMA_VERSION: &str = "1.1.0";
 
 /// The contract version of the `catalog_state` documents Mergus produces for the pinned
-/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.2.0).
+/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.3.0).
 pub const MENURA_CATALOG_STATE_VERSION: &str = "1.2.0";
 
 /// The field and value names of Menura's `catalog_schema` and `catalog_state` documents, and

@@ -1,11 +1,11 @@
 # Menura files vendored by Mergus, copied byte for byte from the tag below (MG-REQ-0299.2).
 # Each file line gives the SHA-256 of the copied bytes, the copied file and its path in the tag.
 repository https://github.com/eribertocz/menura
-tag v1.2.0
-commit ebaf575fe44e14dcdb0732f02f355edb9e959edf
+tag v1.3.0
+commit 4efcaea7966262396a52c71baddc8628832f43f0
 file c79d57031b5a38e7023bd183acc4559b295c03afd508c2f3920444182978685d catalog-schema.schema.json spec/contracts/schemas/catalog-schema.schema.json
 file b4802d58b24c038d933ca17fca106692677fe7935b7b9a2d6660dda8b39f46dd catalog-state.schema.json spec/contracts/schemas/catalog-state.schema.json
-file 9a63306ca10eaca3d7c9c77c18d6e5354900663e99a8bf63162dc13a9fcdc9d2 integrity-checks.schema.json spec/contracts/schemas/integrity-checks.schema.json
+file 36b230252060938ac17741490043fd6e1932fbf4e46cbf54c75625d40658eb5f integrity-checks.schema.json spec/contracts/schemas/integrity-checks.schema.json
 file a1b25b7f2deaf554d7c1d83c47c9a5943317b8a348a25db44d9555b7eee0a4dc compile-error.schema.json spec/contracts/schemas/compile-error.schema.json
 file da5e5947a7c59cf53b0c5731634a53ec512d858a3f05a85f038b7992308d5498 migration-report.schema.json spec/contracts/schemas/migration-report.schema.json
 file c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 LICENSE LICENSE

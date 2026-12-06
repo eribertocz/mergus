@@ -120,7 +120,7 @@ fn mg_req_0210_catalog_valid_against_pinned_menura() {
     let (schema, state) = (schema(), state());
     check_document(&schema).unwrap();
     check_document(&state).unwrap();
-    // Menura 1.2.0 gives `catalog_schema` contract version 1.1.0 and `catalog_state` 1.2.0
+    // Menura 1.3.0 gives `catalog_schema` contract version 1.1.0 and `catalog_state` 1.2.0
     // (its CAT-2.1).
     assert_eq!(schema["contract_version"], MENURA_CATALOG_SCHEMA_VERSION);
     assert_eq!(state["contract_version"], MENURA_CATALOG_STATE_VERSION);
