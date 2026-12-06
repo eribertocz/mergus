@@ -247,6 +247,7 @@ fn mg_req_0902_run_publishes_all_or_nothing() {
     pending::record_lists_restored_tables();
     pending::unnamed_table_is_replaced();
     pending::locked_record_is_skipped();
+    pending::record_deleted_after_its_lock_is_not_restored();
 }
 
 /// A success publishes every table of the plan, the one this run did not write included, all
