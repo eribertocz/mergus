@@ -35,3 +35,41 @@ fn unix_time(time: SystemTime) -> Timestamp {
     };
     Timestamp::from_unix_nanos(nanos)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::real::RealFileSystem;
+    use crate::{EntryKind, FileSystem, PortError};
+
+    #[test]
+    fn real_file_system_describes_entries_without_following_links() {
+        let dir = std::env::temp_dir()
+            .join("mergus-ports-tests")
+            .join(format!("entries-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        let fs = RealFileSystem;
+        fs.create_dir_all(&dir.join("folder")).unwrap();
+        fs.write(&dir.join("data.csv"), b"a,b\n").unwrap();
+        let file = fs.entry(&dir.join("data.csv")).unwrap();
+        assert_eq!((file.kind, file.size), (EntryKind::File, 4));
+        let now = super::unix_time(std::time::SystemTime::now()).unix_nanos();
+        let age = now - file.modified.unix_nanos();
+        assert!((0..600_000_000_000).contains(&age), "{age}");
+        let folder = fs.entry(&dir.join("folder")).unwrap();
+        assert_eq!(folder.kind, EntryKind::Directory);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("data.csv"), dir.join("link.csv")).unwrap();
+            let link = fs.entry(&dir.join("link.csv")).unwrap();
+            assert_eq!(link.kind, EntryKind::SymbolicLink);
+        }
+        assert!(matches!(
+            fs.entry(&dir.join("missing")),
+            Err(PortError::NotFound(_))
+        ));
+        let before = std::time::UNIX_EPOCH - std::time::Duration::from_nanos(1_500_000_000);
+        assert_eq!(super::unix_time(before).unix_nanos(), -1_500_000_000);
+    }
+}
