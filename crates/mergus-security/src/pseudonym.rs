@@ -1,6 +1,8 @@
 //! Keyed pseudonyms of MG-REQ-1033: the key `pii_key`, the forms of normalization and the
 //! HMAC-SHA256 pseudonym.
 
+use std::fmt;
+
 use hmac::{Hmac, Mac};
 use mergus_ports::{Environment, Keychain};
 use secrecy::{ExposeSecret, SecretString};
@@ -78,9 +80,17 @@ impl PiiKeyError {
     }
 }
 
-/// The per-environment key of pseudonyms. Its bytes are never printed (MG-REQ-1002).
-#[derive(Debug)]
-pub struct PiiKey(SecretString);
+/// The per-environment key of pseudonyms, held as the keyed HMAC-SHA256 state, computed
+/// once. Its bytes are never printed (MG-REQ-1002).
+#[derive(Clone)]
+pub struct PiiKey(Hmac<Sha256>);
+
+/// Shows no key material.
+impl fmt::Debug for PiiKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PiiKey([REDACTED])")
+    }
+}
 
 impl PiiKey {
     /// Wraps a resolved key.
@@ -89,10 +99,15 @@ impl PiiKey {
     ///
     /// Fails with [`PiiKeyError::TooShort`] when it is shorter than [`PII_KEY_MIN_BYTES`].
     pub fn new(key: SecretString) -> Result<Self, PiiKeyError> {
-        if key.expose_secret().len() < PII_KEY_MIN_BYTES {
+        let bytes = key.expose_secret().as_bytes();
+        if bytes.len() < PII_KEY_MIN_BYTES {
             return Err(PiiKeyError::TooShort);
         }
-        Ok(Self(key))
+        // HMAC accepts a key of any length, so this never fails for a key that passed the
+        // check above; an error is still reported, never turned into a value.
+        Hmac::<Sha256>::new_from_slice(bytes)
+            .map(Self)
+            .map_err(|_| PiiKeyError::TooShort)
     }
 
     /// The pseudonym of `value`: the lowercase hex of HMAC-SHA256 over the UTF-8 bytes of
@@ -101,8 +116,7 @@ impl PiiKey {
     #[must_use]
     pub fn pseudonym(&self, form: NormalForm, value: Option<&str>) -> Option<String> {
         let normalized = form.normalize(value?);
-        // HMAC accepts a key of any length; `new_from_slice` cannot fail for it.
-        let mut mac = Hmac::<Sha256>::new_from_slice(self.0.expose_secret().as_bytes()).ok()?;
+        let mut mac = self.0.clone();
         mac.update(normalized.as_bytes());
         let digest = mac.finalize().into_bytes();
         const HEX: &[u8; 16] = b"0123456789abcdef";

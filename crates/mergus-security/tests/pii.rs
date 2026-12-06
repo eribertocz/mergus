@@ -37,8 +37,10 @@ fn mg_req_1032_detector_names_and_patterns() {
     for name in ["amount", "created_at", "order_id", "status", "taxable"] {
         assert_eq!(detect_name(name), None, "{name}");
     }
+}
 
-    // Patterns on a sample.
+#[test]
+fn mg_req_1032_sample_patterns() {
     let emails = ["ana@example.com", " Bob.Smith@Mail.example.org ", ""];
     assert_eq!(detect_sample(&emails), Some(PiiKind::Email));
     let cards = ["4111 1111 1111 1111", "5500-0000-0000-0004"];
@@ -59,19 +61,21 @@ fn mg_req_1032_detector_names_and_patterns() {
     ] {
         assert_eq!(detect_sample(plain), None, "{plain:?}");
     }
+}
 
-    // The name answers first; the sample answers for a column whose name says nothing.
+#[test]
+fn mg_req_1032_name_first_then_sample() {
+    let emails = ["ana@example.com", "bob@example.org"];
     assert_eq!(detect("email", &["x"]), Some(PiiKind::Email));
     assert_eq!(detect("contact", &emails), Some(PiiKind::Email));
     assert_eq!(detect("notes", &["call back"]), None);
     // Local and deterministic: the same input always yields the same answer.
-    assert_eq!(detect("contact", &phones), detect("contact", &phones));
+    assert_eq!(detect("contact", &emails), detect("contact", &emails));
 }
 
 #[test]
 fn mg_req_1033_pseudonym_keyed_and_normalized() {
     let key = PiiKey::new(SecretString::from(KEY)).unwrap();
-
     // MG-REQ-1033.3: lowercase hex of HMAC-SHA256 over the normalized bytes. The expected
     // value was computed independently with `openssl dgst -sha256 -hmac` over `ana@example.com`.
     let pseudonym = key
@@ -82,54 +86,60 @@ fn mg_req_1033_pseudonym_keyed_and_normalized() {
         "0e9166fe256f8cdc412827b7c18d7aea62940e8e6e34abc49621bca671190ebe"
     );
     assert_eq!(pseudonym.len(), 64);
-    assert!(
-        pseudonym
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    );
-    // NULL stays NULL.
-    assert_eq!(key.pseudonym(NormalForm::Text, None), None);
-
-    // MG-REQ-1033.2: the forms of normalization.
-    assert_eq!(NormalForm::Text.normalize("  Ana Pérez \t"), "Ana Pérez");
-    assert_eq!(
-        NormalForm::Email.normalize(" Ana@Example.COM "),
-        "ana@example.com"
-    );
-    assert_eq!(NormalForm::Digits.normalize(" 12.345.678-K "), "12345678");
     // The same value from two sources yields the same pseudonym.
     assert_eq!(
         key.pseudonym(NormalForm::Digits, Some("12.345.678")),
         key.pseudonym(NormalForm::Digits, Some("12345678 "))
     );
-    assert_ne!(
-        key.pseudonym(NormalForm::Text, Some("Ana")),
-        key.pseudonym(NormalForm::Text, Some("ana"))
-    );
-    // The short form follows the detector.
-    assert_eq!(
-        NormalForm::for_kind(Some(PiiKind::Email)),
-        NormalForm::Email
-    );
-    assert_eq!(
-        NormalForm::for_kind(Some(PiiKind::Document)),
-        NormalForm::Digits
-    );
-    assert_eq!(
-        NormalForm::for_kind(Some(PiiKind::Phone)),
-        NormalForm::Digits
-    );
-    assert_eq!(NormalForm::for_kind(Some(PiiKind::Name)), NormalForm::Text);
-    assert_eq!(NormalForm::for_kind(None), NormalForm::Text);
-
     // The key decides: another key yields another pseudonym.
     let other = PiiKey::new(SecretString::from(KEY.replace('0', "1"))).unwrap();
     assert_ne!(
         other.pseudonym(NormalForm::Text, Some("Ana")),
         key.pseudonym(NormalForm::Text, Some("Ana"))
     );
+    // The key never shows in debug output.
+    assert!(!format!("{key:?}").contains(KEY));
+}
 
-    // MG-REQ-1033.1: the key is the secret `pii_key`, at least 32 bytes, else `MG-1003`.
+#[test]
+fn mg_req_1033_null_stays_null() {
+    let key = PiiKey::new(SecretString::from(KEY)).unwrap();
+    assert_eq!(key.pseudonym(NormalForm::Text, None), None);
+    assert_eq!(key.pseudonym(NormalForm::Digits, None), None);
+}
+
+#[test]
+fn mg_req_1033_normal_forms() {
+    let key = PiiKey::new(SecretString::from(KEY)).unwrap();
+    assert_eq!(NormalForm::Text.normalize("  Ana Pérez \t"), "Ana Pérez");
+    assert_eq!(
+        NormalForm::Email.normalize(" Ana@Example.COM "),
+        "ana@example.com"
+    );
+    assert_eq!(NormalForm::Digits.normalize(" 12.345.678-K "), "12345678");
+    assert_ne!(
+        key.pseudonym(NormalForm::Text, Some("Ana")),
+        key.pseudonym(NormalForm::Text, Some("ana"))
+    );
+}
+
+#[test]
+fn mg_req_1033_short_form_follows_detector() {
+    let forms = [
+        (Some(PiiKind::Email), NormalForm::Email),
+        (Some(PiiKind::Document), NormalForm::Digits),
+        (Some(PiiKind::Phone), NormalForm::Digits),
+        (Some(PiiKind::Name), NormalForm::Text),
+        (None, NormalForm::Text),
+    ];
+    for (kind, form) in forms {
+        assert_eq!(NormalForm::for_kind(kind), form, "{kind:?}");
+    }
+}
+
+#[test]
+fn mg_req_1033_key_is_secret_pii_key() {
+    let key = PiiKey::new(SecretString::from(KEY)).unwrap();
     assert_eq!(PII_KEY, "pii_key");
     let keychain = SimKeychain::with_entries([("mergus", "pii_key", KEY)]);
     let none = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None);
