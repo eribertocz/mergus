@@ -39,14 +39,18 @@ pub struct TableLoads {
     /// When the last `compare` of the table ran: the latest non-NULL `deletes_checked_at`
     /// (MG-REQ-0415.3).
     pub deletes_checked_at: Option<Timestamp>,
+    /// The `started_at`, in microseconds, and the id of each load recorded `ok`, sorted: the
+    /// order of the loads of a file table (MG-REQ-0457.2).
+    pub ok_order: Vec<(i64, String)>,
 }
 
 impl TableLoads {
-    /// Adds the recorded load `row`, `ok` or not.
-    fn add(&mut self, row: &LastLoad, ok: bool) {
+    /// Adds the recorded load `row`, `ok` or not, started at `at`.
+    fn add(&mut self, row: &LastLoad, ok: bool, at: i64) {
         self.recorded.insert(row.load_id.clone());
         if ok {
             self.ok.insert(row.load_id.clone());
+            self.ok_order.push((at, row.load_id.clone()));
         }
         if row.deletes_checked_at > self.deletes_checked_at {
             self.deletes_checked_at = row.deletes_checked_at;
@@ -96,7 +100,7 @@ pub fn table_loads(
                 deletes_checked_at: checked.as_ref().and_then(|checked| checked[index]),
             };
             let at = started[index].map_or(i64::MIN, micros);
-            loads.add(&row, results.value(index) == "ok");
+            loads.add(&row, results.value(index) == "ok", at);
             if last
                 .as_ref()
                 .is_none_or(|(known, load)| (at, &row.load_id) > (*known, &load.load_id))
@@ -106,6 +110,7 @@ pub fn table_loads(
         }
     }
     loads.last = last.map(|(_, load)| load);
+    loads.ok_order.sort();
     Ok(loads)
 }
 

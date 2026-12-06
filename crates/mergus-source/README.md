@@ -118,6 +118,10 @@ Extract from databases (ADBC) and files.
   as one `_`, trimmed, `c_` before an empty name or a leading digit, cut to 63 characters. Two
   names of one file that give one raw name are `MG-0415`. `column_comments` keeps the name of
   each raw column as first found in a file.
+- Reads one file with DuckDB, strictly, through a connection limited to the location
+  (`read_file`, MG-REQ-0454): a malformed record or a value that does not cast is `MG-0417`,
+  an encrypted Parquet file `MG-0418`; no row is skipped. `common_type` and `lossless` decide
+  and hold the raw types (MG-REQ-0456).
 
 ## What it does not
 

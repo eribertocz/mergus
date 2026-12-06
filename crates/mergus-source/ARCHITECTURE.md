@@ -34,6 +34,8 @@
 | `ExtractError`, `LateRows` | `MG-0411`, a missing delete column, `MG-0413`, and the `MG-0412` warning |
 | `list_files`, `FileTable`, `Listing`, `ListedFile`, `ListingError`, `hive_partitions` | The files of a file table through the `FileSystem` port's `entry` and `list_dir`, and its hive columns (MG-REQ-0452, `MG-0414`); the walk and the globs are documented in `listing.rs` and `glob.rs` |
 | `raw_name`, `raw_columns`, `RawColumn`, `column_comments`, `NameClash` | The raw names of the columns of a file, their comments and their clashes (MG-REQ-0455, `MG-0415`) |
+| `file_options`, `FileOptions`, `FileFormat`, `Vanished`, `CsvOptions` | The options of a file table |
+| `sniff_dialect`, `file_columns`, `read_file`, `FileScan`, `Dialect`, `FileColumn`, `ReadColumn`, `FileReadError`, `json_layout`, `refuse_encrypted`, `common_type`, `lossless`, `witness`, `sql_type` | One file read by DuckDB, strictly, its dialect sniffed over the whole file, each value `TRY_CAST` with a flag column naming the first that does not cast or loses what a cast back to its `witness` type keeps (`MG-0417`), an encrypted Parquet footer (`PARE`) refused (`MG-0418`, MG-REQ-0454); `common_type` joins types only by the widenings of MG-REQ-0456.3, else `VARCHAR`; `sql_type` lets only a quote-aware, balanced type text into SQL |
 
 ## Data flow
 
@@ -116,8 +118,7 @@
    earliest start, zero if the wall clock went backwards (MG-REQ-0419.2). No official DuckDB
    page documents a snapshot shared by several attached PostgreSQL tables, so every source
    records times (MG-REQ-0419.3).
-4. `extract_source` reads the same tables without the check and the times; a run extracts
-   with `extract_source_timed`.
+4. `extract_source` reads the same tables without the check and the times.
 
 ## Incremental reads
 
@@ -141,8 +142,7 @@
 - `arrow`: reads the text answer of a version query, and the key of the last row of a chunk.
 - `mergus-project`: `Configuration` and `Source`, the validated source files, and
   `key_line`, the line of a key, so that this crate parses no TOML (MG-REQ-0186).
-- `serde_json`: the JSON values of those files.
-- `thiserror`: derives `SourceProblem`.
+- `serde_json`: the JSON values of those files; `thiserror`: derives the errors.
 - `unicode-normalization`: the NFKD decomposition and combining marks of raw names.
 - `mergus-sim`, as a dev-dependency only: the in-memory file system and the simulated
   `Database` of the tests. `mergus-ports` with `real`, as a dev-dependency only: the real

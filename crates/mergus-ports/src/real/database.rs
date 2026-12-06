@@ -17,6 +17,7 @@ use crate::{
 
 #[cfg(test)]
 mod describe_tests;
+mod files;
 mod sandbox;
 #[cfg(test)]
 mod sandbox_tests;
@@ -106,6 +107,17 @@ impl Database for RealDatabase {
         .map_err(failed)?;
         Ok(Box::new(RealConnection {
             connection,
+            extension_dir: self.extension_dir.clone(),
+            host: self.host().to_owned(),
+            loaded: Vec::new(),
+            cancel: None,
+        }))
+    }
+
+    /// Opens an in-memory connection limited to `location`, its configuration locked.
+    fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(RealConnection {
+            connection: files::limited(self.config()?, location)?,
             extension_dir: self.extension_dir.clone(),
             host: self.host().to_owned(),
             loaded: Vec::new(),

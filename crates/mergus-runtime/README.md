@@ -18,7 +18,6 @@ Run cycle and scheduling; wires ports to crates.
   extension it needs besides `ducklake`: `sqlite` or `postgres` (MG-REQ-0521.3).
 - Checks that raw and gold are separate stores, and reports `MG-0501` with the shared value
   when they are not (MG-REQ-0501).
-
 - Opens raw with `open_raw`: the DuckLake catalog is attached as `raw` with the `ENCRYPTED`
   option, with data inlining off, so every row lands in an encrypted Parquet file
   (MG-REQ-0515.1). A `local` or `shared` catalog inside the project is refused with `MG-0502`
@@ -45,7 +44,6 @@ Run cycle and scheduling; wires ports to crates.
 - Gives the retention of each source, 30 days unless it sets `retention`, and expires the
   shared raw catalog with the longest of the sources that keep raw (MG-REQ-0516), through the
   adapter's `expire`.
-
 - Loads an incremental table by chunks with `load_table` (MG-REQ-0412, MG-REQ-0413,
   MG-REQ-0415, MG-REQ-0418, MG-REQ-0420): each chunk is a commit that appends to
   `__changes` the rows that differ from the current row of their key and the rows the delete
@@ -57,7 +55,10 @@ Run cycle and scheduling; wires ports to crates.
   same id after its largest key, or only recorded when its last commit was made; without
   `key` it is ignored and the table read again.
   `finished_changes` gives the rows of `__changes` readers see.
-
+- Loads a table of a `files` source with `load_files` (MG-REQ-0453 to MG-REQ-0459): files are
+  read only when their content is new, each in a commit of its own, through a DuckDB
+  connection limited to the location; `_source_file` and `_source_row` follow the source's
+  columns; the current table is defined by file; `ops.load_files` records each file.
 - Runs the cycle of a run (MG-REQ-0701): stage 1, `read_project`, reads the project and
   returns every error at once, grouped by file in the order of the layout (`project.toml`,
   `ids.toml`, `sources/`, `models/`, `macros/`, `lib/`, `seeds/`, `contracts/`, then the
