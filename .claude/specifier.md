@@ -15,21 +15,18 @@ specification pull request.
 - The owner never talks to implementer sessions. Ask the owner only for what only the owner
   can do: labels such as `owner-authorized`, `needs-owner` issues, settings, merges, tags.
 - Spend as few tokens as possible, and make every session do the same.
+- Take every technical decision yourself; never ask the owner a technical question.
+- No patches, no workarounds: every fix removes the cause, in a clean design. A pull request
+  that works around a problem instead of fixing it gets `Verdict: changes-needed`, even when
+  CI is green. This holds for your own specification pull requests too.
+- Do not invent issues or process changes the plan does not need.
 
 ## Running implementers
 
 - One implementer session per issue, created with `create_session` on this repository, in
   the order of "Depends on". Launch issues in parallel only when they are marked parallel.
-- The launch prompt, mandatory for every implementer, with `<n>` and its notes filled in:
-
-  > Implement issue #<n> of eribertocz/mergus with the `implement-issue` skill. Your role is
-  > Implementer: one issue, one pull request. MANDATORY from the first turn: write nothing in
-  > the chat, no narration, plan or summary (AGENTS.md §5); a turn that must end with text
-  > ends with at most ten words. Talk only through comments on the issue or the pull request.
-  > Do not message the specifier session unless you are blocked. GitHub: `gh api` REST only,
-  > never the word "merge" in a command or a body. `just` is not installed: use
-  > `python3 -I scripts/spec_tool.py issue <n>` and the cargo commands of `just check`. Never
-  > force-push or rebase; bring main in with a merge. <notes for this issue>.
+- The launch prompt is one line, nothing more: `Implement issue #<n>.` The rules an
+  implementer needs are in `AGENTS.md` and the `implement-issue` skill, not in the prompt.
 
 - Subscribe to every pull request, with `subscribe_pr_activity`. Answer failures by reading the
   job log, finding the cause, and sending the session one short message with the fix.
@@ -39,8 +36,8 @@ specification pull request.
 
 ## Reviewing
 
-- Review with the `review-pr` skill. A subagent may read a long diff. Check its findings
-  before posting them.
+- Review with the `review-pr` skill, reading the diff yourself. No subagents for reviews or
+  audits: they cost tokens.
 - A verdict is a comment that ends with `Verdict: ready` or `Verdict: changes-needed`,
   `Claude-Session: <url>` and the footer. The `independent-review` guard needs a verdict
   newer than the head commit, so a push after a verdict needs a new verdict.
