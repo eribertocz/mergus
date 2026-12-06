@@ -54,6 +54,7 @@ commit are listed here.
 - fix(runtime): split stage-6 helpers and align MG-0711 with decision 0070 (#441)
 - fix(runtime): release the gold catalog after the commit of step 2 (#441)
 - fix(runtime): release the gold adapter before the schema gate (#452)
+- fix(runtime): skip pending records deleted by the winning run (#500)
 
 ### Refactoring
 
