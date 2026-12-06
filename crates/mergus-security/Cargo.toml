@@ -13,6 +13,9 @@ mergus-project = { path = "../mergus-project" }
 # MG-REQ-1002: resolved values are held in `SecretString`, which cannot be printed or
 # serialized. The feature `serde` stays off.
 secrecy = "0.10.3"
+# MG-REQ-1033.3: the pseudonym is HMAC-SHA256.
+hmac = "0.12.1"
+sha2 = "0.10.9"
 thiserror = "2.0.21"
 
 [lints]

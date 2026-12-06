@@ -14,6 +14,11 @@
 | `KEYCHAIN_SERVICE` | `mergus`, the keychain service of every secret |
 | `SecretError` | `NotFound` (`MG-1003`): the reference and both places looked at, never a value |
 | `python_command` | The `ProcessCommand` of the Python process: `clear_env` and an allowlisted environment, so no secret or cloud SDK credential (MG-REQ-1003, MG-REQ-0006) |
+| `detect`, `detect_name`, `detect_sample` | The PII detector of MG-REQ-1032: column name keywords in English, Spanish and Portuguese, then patterns on a borrowed sample |
+| `PiiKind` | What the detector names a column: email, phone, document, IBAN, card, name, address |
+| `NormalForm` | `Text`, `Email` or `Digits`: how a value is normalized before hashing (MG-REQ-1033.2) |
+| `PiiKey`, `pii_key` | The pseudonym key: the secret `pii_key`, at least 32 bytes; `pseudonym` is hex HMAC-SHA256 |
+| `PiiKeyError` | `Missing` or `TooShort`, both `MG-1003` with the fix `mergus secret set pii_key` |
 | `SecretString`, `ExposeSecret` | Re-exported from `secrecy`: the value, read only through `expose_secret` |
 
 ## Data flow
@@ -38,12 +43,23 @@ and `TMP`, `TEMP` and `TMPDIR` set to the work directory it is given, and return
 by name, as the `env` of a command with `clear_env` set. No other variable is read, and the
 list is never exposed without the command.
 
+`detect` tries the name first. The name is split into lower-case tokens at separators and
+case changes, accents folded; a keyword matches as a run of tokens, earlier kinds first.
+Without a name match, `detect_sample` trims the sampled values, skips empty ones and names
+the first of email, card (Luhn), IBAN (mod 97) and phone that at least half of them match.
+Nothing is kept after the call.
+
+`pii_key` resolves `secret:pii_key` through `resolve` and checks its length. `pseudonym`
+normalizes the `VARCHAR` text by its `NormalForm`, computes HMAC-SHA256 with the key bytes
+and returns 64 lowercase hex characters; `None` stays `None`.
+
 ## Dependencies
 
 - `mergus-ports`, without the feature `real`: the `Environment` and `Keychain` traits.
 - `mergus-project`: `is_valid_name`, the name rule of MG-REQ-0305.
 - `secrecy`, without the feature `serde`: `SecretString`.
-- `thiserror`: derives `SecretError`.
+- `thiserror`: derives `SecretError` and `PiiKeyError`.
+- `hmac` and `sha2`: HMAC-SHA256 of pseudonyms (MG-REQ-1033.3).
 - Dev-dependencies on `mergus-sim`, for the simulated ports, on `serde`, to check that a
   value cannot be serialized, and on `mergus-ports` with the feature `real`, to run a real
   `python3` with the clean environment when one is installed.
