@@ -15,7 +15,7 @@ use mergus_runtime::{
 };
 use mergus_sim::{SimFileSystem, SimRandom};
 
-use crate::fixture::{Checks, Files, Gold, Log, catalog, clock, entry, stage, written};
+use crate::fixture::{Checks, Files, Gold, Log, catalog, clock, done, entry, stage, written};
 
 fn capabilities(versioning: Versioning, multi_table_transactions: bool) -> Capabilities {
     Capabilities {
@@ -137,7 +137,7 @@ fn mg_req_0911_level_stored_in_the_manifest() {
     ]
     .into();
     let stage6 = stage(&store, &levels, &clock, &random);
-    let published = publish(&stage6, &mut gold, tables, &mut Checks::new(&log)).unwrap();
+    let published = done(publish(&stage6, &mut gold, tables, &mut Checks::new(&log))).unwrap();
     let bytes = store.read_manifest(&published.manifest_id).unwrap();
     let manifest: mergus_contracts::generated::mergus_manifest_v1::MergusManifest =
         serde_json::from_slice(&bytes).unwrap();

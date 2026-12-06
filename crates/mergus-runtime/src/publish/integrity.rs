@@ -13,6 +13,9 @@ use mergus_ports::{CancelToken, Clock, DatabaseConnection, PortError, SqlValue};
 
 use crate::StepFailure;
 
+/// The code of a defect of Mergus (MG-1304).
+const INTERNAL: &str = "MG-1304";
+
 /// The code of an integrity check that could not run: a warning, exit code 0 (MG-REQ-0235.1).
 pub const CHECK_OMITTED: &str = "MG-0210";
 
@@ -189,9 +192,11 @@ pub fn run_checks(
 ) -> Result<Integrity, StepFailure> {
     let mut integrity = Integrity::default();
     for check in checks.iter().filter(|check| !check.is_summary()) {
+        // A cancelled run ends as cancelled, not with this failure (MG-REQ-0905.4); a
+        // parameter Mergus cannot bind is a defect of Mergus.
         let failed = |message: String| StepFailure {
             name: check.check_id.clone(),
-            code: None,
+            code: Some(INTERNAL),
             message,
         };
         let params = bind(&check.parameters)

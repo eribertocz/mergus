@@ -20,6 +20,7 @@ mod network;
 mod object_store;
 mod process;
 mod python;
+mod quote;
 mod random;
 mod session;
 mod source;
@@ -52,6 +53,7 @@ pub use python::{
     PYTHON_TREE_VERSION, Python, PythonCall, PythonFunction, PythonImport, PythonParameter,
     PythonParameterKind, PythonReturn, PythonReturned, PythonSegment, PythonTree,
 };
+pub use quote::quote_identifier;
 pub use random::Random;
 pub use source::{SourceConnector, SourceReader};
 pub use sql_parser::SqlParser;

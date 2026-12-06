@@ -19,16 +19,18 @@ mod pending;
 mod quality;
 mod sources;
 mod stage;
+mod step1;
+mod storable;
 mod write;
 
-pub use error::{PublicationStep, PublishError};
-pub use evidence::{MissingVersion, VERSION_MISSING};
+pub use error::{GOLD_STORAGE, PublicationStep, PublishError, UNSTORABLE_TYPE};
 pub use expire::{ExpireError, expire_gold};
 pub use integrity::{
     CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession, CheckStatus,
     INTEGRITY_BLOCKED, Integrity, OmitCause, OmittedCheck, run_checks,
 };
 pub use level::{Guarantee, TableMode, gold_capabilities, guarantee, plan_levels, table_level};
+pub use manifest::Previous;
 pub use quality::{TableTests, test_candidates};
 pub use sources::pin_sources;
-pub use stage::{Documents, GoldStorage, GoldTable, PublicationChecks, Published, Stage6, publish};
+pub use stage::{Documents, GoldTable, PublicationChecks, Published, Stage6, Verified, publish};

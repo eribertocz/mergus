@@ -9,7 +9,7 @@ use std::time::Duration;
 use arrow::record_batch::RecordBatch;
 use duckdb::{Config, Connection};
 
-use crate::database::quote_identifier;
+use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
     Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SqlValue,

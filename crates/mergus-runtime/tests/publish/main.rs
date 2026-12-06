@@ -21,16 +21,16 @@ mod propagation;
 #[cfg(test)]
 mod quality;
 #[cfg(test)]
-mod release;
-#[cfg(test)]
 mod strict;
 #[cfg(test)]
 mod tables;
+#[cfg(test)]
+mod typed;
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use fixture::{Checks, Files, Gold, Log, catalog, clock, kept, levels, stage, written};
+use fixture::{Checks, Files, Gold, Log, catalog, clock, done, kept, levels, stage, written};
 use mergus_adapter::{VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
@@ -39,7 +39,7 @@ use mergus_runtime::{PublicationStep, PublishError, Published, expire_gold, publ
 use mergus_sim::{SimClock, SimRandom};
 
 /// The log of a publication of `a` and `b` that wrote both, with nothing published before.
-const IN_ORDER: [&str; 15] = [
+const IN_ORDER: [&str; 14] = [
     "tests",
     "schema",
     "file envs/prod/pending/0af7651916cd43dd8448eb211c80319c.json",
@@ -47,7 +47,6 @@ const IN_ORDER: [&str; 15] = [
     "write gold.b",
     "commit",
     "integrity",
-    "summaries",
     "pin gold.a",
     "pin gold.b",
     "documents",
@@ -58,29 +57,28 @@ const IN_ORDER: [&str; 15] = [
 ];
 
 /// Where each failure stops the log, by its index in [`IN_ORDER`], and the step it names.
-const FAILURES: [(usize, PublicationStep); 13] = [
+const FAILURES: [(usize, PublicationStep); 12] = [
     (0, PublicationStep::Tests),
     (1, PublicationStep::Tests),
     (2, PublicationStep::Commit),
     (4, PublicationStep::Commit),
     (5, PublicationStep::Commit),
     (6, PublicationStep::Integrity),
-    (7, PublicationStep::Summaries),
-    (9, PublicationStep::Tokens),
+    (8, PublicationStep::Tokens),
+    (9, PublicationStep::Documents),
     (10, PublicationStep::Documents),
     (11, PublicationStep::Documents),
-    (12, PublicationStep::Documents),
-    (13, PublicationStep::Manifest),
-    (14, PublicationStep::Pointer),
+    (12, PublicationStep::Manifest),
+    (13, PublicationStep::Pointer),
 ];
 
 /// The signature of stage 6, the one entry of the runtime that takes the gold adapter.
 type Stage6Fn = fn(
     &mergus_runtime::Stage6<'_>,
-    &mut dyn mergus_runtime::GoldStorage,
+    &mut dyn mergus_adapter::StorageAdapter,
     Vec<mergus_runtime::GoldTable>,
     &mut dyn mergus_runtime::PublicationChecks,
-) -> Result<Published, PublishError>;
+) -> Result<Option<Published>, PublishError>;
 
 /// One world: the shared log, the fakes and the catalog.
 struct World {
@@ -122,7 +120,7 @@ impl World {
         let mut stage = stage(&store, &levels, &self.clock, &self.random);
         stage.strict_integrity = self.strict;
         stage.lineage = &self.lineage;
-        publish(&stage, &mut self.gold, tables, &mut self.checks)
+        done(publish(&stage, &mut self.gold, tables, &mut self.checks))
     }
 
     fn latest(&self) -> Option<ManifestId> {
@@ -150,9 +148,7 @@ impl World {
     fn fail_at(&mut self, index: usize) {
         let entry = IN_ORDER[index];
         match entry {
-            "tests" | "schema" | "integrity" | "summaries" | "documents" => {
-                self.checks.fail = Some(entry);
-            }
+            "tests" | "schema" | "integrity" | "documents" => self.checks.fail = Some(entry),
             _ if entry.starts_with("file ") => {
                 // By directory, so that a later publication fails at the same step; the
                 // pending record and the pointer share theirs.
@@ -175,8 +171,8 @@ fn mg_req_0901_publication_steps_in_order() {
     assert_eq!(world.entries(), IN_ORDER);
     assert_eq!(published.version, VersionRef::new("1"));
     assert_eq!(world.latest().as_ref(), Some(&published.manifest_id));
-    // Steps 3 and 4 run on the version committed in step 2 (MG-REQ-0234, MG-REQ-0237).
-    assert_eq!(world.checks.checked, ["integrity 1", "summaries 1"]);
+    // Step 3 runs on the version committed in step 2 (MG-REQ-0234).
+    assert_eq!(world.checks.checked, ["integrity 1"]);
 
     for (index, step) in FAILURES {
         let mut world = World::new();
@@ -204,7 +200,7 @@ fn mg_req_0720_2_blocked_schema_gate_commits_nothing() {
     let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
     assert_eq!(world.entries(), IN_ORDER[..2]);
     assert_eq!(error.step(), Some(PublicationStep::Tests));
-    assert_eq!(error.code(), Some("MG-0209"));
+    assert_eq!(error.code(), "MG-0209");
     assert!(matches!(&error, PublishError::SchemaGate(errors) if errors.len() == 2));
     assert!(world.gold.written.is_empty());
     assert!(world.latest().is_none());
@@ -235,7 +231,7 @@ fn mg_req_0902_run_publishes_all_or_nothing() {
     assert!(!world.log.entries().contains(&"commit".to_owned()));
     assert_eq!(world.latest(), None);
 
-    for index in [5, 6, 8, 9, 10, 11, 12, 13] {
+    for index in [6, 8, 9, 10, 11, 12, 13] {
         let mut world = World::new();
         let first = world.publish(vec![written("a"), written("b")]).unwrap();
         world.fail_at(index);
@@ -341,8 +337,7 @@ fn mg_req_0502_data_flows_one_way() {
         .skip(before)
         .filter(|entry| {
             !entry.starts_with("file ")
-                && !["tests", "schema", "integrity", "summaries", "documents"]
-                    .contains(&entry.as_str())
+                && !["tests", "schema", "integrity", "documents"].contains(&entry.as_str())
         })
         .collect();
     // Gold is written only from the candidates handed to stage 6, then committed and pinned.

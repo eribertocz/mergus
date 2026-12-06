@@ -15,12 +15,16 @@ use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_plan::{PlanModel, PlanRequest, plan};
 use mergus_ports::Random;
 use mergus_quality::Gate;
-use mergus_runtime::{Documents, Integrity, PublicationChecks, Stage6, StepFailure, publish};
+use mergus_runtime::{
+    CancelToken, Documents, Integrity, Previous, PublicationChecks, Stage6, StepFailure, Verified,
+    publish,
+};
 use mergus_sim::{SimCrash, SimRandom};
 use serde_json::Value;
 
 use crate::lake::{SimGold, stream};
 use crate::world::{ENVIRONMENT, World, catalog, entry};
+use mergus_catalog::CatalogStore;
 
 /// The outputs of Linux x86_64, the reference of every platform (MG-REQ-0149).
 const LINUX_X86_64: &[u8] = include_bytes!("../fixtures/determinism/linux-x86_64.txt");
@@ -139,23 +143,41 @@ impl Run<'_> {
         });
         let tables = tables.collect();
         let catalog = catalog(&*world.files);
-        let manifest_random = SimRandom::new(u64::try_from(self.index).unwrap());
-        let stage = Stage6 {
-            catalog: &catalog,
-            environment: ENVIRONMENT,
-            levels: &world.levels,
-            run_id: "0af7651916cd43dd8448eb211c80319c",
-            mergus_version: VERSION,
-            rollback_window: Duration::from_secs(7 * 86_400),
-            clock: &world.clock,
-            random: &manifest_random,
-            strict_integrity: false,
-            lineage: &BTreeMap::new(),
-        };
+        let (manifest_random, previous) = (
+            SimRandom::new(u64::try_from(self.index).unwrap()),
+            Previous::read(&catalog, ENVIRONMENT).unwrap(),
+        );
+        let stage = stage6(world, &catalog, &manifest_random, previous.as_ref());
         let mut gold = SimGold::new(&world.lake, &Arc::new(SimCrash::never()), None);
         publish(&stage, &mut gold, tables, documents)
             .unwrap()
+            .unwrap()
             .manifest_id
+    }
+}
+
+/// The publication of the world's run into `catalog`, drawing the manifest identifier from
+/// `random`, on the manifest `previous`.
+fn stage6<'a>(
+    world: &'a World,
+    catalog: &'a CatalogStore<'a>,
+    random: &'a SimRandom,
+    previous: Option<&'a Previous>,
+) -> Stage6<'a> {
+    Stage6 {
+        catalog,
+        environment: ENVIRONMENT,
+        levels: &world.levels,
+        run_id: "0af7651916cd43dd8448eb211c80319c",
+        mergus_version: VERSION,
+        rollback_window: Duration::from_secs(7 * 86_400),
+        clock: &world.clock,
+        random,
+        strict_integrity: false,
+        lineage: Box::leak(Box::new(BTreeMap::new())),
+        location: "/gold",
+        previous,
+        cancel: Box::leak(Box::new(CancelToken::new())),
     }
 }
 
@@ -204,21 +226,19 @@ impl PublicationChecks for Recorded {
         Ok(Vec::new())
     }
 
-    fn check_integrity(&mut self, _version: &VersionRef) -> Result<Integrity, StepFailure> {
-        Ok(Integrity::default())
-    }
-
-    fn build_summaries(&mut self, _version: &VersionRef) -> Result<(), StepFailure> {
-        Ok(())
-    }
-
-    fn version_exists(&mut self, _table: &Table) -> Result<bool, StepFailure> {
-        Ok(true)
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
+        Ok(Verified {
+            integrity: Integrity::default(),
+            schema_document_id: document_id("ducklake", ENVIRONMENT, version.as_str()).unwrap(),
+            schema: None,
+            model_hash: "sha256:00".to_owned(),
+        })
     }
 
     fn documents(
         &mut self,
         version: &VersionRef,
+        _verified: &Verified,
         tables: &[Table],
     ) -> Result<Documents, StepFailure> {
         let id = document_id("ducklake", ENVIRONMENT, version.as_str()).unwrap();

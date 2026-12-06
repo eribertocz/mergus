@@ -1,6 +1,6 @@
 //! The `DuckLakeAdapter`.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard};
 
 use arrow::array::{RecordBatch, RecordBatchIterator};
 use arrow::datatypes::Schema;
@@ -10,11 +10,12 @@ use mergus_adapter::{
 };
 use mergus_contracts::canonical_json;
 use mergus_ports::{
-    Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, SqlValue,
+    Clock, Database, DatabaseConnection, DuckLakeCatalog, SqlValue, quote_identifier,
 };
 use serde_json::json;
 
 use crate::error::port;
+use crate::session::DuckLakeSession;
 use crate::snapshots::{self, snapshot_id};
 use crate::{DuckLakeError, sql};
 
@@ -36,16 +37,15 @@ struct Staged {
 /// moves every staged table into the catalog in one transaction, which DuckLake publishes as
 /// one snapshot; the snapshot id is the [`VersionRef`].
 pub struct DuckLakeAdapter {
-    connection: Mutex<Box<dyn DatabaseConnection>>,
-    alias: String,
+    session: DuckLakeSession,
     clock: Arc<dyn Clock>,
     staged: Vec<Staged>,
     next_stage: u64,
 }
 
 impl DuckLakeAdapter {
-    /// Opens an in-memory connection of `database` and attaches `catalog` to it. `clock`
-    /// tells which snapshots are inside the rollback window.
+    /// Opens a [`DuckLakeSession`] of `catalog` on `database` and the adapter over it.
+    /// `clock` tells which snapshots are inside the rollback window.
     ///
     /// # Errors
     ///
@@ -56,32 +56,38 @@ impl DuckLakeAdapter {
         catalog: &DuckLakeCatalog,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, AdapterError> {
-        let mut connection = database
-            .connect(&DatabaseLocation::InMemory)
-            .map_err(port)?;
-        connection.attach_ducklake(catalog).map_err(port)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-            alias: catalog.alias.clone(),
+        Ok(Self::on(DuckLakeSession::open(database, catalog)?, clock))
+    }
+
+    /// The adapter over `session`, whose connection it borrows for each call. `clock` tells
+    /// which snapshots are inside the rollback window.
+    #[must_use]
+    pub fn on(session: DuckLakeSession, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            session,
             clock,
             staged: Vec::new(),
             next_stage: 0,
-        })
+        }
+    }
+
+    /// The session the adapter borrows its connection from.
+    #[must_use]
+    pub fn session(&self) -> &DuckLakeSession {
+        &self.session
     }
 
     pub(crate) fn connection(&self) -> MutexGuard<'_, Box<dyn DatabaseConnection>> {
-        self.connection
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.session.connection()
     }
 
     /// The name the catalog is attached as.
     pub(crate) fn alias_name(&self) -> &str {
-        &self.alias
+        self.session.alias()
     }
 
     fn alias(&self) -> SqlValue {
-        SqlValue::Text(self.alias.clone())
+        SqlValue::Text(self.alias_name().to_owned())
     }
 
     /// Runs the query `sql` with `params`.
@@ -126,12 +132,12 @@ impl DuckLakeAdapter {
     ///
     /// Returns [`AdapterError::Storage`] when the snapshots cannot be read.
     pub fn latest_snapshot(&self) -> Result<Option<i64>, AdapterError> {
-        latest_snapshot(self.connection().as_mut(), &self.alias)
+        latest_snapshot(self.connection().as_mut(), self.alias_name())
     }
 
     /// Returns the id of the newest snapshot of the catalog.
     fn newest(&self) -> Result<i64, AdapterError> {
-        newest(self.connection().as_mut(), &self.alias)
+        newest(self.connection().as_mut(), self.alias_name())
     }
 
     /// Creates the staging table `stage` with `schema` and appends `data` to it.
@@ -149,8 +155,8 @@ impl DuckLakeAdapter {
     /// Moves every staged table into the catalog, inside the open transaction.
     fn publish(&self) -> Result<(), AdapterError> {
         for staged in &self.staged {
-            let target = sql::qualified(&self.alias, &staged.table);
-            let stage = sql::quote(&staged.stage);
+            let target = sql::qualified(self.alias_name(), &staged.table);
+            let stage = quote_identifier(&staged.stage);
             self.execute(&sql::create_target(&target, &stage))?;
             if staged.mode == WriteMode::Replace {
                 self.execute(&sql::delete_all(&target))?;
@@ -164,7 +170,7 @@ impl DuckLakeAdapter {
     fn drop_stages(&mut self) -> Result<(), AdapterError> {
         let staged = std::mem::take(&mut self.staged);
         for staged in &staged {
-            self.execute(&sql::drop_stage(&sql::quote(&staged.stage)))?;
+            self.execute(&sql::drop_stage(&quote_identifier(&staged.stage)))?;
         }
         Ok(())
     }
@@ -266,7 +272,7 @@ impl StorageAdapter for DuckLakeAdapter {
         if !self.exists(version)? {
             return Err(unavailable());
         }
-        let query = sql::read_at(&sql::qualified(&self.alias, table));
+        let query = sql::read_at(&sql::qualified(self.alias_name(), table));
         let batches = self.query(&query, &[SqlValue::Integer(id)])?;
         let schema = batches
             .first()

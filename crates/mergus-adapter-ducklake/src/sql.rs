@@ -1,9 +1,10 @@
 //! The SQL text of the adapter. Values are always bound; identifiers are quoted by
-//! [`quote`] (MG-REQ-0007).
+//! [`quote_identifier`] (MG-REQ-0007).
 
 use std::sync::LazyLock;
 
 use arrow::datatypes::{DataType, Schema, TimeUnit};
+use mergus_ports::quote_identifier;
 
 use crate::DuckLakeError;
 
@@ -28,11 +29,21 @@ pub(crate) static TYPES: LazyLock<Vec<(DataType, String)>> = LazyLock::new(|| {
     let decimals = (1..=MAX_DECIMAL_PRECISION).flat_map(|precision| {
         (0..=precision).map(move |scale| {
             let data_type = DataType::Decimal128(precision, scale.cast_signed());
-            (data_type, format!("DECIMAL({precision}, {scale})"))
+            (data_type, format!("DECIMAL({precision},{scale})"))
         })
     });
     fixed.chain(timestamps).chain(decimals).collect()
 });
+
+/// The DuckDB type the adapter stores a column of `data_type` as, `None` for a type it does
+/// not store exactly: the one mapping of Arrow types to gold storage types.
+#[must_use]
+pub fn storage_type(data_type: &DataType) -> Option<&'static str> {
+    TYPES
+        .iter()
+        .find(|(stored, _)| stored == data_type)
+        .map(|(_, duckdb_type)| duckdb_type.as_str())
+}
 
 /// The Arrow types with one DuckDB type each.
 const FIXED: [(DataType, &str); 14] = [
@@ -77,9 +88,9 @@ const METADATA_PREFIX: &str = "__ducklake_metadata_";
 /// named as bound first at the snapshot bound second and third: read from its metadata,
 /// since `ducklake_table_info` lists the tables of the current snapshot only.
 pub(crate) fn table_exists(alias: &str) -> String {
-    let metadata = quote(&format!("{METADATA_PREFIX}{alias}"));
+    let metadata = quote_identifier(&format!("{METADATA_PREFIX}{alias}"));
     format!(
-        // sql: identifiers quoted by quote
+        // sql: identifiers quoted by quote_identifier
         "SELECT count(*) AS found FROM {metadata}.ducklake_table AS t \
          JOIN {metadata}.ducklake_schema AS s \
          ON s.schema_id = t.schema_id \
@@ -96,11 +107,6 @@ pub(crate) const BEGIN: &str = "BEGIN TRANSACTION";
 pub(crate) const COMMIT: &str = "COMMIT";
 pub(crate) const ROLLBACK: &str = "ROLLBACK";
 
-/// Quotes `identifier` for DuckDB: in double quotes, with each double quote doubled.
-pub(crate) fn quote(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
-}
-
 /// The statement that creates the staging table `stage` with the columns of `schema`.
 ///
 /// # Errors
@@ -109,53 +115,50 @@ pub(crate) fn quote(identifier: &str) -> String {
 pub(crate) fn create_stage(stage: &str, schema: &Schema) -> Result<String, DuckLakeError> {
     let mut columns = Vec::new();
     for field in schema.fields() {
-        let duckdb_type = TYPES
-            .iter()
-            .find(|(data_type, _)| data_type == field.data_type())
-            .map(|(_, duckdb_type)| duckdb_type)
-            .ok_or_else(|| DuckLakeError::UnsupportedType {
+        let duckdb_type =
+            storage_type(field.data_type()).ok_or_else(|| DuckLakeError::UnsupportedType {
                 column: field.name().clone(),
                 data_type: field.data_type().clone(),
             })?;
-        columns.push(format!("{} {duckdb_type}", quote(field.name())));
+        columns.push(format!("{} {duckdb_type}", quote_identifier(field.name())));
     }
-    let stage = quote(stage);
+    let stage = quote_identifier(stage);
     let columns = columns.join(", ");
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     Ok(format!("CREATE TABLE {stage} ({columns})"))
 }
 
 /// `table` of the catalog `alias`, quoted.
 pub(crate) fn qualified(alias: &str, table: &str) -> String {
-    format!("{}.{}", quote(alias), quote(table))
+    format!("{}.{}", quote_identifier(alias), quote_identifier(table))
 }
 
 /// The statement that creates `target` with the columns of `stage` when it does not exist.
 pub(crate) fn create_target(target: &str, stage: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("CREATE TABLE IF NOT EXISTS {target} AS SELECT * FROM {stage} LIMIT 0")
 }
 
 /// The statement that deletes every row of `target`.
 pub(crate) fn delete_all(target: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("DELETE FROM {target}")
 }
 
 /// The statement that inserts the rows of `stage` into `target`, matching columns by name.
 pub(crate) fn insert(target: &str, stage: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("INSERT INTO {target} BY NAME SELECT * FROM {stage}")
 }
 
 /// The statement that drops the staging table `stage`.
 pub(crate) fn drop_stage(stage: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("DROP TABLE {stage}")
 }
 
 /// The query that reads `target` at the snapshot bound first.
 pub(crate) fn read_at(target: &str) -> String {
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     format!("SELECT * FROM {target} AT (VERSION => ?)")
 }

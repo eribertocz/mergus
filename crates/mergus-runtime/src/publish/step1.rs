@@ -1,0 +1,54 @@
+//! Step 1 of stage 6: the tests of the candidates, then the schema gate, both before any
+//! commit (MG-REQ-0811, MG-REQ-0720.2).
+
+use mergus_quality::{BLOCKED, Gate};
+
+use super::error::{PublicationStep, PublishError};
+use super::stage::{GoldTable, PublicationChecks, Stage6, Stop, proceed};
+use crate::StepFailure;
+
+/// Step 1: the tests, then the schema gate, blocking before any commit (MG-REQ-0720.2).
+pub(super) fn step1(
+    stage: &Stage6<'_>,
+    checks: &mut dyn PublicationChecks,
+    tables: &mut [GoldTable],
+) -> Result<(), Stop> {
+    let gate = checks
+        .run_tests()
+        .map_err(PublishError::check(PublicationStep::Tests))?;
+    gated(stage, &gate, tables)?;
+    proceed(stage)?;
+    let blocked = checks
+        .check_schema()
+        .map_err(PublishError::check(PublicationStep::Tests))?;
+    if !blocked.is_empty() {
+        return Err(PublishError::SchemaGate(blocked).into());
+    }
+    Ok(())
+}
+
+/// Step 1, decided: a failing blocking test stops the run with [`BLOCKED`] and the manifest
+/// that stays visible (MG-REQ-0803, MG-REQ-0816); otherwise each tested table carries the
+/// counts of its tests, whose status [`qualities`] sets.
+fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<(), PublishError> {
+    if let Some(first) = gate.failures().next() {
+        let visible = stage.previous.map(|previous| previous.id().as_str());
+        let message = gate.message(visible).unwrap_or_default();
+        return Err(PublishError::Check {
+            step: PublicationStep::Tests,
+            failure: StepFailure {
+                name: first.model.clone(),
+                code: Some(BLOCKED),
+                message,
+            },
+        });
+    }
+    for table in tables {
+        if let Some(tally) = gate.tally(&table.model) {
+            table.entry.quality.passed = i64::from(tally.passed);
+            table.entry.quality.warned = i64::from(tally.warned);
+            table.entry.quality.failed = i64::from(tally.failed);
+        }
+    }
+    Ok(())
+}

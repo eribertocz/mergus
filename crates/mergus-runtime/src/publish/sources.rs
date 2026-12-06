@@ -2,7 +2,7 @@
 //! the manifest being built pins (MG-REQ-0234.3).
 
 use mergus_catalog::PinnedTable;
-use mergus_ports::{DatabaseConnection, PortError, SqlValue};
+use mergus_ports::{DatabaseConnection, PortError, SqlValue, quote_identifier};
 
 /// The prefix of the session variable that holds the pinned version of each table.
 const PIN_VARIABLE: &str = "mergus_pin_";
@@ -51,9 +51,4 @@ pub fn pin_sources(
 /// `text` as a DuckDB string literal.
 fn quote_literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
-}
-
-/// `identifier` as a DuckDB quoted identifier.
-fn quote_identifier(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
 }

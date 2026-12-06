@@ -1,0 +1,117 @@
+//! MG-REQ-0905: every failure of stage 6 ends the run with its own code and the exit code of
+//! the table; a cancelled publication exits with code 7.
+
+use mergus_ports::{FileSystem as _, PortError, Process, ProcessCommand, ProcessOutput};
+use mergus_runtime::CancelToken;
+use mergus_sim::SimRandom;
+
+use super::publish::{FakeMenura, lake, published, publishing, run_on};
+use super::{Outcome, ROOT, Setup};
+
+/// A Menura whose `integrity-checks` prints what Mergus cannot read.
+struct GarbledMenura;
+
+impl Process for GarbledMenura {
+    fn run(&self, _command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
+        Ok(ProcessOutput {
+            code: Some(0),
+            stdout: b"not a document".to_vec(),
+            stderr: Vec::new(),
+        })
+    }
+}
+
+/// A Menura during which Ctrl-C comes: it sets the run's token, then answers.
+struct CtrlCMenura(CancelToken);
+
+impl Process for CtrlCMenura {
+    fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
+        self.0.cancel();
+        FakeMenura.run(command)
+    }
+}
+
+/// Runs `mergus run --json` on `files` with `process`, the run's token being `cancel`.
+fn run_with(
+    files: &dyn mergus_ports::FileSystem,
+    database: &dyn mergus_ports::Database,
+    process: &dyn Process,
+    cancel: CancelToken,
+) -> Outcome {
+    let random = SimRandom::new(7);
+    Setup {
+        files,
+        cwd: ROOT,
+        args: &["run", "--json"],
+        vars: &[("PATH", "/usr/bin")],
+        random: &random,
+        seed: 7,
+        terminal: false,
+        input: None,
+    }
+    .run_with_process(database, process, cancel)
+}
+
+/// The one diagnostic of `outcome`, its code and its message.
+fn diagnostic(outcome: &Outcome) -> (String, String) {
+    let diagnostics = outcome.of("diagnostic");
+    assert_eq!(diagnostics.len(), 1, "{outcome:?}");
+    let text = |key: &str| diagnostics[0][key].as_str().unwrap().to_owned();
+    (text("code"), text("message"))
+}
+
+/// MG-REQ-0905.1: a gold storage that cannot be written ends the run with `MG-0902`, exit
+/// code 3, retryable, naming the gold location and the operation.
+#[test]
+fn mg_req_0905_1_unusable_gold_exits_3() {
+    let Some((gold, database)) = lake("unusable") else {
+        return;
+    };
+    let files = publishing(&gold);
+    files.create_dir_all(&gold).unwrap();
+    files
+        .write(&gold.join("data"), b"a file, not a directory")
+        .unwrap();
+    let outcome = run_on(&files, &database, 7, &["run", "--json"]);
+    let (code, message) = diagnostic(&outcome);
+    assert_eq!(code, "MG-0902", "{outcome:?}");
+    assert!(message.contains(&gold.display().to_string()), "{message}");
+    assert!(message.contains("create"), "{message}");
+    assert_eq!(outcome.exit, 3, "{outcome:?}");
+    let finished = outcome.of("run_finished");
+    assert_eq!(finished[0]["retryable"], true, "{outcome:?}");
+    assert!(published(&files, &gold).is_none());
+}
+
+/// MG-REQ-0905.2: a Menura output Mergus cannot read ends the run with `MG-0207`, exit
+/// code 1.
+#[test]
+fn mg_req_0905_2_unreadable_menura_output_is_mg_0207() {
+    let Some((gold, database)) = lake("garbled") else {
+        return;
+    };
+    let files = publishing(&gold);
+    let outcome = run_with(&files, &database, &GarbledMenura, CancelToken::new());
+    let (code, _) = diagnostic(&outcome);
+    assert_eq!(code, "MG-0207", "{outcome:?}");
+    assert_eq!(outcome.exit, 1, "{outcome:?}");
+    assert!(published(&files, &gold).is_none());
+}
+
+/// MG-REQ-0905.4: Ctrl-C during stage 6 publishes nothing and exits with code 7.
+#[test]
+fn mg_req_0905_4_cancelled_publication_exits_7() {
+    let Some((gold, database)) = lake("cancelled") else {
+        return;
+    };
+    let files = publishing(&gold);
+    let cancel = CancelToken::new();
+    let outcome = run_with(&files, &database, &CtrlCMenura(cancel.clone()), cancel);
+    assert_eq!(outcome.exit, 7, "{outcome:?}");
+    assert!(outcome.of("diagnostic").is_empty(), "{outcome:?}");
+    assert!(
+        outcome.stderr.contains("nothing was published"),
+        "{outcome:?}"
+    );
+    assert!(published(&files, &gold).is_none());
+}

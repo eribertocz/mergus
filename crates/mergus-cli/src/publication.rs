@@ -20,13 +20,15 @@ use crate::run::Ports;
 /// How stage 6 ended.
 pub(crate) enum Stage6 {
     /// The pointer names the manifest `manifest_id`; `warnings` are the checks that could
-    /// not run and the evidence withdrawn.
+    /// not run.
     Published {
         manifest_id: String,
         warnings: Vec<Diagnostic>,
     },
     /// Stage 6 failed with these diagnostics; nothing was published.
     Failed(Vec<Diagnostic>),
+    /// The run's cancel token stopped stage 6; nothing was published (MG-REQ-0905.4).
+    Cancelled,
 }
 
 /// Where the run of `read` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5), or
@@ -83,8 +85,8 @@ pub(crate) fn after_stage5(
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::NoDatabase`] without DuckDB, and with [`CliError::Internal`] for
-/// a failure of stage 6 without a code.
+/// Fails with [`CliError::NoDatabase`] without DuckDB; every failure of stage 6 is a
+/// [`Stage6::Failed`] diagnostic with its own code (MG-REQ-0905).
 fn publish(
     ports: &Ports<'_>,
     run: &RunContext<'_>,
@@ -110,42 +112,30 @@ fn publish(
         mergus_version: env!("CARGO_PKG_VERSION"),
         scratch: run.scratch,
     };
-    match publish_run(&publication, read, plan, target) {
-        Ok(published) => {
-            let mut warnings: Vec<Diagnostic> = published
+    Ok(match publish_run(&publication, read, plan, target) {
+        Ok(Some(published)) => Stage6::Published {
+            manifest_id: published.manifest_id.as_str().to_owned(),
+            warnings: published
                 .omitted
                 .iter()
                 .map(|omitted| warning(omitted.code(), omitted.message()))
-                .collect();
-            warnings.extend(
-                published
-                    .published
-                    .warnings
-                    .iter()
-                    .map(|missing| warning(missing.code(), missing.message())),
-            );
-            Ok(Stage6::Published {
-                manifest_id: published.published.manifest_id.as_str().to_owned(),
-                warnings,
-            })
-        }
-        Err(error) => failed(&error).map(Stage6::Failed),
-    }
+                .collect(),
+        },
+        Ok(None) => Stage6::Cancelled,
+        Err(error) => Stage6::Failed(failed(&error)),
+    })
 }
 
 /// The diagnostics of a failed stage 6: one per error of a blocked schema gate
-/// (MG-REQ-0232.1), else one; an error without a code is a defect of Mergus.
-fn failed(error: &PublishError) -> Result<Vec<Diagnostic>, CliError> {
+/// (MG-REQ-0232.1), else one with the error's code (MG-REQ-0905).
+fn failed(error: &PublishError) -> Vec<Diagnostic> {
     if let PublishError::SchemaGate(errors) = error {
-        return Ok(errors
+        return errors
             .iter()
             .map(|error| Diagnostic::of_code(error.code, error.to_string()))
-            .collect());
+            .collect();
     }
-    error
-        .code()
-        .map(|code| vec![Diagnostic::of_code(code, error.to_string())])
-        .ok_or_else(|| CliError::Internal(error.to_string()))
+    vec![Diagnostic::of_code(error.code(), error.to_string())]
 }
 
 /// A warning diagnostic of `code`.

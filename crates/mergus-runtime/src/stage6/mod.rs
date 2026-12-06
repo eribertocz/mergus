@@ -6,8 +6,8 @@ mod candidate;
 mod checks;
 mod documents;
 mod gold;
-mod lake;
 mod quality;
+mod schema;
 mod tables;
 mod target;
 
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_catalog::{CatalogStore, DEFAULT_ROLLBACK_WINDOW};
 use mergus_plan::Plan;
 use mergus_ports::{
@@ -24,8 +25,7 @@ use mergus_ports::{
 pub use target::{CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, TargetError, publication_target};
 
 use crate::{
-    OmittedCheck, PublicationStep, PublishError, Published, ReadProject, Stage6, StepFailure,
-    publish,
+    Previous, PublicationStep, PublishError, Published, ReadProject, Stage6, StepFailure, publish,
 };
 use checks::ProjectChecks;
 
@@ -62,17 +62,12 @@ pub struct RunPublication<'a> {
     pub scratch: &'a Path,
 }
 
-/// What a publication reported besides its manifest.
-#[derive(Debug)]
-pub struct RunPublished {
-    /// The publication.
-    pub published: Published,
-    /// The integrity checks that could not run (MG-REQ-0235): each an `MG-0210` warning.
-    pub omitted: Vec<OmittedCheck>,
-}
-
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
-/// into `target` (MG-REQ-0719).
+/// into `target` (MG-REQ-0719). The published manifest is read once, before step 1
+/// (MG-REQ-0905.5); the gold catalog is attached once, and its connection, like every other
+/// one of stage 6, is interrupted by the run's cancel token (MG-REQ-0905.4).
+///
+/// Returns `None` when the run was cancelled: nothing is published then.
 ///
 /// # Errors
 ///
@@ -82,16 +77,24 @@ pub fn publish_run(
     read: &ReadProject,
     plan: &Plan,
     target: &PublishTarget,
-) -> Result<RunPublished, PublishError> {
+) -> Result<Option<Published>, PublishError> {
     let gold_dir = resolve(&read.root, &target.gold.location);
+    let location = gold_dir.display().to_string();
     let catalog = CatalogStore::local(ports.files, &gold_dir);
-    let previous = documents::previous_manifest(&catalog, ports.environment)?;
-    let tables = tables::tables(ports.files, read, plan, previous.as_ref())
-        .map_err(|error| failed(PublicationStep::Tests, "candidates", &error.to_string()))?;
+    let previous = Previous::read(&catalog, ports.environment)?;
+    let manifest = previous.as_ref().map(Previous::manifest);
+    let tables = tables::tables(ports.files, read, plan, manifest).map_err(|error| {
+        failed(
+            PublicationStep::Tests,
+            "candidates",
+            CANDIDATE,
+            error.to_string(),
+        )
+    })?;
     let lake = gold::catalog(&read.root, &target.gold)
-        .map_err(|message| failed(PublicationStep::Commit, "gold", &message))?;
-    let mut adapter = gold::open(ports, &lake)?;
-    let strict_integrity = read.configuration.strict_integrity();
+        .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
+    let gold = gold::open(ports, &location, lake)?;
+    let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let stage = Stage6 {
         catalog: &catalog,
         environment: ports.environment,
@@ -101,24 +104,15 @@ pub fn publish_run(
         rollback_window: rollback_window(),
         clock: ports.clock,
         random: ports.random,
-        strict_integrity,
+        strict_integrity: read.configuration.strict_integrity(),
         lineage: &tables.lineage,
+        location: &location,
+        previous: previous.as_ref(),
+        cancel: ports.cancel,
     };
-    let mut checks = ProjectChecks::new(
-        ports,
-        read,
-        &tables,
-        &lake,
-        &target.model,
-        &catalog,
-        previous,
-    );
-    let gold_tables = tables.gold(&target.gold);
-    let published = publish(&stage, &mut adapter, gold_tables, &mut checks)?;
-    Ok(RunPublished {
-        published,
-        omitted: checks.into_omitted(),
-    })
+    let model = &target.model;
+    let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
+    publish(&stage, &mut adapter, tables.gold(&target.gold), &mut checks)
 }
 
 /// The rollback window of the environment (MG-REQ-0904).
@@ -136,14 +130,29 @@ pub(crate) fn resolve(root: &Path, location: &str) -> PathBuf {
     }
 }
 
-/// The failure of `step` of stage 6, naming `name`.
-fn failed(step: PublicationStep, name: &str, message: &str) -> PublishError {
+/// The code of a defect of Mergus (MG-1304).
+const INTERNAL: &str = "MG-1304";
+
+/// The code of a candidate that cannot be used (MG-0704).
+const CANDIDATE: &str = "MG-0704";
+
+/// The code of a Menura command that cannot run, or whose output Mergus cannot read
+/// (MG-REQ-0905.2).
+const MENURA: &str = "MG-0207";
+
+/// The failure of `step` of stage 6, naming `name`, with `code`.
+fn failed(step: PublicationStep, name: &str, code: &'static str, message: String) -> PublishError {
     PublishError::Check {
         step,
-        failure: StepFailure {
-            name: name.to_owned(),
-            code: None,
-            message: message.to_owned(),
-        },
+        failure: failure(name, code, message),
+    }
+}
+
+/// A failure of a step of stage 6, naming `name`, with `code`.
+fn failure(name: &str, code: &'static str, message: String) -> StepFailure {
+    StepFailure {
+        name: name.to_owned(),
+        code: Some(code),
+        message,
     }
 }

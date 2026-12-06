@@ -58,7 +58,7 @@ fn mg_req_0805_strict_integrity_blocks() {
     world.strict = true;
     world.checks.integrity = failed();
     let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
-    assert_eq!(error.code(), Some("MG-0805"));
+    assert_eq!(error.code(), "MG-0805");
     assert_eq!(error.step(), Some(PublicationStep::Integrity));
     let text = error.to_string();
     for part in [

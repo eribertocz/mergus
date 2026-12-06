@@ -373,7 +373,7 @@ fn mg_req_0511_timestamps_and_decimals_are_stored_natively() {
     );
 
     let create = "CREATE TABLE \"mergus_stage_0\" (\"at\" TIMESTAMPTZ, \"local\" TIMESTAMP, \
-                  \"amount\" DECIMAL(18, 2))";
+                  \"amount\" DECIMAL(18,2))";
     database.inner.record_execute(create, Vec::new(), 0);
     let at: ArrayRef =
         Arc::new(TimestampMicrosecondArray::from(vec![1_000_000]).with_timezone("UTC"));

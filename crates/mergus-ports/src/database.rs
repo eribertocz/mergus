@@ -11,6 +11,7 @@ use arrow::record_batch::RecordBatch;
 use crate::column::{ResultColumn, is_column_type};
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
 use crate::macros::MacroRun;
+use crate::quote::quote_identifier;
 use crate::session::protected_connection;
 use crate::{CancelToken, PortError};
 
@@ -392,9 +393,4 @@ fn drop_secret(alias: &str) -> String {
     let secret = quote_identifier(&secret_name(alias));
     // sql: identifiers quoted by quote_identifier
     format!("DROP TEMPORARY SECRET IF EXISTS {secret}")
-}
-
-/// Quotes `identifier` for DuckDB: in double quotes, with each double quote doubled.
-pub(crate) fn quote_identifier(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
 }

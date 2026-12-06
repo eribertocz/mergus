@@ -142,10 +142,9 @@ fn apply(state: &mut Raced, race: &Race) -> Result<(), Violation> {
         )));
     };
     let loser = results.iter().find_map(|r| r.as_ref().err());
-    ensure(
-        loser.is_some_and(|error| error.code() == Some(LOST_RACE)),
-        || format!("INV-08: the other run did not end with {LOST_RACE}: {loser:?}"),
-    )?;
+    ensure(loser.is_some_and(|error| error.code() == LOST_RACE), || {
+        format!("INV-08: the other run did not end with {LOST_RACE}: {loser:?}")
+    })?;
     let after = after.ok_or_else(|| Violation::new("INV-08: no manifest is visible"))?;
     ensure(after.id == winner.manifest_id, || {
         "INV-08: the pointer does not name the winner's manifest".to_owned()

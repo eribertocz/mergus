@@ -2,7 +2,7 @@
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 115] = [
+const FILES: [(&str, &str); 117] = [
     ("MG-0101", include_str!("../errors/MG-0101.md")),
     ("MG-0102", include_str!("../errors/MG-0102.md")),
     ("MG-0201", include_str!("../errors/MG-0201.md")),
@@ -100,6 +100,8 @@ const FILES: [(&str, &str); 115] = [
     ("MG-0804", include_str!("../errors/MG-0804.md")),
     ("MG-0805", include_str!("../errors/MG-0805.md")),
     ("MG-0901", include_str!("../errors/MG-0901.md")),
+    ("MG-0902", include_str!("../errors/MG-0902.md")),
+    ("MG-0903", include_str!("../errors/MG-0903.md")),
     ("MG-1001", include_str!("../errors/MG-1001.md")),
     ("MG-1002", include_str!("../errors/MG-1002.md")),
     ("MG-1003", include_str!("../errors/MG-1003.md")),
@@ -227,7 +229,6 @@ mod tests {
         let missing = entry("MG-0901").unwrap();
         assert_eq!(missing.exit_code, 0);
         assert!(!missing.retryable);
-        assert_eq!(missing.code, mergus_runtime::VERSION_MISSING);
     }
 
     #[test]

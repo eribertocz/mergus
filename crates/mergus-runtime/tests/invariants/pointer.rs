@@ -170,7 +170,7 @@ fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
             // A stale pin is refused where a check meets it first: the snapshot of the
             // catalog at the tokens, or else the runtime check of INV-01.
             let refused =
-                error.code() == Some("MG-1304") || error.step() == Some(PublicationStep::Tokens);
+                error.code() == "MG-1304" || error.step() == Some(PublicationStep::Tokens);
             ensure(step.fault != Fault::StalePin || refused, || {
                 format!("a stale pin was not refused: {error}")
             })
@@ -211,7 +211,7 @@ fn mg_req_0140_manifest_of_uncommitted_data_is_not_published() {
         .world
         .publish(&files, &mut gold, 99, &writes, &mut Checks::default())
         .unwrap_err();
-    assert_eq!(error.code(), Some("MG-1304"));
+    assert_eq!(error.code(), "MG-1304");
     assert!(
         error.to_string().starts_with("internal error: INV-01"),
         "{error}"

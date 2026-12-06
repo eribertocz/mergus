@@ -18,7 +18,10 @@ use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_plan::GateError;
 use mergus_ports::{FileLock, FileSystem, PortError, Timestamp};
 use mergus_quality::Gate;
-use mergus_runtime::{Documents, Integrity, PublicationChecks, Stage6, StepFailure};
+use mergus_runtime::{
+    CancelToken, Documents, Integrity, Previous, PublicationChecks, PublishError, Published,
+    Stage6, StepFailure, Verified,
+};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use serde_json::json;
 
@@ -79,7 +82,7 @@ impl StorageAdapter for Gold {
             versioning: Versioning::Native,
             multi_table_transactions: true,
             concurrent_clients: true,
-            exact_types: Vec::new(),
+            exact_types: vec![DataType::Int64, DataType::Utf8],
             write_modes: vec![WriteMode::Replace],
         }
     }
@@ -132,13 +135,14 @@ pub struct Checks {
     pub gate: Gate,
     /// The errors the schema gate of step 1 gives.
     pub schema: Vec<GateError>,
-    /// The version steps 3 and 4 were given, as `integrity <version>` and
-    /// `summaries <version>`.
+    /// The version step 3 was given, as `integrity <version>`.
     pub checked: Vec<String>,
     /// The `catalog_state` the documents step gives instead of an empty one.
     pub state: Option<serde_json::Value>,
     /// The results step 3 gives.
     pub integrity: Integrity,
+    /// The step, by its log entry, that sets the token, as Ctrl-C during it.
+    pub cancel: Option<(&'static str, CancelToken)>,
 }
 
 impl Checks {
@@ -152,15 +156,22 @@ impl Checks {
             checked: Vec::new(),
             state: None,
             integrity: Integrity::default(),
+            cancel: None,
         }
     }
 
     fn call(&self, entry: &'static str) -> Result<(), StepFailure> {
         self.log.push(entry);
+        if let Some((step, token)) = &self.cancel
+            && *step == entry
+        {
+            token.cancel();
+        }
         if self.fail == Some(entry) {
             return Err(StepFailure {
                 name: entry.to_owned(),
-                code: None,
+                // As a Menura command that fails (MG-REQ-0905.2).
+                code: Some("MG-0207"),
                 message: format!("`{entry}` failed"),
             });
         }
@@ -179,24 +190,22 @@ impl PublicationChecks for Checks {
         Ok(self.schema.clone())
     }
 
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<Integrity, StepFailure> {
+    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         self.checked.push(format!("integrity {}", version.as_str()));
         self.call("integrity")?;
-        Ok(self.integrity.clone())
-    }
-
-    fn build_summaries(&mut self, version: &VersionRef) -> Result<(), StepFailure> {
-        self.checked.push(format!("summaries {}", version.as_str()));
-        self.call("summaries")
-    }
-
-    fn version_exists(&mut self, _table: &Table) -> Result<bool, StepFailure> {
-        Ok(true)
+        let (id, _, _) = super::documents::documents(version, None);
+        Ok(Verified {
+            integrity: self.integrity.clone(),
+            schema_document_id: id,
+            schema: None,
+            model_hash: "sha256:00".to_owned(),
+        })
     }
 
     fn documents(
         &mut self,
         version: &VersionRef,
+        _verified: &Verified,
         _tables: &[Table],
     ) -> Result<Documents, StepFailure> {
         self.call("documents")?;
@@ -354,7 +363,16 @@ pub fn stage<'a>(
         random,
         strict_integrity: false,
         lineage: &NO_LINEAGE,
+        location: GOLD,
+        // Each publication reads the pointer once, before step 1 (MG-REQ-0905.5).
+        previous: Box::leak(Box::new(Previous::read(catalog, "prod").unwrap())).as_ref(),
+        cancel: Box::leak(Box::new(CancelToken::new())),
     }
+}
+
+/// The publication that `publish` gives, which the tests do not cancel.
+pub fn done(result: Result<Option<Published>, PublishError>) -> Result<Published, PublishError> {
+    result.map(|published| published.expect("the publication was not cancelled"))
 }
 
 /// The catalog under the gold location of `files`.

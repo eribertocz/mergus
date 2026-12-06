@@ -6,47 +6,22 @@ use std::collections::BTreeMap;
 
 use mergus_adapter::VersionRef;
 use mergus_catalog::{
-    CatalogStore, CheckState, DocumentId, DocumentKind, EngineVersion, ManifestId, SchemaColumn,
+    CatalogStore, CheckState, DocumentId, DocumentKind, EngineVersion, SchemaColumn,
     SchemaRelation, add_checks, catalog_schema, catalog_state, document_id,
 };
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_ports::{DatabaseConnection, SqlValue};
+use mergus_ports::{DatabaseConnection, SqlValue, quote_identifier};
 use serde_json::Value;
 
 use super::gold::GOLD_ALIAS;
-use crate::{CheckResult, CheckStatus, PublicationStep, PublishError};
+use crate::{CheckResult, CheckStatus};
 
 /// The engine of the gold's origin (MG-REQ-0211.1).
 const ORIGIN_ENGINE: &str = "ducklake";
 
 /// The engine that stores the gold relations.
 const ENGINE: &str = "duckdb";
-
-/// The manifest the pointer of `environment` names, `None` when it names none.
-///
-/// # Errors
-///
-/// Fails when the pointer or the manifest cannot be read.
-pub(super) fn previous_manifest(
-    catalog: &CatalogStore<'_>,
-    environment: &str,
-) -> Result<Option<MergusManifest>, PublishError> {
-    let step = PublicationStep::Tests;
-    let failed = |source| PublishError::Catalog { step, source };
-    let Some(id) = catalog.latest(environment).map_err(failed)? else {
-        return Ok(None);
-    };
-    let bytes = catalog.read_manifest(&id).map_err(failed)?;
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|error| PublishError::InvalidDocument {
-            reason: format!(
-                "the manifest `{}` cannot be read: {error}",
-                ManifestId::as_str(&id)
-            ),
-        })
-}
 
 /// A `catalog_schema` built for one publication.
 pub(super) struct Schema {
@@ -126,16 +101,20 @@ pub(super) fn gold_columns(
     physical: &str,
     version: Option<&VersionRef>,
 ) -> Result<Vec<SchemaColumn>, String> {
-    let table = format!("{}.{}", quote(GOLD_ALIAS), quote(physical));
+    let table = format!(
+        "{}.{}",
+        quote_identifier(GOLD_ALIAS),
+        quote_identifier(physical)
+    );
     let Some(version) = version else {
-        // sql: identifiers quoted by quote
+        // sql: identifiers quoted by quote_identifier
         return describe(connection, physical, &format!("SELECT * FROM {table}"), &[]);
     };
     let snapshot: i64 = version
         .as_str()
         .parse()
         .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))?;
-    // sql: identifiers quoted by quote
+    // sql: identifiers quoted by quote_identifier
     let sql = format!("SELECT * FROM {table} AT (VERSION => ?)");
     describe(connection, physical, &sql, &[SqlValue::Integer(snapshot)])
 }
@@ -146,8 +125,8 @@ pub(super) fn local_columns(
     connection: &mut dyn DatabaseConnection,
     table: &str,
 ) -> Result<Vec<SchemaColumn>, String> {
-    // sql: identifiers quoted by quote
-    let sql = format!("SELECT * FROM {}", quote(table));
+    // sql: identifiers quoted by quote_identifier
+    let sql = format!("SELECT * FROM {}", quote_identifier(table));
     describe(connection, table, &sql, &[])
 }
 
@@ -215,9 +194,4 @@ pub(super) fn state(
         .collect();
     add_checks(&mut state, &id, tables, &checks).map_err(|error| error.to_string())?;
     Ok((id, canonical_json(&state).into_bytes()))
-}
-
-/// `identifier` as a DuckDB quoted identifier.
-fn quote(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
 }

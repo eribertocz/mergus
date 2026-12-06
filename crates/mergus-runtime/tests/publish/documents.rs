@@ -31,7 +31,7 @@ fn mg_req_0210_invalid_document_is_not_published() {
     let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
     assert!(matches!(error, PublishError::InvalidDocument { .. }));
     assert_eq!(error.step(), Some(PublicationStep::Documents));
-    assert_eq!(error.code(), Some("MG-1304"));
+    assert_eq!(error.code(), "MG-1304");
     assert_eq!(
         world.entries().last().map(String::as_str),
         Some("documents")
@@ -69,7 +69,7 @@ fn mg_req_0210_state_breaking_cat8_is_not_published() {
     let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
     assert!(matches!(error, PublishError::StateRule(_)), "{error}");
     assert_eq!(error.step(), Some(PublicationStep::Documents));
-    assert_eq!(error.code(), Some("MG-0211"));
+    assert_eq!(error.code(), "MG-0211");
     assert!(error.to_string().contains("CAT-8.4"), "{error}");
     assert_eq!(
         world.entries().last().map(String::as_str),

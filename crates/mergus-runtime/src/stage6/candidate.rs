@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow::array::{RecordBatch, RecordBatchIterator};
-use arrow::datatypes::{DataType, SchemaRef, TimeUnit};
+use arrow::datatypes::SchemaRef;
 use arrow::ipc::reader::FileReader;
 use mergus_adapter::BatchStream;
+use mergus_adapter_ducklake::storage_type;
 use mergus_ports::{DatabaseConnection, FileSystem, PortError, ResultColumn};
 
 use crate::{CANDIDATES, RESULT};
@@ -75,11 +76,11 @@ pub(super) fn read(
 }
 
 /// Creates the table `table` of the main schema of `connection` with the columns of `rows`,
-/// then appends them.
+/// in the types the gold adapter stores them as, then appends them.
 ///
 /// # Errors
 ///
-/// Fails with [`PortError::UnsupportedType`] for a column a run cannot carry, and with the
+/// Fails with [`PortError::UnsupportedType`] for a column gold does not store exactly, and with the
 /// connection's error otherwise.
 pub(super) fn load(
     connection: &mut dyn DatabaseConnection,
@@ -91,11 +92,11 @@ pub(super) fn load(
         .fields()
         .iter()
         .map(|field| {
-            let data_type = duckdb_type(field.data_type())
+            let data_type = storage_type(field.data_type())
                 .ok_or_else(|| PortError::UnsupportedType(field.data_type().to_string()))?;
             Ok(ResultColumn {
                 name: field.name().clone(),
-                data_type,
+                data_type: data_type.to_owned(),
             })
         })
         .collect::<Result<Vec<_>, PortError>>()?;
@@ -104,43 +105,4 @@ pub(super) fn load(
         connection.append_arrow(table, batch)?;
     }
     Ok(())
-}
-
-/// The DuckDB type of an Arrow type a run carries.
-fn duckdb_type(data_type: &DataType) -> Option<String> {
-    let name = match data_type {
-        DataType::Boolean => "BOOLEAN",
-        DataType::Int8 => "TINYINT",
-        DataType::Int16 => "SMALLINT",
-        DataType::Int32 => "INTEGER",
-        DataType::Int64 => "BIGINT",
-        DataType::UInt8 => "UTINYINT",
-        DataType::UInt16 => "USMALLINT",
-        DataType::UInt32 => "UINTEGER",
-        DataType::UInt64 => "UBIGINT",
-        DataType::Float32 => "FLOAT",
-        DataType::Float64 => "DOUBLE",
-        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => "VARCHAR",
-        DataType::Binary | DataType::LargeBinary => "BLOB",
-        DataType::Date32 => "DATE",
-        DataType::Time64(TimeUnit::Microsecond) => "TIME",
-        DataType::Timestamp(unit, zone) => return Some(timestamp(*unit, zone.is_some())),
-        DataType::Decimal128(precision, scale) => {
-            return Some(format!("DECIMAL({precision},{scale})"));
-        }
-        _ => return None,
-    };
-    Some(name.to_owned())
-}
-
-/// The DuckDB timestamp type of `unit`, with a time zone or not.
-fn timestamp(unit: TimeUnit, zoned: bool) -> String {
-    let name = match (unit, zoned) {
-        (_, true) => "TIMESTAMP WITH TIME ZONE",
-        (TimeUnit::Second, false) => "TIMESTAMP_S",
-        (TimeUnit::Millisecond, false) => "TIMESTAMP_MS",
-        (TimeUnit::Microsecond, false) => "TIMESTAMP",
-        (TimeUnit::Nanosecond, false) => "TIMESTAMP_NS",
-    };
-    name.to_owned()
 }
