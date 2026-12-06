@@ -1,8 +1,8 @@
-# 0075 · Camel-case names are split into words
+# 0075 · Camel-case names are split; other matches are pointed at
 
 - Status: accepted
 - Date: 2026-12-06
-- Context for: phase 0.6 (`extract/files.md`, MG-REQ-0455.1)
+- Context for: phase 0.6 (`extract/files.md`, MG-REQ-0455.1, MG-REQ-0456.5)
 
 ## Context
 MG-REQ-0455.1 lowercased a file's column name before it looked for word breaks, so
@@ -22,6 +22,10 @@ normalizers of loading tools split camel case first.
   comment (MG-REQ-0455.3).
 - Two names of one file that now give the same raw name, such as `nombreCliente` and
   `nombre_cliente`, fail the table as before (MG-REQ-0455.2).
+- Abbreviations and synonyms (`nc`, `nomCli` for `nombre_cliente`) are a matter of meaning,
+  which no rule decides safely: guessing could join columns that differ, silently. Mergus
+  never matches them by itself. When a file both lacks raw columns and brings new ones, the
+  report names both sets and the `rename` line that would map them, so the user decides once.
 
 ## Consequences
 - Phase 0.6 is not released, so no project has raw columns named by the old rule.

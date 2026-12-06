@@ -204,11 +204,16 @@ The type of each raw column MUST be decided on the table's first load and held a
    the file, the column, the raw type and the file's type;
 4. MG-REQ-0456.4: a raw column that a file lacks is NULL in that file's rows, and the report
    lists the file and the columns; a column that raw lacks is an added column (MG-REQ-0407.3)
-   that passes through MG-REQ-0406 first.
+   that passes through MG-REQ-0406 first;
+5. MG-REQ-0456.5: when one file both lacks raw columns and has columns that raw lacks, the
+   report adds, for that file, the line `<file>: lacks <raw names>; has <names in the file>;
+   if one is the same column, map it with rename = { "<name in the file>" = "<raw name>" }`,
+   names sorted; nothing is renamed or matched by this line, which only points at the fix.
 
 - Kind: behavior
 - Verify: test `mg_req_0456_types_inferred_once_then_held`
 - Depends: MG-REQ-0406, MG-REQ-0407, MG-REQ-0511
+- Decision: 0075
 
 ### MG-REQ-0457 · Rows of a file in raw
 
