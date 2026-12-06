@@ -57,23 +57,7 @@ fn mg_req_0305_column_names_as_the_table_gives_them_in_files() {
         ["2026-01-02", "2026-01-03"]
     );
 
-    // A crash after the first file's commit; the next load resumes and reads the second.
-    world.write(
-        "d.csv",
-        format!("{header}3,30,2026-01-04,false\n").as_bytes(),
-    );
-    world.write(
-        "e.csv",
-        format!("{header}4,40,2026-01-05,true\n").as_bytes(),
-    );
-    assert!(world.load_with(&RealFileSystem, &orders, Some(1)).is_err());
-    let resumed = world.load(&orders).unwrap();
-    assert!(resumed.resumed);
-    assert_eq!(
-        statuses(&world, &resumed.load_id),
-        ["d.csv read 1", "e.csv read 1"]
-    );
-    assert_eq!(sorted(&world.current(), "Sale ID"), ["1", "2", "3", "4"]);
+    resumes(&mut world, &orders, header);
 
     // A value that does not fit names its column as the table gives it.
     world.write(
@@ -84,6 +68,26 @@ fn mg_req_0305_column_names_as_the_table_gives_them_in_files() {
     assert_eq!(error.code(), Some("MG-0417"));
     let message = error.to_string();
     assert!(message.contains("`Fecha Modificación`"), "{message}");
+}
+
+/// A crash after the first file's commit; the next load resumes and reads the second.
+fn resumes(world: &mut World, orders: &Source, header: &str) {
+    world.write(
+        "d.csv",
+        format!("{header}3,30,2026-01-04,false\n").as_bytes(),
+    );
+    world.write(
+        "e.csv",
+        format!("{header}4,40,2026-01-05,true\n").as_bytes(),
+    );
+    assert!(world.load_with(&RealFileSystem, orders, Some(1)).is_err());
+    let resumed = world.load(orders).unwrap();
+    assert!(resumed.resumed);
+    assert_eq!(
+        statuses(world, &resumed.load_id),
+        ["d.csv read 1", "e.csv read 1"]
+    );
+    assert_eq!(sorted(&world.current(), "Sale ID"), ["1", "2", "3", "4"]);
 }
 
 /// The source `exports` of a project holding [`source_file`], read and checked as
