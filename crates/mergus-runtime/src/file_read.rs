@@ -8,7 +8,7 @@ use arrow::compute::filter_record_batch;
 use arrow::datatypes::SchemaRef;
 use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
 use mergus_ports::{DatabaseConnection, FileSystem};
-use mergus_source::{FileOptions, Vanished, read_file};
+use mergus_source::{FileOptions, RawNames, Vanished, read_file};
 
 use crate::chunk_rows::read_or_none;
 use crate::file_current::{Leaving, final_rows, texts};
@@ -39,6 +39,8 @@ pub(crate) struct Ctx<'a> {
     pub(crate) raw_version: Option<VersionRef>,
     /// Whether the load committed a file.
     pub(crate) committed: bool,
+    /// The raw columns of the table and the names the load gives (MG-REQ-0455).
+    pub(crate) names: RawNames,
 }
 
 /// The files a load read.
@@ -238,7 +240,9 @@ pub(crate) fn finish(
         .collect();
     records.extend(plan.vanished.iter().cloned());
     records.sort_by(|left, right| left.path.cmp(&right.path));
-    let ops_version = ctx.step.register(stores, read.rows, &records)?;
+    let ops_version = ctx
+        .step
+        .register(stores, read.rows, &records, ctx.names.given())?;
     Ok(FileOutcome {
         load_id: ctx.step.load_id.clone(),
         resumed: ctx.step.resumed.is_some(),
@@ -250,6 +254,7 @@ pub(crate) fn finish(
         duplicates: Vec::new(),
         missing_columns: read.missing,
         no_match: None,
+        renumbered: ctx.names.renumbered().to_vec(),
     })
 }
 

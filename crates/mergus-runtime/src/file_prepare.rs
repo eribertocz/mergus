@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::{DatabaseConnection, FileSystem};
 use mergus_source::{
-    Dialect, FileColumn, FileFormat, FileOptions, FileReadError, FileScan, ReadColumn, common_type,
-    file_columns, hive_partitions, json_layout, lossless, raw_columns, raw_name, refuse_encrypted,
-    sniff_dialect, sql_type,
+    Assigned, Dialect, FileColumn, FileFormat, FileOptions, FileReadError, FileScan, RawNames,
+    ReadColumn, common_type, file_columns, hive_partitions, json_layout, lossless,
+    refuse_encrypted, sniff_dialect, sql_type,
 };
 
 use crate::file_error::FileLoadError;
@@ -89,14 +89,16 @@ impl Prepared {
     }
 }
 
-/// Prepares `planned`, a file under `directory` to read: its dialect, columns and raw names;
-/// a Parquet file keeps only the columns `wanted`, when given (MG-REQ-0454.3).
+/// Prepares `planned`, a file under `directory` to read: its dialect, columns and raw names,
+/// given by `names` to every name of the file in field order, then to its hive columns
+/// (MG-REQ-0455.3); a Parquet file keeps only the columns `wanted`, when given
+/// (MG-REQ-0454.3). The raw columns of the columns kept are added to `names`.
 pub(crate) fn prepare(
     (connection, fs): (&mut dyn DatabaseConnection, &dyn FileSystem),
-    directory: &Path,
-    options: &FileOptions,
+    (directory, options): (&Path, &FileOptions),
     planned: Planned,
     wanted: Option<&BTreeSet<String>>,
+    names: &mut RawNames,
 ) -> Result<Prepared, FileLoadError> {
     let mut prepared = Prepared {
         path: directory.join(&planned.file.path),
@@ -106,36 +108,78 @@ pub(crate) fn prepare(
         hive: Vec::new(),
         json_array: false,
     };
-    if options.hive_partitioning {
-        prepared.hive = hive_partitions(&prepared.planned.file.path, &options.rename)?
-            .into_iter()
-            .map(|(column, value)| (column.raw, value))
-            .collect();
-    }
+    let hive = if options.hive_partitioning {
+        hive_partitions(&prepared.planned.file.path)
+    } else {
+        Vec::new()
+    };
+    let file = prepared.planned.file.path.clone();
+    let hive_names: Vec<String> = hive.iter().map(|(name, _)| name.clone()).collect();
     if prepared.planned.file.size == 0 {
         // An empty file gives zero rows and no column (MG-REQ-0454.5).
+        let assigned = names.assign(&file, &hive_names, &options.rename);
+        prepared.hive = kept_hive(names, assigned, hive);
         return Ok(prepared);
     }
     let dialect = layout((&mut *connection, fs), options, &mut prepared)?;
+    let mut assigned: Vec<Assigned> = Vec::new();
+    let mut flags: Vec<bool> = Vec::new();
     // Only the Parquet columns the project uses are read (MG-REQ-0454.3).
-    let keep = |name: &str| {
-        let raw = options
-            .rename
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| raw_name(name));
-        options.format != FileFormat::Parquet || wanted.is_none_or(|wanted| wanted.contains(&raw))
+    let mut keep = |all: &[String]| {
+        let every: Vec<String> = all.iter().chain(&hive_names).cloned().collect();
+        assigned = names.assign(&file, &every, &options.rename);
+        flags = assigned
+            .iter()
+            .take(all.len())
+            .map(|field| {
+                options.format != FileFormat::Parquet
+                    || wanted.is_none_or(|wanted| wanted.contains(&field.column.raw))
+            })
+            .collect();
+        flags.clone()
     };
-    let columns = file_columns(connection, prepared.scan(options), dialect.as_ref(), &keep)?;
-    let names: Vec<String> = columns.iter().map(|column| column.name.clone()).collect();
-    let raw = raw_columns(&prepared.planned.file.path, &names, &options.rename)?;
+    let columns = file_columns(
+        connection,
+        prepared.scan(options),
+        dialect.as_ref(),
+        &mut keep,
+    )?;
+    let hive_assigned = assigned.split_off(flags.len());
+    let kept: Vec<Assigned> = assigned
+        .into_iter()
+        .zip(&flags)
+        .filter_map(|(field, kept)| kept.then_some(field))
+        .take(columns.len())
+        .collect();
     prepared.columns = columns
         .into_iter()
-        .zip(raw)
-        .map(|(column, raw)| (column, raw.raw))
+        .zip(&kept)
+        .map(|(column, field)| (column, field.column.raw.clone()))
         .collect();
+    for field in kept {
+        names.keep(field);
+    }
+    prepared.hive = kept_hive(names, hive_assigned, hive);
     prepared.dialect = dialect;
     Ok(prepared)
+}
+
+/// Adds the hive columns `assigned` to `names`, and returns each one's raw name with its
+/// value of `hive`.
+fn kept_hive(
+    names: &mut RawNames,
+    assigned: Vec<Assigned>,
+    hive: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    assigned
+        .into_iter()
+        .zip(hive)
+        .map(|(assigned, (_, value))| {
+            let raw = assigned.column.raw.clone();
+            names.keep(assigned);
+            (raw, value)
+        })
+        .collect()
 }
 
 /// Checks the layout of `prepared` before it is read: the dialect of a CSV file, the lines or

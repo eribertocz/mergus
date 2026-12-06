@@ -1,11 +1,12 @@
 //! Tests of loads of file tables, read by the real DuckDB from a folder on disk and written
 //! through storage adapters in memory (MG-REQ-0453, MG-REQ-0454, MG-REQ-0456 to
-//! MG-REQ-0459).
+//! MG-REQ-0459), and the raw names of their columns (MG-REQ-0455).
 
 #[path = "../raw/memory.rs"]
 mod memory;
 
 mod formats;
+mod names;
 mod registry;
 mod rows;
 mod types;

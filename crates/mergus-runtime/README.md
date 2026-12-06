@@ -58,7 +58,9 @@ Run cycle and scheduling; wires ports to crates.
 - Loads a table of a `files` source with `load_files` (MG-REQ-0453 to MG-REQ-0459): files are
   read only when their content is new, each in a commit of its own, through a DuckDB
   connection limited to the location; `_source_file` and `_source_row` follow the source's
-  columns; the current table is defined by file; `ops.load_files` records each file.
+  columns; the current table is defined by file; `ops.load_files` records each file. Raw
+  keeps the names of the file (MG-REQ-0455): `ops.raw_columns` records the name each new raw
+  column holds, so a later load lands the same name in the same column.
 - Runs the cycle of a run (MG-REQ-0701): stage 1, `read_project`, reads the project and
   returns every error at once, grouped by file in the order of the layout (`project.toml`,
   `ids.toml`, `sources/`, `models/`, `macros/`, `lib/`, `seeds/`, `contracts/`, then the

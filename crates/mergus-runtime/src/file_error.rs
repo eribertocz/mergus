@@ -1,7 +1,7 @@
 //! The failures of a load of a file table.
 
 use mergus_ports::PortError;
-use mergus_source::{FileReadError, ListingError, NameClash};
+use mergus_source::{FileReadError, ListingError, RenameCase};
 
 use crate::RawError;
 
@@ -12,9 +12,10 @@ pub enum FileLoadError {
     /// The files could not be listed (`MG-0414`, MG-REQ-0452).
     #[error(transparent)]
     Listing(#[from] ListingError),
-    /// Two names of one file give one raw name (`MG-0415`, MG-REQ-0455).
+    /// A `rename` target equals an existing raw column but for letter case (`MG-0419`,
+    /// MG-REQ-0455.2).
     #[error(transparent)]
-    Names(#[from] NameClash),
+    Rename(#[from] RenameCase),
     /// A file could not be read (`MG-0417`, `MG-0418`, MG-REQ-0454).
     #[error(transparent)]
     Read(#[from] FileReadError),
@@ -73,7 +74,7 @@ impl FileLoadError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::Listing(error) => error.code(),
-            Self::Names(error) => Some(error.code()),
+            Self::Rename(error) => Some(error.code()),
             Self::Read(error) => error.code(),
             Self::Changed { .. } => Some("MG-0416"),
             Self::Incompatible { .. } => Some("MG-0405"),

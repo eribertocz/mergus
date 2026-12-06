@@ -9,15 +9,19 @@ use arrow::array::RecordBatch;
 use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_ports::{Database, FileSystem};
 use mergus_project::Source;
-use mergus_source::{DeclaredTable, FileTable, file_options, list_files};
+use mergus_source::{
+    DeclaredTable, FileTable, RawColumn, RawNames, Renumbered, file_options, list_files,
+};
 
 use crate::chunk_rows::read_or_none;
 use crate::file_error::FileLoadError;
+use crate::file_names::recorded_names;
 use crate::file_plan::{Action, plan};
 use crate::file_read::{Ctx, finish, read_files};
 use crate::file_registry::{FileRecord, PathState, recorded_files};
-use crate::file_rows::held_types;
+use crate::file_rows::{FILE_COLUMNS, RawTypes, held_types};
 use crate::file_step::{FileStep, fail, unfinished};
+use crate::raw_rows::METADATA;
 use crate::registry_read::{TableLoads, table_loads};
 use crate::{LoadMode, RAW_ALIAS, RawError, Stores};
 
@@ -74,6 +78,9 @@ pub struct FileOutcome {
     pub missing_columns: Vec<(String, Vec<String>)>,
     /// `no files match <globs>` when no file matches (MG-REQ-0452.5).
     pub no_match: Option<String>,
+    /// Each name stored under another raw name because it was taken, for the report
+    /// (MG-REQ-0455.3).
+    pub renumbered: Vec<Renumbered>,
 }
 
 /// Loads the file table `load.table` into raw and records it in `ops.loads` and
@@ -130,6 +137,12 @@ pub fn load_files(
         LoadMode::Incremental
     };
     let step = FileStep::new(stores, load, mode, resume);
+    let recorded = recorded_names(
+        stores.ops,
+        load.ops_version.as_ref(),
+        [&load.source.name, &load.table.name],
+        &loads.ok,
+    );
     let mut ctx = Ctx {
         options: &options,
         load,
@@ -138,8 +151,12 @@ pub fn load_files(
         current: in_catalog(&names.current),
         raw_version: load.raw_version.clone(),
         committed: false,
+        names: RawNames::default(),
     };
-    match run(stores, ports, &mut ctx, &states, history) {
+    let ran = recorded
+        .map_err(FileLoadError::from)
+        .and_then(|recorded| run(stores, ports, &mut ctx, (&states, &recorded), history));
+    match ran {
         Ok(outcome) => Ok(outcome),
         Err(error) => Err(fail(stores, &step, ctx.committed, error)),
     }
@@ -150,7 +167,7 @@ fn run(
     stores: &mut Stores<'_>,
     ports: FilePorts<'_>,
     ctx: &mut Ctx<'_>,
-    states: &BTreeMap<String, PathState>,
+    (states, recorded): (&BTreeMap<String, PathState>, &BTreeMap<String, String>),
     history: Option<RecordBatch>,
 ) -> Result<FileOutcome, FileLoadError> {
     let load = ctx.load;
@@ -173,6 +190,8 @@ fn run(
         .map(held_types)
         .transpose()
         .map_err(|error| rows_error(load, error))?;
+    ctx.names = raw_names(held.as_ref(), recorded);
+    ctx.names.check_rename(&ctx.options.rename)?;
     let read = read_files(stores, ports, ctx, &plan, history.as_ref(), held)?;
     let mut outcome = finish(stores, ctx, &plan, read)?;
     outcome.no_match = listing.report();
@@ -185,6 +204,21 @@ fn run(
         })
         .collect();
     Ok(outcome)
+}
+
+/// The raw columns `held` of the table, each with the name `recorded` in `ops.raw_columns`,
+/// else its own name, and the columns Mergus adds (MG-REQ-0455.3, MG-REQ-0455.4).
+fn raw_names(held: Option<&RawTypes>, recorded: &BTreeMap<String, String>) -> RawNames {
+    let existing = held
+        .into_iter()
+        .flatten()
+        .map(|(raw, _)| RawColumn {
+            name: recorded.get(raw).cloned().unwrap_or_else(|| raw.clone()),
+            raw: raw.clone(),
+        })
+        .collect();
+    let reserved: Vec<&str> = METADATA.iter().chain(&FILE_COLUMNS).copied().collect();
+    RawNames::new(existing, &reserved)
 }
 
 /// The loads of the table recorded at `version` of the ops store; none when `ops.loads` does

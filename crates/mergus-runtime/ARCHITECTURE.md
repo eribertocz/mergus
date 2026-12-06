@@ -30,7 +30,7 @@
 | `LoadError` | Why `load_table` failed, with its code |
 | `table_loads`, `TableLoads`, `LastLoad` | The last load of a table and the ids of its recorded loads |
 | `finished_changes` | The rows of `__changes` of recorded loads, those readers see |
-| `load_files`, `FileLoad`, `FilePorts`, `FileOutcome`, `FileLoadError` | A load of a file table (`MG-0416`; MG-REQ-0453 to MG-REQ-0459): plan by size, time and SHA-256, one commit per file read, then the current table by file and `ops.load_files` (`FileRecord`, `FileStatus`, `LOAD_FILES`) with `ops.loads` in one ops commit |
+| `load_files`, `FileLoad`, `FilePorts`, `FileOutcome`, `FileLoadError` | A load of a file table (`MG-0416`; MG-REQ-0453 to MG-REQ-0459): plan by size, time and SHA-256, one commit per file read, then the current table by file and `ops.load_files` (`FileRecord`, `FileStatus`, `LOAD_FILES`) and `ops.raw_columns` (`RAW_COLUMNS`, MG-REQ-0455.4, `MG-0419`) with `ops.loads` in one ops commit |
 | `read_project`, `ReadPorts`, `ReadProject`, `ReadModel`, `ReadError`, `FileErrors` | Stage 1, and its errors by file |
 | `plan_project`, `plan_models` | Stages 2 and 3, with the available candidates |
 | `Run`, `Adopted`, `Executed` | One run: scratch, candidates, the adopted plan, stage 5 |

@@ -1,12 +1,10 @@
 //! The files of a file table (MG-REQ-0452).
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_ports::{EntryKind, FileSystem, PortError};
 
 use crate::glob::matches;
-use crate::names::{NameClash, RawColumn, raw_columns};
 
 /// One file of a table (MG-REQ-0452.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,30 +161,16 @@ fn seconds(nanos: i128) -> i64 {
     i64::try_from(whole).unwrap_or(if whole < 0 { i64::MIN } else { i64::MAX })
 }
 
-/// The hive partitions of a file's relative path, each `name=value` directory as a
-/// `VARCHAR` column whose raw name is that of MG-REQ-0455, by `rename` or by normalization,
-/// in the order of the path (MG-REQ-0452.6). Each column's value is the text after the
-/// first `=`.
-///
-/// # Errors
-///
-/// Fails with a [`NameClash`] when two partition names give the same raw name.
-pub fn hive_partitions(
-    path: &str,
-    rename: &BTreeMap<String, String>,
-) -> Result<Vec<(RawColumn, String)>, NameClash> {
+/// The hive partitions of a file's relative path: each `name=value` directory, in the order
+/// of the path, as its name and its value, the text after the first `=` (MG-REQ-0452.6). Each
+/// is a `VARCHAR` column whose raw name is given by MG-REQ-0455, after the file's fields.
+#[must_use]
+pub fn hive_partitions(path: &str) -> Vec<(String, String)> {
     let mut directories: Vec<&str> = path.split('/').collect();
     directories.pop();
-    let pairs: Vec<(String, String)> = directories
+    directories
         .iter()
         .filter_map(|directory| directory.split_once('='))
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .collect();
-    let names: Vec<String> = pairs.iter().map(|(name, _)| name.clone()).collect();
-    let columns = raw_columns(path, &names, rename)?;
-    Ok(columns
-        .into_iter()
-        .zip(pairs)
-        .map(|(column, (_, value))| (column, value))
-        .collect())
+        .collect()
 }
