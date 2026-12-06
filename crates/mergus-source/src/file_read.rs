@@ -129,8 +129,8 @@ pub fn sniff_dialect(
 ) -> Result<Dialect, FileReadError> {
     let (options, mut params) = csv_options(scan, None);
     params.insert(0, SqlValue::Text(scan.path.to_string_lossy().into_owned()));
-    // sql: identifiers quoted by quote_identifier; the options bind every value
     let sql = format!(
+        // sql: identifiers quoted by quote_identifier; the options bind every value
         "SELECT \"Delimiter\", \"Quote\", \"Escape\", \"HasHeader\" FROM sniff_csv(?{options})"
     );
     let batches = connection

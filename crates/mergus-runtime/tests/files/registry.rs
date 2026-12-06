@@ -19,7 +19,14 @@ fn mg_req_0458_file_registry() {
     world.write("in/a.csv", bytes);
     world.write("b.csv", b"id,amount\n3,30\n");
     let first = world.load(&orders).unwrap();
+    columns_and_types(&world);
+    first_values(&world, &first, bytes);
+    later_rows(&mut world, &orders, bytes);
+}
 
+#[cfg(test)]
+/// The columns of `ops.load_files` and their types.
+fn columns_and_types(world: &World) {
     let files = world.load_files();
     let schema = files.schema();
     let types: Vec<(String, DataType)> = schema
@@ -46,6 +53,12 @@ fn mg_req_0458_file_registry() {
             text("dialect"),
         ]
     );
+}
+
+#[cfg(test)]
+/// The values of the row of `in/a.csv`, read by the first load.
+fn first_values(world: &World, first: &mergus_runtime::FileOutcome, bytes: &[u8]) {
+    let files = world.load_files();
     let row = column(&files, "path")
         .iter()
         .position(|path| path.as_deref() == Some("in/a.csv"))
@@ -75,16 +88,20 @@ fn mg_req_0458_file_registry() {
         .find(|file| file.path == "in/a.csv")
         .unwrap();
     assert_eq!(record.modified_at, world.modified("in/a.csv"));
+}
 
+#[cfg(test)]
+/// Unchanged, vanished and duplicate files, and the rows of a failed load.
+fn later_rows(world: &mut World, orders: &mergus_project::Source, bytes: &[u8]) {
     // An unchanged file has no row; a vanished one has no hash; a duplicate names its
     // original.
     RealFileSystem
         .remove_file(&world.location().join("b.csv"))
         .unwrap();
     world.write("c.csv", bytes);
-    let second = world.load(&orders).unwrap();
+    let second = world.load(orders).unwrap();
     assert_eq!(
-        statuses(&world, &second.load_id),
+        statuses(world, &second.load_id),
         ["b.csv vanished 0", "c.csv duplicate 0"]
     );
     let files = world.load_files();
@@ -97,6 +114,6 @@ fn mg_req_0458_file_registry() {
     // The rows of a load that is not `ok` are ignored: a failed load writes none.
     world.write("d.csv", b"id,amount\n4,40\n5,50,x\n");
     let count = world.load_files().num_rows();
-    assert!(world.load(&orders).is_err());
+    assert!(world.load(orders).is_err());
     assert_eq!(world.load_files().num_rows(), count);
 }

@@ -119,19 +119,16 @@ pub trait Database: Send + Sync {
         location: &DatabaseLocation,
     ) -> Result<Box<dyn DatabaseConnection>, PortError>;
 
-    /// Opens an in-memory connection whose external access is limited to the directory
-    /// `location`: DuckDB reads no file outside it, and its configuration is locked so that
-    /// no statement can widen that (MG-REQ-0454). Source files are only ever read through it.
-    ///
-    /// The default fails: only a database that can limit its external access implements it.
+    /// Opens an in-memory connection that reads files only under `location`, its
+    /// configuration locked (MG-REQ-0454). The default fails.
     ///
     /// # Errors
     ///
     /// Fails with [`PortError::Failed`] when the connection cannot be opened or limited.
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        let shown = location.display();
         Err(PortError::Failed(format!(
-            "this database cannot limit a connection to `{}`",
-            location.display()
+            "cannot limit a connection to `{shown}`"
         )))
     }
 

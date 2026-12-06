@@ -49,8 +49,8 @@ pub fn common_type(
     let not_a_type = |text: &str| PortError::Refused(format!("`{text}` is not a DuckDB type"));
     let left = sql_type(left).ok_or_else(|| not_a_type(left))?;
     let right = sql_type(right).ok_or_else(|| not_a_type(right))?;
-    // sql: identifiers quoted by quote_identifier; types checked by sql_type
     let sql = format!(
+        // sql: identifiers quoted by quote_identifier; types checked by sql_type
         "SELECT typeof(c) FROM (SELECT CAST(NULL AS {left}) AS c \
          UNION ALL SELECT CAST(NULL AS {right}) AS c) LIMIT 1"
     );

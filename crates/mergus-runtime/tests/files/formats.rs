@@ -3,7 +3,6 @@
 #![cfg(test)]
 
 use arrow::datatypes::DataType;
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
 use mergus_runtime::FileLoadError;
 use serde_json::json;
@@ -15,7 +14,8 @@ fn mg_req_0454_formats_read_strictly() {
     csv_dialects_per_file();
     csv_never_skips_a_row();
     json_lines_and_arrays();
-    parquet_and_compression();
+    parquet();
+    compression();
     empty_files_give_nothing();
 }
 
@@ -114,23 +114,20 @@ fn json_lines_and_arrays() {
     assert!(error.to_string().contains("c.jsonl"));
 }
 
-/// MG-REQ-0454.3 and .4: Parquet by its footer, an encrypted Parquet file refused; CSV and
-/// JSON files ending in `.gz` or `.zst` decompressed.
-fn parquet_and_compression() {
+/// MG-REQ-0454.3: Parquet by its footer, only the columns used, an encrypted file refused.
+fn parquet() {
     let mut world = World::new("parquet");
-    let location = world.location();
-    let at = |name: &str| location.join(name).to_string_lossy().into_owned();
-    world.duckdb(&format!(
-        "COPY (SELECT 1::INTEGER AS id, 'x' AS name) TO '{}' (FORMAT parquet)",
-        at("a.parquet")
-    ));
+    world.duckdb(&[(
+        "COPY (SELECT 1::INTEGER AS id, 'x' AS name) TO ? (FORMAT parquet)",
+        Some("a.parquet"),
+    )]);
     let events = source(json!({ "path": "*.parquet", "format": "parquet", "key": "id" }));
     // Only the columns the project uses are read, the key with them.
     let used = ["name".to_owned()];
-    world.duckdb(&format!(
-        "COPY (SELECT 1::INTEGER AS id, 'x' AS name, 9 AS unused) TO '{}' (FORMAT parquet)",
-        at("p.parquet")
-    ));
+    world.duckdb(&[(
+        "COPY (SELECT 1::INTEGER AS id, 'x' AS name, 9 AS unused) TO ? (FORMAT parquet)",
+        Some("p.parquet"),
+    )]);
     world
         .load_projected(&RealFileSystem, &events, None, Some(&used))
         .unwrap();
@@ -142,40 +139,46 @@ fn parquet_and_compression() {
         column(&world.current(), "_source_file"),
         [Some("p.parquet".into())]
     );
-    world.duckdb(&format!(
-        "SET force_mbedtls_unsafe = 'true'; PRAGMA add_parquet_key('k', '0123456789112345'); \
-         COPY (SELECT 2::INTEGER AS id, 'y' AS name) TO '{}' \
-         (FORMAT parquet, ENCRYPTION_CONFIG {{footer_key: 'k'}})",
-        at("b.parquet")
-    ));
+    world.duckdb(&[
+        ("SET force_mbedtls_unsafe = 'true'", None),
+        ("PRAGMA add_parquet_key('k', '0123456789112345')", None),
+        (
+            "COPY (SELECT 2::INTEGER AS id, 'y' AS name) TO ? \
+             (FORMAT parquet, ENCRYPTION_CONFIG {footer_key: 'k'})",
+            Some("b.parquet"),
+        ),
+    ]);
     let error = world.load(&events).unwrap_err();
     assert_eq!(error.code(), Some("MG-0418"));
     assert!(error.to_string().contains("b.parquet"));
+}
 
+/// MG-REQ-0454.4: CSV and JSON files ending in `.gz` or `.zst` are decompressed.
+fn compression() {
     let mut world = World::new("compressed");
-    let location = world.location();
-    let at = |name: &str| location.join(name).to_string_lossy().into_owned();
-    world.duckdb(&format!(
-        "COPY (SELECT 1 AS id) TO '{}' (FORMAT csv, COMPRESSION gzip); \
-         COPY (SELECT 2 AS id) TO '{}' (FORMAT csv, COMPRESSION zstd); \
-         COPY (SELECT 3 AS id) TO '{}' (FORMAT json, COMPRESSION gzip)",
-        at("a.csv.gz"),
-        at("b.csv.zst"),
-        at("c.json.gz")
-    ));
+    world.duckdb(&[
+        (
+            "COPY (SELECT 1 AS id) TO ? (FORMAT csv, COMPRESSION gzip)",
+            Some("a.csv.gz"),
+        ),
+        (
+            "COPY (SELECT 2 AS id) TO ? (FORMAT csv, COMPRESSION zstd)",
+            Some("b.csv.zst"),
+        ),
+    ]);
     world
         .load(&source(json!({ "path": "*.csv.*", "format": "csv" })))
         .unwrap();
     assert_eq!(sorted(&world.current(), "id"), ["1", "2"]);
-    let mut world_json = World::new("compressed-json");
-    let bytes = RealFileSystem.read(&location.join("c.json.gz")).unwrap();
-    RealFileSystem
-        .write(&world_json.location().join("c.json.gz"), &bytes)
-        .unwrap();
-    world_json
+    let mut world = World::new("compressed-json");
+    world.duckdb(&[(
+        "COPY (SELECT 3 AS id) TO ? (FORMAT json, COMPRESSION gzip)",
+        Some("c.json.gz"),
+    )]);
+    world
         .load(&source(json!({ "path": "*.json.gz", "format": "json" })))
         .unwrap();
-    assert_eq!(sorted(&world_json.current(), "id"), ["3"]);
+    assert_eq!(sorted(&world.current(), "id"), ["3"]);
 }
 
 /// MG-REQ-0454.5: an empty file, or a CSV file with a header and no rows, gives zero rows and

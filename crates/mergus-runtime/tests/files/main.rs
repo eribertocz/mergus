@@ -88,8 +88,17 @@ fn mg_req_0453_content_decides_what_is_read() {
         ["a.csv read 2", "b.csv read 1"]
     );
 
+    unchanged_and_touched(&mut world, &orders);
+    duplicates_and_moves(&mut world, &orders);
+    resume_skips_committed_files(&mut world, &orders);
+    changed_while_read(&mut world, &orders);
+}
+
+#[cfg(test)]
+/// MG-REQ-0453.1 and .2: an unchanged file is not opened; a touched one is not read.
+fn unchanged_and_touched(world: &mut World, orders: &mergus_project::Source) {
     // MG-REQ-0453.1: same path, size and time: not opened, no row; the mode is incremental.
-    let second = world.load(&orders).unwrap();
+    let second = world.load(orders).unwrap();
     assert_eq!((second.mode, second.rows), (LoadMode::Incremental, 0));
     assert!(second.files.is_empty());
     assert_eq!(
@@ -99,14 +108,18 @@ fn mg_req_0453_content_decides_what_is_read() {
 
     // MG-REQ-0453.2: only touched: not read, the new time recorded.
     world.touch("a.csv");
-    let touched = world.load(&orders).unwrap();
-    assert_eq!(statuses(&world, &touched.load_id), ["a.csv touched 0"]);
+    let touched = world.load(orders).unwrap();
+    assert_eq!(statuses(world, &touched.load_id), ["a.csv touched 0"]);
     assert_eq!(touched.files[0].modified_at, world.modified("a.csv"));
+}
 
+#[cfg(test)]
+/// MG-REQ-0453.3: copies and moved files are duplicates.
+fn duplicates_and_moves(world: &mut World, orders: &mergus_project::Source) {
     // MG-REQ-0453.3: a copy of a current file is a duplicate, named with its original.
     world.write("c.csv", b"id,amount\n3,30\n");
-    let copied = world.load(&orders).unwrap();
-    assert_eq!(statuses(&world, &copied.load_id), ["c.csv duplicate 0"]);
+    let copied = world.load(orders).unwrap();
+    assert_eq!(statuses(world, &copied.load_id), ["c.csv duplicate 0"]);
     assert_eq!(
         copied.duplicates,
         [("c.csv".to_owned(), "b.csv".to_owned())]
@@ -124,10 +137,10 @@ fn mg_req_0453_content_decides_what_is_read() {
             &world.location().join("moved/a.csv"),
         )
         .unwrap();
-    let moved = world.load(&orders).unwrap();
+    let moved = world.load(orders).unwrap();
     assert_eq!(moved.rows, 0);
     assert_eq!(
-        statuses(&world, &moved.load_id),
+        statuses(world, &moved.load_id),
         ["a.csv vanished 0", "moved/a.csv duplicate 0"]
     );
     assert_eq!(
@@ -137,9 +150,6 @@ fn mg_req_0453_content_decides_what_is_read() {
             .num_rows(),
         3
     );
-
-    resume_skips_committed_files(&mut world, &orders);
-    changed_while_read(&mut world, &orders);
 }
 
 #[cfg(test)]

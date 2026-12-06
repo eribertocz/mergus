@@ -158,7 +158,7 @@ pub(crate) fn recorded_files(
     ops: &dyn StorageAdapter,
     version: Option<&VersionRef>,
     load: [&str; 2],
-    order: &[String],
+    order: &[(i64, String)],
 ) -> Result<BTreeMap<String, PathState>, RawError> {
     let Some(version) = version else {
         return Ok(BTreeMap::new());
@@ -171,7 +171,7 @@ pub(crate) fn recorded_files(
     let rank: BTreeMap<&str, usize> = order
         .iter()
         .enumerate()
-        .map(|(index, id)| (id.as_str(), index))
+        .map(|(index, (_, id))| (id.as_str(), index))
         .collect();
     let mut rows: Vec<(usize, FileRecord)> = Vec::new();
     for batch in stream {
@@ -203,58 +203,62 @@ pub(crate) fn recorded_files(
 
 /// The rows of `batch` of the table `load`, `[source, table]`, with their load ids.
 fn parse(batch: &RecordBatch, load: [&str; 2]) -> Result<Vec<(String, FileRecord)>, RawError> {
-    let text = |name: &str| -> Result<StringArray, RawError> {
-        let column = batch.column_by_name(name).ok_or_else(|| missing(name))?;
-        let column = cast(column, &DataType::Utf8).map_err(unreadable)?;
-        Ok(column.as_string::<i32>().clone())
-    };
-    let number = |name: &str| -> Result<Vec<i64>, RawError> {
-        let column = batch.column_by_name(name).ok_or_else(|| missing(name))?;
-        let column = cast(column, &DataType::Int64).map_err(unreadable)?;
-        Ok(column.as_primitive::<Int64Type>().values().to_vec())
-    };
-    let optional = |column: &StringArray, index: usize| {
-        (!column.is_null(index)).then(|| column.value(index).to_owned())
-    };
-    let (ids, sources, tables, paths) = (
-        text("load_id")?,
-        text("source")?,
-        text("table")?,
-        text("path")?,
-    );
-    let (hashes, statuses, duplicates, dialects) = (
-        text("sha256")?,
-        text("status")?,
-        text("duplicate_of")?,
-        text("dialect")?,
-    );
-    let (sizes, counts) = (number("size_bytes")?, number("rows")?);
+    let names = [
+        "load_id",
+        "source",
+        "table",
+        "path",
+        "sha256",
+        "status",
+        "duplicate_of",
+    ];
+    let [ids, sources, tables, paths, hashes, statuses, duplicates] =
+        names.map(|name| text(batch, name));
+    let (ids, sources, tables, paths) = (ids?, sources?, tables?, paths?);
+    let (hashes, statuses, duplicates, dialects) =
+        (hashes?, statuses?, duplicates?, text(batch, "dialect")?);
+    let (sizes, counts) = (number(batch, "size_bytes")?, number(batch, "rows")?);
     let modified = batch
         .column_by_name("modified_at")
         .ok_or_else(|| missing("modified_at"))?;
     let modified = cast(modified, &utc()).map_err(unreadable)?;
     let modified = modified.as_primitive::<TimestampMicrosecondType>();
+    let optional = |column: &StringArray, index: usize| {
+        (!column.is_null(index)).then(|| column.value(index).to_owned())
+    };
     let mut records = Vec::new();
     for index in 0..batch.num_rows() {
         if sources.value(index) != load[0] || tables.value(index) != load[1] {
             continue;
         }
         let status = FileStatus::parse(statuses.value(index)).ok_or_else(|| missing("status"))?;
-        records.push((
-            ids.value(index).to_owned(),
-            FileRecord {
-                path: paths.value(index).to_owned(),
-                size_bytes: sizes[index],
-                modified_at: modified.value(index).div_euclid(1_000_000),
-                sha256: optional(&hashes, index),
-                rows: counts[index],
-                status,
-                duplicate_of: optional(&duplicates, index),
-                dialect: optional(&dialects, index),
-            },
-        ));
+        let record = FileRecord {
+            path: paths.value(index).to_owned(),
+            size_bytes: sizes[index],
+            modified_at: modified.value(index).div_euclid(1_000_000),
+            sha256: optional(&hashes, index),
+            rows: counts[index],
+            status,
+            duplicate_of: optional(&duplicates, index),
+            dialect: optional(&dialects, index),
+        };
+        records.push((ids.value(index).to_owned(), record));
     }
     Ok(records)
+}
+
+/// The column `name` of `batch` as text.
+fn text(batch: &RecordBatch, name: &str) -> Result<StringArray, RawError> {
+    let column = batch.column_by_name(name).ok_or_else(|| missing(name))?;
+    let column = cast(column, &DataType::Utf8).map_err(unreadable)?;
+    Ok(column.as_string::<i32>().clone())
+}
+
+/// The column `name` of `batch` as numbers.
+fn number(batch: &RecordBatch, name: &str) -> Result<Vec<i64>, RawError> {
+    let column = batch.column_by_name(name).ok_or_else(|| missing(name))?;
+    let column = cast(column, &DataType::Int64).map_err(unreadable)?;
+    Ok(column.as_primitive::<Int64Type>().values().to_vec())
 }
 
 /// A failure to read `ops.load_files`.

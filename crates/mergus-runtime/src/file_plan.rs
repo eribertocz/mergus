@@ -74,6 +74,38 @@ pub(crate) fn plan(
     vanished: Vanished,
 ) -> Result<Plan, PortError> {
     let mut plan = Plan::default();
+    let mut current = vanish(listed, states, vanished, &mut plan);
+    for file in listed {
+        let state = states.get(&file.path);
+        if state.is_some_and(|state| unchanged(state, file)) {
+            continue;
+        }
+        let hash = sha256(fs, &directory.join(&file.path))?;
+        let action = decide(
+            state,
+            file,
+            &hash,
+            vanished,
+            &mut current,
+            &mut plan.leaving,
+        );
+        plan.files.push(Planned {
+            file: file.clone(),
+            hash,
+            action,
+        });
+    }
+    Ok(plan)
+}
+
+/// Applies the files of `states` that `listed` lacks, as vanished, to `plan`, and returns
+/// the path of each hash whose rows are current after them (MG-REQ-0453.3).
+fn vanish(
+    listed: &[ListedFile],
+    states: &BTreeMap<String, PathState>,
+    vanished: Vanished,
+    plan: &mut Plan,
+) -> BTreeMap<String, String> {
     let paths: BTreeSet<&str> = listed.iter().map(|file| file.path.as_str()).collect();
     let mut current: BTreeMap<String, String> = BTreeMap::new();
     for (path, state) in states {
@@ -101,27 +133,7 @@ pub(crate) fn plan(
             current.entry(hash.clone()).or_insert_with(|| path.clone());
         }
     }
-    for file in listed {
-        let state = states.get(&file.path);
-        if state.is_some_and(|state| unchanged(state, file)) {
-            continue;
-        }
-        let hash = sha256(fs, &directory.join(&file.path))?;
-        let action = decide(
-            state,
-            file,
-            &hash,
-            vanished,
-            &mut current,
-            &mut plan.leaving,
-        );
-        plan.files.push(Planned {
-            file: file.clone(),
-            hash,
-            action,
-        });
-    }
-    Ok(plan)
+    current
 }
 
 /// What to do with `file`, of hash `hash`, whose path is in the state `state`.

@@ -12,7 +12,7 @@ use arrow::compute::cast;
 use arrow::datatypes::DataType;
 use mergus_adapter::VersionRef;
 use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, Random, Timestamp};
+use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, Random, SqlValue, Timestamp};
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{FileLoad, FileLoadError, FileOutcome, FilePorts, Stores, load_files};
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
@@ -89,15 +89,19 @@ impl World {
         i64::try_from(entry.modified.unix_nanos().div_euclid(1_000_000_000)).unwrap()
     }
 
-    /// Runs `sql` in a DuckDB connection without limits, to write fixtures DuckDB alone
-    /// writes, such as Parquet and compressed files.
-    pub fn duckdb(&self, sql: &str) {
+    /// Runs each statement in one DuckDB connection without limits, with the path of its file
+    /// under the location bound to its `?`, to write fixtures DuckDB alone writes, such as
+    /// Parquet and compressed files.
+    pub fn duckdb(&self, statements: &[(&str, Option<&str>)]) {
         let mut connection = self.database.connect(&DatabaseLocation::InMemory).unwrap();
-        for statement in sql
-            .split(';')
-            .filter(|statement| !statement.trim().is_empty())
-        {
-            connection.execute(statement, &[]).unwrap();
+        for (sql, file) in statements {
+            let params: Vec<SqlValue> = file
+                .iter()
+                .map(|file| {
+                    SqlValue::Text(self.location().join(file).to_string_lossy().into_owned())
+                })
+                .collect();
+            connection.execute(sql, &params).unwrap();
         }
     }
 

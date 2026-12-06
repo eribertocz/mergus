@@ -67,24 +67,7 @@ pub(crate) fn read_files(
 ) -> Result<Read, FileLoadError> {
     let mut connection = ports.database.connect_files(ctx.load.directory)?;
     let connection = connection.as_mut();
-    let wanted: Option<BTreeSet<String>> = ctx
-        .load
-        .projection
-        .map(|columns| columns.iter().chain(&ctx.load.table.key).cloned().collect());
-    let mut files = Vec::new();
-    for planned in plan
-        .files
-        .iter()
-        .filter(|planned| planned.action == Action::Read)
-    {
-        files.push(prepare(
-            connection,
-            ctx.load.directory,
-            ctx.options,
-            planned.clone(),
-            wanted.as_ref(),
-        )?);
-    }
+    let files = prepare_all(connection, ctx, plan)?;
     if files.is_empty() && history.is_none() {
         return Ok(Read::default());
     }
@@ -123,6 +106,34 @@ pub(crate) fn read_files(
         read.rows += rows;
     }
     Ok(read)
+}
+
+/// The files of `plan` to read, prepared; a Parquet file keeps the columns of the projection
+/// and the key (MG-REQ-0454.3).
+fn prepare_all(
+    connection: &mut dyn DatabaseConnection,
+    ctx: &Ctx<'_>,
+    plan: &Plan,
+) -> Result<Vec<Prepared>, FileLoadError> {
+    let wanted: Option<BTreeSet<String>> = ctx
+        .load
+        .projection
+        .map(|columns| columns.iter().chain(&ctx.load.table.key).cloned().collect());
+    let mut files = Vec::new();
+    for planned in plan
+        .files
+        .iter()
+        .filter(|planned| planned.action == Action::Read)
+    {
+        files.push(prepare(
+            connection,
+            ctx.load.directory,
+            ctx.options,
+            planned.clone(),
+            wanted.as_ref(),
+        )?);
+    }
+    Ok(files)
 }
 
 /// Reads `file` with the raw `types` and checks that it did not change while it was read

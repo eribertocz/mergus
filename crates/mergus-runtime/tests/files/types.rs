@@ -72,25 +72,23 @@ fn later_loads_hold() {
 /// any other change stops the table naming the file, the column and both types.
 fn parquet_widens_or_stops() {
     let mut world = World::new("widen");
-    let location = world.location();
-    let at = |name: &str| location.join(name).to_string_lossy().into_owned();
     let events = source(json!({ "path": "*.parquet", "format": "parquet" }));
-    world.duckdb(&format!(
-        "COPY (SELECT 1::BIGINT AS id, 1.5::DOUBLE AS amount) TO '{}' (FORMAT parquet)",
-        at("a.parquet")
-    ));
+    world.duckdb(&[(
+        "COPY (SELECT 1::BIGINT AS id, 1.5::DOUBLE AS amount) TO ? (FORMAT parquet)",
+        Some("a.parquet"),
+    )]);
     world.load(&events).unwrap();
-    world.duckdb(&format!(
-        "COPY (SELECT 2::INTEGER AS id, 2.5::FLOAT AS amount) TO '{}' (FORMAT parquet)",
-        at("b.parquet")
-    ));
+    world.duckdb(&[(
+        "COPY (SELECT 2::INTEGER AS id, 2.5::FLOAT AS amount) TO ? (FORMAT parquet)",
+        Some("b.parquet"),
+    )]);
     world.load(&events).unwrap();
     assert_eq!(type_of(&world, "id"), DataType::Int64);
     assert_eq!(sorted(&world.current(), "id"), ["1", "2"]);
-    world.duckdb(&format!(
-        "COPY (SELECT 'three' AS id, 3.5::DOUBLE AS amount) TO '{}' (FORMAT parquet)",
-        at("c.parquet")
-    ));
+    world.duckdb(&[(
+        "COPY (SELECT 'three' AS id, 3.5::DOUBLE AS amount) TO ? (FORMAT parquet)",
+        Some("c.parquet"),
+    )]);
     let error = world.load(&events).unwrap_err();
     assert_eq!(error.code(), Some("MG-0405"));
     assert!(matches!(

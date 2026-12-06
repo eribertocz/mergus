@@ -137,30 +137,7 @@ pub(crate) fn raw_types(
     if let Some(held) = held {
         incompatible(options, files, held)?;
     }
-    let mut found: BTreeMap<String, Option<String>> = BTreeMap::new();
-    let mut order: Vec<String> = Vec::new();
-    for file in files {
-        let hive = file.hive.iter().map(|(raw, _)| (raw, None));
-        let columns = file.columns.iter().map(|(column, raw)| (raw, Some(column)));
-        for (raw, column) in columns.chain(hive) {
-            if types.iter().any(|(name, _)| name == raw) {
-                continue;
-            }
-            if !found.contains_key(raw) {
-                order.push(raw.clone());
-                found.insert(raw.clone(), None);
-            }
-            let Some(column) = column.filter(|column| column.has_values) else {
-                continue;
-            };
-            let known = found.get(raw).cloned().flatten();
-            let next = match known {
-                Some(known) => common_type(connection, &known, &column.data_type)?,
-                None => column.data_type.clone(),
-            };
-            found.insert(raw.clone(), Some(next));
-        }
-    }
+    let (order, mut found) = inferred(connection, files, &types)?;
     for raw in order {
         let inferred = found.remove(&raw).flatten();
         let data_type = options
@@ -177,6 +154,43 @@ pub(crate) fn raw_types(
         }
     }
     Ok(types)
+}
+
+/// The type found for each column a load adds: `None` while no file gives one.
+type Found = BTreeMap<String, Option<String>>;
+
+/// The columns of `files` that `known` lacks, in the order they are first found, each with
+/// the narrowest type every file's type of it casts to, `None` when no file gives one
+/// (MG-REQ-0456.2).
+fn inferred(
+    connection: &mut dyn DatabaseConnection,
+    files: &[Prepared],
+    known: &RawTypes,
+) -> Result<(Vec<String>, Found), FileLoadError> {
+    let mut found: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut order: Vec<String> = Vec::new();
+    for file in files {
+        let hive = file.hive.iter().map(|(raw, _)| (raw, None));
+        let columns = file.columns.iter().map(|(column, raw)| (raw, Some(column)));
+        for (raw, column) in columns.chain(hive) {
+            if known.iter().any(|(name, _)| name == raw) {
+                continue;
+            }
+            if !found.contains_key(raw) {
+                order.push(raw.clone());
+                found.insert(raw.clone(), None);
+            }
+            let Some(column) = column.filter(|column| column.has_values) else {
+                continue;
+            };
+            let next = match found.get(raw).cloned().flatten() {
+                Some(known) => common_type(connection, &known, &column.data_type)?,
+                None => column.data_type.clone(),
+            };
+            found.insert(raw.clone(), Some(next));
+        }
+    }
+    Ok((order, found))
 }
 
 /// The first Parquet column of `files` whose type does not widen losslessly to the type raw

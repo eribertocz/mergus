@@ -24,7 +24,22 @@ fn source_columns_and_files_without_key() {
     world.write("a.csv", b"id,amount\n1,10\n2,20\n");
     world.write("sub/b.csv", b"id,amount\n3,30\n");
     world.load(&orders).unwrap();
-    let current = world.current();
+    source_columns(&world.current());
+    world.write("a.csv", b"id,amount\n4,40\n");
+    world.load(&orders).unwrap();
+    assert_eq!(sorted(&world.current(), "id"), ["3", "4"]);
+    assert_eq!(
+        column(&world.changes(), "_deleted")
+            .iter()
+            .filter(|d| d.as_deref() == Some("true"))
+            .count(),
+        0
+    );
+}
+
+#[cfg(test)]
+/// The columns of a file table in raw, and `_source_file` and `_source_row` of `current`.
+fn source_columns(current: &arrow::array::RecordBatch) {
     let schema = current.schema();
     assert_eq!(
         schema.field_with_name("_source_file").unwrap().data_type(),
@@ -52,9 +67,9 @@ fn source_columns_and_files_without_key() {
             "_deleted_at"
         ]
     );
-    let mut rows: Vec<(String, String)> = column(&current, "_source_file")
+    let mut rows: Vec<(String, String)> = column(current, "_source_file")
         .into_iter()
-        .zip(column(&current, "_source_row"))
+        .zip(column(current, "_source_row"))
         .map(|(file, row)| (file.unwrap(), row.unwrap()))
         .collect();
     rows.sort();
@@ -65,17 +80,6 @@ fn source_columns_and_files_without_key() {
             ("a.csv".into(), "2".into()),
             ("sub/b.csv".into(), "1".into())
         ]
-    );
-
-    world.write("a.csv", b"id,amount\n4,40\n");
-    world.load(&orders).unwrap();
-    assert_eq!(sorted(&world.current(), "id"), ["3", "4"]);
-    assert_eq!(
-        column(&world.changes(), "_deleted")
-            .iter()
-            .filter(|d| d.as_deref() == Some("true"))
-            .count(),
-        0
     );
 }
 
