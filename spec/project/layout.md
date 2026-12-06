@@ -63,8 +63,15 @@ model is intermediate.
 Model, folder, schema, source and seed names MUST match `^[a-z][a-z0-9_]{0,62}$`. Others are
 an error with the closest valid suggestion.
 
+1. MG-REQ-0305.1: column names are not project names and this pattern never applies to them.
+   A project file (`key`, `incremental`, `deletes = "column:<name>"`, `rename`, `[pii]`)
+   writes a column exactly as its table names it: any non-empty text its database allows,
+   spaces, letter case and accents kept, matched exactly; a `[pii]` key splits at its first
+   `.`. Mergus always quotes column names in the SQL it writes.
+
 - Kind: behavior
 - Verify: test `mg_req_0305_invalid_names_rejected_with_suggestion`
+- Decision: 0075
 
 ### MG-REQ-0306 · One source, one file
 
