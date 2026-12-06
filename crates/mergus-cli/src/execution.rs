@@ -359,7 +359,7 @@ fn gates(read: &ReadProject) -> Result<Result<Cleared, Vec<Diagnostic>>, CliErro
                 Gate::Determinism => GateCheck::Checked(determinism(&models)),
                 Gate::SqlSafety | Gate::Pii => later("0.6"),
                 Gate::OutputContract => later("0.8"),
-                Gate::StorageRules => later("0.9"),
+                Gate::StorageRules => later("0.11"),
                 _ => GateCheck::InStage6,
             };
             (gate, check)
