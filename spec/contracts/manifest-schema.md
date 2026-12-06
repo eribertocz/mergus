@@ -50,6 +50,9 @@ are those of MG-REQ-0253.8.
 | table entry | `data_token` | string (MG-REQ-0251); a version for levels A, A-ext and B | level F |
 | table entry | `row_count` | integer, from 0 | level F |
 | table entry | `freshness`, `pin`, `quality`, `health` | object of the same name | never |
+| table entry | `labels` | array of column label | no column of the table has a label |
+| column label | `column` | string | never |
+| column label | `labels` | array of strings: `pii`, `pseudonymized` | never |
 | freshness | `data_as_of` | string, time (MG-REQ-0259.1) | `connect` and `live` tables, or no raw load |
 | freshness | `fresh` | string, duration (MG-REQ-0259.2) | the model declares none |
 | pin | `kind` | string: `ducklake_snapshot`, `iceberg_snapshot`, `delta_version`, `parquet_files`, `connect`, `clickhouse_table` or `live` | never |
@@ -102,7 +105,12 @@ follows contract versioning (MG-REQ-0204). Each `tables[]` entry has exactly:
    them as strings and states the format in each `description`. Before the manifest is
    emitted, `mergus-contracts` checks every format, and that `pin` has exactly the members of
    its `kind` (MG-REQ-0253.2); a manifest that fails is not emitted (MG-REQ-0203).
+9. MG-REQ-0253.9: `labels` lists the columns of the table that carry a label of
+   `security/pii.md` (MG-REQ-1037): one {`column`, `labels`} per such column, sorted by
+   `column`, with `labels` sorted and holding `pii`, `pseudonymized` or both. A column with no
+   label is not listed, and a table with none has no `labels` member. Adding this optional
+   member is a minor change: the schema version becomes 1.1.0 (MG-REQ-0204).
 
 - Kind: behavior
 - Verify: test `mg_req_0253_manifest_validates_against_schema`
-- Decision: 0054, 0057, 0060
+- Decision: 0054, 0057, 0060, 0073

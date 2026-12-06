@@ -58,6 +58,8 @@ affected raw and gold tables and is audited.
 
 - Kind: behavior
 - Verify: test `mg_req_1034_pii_rotation_rebuilds_and_audits`
+- Phase: 0.7
+- Depends: MG-REQ-1102
 
 ### MG-REQ-1035 · Labels follow lineage
 
@@ -79,7 +81,8 @@ Pseudonymized columns pass.
 
 ### MG-REQ-1037 · Labels in the manifest
 
-The manifest MUST list, per table and column, the labels `pii` and `pseudonymized`.
+The manifest MUST list, per table and column, the labels `pii` and `pseudonymized`, in the
+`labels` member of its table entry (MG-REQ-0253.9).
 
 - Kind: behavior
 - Verify: test `mg_req_1037_labels_in_manifest`
