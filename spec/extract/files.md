@@ -168,10 +168,14 @@ Columns of different files MUST be matched by their raw name, never by position,
 `names` of a CSV without header, which are given in field order:
 
 1. MG-REQ-0455.1: a name in a file becomes its raw name by `rename` when listed there, else by
-   normalization: Unicode NFKD with combining marks removed, lowercase, every run of
-   characters outside `a-z0-9` replaced by `_`, leading and trailing `_` removed, and `c_`
-   prefixed when the result is empty or starts with a digit; the result is cut to 63
-   characters and MUST match MG-REQ-0305;
+   normalization: Unicode NFKD with combining marks removed; a word break inserted between a
+   lowercase letter or a digit and the uppercase letter that follows it, and between two
+   uppercase letters when the second is followed by a lowercase letter, never between a
+   letter and a digit; lowercase; every run of characters outside `a-z0-9`, word breaks
+   included, replaced by `_`; leading and trailing `_` removed, and `c_` prefixed when the
+   result is empty or starts with a digit; the result is cut to 63 characters and MUST match
+   MG-REQ-0305. So `Nombre Cliente`, `nombre_cliente`, `NOMBRE-CLIENTE` and `nombreCliente`
+   all give `nombre_cliente`, `HTTPCode` gives `http_code` and `address2` stays `address2`;
 2. MG-REQ-0455.2: two names of one file that give the same raw name fail the table with a typed
    error with its own next free `MG-04xx` code and exit code 1, naming the file and both names, whose fix is a `rename` entry;
 3. MG-REQ-0455.3: the name of each raw column as first found in a file is recorded in the
@@ -182,6 +186,7 @@ Columns of different files MUST be matched by their raw name, never by position,
 - Kind: behavior
 - Verify: test `mg_req_0455_columns_matched_by_normalized_name`
 - Depends: MG-REQ-0305
+- Decision: 0075
 
 ### MG-REQ-0456 · Types are inferred once, then held
 
