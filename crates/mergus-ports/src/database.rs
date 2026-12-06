@@ -12,7 +12,7 @@ use crate::column::{ResultColumn, is_column_type};
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
 use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
-use crate::session::protected_connection;
+use crate::session::{drop_secret, protected_connection, secret_name};
 use crate::{CancelToken, PortError};
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
@@ -394,16 +394,4 @@ pub trait DatabaseConnection: Send {
         self.execute(&format!("DETACH {quoted}"), &[])?;
         self.execute(&drop_secret(alias), &[]).map(|_| ())
     }
-}
-
-/// Returns the name of the temporary secret of the source attached as `alias`.
-fn secret_name(alias: &str) -> String {
-    format!("mergus_source_{alias}")
-}
-
-/// Returns the statement that drops the secret of the source attached as `alias`.
-fn drop_secret(alias: &str) -> String {
-    let secret = quote_identifier(&secret_name(alias));
-    // sql: identifiers quoted by quote_identifier
-    format!("DROP TEMPORARY SECRET IF EXISTS {secret}")
 }

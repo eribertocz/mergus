@@ -2,6 +2,7 @@
 //! added in memory to a connection value before it goes into the temporary secret.
 
 use crate::PortError;
+use crate::quote::quote_identifier;
 
 /// The parameters Mergus adds, as keyword and value.
 const PARAMETERS: [(&str, &str); 2] = [
@@ -169,4 +170,16 @@ fn percent_decode(text: &str) -> String {
         }
     }
     String::from_utf8_lossy(&decoded).into_owned()
+}
+
+/// Returns the name of the temporary secret of the source attached as `alias`.
+pub(crate) fn secret_name(alias: &str) -> String {
+    format!("mergus_source_{alias}")
+}
+
+/// Returns the statement that drops the secret of the source attached as `alias`.
+pub(crate) fn drop_secret(alias: &str) -> String {
+    let secret = quote_identifier(&secret_name(alias));
+    // sql: identifiers quoted by quote_identifier
+    format!("DROP TEMPORARY SECRET IF EXISTS {secret}")
 }
