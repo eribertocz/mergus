@@ -31,6 +31,11 @@ specification pull request.
   > `python3 -I scripts/spec_tool.py issue <n>` and the cargo commands of `just check`. Never
   > force-push or rebase; bring main in with a merge. <notes for this issue>.
 
+- An issue says what to achieve: its rules and acceptance criteria. It never says how to
+  implement them, and nothing sent to an implementer does.
+- A failure seen twice with one cause gets its cause fixed before work goes on.
+- Never present a design as approved by the owner unless the owner said so.
+
 - Subscribe to every pull request, with `subscribe_pr_activity`. Answer failures by reading the
   job log, finding the cause, and sending the session one short message with the fix.
 - When the pull request is merged, archive its session and launch the next issue.
@@ -63,4 +68,5 @@ specification pull request.
 ## End of a phase
 
 Run the `close-phase` skill after the tag. The owner merges its pull request, then clears
-the session.
+the session. The next phase starts only in the session after the clear: the specifier of a
+phase never files issues, specification changes or sessions for the next one.
