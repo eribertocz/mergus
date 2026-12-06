@@ -128,7 +128,7 @@ fn mg_req_0720_later_phase_gate_does_not_block() {
     later.checks.insert(
         Gate::Pii,
         GateCheck::NotApplicable {
-            phase: "0.9".to_owned(),
+            phase: "0.11".to_owned(),
         },
     );
     let report = evaluate(&later).unwrap();
@@ -136,7 +136,7 @@ fn mg_req_0720_later_phase_gate_does_not_block() {
     assert_eq!(
         pii,
         &GateResult::NotApplicable {
-            phase: "0.9".to_owned()
+            phase: "0.11".to_owned()
         }
     );
     assert!(!pii.blocks());
@@ -144,7 +144,7 @@ fn mg_req_0720_later_phase_gate_does_not_block() {
     assert!(
         report
             .to_string()
-            .contains("pii: not_applicable until phase 0.9\n"),
+            .contains("pii: not_applicable until phase 0.11\n"),
         "{report}"
     );
 
