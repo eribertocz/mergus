@@ -28,7 +28,7 @@ pub enum Projection {
     Columns(Vec<String>),
     /// The columns `columns`, in their order, each of `as_text` read cast to `VARCHAR`, as
     /// DuckDB writes it, under its own name (MG-REQ-1033.2). The table's key and incremental
-    /// columns are added when missing, and never cast.
+    /// columns are added when missing.
     Text {
         /// The columns read.
         columns: Vec<String>,
@@ -246,13 +246,11 @@ fn select_list(table: &DeclaredTable, projection: &Projection) -> String {
             selected.push(column);
         }
     }
-    let structural =
-        |column: &String| table.key.contains(column) || table.incremental.as_ref() == Some(column);
     selected
         .iter()
         .map(|column| {
             let quoted = quote_identifier(column);
-            if as_text.contains(column) && !structural(column) {
+            if as_text.contains(column) {
                 format!("CAST({quoted} AS VARCHAR) AS {quoted}")
             } else {
                 quoted

@@ -135,31 +135,24 @@ impl<'a> IncrementalReader<'a> {
     }
 
     /// Reads the table without the columns `skipped`, and with the columns `as_text` cast to
-    /// `VARCHAR` by DuckDB, in the order of the source (MG-REQ-1031, MG-REQ-1033.2). The key,
-    /// incremental and delete columns are always read as they are, since the read moves and
-    /// splits on them. Called before the first chunk.
+    /// `VARCHAR` by DuckDB, in the order of the source (MG-REQ-1031, MG-REQ-1033.2). Called
+    /// before the first chunk; validation keeps the key, incremental and delete columns out
+    /// of both (MG-REQ-1031.4).
     pub fn project(&mut self, skipped: &[String], as_text: &[String]) {
         if skipped.is_empty() && as_text.is_empty() {
             return;
         }
-        let structural = |column: &String| {
-            self.table.key.contains(column)
-                || self.table.incremental.as_ref() == Some(column)
-                || matches!(&self.options.deletes, DeletePolicy::Column(name) if name == column)
-        };
         let columns = self
             .columns
             .iter()
             .map(|column| &column.name)
-            .filter(|name| !skipped.contains(name) || structural(name))
+            .filter(|name| !skipped.contains(name))
             .cloned()
             .collect();
-        let as_text = as_text
-            .iter()
-            .filter(|name| !structural(name))
-            .cloned()
-            .collect();
-        self.read.projection = Projection::Text { columns, as_text };
+        self.read.projection = Projection::Text {
+            columns,
+            as_text: as_text.to_vec(),
+        };
     }
 
     /// The load options of the table.

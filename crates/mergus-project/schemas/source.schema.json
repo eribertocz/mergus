@@ -215,7 +215,7 @@
     "pii_decision": {
       "description": "block, pseudonymize, allow or none (security/pii.md).",
       "oneOf": [
-        { "description": "`block`, or `pseudonymize` with the form the detector chooses (MG-REQ-1033.2).", "enum": ["block", "pseudonymize"] },
+        { "description": "`block`, or `pseudonymize` with no form: the value is hashed exactly as cast (MG-REQ-1033.2).", "enum": ["block", "pseudonymize"] },
         {
           "description": "`pseudonymize` with a form.",
           "type": "object",
