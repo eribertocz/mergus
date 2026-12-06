@@ -101,6 +101,20 @@ the extraction of that table with a typed error naming the column, the old and t
 - Verify: test `mg_req_0407_breaking_source_change_stops_table`
 - Decision: 0045
 
+### MG-REQ-0408 · Source column names DuckDB cannot tell apart
+
+A database source table whose columns include two names equal but for letter case MUST be
+copied into raw with the later one numbered as MG-REQ-0455.3 numbers the names of a file:
+columns taken in the order the source describes them, the first kept as written, the next
+`<name>_<n>` with the smallest free `n`, the name held for later loads, and the report line
+`<table>: <name> is stored as <raw name>, because <taken name> exists`. Extraction reads each
+column by its exact quoted name.
+
+- Kind: behavior
+- Phase: 0.6
+- Verify: test `mg_req_0408_source_columns_equal_but_for_case_numbered`
+- Decision: 0075
+
 ### MG-REQ-0409 · Connect and live only on analytical engines
 
 A source in `connect` or `live` mode, and every source of `kind = "database"`, MUST declare
