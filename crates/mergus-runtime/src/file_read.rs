@@ -1,7 +1,7 @@
 //! Reading the files of a load, one commit each (MG-REQ-0453.4, MG-REQ-0453.5), and its last
 //! commit and registry rows (MG-REQ-0457, MG-REQ-0458).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use arrow::array::{BooleanArray, RecordBatch, RecordBatchIterator};
 use arrow::compute::filter_record_batch;
@@ -15,11 +15,12 @@ use crate::file_current::{Leaving, final_rows, texts};
 use crate::file_error::FileLoadError;
 use crate::file_load::{FileLoad, FileOutcome, FilePorts, rows_error};
 use crate::file_plan::{Action, Plan, sha256};
-use crate::file_prepare::{Prepared, prepare, raw_types};
+use crate::file_prepare::{Prepared, raw_types};
 use crate::file_registry::{FileRecord, FileStatus};
+use crate::file_resume::{begin, kept_dialect, prepare_all};
 use crate::file_rows::{FILE_COLUMNS, RawTypes, file_rows, source_schema, widened};
 use crate::file_step::FileStep;
-use crate::raw_rows::{METADATA, raw_schema};
+use crate::raw_rows::METADATA;
 use crate::{RawError, Stores};
 
 /// What a file load reads and writes, and how far it went.
@@ -44,19 +45,21 @@ pub(crate) struct Ctx<'a> {
 #[derive(Default)]
 pub(crate) struct Read {
     /// The rows of `ops.load_files` of the files read, by path.
-    records: BTreeMap<String, FileRecord>,
+    pub(crate) records: BTreeMap<String, FileRecord>,
     /// The rows read.
-    rows: i64,
+    pub(crate) rows: i64,
     /// The schema of the raw tables; `None` when the table has no column yet.
-    schema: Option<SchemaRef>,
+    pub(crate) schema: Option<SchemaRef>,
     /// The rows of `__changes` to rewrite with new columns, until a commit does.
-    widen: Option<RecordBatch>,
+    pub(crate) widen: Option<RecordBatch>,
     /// Each file that lacks raw columns, with them.
-    missing: Vec<(String, Vec<String>)>,
+    pub(crate) missing: Vec<(String, Vec<String>)>,
 }
 
 /// Reads the files of `plan` to read, in the order of their paths, and commits each one's
-/// rows to `__changes`; files an unfinished load committed are skipped.
+/// rows to `__changes`. A file an unfinished load committed is not read again when it was
+/// not modified since that load started; otherwise its committed rows are dropped and it is
+/// read again (MG-REQ-0453.4).
 pub(crate) fn read_files(
     stores: &mut Stores<'_>,
     ports: FilePorts<'_>,
@@ -67,35 +70,20 @@ pub(crate) fn read_files(
 ) -> Result<Read, FileLoadError> {
     let mut connection = ports.database.connect_files(ctx.load.directory)?;
     let connection = connection.as_mut();
-    let files = prepare_all(connection, ctx, plan)?;
+    let (files, kept) = prepare_all((connection, ports.fs), ctx, plan)?;
     if files.is_empty() && history.is_none() {
         return Ok(Read::default());
     }
-    let types = raw_types(connection, ctx.options, &files, held.as_ref())?;
+    let types = raw_types(ctx.options, &files, held.as_ref())?;
     let source = source_schema(connection, &types)?;
-    let mut read = Read {
-        schema: Some(raw_schema(&source)),
-        widen: history
-            .filter(|_| held.is_some_and(|held| held.len() < types.len()))
-            .cloned(),
-        ..Read::default()
-    };
+    let mut read = begin(ctx, &files, history, held.as_ref(), (&types, &source))?;
     for file in &files {
         if stores.cancel.is_some_and(crate::CancelToken::is_cancelled) {
             return Err(FileLoadError::Cancelled);
         }
         let path = file.planned.file.path.clone();
-        let rows = if ctx
-            .step
-            .resumed
-            .as_ref()
-            .is_some_and(|done| done.contains(&path))
-        {
-            committed_rows(history, &ctx.step.load_id, &path)?
-        } else {
-            let rows = read_one(connection, ports.fs, ctx, file, (&types, &source))?;
-            commit_file(stores, ctx, &mut read, rows)?
-        };
+        let rows = read_one(connection, ports.fs, ctx, file, (&types, &source))?;
+        let rows = commit_file(stores, ctx, &mut read, rows)?;
         let lacks = file.lacks(&types);
         if !lacks.is_empty() {
             read.missing.push((path.clone(), lacks));
@@ -105,35 +93,14 @@ pub(crate) fn read_files(
             .insert(path, file.planned.record(rows, dialect));
         read.rows += rows;
     }
-    Ok(read)
-}
-
-/// The files of `plan` to read, prepared; a Parquet file keeps the columns of the projection
-/// and the key (MG-REQ-0454.3).
-fn prepare_all(
-    connection: &mut dyn DatabaseConnection,
-    ctx: &Ctx<'_>,
-    plan: &Plan,
-) -> Result<Vec<Prepared>, FileLoadError> {
-    let wanted: Option<BTreeSet<String>> = ctx
-        .load
-        .projection
-        .map(|columns| columns.iter().chain(&ctx.load.table.key).cloned().collect());
-    let mut files = Vec::new();
-    for planned in plan
-        .files
-        .iter()
-        .filter(|planned| planned.action == Action::Read)
-    {
-        files.push(prepare(
-            connection,
-            ctx.load.directory,
-            ctx.options,
-            planned.clone(),
-            wanted.as_ref(),
-        )?);
+    for planned in kept {
+        let rows = committed_rows(history, &ctx.step.load_id, &planned.file.path)?;
+        let dialect = kept_dialect(connection, ctx, &planned)?;
+        read.records
+            .insert(planned.file.path.clone(), planned.record(rows, dialect));
+        read.rows += rows;
     }
-    Ok(files)
+    Ok(read)
 }
 
 /// Reads `file` with the raw `types` and checks that it did not change while it was read
@@ -152,11 +119,12 @@ fn read_one(
             Ok(())
         };
         let reads = file.reads(types);
+        let fields = file.fields();
         read_file(
             connection,
             file.scan(ctx.options),
             file.dialect.as_ref(),
-            &reads,
+            (&fields, &reads),
             &mut keep,
         )?;
     }

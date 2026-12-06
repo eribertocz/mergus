@@ -21,7 +21,7 @@ use mergus_ports::{Entry, FileSystem, PortError, SeekRead};
 use mergus_runtime::{FileLoadError, LoadMode};
 use serde_json::json;
 
-use world::{World, column, source, statuses};
+use world::{World, column, sorted, source, statuses};
 
 #[cfg(test)]
 /// A file system that reads the real one, and changes `path` under the reader's feet: the
@@ -161,6 +161,8 @@ fn resume_skips_committed_files(world: &mut World, orders: &mergus_project::Sour
     let commits = world.raw.commits();
     assert!(world.load_with(&RealFileSystem, orders, Some(1)).is_err());
     assert_eq!(world.raw.commits(), commits + 1);
+    // `d.csv` changed after its rows were committed: it is read again, its old rows dropped.
+    world.write("d.csv", b"id,amount\n4,41\n");
     let resumed = world.load(orders).unwrap();
     assert!(resumed.resumed);
     assert_eq!(
@@ -176,6 +178,8 @@ fn resume_skips_committed_files(world: &mut World, orders: &mergus_project::Sour
         1
     );
     assert_eq!(world.current().num_rows(), 5);
+    assert!(sorted(&world.current(), "amount").contains(&"41".to_owned()));
+    assert!(!sorted(&world.changes(), "amount").contains(&"40".to_owned()));
 }
 
 #[cfg(test)]

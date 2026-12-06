@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use arrow::datatypes::DataType;
+use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
 use mergus_runtime::FileLoadError;
 use serde_json::json;
@@ -56,6 +57,16 @@ fn csv_dialects_per_file() {
         (&dialect["delimiter"], &dialect["header"]),
         (&json!("|"), &json!(false))
     );
+
+    // Eleven fields or more keep their declared names.
+    let mut world = World::new("eleven");
+    let names: Vec<String> = (0..11).map(|index| format!("f{index}")).collect();
+    let wide = source(json!({
+        "path": "*.txt", "format": "csv", "header": false, "names": names, "delimiter": ",",
+    }));
+    world.write("w.txt", b"0,1,2,3,4,5,6,7,8,9,10\n");
+    world.load(&wide).unwrap();
+    assert_eq!(column(&world.current(), "f10"), [Some("10".into())]);
 }
 
 /// A record with too many fields, or a value that does not cast, fails the table naming the
@@ -92,7 +103,7 @@ fn json_lines_and_arrays() {
         "a.jsonl",
         b"{\"id\":1,\"tags\":{\"names\":[\"x\",\"y\"]}}\n{\"id\":2}\n",
     );
-    world.write("b.json", b"[{\"id\":3,\"tags\":{\"names\":[]}}]");
+    world.write("b.json", b"[{\"id\":3,\"tags\":{\"names\":[\"z\"]}}]");
     world.load(&tickets).unwrap();
     let current = world.current();
     assert_eq!(sorted(&current, "id"), ["1", "2", "3"]);
@@ -108,10 +119,19 @@ fn json_lines_and_arrays() {
     );
     assert_eq!(current.column_by_name("tags").unwrap().null_count(), 1);
 
-    world.write("c.jsonl", b"{\"id\":4}\n5\n");
-    let error = world.load(&tickets).unwrap_err();
-    assert_eq!(error.code(), Some("MG-0417"));
-    assert!(error.to_string().contains("c.jsonl"));
+    for (file, contents) in [
+        ("c.jsonl", "{\"id\":4}\n5\n"),
+        // Pretty-printed objects are neither one object per line nor one array.
+        ("d.json", "{\n  \"id\": 6\n}\n{\n  \"id\": 7\n}\n"),
+    ] {
+        world.write(file, contents.as_bytes());
+        let error = world.load(&tickets).unwrap_err();
+        assert_eq!(error.code(), Some("MG-0417"));
+        assert!(error.to_string().contains(file));
+        RealFileSystem
+            .remove_file(&world.location().join(file))
+            .unwrap();
+    }
 }
 
 /// MG-REQ-0454.3: Parquet by its footer, only the columns used, an encrypted file refused.

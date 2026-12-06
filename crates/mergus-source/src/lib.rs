@@ -66,6 +66,7 @@ mod check;
 mod compare;
 mod copied;
 mod engine;
+mod file_layout;
 mod file_options;
 mod file_read;
 mod file_sql;
@@ -98,12 +99,13 @@ pub use engine::{
     AttachedSource, ConnectError, DatabaseEngine, EngineIdentity, attach_duckdb_file,
     attach_postgres,
 };
+pub use file_layout::{json_layout, refuse_encrypted};
 pub use file_options::{CsvOptions, FileFormat, FileOptions, Vanished, file_options};
 pub use file_read::{
     Dialect, FileColumn, FileReadError, FileScan, ReadColumn, file_columns, read_file,
     sniff_dialect,
 };
-pub use file_types::{common_type, lossless, sql_type};
+pub use file_types::{common_type, lossless, sql_type, witness};
 pub use impact::{PG_ESTIMATES, SCHEMA_ESTIMATES, TableImpact, source_impact};
 pub use incremental::{Chunk, IncrementalReader, Start};
 pub use incremental_error::{ExtractError, LateRows};

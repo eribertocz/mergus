@@ -8,8 +8,7 @@ use arrow::datatypes::DataType;
 use mergus_ports::{DatabaseConnection, PortError, SqlValue, quote_identifier};
 
 use crate::file_options::{CsvOptions, FileFormat};
-use crate::file_sql::{csv_options, in_file, source, sql_text};
-use crate::file_types::sql_type;
+use crate::file_sql::{csv_options, csv_types, selection, source};
 
 /// The column the read adds to name the first column of a row whose value does not cast.
 const BAD: &str = "__mergus_bad";
@@ -26,6 +25,9 @@ pub struct FileScan<'a> {
     pub format: FileFormat,
     /// The CSV keys of the table.
     pub csv: &'a CsvOptions,
+    /// A JSON file holding one top-level array of objects, rather than one object per line
+    /// (MG-REQ-0454.2); see [`json_layout`].
+    pub json_array: bool,
 }
 
 /// The CSV dialect a file was read with (MG-REQ-0454.1, MG-REQ-0458).
@@ -70,11 +72,13 @@ pub struct FileColumn {
     pub has_values: bool,
 }
 
-/// A column to read: the name in the file, the raw name and the raw type.
+/// A column to read: the name in the file, its type there, the raw name and the raw type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadColumn {
     /// The name in the file, as [`FileColumn::name`].
     pub name: String,
+    /// Its type in the file, as [`FileColumn::data_type`].
+    pub file_type: String,
     /// The raw name.
     pub raw: String,
     /// The raw DuckDB type.
@@ -169,8 +173,9 @@ pub fn sniff_dialect(
     })
 }
 
-/// The columns of the file of `scan`, with their types and whether each has a value; none
-/// for an empty file or one without rows (MG-REQ-0454.5, MG-REQ-0456.2).
+/// The columns of the file of `scan` that `keep` keeps, by their name in the file, with
+/// their types and whether each has a value; none for an empty file or one without rows
+/// (MG-REQ-0454.5, MG-REQ-0456.2). Only the columns kept are read (MG-REQ-0454.3).
 ///
 /// # Errors
 ///
@@ -180,18 +185,25 @@ pub fn file_columns(
     connection: &mut dyn DatabaseConnection,
     scan: FileScan<'_>,
     dialect: Option<&Dialect>,
+    keep: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<FileColumn>, FileReadError> {
-    let (from, params) = source(scan, dialect);
+    let (from, params) = source(scan, dialect, None);
     // sql: identifiers quoted by quote_identifier; the source binds every value
     let all = format!("SELECT * FROM {from}");
     let described = connection
         .describe(&all, &params)
         .map_err(|error| read_error(scan, error))?;
-    let counts: Vec<String> = described
-        .iter()
-        .map(|column| format!("count({})", quote_identifier(&column.name)))
+    fields(scan, dialect, described.len())?;
+    let kept: Vec<_> = described
+        .into_iter()
+        .filter(|column| keep(&column.name))
         .collect();
-    let counts = format!("count(*), {}", counts.join(", "));
+    let mut counts = vec!["count(*)".to_owned()];
+    counts.extend(
+        kept.iter()
+            .map(|column| format!("count({})", quote_identifier(&column.name))),
+    );
+    let counts = counts.join(", ");
     // sql: identifiers quoted by quote_identifier
     let sql = format!("SELECT {counts} FROM {from}");
     let batches = connection
@@ -201,14 +213,12 @@ pub fn file_columns(
     if counted.first().copied().unwrap_or(0) == 0 {
         return Ok(Vec::new());
     }
-    let names = names(scan, dialect, described.iter().map(|c| c.name.clone()))?;
-    Ok(names
+    Ok(kept
         .into_iter()
-        .zip(&described)
         .zip(counted.iter().skip(1))
-        .map(|((name, column), count)| FileColumn {
-            name,
-            data_type: column.data_type.clone(),
+        .map(|(column, count)| FileColumn {
+            name: column.name,
+            data_type: column.data_type,
             has_values: *count > 0,
         })
         .collect())
@@ -227,12 +237,17 @@ pub fn read_file(
     connection: &mut dyn DatabaseConnection,
     scan: FileScan<'_>,
     dialect: Option<&Dialect>,
-    columns: &[ReadColumn],
+    (fields, columns): (&[FileColumn], &[ReadColumn]),
     each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
 ) -> Result<(), FileReadError> {
-    let (from, params) = source(scan, dialect);
-    let (selected, bad) = selection(scan, dialect, columns)?;
-    // sql: identifiers quoted by quote_identifier
+    let (columns, types) = csv_types(scan.format, fields, columns);
+    if columns.is_empty() {
+        return Err(malformed(scan, "the file has no column".to_owned()));
+    }
+    let (from, params) = source(scan, dialect, types.as_deref());
+    let (selected, bad) = selection(&columns)
+        .map_err(|data_type| malformed(scan, format!("`{data_type}` is not a DuckDB type")))?;
+    // sql: identifiers quoted by quote_identifier; types checked by sql_type
     let sql = format!("SELECT {selected}, {bad} AS \"{BAD}\" FROM {from}");
     let mut record = 0_usize;
     let mut failure: Option<FileReadError> = None;
@@ -250,7 +265,7 @@ pub fn read_file(
             failure = Some(malformed(
                 scan,
                 format!(
-                    "record {} has a value of column `{column}` that does not cast to {target}",
+                    "record {} has a value of column `{column}` that does not fit {target}",
                     record + row + 1
                 ),
             ));
@@ -265,62 +280,24 @@ pub fn read_file(
     if let Some(failure) = failure {
         return Err(failure);
     }
-    result.map_err(|error| match error {
-        PortError::Failed(_) | PortError::Refused(_) => read_error(scan, error),
-        other => FileReadError::Port(other),
-    })
+    result.map_err(|error| read_error(scan, error))
 }
 
-/// The selected columns, cast and renamed, and the expression naming the first column of a
-/// row whose value does not cast.
-fn selection(
+/// Checks that a CSV file without header has as many fields, `count`, as `names` gives.
+fn fields(
     scan: FileScan<'_>,
     dialect: Option<&Dialect>,
-    columns: &[ReadColumn],
-) -> Result<(String, String), FileReadError> {
-    let mut selected = Vec::new();
-    let mut bad = Vec::new();
-    for column in columns {
-        let field = quote_identifier(&in_file(scan, dialect, &column.name));
-        let data_type = sql_type(&column.data_type).ok_or_else(|| {
-            malformed(scan, format!("`{}` is not a DuckDB type", column.data_type))
-        })?;
-        let raw = quote_identifier(&column.raw);
-        selected.push(format!("TRY_CAST({field} AS {data_type}) AS {raw}"));
-        bad.push(format!(
-            "WHEN {field} IS NOT NULL AND TRY_CAST({field} AS {data_type}) IS NULL THEN {}",
-            sql_text(&column.raw)
-        ));
-    }
-    if selected.is_empty() {
-        return Err(malformed(scan, "the file has no column".to_owned()));
-    }
-    Ok((selected.join(", "), format!("CASE {} END", bad.join(" "))))
-}
-
-/// The names of the columns DuckDB `described`: the declared `names` of a CSV file without
-/// header, whose number of fields must match.
-fn names(
-    scan: FileScan<'_>,
-    dialect: Option<&Dialect>,
-    described: impl Iterator<Item = String>,
-) -> Result<Vec<String>, FileReadError> {
-    let described: Vec<String> = described.collect();
+    count: usize,
+) -> Result<(), FileReadError> {
     match (scan.csv.names.as_ref(), dialect) {
-        (Some(names), Some(dialect)) if !dialect.header => {
-            if names.len() != described.len() {
-                return Err(malformed(
-                    scan,
-                    format!(
-                        "its records have {} fields and `names` gives {}",
-                        described.len(),
-                        names.len()
-                    ),
-                ));
-            }
-            Ok(names.clone())
-        }
-        _ => Ok(described),
+        (Some(names), Some(dialect)) if !dialect.header && names.len() != count => Err(malformed(
+            scan,
+            format!(
+                "its records have {count} fields and `names` gives {}",
+                names.len()
+            ),
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -343,21 +320,16 @@ fn counted(batches: &[RecordBatch]) -> Vec<i64> {
 }
 
 /// The error of a failed statement on the file of `scan`.
-fn read_error(scan: FileScan<'_>, error: PortError) -> FileReadError {
+pub(crate) fn read_error(scan: FileScan<'_>, error: PortError) -> FileReadError {
     let message = match &error {
         PortError::Failed(message) | PortError::Refused(message) => message.clone(),
         _ => return FileReadError::Port(error),
     };
-    if scan.format == FileFormat::Parquet && message.to_lowercase().contains("encrypt") {
-        return FileReadError::Encrypted {
-            file: scan.relative.to_owned(),
-        };
-    }
     malformed(scan, message)
 }
 
 /// A malformed file.
-fn malformed(scan: FileScan<'_>, message: String) -> FileReadError {
+pub(crate) fn malformed(scan: FileScan<'_>, message: String) -> FileReadError {
     FileReadError::Malformed {
         file: scan.relative.to_owned(),
         message,

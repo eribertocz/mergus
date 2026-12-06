@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use mergus_ports::DatabaseConnection;
+use mergus_ports::{DatabaseConnection, FileSystem};
 use mergus_source::{
-    Dialect, FileColumn, FileFormat, FileOptions, FileScan, ReadColumn, common_type, file_columns,
-    hive_partitions, lossless, raw_columns, sniff_dialect,
+    Dialect, FileColumn, FileFormat, FileOptions, FileReadError, FileScan, ReadColumn, common_type,
+    file_columns, hive_partitions, json_layout, lossless, raw_columns, raw_name, refuse_encrypted,
+    sniff_dialect, sql_type,
 };
 
 use crate::file_error::FileLoadError;
@@ -30,6 +31,8 @@ pub(crate) struct Prepared {
     pub(crate) columns: Vec<(FileColumn, String)>,
     /// Its hive columns: raw name and value.
     pub(crate) hive: Vec<(String, String)>,
+    /// A JSON file holding one top-level array (MG-REQ-0454.2).
+    pub(crate) json_array: bool,
 }
 
 impl Prepared {
@@ -40,7 +43,16 @@ impl Prepared {
             relative: &self.planned.file.path,
             format: options.format,
             csv: &options.csv,
+            json_array: self.json_array,
         }
+    }
+
+    /// Every column of the file, in its order.
+    pub(crate) fn fields(&self) -> Vec<FileColumn> {
+        self.columns
+            .iter()
+            .map(|(column, _)| column.clone())
+            .collect()
     }
 
     /// The columns to read, with the raw types of `types`.
@@ -51,6 +63,7 @@ impl Prepared {
                 let (_, data_type) = types.iter().find(|(name, _)| name == raw)?;
                 Some(ReadColumn {
                     name: column.name.clone(),
+                    file_type: column.data_type.clone(),
                     raw: raw.clone(),
                     data_type: data_type.clone(),
                 })
@@ -79,7 +92,7 @@ impl Prepared {
 /// Prepares `planned`, a file under `directory` to read: its dialect, columns and raw names;
 /// a Parquet file keeps only the columns `wanted`, when given (MG-REQ-0454.3).
 pub(crate) fn prepare(
-    connection: &mut dyn DatabaseConnection,
+    (connection, fs): (&mut dyn DatabaseConnection, &dyn FileSystem),
     directory: &Path,
     options: &FileOptions,
     planned: Planned,
@@ -91,6 +104,7 @@ pub(crate) fn prepare(
         dialect: None,
         columns: Vec::new(),
         hive: Vec::new(),
+        json_array: false,
     };
     if options.hive_partitioning {
         prepared.hive = hive_partitions(&prepared.planned.file.path, &options.rename)?
@@ -102,33 +116,54 @@ pub(crate) fn prepare(
         // An empty file gives zero rows and no column (MG-REQ-0454.5).
         return Ok(prepared);
     }
-    let scan = prepared.scan(options);
-    let dialect = match options.format {
-        FileFormat::Csv => Some(sniff_dialect(connection, scan)?),
-        FileFormat::Json | FileFormat::Parquet => None,
+    let dialect = layout((&mut *connection, fs), options, &mut prepared)?;
+    // Only the Parquet columns the project uses are read (MG-REQ-0454.3).
+    let keep = |name: &str| {
+        let raw = options
+            .rename
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| raw_name(name));
+        options.format != FileFormat::Parquet || wanted.is_none_or(|wanted| wanted.contains(&raw))
     };
-    let columns = file_columns(connection, scan, dialect.as_ref())?;
+    let columns = file_columns(connection, prepared.scan(options), dialect.as_ref(), &keep)?;
     let names: Vec<String> = columns.iter().map(|column| column.name.clone()).collect();
     let raw = raw_columns(&prepared.planned.file.path, &names, &options.rename)?;
     prepared.columns = columns
         .into_iter()
         .zip(raw)
         .map(|(column, raw)| (column, raw.raw))
-        .filter(|(_, raw)| {
-            options.format != FileFormat::Parquet
-                || wanted.is_none_or(|wanted| wanted.contains(raw))
-        })
         .collect();
     prepared.dialect = dialect;
     Ok(prepared)
 }
 
+/// Checks the layout of `prepared` before it is read: the dialect of a CSV file, the lines or
+/// array of a JSON file, an encrypted Parquet footer (MG-REQ-0454).
+fn layout(
+    (connection, fs): (&mut dyn DatabaseConnection, &dyn FileSystem),
+    options: &FileOptions,
+    prepared: &mut Prepared,
+) -> Result<Option<Dialect>, FileLoadError> {
+    let scan = prepared.scan(options);
+    Ok(match options.format {
+        FileFormat::Csv => Some(sniff_dialect(connection, scan)?),
+        FileFormat::Json => {
+            prepared.json_array = json_layout(connection, scan)?;
+            None
+        }
+        FileFormat::Parquet => {
+            refuse_encrypted(fs, scan)?;
+            None
+        }
+    })
+}
+
 /// The raw types of a load: those `held` by raw, followed by the columns raw lacks, each of
-/// the type `columns` declares, else the narrowest type every file's type of it casts to,
+/// the type `columns` declares, else the narrowest type every file's type of it widens to,
 /// else `VARCHAR` (MG-REQ-0456.1, MG-REQ-0456.2, MG-REQ-0456.4). With held types, a Parquet
 /// column whose type does not widen losslessly to its raw type fails (MG-REQ-0456.3).
 pub(crate) fn raw_types(
-    connection: &mut dyn DatabaseConnection,
     options: &FileOptions,
     files: &[Prepared],
     held: Option<&RawTypes>,
@@ -137,7 +172,7 @@ pub(crate) fn raw_types(
     if let Some(held) = held {
         incompatible(options, files, held)?;
     }
-    let (order, mut found) = inferred(connection, files, &types)?;
+    let (order, mut found) = inferred(files, &types);
     for raw in order {
         let inferred = found.remove(&raw).flatten();
         let data_type = options
@@ -153,6 +188,7 @@ pub(crate) fn raw_types(
             data_type.clone_from(declared);
         }
     }
+    declared_types(options, files)?;
     Ok(types)
 }
 
@@ -162,11 +198,7 @@ type Found = BTreeMap<String, Option<String>>;
 /// The columns of `files` that `known` lacks, in the order they are first found, each with
 /// the narrowest type every file's type of it casts to, `None` when no file gives one
 /// (MG-REQ-0456.2).
-fn inferred(
-    connection: &mut dyn DatabaseConnection,
-    files: &[Prepared],
-    known: &RawTypes,
-) -> Result<(Vec<String>, Found), FileLoadError> {
+fn inferred(files: &[Prepared], known: &RawTypes) -> (Vec<String>, Found) {
     let mut found: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     for file in files {
@@ -184,13 +216,33 @@ fn inferred(
                 continue;
             };
             let next = match found.get(raw).cloned().flatten() {
-                Some(known) => common_type(connection, &known, &column.data_type)?,
+                Some(known) => common_type(&known, &column.data_type),
                 None => column.data_type.clone(),
             };
             found.insert(raw.clone(), Some(next));
         }
     }
-    Ok((order, found))
+    (order, found)
+}
+
+/// Fails, naming a file that has the column, when a type `columns` declares cannot be
+/// written into SQL (MG-REQ-0007).
+fn declared_types(options: &FileOptions, files: &[Prepared]) -> Result<(), FileLoadError> {
+    for (raw, data_type) in &options.columns {
+        if sql_type(data_type).is_some() {
+            continue;
+        }
+        let file = files
+            .iter()
+            .find(|file| file.columns.iter().any(|(_, name)| name == raw))
+            .map_or_else(String::new, |file| file.planned.file.path.clone());
+        return Err(FileReadError::Malformed {
+            file,
+            message: format!("`{data_type}` is not a DuckDB type"),
+        }
+        .into());
+    }
+    Ok(())
 }
 
 /// The first Parquet column of `files` whose type does not widen losslessly to the type raw

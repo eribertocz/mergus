@@ -81,6 +81,7 @@ mod file_plan;
 mod file_prepare;
 mod file_read;
 mod file_registry;
+mod file_resume;
 mod file_rows;
 mod file_step;
 mod inputs;

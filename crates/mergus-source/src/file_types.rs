@@ -1,71 +1,89 @@
 //! The raw types of the columns of a file table (MG-REQ-0456).
 
-use arrow::array::{Array, AsArray};
-use arrow::compute::cast;
-use arrow::datatypes::DataType;
-use mergus_ports::{DatabaseConnection, PortError};
-
-/// `data_type` when it can be written into SQL as a DuckDB type: it holds no quote other
-/// than the double quotes of a field name, no `;` and no comment, and its parentheses
-/// balance. `None` otherwise.
+/// `data_type` when it can be written into SQL as a DuckDB type: outside double-quoted field
+/// names, where `""` is a quote, it holds only ASCII letters, digits, `_`, spaces, `,`, `[`,
+/// `]` and parentheses that never close more than they opened and balance at the end, so it
+/// cannot end the `CAST` it is written in. `None` otherwise (MG-REQ-0007).
 #[must_use]
 pub fn sql_type(data_type: &str) -> Option<&str> {
-    let mut depth = 0_i32;
-    for character in data_type.chars() {
-        match character {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            '\'' | ';' | '\\' | '\n' | '\r' => return None,
-            _ => {}
+    let mut depth = 0_u32;
+    let mut quoted = false;
+    let mut characters = data_type.chars().peekable();
+    while let Some(character) = characters.next() {
+        if quoted {
+            match (character, characters.peek()) {
+                ('"', Some('"')) => {
+                    characters.next();
+                }
+                ('"', _) => quoted = false,
+                ('\0' | '\n' | '\r', _) => return None,
+                _ => {}
+            }
+            continue;
         }
-        if depth < 0 {
-            return None;
+        match character {
+            '"' => quoted = true,
+            '(' => depth += 1,
+            ')' => depth = depth.checked_sub(1)?,
+            ' ' | ',' | '[' | ']' | '_' => {}
+            other if other.is_ascii_alphanumeric() => {}
+            _ => return None,
         }
     }
-    let quotes = data_type.matches('"').count();
-    let usable = depth == 0
-        && quotes.is_multiple_of(2)
-        && !data_type.contains("--")
-        && !data_type.contains("/*")
-        && !data_type.trim().is_empty();
+    let usable = depth == 0 && !quoted && data_type.starts_with(|c: char| c.is_ascii_alphabetic());
     usable.then_some(data_type)
 }
 
-/// The narrowest type DuckDB casts both `left` and `right` to: the type DuckDB gives a
-/// `UNION ALL` of the two (MG-REQ-0456.2).
-///
-/// # Errors
-///
-/// Fails with [`PortError::Refused`] when a type is not a DuckDB type, and with the error of
-/// the database otherwise.
-pub fn common_type(
-    connection: &mut dyn DatabaseConnection,
-    left: &str,
-    right: &str,
-) -> Result<String, PortError> {
-    if left == right {
-        return Ok(left.to_owned());
+/// The narrowest type that both `left` and `right` reach by the lossless widenings of
+/// MG-REQ-0456.3, else `VARCHAR`, which every type reaches without loss (MG-REQ-0456.2).
+#[must_use]
+pub fn common_type(left: &str, right: &str) -> String {
+    if lossless(left, right) {
+        return right.to_owned();
     }
-    let not_a_type = |text: &str| PortError::Refused(format!("`{text}` is not a DuckDB type"));
-    let left = sql_type(left).ok_or_else(|| not_a_type(left))?;
-    let right = sql_type(right).ok_or_else(|| not_a_type(right))?;
-    let sql = format!(
-        // sql: identifiers quoted by quote_identifier; types checked by sql_type
-        "SELECT typeof(c) FROM (SELECT CAST(NULL AS {left}) AS c \
-         UNION ALL SELECT CAST(NULL AS {right}) AS c) LIMIT 1"
-    );
-    let batches = connection.query_arrow(&sql, &[])?;
-    let batch = batches
-        .iter()
-        .find(|batch| batch.num_rows() > 0)
-        .ok_or_else(|| PortError::Failed("DuckDB gave no common type".to_owned()))?;
-    let column = cast(batch.column(0), &DataType::Utf8)
-        .map_err(|error| PortError::Failed(error.to_string()))?;
-    let column = column.as_string::<i32>();
-    if column.is_null(0) {
-        return Err(PortError::Failed("DuckDB gave no common type".to_owned()));
+    if lossless(right, left) {
+        return left.to_owned();
     }
-    Ok(column.value(0).to_owned())
+    if let (Some(left), Some(right)) = (integer(left), integer(right)) {
+        // One signed and one unsigned: the narrowest signed type wider than both.
+        let width = left.1.max(right.1);
+        let signed = [
+            ("SMALLINT", 2),
+            ("INTEGER", 4),
+            ("BIGINT", 8),
+            ("HUGEINT", 16),
+        ];
+        if let Some((name, _)) = signed.iter().find(|(_, bytes)| *bytes > width) {
+            return (*name).to_owned();
+        }
+    }
+    if let (Some(left), Some(right)) = (decimal(left), decimal(right)) {
+        let scale = left.1.max(right.1);
+        let precision = (left.0 - left.1).max(right.0 - right.1) + scale;
+        if precision <= 38 {
+            return format!("DECIMAL({precision},{scale})");
+        }
+    }
+    "VARCHAR".to_owned()
+}
+
+/// A type every value of `data_type` reaches without loss and that keeps what a cast to
+/// `data_type` drops, so that comparing a value cast to `data_type` and back with the value
+/// cast to it tells a lossy cast (MG-REQ-0454); `None` when no such check applies.
+#[must_use]
+pub fn witness(data_type: &str) -> Option<&'static str> {
+    if integer(data_type).is_some_and(|(_, bytes)| bytes < 16) {
+        return Some("DECIMAL(38,10)");
+    }
+    if decimal(data_type).is_some() {
+        return Some("DOUBLE");
+    }
+    match data_type {
+        "FLOAT" => Some("DOUBLE"),
+        "DATE" => Some("TIMESTAMP"),
+        "TIMESTAMP" | "TIMESTAMP_S" | "TIMESTAMP_MS" => Some("TIMESTAMP_NS"),
+        _ => None,
+    }
 }
 
 /// Whether a Parquet column of type `file` is read into the raw type `raw` without loss
@@ -115,7 +133,7 @@ fn decimal(data_type: &str) -> Option<(i64, i64)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{lossless, sql_type};
+    use super::{common_type, lossless, sql_type, witness};
 
     #[test]
     fn widenings_are_lossless() {
@@ -138,8 +156,35 @@ mod tests {
             sql_type("STRUCT(\"a b\" INTEGER, c VARCHAR[])"),
             Some("STRUCT(\"a b\" INTEGER, c VARCHAR[])")
         );
+        assert_eq!(
+            sql_type("STRUCT(\"a\"\"b\" INTEGER)"),
+            Some("STRUCT(\"a\"\"b\" INTEGER)")
+        );
         assert_eq!(sql_type("INTEGER); DROP TABLE x; --"), None);
+        let payload = "STRUCT(\"(\" INTEGER)) AS a, 42 AS b, TRY_CAST(1 AS STRUCT(\")\" INTEGER)";
+        assert_eq!(sql_type(payload), None);
+        assert_eq!(
+            sql_type("INTEGER) AS a, (SELECT 1) AS b, CAST(1 AS INTEGER"),
+            None
+        );
+        assert_eq!(sql_type("STRUCT(\"a)"), None);
         assert_eq!(sql_type("VARCHAR) FROM t ('"), None);
         assert_eq!(sql_type(""), None);
+    }
+
+    #[test]
+    fn common_types_widen_without_loss() {
+        assert_eq!(common_type("INTEGER", "BIGINT"), "BIGINT");
+        assert_eq!(common_type("UINTEGER", "INTEGER"), "BIGINT");
+        assert_eq!(common_type("FLOAT", "DOUBLE"), "DOUBLE");
+        assert_eq!(
+            common_type("DECIMAL(10,2)", "DECIMAL(5,4)"),
+            "DECIMAL(12,4)"
+        );
+        assert_eq!(common_type("DATE", "TIMESTAMP"), "TIMESTAMP");
+        assert_eq!(common_type("BIGINT", "DOUBLE"), "VARCHAR");
+        assert_eq!(common_type("BOOLEAN", "BIGINT"), "VARCHAR");
+        assert_eq!(witness("BIGINT"), Some("DECIMAL(38,10)"));
+        assert_eq!(witness("VARCHAR"), None);
     }
 }
