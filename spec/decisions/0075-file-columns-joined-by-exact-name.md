@@ -1,30 +1,28 @@
-# 0075 · File columns are joined only by exact name or by `rename`
+# 0075 · Raw keeps the column names of files
 
 - Status: accepted
 - Date: 2026-12-06
 - Context for: phase 0.6 (`extract/files.md`, MG-REQ-0455)
 
 ## Context
-MG-REQ-0455 matched the columns of different files by their normalized name, so
-`Nombre Cliente` in one file and `nombre_cliente` in another were joined into one column
-without anyone deciding it. Normalization also lowercased a name before looking for word
-breaks, so `nombreCliente` gave `nombrecliente`. The owner asked that Mergus name columns for
-the lakehouse but never join two different names by itself: joining is a decision about
-meaning, which only the user can take.
+MG-REQ-0455 gave every column of a file a normalized raw name (`Nombre Cliente` became
+`nombre_cliente`) and matched the columns of different files by that name. Mergus thus chose
+the official name of a column, and joined different names without anyone deciding. The owner
+ruled that raw keeps names exactly as the file gives them, and that the user decides the
+names of gold: Mergus renames nothing unless it can be sure, and it cannot be sure of a name.
 
 ## Decision
-- Two things are kept apart. Naming: each name in a file gets a valid raw name by
-  normalization (MG-REQ-0305). Joining: columns of different files are one column only when
-  their names are exactly equal, or when `rename` gives them the same raw name.
-- Two different names that normalize to the same raw name, in one file or across the files
-  of a table, fail the table with a typed error naming both, whose fix is a `rename`. No
-  column is joined, split or dropped silently.
-- Normalization splits camel case before lowercasing: a break between a lowercase letter or
-  a digit and an uppercase letter, and between two uppercase letters when the second starts a
-  lowercase word (`nombreCliente` gives `nombre_cliente`, `HTTPCode` gives `http_code`); never
-  between a letter and a digit (`address2`). Mergus never guesses abbreviations or synonyms.
-- The original name stays in the column comment.
+- A raw column carries its name in the file, every character kept. No rule of MG-REQ-0305
+  applies to column names, and database sources already keep their column names.
+- Columns of different files are one column only when their names are exactly equal, or when
+  `rename` joins them. `rename` is the user's only tool to rename or join in raw; models
+  choose the names of gold.
+- Names that cannot live side by side in one DuckDB table (equal but for letter case), a name
+  repeated in one file, an empty name, and a name Mergus already uses for its own columns fail
+  the table with a typed error whose fix is a `rename`. Nothing is renamed, joined or dropped
+  silently.
+- A `[pii]` key `"<table>.<column>"` splits at its first `.`, since table names have none.
 
 ## Consequences
-- Phase 0.6 is not released, so no project has raw columns named or joined by the old rule.
-- `mergus-source` changes its naming and adds the check across files; issue to follow.
+- Phase 0.6 is not released, so no project has raw columns named by the old rule.
+- `mergus-source` drops its normalization and adds the checks; issue to follow.

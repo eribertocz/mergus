@@ -52,7 +52,8 @@ format = "json"
 | A file brings a new column | Added to raw after the PII detector (MG-REQ-0406) |
 | Same column, other type | Read into the raw type when lossless, else the table stops (MG-REQ-0407) |
 | Different delimiters, quotes or headers | Each file's dialect is detected, unless declared |
-| `Customer Name` and `customer_name` | Same raw column after normalization; a real clash is an error |
+| `Customer Name` in raw | Kept exactly as `Customer Name`; Mergus renames nothing, `rename` and models do |
+| `Customer Name` and `customer_name` | Two names; joined only by `rename`. Names DuckDB cannot tell apart are an error whose fix is `rename` |
 | File changed (new content) | Read again; its rows replace the rows it gave |
 | File only touched, or copied under another name | Not read again: same content |
 | File vanished | `keep` (default): rows stay; `delete`: its rows are marked deleted |
@@ -102,7 +103,7 @@ The files of a table MUST be the regular files under `location` whose path relat
    typed error with its own next free `MG-04xx` code and exit code 1; no matching file is not an error: the table loads nothing and the
    report says `no files match <globs>`;
 6. MG-REQ-0452.6: with `hive_partitioning`, each `name=value` directory of the relative path is
-   a `VARCHAR` column `name`, normalized by MG-REQ-0455; two files whose partition names
+   a `VARCHAR` column `name`, named by MG-REQ-0455; two files whose partition names
    differ follow MG-REQ-0456.4.
 
 - Kind: behavior
@@ -162,39 +163,29 @@ or record; no row is ever skipped.
 - Verify: test `mg_req_0454_formats_read_strictly`
 - Depends: MG-REQ-0196, MG-REQ-0404
 
-### MG-REQ-0455 · Columns are matched by exact name, then named for raw
+### MG-REQ-0455 · Raw keeps the names of the file
 
-Columns of different files MUST be matched by their exact name in the file, never by position
-and never by a normalized name, except `names` of a CSV without header, which are given in
-field order. Normalization only gives each name a valid raw name; only `rename` joins two
-different names into one column:
+A raw column MUST carry its name exactly as the file gives it; Mergus never renames a column by
+itself. Columns of different files are matched by that exact name, never by position or by a
+similar name, except `names` of a CSV without header, which are given in field order:
 
-1. MG-REQ-0455.1: a name in a file becomes its raw name by `rename` when listed there, else by
-   normalization: Unicode NFKD with combining marks removed; a word break inserted between a
-   lowercase letter or a digit and the uppercase letter that follows it, and between two
-   uppercase letters when the second is followed by a lowercase letter, never between a
-   letter and a digit; lowercase; every run of characters outside `a-z0-9`, word breaks
-   included, replaced by `_`; leading and trailing `_` removed, and `c_` prefixed when the
-   result is empty or starts with a digit; the result is cut to 63 characters and MUST match
-   MG-REQ-0305. So `Nombre Cliente`, `nombre_cliente`, `NOMBRE-CLIENTE` and `nombreCliente`
-   each give `nombre_cliente`, `HTTPCode` gives `http_code` and `address2` stays `address2`;
-2. MG-REQ-0455.2: two different names of one file that give the same raw name fail the table
-   with a typed error with its own next free `MG-04xx` code and exit code 1, naming the file
-   and both names, whose fix is a `rename` entry;
-3. MG-REQ-0455.3: two different names in different files of the table (or a name in a file
-   and the name recorded for a raw column by MG-REQ-0455.4) that give the same raw name, neither
-   of them through `rename`, fail the table with the code of MG-REQ-0455.2, naming both files
-   and both names: `Nombre Cliente` in one file and `nombre_cliente` in another are never
-   joined by themselves. When `rename` gives one of them that raw name, the user has joined
-   them and both land in the one column;
-4. MG-REQ-0455.4: the name of each raw column as first found in a file is recorded in the
-   table's column comment, so `Customer Name` stays visible;
-5. MG-REQ-0455.5: `key`, `columns`, `deletes = "column:<name>"` and `[pii]` use raw names;
-   nested `STRUCT` field names are kept as in the file.
+1. MG-REQ-0455.1: the raw name of a column is its name in the file, every character kept
+   (`nombre.c`, `Nombre Cliente` and `nombreCliente` stay as they are), unless `rename` gives
+   it another; models choose the names of gold;
+2. MG-REQ-0455.2: `rename` is the only way to join two different names into one raw column,
+   or to give a name another raw name; it applies to every file of the table;
+3. MG-REQ-0455.3: the table fails with a typed error with its own next free `MG-04xx` code
+   and exit code 1, naming the files and the names, whose fix is a `rename` entry, when two
+   raw names of the table would differ only in letter case (DuckDB does not tell them apart),
+   when one file has the same name twice, when a name is empty, or when a name is
+   the name of a column Mergus adds (MG-REQ-0457, MG-REQ-0512);
+4. MG-REQ-0455.4: `key`, `columns`, `deletes = "column:<name>"` and `[pii]` use raw names,
+   written as a quoted TOML string when the name needs it; a `[pii]` key `"<table>.<column>"`
+   splits at its first `.`, since a table name has none (MG-REQ-0305); nested `STRUCT` field
+   names are kept as in the file.
 
 - Kind: behavior
-- Verify: test `mg_req_0455_columns_matched_by_exact_name`
-- Depends: MG-REQ-0305
+- Verify: test `mg_req_0455_raw_keeps_file_names`
 - Decision: 0075
 
 ### MG-REQ-0456 · Types are inferred once, then held
