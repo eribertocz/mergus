@@ -131,7 +131,7 @@
       "additionalProperties": false,
       "properties": {
         "key": { "description": "The business key.", "$ref": "#/$defs/key" },
-        "incremental": { "description": "The column that marks new and changed rows.", "$ref": "#/$defs/name" },
+        "incremental": { "description": "The column that marks new and changed rows, as the table gives it (MG-REQ-0305.1).", "$ref": "#/$defs/column" },
         "overlap": { "description": "How far before the last mark a read starts.", "$ref": "#/$defs/duration" },
         "deletes": { "description": "How deleted rows are found.", "$ref": "#/$defs/deletes" },
         "delete_check": { "description": "How often deleted rows are looked for.", "$ref": "#/$defs/delete_check" },
@@ -253,13 +253,13 @@
       "pattern": "^[a-z][a-z0-9_]{0,62}$"
     },
     "key": {
-      "description": "A name, or a non-empty list of names.",
+      "description": "A column, or a non-empty list of columns, as the table gives them (MG-REQ-0305.1).",
       "oneOf": [
-        { "description": "One column.", "$ref": "#/$defs/name" },
+        { "description": "One column.", "$ref": "#/$defs/column" },
         {
           "description": "Several columns.",
           "type": "array",
-          "items": { "description": "A column.", "$ref": "#/$defs/name" }
+          "items": { "description": "A column.", "$ref": "#/$defs/column" }
         },
         { "description": "The empty list, which also matches the list above, so oneOf rejects it.", "const": [] }
       ]
@@ -275,6 +275,11 @@
         },
         { "description": "The empty list, which also matches the list above, so oneOf rejects it.", "const": [] }
       ]
+    },
+    "column": {
+      "description": "A column name exactly as its table gives it: any non-empty text (MG-REQ-0305.1).",
+      "type": "string",
+      "pattern": "[\\s\\S]"
     },
     "text": {
       "description": "A non-empty string.",
@@ -376,9 +381,9 @@
       "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"
     },
     "deletes": {
-      "description": "column:<name>, compare or none (MG-REQ-0376.6).",
+      "description": "column:<name>, a column as the table gives it, compare or none (MG-REQ-0376.6, MG-REQ-0305.1).",
       "type": "string",
-      "pattern": "^(column:[a-z][a-z0-9_]{0,62}|compare|none)$"
+      "pattern": "^(column:[\\s\\S]+|compare|none)$"
     },
     "delete_check": {
       "description": "every_run, hourly, daily or weekly (MG-REQ-0376.6).",

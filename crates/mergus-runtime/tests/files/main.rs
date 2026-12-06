@@ -5,6 +5,7 @@
 #[path = "../raw/memory.rs"]
 mod memory;
 
+mod column_names;
 mod formats;
 mod names;
 mod registry;

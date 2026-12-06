@@ -11,7 +11,8 @@ use crate::file_names::names_in_file;
 use crate::file_options::{CsvOptions, FileFormat};
 use crate::file_sql::{csv_options, csv_types, selection, source};
 
-/// The column the read adds to name the first column of a row whose value does not cast.
+/// The column the read adds to give the position of the first column of a row whose value
+/// does not cast.
 const BAD: &str = "__mergus_bad";
 
 /// One file to read: its absolute path, its path relative to the location, its format and
@@ -264,11 +265,14 @@ pub fn read_file(
             .map_err(|error| PortError::Failed(error.to_string()))?;
         let flags = flags.as_string::<i32>();
         if let Some(row) = (0..flags.len()).find(|row| !flags.is_null(*row)) {
-            let column = flags.value(row);
-            let target = columns
-                .iter()
-                .find(|read| read.raw == column)
-                .map_or("", |read| read.data_type.as_str());
+            let unfit = flags
+                .value(row)
+                .parse::<usize>()
+                .ok()
+                .and_then(|position| columns.get(position));
+            let (column, target) = unfit.map_or(("", ""), |read| {
+                (read.raw.as_str(), read.data_type.as_str())
+            });
             failure = Some(malformed(
                 scan,
                 format!(

@@ -178,9 +178,16 @@ fn table_options() {
          [tables.events]\ndeletes = \"none\"\ndelete_check = \"every_run\"\n"
     );
     assert_eq!(found(&tables), []);
+    // MG-REQ-0305.1: columns are written as the table gives them.
+    let as_given = format!(
+        "{DATABASE}[tables.orders]\nkey = [\"Sale ID\", \"Línea\"]\n\
+         incremental = \"Fecha Modificación\"\ndeletes = \"column:Borrado Lógico\"\n"
+    );
+    assert_eq!(found(&as_given), []);
     for (line, key) in [
         ("key = []\n", "tables.orders.key"),
-        ("key = \"Id\"\n", "tables.orders.key"),
+        ("key = \"\"\n", "tables.orders.key"),
+        ("incremental = \"\"\n", "tables.orders.incremental"),
         ("incremental = [\"a\"]\n", "tables.orders.incremental"),
         ("deletes = \"column:\"\n", "tables.orders.deletes"),
         ("deletes = \"soft\"\n", "tables.orders.deletes"),

@@ -7,6 +7,7 @@ mod memory;
 
 mod deletes;
 mod fixture;
+mod names;
 mod resume;
 mod simulation;
 mod world;
