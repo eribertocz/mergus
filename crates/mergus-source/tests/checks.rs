@@ -205,8 +205,9 @@ fn live_on_analytical_engines() {
         let lines = format!("mode = \"live\"\nengine = \"{engine}\"\n");
         assert_eq!(engine_problem(&lines), [], "{engine}");
     }
+    // MG-REQ-0451.5: a `files` source is read in `copy` mode only in this phase.
     let files = "kind = \"files\"\nlocation = \"data\"\nmode = \"live\"\nengine = \"parquet\"\n";
-    assert_eq!(found(files), []);
+    assert_eq!(check(files), Err(vec!["MG-0305".to_owned()]));
 }
 
 /// MG-REQ-0409.2.

@@ -13,6 +13,7 @@ mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
+unicode-normalization = "0.1.26"
 
 [lints]
 workspace = true

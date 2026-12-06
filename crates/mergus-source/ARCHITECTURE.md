@@ -35,6 +35,11 @@
 | `IncrementalReader::watermark`, `Temporal` | The watermark of committed rows in DuckDB's text (MG-REQ-0412.1, MG-REQ-0413) |
 | `Comparison` | The deletes and very late rows a `compare` found (MG-REQ-0415.3, MG-REQ-0420) |
 | `ExtractError`, `LateRows` | `MG-0411`, a missing delete column, `MG-0413`, and the `MG-0412` warning |
+| `list_files`, `FileTable`, `Listing`, `ListedFile` | The files of a file table, with size and modification time, and the `no files match` report (MG-REQ-0452) |
+| `ListingError` | A location that does not exist or is not a directory (`MG-0414`), or a `PortError` |
+| `hive_partitions` | The `name=value` directories of a path as columns (MG-REQ-0452.6) |
+| `raw_name`, `raw_columns`, `RawColumn`, `column_comments` | The raw names of the columns of a file and their comments (MG-REQ-0455) |
+| `NameClash` | Two names of one file that give one raw name (`MG-0415`) |
 
 ## Data flow
 
@@ -136,6 +141,33 @@
    temporal column, and compares keys in Arrow's row format: raw rows the source lacks are
    deletes; source rows raw lacks, older than the start of the reads, are very late rows.
 
+## Listing the files of a table
+
+1. `list_files` reads the entry of the table's directory with the `FileSystem` port's
+   `entry`, which does not follow a symbolic link: anything but a directory, or nothing, is
+   `MG-0414`.
+2. It walks the directory with `list_dir`, skipping every name that starts with `.` or `_`
+   and everything under it, descending into directories and keeping regular files; symbolic
+   links and other entries are neither listed nor followed. A name that is not UTF-8 is
+   matched in its lossy UTF-8 form.
+3. A file is kept when its relative path, joined with `/`, matches one of the globs; each
+   file is visited once, so one matched by two globs counts once. The files are sorted by
+   their relative path as a Rust `String`, which compares the UTF-8 bytes.
+4. The globs are matched segment by segment on `/`: `**` alone in a segment matches zero or
+   more segments, and in other segments `*`, `?` and `[...]` (characters and ranges `a-z`)
+   match within the segment. A `[` that nothing closes is literal.
+5. The modification time is the port's, truncated to whole seconds toward the past.
+
+## Raw names
+
+1. `raw_name` decomposes with NFKD, drops combining marks, lowercases, keeps runs of `a-z0-9`
+   joined by one `_`, prefixes `c_` when the result is empty or starts with a digit, and keeps
+   the first 63 characters.
+2. `raw_columns` takes the names of one file in order, uses `rename` before normalization, and
+   stops at the first raw name already taken, with both names.
+3. `column_comments` keeps, for each raw name, the first original name in the order the files
+   are given, the order of the listing.
+
 ## Dependencies
 
 - `mergus-ports`: the `FileSystem`, `Database` and `Clock` ports and `PortError`.
@@ -144,6 +176,8 @@
   `key_line`, the line of a key, so that this crate parses no TOML (MG-REQ-0186).
 - `serde_json`: the JSON values of those files.
 - `thiserror`: derives `SourceProblem`.
+- `unicode-normalization`: the NFKD decomposition and the combining marks of raw names
+  (MG-REQ-0455.1).
 - `mergus-sim`, as a dev-dependency only: the in-memory file system and the simulated
   `Database` of the tests. `mergus-ports` with `real`, as a dev-dependency only: the real
   DuckDB the text of watermarks is checked against.

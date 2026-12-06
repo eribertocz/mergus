@@ -104,6 +104,20 @@ Extract from databases (ADBC) and files.
 - Reports, from a `compare`, the source rows missing from raw whose incremental value is
   older than `watermark − overlap`, with the `MG-0412` warning and the suggested
   `mergus backfill` command (MG-REQ-0420). They are counted, not loaded.
+- Lists the files of a table of a `files` source (`list_files`, MG-REQ-0452): the regular
+  files under its `location` whose path relative to it matches one of its globs, `*` and `?`
+  within one directory level, `**` across levels, `[...]` one character of a set,
+  case-sensitive. Names starting with `.` or `_` are skipped with everything under them, and
+  symbolic links are not followed. The files are ordered by relative path, byte by byte in
+  UTF-8, each with its size and its modification time in whole seconds, UTC. A location that
+  does not exist or is not a directory is `MG-0414`; no matching file is not an error, and the
+  report says `no files match <globs>`. With `hive_partitioning`, each `name=value` directory
+  is a `VARCHAR` column (`hive_partitions`).
+- Gives each column of a file its raw name (`raw_name`, `raw_columns`, MG-REQ-0455): by the
+  table's `rename`, else by NFKD without combining marks, lowercase, runs of other characters
+  as one `_`, trimmed, `c_` before an empty name or a leading digit, cut to 63 characters. Two
+  names of one file that give one raw name are `MG-0415`. `column_comments` keeps the name of
+  each raw column as first found in a file.
 
 ## What it does not
 
@@ -117,3 +131,5 @@ Extract from databases (ADBC) and files.
 - It does not commit chunks, drop re-read rows that did not change, or store the watermark:
   `mergus-runtime` does, through the storage adapters.
 - It runs no `mergus backfill`: the command comes with backfill of raw in a later phase.
+- It does not read files: the extraction of a file table lists them with `list_files` and
+  reads them through the `Database` port.
