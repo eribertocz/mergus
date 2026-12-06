@@ -91,7 +91,8 @@
         "window": { "description": "When the source may be read.", "$ref": "#/$defs/window" },
         "query_timeout": { "description": "The longest a query may run.", "$ref": "#/$defs/duration" },
         "overlap": { "description": "How far before the last mark a read starts.", "$ref": "#/$defs/duration" },
-        "tables": { "description": "The declared tables, each with a path and a format.", "$ref": "#/$defs/file_tables" }
+        "tables": { "description": "The declared tables, each with a path and a format.", "$ref": "#/$defs/file_tables" },
+        "pii": { "description": "The PII decision of each column, by `<table>.<column>` (MG-REQ-1031).", "$ref": "#/$defs/pii" }
       }
     },
     "duckdb_file": {

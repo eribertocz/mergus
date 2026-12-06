@@ -14,6 +14,7 @@ use crate::chunk_rows::read_or_none;
 use crate::file_current::{Leaving, final_rows, texts};
 use crate::file_error::FileLoadError;
 use crate::file_load::{FileLoad, FileOutcome, FilePorts, rows_error};
+use crate::file_pii::FilePii;
 use crate::file_plan::{Action, Plan, sha256};
 use crate::file_prepare::{Prepared, raw_types};
 use crate::file_registry::{FileRecord, FileStatus};
@@ -31,6 +32,8 @@ pub(crate) struct Ctx<'a> {
     pub(crate) load: &'a FileLoad<'a>,
     /// Its identity.
     pub(crate) step: &'a FileStep,
+    /// The `[pii]` decisions of its table (MG-REQ-1031).
+    pub(crate) pii: &'a FilePii<'a>,
     /// `__changes` inside the raw catalog.
     pub(crate) changes: String,
     /// The current table inside the raw catalog.
@@ -142,6 +145,11 @@ fn read_one(
             file: listed.path.clone(),
         });
     }
+    let batches = batches
+        .iter()
+        .map(|batch| ctx.pii.batch(batch, &file.pseudonymized))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| rows_error(ctx.load, error))?;
     let metadata = ctx.step.metadata();
     file_rows(&batches, &file.hive, source, &listed.path, &metadata)
         .map_err(|error| rows_error(ctx.load, error).into())

@@ -47,6 +47,29 @@ pub enum FileLoadError {
         /// The type of the file.
         file_type: String,
     },
+    /// A decision of the table pseudonymizes and the load has no `pii_key` (`MG-1003`,
+    /// MG-REQ-1033.1). No file of the table was read.
+    #[error(
+        "a `[pii]` decision pseudonymizes, and the secret `secret:pii_key` was not resolved; \
+         run `mergus secret set pii_key`"
+    )]
+    NoPiiKey,
+    /// A key of `[pii]` names a column a file of the table lacks (`MG-1005`,
+    /// MG-REQ-1031.1): the table stops before that file is read; the other tables load.
+    #[error(
+        "`[pii]` key `{table}.{column}` of source `{source_name}` names column `{column}`, \
+         which file `{file}` of table `{table}` does not have"
+    )]
+    MissingPiiColumn {
+        /// The source.
+        source_name: String,
+        /// The declared table.
+        table: String,
+        /// The column.
+        column: String,
+        /// The file, relative to the location.
+        file: String,
+    },
     /// The table is not a table of a `files` source.
     #[error("table `{table}` of source `{source_name}` is not a table of a files source")]
     NotFiles {
@@ -78,6 +101,8 @@ impl FileLoadError {
             Self::Read(error) => error.code(),
             Self::Changed { .. } => Some("MG-0416"),
             Self::Incompatible { .. } => Some("MG-0405"),
+            Self::NoPiiKey => Some("MG-1003"),
+            Self::MissingPiiColumn { .. } => Some("MG-1005"),
             Self::Raw(error) => error.code(),
             Self::NotFiles { .. } | Self::Port(_) | Self::Cancelled => None,
         }
