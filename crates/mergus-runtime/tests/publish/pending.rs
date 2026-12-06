@@ -283,3 +283,17 @@ pub fn locked_record_is_skipped() {
     let runs: Vec<_> = world.pending().into_iter().map(|r| r.run_id).collect();
     assert_eq!(runs, [run_id(2)]);
 }
+
+/// A record whose run deletes it after this run listed it, just before this run takes its
+/// lock, was published or restored by that run: it is not restored.
+pub fn record_deleted_after_its_lock_is_not_restored() {
+    let mut world = LakeWorld::new();
+    world
+        .run([Some((REPLACE, &[1])), Some((REPLACE, &[10]))], false)
+        .unwrap();
+    world.crash([None, Some((APPEND, &[11]))]);
+    *world.files.vanish.lock().unwrap() = Some(format!("{}.lock", run_id(2)));
+    let third = world.run([Some((REPLACE, &[2])), None], false).unwrap();
+    assert_eq!(world.read(&third, 1).1, "1", "`b` was not restored");
+    assert_eq!(world.pending(), []);
+}
