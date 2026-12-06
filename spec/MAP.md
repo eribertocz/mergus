@@ -41,6 +41,7 @@ Implementers never use this map: they use `just spec-context`.
 | Identifiers of models, sources, columns; `ids.toml` | project | [identifiers](project/identifiers.md) |
 | explain, config, suggest, mv, fmt, contract lock | project | [tools](project/tools.md) |
 | `sources/*.toml`, modes, raw names, source schema changes | extract | [sources](extract/sources.md) |
+| File sources: Parquet, CSV, JSON; new and changed files; file registry | extract | [files](extract/files.md) |
 | Full and incremental loads, overlap, deletes, resume, snapshots | extract | [loads](extract/loads.md) |
 | Replica, load budget, brake, window, index check | extract | [source-care](extract/source-care.md) |
 | REST APIs | extract | [rest](extract/rest.md) |

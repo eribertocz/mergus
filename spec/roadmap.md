@@ -26,7 +26,7 @@ prints every rule with its phase and state. The specifier files the issues of a 
 | 0.3 | Extract | extract (sources, loads, source care), storage, contracts/adapter, security/secrets | Sources land in encrypted raw on DuckLake; resume works | — |
 | 0.4 | Transform | model, run (stages, gates) | SQL and Python models run end to end into work | — |
 | 0.5 | Test and publish | quality, publish, contracts (manifest, Menura catalog and inputs) | First verified publication with catalog validated by Menura; `init --demo` | 1.2.0, pinned (MG-REQ-0299) |
-| 0.6 | Protect | security (identities, PII, protection) | PII handled at the door, gold gate, audit chain | — |
+| 0.6 | Protect | security (identities, PII, protection), extract/files | PII handled at the door, gold gate, audit chain | — |
 | 0.7 | Operate | observability, environments, run/scheduling, contracts/ops-tables | `status`, `lineage`, environments, `promote`, `rollback`, `schedule` | 1.2.0 (since 0.7.0) for `describe`/`explain` links |
 | 0.8 | Reach | extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) | REST APIs, project tools, documentation site, agent guide, MCP adapter | — |
 | 0.9 | Harden and ship | ops, distribution, cli/performance, governance/privacy | Recovery, upgrades, signed channels, performance targets met | — |
