@@ -16,7 +16,6 @@ model, the step and the fix.
 | Gate | Blocks when | Rule |
 |---|---|---|
 | Type passport | A boundary loses information | MG-REQ-0634 |
-| Column names | A step gives two columns whose names are equal, letter case aside | MG-REQ-0639 |
 | SQL safety | A step reads something undeclared, writes, attaches or uses the network | MG-REQ-0308 |
 | Determinism | A published model uses undeclared non-deterministic operations | MG-REQ-0637 |
 | Output contract | The computed schema differs from `contracts/<model>.json` | MG-REQ-0802 |
