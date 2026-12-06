@@ -94,7 +94,7 @@ SBOM attached. `cargo-deny` and `cargo-audit` MUST pass on every pull request.
 
 - Kind: process
 - Verify: check `release-signing`
-- Phase: 0.9
+- Phase: 0.11
 
 ### MG-REQ-1058 · Verified extensions
 

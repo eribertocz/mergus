@@ -28,8 +28,10 @@ prints every rule with its phase and state. The specifier files the issues of a 
 | 0.5 | Test and publish | quality, publish, contracts (manifest, Menura catalog and inputs) | First verified publication with catalog validated by Menura; `init --demo` | 1.2.0, pinned (MG-REQ-0299) |
 | 0.6 | Protect | security (PII, protection), extract/files | Files read into raw, PII handled at the door, gold gate, summaries | 1.3.0, pinned (MG-REQ-0299) |
 | 0.7 | Operate | security/identities, observability, environments, run/scheduling, contracts/ops-tables | `status`, `lineage`, environments, `promote`, `rollback`, `schedule` | 1.2.0 (since 0.7.0) for `describe`/`explain` links |
-| 0.8 | Reach | extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) | REST APIs, MySQL and SQLite sources (MG-REQ-0196.4), Excel and Avro files, project tools, documentation site, agent guide, MCP adapter | — |
-| 0.9 | Harden and ship | ops, distribution, cli/performance, governance/privacy | Recovery, upgrades, signed channels, performance targets met | — |
+| 0.8 | Reach | extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) | REST APIs, MySQL and SQLite sources (MG-REQ-0196.4), Excel and Avro files, project tools, model step operations (MG-REQ-0377), documentation site, agent guide, MCP adapter | — |
+| 0.9 | Write in the UI | ui/integration | The host and `mergus ui`; transformations written step by step (MG-REQ-1408); runs followed live | — |
+| 0.10 | Observe and operate in the UI | ui/experience | Home, map, environments, incidents and settings; time machine, impact radius, trust page | 0.7.0 `describe`, `explain`, column lineage; model-dependencies contract |
+| 0.11 | Harden and ship | ops, distribution, cli/performance, governance/privacy; the UI included | Recovery, upgrades, signed channels, performance targets met | — |
 | **1.0** | **MVP** | No new rules | Release candidate becomes 1.0.0 | The pinned 1.x release (`menura.*` names) |
 
 ## 2. Gates of every phase
@@ -40,7 +42,7 @@ A phase is released only when every gate passes in CI on `main`.
 |---|---|
 | Traceability | Every `behavior` rule of the phase and earlier phases has a passing test (`just spec-status` shows `tested`) |
 | Process | Every `process` rule of the phase has its check running or its review item in `review-pr` |
-| Invariants | Every invariant due by this phase holds over 1,000 simulator seeds per pull request and in a 24-hour simulation campaign on `main` before the release (MG-REQ-0198) |
+| Invariants | Every invariant due by this phase holds over 1,000 simulator seeds per pull request and in a 24-hour simulation campaign on the release branch before the release (MG-REQ-0198) |
 | Determinism | Plans and manifests byte-identical across two runs with shuffled input order (MG-REQ-0005) |
 | Compatibility | Every contract example validates; schema changes bump versions (MG-REQ-0205) |
 | Speed | Pull request CI under ten minutes (MG-REQ-0166) |
@@ -49,7 +51,7 @@ A phase is released only when every gate passes in CI on `main`.
 
 | Gate | Criterion |
 |---|---|
-| Completeness | Every rule with phase ≤ 0.9 is `tested`, `by check` or `by review`, none `pending` |
+| Completeness | Every rule with phase ≤ 0.11 is `tested`, `by check` or `by review`, none `pending` |
 | End to end | Nightly end-to-end suite green for seven consecutive days |
 | Performance | Every target of `cli/performance.md` met on the reference machines |
 | Security | Threat model reviewed; `doctor --security` clean on the reference deployment |
@@ -61,7 +63,7 @@ A phase is released only when every gate passes in CI on `main`.
 
 | Phase | Content |
 |---|---|
-| 1.1 | UI (observe, then operate), server-mode sandbox (MG-REQ-1051), `forget` (MG-REQ-1056) |
+| 1.1 | Server-mode sandbox (MG-REQ-1051), `forget` (MG-REQ-1056) |
 | 1.2 | Iceberg and Delta adapters; levels B, C, C+; quarantine action; quality score |
 | 1.3 | CDC sources; cloud secret managers; Airbyte declarative manifests; Python escape for REST |
 | 1.4 | Editor extension; HTTP API for server mode |
@@ -87,11 +89,11 @@ the release tag (MG-REQ-0299.3).
 | Summary without catalog `source` does not reject the model; expression coverage; several grains | Menura | 1.2.0 (since 0.6.0) | Summaries |
 | `catalog_state` consumed | Menura | 1.2.0 (since 0.6.0) | MG-REQ-0210, always emitted |
 | Checks that fail to run are omitted | Menura | 0.7.0 | MG-REQ-0235 |
-| `describe`, `explain`, column lineage | Menura | 0.7.0 | UI cross-navigation |
+| `describe`, `explain`, column lineage | Menura | 0.7.0 | UI cross-navigation (phase 0.10) |
 | `menura.*` contract names; former `semantic_compiler.*` names accepted through major version 1 | Menura | 1.2.0 | MG-REQ-0217 |
 | `migrate` and its migration report with `producer.compiler_version`, the version check | Menura | 1.2.0 (migration report 1.0.0) | MG-REQ-0299.4 |
-| Model-dependencies contract (metric → fields → tables, per user) | Menura | to be specified | MG-REQ-1423 |
+| Model-dependencies contract (metric → fields → tables, per user) | Menura | to be specified, needed by phase 0.10 | MG-REQ-1423 |
 | Half-open validity with a sentinel, and "as of" joins (Menura VAL, decision 0053) | Menura | 1.2.0 | MG-REQ-0663 |
 | ClickHouse dialect | Menura | 1.2.0 (since 1.1.0) | Level C |
-| UI manifest, message protocol, W3C tokens, search index, stable references | Host / distribution | not scheduled | `ui/integration.md` |
+| UI manifest, message protocol, W3C tokens, search index, stable references | Host / distribution | needed by phase 0.9 | `ui/integration.md` |
 | Host and executor specifications | Ecosystem | not scheduled | `contracts/consumers.md` |

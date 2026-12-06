@@ -102,7 +102,7 @@ invoked update.
 
 - Kind: behavior
 - Verify: test `mg_req_0010_no_undeclared_connection`
-- Phase: 0.9
+- Phase: 0.11
 
 ### MG-REQ-0011 · Tests first
 

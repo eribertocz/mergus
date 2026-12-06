@@ -78,7 +78,7 @@ rejected with the rule and the fix.
 
 - Kind: behavior
 - Verify: test `mg_req_0523_level_is_min_of_format_and_executor`
-- Phase: 0.9
+- Phase: 0.11
 - Decision: 0042, 0057
 
 ### MG-REQ-0524 · Concurrency needs a multi-client catalog
@@ -89,7 +89,7 @@ MUST be a validation error.
 
 - Kind: behavior
 - Verify: test `mg_req_0524_single_client_catalog_rejected_when_concurrent`
-- Phase: 0.9
+- Phase: 0.11
 - Decision: 0042, 0057
 
 ### MG-REQ-0525 · Never a wrong number

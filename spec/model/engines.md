@@ -132,3 +132,25 @@ Fingerprints, tokens and hashes MUST NOT depend on row order.
 
 - Kind: behavior
 - Verify: test `mg_req_0638_hashes_independent_of_row_order`
+
+### MG-REQ-0639 · Column names DuckDB cannot tell apart are numbered
+
+When the output of a step holds two columns whose names are equal, letter case aside (DuckDB
+does not tell `Nombre` from `nombre`; Polars does), Mergus MUST keep the first as written and
+give each later one the name `<name>_<n>`, with the smallest `n` from 1 that no column of the
+output holds, letter case aside. Columns are taken in output order. No column is dropped or
+joined, no other name changes, and the run goes on.
+
+1. MG-REQ-0639.1: this covers the output columns of MG-REQ-0634.1 of every DuckDB step, of
+   every Polars step that a DuckDB step reads, and of the result of every model. A Polars
+   step read only by Polars steps keeps its names: Polars tells them apart.
+2. MG-REQ-0639.2: the same name twice (`SELECT a, a`) is numbered the same way.
+3. MG-REQ-0639.3: the numbered name is the one later steps, the output contract and gold
+   see. It depends only on the step's output columns and their order, so it is the same in
+   every run.
+4. MG-REQ-0639.4: the plan and the run report say, for each column named this way,
+   `<model>, step <step>: <name> is stored as <new name>, because <first name> exists`.
+
+- Kind: behavior
+- Phase: 0.6
+- Verify: test `mg_req_0639_clashing_column_names_numbered`

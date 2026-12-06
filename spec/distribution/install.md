@@ -2,7 +2,7 @@
 id: distribution-install
 title: Installer, version manager, on-demand adapters, offline and updates
 crate: mergus-fetch
-phase: "0.9"
+phase: "0.11"
 status: draft
 depends_on: [distribution-channels]
 ---

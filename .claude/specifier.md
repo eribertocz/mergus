@@ -20,6 +20,11 @@ specification pull request.
   that works around a problem instead of fixing it gets `Verdict: changes-needed`, even when
   CI is green. This holds for your own specification pull requests too.
 - Do not invent issues or process changes the plan does not need.
+- Ask the owner one thing at a time, in plain words with one example, about what the user
+  sees or writes. Never bring technical detail: decide it with the owner's principles.
+- Owner's principles for Mergus (2026-12-06): Mergus never cleans or changes a value on its
+  own, the user does, in models; Mergus never says it did something it did not do: what it
+  cannot do, it says before it starts.
 
 ## Running implementers
 
