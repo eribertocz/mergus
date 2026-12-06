@@ -183,7 +183,15 @@ fn mg_req_1031_pii_applied_before_raw() {
     let (mut raw, mut ops) = (Memory::default(), Memory::default());
     let (outcome, sent) = load(&decided, Some(&key), (&mut raw, &mut ops));
     outcome.unwrap();
+    decisions_reach_raw(&key, &raw, &sent);
+    missing_column_stops_the_table(&key);
+    no_key_reads_nothing(&decided);
+}
 
+#[cfg(test)]
+/// MG-REQ-1031.3 and MG-REQ-1033: what raw holds after the load of `decided`, and what the
+/// source was sent.
+fn decisions_reach_raw(key: &PiiKey, raw: &Memory, sent: &[String]) {
     // MG-REQ-1031.3: a blocked column never leaves the source and is absent from raw.
     assert!(sent.iter().all(|sql| !sql.contains("phone")), "{sent:?}");
     for table in ["erp__customers", "erp__customers__changes"] {
@@ -216,12 +224,16 @@ fn mg_req_1031_pii_applied_before_raw() {
             [Some("Lima".to_owned()), Some("Cusco".to_owned())]
         );
     }
+}
 
+#[cfg(test)]
+/// MG-REQ-1031.1.
+fn missing_column_stops_the_table(key: &PiiKey) {
     // MG-REQ-1031.1: a key naming a column the table does not have stops that table with
     // `MG-1005`, naming the table and the column; nothing reaches raw.
     let missing = source(json!({ "customers.mobile": "block" }));
     let (mut raw, mut ops) = (Memory::default(), Memory::default());
-    let (outcome, _) = load(&missing, Some(&key), (&mut raw, &mut ops));
+    let (outcome, _) = load(&missing, Some(key), (&mut raw, &mut ops));
     let error = outcome.unwrap_err();
     assert_eq!(error.code(), Some("MG-1005"));
     let message = error.to_string();
@@ -230,10 +242,13 @@ fn mg_req_1031_pii_applied_before_raw() {
         "{message}"
     );
     assert_eq!(raw.commits(), 0);
+}
 
-    // MG-REQ-1033.1: a pseudonymize decision without the key reads nothing.
+#[cfg(test)]
+/// MG-REQ-1033.1: a pseudonymize decision without the key reads nothing.
+fn no_key_reads_nothing(decided: &Source) {
     let (mut raw, mut ops) = (Memory::default(), Memory::default());
-    let (outcome, sent) = load(&decided, None, (&mut raw, &mut ops));
+    let (outcome, sent) = load(decided, None, (&mut raw, &mut ops));
     assert_eq!(outcome.unwrap_err().code(), Some("MG-1003"));
     assert!(sent.is_empty(), "{sent:?}");
     assert_eq!(raw.commits(), 0);

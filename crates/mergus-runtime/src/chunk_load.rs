@@ -125,17 +125,8 @@ pub fn load_table(
         watermark: step.before.clone(),
         resume_after: resume.as_ref().map(|resume| resume.last.clone()),
     };
-    // MG-REQ-1031: the decisions are known, and the key checked, before the source is read.
-    let mut pii = TablePii::of(load.source, &load.table.name, load.pii_key)
+    let (mut reader, mut pii) = open_reader(attached, load, start, current_rows.as_ref())
         .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
-    let mut reader = match IncrementalReader::open(attached, load.source, load.table, start) {
-        Ok(reader) => reader,
-        Err(error) => return Err(record_failed(stores, &step, step.resumed, error.into())),
-    };
-    if let Err(error) = pii.check(reader.columns(), current_rows.as_ref()) {
-        return Err(record_failed(stores, &step, step.resumed, error));
-    }
-    reader.project(&pii.blocked(), &pii.pseudonymized());
     if let (true, Some(prior)) = (done, &prior) {
         // The last commit was made before the crash: only the registry row is missing
         // (MG-REQ-0418.2).
@@ -156,6 +147,22 @@ pub fn load_table(
         (prior, already),
     )?;
     finish(stores, &mut reader, &step, progress, &changes, &current)
+}
+
+/// Opens the read of `load` at `start`, with the `[pii]` decisions of its table applied: the
+/// decisions are read, and the key checked, before the source is; a decided column must be
+/// in the source (MG-REQ-1031, MG-REQ-1033.1).
+fn open_reader<'r, 'k>(
+    attached: &'r mut AttachedSource,
+    load: &TableLoad<'k>,
+    start: Start,
+    current_rows: Option<&RecordBatch>,
+) -> Result<(IncrementalReader<'r>, TablePii<'k>), LoadError> {
+    let pii = TablePii::of(load.source, &load.table.name, load.pii_key)?;
+    let mut reader = IncrementalReader::open(attached, load.source, load.table, start)?;
+    pii.check(reader.columns(), current_rows)?;
+    reader.project(&pii.blocked(), &pii.pseudonymized());
+    Ok((reader, pii))
 }
 
 /// The load to run: a new one, or the unfinished one of `changes` to resume, with the key
