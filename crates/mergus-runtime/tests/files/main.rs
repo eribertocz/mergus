@@ -23,6 +23,7 @@ use serde_json::json;
 
 use world::{World, column, source, statuses};
 
+#[cfg(test)]
 /// A file system that reads the real one, and changes `path` under the reader's feet: the
 /// second time it is described, it has another size and other bytes.
 struct Shifting {
@@ -30,6 +31,7 @@ struct Shifting {
     seen: Mutex<usize>,
 }
 
+#[cfg(test)]
 impl FileSystem for Shifting {
     fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
         RealFileSystem.read(path)
@@ -43,13 +45,15 @@ impl FileSystem for Shifting {
         Ok(Box::new(Cursor::new(bytes)))
     }
     fn write(&self, _: &Path, _: &[u8]) -> Result<(), PortError> {
-        panic!("a load never writes a file")
+        Err(PortError::Failed("a load never writes a file".to_owned()))
     }
     fn remove_file(&self, _: &Path) -> Result<(), PortError> {
-        panic!("a load never removes a file")
+        Err(PortError::Failed("a load never removes a file".to_owned()))
     }
     fn create_dir_all(&self, _: &Path) -> Result<(), PortError> {
-        panic!("a load never creates a directory")
+        Err(PortError::Failed(
+            "a load never creates a directory".to_owned(),
+        ))
     }
     fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
         RealFileSystem.list_dir(path)
@@ -74,8 +78,8 @@ impl FileSystem for Shifting {
 fn mg_req_0453_content_decides_what_is_read() {
     let mut world = World::new("content");
     let orders = source(json!({ "path": "**/*.csv", "format": "csv" }));
-    world.write("a.csv", b"id,amount\n1,10\n2,20\n", 0);
-    world.write("b.csv", b"id,amount\n3,30\n", 0);
+    world.write("a.csv", b"id,amount\n1,10\n2,20\n");
+    world.write("b.csv", b"id,amount\n3,30\n");
     let first = world.load(&orders).unwrap();
     assert_eq!(first.mode, LoadMode::Full);
     assert_eq!(first.rows, 3);
@@ -94,16 +98,13 @@ fn mg_req_0453_content_decides_what_is_read() {
     );
 
     // MG-REQ-0453.2: only touched: not read, the new time recorded.
-    world.touch("a.csv", 30);
+    world.touch("a.csv");
     let touched = world.load(&orders).unwrap();
     assert_eq!(statuses(&world, &touched.load_id), ["a.csv touched 0"]);
-    assert_eq!(
-        touched.files[0].modified_at,
-        i64::try_from(world::NOON + 30).unwrap()
-    );
+    assert_eq!(touched.files[0].modified_at, world.modified("a.csv"));
 
     // MG-REQ-0453.3: a copy of a current file is a duplicate, named with its original.
-    world.write("c.csv", b"id,amount\n3,30\n", 40);
+    world.write("c.csv", b"id,amount\n3,30\n");
     let copied = world.load(&orders).unwrap();
     assert_eq!(statuses(&world, &copied.load_id), ["c.csv duplicate 0"]);
     assert_eq!(
@@ -114,12 +115,15 @@ fn mg_req_0453_content_decides_what_is_read() {
 
     // A file moved under `vanished = "keep"`: the old path vanished first, so the new one is
     // a duplicate of it, and nothing is reloaded.
-    std::fs::create_dir_all(world.location().join("moved")).unwrap();
-    std::fs::rename(
-        world.location().join("a.csv"),
-        world.location().join("moved/a.csv"),
-    )
-    .unwrap();
+    RealFileSystem
+        .create_dir_all(&world.location().join("moved"))
+        .unwrap();
+    RealFileSystem
+        .rename(
+            &world.location().join("a.csv"),
+            &world.location().join("moved/a.csv"),
+        )
+        .unwrap();
     let moved = world.load(&orders).unwrap();
     assert_eq!(moved.rows, 0);
     assert_eq!(
@@ -138,11 +142,12 @@ fn mg_req_0453_content_decides_what_is_read() {
     changed_while_read(&mut world, &orders);
 }
 
+#[cfg(test)]
 /// MG-REQ-0453.4: each file read is one commit; an interrupted load resumes with its load id
 /// and does not read again the files it committed.
 fn resume_skips_committed_files(world: &mut World, orders: &mergus_project::Source) {
-    world.write("d.csv", b"id,amount\n4,40\n", 50);
-    world.write("e.csv", b"id,amount\n5,50\n", 50);
+    world.write("d.csv", b"id,amount\n4,40\n");
+    world.write("e.csv", b"id,amount\n5,50\n");
     let commits = world.raw.commits();
     assert!(world.load_with(&RealFileSystem, orders, Some(1)).is_err());
     assert_eq!(world.raw.commits(), commits + 1);
@@ -163,10 +168,11 @@ fn resume_skips_committed_files(world: &mut World, orders: &mergus_project::Sour
     assert_eq!(world.current().num_rows(), 5);
 }
 
+#[cfg(test)]
 /// MG-REQ-0453.5: a file that changes while it is read fails the table, retryable, with
 /// nothing of it kept; the next run reads it again.
 fn changed_while_read(world: &mut World, orders: &mergus_project::Source) {
-    world.write("f.csv", b"id,amount\n6,60\n", 60);
+    world.write("f.csv", b"id,amount\n6,60\n");
     let shifting = Shifting {
         path: world.location().join("f.csv"),
         seen: Mutex::new(0),

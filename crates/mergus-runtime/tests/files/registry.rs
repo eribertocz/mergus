@@ -1,9 +1,13 @@
 //! MG-REQ-0458: the file registry, `ops.load_files`.
 
+#![cfg(test)]
+
 use arrow::datatypes::{DataType, TimeUnit};
+use mergus_ports::FileSystem;
+use mergus_ports::real::RealFileSystem;
 use serde_json::json;
 
-use crate::world::{NOON, World, column, source, statuses};
+use crate::world::{World, column, source, statuses};
 
 #[test]
 fn mg_req_0458_file_registry() {
@@ -12,8 +16,8 @@ fn mg_req_0458_file_registry() {
         "path": "**/*.csv", "format": "csv", "vanished": "delete", "delimiter": ",",
     }));
     let bytes = b"id,amount\n1,10\n2,20\n";
-    world.write("in/a.csv", bytes, 5);
-    world.write("b.csv", b"id,amount\n3,30\n", 0);
+    world.write("in/a.csv", bytes);
+    world.write("b.csv", b"id,amount\n3,30\n");
     let first = world.load(&orders).unwrap();
 
     let files = world.load_files();
@@ -70,12 +74,14 @@ fn mg_req_0458_file_registry() {
         .iter()
         .find(|file| file.path == "in/a.csv")
         .unwrap();
-    assert_eq!(record.modified_at, i64::try_from(NOON + 5).unwrap());
+    assert_eq!(record.modified_at, world.modified("in/a.csv"));
 
     // An unchanged file has no row; a vanished one has no hash; a duplicate names its
     // original.
-    std::fs::remove_file(world.location().join("b.csv")).unwrap();
-    world.write("c.csv", bytes, 9);
+    RealFileSystem
+        .remove_file(&world.location().join("b.csv"))
+        .unwrap();
+    world.write("c.csv", bytes);
     let second = world.load(&orders).unwrap();
     assert_eq!(
         statuses(&world, &second.load_id),
@@ -89,7 +95,7 @@ fn mg_req_0458_file_registry() {
     assert_eq!(column(&files, "sha256")[vanished], None);
 
     // The rows of a load that is not `ok` are ignored: a failed load writes none.
-    world.write("d.csv", b"id,amount\n4,40\n5,50,x\n", 20);
+    world.write("d.csv", b"id,amount\n4,40\n5,50,x\n");
     let count = world.load_files().num_rows();
     assert!(world.load(&orders).is_err());
     assert_eq!(world.load_files().num_rows(), count);

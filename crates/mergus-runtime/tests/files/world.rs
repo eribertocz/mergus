@@ -1,16 +1,18 @@
 //! A project folder on disk, its file source, and the stores of raw and ops in memory.
 
-use std::path::{Path, PathBuf};
+#![cfg(test)]
+
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
 use mergus_adapter::VersionRef;
-use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, Timestamp};
+use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem, RealRandom};
+use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, Random, Timestamp};
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{FileLoad, FileLoadError, FileOutcome, FilePorts, Stores, load_files};
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
@@ -19,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::memory::Memory;
 
-/// 2026-01-01T12:00:00Z, in seconds since the epoch.
+/// 2026-01-01T12:00:00Z, in seconds since the epoch: the start of the simulated clock.
 pub const NOON: u64 = 1_767_268_800;
 
 /// The location of the source, relative to the project root.
@@ -37,14 +39,14 @@ pub struct World {
 
 #[cfg(test)]
 impl World {
-    /// A world whose project folder is new and empty but for its location.
+    /// A world whose project folder is new, under the target directory of the tests, and
+    /// empty but for its location.
     pub fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("mergus-files-{}-{name}", std::process::id()));
-        if root.exists() {
-            make_writable(&root);
-            std::fs::remove_dir_all(&root).unwrap();
-        }
-        std::fs::create_dir_all(root.join(LOCATION)).unwrap();
+        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+            "mergus-files-{name}-{:016x}",
+            RealRandom::new().next_u64()
+        ));
+        RealFileSystem.create_dir_all(&root.join(LOCATION)).unwrap();
         Self {
             database: RealDatabase::new(&root.join("cache")),
             root,
@@ -64,23 +66,27 @@ impl World {
         self.root.join(LOCATION)
     }
 
-    /// Writes `contents` to `path` under the location, modified `seconds` after [`NOON`].
-    pub fn write(&self, path: &str, contents: &[u8], seconds: u64) {
+    /// Writes `contents` to `path` under the location.
+    pub fn write(&self, path: &str, contents: &[u8]) {
         let path = self.location().join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, contents).unwrap();
-        self.touch_path(&path, seconds);
+        RealFileSystem
+            .create_dir_all(path.parent().unwrap())
+            .unwrap();
+        RealFileSystem.write(&path, contents).unwrap();
     }
 
-    /// Sets the modification time of `path` under the location to `seconds` after [`NOON`].
-    pub fn touch(&self, path: &str, seconds: u64) {
-        self.touch_path(&self.location().join(path), seconds);
+    /// Writes the same bytes to `path` under the location in a later second, so that only
+    /// its modification time changes.
+    pub fn touch(&self, path: &str) {
+        let bytes = RealFileSystem.read(&self.location().join(path)).unwrap();
+        RealClock::new().sleep(Duration::from_millis(1_100));
+        self.write(path, &bytes);
     }
 
-    fn touch_path(&self, path: &Path, seconds: u64) {
-        let file = std::fs::File::options().write(true).open(path).unwrap();
-        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(NOON + seconds);
-        file.set_modified(at).unwrap();
+    /// The modification time of `path` under the location, in whole seconds.
+    pub fn modified(&self, path: &str) -> i64 {
+        let entry = RealFileSystem.entry(&self.location().join(path)).unwrap();
+        i64::try_from(entry.modified.unix_nanos().div_euclid(1_000_000_000)).unwrap()
     }
 
     /// Runs `sql` in a DuckDB connection without limits, to write fixtures DuckDB alone
@@ -237,20 +243,4 @@ pub fn statuses(world: &World, load_id: &str) -> Vec<String> {
         .collect();
     lines.sort();
     lines
-}
-
-/// Makes everything under `path` writable again, so that it can be removed.
-pub fn make_writable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let Ok(metadata) = std::fs::symlink_metadata(path) else {
-        return;
-    };
-    if metadata.is_dir() {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        for entry in std::fs::read_dir(path).unwrap() {
-            make_writable(&entry.unwrap().path());
-        }
-    } else if metadata.is_file() {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
-    }
 }

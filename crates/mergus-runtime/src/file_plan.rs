@@ -93,10 +93,12 @@ pub(crate) fn plan(
         if gone && vanished == Vanished::Delete {
             plan.leaving.insert(path.clone());
         }
-        if holds_rows(state, vanished) && !deleted {
-            if let Some(hash) = &state.hash {
-                current.entry(hash.clone()).or_insert_with(|| path.clone());
-            }
+        if let Some(hash) = state
+            .hash
+            .as_ref()
+            .filter(|_| holds_rows(state, vanished) && !deleted)
+        {
+            current.entry(hash.clone()).or_insert_with(|| path.clone());
         }
     }
     for file in listed {
@@ -131,22 +133,25 @@ fn decide(
     current: &mut BTreeMap<String, String>,
     leaving: &mut BTreeSet<String>,
 ) -> Action {
-    if let Some(state) = state.filter(|state| state.latest.status != FileStatus::Vanished) {
-        if state.hash.as_deref() == Some(hash) {
-            return match &state.latest.duplicate_of {
-                Some(of) if state.latest.status == FileStatus::Duplicate => {
-                    Action::Duplicate(of.clone())
-                }
-                _ => Action::Touched,
-            };
-        }
+    let same = state.filter(|state| {
+        state.latest.status != FileStatus::Vanished && state.hash.as_deref() == Some(hash)
+    });
+    if let Some(state) = same {
+        return match &state.latest.duplicate_of {
+            Some(of) if state.latest.status == FileStatus::Duplicate => {
+                Action::Duplicate(of.clone())
+            }
+            _ => Action::Touched,
+        };
     }
     if let Some(state) = state.filter(|state| holds_rows(state, vanished)) {
         leaving.insert(file.path.clone());
-        if let Some(old) = &state.hash {
-            if current.get(old) == Some(&file.path) {
-                current.remove(old);
-            }
+        if let Some(old) = state
+            .hash
+            .as_ref()
+            .filter(|old| current.get(*old) == Some(&file.path))
+        {
+            current.remove(old);
         }
     }
     match current.get(hash) {

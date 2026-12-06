@@ -1,6 +1,10 @@
 //! MG-REQ-0457: the rows of a file in raw, and the current table defined by file.
 
+#![cfg(test)]
+
 use arrow::datatypes::DataType;
+use mergus_ports::FileSystem;
+use mergus_ports::real::RealFileSystem;
 use serde_json::json;
 
 use crate::world::{World, column, sorted, source};
@@ -17,8 +21,8 @@ fn mg_req_0457_file_rows_in_raw() {
 fn source_columns_and_files_without_key() {
     let mut world = World::new("rows");
     let orders = source(json!({ "path": "**/*.csv", "format": "csv" }));
-    world.write("a.csv", b"id,amount\n1,10\n2,20\n", 0);
-    world.write("sub/b.csv", b"id,amount\n3,30\n", 0);
+    world.write("a.csv", b"id,amount\n1,10\n2,20\n");
+    world.write("sub/b.csv", b"id,amount\n3,30\n");
     world.load(&orders).unwrap();
     let current = world.current();
     let schema = current.schema();
@@ -63,7 +67,7 @@ fn source_columns_and_files_without_key() {
         ]
     );
 
-    world.write("a.csv", b"id,amount\n4,40\n", 10);
+    world.write("a.csv", b"id,amount\n4,40\n");
     world.load(&orders).unwrap();
     assert_eq!(sorted(&world.current(), "id"), ["3", "4"]);
     assert_eq!(
@@ -80,8 +84,8 @@ fn source_columns_and_files_without_key() {
 fn keyed_files() {
     let mut world = World::new("keyed");
     let orders = source(json!({ "path": "*.csv", "format": "csv", "key": "id" }));
-    world.write("a.csv", b"id,amount\n1,10\n2,20\n", 0);
-    world.write("b.csv", b"id,amount\n2,21\n3,30\n", 0);
+    world.write("a.csv", b"id,amount\n1,10\n2,20\n");
+    world.write("b.csv", b"id,amount\n2,21\n3,30\n");
     world.load(&orders).unwrap();
     let current = world.current();
     let mut pairs: Vec<(String, String)> = column(&current, "id")
@@ -99,7 +103,7 @@ fn keyed_files() {
         ]
     );
 
-    world.write("a.csv", b"id,amount\n2,22\n", 10);
+    world.write("a.csv", b"id,amount\n2,22\n");
     world.load(&orders).unwrap();
     // Key 1 came from `a.csv`, whose new content lacks it: deleted. Key 2 is now `a.csv`'s,
     // read last.
@@ -113,7 +117,7 @@ fn keyed_files() {
         .collect();
     assert_eq!(deleted, ["1"]);
 
-    world.write("c.csv", b"id,amount\n5,50\n5,51\n", 20);
+    world.write("c.csv", b"id,amount\n5,50\n5,51\n");
     let before = world.current();
     let error = world.load(&orders).unwrap_err();
     assert_eq!(error.code(), Some("MG-0504"));
@@ -131,10 +135,12 @@ fn vanished_files() {
     for (vanished, left) in [("keep", vec!["1", "2"]), ("delete", vec!["2"])] {
         let mut world = World::new(&format!("vanished-{vanished}"));
         let orders = source(json!({ "path": "*.csv", "format": "csv", "vanished": vanished }));
-        world.write("a.csv", b"id\n1\n", 0);
-        world.write("b.csv", b"id\n2\n", 0);
+        world.write("a.csv", b"id\n1\n");
+        world.write("b.csv", b"id\n2\n");
         world.load(&orders).unwrap();
-        std::fs::remove_file(world.location().join("a.csv")).unwrap();
+        RealFileSystem
+            .remove_file(&world.location().join("a.csv"))
+            .unwrap();
         world.load(&orders).unwrap();
         assert_eq!(sorted(&world.current(), "id"), left);
         let changes = world.changes();

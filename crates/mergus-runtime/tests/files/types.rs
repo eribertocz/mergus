@@ -1,5 +1,7 @@
 //! MG-REQ-0456: the type of each raw column is decided on the first load and held after.
 
+#![cfg(test)]
+
 use arrow::datatypes::DataType;
 use mergus_runtime::FileLoadError;
 use serde_json::json;
@@ -31,8 +33,8 @@ fn first_load_infers() {
     let orders = source(json!({
         "path": "*.csv", "format": "csv", "columns": { "code": "VARCHAR" },
     }));
-    world.write("a.csv", b"id,amount,code,empty,late\n1,10,7,,\n", 0);
-    world.write("b.csv", b"id,amount,code,empty,late\n2,2.5,8,,9\n", 0);
+    world.write("a.csv", b"id,amount,code,empty,late\n1,10,7,,\n");
+    world.write("b.csv", b"id,amount,code,empty,late\n2,2.5,8,,9\n");
     world.load(&orders).unwrap();
     assert_eq!(type_of(&world, "id"), DataType::Int64);
     assert_eq!(type_of(&world, "amount"), DataType::Float64);
@@ -47,10 +49,10 @@ fn first_load_infers() {
 fn later_loads_hold() {
     let mut world = World::new("hold");
     let orders = source(json!({ "path": "*.csv", "format": "csv" }));
-    world.write("a.csv", b"id,amount\n1,10\n", 0);
+    world.write("a.csv", b"id,amount\n1,10\n");
     world.load(&orders).unwrap();
     assert_eq!(type_of(&world, "amount"), DataType::Int64);
-    world.write("b.csv", b"id,note\n2,hello\n", 10);
+    world.write("b.csv", b"id,note\n2,hello\n");
     let outcome = world.load(&orders).unwrap();
     assert_eq!(type_of(&world, "id"), DataType::Int64);
     assert_eq!(
@@ -60,7 +62,7 @@ fn later_loads_hold() {
     assert_eq!(sorted(&world.current(), "amount"), ["10", "NULL"]);
     assert_eq!(sorted(&world.current(), "note"), ["NULL", "hello"]);
     // A later file is read with the raw BIGINT: text in it does not cast.
-    world.write("c.csv", b"id,amount\n3,four\n", 20);
+    world.write("c.csv", b"id,amount\n3,four\n");
     let error = world.load(&orders).unwrap_err();
     assert_eq!(error.code(), Some("MG-0417"));
     assert!(error.to_string().contains("amount"));

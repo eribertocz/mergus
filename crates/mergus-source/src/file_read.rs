@@ -144,9 +144,11 @@ pub fn sniff_dialect(
         let column = cast(batch.column(index), &DataType::Utf8)
             .map_err(|error| malformed(scan, error.to_string()))?;
         let column = column.as_string::<i32>();
-        Ok((!column.is_null(0))
-            .then(|| column.value(0).to_owned())
-            .unwrap_or_default())
+        Ok(if column.is_null(0) {
+            String::new()
+        } else {
+            column.value(0).to_owned()
+        })
     };
     let header = text(3)?;
     // The sniffer writes `(empty)` for no quote or escape.

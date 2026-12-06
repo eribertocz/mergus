@@ -24,7 +24,7 @@ pub fn sql_type(data_type: &str) -> Option<&str> {
     }
     let quotes = data_type.matches('"').count();
     let usable = depth == 0
-        && quotes % 2 == 0
+        && quotes.is_multiple_of(2)
         && !data_type.contains("--")
         && !data_type.contains("/*")
         && !data_type.trim().is_empty();

@@ -1,6 +1,9 @@
 //! MG-REQ-0454: each format is read by DuckDB, strictly.
 
+#![cfg(test)]
+
 use arrow::datatypes::DataType;
+use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
 use mergus_runtime::FileLoadError;
 use serde_json::json;
@@ -21,8 +24,8 @@ fn mg_req_0454_formats_read_strictly() {
 fn csv_dialects_per_file() {
     let mut world = World::new("dialects");
     let orders = source(json!({ "path": "*.csv", "format": "csv" }));
-    world.write("a.csv", b"\xEF\xBB\xBFid;name\n1;x\n2;\"y;z\"\n", 0);
-    world.write("b.csv", b"id,name\n3,'w,v'\n", 0);
+    world.write("a.csv", b"\xEF\xBB\xBFid;name\n1;x\n2;\"y;z\"\n");
+    world.write("b.csv", b"id,name\n3,'w,v'\n");
     let outcome = world.load(&orders).unwrap();
     assert_eq!(sorted(&world.current(), "id"), ["1", "2", "3"]);
     assert_eq!(sorted(&world.current(), "name"), ["w,v", "x", "y;z"]);
@@ -44,7 +47,7 @@ fn csv_dialects_per_file() {
         "path": "*.txt", "format": "csv", "header": false, "names": ["id", "amount"],
         "delimiter": "|",
     }));
-    world.write("l.txt", b"1|10\n2|20\n", 0);
+    world.write("l.txt", b"1|10\n2|20\n");
     let outcome = world.load(&legacy).unwrap();
     assert_eq!(sorted(&world.current(), "amount"), ["10", "20"]);
     let dialect: serde_json::Value =
@@ -60,16 +63,16 @@ fn csv_dialects_per_file() {
 fn csv_never_skips_a_row() {
     let mut world = World::new("strict");
     let orders = source(json!({ "path": "*.csv", "format": "csv", "delimiter": "," }));
-    world.write("a.csv", b"id,name\n1,x\n2,y,z\n3,w\n", 0);
+    world.write("a.csv", b"id,name\n1,x\n2,y,z\n3,w\n");
     let error = world.load(&orders).unwrap_err();
     assert_eq!(error.code(), Some("MG-0417"));
     assert!(matches!(&error, FileLoadError::Read(read) if read.to_string().contains("a.csv")));
     assert!(world.raw.commits() == 0);
 
     let mut world = World::new("cast");
-    world.write("a.csv", b"id,name\n1,x\n", 0);
+    world.write("a.csv", b"id,name\n1,x\n");
     world.load(&orders).unwrap();
-    world.write("b.csv", b"id,name\n2,y\nseven,z\n", 10);
+    world.write("b.csv", b"id,name\n2,y\nseven,z\n");
     let error = world.load(&orders).unwrap_err();
     assert_eq!(error.code(), Some("MG-0417"));
     let message = error.to_string();
@@ -88,9 +91,8 @@ fn json_lines_and_arrays() {
     world.write(
         "a.jsonl",
         b"{\"id\":1,\"tags\":{\"names\":[\"x\",\"y\"]}}\n{\"id\":2}\n",
-        0,
     );
-    world.write("b.json", b"[{\"id\":3,\"tags\":{\"names\":[]}}]", 0);
+    world.write("b.json", b"[{\"id\":3,\"tags\":{\"names\":[]}}]");
     world.load(&tickets).unwrap();
     let current = world.current();
     assert_eq!(sorted(&current, "id"), ["1", "2", "3"]);
@@ -106,7 +108,7 @@ fn json_lines_and_arrays() {
     );
     assert_eq!(current.column_by_name("tags").unwrap().null_count(), 1);
 
-    world.write("c.jsonl", b"{\"id\":4}\n5\n", 10);
+    world.write("c.jsonl", b"{\"id\":4}\n5\n");
     let error = world.load(&tickets).unwrap_err();
     assert_eq!(error.code(), Some("MG-0417"));
     assert!(error.to_string().contains("c.jsonl"));
@@ -166,11 +168,10 @@ fn parquet_and_compression() {
         .unwrap();
     assert_eq!(sorted(&world.current(), "id"), ["1", "2"]);
     let mut world_json = World::new("compressed-json");
-    std::fs::copy(
-        location.join("c.json.gz"),
-        world_json.location().join("c.json.gz"),
-    )
-    .unwrap();
+    let bytes = RealFileSystem.read(&location.join("c.json.gz")).unwrap();
+    RealFileSystem
+        .write(&world_json.location().join("c.json.gz"), &bytes)
+        .unwrap();
     world_json
         .load(&source(json!({ "path": "*.json.gz", "format": "json" })))
         .unwrap();
@@ -182,9 +183,9 @@ fn parquet_and_compression() {
 fn empty_files_give_nothing() {
     let mut world = World::new("empty");
     let orders = source(json!({ "path": "*.csv", "format": "csv" }));
-    world.write("a.csv", b"", 0);
-    world.write("b.csv", b"id,name\n", 0);
-    world.write("c.csv", b"amount\n5\n", 0);
+    world.write("a.csv", b"");
+    world.write("b.csv", b"id,name\n");
+    world.write("c.csv", b"amount\n5\n");
     let outcome = world.load(&orders).unwrap();
     assert_eq!(outcome.rows, 1);
     let names: Vec<String> = world
