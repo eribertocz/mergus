@@ -162,10 +162,12 @@ or record; no row is ever skipped.
 - Verify: test `mg_req_0454_formats_read_strictly`
 - Depends: MG-REQ-0196, MG-REQ-0404
 
-### MG-REQ-0455 · Columns are matched by normalized name
+### MG-REQ-0455 · Columns are matched by exact name, then named for raw
 
-Columns of different files MUST be matched by their raw name, never by position, except
-`names` of a CSV without header, which are given in field order:
+Columns of different files MUST be matched by their exact name in the file, never by position
+and never by a normalized name, except `names` of a CSV without header, which are given in
+field order. Normalization only gives each name a valid raw name; only `rename` joins two
+different names into one column:
 
 1. MG-REQ-0455.1: a name in a file becomes its raw name by `rename` when listed there, else by
    normalization: Unicode NFKD with combining marks removed; a word break inserted between a
@@ -175,16 +177,23 @@ Columns of different files MUST be matched by their raw name, never by position,
    included, replaced by `_`; leading and trailing `_` removed, and `c_` prefixed when the
    result is empty or starts with a digit; the result is cut to 63 characters and MUST match
    MG-REQ-0305. So `Nombre Cliente`, `nombre_cliente`, `NOMBRE-CLIENTE` and `nombreCliente`
-   all give `nombre_cliente`, `HTTPCode` gives `http_code` and `address2` stays `address2`;
-2. MG-REQ-0455.2: two names of one file that give the same raw name fail the table with a typed
-   error with its own next free `MG-04xx` code and exit code 1, naming the file and both names, whose fix is a `rename` entry;
-3. MG-REQ-0455.3: the name of each raw column as first found in a file is recorded in the
+   each give `nombre_cliente`, `HTTPCode` gives `http_code` and `address2` stays `address2`;
+2. MG-REQ-0455.2: two different names of one file that give the same raw name fail the table
+   with a typed error with its own next free `MG-04xx` code and exit code 1, naming the file
+   and both names, whose fix is a `rename` entry;
+3. MG-REQ-0455.3: two different names in different files of the table (or a name in a file
+   and the name recorded for a raw column by MG-REQ-0455.4) that give the same raw name, neither
+   of them through `rename`, fail the table with the code of MG-REQ-0455.2, naming both files
+   and both names: `Nombre Cliente` in one file and `nombre_cliente` in another are never
+   joined by themselves. When `rename` gives one of them that raw name, the user has joined
+   them and both land in the one column;
+4. MG-REQ-0455.4: the name of each raw column as first found in a file is recorded in the
    table's column comment, so `Customer Name` stays visible;
-4. MG-REQ-0455.4: `key`, `columns`, `deletes = "column:<name>"` and `[pii]` use raw names;
+5. MG-REQ-0455.5: `key`, `columns`, `deletes = "column:<name>"` and `[pii]` use raw names;
    nested `STRUCT` field names are kept as in the file.
 
 - Kind: behavior
-- Verify: test `mg_req_0455_columns_matched_by_normalized_name`
+- Verify: test `mg_req_0455_columns_matched_by_exact_name`
 - Depends: MG-REQ-0305
 - Decision: 0075
 
