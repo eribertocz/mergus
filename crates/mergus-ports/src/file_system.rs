@@ -3,7 +3,7 @@
 use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use crate::PortError;
+use crate::{PortError, Timestamp};
 
 /// A file opened for streaming reads: [`Read`] and [`Seek`], sendable to another thread.
 pub trait SeekRead: Read + Seek + Send {}
@@ -30,7 +30,33 @@ impl std::fmt::Debug for FileLock {
     }
 }
 
-/// Local files and directories.
+/// What an entry of a directory is, its symbolic link not followed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EntryKind {
+    /// A regular file.
+    File,
+    /// A directory.
+    Directory,
+    /// A symbolic link, whatever it points to.
+    SymbolicLink,
+    /// Anything else, such as a socket or a device.
+    Other,
+}
+
+/// What [`FileSystem::entry`] knows of one entry: its kind, its size and its modification
+/// time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Entry {
+    /// The kind of the entry.
+    pub kind: EntryKind,
+    /// The size in bytes: that of the file, of the link itself, or what the system reports
+    /// for a directory.
+    pub size: u64,
+    /// The last modification of the entry itself.
+    pub modified: Timestamp,
+}
+
+/// Local files and directories, and for each entry its kind, size and modification time.
 pub trait FileSystem: Send + Sync {
     /// Returns the contents of the file at `path`.
     ///
@@ -179,4 +205,20 @@ pub trait FileSystem: Send + Sync {
     ///
     /// Fails with [`PortError::Failed`] when the answer cannot be known.
     fn exists(&self, path: &Path) -> Result<bool, PortError>;
+
+    /// Returns the kind, size and modification time of the entry at `path`, without following
+    /// a symbolic link at `path`.
+    ///
+    /// The default fails: only the real and simulated file systems know their entries.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when nothing exists at `path`, and with
+    /// [`PortError::Failed`] when the entry cannot be read.
+    fn entry(&self, path: &Path) -> Result<Entry, PortError> {
+        Err(PortError::Failed(format!(
+            "this file system cannot describe `{}`",
+            path.display()
+        )))
+    }
 }

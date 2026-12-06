@@ -5,7 +5,7 @@
 | Type | Role |
 |---|---|
 | `Clock` | Wall-clock `Timestamp`, monotonic `MonotonicTime`, sleeping |
-| `FileSystem` | Read, write, remove, create and list local files and directories, remove a directory tree; stream a file with `open` (a `SeekRead`) and `create` |
+| `FileSystem` | Read, write, remove, create and list local files and directories, remove a directory tree; stream a file with `open` (a `SeekRead`) and `create`; `entry` gives an `Entry`: its `EntryKind` (file, directory, symbolic link, other), size and modification time, a link not followed |
 | `ObjectStore` | Get, put, delete and list objects by key |
 | `Network` | HTTP requests (`HttpRequest`, `HttpResponse`) and TCP `Connection`s |
 | `SourceConnector` | Opens a source as a `SourceReader` that yields batches of bytes |

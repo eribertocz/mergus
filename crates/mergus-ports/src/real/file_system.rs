@@ -5,9 +5,11 @@ use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod entry;
+
 use super::port_error;
 use crate::file_system::SeekRead;
-use crate::{FileLock, FileSystem, PortError};
+use crate::{Entry, FileLock, FileSystem, PortError};
 
 /// The number of temporary files [`FileSystem::write_new`] has named in this process, so
 /// that two writers never share one.
@@ -122,6 +124,10 @@ impl FileSystem for RealFileSystem {
     fn exists(&self, path: &Path) -> Result<bool, PortError> {
         path.try_exists()
             .map_err(|error| port_error(&shown(path), &error))
+    }
+
+    fn entry(&self, path: &Path) -> Result<Entry, PortError> {
+        entry::of(path).map_err(|error| port_error(&shown(path), &error))
     }
 }
 
