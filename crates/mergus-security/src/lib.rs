@@ -16,16 +16,25 @@
 //!
 //! [`store`] writes a value into the keychain entry of a reference, for `mergus secret set`
 //! (MG-REQ-1007); [`check`] makes the same checks without writing, for `--dry-run`.
+//!
+//! [`detect`] names the [`PiiKind`] of a new column by its name and by patterns on a sample
+//! it never stores (MG-REQ-1032). [`pii_key`] resolves the secret `pii_key` into a
+//! [`PiiKey`], whose [`PiiKey::pseudonym`] is the hex HMAC-SHA256 of a value normalized by a
+//! [`NormalForm`] (MG-REQ-1033).
 
 #![forbid(unsafe_code)]
 
+mod detect;
 mod error;
+mod pseudonym;
 mod python;
 mod reference;
 mod resolve;
 mod store;
 
+pub use detect::{PiiKind, detect, detect_name, detect_sample};
 pub use error::SecretError;
+pub use pseudonym::{NormalForm, PII_KEY, PII_KEY_MIN_BYTES, PiiKey, PiiKeyError, pii_key};
 pub use python::python_command;
 pub use reference::SecretRef;
 pub use resolve::{KEYCHAIN_SERVICE, SecretOrigin, origin, resolve};

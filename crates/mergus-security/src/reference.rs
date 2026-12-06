@@ -28,6 +28,13 @@ impl SecretRef {
         })
     }
 
+    /// Returns the reference to `name`, a constant the crate knows is a valid name.
+    pub(crate) fn known(name: &'static str) -> Self {
+        Self {
+            name: name.to_owned(),
+        }
+    }
+
     /// Returns the name of the secret.
     #[must_use]
     pub fn name(&self) -> &str {
