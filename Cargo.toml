@@ -38,6 +38,16 @@ missing_panics_doc = "deny"
 disallowed_types = "deny"
 disallowed_macros = "deny"
 
+# MG-REQ-0166: a full test build with full debuginfo of the workspace and its dependencies
+# (DuckDB, Arrow, Polars) fills the fixed disk of a cloud session and slows CI. Workspace
+# crates keep line tables for useful backtraces; dependencies need no debuginfo. The test
+# profile inherits dev, and `debug-assertions` stays on.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # MG-REQ-0194: `libduckdb-sys` defines `DEBUG` for the bundled DuckDB whenever debuginfo is on,
 # and `NDEBUG` otherwise. The signed extensions from `extensions.duckdb.org` are release
 # (`NDEBUG`) builds, and once attached, a `DEBUG` DuckDB aborts on its own allocator check
