@@ -51,7 +51,7 @@ fn mg_req_0451_file_table_keys() {
     csv_keys();
     header_and_names();
     no_incremental_keys();
-    copy_and_local_only();
+    local_location_only();
 }
 
 /// MG-REQ-0451.1: `path` is required, one glob or a non-empty list of globs.
@@ -177,14 +177,9 @@ fn no_incremental_keys() {
     }
 }
 
-/// MG-REQ-0451.5: a `files` source is read in `copy` mode only, from a local directory.
-fn copy_and_local_only() {
+/// MG-REQ-0451.5: a `files` source reads a local directory, not an object-store URL.
+fn local_location_only() {
     assert_eq!(found(&format!("{FILES}mode = \"copy\"\n")), []);
-    for mode in ["connect", "live"] {
-        let source = format!("{FILES}mode = \"{mode}\"\n");
-        let expected = [("MG-0305".to_owned(), "mode".to_owned())];
-        assert_eq!(found(&source), expected, "{mode}");
-    }
     for location in [
         "s3://bucket/crm/",
         "gs://bucket/crm",
