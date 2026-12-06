@@ -106,3 +106,20 @@ variable or a file; Mergus writes and maintains the code around it:
 - Kind: behavior
 - Verify: test `mg_req_1408_steps_edited_in_the_ui`
 - Decision: 0078
+
+### MG-REQ-1410 · Users and roles belong to the host
+
+Mergus MUST keep no users, roles or permissions of its own:
+
+1. MG-REQ-1410.1: inside the host, the host signs the user in and decides what the user may
+   see and do; Mergus applies its answer (MG-REQ-1404) and checks it again at every action
+   (MG-REQ-1405);
+2. MG-REQ-1410.2: standalone, every person who signs in to the mini-host (the local token
+   link, or OIDC in server mode) may see and do everything. Restricting who sees or does what
+   needs the host;
+3. MG-REQ-1410.3: the UI, the CLI and the documentation say so where access is configured.
+
+- Kind: behavior
+- Verify: test `mg_req_1410_no_users_or_roles_in_mergus`
+- Decision: 0082
+
