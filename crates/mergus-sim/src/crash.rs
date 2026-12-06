@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use mergus_ports::{FileLock, FileSystem, ObjectStore, PortError, SeekRead};
+use mergus_ports::{Entry, FileLock, FileSystem, ObjectStore, PortError, SeekRead};
 
 use crate::rng::{SimRng, lock};
 
@@ -207,5 +207,10 @@ impl FileSystem for CrashingFileSystem {
     fn exists(&self, path: &Path) -> Result<bool, PortError> {
         self.enter("check", path)?;
         self.inner.exists(path)
+    }
+
+    fn entry(&self, path: &Path) -> Result<Entry, PortError> {
+        self.enter("check", path)?;
+        self.inner.entry(path)
     }
 }

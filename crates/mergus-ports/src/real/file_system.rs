@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::port_error;
 use crate::file_system::SeekRead;
-use crate::{FileLock, FileSystem, PortError};
+use crate::{Entry, EntryKind, FileLock, FileSystem, PortError, Timestamp};
 
 /// The number of temporary files [`FileSystem::write_new`] has named in this process, so
 /// that two writers never share one.
@@ -123,6 +123,36 @@ impl FileSystem for RealFileSystem {
         path.try_exists()
             .map_err(|error| port_error(&shown(path), &error))
     }
+
+    fn entry(&self, path: &Path) -> Result<Entry, PortError> {
+        let failed = |error: io::Error| port_error(&shown(path), &error);
+        let metadata = fs::symlink_metadata(path).map_err(failed)?;
+        let file_type = metadata.file_type();
+        let kind = if file_type.is_symlink() {
+            EntryKind::SymbolicLink
+        } else if file_type.is_file() {
+            EntryKind::File
+        } else if file_type.is_dir() {
+            EntryKind::Directory
+        } else {
+            EntryKind::Other
+        };
+        let modified = metadata.modified().map_err(failed)?;
+        Ok(Entry {
+            kind,
+            size: metadata.len(),
+            modified: unix_time(modified),
+        })
+    }
+}
+
+/// The [`Timestamp`] of a time of the operating system, before the Unix epoch included.
+fn unix_time(time: std::time::SystemTime) -> Timestamp {
+    let nanos = match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => i128::try_from(after.as_nanos()).unwrap_or(i128::MAX),
+        Err(before) => i128::try_from(before.duration().as_nanos()).map_or(i128::MIN, |n| -n),
+    };
+    Timestamp::from_unix_nanos(nanos)
 }
 
 /// A temporary path next to `path` that no other call of this process uses:
@@ -243,6 +273,38 @@ mod tests {
         ));
         assert!(matches!(
             fs.read(&dir.join("a.txt")),
+            Err(PortError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn real_file_system_describes_entries_without_following_links() {
+        use crate::EntryKind;
+
+        let dir = scratch("entries");
+        let fs = RealFileSystem;
+        fs.write(&dir.join("data.csv"), b"a,b\n").unwrap();
+        fs.create_dir_all(&dir.join("folder")).unwrap();
+        let file = fs.entry(&dir.join("data.csv")).unwrap();
+        assert_eq!((file.kind, file.size), (EntryKind::File, 4));
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let age = i128::try_from(now).unwrap() - file.modified.unix_nanos();
+        assert!((0..600_000_000_000).contains(&age), "{age}");
+        assert_eq!(
+            fs.entry(&dir.join("folder")).unwrap().kind,
+            EntryKind::Directory
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("data.csv"), dir.join("link.csv")).unwrap();
+            let link = fs.entry(&dir.join("link.csv")).unwrap();
+            assert_eq!(link.kind, EntryKind::SymbolicLink);
+        }
+        assert!(matches!(
+            fs.entry(&dir.join("missing")),
             Err(PortError::NotFound(_))
         ));
     }
