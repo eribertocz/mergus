@@ -184,7 +184,7 @@ fn doctor_pii(key: bool) -> Outcome {
 }
 
 #[test]
-fn mg_req_1031_doctor_lists_pii_key() {
+fn mg_req_1033_doctor_lists_pii_key() {
     // MG-REQ-1033.1: a project that pseudonymizes lists `pii_key` with its origin.
     let found = doctor_pii(true);
     assert_eq!(found.exit, 0, "{found:?}");

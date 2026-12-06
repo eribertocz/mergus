@@ -125,7 +125,7 @@ pub fn load_table(
         watermark: step.before.clone(),
         resume_after: resume.as_ref().map(|resume| resume.last.clone()),
     };
-    let (mut reader, mut pii) = open_reader(attached, load, start, current_rows.as_ref())
+    let (mut reader, pii) = open_reader(attached, load, start, current_rows.as_ref())
         .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
     if let (true, Some(prior)) = (done, &prior) {
         // The last commit was made before the crash: only the registry row is missing
@@ -140,7 +140,7 @@ pub fn load_table(
     };
     let progress = crate::chunk_read::read_chunks(
         stores,
-        (&mut reader, &mut pii),
+        (&mut reader, &pii),
         &step,
         current_rows.as_ref(),
         &changes,

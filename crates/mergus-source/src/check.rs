@@ -31,6 +31,36 @@ pub fn check_sources(
     Ok(problems)
 }
 
+/// The problems of the `[pii]` table of every source of `configuration`, in the order of
+/// `check_sources` (MG-REQ-1031.1, MG-REQ-1031.4, MG-REQ-1031.5): what a run checks before
+/// any source is read.
+///
+/// # Errors
+///
+/// Fails when a source file cannot be read again.
+pub fn check_pii(
+    files: &dyn FileSystem,
+    root: &Path,
+    configuration: &Configuration,
+) -> Result<Vec<SourceProblem>, PortError> {
+    let mut problems = Vec::new();
+    for source in &configuration.sources {
+        let Some(object) = source.file.value.as_object() else {
+            continue;
+        };
+        if !object.contains_key("pii") {
+            continue;
+        }
+        let bytes = files.read(&root.join(&source.file.path))?;
+        let text = String::from_utf8_lossy(&bytes);
+        let lines = Lines(&text);
+        let mut found = crate::pii_check::pii_problems(source, object, &|keys| lines.of(keys));
+        found.sort_by_cached_key(|problem| (problem.line(), problem.code(), problem.key()));
+        problems.append(&mut found);
+    }
+    Ok(problems)
+}
+
 /// The text of a source file, which gives the line of its keys.
 struct Lines<'a>(&'a str);
 
@@ -62,36 +92,10 @@ fn check_source(source: &Source, lines: &Lines<'_>) -> Vec<SourceProblem> {
             }
         }
     }
-    problems.extend(pii_problems(source, object, lines));
+    problems.extend(crate::pii_check::pii_problems(source, object, &|keys| {
+        lines.of(keys)
+    }));
     problems
-}
-
-/// MG-REQ-1031.1: each key of `[pii]` names a declared table. Whether the table has the
-/// column is known only from the source, and checked when the table is read.
-fn pii_problems(
-    source: &Source,
-    object: &Map<String, Value>,
-    lines: &Lines<'_>,
-) -> Vec<SourceProblem> {
-    let Some(pii) = object.get("pii").and_then(Value::as_object) else {
-        return Vec::new();
-    };
-    let tables = object.get("tables").and_then(Value::as_object);
-    pii.keys()
-        .filter_map(|key| {
-            let (table, _) = key.split_once('.')?;
-            if tables.is_some_and(|tables| tables.contains_key(table)) {
-                return None;
-            }
-            Some(SourceProblem::PiiUnknownTable {
-                path: source.file.path.clone(),
-                line: lines.of(&["pii", key]),
-                source_name: source.name.clone(),
-                key: key.clone(),
-                table: table.to_owned(),
-            })
-        })
-        .collect()
 }
 
 /// MG-REQ-0409: the engine of a `connect` or `live` source, or of a `database` source, is in

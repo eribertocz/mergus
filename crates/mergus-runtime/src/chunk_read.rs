@@ -23,7 +23,7 @@ use crate::{CancelToken, RawError};
 /// even after commits, so readers ignore its chunks (MG-REQ-0518.3).
 pub(crate) fn read_chunks(
     stores: &mut Stores<'_>,
-    (reader, pii): (&mut IncrementalReader<'_>, &mut TablePii<'_>),
+    (reader, pii): (&mut IncrementalReader<'_>, &TablePii<'_>),
     step: &Step<'_>,
     current_rows: Option<&RecordBatch>,
     changes: &str,

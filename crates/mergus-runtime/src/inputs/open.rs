@@ -5,9 +5,13 @@ use std::sync::Arc;
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Environment, Keychain};
 use mergus_security::{ExposeSecret, PiiKey, SecretRef, SecretString, resolve, run_pii_key};
+use mergus_source::check_pii;
 
 use super::{Attach, InputError, InputPorts, InputStores, RunInputs, planned};
-use crate::{Catalog, RawError, ReadProject, Zone, ZoneStorage, open_ops, open_raw, zone_storage};
+use crate::{
+    Catalog, RawError, ReadProject, StepFailure, Zone, ZoneStorage, open_ops, open_raw,
+    zone_storage,
+};
 
 /// What opening the catalogs needs besides [`InputPorts`].
 #[derive(Clone)]
@@ -29,6 +33,9 @@ impl<'a> RunInputs<'a> {
     /// # Errors
     ///
     /// - [`InputError::NoZone`] when `project.toml` declares no `[raw]` or no `[ops]`;
+    /// - [`InputError::Pii`] when a `[pii]` key names no declared table, or blocks or
+    ///   pseudonymizes a key, incremental or delete column or a column of a source not
+    ///   copied into raw;
     /// - [`InputError::PiiKey`] when a decision pseudonymizes and `pii_key` is missing or too
     ///   short, before any source is read (MG-REQ-1033.1);
     /// - [`InputError::Secret`] when the secret of a `cloud` catalog does not resolve;
@@ -44,7 +51,19 @@ impl<'a> RunInputs<'a> {
         if planned(project, plan).is_empty() {
             return Ok(Self::none());
         }
-        // MG-REQ-1033.1: resolved once, before any source is read.
+        // MG-REQ-1031: the decisions are valid, and the key resolved once, before any
+        // source is read (MG-REQ-1033.1).
+        let problems =
+            check_pii(ports.files, &project.root, &project.configuration).map_err(|error| {
+                InputError::Source(StepFailure {
+                    name: "sources".to_owned(),
+                    code: error.code(),
+                    message: error.to_string(),
+                })
+            })?;
+        if let Some(problem) = problems.into_iter().next() {
+            return Err(InputError::Pii(problem));
+        }
         let pii_key = run_pii_key(
             &project.configuration.sources,
             secrets.environment,

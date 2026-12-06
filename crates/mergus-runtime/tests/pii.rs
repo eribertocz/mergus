@@ -6,11 +6,14 @@
 #[path = "raw/memory.rs"]
 mod memory;
 
+use std::num::NonZeroU32;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
+use mergus_adapter::VersionRef;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
@@ -82,20 +85,23 @@ fn source(pii: Value) -> Source {
 }
 
 #[cfg(test)]
-/// The table `customers`, two rows, attached as `erp` to a real DuckDB in memory, with the
-/// statements sent to it.
-fn attached(cache: &std::path::Path) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
-    let database = RealDatabase::new(cache);
+/// The table `customers`, three rows, attached as `erp` to a real DuckDB in memory after
+/// `changes` ran on it, with the statements sent to it.
+fn attached(changes: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
+    let cache = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mergus-pii-cache");
+    let database = RealDatabase::new(&cache);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    for sql in [
+    let setup = [
         "ATTACH ':memory:' AS erp",
         "CREATE TABLE erp.customers (id BIGINT, email VARCHAR, phone VARCHAR, notes VARCHAR, \
          tax_id VARCHAR, joined DATE, city VARCHAR)",
         "INSERT INTO erp.customers VALUES \
          (1, ' Ana@Example.COM ', '+34 612 345 678', 'vip', '12.345.678-Z', DATE '2026-01-31', \
           'Lima'), \
-         (2, NULL, '555-123-4567', NULL, NULL, NULL, 'Cusco')",
-    ] {
+         (2, NULL, '555-123-4567', NULL, NULL, NULL, 'Cusco'), \
+         (3, 'bob@example.com', NULL, 'new', '87654321', DATE '2025-12-01', 'Quito')",
+    ];
+    for sql in setup.iter().chain(changes) {
         connection.execute(sql, &[]).unwrap();
     }
     let sent = Arc::new(Mutex::new(Vec::new()));
@@ -115,35 +121,58 @@ fn attached(cache: &std::path::Path) -> (AttachedSource, Arc<Mutex<Vec<String>>>
 }
 
 #[cfg(test)]
-/// Loads `customers` of `source` with `key` into `raw` and `ops`.
-fn load(
-    source: &Source,
-    key: Option<&PiiKey>,
-    (raw, ops): (&mut Memory, &mut Memory),
-) -> (Result<LoadOutcome, LoadError>, Vec<String>) {
-    let cache = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mergus-pii-cache");
-    let (mut attached, sent) = attached(&cache);
-    let table = declared_tables(source).remove(0);
-    let clock = SimClock::new(7, Timestamp::from_unix_nanos(0), ClockFaults::default());
-    let random = SimRandom::new(7);
-    let mut stores = Stores {
-        raw,
-        ops,
-        clock: &clock,
-        random: &random,
-        cancel: None,
-    };
-    let load = TableLoad {
-        source,
-        table: &table,
-        chunk_rows: None,
-        raw_version: None,
-        ops_version: None,
-        pii_key: key,
-    };
-    let outcome = load_table(&mut stores, &mut attached, &load);
-    let sent = sent.lock().unwrap().clone();
-    (outcome, sent)
+/// Raw and ops in memory, kept across loads.
+#[derive(Default)]
+struct World {
+    raw: Memory,
+    ops: Memory,
+}
+
+#[cfg(test)]
+impl World {
+    /// Loads `customers` of `source` with `key`, from the source after `changes`, by chunks of
+    /// `chunk` rows when given; the process crashes after `crash` commits of raw when given.
+    fn load(
+        &mut self,
+        source: &Source,
+        key: Option<&PiiKey>,
+        changes: &[&str],
+        (chunk, crash): (Option<u32>, Option<usize>),
+    ) -> (Result<LoadOutcome, LoadError>, Vec<String>) {
+        let (mut attached, sent) = attached(changes);
+        let table = declared_tables(source).remove(0);
+        // Each load an hour after the one before.
+        let hours = i128::try_from(self.ops.commits()).unwrap();
+        let at = Timestamp::from_unix_nanos(hours * 3_600_000_000_000);
+        let clock = SimClock::new(7, at, ClockFaults::default());
+        let random = SimRandom::new(7);
+        let version = |commits: usize| (commits > 0).then(|| VersionRef::new(commits.to_string()));
+        let load = TableLoad {
+            source,
+            table: &table,
+            chunk_rows: chunk.and_then(NonZeroU32::new),
+            raw_version: version(self.raw.commits()),
+            ops_version: version(self.ops.commits()),
+            pii_key: key,
+        };
+        self.raw.crash = crash.map(|left| Arc::new(AtomicUsize::new(left)));
+        let mut stores = Stores {
+            raw: &mut self.raw,
+            ops: &mut self.ops,
+            clock: &clock,
+            random: &random,
+            cancel: None,
+        };
+        let outcome = load_table(&mut stores, &mut attached, &load);
+        self.raw.crash = None;
+        let sent = sent.lock().unwrap().clone();
+        (outcome, sent)
+    }
+
+    /// The current rows of `customers` in raw.
+    fn current(&self) -> RecordBatch {
+        self.raw.latest("erp__customers")
+    }
 }
 
 #[cfg(test)]
@@ -169,71 +198,139 @@ fn column(batch: &RecordBatch, name: &str) -> Vec<Option<String>> {
     rows.into_iter().map(|(_, value)| value).collect()
 }
 
-#[test]
-fn mg_req_1031_pii_applied_before_raw() {
-    let key = PiiKey::new(SecretString::from(KEY)).unwrap();
-    let decided = source(json!({
+#[cfg(test)]
+/// The decisions of the tests: one of each kind.
+fn decided() -> Source {
+    source(json!({
         "customers.email": "pseudonymize",
         "customers.phone": "block",
         "customers.notes": { "allow": true, "reason": "support notes" },
         "customers.tax_id": { "pseudonymize": "digits" },
         "customers.joined": { "pseudonymize": "text" },
         "customers.city": { "none": true, "reason": "a city is not a person" },
-    }));
-    let (mut raw, mut ops) = (Memory::default(), Memory::default());
-    let (outcome, sent) = load(&decided, Some(&key), (&mut raw, &mut ops));
+    }))
+}
+
+#[test]
+fn mg_req_1031_pii_applied_before_raw() {
+    let key = PiiKey::new(SecretString::from(KEY)).unwrap();
+    let mut world = World::default();
+    let (outcome, sent) = world.load(&decided(), Some(&key), &[], (None, None));
     outcome.unwrap();
-    decisions_reach_raw(&key, &raw, &sent);
+    decisions_reach_raw(&key, &world.raw, &sent);
+    same_pseudonyms_in_every_load(&key, &world.current());
     missing_column_stops_the_table(&key);
-    no_key_reads_nothing(&decided);
+    column_of_the_last_load_gone(&key);
+    no_key_reads_nothing();
 }
 
 #[cfg(test)]
-/// MG-REQ-1031.3 and MG-REQ-1033: what raw holds after the load of `decided`, and what the
-/// source was sent.
+/// MG-REQ-1031.3 and MG-REQ-1033: what raw holds after the load of [`decided`], and what
+/// the source was sent.
 fn decisions_reach_raw(key: &PiiKey, raw: &Memory, sent: &[String]) {
     // MG-REQ-1031.3: a blocked column never leaves the source and is absent from raw.
     assert!(sent.iter().all(|sql| !sql.contains("phone")), "{sent:?}");
+    let pseudonym = |form, value| key.pseudonym(form, Some(value));
     for table in ["erp__customers", "erp__customers__changes"] {
         let rows = raw.latest(table);
         assert!(rows.column_by_name("phone").is_none(), "{table}");
-        // MG-REQ-1033.2: the short form is `email` for a column the detector names an
-        // email; `digits` and `text` are given; DuckDB writes the `DATE` as text.
-        let pseudonym = |form, value| key.pseudonym(form, Some(value));
+        // MG-REQ-1033.2: the short form hashes the value exactly as cast; `digits` and
+        // `text` normalize; DuckDB writes the `DATE` as text.
         assert_eq!(
             column(&rows, "email"),
-            [pseudonym(NormalForm::Email, "ana@example.com"), None],
+            [
+                pseudonym(None, " Ana@Example.COM "),
+                None,
+                pseudonym(None, "bob@example.com")
+            ],
             "{table}"
         );
         assert_eq!(
             column(&rows, "tax_id"),
-            [pseudonym(NormalForm::Digits, "12345678"), None]
+            [
+                pseudonym(Some(NormalForm::Digits), "12345678"),
+                None,
+                pseudonym(Some(NormalForm::Digits), "87654321")
+            ]
         );
         assert_eq!(
-            column(&rows, "joined"),
-            [pseudonym(NormalForm::Text, "2026-01-31"), None]
+            column(&rows, "joined")[0],
+            pseudonym(Some(NormalForm::Text), "2026-01-31")
         );
         assert_eq!(
             rows.schema().field_with_name("joined").unwrap().data_type(),
             &DataType::Utf8
         );
         // `allow` and `none` pass unchanged.
-        assert_eq!(column(&rows, "notes"), [Some("vip".to_owned()), None]);
         assert_eq!(
-            column(&rows, "city"),
-            [Some("Lima".to_owned()), Some("Cusco".to_owned())]
+            column(&rows, "notes"),
+            [Some("vip".to_owned()), None, Some("new".to_owned())]
+        );
+        assert_eq!(column(&rows, "city")[1], Some("Cusco".to_owned()));
+    }
+}
+
+#[cfg(test)]
+/// MG-REQ-1033: a second load, a load by chunks and a resumed load give the pseudonyms of
+/// `expected`, the current rows of the first load.
+fn same_pseudonyms_in_every_load(key: &PiiKey, expected: &RecordBatch) {
+    let source = decided();
+    let names = ["email", "tax_id", "joined"];
+    // A second load, after a row changed, appends it with the same pseudonyms.
+    let mut world = World::default();
+    world.load(&source, Some(key), &[], (None, None)).0.unwrap();
+    let changed = ["UPDATE erp.customers SET notes = 'gold' WHERE id = 1"];
+    world
+        .load(&source, Some(key), &changed, (None, None))
+        .0
+        .unwrap();
+    let history = world.raw.latest("erp__customers__changes");
+    assert_eq!(history.num_rows(), 4);
+    for name in names {
+        assert_eq!(
+            column(&world.current(), name),
+            column(expected, name),
+            "{name}"
+        );
+    }
+    // A load of one row per chunk.
+    let mut world = World::default();
+    world
+        .load(&source, Some(key), &[], (Some(1), None))
+        .0
+        .unwrap();
+    for name in names {
+        assert_eq!(
+            column(&world.current(), name),
+            column(expected, name),
+            "{name}"
+        );
+    }
+    // A load that crashed after its first chunk, then resumed.
+    let mut world = World::default();
+    let (crashed, _) = world.load(&source, Some(key), &[], (Some(1), Some(1)));
+    assert!(crashed.is_err());
+    let resumed = world
+        .load(&source, Some(key), &[], (Some(1), None))
+        .0
+        .unwrap();
+    assert!(resumed.resumed);
+    for name in names {
+        assert_eq!(
+            column(&world.current(), name),
+            column(expected, name),
+            "{name}"
         );
     }
 }
 
 #[cfg(test)]
-/// MG-REQ-1031.1.
+/// MG-REQ-1031.1: a key naming a column the table does not have stops that table with
+/// `MG-1005`, naming the table and the column; nothing reaches raw.
 fn missing_column_stops_the_table(key: &PiiKey) {
-    // MG-REQ-1031.1: a key naming a column the table does not have stops that table with
-    // `MG-1005`, naming the table and the column; nothing reaches raw.
     let missing = source(json!({ "customers.mobile": "block" }));
-    let (mut raw, mut ops) = (Memory::default(), Memory::default());
-    let (outcome, _) = load(&missing, Some(key), (&mut raw, &mut ops));
+    let mut world = World::default();
+    let (outcome, _) = world.load(&missing, Some(key), &[], (None, None));
     let error = outcome.unwrap_err();
     assert_eq!(error.code(), Some("MG-1005"));
     let message = error.to_string();
@@ -241,15 +338,33 @@ fn missing_column_stops_the_table(key: &PiiKey) {
         message.contains("customers") && message.contains("mobile"),
         "{message}"
     );
-    assert_eq!(raw.commits(), 0);
+    assert_eq!(world.raw.commits(), 0);
+}
+
+#[cfg(test)]
+/// MG-REQ-1031.1: a decided column of the last load that is now missing is a breaking change,
+/// `MG-0405`, with its DuckDB type (MG-REQ-0407.2).
+fn column_of_the_last_load_gone(key: &PiiKey) {
+    let source = decided();
+    let mut world = World::default();
+    world.load(&source, Some(key), &[], (None, None)).0.unwrap();
+    let dropped = ["ALTER TABLE erp.customers DROP COLUMN city"];
+    let (outcome, _) = world.load(&source, Some(key), &dropped, (None, None));
+    let error = outcome.unwrap_err();
+    assert_eq!(error.code(), Some("MG-0405"));
+    let message = error.to_string();
+    assert!(
+        message.contains("city") && message.contains("VARCHAR"),
+        "{message}"
+    );
 }
 
 #[cfg(test)]
 /// MG-REQ-1033.1: a pseudonymize decision without the key reads nothing.
-fn no_key_reads_nothing(decided: &Source) {
-    let (mut raw, mut ops) = (Memory::default(), Memory::default());
-    let (outcome, sent) = load(decided, None, (&mut raw, &mut ops));
+fn no_key_reads_nothing() {
+    let mut world = World::default();
+    let (outcome, sent) = world.load(&decided(), None, &[], (None, None));
     assert_eq!(outcome.unwrap_err().code(), Some("MG-1003"));
     assert!(sent.is_empty(), "{sent:?}");
-    assert_eq!(raw.commits(), 0);
+    assert_eq!(world.raw.commits(), 0);
 }

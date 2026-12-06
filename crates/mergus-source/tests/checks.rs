@@ -388,3 +388,69 @@ fn mg_req_1031_pii_keys_name_declared_tables() {
         assert!(check(&source).is_err(), "{wrong}");
     }
 }
+
+#[test]
+fn mg_req_1031_pii_keeps_the_columns_mergus_needs() {
+    // MG-REQ-1031.4: `block` or `pseudonymize` on the key, incremental or delete column is
+    // an error before any source is read, naming the table, the column and its use.
+    let table = format!(
+        "{DATABASE}\n[tables.sales]\nkey = \"id\"\nincremental = \"updated_at\"\n\
+         deletes = \"column:removed\"\n\n[pii]\n"
+    );
+    for (decision, role) in [
+        ("\"sales.id\" = \"block\"", "the key"),
+        (
+            "\"sales.updated_at\" = \"pseudonymize\"",
+            "the incremental column",
+        ),
+        (
+            "\"sales.removed\" = { pseudonymize = \"text\" }",
+            "the delete column",
+        ),
+    ] {
+        let source = format!("{table}{decision}\n");
+        let problems = found(&source);
+        assert_eq!(problems.len(), 1, "{decision}: {problems:?}");
+        assert_eq!(problems[0].0, "MG-1006", "{decision}");
+        assert_eq!(problems[0].1, Severity::Error);
+        let message = first_message(&source).unwrap();
+        assert!(
+            message.contains(role) && message.contains("`sales`"),
+            "{message}"
+        );
+    }
+    // `allow` and `none` keep the real values.
+    let kept = format!(
+        "{table}\"sales.id\" = {{ none = true, reason = \"an id\" }}\n\
+         \"sales.updated_at\" = {{ allow = true, reason = \"a date\" }}\n"
+    );
+    assert_eq!(found(&kept), Vec::new());
+}
+
+#[test]
+fn mg_req_1031_pii_needs_a_copied_source() {
+    // MG-REQ-1031.5: `block` or `pseudonymize` on a source not copied into raw is an error,
+    // with the fix to copy it.
+    let decided = "\n[tables.customers]\nkey = \"id\"\n\n[pii]\n\"customers.email\" = \"block\"\n";
+    for setting in ["raw = false\n", "mode = \"connect\"\n", "mode = \"live\"\n"] {
+        let source = format!("{DATABASE}{setting}{decided}");
+        // A `connect` or `live` source may also refuse its engine (MG-REQ-0409).
+        let problems = check(&source).unwrap();
+        let pii: Vec<&SourceProblem> = problems
+            .iter()
+            .filter(|problem| problem.key().starts_with("pii."))
+            .collect();
+        assert_eq!(pii.len(), 1, "{setting}: {problems:?}");
+        assert_eq!(pii[0].code(), "MG-1007", "{setting}");
+        let message = pii[0].to_string();
+        assert!(
+            message.contains("mode = \"copy\"") && message.contains("raw = true"),
+            "{message}"
+        );
+    }
+    let allowed = format!(
+        "{DATABASE}raw = false\n\n[tables.customers]\nkey = \"id\"\n\n[pii]\n\
+         \"customers.email\" = {{ allow = true, reason = \"support\" }}\n"
+    );
+    assert_eq!(found(&allowed), Vec::new());
+}

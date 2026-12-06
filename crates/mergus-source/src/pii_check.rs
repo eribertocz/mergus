@@ -1,0 +1,102 @@
+//! The checks of the `[pii]` table of a source file (MG-REQ-1031.1, MG-REQ-1031.4,
+//! MG-REQ-1031.5), made before any source is read.
+
+use mergus_project::Source;
+use serde_json::{Map, Value};
+
+use crate::SourceProblem;
+
+/// The problems of the `[pii]` table of `source`, whose file is `object`; `line` gives the
+/// line of a key path.
+pub(crate) fn pii_problems(
+    source: &Source,
+    object: &Map<String, Value>,
+    line: &dyn Fn(&[&str]) -> usize,
+) -> Vec<SourceProblem> {
+    let Some(pii) = object.get("pii").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let tables = object.get("tables").and_then(Value::as_object);
+    let not_copied = not_copied(object);
+    let mut problems = Vec::new();
+    for (key, decision) in pii {
+        let Some((table, column)) = key.split_once('.') else {
+            continue;
+        };
+        let path = source.file.path.clone();
+        let source_name = source.name.clone();
+        let line = line(&["pii", key]);
+        let Some(options) = tables.and_then(|tables| tables.get(table)) else {
+            problems.push(SourceProblem::PiiUnknownTable {
+                path,
+                line,
+                source_name,
+                key: key.clone(),
+                table: table.to_owned(),
+            });
+            continue;
+        };
+        if !removes(decision) {
+            continue;
+        }
+        if let Some(how) = not_copied {
+            problems.push(SourceProblem::PiiNotCopied {
+                path,
+                line,
+                source_name,
+                key: key.clone(),
+                how,
+            });
+        } else if let Some(role) = role(options, column) {
+            problems.push(SourceProblem::PiiOnStructuralColumn {
+                path,
+                line,
+                source_name,
+                key: key.clone(),
+                table: table.to_owned(),
+                column: column.to_owned(),
+                role,
+            });
+        }
+    }
+    problems
+}
+
+/// Whether `decision` keeps the column's values out of raw: `block` or `pseudonymize`.
+fn removes(decision: &Value) -> bool {
+    match decision {
+        Value::String(text) => text == "block" || text == "pseudonymize",
+        Value::Object(object) => object.contains_key("pseudonymize"),
+        _ => false,
+    }
+}
+
+/// How a source is not copied into raw, as written in its file: `mode = "connect"`,
+/// `mode = "live"` or `raw = false`; `None` for a source copied into raw (MG-REQ-1031.5).
+fn not_copied(object: &Map<String, Value>) -> Option<&'static str> {
+    match object.get("mode").and_then(Value::as_str) {
+        Some("connect") => return Some("mode = \"connect\""),
+        Some("live") => return Some("mode = \"live\""),
+        _ => {}
+    }
+    (object.get("raw").and_then(Value::as_bool) == Some(false)).then_some("raw = false")
+}
+
+/// What Mergus uses `column` of a table with `options` for: its `key`, its `incremental`
+/// column or its delete column; `None` for any other column (MG-REQ-1031.4).
+fn role(options: &Value, column: &str) -> Option<&'static str> {
+    let named = |value: Option<&Value>| match value {
+        Some(Value::String(name)) => name == column,
+        Some(Value::Array(names)) => names.iter().any(|name| name.as_str() == Some(column)),
+        _ => false,
+    };
+    if named(options.get("key")) {
+        return Some("key");
+    }
+    if named(options.get("incremental")) {
+        return Some("incremental column");
+    }
+    let deletes = options.get("deletes").and_then(Value::as_str);
+    (deletes.and_then(|deletes| deletes.strip_prefix("column:")) == Some(column))
+        .then_some("delete column")
+}

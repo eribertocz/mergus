@@ -5,20 +5,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow::array::{ArrayRef, AsArray, RecordBatch, StringArray};
-use arrow::compute::cast;
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::error::ArrowError;
 use mergus_ports::ResultColumn;
 use mergus_project::Source;
-use mergus_security::{NormalForm, PiiDecision, PiiDecisions, PiiKey, detect};
+use mergus_security::{PiiDecision, PiiDecisions, PiiKey};
 use mergus_source::{Chunk, ColumnChange, SchemaChange, SourceColumn};
 
+use crate::file_rows::duckdb_type;
 use crate::load_error::LoadError;
 use crate::raw_rows::METADATA;
-
-/// The most values of a column the detector samples to choose the form of the short
-/// decision `"pseudonymize"` (MG-REQ-1033.2).
-const SAMPLE: usize = 100;
 
 /// The decisions of one table, with the key of its pseudonyms.
 pub(crate) struct TablePii<'a> {
@@ -26,8 +22,6 @@ pub(crate) struct TablePii<'a> {
     table: String,
     decisions: BTreeMap<String, PiiDecision>,
     key: Option<&'a PiiKey>,
-    /// The form of each pseudonymized column, once known.
-    forms: BTreeMap<String, NormalForm>,
 }
 
 impl<'a> TablePii<'a> {
@@ -43,13 +37,6 @@ impl<'a> TablePii<'a> {
         key: Option<&'a PiiKey>,
     ) -> Result<Self, LoadError> {
         let decisions = PiiDecisions::of(source).table(table);
-        let forms = decisions
-            .iter()
-            .filter_map(|(column, decision)| match decision {
-                PiiDecision::Pseudonymize(Some(form)) => Some((column.clone(), *form)),
-                _ => None,
-            })
-            .collect();
         let pseudonymizes = decisions
             .values()
             .any(|decision| matches!(decision, PiiDecision::Pseudonymize(_)));
@@ -61,7 +48,6 @@ impl<'a> TablePii<'a> {
             table: table.to_owned(),
             decisions,
             key,
-            forms,
         })
     }
 
@@ -109,7 +95,8 @@ impl<'a> TablePii<'a> {
                 table: self.table.clone(),
                 changes: vec![ColumnChange {
                     column: missing.clone(),
-                    old_type: field.data_type().to_string(),
+                    old_type: duckdb_type(field.data_type())
+                        .unwrap_or_else(|| field.data_type().to_string()),
                     new_type: None,
                 }],
             }));
@@ -122,7 +109,7 @@ impl<'a> TablePii<'a> {
     }
 
     /// `chunk` with its blocked columns dropped and its pseudonymized ones replaced.
-    pub(crate) fn chunk(&mut self, chunk: Chunk) -> Result<Chunk, ArrowError> {
+    pub(crate) fn chunk(&self, chunk: Chunk) -> Result<Chunk, ArrowError> {
         if self.decisions.is_empty() {
             return Ok(chunk);
         }
@@ -143,24 +130,24 @@ impl<'a> TablePii<'a> {
         })
     }
 
-    /// `batch` with its blocked columns dropped and each pseudonymized column replaced by
-    /// the pseudonyms of its text, a `VARCHAR` column of the same name (MG-REQ-1033.3).
-    fn batch(&mut self, batch: &RecordBatch) -> Result<RecordBatch, ArrowError> {
+    /// `batch` with its blocked columns dropped and each pseudonymized column, read as
+    /// DuckDB's `VARCHAR`, replaced by the pseudonyms of its values (MG-REQ-1033).
+    fn batch(&self, batch: &RecordBatch) -> Result<RecordBatch, ArrowError> {
         let mut fields = Vec::new();
         let mut columns: Vec<ArrayRef> = Vec::new();
         for (field, column) in batch.schema().fields().iter().zip(batch.columns()) {
             match self.decisions.get(field.name()) {
                 Some(PiiDecision::Block) => {}
-                Some(PiiDecision::Pseudonymize(_)) => {
-                    let text = cast(column, &DataType::Utf8)?;
-                    let text = text.as_string::<i32>();
-                    let form = self.form(field.name(), text);
-                    let key = self.key.ok_or_else(|| {
-                        ArrowError::InvalidArgumentError("no `pii_key`".to_owned())
-                    })?;
+                Some(PiiDecision::Pseudonymize(form)) => {
+                    let (Some(key), Some(text)) = (self.key, column.as_string_opt::<i32>()) else {
+                        return Err(ArrowError::InvalidArgumentError(format!(
+                            "column `{}` was not read as VARCHAR, or no `pii_key`",
+                            field.name()
+                        )));
+                    };
                     let pseudonyms: StringArray = text
                         .iter()
-                        .map(|value| key.pseudonym(form, value))
+                        .map(|value| key.pseudonym(*form, value))
                         .collect();
                     fields.push(Arc::new(Field::new(field.name(), DataType::Utf8, true)));
                     columns.push(Arc::new(pseudonyms));
@@ -172,21 +159,6 @@ impl<'a> TablePii<'a> {
             }
         }
         RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
-    }
-
-    /// The form of the pseudonymized `column`: its declared one, else the one the detector
-    /// gives from its name and a sample of `values`, kept for the rest of the load once the
-    /// name or a non-empty sample decided it (MG-REQ-1033.2).
-    fn form(&mut self, column: &str, values: &StringArray) -> NormalForm {
-        if let Some(form) = self.forms.get(column) {
-            return *form;
-        }
-        let sample: Vec<&str> = values.iter().flatten().take(SAMPLE).collect();
-        let form = NormalForm::for_kind(detect(column, &sample));
-        if !sample.is_empty() || mergus_security::detect_name(column).is_some() {
-            self.forms.insert(column.to_owned(), form);
-        }
-        form
     }
 }
 

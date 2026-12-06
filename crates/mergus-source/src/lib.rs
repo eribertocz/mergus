@@ -84,6 +84,7 @@ mod listing;
 mod marks;
 mod names;
 mod options;
+mod pii_check;
 mod problem;
 mod read;
 mod schema_change;
@@ -94,7 +95,7 @@ mod window;
 
 pub use brake::{AfterFailure, Brake, SourceIncident, read_with_brake};
 pub use care::{Budget, Load, SourceCare};
-pub use check::check_sources;
+pub use check::{check_pii, check_sources};
 pub use compare::Comparison;
 pub use copied::copied_tables;
 pub use engine::{

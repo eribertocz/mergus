@@ -8,7 +8,7 @@ use mergus_ports::{Environment, Keychain};
 use secrecy::{ExposeSecret, SecretString};
 use sha2::Sha256;
 
-use crate::{PiiKind, SecretError, SecretRef, resolve};
+use crate::{SecretError, SecretRef, resolve};
 
 /// The name of the secret that holds the pseudonym key (MG-REQ-1033.1).
 pub const PII_KEY: &str = "pii_key";
@@ -28,18 +28,6 @@ pub enum NormalForm {
 }
 
 impl NormalForm {
-    /// The form of the short decision `"pseudonymize"`, from the kind the detector names the
-    /// column: [`Email`](Self::Email) for an email, [`Digits`](Self::Digits) for a document
-    /// or phone number, [`Text`](Self::Text) otherwise.
-    #[must_use]
-    pub fn for_kind(kind: Option<PiiKind>) -> Self {
-        match kind {
-            Some(PiiKind::Email) => Self::Email,
-            Some(PiiKind::Document | PiiKind::Phone) => Self::Digits,
-            _ => Self::Text,
-        }
-    }
-
     /// Normalizes `value`, the `VARCHAR` text of the column value.
     #[must_use]
     pub fn normalize(self, value: &str) -> String {
@@ -111,11 +99,15 @@ impl PiiKey {
     }
 
     /// The pseudonym of `value`: the lowercase hex of HMAC-SHA256 over the UTF-8 bytes of
-    /// the value normalized by `form`, 64 characters. `None` (NULL) stays `None`
-    /// (MG-REQ-1033.3).
+    /// the value normalized by `form`, or exactly as given when the decision names no form
+    /// (MG-REQ-1033.2), 64 characters. `None` (NULL) stays `None` (MG-REQ-1033.3).
     #[must_use]
-    pub fn pseudonym(&self, form: NormalForm, value: Option<&str>) -> Option<String> {
-        let normalized = form.normalize(value?);
+    pub fn pseudonym(&self, form: Option<NormalForm>, value: Option<&str>) -> Option<String> {
+        let value = value?;
+        let normalized = match form {
+            Some(form) => form.normalize(value),
+            None => value.to_owned(),
+        };
         let mut mac = self.0.clone();
         mac.update(normalized.as_bytes());
         let digest = mac.finalize().into_bytes();

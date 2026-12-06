@@ -14,7 +14,8 @@ pub enum PiiDecision {
     /// `"block"`: the column is not read and is absent from raw.
     Block,
     /// `"pseudonymize"`, `None`, or `{ pseudonymize = "<form>" }`: its values are replaced by
-    /// their pseudonym (MG-REQ-1033). The short form is resolved by the detector.
+    /// their pseudonym (MG-REQ-1033). The short form names no form: values are hashed as
+    /// cast.
     Pseudonymize(Option<NormalForm>),
     /// `{ allow = true, reason = "…" }`: passes unchanged with the label `pii`.
     Allow,

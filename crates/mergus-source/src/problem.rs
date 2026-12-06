@@ -105,6 +105,49 @@ pub enum SourceProblem {
         /// The table it names.
         table: String,
     },
+    /// A `[pii]` key blocks or pseudonymizes the key, incremental or delete column of its
+    /// table (MG-REQ-1031.4).
+    #[error(
+        "`{path}` line {line}: `[pii]` key `{key}` of source `{source_name}` blocks or \
+         pseudonymizes column `{column}`, the {role} of table `{table}`; Mergus needs the \
+         real values of that column to resume a load, to find new rows and to detect deletes"
+    )]
+    PiiOnStructuralColumn {
+        /// The path of the source file.
+        path: String,
+        /// The line of the key, from 1.
+        line: usize,
+        /// The source name.
+        source_name: String,
+        /// The key, `<table>.<column>`.
+        key: String,
+        /// The table.
+        table: String,
+        /// The column.
+        column: String,
+        /// What Mergus uses it for: `key`, `incremental column` or `delete column`.
+        role: &'static str,
+    },
+    /// A `[pii]` key blocks or pseudonymizes a column of a source that is not copied into
+    /// raw (MG-REQ-1031.5).
+    #[error(
+        "`{path}` line {line}: `[pii]` key `{key}` of source `{source_name}` blocks or \
+         pseudonymizes a column, but the source declares `{how}` and is not copied into raw, \
+         so the decision would not be applied; set `mode = \"copy\"` and `raw = true`"
+    )]
+    PiiNotCopied {
+        /// The path of the source file.
+        path: String,
+        /// The line of the key, from 1.
+        line: usize,
+        /// The source name.
+        source_name: String,
+        /// The key, `<table>.<column>`.
+        key: String,
+        /// How the source is not copied: `mode = "connect"`, `mode = "live"` or
+        /// `raw = false`.
+        how: &'static str,
+    },
 }
 
 /// Why the delete detection named by `option` cannot run.
@@ -161,6 +204,8 @@ impl SourceProblem {
             Self::NoDeletePolicy { .. } => "MG-0403",
             Self::DeletesNotRunnable { .. } => "MG-0413",
             Self::PiiUnknownTable { .. } => "MG-1004",
+            Self::PiiOnStructuralColumn { .. } => "MG-1006",
+            Self::PiiNotCopied { .. } => "MG-1007",
         }
     }
 
@@ -171,7 +216,9 @@ impl SourceProblem {
             Self::IncrementalWithoutKey { .. }
             | Self::EngineNotAllowed { .. }
             | Self::DeletesNotRunnable { .. }
-            | Self::PiiUnknownTable { .. } => Severity::Error,
+            | Self::PiiUnknownTable { .. }
+            | Self::PiiOnStructuralColumn { .. }
+            | Self::PiiNotCopied { .. } => Severity::Error,
             Self::NoDeletePolicy { .. } => Severity::Warning,
         }
     }
@@ -184,7 +231,9 @@ impl SourceProblem {
             | Self::EngineNotAllowed { path, .. }
             | Self::NoDeletePolicy { path, .. }
             | Self::DeletesNotRunnable { path, .. }
-            | Self::PiiUnknownTable { path, .. } => path,
+            | Self::PiiUnknownTable { path, .. }
+            | Self::PiiOnStructuralColumn { path, .. }
+            | Self::PiiNotCopied { path, .. } => path,
         }
     }
 
@@ -196,7 +245,9 @@ impl SourceProblem {
             | Self::EngineNotAllowed { line, .. }
             | Self::NoDeletePolicy { line, .. }
             | Self::DeletesNotRunnable { line, .. }
-            | Self::PiiUnknownTable { line, .. } => *line,
+            | Self::PiiUnknownTable { line, .. }
+            | Self::PiiOnStructuralColumn { line, .. }
+            | Self::PiiNotCopied { line, .. } => *line,
         }
     }
 
@@ -208,7 +259,9 @@ impl SourceProblem {
                 format!("tables.{table}.incremental")
             }
             Self::DeletesNotRunnable { table, option, .. } => format!("tables.{table}.{option}"),
-            Self::PiiUnknownTable { key, .. } => format!("pii.\"{key}\""),
+            Self::PiiUnknownTable { key, .. }
+            | Self::PiiOnStructuralColumn { key, .. }
+            | Self::PiiNotCopied { key, .. } => format!("pii.\"{key}\""),
             Self::EngineNotAllowed {
                 engine: None,
                 mode: Mode::Copy,
