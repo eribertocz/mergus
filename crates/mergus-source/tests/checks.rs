@@ -344,3 +344,47 @@ fn mg_req_0415_unrunnable_deletes_refused() {
     );
     assert_eq!(found(&runnable), []);
 }
+
+#[test]
+fn mg_req_1031_pii_keys_name_declared_tables() {
+    let decided = format!(
+        "{DATABASE}\n[tables.customers]\nkey = \"id\"\n\n[pii]\n\
+         \"customers.email\" = \"pseudonymize\"\n\
+         \"customers.phone\" = \"block\"\n\
+         \"customers.notes\" = {{ allow = true, reason = \"support notes\" }}\n\
+         \"customers.tax_id\" = {{ pseudonymize = \"digits\" }}\n\
+         \"customers.city\" = {{ none = true, reason = \"not a person\" }}\n"
+    );
+    assert_eq!(found(&decided), Vec::new());
+    // MG-REQ-1031.1: a key that names no declared table is an error before any source is
+    // read, with its own code.
+    let unknown = format!(
+        "{DATABASE}\n[tables.customers]\nkey = \"id\"\n\n[pii]\n\"orders.email\" = \"block\"\n"
+    );
+    assert_eq!(
+        found(&unknown),
+        [(
+            "MG-1004",
+            Severity::Error,
+            9,
+            "pii.\"orders.email\"".to_owned()
+        )]
+    );
+    let message = first_message(&unknown).unwrap();
+    assert!(
+        message.contains("orders.email") && message.contains("`orders`"),
+        "{message}"
+    );
+    // A decision is one of the four, `allow` and `none` with a reason; a key is
+    // `<table>.<column>`.
+    for wrong in [
+        "\"customers.email\" = \"hide\"",
+        "\"customers.email\" = { allow = true }",
+        "\"customers.email\" = { none = true, reason = \"\" }",
+        "\"customers.email\" = { pseudonymize = \"hash\" }",
+        "\"customers\" = \"block\"",
+    ] {
+        let source = format!("{DATABASE}\n[tables.customers]\nkey = \"id\"\n\n[pii]\n{wrong}\n");
+        assert!(check(&source).is_err(), "{wrong}");
+    }
+}

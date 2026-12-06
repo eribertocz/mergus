@@ -286,8 +286,9 @@ fn mg_req_0362_only_due_keys_are_known() {
         .map(String::as_str)
         .collect();
     source_keys.sort_unstable();
-    let due = "connection engine kind load location max_connections mode overlap query_timeout raw \
-               replica retention tables window";
+    // From phase 0.6 a database source also holds `[pii]` (MG-REQ-1031).
+    let due = "connection engine kind load location max_connections mode overlap pii \
+               query_timeout raw replica retention tables window";
     assert_eq!(source_keys, due.split_whitespace().collect::<Vec<_>>());
     let rest = read(&[
         ("project.toml", PROJECT),

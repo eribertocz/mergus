@@ -180,6 +180,7 @@ impl Zones {
             chunk_rows: chunk,
             raw_version: self.raw.latest().unwrap(),
             ops_version: self.ops.latest().unwrap(),
+            pii_key: None,
         };
         let mut stores = Stores {
             raw: &mut self.raw,

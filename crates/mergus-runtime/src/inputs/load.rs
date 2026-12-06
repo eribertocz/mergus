@@ -80,6 +80,7 @@ impl<'a> Loader<'a> {
             chunk_rows: Some(care.budget().chunk_rows),
             raw_version: self.stores.raw_version.clone(),
             ops_version: self.stores.ops_version.clone(),
+            pii_key: self.stores.pii_key.as_ref(),
         };
         let Some(attached) = self.attached.get_mut(&source.name) else {
             let message = format!("internal error: source `{}` is not attached", source.name);

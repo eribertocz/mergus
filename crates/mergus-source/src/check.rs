@@ -1,4 +1,4 @@
-//! The checks of the source files (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416).
+//! The checks of the source files (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416, MG-REQ-1031.1).
 
 use std::path::Path;
 
@@ -62,7 +62,36 @@ fn check_source(source: &Source, lines: &Lines<'_>) -> Vec<SourceProblem> {
             }
         }
     }
+    problems.extend(pii_problems(source, object, lines));
     problems
+}
+
+/// MG-REQ-1031.1: each key of `[pii]` names a declared table. Whether the table has the
+/// column is known only from the source, and checked when the table is read.
+fn pii_problems(
+    source: &Source,
+    object: &Map<String, Value>,
+    lines: &Lines<'_>,
+) -> Vec<SourceProblem> {
+    let Some(pii) = object.get("pii").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let tables = object.get("tables").and_then(Value::as_object);
+    pii.keys()
+        .filter_map(|key| {
+            let (table, _) = key.split_once('.')?;
+            if tables.is_some_and(|tables| tables.contains_key(table)) {
+                return None;
+            }
+            Some(SourceProblem::PiiUnknownTable {
+                path: source.file.path.clone(),
+                line: lines.of(&["pii", key]),
+                source_name: source.name.clone(),
+                key: key.clone(),
+                table: table.to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// MG-REQ-0409: the engine of a `connect` or `live` source, or of a `database` source, is in

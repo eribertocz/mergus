@@ -88,6 +88,23 @@ pub enum SourceProblem {
         /// `deletes` for `compare` without `key`, `delete_window` without `incremental`.
         option: &'static str,
     },
+    /// A key of `[pii]` names no declared table of the source (MG-REQ-1031.1).
+    #[error(
+        "`{path}` line {line}: `[pii]` key `{key}` of source `{source_name}` names table \
+         `{table}`, which the source does not declare under `[tables]`"
+    )]
+    PiiUnknownTable {
+        /// The path of the source file.
+        path: String,
+        /// The line of the key, from 1.
+        line: usize,
+        /// The source name.
+        source_name: String,
+        /// The key, `<table>.<column>`.
+        key: String,
+        /// The table it names.
+        table: String,
+    },
 }
 
 /// Why the delete detection named by `option` cannot run.
@@ -143,6 +160,7 @@ impl SourceProblem {
             Self::EngineNotAllowed { .. } => "MG-0402",
             Self::NoDeletePolicy { .. } => "MG-0403",
             Self::DeletesNotRunnable { .. } => "MG-0413",
+            Self::PiiUnknownTable { .. } => "MG-1004",
         }
     }
 
@@ -152,7 +170,8 @@ impl SourceProblem {
         match self {
             Self::IncrementalWithoutKey { .. }
             | Self::EngineNotAllowed { .. }
-            | Self::DeletesNotRunnable { .. } => Severity::Error,
+            | Self::DeletesNotRunnable { .. }
+            | Self::PiiUnknownTable { .. } => Severity::Error,
             Self::NoDeletePolicy { .. } => Severity::Warning,
         }
     }
@@ -164,7 +183,8 @@ impl SourceProblem {
             Self::IncrementalWithoutKey { path, .. }
             | Self::EngineNotAllowed { path, .. }
             | Self::NoDeletePolicy { path, .. }
-            | Self::DeletesNotRunnable { path, .. } => path,
+            | Self::DeletesNotRunnable { path, .. }
+            | Self::PiiUnknownTable { path, .. } => path,
         }
     }
 
@@ -175,7 +195,8 @@ impl SourceProblem {
             Self::IncrementalWithoutKey { line, .. }
             | Self::EngineNotAllowed { line, .. }
             | Self::NoDeletePolicy { line, .. }
-            | Self::DeletesNotRunnable { line, .. } => *line,
+            | Self::DeletesNotRunnable { line, .. }
+            | Self::PiiUnknownTable { line, .. } => *line,
         }
     }
 
@@ -187,6 +208,7 @@ impl SourceProblem {
                 format!("tables.{table}.incremental")
             }
             Self::DeletesNotRunnable { table, option, .. } => format!("tables.{table}.{option}"),
+            Self::PiiUnknownTable { key, .. } => format!("pii.\"{key}\""),
             Self::EngineNotAllowed {
                 engine: None,
                 mode: Mode::Copy,

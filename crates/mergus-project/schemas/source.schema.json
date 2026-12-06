@@ -52,7 +52,8 @@
         "window": { "description": "When the source may be read.", "$ref": "#/$defs/window" },
         "query_timeout": { "description": "The longest a query may run.", "$ref": "#/$defs/duration" },
         "overlap": { "description": "How far before the last mark a read starts.", "$ref": "#/$defs/duration" },
-        "tables": { "description": "The declared tables.", "$ref": "#/$defs/tables" }
+        "tables": { "description": "The declared tables.", "$ref": "#/$defs/tables" },
+        "pii": { "description": "The PII decision of each column, by `<table>.<column>` (MG-REQ-1031).", "$ref": "#/$defs/pii" }
       }
     },
     "files": {
@@ -199,6 +200,49 @@
             "header": { "description": "Whether every file has a header; detected per file when not set.", "enum": [true] },
             "null": { "description": "The text of NULL in every file (MG-REQ-0451.3).", "type": "string" },
             "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "$ref": "#/$defs/encoding" }
+          }
+        }
+      ]
+    },
+    "pii": {
+      "description": "One decision per column, keyed by `<table>.<column>` of a declared table (MG-REQ-1031.1).",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$": { "description": "The decision of the column `<table>.<column>`, two names of MG-REQ-0305.", "$ref": "#/$defs/pii_decision" }
+      }
+    },
+    "pii_decision": {
+      "description": "block, pseudonymize, allow or none (security/pii.md).",
+      "oneOf": [
+        { "description": "`block`, or `pseudonymize` with the form the detector chooses (MG-REQ-1033.2).", "enum": ["block", "pseudonymize"] },
+        {
+          "description": "`pseudonymize` with a form.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pseudonymize"],
+          "properties": {
+            "pseudonymize": { "description": "How the value is normalized before it is hashed (MG-REQ-1033.2).", "enum": ["text", "email", "digits"] }
+          }
+        },
+        {
+          "description": "`allow`: passes with the label `pii`; requires a reason.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["allow", "reason"],
+          "properties": {
+            "allow": { "description": "Always true.", "const": true },
+            "reason": { "description": "Why the column is allowed.", "$ref": "#/$defs/text" }
+          }
+        },
+        {
+          "description": "`none`: not personal, passes with no label; requires a reason.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["none", "reason"],
+          "properties": {
+            "none": { "description": "Always true.", "const": true },
+            "reason": { "description": "Why the column is not personal.", "$ref": "#/$defs/text" }
           }
         }
       ]
