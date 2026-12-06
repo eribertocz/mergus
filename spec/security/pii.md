@@ -31,7 +31,7 @@ pseudonymized values never reach raw.
 
 1. MG-REQ-1031.1: a key of `[pii]` is `"<table>.<column>"` of a declared table; a key that
    names no declared table, or a column the source does not have when the table is read, is a
-   typed error (`MG-10xx`);
+   typed error with its own next free `MG-10xx` code and exit code 1;
 2. MG-REQ-1031.2: on every extraction, the first one included, a column the detector flags
    (MG-REQ-1032) that has no decision is held as MG-REQ-0406 says: it is not read, the other
    columns load, and the incident names it;
