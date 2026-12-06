@@ -11,7 +11,20 @@ use crate::file_names::names_in_file;
 use crate::file_options::{CsvOptions, FileFormat};
 use crate::file_sql::{csv_options, csv_types, selection, source};
 
-/// The column the read adds to name the first column of a row whose value does not cast.
+/// The raw name and the raw type of the column at `position` of `columns`, as the read
+/// gives it in text; empty when it names none.
+fn unfit<'a>(columns: &'a [ReadColumn], position: &str) -> (&'a str, &'a str) {
+    position
+        .parse::<usize>()
+        .ok()
+        .and_then(|position| columns.get(position))
+        .map_or(("", ""), |read| {
+            (read.raw.as_str(), read.data_type.as_str())
+        })
+}
+
+/// The column the read adds to give the position of the first column of a row whose value
+/// does not cast.
 const BAD: &str = "__mergus_bad";
 
 /// One file to read: its absolute path, its path relative to the location, its format and
@@ -264,11 +277,7 @@ pub fn read_file(
             .map_err(|error| PortError::Failed(error.to_string()))?;
         let flags = flags.as_string::<i32>();
         if let Some(row) = (0..flags.len()).find(|row| !flags.is_null(*row)) {
-            let column = flags.value(row);
-            let target = columns
-                .iter()
-                .find(|read| read.raw == column)
-                .map_or("", |read| read.data_type.as_str());
+            let (column, target) = unfit(&columns, flags.value(row));
             failure = Some(malformed(
                 scan,
                 format!(

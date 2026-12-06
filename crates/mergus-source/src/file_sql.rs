@@ -7,16 +7,6 @@ use crate::file_options::FileFormat;
 use crate::file_read::{Dialect, FileColumn, FileScan, ReadColumn};
 use crate::file_types::{sql_type, witness};
 
-/// A raw name as an SQL string literal: raw names match `^[a-z][a-z0-9_]*$`, so they hold
-/// no quote; any other character is dropped.
-fn sql_text(raw: &str) -> String {
-    let kept: String = raw
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric() || *character == '_')
-        .collect();
-    format!("'{kept}'")
-}
-
 /// The table function that reads the file of `scan`, and its bound values. `types`, for a
 /// CSV file, gives the type of each field in order (MG-REQ-0456.3).
 pub(crate) fn source(
@@ -138,13 +128,14 @@ pub(crate) fn csv_options(
 }
 
 /// The selected columns, each cast to its raw type and named by its raw name, and the
-/// expression that names the first column of a row whose value does not fit its raw type:
-/// one that does not cast, or whose cast loses what [`witness`] keeps (MG-REQ-0454). Fails
-/// with the type that cannot be written into SQL.
+/// expression that gives the position in `columns` of the first column of a row whose value
+/// does not fit its raw type: one that does not cast, or whose cast loses what [`witness`]
+/// keeps (MG-REQ-0454). A position, not the name, so that no column name is ever written
+/// into SQL as text (MG-REQ-0305.1). Fails with the type that cannot be written into SQL.
 pub(crate) fn selection(columns: &[ReadColumn]) -> Result<(String, String), String> {
     let mut selected = Vec::new();
     let mut bad = Vec::new();
-    for column in columns {
+    for (position, column) in columns.iter().enumerate() {
         let field = quote_identifier(&column.name);
         let raw = quote_identifier(&column.raw);
         let target = sql_type(&column.data_type).ok_or_else(|| column.data_type.clone())?;
@@ -160,13 +151,12 @@ pub(crate) fn selection(columns: &[ReadColumn]) -> Result<(String, String), Stri
             ));
         }
         bad.push(format!(
-            "WHEN {field} IS NOT NULL AND ({lost}) THEN {}",
-            sql_text(&column.raw)
+            "WHEN {field} IS NOT NULL AND ({lost}) THEN {position}"
         ));
         selected.push(format!("{cast} AS {raw}"));
     }
     let bad = if bad.is_empty() {
-        "CAST(NULL AS VARCHAR)".to_owned()
+        "CAST(NULL AS BIGINT)".to_owned()
     } else {
         format!("CASE {} END", bad.join(" "))
     };
