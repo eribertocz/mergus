@@ -55,6 +55,8 @@ identity.
 
 - Kind: behavior
 - Verify: test `mg_req_1055_sensitive_actions_journaled`
+- Phase: 0.7
+- Depends: MG-REQ-1102
 
 ### MG-REQ-1056 · Right to be forgotten
 

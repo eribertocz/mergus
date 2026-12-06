@@ -46,6 +46,7 @@ from OIDC, never from a stored key.
 
 - Kind: behavior
 - Verify: test `mg_req_1014_promote_requires_prod_identity`
+- Phase: 0.7
 
 ### MG-REQ-1015 · Row security belongs to the semantic layer
 
