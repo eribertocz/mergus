@@ -128,6 +128,5 @@ an argument or a request body MUST NOT be trusted or recorded as the actor.
 - Verify: test `mg_req_0264_actor_changes_nothing_but_audit`
 - Decision: 0008, 0014, 0015
 
-Until the host interface or CLI authentication defines how `actor` reaches Mergus, no event
-carries it, and an `actor` found in an argument, an environment variable or a project file is
-ignored.
+MG-REQ-1108 says where the actor comes from; an `actor` found in an argument, an environment
+variable or a project file is ignored.
