@@ -16,6 +16,7 @@ depends_on: [security-secrets, extract-sources]
 "customers.phone"    = "block"
 "customers.notes"    = { allow = true, reason = "free-text support notes, legal basis X" }
 "customers.tax_id"   = { pseudonymize = "digits" }
+"products.name"      = { none = true, reason = "product names, not people" }
 ```
 
 | Decision | Effect |
@@ -23,6 +24,7 @@ depends_on: [security-secrets, extract-sources]
 | `block` | The column is excluded from the extraction query; it never leaves the source |
 | `pseudonymize` | The value is replaced by hex `HMAC-SHA256(environment key, normalized value)` |
 | `allow` | Passes unchanged with label `pii`; requires `reason`; audited |
+| `none` | Not personal: passes unchanged with no label; requires `reason`; audited. For a column the detector flags wrongly |
 
 ### MG-REQ-1031 · Applied at extraction
 
@@ -36,7 +38,8 @@ pseudonymized values never reach raw.
    (MG-REQ-1032) that has no decision is held as MG-REQ-0406 says: it is not read, the other
    columns load, and the incident names it;
 3. MG-REQ-1031.3: a raw column takes the label `pii` from `allow` and `pseudonymized` from
-   `pseudonymize`; a blocked column is absent from raw.
+   `pseudonymize`; a blocked column is absent from raw; a column decided `none` has no label
+   and is never held by the detector.
 
 - Kind: behavior
 - Verify: test `mg_req_1031_pii_applied_before_raw`
