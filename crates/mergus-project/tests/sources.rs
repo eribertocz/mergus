@@ -55,7 +55,7 @@ fn unknown(key: &str) -> (&'static str, String) {
 }
 
 const DATABASE: &str = "kind = \"database\"\nconnection = \"secret:crm\"\n";
-const FILES: &str = "kind = \"files\"\nlocation = \"s3://bucket/crm/\"\n";
+const FILES: &str = "kind = \"files\"\nlocation = \"data/crm\"\n";
 
 #[test]
 fn mg_req_0376_source_keys() {
