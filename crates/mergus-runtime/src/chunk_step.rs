@@ -1,7 +1,7 @@
 //! The last commit of a load by chunks and its row of `ops.loads` (MG-REQ-0413,
 //! MG-REQ-0415.3, MG-REQ-0418.1), and the row of a load that failed before any commit.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::{RecordBatch, RecordBatchIterator};
 use arrow::datatypes::SchemaRef;
@@ -10,8 +10,10 @@ use mergus_ports::Timestamp;
 use mergus_source::{IncrementalReader, LateRows};
 
 use crate::RawError;
+use crate::chunk_names::Named;
 use crate::chunk_load::{LoadOutcome, Stores, TableLoad, load_rows, rows_error};
 use crate::chunk_rows::{Current, deleted_flags, stamped};
+use crate::file_names::stage_names;
 use crate::load_error::LoadError;
 use crate::raw_rows::{Metadata, conform};
 use crate::registry::{LoadMode, LoadRecord, LoadResult, micros, record_load};
@@ -30,6 +32,10 @@ pub(crate) struct Step<'a> {
     pub(crate) checked: Option<Timestamp>,
     /// Whether it resumes an unfinished load.
     pub(crate) resumed: bool,
+    /// The name each raw column of the table holds by `ops.raw_columns` (MG-REQ-0408).
+    pub(crate) held: BTreeMap<String, String>,
+    /// The raw names the load gives, once its read is open.
+    pub(crate) named: Named,
 }
 
 impl Step<'_> {
@@ -150,8 +156,8 @@ struct Ended {
     late: Option<LateRows>,
 }
 
-/// Records the finished load of `step`, whose committed rows are `loaded`, in `ops.loads`,
-/// with the largest incremental value of `loaded` as `watermark_after`, or the previous
+/// Records the finished load of `step`, whose committed rows are `loaded`, in `ops.loads`, in
+/// one commit with the raw columns it added in `ops.raw_columns` (MG-REQ-0408), with the largest incremental value of `loaded` as `watermark_after`, or the previous
 /// watermark when none has a value (MG-REQ-0412.1, MG-REQ-0413).
 fn recorded(
     stores: &mut Stores<'_>,
@@ -175,9 +181,12 @@ fn recorded(
         ended.checked,
         LoadResult::Ok,
     );
+    let load = [record.load_id.as_str(), &record.source, &record.table];
+    stage_names(stores.ops, load, &step.named.given).map_err(RawError::Registry)?;
     let ops_version = record_load(stores.ops, &record).map_err(RawError::Registry)?;
     let mut outcome = outcome(step, raw_version, ops_version, ended.read, watermark);
     outcome.late = ended.late;
+    outcome.renumbered.clone_from(&step.named.renumbered);
     Ok(outcome)
 }
 
@@ -331,5 +340,6 @@ fn outcome(
         rows,
         watermark,
         late: None,
+        renumbered: Vec::new(),
     }
 }

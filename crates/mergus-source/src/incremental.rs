@@ -152,6 +152,33 @@ impl<'a> IncrementalReader<'a> {
         self.read.projection = Projection::Text {
             columns,
             as_text: as_text.to_vec(),
+            raw_names: Vec::new(),
+        };
+    }
+
+    /// Reads each column of `raw_names`, a name in the source then its raw name, by its exact
+    /// quoted name under its raw name (MG-REQ-0408). A pair whose raw name is the name itself
+    /// changes nothing. Called before the first chunk, after [`project`](Self::project).
+    pub fn name_columns(&mut self, raw_names: &[(String, String)]) {
+        let renamed: Vec<(String, String)> = raw_names
+            .iter()
+            .filter(|(name, raw)| name != raw)
+            .cloned()
+            .collect();
+        if renamed.is_empty() {
+            return;
+        }
+        if let Projection::Text {
+            raw_names: named, ..
+        } = &mut self.read.projection
+        {
+            *named = renamed;
+            return;
+        }
+        self.read.projection = Projection::Text {
+            columns: self.columns.iter().map(|column| column.name.clone()).collect(),
+            as_text: Vec::new(),
+            raw_names: renamed,
         };
     }
 
