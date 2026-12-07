@@ -12,10 +12,14 @@ use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
 use mergus_ports::{Clock, Random};
 use mergus_project::Source;
 use mergus_security::PiiKey;
-use mergus_source::{AttachedSource, DeclaredTable, IncrementalReader, LateRows, Start};
+use mergus_source::{
+    AttachedSource, DeclaredTable, IncrementalReader, LateRows, Renumbered, Start,
+};
 
+use crate::chunk_names::{Named, name_columns};
 use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, rows_of, unfinished};
 use crate::chunk_step::{Step, finish, record_failed, record_only};
+use crate::file_names::recorded_names;
 use crate::load_error::LoadError;
 use crate::pii::TablePii;
 use crate::raw_rows::METADATA;
@@ -72,6 +76,8 @@ pub struct LoadOutcome {
     pub watermark: Option<String>,
     /// The very late rows a `compare` found, a warning (MG-REQ-0420).
     pub late: Option<LateRows>,
+    /// The columns stored under a numbered raw name, each a report line (MG-REQ-0408).
+    pub renumbered: Vec<Renumbered>,
 }
 
 /// Loads `load.table` from `attached` into raw by chunks, and records it in `ops.loads`.
@@ -112,7 +118,7 @@ pub fn load_table(
     let names = load.table.raw(&load.source.name);
     let changes = in_catalog(&names.changes);
     let current = in_catalog(&names.current);
-    let (step, resume) = prepare(stores, load, &changes)?;
+    let (mut step, resume) = prepare(stores, load, &changes)?;
     let current_rows = read_or_none(stores.raw, &current, load.raw_version.as_ref())?;
     let prior = resume.as_ref().map(|resume| resume.rows.clone());
     let done = match &prior {
@@ -127,6 +133,12 @@ pub fn load_table(
     };
     let (mut reader, pii) = open_reader(attached, load, start, current_rows.as_ref())
         .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
+    step.named = name_columns(
+        &mut reader,
+        &load.table.name,
+        (current_rows.as_ref(), &step.held),
+        &pii.blocked(),
+    );
     if let (true, Some(prior)) = (done, &prior) {
         // The last commit was made before the crash: only the registry row is missing
         // (MG-REQ-0418.2).
@@ -189,6 +201,12 @@ fn prepare<'a>(
             stores.clock.now(),
         ),
     };
+    let held = recorded_names(
+        stores.ops,
+        load.ops_version.as_ref(),
+        [load.source.name.as_str(), &load.table.name],
+        &loads.ok,
+    )?;
     let step = Step {
         load,
         load_id,
@@ -199,6 +217,8 @@ fn prepare<'a>(
             .and_then(|last| last.watermark_after.clone()),
         checked: loads.deletes_checked_at,
         resumed: resume.is_some(),
+        held,
+        named: Named::default(),
     };
     Ok((step, resume))
 }
