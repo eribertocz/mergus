@@ -1,0 +1,171 @@
+//! MG-REQ-0408: a database table whose columns include two names equal but for letter case
+//! lands in raw with the later one numbered, read by its exact quoted name, and the name is
+//! held for later loads.
+
+use std::sync::Arc;
+
+use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+use mergus_ports::{Database, DatabaseLocation};
+use mergus_project::{ConfigFile, Source};
+use mergus_sim::{DatabaseFaults, SimDatabase};
+use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity, declared_tables};
+use serde_json::json;
+
+use crate::world::{World, texts};
+
+/// The source `erp` declaring `people`, keyed by `id`.
+fn source() -> Source {
+    let value = json!({
+        "kind": "database",
+        "engine": "duckdb",
+        "tables": { "people": { "key": "id", "deletes": "none" } },
+    });
+    Source {
+        name: "erp".to_owned(),
+        file: ConfigFile {
+            path: "sources/erp.toml".to_owned(),
+            canonical: value.to_string(),
+            value,
+        },
+    }
+}
+
+/// The source table `people` with the columns `names`, all but `id` `VARCHAR`, answering the
+/// read `select` with `values` of `id` and of the second and third columns, under `answered`.
+fn attached(
+    names: [&str; 3],
+    select: &str,
+    answered: [&str; 3],
+    values: (i64, &str, &str),
+) -> (AttachedSource, SimDatabase) {
+    let database = SimDatabase::new(1, DatabaseFaults::default());
+    let kinds = ["BIGINT", "VARCHAR", "VARCHAR"];
+    let described = RecordBatch::try_from_iter([
+        (
+            "column_name",
+            Arc::new(StringArray::from(names.to_vec())) as ArrayRef,
+        ),
+        (
+            "column_type",
+            Arc::new(StringArray::from(kinds.to_vec())) as ArrayRef,
+        ),
+    ])
+    .unwrap();
+    database.record_query(
+        "SELECT column_name, column_type FROM (DESCRIBE \"erp\".\"people\")",
+        Vec::new(),
+        vec![described],
+    );
+    let rows = RecordBatch::try_from_iter([
+        (
+            answered[0],
+            Arc::new(Int64Array::from(vec![values.0])) as ArrayRef,
+        ),
+        (
+            answered[1],
+            Arc::new(StringArray::from(vec![values.1])) as ArrayRef,
+        ),
+        (
+            answered[2],
+            Arc::new(StringArray::from(vec![values.2])) as ArrayRef,
+        ),
+    ])
+    .unwrap();
+    database.record_query(select, Vec::new(), vec![rows]);
+    let connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+    let attached = AttachedSource {
+        connection,
+        alias: "erp".to_owned(),
+        identity: EngineIdentity {
+            engine: DatabaseEngine::DuckDb,
+            version: "v1.4.2".to_owned(),
+        },
+    };
+    (attached, database)
+}
+
+/// The raw columns of `people`, without the metadata columns.
+fn raw_columns(world: &World) -> Vec<String> {
+    world
+        .raw
+        .latest("erp__people")
+        .schema()
+        .fields()
+        .iter()
+        .map(|field| field.name().clone())
+        .filter(|name| !name.starts_with('_'))
+        .collect()
+}
+
+/// The rows of `ops.raw_columns` of the load `load_id`, as `raw_name <- file_name`.
+fn recorded(world: &World, load_id: &str) -> Vec<String> {
+    let rows = world.ops.latest("raw_columns");
+    let ids = texts(&rows, "load_id");
+    let raw = texts(&rows, "raw_name");
+    let named = texts(&rows, "file_name");
+    (0..ids.len())
+        .filter(|index| ids[*index].as_deref() == Some(load_id))
+        .map(|index| {
+            format!(
+                "{} <- {}",
+                raw[index].clone().unwrap(),
+                named[index].clone().unwrap()
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn mg_req_0408_source_columns_equal_but_for_case_numbered() {
+    let source = source();
+    let table = declared_tables(&source).remove(0);
+    let names = ["id", "Name", "name"];
+    let select = "SELECT \"id\", \"Name\", \"name\" AS \"name_1\" FROM \"erp\".\"people\"";
+    let answered = ["id", "Name", "name_1"];
+    let mut world = World::new();
+    let (mut first_source, _) = attached(names, select, answered, (1, "Ana", "ana"));
+    let first = world
+        .load(&mut first_source, &source, &table, None, None)
+        .unwrap();
+    assert_eq!(raw_columns(&world), ["id", "Name", "name_1"]);
+    assert_eq!(
+        first
+            .renumbered
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["people: name is stored as name_1, because Name exists"]
+    );
+    assert_eq!(
+        recorded(&world, &first.load_id),
+        ["id <- id", "Name <- Name", "name_1 <- name"]
+    );
+
+    // A second load reads `name` into the same raw column, `name_1`.
+    let (mut second_source, _) = attached(names, select, answered, (1, "Eva", "eva"));
+    let second = world
+        .load(&mut second_source, &source, &table, None, None)
+        .unwrap();
+    assert!(second.renumbered.is_empty(), "{:?}", second.renumbered);
+    assert!(recorded(&world, &second.load_id).is_empty());
+    assert_eq!(raw_columns(&world), ["id", "Name", "name_1"]);
+    let current = world.raw.latest("erp__people");
+    assert_eq!(texts(&current, "Name"), [Some("Eva".to_owned())]);
+    assert_eq!(texts(&current, "name_1"), [Some("eva".to_owned())]);
+}
+
+#[test]
+fn mg_req_0408_columns_without_clash_unchanged() {
+    let source = source();
+    let table = declared_tables(&source).remove(0);
+    let names = ["id", "Name", "name_1"];
+    let select = "SELECT * FROM \"erp\".\"people\"";
+    let mut world = World::new();
+    let (mut attached, database) = attached(names, select, names, (1, "Ana", "ana"));
+    let outcome = world
+        .load(&mut attached, &source, &table, None, None)
+        .unwrap();
+    assert!(outcome.renumbered.is_empty());
+    assert_eq!(raw_columns(&world), names);
+    assert!(database.queried().iter().any(|(sql, _)| sql == select));
+}
