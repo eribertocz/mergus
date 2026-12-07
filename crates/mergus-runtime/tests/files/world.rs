@@ -15,6 +15,7 @@ use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem, RealRandom};
 use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, Random, SqlValue, Timestamp};
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{FileLoad, FileLoadError, FileOutcome, FilePorts, Stores, load_files};
+use mergus_security::PiiKey;
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
 use mergus_source::DeclaredTable;
 use serde_json::{Value, json};
@@ -35,6 +36,8 @@ pub struct World {
     pub clock: SimClock,
     pub random: SimRandom,
     pub database: RealDatabase,
+    /// The key of the pseudonyms of the loads; `None` resolves none.
+    pub pii_key: Option<PiiKey>,
 }
 
 #[cfg(test)]
@@ -58,6 +61,7 @@ impl World {
                 ClockFaults::default(),
             ),
             random: SimRandom::new(7),
+            pii_key: None,
         }
     }
 
@@ -137,6 +141,7 @@ impl World {
             projection,
             raw_version: version(self.raw.commits()),
             ops_version: version(self.ops.commits()),
+            pii_key: self.pii_key.as_ref(),
         };
         let mut stores = Stores {
             raw: &mut self.raw,

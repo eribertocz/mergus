@@ -12,6 +12,7 @@ use mergus_source::{
 };
 
 use crate::file_error::FileLoadError;
+use crate::file_pii::{FilePii, Pseudonymized};
 use crate::file_plan::Planned;
 use crate::file_rows::RawTypes;
 
@@ -27,8 +28,12 @@ pub(crate) struct Prepared {
     pub(crate) path: PathBuf,
     /// The CSV dialect it is read with.
     pub(crate) dialect: Option<Dialect>,
-    /// Its columns, each with its raw name.
+    /// Its columns read, each with its raw name: not those decided `block` (MG-REQ-1031).
     pub(crate) columns: Vec<(FileColumn, String)>,
+    /// Every column of the file kept, read or not, in its order.
+    pub(crate) fields: Vec<FileColumn>,
+    /// Its columns decided `pseudonymize`, read as `VARCHAR` (MG-REQ-1033).
+    pub(crate) pseudonymized: Vec<Pseudonymized>,
     /// Its hive columns: raw name and value.
     pub(crate) hive: Vec<(String, String)>,
     /// A JSON file holding one top-level array (MG-REQ-0454.2).
@@ -49,10 +54,7 @@ impl Prepared {
 
     /// Every column of the file, in its order.
     pub(crate) fn fields(&self) -> Vec<FileColumn> {
-        self.columns
-            .iter()
-            .map(|(column, _)| column.clone())
-            .collect()
+        self.fields.clone()
     }
 
     /// The columns to read, with the raw types of `types`.
@@ -92,10 +94,11 @@ impl Prepared {
 /// Prepares `planned`, a file under `directory` to read: its dialect, columns and raw names,
 /// given by `names` to every name of the file in field order, then to its hive columns
 /// (MG-REQ-0455.3); a Parquet file keeps only the columns `wanted`, when given
-/// (MG-REQ-0454.3). The raw columns of the columns kept are added to `names`.
+/// (MG-REQ-0454.3). The raw columns of the columns kept are added to `names`. A column `pii`
+/// blocks is not read and takes no raw name (MG-REQ-1031).
 pub(crate) fn prepare(
     (connection, fs): (&mut dyn DatabaseConnection, &dyn FileSystem),
-    (directory, options): (&Path, &FileOptions),
+    (directory, options, pii): (&Path, &FileOptions, &FilePii<'_>),
     planned: Planned,
     wanted: Option<&BTreeSet<String>>,
     names: &mut RawNames,
@@ -105,6 +108,8 @@ pub(crate) fn prepare(
         planned,
         dialect: None,
         columns: Vec::new(),
+        fields: Vec::new(),
+        pseudonymized: Vec::new(),
         hive: Vec::new(),
         json_array: false,
     };
@@ -123,28 +128,38 @@ pub(crate) fn prepare(
     }
     let dialect = layout((&mut *connection, fs), options, &mut prepared)?;
     let scan = prepared.scan(options);
-    let (columns, hive_assigned) = named_columns(
+    let (named, hive_assigned) = named_columns(
         connection,
-        (scan, dialect.as_ref()),
+        (scan, dialect.as_ref(), pii),
         (&hive_names, wanted, &options.rename),
         names,
     )?;
-    prepared.columns = columns;
+    prepared.columns = named.columns;
+    prepared.fields = named.fields;
+    prepared.pseudonymized = named.pseudonymized;
     prepared.hive = kept_hive(names, hive_assigned, hive);
     prepared.dialect = dialect;
     Ok(prepared)
 }
 
-/// The columns of a file, each with its raw name.
-type Named = Vec<(FileColumn, String)>;
+/// The columns of a file: those read, each with its raw name, every column kept, and those
+/// pseudonymized.
+#[derive(Default)]
+struct Named {
+    columns: Vec<(FileColumn, String)>,
+    fields: Vec<FileColumn>,
+    pseudonymized: Vec<Pseudonymized>,
+}
 
 /// The columns of the file of `scan` with their raw names, given by `names` to every name of
 /// the file, by `rename`, then to `hive`, its hive names, and the hive columns' raw names; a Parquet file
 /// keeps only the columns `wanted`, when given (MG-REQ-0454.3). The raw columns of the columns
-/// kept are added to `names`.
+/// read are added to `names`. `pii` names columns by their raw names (MG-REQ-0455.5): a column
+/// it blocks is not read, though a CSV file keeps it among its fields, whose types are given in
+/// order; a file that lacks a decided column fails (MG-REQ-1031.1).
 fn named_columns(
     connection: &mut dyn DatabaseConnection,
-    (scan, dialect): (FileScan<'_>, Option<&Dialect>),
+    (scan, dialect, pii): (FileScan<'_>, Option<&Dialect>, &FilePii<'_>),
     (hive, wanted, rename): (
         &[String],
         Option<&BTreeSet<String>>,
@@ -160,14 +175,16 @@ fn named_columns(
         flags = assigned
             .iter()
             .take(all.len())
-            .map(|field| {
-                scan.format != FileFormat::Parquet
-                    || wanted.is_none_or(|wanted| wanted.contains(&field.column.raw))
-            })
+            .map(|field| described(scan.format, (pii, wanted), &field.column.raw))
             .collect();
         flags.clone()
     };
     let columns = file_columns(connection, scan, dialect, &mut keep)?;
+    let raw: Vec<String> = assigned
+        .iter()
+        .map(|field| field.column.raw.clone())
+        .collect();
+    pii.check(scan.relative, &raw)?;
     let hive_assigned = assigned.split_off(flags.len());
     let kept: Vec<Assigned> = assigned
         .into_iter()
@@ -175,15 +192,38 @@ fn named_columns(
         .filter_map(|(field, kept)| kept.then_some(field))
         .take(columns.len())
         .collect();
-    let columns = columns
-        .into_iter()
-        .zip(&kept)
-        .map(|(column, field)| (column, field.column.raw.clone()))
-        .collect();
-    for field in kept {
+    let mut named = Named::default();
+    for (column, field) in columns.into_iter().zip(kept) {
+        named.fields.push(column.clone());
+        let raw = field.column.raw.clone();
+        if pii.blocked(&raw) {
+            continue;
+        }
+        if let Some(form) = pii.pseudonymized(&raw) {
+            named.pseudonymized.push((raw.clone(), form));
+        }
+        named.columns.push((column, raw));
         names.keep(field);
     }
-    Ok((columns, hive_assigned))
+    Ok((named, hive_assigned))
+}
+
+/// Whether the column of raw name `raw` of a file of `format` is described: a CSV file keeps
+/// every field, whose types are given in order; another file leaves out a column `pii`
+/// blocks, and a Parquet file the columns not `wanted`, when given (MG-REQ-0454.3,
+/// MG-REQ-1031).
+fn described(
+    format: FileFormat,
+    (pii, wanted): (&FilePii<'_>, Option<&BTreeSet<String>>),
+    raw: &String,
+) -> bool {
+    match format {
+        FileFormat::Csv => true,
+        FileFormat::Json => !pii.blocked(raw),
+        FileFormat::Parquet => {
+            !pii.blocked(raw) && wanted.is_none_or(|wanted| wanted.contains(raw))
+        }
+    }
 }
 
 /// Adds the hive columns `assigned` to `names`, and returns each one's raw name with its
@@ -252,6 +292,13 @@ pub(crate) fn raw_types(
     for (raw, data_type) in &mut types {
         if let Some(declared) = options.columns.get(raw) {
             data_type.clone_from(declared);
+        }
+        // MG-REQ-1031.3: a pseudonym is a `VARCHAR`.
+        if files
+            .iter()
+            .any(|file| file.pseudonymized.iter().any(|(name, _)| name == raw))
+        {
+            VARCHAR.clone_into(data_type);
         }
     }
     declared_types(options, files)?;

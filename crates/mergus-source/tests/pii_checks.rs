@@ -170,3 +170,36 @@ fn mg_req_1031_pii_needs_a_copied_source() {
     );
     assert_eq!(found(&allowed), Vec::new());
 }
+
+/// A copied files source.
+const FILES: &str = "kind = \"files\"\nlocation = \"data\"\n";
+
+#[test]
+fn mg_req_1031_pii_keys_name_declared_tables_of_files() {
+    // A files source takes `[pii]` with the same keys and decisions as a database source.
+    let table = format!(
+        "{FILES}\n[tables.customers]\npath = \"customers/*.csv\"\nformat = \"csv\"\nkey = \"id\"\n\n[pii]\n"
+    );
+    let decided = format!(
+        "{table}\"customers.email\" = \"pseudonymize\"\n\
+         \"customers.phone\" = \"block\"\n\
+         \"customers.notes\" = {{ allow = true, reason = \"support notes\" }}\n\
+         \"customers.tax_id\" = {{ pseudonymize = \"digits\" }}\n\
+         \"customers.city\" = {{ none = true, reason = \"not a person\" }}\n"
+    );
+    assert_eq!(found(&decided), Vec::new());
+    // MG-REQ-1031.1: a key that names no declared table is `MG-1004`.
+    let unknown = format!("{table}\"orders.email\" = \"block\"\n");
+    assert_eq!(
+        found(&unknown),
+        [(
+            "MG-1004",
+            Severity::Error,
+            10,
+            "pii.\"orders.email\"".to_owned()
+        )]
+    );
+    // MG-REQ-1031.4: the key keeps its real values.
+    let key = format!("{table}\"customers.id\" = \"block\"\n");
+    assert_eq!(found(&key)[0].0, "MG-1006");
+}

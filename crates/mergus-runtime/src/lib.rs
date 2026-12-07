@@ -81,6 +81,7 @@ mod file_current;
 mod file_error;
 mod file_load;
 mod file_names;
+mod file_pii;
 mod file_plan;
 mod file_prepare;
 mod file_read;

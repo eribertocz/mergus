@@ -99,7 +99,7 @@ pub(crate) fn prepare_all(
         let directory = ctx.load.directory;
         let prepared = prepare(
             (&mut *connection, fs),
-            (directory, ctx.options),
+            (directory, ctx.options, ctx.pii),
             planned.clone(),
             wanted.as_ref(),
             &mut ctx.names,

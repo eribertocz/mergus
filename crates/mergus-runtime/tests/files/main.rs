@@ -8,6 +8,7 @@ mod memory;
 mod column_names;
 mod formats;
 mod names;
+mod pii;
 mod registry;
 mod rows;
 mod types;

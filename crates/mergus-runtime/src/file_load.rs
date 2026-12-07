@@ -9,6 +9,7 @@ use arrow::array::RecordBatch;
 use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_ports::{Database, FileSystem};
 use mergus_project::Source;
+use mergus_security::PiiKey;
 use mergus_source::{
     DeclaredTable, FileTable, RawColumn, RawNames, Renumbered, file_options, list_files,
 };
@@ -16,6 +17,7 @@ use mergus_source::{
 use crate::chunk_rows::read_or_none;
 use crate::file_error::FileLoadError;
 use crate::file_names::recorded_names;
+use crate::file_pii::FilePii;
 use crate::file_plan::{Action, plan};
 use crate::file_read::{Ctx, finish, read_files};
 use crate::file_registry::{FileRecord, PathState, recorded_files};
@@ -43,6 +45,9 @@ pub struct FileLoad<'a> {
     pub raw_version: Option<VersionRef>,
     /// The latest version of the ops store; `None` before its first commit.
     pub ops_version: Option<VersionRef>,
+    /// The key of the pseudonyms, resolved once per run; `None` when the run resolved none
+    /// (MG-REQ-1033.1).
+    pub pii_key: Option<&'a PiiKey>,
 }
 
 /// The ports a file load reads through: the files are listed and hashed through the file
@@ -96,6 +101,10 @@ pub struct FileOutcome {
 /// - Files are read by DuckDB, strictly, through a connection limited to the location
 ///   (MG-REQ-0454); types are inferred on the first load and held after (MG-REQ-0456).
 /// - The last commit rewrites the current table by file (MG-REQ-0457).
+/// - The `[pii]` decisions of the table apply from the first load (MG-REQ-1031): a blocked
+///   column is not read and is absent from raw, a pseudonymized one is read as `VARCHAR` and
+///   replaced by its pseudonyms with `load.pii_key` (MG-REQ-1033) before raw is written. A
+///   decided column a file lacks stops the table with `MG-1005`.
 ///
 /// A load that fails before any commit is recorded as `failed` with its code; one that fails
 /// later is left unfinished for the next load to resume, except a repeated key, recorded
@@ -132,10 +141,15 @@ pub fn load_files(
         LoadMode::Incremental
     };
     let step = FileStep::new(stores, load, mode, resume);
+    let pii = match FilePii::of(load) {
+        Ok(pii) => pii,
+        Err(error) => return Err(fail(stores, &step, false, error)),
+    };
     let mut ctx = Ctx {
         options: &options,
         load,
         step: &step,
+        pii: &pii,
         changes,
         current: in_catalog(&names.current),
         raw_version: load.raw_version.clone(),
