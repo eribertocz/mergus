@@ -176,7 +176,11 @@ impl<'a> IncrementalReader<'a> {
             return;
         }
         self.read.projection = Projection::Text {
-            columns: self.columns.iter().map(|column| column.name.clone()).collect(),
+            columns: self
+                .columns
+                .iter()
+                .map(|column| column.name.clone())
+                .collect(),
             as_text: Vec::new(),
             raw_names: renamed,
         };

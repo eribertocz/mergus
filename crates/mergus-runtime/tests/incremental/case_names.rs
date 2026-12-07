@@ -13,6 +13,7 @@ use serde_json::json;
 
 use crate::world::{World, texts};
 
+#[cfg(test)]
 /// The source `erp` declaring `people`, keyed by `id`.
 fn source() -> Source {
     let value = json!({
@@ -30,6 +31,7 @@ fn source() -> Source {
     }
 }
 
+#[cfg(test)]
 /// The source table `people` with the columns `names`, all but `id` `VARCHAR`, answering the
 /// read `select` with `values` of `id` and of the second and third columns, under `answered`.
 fn attached(
@@ -84,6 +86,7 @@ fn attached(
     (attached, database)
 }
 
+#[cfg(test)]
 /// The raw columns of `people`, without the metadata columns.
 fn raw_columns(world: &World) -> Vec<String> {
     world
@@ -97,6 +100,7 @@ fn raw_columns(world: &World) -> Vec<String> {
         .collect()
 }
 
+#[cfg(test)]
 /// The rows of `ops.raw_columns` of the load `load_id`, as `raw_name <- file_name`.
 fn recorded(world: &World, load_id: &str) -> Vec<String> {
     let rows = world.ops.latest("raw_columns");

@@ -10,8 +10,8 @@ use mergus_ports::Timestamp;
 use mergus_source::{IncrementalReader, LateRows};
 
 use crate::RawError;
-use crate::chunk_names::Named;
 use crate::chunk_load::{LoadOutcome, Stores, TableLoad, load_rows, rows_error};
+use crate::chunk_names::Named;
 use crate::chunk_rows::{Current, deleted_flags, stamped};
 use crate::file_names::stage_names;
 use crate::load_error::LoadError;

@@ -52,7 +52,10 @@ pub(crate) fn name_columns(
         .filter(|name| !skipped.contains(name))
         .collect();
     let mut pairs = Vec::with_capacity(read.len());
-    for (name, assigned) in read.iter().zip(names.assign(table, &read, &BTreeMap::new())) {
+    for (name, assigned) in read
+        .iter()
+        .zip(names.assign(table, &read, &BTreeMap::new()))
+    {
         pairs.push((name.clone(), assigned.column.raw.clone()));
         names.keep(assigned);
     }
