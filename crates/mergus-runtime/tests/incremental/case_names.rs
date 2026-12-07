@@ -42,17 +42,10 @@ fn attached(
 ) -> (AttachedSource, SimDatabase) {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     let kinds = ["BIGINT", "VARCHAR", "VARCHAR"];
-    let described = RecordBatch::try_from_iter([
-        (
-            "column_name",
-            Arc::new(StringArray::from(names.to_vec())) as ArrayRef,
-        ),
-        (
-            "column_type",
-            Arc::new(StringArray::from(kinds.to_vec())) as ArrayRef,
-        ),
-    ])
-    .unwrap();
+    let text = |values: [&str; 3]| Arc::new(StringArray::from(values.to_vec())) as ArrayRef;
+    let described =
+        RecordBatch::try_from_iter([("column_name", text(names)), ("column_type", text(kinds))])
+            .unwrap();
     database.record_query(
         "SELECT column_name, column_type FROM (DESCRIBE \"erp\".\"people\")",
         Vec::new(),
