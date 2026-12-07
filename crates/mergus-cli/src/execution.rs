@@ -3,7 +3,7 @@
 //! through the run cycle of `mergus-runtime`, then stage 6 when every step succeeded or was
 //! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_plan::{
@@ -31,7 +31,7 @@ use crate::publication::{self, RunContext, Stage6};
 use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
-use crate::step_events::Events;
+use crate::step_events::{Events, engines};
 use crate::time::run_start;
 use crate::work::{Context, work};
 
@@ -190,22 +190,6 @@ fn stages(
         plan: Box::new(plan),
         outcome,
     })
-}
-
-/// The engine of the segment of each model: DuckDB for a `.sql` model, Polars for a `.py`
-/// one (MG-REQ-0710.2).
-fn engines(read: &ReadProject) -> BTreeMap<String, &'static str> {
-    read.models
-        .iter()
-        .map(|model| {
-            let engine = if model.options.path.ends_with(".py") {
-                "polars"
-            } else {
-                "duckdb"
-            };
-            (model.options.name.clone(), engine)
-        })
-        .collect()
 }
 
 /// The plan request of `invocation`: the selection, or the backfilled model and its range
