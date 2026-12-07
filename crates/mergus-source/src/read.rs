@@ -27,13 +27,16 @@ pub enum Projection {
     /// columns are added when missing, since chunks and marks are read from them.
     Columns(Vec<String>),
     /// The columns `columns`, in their order, each of `as_text` read cast to `VARCHAR`, as
-    /// DuckDB writes it, under its own name (MG-REQ-1033.2). The table's key and incremental
+    /// DuckDB writes it (MG-REQ-1033.2), each read by its exact quoted name under the raw name
+    /// `raw_names` gives it, else its own (MG-REQ-0408). The table's key and incremental
     /// columns are added when missing.
     Text {
         /// The columns read.
         columns: Vec<String>,
         /// Those read as text.
         as_text: Vec<String>,
+        /// The columns read under another name: the name in the source, then the raw name.
+        raw_names: Vec<(String, String)>,
     },
 }
 
@@ -234,10 +237,14 @@ fn keyset_condition(key: &[String]) -> String {
 
 /// The quoted select list of `projection`, with the key and incremental columns added.
 fn select_list(table: &DeclaredTable, projection: &Projection) -> String {
-    let (columns, as_text) = match projection {
+    let (columns, as_text, raw_names) = match projection {
         Projection::All => return "*".to_owned(),
-        Projection::Columns(columns) => (columns, &[][..]),
-        Projection::Text { columns, as_text } => (columns, as_text.as_slice()),
+        Projection::Columns(columns) => (columns, &[][..], &[][..]),
+        Projection::Text {
+            columns,
+            as_text,
+            raw_names,
+        } => (columns, as_text.as_slice(), raw_names.as_slice()),
     };
     let mut selected: Vec<&String> = Vec::new();
     let needed = columns.iter().chain(&table.key).chain(&table.incremental);
@@ -250,10 +257,17 @@ fn select_list(table: &DeclaredTable, projection: &Projection) -> String {
         .iter()
         .map(|column| {
             let quoted = quote_identifier(column);
-            if as_text.contains(column) {
-                format!("CAST({quoted} AS VARCHAR) AS {quoted}")
-            } else {
-                quoted
+            let raw = raw_names
+                .iter()
+                .find(|(name, _)| name == *column)
+                .map(|(_, raw)| quote_identifier(raw));
+            match (as_text.contains(column), raw) {
+                (true, raw) => {
+                    let alias = raw.unwrap_or_else(|| quoted.clone());
+                    format!("CAST({quoted} AS VARCHAR) AS {alias}")
+                }
+                (false, Some(raw)) => format!("{quoted} AS {raw}"),
+                (false, None) => quoted,
             }
         })
         .collect::<Vec<_>>()

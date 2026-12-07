@@ -74,6 +74,7 @@
 #![forbid(unsafe_code)]
 
 mod chunk_load;
+mod chunk_names;
 mod chunk_read;
 mod chunk_rows;
 mod chunk_step;
