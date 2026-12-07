@@ -25,6 +25,7 @@ use crate::exit;
 use crate::inputs::run_inputs;
 use crate::limits;
 use crate::models::{self, Project};
+use crate::numbering::lines;
 use crate::output::{ENVIRONMENT, Output};
 use crate::planning::{refresh_diagnostics, steps};
 use crate::publication::{self, RunContext, Stage6};
@@ -173,7 +174,7 @@ fn stages(
         Ok(inputs) => inputs,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let mut work = match work(context, read, &plan, &inputs)? {
+    let (mut work, numbered) = match work(context, read, &plan, &inputs)? {
         Ok(work) => work,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
@@ -182,6 +183,7 @@ fn stages(
         Err(error) => return Ok(Staged::Refused(vec![of_run(&error)?])),
     };
     output.plan_ready(steps(&plan))?;
+    output.report(&lines(&numbered))?;
     let engines = engines(read);
     let mut events = Events::new(output, &engines);
     let outcome = cycle.execute_with_events(&adopted, &cleared, &mut work, &mut events);

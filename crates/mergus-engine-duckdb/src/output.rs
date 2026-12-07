@@ -10,14 +10,16 @@ use mergus_ports::{
 
 use crate::exact::{Zones, conform, nullable};
 use crate::segment::{create_table, path_value, quote_identifier, unless_cancelled};
+use crate::stored::stored_batch;
 use crate::transport::ArrowSink;
 use crate::{EngineError, Segment};
 
 /// The table of the output session a Parquet output is gathered in before it is written.
 const OUTPUT_TABLE: &str = "mergus_output";
 
-/// Streams the rows of the step's SQL out of `session`, conforms each batch to the declared
-/// output schema and gives it to `sink`, so that Rust never holds more than one batch. It
+/// Streams the rows of the step's SQL out of `session`, names its columns as the declared
+/// output schema does when DuckDB cannot tell two of them apart (MG-REQ-0639), conforms each
+/// batch to that schema and gives it to `sink`, so that Rust never holds more than one batch. It
 /// stops at the first batch that comes once `cancel` is set (MG-REQ-0708.1).
 fn stream(
     session: &mut dyn DatabaseConnection,
@@ -29,7 +31,8 @@ fn stream(
     let mut failure = None;
     let streamed = session.query_arrow_each(&segment.sql, &segment.params, &mut |batch| {
         let handled = unless_cancelled(cancel)
-            .and_then(|()| conform(&output.name, &batch, &output.schema, Zones::Restore))
+            .and_then(|()| stored_batch(&output.name, batch, &output.schema))
+            .and_then(|batch| conform(&output.name, &batch, &output.schema, Zones::Restore))
             .and_then(|batch| sink(&batch));
         handled.map_err(|error| {
             failure = Some(error);

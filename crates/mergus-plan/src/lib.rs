@@ -29,6 +29,10 @@
 //! `Determinism` gates (MG-REQ-0634, MG-REQ-0637), for the caller to give to [`evaluate`];
 //! [`detect_sql`] finds the non-deterministic operations of a SQL text on its parsed tree.
 //!
+//! A later output column whose name equals an earlier one, letter case aside, is stored as
+//! `<name>_<n>` ([`stored_names`], MG-REQ-0639); [`numbered`] and [`Plan::numbered`] give one
+//! [`Numbered`] line per such column of the steps MG-REQ-0639.1 covers.
+//!
 //! Each model is refreshed as its options say ([`refresh`]): `full` by default (MG-REQ-0651);
 //! `incremental` by period, writing the affected periods the caller gives, merged and sorted
 //! (MG-REQ-0652), with the last `lookback` periods up to the run start the caller gives
@@ -49,6 +53,7 @@ mod gate;
 mod graph;
 mod incremental;
 mod input;
+mod names;
 mod passport;
 mod period;
 mod refresh;
@@ -66,6 +71,7 @@ pub use gate::{
 pub use input::{
     Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, effective_config, lf_text,
 };
+pub use names::{Numbered, numbered, renumbered, stored_names};
 pub use passport::type_passport;
 pub use period::{Grain, Instant, Range};
 pub use refresh::{By, Deletes, Refresh, Storage, refresh, storage};

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use arrow::datatypes::SchemaRef;
 
 use mergus_contracts::generated::mergus_plan_v1::{Step as PlanStep, StepAction};
-use mergus_plan::Plan;
+use mergus_plan::{Numbered, Plan};
 use mergus_ports::{Database, Python, ResultColumn};
 use mergus_project::{KnownTables, LayoutError, Macros, RunParameters, read_sql_step, sql_schema};
 use mergus_runtime::{
@@ -26,6 +26,7 @@ use crate::arrow_types::schema;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::in_place::{in_place, read_in_place};
+use crate::numbering::{stored_columns, stored_result};
 use crate::polars::polars_work;
 use crate::run::Ports;
 
@@ -44,10 +45,15 @@ pub(crate) struct Context<'a> {
     pub(crate) parameters: RunParameters,
 }
 
+/// The work of a run, and the columns of its models' results stored under a numbered name.
+pub(crate) type Planned<'w> = (Work<'w>, Vec<Numbered>);
+
 /// The work of every step `plan` computes, whose raw tables and seeds `inputs` extracts
-/// first. Every model is described before anything executes, a raw input with the columns
-/// `inputs` gives it. Returns the diagnostics of a model whose schema cannot be described or
-/// carried.
+/// first, and the columns of the models' results stored under a numbered name, in the order
+/// of the plan (MG-REQ-0639). Every model is described before anything executes, a raw input
+/// with the columns `inputs` gives it, and its result is stored, carried to the models that
+/// read it and published under its stored names. Returns the diagnostics of a model whose
+/// schema cannot be described or carried.
 ///
 /// # Errors
 ///
@@ -59,13 +65,14 @@ pub(crate) fn work<'w, 'a: 'w>(
     project: &ReadProject,
     plan: &Plan,
     inputs: &RunInputs<'w>,
-) -> Result<Result<Work<'w>, Vec<Diagnostic>>, CliError> {
+) -> Result<Result<Planned<'w>, Vec<Diagnostic>>, CliError> {
     let known = KnownTables::new(&project.layout, &project.configuration);
     let macros = macro_texts(context.ports, project)?;
     let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
     let mut schemas: BTreeMap<String, SchemaRef> = BTreeMap::new();
     let mut models: BTreeMap<String, Box<dyn ModelWork + 'w>> = BTreeMap::new();
     let mut raw = None;
+    let mut numbered = Vec::new();
     for step in &plan.document().steps {
         let model = model_of(project, step)?;
         if model.options.path.ends_with(".py") {
@@ -73,16 +80,20 @@ pub(crate) fn work<'w, 'a: 'w>(
                 Ok(planned) => planned,
                 Err(diagnostics) => return Ok(Err(diagnostics)),
             };
+            let result = work.steps.last().map_or(&step.model, |last| &last.name);
+            let schema = stored_result(&step.model, result, &schema, &mut numbered);
             if step.action == StepAction::Compute {
                 models.insert(step.model.clone(), Box::new(work));
             }
             schemas.insert(step.model.clone(), schema);
             continue;
         }
-        let sql = match described(context, &known, project, model, &columns, &schemas)? {
+        let mut sql = match described(context, &known, project, model, &columns, &schemas)? {
             Ok(described) => described,
             Err(diagnostics) => return Ok(Err(diagnostics)),
         };
+        // The one step of a `.sql` model is named like the model (MG-REQ-0631.2).
+        sql.columns = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
         if step.action == StepAction::Compute {
             let found = (&sql, &columns, macros.clone());
             let work = match computed(context, project, model, inputs, found, &mut raw)? {
@@ -93,7 +104,10 @@ pub(crate) fn work<'w, 'a: 'w>(
         }
         columns.insert(step.model.clone(), sql.columns);
     }
-    Ok(Ok(assembled(context, plan, inputs, raw, models)))
+    Ok(Ok((
+        assembled(context, plan, inputs, raw, models),
+        numbered,
+    )))
 }
 
 /// The work of `plan` with its `models`: the extractions of `inputs`, and, when a model reads

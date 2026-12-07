@@ -150,7 +150,7 @@ pub use run::{
     Limits, ModelWork, PolarsInput, PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS,
     RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError, RunReport,
     SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work,
-    plan_models, plan_project, read_project, scratch_dir,
+    plan_models, plan_project, read_project, scratch_dir, stored_schema,
 };
 pub use schema_gate::{
     PublishedSchema, SCHEMA_GATE_BLOCKED, SchemaChange, SchemaGateError, schema_gate,

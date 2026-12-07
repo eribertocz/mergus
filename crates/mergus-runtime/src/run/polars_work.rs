@@ -1,16 +1,19 @@
 //! The work of a `.py` model whose steps Polars runs, through `mergus-engine-polars`: each
 //! step in its own fresh directory under the model's scratch directory, at the `subprocess`
 //! level, with the allowlisted environment the interpreter was located with (MG-REQ-0636.1).
+//! The model's result is written under its stored names (MG-REQ-0639).
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use arrow::array::RecordBatch;
-use arrow::datatypes::SchemaRef;
+use arrow::datatypes::{Field, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_engine_polars::{Frame, Parameter, PolarsError, Step, execute_step, plan_step};
+use mergus_plan::stored_names;
 use mergus_ports::{CancelToken, FileSystem, Python};
 
 use super::{ModelWork, StepContext, StepFailure};
@@ -228,6 +231,62 @@ impl ModelWork for PolarsWork<'_> {
             .last()
             .and_then(|step| done.get(step.name.as_str()))
             .ok_or_else(|| self.internal("no step".to_owned()))?;
-        self.write(context.output, &result.schema, &result.batches)
+        self.write_stored(context.output, result)
+    }
+}
+
+impl PolarsWork<'_> {
+    /// Writes `result`, the frame of the model's result, as the Arrow IPC file `path`, under
+    /// its stored names (MG-REQ-0639).
+    fn write_stored(&self, path: &Path, result: &Frame) -> Result<(), StepFailure> {
+        let schema = stored_schema(&result.schema);
+        let batches = result
+            .batches
+            .iter()
+            .map(|batch| RecordBatch::try_new(schema.clone(), batch.columns().to_vec()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| self.internal(error.to_string()))?;
+        self.write(path, &schema, &batches)
+    }
+}
+
+/// `schema`, the result of a model, with each column under its stored name: a later column
+/// whose name equals an earlier one, letter case aside, is `<name>_<n>`, so that DuckDB tells
+/// them apart (MG-REQ-0639). The steps of the model read only by its Polars steps keep their
+/// names: Polars tells them apart.
+#[must_use]
+pub fn stored_schema(schema: &Schema) -> SchemaRef {
+    let names: Vec<&str> = schema
+        .fields()
+        .iter()
+        .map(|field| field.name().as_str())
+        .collect();
+    let fields: Vec<Field> = schema
+        .fields()
+        .iter()
+        .zip(stored_names(&names))
+        .map(|(field, name)| field.as_ref().clone().with_name(name))
+        .collect();
+    Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use arrow::datatypes::{DataType, Field, Schema};
+
+    use super::stored_schema;
+
+    #[test]
+    fn mg_req_0639_a_polars_result_is_stored_under_numbered_names() {
+        let schema = Schema::new(vec![
+            Field::new("nombre", DataType::Utf8, true),
+            Field::new("Nombre", DataType::Int64, false),
+            Field::new("id", DataType::Int64, true),
+        ]);
+        let stored = stored_schema(&schema);
+        let names: Vec<&str> = stored.fields().iter().map(|f| f.name().as_str()).collect();
+        assert_eq!(names, ["nombre", "Nombre_1", "id"]);
+        assert_eq!(stored.field(1).data_type(), &DataType::Int64);
+        assert!(!stored.field(1).is_nullable());
     }
 }

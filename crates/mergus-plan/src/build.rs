@@ -13,7 +13,8 @@ use mergus_contracts::hash::sha256_hex;
 use crate::fingerprint::{FingerprintInputs, fingerprint};
 use crate::graph::Graph;
 use crate::incremental::{self, Fields, Refreshes};
-use crate::{PlanError, PlanModel, PlanRequest, Storage, execution};
+use crate::names::numbered_of;
+use crate::{Numbered, PlanError, PlanModel, PlanRequest, Storage, execution};
 
 /// The prefix of a macro among the inputs of a model, `macro:<name>` (MG-REQ-0644.2): an input
 /// of its fingerprint, valued by the caller's version, but not a table the step reads.
@@ -26,6 +27,7 @@ pub struct Plan {
     document: MergusPlan,
     valid: ValidDocument,
     storage: BTreeMap<String, Storage>,
+    numbered: Vec<Numbered>,
 }
 
 impl Plan {
@@ -63,6 +65,13 @@ impl Plan {
             .filter(|(_, storage)| **storage != Storage::NotStored)
             .map(|(model, _)| model.clone())
             .collect()
+    }
+
+    /// The output columns of the planned models stored under a numbered name, in the order
+    /// of the plan's steps, then of each model's steps and columns (MG-REQ-0639.4).
+    #[must_use]
+    pub fn numbered(&self) -> &[Numbered] {
+        &self.numbered
     }
 
     /// The bytes of the plan artifact: its canonical JSON (MG-REQ-0208).
@@ -119,10 +128,17 @@ pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanErr
             Some((step.model.clone(), *storage))
         })
         .collect();
+    let numbered = document
+        .steps
+        .iter()
+        .filter_map(|step| models.iter().find(|model| model.name == step.model))
+        .flat_map(numbered_of)
+        .collect();
     Ok(Plan {
         document,
         valid,
         storage,
+        numbered,
     })
 }
 

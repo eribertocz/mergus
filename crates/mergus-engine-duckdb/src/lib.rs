@@ -21,6 +21,7 @@ mod history_apply;
 mod history_sql;
 mod output;
 mod segment;
+mod stored;
 mod transport;
 
 pub use error::EngineError;
