@@ -93,14 +93,27 @@ pub(crate) fn work<'w, 'a: 'w>(
         }
         columns.insert(step.model.clone(), sql.columns);
     }
-    Ok(Ok(Work {
+    Ok(Ok(assembled(context, plan, inputs, raw, models)))
+}
+
+/// The work of `plan` with its `models`: the extractions of `inputs`, and, when a model reads
+/// the raw catalog `raw`, the bytes its computed steps scan and the snapshot of raw they
+/// read.
+fn assembled<'w, 'a: 'w>(
+    context: &Context<'a>,
+    plan: &Plan,
+    inputs: &RunInputs<'w>,
+    raw: Option<SqlCatalog>,
+    models: BTreeMap<String, Box<dyn ModelWork + 'w>>,
+) -> Work<'w> {
+    Work {
         extractions: inputs.extractions(),
         bytes_scanned: raw
             .clone()
             .map(|raw| measure_raw(context.database, raw, inputs.scanned(plan))),
         raw_snapshot: raw.map(|raw| take_raw_snapshot(context.database, raw)),
         models,
-    }))
+    }
 }
 
 /// The DuckDB work of the computed `.sql` model `model`, described as `sql` against
