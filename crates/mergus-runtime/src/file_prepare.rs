@@ -177,14 +177,7 @@ fn named_columns(
         flags = assigned
             .iter()
             .zip(all)
-            .map(|(field, name)| match scan.format {
-                FileFormat::Csv => true,
-                FileFormat::Json => !pii.blocked(name),
-                FileFormat::Parquet => {
-                    !pii.blocked(name)
-                        && wanted.is_none_or(|wanted| wanted.contains(&field.column.raw))
-                }
-            })
+            .map(|(field, name)| described(scan.format, (pii, wanted), name, &field.column.raw))
             .collect();
         flags.clone()
     };
@@ -211,6 +204,25 @@ fn named_columns(
         names.keep(field);
     }
     Ok((named, hive_assigned))
+}
+
+/// Whether the column `name` of a file of `format`, of raw name `raw`, is described: a CSV
+/// file keeps every field, whose types are given in order; another file leaves out a column
+/// `pii` blocks, and a Parquet file the columns not `wanted`, when given (MG-REQ-0454.3,
+/// MG-REQ-1031).
+fn described(
+    format: FileFormat,
+    (pii, wanted): (&FilePii<'_>, Option<&BTreeSet<String>>),
+    name: &str,
+    raw: &String,
+) -> bool {
+    match format {
+        FileFormat::Csv => true,
+        FileFormat::Json => !pii.blocked(name),
+        FileFormat::Parquet => {
+            !pii.blocked(name) && wanted.is_none_or(|wanted| wanted.contains(raw))
+        }
+    }
 }
 
 /// Adds the hive columns `assigned` to `names`, and returns each one's raw name with its
