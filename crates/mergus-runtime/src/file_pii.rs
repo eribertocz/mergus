@@ -16,7 +16,7 @@ use crate::file_load::FileLoad;
 /// A pseudonymized column of a file: its raw name and the form its values are normalized by.
 pub(crate) type Pseudonymized = (String, Option<NormalForm>);
 
-/// The decisions of one file table, by column as the files give it, with the key of its
+/// The decisions of one file table, by raw column name (MG-REQ-0455.5), with the key of its
 /// pseudonyms.
 pub(crate) struct FilePii<'a> {
     source_name: String,
@@ -48,12 +48,12 @@ impl<'a> FilePii<'a> {
         })
     }
 
-    /// Whether the column `name` of a file is decided `block`.
+    /// Whether the raw column `name` is decided `block`.
     pub(crate) fn blocked(&self, name: &str) -> bool {
         self.decisions.get(name) == Some(&PiiDecision::Block)
     }
 
-    /// The form of the column `name` of a file when it is decided `pseudonymize`.
+    /// The form of the raw column `name` when it is decided `pseudonymize`.
     pub(crate) fn pseudonymized(&self, name: &str) -> Option<Option<NormalForm>> {
         match self.decisions.get(name) {
             Some(PiiDecision::Pseudonymize(form)) => Some(*form),
@@ -61,7 +61,7 @@ impl<'a> FilePii<'a> {
         }
     }
 
-    /// Checks that `file`, whose names are `names`, has every decided column
+    /// Checks that `file`, whose raw column names are `names`, has every decided column
     /// (MG-REQ-1031.1).
     ///
     /// # Errors

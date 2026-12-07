@@ -10,10 +10,19 @@ use crate::world::{LOCATION, World, column};
 #[cfg(test)]
 /// The source `exports` declaring the CSV table `orders`, keyed by `id`, with `pii`.
 fn source(pii: Value) -> Source {
+    with_table(
+        json!({ "path": "*.csv", "format": "csv", "key": "id" }),
+        pii,
+    )
+}
+
+#[cfg(test)]
+/// The source `exports` declaring `orders` with `table`, with `pii`.
+fn with_table(table: Value, pii: Value) -> Source {
     let value = json!({
         "kind": "files",
         "location": LOCATION,
-        "tables": { "orders": { "path": "*.csv", "format": "csv", "key": "id" } },
+        "tables": { "orders": table },
         "pii": pii,
     });
     Source {
@@ -107,4 +116,33 @@ fn mg_req_1031_pii_decided_column_a_file_lacks_stops_the_table() {
         "{message}"
     );
     assert!(world.raw.commits() == 0);
+}
+
+#[test]
+fn mg_req_1031_pii_names_raw_columns_of_files() {
+    // MG-REQ-0455.5: a `[pii]` key names the raw column: a `rename` target, and the raw name
+    // a column is numbered to.
+    let mut world = World::new("pii-raw-names");
+    world.write(
+        "a.csv",
+        b"id,Correo,Nombre,nombre\n1,ana@example.com,Ana,ana\n",
+    );
+    world.pii_key = Some(key());
+    let decided = with_table(
+        json!({
+            "path": "*.csv", "format": "csv", "key": "id",
+            "rename": { "Correo": "email" },
+        }),
+        json!({ "orders.email": "block", "orders.nombre_1": "pseudonymize" }),
+    );
+    world.load(&decided).unwrap();
+    let current = world.current();
+    let schema = current.schema();
+    assert!(schema.field_with_name("email").is_err(), "{schema:?}");
+    assert!(schema.field_with_name("Correo").is_err(), "{schema:?}");
+    assert_eq!(column(&current, "Nombre"), [Some("Ana".to_owned())]);
+    assert_eq!(
+        column(&current, "nombre_1"),
+        [key().pseudonym(None, Some("ana"))]
+    );
 }

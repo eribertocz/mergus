@@ -154,9 +154,9 @@ struct Named {
 /// The columns of the file of `scan` with their raw names, given by `names` to every name of
 /// the file, by `rename`, then to `hive`, its hive names, and the hive columns' raw names; a Parquet file
 /// keeps only the columns `wanted`, when given (MG-REQ-0454.3). The raw columns of the columns
-/// read are added to `names`. A column `pii` blocks is not read: a CSV file keeps it among its
-/// fields, whose types are given in order; a file that lacks a decided column fails
-/// (MG-REQ-1031.1).
+/// read are added to `names`. `pii` names columns by their raw names (MG-REQ-0455.5): a column
+/// it blocks is not read, though a CSV file keeps it among its fields, whose types are given in
+/// order; a file that lacks a decided column fails (MG-REQ-1031.1).
 fn named_columns(
     connection: &mut dyn DatabaseConnection,
     (scan, dialect, pii): (FileScan<'_>, Option<&Dialect>, &FilePii<'_>),
@@ -169,58 +169,59 @@ fn named_columns(
 ) -> Result<(Named, Vec<Assigned>), FileLoadError> {
     let mut assigned: Vec<Assigned> = Vec::new();
     let mut flags: Vec<bool> = Vec::new();
-    let mut in_file: Vec<String> = Vec::new();
     let mut keep = |all: &[String]| {
         let every: Vec<String> = all.iter().chain(hive).cloned().collect();
         assigned = names.assign(scan.relative, &every, rename);
-        in_file = every;
         flags = assigned
             .iter()
-            .zip(all)
-            .map(|(field, name)| described(scan.format, (pii, wanted), name, &field.column.raw))
+            .take(all.len())
+            .map(|field| described(scan.format, (pii, wanted), &field.column.raw))
             .collect();
         flags.clone()
     };
     let columns = file_columns(connection, scan, dialect, &mut keep)?;
-    pii.check(scan.relative, &in_file)?;
+    let raw: Vec<String> = assigned
+        .iter()
+        .map(|field| field.column.raw.clone())
+        .collect();
+    pii.check(scan.relative, &raw)?;
     let hive_assigned = assigned.split_off(flags.len());
-    let kept: Vec<(Assigned, String)> = assigned
+    let kept: Vec<Assigned> = assigned
         .into_iter()
-        .zip(in_file)
         .zip(&flags)
         .filter_map(|(field, kept)| kept.then_some(field))
         .take(columns.len())
         .collect();
     let mut named = Named::default();
-    for (column, (field, name)) in columns.into_iter().zip(kept) {
+    for (column, field) in columns.into_iter().zip(kept) {
         named.fields.push(column.clone());
-        if pii.blocked(&name) {
+        let raw = field.column.raw.clone();
+        if pii.blocked(&raw) {
             continue;
         }
-        if let Some(form) = pii.pseudonymized(&name) {
-            named.pseudonymized.push((field.column.raw.clone(), form));
+        if let Some(form) = pii.pseudonymized(&raw) {
+            named.pseudonymized.push((raw.clone(), form));
         }
-        named.columns.push((column, field.column.raw.clone()));
+        named.columns.push((column, raw));
         names.keep(field);
     }
     Ok((named, hive_assigned))
 }
 
-/// Whether the column `name` of a file of `format`, of raw name `raw`, is described: a CSV
-/// file keeps every field, whose types are given in order; another file leaves out a column
-/// `pii` blocks, and a Parquet file the columns not `wanted`, when given (MG-REQ-0454.3,
+/// Whether the column of raw name `raw` of a file of `format` is described: a CSV file keeps
+/// every field, whose types are given in order; another file leaves out a column `pii`
+/// blocks, and a Parquet file the columns not `wanted`, when given (MG-REQ-0454.3,
 /// MG-REQ-1031).
 fn described(
     format: FileFormat,
     (pii, wanted): (&FilePii<'_>, Option<&BTreeSet<String>>),
-    name: &str,
     raw: &String,
 ) -> bool {
     match format {
         FileFormat::Csv => true,
-        FileFormat::Json => !pii.blocked(name),
+        FileFormat::Json => !pii.blocked(raw),
         FileFormat::Parquet => {
-            !pii.blocked(name) && wanted.is_none_or(|wanted| wanted.contains(raw))
+            !pii.blocked(raw) && wanted.is_none_or(|wanted| wanted.contains(raw))
         }
     }
 }
