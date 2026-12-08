@@ -101,7 +101,15 @@ a notice in the report.
    detector`;
 4. MG-REQ-0406.4: nothing is stored: a held column is checked again on every extraction until
    it has a decision, and a column raw already has is never held by the detector;
-5. MG-REQ-0406.5: this holds for database and file sources alike.
+5. MG-REQ-0406.5: this holds for database and file sources alike;
+6. MG-REQ-0406.6: a flagged column that is the table's `key`, its `incremental` column or its
+   `deletes = "column:<name>"` column is not held, because the table cannot load without it:
+   the table stops before anything of it is written, with its own next free `MG-10xx` code and
+   exit code 1, naming the table and the column, with the fix to add under `[pii]` in
+   `sources/<source>.toml` one of the two decisions such a column takes (MG-REQ-1031.4):
+   `"<table>.<column>" = { allow = true, reason = "<why>" }` or
+   `"<table>.<column>" = { none = true, reason = "<why>" }`. The other tables of the source
+   load.
 
 - Kind: behavior
 - Verify: test `mg_req_0406_suspected_pii_column_held`

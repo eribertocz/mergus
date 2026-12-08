@@ -29,6 +29,10 @@ column that appears after the first extraction". Issue #540.
 - The notice of a column that passes is a report line, not at a table's first load, where
   every column is new.
 - Database and file sources alike, as `[pii]` applies to both (MG-REQ-1031).
+- A flagged key, incremental or deletes column cannot be held: the table cannot load without
+  it, and `block` or `pseudonymize` cannot apply to it (MG-REQ-1031.4). That table stops with
+  an error that names the column and the two decisions it takes, `allow` or `none`; the other
+  tables load. Found by #545.
 
 ## Consequences
 
