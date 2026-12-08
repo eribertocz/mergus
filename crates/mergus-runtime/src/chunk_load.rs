@@ -2,6 +2,7 @@
 //! last commit rewrites the current table, and only then is the load recorded
 //! (MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0418, MG-REQ-0420).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
@@ -20,6 +21,7 @@ use crate::chunk_names::{Named, name_columns};
 use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, rows_of, unfinished};
 use crate::chunk_step::{Step, finish, record_failed, record_only};
 use crate::file_names::recorded_names;
+use crate::held::{Detector, HeldColumn, PassedColumn};
 use crate::load_error::LoadError;
 use crate::pii::TablePii;
 use crate::raw_rows::METADATA;
@@ -78,6 +80,11 @@ pub struct LoadOutcome {
     pub late: Option<LateRows>,
     /// The columns stored under a numbered raw name, each a report line (MG-REQ-0408).
     pub renumbered: Vec<Renumbered>,
+    /// The new columns that look personal, held out of raw: each an `MG-1008` warning
+    /// (MG-REQ-0406.2).
+    pub held: Vec<HeldColumn>,
+    /// The new columns that passed the PII detector, each a report line (MG-REQ-0406.3).
+    pub passed: Vec<PassedColumn>,
 }
 
 /// Loads `load.table` from `attached` into raw by chunks, and records it in `ops.loads`.
@@ -100,6 +107,11 @@ pub struct LoadOutcome {
 ///   replaced by their pseudonyms with `load.pii_key` (MG-REQ-1033) before raw is written.
 ///   A decided column the source lacks stops the table: `MG-1005`, or `MG-0405` for a
 ///   column of the last load.
+/// - A column raw does not have, with no decision, passes through the PII detector
+///   (MG-REQ-0406, MG-REQ-1031.2): one its name flags is not read; otherwise the first 100
+///   non-null values the load reads are its sample, taken before the first chunk is written,
+///   and one its sample flags is removed from every chunk. Each column held is an `MG-1008`
+///   warning of the outcome; each that passes a report line, but at the table's first load.
 ///
 /// A load that fails before any commit is recorded as `failed` with its code; one that fails
 /// later is left unfinished for the next load to resume, not recorded as failed
@@ -131,18 +143,17 @@ pub fn load_table(
         watermark: step.before.clone(),
         resume_after: resume.as_ref().map(|resume| resume.last.clone()),
     };
-    let (mut reader, pii) = open_reader(attached, load, start, current_rows.as_ref())
+    let held = step.held.clone();
+    let current_ref = (current_rows.as_ref(), &held);
+    let (mut reader, pii, mut detector) = open_reader(attached, load, start, current_ref)
         .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
-    step.named = name_columns(
-        &mut reader,
-        &load.table.name,
-        (current_rows.as_ref(), &step.held),
-        &pii.blocked(),
-    );
+    let skipped = [pii.blocked(), detector.named()].concat();
+    step.named = name_columns(&mut reader, &load.table.name, current_ref, &skipped);
     if let (true, Some(prior)) = (done, &prior) {
         // The last commit was made before the crash: only the registry row is missing
         // (MG-REQ-0418.2).
-        return record_only(stores, &mut reader, &step, prior);
+        let outcome = record_only(stores, &mut reader, &step, prior)?;
+        return Ok(reported(outcome, detector));
     }
     // The rows a resumed load read before it was interrupted (MG-REQ-0514).
     let last = resume.as_ref().map(|resume| &resume.last);
@@ -152,29 +163,55 @@ pub fn load_table(
     };
     let progress = crate::chunk_read::read_chunks(
         stores,
-        (&mut reader, &pii),
+        (&mut reader, &pii, &mut detector),
         &step,
         current_rows.as_ref(),
         &changes,
         (prior, already),
     )?;
-    finish(stores, &mut reader, &step, progress, &changes, &current)
+    let outcome = finish(stores, &mut reader, &step, progress, &changes, &current)?;
+    Ok(reported(outcome, detector))
+}
+
+/// `outcome` with what `detector` reports (MG-REQ-0406.2, MG-REQ-0406.3).
+fn reported(mut outcome: LoadOutcome, detector: Detector) -> LoadOutcome {
+    let detected = detector.report();
+    outcome.held = detected.held;
+    outcome.passed = detected.passed;
+    outcome
 }
 
 /// Opens the read of `load` at `start`, with the `[pii]` decisions of its table applied: the
 /// decisions are read, and the key checked, before the source is; a decided column must be
-/// in the source (MG-REQ-1031, MG-REQ-1033.1).
+/// in the source (MG-REQ-1031, MG-REQ-1033.1). The columns raw does not have pass through
+/// the PII detector: one its name flags is not read (MG-REQ-0406.1).
 fn open_reader<'r, 'k>(
     attached: &'r mut AttachedSource,
     load: &TableLoad<'k>,
     start: Start,
-    current_rows: Option<&RecordBatch>,
-) -> Result<(IncrementalReader<'r>, TablePii<'k>), LoadError> {
+    (current_rows, held): (Option<&RecordBatch>, &BTreeMap<String, String>),
+) -> Result<(IncrementalReader<'r>, TablePii<'k>, Detector), LoadError> {
     let pii = TablePii::of(load.source, &load.table.name, load.pii_key)?;
     let mut reader = IncrementalReader::open(attached, load.source, load.table, start)?;
     pii.check(reader.columns(), current_rows)?;
-    reader.project(&pii.blocked(), &pii.pseudonymized());
-    Ok((reader, pii))
+    let existing = current_rows.map(|rows| {
+        rows.schema()
+            .fields()
+            .iter()
+            .map(|field| field.name())
+            .filter(|raw| !METADATA.contains(&raw.as_str()))
+            .map(|raw| held.get(raw).unwrap_or(raw).clone())
+            .collect::<BTreeSet<String>>()
+    });
+    let detector = Detector::new(
+        (&load.source.name, &load.table.name),
+        reader.columns().iter().map(|column| column.name.clone()),
+        existing.as_ref(),
+        pii.decisions(),
+    );
+    let skipped = [pii.blocked(), detector.named()].concat();
+    reader.project(&skipped, &pii.pseudonymized());
+    Ok((reader, pii, detector))
 }
 
 /// The load to run: a new one, or the unfinished one of `changes` to resume, with the key

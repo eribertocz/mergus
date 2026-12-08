@@ -45,20 +45,20 @@ fn mg_req_0455_raw_keeps_file_names() {
     let orders = source(json!({ "path": "*.json", "format": "json" }));
     world.write(
         "a.json",
-        "{\"nombre.c\": 1, \"Nombre Cliente\": \"ana\", \"nombreCliente\": \"x\"}\n".as_bytes(),
+        "{\"ciudad.c\": 1, \"Ciudad Cliente\": \"ana\", \"ciudadCliente\": \"x\"}\n".as_bytes(),
     );
     let outcome = world.load(&orders).unwrap();
     assert_eq!(
         raw_columns(&world),
-        ["nombre.c", "Nombre Cliente", "nombreCliente"]
+        ["ciudad.c", "Ciudad Cliente", "ciudadCliente"]
     );
     assert!(outcome.renumbered.is_empty());
     assert_eq!(
         recorded(&world, &outcome.load_id),
         [
-            "nombre.c <- nombre.c",
-            "Nombre Cliente <- Nombre Cliente",
-            "nombreCliente <- nombreCliente",
+            "ciudad.c <- ciudad.c",
+            "Ciudad Cliente <- Ciudad Cliente",
+            "ciudadCliente <- ciudadCliente",
         ]
     );
 }
@@ -70,54 +70,54 @@ fn mg_req_0455_raw_keeps_file_names() {
 fn mg_req_0455_4_names_held_across_loads() {
     let mut world = World::new("held");
     let orders = source(json!({ "path": "*.csv", "format": "csv" }));
-    world.write("a.csv", b"id,Nombre\n1,ana\n");
+    world.write("a.csv", b"id,Ciudad\n1,ana\n");
     let first = world.load(&orders).unwrap();
     assert_eq!(
         recorded(&world, &first.load_id),
-        ["id <- id", "Nombre <- Nombre"]
+        ["id <- id", "Ciudad <- Ciudad"]
     );
-    world.write("b.csv", b"id,nombre\n2,eva\n");
+    world.write("b.csv", b"id,ciudad\n2,eva\n");
     let second = world.load(&orders).unwrap();
-    assert_eq!(raw_columns(&world), ["id", "Nombre", "nombre_1"]);
+    assert_eq!(raw_columns(&world), ["id", "Ciudad", "ciudad_1"]);
     assert_eq!(
         second
             .renumbered
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
-        ["b.csv: nombre is stored as nombre_1, because Nombre exists"]
+        ["b.csv: ciudad is stored as ciudad_1, because Ciudad exists"]
     );
-    assert_eq!(recorded(&world, &second.load_id), ["nombre_1 <- nombre"]);
-    world.write("c.csv", b"id,nombre,Nombre\n3,luz,sol\n");
+    assert_eq!(recorded(&world, &second.load_id), ["ciudad_1 <- ciudad"]);
+    world.write("c.csv", b"id,ciudad,Ciudad\n3,luz,sol\n");
     let third = world.load(&orders).unwrap();
     assert!(third.renumbered.is_empty(), "{:?}", third.renumbered);
     assert!(recorded(&world, &third.load_id).is_empty());
     let current = world.current();
-    let names: Vec<Option<String>> = column(&current, "nombre_1");
+    let names: Vec<Option<String>> = column(&current, "ciudad_1");
     assert!(names.contains(&Some("luz".to_owned())));
-    assert!(column(&current, "Nombre").contains(&Some("sol".to_owned())));
+    assert!(column(&current, "Ciudad").contains(&Some("sol".to_owned())));
 }
 
 /// MG-REQ-0455.2: a `rename` target equal to a raw column but for letter case is `MG-0419`.
 #[test]
 fn mg_req_0455_2_rename_case_refused() {
     let mut world = World::new("rename-case");
-    world.write("a.csv", b"id,Nombre\n1,ana\n");
+    world.write("a.csv", b"id,Ciudad\n1,ana\n");
     world
         .load(&source(json!({ "path": "*.csv", "format": "csv" })))
         .unwrap();
     world.write("b.csv", b"id,Cliente\n2,eva\n");
     let renamed = source(json!({
-        "path": "*.csv", "format": "csv", "rename": { "Cliente": "nombre" },
+        "path": "*.csv", "format": "csv", "rename": { "Cliente": "ciudad" },
     }));
     let error = world.load(&renamed).unwrap_err();
     assert!(matches!(error, FileLoadError::Rename(_)), "{error}");
     assert_eq!(error.code(), Some("MG-0419"));
     let joined = source(json!({
-        "path": "*.csv", "format": "csv", "rename": { "Cliente": "Nombre" },
+        "path": "*.csv", "format": "csv", "rename": { "Cliente": "Ciudad" },
     }));
     world.load(&joined).unwrap();
-    assert_eq!(raw_columns(&world), ["id", "Nombre"]);
+    assert_eq!(raw_columns(&world), ["id", "Ciudad"]);
 }
 
 /// MG-REQ-0455.5: `key` and `columns` name raw columns as the file gives them.
@@ -146,20 +146,20 @@ fn mg_req_0455_5_key_and_columns_take_raw_names() {
     );
 }
 
-/// MG-REQ-0455.3: `Nombre` and `nombre` in one file give `Nombre` and `nombre_1`, with the
+/// MG-REQ-0455.3: `Ciudad` and `ciudad` in one file give `Ciudad` and `ciudad_1`, with the
 /// report line and the file's name recorded; an empty CSV name is `column<p>`.
 #[test]
 fn mg_req_0455_3_taken_in_one_file() {
     for (format, file) in [("csv", "a.csv"), ("json", "a.json")] {
         let mut world = World::new(&format!("taken-{format}"));
         if format == "csv" {
-            world.write(file, b"Nombre,nombre,\nana,eva,x\n");
+            world.write(file, b"Ciudad,ciudad,\nana,eva,x\n");
         } else {
-            world.write(file, b"{\"Nombre\": \"ana\", \"nombre\": \"eva\"}\n");
+            world.write(file, b"{\"Ciudad\": \"ana\", \"ciudad\": \"eva\"}\n");
         }
         let orders = source(json!({ "path": file, "format": format }));
         let outcome = world.load(&orders).unwrap();
-        let mut expected = vec!["Nombre".to_owned(), "nombre_1".to_owned()];
+        let mut expected = vec!["Ciudad".to_owned(), "ciudad_1".to_owned()];
         if format == "csv" {
             expected.push("column2".to_owned());
         }
@@ -171,18 +171,18 @@ fn mg_req_0455_3_taken_in_one_file() {
                 .map(ToString::to_string)
                 .collect::<Vec<_>>(),
             [format!(
-                "{file}: nombre is stored as nombre_1, because Nombre exists"
+                "{file}: ciudad is stored as ciudad_1, because Ciudad exists"
             )],
             "{format}"
         );
         let rows = recorded(&world, &outcome.load_id);
         assert_eq!(
             rows[..2],
-            ["Nombre <- Nombre", "nombre_1 <- nombre"],
+            ["Ciudad <- Ciudad", "ciudad_1 <- ciudad"],
             "{format}"
         );
         assert_eq!(
-            column(&world.current(), "nombre_1"),
+            column(&world.current(), "ciudad_1"),
             [Some("eva".to_owned())]
         );
     }
@@ -202,15 +202,15 @@ fn own_names_kept() {
     let outcome = world.load(&orders).unwrap();
     assert_eq!(raw_columns(&world), ["a", "s", "A_1"]);
     assert!(outcome.renumbered.is_empty());
-    // Nor are the keys of a JSON file: `nombre_1` there is its own name.
+    // Nor are the keys of a JSON file: `ciudad_1` there is its own name.
     let mut world = World::new("taken-json-keys");
-    world.write("a.json", b"{\"Nombre\": \"ana\", \"nombre_1\": \"eva\"}\n");
+    world.write("a.json", b"{\"Ciudad\": \"ana\", \"ciudad_1\": \"eva\"}\n");
     let orders = source(json!({ "path": "a.json", "format": "json" }));
     let outcome = world.load(&orders).unwrap();
-    assert_eq!(raw_columns(&world), ["Nombre", "nombre_1"]);
+    assert_eq!(raw_columns(&world), ["Ciudad", "ciudad_1"]);
     assert!(outcome.renumbered.is_empty());
     assert_eq!(
         recorded(&world, &outcome.load_id),
-        ["Nombre <- Nombre", "nombre_1 <- nombre_1"]
+        ["Ciudad <- Ciudad", "ciudad_1 <- ciudad_1"]
     );
 }

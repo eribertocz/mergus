@@ -37,6 +37,10 @@
 //! every file considered, and `ops.raw_columns` the name each new raw column holds
 //! (MG-REQ-0453 to MG-REQ-0459).
 //!
+//! Both pass the columns raw does not have, with no `[pii]` decision, through the PII
+//! detector: one that looks personal never reaches raw and is a [`HeldColumn`], an `MG-1008`
+//! warning; one that passes is a [`PassedColumn`] line of the report (MG-REQ-0406).
+//!
 //! It runs the cycle of a run (MG-REQ-0701): [`read_project`] is stage 1 and finds every
 //! error at once (MG-REQ-0702, MG-REQ-0703); [`plan_project`] is stages 2 and 3; a [`Run`]
 //! keeps the scratch directory and the candidates (MG-REQ-0503, MG-REQ-0705), reuses finished
@@ -89,7 +93,9 @@ mod file_read;
 mod file_registry;
 mod file_resume;
 mod file_rows;
+mod file_sample;
 mod file_step;
+mod held;
 mod inputs;
 mod load_error;
 mod pii;
@@ -115,6 +121,7 @@ pub use file_error::FileLoadError;
 pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
 pub use file_names::RAW_COLUMNS;
 pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
+pub use held::{HeldColumn, PassedColumn};
 pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, RawOffTable, RunInputs,
 };

@@ -2,7 +2,7 @@
 //! rewrites the current table by file, and only then are the load's `ops.loads` row and its
 //! `ops.load_files` rows written (MG-REQ-0453 to MG-REQ-0459).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use arrow::array::RecordBatch;
@@ -23,6 +23,7 @@ use crate::file_read::{Ctx, finish, read_files};
 use crate::file_registry::{FileRecord, PathState, recorded_files};
 use crate::file_rows::{FILE_COLUMNS, RawTypes, held_types};
 use crate::file_step::{FileStep, fail, unfinished};
+use crate::held::{HeldColumn, PassedColumn};
 use crate::raw_rows::METADATA;
 use crate::registry_read::{TableLoads, table_loads};
 use crate::{LoadMode, RAW_ALIAS, RawError, Stores};
@@ -86,6 +87,11 @@ pub struct FileOutcome {
     /// Each name stored under another raw name because it was taken, for the report
     /// (MG-REQ-0455.3).
     pub renumbered: Vec<Renumbered>,
+    /// The new columns that look personal, held out of raw: each an `MG-1008` warning
+    /// (MG-REQ-0406.2).
+    pub held: Vec<HeldColumn>,
+    /// The new columns that passed the PII detector, each a report line (MG-REQ-0406.3).
+    pub passed: Vec<PassedColumn>,
 }
 
 /// Loads the file table `load.table` into raw and records it in `ops.loads` and
@@ -105,6 +111,11 @@ pub struct FileOutcome {
 ///   column is not read and is absent from raw, a pseudonymized one is read as `VARCHAR` and
 ///   replaced by its pseudonyms with `load.pii_key` (MG-REQ-1033) before raw is written. A
 ///   decided column a file lacks stops the table with `MG-1005`.
+/// - A raw column the load adds, with no decision, passes through the PII detector
+///   (MG-REQ-0406.5): one its name flags is not read; one the first 100 non-null values of
+///   the files read flag, read ahead before any file is committed, is left out of raw. Each
+///   column held is an `MG-1008` warning of the outcome; each that passes a report line, but
+///   at the table's first load.
 ///
 /// A load that fails before any commit is recorded as `failed` with its code; one that fails
 /// later is left unfinished for the next load to resume, except a repeated key, recorded
@@ -142,7 +153,7 @@ pub fn load_files(
     };
     let step = FileStep::new(stores, load, mode, resume);
     let pii = match FilePii::of(load) {
-        Ok(pii) => pii,
+        Ok(pii) => pii.with_existing(history.as_ref().map(raw_columns)),
         Err(error) => return Err(fail(stores, &step, false, error)),
     };
     let mut ctx = Ctx {
@@ -160,6 +171,18 @@ pub fn load_files(
         Ok(outcome) => Ok(outcome),
         Err(error) => Err(fail(stores, &step, ctx.committed, error)),
     }
+}
+
+/// The source columns of raw, by raw name: those of `history` that Mergus does not add.
+fn raw_columns(history: &RecordBatch) -> BTreeSet<String> {
+    history
+        .schema()
+        .fields()
+        .iter()
+        .map(|field| field.name().as_str())
+        .filter(|name| !METADATA.contains(name) && !FILE_COLUMNS.contains(name))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The name each raw column holds, by raw name (MG-REQ-0455.4).
@@ -209,8 +232,11 @@ fn run(
         .map_err(|error| rows_error(load, error))?;
     ctx.names = raw_names(held.as_ref(), recorded);
     ctx.names.check_rename(&ctx.options.rename)?;
-    let read = read_files(stores, ports, ctx, &plan, history.as_ref(), held)?;
+    let mut read = read_files(stores, ports, ctx, &plan, history.as_ref(), held)?;
+    let detected = std::mem::take(&mut read.detected);
     let mut outcome = finish(stores, ctx, &plan, read)?;
+    outcome.held = detected.held;
+    outcome.passed = detected.passed;
     outcome.no_match = listing.report();
     outcome.duplicates = plan
         .files

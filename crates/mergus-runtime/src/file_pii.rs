@@ -2,13 +2,14 @@
 //! (MG-REQ-1031, MG-REQ-1033): a blocked column is not read, a pseudonymized one is read as
 //! `VARCHAR` and replaced by its pseudonyms before raw is written.
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use arrow::array::{ArrayRef, AsArray, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::error::ArrowError;
-use mergus_security::{NormalForm, PiiDecision, PiiDecisions, PiiKey};
+use mergus_security::{NormalForm, PiiDecision, PiiDecisions, PiiKey, detect_name};
 
 use crate::file_error::FileLoadError;
 use crate::file_load::FileLoad;
@@ -23,6 +24,10 @@ pub(crate) struct FilePii<'a> {
     table: String,
     decisions: BTreeMap<String, PiiDecision>,
     key: Option<&'a PiiKey>,
+    /// The raw columns raw has, `None` before the table's first load.
+    existing: Option<BTreeSet<String>>,
+    /// The new raw columns flagged by their name, in the order they were found.
+    named: RefCell<Vec<String>>,
 }
 
 impl<'a> FilePii<'a> {
@@ -45,7 +50,45 @@ impl<'a> FilePii<'a> {
             table: load.table.name.clone(),
             decisions,
             key: load.pii_key,
+            existing: None,
+            named: RefCell::new(Vec::new()),
         })
+    }
+
+    /// The decisions, with `existing`, the raw columns raw has (`None` before the table's
+    /// first load), for the PII detector (MG-REQ-0406).
+    pub(crate) fn with_existing(self, existing: Option<BTreeSet<String>>) -> Self {
+        Self { existing, ..self }
+    }
+
+    /// The decisions, by raw column.
+    pub(crate) fn decisions(&self) -> &BTreeMap<String, PiiDecision> {
+        &self.decisions
+    }
+
+    /// The raw columns raw has, `None` before the table's first load.
+    pub(crate) fn existing(&self) -> Option<&BTreeSet<String>> {
+        self.existing.as_ref()
+    }
+
+    /// Whether the raw column `name`, which raw does not have and no decision names, is
+    /// flagged by its name, and so never read (MG-REQ-0406.1); a flagged one is remembered.
+    pub(crate) fn held_by_name(&self, name: &str) -> bool {
+        let known = self
+            .existing
+            .as_ref()
+            .is_some_and(|existing| existing.contains(name));
+        let held = !known && !self.decisions.contains_key(name) && detect_name(name).is_some();
+        let mut named = self.named.borrow_mut();
+        if held && !named.iter().any(|column| column == name) {
+            named.push(name.to_owned());
+        }
+        held
+    }
+
+    /// The new raw columns flagged by their name so far, in the order they were found.
+    pub(crate) fn named(&self) -> Vec<String> {
+        self.named.borrow().clone()
     }
 
     /// Whether the raw column `name` is decided `block`.

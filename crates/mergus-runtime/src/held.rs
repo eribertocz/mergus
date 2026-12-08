@@ -1,0 +1,286 @@
+//! The PII detector applied to the columns a load adds to raw (MG-REQ-0406, MG-REQ-1031.2):
+//! a column raw does not have yet, with no `[pii]` decision, is checked by its name, then by
+//! a sample of its first values; a flagged one never reaches raw and is reported as an
+//! `MG-1008` warning, one that passes as a notice, except at a table's first load.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use arrow::array::{Array, AsArray, RecordBatch};
+use arrow::compute::{can_cast_types, cast};
+use arrow::datatypes::DataType;
+use arrow::error::ArrowError;
+use mergus_security::{PiiDecision, PiiKind, detect_name, detect_sample};
+
+/// The values of a column the detector samples (MG-REQ-0406.1).
+pub(crate) const SAMPLE: usize = 100;
+
+/// A column held because it looks personal: not loaded until it is classified, an `MG-1008`
+/// warning that never changes the exit code (MG-REQ-0406.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldColumn {
+    /// The source.
+    pub source_name: String,
+    /// The declared table.
+    pub table: String,
+    /// The column, by the name a `[pii]` key gives it.
+    pub column: String,
+    /// What the detector found: `email`, `phone`, `document`, `iban`, `card`, `name` or
+    /// `address`.
+    pub kind: &'static str,
+}
+
+impl HeldColumn {
+    /// The `MG-####` code of the warning (MG-REQ-0008).
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        "MG-1008"
+    }
+}
+
+impl fmt::Display for HeldColumn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            source_name,
+            table,
+            column,
+            kind,
+        } = self;
+        write!(
+            f,
+            "table {source_name}.{table}: column {column} looks personal ({kind}) and was not \
+             loaded; add one of these lines under [pii] in sources/{source_name}.toml:"
+        )?;
+        for decision in [
+            "\"block\"",
+            "\"pseudonymize\"",
+            "{ allow = true, reason = \"<why>\" }",
+            "{ none = true, reason = \"<why>\" }",
+        ] {
+            write!(f, "\n\"{table}.{column}\" = {decision}")?;
+        }
+        Ok(())
+    }
+}
+
+/// A new column that passed the detector: a line of the run report (MG-REQ-0406.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PassedColumn {
+    /// The source.
+    pub source_name: String,
+    /// The declared table.
+    pub table: String,
+    /// The column.
+    pub column: String,
+}
+
+impl fmt::Display for PassedColumn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "table {}.{}: new column {} passed the PII detector",
+            self.source_name, self.table, self.column
+        )
+    }
+}
+
+/// What the detector reported of one load.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Detected {
+    /// The columns held, in the order the source gives them.
+    pub(crate) held: Vec<HeldColumn>,
+    /// The new columns that passed; none at a table's first load.
+    pub(crate) passed: Vec<PassedColumn>,
+}
+
+/// The detector of one load of one table.
+#[derive(Debug, Default)]
+pub(crate) struct Detector {
+    source_name: String,
+    table: String,
+    /// Whether raw has no column of the table yet.
+    first: bool,
+    /// Every column checked, in order, with what the detector found; `None` while its sample
+    /// is taken, `Some(None)` once it passed.
+    checked: Vec<(String, Option<Option<PiiKind>>)>,
+    /// The sample of each column whose name does not flag it.
+    samples: BTreeMap<String, Vec<String>>,
+}
+
+impl Detector {
+    /// The detector of `table` of `source_name`, whose columns are `columns`: those `existing`
+    /// in raw and those `decided` are not checked; the others are checked by name now
+    /// (MG-REQ-0406.1). `existing` is `None` when raw has no column of the table yet.
+    pub(crate) fn new(
+        (source_name, table): (&str, &str),
+        columns: impl IntoIterator<Item = String>,
+        existing: Option<&BTreeSet<String>>,
+        decided: &BTreeMap<String, PiiDecision>,
+    ) -> Self {
+        let mut detector = Self {
+            source_name: source_name.to_owned(),
+            table: table.to_owned(),
+            first: existing.is_none(),
+            ..Self::default()
+        };
+        for column in columns {
+            let known = existing.is_some_and(|existing| existing.contains(&column));
+            if known || decided.contains_key(&column) || detector.has(&column) {
+                continue;
+            }
+            match detect_name(&column) {
+                Some(kind) => detector.checked.push((column, Some(Some(kind)))),
+                None => {
+                    detector.samples.insert(column.clone(), Vec::new());
+                    detector.checked.push((column, None));
+                }
+            }
+        }
+        detector
+    }
+
+    fn has(&self, column: &str) -> bool {
+        self.checked.iter().any(|(name, _)| name == column)
+    }
+
+    /// The columns flagged by their name, never read.
+    pub(crate) fn named(&self) -> Vec<String> {
+        self.checked
+            .iter()
+            .filter(|(column, found)| {
+                matches!(found, Some(Some(_))) && !self.samples.contains_key(column)
+            })
+            .map(|(column, _)| column.clone())
+            .collect()
+    }
+
+    /// Whether a column still waits for its sample.
+    pub(crate) fn waiting(&self) -> bool {
+        self.checked.iter().any(|(_, found)| found.is_none())
+    }
+
+    /// Adds the non-null values of `batches` to the samples still short of [`SAMPLE`].
+    ///
+    /// # Errors
+    ///
+    /// Fails when a sampled column cannot be cast to text.
+    pub(crate) fn observe<'b>(
+        &mut self,
+        batches: impl IntoIterator<Item = &'b RecordBatch>,
+    ) -> Result<(), ArrowError> {
+        for batch in batches {
+            for (column, sample) in &mut self.samples {
+                // A nested value (`STRUCT`, `LIST`) has no text to match a pattern.
+                let Some(values) = batch
+                    .column_by_name(column)
+                    .filter(|values| can_cast_types(values.data_type(), &DataType::Utf8))
+                else {
+                    continue;
+                };
+                let text = cast(values, &DataType::Utf8)?;
+                let text = text.as_string::<i32>();
+                let left = SAMPLE.saturating_sub(sample.len());
+                sample.extend(
+                    (0..text.len())
+                        .filter(|row| !text.is_null(*row))
+                        .take(left)
+                        .map(|row| text.value(row).to_owned()),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether every sample holds [`SAMPLE`] values.
+    pub(crate) fn complete(&self) -> bool {
+        self.checked
+            .iter()
+            .filter(|(_, found)| found.is_none())
+            .all(|(column, _)| self.samples.get(column).is_some_and(|s| s.len() >= SAMPLE))
+    }
+
+    /// Decides each column still waiting by its sample, which is then dropped; an empty
+    /// sample passes (MG-REQ-0406.1).
+    pub(crate) fn decide(&mut self) {
+        for (column, found) in &mut self.checked {
+            if found.is_none() {
+                let sample = self
+                    .samples
+                    .get(column.as_str())
+                    .cloned()
+                    .unwrap_or_default();
+                let values: Vec<&str> = sample.iter().map(String::as_str).collect();
+                *found = Some(detect_sample(&values));
+            }
+        }
+        for sample in self.samples.values_mut() {
+            sample.clear();
+            sample.shrink_to_fit();
+        }
+    }
+
+    /// The columns flagged by their sample, removed from every batch before it is written.
+    pub(crate) fn sampled(&self) -> Vec<String> {
+        self.checked
+            .iter()
+            .filter(|(column, found)| {
+                matches!(found, Some(Some(_))) && self.samples.contains_key(column)
+            })
+            .map(|(column, _)| column.clone())
+            .collect()
+    }
+
+    /// `batch` without the columns its sample flagged.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the batch cannot be rebuilt.
+    pub(crate) fn strip(&self, batch: &RecordBatch) -> Result<RecordBatch, ArrowError> {
+        let dropped = self.sampled();
+        if dropped.is_empty() {
+            return Ok(batch.clone());
+        }
+        let schema = batch.schema();
+        let kept: Vec<usize> = (0..schema.fields().len())
+            .filter(|index| !dropped.contains(schema.field(*index).name()))
+            .collect();
+        batch.project(&kept)
+    }
+
+    /// What the detector reports: each column held, and each that passed but at a table's
+    /// first load (MG-REQ-0406.2, MG-REQ-0406.3). A column still waiting is decided first.
+    pub(crate) fn report(mut self) -> Detected {
+        self.decide();
+        let mut detected = Detected::default();
+        for (column, found) in self.checked {
+            match found.flatten() {
+                Some(kind) => detected.held.push(HeldColumn {
+                    source_name: self.source_name.clone(),
+                    table: self.table.clone(),
+                    column,
+                    kind: kind_name(kind),
+                }),
+                None if !self.first => detected.passed.push(PassedColumn {
+                    source_name: self.source_name.clone(),
+                    table: self.table.clone(),
+                    column,
+                }),
+                None => {}
+            }
+        }
+        detected
+    }
+}
+
+/// The name of `kind` in the incident (MG-REQ-0406.2).
+fn kind_name(kind: PiiKind) -> &'static str {
+    match kind {
+        PiiKind::Email => "email",
+        PiiKind::Phone => "phone",
+        PiiKind::Document => "document",
+        PiiKind::Iban => "iban",
+        PiiKind::Card => "card",
+        PiiKind::Name => "name",
+        PiiKind::Address => "address",
+    }
+}

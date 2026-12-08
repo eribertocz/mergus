@@ -19,8 +19,10 @@ use crate::file_plan::{Action, Plan, sha256};
 use crate::file_prepare::{Prepared, raw_types};
 use crate::file_registry::{FileRecord, FileStatus};
 use crate::file_resume::{begin, kept_dialect, prepare_all};
-use crate::file_rows::{FILE_COLUMNS, RawTypes, file_rows, source_schema, widened};
+use crate::file_rows::{FILE_COLUMNS, RawTypes, file_rows, widened};
+use crate::file_sample::sampled;
 use crate::file_step::FileStep;
+use crate::held::Detected;
 use crate::raw_rows::METADATA;
 use crate::{RawError, Stores};
 
@@ -59,6 +61,8 @@ pub(crate) struct Read {
     pub(crate) widen: Option<RecordBatch>,
     /// Each file that lacks raw columns, with them.
     pub(crate) missing: Vec<(String, Vec<String>)>,
+    /// What the PII detector reported (MG-REQ-0406).
+    pub(crate) detected: Detected,
 }
 
 /// Reads the files of `plan` to read, in the order of their paths, and commits each one's
@@ -80,14 +84,19 @@ pub(crate) fn read_files(
         return Ok(Read::default());
     }
     let types = raw_types(ctx.options, &files, held.as_ref())?;
-    let source = source_schema(connection, &types)?;
+    let sampled = sampled(stores, (connection, ports.fs), ctx, &files, types)?;
+    let (types, source, mut ahead) = (sampled.types, sampled.source, sampled.ahead);
     let mut read = begin(ctx, &files, history, held.as_ref(), (&types, &source))?;
-    for file in &files {
+    read.detected = sampled.detected;
+    for (index, file) in files.iter().enumerate() {
         if stores.cancel.is_some_and(crate::CancelToken::is_cancelled) {
             return Err(FileLoadError::Cancelled);
         }
         let path = file.planned.file.path.clone();
-        let rows = read_one(connection, ports.fs, ctx, file, (&types, &source))?;
+        let rows = match ahead.remove(&index) {
+            Some(rows) => rows,
+            None => read_one(connection, ports.fs, ctx, file, (&types, &source))?,
+        };
         let rows = commit_file(stores, ctx, &mut read, rows)?;
         let lacks = file.lacks(&types);
         if !lacks.is_empty() {
@@ -110,7 +119,7 @@ pub(crate) fn read_files(
 
 /// Reads `file` with the raw `types` and checks that it did not change while it was read
 /// (MG-REQ-0453.5), and returns its rows in raw.
-fn read_one(
+pub(crate) fn read_one(
     connection: &mut dyn DatabaseConnection,
     fs: &dyn FileSystem,
     ctx: &Ctx<'_>,
@@ -263,6 +272,8 @@ pub(crate) fn finish(
         missing_columns: read.missing,
         no_match: None,
         renumbered: ctx.names.renumbered().to_vec(),
+        held: Vec::new(),
+        passed: Vec::new(),
     })
 }
 

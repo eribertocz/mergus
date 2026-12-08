@@ -25,11 +25,11 @@ fn mg_req_0454_formats_read_strictly() {
 fn csv_dialects_per_file() {
     let mut world = World::new("dialects");
     let orders = source(json!({ "path": "*.csv", "format": "csv" }));
-    world.write("a.csv", b"\xEF\xBB\xBFid;name\n1;x\n2;\"y;z\"\n");
-    world.write("b.csv", b"id,name\n3,'w,v'\n");
+    world.write("a.csv", b"\xEF\xBB\xBFid;label\n1;x\n2;\"y;z\"\n");
+    world.write("b.csv", b"id,label\n3,'w,v'\n");
     let outcome = world.load(&orders).unwrap();
     assert_eq!(sorted(&world.current(), "id"), ["1", "2", "3"]);
-    assert_eq!(sorted(&world.current(), "name"), ["w,v", "x", "y;z"]);
+    assert_eq!(sorted(&world.current(), "label"), ["w,v", "x", "y;z"]);
     let dialects: Vec<serde_json::Value> = outcome
         .files
         .iter()
