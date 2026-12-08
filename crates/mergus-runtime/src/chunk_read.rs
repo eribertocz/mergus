@@ -106,6 +106,10 @@ fn next_sampled(
         queue.push_back(chunk);
         if last || detector.complete() {
             detector.decide();
+            // MG-REQ-0406.6: before anything of the table is written.
+            if let Some(error) = detector.required_flagged() {
+                return Err(record_failed(stores, step, committed, error.into()));
+            }
         } else {
             reader.committed();
         }

@@ -19,6 +19,7 @@ use mergus_runtime::{
 
 use crate::args::Invocation;
 use crate::commands::{Command, EXCLUDE, FROM, MAX_PARALLEL, MODEL, SELECTION, TO};
+use crate::detector;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::exit;
@@ -88,25 +89,26 @@ pub(crate) fn run(
         parameters: parameters(&request),
     };
     // A run that ends before stage 5 is finalized when `cycle` is dropped (MG-REQ-0709.1).
-    let (plan, outcome) = match stages(&context, &project, &read, &request, &cycle, output)? {
+    let (plan, outcome, held) = match stages(&context, &project, &read, &request, &cycle, output)? {
         Staged::Refused(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
-        Staged::Ran { plan, outcome } => (plan, outcome),
+        Staged::Ran(plan, outcome, held) => (plan, outcome, held),
     };
     let run = RunContext {
         run_id: output.run_id(),
         scratch: cycle.scratch(),
     };
     let stage6 = publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome);
-    ended(&cycle.finish(outcome), &plan, stage6, output)
+    ended(&cycle.finish(outcome), &plan, (stage6, held), output)
 }
 
 /// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
 /// it ran, after its human summary, which names the manifest published (MG-REQ-0719.3); the
-/// finalizer's failures are warnings after the run's own error (MG-REQ-0709.2).
+/// finalizer's failures are warnings after the run's own error (MG-REQ-0709.2), and after them
+/// the warnings `held` of the columns the PII detector held (MG-REQ-0406.2).
 fn ended(
     report: &RunReport,
     plan: &Plan,
-    stage6: Option<Stage6>,
+    (stage6, held): (Option<Stage6>, Vec<Diagnostic>),
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
     let (code, mut diagnostics) = match (&report.outcome, stage6) {
@@ -136,6 +138,7 @@ fn ended(
         warning.warning = true;
         diagnostics.push(warning);
     }
+    diagnostics.extend(held);
     Ok((code, diagnostics))
 }
 
@@ -143,11 +146,9 @@ fn ended(
 enum Staged {
     /// Stages 2 to 4 refused the run, with these diagnostics; nothing was executed.
     Refused(Vec<Diagnostic>),
-    /// Stage 5 ran the plan, with this outcome.
-    Ran {
-        plan: Box<Plan>,
-        outcome: Result<Executed, RunError>,
-    },
+    /// Stage 5 ran the plan, with this outcome, and the warnings of the columns the PII
+    /// detector held (MG-REQ-0406.2).
+    Ran(Box<Plan>, Result<Executed, RunError>, Vec<Diagnostic>),
 }
 
 /// Stages 2 to 5 inside the run cycle `cycle`, which the caller finishes.
@@ -188,10 +189,9 @@ fn stages(
     let mut events = Events::new(output, &engines);
     let outcome = cycle.execute_with_events(&adopted, &cleared, &mut work, &mut events);
     events.end()?;
-    Ok(Staged::Ran {
-        plan: Box::new(plan),
-        outcome,
-    })
+    let (passed, held) = detector::report(&inputs.detected());
+    output.report(&passed)?;
+    Ok(Staged::Ran(Box::new(plan), outcome, held))
 }
 
 /// The plan request of `invocation`: the selection, or the backfilled model and its range

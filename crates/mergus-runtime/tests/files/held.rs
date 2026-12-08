@@ -96,3 +96,31 @@ fn mg_req_0406_suspected_pii_column_held_files() {
         ["table exports.orders: new column region passed the PII detector"]
     );
 }
+
+#[test]
+fn mg_req_0406_6_flagged_key_stops_the_table_files() {
+    let mut world = World::new("held-key");
+    world.write("a.csv", b"email,city\nana@example.com,Lima\n");
+    let value = json!({
+        "kind": "files",
+        "location": LOCATION,
+        "tables": { "orders": { "path": "*.csv", "format": "csv", "key": "email" } },
+    });
+    let keyed = Source {
+        name: "exports".to_owned(),
+        file: ConfigFile {
+            path: "sources/exports.toml".to_owned(),
+            canonical: value.to_string(),
+            value,
+        },
+    };
+    let error = world.load(&keyed).unwrap_err();
+    assert_eq!(error.code(), Some("MG-1009"), "{error}");
+    let message = error.to_string();
+    assert!(
+        message.contains("table exports.orders: column email looks personal (email)")
+            && message.contains("\"orders.email\" = { none = true, reason = \"<why>\" }"),
+        "{message}"
+    );
+    assert_eq!(world.raw.commits(), 0);
+}

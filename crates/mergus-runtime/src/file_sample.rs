@@ -8,13 +8,15 @@ use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use mergus_ports::{DatabaseConnection, FileSystem};
 
+use mergus_source::DeletePolicy;
+
 use crate::Stores;
 use crate::file_error::FileLoadError;
 use crate::file_load::rows_error;
 use crate::file_prepare::Prepared;
 use crate::file_read::{Ctx, read_one};
 use crate::file_rows::{RawTypes, source_schema};
-use crate::held::{Detected, Detector};
+use crate::held::{Detected, Detector, required};
 
 /// The detector of the load of `ctx`, over the columns flagged by their name while its
 /// files were prepared, then the raw columns of `types`.
@@ -30,6 +32,7 @@ fn detector(ctx: &Ctx<'_>, types: &RawTypes) -> Detector {
         ctx.pii.existing(),
         ctx.pii.decisions(),
     )
+    .requiring(required(ctx.load.table, &DeletePolicy::None))
 }
 
 /// The raw types and source schema of a load once the PII detector decided, with the rows
@@ -73,6 +76,10 @@ pub(crate) fn sampled(
         ahead.insert(index, rows);
     }
     detector.decide();
+    // MG-REQ-0406.6: before anything of the table is written.
+    if let Some(error) = detector.required_flagged() {
+        return Err(error.into());
+    }
     let (types, source) = without(connection, (types, source), &detector.sampled())?;
     for rows in ahead.values_mut() {
         *rows = detector

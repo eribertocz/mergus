@@ -42,6 +42,10 @@ pub enum LoadError {
     /// A column of the last load is missing from the source (MG-REQ-0407.2).
     #[error(transparent)]
     SchemaChange(SchemaChange),
+    /// A column the table cannot load without looks personal and has no decision
+    /// (MG-REQ-0406.6).
+    #[error(transparent)]
+    RequiredColumn(#[from] crate::RequiredColumn),
 }
 
 impl LoadError {
@@ -56,6 +60,7 @@ impl LoadError {
             Self::NoPiiKey => Some("MG-1003"),
             Self::MissingPiiColumn { .. } => Some("MG-1005"),
             Self::SchemaChange(change) => Some(change.code()),
+            Self::RequiredColumn(error) => Some(error.code()),
         }
     }
 }

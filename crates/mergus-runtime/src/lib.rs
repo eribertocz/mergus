@@ -121,7 +121,7 @@ pub use file_error::FileLoadError;
 pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
 pub use file_names::RAW_COLUMNS;
 pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
-pub use held::{HeldColumn, PassedColumn};
+pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, RawOffTable, RunInputs,
 };

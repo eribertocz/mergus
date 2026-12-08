@@ -21,7 +21,7 @@ use crate::chunk_names::{Named, name_columns};
 use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, rows_of, unfinished};
 use crate::chunk_step::{Step, finish, record_failed, record_only};
 use crate::file_names::recorded_names;
-use crate::held::{Detector, HeldColumn, PassedColumn};
+use crate::held::{Detector, HeldColumn, PassedColumn, required};
 use crate::load_error::LoadError;
 use crate::pii::TablePii;
 use crate::raw_rows::METADATA;
@@ -208,7 +208,11 @@ fn open_reader<'r, 'k>(
         reader.columns().iter().map(|column| column.name.clone()),
         existing.as_ref(),
         pii.decisions(),
-    );
+    )
+    .requiring(required(load.table, &reader.options().deletes));
+    if let Some(error) = detector.required_flagged() {
+        return Err(error.into());
+    }
     let skipped = [pii.blocked(), detector.named()].concat();
     reader.project(&skipped, &pii.pseudonymized());
     Ok((reader, pii, detector))

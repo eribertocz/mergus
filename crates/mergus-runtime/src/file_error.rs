@@ -70,6 +70,10 @@ pub enum FileLoadError {
         /// The file, relative to the location.
         file: String,
     },
+    /// A column the table cannot load without looks personal and has no decision
+    /// (`MG-1009`, MG-REQ-0406.6): the table stops before anything of it is written.
+    #[error(transparent)]
+    RequiredColumn(#[from] crate::RequiredColumn),
     /// The table is not a table of a `files` source.
     #[error("table `{table}` of source `{source_name}` is not a table of a files source")]
     NotFiles {
@@ -103,6 +107,7 @@ impl FileLoadError {
             Self::Incompatible { .. } => Some("MG-0405"),
             Self::NoPiiKey => Some("MG-1003"),
             Self::MissingPiiColumn { .. } => Some("MG-1005"),
+            Self::RequiredColumn(error) => Some(error.code()),
             Self::Raw(error) => error.code(),
             Self::NotFiles { .. } | Self::Port(_) | Self::Cancelled => None,
         }

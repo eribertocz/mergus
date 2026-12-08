@@ -18,7 +18,7 @@ use mergus_ports::{
     PortError, SqlValue, Timestamp,
 };
 use mergus_project::{ConfigFile, Source};
-use mergus_runtime::{LoadOutcome, Stores, TableLoad, load_table};
+use mergus_runtime::{LoadError, LoadOutcome, Stores, TableLoad, load_table};
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
 use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity, declared_tables};
 use serde_json::{Value, json};
@@ -62,10 +62,16 @@ impl DatabaseConnection for Recording {
 #[cfg(test)]
 /// The source `erp` declaring `customers`, keyed by `id`, with the decisions `pii`.
 fn source(pii: Value) -> Source {
+    declaring(json!({ "key": "id" }), pii)
+}
+
+#[cfg(test)]
+/// The source `erp` declaring `customers` as `table`, with the decisions `pii`.
+fn declaring(table: Value, pii: Value) -> Source {
     let value = json!({
         "kind": "database",
         "engine": "duckdb",
-        "tables": { "customers": { "key": "id" } },
+        "tables": { "customers": table },
         "pii": pii,
     });
     Source {
@@ -122,6 +128,17 @@ impl World {
         setup: &[&str],
         chunk: Option<u32>,
     ) -> (LoadOutcome, Vec<String>) {
+        let (outcome, sent) = self.try_load(source, setup, chunk);
+        (outcome.unwrap(), sent)
+    }
+
+    /// [`World::load`], which may fail.
+    fn try_load(
+        &mut self,
+        source: &Source,
+        setup: &[&str],
+        chunk: Option<u32>,
+    ) -> (Result<LoadOutcome, LoadError>, Vec<String>) {
         let (mut attached, sent) = attached(setup);
         let table = declared_tables(source).remove(0);
         let hours = i128::try_from(self.ops.commits()).unwrap();
@@ -147,7 +164,7 @@ impl World {
             random: &random,
             cancel: None,
         };
-        let outcome = load_table(&mut stores, &mut attached, &load).unwrap();
+        let outcome = load_table(&mut stores, &mut attached, &load);
         let sent = sent.lock().unwrap().clone();
         (outcome, sent)
     }
@@ -256,4 +273,57 @@ fn mg_req_0406_suspected_pii_column_held() {
     let (outcome, _) = world.load(&decided, &added, None);
     assert!(outcome.held.is_empty(), "{:?}", outcome.held);
     assert_eq!(world.columns("erp__customers"), ["id", "city"]);
+}
+
+#[cfg(test)]
+/// MG-REQ-0406.6: loading `customers` as `table` from the source after `setup` stops the table
+/// with `MG-1009` before anything is written, naming `column` and the two decisions it takes.
+fn required_column_stops_the_table(table: Value, setup: &[&str], column: &str, kind: &str) {
+    let mut world = World::default();
+    let (outcome, _) = world.try_load(&declaring(table, json!({})), setup, Some(1));
+    let error = outcome.unwrap_err();
+    assert_eq!(error.code(), Some("MG-1009"), "{error}");
+    let message = error.to_string();
+    let lines = [
+        format!("table erp.customers: column {column} looks personal ({kind})"),
+        format!("\"customers.{column}\" = {{ allow = true, reason = \"<why>\" }}"),
+        format!("\"customers.{column}\" = {{ none = true, reason = \"<why>\" }}"),
+    ];
+    for line in lines {
+        assert!(message.contains(&line), "{message}");
+    }
+    assert!(!message.contains("\"block\""), "{message}");
+    assert_eq!(world.raw.commits(), 0);
+}
+
+#[test]
+fn mg_req_0406_6_flagged_key_stops_the_table() {
+    // The key `contact` is flagged by its values.
+    let setup = [
+        "CREATE TABLE erp.customers (contact VARCHAR, city VARCHAR)",
+        "INSERT INTO erp.customers VALUES ('ana@example.com', 'Lima'), \
+         ('bob@example.com', 'Cusco')",
+    ];
+    let table = json!({ "key": "contact" });
+    required_column_stops_the_table(table, &setup, "contact", "email");
+}
+
+#[test]
+fn mg_req_0406_6_flagged_incremental_column_stops_the_table() {
+    let setup = [
+        "CREATE TABLE erp.customers (id BIGINT, email_sent_at TIMESTAMP)",
+        "INSERT INTO erp.customers VALUES (1, TIMESTAMP '2026-01-01 10:00:00')",
+    ];
+    let table = json!({ "key": "id", "incremental": "email_sent_at" });
+    required_column_stops_the_table(table, &setup, "email_sent_at", "email");
+}
+
+#[test]
+fn mg_req_0406_6_flagged_deletes_column_stops_the_table() {
+    let setup = [
+        "CREATE TABLE erp.customers (id BIGINT, phone_removed BOOLEAN)",
+        "INSERT INTO erp.customers VALUES (1, false)",
+    ];
+    let table = json!({ "key": "id", "deletes": "column:phone_removed" });
+    required_column_stops_the_table(table, &setup, "phone_removed", "phone");
 }
