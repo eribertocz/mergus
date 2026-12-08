@@ -6,10 +6,26 @@ use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
 use mergus_ports::MonotonicTime;
-use mergus_runtime::{StepEnd, StepEvents};
+use mergus_runtime::{ReadProject, StepEnd, StepEvents};
 
 use crate::error::CliError;
 use crate::output::Output;
+
+/// The engine of the segment of each model: DuckDB for a `.sql` model, Polars for a `.py`
+/// one (MG-REQ-0710.2).
+pub(crate) fn engines(read: &ReadProject) -> BTreeMap<String, &'static str> {
+    read.models
+        .iter()
+        .map(|model| {
+            let engine = if model.options.path.ends_with(".py") {
+                "polars"
+            } else {
+                "duckdb"
+            };
+            (model.options.name.clone(), engine)
+        })
+        .collect()
+}
 
 /// The step events of one run, written to its output.
 pub(crate) struct Events<'o, 'a> {

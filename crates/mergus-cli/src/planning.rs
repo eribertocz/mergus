@@ -218,7 +218,8 @@ pub(crate) fn steps(plan: &Plan) -> Vec<EventStep> {
 }
 
 /// What `mergus plan` prints for a person: the file written, one line per step, then each
-/// stale model left out with the selector that includes it (MG-REQ-0717).
+/// stale model left out with the selector that includes it (MG-REQ-0717), then each column
+/// stored under a numbered name (MG-REQ-0639.4).
 fn summary(plan: &Plan, relative: &str) -> String {
     let mut text = format!("plan {}: {relative}\n", plan.plan_id());
     for step in &plan.document().steps {
@@ -237,6 +238,9 @@ fn summary(plan: &Plan, relative: &str) -> String {
             "stale upstream: {}; include it with `{}`",
             stale.model, stale.include
         );
+    }
+    for numbered in plan.numbered() {
+        let _ = writeln!(text, "{numbered}");
     }
     text
 }

@@ -8,6 +8,7 @@ use arrow::array::AsArray;
 use mergus_ports::{DatabaseConnection, SqlValue};
 
 use crate::exact::{duckdb_type, unrepresentable};
+use crate::stored::declared_names;
 use crate::{EngineError, Table};
 
 /// The statement that lists a loaded `icu` extension: with it, DuckDB would give a
@@ -43,8 +44,10 @@ pub(crate) fn without_icu(session: &mut dyn DatabaseConnection) -> Result<(), En
 /// Checks that the statement `describe`, a `DESCRIBE` run with `params`, gives every declared
 /// column of `table` in the DuckDB type of its declared type, or, with `widen`, in a type
 /// every value of which the declared type holds exactly ([`widens`]); the rows are then
-/// converted, value by value, when they are read. `source` names what is described in errors,
-/// such as "the Parquet file".
+/// converted, value by value, when they are read. Columns described with two names equal
+/// letter case aside, as many as the declared ones, are taken in order under the declared
+/// names (MG-REQ-0639). `source` names what is described in errors, such as "the Parquet
+/// file".
 pub(crate) fn described(
     session: &mut dyn DatabaseConnection,
     describe: &str,
@@ -62,6 +65,12 @@ pub(crate) fn described(
         for (name, data_type) in names.iter().zip(types.iter()) {
             let (name, data_type) = (name.unwrap_or_default(), data_type.unwrap_or_default());
             found.push((name.to_owned(), data_type.to_owned()));
+        }
+    }
+    let names: Vec<&str> = found.iter().map(|(name, _)| name.as_str()).collect();
+    if let Some(declared) = declared_names(&names, &table.schema) {
+        for ((name, _), stored) in found.iter_mut().zip(declared) {
+            *name = stored;
         }
     }
     for field in table.schema.fields() {
