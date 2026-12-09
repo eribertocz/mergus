@@ -69,15 +69,7 @@ pub(crate) fn run(
         Ok(read) => read,
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
-    let cycle = Run::begin_with_limits(
-        ports.files,
-        &project.root,
-        output.run_id(),
-        ports.cancel.clone(),
-        limits::of(invocation, limits::of_project(&read.configuration)),
-        ports.clock,
-    );
-    let cycle = match cycle {
+    let cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
     };
@@ -103,6 +95,24 @@ pub(crate) fn run(
     };
     let stage6 = publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome);
     ended(&cycle.finish(outcome), &plan, (stage6, held), output)
+}
+
+/// Begins the run `run_id` of `read`, at `root`, with its limits (MG-REQ-0718).
+fn begin<'a>(
+    ports: &'a Ports<'_>,
+    invocation: &Invocation,
+    root: &'a Path,
+    read: &ReadProject,
+    run_id: &str,
+) -> Result<Run<'a>, RunError> {
+    Run::begin_with_limits(
+        ports.files,
+        root,
+        run_id,
+        ports.cancel.clone(),
+        limits::of(invocation, limits::of_project(&read.configuration)),
+        ports.clock,
+    )
 }
 
 /// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod entry;
+mod private;
 
 use super::port_error;
 use crate::file_system::SeekRead;
@@ -111,14 +112,8 @@ impl FileSystem for RealFileSystem {
         fs::create_dir_all(path).map_err(|error| port_error(&shown(path), &error))
     }
 
-    /// Creates the parents as [`FileSystem::create_dir_all`] does, then the directory itself
-    /// with mode `0700` on Unix, and gives that mode to a directory already there.
     fn create_private_dir(&self, path: &Path) -> Result<(), PortError> {
-        let error = |error: std::io::Error| port_error(&shown(path), &error);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(error)?;
-        }
-        private_dir(path).map_err(error)
+        private::create(path).map_err(|error| port_error(&shown(path), &error))
     }
 
     fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
@@ -400,24 +395,4 @@ mod tests {
             Err(PortError::NotFound(_))
         ));
     }
-}
-
-/// Creates the directory `path` readable and writable only by the running user, or gives
-/// that mode to the directory already there.
-#[cfg(unix)]
-fn private_dir(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    match fs::DirBuilder::new().mode(0o700).create(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-        }
-        result => result,
-    }
-}
-
-/// Creates the directory `path`: without Unix modes, it inherits the access list of its
-/// parent.
-#[cfg(not(unix))]
-fn private_dir(path: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(path)
 }
