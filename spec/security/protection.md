@@ -52,13 +52,15 @@ files MUST be readable only by the running user and deleted at the end of the ru
    true, the gold catalog is attached encrypted, an existing unencrypted gold catalog is
    refused as MG-REQ-0515 refuses raw, and each manifest table entry says `encrypted: true`;
 2. MG-REQ-1053.2: DuckDB's temporary directory and the Python child's `TMPDIR` are one
-   directory per run, created readable and writable only by the running user (mode `0700`, or
-   an access list with the user alone on Windows), and removed with its content when the run
+   directory per run, created readable and writable only by the running user (mode `0700`; on
+   Windows, an access list with the user alone from phase 0.7, and until then the access list
+   it inherits from its parent), and removed with its content when the run
    ends, whether it succeeded, failed or was cancelled; a directory left by a crashed run is
    removed by the next run.
 
 - Kind: behavior
 - Verify: test `mg_req_1053_spill_files_private_and_deleted`
+- Decision: 0089
 
 ### MG-REQ-1054 · Hash-chained journal
 

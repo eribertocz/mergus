@@ -20,6 +20,10 @@ wrong for a cached file whose signature is rejected.
 2. **Codes.** The weak `sslmode` refusal is `MG-1013`. The rejected signature is `MG-1014`, exit
    code 6 (security), with its own variant in the `Database` port.
 
+3. **Windows spill directory.** The Rust standard library cannot set a Windows access list, and
+   a crate that can needs `unsafe` code or a new dependency. In 0.6 the private directory on
+   Windows inherits its parent's access list; a private access list comes in phase 0.7.
+
 ## Consequences
 - #480 implements both codes; #552 merges first, so the codes do not collide.
 - A database whose certificate needs a root outside libpq's default must name it in
