@@ -221,8 +221,11 @@ one per summary the semantic model declares. The user does not write pipelines f
    `aggregate_build` are carried over unchanged, and neither its build nor its check runs.
 5. MG-REQ-0237.5: when B has no `partitions`, or G does not derive from g by exact grouping
    (Menura SUM-3.4: `day` to every grain, `week` to `week`, `month` to `month`, `quarter` and
-   `year`, `quarter` to `quarter` and `year`, `year` to `year`), the run fails before step 2 of
-   MG-REQ-0901 with its own `MG-02xx` code, exit code 1, naming the summary, B, g and G. When B
+   `year`, `quarter` to `quarter` and `year`, `year` to `year`), the run fails in step 4 of
+   MG-REQ-0901, before any summary is committed, with its own `MG-02xx` code, exit code 1,
+   naming the summary, B, g and G. The failures of .2 and of this clause stop the publication
+   there: the pointer does not move, and the commit of step 2 is garbage (MG-REQ-0902). B has
+   `partitions` exactly when its model has `partition_by` (MG-REQ-0218.3). When B
    lists no period, the summary is written with no rows, its check does not run, and it is
    omitted from `catalog_state`.
 6. MG-REQ-0237.6: in step 4 of MG-REQ-0901 Mergus runs each build query on a session where
@@ -232,7 +235,7 @@ one per summary the semantic model declares. The user does not write pipelines f
    with the same bindings as its build.
 7. MG-REQ-0237.7: the summary's gold table is a manifest table like a model's: its logical
    `name` is the entry of the check's `sources` that is not B (MG-REQ-0219.1); its physical
-   table follows MG-REQ-1201, with the check's `definition_hash` as its definition version; its
+   table is named by the same rule as a gold model's physical table, from that logical name; its
    level is that of B; its `quality` has `status` `passed` and no test; its `health` and
    `freshness` are those of B. The pending record of MG-REQ-0902.2 lists it. The schema gate of
    step 1 sees no summary relation. The `catalog_schema` written in step 6 lists each
@@ -253,7 +256,9 @@ one per summary the semantic model declares. The user does not write pipelines f
    when there is none. A check that does not complete leaves the summary's new entry in the
    manifest.
 10. MG-REQ-0237.10: a summary omitted from `catalog_state` under clauses .5 or .9 counts for
-   MG-REQ-0219 as a withdrawn relation (MG-REQ-0219.3).
+   MG-REQ-0219 as a withdrawn relation (MG-REQ-0219.3): the check of MG-REQ-0219 accepts it
+   missing from the state and fails if it is listed. Nothing else changes: its manifest entry is
+   the one clause .9 gives.
 
 - Kind: behavior
 - Verify: test `mg_req_0237_summaries_built_from_requirements_only`
