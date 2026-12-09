@@ -296,9 +296,8 @@ fn padded(sql: &str, columns: &[String], empty: bool) -> String {
         .collect();
     let present = quote_identifier(PRESENT);
     let limit = if empty { " LIMIT 0" } else { "" };
-    // sql: the build query of Menura's `integrity_checks`, identifiers quoted by
-    // quote_identifier
     format!(
+        // sql: identifiers quoted by quote_identifier; the build query is Menura's, unchanged
         "SELECT {}, build.{present} IS NOT NULL AS {present} FROM (SELECT 1) AS pad \
          LEFT JOIN (SELECT *, TRUE AS {present} FROM ({inner}) AS summary{limit}) AS build \
          ON TRUE",

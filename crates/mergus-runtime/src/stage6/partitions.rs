@@ -110,6 +110,38 @@ fn period_counts(
     table: &Partitioned<'_>,
     version: &VersionRef,
 ) -> Result<Vec<(String, u64)>, String> {
+    let period = period_expression(connection, table, version)?;
+    let source = format!(
+        "{}.{}",
+        quote_identifier(GOLD_ALIAS),
+        quote_identifier(table.physical)
+    );
+    let snapshot: i64 = version
+        .as_str()
+        .parse()
+        .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))?;
+    let sql = format!(
+        // sql: identifiers quoted by quote_identifier, the formats are constants
+        "SELECT period, count(*) AS rows FROM (SELECT {period} AS period FROM {source} \
+         AT (VERSION => ?)) WHERE period IS NOT NULL GROUP BY period ORDER BY period"
+    );
+    let batches = connection
+        .query_arrow(&sql, &[SqlValue::Integer(snapshot)])
+        .map_err(|error| {
+            format!(
+                "the periods of `{}` cannot be read: {error}",
+                table.physical
+            )
+        })?;
+    read_counts(&batches)
+}
+
+/// The expression of the canonical period of the partition column of `table`, in UTC.
+fn period_expression(
+    connection: &mut dyn DatabaseConnection,
+    table: &Partitioned<'_>,
+    version: &VersionRef,
+) -> Result<String, String> {
     let columns = documents::gold_columns(connection, table.physical, Some(version))?;
     let zoned = columns.iter().any(|column| {
         column.name == table.column && {
@@ -124,7 +156,7 @@ fn period_counts(
     } else {
         column
     };
-    let period = match table.grain {
+    Ok(match table.grain {
         Grain::Day => format!("strftime({value}, '%Y-%m-%d')"),
         Grain::Week => format!("strftime({value}, '%G-W%V')"),
         Grain::Month => format!("strftime({value}, '%Y-%m')"),
@@ -132,31 +164,14 @@ fn period_counts(
             format!("strftime({value}, '%Y') || '-Q' || CAST(quarter({value}) AS VARCHAR)")
         }
         Grain::Year => format!("strftime({value}, '%Y')"),
-    };
-    let source = format!(
-        "{}.{}",
-        quote_identifier(GOLD_ALIAS),
-        quote_identifier(table.physical)
-    );
-    let snapshot: i64 = version
-        .as_str()
-        .parse()
-        .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))?;
-    // sql: identifiers quoted by quote_identifier, the formats are constants
-    let sql = format!(
-        "SELECT period, count(*) AS rows FROM (SELECT {period} AS period FROM {source} \
-         AT (VERSION => ?)) WHERE period IS NOT NULL GROUP BY period ORDER BY period"
-    );
-    let batches = connection
-        .query_arrow(&sql, &[SqlValue::Integer(snapshot)])
-        .map_err(|error| {
-            format!(
-                "the periods of `{}` cannot be read: {error}",
-                table.physical
-            )
-        })?;
+    })
+}
+
+/// The periods and their row counts of `batches`, the result of the query of
+/// [`period_counts`].
+fn read_counts(batches: &[arrow::array::RecordBatch]) -> Result<Vec<(String, u64)>, String> {
     let mut counts = Vec::new();
-    for batch in &batches {
+    for batch in batches {
         let periods = batch
             .column(0)
             .as_string_opt::<i32>()
@@ -238,12 +253,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn mg_req_0218_3_partitions_of_partitioned_gold() {
-        let Some(mut connection) = gold() else {
-            return;
-        };
-        let connection = connection.as_mut();
+    /// Creates the table `gold.s.t` of three sales, one without a time, and returns the
+    /// snapshot that holds it.
+    fn sales(connection: &mut dyn DatabaseConnection) -> VersionRef {
         connection
             .execute(
                 "CREATE TABLE gold.\"gold.s.t\" AS SELECT * FROM (VALUES \
@@ -253,7 +265,16 @@ mod tests {
                 &[],
             )
             .unwrap();
-        let at = snapshot(connection);
+        snapshot(connection)
+    }
+
+    #[test]
+    fn mg_req_0218_3_partitions_of_partitioned_gold() {
+        let Some(mut connection) = gold() else {
+            return;
+        };
+        let connection = connection.as_mut();
+        let at = sales(connection);
         let table = |column, grain, token, written, previous| Partitioned {
             physical: "gold.s.t",
             column,

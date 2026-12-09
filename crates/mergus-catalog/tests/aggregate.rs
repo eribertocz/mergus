@@ -37,6 +37,19 @@ fn version(period: &str, token: &str) -> PeriodVersion {
     }
 }
 
+/// The passed build of a summary over January and February 2026.
+#[cfg(test)]
+fn monthly(origin: &str, hash: &str, periods: &[PeriodVersion]) -> serde_json::Value {
+    let build = AggregateBuild {
+        definition_hash: hash,
+        coverage_from: "2026-01",
+        coverage_to: "2026-02",
+        built_from: periods,
+        passed: true,
+    };
+    aggregate_build(origin, &build)
+}
+
 #[test]
 fn summary_relation_carries_its_aggregate_build() {
     let id = document_id("ducklake", "prod", "2").unwrap();
@@ -53,16 +66,7 @@ fn summary_relation_carries_its_aggregate_build() {
     )]);
     let mut state = catalog_state(&id, &schema_id, &tables, &partitioned).unwrap();
     let hash = "2".repeat(64);
-    let build = aggregate_build(
-        &id.origin,
-        &AggregateBuild {
-            definition_hash: &hash,
-            coverage_from: "2026-01",
-            coverage_to: "2026-02",
-            built_from: &periods,
-            passed: true,
-        },
-    );
+    let build = monthly(&id.origin, &hash, &periods);
     add_aggregate_builds(
         &mut state,
         &BTreeMap::from([("by_month".to_owned(), build)]),
