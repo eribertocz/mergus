@@ -5,6 +5,8 @@
 //! After every load, every column of raw is either not personal or decided so that it may be
 //! written. The source is a real DuckDB in memory; raw and ops are storage adapters in memory.
 
+#![cfg(test)]
+
 #[allow(dead_code, reason = "shared with the raw tests, which use all of it")]
 #[path = "raw/memory.rs"]
 mod memory;
@@ -115,7 +117,7 @@ impl Scenario for UnclassifiedPii {
         // table of a database source after its first load does not load yet.
         let columns: BTreeMap<&'static str, Decision> = COLUMNS
             .iter()
-            .filter(|_| random.next_u64() % 3 != 0)
+            .filter(|_| !random.next_u64().is_multiple_of(3))
             .map(|(name, _)| (*name, Decision::ALL[pick(random, Decision::ALL.len())]))
             .collect();
         let loads = 1 + random.next_u64() % 4;
@@ -123,7 +125,7 @@ impl Scenario for UnclassifiedPii {
             .map(|_| Load {
                 columns: columns.clone(),
                 rows: 1 + u8::try_from(random.next_u64() % 4).unwrap(),
-                chunk: (random.next_u64() % 2 == 0).then_some(1),
+                chunk: random.next_u64().is_multiple_of(2).then_some(1),
             })
             .collect()
     }
