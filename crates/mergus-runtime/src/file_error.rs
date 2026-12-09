@@ -74,6 +74,10 @@ pub enum FileLoadError {
     /// (`MG-1009`, MG-REQ-0406.6): the table stops before anything of it is written.
     #[error(transparent)]
     RequiredColumn(#[from] crate::RequiredColumn),
+    /// A file's rows about to be written to raw hold a column that looks personal and has no
+    /// decision: INV-07 does not hold (MG-REQ-0146), an internal error that stops the run.
+    #[error(transparent)]
+    Unclassified(#[from] crate::UnclassifiedPii),
     /// The table is not a table of a `files` source.
     #[error("table `{table}` of source `{source_name}` is not a table of a files source")]
     NotFiles {
@@ -108,6 +112,7 @@ impl FileLoadError {
             Self::NoPiiKey => Some("MG-1003"),
             Self::MissingPiiColumn { .. } => Some("MG-1005"),
             Self::RequiredColumn(error) => Some(error.code()),
+            Self::Unclassified(error) => Some(error.code()),
             Self::Raw(error) => error.code(),
             Self::NotFiles { .. } | Self::Port(_) | Self::Cancelled => None,
         }

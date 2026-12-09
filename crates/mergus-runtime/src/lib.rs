@@ -114,6 +114,7 @@ mod run;
 mod schema_gate;
 mod separate;
 mod stage6;
+mod unclassified;
 mod zone;
 
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, finished_changes, load_table};
@@ -168,4 +169,5 @@ pub use stage6::{
     CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, RunPublication, TargetError, publication_target,
     publish_run,
 };
+pub use unclassified::UnclassifiedPii;
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

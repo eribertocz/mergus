@@ -16,6 +16,7 @@ use crate::held::Detector;
 use crate::load_error::LoadError;
 use crate::pii::TablePii;
 use crate::raw_rows::{Metadata, raw_schema};
+use crate::unclassified::check_classified;
 use crate::{CancelToken, RawError};
 
 /// Reads every chunk of `reader`, appending and committing what each changes to `changes`
@@ -45,6 +46,12 @@ pub(crate) fn read_chunks(
         };
         // MG-REQ-1031 and MG-REQ-0406: between reading and writing raw.
         let chunk = stripped(pii, detector, chunk).map_err(|error| rows_error(load, error))?;
+        // INV-07 asserted before anything of the chunk is written (MG-REQ-0146).
+        let unclassified = detector.unclassified();
+        for batch in chunk.rows.iter().chain(&chunk.deleted) {
+            check_classified(detector.table(), &unclassified, &batch.schema())
+                .map_err(|error| record_failed(stores, step, committed, error.into()))?;
+        }
         progress.read += rows_in(&chunk);
         if progress.shape.is_none() {
             let seen = &mut progress.seen;

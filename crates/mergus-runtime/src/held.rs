@@ -211,6 +211,21 @@ impl Detector {
             .collect()
     }
 
+    /// The columns that must not reach raw (MG-REQ-0146): those it flagged, and those still
+    /// waiting for their sample.
+    pub(crate) fn unclassified(&self) -> Vec<String> {
+        self.checked
+            .iter()
+            .filter(|(_, found)| !matches!(found, Some(None)))
+            .map(|(column, _)| column.clone())
+            .collect()
+    }
+
+    /// The source and the table of the detector.
+    pub(crate) fn table(&self) -> (&str, &str) {
+        (&self.source_name, &self.table)
+    }
+
     /// Whether a column still waits for its sample.
     pub(crate) fn waiting(&self) -> bool {
         self.checked.iter().any(|(_, found)| found.is_none())

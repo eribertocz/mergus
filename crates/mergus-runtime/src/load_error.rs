@@ -46,6 +46,10 @@ pub enum LoadError {
     /// (MG-REQ-0406.6).
     #[error(transparent)]
     RequiredColumn(#[from] crate::RequiredColumn),
+    /// A chunk about to be written to raw holds a column that looks personal and has no
+    /// decision: INV-07 does not hold (MG-REQ-0146), an internal error that stops the run.
+    #[error(transparent)]
+    Unclassified(#[from] crate::UnclassifiedPii),
 }
 
 impl LoadError {
@@ -61,6 +65,7 @@ impl LoadError {
             Self::MissingPiiColumn { .. } => Some("MG-1005"),
             Self::SchemaChange(change) => Some(change.code()),
             Self::RequiredColumn(error) => Some(error.code()),
+            Self::Unclassified(error) => Some(error.code()),
         }
     }
 }

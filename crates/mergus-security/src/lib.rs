@@ -25,6 +25,10 @@
 //! [`PiiDecisions`] reads the `[pii]` table of a source: a [`PiiDecision`] per column, and
 //! the [`PiiLabel`] it gives the raw column (MG-REQ-1031). [`run_pii_key`] resolves the key
 //! once per run, only when a decision pseudonymizes (MG-REQ-1033.1).
+//!
+//! [`Witness`] asserts INV-06 at runtime (MG-REQ-0145): it remembers every secret value read
+//! through the environment and the keychain it wraps, and its [`Witness::writer`] refuses to
+//! write one to an output.
 
 #![forbid(unsafe_code)]
 
@@ -36,6 +40,7 @@ mod python;
 mod reference;
 mod resolve;
 mod store;
+mod witness;
 
 pub use decision::{PiiDecision, PiiDecisions, PiiLabel, run_pii_key};
 pub use detect::{PiiKind, detect, detect_name, detect_sample};
@@ -46,3 +51,6 @@ pub use reference::SecretRef;
 pub use resolve::{KEYCHAIN_SERVICE, SecretOrigin, origin, resolve};
 pub use secrecy::{ExposeSecret, SecretString};
 pub use store::{StoreError, check, store};
+pub use witness::{
+    INV_06, SecretLeak, Witness, WitnessedEnvironment, WitnessedKeychain, WitnessedWrite,
+};

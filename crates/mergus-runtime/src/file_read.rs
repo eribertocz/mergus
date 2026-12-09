@@ -24,6 +24,7 @@ use crate::file_sample::sampled;
 use crate::file_step::FileStep;
 use crate::held::Detected;
 use crate::raw_rows::METADATA;
+use crate::unclassified::check_classified;
 use crate::{RawError, Stores};
 
 /// What a file load reads and writes, and how far it went.
@@ -176,6 +177,15 @@ fn commit_file(
     if count == 0 {
         return Ok(0);
     }
+    // INV-07 asserted before anything of the file is written (MG-REQ-0146).
+    let held: Vec<String> = read
+        .detected
+        .held
+        .iter()
+        .map(|held| held.column.clone())
+        .collect();
+    let table = (ctx.load.source.name.as_str(), ctx.load.table.name.as_str());
+    check_classified(table, &held, &rows.schema())?;
     stage_widened(stores.raw, ctx, read)?;
     stage(stores.raw, &ctx.changes, WriteMode::Append, rows)?;
     ctx.raw_version = Some(stores.raw.commit().map_err(RawError::Storage)?);
