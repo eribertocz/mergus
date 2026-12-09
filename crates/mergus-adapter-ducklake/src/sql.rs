@@ -157,10 +157,9 @@ pub(crate) fn add_column(target: &str, field: &Field) -> Result<String, DuckLake
             data_type: field.data_type().clone(),
         })?;
     let column = quote_identifier(field.name());
-    // sql: identifiers quoted by quote_identifier; type from storage_type
-    Ok(format!(
-        "ALTER TABLE {target} ADD COLUMN {column} {duckdb_type}"
-    ))
+    // sql: identifiers quoted by quote_identifier; the type is one of TYPES
+    let sql = format!("ALTER TABLE {target} ADD COLUMN {column} {duckdb_type}");
+    Ok(sql)
 }
 
 /// The statement that deletes every row of `target`.
