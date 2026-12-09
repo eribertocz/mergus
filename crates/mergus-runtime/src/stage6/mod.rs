@@ -93,7 +93,7 @@ pub fn publish_run(
     })?;
     let lake = gold::catalog(&read.root, &target.gold)
         .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
-    let gold = gold::open(ports, &location, lake)?;
+    let gold = gold::open(ports, &location, lake, target)?;
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let stage = Stage6 {
         catalog: &catalog,
@@ -112,7 +112,12 @@ pub fn publish_run(
     };
     let model = &target.model;
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
-    publish(&stage, &mut adapter, tables.gold(&target.gold), &mut checks)
+    publish(
+        &stage,
+        &mut adapter,
+        tables.gold(&target.gold, target.encrypted),
+        &mut checks,
+    )
 }
 
 /// The rollback window of the environment (MG-REQ-0904).

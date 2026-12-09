@@ -72,10 +72,15 @@ pub(crate) fn attach(
         .map_err(|error| Box::new(of_connect(&source.name, &error)))
 }
 
-/// The diagnostic of a source that could not be attached: `MG-0404` for another engine,
-/// `MG-0408` when it cannot be reached (MG-REQ-0008).
+/// The diagnostic of a source that could not be attached: `MG-0404` for another engine, the
+/// port's own code when it has one, such as `MG-1013` for a connection that does not verify
+/// TLS (MG-REQ-1052.1), and `MG-0408` when it cannot be reached (MG-REQ-0008).
 fn of_connect(source_name: &str, error: &ConnectError) -> Diagnostic {
-    match error.code() {
+    let code = match error {
+        ConnectError::Port(port) => port.code(),
+        ConnectError::EngineMismatch { .. } => error.code(),
+    };
+    match code {
         Some(code) => Diagnostic::of_code(code, error.to_string()),
         None => {
             let error = InspectError::Unreachable {

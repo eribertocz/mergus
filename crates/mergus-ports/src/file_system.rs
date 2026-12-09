@@ -191,6 +191,17 @@ pub trait FileSystem: Send + Sync {
     /// Fails with [`PortError::Failed`] when a directory cannot be created.
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError>;
 
+    /// Creates the directory at `path`, and every missing parent, readable and writable only
+    /// by the running user: mode `0700` on Unix (MG-REQ-1053.2). An existing directory gets
+    /// that mode. The default creates it as [`FileSystem::create_dir_all`] does.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Failed`] when the directory cannot be created or limited.
+    fn create_private_dir(&self, path: &Path) -> Result<(), PortError> {
+        self.create_dir_all(path)
+    }
+
     /// Returns the paths of the entries of the directory at `path`, sorted by component.
     ///
     /// # Errors

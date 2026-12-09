@@ -81,6 +81,9 @@ pub(crate) fn run(
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
     };
+    // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
+    let spilling = database.spilling_to(cycle.scratch());
+    let database = spilling.as_deref().unwrap_or(database);
     let context = Context {
         ports,
         database,
@@ -96,6 +99,7 @@ pub(crate) fn run(
     let run = RunContext {
         run_id: output.run_id(),
         scratch: cycle.scratch(),
+        database,
     };
     let stage6 = publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome);
     ended(&cycle.finish(outcome), &plan, (stage6, held), output)
