@@ -100,6 +100,7 @@ mod held;
 mod inputs;
 mod load_error;
 mod pii;
+mod pii_labels;
 mod problem;
 mod publish;
 mod raw_error;
@@ -130,6 +131,7 @@ pub use load_error::LoadError;
 /// The allowlisted environment of the Python child of a run (MG-REQ-0617.1), which the
 /// caller locates the interpreter with.
 pub use mergus_engine_polars::child_environment;
+pub use pii_labels::{PiiModel, ProjectPii};
 pub use problem::StorageProblem;
 pub use publish::{
     CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession, CheckStatus, Documents,

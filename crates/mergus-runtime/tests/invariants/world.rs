@@ -230,6 +230,7 @@ pub fn entry(name: &str) -> Table {
             status: HealthStatus::Healthy,
             reason: None,
         },
+        pii: None,
     }
 }
 
