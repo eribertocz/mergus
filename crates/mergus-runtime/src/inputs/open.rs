@@ -10,7 +10,6 @@ use mergus_security::{
 use mergus_source::check_pii;
 
 use super::{Attach, InputError, InputPorts, InputStores, RunInputs, planned};
-use crate::leak::WitnessedStore;
 use crate::{
     Catalog, RawError, ReadProject, StepFailure, Zone, ZoneStorage, open_ops, open_raw,
     zone_storage,
@@ -122,11 +121,9 @@ fn stores<'a>(
         raw_version: raw.latest().map_err(latest)?,
         ops_version: ops.latest().map_err(latest)?,
         raw: Box::new(raw),
-        ops: match secrets.witness {
-            Some(witness) => Box::new(WitnessedStore::new(Box::new(ops), witness, "ops")),
-            None => Box::new(ops),
-        },
+        ops: Box::new(ops),
         pii_key,
+        witness: secrets.witness,
     };
     Ok(stores)
 }

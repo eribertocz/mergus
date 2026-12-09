@@ -146,6 +146,7 @@ impl World {
             raw_version: self.raw.version(),
             ops_version: self.ops.version(),
             pii_key: None,
+            witness: None,
         };
         RunInputs::with_stores(&ports, project, plan, stores, attach).unwrap()
     }

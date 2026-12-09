@@ -266,6 +266,7 @@ impl World {
             clock: &clock,
             random: &random,
             cancel: None,
+            witness: None,
         };
         load_table(&mut stores, &mut attached, &table_load).map(|_| ())
     }

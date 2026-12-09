@@ -12,7 +12,10 @@ use arrow::error::ArrowError;
 use mergus_adapter::{AdapterError, StorageAdapter, VersionRef, WriteMode};
 use mergus_source::RawColumn;
 
+use mergus_security::Witness;
+
 use crate::RawError;
+use crate::leak::check_ops_rows;
 
 /// The table of the names of raw columns inside the ops catalog: `ops.raw_columns`.
 pub const RAW_COLUMNS: &str = "raw_columns";
@@ -34,7 +37,7 @@ fn schema() -> SchemaRef {
 /// gave a name to, in `ops.raw_columns` through `ops`, for the commit of the load's
 /// `ops.loads` row.
 pub(crate) fn stage_names(
-    ops: &mut dyn StorageAdapter,
+    (ops, witness): (&mut dyn StorageAdapter, Option<&Witness>),
     load: [&str; 3],
     given: &[RawColumn],
 ) -> Result<(), AdapterError> {
@@ -42,6 +45,7 @@ pub(crate) fn stage_names(
         return Ok(());
     }
     let batch = rows(load, given).map_err(|error| AdapterError::Storage(Box::new(error)))?;
+    check_ops_rows(witness, RAW_COLUMNS, &batch)?;
     let schema = batch.schema();
     ops.write(
         RAW_COLUMNS,

@@ -14,10 +14,11 @@ use mergus_source::{AttachedSource, DeclaredTable, SourceCare};
 
 use super::planned::{Item, SEED, seed_table};
 use super::{InputPorts, InputStores, seed};
-use crate::raw_load::{Outcome, load_raw_recorded, record};
+use crate::raw_load::{Outcome, load_raw_recorded, raw_off, record};
+use crate::registry::checked_record_load;
 use crate::{
     CancelToken, Detected, LoadMode, RawError, RawLoad, StepFailure, Stores, TableLoad, TableLoads,
-    Watermarks, load_raw_off, load_table, new_load_id, record_load, table_loads,
+    Watermarks, load_table, new_load_id, table_loads,
 };
 
 /// The stores, the attached sources and the versions the extractions share.
@@ -97,6 +98,7 @@ impl<'a> Loader<'a> {
             clock: self.ports.clock,
             random: self.ports.random,
             cancel: Some(cancel),
+            witness: self.stores.witness,
         };
         let outcome = load_table(&mut stores, attached, &load)
             .map_err(|error| failure(error.code(), error.to_string()))?;
@@ -120,8 +122,8 @@ impl<'a> Loader<'a> {
             rows: Vec::new(),
             deleted: Vec::new(),
         };
-        let recorded = load_raw_off(
-            self.stores.ops.as_mut(),
+        let recorded = raw_off(
+            (self.stores.ops.as_mut(), self.stores.witness),
             self.ports.clock,
             &load,
             &Watermarks::default(),
@@ -182,7 +184,7 @@ impl<'a> Loader<'a> {
     fn write_seed(&mut self, load: &RawLoad, watermarks: &Watermarks) -> Result<(), RawError> {
         let (written, recorded) = load_raw_recorded(
             self.stores.raw.as_mut(),
-            self.stores.ops.as_mut(),
+            (self.stores.ops.as_mut(), self.stores.witness),
             self.ports.clock,
             load,
             self.stores.raw_version.as_ref(),
@@ -198,7 +200,9 @@ impl<'a> Loader<'a> {
     fn record_failed(&mut self, load: &RawLoad, watermarks: &Watermarks) -> Result<(), RawError> {
         let outcome = Outcome::Failed(Some(seed::SEED_FAILED));
         let row = record(self.ports.clock, load, LoadMode::Full, watermarks, outcome);
-        let recorded = record_load(self.stores.ops.as_mut(), &row).map_err(RawError::Registry)?;
+        let ops = self.stores.ops.as_mut();
+        let recorded =
+            checked_record_load(ops, self.stores.witness, &row).map_err(RawError::Registry)?;
         self.stores.ops_version = Some(recorded);
         Ok(())
     }

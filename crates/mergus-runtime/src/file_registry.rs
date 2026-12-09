@@ -13,7 +13,10 @@ use arrow::datatypes::{DataType, Field, Int64Type, Schema, SchemaRef, TimestampM
 use arrow::error::ArrowError;
 use mergus_adapter::{AdapterError, StorageAdapter, VersionRef, WriteMode};
 
+use mergus_security::Witness;
+
 use crate::RawError;
+use crate::leak::check_ops_rows;
 use crate::registry::utc;
 
 /// The table of the file registry inside the ops catalog: `ops.load_files`.
@@ -103,7 +106,7 @@ fn schema() -> SchemaRef {
 /// Stages the rows of `records` of the load `load_id` of `table` of `source` in
 /// `ops.load_files` through `ops`, for the commit of the load's `ops.loads` row.
 pub(crate) fn stage_files(
-    ops: &mut dyn StorageAdapter,
+    (ops, witness): (&mut dyn StorageAdapter, Option<&Witness>),
     load: [&str; 3],
     records: &[FileRecord],
 ) -> Result<(), AdapterError> {
@@ -111,6 +114,7 @@ pub(crate) fn stage_files(
         return Ok(());
     }
     let batch = rows(load, records).map_err(|error| AdapterError::Storage(Box::new(error)))?;
+    check_ops_rows(witness, LOAD_FILES, &batch)?;
     let schema = batch.schema();
     ops.write(
         LOAD_FILES,

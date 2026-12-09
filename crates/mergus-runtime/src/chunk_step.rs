@@ -16,7 +16,7 @@ use crate::chunk_rows::{Current, deleted_flags, stamped};
 use crate::file_names::stage_names;
 use crate::load_error::LoadError;
 use crate::raw_rows::{Metadata, conform};
-use crate::registry::{LoadMode, LoadRecord, LoadResult, micros, record_load};
+use crate::registry::{LoadMode, LoadRecord, LoadResult, checked_record_load, micros};
 
 /// The load in progress.
 pub(crate) struct Step<'a> {
@@ -182,8 +182,10 @@ fn recorded(
         LoadResult::Ok,
     );
     let load = [record.load_id.as_str(), &record.source, &record.table];
-    stage_names(stores.ops, load, &step.named.given).map_err(RawError::Registry)?;
-    let ops_version = record_load(stores.ops, &record).map_err(RawError::Registry)?;
+    let named = &step.named.given;
+    stage_names((&mut *stores.ops, stores.witness), load, named).map_err(RawError::Registry)?;
+    let ops_version =
+        checked_record_load(stores.ops, stores.witness, &record).map_err(RawError::Registry)?;
     let mut outcome = outcome(step, raw_version, ops_version, ended.read, watermark);
     outcome.late = ended.late;
     outcome.renumbered.clone_from(&step.named.renumbered);
@@ -288,7 +290,7 @@ pub(crate) fn record_failed(
     );
     record.error_code = error.code().map(str::to_owned);
     // The failure of the load is the error reported; its row is a best effort.
-    record_load(stores.ops, &record).ok();
+    checked_record_load(stores.ops, stores.witness, &record).ok();
     error
 }
 

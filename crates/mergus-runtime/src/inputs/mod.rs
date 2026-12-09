@@ -29,7 +29,7 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, FileSystem, Random, ResultColumn};
 use mergus_project::Source;
-use mergus_security::PiiKey;
+use mergus_security::{PiiKey, Witness};
 use mergus_source::{AttachedSource, SourceCare, source_columns};
 
 use crate::raw_rows::METADATA;
@@ -79,6 +79,9 @@ pub struct InputStores<'a> {
     /// The key of pseudonyms, resolved once before any source is read; `None` when no
     /// decision pseudonymizes (MG-REQ-1033.1).
     pub pii_key: Option<PiiKey>,
+    /// The witness of the secret values the process read, which checks every row written to
+    /// ops (MG-REQ-0145); `None` checks nothing.
+    pub witness: Option<&'a Witness>,
 }
 
 /// A table of a source with `raw = false`, which the models that read it read from the
