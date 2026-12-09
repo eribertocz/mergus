@@ -13,7 +13,7 @@ use mergus_adapter::{AdapterError, StorageAdapter, VersionRef};
 use mergus_ports::Timestamp;
 
 use crate::RawError;
-use crate::raw_rows::{Keys, METADATA, Metadata, conform, with_metadata};
+use crate::raw_rows::{Keys, METADATA, Metadata, conform, conform_added, with_metadata};
 
 /// A load of `__changes` with no row in `ops.loads` (MG-REQ-0418.2).
 #[derive(Clone, Debug)]
@@ -151,7 +151,7 @@ impl Current {
         key: &[String],
     ) -> Result<Self, ArrowError> {
         let rows = match rows {
-            Some(rows) => conform(rows, schema)?,
+            Some(rows) => conform_added(rows, schema)?,
             None => RecordBatch::new_empty(schema.clone()),
         };
         let keys = Keys::new(schema, key)?;
