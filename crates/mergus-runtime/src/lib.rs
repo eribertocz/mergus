@@ -97,6 +97,7 @@ mod file_sample;
 mod file_step;
 mod held;
 mod inputs;
+mod leak;
 mod load_error;
 mod pii;
 mod problem;

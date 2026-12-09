@@ -104,6 +104,7 @@ impl World {
             location: GOLD,
             previous: previous.as_ref(),
             cancel: &CancelToken::new(),
+            witness: None,
         };
         let tables = self
             .levels

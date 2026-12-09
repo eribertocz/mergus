@@ -144,6 +144,7 @@ fn main() -> ExitCode {
         cancel,
         python: &ProjectPython,
         process: &RealProcess,
+        witness: Some(&witness),
     };
     let mut stdout = witness.writer("standard output", std::io::stdout());
     let mut stderr = witness.writer("standard error", std::io::stderr());

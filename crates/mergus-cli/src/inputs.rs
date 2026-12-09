@@ -41,6 +41,7 @@ pub(crate) fn run_inputs<'a>(
         // The DuckLake adapters read their clock only to expire snapshots, which a run
         // never does.
         clock: Arc::new(RealClock::new()),
+        witness: ports.witness,
     };
     let root = project.root.as_path();
     let mut attach = |source: &Source, care: &SourceCare| match attach(ports, root, source, care) {

@@ -80,6 +80,11 @@ impl RawError {
             Self::UnencryptedCatalog { .. } => Some("MG-0503"),
             Self::RepeatedKey { .. } => Some("MG-0504"),
             Self::Rows { .. } => Some("MG-0505"),
+            // MG-REQ-0145: a write refused because it holds a secret value is an internal
+            // error.
+            Self::Storage(error) | Self::Registry(error) if crate::leak::is_leak(error) => {
+                Some("MG-1304")
+            }
             Self::Storage(_) => Some("MG-0506"),
             Self::MissingConnection { .. } => Some("MG-0507"),
             Self::Registry(_) => None,

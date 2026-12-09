@@ -202,6 +202,7 @@ impl Setup<'_> {
             cancel,
             python: &NoPython,
             process,
+            witness: None,
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();

@@ -378,6 +378,7 @@ pub fn stage<'a>(
         // Each publication reads the pointer once, before step 1 (MG-REQ-0905.5).
         previous: Box::leak(Box::new(Previous::read(catalog, "prod").unwrap())).as_ref(),
         cancel: Box::leak(Box::new(CancelToken::new())),
+        witness: None,
     }
 }
 

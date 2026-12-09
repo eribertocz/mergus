@@ -4,10 +4,13 @@ use std::sync::Arc;
 
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Environment, Keychain};
-use mergus_security::{ExposeSecret, PiiKey, SecretRef, SecretString, resolve, run_pii_key};
+use mergus_security::{
+    ExposeSecret, PiiKey, SecretRef, SecretString, Witness, resolve, run_pii_key,
+};
 use mergus_source::check_pii;
 
 use super::{Attach, InputError, InputPorts, InputStores, RunInputs, planned};
+use crate::leak::WitnessedStore;
 use crate::{
     Catalog, RawError, ReadProject, StepFailure, Zone, ZoneStorage, open_ops, open_raw,
     zone_storage,
@@ -22,6 +25,9 @@ pub struct CatalogSecrets<'a> {
     pub keychain: &'a dyn Keychain,
     /// The clock of the DuckLake adapters.
     pub clock: Arc<dyn Clock>,
+    /// The witness of the secret values the process read, which checks every row written to
+    /// ops (MG-REQ-0145); `None` checks nothing.
+    pub witness: Option<&'a Witness>,
 }
 
 impl<'a> RunInputs<'a> {
@@ -43,7 +49,7 @@ impl<'a> RunInputs<'a> {
     /// - [`InputError::Source`] when a source cannot be attached or described.
     pub fn open(
         ports: &InputPorts<'a>,
-        secrets: &CatalogSecrets<'_>,
+        secrets: &CatalogSecrets<'a>,
         project: &'a ReadProject,
         plan: &Plan,
         attach: &mut Attach<'_>,
@@ -78,7 +84,7 @@ impl<'a> RunInputs<'a> {
 /// Raw and ops opened encrypted, each at its latest version, with the key of pseudonyms.
 fn stores<'a>(
     ports: &InputPorts<'a>,
-    secrets: &CatalogSecrets<'_>,
+    secrets: &CatalogSecrets<'a>,
     project: &ReadProject,
     pii_key: Option<PiiKey>,
 ) -> Result<InputStores<'a>, InputError> {
@@ -116,7 +122,10 @@ fn stores<'a>(
         raw_version: raw.latest().map_err(latest)?,
         ops_version: ops.latest().map_err(latest)?,
         raw: Box::new(raw),
-        ops: Box::new(ops),
+        ops: match secrets.witness {
+            Some(witness) => Box::new(WitnessedStore::new(Box::new(ops), witness, "ops")),
+            None => Box::new(ops),
+        },
         pii_key,
     };
     Ok(stores)

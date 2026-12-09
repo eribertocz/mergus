@@ -6,6 +6,7 @@ use mergus_catalog::{
     CatalogError, CatalogStore, DocumentId, DocumentKind, ManifestId, Publication,
 };
 use mergus_contracts::generated::mergus_manifest_v1::Table;
+use mergus_security::{INV_06, Witness};
 
 use super::error::{PublicationStep, PublishError};
 use super::invariant::check_complete;
@@ -40,6 +41,7 @@ pub(super) fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), P
     check_complete(&manifest, expected, version)?;
     let sealed = mergus_catalog::seal(manifest, previous.map(Previous::hash))
         .map_err(PublishError::chain(PublicationStep::Manifest))?;
+    check_secrets(stage.witness, "the manifest", sealed.bytes())?;
     let publication = Publication {
         schema: documents.schema.as_deref(),
         state: &documents.state,
@@ -61,8 +63,14 @@ pub(super) fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), P
 /// snapshot.
 pub(super) fn write_documents(
     catalog: &CatalogStore<'_>,
+    witness: Option<&Witness>,
     documents: &Documents,
 ) -> Result<(), PublishError> {
+    if let Some(schema) = &documents.schema {
+        check_secrets(witness, "the catalog document `catalog_schema`", schema)?;
+    }
+    let state = "the catalog document `catalog_state`";
+    check_secrets(witness, state, &documents.state)?;
     let failed = PublishError::catalog(PublicationStep::Documents);
     if let Some(schema) = &documents.schema {
         keep(
@@ -80,6 +88,23 @@ pub(super) fn write_documents(
         &documents.state,
     )
     .map_err(failed)
+}
+
+/// INV-06 asserted at runtime (MG-REQ-0145): `bytes`, about to be written as `output`,
+/// hold no secret value `witness` saw. A violation is an internal error, and nothing is
+/// published.
+fn check_secrets(
+    witness: Option<&Witness>,
+    output: &str,
+    bytes: &[u8],
+) -> Result<(), PublishError> {
+    match witness.map(|witness| witness.check(output, bytes)) {
+        Some(Err(leak)) => Err(PublishError::Invariant {
+            invariant: INV_06,
+            reason: format!("{} holds a secret value", leak.output),
+        }),
+        _ => Ok(()),
+    }
 }
 
 fn keep(
