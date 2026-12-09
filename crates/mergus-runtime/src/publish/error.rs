@@ -123,7 +123,7 @@ pub enum PublishError {
     /// `[gold]` sets `encrypted = true` and the gold catalog exists unencrypted: it is
     /// refused as raw is (MG-REQ-1053.1).
     #[error("publication stopped at the commit: {0}")]
-    Unencrypted(crate::RawError),
+    Unencrypted(Box<crate::RawError>),
     /// A pin recipe or the catalogs of the tables were refused.
     #[error("publication stopped at the tokens: {0}")]
     Pin(#[from] PinError),

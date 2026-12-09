@@ -91,10 +91,10 @@ pub(super) fn open(
     };
     let session = session.map_err(|error| {
         if target.encrypted && is_unencrypted(&error) {
-            PublishError::Unencrypted(RawError::UnencryptedCatalog {
+            PublishError::Unencrypted(Box::new(RawError::UnencryptedCatalog {
                 zone: Zone::Gold,
                 catalog: target.gold.catalog.name().to_owned(),
-            })
+            }))
         } else {
             PublishError::gold(location, step, "be attached")(error)
         }
