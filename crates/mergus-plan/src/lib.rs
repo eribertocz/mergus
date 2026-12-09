@@ -40,6 +40,10 @@
 //! (MG-REQ-0661). A [`Backfill`] adds its range, widened to whole periods (MG-REQ-0657).
 //! [`Plan::storage`] says whether each result is stored (MG-REQ-0656).
 //!
+//! [`column_lineage`] gives the [`ColumnLineage`] of a SQL model from its parsed tree: the
+//! input columns each output column references (MG-REQ-1035.2), or none resolved
+//! (MG-REQ-1035.3).
+//!
 //! The crate is pure: it performs no I/O (MG-REQ-0004).
 
 #![forbid(unsafe_code)]
@@ -53,6 +57,7 @@ mod gate;
 mod graph;
 mod incremental;
 mod input;
+mod lineage;
 mod names;
 mod passport;
 mod period;
@@ -71,6 +76,7 @@ pub use gate::{
 pub use input::{
     Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, effective_config, lf_text,
 };
+pub use lineage::{ColumnLineage, InputColumn, LineageEntry, column_lineage};
 pub use names::{Numbered, numbered, renumbered, stored_names};
 pub use passport::type_passport;
 pub use period::{Grain, Instant, Range};

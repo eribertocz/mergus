@@ -1,0 +1,122 @@
+{
+  "contract": "mergus_manifest",
+  "contract_version": 1,
+  "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736",
+  "environment": "prod",
+  "schema_document_id": {
+    "origin": "ducklake:prod",
+    "snapshot": "42"
+  },
+  "state_document_id": {
+    "origin": "ducklake:prod",
+    "snapshot": "42"
+  },
+  "published_at": "2026-11-29T12:00:00.000Z",
+  "readable_until": "2026-12-06T12:00:00.000Z",
+  "catalogs": [
+    {
+      "engine": "ducklake",
+      "location": "s3://lake/gold/",
+      "snapshot_id": "42"
+    }
+  ],
+  "tables": [
+    {
+      "name": "orders",
+      "physical": "gold.orders",
+      "level": "A",
+      "engine": "ducklake",
+      "location": "s3://lake/gold/",
+      "encrypted": false,
+      "data_version": "42",
+      "data_token": "42",
+      "row_count": 1200,
+      "live": false,
+      "freshness": {
+        "data_as_of": "2026-11-29T11:58:00.000Z",
+        "fresh": "1h"
+      },
+      "pin": {
+        "kind": "ducklake_snapshot",
+        "snapshot_id": "42"
+      },
+      "quality": {
+        "status": "passed",
+        "passed": 3,
+        "warned": 0,
+        "failed": 0
+      },
+      "health": {
+        "status": "healthy"
+      },
+      "pii": [
+        {
+          "column": "email",
+          "labels": [
+            "secret"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "stock",
+      "physical": "public.stock",
+      "level": "F",
+      "engine": "postgres",
+      "location": "postgres://db.example.com/shop",
+      "encrypted": false,
+      "live": true,
+      "freshness": {},
+      "pin": {
+        "kind": "live"
+      },
+      "quality": {
+        "status": "warned",
+        "passed": 1,
+        "warned": 1,
+        "failed": 0
+      },
+      "health": {
+        "status": "stale",
+        "reason": "the source did not answer"
+      }
+    },
+    {
+      "name": "events",
+      "physical": "gold.events",
+      "level": "C+",
+      "engine": "parquet",
+      "location": "s3://lake/events/",
+      "encrypted": true,
+      "data_token": "etag-7",
+      "row_count": 1200,
+      "live": false,
+      "freshness": {
+        "data_as_of": "2026-11-29T11:58:00.000Z",
+        "fresh": "1h"
+      },
+      "pin": {
+        "kind": "parquet_files",
+        "files": [
+          "part-0.parquet",
+          "2026/part-1.parquet"
+        ]
+      },
+      "quality": {
+        "status": "passed",
+        "passed": 3,
+        "warned": 0,
+        "failed": 0
+      },
+      "health": {
+        "status": "healthy"
+      }
+    }
+  ],
+  "model_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "run_id": "0af7651916cd43dd8448eb211c80319c",
+  "mergus_version": "0.5.0",
+  "previous_manifest_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "previous_hash": "sha256:720b96781a007bb6d623ae83e87457462c32e2e4bb5a0edc1c4922f914405856",
+  "hash": "sha256:2f4fbdb46957ee932cdd27f58aa9905f8b2a5d8fad1606ced9f15f7a175a870f"
+}

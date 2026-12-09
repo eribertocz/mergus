@@ -210,8 +210,8 @@ fn assert_guarantees(state: &Value, schema: &Value, history: &mut History, step:
     } else {
         assert!(checks.is_empty());
     }
-    // CAT-7.1.3, CAT-7.1.6 to CAT-7.1.9: summaries are not built before phase 0.6
-    // (MG-REQ-0237.3), so none has a completed check on its build and every one is omitted.
+    // CAT-7.1.3, CAT-7.1.6 to CAT-7.1.9: these relations are no summaries, so none carries
+    // an `aggregate_build`, and a summary's check is never listed in `checks`.
     for relation in state["relations"].as_array().unwrap() {
         assert!(relation.get("aggregate_build").is_none());
     }

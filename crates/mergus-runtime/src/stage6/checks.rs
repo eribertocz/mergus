@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use mergus_adapter::VersionRef;
 use mergus_catalog::{CatalogStore, PinnedTable, SchemaRelation, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_menura::{IntegrityChecks, IntegrityInputs, Menura};
+use mergus_menura::{Check, IntegrityChecks, IntegrityInputs, Menura};
 use mergus_plan::GateError;
 use mergus_ports::DatabaseConnection;
 use mergus_quality::Gate;
@@ -22,8 +22,8 @@ use super::quality;
 use super::tables::Tables;
 use super::{INTERNAL, MENURA, RunPublication, failure};
 use crate::{
-    CheckEvent, CheckSession, Documents, GOLD_STORAGE, PublicationChecks, ReadProject, StepFailure,
-    Verified, pin_sources, run_checks,
+    CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, PublicationChecks, ReadProject,
+    StepFailure, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, run_checks,
 };
 
 /// The file the `catalog_schema` of the committed version is written to for Menura, in the
@@ -49,8 +49,8 @@ const MODEL_HASH: &str = "model_hash";
 /// is the value it returns.
 pub(super) struct ProjectChecks<'a> {
     pub(super) ports: &'a RunPublication<'a>,
-    read: &'a ReadProject,
-    tables: &'a Tables,
+    pub(super) read: &'a ReadProject,
+    pub(super) tables: &'a Tables,
     pub(super) gold: &'a GoldLake,
     pub(super) model: &'a Path,
     pub(super) catalog: &'a CatalogStore<'a>,
@@ -115,20 +115,34 @@ impl<'a> ProjectChecks<'a> {
         Ok(relations)
     }
 
-    /// The `catalog_schema` of the gold tables at `version`.
-    fn build_schema(
+    /// The `catalog_schema` of the gold tables at `version`, and of the summaries `extra`
+    /// built for the first time, each described as the committed table holds it
+    /// (MG-REQ-0237.7).
+    pub(super) fn build_schema(
         &self,
         connection: &mut dyn DatabaseConnection,
         version: &VersionRef,
+        extra: &[&str],
     ) -> Result<Schema, StepFailure> {
         let mut described = Vec::new();
-        for relation in self.relations()? {
-            let columns = documents::gold_columns(connection, relation.physical, Some(version))
+        let relations = self.relations()?;
+        let summaries = extra
+            .iter()
+            .filter(|name| !relations.iter().any(|relation| relation.name == **name));
+        let summaries: Vec<(&str, &str, BTreeSet<String>)> = summaries
+            .map(|name| (*name, *name, BTreeSet::new()))
+            .collect();
+        let all = relations
+            .into_iter()
+            .map(|relation| (relation.name, relation.physical, relation.not_null))
+            .chain(summaries);
+        for (name, physical, not_null) in all {
+            let columns = documents::gold_columns(connection, physical, Some(version))
                 .map_err(|message| self.storage("catalog_schema", "be described", &message))?;
             described.push(SchemaRelation {
-                source: relation.name.to_owned(),
+                source: name.to_owned(),
                 columns,
-                not_null: relation.not_null,
+                not_null,
             });
         }
         self.assemble(connection, version.as_str(), &described)
@@ -192,7 +206,7 @@ impl<'a> ProjectChecks<'a> {
     }
 
     /// Every gold table, readable at `version` by its logical name.
-    fn pinned(&self, version: &VersionRef) -> Vec<PinnedTable> {
+    pub(super) fn pinned(&self, version: &VersionRef) -> Vec<PinnedTable> {
         let planned = self.tables.planned.iter().map(|t| (&t.name, &t.name));
         let kept = self.tables.kept.iter().map(|t| (&t.name, &t.physical));
         planned
@@ -227,7 +241,7 @@ impl PublicationChecks for ProjectChecks<'_> {
 
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         let mut connection = self.gold.session.connection();
-        let schema = self.build_schema(connection.as_mut(), version)?;
+        let schema = self.build_schema(connection.as_mut(), version, &[])?;
         let generated = self.generate(&schema)?;
         let unreadable = |error: String| {
             let message =
@@ -252,7 +266,34 @@ impl PublicationChecks for ProjectChecks<'_> {
             schema_document_id: schema.id,
             schema: schema.bytes,
             model_hash,
+            summary_checks: checks.into_iter().filter(Check::is_summary).collect(),
+            summaries: Summaries::default(),
         })
+    }
+
+    fn plan_summaries(
+        &mut self,
+        version: &VersionRef,
+        verified: &Verified,
+        written: &BTreeSet<String>,
+    ) -> Result<Vec<SummaryPlan>, StepFailure> {
+        self.summary_plans(version, &verified.summary_checks, written)
+    }
+
+    fn build_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<SummaryRows, OmitCause>, StepFailure> {
+        self.run_build(version, plan)
+    }
+
+    fn check_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<i64, OmitCause>, StepFailure> {
+        self.run_summary_check(version, plan)
     }
 
     fn documents(
@@ -261,20 +302,6 @@ impl PublicationChecks for ProjectChecks<'_> {
         verified: &Verified,
         tables: &[Table],
     ) -> Result<Documents, StepFailure> {
-        let (state_id, state) = documents::state(
-            self.ports.environment,
-            version,
-            &verified.schema_document_id,
-            tables,
-            &verified.integrity.results,
-        )
-        .map_err(|message| failure("catalog_state", INTERNAL, message))?;
-        Ok(Documents {
-            schema_document_id: verified.schema_document_id.clone(),
-            schema: verified.schema.clone(),
-            state_document_id: state_id,
-            state,
-            model_hash: verified.model_hash.clone(),
-        })
+        self.catalog_documents(version, verified, tables)
     }
 }

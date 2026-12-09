@@ -16,6 +16,8 @@
 //! unless the given document was generated for the same `model_hash` and `schema_document_id`
 //! (MG-REQ-0236). [`IntegrityChecks::checks`] reads its checks, and [`bind`] binds their
 //! parameters by position: a `value` unchanged and `time_zone` to `UTC` (MG-REQ-0234.1).
+//! [`Check::summary`] reads the summary a check of kind `summary` declares, [`summary_range`]
+//! gives the range it is built over, and [`bind_summary`] binds its periods (MG-REQ-0237).
 //!
 //! [`MENURA_VERSION`]: mergus_contracts::names::MENURA_VERSION
 
@@ -26,6 +28,7 @@ mod command;
 mod document;
 mod error;
 mod integrity;
+mod period;
 mod report;
 mod version;
 
@@ -34,12 +37,14 @@ use std::path::Path;
 use mergus_ports::{Environment, Process};
 
 pub use check::{
-    Argument, BOUND_TIME_ZONE, BindError, Binding, Build, Check, CheckKind, Parameter, bind,
+    Argument, BOUND_TIME_ZONE, BindError, Binding, Build, Check, CheckKind, MissingMember,
+    Parameter, Summary, bind, bind_summary,
 };
 pub use command::install_command;
 pub use document::{Document, read_output};
 pub use error::MenuraError;
 pub use integrity::{IntegrityChecks, IntegrityInputs};
+pub use period::{Grain, RangeError, SummaryRange, summary_range};
 pub use report::{Finding, ValidationReport};
 
 /// The Menura program, reached through the ports given by the caller.

@@ -1,5 +1,6 @@
 //! The two documents Mergus produces for Menura, `catalog_schema` and `catalog_state`.
 
+mod aggregate;
 mod checks;
 mod conform;
 mod error;
@@ -9,10 +10,14 @@ mod schema;
 mod state;
 mod types;
 
+pub use aggregate::{
+    AGGREGATE_TIME_ZONE, AggregateBuild, add_aggregate_builds, aggregate_build, aggregate_builds,
+    build_definition, partition_versions,
+};
 pub use checks::{CheckState, add_checks};
 pub use conform::check_document;
 pub use error::DocumentError;
-pub use live::check_live_relations;
+pub use live::{check_live_relations, check_live_relations_withdrawn};
 pub use rules::check_state_rules;
 pub use schema::{
     CatalogSchema, EngineVersion, SchemaColumn, SchemaRelation, UnsupportedType, catalog_schema,

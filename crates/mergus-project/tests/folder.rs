@@ -191,6 +191,7 @@ fn mg_req_0335_origin_recorded_for_each_value() {
             "output",
             "owner",
             "partition_by",
+            "pii",
             "publish",
             "refresh",
             "tags",
@@ -239,11 +240,12 @@ fn mg_req_0362_only_due_keys_are_known() {
         .keys()
         .collect();
     let mut with_model_only = options.to_vec();
-    with_model_only.extend(["by", "deletes", "inherit"]);
+    with_model_only.extend(["by", "deletes", "inherit", "pii"]);
     with_model_only.sort_unstable();
     assert_eq!(model, with_model_only);
-    for later in ["pii = {}", "inputs = {}"] {
-        let text = format!("[orders]\n{later}\n");
+    // `pii` is set only in a model's own section, never in `[all]` (MG-REQ-1035.5).
+    for later in ["[orders]\ninputs = {}", "[all]\npii = {}"] {
+        let text = format!("{later}\n");
         let found = problems!(&[("models/orders.sql", ""), ("models/mergus.toml", &text)]);
         assert_eq!(found[0].code(), "MG-0304", "{later}");
     }

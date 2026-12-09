@@ -52,6 +52,19 @@ impl Item<'_> {
     }
 }
 
+/// The `location` of `source` when it is a `files` source, whose tables are loaded from the
+/// files under it (MG-REQ-0452); `None` for any other source.
+pub(crate) fn file_location(source: &Source) -> Option<&str> {
+    let text = |key: &str| {
+        source
+            .file
+            .value
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+    };
+    (text("kind") == Some("files")).then(|| text("location").unwrap_or_default())
+}
+
 /// The declared table a seed loads as: named after the seed, lowercase, without a key or an
 /// incremental column.
 pub(crate) fn seed_table(seed: &Seed) -> DeclaredTable {

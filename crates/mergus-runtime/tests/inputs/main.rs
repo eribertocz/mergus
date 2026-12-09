@@ -14,6 +14,7 @@ mod in_place_errors;
 mod memory;
 mod pii;
 mod raw_off;
+mod report;
 mod scanned;
 mod seeds;
 mod shared;

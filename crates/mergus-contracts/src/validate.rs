@@ -262,6 +262,7 @@ fn check_table(table: &Value, at: &str, out: &mut Vec<Violation>) {
         check_formats(table, at, &[("data_token", Version)], out);
     }
     check_presence(table, at, out);
+    crate::manifest_pii::check_pii(table, at, out);
     let freshness = [("data_as_of", Time), ("fresh", Duration)];
     check_formats(
         &table["freshness"],

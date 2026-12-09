@@ -2,11 +2,11 @@
 //! log, and the tables of a small publication.
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use arrow::array::{Int64Array, RecordBatch, RecordBatchIterator};
+use arrow::array::{Int64Array, RecordBatch, RecordBatchIterator, RecordBatchReader};
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
@@ -16,15 +16,16 @@ use mergus_catalog::CatalogStore;
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_plan::GateError;
-use mergus_ports::{FileLock, FileSystem, PortError, Timestamp};
+use mergus_ports::{FileSystem, Timestamp};
 use mergus_quality::Gate;
 use mergus_runtime::{
-    CancelToken, Documents, Integrity, Previous, PublicationChecks, PublishError, Published,
-    Stage6, StepFailure, Verified,
+    CancelToken, Documents, Integrity, OmitCause, Previous, PublicationChecks, PublishError,
+    Published, Stage6, StepFailure, SummaryPlan, SummaryRows, Verified,
 };
-use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
+use mergus_sim::{ClockFaults, SimClock, SimRandom};
 use serde_json::json;
 
+pub use super::files::Files;
 pub use super::tables::{entry, kept, written};
 
 /// The gold location of the tests.
@@ -143,6 +144,15 @@ pub struct Checks {
     pub integrity: Integrity,
     /// The step, by its log entry, that sets the token, as Ctrl-C during it.
     pub cancel: Option<(&'static str, CancelToken)>,
+    /// The summaries step 4 plans, or why planning fails.
+    pub summaries: Result<Vec<SummaryPlan>, StepFailure>,
+    /// Why the build of a summary does not complete; `None` when it does.
+    pub build_omitted: Option<OmitCause>,
+    /// What the check of a summary gives: its number of returned rows.
+    pub summary_check: Result<i64, OmitCause>,
+    /// The tables written in step 2 that step 4 was given, and each summary call with its
+    /// version.
+    pub summary_calls: Vec<String>,
 }
 
 impl Checks {
@@ -157,6 +167,10 @@ impl Checks {
             state: None,
             integrity: Integrity::default(),
             cancel: None,
+            summaries: Ok(Vec::new()),
+            build_omitted: None,
+            summary_check: Ok(0),
+            summary_calls: Vec::new(),
         }
     }
 
@@ -199,7 +213,49 @@ impl PublicationChecks for Checks {
             schema_document_id: id,
             schema: None,
             model_hash: "sha256:00".to_owned(),
+            summary_checks: Vec::new(),
+            summaries: mergus_runtime::Summaries::default(),
         })
+    }
+
+    fn plan_summaries(
+        &mut self,
+        version: &VersionRef,
+        _verified: &Verified,
+        written: &std::collections::BTreeSet<String>,
+    ) -> Result<Vec<SummaryPlan>, StepFailure> {
+        let written: Vec<&str> = written.iter().map(String::as_str).collect();
+        let call = format!("plan {} {}", version.as_str(), written.join(","));
+        self.summary_calls.push(call);
+        self.summaries.clone()
+    }
+
+    fn build_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<SummaryRows, OmitCause>, StepFailure> {
+        self.log.push(format!("build {}", plan.name));
+        let call = format!("build {} {}", plan.name, version.as_str());
+        self.summary_calls.push(call);
+        if let Some(cause) = &self.build_omitted {
+            return Ok(Err(cause.clone()));
+        }
+        let rows = stream(if plan.range.is_some() { 2 } else { 0 });
+        let schema = rows.schema();
+        let batches = rows.map(Result::unwrap).collect();
+        Ok(Ok(SummaryRows { schema, batches }))
+    }
+
+    fn check_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<i64, OmitCause>, StepFailure> {
+        self.log.push(format!("check {}", plan.name));
+        let call = format!("check {} {}", plan.name, version.as_str());
+        self.summary_calls.push(call);
+        Ok(self.summary_check.clone())
     }
 
     fn documents(
@@ -219,112 +275,6 @@ impl PublicationChecks for Checks {
             state,
             model_hash: "sha256:00".to_owned(),
         })
-    }
-}
-
-/// A file system that logs the files it creates or renames onto, as `file <path>` relative
-/// to the catalog root, and fails a write whose path contains `fail`.
-pub struct Files {
-    pub inner: SimFileSystem,
-    pub log: Log,
-    pub fail: Mutex<Option<String>>,
-    /// The lock file whose taking first deletes its record, as the run that wrote it does
-    /// when it publishes.
-    pub vanish: Mutex<Option<String>>,
-}
-
-impl Files {
-    pub fn new(log: &Log) -> Self {
-        Self {
-            inner: SimFileSystem::new(),
-            log: log.clone(),
-            fail: Mutex::new(None),
-            vanish: Mutex::new(None),
-        }
-    }
-
-    pub fn fail_on(&self, part: &str) {
-        *self.fail.lock().unwrap() = Some(part.to_owned());
-    }
-
-    /// Logs the write of `path` when it fails as asked or `write` succeeds: a write refused
-    /// because the file exists is not logged.
-    fn written(
-        &self,
-        path: &Path,
-        write: impl FnOnce() -> Result<(), PortError>,
-    ) -> Result<(), PortError> {
-        let shown = slashed(path);
-        let entry = format!("file {}", shown.trim_start_matches("gold/catalog/"));
-        if let Some(part) = self.fail.lock().unwrap().as_deref()
-            && shown.contains(part)
-        {
-            self.log.push(entry);
-            return Err(PortError::Failed(format!("`{shown}` failed")));
-        }
-        write()?;
-        self.log.push(entry);
-        Ok(())
-    }
-}
-
-/// The components of `path` after its root, separated by `/` whatever the platform.
-fn slashed(path: &Path) -> String {
-    path.components()
-        .filter_map(|component| match component {
-            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-impl FileSystem for Files {
-    fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
-        self.inner.read(path)
-    }
-
-    fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
-        self.inner.write(path, contents)
-    }
-
-    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
-        self.written(path, || self.inner.write_new(path, contents))
-    }
-
-    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
-        if let Some(part) = self.vanish.lock().unwrap().as_deref()
-            && slashed(path).ends_with(part)
-        {
-            self.inner
-                .remove_file(&path.with_extension("json"))
-                .unwrap();
-        }
-        self.inner.lock(path)
-    }
-
-    fn remove_file(&self, path: &Path) -> Result<(), PortError> {
-        self.inner.remove_file(path)
-    }
-
-    fn remove_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        self.inner.remove_dir_all(path)
-    }
-
-    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
-        self.written(to, || self.inner.rename(from, to))
-    }
-
-    fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        self.inner.create_dir_all(path)
-    }
-
-    fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
-        self.inner.list_dir(path)
-    }
-
-    fn exists(&self, path: &Path) -> Result<bool, PortError> {
-        self.inner.exists(path)
     }
 }
 

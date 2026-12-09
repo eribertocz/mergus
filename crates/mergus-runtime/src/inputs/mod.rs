@@ -5,6 +5,7 @@
 //! source the plan reads, and gives the [`Extraction`]s of stage 5, in order:
 //!
 //! - each copied table of a source that keeps raw, loaded by chunks with [`crate::load_table`];
+//! - each table of a `files` source, loaded file by file with [`crate::load_files`];
 //! - each table of a source with `raw = false`, recorded `raw_off` with
 //!   [`crate::load_raw_off`]; nothing is written to raw (MG-REQ-0517.1);
 //! - each seed, cast to its declared types and loaded as `raw.seed__<name>`, source `seed`,
@@ -13,6 +14,7 @@
 //!
 //! Every load chains the versions of raw and ops from the one before it.
 
+mod described;
 mod error;
 mod load;
 mod open;
@@ -22,6 +24,7 @@ mod seed_csv;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::rc::Rc;
 
 use mergus_adapter::{StorageAdapter, VersionRef};
@@ -30,25 +33,27 @@ use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, FileSystem, Random, ResultColumn};
 use mergus_project::Source;
 use mergus_security::{PiiKey, Witness};
-use mergus_source::{AttachedSource, SourceCare, source_columns};
+use mergus_source::{AttachedSource, LateRows, SourceCare};
 
-use crate::raw_rows::METADATA;
 use crate::{Detected, Extraction, ReadProject, StepFailure};
 
 pub use error::InputError;
 pub use open::CatalogSecrets;
 
+use described::{described, described_files};
 use load::Loader;
-use planned::{Item, planned};
+use planned::{Item, file_location, planned};
 
-/// The DuckDB types of the metadata columns of a raw table, in the order of
-/// [`METADATA`] (MG-REQ-0512).
-const METADATA_TYPES: [&str; 4] = [
-    "VARCHAR",
-    "TIMESTAMP WITH TIME ZONE",
-    "BOOLEAN",
-    "TIMESTAMP WITH TIME ZONE",
-];
+/// What the loads of a run report besides the PII detector.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LoadReport {
+    /// The report lines, in the order of the loads: each name stored under a numbered raw
+    /// name (MG-REQ-0408, MG-REQ-0455.3), and `no files match <globs>` for a file table no
+    /// file matches (MG-REQ-0452.5).
+    pub lines: Vec<String>,
+    /// The very late rows each `compare` found, each an `MG-0412` warning (MG-REQ-0420).
+    pub late: Vec<LateRows>,
+}
 
 /// The ports the inputs of a run use.
 #[derive(Clone, Copy)]
@@ -109,6 +114,8 @@ pub struct RunInputs<'a> {
     loader: Option<Rc<RefCell<Option<Loader<'a>>>>>,
     /// What the PII detector reported of the extractions run so far (MG-REQ-0406).
     detected: Rc<RefCell<Detected>>,
+    /// What the other report lines of the extractions run so far say.
+    report: Rc<RefCell<LoadReport>>,
 }
 
 impl<'a> RunInputs<'a> {
@@ -122,7 +129,7 @@ impl<'a> RunInputs<'a> {
         ports: &InputPorts<'a>,
         project: &'a ReadProject,
         plan: &Plan,
-        stores: InputStores<'a>,
+        mut stores: InputStores<'a>,
         attach: &mut Attach<'_>,
     ) -> Result<Self, InputError> {
         let items = planned(project, plan);
@@ -132,11 +139,14 @@ impl<'a> RunInputs<'a> {
         for item in &items {
             let found = match item {
                 Item::Seed(seed) => seed.columns.clone(),
+                Item::Table { source, table, .. } if file_location(source).is_some() => {
+                    described_files(ports, &project.root, &mut stores, (source, table))?
+                }
                 Item::Table { source, table, raw } => {
                     let care = SourceCare::of(source, ports.environment);
                     let connected = match attached.entry(source.name.clone()) {
-                        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                        std::collections::btree_map::Entry::Vacant(entry) => {
+                        Entry::Occupied(entry) => entry.into_mut(),
+                        Entry::Vacant(entry) => {
                             entry.insert(attach(source, &care).map_err(InputError::Source)?)
                         }
                     };
@@ -151,19 +161,17 @@ impl<'a> RunInputs<'a> {
                     found
                 }
             };
-            for name in item.names() {
-                columns.insert(name, found.clone());
-            }
+            columns.extend(item.names().into_iter().map(|name| (name, found.clone())));
         }
-        let detected = Rc::new(RefCell::new(Detected::default()));
-        let mut loader = Loader::new(*ports, &project.root, stores, attached);
-        loader.detected = Rc::clone(&detected);
+        let loader = Loader::new(*ports, &project.root, stores, attached);
+        let (detected, report) = (Rc::clone(&loader.detected), Rc::clone(&loader.report));
         Ok(Self {
             items,
             columns,
             raw_off,
             loader: Some(Rc::new(RefCell::new(Some(loader)))),
             detected,
+            report,
         })
     }
 
@@ -250,6 +258,13 @@ impl<'a> RunInputs<'a> {
         self.detected.borrow().clone()
     }
 
+    /// The other report lines of the extractions run so far, and their warnings of very
+    /// late rows (MG-REQ-0408, MG-REQ-0420, MG-REQ-0452.5).
+    #[must_use]
+    pub fn reported(&self) -> LoadReport {
+        self.report.borrow().clone()
+    }
+
     /// Inputs that extract nothing, for a plan that reads no raw table or seed.
     fn none() -> Self {
         Self {
@@ -258,45 +273,7 @@ impl<'a> RunInputs<'a> {
             raw_off: Vec::new(),
             loader: None,
             detected: Rc::default(),
+            report: Rc::default(),
         }
     }
-}
-
-/// The columns of the table of `item` in `attached`, with the metadata columns when `raw`.
-fn described(
-    attached: &mut AttachedSource,
-    item: &Item<'_>,
-    raw: bool,
-) -> Result<Vec<ResultColumn>, InputError> {
-    let Item::Table { source, table, .. } = item else {
-        return Ok(Vec::new());
-    };
-    let found = source_columns(attached, table).map_err(|error| {
-        InputError::Source(StepFailure {
-            name: item.table(),
-            code: error.code(),
-            message: error.to_string(),
-        })
-    })?;
-    let mut columns: Vec<ResultColumn> = found
-        .into_iter()
-        .map(|column| ResultColumn {
-            name: column.name,
-            data_type: column.data_type,
-        })
-        .collect();
-    if raw {
-        // MG-REQ-1031.3: raw holds no blocked column, and pseudonyms as `VARCHAR`.
-        columns = crate::pii::raw_columns(source, &table.name, columns);
-        columns.extend(
-            METADATA
-                .iter()
-                .zip(METADATA_TYPES)
-                .map(|(name, data_type)| ResultColumn {
-                    name: (*name).to_owned(),
-                    data_type: data_type.to_owned(),
-                }),
-        );
-    }
-    Ok(columns)
 }

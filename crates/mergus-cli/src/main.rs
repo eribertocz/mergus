@@ -51,6 +51,7 @@ mod models;
 mod name;
 mod numbering;
 mod output;
+mod pii;
 mod planning;
 mod polars;
 mod project;

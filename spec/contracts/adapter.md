@@ -32,8 +32,15 @@ storage is behind it. The contract is a public Rust trait in `mergus-adapter`, p
 Every adapter MUST implement exactly the six operations of this table through the
 `StorageAdapter` trait.
 
+1. MG-REQ-0285.1: `write` adds to the table every column of the stream the table lacks, as a
+   nullable column, NULL in the rows written before, inside the same commit; nothing of it is
+   visible before `commit` (MG-REQ-0286). A column the stream lacks stays, NULL in the new rows.
+   This is how a raw table gains a source column (MG-REQ-0407.3); it needs no capability.
+
 - Kind: behavior
 - Verify: test `mg_req_0285_adapter_trait_has_six_operations`
+- Verify: test `mg_req_0285_1_write_adds_missing_columns`
+- Decision: 0087
 
 ### MG-REQ-0286 · Nothing visible before commit
 

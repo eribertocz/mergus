@@ -26,6 +26,11 @@
 //! the [`PiiLabel`] it gives the raw column (MG-REQ-1031). [`run_pii_key`] resolves the key
 //! once per run, only when a decision pseudonymizes (MG-REQ-1033.1).
 //!
+//! [`project_labels`] labels every raw table and every model output column, following each
+//! model's [`ColumnLineage`](mergus_plan::ColumnLineage) (MG-REQ-1035): a [`TableLabels`] per
+//! table. [`ModelPii`] reads a model's `pii` option, whose `none` entries remove labels and
+//! whose `allow` entries let [`gold_gate`] publish a gold column labelled `pii` (MG-REQ-1036).
+//!
 //! [`Witness`] asserts INV-06 at runtime (MG-REQ-0145): it remembers every secret value read
 //! through the environment and the keychain it wraps, and its [`Witness::writer`] refuses to
 //! write one to an output.
@@ -35,6 +40,8 @@
 mod decision;
 mod detect;
 mod error;
+mod labels;
+mod model_pii;
 mod pseudonym;
 mod python;
 mod reference;
@@ -45,6 +52,8 @@ mod witness;
 pub use decision::{PiiDecision, PiiDecisions, PiiLabel, run_pii_key};
 pub use detect::{PiiKind, detect, detect_name, detect_sample};
 pub use error::SecretError;
+pub use labels::{GOLD_PII, LabelModel, TableLabels, gold_gate, project_labels};
+pub use model_pii::{ModelPii, PiiEntry, PiiOptionError};
 pub use pseudonym::{NormalForm, PII_KEY, PII_KEY_MIN_BYTES, PiiKey, PiiKeyError, pii_key};
 pub use python::python_command;
 pub use reference::SecretRef;
