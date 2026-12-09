@@ -43,6 +43,12 @@ fn mg_req_0145_witness_finds_secret_in_output() {
     seen_keychain
         .set(KEYCHAIN_SERVICE, "api", "value-stored-by-set")
         .unwrap();
+    found_and_hidden(&witness);
+}
+
+#[cfg(test)]
+/// Checks that `witness` finds each value read, and that its error never shows it.
+fn found_and_hidden(witness: &Witness) {
     for secret in [
         "token-from-environment",
         "key-from-keychain",

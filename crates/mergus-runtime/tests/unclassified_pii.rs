@@ -16,10 +16,10 @@ use std::num::NonZeroU32;
 
 use mergus_adapter::VersionRef;
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, DatabaseLocation, Random, Timestamp};
+use mergus_ports::{Database, DatabaseLocation, Random, SqlValue, Timestamp};
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{Stores, TableLoad, load_table};
-use mergus_security::{PiiKey, pii_key};
+use mergus_security::{PII_KEY, PiiKey, SecretRef, pii_key};
 use mergus_sim::{
     ClockFaults, Scenario, SimClock, SimEnvironment, SimKeychain, SimRandom, Simulator, Violation,
 };
@@ -131,8 +131,8 @@ impl Scenario for UnclassifiedPii {
     }
 
     fn start(&self, seed: u64) -> World {
-        let environment =
-            SimEnvironment::new([("MERGUS_SECRET_PII_KEY", "k".repeat(32).as_str())], None);
+        let variable = SecretRef::from_name(PII_KEY).unwrap().variable();
+        let environment = SimEnvironment::new([(variable, "k".repeat(32))], None);
         World {
             raw: Memory::default(),
             ops: Memory::default(),
@@ -195,8 +195,8 @@ fn source(load: &Load) -> Source {
 /// The value of `column` at row `id`.
 fn value(column: &str, looks: Looks, id: u8) -> String {
     match looks {
-        Looks::ByName | Looks::ByValues => format!("'person{id}.{column}@example.com'"),
-        Looks::Not => format!("'{column} {id}'"),
+        Looks::ByName | Looks::ByValues => format!("person{id}.{column}@example.com"),
+        Looks::Not => format!("{column} {id}"),
     }
 }
 
@@ -213,25 +213,20 @@ fn attached(load: &Load) -> AttachedSource {
         .collect();
     let definitions: String = columns
         .iter()
-        .map(|(name, _)| format!(", {name} VARCHAR"))
+        .map(|(name, _)| [", ", name, " VARCHAR"].concat())
         .collect();
-    connection
-        .execute(
-            &format!("CREATE TABLE erp.customers (id BIGINT{definitions})"),
-            &[],
-        )
-        .unwrap();
+    let create = ["CREATE TABLE erp.customers (id BIGINT", &definitions, ")"].concat();
+    connection.execute(&create, &[]).unwrap();
+    let marks = ", ?".repeat(columns.len());
+    let insert = ["INSERT INTO erp.customers VALUES (?", &marks, ")"].concat();
     for id in 1..=load.rows {
-        let values: String = columns
-            .iter()
-            .map(|(name, looks)| format!(", {}", value(name, *looks, id)))
-            .collect();
-        connection
-            .execute(
-                &format!("INSERT INTO erp.customers VALUES ({id}{values})"),
-                &[],
-            )
-            .unwrap();
+        let mut params = vec![SqlValue::Integer(i64::from(id))];
+        params.extend(
+            columns
+                .iter()
+                .map(|(name, looks)| SqlValue::Text(value(name, *looks, id))),
+        );
+        connection.execute(&insert, &params).unwrap();
     }
     AttachedSource {
         connection,

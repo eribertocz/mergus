@@ -9,6 +9,7 @@ use arrow::error::ArrowError;
 use arrow::row::OwnedRow;
 use mergus_source::{Chunk, IncrementalReader};
 
+use crate::UnclassifiedPii;
 use crate::chunk_load::{Stores, TableLoad, append, rows_error, source_schema};
 use crate::chunk_rows::{Current, count, stamped};
 use crate::chunk_step::{Progress, Shape, Step, record_failed};
@@ -47,11 +48,8 @@ pub(crate) fn read_chunks(
         // MG-REQ-1031 and MG-REQ-0406: between reading and writing raw.
         let chunk = stripped(pii, detector, chunk).map_err(|error| rows_error(load, error))?;
         // INV-07 asserted before anything of the chunk is written (MG-REQ-0146).
-        let unclassified = detector.unclassified();
-        for batch in chunk.rows.iter().chain(&chunk.deleted) {
-            check_classified(detector.table(), &unclassified, &batch.schema())
-                .map_err(|error| record_failed(stores, step, committed, error.into()))?;
-        }
+        classified(detector, &chunk)
+            .map_err(|error| record_failed(stores, step, committed, error.into()))?;
         progress.read += rows_in(&chunk);
         if progress.shape.is_none() {
             let seen = &mut progress.seen;
@@ -76,6 +74,16 @@ pub(crate) fn read_chunks(
         }
         reader.committed();
     }
+}
+
+/// Checks that no batch of `chunk` holds a column `detector` flagged or has not decided.
+fn classified(detector: &Detector, chunk: &Chunk) -> Result<(), UnclassifiedPii> {
+    let unclassified = detector.unclassified();
+    chunk
+        .rows
+        .iter()
+        .chain(&chunk.deleted)
+        .try_for_each(|batch| check_classified(detector.table(), &unclassified, &batch.schema()))
 }
 
 /// The next chunk to write: while `detector` waits for its sample, the chunks are read ahead

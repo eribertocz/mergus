@@ -15,6 +15,7 @@ use mergus_ports::{
     Database, DatabaseLocation, EntryKind, Environment, Extension, FileSystem, PortError, Process,
     ProcessCommand, Random,
 };
+use mergus_security::{PII_KEY, SecretRef};
 
 /// Whether the DuckDB extensions a run loads are cached or can be downloaded. `false` skips
 /// the test, unless `CI` is set: then it fails.
@@ -40,13 +41,18 @@ fn mergus(root: &Path, args: &[&str], key: &str) -> (Option<i32>, String) {
         program: env!("CARGO_BIN_EXE_mergus").to_owned(),
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         current_dir: Some(root.to_path_buf()),
-        env: vec![("MERGUS_SECRET_PII_KEY".to_owned(), key.to_owned())],
+        env: vec![(key_variable(), key.to_owned())],
         clear_env: false,
     };
     let output = RealProcess.run(&command).unwrap();
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     (output.code, text)
+}
+
+/// The environment variable of the secret `pii_key`.
+fn key_variable() -> String {
+    SecretRef::from_name(PII_KEY).unwrap().variable()
 }
 
 /// Every file under `dir`, recursively.
