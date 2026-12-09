@@ -5,10 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use mergus_ports::real::RealDatabase;
-use mergus_ports::{
+use crate::real::{RealDatabase, RealFileSystem};
+use crate::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, PostgresSource, SqlValue, verified_connection,
+    FileSystem, LoadedExtension, PortError, PostgresSource, SqlValue, verified_connection,
 };
 
 /// Returns a new, empty directory for one test.
@@ -322,4 +322,49 @@ fn postgres_attached_read_only() {
     let attach = connection.statements.last().unwrap();
     assert!(attach.starts_with("ATTACH"), "{attach}");
     assert!(attach.ends_with("READ_ONLY)"), "{attach}");
+}
+
+/// Whether `dir` holds a file, at any depth.
+fn holds_a_file(dir: &Path) -> bool {
+    fs::read_dir(dir).unwrap().any(|entry| {
+        let path = entry.unwrap().path();
+        path.is_file() || (path.is_dir() && holds_a_file(&path))
+    })
+}
+
+/// MG-REQ-1053.2 on the real ports: a private directory has mode `0700`, also when it was
+/// there before, and DuckDB spills into the directory it is given.
+#[test]
+fn mg_req_1053_private_dir_and_spilling() {
+    let root = scratch("spill");
+    let dir = root.join("runs").join("run1");
+    RealFileSystem.create_private_dir(&dir).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        RealFileSystem.create_private_dir(&dir).unwrap();
+        assert_eq!(mode(&dir), 0o700);
+    }
+    let database = RealDatabase::new(&root.join("cache"))
+        .spilling_to(&dir)
+        .unwrap();
+    let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+    for sql in [
+        "SET memory_limit = '64MB'",
+        "SET threads = 1",
+        "CREATE TABLE big AS SELECT range AS i, md5(range::VARCHAR) AS h FROM range(3000000)",
+    ] {
+        connection.execute(sql, &[]).unwrap();
+    }
+    let sorted = text(
+        connection.as_mut(),
+        "SELECT max(h)::VARCHAR FROM (SELECT h FROM big ORDER BY h)",
+    );
+    assert!(!sorted.is_empty());
+    assert!(holds_a_file(&dir), "DuckDB spilled into the directory");
+    drop(connection);
+    fs::remove_dir_all(&root).unwrap();
 }
