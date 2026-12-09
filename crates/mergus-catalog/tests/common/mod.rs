@@ -224,6 +224,7 @@ pub fn table() -> Table {
             status: HealthStatus::Healthy,
             reason: None,
         },
+        pii: None,
     }
 }
 

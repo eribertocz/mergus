@@ -70,7 +70,7 @@ enum Rule {
 }
 
 /// The options of the phase and their defaults (section 1, MG-REQ-0366).
-const OPTIONS: [(&str, Rule); 15] = [
+const OPTIONS: [(&str, Rule); 16] = [
     ("by", Rule::First(|| Value::Null)),
     ("checks", Rule::Union),
     ("deletes", Rule::First(|| Value::from("ignore"))),
@@ -83,6 +83,9 @@ const OPTIONS: [(&str, Rule); 15] = [
     ("output", Rule::First(|| Value::Null)),
     ("owner", Rule::First(|| Value::Null)),
     ("partition_by", Rule::First(|| Value::Null)),
+    // Only a model's own section may set `pii`, so no `[all]` level is ever read for it
+    // (MG-REQ-1035.5).
+    ("pii", Rule::First(|| Value::Null)),
     ("publish", Rule::Convention),
     ("refresh", Rule::First(|| Value::from("full"))),
     ("tags", Rule::Union),

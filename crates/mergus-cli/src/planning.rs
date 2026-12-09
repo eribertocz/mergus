@@ -20,6 +20,7 @@ use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
 use crate::models::{self, Project};
 use crate::output::{ENVIRONMENT, Output};
+use crate::pii;
 use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
@@ -61,6 +62,10 @@ pub(crate) fn plan(
         Err(PlanError::Refresh(errors)) => return Ok(refresh_diagnostics(&project, &errors)),
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
+    let sources = &configuration.sources;
+    if let Err(found) = pii::of_project(ports.sql_parser, &project, sources)? {
+        return Ok(found);
+    }
     let relative = write(ports.files, &project.root, &plan)?;
     output.plan_ready(steps(&plan))?;
     let mut text = summary(&plan, &relative);

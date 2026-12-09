@@ -143,6 +143,14 @@ fn lineage(plan: &Plan) -> BTreeMap<String, Vec<String>> {
 }
 
 impl Tables {
+    /// The columns of each written gold model, from its candidate, by model.
+    pub(super) fn columns(&self) -> BTreeMap<String, Vec<String>> {
+        self.planned
+            .iter()
+            .filter_map(|table| Some((table.model.clone(), table.rows.as_ref()?.columns())))
+            .collect()
+    }
+
     /// The gold tables of stage 6, in the order planned then kept. The model of a kept table
     /// is its name.
     pub(super) fn gold(&self, gold: &ZoneStorage) -> Vec<GoldTable> {
@@ -205,5 +213,6 @@ fn new_entry(name: &str, gold: &ZoneStorage) -> Table {
             status: HealthStatus::Healthy,
             reason: None,
         },
+        pii: None,
     }
 }

@@ -75,6 +75,28 @@ pub(super) fn read(
     Ok(Rows { schema, batches })
 }
 
+/// The column names of the candidate of `fingerprint`, read from its schema alone.
+///
+/// # Errors
+///
+/// Fails with [`PortError::Failed`] when the file cannot be read or is not Arrow IPC.
+pub(super) fn columns(
+    files: &dyn FileSystem,
+    root: &Path,
+    fingerprint: &str,
+) -> Result<Vec<String>, PortError> {
+    let path = result(root, fingerprint);
+    let reader = FileReader::try_new(files.open(&path)?, None).map_err(|error| {
+        PortError::Failed(format!("the candidate `{}`: {error}", path.display()))
+    })?;
+    Ok(reader
+        .schema()
+        .fields()
+        .iter()
+        .map(|field| field.name().clone())
+        .collect())
+}
+
 /// Creates the table `table` of the main schema of `connection` with the columns of `rows`,
 /// in the types the gold adapter stores them as, then appends them.
 ///
