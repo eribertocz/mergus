@@ -27,9 +27,12 @@ Connections to sources, storage and remote catalogs MUST use TLS. A connection w
 verified TLS MUST be accepted only when it is local:
 
 1. MG-REQ-1052.1: a PostgreSQL connection, of a source or of a catalog, MUST verify the server's
-   certificate and host name (`sslmode=verify-full`) against the system's trust roots; a
-   resolved connection whose `sslmode` is weaker is refused before connecting, with its own next free `MG-10xx` code and exit
-   code 1, whose message shows the connection without password (MG-REQ-1002);
+   certificate and host name (`sslmode=verify-full`). The trusted roots are the driver's: the
+   file the connection names in `sslrootcert`, kept as given, or else the driver's default root
+   file (`~/.postgresql/root.crt` for libpq); Mergus adds no `sslrootcert`, and a connection
+   whose roots are missing fails when it connects, with the driver's own error. A resolved
+   connection whose `sslmode` is weaker is refused before connecting, with error `MG-1013` and
+   exit code 1, whose message shows the connection without password (MG-REQ-1002);
 2. MG-REQ-1052.2: a connection without `sslmode` gets `verify-full`; there is no `tls` key, and
    only a connection to a loopback address (`localhost`, `127.0.0.0/8`, `::1`) or a Unix socket
    MAY use a weaker `sslmode`, which is what local means here;
@@ -38,6 +41,7 @@ verified TLS MUST be accepted only when it is local:
 
 - Kind: behavior
 - Verify: test `mg_req_1052_tls_required_outside_local`
+- Decision: 0089
 
 ### MG-REQ-1053 · Encryption at rest
 
@@ -102,8 +106,12 @@ DuckDB extensions and ADBC drivers MUST be loaded only from signed sources or pi
 never downloaded unverified at run time.
 
 1. MG-REQ-1058.1: DuckDB runs with `allow_unsigned_extensions` false and autoinstall and
-   autoload off; an extension whose signature DuckDB rejects fails with the typed error of
-   the extension that cannot load, and Mergus never retries it unsigned.
+   autoload off; an extension whose signature DuckDB rejects fails with error `MG-1014`, exit
+   code 6, not retryable, whose message names the extension and the cache directory
+   (MG-REQ-0194.2), carries DuckDB's own text, and says to delete the cached file so that it is
+   downloaded again. This is a typed error of its own in the `Database` port, distinct from the
+   missing extension of MG-REQ-0194.3. Mergus never retries it unsigned.
 
 - Kind: behavior
 - Verify: test `mg_req_1058_unverified_extension_refused`
+- Decision: 0089
