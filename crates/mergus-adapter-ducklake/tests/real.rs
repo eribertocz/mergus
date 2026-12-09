@@ -229,3 +229,81 @@ fn mg_req_0718_table_existence_is_read_at_the_snapshot() {
     let later = file_bytes(session.as_mut(), "lake", "customers", snapshot).unwrap();
     assert_eq!(later, 0);
 }
+
+#[cfg(test)]
+/// `rows` of `(id, note)` as a stream of the columns `id` and `note`.
+fn noted(rows: &[(i64, Option<i64>)]) -> BatchStream {
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, true),
+        Field::new("note", DataType::Int64, true),
+    ]));
+    let ids: ArrayRef = Arc::new(Int64Array::from_iter_values(rows.iter().map(|row| row.0)));
+    let notes: ArrayRef = Arc::new(Int64Array::from_iter(rows.iter().map(|row| row.1)));
+    let batch = RecordBatch::try_new(Arc::clone(&schema), vec![ids, notes]);
+    Box::new(RecordBatchIterator::new([batch], schema))
+}
+
+#[cfg(test)]
+/// The rows of `orders` at `version` as `(id, note)`, sorted.
+fn notes(adapter: &DuckLakeAdapter, version: &VersionRef) -> Vec<(i64, Option<i64>)> {
+    let mut rows = Vec::new();
+    for batch in adapter.read_at("orders", version).unwrap() {
+        let batch = batch.unwrap();
+        let ids = batch
+            .column_by_name("id")
+            .unwrap()
+            .as_primitive::<Int64Type>();
+        let notes = batch
+            .column_by_name("note")
+            .unwrap()
+            .as_primitive::<Int64Type>();
+        rows.extend(
+            ids.iter()
+                .zip(notes.iter())
+                .map(|(id, note)| (id.unwrap(), note)),
+        );
+    }
+    rows.sort_unstable();
+    rows
+}
+
+#[test]
+fn mg_req_0285_1_write_adds_missing_columns() {
+    let dir = scratch();
+    let catalog = DuckLakeCatalog {
+        alias: "lake".to_owned(),
+        metadata: dir.join("metadata.ducklake").display().to_string(),
+        data_path: dir.join("data").display().to_string(),
+    };
+    let Some(mut adapter) = open(&catalog) else {
+        return;
+    };
+    adapter
+        .write("orders", WriteMode::Append, orders(vec![1, 2]))
+        .unwrap();
+    let first = adapter.commit().unwrap();
+
+    // `note` is added by the write that brings it; the rows written before have NULL.
+    adapter
+        .write("orders", WriteMode::Append, noted(&[(3, Some(30))]))
+        .unwrap();
+    assert_eq!(ids(&adapter, &first), [1, 2]);
+    let second = adapter.commit().unwrap();
+    assert_eq!(
+        notes(&adapter, &second),
+        [(1, None), (2, None), (3, Some(30))]
+    );
+    assert_eq!(ids(&adapter, &first), [1, 2]);
+
+    // A column the stream lacks stays, NULL in the new rows, with append and replace.
+    adapter
+        .write("orders", WriteMode::Append, orders(vec![4]))
+        .unwrap();
+    let third = adapter.commit().unwrap();
+    assert_eq!(notes(&adapter, &third)[3], (4, None));
+    adapter
+        .write("orders", WriteMode::Replace, orders(vec![5]))
+        .unwrap();
+    let fourth = adapter.commit().unwrap();
+    assert_eq!(notes(&adapter, &fourth), [(5, None)]);
+}

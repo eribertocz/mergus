@@ -2,8 +2,8 @@
 
 use std::sync::{Arc, MutexGuard};
 
-use arrow::array::{RecordBatch, RecordBatchIterator};
-use arrow::datatypes::Schema;
+use arrow::array::{AsArray, RecordBatch, RecordBatchIterator};
+use arrow::datatypes::{Schema, SchemaRef};
 use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
     Versioning, WriteMode,
@@ -28,6 +28,7 @@ struct Staged {
     table: String,
     mode: WriteMode,
     stage: String,
+    schema: SchemaRef,
 }
 
 /// A storage adapter over one DuckLake catalog, reached through the `Database` port.
@@ -158,12 +159,33 @@ impl DuckLakeAdapter {
             let target = sql::qualified(self.alias_name(), &staged.table);
             let stage = quote_identifier(&staged.stage);
             self.execute(&sql::create_target(&target, &stage))?;
+            self.add_missing_columns(&target, &staged.schema)?;
             if staged.mode == WriteMode::Replace {
                 self.execute(&sql::delete_all(&target))?;
             }
             self.execute(&sql::insert(&target, &stage))?;
         }
         self.execute(sql::COMMIT)
+    }
+
+    /// Adds to `target` every column of `schema` it lacks, nullable, inside the open
+    /// transaction: the rows it holds have NULL in them (MG-REQ-0285.1).
+    fn add_missing_columns(&self, target: &str, schema: &Schema) -> Result<(), AdapterError> {
+        let query = sql::column_names(target);
+        let mut held = Vec::new();
+        for batch in self.query(&query, &[])? {
+            let names = batch
+                .column(0)
+                .as_string_opt::<i32>()
+                .ok_or_else(|| DuckLakeError::UnexpectedRows(query.clone()))?;
+            held.extend(names.iter().flatten().map(str::to_owned));
+        }
+        for field in schema.fields() {
+            if !held.iter().any(|name| name == field.name()) {
+                self.execute(&sql::add_column(target, field)?)?;
+            }
+        }
+        Ok(())
     }
 
     /// Drops every staging table and forgets the staged writes.
@@ -231,6 +253,7 @@ impl StorageAdapter for DuckLakeAdapter {
             table: table.to_owned(),
             mode,
             stage,
+            schema,
         });
         Ok(())
     }

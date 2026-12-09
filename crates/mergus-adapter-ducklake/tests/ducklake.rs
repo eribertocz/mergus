@@ -24,10 +24,14 @@ const SNAPSHOTS: &str = "SELECT snapshot_id, epoch_us(snapshot_time) AS micros \
 const EXPIRE: &str = "CALL ducklake_expire_snapshots(?, versions => [?])";
 const CLEANUP: &str = "CALL ducklake_cleanup_old_files(?, cleanup_all => true)";
 
+/// The query of the columns `orders` holds, before rows are inserted (MG-REQ-0285.1).
+const DESCRIBE_ORDERS: &str = "SELECT column_name FROM (DESCRIBE \"lake\".\"orders\")";
+
 /// The statements `commit` runs to publish the rows staged for `orders` with append.
-const COMMIT_APPEND: [&str; 5] = [
+const COMMIT_APPEND: [&str; 6] = [
     "BEGIN TRANSACTION",
     "CREATE TABLE IF NOT EXISTS \"lake\".\"orders\" AS SELECT * FROM \"mergus_stage_0\" LIMIT 0",
+    DESCRIBE_ORDERS,
     "INSERT INTO \"lake\".\"orders\" BY NAME SELECT * FROM \"mergus_stage_0\"",
     "COMMIT",
     "DROP TABLE \"mergus_stage_0\"",
@@ -211,6 +215,11 @@ fn mg_req_0286_write_invisible_before_commit() {
     for statement in COMMIT_APPEND {
         database.inner.record_execute(statement, Vec::new(), 0);
     }
+    let held = arrow::array::StringArray::from(vec!["id"]);
+    let held = RecordBatch::try_from_iter([("column_name", Arc::new(held) as ArrayRef)]).unwrap();
+    database
+        .inner
+        .record_query(DESCRIBE_ORDERS, Vec::new(), vec![held]);
     let latest = vec![int_batch(&[("snapshot_id", vec![2])])];
     database
         .inner

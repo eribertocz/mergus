@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use arrow::array::{RecordBatch, RecordBatchIterator};
+use arrow::array::{RecordBatch, RecordBatchIterator, new_null_array};
 use arrow::compute::concat_batches;
-use arrow::datatypes::Schema;
+use arrow::datatypes::{Schema, SchemaRef};
 use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
     Versioning, WriteMode,
@@ -92,8 +92,11 @@ impl StorageAdapter for Memory {
         for (table, mode, rows) in std::mem::take(&mut self.staged) {
             let rows = match (mode, tables.get(&table)) {
                 (WriteMode::Append, Some(old)) => {
-                    concat_batches(&old.schema(), &[old.clone(), rows]).unwrap()
+                    let schema = widened(&old.schema(), &rows.schema());
+                    let both = [filled(old, &schema), filled(&rows, &schema)];
+                    concat_batches(&schema, &both).unwrap()
                 }
+                (_, Some(old)) => filled(&rows, &widened(&old.schema(), &rows.schema())),
                 _ => rows,
             };
             tables.insert(table, rows);
@@ -126,4 +129,44 @@ impl StorageAdapter for Memory {
         self.expired.push(retention.clone());
         Ok(())
     }
+}
+
+#[cfg(test)]
+/// The columns of `held`, then those of `written` it lacks, nullable: `write` adds the
+/// columns a table lacks and keeps those the stream lacks (MG-REQ-0285.1).
+fn widened(held: &SchemaRef, written: &SchemaRef) -> SchemaRef {
+    let mut fields: Vec<_> = held
+        .fields()
+        .iter()
+        .map(|field| field.as_ref().clone())
+        .collect();
+    for field in written.fields() {
+        if held.field_with_name(field.name()).is_err() {
+            fields.push(field.as_ref().clone().with_nullable(true));
+        }
+    }
+    let fields = fields
+        .into_iter()
+        .map(|field| {
+            let both = held.field_with_name(field.name()).is_ok()
+                && written.field_with_name(field.name()).is_ok();
+            let nullable = field.is_nullable() || !both;
+            field.with_nullable(nullable)
+        })
+        .collect::<Vec<_>>();
+    Arc::new(Schema::new(fields))
+}
+
+#[cfg(test)]
+/// `rows` with the columns of `schema`, NULL in those it lacks.
+fn filled(rows: &RecordBatch, schema: &SchemaRef) -> RecordBatch {
+    let columns = schema
+        .fields()
+        .iter()
+        .map(|field| match rows.column_by_name(field.name()) {
+            Some(column) => column.clone(),
+            None => new_null_array(field.data_type(), rows.num_rows()),
+        })
+        .collect();
+    RecordBatch::try_new(Arc::clone(schema), columns).unwrap()
 }
