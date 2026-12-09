@@ -21,3 +21,11 @@ codes or scope, the manifest had no member for labels, and nothing said how labe
 ## Consequences
 - Issue #479 gains `crates/mergus-cli/` (stage 4 and the error pages) and `schemas/`.
 - Folder options do not change.
+
+## Addendum (answers #560)
+Output columns are fully known only in stage 5. Before it, a model's columns are those its parse
+names (MG-REQ-1035.7). A Python model or an opaque SQL model gets the unknown-column check
+(`MG-1012`) and the gold gate (`MG-1010`) in step 1 of stage 6, with its real columns, before any
+commit (MG-REQ-1036.2). Computing schemas in stage 4 was rejected: it moves catalog reads and
+schema work before the gates. Blocking an opaque gold model as a whole was rejected: it breaks
+"one error per column".

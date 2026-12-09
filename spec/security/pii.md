@@ -129,6 +129,12 @@ only with a `none` entry and a reason, which is audited (MG-REQ-1055).
    the model and the column;
 6. MG-REQ-1035.6: the labels are computed from the read project and the plan's lineage wherever
    they are needed, in stage 4 and again in stage 6; they cross no contract.
+7. MG-REQ-1035.7: before stage 5, a model's output columns are those its parse names: an alias,
+   a plain column reference, and each labelled input column that `*` passes. A model whose parse
+   names every output column is resolved. For a model that is not resolved (a Python model, or a
+   SQL model under MG-REQ-1035.3), the `MG-1012` check of clause .5 is not made in stage 2; it is
+   made in step 1 of stage 6 (MG-REQ-0901), before any commit, against the model's real output
+   columns, with the same code, exit code and message.
 
 - Kind: behavior
 - Verify: test `mg_req_1035_pii_label_inherited_conservatively`
@@ -144,6 +150,10 @@ Pseudonymized columns pass.
    code 1, one per column, naming the model and the column, with the fix line
    `pii = { <column> = { allow = true, reason = "<why>" } }`; the PII gate is checked from phase
    0.6 on.
+2. MG-REQ-1036.2: stage 4 checks the output columns of MG-REQ-1035.7. A gold model that is not
+   resolved is checked again in step 1 of stage 6, before any commit, against its real output
+   columns, each of which takes the labels of MG-REQ-1035.3; a column without its `allow` entry
+   is reported there as in .1, and nothing is published.
 
 - Kind: behavior
 - Verify: test `mg_req_1036_gold_gate_blocks_allowed_pii`
