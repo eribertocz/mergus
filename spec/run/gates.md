@@ -22,7 +22,7 @@ model, the step and the fix.
 | Schema gate | Menura `validate` reports errors or new `W0*` warnings | MG-REQ-0232 |
 | Storage rules | A guarantee rule of `storage/profiles.md` is violated | MG-REQ-0523 |
 | Credentials | A required secret is missing (checked without reading its value) | MG-REQ-0721 |
-| PII | A column labelled `pii` has no decision | MG-REQ-0146 |
+| PII | A column labelled `pii` has no decision; a gold column labelled `pii` with decision `allow` has no model `allow` | MG-REQ-0146, MG-REQ-1036 |
 
 ### MG-REQ-0720 · Every gate runs before execution
 

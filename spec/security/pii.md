@@ -121,9 +121,18 @@ only with a `none` entry and a reason, which is audited (MG-REQ-1055).
 4. MG-REQ-1035.4: a model removes the labels of one of its output columns with
    `pii = { <column> = { none = true, reason = "..." } }` in its options; an empty reason or an
    unknown column is a validation error.
+5. MG-REQ-1035.5: the `pii` option is set only in the model's own options, never in a folder
+   `mergus.toml`, and is not inherited. Each entry holds exactly one of `none = true` (MG-REQ-1035.4)
+   or `allow = true` (MG-REQ-1036) and a non-empty `reason`. An entry with neither or both, or with
+   an empty reason, is error `MG-1011`; an entry whose column is not an output column of the model
+   is error `MG-1012`. Both are raised when the plan is built (stage 2), with exit code 1, naming
+   the model and the column;
+6. MG-REQ-1035.6: the labels are computed from the read project and the plan's lineage wherever
+   they are needed, in stage 4 and again in stage 6; they cross no contract.
 
 - Kind: behavior
 - Verify: test `mg_req_1035_pii_label_inherited_conservatively`
+- Decision: 0086
 
 ### MG-REQ-1036 · Gold gate for allowed PII
 
@@ -131,12 +140,24 @@ Publishing a gold column labelled `pii` with decision `allow` MUST be an error i
 unless the model declares `pii = { <column> = { allow = true, reason = "..." } }`.
 Pseudonymized columns pass.
 
+1. MG-REQ-1036.1: the PII gate of stage 4 (MG-REQ-0720) reports it as error `MG-1010`, exit
+   code 1, one per column, naming the model and the column, with the fix line
+   `pii = { <column> = { allow = true, reason = "<why>" } }`; the PII gate is checked from phase
+   0.6 on.
+
 - Kind: behavior
 - Verify: test `mg_req_1036_gold_gate_blocks_allowed_pii`
+- Decision: 0086
 
 ### MG-REQ-1037 · Labels in the manifest
 
 The manifest MUST list, per table and column, the labels `pii` and `pseudonymized`.
 
+1. MG-REQ-1037.1: each `table` of `mergus_manifest` gains the optional member `pii`, an object
+   from column name to the column's labels, a non-empty array sorted by name. Only labelled
+   columns are listed; the member is absent when no column of the table is labelled. Every table
+   carries it, `connect` and `live` ones included. The contract version becomes `1.1.0`.
+
 - Kind: behavior
 - Verify: test `mg_req_1037_labels_in_manifest`
+- Decision: 0086
