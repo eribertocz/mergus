@@ -1,8 +1,38 @@
-//! The libpq parameters of a protected PostgreSQL session (MG-REQ-0429.2 and MG-REQ-0429.3),
-//! added in memory to a connection value before it goes into the temporary secret.
+//! A PostgreSQL source, and the libpq parameters of its protected session (MG-REQ-0429.2 and
+//! MG-REQ-0429.3), added in memory to a connection value before it goes into the temporary
+//! secret.
+
+use std::fmt;
+use std::time::Duration;
 
 use crate::PortError;
 use crate::quote::quote_identifier;
+
+/// A PostgreSQL source to attach read-only (MG-REQ-0196.2 and MG-REQ-0196.3).
+#[derive(Clone, PartialEq, Eq)]
+pub struct PostgresSource {
+    /// The name the source is attached as.
+    pub alias: String,
+    /// The resolved connection value of the source's `connection` secret (MG-REQ-1001), a
+    /// libpq connection string or URI. It is never shown by `Debug`.
+    pub connection: String,
+    /// The source's `max_connections`.
+    pub max_connections: u32,
+    /// The source's `query_timeout`.
+    pub query_timeout: Duration,
+}
+
+impl fmt::Debug for PostgresSource {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PostgresSource")
+            .field("alias", &self.alias)
+            .field("connection", &"<redacted>")
+            .field("max_connections", &self.max_connections)
+            .field("query_timeout", &self.query_timeout)
+            .finish()
+    }
+}
 
 /// The parameters Mergus adds, as keyword and value.
 const PARAMETERS: [(&str, &str); 2] = [
