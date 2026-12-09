@@ -76,15 +76,46 @@ summaries. Extraction of such a source returns no table and reads nothing; it is
 
 ### MG-REQ-0406 · New source columns that look personal wait for a decision
 
-A column that appears in a source after its first extraction MUST pass through the PII
-detector (`security/pii.md`). If it looks personal, it MUST NOT be read until it is
-classified; extraction of the other columns continues and an incident lists it with the
-`[pii]` lines that would classify it, one per decision, to add to `sources/<source>.toml`. If it does not look personal, it passes with a notice in the report.
+On every extraction, a column that raw does not have yet (every column at a table's first
+load) and that has no `[pii]` decision MUST pass through the PII detector (`security/pii.md`).
+If it looks personal, it MUST NOT reach raw until it is classified; extraction of the other
+columns continues and an incident lists it with the `[pii]` lines that would classify it, one
+per decision, to add to `sources/<source>.toml`. If it does not look personal, it passes with
+a notice in the report.
+
+1. MG-REQ-0406.1: the name is checked first, and a column its name flags is never read.
+   Otherwise its sample (MG-REQ-1032) is the first 100 non-null values of the column among the
+   rows this extraction reads of the table, in the order it reads them, held in memory only; a
+   column its sample flags is removed from every batch before anything is written. When the
+   extraction reads no row, the sample is empty and the name alone decides;
+2. MG-REQ-0406.2: the incident is a warning with its own next free `MG-10xx` code that never
+   changes the exit code, one per held column, in the run report after the table's load:
+   `table <source>.<table>: column <column> looks personal (<kind>) and was not loaded; add one
+   of these lines under [pii] in sources/<source>.toml:`, then one line per decision:
+   `"<table>.<column>" = "block"`, `"<table>.<column>" = "pseudonymize"`,
+   `"<table>.<column>" = { allow = true, reason = "<why>" }` and
+   `"<table>.<column>" = { none = true, reason = "<why>" }`. `<kind>` is what the detector
+   found: `email`, `phone`, `document`, `iban`, `card`, `name` or `address`;
+3. MG-REQ-0406.3: the notice is a line of the run report, one per column that passes, except
+   at a table's first load: `table <source>.<table>: new column <column> passed the PII
+   detector`;
+4. MG-REQ-0406.4: nothing is stored: a held column is checked again on every extraction until
+   it has a decision, and a column raw already has is never held by the detector;
+5. MG-REQ-0406.5: this holds for database and file sources alike;
+6. MG-REQ-0406.6: a flagged column that is the table's `key`, its `incremental` column or its
+   `deletes = "column:<name>"` column is not held, because the table cannot load without it:
+   the table stops before anything of it is written, with its own next free `MG-10xx` code and
+   exit code 1, naming the table and the column, with the fix to add under `[pii]` in
+   `sources/<source>.toml` one of the two decisions such a column takes (MG-REQ-1031.4):
+   `"<table>.<column>" = { allow = true, reason = "<why>" }` or
+   `"<table>.<column>" = { none = true, reason = "<why>" }`. The other tables of the source
+   load.
 
 - Kind: behavior
 - Verify: test `mg_req_0406_suspected_pii_column_held`
 - Phase: 0.6
 - Depends: MG-REQ-1032
+- Decision: 0084
 
 ### MG-REQ-0407 · Breaking source changes stop the table
 
