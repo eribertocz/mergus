@@ -2,7 +2,10 @@
 //! columns raw holds, then those the files to read add, named and typed as their load names
 //! and types them (MG-REQ-0455, MG-REQ-0456).
 
-use mergus_source::{FileTable, file_options, list_files};
+use std::collections::BTreeMap;
+
+use mergus_ports::FileSystem;
+use mergus_source::{FileOptions, FileTable, file_options, list_files};
 
 use crate::Stores;
 use crate::chunk_rows::read_or_none;
@@ -11,8 +14,9 @@ use crate::file_load::{
     FileLoad, FilePorts, in_catalog, raw_columns, raw_names, recorded, registry, rows_error,
 };
 use crate::file_pii::FilePii;
-use crate::file_plan::{Action, plan};
+use crate::file_plan::{Action, Planned, plan};
 use crate::file_prepare::{prepare, raw_types};
+use crate::file_registry::PathState;
 use crate::file_rows::{RawTypes, held_types};
 use crate::registry_read::TableLoads;
 
@@ -41,20 +45,7 @@ pub(crate) fn file_columns(
     let changes = in_catalog(&load.table.raw(&load.source.name).changes);
     let history = read_or_none(stores.raw, &changes, load.raw_version.as_ref())?;
     let pii = FilePii::of(load)?.with_existing(history.as_ref().map(raw_columns));
-    let table = FileTable {
-        source_name: &load.source.name,
-        table: &load.table.name,
-        location: load.location,
-        directory: load.directory,
-    };
-    let listing = list_files(ports.fs, table, &options.globs)?;
-    let plan = plan(
-        ports.fs,
-        load.directory,
-        &listing.files,
-        &states,
-        options.vanished,
-    )?;
+    let read = to_read(ports.fs, load, &options, &states)?;
     let held = history
         .as_ref()
         .map(held_types)
@@ -64,15 +55,11 @@ pub(crate) fn file_columns(
     names.check_rename(&options.rename)?;
     let mut connection = ports.database.connect_files(load.directory)?;
     let mut files = Vec::new();
-    for planned in plan
-        .files
-        .iter()
-        .filter(|planned| planned.action == Action::Read)
-    {
+    for planned in read {
         files.push(prepare(
             (connection.as_mut(), ports.fs),
             (load.directory, &options, &pii),
-            planned.clone(),
+            planned,
             None,
             &mut names,
         )?);
@@ -81,4 +68,27 @@ pub(crate) fn file_columns(
         return Ok(RawTypes::new());
     }
     raw_types(&options, &files, held.as_ref())
+}
+
+/// The listed files of `load` its load reads: those new or changed since the states
+/// `states` of its paths (MG-REQ-0452, MG-REQ-0453).
+fn to_read(
+    fs: &dyn FileSystem,
+    load: &FileLoad<'_>,
+    options: &FileOptions,
+    states: &BTreeMap<String, PathState>,
+) -> Result<Vec<Planned>, FileLoadError> {
+    let table = FileTable {
+        source_name: &load.source.name,
+        table: &load.table.name,
+        location: load.location,
+        directory: load.directory,
+    };
+    let listing = list_files(fs, table, &options.globs)?;
+    let plan = plan(fs, load.directory, &listing.files, states, options.vanished)?;
+    Ok(plan
+        .files
+        .into_iter()
+        .filter(|planned| planned.action == Action::Read)
+        .collect())
 }
