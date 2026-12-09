@@ -54,20 +54,8 @@ pub(crate) fn plan(
     else {
         return Ok(diagnostics);
     };
-    let selected = select(
-        &project,
-        &invocation.values(SELECTION),
-        invocation.value(EXCLUDE),
-    )?;
-    let flag = invocation
-        .value(MAX_PARALLEL)
-        .map(|value| (MAX_PARALLEL, value));
-    let setting = max_parallel(flag, ports.environment, ports.files)?;
+    let request = plan_request(ports, invocation, &project)?;
     let planned = planned_models(&project);
-    let names: BTreeSet<String> = selected.into_keys().collect();
-    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ENVIRONMENT, names);
-    request.max_parallel = setting.value;
-    request.run_start = Some(run_start(ports.clock)?);
     let plan = match mergus_plan::plan(&planned, &request) {
         Ok(plan) => plan,
         Err(PlanError::Refresh(errors)) => return Ok(refresh_diagnostics(&project, &errors)),
@@ -85,6 +73,33 @@ pub(crate) fn plan(
     ));
     output.report(&text)?;
     Ok(diagnostics)
+}
+
+/// The plan request of `invocation` for `project`: its selection, `max_parallel` and the
+/// run's start.
+///
+/// # Errors
+///
+/// Fails when the selection or a setting is invalid, or the clock cannot be read.
+fn plan_request(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    project: &Project,
+) -> Result<PlanRequest, CliError> {
+    let selected = select(
+        project,
+        &invocation.values(SELECTION),
+        invocation.value(EXCLUDE),
+    )?;
+    let flag = invocation
+        .value(MAX_PARALLEL)
+        .map(|value| (MAX_PARALLEL, value));
+    let setting = max_parallel(flag, ports.environment, ports.files)?;
+    let names: BTreeSet<String> = selected.into_keys().collect();
+    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ENVIRONMENT, names);
+    request.max_parallel = setting.value;
+    request.run_start = Some(run_start(ports.clock)?);
+    Ok(request)
 }
 
 /// One coded diagnostic per refresh error, in their order, located at the file of its model
