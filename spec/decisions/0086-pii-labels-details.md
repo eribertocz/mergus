@@ -13,8 +13,8 @@ codes or scope, the manifest had no member for labels, and nothing said how labe
 - The `pii` option lives only in the model's own options; each entry holds one of `none` or
   `allow` and a non-empty reason. `MG-1011` is a malformed entry, `MG-1012` an unknown column,
   both raised when the plan is built.
-- Each manifest table gains an optional `pii` object, column to sorted labels, only labelled
-  columns; manifest `1.1.0`.
+- Each manifest table gains an optional `pii` array of {`column`, `labels`}, sorted, only
+  labelled columns (an array, since the contract schemas have no open object; #565); manifest `1.1.0`.
 - Labels are recomputed where they are needed from the project and the plan's lineage; no
   contract carries them, so `mergus_plan` does not change.
 

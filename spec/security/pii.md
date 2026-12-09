@@ -163,10 +163,13 @@ Pseudonymized columns pass.
 
 The manifest MUST list, per table and column, the labels `pii` and `pseudonymized`.
 
-1. MG-REQ-1037.1: each `table` of `mergus_manifest` gains the optional member `pii`, an object
-   from column name to the column's labels, a non-empty array sorted by name. Only labelled
-   columns are listed; the member is absent when no column of the table is labelled. Every table
-   carries it, `connect` and `live` ones included. The contract version becomes `1.1.0`.
+1. MG-REQ-1037.1: each `table` of `mergus_manifest` gains the optional member `pii`, a
+   non-empty array of objects {`column`, `labels`}, sorted by `column`, no column twice;
+   `labels` is a non-empty array of `pii` and `pseudonymized`, sorted, each once. It is an array,
+   not a map, because the contract schemas have no open object (`schemas/README.md`). Only
+   labelled columns are listed; the member is absent when no column of the table is labelled.
+   Every table carries it, `connect` and `live` ones included. The contract version becomes
+   `1.1.0`.
 
 - Kind: behavior
 - Verify: test `mg_req_1037_labels_in_manifest`
