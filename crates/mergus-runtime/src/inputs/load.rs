@@ -12,12 +12,13 @@ use mergus_adapter::AdapterError;
 use mergus_project::{Seed, Source};
 use mergus_source::{AttachedSource, DeclaredTable, SourceCare};
 
-use super::planned::{Item, SEED, seed_table};
-use super::{InputPorts, InputStores, seed};
+use super::planned::{Item, SEED, file_location, seed_table};
+use super::{InputPorts, InputStores, LoadReport, seed};
 use crate::raw_load::{Outcome, load_raw_recorded, record};
 use crate::{
-    CancelToken, Detected, LoadMode, RawError, RawLoad, StepFailure, Stores, TableLoad, TableLoads,
-    Watermarks, load_raw_off, load_table, new_load_id, record_load, table_loads,
+    CancelToken, Detected, FileLoad, FilePorts, LoadMode, RawError, RawLoad, StepFailure, Stores,
+    TableLoad, TableLoads, Watermarks, load_files, load_raw_off, load_table, new_load_id,
+    record_load, table_loads,
 };
 
 /// The stores, the attached sources and the versions the extractions share.
@@ -28,6 +29,8 @@ pub(crate) struct Loader<'a> {
     attached: BTreeMap<String, AttachedSource>,
     /// What the PII detector reported, shared with the inputs (MG-REQ-0406).
     pub(crate) detected: Rc<RefCell<Detected>>,
+    /// The other report lines of the loads, shared with the inputs.
+    pub(crate) report: Rc<RefCell<LoadReport>>,
 }
 
 impl<'a> Loader<'a> {
@@ -43,6 +46,7 @@ impl<'a> Loader<'a> {
             stores,
             attached,
             detected: Rc::default(),
+            report: Rc::default(),
         }
     }
 
@@ -60,6 +64,9 @@ impl<'a> Loader<'a> {
         };
         let raw = |error: RawError| failure(error.code(), error.to_string());
         match item {
+            Item::Table { source, table, .. } if file_location(source).is_some() => {
+                self.load_file_table(source, table, cancel, &failure)
+            }
             Item::Table {
                 source,
                 table,
@@ -103,6 +110,58 @@ impl<'a> Loader<'a> {
         let mut detected = self.detected.borrow_mut();
         detected.held.extend(outcome.held);
         detected.passed.extend(outcome.passed);
+        let mut report = self.report.borrow_mut();
+        report
+            .lines
+            .extend(outcome.renumbered.iter().map(ToString::to_string));
+        report.late.extend(outcome.late);
+        self.stores.raw_version = outcome.raw_version;
+        self.stores.ops_version = Some(outcome.ops_version);
+        Ok(())
+    }
+
+    /// Loads `table` of the `files` source `source` into raw, file by file (MG-REQ-0452,
+    /// MG-REQ-0453).
+    fn load_file_table(
+        &mut self,
+        source: &'a Source,
+        table: &DeclaredTable,
+        cancel: &CancelToken,
+        failure: &dyn Fn(Option<&'static str>, String) -> StepFailure,
+    ) -> Result<(), StepFailure> {
+        let location = file_location(source).unwrap_or_default();
+        let directory = self.root.join(location);
+        let load = FileLoad {
+            source,
+            table,
+            location,
+            directory: &directory,
+            projection: None,
+            raw_version: self.stores.raw_version.clone(),
+            ops_version: self.stores.ops_version.clone(),
+            pii_key: self.stores.pii_key.as_ref(),
+        };
+        let mut stores = Stores {
+            raw: self.stores.raw.as_mut(),
+            ops: self.stores.ops.as_mut(),
+            clock: self.ports.clock,
+            random: self.ports.random,
+            cancel: Some(cancel),
+        };
+        let ports = FilePorts {
+            fs: self.ports.files,
+            database: self.ports.database,
+        };
+        let outcome = load_files(&mut stores, ports, &load)
+            .map_err(|error| failure(error.code(), error.to_string()))?;
+        let mut detected = self.detected.borrow_mut();
+        detected.held.extend(outcome.held);
+        detected.passed.extend(outcome.passed);
+        let mut report = self.report.borrow_mut();
+        report.lines.extend(outcome.no_match);
+        report
+            .lines
+            .extend(outcome.renumbered.iter().map(ToString::to_string));
         self.stores.raw_version = outcome.raw_version;
         self.stores.ops_version = Some(outcome.ops_version);
         Ok(())

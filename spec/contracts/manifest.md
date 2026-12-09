@@ -241,9 +241,10 @@ snapshot per DuckLake catalog at which every table entry of that catalog holds:
 
 1. MG-REQ-0258.1: `catalogs[]` has one entry {`engine`: `ducklake`, `location`, `snapshot_id`}
    per distinct DuckLake `location` among `tables[]`, gold and `connect` alike.
-2. MG-REQ-0258.2: a publication commits all the gold tables it writes in one DuckLake snapshot.
-   The gold entry's `snapshot_id` is that snapshot, or the previous manifest's when the
-   publication wrote no gold table.
+2. MG-REQ-0258.2: a publication commits all the gold tables it writes in step 2 of MG-REQ-0901
+   in one DuckLake snapshot, and all its summary tables in step 4 in one more (MG-REQ-0237.6).
+   The gold entry's `snapshot_id` is the last of these snapshots, which holds the unchanged
+   tables of step 2, or the previous manifest's when the publication wrote no gold table.
 3. MG-REQ-0258.3: for an external DuckLake catalog, stage 2 pins one snapshot per catalog, and
    every `connect` table of that catalog is checked (MG-REQ-0912) and read at it.
 4. MG-REQ-0258.4: the `pin.snapshot_id` of every table of a catalog equals that catalog's
@@ -253,7 +254,7 @@ snapshot per DuckLake catalog at which every table entry of that catalog holds:
 - Kind: behavior
 - Verify: test `mg_req_0258_one_snapshot_per_ducklake_catalog`
 - Depends: MG-REQ-0251, MG-REQ-0253
-- Decision: 0055
+- Decision: 0055, 0088
 
 ### MG-REQ-0259 · Freshness per table
 

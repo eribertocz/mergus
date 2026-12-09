@@ -220,6 +220,14 @@
         "health": {
           "$ref": "#/$defs/health",
           "description": "The health of the table (MG-REQ-0253.3)."
+        },
+        "pii": {
+          "description": "The labelled columns of the table and their labels, sorted by column, no column twice; absent when no column is labelled (MG-REQ-1037.1).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pii_column",
+            "description": "One labelled column."
+          }
         }
       }
     },
@@ -336,6 +344,33 @@
         "reason": {
           "description": "Why the table has this status; absent when the status has no reason.",
           "type": "string"
+        }
+      }
+    },
+    "pii_column": {
+      "description": "One labelled column of a table and its labels (MG-REQ-1037.1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "column",
+        "labels"
+      ],
+      "properties": {
+        "column": {
+          "description": "The column name.",
+          "type": "string"
+        },
+        "labels": {
+          "description": "The labels of the column, a non-empty array, sorted, each once.",
+          "type": "array",
+          "items": {
+            "description": "A label: `pii` or `pseudonymized` (MG-REQ-1035.1).",
+            "type": "string",
+            "enum": [
+              "pii",
+              "pseudonymized"
+            ]
+          }
         }
       }
     }

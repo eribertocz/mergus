@@ -13,8 +13,8 @@ use mergus_plan::{
 use mergus_ports::{Database, PortError, Python};
 use mergus_project::RunParameters;
 use mergus_runtime::{
-    Executed, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport,
-    child_environment, plan_models, plan_project, read_project, scratch_dir,
+    Executed, ProjectPii, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError,
+    RunReport, child_environment, plan_models, plan_project, read_project, scratch_dir,
 };
 
 use crate::args::Invocation;
@@ -28,6 +28,7 @@ use crate::limits;
 use crate::models::{self, Project};
 use crate::numbering::lines;
 use crate::output::{ENVIRONMENT, Output};
+use crate::pii;
 use crate::planning::{refresh_diagnostics, steps};
 use crate::publication::{self, RunContext, Stage6};
 use crate::run::Ports;
@@ -118,7 +119,8 @@ fn begin<'a>(
 /// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
 /// it ran, after its human summary, which names the manifest published (MG-REQ-0719.3); the
 /// finalizer's failures are warnings after the run's own error (MG-REQ-0709.2), and after them
-/// the warnings `held` of the columns the PII detector held (MG-REQ-0406.2).
+/// the warnings `held` of the columns the PII detector held (MG-REQ-0406.2) and of very late
+/// rows (MG-REQ-0420.2).
 fn ended(
     report: &RunReport,
     plan: &Plan,
@@ -161,7 +163,7 @@ enum Staged {
     /// Stages 2 to 4 refused the run, with these diagnostics; nothing was executed.
     Refused(Vec<Diagnostic>),
     /// Stage 5 ran the plan, with this outcome, and the warnings of the columns the PII
-    /// detector held (MG-REQ-0406.2).
+    /// detector held (MG-REQ-0406.2) and of very late rows (MG-REQ-0420.2).
     Ran(Box<Plan>, Result<Executed, RunError>, Vec<Diagnostic>),
 }
 
@@ -181,7 +183,11 @@ fn stages(
         }
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
-    let cleared = match gates(read)? {
+    let pii = match pii::of_read(context.ports.sql_parser, read)? {
+        Ok(pii) => pii,
+        Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
+    };
+    let cleared = match gates(read, &pii)? {
         Ok(cleared) => cleared,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
@@ -203,8 +209,11 @@ fn stages(
     let mut events = Events::new(output, &engines);
     let outcome = cycle.execute_with_events(&adopted, &cleared, &mut work, &mut events);
     events.end()?;
-    let (passed, held) = detector::report(&inputs.detected());
+    let (lines, late) = detector::loads(&inputs.reported());
+    output.report(&lines)?;
+    let (passed, mut held) = detector::report(&inputs.detected());
     output.report(&passed)?;
+    held.extend(late);
     Ok(Staged::Ran(Box::new(plan), outcome, held))
 }
 
@@ -343,8 +352,12 @@ fn read_stage(
     }
 }
 
-/// Stage 4: the gates this phase checks, the schema gate in stage 6, the others waiting.
-fn gates(read: &ReadProject) -> Result<Result<Cleared, Vec<Diagnostic>>, CliError> {
+/// Stage 4: the gates this phase checks, the schema gate in stage 6, the others waiting. The
+/// PII gate checks the gold columns of `pii` (MG-REQ-1036.1).
+fn gates(
+    read: &ReadProject,
+    pii: &ProjectPii,
+) -> Result<Result<Cleared, Vec<Diagnostic>>, CliError> {
     let models = plan_models(read);
     // A gate this phase does not check yet waits for the phase of MG-REQ-0720.1.
     let later = |phase: &str| GateCheck::NotApplicable {
@@ -357,7 +370,8 @@ fn gates(read: &ReadProject) -> Result<Result<Cleared, Vec<Diagnostic>>, CliErro
             let check = match gate {
                 Gate::TypePassport => GateCheck::Checked(type_passport(&models)),
                 Gate::Determinism => GateCheck::Checked(determinism(&models)),
-                Gate::SqlSafety | Gate::Pii => later("0.6"),
+                Gate::Pii => GateCheck::Checked(pii.gold_gate()),
+                Gate::SqlSafety => later("0.6"),
                 Gate::OutputContract => later("0.8"),
                 Gate::StorageRules => later("0.11"),
                 _ => GateCheck::InStage6,
