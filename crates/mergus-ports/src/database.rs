@@ -13,6 +13,7 @@ use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
 use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
 use crate::session::{drop_secret, protected_connection, secret_name};
+use crate::tls::verified_connection;
 use crate::{CancelToken, PortError};
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
@@ -130,6 +131,14 @@ pub trait Database: Send + Sync {
         Err(PortError::Failed(format!(
             "cannot limit a connection to `{shown}`"
         )))
+    }
+
+    /// Returns this database with DuckDB's temporary directory, where it spills what does not
+    /// fit in memory, set to `dir` for every connection it opens (MG-REQ-1053.2). The default
+    /// returns `None`: a database that never spills to disk.
+    fn spilling_to(&self, dir: &Path) -> Option<Box<dyn Database>> {
+        let _ = dir;
+        None
     }
 
     /// Runs `script`, the text of one macro file, in a fresh in-memory session opened with
@@ -271,8 +280,10 @@ pub trait DatabaseConnection: Send {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::ExtensionUnavailable`] when the extension is not cached and
-    /// cannot be downloaded, and with [`PortError::Failed`] when the catalog cannot be
+    /// Fails with [`PortError::UnverifiedTls`] for a PostgreSQL catalog whose connection is
+    /// not local and sets an `sslmode` other than `verify-full` (MG-REQ-1052), before any
+    /// statement; with [`PortError::ExtensionUnavailable`] when the extension is not cached
+    /// and cannot be downloaded; and with [`PortError::Failed`] when the catalog cannot be
     /// attached.
     fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError>;
 
@@ -307,7 +318,8 @@ pub trait DatabaseConnection: Send {
     /// # Errors
     ///
     /// Fails with [`PortError::ExtensionUnavailable`] when the extension is not cached and
-    /// cannot be downloaded, and with [`PortError::Failed`] when it cannot be loaded.
+    /// cannot be downloaded, with [`PortError::ExtensionRejected`] when DuckDB rejects its
+    /// signature (MG-REQ-1058.1), and with [`PortError::Failed`] when it cannot be loaded.
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError>;
 
     /// Returns the extensions this connection loaded, with their versions, in load order.
@@ -342,12 +354,15 @@ pub trait DatabaseConnection: Send {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::SessionParameterSet`] when the connection value already sets
-    /// `application_name` or `options` (MG-REQ-0429.3), before any statement; with
+    /// Fails with [`PortError::UnverifiedTls`] when the connection is not local and sets an
+    /// `sslmode` other than `verify-full`, which it gets when it sets none (MG-REQ-1052);
+    /// with [`PortError::SessionParameterSet`] when the connection value already sets
+    /// `application_name` or `options` (MG-REQ-0429.3); both before any statement; with
     /// [`PortError::ExtensionUnavailable`] when the extension is not cached and cannot be
     /// downloaded; and with [`PortError::Failed`] when a statement fails.
     fn attach_postgres(&mut self, source: &PostgresSource) -> Result<(), PortError> {
-        let connection = protected_connection(&source.alias, &source.connection)?;
+        let connection =
+            protected_connection(&source.alias, &verified_connection(&source.connection)?)?;
         self.load_extension(Extension::Postgres)?;
         let timeout = i64::try_from(source.query_timeout.as_millis()).unwrap_or(i64::MAX);
         let settings = [

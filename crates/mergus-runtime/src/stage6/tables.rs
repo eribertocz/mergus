@@ -144,13 +144,14 @@ fn lineage(plan: &Plan) -> BTreeMap<String, Vec<String>> {
 
 impl Tables {
     /// The gold tables of stage 6, in the order planned then kept. The model of a kept table
-    /// is its name.
-    pub(super) fn gold(&self, gold: &ZoneStorage) -> Vec<GoldTable> {
+    /// is its name. Each entry says whether gold is `encrypted` (MG-REQ-1053.1).
+    pub(super) fn gold(&self, gold: &ZoneStorage, encrypted: bool) -> Vec<GoldTable> {
         let planned = self.planned.iter().map(|table| {
             let mut entry = table
                 .previous
                 .clone()
                 .unwrap_or_else(|| new_entry(&table.name, gold));
+            entry.encrypted = encrypted;
             let write = table.rows.as_ref().map(|rows| {
                 entry.row_count = Some(rows.count());
                 (WriteMode::Replace, rows.stream())
@@ -163,7 +164,10 @@ impl Tables {
         });
         let kept = self.kept.iter().map(|entry| GoldTable {
             model: entry.name.clone(),
-            entry: entry.clone(),
+            entry: Table {
+                encrypted,
+                ..entry.clone()
+            },
             write: None,
         });
         planned.chain(kept).collect()

@@ -40,6 +40,18 @@ impl Configuration {
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false)
     }
+
+    /// Returns `encrypted` of the `[gold]` table of `project.toml`: whether the gold catalog
+    /// is attached encrypted; `false` when unset (MG-REQ-1053.1).
+    #[must_use]
+    pub fn gold_encrypted(&self) -> bool {
+        self.project
+            .value
+            .get("gold")
+            .and_then(|gold| gold.get("encrypted"))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    }
 }
 
 /// A wall time: a positive integer and a unit, `s`, `m` or `h` (`"90s"`, `"30m"`, `"2h"`);

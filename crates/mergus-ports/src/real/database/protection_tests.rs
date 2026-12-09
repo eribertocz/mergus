@@ -1,0 +1,312 @@
+//! Tests of the protection of the real `Database` (MG-REQ-1013, MG-REQ-1052, MG-REQ-1058).
+//! They never use a database server or the network.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::RealDatabase;
+use crate::{
+    Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, PortError,
+    PostgresSource, SqlValue, verified_connection,
+};
+
+/// A repository no extension can be downloaded from: nothing listens on port 1.
+const UNREACHABLE: &str = "http://127.0.0.1:1";
+
+/// Returns a new, empty directory for one test.
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("mergus-protection-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Returns the one text value of `sql`.
+fn text(connection: &mut dyn DatabaseConnection, sql: &str) -> String {
+    let batches = connection.query_arrow(sql, &[]).unwrap();
+    let column = arrow::array::cast::as_string_array(batches[0].column(0));
+    column.value(0).to_owned()
+}
+
+/// A PostgreSQL source of `connection`.
+fn source(connection: &str) -> PostgresSource {
+    PostgresSource {
+        alias: "erp".to_owned(),
+        connection: connection.to_owned(),
+        max_connections: 1,
+        query_timeout: Duration::from_secs(1),
+    }
+}
+
+#[test]
+fn mg_req_1052_tls_required_outside_local() {
+    // MG-REQ-1052.2: a connection without `sslmode` gets `verify-full`, in its own form; a
+    // given `sslrootcert` is kept and none is added (MG-REQ-1052.1).
+    for (given, expected) in [
+        (
+            "postgresql://erp@db.example.com/erp",
+            "postgresql://erp@db.example.com/erp?sslmode=verify-full",
+        ),
+        (
+            "postgres://db.example.com/erp?sslrootcert=/ca.pem",
+            "postgres://db.example.com/erp?sslrootcert=/ca.pem&sslmode=verify-full",
+        ),
+        (
+            "host=db.example.com dbname=erp ",
+            "host=db.example.com dbname=erp sslmode=verify-full",
+        ),
+        ("", "sslmode=verify-full"),
+    ] {
+        assert_eq!(verified_connection(given).unwrap(), expected, "{given}");
+    }
+    // `verify-full` is kept, anywhere.
+    for kept in [
+        "postgresql://db.example.com/erp?sslmode=verify-full",
+        "host=db.example.com sslmode=verify-full",
+        "host=db.example.com sslmode='verify-full'",
+    ] {
+        assert_eq!(verified_connection(kept).unwrap(), kept);
+    }
+    // A weaker `sslmode` is kept for a local connection only.
+    for local in [
+        "postgresql://localhost/erp?sslmode=disable",
+        "postgresql://127.0.0.2:5433/erp?sslmode=require",
+        "postgresql://[::1]/erp?sslmode=prefer",
+        "postgresql:///erp?sslmode=disable",
+        "postgresql://%2Fvar%2Frun%2Fpostgresql/erp?sslmode=disable",
+        "postgresql:///erp?host=/tmp&sslmode=disable",
+        "host=/var/run/postgresql sslmode=disable",
+        "host=localhost,127.0.0.1 sslmode=allow",
+        "hostaddr=::1 sslmode=disable",
+        "dbname=erp sslmode=disable",
+    ] {
+        assert_eq!(verified_connection(local).unwrap(), local, "{local}");
+    }
+    // Otherwise it is refused, with MG-1013, the connection shown without password.
+    for (refused, shown, sslmode) in [
+        (
+            "postgresql://erp:hunter2@db.example.com/erp?sslmode=require",
+            "postgresql://erp@db.example.com/erp?sslmode=require",
+            "require",
+        ),
+        (
+            "postgresql://db.example.com/erp?password=hunter2&sslmode=verify-ca",
+            "postgresql://db.example.com/erp?sslmode=verify-ca",
+            "verify-ca",
+        ),
+        (
+            "host=db.example.com password='hun ter2' sslmode=disable",
+            "host=db.example.com sslmode=disable",
+            "disable",
+        ),
+        (
+            "host=localhost,db.example.com sslmode=prefer",
+            "host=localhost,db.example.com sslmode=prefer",
+            "prefer",
+        ),
+        (
+            "host=localhost hostaddr=10.0.0.1 sslmode=require",
+            "host=localhost hostaddr=10.0.0.1 sslmode=require",
+            "require",
+        ),
+    ] {
+        let error = verified_connection(refused).unwrap_err();
+        assert_eq!(
+            error,
+            PortError::UnverifiedTls {
+                connection: shown.to_owned(),
+                sslmode: sslmode.to_owned(),
+            },
+            "{refused}"
+        );
+        assert_eq!(error.code(), Some("MG-1013"));
+        assert!(!error.to_string().contains("hunter2"), "{error}");
+        assert!(!error.to_string().contains("hun ter2"), "{error}");
+    }
+
+    // The port refuses before any statement, for a source and for a catalog: nothing is
+    // installed, so no extension is needed.
+    let user_cache = scratch("tls");
+    let mut database = RealDatabase::new(&user_cache);
+    database.repository = Some(UNREACHABLE.to_owned());
+    let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+    let insecure = "postgresql://erp:hunter2@db.example.com/erp?sslmode=require";
+    let error = connection.attach_postgres(&source(insecure)).unwrap_err();
+    assert_eq!(error.code(), Some("MG-1013"), "{error}");
+    let catalog = DuckLakeCatalog {
+        alias: "raw".to_owned(),
+        metadata: format!("postgres:{insecure}"),
+        data_path: user_cache.join("data").display().to_string(),
+    };
+    let error = connection.attach_ducklake(&catalog).unwrap_err();
+    assert_eq!(error.code(), Some("MG-1013"), "{error}");
+    let error = connection
+        .attach_ducklake_encrypted(&catalog, &crate::DuckLakeAccess::default())
+        .unwrap_err();
+    assert_eq!(error.code(), Some("MG-1013"), "{error}");
+    assert!(connection.loaded_extensions().is_empty());
+}
+
+/// Where DuckDB keeps the `postgres` extension under the extension directory `dir`.
+fn cached_postgres(connection: &mut dyn DatabaseConnection, dir: &Path) -> PathBuf {
+    let version = text(connection, "SELECT library_version FROM pragma_version()");
+    let platform = text(connection, "SELECT platform FROM pragma_platform()");
+    dir.join(version)
+        .join(platform)
+        .join("postgres_scanner.duckdb_extension")
+}
+
+/// A field of an extension's metadata: `text`, padded with zeros to 32 bytes.
+fn field(text: &str) -> Vec<u8> {
+    let mut field = text.as_bytes().to_vec();
+    field.resize(32, 0);
+    field
+}
+
+/// The bytes of an extension built for the bundled DuckDB, whose metadata is valid and whose
+/// signature is missing: DuckDB reads eight 32-byte fields, last one first (magic value,
+/// platform, DuckDB version, extension version, ABI), then a 256-byte signature, at the end
+/// of the file.
+fn unsigned_extension(connection: &mut dyn DatabaseConnection) -> Vec<u8> {
+    let version = text(connection, "SELECT library_version FROM pragma_version()");
+    let platform = text(connection, "SELECT platform FROM pragma_platform()");
+    let mut bytes = vec![0_u8; 4096];
+    let fields = ["", "", "", "CPP", "v0.0.1", &version, &platform, "4"];
+    for text in fields {
+        bytes.extend(field(text));
+    }
+    bytes.extend([0_u8; 256]);
+    bytes
+}
+
+#[test]
+fn mg_req_1058_unverified_extension_refused() {
+    let user_cache = scratch("unsigned");
+    let mut database = RealDatabase::new(&user_cache);
+    database.repository = Some(UNREACHABLE.to_owned());
+    let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+    assert_eq!(
+        text(
+            connection.as_mut(),
+            "SELECT current_setting('allow_unsigned_extensions')::VARCHAR"
+        ),
+        "false"
+    );
+    // A cached extension whose signature is missing: DuckDB rejects it, and it is never
+    // loaded unsigned.
+    let cached = cached_postgres(connection.as_mut(), database.extension_dir());
+    fs::create_dir_all(cached.parent().unwrap()).unwrap();
+    fs::write(&cached, unsigned_extension(connection.as_mut())).unwrap();
+    let error = connection.load_extension(Extension::Postgres).unwrap_err();
+    let PortError::ExtensionRejected {
+        extension,
+        cache_dir,
+        detail,
+    } = &error
+    else {
+        panic!("{error:?}");
+    };
+    assert_eq!(extension, "postgres");
+    assert_eq!(cache_dir, database.extension_dir());
+    assert!(!detail.is_empty());
+    assert_eq!(error.code(), Some("MG-1014"));
+    let message = error.to_string();
+    assert!(message.contains("delete"), "{message}");
+    assert!(connection.loaded_extensions().is_empty());
+    let loaded = text(
+        connection.as_mut(),
+        "SELECT loaded::VARCHAR FROM duckdb_extensions() WHERE extension_name = 'postgres_scanner'",
+    );
+    assert_eq!(loaded, "false");
+}
+
+#[test]
+fn mg_req_1013_source_connection_read_only() {
+    let dir = scratch("read-only");
+    let file = dir.join("erp.duckdb");
+    let database = RealDatabase::new(&dir);
+    {
+        let mut writer = database
+            .connect(&DatabaseLocation::File(file.clone()))
+            .unwrap();
+        writer
+            .execute("CREATE TABLE customers (id INTEGER)", &[])
+            .unwrap();
+    }
+    // A DuckDB file source is attached read-only: it is read, never written.
+    let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+    connection.attach_duckdb_file(&file).unwrap();
+    assert_eq!(
+        text(
+            connection.as_mut(),
+            "SELECT count(*)::VARCHAR FROM erp.customers"
+        ),
+        "0"
+    );
+    let write = connection.execute(
+        "INSERT INTO erp.customers VALUES (?)",
+        &[SqlValue::Integer(1)],
+    );
+    assert!(write.is_err(), "{write:?}");
+    assert!(
+        text(
+            connection.as_mut(),
+            "SELECT readonly::VARCHAR FROM duckdb_databases() WHERE database_name = 'erp'"
+        ) == "true"
+    );
+    postgres_attached_read_only();
+}
+
+/// A connection that records each statement and runs none.
+#[derive(Default)]
+struct Recording {
+    statements: Vec<String>,
+}
+
+impl DatabaseConnection for Recording {
+    fn execute(&mut self, sql: &str, _params: &[SqlValue]) -> Result<usize, PortError> {
+        self.statements.push(sql.to_owned());
+        Ok(0)
+    }
+
+    fn query_arrow(
+        &mut self,
+        sql: &str,
+        _params: &[SqlValue],
+    ) -> Result<Vec<arrow::record_batch::RecordBatch>, PortError> {
+        self.statements.push(sql.to_owned());
+        Ok(Vec::new())
+    }
+
+    fn append_arrow(
+        &mut self,
+        _table: &str,
+        _batch: &arrow::record_batch::RecordBatch,
+    ) -> Result<(), PortError> {
+        Ok(())
+    }
+
+    fn attach_ducklake(&mut self, _catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+        Ok(())
+    }
+
+    fn load_extension(&mut self, _extension: Extension) -> Result<(), PortError> {
+        Ok(())
+    }
+
+    fn loaded_extensions(&self) -> Vec<crate::LoadedExtension> {
+        Vec::new()
+    }
+}
+
+/// A PostgreSQL source is attached `READ_ONLY`.
+fn postgres_attached_read_only() {
+    let mut connection = Recording::default();
+    connection
+        .attach_postgres(&source("postgresql://db.example.com/erp"))
+        .unwrap();
+    let attach = connection.statements.last().unwrap();
+    assert!(attach.starts_with("ATTACH"), "{attach}");
+    assert!(attach.ends_with("READ_ONLY)"), "{attach}");
+}

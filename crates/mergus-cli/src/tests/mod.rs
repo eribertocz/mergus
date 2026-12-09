@@ -4,6 +4,7 @@ mod care;
 mod contract;
 mod diagnostics;
 mod doctor;
+mod encrypted_gold;
 mod explain;
 mod formats;
 mod guarantee;

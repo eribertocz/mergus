@@ -120,6 +120,10 @@ pub enum PublishError {
         /// Its Arrow type.
         data_type: String,
     },
+    /// `[gold]` sets `encrypted = true` and the gold catalog exists unencrypted: it is
+    /// refused as raw is (MG-REQ-1053.1).
+    #[error("publication stopped at the commit: {0}")]
+    Unencrypted(crate::RawError),
     /// A pin recipe or the catalogs of the tables were refused.
     #[error("publication stopped at the tokens: {0}")]
     Pin(#[from] PinError),
@@ -232,6 +236,7 @@ impl PublishError {
             | Self::Storage { step, .. }
             | Self::Chain { step, .. }
             | Self::Catalog { step, .. } => Some(*step),
+            Self::Unencrypted(_) => Some(PublicationStep::Commit),
             Self::Pin(_) | Self::Token(_) | Self::NoToken { .. } => Some(PublicationStep::Tokens),
             Self::Invariant { .. } => Some(PublicationStep::Manifest),
             Self::InvalidDocument { .. } | Self::StateRule(_) => Some(PublicationStep::Documents),
@@ -249,6 +254,7 @@ impl PublishError {
             Self::SchemaGate(_) => crate::SCHEMA_GATE_BLOCKED,
             Self::Gold { .. } | Self::Storage { .. } => GOLD_STORAGE,
             Self::UnstorableType { .. } => UNSTORABLE_TYPE,
+            Self::Unencrypted(source) => source.code().unwrap_or(INTERNAL),
             Self::Chain { source, .. } => chain_code(source),
             Self::StateRule(source) => source.code().unwrap_or(INTERNAL),
             Self::Catalog { source, .. } => catalog_code(source),

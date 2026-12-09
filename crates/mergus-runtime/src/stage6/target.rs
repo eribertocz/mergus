@@ -26,6 +26,9 @@ pub struct PublishTarget {
     pub gold: ZoneStorage,
     /// The Ossie model file that `ossie/latest` names.
     pub model: PathBuf,
+    /// Whether `[gold]` sets `encrypted = true`, so that the gold catalog is attached
+    /// encrypted (MG-REQ-1053.1).
+    pub encrypted: bool,
 }
 
 /// Why a run that would publish cannot start (MG-REQ-0719.4, MG-REQ-0719.6).
@@ -89,7 +92,11 @@ pub fn publication_target(
         return Err(TargetError::CloudGold);
     }
     let model = ossie_model(files, &read.root)?;
-    Ok(Some(PublishTarget { gold, model }))
+    Ok(Some(PublishTarget {
+        gold,
+        model,
+        encrypted: read.configuration.gold_encrypted(),
+    }))
 }
 
 /// The file under `<root>/ossie/` that `ossie/latest` names: its text, surrounding whitespace

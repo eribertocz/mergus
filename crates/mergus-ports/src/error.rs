@@ -37,6 +37,34 @@ pub enum PortError {
         /// The directory it is cached in.
         cache_dir: PathBuf,
     },
+    /// A cached DuckDB extension whose signature DuckDB rejects (MG-REQ-1058.1). It is never
+    /// loaded unsigned.
+    #[error(
+        "the DuckDB extension `{extension}` in `{}` failed DuckDB's signature check: {detail}; \
+         delete its cached file so that it is downloaded again",
+        cache_dir.display()
+    )]
+    ExtensionRejected {
+        /// The name of the extension.
+        extension: String,
+        /// The directory it is cached in.
+        cache_dir: PathBuf,
+        /// DuckDB's own text.
+        detail: String,
+    },
+    /// A PostgreSQL connection that is not local sets an `sslmode` that does not verify the
+    /// server (MG-REQ-1052.1). It is refused before connecting.
+    #[error(
+        "the PostgreSQL connection `{connection}` sets `sslmode={sslmode}`, which does not \
+         verify the server's certificate and host name; only a local connection may, so use \
+         `sslmode=verify-full`"
+    )]
+    UnverifiedTls {
+        /// The connection, without its password (MG-REQ-1002).
+        connection: String,
+        /// The `sslmode` it sets.
+        sslmode: String,
+    },
     /// A DuckLake catalog attached with the `ENCRYPTED` option exists and is not encrypted
     /// (MG-REQ-0515.3).
     #[error("the DuckLake catalog `{catalog}` is not encrypted")]
@@ -95,6 +123,8 @@ impl PortError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::SessionParameterSet { .. } => Some("MG-0410"),
+            Self::UnverifiedTls { .. } => Some("MG-1013"),
+            Self::ExtensionRejected { .. } => Some("MG-1014"),
             Self::NotFound(_)
             | Self::Failed(_)
             | Self::Conflict(_)
