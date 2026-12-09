@@ -155,8 +155,9 @@ struct Named {
 /// the file, by `rename`, then to `hive`, its hive names, and the hive columns' raw names; a Parquet file
 /// keeps only the columns `wanted`, when given (MG-REQ-0454.3). The raw columns of the columns
 /// read are added to `names`. `pii` names columns by their raw names (MG-REQ-0455.5): a column
-/// it blocks is not read, though a CSV file keeps it among its fields, whose types are given in
-/// order; a file that lacks a decided column fails (MG-REQ-1031.1).
+/// it blocks, or a new one it flags by name (MG-REQ-0406.1), is not read, though a CSV file
+/// keeps it among its fields, whose types are given in order; a file that lacks a decided
+/// column fails (MG-REQ-1031.1).
 fn named_columns(
     connection: &mut dyn DatabaseConnection,
     (scan, dialect, pii): (FileScan<'_>, Option<&Dialect>, &FilePii<'_>),
@@ -196,7 +197,7 @@ fn named_columns(
     for (column, field) in columns.into_iter().zip(kept) {
         named.fields.push(column.clone());
         let raw = field.column.raw.clone();
-        if pii.blocked(&raw) {
+        if pii.blocked(&raw) || (field.new && pii.held_by_name(&raw)) {
             continue;
         }
         if let Some(form) = pii.pseudonymized(&raw) {

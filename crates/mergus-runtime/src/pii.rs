@@ -51,6 +51,11 @@ impl<'a> TablePii<'a> {
         })
     }
 
+    /// The decisions, by column.
+    pub(crate) fn decisions(&self) -> &BTreeMap<String, PiiDecision> {
+        &self.decisions
+    }
+
     /// The columns not read: those decided `block`.
     pub(crate) fn blocked(&self) -> Vec<String> {
         self.decided(|decision| decision == PiiDecision::Block)

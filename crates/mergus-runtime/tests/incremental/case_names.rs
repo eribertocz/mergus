@@ -116,46 +116,46 @@ fn recorded(world: &World, load_id: &str) -> Vec<String> {
 fn mg_req_0408_source_columns_equal_but_for_case_numbered() {
     let source = source();
     let table = declared_tables(&source).remove(0);
-    let names = ["id", "Name", "name"];
-    let select = "SELECT \"id\", \"Name\", \"name\" AS \"name_1\" FROM \"erp\".\"people\"";
-    let answered = ["id", "Name", "name_1"];
+    let names = ["id", "City", "city"];
+    let select = "SELECT \"id\", \"City\", \"city\" AS \"city_1\" FROM \"erp\".\"people\"";
+    let answered = ["id", "City", "city_1"];
     let mut world = World::new();
     let (mut first_source, _) = attached(names, select, answered, (1, "Ana", "ana"));
     let first = world
         .load(&mut first_source, &source, &table, None, None)
         .unwrap();
-    assert_eq!(raw_columns(&world), ["id", "Name", "name_1"]);
+    assert_eq!(raw_columns(&world), ["id", "City", "city_1"]);
     assert_eq!(
         first
             .renumbered
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
-        ["people: name is stored as name_1, because Name exists"]
+        ["people: city is stored as city_1, because City exists"]
     );
     assert_eq!(
         recorded(&world, &first.load_id),
-        ["id <- id", "Name <- Name", "name_1 <- name"]
+        ["id <- id", "City <- City", "city_1 <- city"]
     );
 
-    // A second load reads `name` into the same raw column, `name_1`.
+    // A second load reads `city` into the same raw column, `city_1`.
     let (mut second_source, _) = attached(names, select, answered, (1, "Eva", "eva"));
     let second = world
         .load(&mut second_source, &source, &table, None, None)
         .unwrap();
     assert!(second.renumbered.is_empty(), "{:?}", second.renumbered);
     assert!(recorded(&world, &second.load_id).is_empty());
-    assert_eq!(raw_columns(&world), ["id", "Name", "name_1"]);
+    assert_eq!(raw_columns(&world), ["id", "City", "city_1"]);
     let current = world.raw.latest("erp__people");
-    assert_eq!(texts(&current, "Name"), [Some("Eva".to_owned())]);
-    assert_eq!(texts(&current, "name_1"), [Some("eva".to_owned())]);
+    assert_eq!(texts(&current, "City"), [Some("Eva".to_owned())]);
+    assert_eq!(texts(&current, "city_1"), [Some("eva".to_owned())]);
 }
 
 #[test]
 fn mg_req_0408_columns_without_clash_unchanged() {
     let source = source();
     let table = declared_tables(&source).remove(0);
-    let names = ["id", "Name", "name_1"];
+    let names = ["id", "City", "city_1"];
     let select = "SELECT * FROM \"erp\".\"people\"";
     let mut world = World::new();
     let (mut attached, database) = attached(names, select, names, (1, "Ana", "ana"));

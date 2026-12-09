@@ -32,6 +32,7 @@ mod care;
 mod catalog;
 mod cli_schema;
 mod commands;
+mod detector;
 mod diagnostic;
 mod doctor;
 mod error;

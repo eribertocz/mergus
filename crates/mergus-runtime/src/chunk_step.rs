@@ -341,5 +341,7 @@ fn outcome(
         watermark,
         late: None,
         renumbered: Vec::new(),
+        held: Vec::new(),
+        passed: Vec::new(),
     }
 }

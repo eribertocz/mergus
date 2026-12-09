@@ -125,7 +125,7 @@ fn mg_req_1031_pii_names_raw_columns_of_files() {
     let mut world = World::new("pii-raw-names");
     world.write(
         "a.csv",
-        b"id,Correo,Nombre,nombre\n1,ana@example.com,Ana,ana\n",
+        b"id,Correo,Ciudad,ciudad\n1,ana@example.com,Ana,ana\n",
     );
     world.pii_key = Some(key());
     let decided = with_table(
@@ -133,16 +133,16 @@ fn mg_req_1031_pii_names_raw_columns_of_files() {
             "path": "*.csv", "format": "csv", "key": "id",
             "rename": { "Correo": "email" },
         }),
-        json!({ "orders.email": "block", "orders.nombre_1": "pseudonymize" }),
+        json!({ "orders.email": "block", "orders.ciudad_1": "pseudonymize" }),
     );
     world.load(&decided).unwrap();
     let current = world.current();
     let schema = current.schema();
     assert!(schema.field_with_name("email").is_err(), "{schema:?}");
     assert!(schema.field_with_name("Correo").is_err(), "{schema:?}");
-    assert_eq!(column(&current, "Nombre"), [Some("Ana".to_owned())]);
+    assert_eq!(column(&current, "Ciudad"), [Some("Ana".to_owned())]);
     assert_eq!(
-        column(&current, "nombre_1"),
+        column(&current, "ciudad_1"),
         [key().pseudonym(None, Some("ana"))]
     );
 }

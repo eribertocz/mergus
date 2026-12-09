@@ -1,8 +1,10 @@
 //! Running the extractions of a run, each from the versions of raw and ops the one before it
 //! left.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use arrow::datatypes::Schema;
@@ -14,7 +16,7 @@ use super::planned::{Item, SEED, seed_table};
 use super::{InputPorts, InputStores, seed};
 use crate::raw_load::{Outcome, load_raw_recorded, record};
 use crate::{
-    CancelToken, LoadMode, RawError, RawLoad, StepFailure, Stores, TableLoad, TableLoads,
+    CancelToken, Detected, LoadMode, RawError, RawLoad, StepFailure, Stores, TableLoad, TableLoads,
     Watermarks, load_raw_off, load_table, new_load_id, record_load, table_loads,
 };
 
@@ -24,6 +26,8 @@ pub(crate) struct Loader<'a> {
     root: &'a Path,
     stores: InputStores<'a>,
     attached: BTreeMap<String, AttachedSource>,
+    /// What the PII detector reported, shared with the inputs (MG-REQ-0406).
+    pub(crate) detected: Rc<RefCell<Detected>>,
 }
 
 impl<'a> Loader<'a> {
@@ -38,6 +42,7 @@ impl<'a> Loader<'a> {
             root,
             stores,
             attached,
+            detected: Rc::default(),
         }
     }
 
@@ -95,6 +100,9 @@ impl<'a> Loader<'a> {
         };
         let outcome = load_table(&mut stores, attached, &load)
             .map_err(|error| failure(error.code(), error.to_string()))?;
+        let mut detected = self.detected.borrow_mut();
+        detected.held.extend(outcome.held);
+        detected.passed.extend(outcome.passed);
         self.stores.raw_version = outcome.raw_version;
         self.stores.ops_version = Some(outcome.ops_version);
         Ok(())

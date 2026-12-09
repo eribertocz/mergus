@@ -1,7 +1,7 @@
 //! The chunks of a load: each read, checked for a repeated key and committed to `__changes`
 //! before the read moves on (MG-REQ-0412.3, MG-REQ-0415.2, MG-REQ-0418.1, MG-REQ-0518.3).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
@@ -12,6 +12,7 @@ use mergus_source::{Chunk, IncrementalReader};
 use crate::chunk_load::{Stores, TableLoad, append, rows_error, source_schema};
 use crate::chunk_rows::{Current, count, stamped};
 use crate::chunk_step::{Progress, Shape, Step, record_failed};
+use crate::held::Detector;
 use crate::load_error::LoadError;
 use crate::pii::TablePii;
 use crate::raw_rows::{Metadata, raw_schema};
@@ -20,10 +21,12 @@ use crate::{CancelToken, RawError};
 /// Reads every chunk of `reader`, appending and committing what each changes to `changes`
 /// before the read moves on (MG-REQ-0418.1). A key read twice in the load, across all its
 /// chunks and those committed before a resume, fails it with `MG-0504`, recorded `failed`
-/// even after commits, so readers ignore its chunks (MG-REQ-0518.3).
+/// even after commits, so readers ignore its chunks (MG-REQ-0518.3). The columns `detector`
+/// samples are decided before the first chunk is written, and those it flags are removed from
+/// every chunk (MG-REQ-0406.1).
 pub(crate) fn read_chunks(
     stores: &mut Stores<'_>,
-    (reader, pii): (&mut IncrementalReader<'_>, &TablePii<'_>),
+    (reader, pii, detector): (&mut IncrementalReader<'_>, &TablePii<'_>, &mut Detector),
     step: &Step<'_>,
     current_rows: Option<&RecordBatch>,
     changes: &str,
@@ -34,19 +37,15 @@ pub(crate) fn read_chunks(
     let mut committed = step.resumed;
     let metadata = step.metadata();
     let mut first = true;
+    let mut queue = VecDeque::new();
     loop {
-        let Some(chunk) = next_chunk(stores, reader, step, committed, first)? else {
+        let read = (&mut *reader, &mut *detector, &mut queue);
+        let Some(chunk) = next_sampled(stores, read, step, (committed, &mut first))? else {
             return Ok(progress);
         };
-        // MG-REQ-1031: between reading and writing raw.
-        let chunk = pii.chunk(chunk).map_err(|error| rows_error(load, error))?;
-        first = false;
-        progress.read += chunk
-            .rows
-            .iter()
-            .chain(&chunk.deleted)
-            .map(count)
-            .sum::<i64>();
+        // MG-REQ-1031 and MG-REQ-0406: between reading and writing raw.
+        let chunk = stripped(pii, detector, chunk).map_err(|error| rows_error(load, error))?;
+        progress.read += rows_in(&chunk);
         if progress.shape.is_none() {
             let seen = &mut progress.seen;
             let shape = shape_of(load, &chunk, current_rows, prior.as_ref(), seen);
@@ -70,6 +69,70 @@ pub(crate) fn read_chunks(
         }
         reader.committed();
     }
+}
+
+/// The next chunk to write: while `detector` waits for its sample, the chunks are read ahead
+/// into `queue` until the sample is complete or the read ends, and only then given in order
+/// (MG-REQ-0406.1). The read moves past a chunk read ahead, but nothing is written before the
+/// detector decides, and an interrupted load resumes from what raw holds (MG-REQ-0418.2).
+fn next_sampled(
+    stores: &mut Stores<'_>,
+    (reader, detector, queue): (
+        &mut IncrementalReader<'_>,
+        &mut Detector,
+        &mut VecDeque<Chunk>,
+    ),
+    step: &Step<'_>,
+    (committed, first): (bool, &mut bool),
+) -> Result<Option<Chunk>, LoadError> {
+    loop {
+        if !detector.waiting()
+            && let Some(chunk) = queue.pop_front()
+        {
+            return Ok(Some(chunk));
+        }
+        let Some(chunk) = next_chunk(stores, reader, step, committed, *first)? else {
+            detector.decide();
+            return Ok(queue.pop_front());
+        };
+        *first = false;
+        if !detector.waiting() {
+            return Ok(Some(chunk));
+        }
+        detector
+            .observe(chunk.rows.iter().chain(&chunk.deleted))
+            .map_err(|error| rows_error(step.load, error))?;
+        let last = chunk.last;
+        queue.push_back(chunk);
+        if last || detector.complete() {
+            detector.decide();
+            // MG-REQ-0406.6: before anything of the table is written.
+            if let Some(error) = detector.required_flagged() {
+                return Err(record_failed(stores, step, committed, error.into()));
+            }
+        } else {
+            reader.committed();
+        }
+    }
+}
+
+/// The rows of `chunk`, deletes included.
+fn rows_in(chunk: &Chunk) -> i64 {
+    chunk.rows.iter().chain(&chunk.deleted).map(count).sum()
+}
+
+/// `chunk` with the decisions of `pii` applied, without the columns `detector` flagged by
+/// their sample.
+fn stripped(pii: &TablePii<'_>, detector: &Detector, chunk: Chunk) -> Result<Chunk, ArrowError> {
+    let chunk = pii.chunk(chunk)?;
+    let strip = |batches: &[RecordBatch]| -> Result<Vec<RecordBatch>, ArrowError> {
+        batches.iter().map(|batch| detector.strip(batch)).collect()
+    };
+    Ok(Chunk {
+        rows: strip(&chunk.rows)?,
+        deleted: strip(&chunk.deleted)?,
+        last: chunk.last,
+    })
 }
 
 /// The next chunk of `reader`, `None` after the last. Before a chunk after the `first`, fails

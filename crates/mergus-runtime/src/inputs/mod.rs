@@ -33,7 +33,7 @@ use mergus_security::PiiKey;
 use mergus_source::{AttachedSource, SourceCare, source_columns};
 
 use crate::raw_rows::METADATA;
-use crate::{Extraction, ReadProject, StepFailure};
+use crate::{Detected, Extraction, ReadProject, StepFailure};
 
 pub use error::InputError;
 pub use open::CatalogSecrets;
@@ -104,6 +104,8 @@ pub struct RunInputs<'a> {
     /// The loader of the extractions; emptied by the last one, which releases the stores
     /// and the attached sources.
     loader: Option<Rc<RefCell<Option<Loader<'a>>>>>,
+    /// What the PII detector reported of the extractions run so far (MG-REQ-0406).
+    detected: Rc<RefCell<Detected>>,
 }
 
 impl<'a> RunInputs<'a> {
@@ -150,12 +152,15 @@ impl<'a> RunInputs<'a> {
                 columns.insert(name, found.clone());
             }
         }
-        let loader = Loader::new(*ports, &project.root, stores, attached);
+        let detected = Rc::new(RefCell::new(Detected::default()));
+        let mut loader = Loader::new(*ports, &project.root, stores, attached);
+        loader.detected = Rc::clone(&detected);
         Ok(Self {
             items,
             columns,
             raw_off,
             loader: Some(Rc::new(RefCell::new(Some(loader)))),
+            detected,
         })
     }
 
@@ -235,6 +240,13 @@ impl<'a> RunInputs<'a> {
             .collect()
     }
 
+    /// What the PII detector reported of the extractions run so far: the columns held and
+    /// those that passed, for the run report (MG-REQ-0406.2, MG-REQ-0406.3).
+    #[must_use]
+    pub fn detected(&self) -> Detected {
+        self.detected.borrow().clone()
+    }
+
     /// Inputs that extract nothing, for a plan that reads no raw table or seed.
     fn none() -> Self {
         Self {
@@ -242,6 +254,7 @@ impl<'a> RunInputs<'a> {
             columns: BTreeMap::new(),
             raw_off: Vec::new(),
             loader: None,
+            detected: Rc::default(),
         }
     }
 }
