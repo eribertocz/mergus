@@ -42,7 +42,7 @@ fn text(value: &str) -> SqlValue {
 /// MG-REQ-0429.2.
 fn protected(uri: &str) -> SqlValue {
     text(&format!(
-        "{uri}?sslmode=verify-full&application_name=mergus&options=-c%20lock_timeout%3D5000"
+        "{uri}?application_name=mergus&options=-c%20lock_timeout%3D5000&sslmode=verify-full"
     ))
 }
 
