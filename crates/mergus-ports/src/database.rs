@@ -347,7 +347,8 @@ pub trait DatabaseConnection: Send {
     /// Attaches the PostgreSQL source `source` read-only with the `postgres` extension
     /// (MG-REQ-0196.2): sets the pool to `max_connections` connections, acquired in `wait`
     /// mode, and the statement timeout to `query_timeout` (MG-REQ-0196.3); puts the
-    /// connection value, with the session parameters of MG-REQ-0429.2 added, into a
+    /// connection value, with the session parameters of MG-REQ-0429.2 and, when it sets no
+    /// `sslmode`, `sslmode=verify-full` (MG-REQ-1052.2) added, into a
     /// temporary secret; then attaches with
     /// `ATTACH '' AS <alias> (TYPE postgres, SECRET <secret>, READ_ONLY)`. The secret is
     /// dropped when the attach fails.
@@ -362,7 +363,7 @@ pub trait DatabaseConnection: Send {
     /// downloaded; and with [`PortError::Failed`] when a statement fails.
     fn attach_postgres(&mut self, source: &PostgresSource) -> Result<(), PortError> {
         let connection =
-            protected_connection(&source.alias, &verified_connection(&source.connection)?)?;
+            verified_connection(&protected_connection(&source.alias, &source.connection)?)?;
         self.load_extension(Extension::Postgres)?;
         let timeout = i64::try_from(source.query_timeout.as_millis()).unwrap_or(i64::MAX);
         let settings = [
