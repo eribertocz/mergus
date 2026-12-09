@@ -32,27 +32,11 @@ fn holds_a_file(dir: &Path) -> bool {
     })
 }
 
-#[test]
-fn mg_req_1053_spill_files_private_and_deleted() {
-    let root = root();
-    let crashed = scratch_dir(&root, "crashed");
-    fs::create_dir_all(&crashed).unwrap();
-    fs::write(crashed.join("duckdb_temp_storage-0.tmp"), b"spilled").unwrap();
-
-    let run = Run::begin(&RealFileSystem, &root, "run1", CancelToken::new()).unwrap();
-    assert!(!crashed.exists(), "a crashed run's directory is removed");
-    let scratch = run.scratch().to_path_buf();
-    assert_eq!(scratch, scratch_dir(&root, "run1"));
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(&scratch).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700, "{mode:o}");
-    }
-
-    // DuckDB spills into it.
+/// Returns a connection of DuckDB that spilled into the run's scratch directory `scratch`,
+/// its temporary directory, under the project at `root`.
+fn spills_into(root: &Path, scratch: &Path) -> Box<dyn DatabaseConnection> {
     let database = RealDatabase::new(&root.join("cache"))
-        .spilling_to(&scratch)
+        .spilling_to(scratch)
         .unwrap();
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     let temp = text(
@@ -76,6 +60,29 @@ fn mg_req_1053_spill_files_private_and_deleted() {
         holds_a_file(&scratch),
         "DuckDB spilled into the scratch dir"
     );
+
+    connection
+}
+
+#[test]
+fn mg_req_1053_spill_files_private_and_deleted() {
+    let root = root();
+    let crashed = scratch_dir(&root, "crashed");
+    fs::create_dir_all(&crashed).unwrap();
+    fs::write(crashed.join("duckdb_temp_storage-0.tmp"), b"spilled").unwrap();
+
+    let run = Run::begin(&RealFileSystem, &root, "run1", CancelToken::new()).unwrap();
+    assert!(!crashed.exists(), "a crashed run's directory is removed");
+    let scratch = run.scratch().to_path_buf();
+    assert_eq!(scratch, scratch_dir(&root, "run1"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&scratch).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{mode:o}");
+    }
+
+    let connection = spills_into(&root, &scratch);
 
     // The Python child's temporary directory is the same one.
     let work_dir = scratch.display().to_string();

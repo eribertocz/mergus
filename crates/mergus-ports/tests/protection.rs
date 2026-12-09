@@ -5,14 +5,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::RealDatabase;
-use crate::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, PortError,
-    PostgresSource, SqlValue, verified_connection,
+use mergus_ports::real::RealDatabase;
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
+    LoadedExtension, PortError, PostgresSource, SqlValue, verified_connection,
 };
-
-/// A repository no extension can be downloaded from: nothing listens on port 1.
-const UNREACHABLE: &str = "http://127.0.0.1:1";
 
 /// Returns a new, empty directory for one test.
 fn scratch(name: &str) -> PathBuf {
@@ -41,6 +38,14 @@ fn source(connection: &str) -> PostgresSource {
 
 #[test]
 fn mg_req_1052_tls_required_outside_local() {
+    verify_full_added();
+    weaker_kept_when_local();
+    weaker_refused_otherwise();
+    refused_before_any_statement();
+}
+
+/// MG-REQ-1052.2 and MG-REQ-1052.1.
+fn verify_full_added() {
     // MG-REQ-1052.2: a connection without `sslmode` gets `verify-full`, in its own form; a
     // given `sslrootcert` is kept and none is added (MG-REQ-1052.1).
     for (given, expected) in [
@@ -60,6 +65,10 @@ fn mg_req_1052_tls_required_outside_local() {
     ] {
         assert_eq!(verified_connection(given).unwrap(), expected, "{given}");
     }
+}
+
+/// A local connection keeps a weaker `sslmode`; `verify-full` is kept anywhere.
+fn weaker_kept_when_local() {
     // `verify-full` is kept, anywhere.
     for kept in [
         "postgresql://db.example.com/erp?sslmode=verify-full",
@@ -83,6 +92,10 @@ fn mg_req_1052_tls_required_outside_local() {
     ] {
         assert_eq!(verified_connection(local).unwrap(), local, "{local}");
     }
+}
+
+/// MG-REQ-1052.1: a weaker `sslmode` of a connection that is not local is refused.
+fn weaker_refused_otherwise() {
     // Otherwise it is refused, with MG-1013, the connection shown without password.
     for (refused, shown, sslmode) in [
         (
@@ -124,12 +137,13 @@ fn mg_req_1052_tls_required_outside_local() {
         assert!(!error.to_string().contains("hunter2"), "{error}");
         assert!(!error.to_string().contains("hun ter2"), "{error}");
     }
+}
 
-    // The port refuses before any statement, for a source and for a catalog: nothing is
-    // installed, so no extension is needed.
+/// The port refuses before any statement, for a source and for a catalog.
+fn refused_before_any_statement() {
+    // Nothing is installed, so no extension is needed.
     let user_cache = scratch("tls");
-    let mut database = RealDatabase::new(&user_cache);
-    database.repository = Some(UNREACHABLE.to_owned());
+    let database = RealDatabase::new(&user_cache);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     let insecure = "postgresql://erp:hunter2@db.example.com/erp?sslmode=require";
     let error = connection.attach_postgres(&source(insecure)).unwrap_err();
@@ -142,7 +156,7 @@ fn mg_req_1052_tls_required_outside_local() {
     let error = connection.attach_ducklake(&catalog).unwrap_err();
     assert_eq!(error.code(), Some("MG-1013"), "{error}");
     let error = connection
-        .attach_ducklake_encrypted(&catalog, &crate::DuckLakeAccess::default())
+        .attach_ducklake_encrypted(&catalog, &DuckLakeAccess::default())
         .unwrap_err();
     assert_eq!(error.code(), Some("MG-1013"), "{error}");
     assert!(connection.loaded_extensions().is_empty());
@@ -183,8 +197,7 @@ fn unsigned_extension(connection: &mut dyn DatabaseConnection) -> Vec<u8> {
 #[test]
 fn mg_req_1058_unverified_extension_refused() {
     let user_cache = scratch("unsigned");
-    let mut database = RealDatabase::new(&user_cache);
-    database.repository = Some(UNREACHABLE.to_owned());
+    let database = RealDatabase::new(&user_cache);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     assert_eq!(
         text(
@@ -295,7 +308,7 @@ impl DatabaseConnection for Recording {
         Ok(())
     }
 
-    fn loaded_extensions(&self) -> Vec<crate::LoadedExtension> {
+    fn loaded_extensions(&self) -> Vec<LoadedExtension> {
         Vec::new()
     }
 }

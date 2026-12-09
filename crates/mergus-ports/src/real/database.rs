@@ -7,19 +7,19 @@ use std::thread;
 use std::time::Duration;
 
 use arrow::record_batch::RecordBatch;
-use duckdb::{Config, Connection};
+use duckdb::Connection;
 
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
     Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SqlValue, verified_catalog,
 };
+use protection::not_loaded;
 
 #[cfg(test)]
 mod describe_tests;
 mod files;
-#[cfg(test)]
-mod protection_tests;
+mod protection;
 mod sandbox;
 #[cfg(test)]
 mod sandbox_tests;
@@ -76,37 +76,6 @@ impl RealDatabase {
             rest.split('/').next().unwrap_or(rest)
         })
     }
-
-    /// Returns the configuration of every connection.
-    fn config(&self) -> Result<Config, PortError> {
-        let dir = self.extension_dir.to_str().ok_or_else(|| {
-            PortError::Failed(format!(
-                "the extension directory `{}` is not valid Unicode",
-                self.extension_dir.display()
-            ))
-        })?;
-        let mut config = Config::default()
-            .enable_autoload_extension(false)
-            .and_then(|config| config.with("autoinstall_known_extensions", "false"))
-            .and_then(|config| config.with("allow_unsigned_extensions", "false"))
-            .and_then(|config| config.with("extension_directory", dir))
-            .map_err(failed)?;
-        if let Some(temp) = &self.temp_directory {
-            let temp = temp.to_str().ok_or_else(|| {
-                PortError::Failed(format!(
-                    "the temporary directory `{}` is not valid Unicode",
-                    temp.display()
-                ))
-            })?;
-            config = config.with("temp_directory", temp).map_err(failed)?;
-        }
-        if let Some(repository) = &self.repository {
-            config = config
-                .with("custom_extension_repository", repository)
-                .map_err(failed)?;
-        }
-        Ok(config)
-    }
 }
 
 impl Database for RealDatabase {
@@ -142,10 +111,7 @@ impl Database for RealDatabase {
 
     /// Returns a copy of this database whose connections spill to `dir`.
     fn spilling_to(&self, dir: &Path) -> Option<Box<dyn Database>> {
-        Some(Box::new(Self {
-            temp_directory: Some(dir.to_path_buf()),
-            ..self.clone()
-        }))
+        Some(Box::new(self.spilling_into(dir)))
     }
 
     /// Opens the session with the configuration of every connection, then turns external
@@ -180,26 +146,6 @@ impl RealConnection {
             .map_err(failed)
     }
 }
-
-impl RealConnection {
-    /// The failure to load `extension` with `error`: [`PortError::ExtensionRejected`] when
-    /// DuckDB rejects its signature, which is never retried unsigned (MG-REQ-1058.1).
-    fn not_loaded(&self, extension: Extension, error: duckdb::Error) -> PortError {
-        let detail = error.to_string();
-        if detail.contains(UNSIGNED) {
-            PortError::ExtensionRejected {
-                extension: extension.name().to_owned(),
-                cache_dir: self.extension_dir.clone(),
-                detail,
-            }
-        } else {
-            failed(error)
-        }
-    }
-}
-
-/// The words of DuckDB's refusal of an extension whose signature is missing or invalid.
-const UNSIGNED: &str = "signature";
 
 impl DatabaseConnection for RealConnection {
     fn interrupt_on(&mut self, cancel: &CancelToken) {
@@ -293,7 +239,7 @@ impl DatabaseConnection for RealConnection {
         }
         self.connection
             .execute_batch(&format!("LOAD {name}"))
-            .map_err(|error| self.not_loaded(extension, error))?;
+            .map_err(|error| not_loaded(extension, &self.extension_dir, error))?;
         let (_, version) = self.status(extension)?;
         self.loaded.retain(|loaded| loaded.extension != extension);
         self.loaded.push(LoadedExtension { extension, version });
