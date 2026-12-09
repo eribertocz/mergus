@@ -28,10 +28,12 @@ Stage 6 MUST run these steps in this order, stopping at the first failure:
 
 Step 3 runs every check of `integrity_checks` whose kind is not `summary`. The check of a summary
 runs in step 4, right after that summary is built, because it compares the summary with its base.
+Step 4 builds the summaries as MG-REQ-0237 states; it does nothing when the publication has none.
 
 - Kind: behavior
 - Verify: test `mg_req_0901_publication_steps_in_order`
 - Depends: MG-REQ-0247
+- Decision: 0088
 
 ### MG-REQ-0902 · All or nothing
 
