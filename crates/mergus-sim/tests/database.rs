@@ -153,7 +153,7 @@ fn detach_statements() -> [(&'static str, Vec<SqlValue>); 2] {
 
 /// The connection value of `crm` with the session parameters of MG-REQ-0429.2, as the secret
 /// holds it.
-const CRM_PROTECTED: &str = "postgresql://reader:pw@db.example/crm?application_name=mergus&options=-c%20lock_timeout%3D5000";
+const CRM_PROTECTED: &str = "postgresql://reader:pw@db.example/crm?application_name=mergus&options=-c%20lock_timeout%3D5000&sslmode=verify-full";
 
 fn crm(connection: &str) -> PostgresSource {
     PostgresSource {
@@ -220,7 +220,8 @@ fn mg_req_0196_simulated_failed_attach_drops_the_secret() {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     database.record_extension(Extension::Postgres, "8b9d0bbe8d");
     let statements = postgres_statements(
-        "host=db.example application_name=mergus options='-c lock_timeout=5000'",
+        "host=db.example application_name=mergus options='-c lock_timeout=5000' \
+         sslmode=verify-full",
     );
     // The attach itself has no recorded result, so it fails.
     for (sql, params) in &statements[..4] {
@@ -266,23 +267,23 @@ fn mg_req_0429_session_is_read_only_and_identified() {
         (
             "postgresql://reader:pw@db.example/crm",
             "postgresql://reader:pw@db.example/crm?application_name=mergus\
-             &options=-c%20lock_timeout%3D5000",
+             &options=-c%20lock_timeout%3D5000&sslmode=verify-full",
         ),
         (
-            "postgres://db.example/crm?sslmode=require",
-            "postgres://db.example/crm?sslmode=require&application_name=mergus\
+            "postgres://db.example/crm?sslmode=verify-full",
+            "postgres://db.example/crm?sslmode=verify-full&application_name=mergus\
              &options=-c%20lock_timeout%3D5000",
         ),
         (
             "postgresql://db.example/crm?",
             "postgresql://db.example/crm?application_name=mergus\
-             &options=-c%20lock_timeout%3D5000",
+             &options=-c%20lock_timeout%3D5000&sslmode=verify-full",
         ),
         // Keyword/value form: two more keywords, the value of `options` quoted.
         (
             "host=db.example dbname=crm password='a b'",
             "host=db.example dbname=crm password='a b' application_name=mergus \
-             options='-c lock_timeout=5000'",
+             options='-c lock_timeout=5000' sslmode=verify-full",
         ),
     ] {
         let (executed, secret) = bound_secret_value(given, sent).unwrap();
