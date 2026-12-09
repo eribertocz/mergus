@@ -7,7 +7,8 @@ specification pull request.
 
 ## The owner
 
-- Write to the owner in Spanish, briefly. Write only for a link to merge or for a decision
+- Write to the owner in Spanish, always, every word, even after English work: a message in
+  English is a serious error. Briefly. Write only for a link to merge or for a decision
   the owner must take. No progress narration.
 - The merge link names the PR, its short head SHA and its URL, in the owner's language:
   "Merge PR #N (sha <short>): <url>". Send it only when CI is green on the three OSes, every
@@ -22,6 +23,11 @@ specification pull request.
 - Do not invent issues or process changes the plan does not need.
 - Ask the owner one thing at a time, in plain words with one example, about what the user
   sees or writes. Never bring technical detail: decide it with the owner's principles.
+- React at once: never leave work waiting on the owner for something you can do yourself, and
+  never let a blocker sit unnoticed. When the owner is away, keep working and leave the merge
+  links, in order, for when the owner is back.
+- When asked how to do an owner step (a tag, a release), give complete steps in plain words,
+  with every field to fill in.
 - Owner's principles for Mergus (2026-12-06): Mergus never cleans or changes a value on its
   own, the user does, in models; Mergus never says it did something it did not do: what it
   cannot do, it says before it starts.
