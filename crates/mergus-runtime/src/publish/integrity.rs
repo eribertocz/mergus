@@ -36,6 +36,15 @@ pub enum CheckStatus {
 }
 
 impl CheckStatus {
+    /// Passed on zero rows, failed otherwise.
+    fn of(rows: i64) -> Self {
+        if rows == 0 {
+            Self::Passed
+        } else {
+            Self::Failed
+        }
+    }
+
     /// The status as `quality_result` and `catalog_state` spell it.
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -201,7 +210,8 @@ pub fn run_checks(
         };
         let params = bind(&check.parameters)
             .map_err(|error| failed(format!("internal error: the check {error}")))?;
-        match timed(session, &check.sql, &params) {
+        let counted = timed(session, |db| count_rows(db, &check.sql, &params));
+        match counted {
             Ok(failing_rows) => {
                 let result = CheckResult {
                     check_id: check.check_id.clone(),
@@ -209,11 +219,7 @@ pub fn run_checks(
                     kind: check.kind,
                     definition_hash: check.definition_hash.clone(),
                     sources: check.sources.clone(),
-                    status: if failing_rows == 0 {
-                        CheckStatus::Passed
-                    } else {
-                        CheckStatus::Failed
-                    },
+                    status: CheckStatus::of(failing_rows),
                     failing_rows,
                 };
                 report(CheckEvent::Result(&result));
@@ -234,7 +240,7 @@ pub fn run_checks(
     Ok(integrity)
 }
 
-/// How a check query ended without a row count.
+/// How a check query ended without a result.
 enum Ended {
     /// The run was cancelled.
     Cancelled,
@@ -245,9 +251,13 @@ enum Ended {
 /// How often the watcher of a check looks at the clock and the run's token.
 const POLL: Duration = Duration::from_millis(100);
 
-/// Runs the query with a watcher that cancels it after [`CHECK_TIME_LIMIT`], or when the run
-/// is cancelled (MG-REQ-0235.2), then gives the connection back the run's token.
-fn timed(session: &mut CheckSession<'_>, sql: &str, params: &[SqlValue]) -> Result<i64, Ended> {
+/// Runs `query` on the session's connection with a watcher that cancels it after
+/// [`CHECK_TIME_LIMIT`], or when the run is cancelled (MG-REQ-0235.2), then gives the
+/// connection back the run's token.
+fn timed<T>(
+    session: &mut CheckSession<'_>,
+    query: impl FnOnce(&mut dyn DatabaseConnection) -> Result<T, PortError>,
+) -> Result<T, Ended> {
     let check = CancelToken::new();
     let done = CancelToken::new();
     let timed_out = CancelToken::new();
@@ -269,7 +279,7 @@ fn timed(session: &mut CheckSession<'_>, sql: &str, params: &[SqlValue]) -> Resu
                 clock.sleep(POLL);
             }
         });
-        let result = count_rows(session.connection, sql, params);
+        let result = query(&mut *session.connection);
         done.cancel();
         result
     });

@@ -20,6 +20,7 @@ mod quality;
 mod sources;
 mod stage;
 mod step1;
+mod steps;
 mod storable;
 mod write;
 
