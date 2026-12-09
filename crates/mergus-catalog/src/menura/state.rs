@@ -31,7 +31,23 @@ pub enum Grain {
 }
 
 impl Grain {
-    fn name(self) -> &'static str {
+    /// The grain named `name`, as `catalog_state` spells it.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        [
+            Self::Day,
+            Self::Week,
+            Self::Month,
+            Self::Quarter,
+            Self::Year,
+        ]
+        .into_iter()
+        .find(|grain| grain.name() == name)
+    }
+
+    /// Its name, as `catalog_state` spells it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
         match self {
             Self::Day => grain::DAY,
             Self::Week => grain::WEEK,

@@ -4,6 +4,7 @@
 use mergus_ports::SqlValue;
 use serde_json::Value;
 
+use crate::period::{Grain, SummaryRange};
 use crate::{IntegrityChecks, MenuraError};
 
 /// The time zone Mergus binds to every `time_zone` parameter (MG-REQ-0234.1).
@@ -85,7 +86,7 @@ pub struct Parameter {
     pub argument: Argument,
 }
 
-/// The query that builds a summary, read but not run before phase 0.6 (MG-REQ-0237.3).
+/// The query that builds a summary (MG-REQ-0237.1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Build {
     /// The query.
@@ -115,6 +116,10 @@ pub struct Check {
     pub sources: Vec<String>,
     /// The query that builds the summary, for a check of kind `summary` only.
     pub build: Option<Build>,
+    /// The grain whose whole periods a summary covers, for a check of kind `summary` only.
+    pub coverage_grain: Option<Grain>,
+    /// The relation a summary is built from, for a check of kind `summary` only.
+    pub base: Option<String>,
 }
 
 impl Check {
@@ -123,6 +128,63 @@ impl Check {
     pub fn is_summary(&self) -> bool {
         self.kind == CheckKind::Summary
     }
+
+    /// The summary this check of kind `summary` declares (MG-REQ-0237.2): its `build`,
+    /// `coverage_grain` and `base`, which Mergus never infers, and its logical name, the entry
+    /// of `sources` that is not the base (MG-REQ-0237.7).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`MissingMember`] naming the first member it lacks.
+    pub fn summary(&self) -> Result<Summary<'_>, MissingMember> {
+        let missing = |member| MissingMember {
+            check_id: self.check_id.clone(),
+            target: self.target.clone(),
+            member,
+        };
+        let build = self.build.as_ref().ok_or_else(|| missing("build"))?;
+        let coverage_grain = self
+            .coverage_grain
+            .ok_or_else(|| missing("coverage_grain"))?;
+        let base = self.base.as_deref().ok_or_else(|| missing("base"))?;
+        let name = self
+            .sources
+            .iter()
+            .find(|source| source.as_str() != base)
+            .ok_or_else(|| missing("a source other than its base"))?;
+        Ok(Summary {
+            name,
+            base,
+            coverage_grain,
+            build,
+        })
+    }
+}
+
+/// A summary, as its check of kind `summary` declares it (MG-REQ-0237).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Summary<'c> {
+    /// Its logical name: the entry of the check's `sources` that is not the base.
+    pub name: &'c str,
+    /// The relation it is built from.
+    pub base: &'c str,
+    /// The grain whose whole periods it covers.
+    pub coverage_grain: Grain,
+    /// The query that builds it.
+    pub build: &'c Build,
+}
+
+/// A check of kind `summary` that lacks a member Mergus needs and never infers
+/// (MG-REQ-0237.2), as a contract version before 1.5.0 allows.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the summary check `{check_id}` of `{target}` has no `{member}`; Mergus never infers it")]
+pub struct MissingMember {
+    /// The check.
+    pub check_id: String,
+    /// The summary it verifies.
+    pub target: String,
+    /// The member it lacks.
+    pub member: &'static str,
 }
 
 /// Why the parameters of a query cannot be bound.
@@ -135,7 +197,7 @@ pub enum BindError {
         count: usize,
     },
     /// A parameter is bound to `period_from` or `period_to`, which only the queries of a
-    /// summary have, and Mergus builds no summary yet (MG-REQ-0237.3).
+    /// summary have (MG-REQ-0237.2).
     #[error("the parameter at position {position} is bound to a period, which only a summary has")]
     Period {
         /// Its position.
@@ -155,8 +217,41 @@ pub enum BindError {
 /// # Errors
 ///
 /// Fails with a [`BindError`] when the positions are not 1 to the number of parameters, when
-/// a value is not a scalar, or when a parameter is bound to a period (MG-REQ-0237.3).
+/// a value is not a scalar, or when a parameter is bound to a period, which only a summary has.
 pub fn bind(parameters: &[Parameter]) -> Result<Vec<SqlValue>, BindError> {
+    bind_with(parameters, None)
+}
+
+/// Binds the `parameters` of a summary's build or check by position (MG-REQ-0237.2): as
+/// [`bind`] does, and `period_from` and `period_to` to the bounds of `range`, the same in the
+/// build and in its check. With no range, as when the base lists no period, they are bound to
+/// `NULL`.
+///
+/// # Errors
+///
+/// Fails with a [`BindError`] when the positions are not 1 to the number of parameters or
+/// when a value is not a scalar.
+pub fn bind_summary(
+    parameters: &[Parameter],
+    range: Option<&SummaryRange>,
+) -> Result<Vec<SqlValue>, BindError> {
+    let periods = range.map_or(Periods::Null, Periods::Range);
+    bind_with(parameters, Some(periods))
+}
+
+/// What `period_from` and `period_to` are bound to.
+#[derive(Clone, Copy)]
+enum Periods<'r> {
+    /// The bounds of a range.
+    Range(&'r SummaryRange),
+    /// `NULL`: the base lists no period.
+    Null,
+}
+
+fn bind_with(
+    parameters: &[Parameter],
+    periods: Option<Periods<'_>>,
+) -> Result<Vec<SqlValue>, BindError> {
     let mut ordered: Vec<&Parameter> = parameters.iter().collect();
     ordered.sort_by_key(|parameter| parameter.position);
     let contiguous = ordered
@@ -175,9 +270,16 @@ pub fn bind(parameters: &[Parameter]) -> Result<Vec<SqlValue>, BindError> {
                 position: parameter.position,
             }),
             Argument::Binding(Binding::TimeZone) => Ok(SqlValue::Text(BOUND_TIME_ZONE.to_owned())),
-            Argument::Binding(Binding::PeriodFrom | Binding::PeriodTo) => Err(BindError::Period {
-                position: parameter.position,
-            }),
+            Argument::Binding(binding) => match (periods, binding) {
+                (None, _) => Err(BindError::Period {
+                    position: parameter.position,
+                }),
+                (Some(Periods::Null), _) => Ok(SqlValue::Null),
+                (Some(Periods::Range(range)), Binding::PeriodFrom) => {
+                    Ok(SqlValue::Text(range.period_from.clone()))
+                }
+                (Some(Periods::Range(range)), _) => Ok(SqlValue::Text(range.period_to.clone())),
+            },
         })
         .collect()
 }
@@ -249,6 +351,14 @@ fn read_check(entry: &Value) -> Option<Check> {
         parameters: read_parameters(entry)?,
         sources: texts(entry, "sources")?,
         build,
+        coverage_grain: match entry.get("coverage_grain") {
+            None => None,
+            Some(grain) => Some(Grain::named(grain.as_str()?)?),
+        },
+        base: match entry.get("base") {
+            None => None,
+            Some(base) => Some(base.as_str()?.to_owned()),
+        },
     })
 }
 

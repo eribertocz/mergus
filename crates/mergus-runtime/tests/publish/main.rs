@@ -7,6 +7,8 @@ mod documents;
 #[cfg(test)]
 mod evidence;
 #[cfg(test)]
+mod files;
+#[cfg(test)]
 mod fixture;
 #[cfg(test)]
 mod integrity;
@@ -22,6 +24,8 @@ mod propagation;
 mod quality;
 #[cfg(test)]
 mod strict;
+#[cfg(test)]
+mod summary;
 #[cfg(test)]
 mod tables;
 #[cfg(test)]

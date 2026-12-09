@@ -3,26 +3,25 @@
 //! tables a failed run committed are restored before the next commit (MG-REQ-0902). Only
 //! this stage writes gold (MG-REQ-0502).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_menura::Check;
 use mergus_plan::GateError;
 use mergus_ports::{CancelToken, Clock, Random};
 use mergus_quality::Gate;
 
-use super::conform::conform;
-use super::error::{PublicationStep, PublishError};
-use super::evidence::withdraw;
-use super::integrity::{Integrity, OmittedCheck};
-use super::lineage::qualities;
-use super::manifest::{Previous, entries};
-use super::pending::{Restored, restore, settle};
+use super::error::PublishError;
+use super::integrity::{Integrity, OmitCause, OmittedCheck};
+use super::manifest::Previous;
+use super::pending::restore;
 use super::step1::step1;
+use super::steps::{commit, finish, levels, verify};
 use super::storable::storable;
-use super::write::{Body, write_documents, write_manifest};
+use super::summary::{Entries, Summaries, SummaryPlan, SummaryRows, step4};
 use crate::StepFailure;
 
 /// The steps of stage 6 that the caller gives: the tests of the candidates, Menura's
@@ -53,8 +52,57 @@ pub trait PublicationChecks {
     /// Fails when the version cannot be published.
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure>;
 
+    /// Step 4: the summaries to build on the `version` committed in step 2, from the checks
+    /// of kind `summary` that step 3 `verified` read, given the logical names of the tables
+    /// that publication `written` (MG-REQ-0237.4). The default builds none.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a summary check lacks `coverage_grain` or `base` (MG-REQ-0237.2), or its
+    /// base has no `partitions` or a grain that does not group exactly (MG-REQ-0237.5).
+    fn plan_summaries(
+        &mut self,
+        version: &VersionRef,
+        verified: &Verified,
+        written: &BTreeSet<String>,
+    ) -> Result<Vec<SummaryPlan>, StepFailure> {
+        let _ = (version, verified, written);
+        Ok(Vec::new())
+    }
+
+    /// Step 4: runs the build of `plan` on `version` (MG-REQ-0237.6). `Err` inside `Ok` when
+    /// it does not run to completion (MG-REQ-0237.9).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the build cannot be run at all, or the run is cancelled.
+    fn build_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<SummaryRows, OmitCause>, StepFailure> {
+        let _ = version;
+        Err(no_summaries(plan))
+    }
+
+    /// Step 4: runs the check of `plan` on the `version` holding its summary, with the same
+    /// bindings as its build (MG-REQ-0237.6), and returns the number of rows it returned.
+    /// `Err` inside `Ok` when it does not run to completion (MG-REQ-0237.9).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the check cannot be run at all, or the run is cancelled.
+    fn check_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<i64, OmitCause>, StepFailure> {
+        let _ = version;
+        Err(no_summaries(plan))
+    }
+
     /// The catalog documents of `version`, whose table entries are `tables`, that step 6
-    /// writes, from what step 3 `verified`.
+    /// writes, from what steps 3 and 4 `verified`.
     ///
     /// # Errors
     ///
@@ -79,6 +127,19 @@ pub struct Verified {
     pub schema: Option<Vec<u8>>,
     /// The `model_hash` of `integrity_checks` (MG-REQ-0214).
     pub model_hash: String,
+    /// The checks of kind `summary` of `integrity_checks`, which step 4 builds from.
+    pub summary_checks: Vec<Check>,
+    /// What step 4 did; empty until it ran.
+    pub summaries: Summaries,
+}
+
+/// The failure of a caller that plans summaries it cannot build.
+fn no_summaries(plan: &SummaryPlan) -> StepFailure {
+    StepFailure {
+        name: plan.name.clone(),
+        code: Some("MG-1304"),
+        message: "internal error: these publication checks build no summary".to_owned(),
+    }
 }
 
 /// The catalog documents of one publication, and the model hash its manifest copies.
@@ -147,7 +208,8 @@ pub struct Published {
     pub manifest_id: ManifestId,
     /// The data version committed in step 2.
     pub version: VersionRef,
-    /// The integrity checks that could not run (MG-REQ-0235): each an `MG-0210` warning.
+    /// The integrity checks, and the builds and checks of summaries, that could not run
+    /// (MG-REQ-0235, MG-REQ-0237.9): each an `MG-0210` warning.
     pub omitted: Vec<OmittedCheck>,
 }
 
@@ -219,145 +281,26 @@ fn steps(
     step1(stage, checks, &mut tables)?;
     proceed(stage)?;
     let restored = restore(stage, gold, &tables, stage.previous)?;
-    let (version, written) = commit(stage, gold, tables, &restored)?;
+    let (committed, written) = commit(stage, gold, tables, &restored)?;
     proceed(stage)?;
-    let verified = verify(stage, checks, &version)?;
+    let mut verified = verify(stage, checks, &committed)?;
     proceed(stage)?;
-    let (manifest_id, tables) = step5(stage, gold, written, &levels, &models, &version)?;
-    proceed(stage)?;
-    let documents = evidence(stage, checks, &version, &verified, &tables)?;
-    proceed(stage)?;
-    let body = Body {
-        manifest_id: &manifest_id,
-        previous: stage.previous,
-        documents: &documents,
-        tables,
-        expected: &expected,
-        version: &version,
-    };
-    write_manifest(stage, body)?;
-    settle(stage, &restored);
-    Ok(Published {
-        manifest_id,
-        version,
-        omitted: verified.integrity.omitted,
-    })
-}
-
-/// Step 5: the identifier of the new manifest, and the entry of each table at `version`,
-/// with its token, pin and quality.
-fn step5(
-    stage: &Stage6<'_>,
-    gold: &dyn StorageAdapter,
-    written: Written,
-    levels: &[TableLevel],
-    models: &[String],
-    version: &VersionRef,
-) -> Result<(ManifestId, Vec<Table>), PublishError> {
-    let manifest_id = ManifestId::draw(stage.random);
-    let previous = stage.previous;
-    let recomputed: Vec<bool> = written.iter().map(|(_, written)| *written).collect();
-    let mut tables = entries(
-        stage.location,
-        gold,
+    let mut entries = Entries {
         written,
         levels,
-        version,
-        previous,
-        &manifest_id,
+        models,
+        expected,
+    };
+    let (version, summaries) = step4(
+        stage,
+        gold,
+        checks,
+        &committed,
+        &verified,
+        &mut entries,
+        &restored,
     )?;
-    qualities(stage.lineage, models, &recomputed, previous, &mut tables);
-    Ok((manifest_id, tables))
-}
-
-/// Step 3: the integrity checks of `version`, which block under `strict_integrity` when one
-/// returned rows (MG-REQ-0805.1). Step 4 builds no summary table in this phase.
-fn verify(
-    stage: &Stage6<'_>,
-    checks: &mut dyn PublicationChecks,
-    version: &VersionRef,
-) -> Result<Verified, PublishError> {
-    let verified = checks
-        .check_integrity(version)
-        .map_err(PublishError::check(PublicationStep::Integrity))?;
-    if stage.strict_integrity
-        && let Some(failure) = verified.integrity.strict_failure()
-    {
-        return Err(PublishError::Check {
-            step: PublicationStep::Integrity,
-            failure,
-        });
-    }
-    Ok(verified)
-}
-
-/// Step 6: builds the catalog documents, checks them, withdraws the evidence Mergus cannot
-/// vouch for (MG-REQ-0903) and stores them.
-fn evidence(
-    stage: &Stage6<'_>,
-    checks: &mut dyn PublicationChecks,
-    version: &VersionRef,
-    verified: &Verified,
-    tables: &[Table],
-) -> Result<Documents, PublishError> {
-    let mut documents = checks
-        .documents(version, verified, tables)
-        .map_err(PublishError::check(PublicationStep::Documents))?;
-    conform(stage.catalog, &documents)?;
-    if let Some(state) = withdraw(&documents.state, tables)? {
-        documents.state = state;
-        conform(stage.catalog, &documents)?;
-    }
-    write_documents(stage.catalog, &documents)?;
-    Ok(documents)
-}
-
-/// The level of each table, in the order of `tables`, before any step runs.
-fn levels(stage: &Stage6<'_>, tables: &[GoldTable]) -> Result<Vec<TableLevel>, PublishError> {
-    tables
-        .iter()
-        .map(|table| {
-            stage
-                .levels
-                .get(&table.model)
-                .copied()
-                .ok_or_else(|| PublishError::NoLevel {
-                    model: table.model.clone(),
-                })
-        })
-        .collect()
-}
-
-/// Each table's entry after step 2, and whether the run wrote it.
-type Written = Vec<(Table, bool)>;
-
-/// Step 2: writes every candidate, then commits them all at once with the `restored`
-/// tables, which count as written. A table the previous manifest does not name is written
-/// with `replace`, so rows a failed run left in it never reach readers (MG-REQ-0902.3).
-fn commit(
-    stage: &Stage6<'_>,
-    gold: &mut dyn StorageAdapter,
-    tables: Vec<GoldTable>,
-    restored: &Restored,
-) -> Result<(VersionRef, Written), PublishError> {
-    let step = PublicationStep::Commit;
-    let mut entries = Vec::with_capacity(tables.len());
-    for table in tables {
-        let physical = &table.entry.physical;
-        let written = table.write.is_some() || restored.tables.contains(physical);
-        if let Some((mode, data)) = table.write {
-            let named = stage
-                .previous
-                .is_some_and(|previous| previous.names(physical));
-            let mode = if named { mode } else { WriteMode::Replace };
-            let writing = format!("write `{physical}`");
-            gold.write(physical, mode, data)
-                .map_err(PublishError::gold(stage.location, step, &writing))?;
-        }
-        entries.push((table.entry, written));
-    }
-    let version = gold
-        .commit()
-        .map_err(PublishError::gold(stage.location, step, "commit"))?;
-    Ok((version, entries))
+    verified.summaries = summaries;
+    proceed(stage)?;
+    finish(stage, gold, checks, &entries, verified, &version, &restored)
 }
