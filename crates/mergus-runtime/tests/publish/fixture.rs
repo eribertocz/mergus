@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use arrow::array::{Int64Array, RecordBatch, RecordBatchIterator};
+use arrow::array::{Int64Array, RecordBatch, RecordBatchIterator, RecordBatchReader};
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
@@ -19,8 +19,8 @@ use mergus_plan::GateError;
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_quality::Gate;
 use mergus_runtime::{
-    CancelToken, Documents, Integrity, Previous, PublicationChecks, PublishError, Published,
-    Stage6, StepFailure, Verified,
+    CancelToken, Documents, Integrity, OmitCause, Previous, PublicationChecks, PublishError,
+    Published, Stage6, StepFailure, SummaryPlan, SummaryRows, Verified,
 };
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
 use serde_json::json;
@@ -144,6 +144,15 @@ pub struct Checks {
     pub integrity: Integrity,
     /// The step, by its log entry, that sets the token, as Ctrl-C during it.
     pub cancel: Option<(&'static str, CancelToken)>,
+    /// The summaries step 4 plans, or why planning fails.
+    pub summaries: Result<Vec<SummaryPlan>, StepFailure>,
+    /// Why the build of a summary does not complete; `None` when it does.
+    pub build_omitted: Option<OmitCause>,
+    /// What the check of a summary gives: its number of returned rows.
+    pub summary_check: Result<i64, OmitCause>,
+    /// The tables written in step 2 that step 4 was given, and each summary call with its
+    /// version.
+    pub summary_calls: Vec<String>,
 }
 
 impl Checks {
@@ -158,6 +167,10 @@ impl Checks {
             state: None,
             integrity: Integrity::default(),
             cancel: None,
+            summaries: Ok(Vec::new()),
+            build_omitted: None,
+            summary_check: Ok(0),
+            summary_calls: Vec::new(),
         }
     }
 
@@ -200,7 +213,49 @@ impl PublicationChecks for Checks {
             schema_document_id: id,
             schema: None,
             model_hash: "sha256:00".to_owned(),
+            summary_checks: Vec::new(),
+            summaries: mergus_runtime::Summaries::default(),
         })
+    }
+
+    fn plan_summaries(
+        &mut self,
+        version: &VersionRef,
+        _verified: &Verified,
+        written: &std::collections::BTreeSet<String>,
+    ) -> Result<Vec<SummaryPlan>, StepFailure> {
+        let written: Vec<&str> = written.iter().map(String::as_str).collect();
+        let call = format!("plan {} {}", version.as_str(), written.join(","));
+        self.summary_calls.push(call);
+        self.summaries.clone()
+    }
+
+    fn build_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<SummaryRows, OmitCause>, StepFailure> {
+        self.log.push(format!("build {}", plan.name));
+        let call = format!("build {} {}", plan.name, version.as_str());
+        self.summary_calls.push(call);
+        if let Some(cause) = &self.build_omitted {
+            return Ok(Err(cause.clone()));
+        }
+        let rows = stream(if plan.range.is_some() { 2 } else { 0 });
+        let schema = rows.schema();
+        let batches = rows.map(Result::unwrap).collect();
+        Ok(Ok(SummaryRows { schema, batches }))
+    }
+
+    fn check_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<i64, OmitCause>, StepFailure> {
+        self.log.push(format!("check {}", plan.name));
+        let call = format!("check {} {}", plan.name, version.as_str());
+        self.summary_calls.push(call);
+        Ok(self.summary_check.clone())
     }
 
     fn documents(

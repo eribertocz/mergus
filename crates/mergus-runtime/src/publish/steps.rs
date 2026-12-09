@@ -1,5 +1,5 @@
-//! Steps 2, 3, 5 and 6 of stage 6: the commit of the candidates, the integrity checks, the
-//! manifest entries and the catalog documents.
+//! Steps 5 to 8 of stage 6, and the helpers of steps 2 and 3: the commit of the candidates,
+//! the integrity checks, the manifest entries, the catalog documents and the pointer.
 
 use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::ManifestId;
@@ -10,38 +10,81 @@ use super::error::{PublicationStep, PublishError};
 use super::evidence::withdraw;
 use super::lineage::qualities;
 use super::manifest::entries;
-use super::pending::Restored;
-use super::stage::{Documents, GoldTable, PublicationChecks, Stage6, Verified};
-use super::write::write_documents;
+use super::pending::{Restored, settle};
+use super::stage::{
+    Documents, GoldTable, PublicationChecks, Published, Stage6, Stop, Verified, proceed,
+};
+use super::summary::{Entries, Written, follow_bases};
+use super::write::{Body, write_documents, write_manifest};
 
-/// Step 5: the identifier of the new manifest, and the entry of each table at `version`,
-/// with its token, pin and quality.
-pub(super) fn step5(
+/// Steps 5 to 8, after step 4 committed the summaries at `version`: the entries, the catalog
+/// documents, the manifest and the pointer, then the records this run restored are settled.
+pub(super) fn finish(
     stage: &Stage6<'_>,
     gold: &dyn StorageAdapter,
-    written: Written,
-    levels: &[TableLevel],
-    models: &[String],
+    checks: &mut dyn PublicationChecks,
+    entries_of: &Entries,
+    verified: Verified,
+    version: &VersionRef,
+    restored: &Restored,
+) -> Result<Published, Stop> {
+    let (manifest_id, mut tables) = step5(stage, gold, entries_of, version)?;
+    follow_bases(&mut tables, &verified.summaries);
+    proceed(stage)?;
+    let documents = evidence(stage, checks, version, &verified, &tables)?;
+    proceed(stage)?;
+    let body = Body {
+        manifest_id: &manifest_id,
+        previous: stage.previous,
+        documents: &documents,
+        tables,
+        expected: &entries_of.expected,
+        version,
+    };
+    write_manifest(stage, body)?;
+    settle(stage, restored);
+    let mut omitted = verified.integrity.omitted;
+    omitted.extend(verified.summaries.omitted);
+    Ok(Published {
+        manifest_id,
+        version: version.clone(),
+        omitted,
+    })
+}
+
+/// Step 5: the identifier of the new manifest, and the entry of each table pinned at
+/// `version`, with its token, pin and quality.
+fn step5(
+    stage: &Stage6<'_>,
+    gold: &dyn StorageAdapter,
+    entries_of: &Entries,
     version: &VersionRef,
 ) -> Result<(ManifestId, Vec<Table>), PublishError> {
     let manifest_id = ManifestId::draw(stage.random);
     let previous = stage.previous;
-    let recomputed: Vec<bool> = written.iter().map(|(_, written)| *written).collect();
+    let written = entries_of.written.clone();
+    let recomputed: Vec<bool> = written.iter().map(|(_, at)| at.is_some()).collect();
     let mut tables = entries(
         stage.location,
         gold,
         written,
-        levels,
+        &entries_of.levels,
         version,
         previous,
         &manifest_id,
     )?;
-    qualities(stage.lineage, models, &recomputed, previous, &mut tables);
+    qualities(
+        stage.lineage,
+        &entries_of.models,
+        &recomputed,
+        previous,
+        &mut tables,
+    );
     Ok((manifest_id, tables))
 }
 
 /// Step 3: the integrity checks of `version`, which block under `strict_integrity` when one
-/// returned rows (MG-REQ-0805.1). Step 4 builds no summary table in this phase.
+/// returned rows (MG-REQ-0805.1).
 pub(super) fn verify(
     stage: &Stage6<'_>,
     checks: &mut dyn PublicationChecks,
@@ -63,7 +106,7 @@ pub(super) fn verify(
 
 /// Step 6: builds the catalog documents, checks them, withdraws the evidence Mergus cannot
 /// vouch for (MG-REQ-0903) and stores them.
-pub(super) fn evidence(
+fn evidence(
     stage: &Stage6<'_>,
     checks: &mut dyn PublicationChecks,
     version: &VersionRef,
@@ -101,9 +144,6 @@ pub(super) fn levels(
         .collect()
 }
 
-/// Each table's entry after step 2, and whether the run wrote it.
-pub(super) type Written = Vec<(Table, bool)>;
-
 /// Step 2: writes every candidate, then commits them all at once with the `restored`
 /// tables, which count as written. A table the previous manifest does not name is written
 /// with `replace`, so rows a failed run left in it never reach readers (MG-REQ-0902.3).
@@ -117,7 +157,7 @@ pub(super) fn commit(
     let mut entries = Vec::with_capacity(tables.len());
     for table in tables {
         let physical = &table.entry.physical;
-        let written = table.write.is_some() || restored.tables.contains(physical);
+        let written = (table.write.is_some() || restored.tables.contains(physical)).then_some(());
         if let Some((mode, data)) = table.write {
             let named = stage
                 .previous
@@ -132,5 +172,9 @@ pub(super) fn commit(
     let version = gold
         .commit()
         .map_err(PublishError::gold(stage.location, step, "commit"))?;
+    let entries = entries
+        .into_iter()
+        .map(|(entry, written)| (entry, written.map(|()| version.clone())))
+        .collect();
     Ok((version, entries))
 }

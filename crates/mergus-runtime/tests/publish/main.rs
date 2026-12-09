@@ -25,6 +25,8 @@ mod quality;
 #[cfg(test)]
 mod strict;
 #[cfg(test)]
+mod summary;
+#[cfg(test)]
 mod tables;
 #[cfg(test)]
 mod typed;

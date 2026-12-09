@@ -84,8 +84,8 @@ pub enum OmitCause {
     Timeout,
 }
 
-/// A check that could not run: omitted from `catalog_state`, reported as a warning
-/// (MG-REQ-0235.1).
+/// A check, or the build of a summary, that could not run: omitted from `catalog_state`,
+/// reported as a warning (MG-REQ-0235.1, MG-REQ-0237.9).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OmittedCheck {
     /// The check.
@@ -94,6 +94,8 @@ pub struct OmittedCheck {
     pub target: String,
     /// Why it could not run.
     pub cause: OmitCause,
+    /// Whether it is the build of the summary `target`, not the check.
+    pub build: bool,
 }
 
 impl OmittedCheck {
@@ -117,11 +119,18 @@ impl OmittedCheck {
             OmitCause::Error(message) => ("error", message.as_str()),
             OmitCause::Timeout => ("timeout", "its query ran longer than 10 minutes"),
         };
-        format!(
-            "the integrity check `{}` of `{}` could not run ({cause}): {detail}; it is omitted \
-             and the rest publishes",
-            self.check_id, self.target
-        )
+        let what = if self.build {
+            format!(
+                "the build of the summary `{}` (check `{}`)",
+                self.target, self.check_id
+            )
+        } else {
+            format!(
+                "the integrity check `{}` of `{}`",
+                self.check_id, self.target
+            )
+        };
+        format!("{what} could not run ({cause}): {detail}; it is omitted and the rest publishes")
     }
 }
 
@@ -184,9 +193,9 @@ pub struct CheckSession<'a> {
     pub cancel: &'a CancelToken,
 }
 
-/// Runs, in order, every check of `checks` whose kind is not `summary` (MG-REQ-0901,
-/// MG-REQ-0237.3), each with its parameters bound by position and its SQL unchanged
-/// (MG-REQ-0234.1, MG-REQ-0234.3). A check passes when it returns zero rows; only the number
+/// Runs, in order, every check of `checks` whose kind is not `summary`, which step 4 runs
+/// after building its summary (MG-REQ-0901, MG-REQ-0237.6), each with its parameters bound
+/// by position and its SQL unchanged (MG-REQ-0234.1, MG-REQ-0234.3). A check passes when it returns zero rows; only the number
 /// of rows is kept (MG-REQ-0234.2). A check whose query errors, or runs longer than
 /// [`CHECK_TIME_LIMIT`] and is cancelled, is omitted, and the rest still run (MG-REQ-0235).
 /// `report` gets each event in order.
@@ -231,6 +240,7 @@ pub fn run_checks(
                     check_id: check.check_id.clone(),
                     target: check.target.clone(),
                     cause,
+                    build: false,
                 };
                 report(CheckEvent::Omitted(&omitted));
                 integrity.omitted.push(omitted);
@@ -241,7 +251,7 @@ pub fn run_checks(
 }
 
 /// How a check query ended without a result.
-enum Ended {
+pub(crate) enum Ended {
     /// The run was cancelled.
     Cancelled,
     /// The check errored or timed out.
@@ -254,7 +264,7 @@ const POLL: Duration = Duration::from_millis(100);
 /// Runs `query` on the session's connection with a watcher that cancels it after
 /// [`CHECK_TIME_LIMIT`], or when the run is cancelled (MG-REQ-0235.2), then gives the
 /// connection back the run's token.
-fn timed<T>(
+pub(crate) fn timed<T>(
     session: &mut CheckSession<'_>,
     query: impl FnOnce(&mut dyn DatabaseConnection) -> Result<T, PortError>,
 ) -> Result<T, Ended> {
@@ -294,7 +304,7 @@ fn timed<T>(
 }
 
 /// The number of rows the query returns, counted batch by batch: no row is kept.
-fn count_rows(
+pub(crate) fn count_rows(
     connection: &mut dyn DatabaseConnection,
     sql: &str,
     params: &[SqlValue],

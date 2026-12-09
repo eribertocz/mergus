@@ -115,6 +115,8 @@ impl PublicationChecks for Evidence {
             schema_document_id: id(version.as_str()),
             schema: None,
             model_hash: "sha256:00".to_owned(),
+            summary_checks: Vec::new(),
+            summaries: mergus_runtime::Summaries::default(),
         })
     }
 

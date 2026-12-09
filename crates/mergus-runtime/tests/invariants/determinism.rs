@@ -232,6 +232,8 @@ impl PublicationChecks for Recorded {
             schema_document_id: document_id("ducklake", ENVIRONMENT, version.as_str()).unwrap(),
             schema: None,
             model_hash: "sha256:00".to_owned(),
+            summary_checks: Vec::new(),
+            summaries: mergus_runtime::Summaries::default(),
         })
     }
 

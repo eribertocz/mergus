@@ -3,24 +3,25 @@
 //! tables a failed run committed are restored before the next commit (MG-REQ-0902). Only
 //! this stage writes gold (MG-REQ-0502).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_menura::Check;
 use mergus_plan::GateError;
 use mergus_ports::{CancelToken, Clock, Random};
 use mergus_quality::Gate;
 
 use super::error::PublishError;
-use super::integrity::{Integrity, OmittedCheck};
+use super::integrity::{Integrity, OmitCause, OmittedCheck};
 use super::manifest::Previous;
-use super::pending::{restore, settle};
+use super::pending::restore;
 use super::step1::step1;
-use super::steps::{commit, evidence, levels, step5, verify};
+use super::steps::{commit, finish, levels, verify};
 use super::storable::storable;
-use super::write::{Body, write_manifest};
+use super::summary::{Entries, Summaries, SummaryPlan, SummaryRows, step4};
 use crate::StepFailure;
 
 /// The steps of stage 6 that the caller gives: the tests of the candidates, Menura's
@@ -51,8 +52,57 @@ pub trait PublicationChecks {
     /// Fails when the version cannot be published.
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure>;
 
+    /// Step 4: the summaries to build on the `version` committed in step 2, from the checks
+    /// of kind `summary` that step 3 `verified` read, given the logical names of the tables
+    /// that publication `written` (MG-REQ-0237.4). The default builds none.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a summary check lacks `coverage_grain` or `base` (MG-REQ-0237.2), or its
+    /// base has no `partitions` or a grain that does not group exactly (MG-REQ-0237.5).
+    fn plan_summaries(
+        &mut self,
+        version: &VersionRef,
+        verified: &Verified,
+        written: &BTreeSet<String>,
+    ) -> Result<Vec<SummaryPlan>, StepFailure> {
+        let _ = (version, verified, written);
+        Ok(Vec::new())
+    }
+
+    /// Step 4: runs the build of `plan` on `version` (MG-REQ-0237.6). `Err` inside `Ok` when
+    /// it does not run to completion (MG-REQ-0237.9).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the build cannot be run at all, or the run is cancelled.
+    fn build_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<SummaryRows, OmitCause>, StepFailure> {
+        let _ = version;
+        Err(no_summaries(plan))
+    }
+
+    /// Step 4: runs the check of `plan` on the `version` holding its summary, with the same
+    /// bindings as its build (MG-REQ-0237.6), and returns the number of rows it returned.
+    /// `Err` inside `Ok` when it does not run to completion (MG-REQ-0237.9).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the check cannot be run at all, or the run is cancelled.
+    fn check_summary(
+        &mut self,
+        version: &VersionRef,
+        plan: &SummaryPlan,
+    ) -> Result<Result<i64, OmitCause>, StepFailure> {
+        let _ = version;
+        Err(no_summaries(plan))
+    }
+
     /// The catalog documents of `version`, whose table entries are `tables`, that step 6
-    /// writes, from what step 3 `verified`.
+    /// writes, from what steps 3 and 4 `verified`.
     ///
     /// # Errors
     ///
@@ -77,6 +127,19 @@ pub struct Verified {
     pub schema: Option<Vec<u8>>,
     /// The `model_hash` of `integrity_checks` (MG-REQ-0214).
     pub model_hash: String,
+    /// The checks of kind `summary` of `integrity_checks`, which step 4 builds from.
+    pub summary_checks: Vec<Check>,
+    /// What step 4 did; empty until it ran.
+    pub summaries: Summaries,
+}
+
+/// The failure of a caller that plans summaries it cannot build.
+fn no_summaries(plan: &SummaryPlan) -> StepFailure {
+    StepFailure {
+        name: plan.name.clone(),
+        code: Some("MG-1304"),
+        message: "internal error: these publication checks build no summary".to_owned(),
+    }
 }
 
 /// The catalog documents of one publication, and the model hash its manifest copies.
@@ -145,7 +208,8 @@ pub struct Published {
     pub manifest_id: ManifestId,
     /// The data version committed in step 2.
     pub version: VersionRef,
-    /// The integrity checks that could not run (MG-REQ-0235): each an `MG-0210` warning.
+    /// The integrity checks, and the builds and checks of summaries, that could not run
+    /// (MG-REQ-0235, MG-REQ-0237.9): each an `MG-0210` warning.
     pub omitted: Vec<OmittedCheck>,
 }
 
@@ -217,27 +281,26 @@ fn steps(
     step1(stage, checks, &mut tables)?;
     proceed(stage)?;
     let restored = restore(stage, gold, &tables, stage.previous)?;
-    let (version, written) = commit(stage, gold, tables, &restored)?;
+    let (committed, written) = commit(stage, gold, tables, &restored)?;
     proceed(stage)?;
-    let verified = verify(stage, checks, &version)?;
+    let mut verified = verify(stage, checks, &committed)?;
     proceed(stage)?;
-    let (manifest_id, tables) = step5(stage, gold, written, &levels, &models, &version)?;
-    proceed(stage)?;
-    let documents = evidence(stage, checks, &version, &verified, &tables)?;
-    proceed(stage)?;
-    let body = Body {
-        manifest_id: &manifest_id,
-        previous: stage.previous,
-        documents: &documents,
-        tables,
-        expected: &expected,
-        version: &version,
+    let mut entries = Entries {
+        written,
+        levels,
+        models,
+        expected,
     };
-    write_manifest(stage, body)?;
-    settle(stage, &restored);
-    Ok(Published {
-        manifest_id,
-        version,
-        omitted: verified.integrity.omitted,
-    })
+    let (version, summaries) = step4(
+        stage,
+        gold,
+        checks,
+        &committed,
+        &verified,
+        &mut entries,
+        &restored,
+    )?;
+    verified.summaries = summaries;
+    proceed(stage)?;
+    finish(stage, gold, checks, &entries, verified, &version, &restored)
 }

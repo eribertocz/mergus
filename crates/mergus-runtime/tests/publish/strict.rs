@@ -31,6 +31,7 @@ fn omitted() -> OmittedCheck {
         check_id: "orders.late".to_owned(),
         target: "orders".to_owned(),
         cause: OmitCause::Timeout,
+        build: false,
     }
 }
 
