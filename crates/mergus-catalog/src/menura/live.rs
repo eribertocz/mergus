@@ -23,6 +23,23 @@ pub fn check_live_relations(
     state: &Value,
     manifest: &MergusManifest,
 ) -> Result<(), DocumentError> {
+    check_live_relations_withdrawn(schema, state, manifest, &BTreeSet::new())
+}
+
+/// As [`check_live_relations`], where each relation of `withdrawn`, a summary omitted from
+/// the state (MG-REQ-0237.10), must be missing from `state` though it is not `live`
+/// (MG-REQ-0219.3).
+///
+/// # Errors
+///
+/// Fails as [`check_live_relations`] does; a withdrawn relation that is listed is a
+/// [`DocumentError::WithdrawnListed`].
+pub fn check_live_relations_withdrawn(
+    schema: &Value,
+    state: &Value,
+    manifest: &MergusManifest,
+    withdrawn: &BTreeSet<String>,
+) -> Result<(), DocumentError> {
     let tables: BTreeMap<&str, bool> = manifest
         .tables
         .iter()
@@ -35,6 +52,14 @@ pub fn check_live_relations(
                 relation: relation.to_owned(),
             });
         };
+        if withdrawn.contains(relation) {
+            if listed.contains(relation) {
+                return Err(DocumentError::WithdrawnListed {
+                    relation: relation.to_owned(),
+                });
+            }
+            continue;
+        }
         if is_live == listed.contains(relation) {
             return Err(DocumentError::LiveMismatch {
                 relation: relation.to_owned(),

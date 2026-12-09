@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 
 use mergus_adapter::VersionRef;
 use mergus_catalog::{
-    CatalogStore, CheckState, DocumentId, DocumentKind, EngineVersion, SchemaColumn,
-    SchemaRelation, add_checks, catalog_schema, catalog_state, document_id,
+    AggregateBuild, CatalogStore, CheckState, DocumentId, DocumentKind, EngineVersion,
+    Partitioning, SchemaColumn, SchemaRelation, add_aggregate_builds, add_checks, aggregate_build,
+    catalog_schema, catalog_state, document_id,
 };
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
@@ -165,8 +166,65 @@ pub(super) fn previous_schema(
     Some((id, document))
 }
 
+/// The `aggregate_build` of each summary of `parts`, whose tokens take the origin of `id`;
+/// `built_from` and `verified` list the periods of its base as the state lists them.
+fn aggregate_builds(id: &DocumentId, parts: &StateParts<'_>) -> BTreeMap<String, Value> {
+    parts
+        .builds
+        .iter()
+        .filter_map(|(name, build)| {
+            let value = match build {
+                SummaryBuild::Carried(value) => (*value).clone(),
+                SummaryBuild::Built {
+                    definition_hash,
+                    coverage,
+                    base,
+                    passed,
+                } => aggregate_build(
+                    &id.origin,
+                    &AggregateBuild {
+                        definition_hash,
+                        coverage_from: coverage.0,
+                        coverage_to: coverage.1,
+                        built_from: &parts.partitioned.get(*base)?.versions,
+                        passed: *passed,
+                    },
+                ),
+            };
+            Some((name.clone(), value))
+        })
+        .collect()
+}
+
+/// The build of a summary that step 6 writes as its `aggregate_build` (MG-REQ-0237.8).
+pub(super) enum SummaryBuild<'a> {
+    /// Built by this publication, from the periods of `base` as the state lists them.
+    Built {
+        /// The `definition_hash` of its check.
+        definition_hash: &'a str,
+        /// The earliest and the latest period at its coverage grain.
+        coverage: (&'a str, &'a str),
+        /// Its base.
+        base: &'a str,
+        /// Whether its check returned zero rows.
+        passed: bool,
+    },
+    /// Not rebuilt: the `aggregate_build` of the previous state, unchanged (MG-REQ-0237.4).
+    Carried(&'a Value),
+}
+
+/// What a `catalog_state` holds besides the manifest's tables.
+pub(super) struct StateParts<'a> {
+    /// The integrity checks that ran.
+    pub(super) results: &'a [CheckResult],
+    /// The `partitions` of each partitioned relation, by name (MG-REQ-0218.3).
+    pub(super) partitioned: &'a BTreeMap<String, Partitioning>,
+    /// The build of each summary the state lists, by name.
+    pub(super) builds: &'a BTreeMap<String, SummaryBuild<'a>>,
+}
+
 /// The `catalog_state` of `tables` at `version`, whose schema is `schema_id`, with the
-/// integrity checks of `results` that ran.
+/// `partitions`, summary builds and integrity checks of `parts`.
 ///
 /// # Errors
 ///
@@ -176,12 +234,15 @@ pub(super) fn state(
     version: &VersionRef,
     schema_id: &DocumentId,
     tables: &[Table],
-    results: &[CheckResult],
+    parts: &StateParts<'_>,
 ) -> Result<(DocumentId, Vec<u8>), String> {
+    let results = parts.results;
     let id = document_id(ORIGIN_ENGINE, environment, version.as_str())
         .map_err(|error| error.to_string())?;
     let mut state =
-        catalog_state(&id, schema_id, tables, &BTreeMap::new()).map_err(|e| e.to_string())?;
+        catalog_state(&id, schema_id, tables, parts.partitioned).map_err(|e| e.to_string())?;
+    let builds = aggregate_builds(&id, parts);
+    add_aggregate_builds(&mut state, &builds);
     let checks: Vec<CheckState<'_>> = results
         .iter()
         .map(|result| CheckState {

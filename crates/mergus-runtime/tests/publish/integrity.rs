@@ -1,6 +1,6 @@
 //! Step 3 of stage 6: Menura's integrity checks run on the versions the manifest pins and pass
-//! on zero rows (MG-REQ-0234). Checks of kind `summary` do not run before phase 0.6
-//! (MG-REQ-0237.3). The helpers here also serve the omitted checks of MG-REQ-0235.
+//! on zero rows (MG-REQ-0234). Checks of kind `summary` run in step 4, after their
+//! summary is built (MG-REQ-0237.6). The helpers here also serve the omitted checks of MG-REQ-0235.
 
 use std::path::PathBuf;
 
@@ -202,7 +202,7 @@ fn mg_req_0234_integrity_check_passes_on_zero_rows() {
     let clock = RealClock::new();
     let checks = zero_row_checks();
     let (integrity, events) = run(connection.as_mut(), &clock, &CancelToken::new(), &checks);
-    // The summary check does not run before phase 0.6 (MG-REQ-0237.3).
+    // The summary check runs in step 4, not here (MG-REQ-0237.6).
     assert_eq!(
         events,
         [

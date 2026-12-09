@@ -6,9 +6,12 @@ mod candidate;
 mod checks;
 mod documents;
 mod gold;
+mod partitions;
 mod pii;
 mod quality;
 mod schema;
+mod state;
+mod summaries;
 mod tables;
 mod target;
 

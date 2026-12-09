@@ -57,7 +57,8 @@
 //! kind `summary`, on a session where [`pin_sources`] makes each source name read its pinned
 //! version: zero rows pass, only the row count is reported, and a check that errors or runs
 //! past [`CHECK_TIME_LIMIT`] is omitted with an `MG-0210` warning (MG-REQ-0234,
-//! MG-REQ-0235, MG-REQ-0237.3).
+//! MG-REQ-0235). Step 4 builds each summary from its check of kind `summary`, commits them
+//! in one more snapshot and runs their checks on it (MG-REQ-0237, MG-REQ-0258.2).
 //!
 //! A run publishes with [`publish_run`] once stage 5 has no failed step (MG-REQ-0719): the gold
 //! models of the plan from their candidates, with the tests, the integrity checks of the
@@ -133,6 +134,9 @@ pub use load_error::LoadError;
 pub use mergus_engine_polars::child_environment;
 pub use pii_labels::{PiiModel, ProjectPii};
 pub use problem::StorageProblem;
+pub use publish::{
+    BuiltSummary, SUMMARY_GRAIN, SUMMARY_MEMBER_MISSING, Summaries, SummaryPlan, SummaryRows,
+};
 pub use publish::{
     CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession, CheckStatus, Documents,
     ExpireError, GOLD_STORAGE, GoldTable, Guarantee, INTEGRITY_BLOCKED, Integrity, OmitCause,
