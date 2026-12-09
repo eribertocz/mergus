@@ -2,9 +2,7 @@
 //! attach DuckLake catalogs (MG-REQ-0194) and attach database sources read-only
 //! (MG-REQ-0196).
 
-use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use arrow::record_batch::RecordBatch;
 
@@ -12,7 +10,7 @@ use crate::column::{ResultColumn, is_column_type};
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
 use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
-use crate::session::{drop_secret, protected_connection, secret_name};
+use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
 use crate::tls::verified_connection;
 use crate::{CancelToken, PortError};
 
@@ -71,32 +69,6 @@ pub struct LoadedExtension {
     pub extension: Extension,
     /// The version DuckDB reports for it once loaded.
     pub version: String,
-}
-
-/// A PostgreSQL source to attach read-only (MG-REQ-0196.2 and MG-REQ-0196.3).
-#[derive(Clone, PartialEq, Eq)]
-pub struct PostgresSource {
-    /// The name the source is attached as.
-    pub alias: String,
-    /// The resolved connection value of the source's `connection` secret (MG-REQ-1001), a
-    /// libpq connection string or URI. It is never shown by `Debug`.
-    pub connection: String,
-    /// The source's `max_connections`.
-    pub max_connections: u32,
-    /// The source's `query_timeout`.
-    pub query_timeout: Duration,
-}
-
-impl fmt::Debug for PostgresSource {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("PostgresSource")
-            .field("alias", &self.alias)
-            .field("connection", &"<redacted>")
-            .field("max_connections", &self.max_connections)
-            .field("query_timeout", &self.query_timeout)
-            .finish()
-    }
 }
 
 /// Where a connection keeps its database.
