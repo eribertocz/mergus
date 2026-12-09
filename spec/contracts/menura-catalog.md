@@ -113,11 +113,15 @@ from the snapshot of the whole catalog:
 2. MG-REQ-0218.2: a partitioned relation carries `partitions`, not `version`, with the period
    tokens of MG-REQ-0213, and the table's `data_token` MUST change if and only if the token of
    some period changes.
+3. MG-REQ-0218.3: a gold relation is partitioned exactly when its model has `partition_by`
+   (`model/refresh.md`): `partitions.column` is the `partition_by` column, `partitions.grain` its
+   grain, and `partitions.versions` lists every period with rows, with its token of MG-REQ-0213.
+   Stage 6 builds them in every `catalog_state` it writes.
 
 - Kind: behavior
 - Verify: test `mg_req_0218_relation_versions_are_data_tokens`
 - Depends: MG-REQ-0213, MG-REQ-0251
-- Decision: 0034
+- Decision: 0034, 0088
 
 ### MG-REQ-0219 · Live relations are omitted from the state
 

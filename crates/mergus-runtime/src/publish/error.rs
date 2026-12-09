@@ -77,6 +77,13 @@ pub enum PublishError {
         .0.iter().map(|error| format!("\n{error}")).collect::<String>()
     )]
     SchemaGate(Vec<GateError>),
+    /// The PII checks of the models that are not resolved block in step 1 (MG-REQ-1035.7,
+    /// MG-REQ-1036.2): every `MG-1012` and `MG-1010` error; nothing was committed.
+    #[error(
+        "publication stopped at the tests: the PII checks block{}",
+        .0.iter().map(|failure| format!("\n{}: {}", failure.name, failure.message)).collect::<String>()
+    )]
+    Pii(Vec<StepFailure>),
     /// The gold adapter failed (MG-REQ-0905.1).
     #[error(
         "publication stopped at the {step}: the gold `{location}` cannot {operation}: {source}"
@@ -226,7 +233,7 @@ impl PublishError {
     #[must_use]
     pub fn step(&self) -> Option<PublicationStep> {
         match self {
-            Self::SchemaGate(_) => Some(PublicationStep::Tests),
+            Self::SchemaGate(_) | Self::Pii(_) => Some(PublicationStep::Tests),
             Self::Check { step, .. }
             | Self::Gold { step, .. }
             | Self::Storage { step, .. }
@@ -247,6 +254,10 @@ impl PublishError {
         match self {
             Self::Check { failure, .. } => failure.code.unwrap_or(INTERNAL),
             Self::SchemaGate(_) => crate::SCHEMA_GATE_BLOCKED,
+            Self::Pii(failures) => failures
+                .first()
+                .and_then(|failure| failure.code)
+                .unwrap_or(INTERNAL),
             Self::Gold { .. } | Self::Storage { .. } => GOLD_STORAGE,
             Self::UnstorableType { .. } => UNSTORABLE_TYPE,
             Self::Chain { source, .. } => chain_code(source),

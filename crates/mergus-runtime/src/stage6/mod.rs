@@ -7,6 +7,7 @@ mod checks;
 mod documents;
 mod gold;
 mod partitions;
+mod pii;
 mod quality;
 mod schema;
 mod state;
@@ -94,6 +95,7 @@ pub fn publish_run(
             error.to_string(),
         )
     })?;
+    let labels = pii::labels(ports.files, ports.parser, read, plan)?;
     let lake = gold::catalog(&read.root, &target.gold)
         .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
     let gold = gold::open(ports, &location, lake)?;
@@ -115,7 +117,9 @@ pub fn publish_run(
     };
     let model = &target.model;
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
-    publish(&stage, &mut adapter, tables.gold(&target.gold), &mut checks)
+    let mut gold_tables = tables.gold(&target.gold);
+    pii::label_tables(&labels, &mut gold_tables, &tables.columns());
+    publish(&stage, &mut adapter, gold_tables, &mut checks)
 }
 
 /// The rollback window of the environment (MG-REQ-0904).

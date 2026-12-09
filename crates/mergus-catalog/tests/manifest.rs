@@ -65,7 +65,7 @@ use support::{Zeros, accepted, examples};
 #[test]
 fn mg_req_0253_manifest_validates_against_schema() {
     assert_eq!(MergusManifest::NAME, "mergus_manifest");
-    assert_eq!(MergusManifest::SEMANTIC_VERSION, "1.0.0");
+    assert_eq!(MergusManifest::SEMANTIC_VERSION, "1.1.0");
     let mut valid = Vec::new();
     for (path, example) in examples("valid") {
         assert!(accepted(&example), "{path} is a manifest");
@@ -188,4 +188,46 @@ fn mg_req_0253_level_and_pin_version_are_checked() {
         seal(level_f, None).is_ok(),
         "a level-F entry without them is valid"
     );
+}
+
+#[test]
+fn mg_req_1037_1_pii_member_is_checked() {
+    use mergus_contracts::generated::mergus_manifest_v1::{PiiColumn, PiiColumnLabelsItem};
+    let column = |name: &str, labels: &[PiiColumnLabelsItem]| PiiColumn {
+        column: name.to_owned(),
+        labels: labels.to_vec(),
+    };
+    let (pii, pseudonymized) = (PiiColumnLabelsItem::Pii, PiiColumnLabelsItem::Pseudonymized);
+    let id = manifest_id('a');
+    let labelled = |member: Vec<PiiColumn>| {
+        let mut labelled = manifest(&id, None);
+        labelled.tables[0].pii = Some(member);
+        labelled
+    };
+    let valid = labelled(vec![
+        column("email", &[pii]),
+        column("tax_id", &[pseudonymized]),
+    ]);
+    let written: Value = serde_json::from_slice(seal(valid, None).unwrap().bytes()).unwrap();
+    assert!(accepted(&written), "a sorted `pii` member is valid");
+    assert_eq!(
+        written["tables"][0]["pii"][1],
+        serde_json::json!({ "column": "tax_id", "labels": ["pseudonymized"] })
+    );
+    for (what, broken) in [
+        ("an empty member", vec![]),
+        (
+            "unsorted columns",
+            vec![column("z", &[pii]), column("a", &[pii])],
+        ),
+        (
+            "a column twice",
+            vec![column("a", &[pii]), column("a", &[pii])],
+        ),
+        ("no label", vec![column("a", &[])]),
+        ("unsorted labels", vec![column("a", &[pseudonymized, pii])]),
+        ("a label twice", vec![column("a", &[pii, pii])]),
+    ] {
+        assert!(seal(labelled(broken), None).is_err(), "{what} is refused");
+    }
 }

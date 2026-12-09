@@ -56,7 +56,25 @@
         "owner": { "description": "The responsible person or team.", "$ref": "#/$defs/text" },
         "materialize": { "description": "Whether an intermediate table is stored.", "type": "boolean" },
         "output": { "description": "The output must match its locked contract.", "const": "locked" },
-        "inherit": { "description": "False ignores [all] of the parent folders.", "type": "boolean" }
+        "inherit": { "description": "False ignores [all] of the parent folders.", "type": "boolean" },
+        "pii": { "description": "The PII entries of the model's output columns, by column; never inherited (MG-REQ-1035.5).", "$ref": "#/$defs/pii" }
+      }
+    },
+    "pii": {
+      "description": "One entry per output column: none or allow, and a reason; the entries themselves are checked when the plan is built (MG-REQ-1035.5).",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^": {
+          "description": "The entry of one output column, by its name.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "none": { "description": "true removes the labels of the column (MG-REQ-1035.4).", "type": "boolean" },
+            "allow": { "description": "true lets a gold column labelled pii be published (MG-REQ-1036).", "type": "boolean" },
+            "reason": { "description": "Why; it must not be empty.", "type": "string" }
+          }
+        }
       }
     },
     "name": {

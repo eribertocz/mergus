@@ -8,6 +8,8 @@ publish.workspace = true
 description = "Secret resolution, PII handling, hash chains."
 
 [dependencies]
+# MG-REQ-1035: labels follow the column lineage of each model.
+mergus-plan = { path = "../mergus-plan" }
 mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }
 # MG-REQ-1002: resolved values are held in `SecretString`, which cannot be printed or

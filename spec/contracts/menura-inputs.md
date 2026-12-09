@@ -203,15 +203,67 @@ one per summary the semantic model declares. The user does not write pipelines f
    build and in its check, that covers whole periods of the check's `coverage_grain` (CHK-5.6,
    CHK-7.4). A `summary` check without `coverage_grain` or `base`, which a contract version
    before 1.5.0 allows, fails the run with its own `MG-02xx` code, exit code 1, naming the
-   summary; Mergus never infers either.
+   summary; Mergus never infers either. As for every "own code" of this specification, the
+   code is the next number its catalog file (`crates/mergus-cli/errors/`) does not use yet, and
+   the message names the check's `check_id`, the summary (`target`) and the missing member.
 3. MG-REQ-0237.3: until this rule's phase, Mergus builds no summary, runs no check of kind
    `summary`, and writes no `aggregate_build`. A relation that the model declares as a summary
-   is not published.
+   is not published. From this rule's phase, clauses .4 to .10 replace that behavior; there is
+   no setting that keeps it.
+4. MG-REQ-0237.4: let B be the check's `base`, g the grain of B's `partitions` in the
+   `catalog_state` being built, and G the check's `coverage_grain`. The range is rebuilt whole:
+   `period_from` is the first period at g of the earliest period at G that contains a period
+   listed in B's `partitions`, and `period_to` the last period at g of the latest such period at
+   G, both in the canonical form of g (CAT-5.1, such as `2026-01` for `month` or `2026-01-15`
+   for `day`). A summary is built when its publication writes B (MG-REQ-0142.1), when its
+   `definition_hash` differs from the `definition_hash` of the summary's `aggregate_build` in the
+   previous `catalog_state`, or when that state has none. Otherwise its manifest entry and its
+   `aggregate_build` are carried over unchanged, and neither its build nor its check runs.
+5. MG-REQ-0237.5: when B has no `partitions`, or G does not derive from g by exact grouping
+   (Menura SUM-3.4: `day` to every grain, `week` to `week`, `month` to `month`, `quarter` and
+   `year`, `quarter` to `quarter` and `year`, `year` to `year`), the run fails in step 4 of
+   MG-REQ-0901, before any summary is committed, with its own `MG-02xx` code, exit code 1,
+   naming the summary, B, g and G. The failures of .2 and of this clause stop the publication
+   there: the pointer does not move, and the commit of step 2 is garbage (MG-REQ-0902). B has
+   `partitions` exactly when its model has `partition_by` (MG-REQ-0218.3). When B
+   lists no period, the summary is written with no rows, its check does not run, and it is
+   omitted from `catalog_state`.
+6. MG-REQ-0237.6: in step 4 of MG-REQ-0901 Mergus runs each build query on a session where
+   every name of the check's `sources` resolves as in MG-REQ-0234.3, writes the result with
+   `replace` to the summary's gold table, and commits every summary of the publication in one
+   DuckLake snapshot (MG-REQ-0258.2). Then it runs each summary's check on that snapshot,
+   with the same bindings as its build.
+7. MG-REQ-0237.7: the summary's gold table is a manifest table like a model's: its logical
+   `name` is the entry of the check's `sources` that is not B (MG-REQ-0219.1); its physical
+   table is named by the same rule as a gold model's physical table, from that logical name; its
+   level is that of B; its `quality` has `status` `passed` and no test; its `health` and
+   `freshness` are those of B. The pending record of MG-REQ-0902.2 lists it. The schema gate of
+   step 1 sees no summary relation. The `catalog_schema` written in step 6 lists each
+   summary's relation with the columns of `build.columns`, in that order, typed as the
+   committed table holds them, like a model's.
+8. MG-REQ-0237.8: the relation of a built summary carries `aggregate_build`: `definition_hash`
+   and `integrity_check.definition_hash` are the check's `definition_hash` (CAT-7.1.3);
+   `coverage` {`from`, `to`} is the earliest and the latest period at G of clause .4, in the
+   canonical form of G; `built_from` and `integrity_check.verified` both list every period of
+   B's `partitions`, with its version, as that state lists them; `integrity_check.status` is
+   `passed` when the check returned zero rows and `failed` otherwise; `time_zone` is `UTC`.
+   With `strict_integrity`, a `failed` summary check blocks the publication as MG-REQ-0805.1
+   states, after step 4.
+9. MG-REQ-0237.9: a build or a summary check that does not run to completion (an error or a
+   timeout, MG-REQ-0235.2) is reported as MG-REQ-0235.1 states, with the build or the check
+   named, and the summary is omitted from `catalog_state`. A build that does not complete
+   writes nothing: the summary's manifest entry is the previous manifest's, unchanged, or absent
+   when there is none. A check that does not complete leaves the summary's new entry in the
+   manifest.
+10. MG-REQ-0237.10: a summary omitted from `catalog_state` under clauses .5 or .9 counts for
+   MG-REQ-0219 as a withdrawn relation (MG-REQ-0219.3): the check of MG-REQ-0219 accepts it
+   missing from the state and fails if it is listed. Nothing else changes: its manifest entry is
+   the one clause .9 gives.
 
 - Kind: behavior
 - Verify: test `mg_req_0237_summaries_built_from_requirements_only`
 - Phase: 0.6
-- Decision: 0053, 0057, 0058, 0062, 0063, 0074
+- Decision: 0053, 0057, 0058, 0062, 0063, 0074, 0088
 
 ### MG-REQ-0238 · Summaries are read only by the executor
 

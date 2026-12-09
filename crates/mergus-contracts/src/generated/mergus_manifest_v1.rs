@@ -100,6 +100,9 @@ pub struct Table {
     pub quality: Quality,
     /// The health of the table (MG-REQ-0253.3).
     pub health: Health,
+    /// The labelled columns of the table and their labels, sorted by column, no column twice; absent when no column is labelled (MG-REQ-1037.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pii: Option<Vec<PiiColumn>>,
 }
 
 /// The publication level of the table.
@@ -236,9 +239,30 @@ pub enum HealthStatus {
     Degraded,
 }
 
+/// One labelled column of a table and its labels (MG-REQ-1037.1).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PiiColumn {
+    /// The column name.
+    pub column: String,
+    /// The labels of the column, a non-empty array, sorted, each once.
+    pub labels: Vec<PiiColumnLabelsItem>,
+}
+
+/// A label: `pii` or `pseudonymized` (MG-REQ-1035.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PiiColumnLabelsItem {
+    /// `pii`.
+    #[serde(rename = "pii")]
+    Pii,
+    /// `pseudonymized`.
+    #[serde(rename = "pseudonymized")]
+    Pseudonymized,
+}
+
 impl crate::Contract for MergusManifest {
     const NAME: &'static str = "mergus_manifest";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.1.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_manifest/v1/schema.json");
 }

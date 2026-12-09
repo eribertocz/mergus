@@ -11,7 +11,7 @@
 //! (MG-REQ-0295).
 //!
 //! [`validate_manifest`] also checks the formats of `mergus_manifest` and the members of each
-//! `pin` (MG-REQ-0253.8).
+//! `pin` (MG-REQ-0253.8), and the order of the `pii` member of each table (MG-REQ-1037.1).
 //!
 //! [`read`] reads a document of any minor version of a known major version (MG-REQ-0206).
 //! A document is hashed or signed only as its canonical JSON (RFC 8785):
@@ -28,6 +28,7 @@ mod emit;
 mod events;
 pub mod generated;
 pub mod hash;
+mod manifest_pii;
 pub mod names;
 mod read;
 mod schema;
