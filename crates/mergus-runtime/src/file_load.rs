@@ -174,7 +174,7 @@ pub fn load_files(
 }
 
 /// The source columns of raw, by raw name: those of `history` that Mergus does not add.
-fn raw_columns(history: &RecordBatch) -> BTreeSet<String> {
+pub(crate) fn raw_columns(history: &RecordBatch) -> BTreeSet<String> {
     history
         .schema()
         .fields()
@@ -186,11 +186,11 @@ fn raw_columns(history: &RecordBatch) -> BTreeSet<String> {
 }
 
 /// The name each raw column holds, by raw name (MG-REQ-0455.4).
-type Held = BTreeMap<String, String>;
+pub(crate) type Held = BTreeMap<String, String>;
 
 /// What `ops` records of the table of `load` in its loads `ok`: the state of each path in
 /// `ops.load_files`, and the name each raw column holds in `ops.raw_columns`.
-fn recorded(
+pub(crate) fn recorded(
     stores: &Stores<'_>,
     load: &FileLoad<'_>,
     loads: &TableLoads,
@@ -251,7 +251,7 @@ fn run(
 
 /// The raw columns `held` of the table, each with the name `recorded` in `ops.raw_columns`,
 /// else its own name, and the columns Mergus adds (MG-REQ-0455.3, MG-REQ-0455.4).
-fn raw_names(held: Option<&RawTypes>, recorded: &BTreeMap<String, String>) -> RawNames {
+pub(crate) fn raw_names(held: Option<&RawTypes>, recorded: &BTreeMap<String, String>) -> RawNames {
     let existing = held
         .into_iter()
         .flatten()
@@ -266,7 +266,7 @@ fn raw_names(held: Option<&RawTypes>, recorded: &BTreeMap<String, String>) -> Ra
 
 /// The loads of the table recorded at `version` of the ops store; none when `ops.loads` does
 /// not exist yet.
-fn registry(
+pub(crate) fn registry(
     ops: &dyn StorageAdapter,
     version: &VersionRef,
     load: &FileLoad<'_>,
@@ -288,7 +288,7 @@ pub(crate) fn rows_error(load: &FileLoad<'_>, error: arrow::error::ArrowError) -
 }
 
 /// The name of the raw table `name`, `raw.<table>`, inside the raw catalog.
-fn in_catalog(name: &str) -> String {
+pub(crate) fn in_catalog(name: &str) -> String {
     name.strip_prefix(RAW_ALIAS)
         .and_then(|rest| rest.strip_prefix('.'))
         .unwrap_or(name)

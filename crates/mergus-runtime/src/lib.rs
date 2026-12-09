@@ -83,6 +83,7 @@ mod chunk_read;
 mod chunk_rows;
 mod chunk_step;
 mod file_current;
+mod file_describe;
 mod file_error;
 mod file_load;
 mod file_names;
@@ -123,7 +124,7 @@ pub use file_names::RAW_COLUMNS;
 pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
-    Attach, CatalogSecrets, InputError, InputPorts, InputStores, RawOffTable, RunInputs,
+    Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
 };
 pub use load_error::LoadError;
 /// The allowlisted environment of the Python child of a run (MG-REQ-0617.1), which the

@@ -104,7 +104,8 @@ pub(crate) fn run(
 /// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
 /// it ran, after its human summary, which names the manifest published (MG-REQ-0719.3); the
 /// finalizer's failures are warnings after the run's own error (MG-REQ-0709.2), and after them
-/// the warnings `held` of the columns the PII detector held (MG-REQ-0406.2).
+/// the warnings `held` of the columns the PII detector held (MG-REQ-0406.2) and of very late
+/// rows (MG-REQ-0420.2).
 fn ended(
     report: &RunReport,
     plan: &Plan,
@@ -147,7 +148,7 @@ enum Staged {
     /// Stages 2 to 4 refused the run, with these diagnostics; nothing was executed.
     Refused(Vec<Diagnostic>),
     /// Stage 5 ran the plan, with this outcome, and the warnings of the columns the PII
-    /// detector held (MG-REQ-0406.2).
+    /// detector held (MG-REQ-0406.2) and of very late rows (MG-REQ-0420.2).
     Ran(Box<Plan>, Result<Executed, RunError>, Vec<Diagnostic>),
 }
 
@@ -189,8 +190,11 @@ fn stages(
     let mut events = Events::new(output, &engines);
     let outcome = cycle.execute_with_events(&adopted, &cleared, &mut work, &mut events);
     events.end()?;
-    let (passed, held) = detector::report(&inputs.detected());
+    let (lines, late) = detector::loads(&inputs.reported());
+    output.report(&lines)?;
+    let (passed, mut held) = detector::report(&inputs.detected());
     output.report(&passed)?;
+    held.extend(late);
     Ok(Staged::Ran(Box::new(plan), outcome, held))
 }
 
