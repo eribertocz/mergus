@@ -8,6 +8,9 @@ use duckdb::Config;
 use super::{RealDatabase, failed};
 use crate::{Extension, PortError};
 
+#[cfg(test)]
+mod tests;
+
 /// The word of DuckDB's refusal of an extension whose signature is missing or invalid.
 const UNSIGNED: &str = "signature";
 
