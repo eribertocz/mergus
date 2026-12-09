@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use arrow::datatypes::{DataType, Schema, TimeUnit};
+use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use mergus_ports::quote_identifier;
 
 use crate::DuckLakeError;
@@ -137,6 +137,29 @@ pub(crate) fn qualified(alias: &str, table: &str) -> String {
 pub(crate) fn create_target(target: &str, stage: &str) -> String {
     // sql: identifiers quoted by quote_identifier
     format!("CREATE TABLE IF NOT EXISTS {target} AS SELECT * FROM {stage} LIMIT 0")
+}
+
+/// The query of the names of the columns of `target`.
+pub(crate) fn column_names(target: &str) -> String {
+    // sql: identifiers quoted by quote_identifier
+    format!("SELECT column_name FROM (DESCRIBE {target})")
+}
+
+/// The statement that adds the column `field` to `target`, nullable (MG-REQ-0285.1).
+///
+/// # Errors
+///
+/// Fails with [`DuckLakeError::UnsupportedType`] for a column of a type not in [`TYPES`].
+pub(crate) fn add_column(target: &str, field: &Field) -> Result<String, DuckLakeError> {
+    let duckdb_type =
+        storage_type(field.data_type()).ok_or_else(|| DuckLakeError::UnsupportedType {
+            column: field.name().clone(),
+            data_type: field.data_type().clone(),
+        })?;
+    let column = quote_identifier(field.name());
+    // sql: identifiers quoted by quote_identifier; the type is one of TYPES
+    let sql = format!("ALTER TABLE {target} ADD COLUMN {column} {duckdb_type}");
+    Ok(sql)
 }
 
 /// The statement that deletes every row of `target`.
