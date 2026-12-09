@@ -299,6 +299,8 @@ fn verified(version: &VersionRef) -> Verified {
         },
         schema: None,
         model_hash: "sha256:00".to_owned(),
+        summary_checks: Vec::new(),
+        summaries: mergus_runtime::Summaries::default(),
     }
 }
 

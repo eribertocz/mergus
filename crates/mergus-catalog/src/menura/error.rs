@@ -72,6 +72,12 @@ pub enum DocumentError {
         /// Whether its table is `live` in the manifest.
         live: bool,
     },
+    /// A summary withdrawn from the state (MG-REQ-0237.10) is listed in it (MG-REQ-0219.3).
+    #[error("the summary `{relation}` is withdrawn but listed in catalog_state")]
+    WithdrawnListed {
+        /// The relation.
+        relation: String,
+    },
     /// A relation of the schema has no manifest table whose `name` is its `source`
     /// (MG-REQ-0219.1).
     #[error("the relation `{relation}` has no table in the manifest")]
@@ -125,7 +131,9 @@ impl DocumentError {
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
-            Self::LiveMismatch { .. } | Self::UnknownRelation { .. } => Some(LIVE_MISMATCH),
+            Self::LiveMismatch { .. }
+            | Self::WithdrawnListed { .. }
+            | Self::UnknownRelation { .. } => Some(LIVE_MISMATCH),
             Self::StateRule { .. } => Some(STATE_RULE),
             Self::NonAsciiOrigin { .. }
             | Self::EmptySnapshot

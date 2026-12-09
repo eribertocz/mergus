@@ -118,12 +118,12 @@ pub(super) fn read_manifest(id: &ManifestId, bytes: &[u8]) -> Result<MergusManif
 }
 
 /// Step 5: the entry of each table, with its level, its data version and pin at `version`,
-/// and its data token: the version for a table this run wrote, the previous token for one it
-/// did not (MG-REQ-0251).
+/// and its data token: the version at which this run wrote it, the previous token for one it
+/// did not (MG-REQ-0251, MG-REQ-0258.2).
 pub(super) fn entries(
     location: &str,
     gold: &dyn StorageAdapter,
-    tables: Vec<(Table, bool)>,
+    tables: Vec<(Table, Option<VersionRef>)>,
     levels: &[TableLevel],
     version: &VersionRef,
     previous: Option<&Previous>,
@@ -134,13 +134,13 @@ pub(super) fn entries(
         .zip(levels)
         .map(|((mut table, written), level)| {
             let kept = previous.and_then(|previous| previous.token(&table.name));
-            let data = match (*level, written, kept) {
+            let data = match (*level, written.as_ref(), kept) {
                 (TableLevel::F, _, _) => TableData::Live,
-                (TableLevel::C | TableLevel::CPlus, true, _) => TableData::Written,
-                (TableLevel::C | TableLevel::CPlus, false, Some(token)) => TableData::Kept(token),
-                (_, true, _) => TableData::ChangedAt(version.as_str()),
-                (_, false, Some(token)) => TableData::ChangedAt(token),
-                (_, false, None) => {
+                (TableLevel::C | TableLevel::CPlus, Some(_), _) => TableData::Written,
+                (TableLevel::C | TableLevel::CPlus, None, Some(token)) => TableData::Kept(token),
+                (_, Some(at), _) => TableData::ChangedAt(at.as_str()),
+                (_, None, Some(token)) => TableData::ChangedAt(token),
+                (_, None, None) => {
                     return Err(PublishError::NoToken {
                         table: table.name.clone(),
                     });

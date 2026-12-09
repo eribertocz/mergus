@@ -22,7 +22,8 @@ const PUBLISHED_FILE: &str = "published_catalog_schema.json";
 impl ProjectChecks<'_> {
     /// The `catalog_schema` the candidates would produce: each written table described from
     /// its candidate, on a session the run's token interrupts, each other table from the
-    /// latest version of gold. Its snapshot is the run, as no version exists yet.
+    /// latest version of gold, except the summaries, which the schema gate does not see
+    /// (MG-REQ-0237.7). Its snapshot is the run, as no version exists yet.
     fn candidate_schema(&self) -> Result<Schema, StepFailure> {
         let storage = |name: &str, message: String| {
             failure(
@@ -37,8 +38,12 @@ impl ProjectChecks<'_> {
             .connect(&DatabaseLocation::InMemory)
             .map_err(|error| storage("catalog_schema", error.to_string()))?;
         candidates.interrupt_on(self.ports.cancel);
+        let summaries = self.previous_state().builds;
         let mut described = Vec::new();
         for relation in self.relations()? {
+            if summaries.contains_key(relation.name) {
+                continue;
+            }
             let Relation {
                 name,
                 physical,

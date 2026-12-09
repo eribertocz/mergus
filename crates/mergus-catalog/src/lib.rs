@@ -63,6 +63,10 @@ pub use id::ManifestId;
 pub use layout::{DocumentId, DocumentKind};
 pub use location::{LocationError, check_location};
 pub use menura::{
+    AGGREGATE_TIME_ZONE, AggregateBuild, add_aggregate_builds, aggregate_build, aggregate_builds,
+    build_definition, check_live_relations_withdrawn, partition_versions,
+};
+pub use menura::{
     CatalogSchema, CheckState, DocumentError, EngineVersion, Grain, LogicalType, Partitioning,
     PeriodRows, PeriodVersion, SchemaColumn, SchemaRelation, TimePrecision, UnsupportedType,
     add_checks, catalog_schema, catalog_state, check_data_token, check_document,

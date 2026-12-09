@@ -18,6 +18,8 @@ pub(super) struct Restored {
     pub(super) tables: BTreeSet<String>,
     /// The runs whose records were restored, deleted once the pointer moves.
     pub(super) records: Vec<String>,
+    /// The tables this run's record lists.
+    listed: Vec<String>,
     /// The lock of this run's record and of each restored record.
     _locks: Vec<FileLock>,
 }
@@ -41,15 +43,13 @@ pub(super) fn restore(
         .into_iter()
         .collect();
     let (restored, records) = take_records(stage, previous, &mut locks)?;
-    let own = tables
+    let listed: Vec<String> = tables
         .iter()
         .filter(|table| table.write.is_some())
-        .map(|table| table.entry.physical.clone());
-    let record = Pending::new(
-        stage.run_id,
-        previous.map(Previous::id),
-        own.chain(restored.iter().cloned()),
-    );
+        .map(|table| table.entry.physical.clone())
+        .chain(restored.iter().cloned())
+        .collect();
+    let record = Pending::new(stage.run_id, previous.map(Previous::id), listed.clone());
     catalog
         .write_pending(environment, &record)
         .map_err(PublishError::catalog(PublicationStep::Commit))?;
@@ -73,8 +73,30 @@ pub(super) fn restore(
     Ok(Restored {
         tables: restored,
         records,
+        listed,
         _locks: locks,
     })
+}
+
+/// Before the summaries are written in step 4: this run's record lists them too
+/// (MG-REQ-0237.7), so a failure after their commit restores them like the other tables.
+pub(super) fn extend_record(
+    stage: &Stage6<'_>,
+    restored: &Restored,
+    summaries: impl Iterator<Item = String>,
+) -> Result<(), PublishError> {
+    let mut listed = restored.listed.clone();
+    for summary in summaries {
+        if !listed.contains(&summary) {
+            listed.push(summary);
+        }
+    }
+    let previous = stage.previous.map(Previous::id);
+    let record = Pending::new(stage.run_id, previous, listed.iter().cloned());
+    stage
+        .catalog
+        .write_pending(stage.environment, &record)
+        .map_err(PublishError::catalog(PublicationStep::Summaries))
 }
 
 /// Takes the lock of every other record and returns the tables of those it holds that
