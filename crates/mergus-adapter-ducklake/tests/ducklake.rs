@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, RecordBatchIterator};
+use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, RecordBatchIterator, StringArray};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use mergus_adapter::{AdapterError, BatchStream, Retention, StorageAdapter, VersionRef, WriteMode};
 use mergus_adapter_ducklake::DuckLakeAdapter;
@@ -25,9 +25,10 @@ const EXPIRE: &str = "CALL ducklake_expire_snapshots(?, versions => [?])";
 const CLEANUP: &str = "CALL ducklake_cleanup_old_files(?, cleanup_all => true)";
 
 /// The statements `commit` runs to publish the rows staged for `orders` with append.
-const COMMIT_APPEND: [&str; 5] = [
+const COMMIT_APPEND: [&str; 6] = [
     "BEGIN TRANSACTION",
     "CREATE TABLE IF NOT EXISTS \"lake\".\"orders\" AS SELECT * FROM \"mergus_stage_0\" LIMIT 0",
+    "SELECT column_name FROM (DESCRIBE \"lake\".\"orders\")",
     "INSERT INTO \"lake\".\"orders\" BY NAME SELECT * FROM \"mergus_stage_0\"",
     "COMMIT",
     "DROP TABLE \"mergus_stage_0\"",
@@ -211,6 +212,9 @@ fn mg_req_0286_write_invisible_before_commit() {
     for statement in COMMIT_APPEND {
         database.inner.record_execute(statement, Vec::new(), 0);
     }
+    let held: ArrayRef = Arc::new(StringArray::from(vec!["id"]));
+    let held = vec![RecordBatch::try_from_iter([("column_name", held)]).unwrap()];
+    database.inner.record_query(COMMIT_APPEND[2], vec![], held);
     let latest = vec![int_batch(&[("snapshot_id", vec![2])])];
     database
         .inner

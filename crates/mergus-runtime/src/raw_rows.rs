@@ -90,6 +90,59 @@ pub(crate) fn conform(batch: &RecordBatch, schema: &SchemaRef) -> Result<RecordB
     RecordBatch::try_new(Arc::clone(schema), columns)
 }
 
+/// `source` with each column that `current`, the rows raw already holds, lacks made
+/// nullable: those rows have no value for it (MG-REQ-0407.3).
+pub(crate) fn added_nullable(source: SchemaRef, current: Option<&RecordBatch>) -> SchemaRef {
+    let Some(current) = current else {
+        return source;
+    };
+    let held = current.schema();
+    if source
+        .fields()
+        .iter()
+        .all(|field| field.is_nullable() || held.field_with_name(field.name()).is_ok())
+    {
+        return source;
+    }
+    let fields: Vec<Field> = source
+        .fields()
+        .iter()
+        .map(|field| {
+            let added = held.field_with_name(field.name()).is_err();
+            field
+                .as_ref()
+                .clone()
+                .with_nullable(field.is_nullable() || added)
+        })
+        .collect();
+    Arc::new(Schema::new_with_metadata(fields, source.metadata().clone()))
+}
+
+/// `batch`, rows raw already held, with the columns of `schema` in order: a source column
+/// added since they were loaded is NULL in them, as an added column is not a breaking change
+/// (MG-REQ-0407.3).
+pub(crate) fn conform_added(
+    batch: &RecordBatch,
+    schema: &SchemaRef,
+) -> Result<RecordBatch, ArrowError> {
+    let mut columns = Vec::new();
+    for field in schema.fields() {
+        columns.push(match batch.column_by_name(field.name()) {
+            Some(column) => cast(column, field.data_type())?,
+            None if !METADATA.contains(&field.name().as_str()) => {
+                new_null_array(field.data_type(), batch.num_rows())
+            }
+            None => {
+                return Err(ArrowError::SchemaError(format!(
+                    "the rows have no column `{}`",
+                    field.name()
+                )));
+            }
+        });
+    }
+    RecordBatch::try_new(Arc::clone(schema), columns)
+}
+
 /// The key columns of a table, and the comparable form of their values.
 pub(crate) struct Keys {
     columns: Vec<Field>,
