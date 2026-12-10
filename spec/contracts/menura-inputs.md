@@ -128,12 +128,27 @@ no data, schema or state, and the run ends with exit code 5.
 ### MG-REQ-0233 · Forcing a breaking schema change
 
 Publishing despite the schema gate MUST require `--force-schema` with `--reason <text>`, and
-MUST record the reason, the report and the identity in the journal.
+MUST record the reason, the report and the identity in the journal:
+
+1. MG-REQ-0233.1: only `mergus run` takes the two options. `--force-schema` without
+   `--reason`, `--reason` without `--force-schema`, and a reason that is empty, only white
+   space or longer than 500 characters are an invalid command line, `MG-1301` (MG-REQ-0297);
+2. MG-REQ-0233.2: with both options, a schema gate that MG-REQ-0232 would block does not block.
+   Each finding of MG-REQ-0232.1 is emitted as a `diagnostic` warning `MG-0209` instead of an
+   error, followed by one warning `MG-0214` whose message holds the reason, and the run goes
+   on to publish; its exit code is the one of the rest of the run;
+3. MG-REQ-0233.3: the options bypass nothing else: a failed Menura `validate` command, the
+   quality gates and every other gate still stop the run. With no finding to force, they
+   change nothing and no `MG-0214` is emitted;
+4. MG-REQ-0233.4: the record is the run's journal (MG-REQ-1102): the `MG-0209` warnings are the
+   report, `MG-0214` holds the reason, and the identity is the `actor` of MG-REQ-1108 on the
+   run's events.
 
 - Kind: behavior
 - Verify: test `mg_req_0233_forced_schema_change_is_recorded`
 - Phase: 0.7
-- Decision: 0057
+- Depends: MG-REQ-1102, MG-REQ-1108
+- Decision: 0057, 0092
 
 ### MG-REQ-0234 · Integrity checks pass on zero rows
 
@@ -271,5 +286,5 @@ Summary tables MUST be readable only by the executor identity.
 
 - Kind: behavior
 - Verify: test `mg_req_0238_summary_tables_executor_only`
-- Phase: 0.7
-- Decision: 0057
+- Phase: 0.11
+- Decision: 0057, 0092
