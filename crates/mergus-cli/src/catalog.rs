@@ -123,6 +123,7 @@ const FILES: [(&str, &str); 135] = [
     ("MG-1012", include_str!("../errors/MG-1012.md")),
     ("MG-1013", include_str!("../errors/MG-1013.md")),
     ("MG-1014", include_str!("../errors/MG-1014.md")),
+    ("MG-1101", include_str!("../errors/MG-1101.md")),
     ("MG-1301", include_str!("../errors/MG-1301.md")),
     ("MG-1302", include_str!("../errors/MG-1302.md")),
     ("MG-1303", include_str!("../errors/MG-1303.md")),
