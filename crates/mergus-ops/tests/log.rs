@@ -22,7 +22,7 @@ fn mg_req_1103_log_api_rejects_row_values() {
         "+34 600 000 000",
         "",
         &long,
-        "café",
+        "caf\u{e9}",
     ] {
         let refused = Name::new(value);
         assert!(
