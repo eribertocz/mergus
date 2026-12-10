@@ -2,9 +2,7 @@
 //! attach DuckLake catalogs (MG-REQ-0194) and attach database sources read-only
 //! (MG-REQ-0196).
 
-use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use arrow::record_batch::RecordBatch;
 
@@ -12,7 +10,8 @@ use crate::column::{ResultColumn, is_column_type};
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
 use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
-use crate::session::{drop_secret, protected_connection, secret_name};
+use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
+use crate::tls::verified_connection;
 use crate::{CancelToken, PortError};
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
@@ -72,32 +71,6 @@ pub struct LoadedExtension {
     pub version: String,
 }
 
-/// A PostgreSQL source to attach read-only (MG-REQ-0196.2 and MG-REQ-0196.3).
-#[derive(Clone, PartialEq, Eq)]
-pub struct PostgresSource {
-    /// The name the source is attached as.
-    pub alias: String,
-    /// The resolved connection value of the source's `connection` secret (MG-REQ-1001), a
-    /// libpq connection string or URI. It is never shown by `Debug`.
-    pub connection: String,
-    /// The source's `max_connections`.
-    pub max_connections: u32,
-    /// The source's `query_timeout`.
-    pub query_timeout: Duration,
-}
-
-impl fmt::Debug for PostgresSource {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("PostgresSource")
-            .field("alias", &self.alias)
-            .field("connection", &"<redacted>")
-            .field("max_connections", &self.max_connections)
-            .field("query_timeout", &self.query_timeout)
-            .finish()
-    }
-}
-
 /// Where a connection keeps its database.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DatabaseLocation {
@@ -130,6 +103,14 @@ pub trait Database: Send + Sync {
         Err(PortError::Failed(format!(
             "cannot limit a connection to `{shown}`"
         )))
+    }
+
+    /// Returns this database with DuckDB's temporary directory, where it spills what does not
+    /// fit in memory, set to `dir` for every connection it opens (MG-REQ-1053.2). The default
+    /// returns `None`: a database that never spills to disk.
+    fn spilling_to(&self, dir: &Path) -> Option<Box<dyn Database>> {
+        let _ = dir;
+        None
     }
 
     /// Runs `script`, the text of one macro file, in a fresh in-memory session opened with
@@ -271,8 +252,10 @@ pub trait DatabaseConnection: Send {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::ExtensionUnavailable`] when the extension is not cached and
-    /// cannot be downloaded, and with [`PortError::Failed`] when the catalog cannot be
+    /// Fails with [`PortError::UnverifiedTls`] for a PostgreSQL catalog whose connection is
+    /// not local and sets an `sslmode` other than `verify-full` (MG-REQ-1052), before any
+    /// statement; with [`PortError::ExtensionUnavailable`] when the extension is not cached
+    /// and cannot be downloaded; and with [`PortError::Failed`] when the catalog cannot be
     /// attached.
     fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError>;
 
@@ -307,7 +290,8 @@ pub trait DatabaseConnection: Send {
     /// # Errors
     ///
     /// Fails with [`PortError::ExtensionUnavailable`] when the extension is not cached and
-    /// cannot be downloaded, and with [`PortError::Failed`] when it cannot be loaded.
+    /// cannot be downloaded, with [`PortError::ExtensionRejected`] when DuckDB rejects its
+    /// signature (MG-REQ-1058.1), and with [`PortError::Failed`] when it cannot be loaded.
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError>;
 
     /// Returns the extensions this connection loaded, with their versions, in load order.
@@ -335,19 +319,23 @@ pub trait DatabaseConnection: Send {
     /// Attaches the PostgreSQL source `source` read-only with the `postgres` extension
     /// (MG-REQ-0196.2): sets the pool to `max_connections` connections, acquired in `wait`
     /// mode, and the statement timeout to `query_timeout` (MG-REQ-0196.3); puts the
-    /// connection value, with the session parameters of MG-REQ-0429.2 added, into a
+    /// connection value, with the session parameters of MG-REQ-0429.2 and, when it sets no
+    /// `sslmode`, `sslmode=verify-full` (MG-REQ-1052.2) added, into a
     /// temporary secret; then attaches with
     /// `ATTACH '' AS <alias> (TYPE postgres, SECRET <secret>, READ_ONLY)`. The secret is
     /// dropped when the attach fails.
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::SessionParameterSet`] when the connection value already sets
-    /// `application_name` or `options` (MG-REQ-0429.3), before any statement; with
+    /// Fails with [`PortError::UnverifiedTls`] when the connection is not local and sets an
+    /// `sslmode` other than `verify-full`, which it gets when it sets none (MG-REQ-1052);
+    /// with [`PortError::SessionParameterSet`] when the connection value already sets
+    /// `application_name` or `options` (MG-REQ-0429.3); both before any statement; with
     /// [`PortError::ExtensionUnavailable`] when the extension is not cached and cannot be
     /// downloaded; and with [`PortError::Failed`] when a statement fails.
     fn attach_postgres(&mut self, source: &PostgresSource) -> Result<(), PortError> {
-        let connection = protected_connection(&source.alias, &source.connection)?;
+        let connection =
+            verified_connection(&protected_connection(&source.alias, &source.connection)?)?;
         self.load_extension(Extension::Postgres)?;
         let timeout = i64::try_from(source.query_timeout.as_millis()).unwrap_or(i64::MAX);
         let settings = [

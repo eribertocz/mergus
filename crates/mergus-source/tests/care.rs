@@ -99,7 +99,7 @@ fn mg_req_0426_queries_go_to_replica() {
             secrets_created,
             // The secret holds the value with the session parameters of MG-REQ-0429.2.
             vec![vec![SqlValue::Text(format!(
-                "{expected}?application_name=mergus&options=-c%20lock_timeout%3D5000"
+                "{expected}?application_name=mergus&options=-c%20lock_timeout%3D5000&sslmode=verify-full"
             ))]]
         );
         let reads = params_of(&database, "SELECT * FROM \"erp\".\"orders\"");

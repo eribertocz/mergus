@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use mergus_ports::verified_connection;
 use mergus_project::Source;
 use mergus_runtime::{
     InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, RawOffTable, ReadModel, ReadProject,
@@ -22,6 +23,9 @@ use crate::run::Ports;
 
 /// The name the raw catalog is attached as in a segment that also reads a source in place.
 pub(crate) const RAW_IN_PLACE: &str = "mergus_raw";
+
+/// The code of a PostgreSQL connection that does not verify TLS (MG-REQ-1052.1).
+const UNVERIFIED_TLS: &str = "MG-1013";
 
 /// The prefix of the name a source read in place is attached as in a segment: followed by the
 /// source's name, which is unique, it never equals `raw`, [`RAW_IN_PLACE`] or `memory`.
@@ -175,6 +179,12 @@ fn postgres(
         Err(error) => return Ok(Err(Diagnostic::of_secret(&error))),
     };
     let connection = value.expose_secret().to_owned();
+    // MG-REQ-1052.1: refused before connecting, with its own code; the port adds
+    // `sslmode=verify-full` when it sets none.
+    if let Err(error) = verified_connection(&connection) {
+        let message = format!("source `{}`: {error}", source.name);
+        return Ok(Err(Diagnostic::of_code(UNVERIFIED_TLS, message)));
+    }
     let shown = format!(
         "`{}` (`{}`)",
         source.name,
