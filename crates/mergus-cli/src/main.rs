@@ -77,6 +77,7 @@ use mergus_ports::real::{
 };
 use mergus_ports::{Database, Environment, PortError, Python};
 use mergus_runtime::CancelToken;
+use mergus_security::Witness;
 
 /// Standard input, read through the lock `main` holds (MG-REQ-1007).
 struct Stdin<'a>(&'a RefCell<StdinLock<'static>>);
@@ -123,8 +124,13 @@ fn main() -> ExitCode {
     let database = RealEnvironment
         .cache_dir()
         .map(|cache_dir| RealDatabase::new(&cache_dir));
+    // MG-REQ-0145, INV-06 asserted at runtime: every secret value read is remembered, and
+    // standard output and error refuse to write one.
+    let witness = Witness::new();
+    let environment = witness.environment(&RealEnvironment);
+    let keychain = witness.keychain(&RealKeychain);
     let ports = run::Ports {
-        environment: &RealEnvironment,
+        environment: &environment,
         files: &RealFileSystem,
         clock: &RealClock::new(),
         random: &random,
@@ -134,13 +140,16 @@ fn main() -> ExitCode {
             .is_terminal()
             .then_some(&stdin as &dyn run::Answers),
         secret_input: &Stdin(&stdin),
-        keychain: &RealKeychain,
+        keychain: &keychain,
         database: database.as_ref().map(|database| database as &dyn Database),
         cancel,
         python: &ProjectPython,
         process: &RealProcess,
+        witness: Some(&witness),
     };
-    let code = run::run(&ports, &mut std::io::stdout(), &mut std::io::stderr());
+    let mut stdout = witness.writer("standard output", std::io::stdout());
+    let mut stderr = witness.writer("standard error", std::io::stderr());
+    let code = run::run(&ports, &mut stdout, &mut stderr);
     ExitCode::from(code)
 }
 

@@ -121,7 +121,7 @@ fn evidence(
         documents.state = state;
         conform(stage.catalog, &documents)?;
     }
-    write_documents(stage.catalog, &documents)?;
+    write_documents(stage.catalog, stage.witness, &documents)?;
     Ok(documents)
 }
 

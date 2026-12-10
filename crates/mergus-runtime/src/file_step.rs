@@ -17,8 +17,9 @@ use crate::file_names::stage_names;
 use crate::file_registry::{FileRecord, stage_files};
 use crate::file_rows::FILE_COLUMNS;
 use crate::raw_rows::{METADATA, Metadata};
+use crate::registry::checked_record_load;
 use crate::registry::micros;
-use crate::{LoadMode, LoadRecord, LoadResult, RawError, Stores, record_load};
+use crate::{LoadMode, LoadRecord, LoadResult, RawError, Stores};
 
 /// A load of `__changes` with no row in `ops.loads`, and the files it committed.
 #[derive(Clone, Debug)]
@@ -112,9 +113,9 @@ impl FileStep {
     ) -> Result<VersionRef, RawError> {
         let record = self.record(stores, rows, LoadResult::Ok);
         let load = [self.load_id.as_str(), &self.source, &self.table];
-        stage_files(stores.ops, load, files).map_err(RawError::Registry)?;
-        stage_names(stores.ops, load, given).map_err(RawError::Registry)?;
-        record_load(stores.ops, &record).map_err(RawError::Registry)
+        stage_files((stores.ops, stores.witness), load, files).map_err(RawError::Registry)?;
+        stage_names((stores.ops, stores.witness), load, given).map_err(RawError::Registry)?;
+        checked_record_load(stores.ops, stores.witness, &record).map_err(RawError::Registry)
     }
 }
 
@@ -186,6 +187,6 @@ pub(crate) fn fail(
     let mut record = step.record(stores, 0, LoadResult::Failed);
     record.error_code = error.code().map(str::to_owned);
     // The failure of the load is the error reported; its row is a best effort.
-    record_load(stores.ops, &record).ok();
+    checked_record_load(stores.ops, stores.witness, &record).ok();
     error
 }

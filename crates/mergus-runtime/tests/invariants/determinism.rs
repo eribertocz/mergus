@@ -178,6 +178,7 @@ fn stage6<'a>(
         location: "/gold",
         previous,
         cancel: Box::leak(Box::new(CancelToken::new())),
+        witness: None,
     }
 }
 

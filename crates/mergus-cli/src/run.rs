@@ -9,6 +9,7 @@ use mergus_ports::{
     SqlParser,
 };
 use mergus_runtime::CancelToken;
+use mergus_security::Witness;
 
 use crate::args::{self, Invocation};
 use crate::cli_schema;
@@ -97,6 +98,9 @@ pub(crate) struct Ports<'a> {
     pub(crate) python: &'a dyn Interpreters,
     /// The child processes of a run: Menura, which stage 6 runs (MG-REQ-0719.4).
     pub(crate) process: &'a dyn Process,
+    /// The witness of the secret values the run read, which checks what the run writes to
+    /// ops, the catalog and the manifest (MG-REQ-0145); `None` checks nothing.
+    pub(crate) witness: Option<&'a Witness>,
 }
 
 /// Runs the command of the arguments of `ports.environment` and returns its exit code

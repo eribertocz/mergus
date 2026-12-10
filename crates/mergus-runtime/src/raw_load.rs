@@ -3,7 +3,9 @@
 use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_ports::{Clock, Timestamp};
 
-use crate::registry::{LoadMode, LoadRecord, LoadResult, micros, record_load};
+use mergus_security::Witness;
+
+use crate::registry::{LoadMode, LoadRecord, LoadResult, checked_record_load, micros};
 use crate::{RawError, RawLoad, write_raw};
 
 /// The watermarks of a load: the incremental column's value it started from and the one it
@@ -41,13 +43,14 @@ pub fn load_raw(
     previous: Option<&VersionRef>,
     watermarks: &Watermarks,
 ) -> Result<VersionRef, RawError> {
-    load_raw_recorded(raw, ops, clock, load, previous, watermarks).map(|(written, _)| written)
+    load_raw_recorded(raw, (ops, None), clock, load, previous, watermarks)
+        .map(|(written, _)| written)
 }
 
 /// [`load_raw`], returning the version of the raw commit and that of the ops commit.
 pub(crate) fn load_raw_recorded(
     raw: &mut dyn StorageAdapter,
-    ops: &mut dyn StorageAdapter,
+    (ops, witness): (&mut dyn StorageAdapter, Option<&Witness>),
     clock: &dyn Clock,
     load: &RawLoad,
     previous: Option<&VersionRef>,
@@ -63,7 +66,7 @@ pub(crate) fn load_raw_recorded(
         Ok(_) => record(clock, load, mode, watermarks, Outcome::Ok),
         Err(error) => record(clock, load, mode, watermarks, Outcome::Failed(error.code())),
     };
-    match record_load(ops, &record) {
+    match checked_record_load(ops, witness, &record) {
         Err(error) => Err(written.err().unwrap_or(RawError::Registry(error))),
         Ok(recorded) => written.map(|written| (written, recorded)),
     }
@@ -82,8 +85,18 @@ pub fn load_raw_off(
     load: &RawLoad,
     watermarks: &Watermarks,
 ) -> Result<VersionRef, RawError> {
+    raw_off((ops, None), clock, load, watermarks)
+}
+
+/// [`load_raw_off`], its row checked first for a secret value `witness` saw (MG-REQ-0145).
+pub(crate) fn raw_off(
+    (ops, witness): (&mut dyn StorageAdapter, Option<&Witness>),
+    clock: &dyn Clock,
+    load: &RawLoad,
+    watermarks: &Watermarks,
+) -> Result<VersionRef, RawError> {
     let record = record(clock, load, LoadMode::RawOff, watermarks, Outcome::Ok);
-    record_load(ops, &record).map_err(RawError::Registry)
+    checked_record_load(ops, witness, &record).map_err(RawError::Registry)
 }
 
 /// Records in `ops.loads`, through `ops`, the failed extraction `load` of a source with
@@ -103,7 +116,7 @@ pub fn load_raw_off_failed(
 ) -> Result<VersionRef, RawError> {
     let outcome = Outcome::Failed(Some(code));
     let record = record(clock, load, LoadMode::RawOff, watermarks, outcome);
-    record_load(ops, &record).map_err(RawError::Registry)
+    checked_record_load(ops, None, &record).map_err(RawError::Registry)
 }
 
 /// How a load ended, for its row of `ops.loads`.

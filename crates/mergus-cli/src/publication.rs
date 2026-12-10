@@ -108,6 +108,7 @@ fn publish(
         environment: ENVIRONMENT,
         mergus_version: env!("CARGO_PKG_VERSION"),
         scratch: run.scratch,
+        witness: ports.witness,
     };
     match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => Stage6::Published {

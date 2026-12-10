@@ -3,6 +3,7 @@
 //! tables a failed run committed are restored before the next commit (MG-REQ-0902). Only
 //! this stage writes gold (MG-REQ-0502).
 
+use mergus_security::Witness;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -199,6 +200,10 @@ pub struct Stage6<'a> {
     pub previous: Option<&'a Previous>,
     /// The run's cancel token, checked before each step (MG-REQ-0905.4).
     pub cancel: &'a CancelToken,
+    /// The witness of the secret values the process read, which checks the catalog
+    /// documents and the manifest before they are written (MG-REQ-0145); `None` checks
+    /// nothing.
+    pub witness: Option<&'a Witness>,
 }
 
 /// A publication that moved the pointer.

@@ -12,7 +12,7 @@ use arrow::error::ArrowError;
 use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
 use mergus_ports::{Clock, Random};
 use mergus_project::Source;
-use mergus_security::PiiKey;
+use mergus_security::{PiiKey, Witness};
 use mergus_source::{
     AttachedSource, DeclaredTable, IncrementalReader, LateRows, Renumbered, Start,
 };
@@ -41,6 +41,9 @@ pub struct Stores<'a> {
     /// The run's cancel token, checked before each chunk after the first; `None` never
     /// cancels.
     pub cancel: Option<&'a CancelToken>,
+    /// The witness of the secret values the process read, which checks every row written to
+    /// ops (MG-REQ-0145); `None` checks nothing.
+    pub witness: Option<&'a Witness>,
 }
 
 /// One table to load.

@@ -113,6 +113,7 @@ pub(super) fn described_files(
         clock: ports.clock,
         random: ports.random,
         cancel: None,
+        witness: stores.witness,
     };
     let file_ports = FilePorts {
         fs: ports.files,

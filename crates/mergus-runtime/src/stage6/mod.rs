@@ -15,6 +15,7 @@ mod summaries;
 mod tables;
 mod target;
 
+use mergus_security::Witness;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -64,6 +65,10 @@ pub struct RunPublication<'a> {
     /// The run's scratch directory, where the candidate `catalog_schema` is written for
     /// Menura.
     pub scratch: &'a Path,
+    /// The witness of the secret values the process read, which checks the catalog
+    /// documents and the manifest before they are written (MG-REQ-0145); `None` checks
+    /// nothing.
+    pub witness: Option<&'a Witness>,
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
@@ -114,6 +119,7 @@ pub fn publish_run(
         location: &location,
         previous: previous.as_ref(),
         cancel: ports.cancel,
+        witness: ports.witness,
     };
     let model = &target.model;
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);

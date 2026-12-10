@@ -23,6 +23,8 @@ mod propagation;
 #[cfg(test)]
 mod quality;
 #[cfg(test)]
+mod secrets;
+#[cfg(test)]
 mod strict;
 #[cfg(test)]
 mod summary;
@@ -96,6 +98,8 @@ struct World {
     strict: bool,
     /// The direct upstream models of each model.
     lineage: BTreeMap<String, Vec<String>>,
+    /// The witness of the secret values read, if any (MG-REQ-0145).
+    witness: Option<mergus_security::Witness>,
 }
 
 #[cfg(test)]
@@ -110,6 +114,7 @@ impl World {
             random: SimRandom::new(7),
             strict: false,
             lineage: BTreeMap::new(),
+            witness: None,
             log,
         }
     }
@@ -124,6 +129,7 @@ impl World {
         let mut stage = stage(&store, &levels, &self.clock, &self.random);
         stage.strict_integrity = self.strict;
         stage.lineage = &self.lineage;
+        stage.witness = self.witness.as_ref();
         done(publish(&stage, &mut self.gold, tables, &mut self.checks))
     }
 

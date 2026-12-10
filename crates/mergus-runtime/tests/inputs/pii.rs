@@ -125,6 +125,7 @@ fn open(world: &World, keychain: &SimKeychain) -> (Option<&'static str>, usize) 
         environment: &environment,
         keychain,
         clock,
+        witness: None,
     };
     let count = AtomicUsize::new(0);
     let mut attach = |_: &Source, _: &SourceCare| -> Result<AttachedSource, StepFailure> {

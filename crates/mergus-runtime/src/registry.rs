@@ -13,7 +13,10 @@ use arrow::error::ArrowError;
 use mergus_adapter::{AdapterError, StorageAdapter, VersionRef, WriteMode};
 use mergus_ports::{Clock, Random, Timestamp};
 
+use mergus_security::Witness;
+
 use crate::RawError;
+use crate::leak::check_ops_rows;
 use crate::registry_read::table_loads;
 
 /// The table of the load registry inside the ops catalog: `ops.loads`.
@@ -106,7 +109,17 @@ pub fn record_load(
     ops: &mut dyn StorageAdapter,
     record: &LoadRecord,
 ) -> Result<VersionRef, AdapterError> {
+    checked_record_load(ops, None, record)
+}
+
+/// [`record_load`], its row checked first for a secret value `witness` saw (MG-REQ-0145).
+pub(crate) fn checked_record_load(
+    ops: &mut dyn StorageAdapter,
+    witness: Option<&Witness>,
+    record: &LoadRecord,
+) -> Result<VersionRef, AdapterError> {
     let batch = row(record).map_err(|error| AdapterError::Storage(Box::new(error)))?;
+    check_ops_rows(witness, LOADS, &batch)?;
     let schema = batch.schema();
     ops.write(
         LOADS,

@@ -30,6 +30,10 @@
 //! model's [`ColumnLineage`](mergus_plan::ColumnLineage) (MG-REQ-1035): a [`TableLabels`] per
 //! table. [`ModelPii`] reads a model's `pii` option, whose `none` entries remove labels and
 //! whose `allow` entries let [`gold_gate`] publish a gold column labelled `pii` (MG-REQ-1036).
+//!
+//! [`Witness`] asserts INV-06 at runtime (MG-REQ-0145): it remembers every secret value read
+//! through the environment and the keychain it wraps, and its [`Witness::writer`] refuses to
+//! write one to an output.
 
 #![forbid(unsafe_code)]
 
@@ -43,6 +47,7 @@ mod python;
 mod reference;
 mod resolve;
 mod store;
+mod witness;
 
 pub use decision::{PiiDecision, PiiDecisions, PiiLabel, run_pii_key};
 pub use detect::{PiiKind, detect, detect_name, detect_sample};
@@ -55,3 +60,6 @@ pub use reference::SecretRef;
 pub use resolve::{KEYCHAIN_SERVICE, SecretOrigin, origin, resolve};
 pub use secrecy::{ExposeSecret, SecretString};
 pub use store::{StoreError, check, store};
+pub use witness::{
+    INV_06, SecretLeak, Witness, WitnessedEnvironment, WitnessedKeychain, WitnessedWrite,
+};

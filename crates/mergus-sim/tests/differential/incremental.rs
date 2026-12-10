@@ -188,6 +188,7 @@ impl Zones {
             clock: &self.clock,
             random: &self.random,
             cancel: None,
+            witness: None,
         };
         load_table(&mut stores, &mut attached, &load).unwrap();
         self.clock.advance(Duration::from_secs(60));
