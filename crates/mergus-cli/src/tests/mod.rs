@@ -14,6 +14,7 @@ mod idempotency;
 mod init;
 mod layout;
 mod ops;
+mod ops_failures;
 mod plan;
 mod project;
 mod publish;

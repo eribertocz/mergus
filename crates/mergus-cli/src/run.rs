@@ -200,6 +200,7 @@ fn drive<'a>(
                 output.attach(Ops::open(ports, output.run_id()));
             }
             output.started(invocation.command.name(), arguments)?;
+            output.ops_warnings()?;
             match failure {
                 Some(error) => vec![Diagnostic::of_cli(&error)],
                 None => match invocation.command {

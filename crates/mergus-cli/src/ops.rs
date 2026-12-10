@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use mergus_ops::{
     Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, Name, OpsError, OpsSettings,
-    Prepared, clean, load_incident, prepare, recover, rfc3339,
+    clean, load_incident, prepare, recover, rfc3339,
 };
 use mergus_ports::{Clock, Database, FileSystem};
 use serde_json::{Value, json};
@@ -31,12 +31,15 @@ pub(crate) struct Ops<'a> {
     log: Log<'a>,
     /// The engine and the start of each step started, by step id.
     steps: BTreeMap<String, (String, String)>,
+    /// The warnings of opening: journals kept again, a journal not created.
+    warnings: Vec<Diagnostic>,
 }
 
 impl<'a> Ops<'a> {
     /// The ops of the run `run_id` of the project the command works on, after loading the
     /// journals other runs left (MG-REQ-1102.4); `None` outside a project, which has no ops
-    /// directory (MG-REQ-0278.1).
+    /// directory (MG-REQ-0278.1). A project whose configuration is not valid gets no
+    /// retention (MG-REQ-1104.1).
     pub(crate) fn open(ports: &Ports<'a>, run_id: &str) -> Option<Self> {
         let root = project::find(ports.environment, ports.files).ok()?;
         let project = ports
@@ -45,15 +48,20 @@ impl<'a> Ops<'a> {
             .ok()
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .and_then(|text| mergus_project::toml_to_json("project.toml", &text).ok());
-        let settings = OpsSettings::of_project(&root, project.as_ref());
-        if let Some(database) = ports.ops_database {
-            // A journal that cannot be loaded now is kept for a later command.
-            let _ = recover(database, ports.files, &settings, run_id);
+        let mut settings = OpsSettings::of_project(&root, project.as_ref());
+        if mergus_project::read_configuration(ports.files, &root).is_err() {
+            settings = settings.without_retention();
         }
-        let (journal, broken) = match Journal::create(ports.files, &settings, run_id, ports.witness)
-        {
-            Ok(journal) => (Some(journal), None),
-            Err(error) => (None, Some(error.to_string())),
+        let mut warnings = Vec::new();
+        if let Some(database) = ports.ops_database {
+            warnings.extend(recovered(database, ports.files, &settings, run_id));
+        }
+        let journal = match Journal::create(ports.files, &settings, run_id, ports.witness) {
+            Ok(journal) => Some(journal),
+            Err(error) => {
+                warnings.push(not_created(&settings, &error));
+                None
+            }
         };
         Some(Self {
             files: ports.files,
@@ -63,9 +71,15 @@ impl<'a> Ops<'a> {
             settings,
             run_id: run_id.to_owned(),
             journal,
-            broken,
+            broken: None,
             steps: BTreeMap::new(),
+            warnings,
         })
+    }
+
+    /// The warnings of opening, once.
+    pub(crate) fn take_warnings(&mut self) -> Vec<Diagnostic> {
+        std::mem::take(&mut self.warnings)
     }
 
     /// Appends `event`, as emitted, to the journal (MG-REQ-1102.2).
@@ -143,22 +157,27 @@ impl<'a> Ops<'a> {
         }
     }
 
-    /// Loads the journal, with `finished` about to be appended to it, and applies retention,
-    /// uncommitted (MG-REQ-1102.3); the warning `MG-1101` when that fails (MG-REQ-0277.1).
-    pub(crate) fn prepare(&mut self, finished: &Value) -> Result<Prepared, Box<Diagnostic>> {
-        let failed = |ops: &Self, cause: String| Box::new(ops.warning(&cause));
+    /// The finalizer's load (MG-REQ-1102.3): loads the journal with `finished`, appends
+    /// `finished` to it, commits, then deletes it. Nothing to do without a journal
+    /// (MG-REQ-1102.5).
+    ///
+    /// # Errors
+    ///
+    /// Fails with the cause when the journal cannot be loaded or the load committed; the
+    /// journal is kept (MG-REQ-0277.1).
+    pub(crate) fn finish(&mut self, finished: &Value) -> Result<(), String> {
         if let Some(cause) = &self.broken {
-            return Err(failed(self, cause.clone()));
+            return Err(cause.clone());
         }
-        let (Some(journal), Some(database)) = (self.journal.as_ref(), self.database) else {
-            return Err(failed(
-                self,
-                "no database can open the ops database".to_owned(),
-            ));
+        let Some(journal) = self.journal.as_ref() else {
+            return Ok(());
+        };
+        let Some(database) = self.database else {
+            return Err("no database can open the ops database".to_owned());
         };
         let pending = [(LineKind::Event, finished.clone())];
         let now = self.clock.now();
-        prepare(
+        let prepared = prepare(
             database,
             self.files,
             &self.settings,
@@ -166,7 +185,25 @@ impl<'a> Ops<'a> {
             &pending,
             now,
         )
-        .map_err(|error| failed(self, error.to_string()))
+        .map_err(|error| error.to_string())?;
+        self.append(LineKind::Event, finished)
+            .map_err(|error| error.to_string())?;
+        if let Some(cause) = &self.broken {
+            return Err(cause.clone());
+        }
+        let expired = prepared.commit().map_err(|error| error.to_string())?;
+        if let Some(path) = self.journal.take().map(Journal::close) {
+            clean(self.files, &self.settings, &path, &expired);
+        }
+        Ok(())
+    }
+
+    /// The warning `MG-1101` of a journal kept because of `cause` (MG-REQ-0277.1).
+    pub(crate) fn kept(&self, cause: &str) -> Diagnostic {
+        warning(format!(
+            "the journal `{}` was kept: {cause}",
+            shown(&self.settings.journal(&self.run_id))
+        ))
     }
 
     /// Appends the incident of a journal not loaded (MG-REQ-0277.2), naming `cause`.
@@ -184,32 +221,45 @@ impl<'a> Ops<'a> {
         let row = load_incident(&self.run_id, cause, &affected, &opened_at);
         self.append(LineKind::Incident, &row)
     }
+}
 
-    /// Commits `prepared`, then deletes the journal and the log files of the runs retention
-    /// removed; keeps the journal with its incident when the commit fails.
-    pub(crate) fn commit(mut self, prepared: Prepared) -> Result<(), CliError> {
-        match prepared.commit() {
-            Ok(expired) => {
-                let path = self.journal.take().map(Journal::close);
-                if let Some(path) = path {
-                    clean(self.files, &self.settings, &path, &expired);
-                }
-                Ok(())
-            }
-            Err(error) => self.incident(&error.to_string()),
-        }
+/// Loads the journals other runs left; the warning `MG-1101` of each one kept
+/// (MG-REQ-0277.1).
+fn recovered(
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    settings: &OpsSettings,
+    run_id: &str,
+) -> Vec<Diagnostic> {
+    match recover(database, files, settings, run_id) {
+        Ok(recovery) => recovery
+            .kept
+            .iter()
+            .map(|(path, error)| {
+                warning(format!("the journal `{}` was kept: {error}", shown(path)))
+            })
+            .collect(),
+        Err(error) => vec![warning(format!(
+            "the journals of `{}` were kept: {error}",
+            shown(&settings.journals())
+        ))],
     }
+}
 
-    /// The warning `MG-1101`: the journal is kept, and why (MG-REQ-0277.1).
-    fn warning(&self, cause: &str) -> Diagnostic {
-        let journal = self.settings.journal(&self.run_id);
-        let mut diagnostic = Diagnostic::of_code(
-            LOAD_FAILED,
-            format!("the journal `{}` was kept: {cause}", shown(&journal)),
-        );
-        diagnostic.warning = true;
-        diagnostic
-    }
+/// The warning `MG-1101` of a journal the ops directory cannot hold (MG-REQ-1102.5).
+fn not_created(settings: &OpsSettings, error: &OpsError) -> Diagnostic {
+    warning(format!(
+        "the ops directory `{}` cannot hold the journal of this run, which goes on without \
+         one: {error}",
+        shown(&settings.dir)
+    ))
+}
+
+/// A warning `MG-1101` saying `message`.
+fn warning(message: String) -> Diagnostic {
+    let mut diagnostic = Diagnostic::of_code(LOAD_FAILED, message);
+    diagnostic.warning = true;
+    diagnostic
 }
 
 /// `path` as a diagnostic shows it.

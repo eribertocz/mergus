@@ -15,13 +15,13 @@ use super::run::orders;
 use super::{Outcome, ROOT, Setup};
 
 /// An ops database in a real file, whatever path the run asks for.
-struct FileOps {
-    file: PathBuf,
+pub(super) struct FileOps {
+    pub(super) file: PathBuf,
     database: RealDatabase,
 }
 
 impl FileOps {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         // The temporary directory of the workspace's target directory.
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/tmp")
@@ -34,7 +34,7 @@ impl FileOps {
     }
 
     /// Every value of the first column of `sql`, as text.
-    fn strings(&self, sql: &str) -> Vec<String> {
+    pub(super) fn strings(&self, sql: &str) -> Vec<String> {
         let mut connection = self.connect(&DatabaseLocation::InMemory).unwrap();
         // The catalog of `ops.duckdb` is named `ops`, as its schema.
         connection.execute("USE ops.ops", &[]).unwrap();
@@ -55,7 +55,7 @@ impl Database for FileOps {
 }
 
 /// An ops database another process holds.
-struct Locked;
+pub(super) struct Locked;
 
 impl Database for Locked {
     fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
@@ -71,23 +71,34 @@ fn run(files: &dyn FileSystem, args: &[&str], ops: &dyn Database) -> Outcome {
 
 /// [`run`] with the random seed `seed`, which draws the run id.
 fn run_seeded(files: &dyn FileSystem, args: &[&str], ops: &dyn Database, seed: u64) -> Outcome {
-    let random = SimRandom::new(seed);
     let database = RealDatabase::new(Path::new("/nonexistent"));
+    run_full(files, args, (ops, &database), seed)
+}
+
+/// Runs `mergus <args>` in [`ROOT`] of `files` with the ops database and the database of
+/// `databases`, drawing identifiers from `seed`.
+pub(super) fn run_full(
+    files: &dyn FileSystem,
+    args: &[&str],
+    (ops, database): (&dyn Database, &dyn Database),
+    seed: u64,
+) -> Outcome {
+    let random = SimRandom::new(seed);
     let setup = Setup {
         files,
         cwd: ROOT,
         args,
-        vars: &[],
+        vars: &[("PATH", "/usr/bin")],
         random: &random,
         seed,
         terminal: false,
         input: None,
     };
-    setup.run_with_ops_and_database(ops, &database)
+    setup.run_with_ops_and_database(ops, database)
 }
 
 /// The journals left in the ops directory.
-fn journals(files: &dyn FileSystem) -> Vec<PathBuf> {
+pub(super) fn journals(files: &dyn FileSystem) -> Vec<PathBuf> {
     files
         .list_dir(&Path::new(ROOT).join(".mergus/ops/journal"))
         .unwrap_or_default()

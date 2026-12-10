@@ -223,32 +223,38 @@ impl<'a> Output<'a> {
         Ok(resolved.exit_code)
     }
 
-    /// Reports that the run ends with exit `code`. In a project, the finalizer first loads
-    /// the journal with `run_finished` into the ops tables (MG-REQ-1102.3); when it cannot,
-    /// the warning `MG-1101` comes before `run_finished`, the journal is kept and the exit
-    /// code is unchanged (MG-REQ-0277.1).
+    /// Reports the warnings `MG-1101` of opening the ops of the run: journals kept again,
+    /// or a journal the ops directory cannot hold (MG-REQ-0277.1, MG-REQ-1102.5).
+    pub(crate) fn ops_warnings(&mut self) -> Result<(), CliError> {
+        let warnings = self
+            .ops
+            .as_mut()
+            .map(Ops::take_warnings)
+            .unwrap_or_default();
+        for warning in &warnings {
+            self.diagnostic(warning)?;
+        }
+        Ok(())
+    }
+
+    /// Reports that the run ends with exit `code`. With a journal, the finalizer first loads
+    /// it with `run_finished` into the ops tables and commits (MG-REQ-1102.3); when it
+    /// cannot, the warning `MG-1101` comes before `run_finished`, the journal is kept and the
+    /// exit code is unchanged (MG-REQ-0277.1).
     pub(crate) fn finished(&mut self, code: u8) -> Result<(), CliError> {
         let event = self.run_finished(code)?;
         let Some(mut ops) = self.ops.take() else {
             return self.emit(&event);
         };
-        let finished = validate_event(&event)
-            .map_err(|error| CliError::Internal(error.to_string()))?
-            .value()
-            .clone();
-        match ops.prepare(&finished) {
-            Ok(prepared) => {
-                self.ops = Some(ops);
-                self.emit(&event)?;
-                match self.ops.take() {
-                    Some(ops) => ops.commit(prepared),
-                    None => Ok(()),
-                }
-            }
-            Err(warning) => {
+        let valid =
+            validate_event(&event).map_err(|error| CliError::Internal(error.to_string()))?;
+        match ops.finish(valid.value()) {
+            Ok(()) => self.print(valid.value()),
+            Err(cause) => {
                 // The warning takes the sequence number `run_finished` would have had.
                 self.sequence -= 1;
-                ops.incident(&warning.message)?;
+                let warning = ops.kept(&cause);
+                ops.incident(&cause)?;
                 self.ops = Some(ops);
                 self.diagnostic(&warning)?;
                 let event = self.run_finished(code)?;
@@ -337,10 +343,15 @@ impl<'a> Output<'a> {
         if let Some(ops) = self.ops.as_mut() {
             ops.event(valid.value())?;
         }
+        self.print(valid.value())
+    }
+
+    /// With `--json`, prints `event` as one line of standard output.
+    fn print(&mut self, event: &serde_json::Value) -> Result<(), CliError> {
         if !self.json {
             return Ok(());
         }
-        write(self.stdout, &format!("{}\n", valid.value()))
+        write(self.stdout, &format!("{event}\n"))
     }
 }
 
