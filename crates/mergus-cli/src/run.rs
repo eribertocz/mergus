@@ -179,11 +179,11 @@ fn once(
 /// diagnostic, grouped by file (MG-REQ-1323). An invalid command line reports its diagnostic
 /// without `run_started` (MG-REQ-0297). `schema` prints its document alone (MG-REQ-1348). A
 /// cancelled run ends with exit code 7 (MG-REQ-0710.2).
-fn drive(
-    ports: &Ports<'_>,
+fn drive<'a>(
+    ports: &Ports<'a>,
     arguments: &[String],
     failure: Option<CliError>,
-    output: &mut Output<'_>,
+    output: &mut Output<'a>,
 ) -> Result<u8, CliError> {
     let mut code = exit::SUCCESS;
     let diagnostics = match args::parse(arguments) {
