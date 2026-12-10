@@ -1,9 +1,11 @@
 //! The ops database: where it lies and its tables (MG-REQ-0275, MG-REQ-0278).
 
+#[cfg(test)]
 mod common;
 
 use common::{FILES, database, settings, strings, temp_root};
 use mergus_ops::{OpsSettings, OpsStore};
+use mergus_ports::FileSystem;
 use serde_json::json;
 
 /// The columns of section 2 of the contract `mergus_ops` 1.0.0, as DuckDB describes them:
@@ -118,7 +120,7 @@ fn mg_req_0278_ops_database_location() {
         Some(&json!({"ops": {"profile": "local", "location": "lake/ops"}})),
     );
     let mut store = OpsStore::open(&database(&root), &FILES, &local).unwrap();
-    assert!(root.join("lake/ops/ops.duckdb").is_file());
+    assert!(FILES.exists(&root.join("lake/ops/ops.duckdb")).unwrap());
     assert_eq!(
         strings(
             &mut store,

@@ -3,7 +3,7 @@
 //! MG-REQ-1104, MG-REQ-0277, MG-REQ-0278).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::Path;
 use std::time::Duration;
 
 use mergus_ops::{
@@ -213,6 +213,6 @@ impl<'a> Ops<'a> {
 }
 
 /// `path` as a diagnostic shows it.
-fn shown(path: &PathBuf) -> String {
+fn shown(path: &Path) -> String {
     path.display().to_string()
 }

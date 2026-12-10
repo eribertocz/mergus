@@ -1,26 +1,31 @@
 //! Two-tier retention (MG-REQ-1104).
 
+#[cfg(test)]
 mod common;
 
 use common::{
     DAY, FILES, NOW, RUN, database, finalize, finished, started, step, strings, temp_root,
 };
 use mergus_ops::{Journal, LineKind, OpsSettings, OpsStore, load_incident, recover, rfc3339};
+use mergus_ports::FileSystem;
 use mergus_ports::{SqlValue, Timestamp};
 use serde_json::json;
 
 const OLD: &str = "0af7651916cd43dd8448eb211c80319c";
 
+#[cfg(test)]
 /// The time `days` days before `NOW`, as RFC 3339.
 fn ago(days: i128) -> String {
     rfc3339(Timestamp::from_unix_nanos(NOW - days * DAY))
 }
 
+#[cfg(test)]
 /// Opens the ops database of `settings` again.
 fn reopen(root: &std::path::Path, settings: &OpsSettings) -> OpsStore {
     OpsStore::open(&database(root), &FILES, settings).unwrap()
 }
 
+#[cfg(test)]
 /// A run 40 days ago, with a step, a passed and a failed test, an open and a resolved
 /// incident, and its log file; loaded as a journal left behind.
 fn old_run(root: &std::path::Path, settings: &OpsSettings) {
@@ -42,8 +47,10 @@ fn old_run(root: &std::path::Path, settings: &OpsSettings) {
     old.append(LineKind::Incident, &resolved).unwrap();
     old.append(LineKind::Event, &finished(OLD, &at, 0)).unwrap();
     drop(old.close());
-    std::fs::create_dir_all(settings.log(OLD).parent().unwrap()).unwrap();
-    std::fs::write(settings.log(OLD), "{}\n").unwrap();
+    FILES
+        .create_dir_all(settings.log(OLD).parent().unwrap())
+        .unwrap();
+    FILES.write(&settings.log(OLD), b"{}\n").unwrap();
     recover(&database(root), &FILES, settings, RUN).unwrap();
     // Two summary rows of the whole project: 14 months old, and 12 months old.
     let mut store = reopen(root, settings);
@@ -75,7 +82,7 @@ fn mg_req_1104_ops_retention_tiers() {
     let now = Timestamp::from_unix_nanos(NOW);
     let expired = finalize(&root, &settings, journal, &finished(RUN, &ago(0), 0), now);
     assert_eq!(expired, [OLD]);
-    assert!(!settings.log(OLD).exists());
+    assert!(!FILES.exists(&settings.log(OLD)).unwrap());
 
     let mut store = reopen(&root, &settings);
     let summary = format!(

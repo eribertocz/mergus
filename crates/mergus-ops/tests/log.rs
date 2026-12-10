@@ -1,11 +1,13 @@
 //! The logging API takes metadata only (MG-REQ-1103).
 
+#[cfg(test)]
 mod common;
 
 use std::time::Duration;
 
 use common::{FILES, RUN, clock, settings, temp_root};
 use mergus_ops::{Code, Field, Level, Log, Name, OpsError};
+use mergus_ports::FileSystem;
 use serde_json::{Value, json};
 
 #[test]
@@ -36,7 +38,7 @@ fn mg_req_1103_log_api_rejects_row_values() {
         );
     }
     // Nothing was written.
-    assert!(!settings.log(RUN).exists());
+    assert!(!FILES.exists(&settings.log(RUN)).unwrap());
 }
 
 #[test]
@@ -57,7 +59,7 @@ fn mg_req_1103_log_line_holds_metadata() {
     ];
     log.write(Level::Warning, &name("step_finished"), &fields)
         .unwrap();
-    let text = std::fs::read_to_string(settings.log(RUN)).unwrap();
+    let text = String::from_utf8(FILES.read(&settings.log(RUN)).unwrap()).unwrap();
     let line: Value = serde_json::from_str(text.trim_end()).unwrap();
     let fields = json!({"model": "staging.orders_v2:a/b-c", "rows": 42, "duration_ms": 1, "code": "MG-1101"});
     let expected = json!({

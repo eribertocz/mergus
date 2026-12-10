@@ -1,6 +1,7 @@
 //! The journal: written first, loaded by the finalizer or by the next run
 //! (MG-REQ-1101, MG-REQ-1102, MG-REQ-0276, MG-REQ-0277).
 
+#[cfg(test)]
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -13,6 +14,7 @@ use mergus_ops::{
     Field, Journal, JournalLines, Level, LineKind, Log, Name, OpsError, OpsSettings, load_incident,
     prepare, recover,
 };
+use mergus_ports::FileSystem;
 use mergus_ports::{Clock, Database, DatabaseConnection, DatabaseLocation, PortError, Timestamp};
 use mergus_security::Witness;
 use mergus_sim::SimEnvironment;
@@ -21,15 +23,17 @@ use serde_json::{Value, json};
 const OTHER: &str = "0af7651916cd43dd8448eb211c80319c";
 const AT: &str = "2026-11-22T23:15:14.000Z";
 
+#[cfg(test)]
 /// The lines of the journal file at `path`.
 fn lines(path: &Path) -> Vec<Value> {
-    std::fs::read_to_string(path)
+    String::from_utf8(FILES.read(path).unwrap())
         .unwrap()
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
 }
 
+#[cfg(test)]
 /// The journal of a run that crashed after one step: no `run_finished`.
 fn crashed(root: &Path, settings: &OpsSettings) -> PathBuf {
     let mut journal = Journal::create(&FILES, settings, OTHER, None).unwrap();
@@ -56,12 +60,12 @@ fn mg_req_1102_journal_survives_crash() {
     let root = temp_root("crash");
     let settings = settings(&root);
     let kept = crashed(&root, &settings);
-    let copy = std::fs::read(&kept).unwrap();
+    let copy = FILES.read(&kept).unwrap();
 
     // The next run loads it first, then deletes it.
     let recovery = recover(&database(&root), &FILES, &settings, RUN).unwrap();
-    assert_eq!(recovery.loaded, [kept.clone()]);
-    assert!(!kept.exists());
+    assert_eq!(recovery.loaded, std::slice::from_ref(&kept));
+    assert!(!FILES.exists(&kept).unwrap());
     let mut store = reopen(&root);
     let run = "SELECT run_id || ' ' || command || ' ' || status || ' ' \
                || coalesce(CAST(exit_code AS VARCHAR), 'null') FROM runs";
@@ -74,7 +78,7 @@ fn mg_req_1102_journal_survives_crash() {
     drop(store);
 
     // Loading it twice adds no row twice.
-    std::fs::write(&kept, &copy).unwrap();
+    FILES.write(&kept, &copy).unwrap();
     recover(&database(&root), &FILES, &settings, RUN).unwrap();
     let mut store = reopen(&root);
     assert_eq!(strings(&mut store, "SELECT count(*) FROM runs"), ["1"]);
@@ -168,7 +172,7 @@ fn mg_req_0276_ops_tables_hold_no_secret_or_pii() {
         "{refused:?}"
     );
     assert!(
-        !std::fs::read_to_string(journal.path())
+        !String::from_utf8(FILES.read(journal.path()).unwrap())
             .unwrap()
             .contains("hunter2")
     );
@@ -188,9 +192,11 @@ fn mg_req_0276_ops_tables_hold_no_secret_or_pii() {
     }
 }
 
+#[cfg(test)]
 /// A database that cannot be opened, as when another process holds `ops.duckdb`.
 struct Locked;
 
+#[cfg(test)]
 impl Database for Locked {
     fn connect(
         &self,
@@ -225,14 +231,14 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
         panic!("the locked database was written")
     };
     // The caller keeps the journal and records the incident in it.
-    let text = std::fs::read_to_string(journal.path()).unwrap();
+    let text = String::from_utf8(FILES.read(journal.path()).unwrap()).unwrap();
     let affected = JournalLines::parse("j", &text).unwrap().tables();
     assert_eq!(affected, ["ops.runs", "ops.steps"]);
     let incident = load_incident(RUN, &error.to_string(), &affected, AT);
     journal.append(LineKind::Incident, &incident).unwrap();
     journal.append(LineKind::Event, &end).unwrap();
     let kept = journal.close();
-    assert!(kept.exists());
+    assert!(FILES.exists(&kept).unwrap());
 
     // A later run loads it, with its incident.
     let recovery = recover(&database(&root), &FILES, &settings, OTHER).unwrap();

@@ -199,7 +199,7 @@ impl Setup<'_> {
         let process = publish::FakeMenura;
         let keychain = SimKeychain::new();
         let database = Some(database);
-        self.run_all_ports(None, &keychain, &NoInput, database, cancel, &process, ops)
+        self.run_all_ports(None, (&keychain, &NoInput), database, cancel, &process, ops)
     }
 
     fn run_ports(
@@ -212,14 +212,13 @@ impl Setup<'_> {
         process: &dyn mergus_ports::Process,
     ) -> Outcome {
         let (keys, ops) = (keychain, &*OPS_DATABASE);
-        self.run_all_ports(config_dir, keys, stdin, database, cancel, process, ops)
+        self.run_all_ports(config_dir, (keys, stdin), database, cancel, process, ops)
     }
 
     fn run_all_ports(
         &self,
         config_dir: Option<&str>,
-        keychain: &dyn Keychain,
-        stdin: &dyn SecretInput,
+        (keychain, stdin): (&dyn Keychain, &dyn SecretInput),
         database: Option<&dyn Database>,
         cancel: mergus_runtime::CancelToken,
         process: &dyn mergus_ports::Process,

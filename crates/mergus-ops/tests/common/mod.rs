@@ -3,12 +3,12 @@
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arrow::array::{Array, StringArray};
 use mergus_ops::{Journal, LineKind, OpsSettings, OpsStore, clean, prepare};
 use mergus_ports::Timestamp;
-use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
+use mergus_ports::{FileSystem, Random};
 use mergus_sim::{ClockFaults, SimClock};
 use serde_json::{Value, json};
 
@@ -23,14 +23,9 @@ pub const RUN: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 
 /// A new empty directory for one test.
 pub fn temp_root(name: &str) -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "ops-{name}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("ops-{name}-{:016x}", RealRandom::new().next_u64()));
+    FILES.create_dir_all(&dir).unwrap();
     dir
 }
 
@@ -155,6 +150,6 @@ pub fn finalize(
     let expired = prepared.commit().unwrap();
     let path = journal.close();
     clean(&FILES, settings, &path, &expired);
-    assert!(!path.exists());
+    assert!(!FILES.exists(&path).unwrap());
     expired
 }

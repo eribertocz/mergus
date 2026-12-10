@@ -2,10 +2,10 @@
 //! `MG-1101` of a command run in a project.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arrow::array::{Array, StringArray};
-use mergus_ports::real::RealDatabase;
+use mergus_ports::Random;
+use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
 use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError};
 use mergus_sim::SimRandom;
 use serde_json::Value;
@@ -21,14 +21,11 @@ struct FileOps {
 
 impl FileOps {
     fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "mergus-cli-ops-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        // The temporary directory of the workspace's target directory.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp")
+            .join(format!("cli-ops-{:016x}", RealRandom::new().next_u64()));
+        RealFileSystem.create_dir_all(&dir).unwrap();
         Self {
             file: dir.join("ops.duckdb"),
             database: RealDatabase::new(&dir),
@@ -123,7 +120,7 @@ fn mg_req_1101_run_id_of_events_journal_log_and_ops_rows() {
     );
     assert_eq!(
         ops.strings("SELECT DISTINCT run_id FROM steps"),
-        [run_id.clone()]
+        std::slice::from_ref(&run_id)
     );
     assert_eq!(ops.strings("SELECT count(*) FROM steps"), ["3"]);
     let log = Path::new(ROOT).join(format!(".mergus/ops/logs/{run_id}.jsonl"));
@@ -153,7 +150,7 @@ fn mg_req_1102_other_commands_write_no_journal() {
     let outcome = run(&files, &["validate", "--json"], &ops);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert!(!files.exists(&Path::new(ROOT).join(".mergus")).unwrap());
-    assert!(!ops.file.exists());
+    assert!(!RealFileSystem.exists(&ops.file).unwrap());
 }
 
 #[test]
