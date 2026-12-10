@@ -100,7 +100,7 @@ pub(super) fn run_full(
 /// The journals left in the ops directory.
 pub(super) fn journals(files: &dyn FileSystem) -> Vec<PathBuf> {
     files
-        .list_dir(&Path::new(ROOT).join(".mergus/ops/journal"))
+        .list_dir(&Path::new(ROOT).join(".mergus").join("ops").join("journal"))
         .unwrap_or_default()
 }
 
@@ -130,7 +130,11 @@ fn mg_req_1101_run_id_of_events_journal_log_and_ops_rows() {
         std::slice::from_ref(&run_id)
     );
     assert_eq!(ops.strings("SELECT count(*) FROM steps"), ["3"]);
-    let log = Path::new(ROOT).join(format!(".mergus/ops/logs/{run_id}.jsonl"));
+    let log = Path::new(ROOT)
+        .join(".mergus")
+        .join("ops")
+        .join("logs")
+        .join(format!("{run_id}.jsonl"));
     let log = String::from_utf8(files.read(&log).unwrap()).unwrap();
     for line in log.lines() {
         let line: Value = serde_json::from_str(line).unwrap();

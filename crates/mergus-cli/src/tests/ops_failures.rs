@@ -150,7 +150,11 @@ fn mg_req_1102_unwritable_ops_directory_warns_once() {
     let found = warnings(&outcome);
     assert_eq!(found.len(), 1, "{outcome:?}");
     let message = found[0]["message"].as_str().unwrap();
-    let dir = Path::new(ROOT).join(".mergus/ops").display().to_string();
+    let dir = Path::new(ROOT)
+        .join(".mergus")
+        .join("ops")
+        .display()
+        .to_string();
     assert!(message.contains(&format!("`{dir}`")), "{message}");
     assert!(message.contains("goes on without"), "{message}");
     // The warning follows `run_started`; nothing is recorded.
@@ -158,7 +162,7 @@ fn mg_req_1102_unwritable_ops_directory_warns_once() {
     assert!(
         !files
             .inner
-            .exists(&Path::new(ROOT).join(".mergus/ops"))
+            .exists(&Path::new(ROOT).join(".mergus").join("ops"))
             .unwrap()
     );
     assert!(
