@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod common;
 
+use std::path::Path;
+
 use common::{FILES, database, query, settings, strings, temp_root};
 use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::FileSystem;
@@ -107,7 +109,9 @@ fn mg_req_0278_ops_database_location() {
     );
     assert_eq!(
         of(json!({"profile": "shared", "location": "/srv/ops"})),
-        std::path::Path::new("/srv/ops")
+        // An absolute location replaces the root as `Path::join` does, which on Windows keeps
+        // the drive of the root.
+        root.join(Path::new("/srv/ops"))
     );
     assert_eq!(
         of(json!({"profile": "cloud", "location": "s3://bucket/ops", "catalog": "secret:ops"})),

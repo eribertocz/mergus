@@ -6,7 +6,9 @@ mod common;
 use common::{
     DAY, FILES, NOW, RUN, database, finalize, finished, query, started, step, strings, temp_root,
 };
-use mergus_ops::{Journal, LineKind, OpsSettings, OpsStore, load_incident, recover, rfc3339};
+use mergus_ops::{
+    Journal, LineKind, OpsSettings, OpsStore, Retention, load_incident, recover, rfc3339,
+};
 use mergus_ports::FileSystem;
 use mergus_ports::{SqlValue, Timestamp};
 use serde_json::json;
@@ -26,7 +28,7 @@ fn reopen(root: &std::path::Path, settings: &OpsSettings) -> OpsStore {
 }
 
 #[cfg(test)]
-/// A run 40 days ago, with a step, a passed and a failed test, an open and a resolved
+/// A run 40 days ago, with a step, a passed, a failed and a warned test, an open and a resolved
 /// incident, and its log file; loaded as a journal left behind.
 fn old_run(root: &std::path::Path, settings: &OpsSettings) {
     let at = ago(40);
@@ -34,7 +36,11 @@ fn old_run(root: &std::path::Path, settings: &OpsSettings) {
     old.append(LineKind::Event, &started(OLD, &at)).unwrap();
     old.append(LineKind::Step, &step(OLD, "orders", 5, &at))
         .unwrap();
-    for (test, status) in [("not_null", "passed"), ("unique", "failed")] {
+    for (test, status) in [
+        ("not_null", "passed"),
+        ("unique", "failed"),
+        ("fresh", "warned"),
+    ] {
         let row = json!({"run_id": OLD, "model": "orders", "test": test, "kind": "test",
             "status": status, "failing_rows": null, "measured": null, "recorded_at": at});
         old.append(LineKind::Quality, &row).unwrap();
@@ -68,7 +74,14 @@ fn mg_req_1104_ops_retention_tiers() {
     let root = temp_root("retention");
     let ops = json!({"ops": {"profile": "local", "location": "ops"}});
     let settings = OpsSettings::of_project(&root, Some(&ops));
-    assert_eq!((settings.detail_days, settings.summary_months), (30, 13));
+    assert_eq!(settings.retention, Some(Retention::default()));
+    assert_eq!(
+        Retention::default(),
+        Retention {
+            detail_days: 30,
+            summary_months: 13
+        }
+    );
     old_run(&root, &settings);
 
     // A run today: its finalizer applies retention.
@@ -91,7 +104,7 @@ fn mg_req_1104_ops_retention_tiers() {
     let day = [SqlValue::Text(ago(40)[..10].to_owned())];
     assert_eq!(
         query(&mut store, summary, &day),
-        ["* 1 1 1500 5 1 0 1", "orders 1 1 20 5 1 0 1"]
+        ["* 1 1 1500 5 1 1 1", "orders 1 1 20 5 1 1 1"]
     );
     assert_eq!(strings(&mut store, "SELECT run_id FROM runs"), [RUN]);
     assert_eq!(strings(&mut store, "SELECT count(*) FROM steps"), ["1"]);
@@ -105,28 +118,59 @@ fn mg_req_1104_ops_retention_tiers() {
     );
 }
 
-#[test]
-fn mg_req_1104_retention_is_configurable() {
-    let root = temp_root("retention-keys");
-    let keys = json!({"ops": {"profile": "local", "location": "ops", "detail_days": 7, "summary_months": 2}});
-    let custom = OpsSettings::of_project(&root, Some(&keys));
-    assert_eq!((custom.detail_days, custom.summary_months), (7, 2));
-    // A run 10 days ago is detail no longer after 7 days.
-    let mut old = Journal::create(&FILES, &custom, OLD, None).unwrap();
+#[cfg(test)]
+/// Leaves the journal of a run of 10 days ago, then finalizes a run today with `settings`;
+/// returns the runs retention removed.
+fn ten_days_later(root: &std::path::Path, settings: &OpsSettings) -> Vec<String> {
+    let mut old = Journal::create(&FILES, settings, OLD, None).unwrap();
     old.append(LineKind::Event, &started(OLD, &ago(10)))
         .unwrap();
     old.append(LineKind::Event, &finished(OLD, &ago(10), 1))
         .unwrap();
     drop(old.close());
-    recover(&database(&root), &FILES, &custom, RUN).unwrap();
-    let mut journal = Journal::create(&FILES, &custom, RUN, None).unwrap();
+    recover(&database(root), &FILES, settings, RUN).unwrap();
+    let mut journal = Journal::create(&FILES, settings, RUN, None).unwrap();
     journal
         .append(LineKind::Event, &started(RUN, &ago(0)))
         .unwrap();
     let now = Timestamp::from_unix_nanos(NOW);
-    let expired = finalize(&root, &custom, journal, &finished(RUN, &ago(0), 0), now);
-    assert_eq!(expired, [OLD]);
+    finalize(root, settings, journal, &finished(RUN, &ago(0), 0), now)
+}
+
+#[test]
+fn mg_req_1104_retention_is_configurable() {
+    let root = temp_root("retention-keys");
+    let keys = json!({"ops": {"profile": "local", "location": "ops", "detail_days": 7, "summary_months": 2}});
+    let custom = OpsSettings::of_project(&root, Some(&keys));
+    let expected = Retention {
+        detail_days: 7,
+        summary_months: 2,
+    };
+    assert_eq!(custom.retention, Some(expected));
+    // A run 10 days ago is detail no longer after 7 days.
+    assert_eq!(ten_days_later(&root, &custom), [OLD]);
     let mut store = reopen(&root, &custom);
     let summary = "SELECT model || ' ' || runs || ' ' || succeeded FROM daily_summary";
     assert_eq!(strings(&mut store, summary), ["* 1 0"]);
+}
+
+#[test]
+fn mg_req_1104_invalid_retention_expires_nothing() {
+    for value in [json!(0), json!(4000), json!("30"), json!(1.5)] {
+        let root = temp_root("retention-invalid");
+        let keys = json!({"ops": {"profile": "local", "location": "ops", "detail_days": value}});
+        let invalid = OpsSettings::of_project(&root, Some(&keys));
+        assert_eq!(invalid.retention, None, "{value}");
+        // The journals are loaded, and nothing is expired or summarized.
+        assert_eq!(ten_days_later(&root, &invalid), Vec::<String>::new());
+        let mut store = reopen(&root, &invalid);
+        assert_eq!(strings(&mut store, "SELECT count(*) FROM runs"), ["2"]);
+        assert_eq!(
+            strings(&mut store, "SELECT count(*) FROM daily_summary"),
+            ["0"]
+        );
+    }
+    let root = temp_root("retention-invalid");
+    let valid = OpsSettings::of_project(&root, None);
+    assert_eq!(valid.clone().without_retention().retention, None);
 }

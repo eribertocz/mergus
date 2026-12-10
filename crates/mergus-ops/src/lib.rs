@@ -27,6 +27,7 @@ pub use load::JournalLines;
 pub use log::{Code, Field, Level, Log, Name};
 pub use settings::{
     DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE, OpsSettings,
+    Retention,
 };
 pub use store::OpsStore;
 pub use time::{day, rfc3339};

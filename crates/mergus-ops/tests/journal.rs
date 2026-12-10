@@ -88,6 +88,31 @@ fn mg_req_1102_journal_survives_crash() {
 }
 
 #[test]
+fn mg_req_1102_journals_load_oldest_first() {
+    let root = temp_root("oldest");
+    let settings = settings(&root);
+    // Two journals of the same run: the one loaded last replaces the rows of the other. The
+    // newer one is named first, so name order would load it first.
+    let older = settings.journals().join(format!("{OTHER}-b.jsonl"));
+    let newer = settings.journals().join(format!("{OTHER}-a.jsonl"));
+    FILES.create_dir_all(&settings.journals()).unwrap();
+    for (path, command) in [(&older, "backfill"), (&newer, "run")] {
+        let mut event = started(OTHER, AT);
+        event["command"] = json!(command);
+        let line = json!({"kind": "event", "data": event});
+        FILES.write(path, format!("{line}\n").as_bytes()).unwrap();
+        // Let the clock of the file system move on between the two files.
+        drop(reopen(&root));
+    }
+    let older_time = FILES.entry(&older).unwrap().modified;
+    assert!(older_time < FILES.entry(&newer).unwrap().modified);
+    let recovery = recover(&database(&root), &FILES, &settings, RUN).unwrap();
+    assert_eq!(recovery.loaded, [older, newer]);
+    let mut store = reopen(&root);
+    assert_eq!(strings(&mut store, "SELECT command FROM runs"), ["run"]);
+}
+
+#[test]
 fn mg_req_1102_finalizer_loads_then_deletes_the_journal() {
     let root = temp_root("finalizer");
     let settings = settings(&root);

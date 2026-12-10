@@ -5,7 +5,7 @@ use arrow::array::{Array, StringArray};
 use mergus_ports::{SqlValue, Timestamp};
 
 use crate::error::OpsError;
-use crate::settings::OpsSettings;
+use crate::settings::Retention;
 use crate::store::OpsStore;
 use crate::tables::{ALERTS, INCIDENTS, TABLES, qualified};
 use crate::time::{day, rfc3339};
@@ -51,7 +51,7 @@ const EXPIRED_RUNS: &str =
 const PRUNE_SUMMARY: &str = "DELETE FROM daily_summary \
 WHERE day < CAST(? AS DATE) - to_months(CAST(? AS INTEGER))";
 
-/// Applies the retention of `settings` at `now`, inside the caller's transaction, and
+/// Applies `retention` at `now`, inside the caller's transaction, and
 /// returns the runs whose detail it removed, whose log files the caller removes.
 ///
 /// # Errors
@@ -59,11 +59,11 @@ WHERE day < CAST(? AS DATE) - to_months(CAST(? AS INTEGER))";
 /// Fails with [`OpsError::Database`] when a statement fails.
 pub(crate) fn apply(
     store: &mut OpsStore,
-    settings: &OpsSettings,
+    retention: Retention,
     now: Timestamp,
 ) -> Result<Vec<String>, OpsError> {
-    let cutoff =
-        Timestamp::from_unix_nanos(now.unix_nanos() - i128::from(settings.detail_days) * DAY_NANOS);
+    let days = i128::from(retention.detail_days);
+    let cutoff = Timestamp::from_unix_nanos(now.unix_nanos() - days * DAY_NANOS);
     let cutoff = [SqlValue::Text(rfc3339(cutoff))];
     store.execute(SUMMARIZE, &cutoff)?;
     let expired = expired_runs(store, &cutoff)?;
@@ -82,7 +82,7 @@ pub(crate) fn apply(
         store.execute(&sql, &cutoff)?;
     }
     let today = SqlValue::Text(day(now));
-    let months = SqlValue::Integer(i64::from(settings.summary_months));
+    let months = SqlValue::Integer(i64::from(retention.summary_months));
     store.execute(PRUNE_SUMMARY, &[today, months])?;
     Ok(expired)
 }

@@ -19,23 +19,41 @@ pub const DEFAULT_DETAIL_DAYS: u32 = 30;
 /// The months of daily summary kept when `[ops]` sets none (MG-REQ-1104.1).
 pub const DEFAULT_SUMMARY_MONTHS: u32 = 13;
 
-/// The ops directory of a project and its retention.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpsSettings {
-    /// The ops directory: it holds `ops.duckdb`, `journal/` and `logs/`.
-    pub dir: PathBuf,
+/// How long ops are kept (MG-REQ-1104.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retention {
     /// `detail_days` of `[ops]`.
     pub detail_days: u32,
     /// `summary_months` of `[ops]`.
     pub summary_months: u32,
 }
 
+impl Default for Retention {
+    fn default() -> Self {
+        Self {
+            detail_days: DEFAULT_DETAIL_DAYS,
+            summary_months: DEFAULT_SUMMARY_MONTHS,
+        }
+    }
+}
+
+/// The ops directory of a project and its retention.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpsSettings {
+    /// The ops directory: it holds `ops.duckdb`, `journal/` and `logs/`.
+    pub dir: PathBuf,
+    /// The retention of `[ops]`; `None` when it is not valid, so that the finalizer loads
+    /// journals but expires nothing (MG-REQ-1104.1).
+    pub retention: Option<Retention>,
+}
+
 impl OpsSettings {
     /// The settings of the project at `root`, whose `project.toml`, converted to JSON, is
     /// `project`. The ops directory is the `location` of `[ops]`, relative to `root`, when
     /// its `profile` is `local` or `shared`, and `.mergus/ops/` under `root` otherwise
-    /// (MG-REQ-0278.1). A retention key that is missing or out of its range takes its
-    /// default: its schema reports it as a configuration error (MG-REQ-1104.1).
+    /// (MG-REQ-0278.1). A retention key takes its default when missing; any other value
+    /// than an integer in its range leaves no retention, the configuration error being
+    /// reported by the schema of `project.toml` (MG-REQ-1104.1, MG-REQ-0316).
     #[must_use]
     pub fn of_project(root: &Path, project: Option<&Value>) -> Self {
         let ops = project.and_then(|project| project.get("ops"));
@@ -44,20 +62,30 @@ impl OpsSettings {
             (Some("local" | "shared"), Some(location)) => root.join(location),
             _ => root.join(".mergus").join("ops"),
         };
-        let number = |key: &str, max: u64, default: u32| {
-            ops.and_then(|ops| ops.get(key))
-                .and_then(Value::as_u64)
+        let number = |key: &str, max: u64, default: u32| match ops.and_then(|ops| ops.get(key)) {
+            None => Some(default),
+            Some(value) => value
+                .as_u64()
                 .filter(|value| (1..=max).contains(value))
-                .and_then(|value| u32::try_from(value).ok())
-                .unwrap_or(default)
+                .and_then(|value| u32::try_from(value).ok()),
         };
-        Self {
-            dir,
-            detail_days: number("detail_days", 3650, DEFAULT_DETAIL_DAYS),
-            summary_months: number("summary_months", 120, DEFAULT_SUMMARY_MONTHS),
-        }
+        let retention = number("detail_days", 3650, DEFAULT_DETAIL_DAYS)
+            .zip(number("summary_months", 120, DEFAULT_SUMMARY_MONTHS))
+            .map(|(detail_days, summary_months)| Retention {
+                detail_days,
+                summary_months,
+            });
+        Self { dir, retention }
     }
 
+    /// These settings without retention: for a project whose configuration is not valid.
+    #[must_use]
+    pub fn without_retention(self) -> Self {
+        Self {
+            retention: None,
+            ..self
+        }
+    }
     /// The path of `ops.duckdb`.
     #[must_use]
     pub fn database(&self) -> PathBuf {

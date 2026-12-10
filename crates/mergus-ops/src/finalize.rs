@@ -111,7 +111,7 @@ pub struct Prepared {
 
 /// Opens the ops database and, in one transaction, loads the journal at `journal` with the
 /// lines `pending` the caller is about to append to it, then applies the retention of
-/// `settings` at `now` (MG-REQ-1102.3, MG-REQ-1104.2). The caller appends `pending`, then
+/// `settings` at `now`, when it has one (MG-REQ-1102.3, MG-REQ-1104.2). The caller appends `pending`, then
 /// commits with [`Prepared::commit`].
 ///
 /// # Errors
@@ -130,8 +130,10 @@ pub fn prepare(
     lines.lines.extend(pending.iter().cloned());
     let mut store = OpsStore::open(database, files, settings)?;
     store.execute("BEGIN TRANSACTION", &[])?;
-    let loaded =
-        insert(&mut store, &lines).and_then(|()| retention::apply(&mut store, settings, now));
+    let loaded = insert(&mut store, &lines).and_then(|()| match settings.retention {
+        Some(retention) => retention::apply(&mut store, retention, now),
+        None => Ok(Vec::new()),
+    });
     match loaded {
         Ok(expired) => Ok(Prepared { store, expired }),
         Err(error) => {
