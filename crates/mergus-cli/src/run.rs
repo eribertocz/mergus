@@ -194,8 +194,11 @@ fn drive<'a>(
         }
         Ok(invocation) => {
             output.set_verbosity(invocation.verbosity);
-            // MG-REQ-1102.4: the journals other runs left are loaded before anything else.
-            output.attach(Ops::open(ports, output.run_id()));
+            // MG-REQ-1102.1: only `run` and `backfill` journal; MG-REQ-1102.4: the journals
+            // other runs left are loaded before anything else.
+            if matches!(invocation.command, Command::Run | Command::Backfill) {
+                output.attach(Ops::open(ports, output.run_id()));
+            }
             output.started(invocation.command.name(), arguments)?;
             match failure {
                 Some(error) => vec![Diagnostic::of_cli(&error)],

@@ -73,7 +73,12 @@ impl Database for Locked {
 /// Runs `mergus <args>` on the orders project in `files`, its ops database `ops`, and a real
 /// DuckDB in memory.
 fn run(files: &dyn FileSystem, args: &[&str], ops: &dyn Database) -> Outcome {
-    let random = SimRandom::new(7);
+    run_seeded(files, args, ops, 7)
+}
+
+/// [`run`] with the random seed `seed`, which draws the run id.
+fn run_seeded(files: &dyn FileSystem, args: &[&str], ops: &dyn Database, seed: u64) -> Outcome {
+    let random = SimRandom::new(seed);
     let database = RealDatabase::new(Path::new("/nonexistent"));
     let setup = Setup {
         files,
@@ -81,7 +86,7 @@ fn run(files: &dyn FileSystem, args: &[&str], ops: &dyn Database) -> Outcome {
         args,
         vars: &[],
         random: &random,
-        seed: 7,
+        seed,
         terminal: false,
         input: None,
     };
@@ -130,15 +135,25 @@ fn mg_req_1101_run_id_of_events_journal_log_and_ops_rows() {
 }
 
 #[test]
-fn mg_req_1102_a_command_without_json_writes_its_journal() {
+fn mg_req_1102_run_without_json_writes_its_journal() {
     let files = orders();
     let ops = FileOps::new();
-    let outcome = run(&files, &["validate"], &ops);
+    let outcome = run(&files, &["run"], &ops);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert_eq!(
         ops.strings("SELECT command || ' ' || status FROM runs"),
-        ["validate succeeded"]
+        ["run succeeded"]
     );
+}
+
+#[test]
+fn mg_req_1102_other_commands_write_no_journal() {
+    let files = orders();
+    let ops = FileOps::new();
+    let outcome = run(&files, &["validate", "--json"], &ops);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    assert!(!files.exists(&Path::new(ROOT).join(".mergus")).unwrap());
+    assert!(!ops.file.exists());
 }
 
 #[test]
@@ -168,7 +183,7 @@ fn mg_req_0277_locked_ops_keeps_the_exit_code_and_warns() {
     let text = String::from_utf8(files.read(&kept[0]).unwrap()).unwrap();
     assert!(text.contains("\"kind\":\"incident\""), "{text}");
     let ops = FileOps::new();
-    let later = run(&files, &["validate"], &ops);
+    let later = run_seeded(&files, &["run"], &ops, 8);
     assert_eq!(later.exit, 0, "{later:?}");
     assert_eq!(journals(&files), Vec::<PathBuf>::new());
     assert_eq!(
@@ -177,6 +192,6 @@ fn mg_req_0277_locked_ops_keeps_the_exit_code_and_warns() {
     );
     assert_eq!(
         ops.strings("SELECT command || ' ' || status FROM runs ORDER BY command"),
-        ["run succeeded", "validate succeeded"]
+        ["run succeeded", "run succeeded"]
     );
 }
