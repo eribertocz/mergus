@@ -264,9 +264,9 @@ fn mg_req_0720_not_applicable_needs_a_later_phase() {
         );
         evaluate(&given)
     };
-    // Gates due in 0.5, the current phase, or before are always evaluated.
+    // Gates due in 0.6, the current phase, or before are always evaluated.
     for phase in [
-        "", "0.5", "0.5.0", "0.4", "0.4.1", "0.3", "0.1.9", "x", "0.", "1..2",
+        "", "0.6", "0.6.0", "0.5", "0.5.1", "0.4", "0.3", "0.1.9", "x", "0.", "1..2",
     ] {
         assert!(
             matches!(
@@ -280,7 +280,7 @@ fn mg_req_0720_not_applicable_needs_a_later_phase() {
         );
     }
     // Phases are compared as versions, not as text.
-    for phase in ["0.6", "0.10", "0.5.1", "1.0"] {
+    for phase in ["0.7", "0.10", "0.6.1", "1.0"] {
         assert!(with_phase(phase).is_ok(), "{phase:?}");
     }
 }
