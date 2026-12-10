@@ -12,35 +12,84 @@ depends_on: [contracts-ops-tables]
 ### MG-REQ-1101 · run_id ties everything
 
 Every run MUST have a `run_id` that is also its OpenTelemetry trace id, carried by every log
-line, metric, lineage event, report, manifest and alert of the run.
+line, metric, lineage event, report, manifest and alert of the run:
+
+1. MG-REQ-1101.1: the `run_id` is the one of MG-REQ-0296.1;
+2. MG-REQ-1101.2: in phase 0.7 the carriers are the events, the journal lines, the log lines
+   (MG-REQ-1103), every ops row of the run, the manifest it writes and the run report
+   (MG-REQ-1106); metrics, lineage events and alerts carry it from the issue or phase that
+   adds them.
 
 - Kind: behavior
 - Verify: test `mg_req_1101_run_id_everywhere`
+- Decision: 0091
 
 ### MG-REQ-1102 · Journal first
 
 Every event MUST be appended immediately to a local append-only journal (JSON Lines, one
 file per run) before anything else is done with it. The finalizer loads the journal into
-the ops tables. A journal left by a crashed run MUST be loaded at the start of the next run.
+the ops tables. A journal left by a crashed run MUST be loaded at the start of the next run:
+
+1. MG-REQ-1102.1: the journal of a run is `journal/<run_id>.jsonl` in the ops directory of
+   MG-REQ-0278.1. Every command that emits events writes one, with or without `--json`.
+2. MG-REQ-1102.2: each line is one JSON object `{"kind": <kind>, "data": <object>}`. Kind
+   `event` holds the `mergus_events` document exactly as emitted. Kinds `step`, `quality`,
+   `profile`, `failing_row`, `load` and `incident` hold one row of the ops table of the same
+   name (`failing_row` for `ops.failing_rows`), its members named as the columns. A line is
+   written and flushed before the event is printed or acted on.
+3. MG-REQ-1102.3: the finalizer (MG-REQ-0709) loads the journal into the ops tables in one
+   transaction, deriving the `ops.runs` row from the `run_started` and `run_finished` events,
+   then deletes the file. A journal that fails to load is kept (MG-REQ-0277.1).
+4. MG-REQ-1102.4: at its start, every command that writes a journal loads, before anything
+   else, every other file of `journal/`, oldest first by modification time, then deletes each
+   one it loaded. A journal with no `run_finished` gives its run `status` `crashed` and a null
+   `exit_code`. Loading a journal twice adds no row twice: rows of a `run_id` already in
+   `ops.runs` are replaced.
 
 - Kind: behavior
 - Verify: test `mg_req_1102_journal_survives_crash`
+- Decision: 0091
 
 ### MG-REQ-1103 · Logs carry metadata only
 
 The internal logging API MUST accept only metadata (names, counts, durations, codes), never
-row values. The only exception is the failing-row sample of MG-REQ-0815.
+row values. The only exception is the failing-row sample of MG-REQ-0815:
+
+1. MG-REQ-1103.1: a log line is one JSON object in `logs/<run_id>.jsonl` in the ops directory,
+   with `run_id`, `timestamp` (MG-REQ-0296.3), `level` (`error`, `warning`, `info` or
+   `debug`), `event` (a name) and `fields`, an object whose values are names, counts
+   (integers from 0), durations (integer milliseconds) or codes (`MG-####`);
+2. MG-REQ-1103.2: a name is 1 to 200 characters of ASCII letters, digits and `_ . : / -`. The
+   API takes typed values only, and returns an error and writes nothing when a name or a code
+   does not match its form; it has no way to take free text or a value read from a row;
+3. MG-REQ-1103.3: log files follow the detail retention of MG-REQ-1104.
 
 - Kind: behavior
 - Verify: test `mg_req_1103_log_api_rejects_row_values`
+- Decision: 0091
 
 ### MG-REQ-1104 · Two-tier retention
 
 Ops detail MUST be kept 30 days and a daily summary (durations, rows, success rate, quality
-per table) 13 months by default, both configurable.
+per table) 13 months by default, both configurable:
+
+1. MG-REQ-1104.1: `project.toml` `[ops]` takes `detail_days` (integer 1 to 3650, default 30)
+   and `summary_months` (integer 1 to 120, default 13); another value is a configuration
+   error of MG-REQ-0316;
+2. MG-REQ-1104.2: after loading journals, the finalizer takes the cutoff `now - detail_days`
+   days. For each UTC day before the cutoff that has runs and no `ops.daily_summary` row, it
+   writes one row per model with steps that day and one row `*`: `runs`, `succeeded`
+   (succeeded steps, or runs with exit code 0 for `*`), the sum of `duration_ms`, the sum of
+   `rows`, and the counts of `quality` rows passed, warned and failed. It then deletes, from
+   every other ops table, the rows of runs started before the cutoff, except `open`
+   incidents and alerts not resolved, and the log files of those runs;
+3. MG-REQ-1104.3: it deletes the `ops.daily_summary` rows whose `day` is more than
+   `summary_months` calendar months before today;
+4. MG-REQ-1104.4: days are UTC days of `started_at`, and now is the `Clock` port.
 
 - Kind: behavior
 - Verify: test `mg_req_1104_ops_retention_tiers`
+- Decision: 0091
 
 ### MG-REQ-1105 · Observability costs under two percent
 
