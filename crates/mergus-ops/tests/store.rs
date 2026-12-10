@@ -3,9 +3,10 @@
 #[cfg(test)]
 mod common;
 
-use common::{FILES, database, settings, strings, temp_root};
+use common::{FILES, database, query, settings, strings, temp_root};
 use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::FileSystem;
+use mergus_ports::SqlValue;
 use serde_json::json;
 
 /// The columns of section 2 of the contract `mergus_ops` 1.0.0, as DuckDB describes them:
@@ -59,12 +60,11 @@ fn mg_req_0275_ops_tables_match_schema() {
     let root = temp_root("schema");
     let mut store = OpsStore::open(&database(&root), &FILES, &settings(&root)).unwrap();
     for (table, columns) in CONTRACT {
-        let sql = format!(
-            "SELECT string_agg(column_name || ' ' || data_type || ' ' || is_nullable, ', ' \
-             ORDER BY ordinal_position) FROM information_schema.columns \
-             WHERE table_schema = 'ops' AND table_name = '{table}'"
-        );
-        assert_eq!(strings(&mut store, &sql), [*columns], "ops.{table}");
+        let sql = "SELECT string_agg(column_name || ' ' || data_type || ' ' || is_nullable, ', ' \
+                   ORDER BY ordinal_position) FROM information_schema.columns \
+                   WHERE table_schema = 'ops' AND table_name = ?";
+        let name = [SqlValue::Text((*table).to_owned())];
+        assert_eq!(query(&mut store, sql, &name), [*columns], "ops.{table}");
     }
     let tables = strings(
         &mut store,

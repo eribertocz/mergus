@@ -59,11 +59,9 @@ impl OpsStore {
     fn create(&mut self) -> Result<(), OpsError> {
         let catalog = self.catalog()?;
         let schema = quote_identifier(SCHEMA);
+        let name = format!("{catalog}.{schema}");
         // sql: identifiers quoted by quote_identifier
-        self.execute(
-            &format!("CREATE SCHEMA IF NOT EXISTS {catalog}.{schema}"),
-            &[],
-        )?;
+        self.execute(&format!("CREATE SCHEMA IF NOT EXISTS {name}"), &[])?;
         // sql: identifiers quoted by quote_identifier
         self.execute(&format!("USE {catalog}.{schema}"), &[])?;
         for table in &TABLES {

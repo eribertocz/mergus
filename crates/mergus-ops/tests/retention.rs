@@ -4,7 +4,7 @@
 mod common;
 
 use common::{
-    DAY, FILES, NOW, RUN, database, finalize, finished, started, step, strings, temp_root,
+    DAY, FILES, NOW, RUN, database, finalize, finished, query, started, step, strings, temp_root,
 };
 use mergus_ops::{Journal, LineKind, OpsSettings, OpsStore, load_incident, recover, rfc3339};
 use mergus_ports::FileSystem;
@@ -85,14 +85,12 @@ fn mg_req_1104_ops_retention_tiers() {
     assert!(!FILES.exists(&settings.log(OLD)).unwrap());
 
     let mut store = reopen(&root, &settings);
-    let summary = format!(
-        "SELECT model || ' ' || runs || ' ' || succeeded || ' ' || duration_ms || ' ' || \"rows\" \
-         || ' ' || tests_passed || ' ' || tests_warned || ' ' || tests_failed \
-         FROM daily_summary WHERE day = DATE '{}' ORDER BY model",
-        &ago(40)[..10]
-    );
+    let summary = "SELECT model || ' ' || runs || ' ' || succeeded || ' ' || duration_ms || ' ' \
+                   || \"rows\" || ' ' || tests_passed || ' ' || tests_warned || ' ' || tests_failed \
+                   FROM daily_summary WHERE day = CAST(? AS DATE) ORDER BY model";
+    let day = [SqlValue::Text(ago(40)[..10].to_owned())];
     assert_eq!(
-        strings(&mut store, &summary),
+        query(&mut store, summary, &day),
         ["* 1 1 1500 5 1 0 1", "orders 1 1 20 5 1 0 1"]
     );
     assert_eq!(strings(&mut store, "SELECT run_id FROM runs"), [RUN]);

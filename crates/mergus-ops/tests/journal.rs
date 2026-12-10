@@ -16,8 +16,10 @@ use mergus_ops::{
 };
 use mergus_ports::FileSystem;
 use mergus_ports::{Clock, Database, DatabaseConnection, DatabaseLocation, PortError, Timestamp};
+use mergus_ports::{Keychain, quote_identifier};
+use mergus_security::KEYCHAIN_SERVICE;
 use mergus_security::Witness;
-use mergus_sim::SimEnvironment;
+use mergus_sim::SimKeychain;
 use serde_json::{Value, json};
 
 const OTHER: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -135,9 +137,11 @@ fn mg_req_1101_run_id_everywhere() {
         clock.now(),
     );
     let mut store = reopen(&root);
-    for table in ["runs", "steps"] {
-        let sql = format!("SELECT DISTINCT run_id FROM {table}");
-        assert_eq!(strings(&mut store, &sql), [RUN], "ops.{table}");
+    for sql in [
+        "SELECT DISTINCT run_id FROM runs",
+        "SELECT DISTINCT run_id FROM steps",
+    ] {
+        assert_eq!(strings(&mut store, sql), [RUN], "{sql}");
     }
 }
 
@@ -160,9 +164,12 @@ fn mg_req_0276_ops_tables_hold_no_secret_or_pii() {
     let root = temp_root("secret");
     let settings = settings(&root);
     let witness = Witness::new();
-    let environment = SimEnvironment::new([("MERGUS_SECRET_ERP", "hunter2-erp-password")], None);
-    let witnessed = witness.environment(&environment);
-    let _ = mergus_ports::Environment::var(&witnessed, "MERGUS_SECRET_ERP");
+    let keychain = SimKeychain::with_entries([(KEYCHAIN_SERVICE, "erp", "hunter2-erp-password")]);
+    let read = witness
+        .keychain(&keychain)
+        .get(KEYCHAIN_SERVICE, "erp")
+        .unwrap();
+    assert_eq!(read.as_deref(), Some("hunter2-erp-password"));
     let mut journal = Journal::create(&FILES, &settings, RUN, Some(&witness)).unwrap();
     journal.append(LineKind::Event, &started(RUN, AT)).unwrap();
     let leaking = step(RUN, "hunter2-erp-password", 1, AT);
@@ -186,8 +193,11 @@ fn mg_req_0276_ops_tables_hold_no_secret_or_pii() {
     let mut store = reopen(&root);
     for table in mergus_ops::tables::TABLES {
         let name = table.name;
-        let sql =
-            format!("SELECT count(*) FROM {name} t WHERE CAST(t AS VARCHAR) LIKE '%hunter2%'");
+        let table = quote_identifier(name);
+        let sql = format!(
+            // sql: identifiers quoted by quote_identifier
+            "SELECT count(*) FROM {table} t WHERE CAST(t AS VARCHAR) LIKE '%hunter2%'"
+        );
         assert_eq!(strings(&mut store, &sql), ["0"], "ops.{name}");
     }
 }

@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use arrow::array::{Array, StringArray};
+use arrow::array::Array;
+use arrow::util::display::array_value_to_string;
 use mergus_ports::Random;
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
 use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError};
@@ -37,15 +38,10 @@ impl FileOps {
         let mut connection = self.connect(&DatabaseLocation::InMemory).unwrap();
         // The catalog of `ops.duckdb` is named `ops`, as its schema.
         connection.execute("USE ops.ops", &[]).unwrap();
-        let text = format!("SELECT CAST(COLUMNS(*) AS VARCHAR) FROM ({sql})");
         let mut values = Vec::new();
-        for batch in connection.query_arrow(&text, &[]).unwrap() {
-            let column = batch
-                .column(0)
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .unwrap();
-            values.extend((0..column.len()).map(|row| column.value(row).to_owned()));
+        for batch in connection.query_arrow(sql, &[]).unwrap() {
+            let column = batch.column(0);
+            values.extend((0..column.len()).map(|row| array_value_to_string(column, row).unwrap()));
         }
         values
     }
