@@ -6,8 +6,8 @@
 use std::path::Path;
 
 use mergus_plan::{
-    Cleared, Gate, GateCheck, GateInput, Instant, Plan, PlanError, PlanRequest, determinism,
-    evaluate, type_passport,
+    Cleared, Gate, GateCheck, GateInput, GateReport, Instant, Plan, PlanError, PlanRequest,
+    determinism, evaluate, type_passport,
 };
 use mergus_ports::{Database, PortError, Python};
 use mergus_project::RunParameters;
@@ -278,11 +278,10 @@ fn read_stage(
 }
 
 /// Stage 4: the gates this phase checks, the schema gate in stage 6, the others waiting. The
-/// PII gate checks the gold columns of `pii` (MG-REQ-1036.1).
-fn gates(
-    read: &ReadProject,
-    pii: &ProjectPii,
-) -> Result<Result<Cleared, Vec<Diagnostic>>, CliError> {
+/// PII gate checks the gold columns of `pii` (MG-REQ-1036.1). A step that is not read-only
+/// was already rejected at validation (MG-REQ-0308, MG-REQ-0374), so the SQL safety gate
+/// finds nothing here.
+pub(crate) fn stage4(read: &ReadProject, pii: &ProjectPii) -> Result<GateReport, CliError> {
     let models = plan_models(read);
     // A gate this phase does not check yet waits for the phase of MG-REQ-0720.1.
     let later = |phase: &str| GateCheck::NotApplicable {
@@ -296,7 +295,7 @@ fn gates(
                 Gate::TypePassport => GateCheck::Checked(type_passport(&models)),
                 Gate::Determinism => GateCheck::Checked(determinism(&models)),
                 Gate::Pii => GateCheck::Checked(pii.gold_gate()),
-                Gate::SqlSafety => later("0.6"),
+                Gate::SqlSafety => GateCheck::Checked(Vec::new()),
                 Gate::OutputContract => later("0.8"),
                 Gate::StorageRules => later("0.11"),
                 _ => GateCheck::InStage6,
@@ -308,7 +307,15 @@ fn gates(
         checks,
         ..GateInput::default()
     };
-    let report = evaluate(&input).map_err(|error| CliError::Internal(error.to_string()))?;
+    evaluate(&input).map_err(|error| CliError::Internal(error.to_string()))
+}
+
+/// Stage 4 refused by a blocking gate, or cleared (MG-REQ-0720).
+fn gates(
+    read: &ReadProject,
+    pii: &ProjectPii,
+) -> Result<Result<Cleared, Vec<Diagnostic>>, CliError> {
+    let report = stage4(read, pii)?;
     Ok(report.clear().map_err(|blocked| {
         blocked
             .errors()

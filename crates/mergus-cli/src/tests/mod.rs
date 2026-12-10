@@ -7,6 +7,7 @@ mod doctor;
 mod encrypted_gold;
 mod explain;
 mod formats;
+mod gates;
 mod guarantee;
 mod human;
 mod idempotency;

@@ -10,7 +10,7 @@ use crate::PlanError;
 const MISSING_SECRET: &str = "MG-0701";
 
 /// The current phase: a gate due in it or before is always evaluated (MG-REQ-0720).
-pub(crate) const CURRENT_PHASE: &str = "0.5";
+pub(crate) const CURRENT_PHASE: &str = "0.6";
 
 /// One gate of stage 4, in the order of the gate table of `run/gates.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
