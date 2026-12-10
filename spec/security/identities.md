@@ -2,7 +2,7 @@
 id: security-identities
 title: The four identities and least privilege
 crate: mergus-security
-phase: "0.7"
+phase: "0.11"
 status: draft
 depends_on: [security-secrets, storage-zones]
 ---
@@ -23,6 +23,7 @@ maintenance the maintenance identity. In the `local` profile they MAY be the sam
 
 - Kind: behavior
 - Verify: test `mg_req_1011_stage_uses_its_identity`
+- Decision: 0090
 
 ### MG-REQ-1012 · Security doctor
 
@@ -31,6 +32,7 @@ table and report every excess, for example a BI reader that can read raw.
 
 - Kind: behavior
 - Verify: test `mg_req_1012_doctor_reports_excess_permissions`
+- Decision: 0090
 
 ### MG-REQ-1013 · Read-only source connections
 
@@ -47,6 +49,7 @@ from OIDC, never from a stored key.
 
 - Kind: behavior
 - Verify: test `mg_req_1014_promote_requires_prod_identity`
+- Decision: 0090
 
 ### MG-REQ-1015 · Row security belongs to the semantic layer
 
@@ -55,3 +58,4 @@ minimized data and trustworthy labels, and Menura or the BI tool enforce access.
 
 - Kind: process
 - Verify: review `no-row-security`
+- Phase: 0.7

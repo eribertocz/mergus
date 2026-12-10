@@ -27,11 +27,11 @@ prints every rule with its phase and state. The specifier files the issues of a 
 | 0.4 | Transform | model, run (stages, gates) | SQL and Python models run end to end into work | — |
 | 0.5 | Test and publish | quality, publish, contracts (manifest, Menura catalog and inputs) | First verified publication with catalog validated by Menura; `init --demo` | 1.2.0, pinned (MG-REQ-0299) |
 | 0.6 | Protect | security (PII, protection), extract/files | Files read into raw, PII handled at the door, gold gate, summaries | 1.3.0, pinned (MG-REQ-0299) |
-| 0.7 | Operate | security/identities, observability, environments, run/scheduling, contracts/ops-tables | `status`, `lineage`, environments, `promote`, `rollback`, `schedule` | 1.2.0 (since 0.7.0) for `describe`/`explain` links |
+| 0.7 | Operate | observability, environments, run/scheduling, contracts/ops-tables | `status`, `lineage`, environments, `promote`, `rollback`, `schedule` | 1.2.0 (since 0.7.0) for `describe`/`explain` links |
 | 0.8 | Reach | extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) | REST APIs, MySQL and SQLite sources (MG-REQ-0196.4), Excel and Avro files, project tools, model step operations (MG-REQ-0377), documentation site, agent guide, MCP adapter | — |
 | 0.9 | Write in the UI | ui/integration | The host and `mergus ui`; transformations written step by step (MG-REQ-1408); runs followed live | — |
 | 0.10 | Observe and operate in the UI | ui/experience | Home, map, environments, incidents and settings; time machine, impact radius, trust page | 0.7.0 `describe`, `explain`, column lineage; model-dependencies contract |
-| 0.11 | Harden and ship | ops, distribution, cli/performance, governance/privacy; the UI included | Recovery, upgrades, signed channels, performance targets met | — |
+| 0.11 | Harden and ship | security/identities, ops, distribution, cli/performance, governance/privacy; the UI included | Recovery, upgrades, signed channels, performance targets met | — |
 | **1.0** | **MVP** | No new rules | Release candidate becomes 1.0.0 | The pinned 1.x release (`menura.*` names) |
 
 ## 2. Gates of every phase
