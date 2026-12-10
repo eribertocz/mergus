@@ -48,12 +48,19 @@ violations of each test:
 
 ### MG-REQ-0813 · Metrics even when blocked
 
-Test results and counts MUST be stored in `ops.quality` even when the publication is blocked.
+Test results and counts MUST be stored in `ops.quality` even when the publication is blocked:
+
+1. MG-REQ-0813.1: every `quality_result` event of the run gives one `ops.quality` row of kind
+   `test`, or `integrity` for the Menura integrity checks of MG-REQ-0805, with its
+   `failing_rows`, through a `quality` journal line (MG-REQ-1102.2);
+2. MG-REQ-0813.2: the rows are journaled before the publication gate decides, so a blocked or
+   failed run keeps them.
 
 - Kind: behavior
 - Verify: test `mg_req_0813_metrics_stored_when_blocked`
 - Phase: 0.7
-- Decision: 0057
+- Depends: MG-REQ-1102
+- Decision: 0057, 0091
 
 ### MG-REQ-0814 · Incremental evaluation
 
@@ -79,12 +86,26 @@ For incremental models, row-level tests MUST evaluate only changed periods; `uni
 ### MG-REQ-0815 · Failing rows sample
 
 Up to a configurable number of failing rows per test (default 100) MUST be stored in the ops
-zone, never in gold, with `pii` columns pseudonymized.
+zone, never in gold, with `pii` columns pseudonymized:
+
+1. MG-REQ-0815.1: the number is `project.toml` `[ops]` `failing_rows_sample`, an integer from 0
+   to 10000, default 100; 0 stores no sample;
+2. MG-REQ-0815.2: every test whose `failing_rows` counts rows samples them: `not_null`,
+   `unique`, `accepted_values`, `range`, `relationship` and `expr`. `row_count_change`,
+   `freshness` and the monitors judge the whole table and store no sample;
+3. MG-REQ-0815.3: a sampled row is one `ops.failing_rows` row: `row_number` from 1, and `row` a
+   JSON object with one member per column of the model, in column order, each value as DuckDB
+   casts it to `VARCHAR` (null stays null). The sample is the first rows in the order of the
+   model's key, or of all its columns when it has no key;
+4. MG-REQ-0815.4: a column labelled `pii` holds the pseudonym of MG-REQ-1033 (`mergus-security`,
+   the environment key, no normal form) instead of its value; a column labelled
+   `pseudonymized` already holds one and is copied.
 
 - Kind: behavior
 - Verify: test `mg_req_0815_failing_rows_sampled_in_ops`
 - Phase: 0.7
-- Decision: 0057
+- Depends: MG-REQ-1102
+- Decision: 0057, 0091
 
 ### MG-REQ-0816 · Errors that explain
 
@@ -107,22 +128,47 @@ example keys, and which published version stays visible.
 ### MG-REQ-0817 · Automatic monitors
 
 Every published table MUST get, without configuration, a volume monitor and a freshness
-monitor based on run history, acting as `warn`.
+monitor based on run history, acting as `warn`:
+
+1. MG-REQ-0817.1: both run on every gold table the run publishes, after its tests. Each gives a
+   `quality_result` event (`test` `volume` or `freshness`) and an `ops.quality` row of kind
+   `monitor` whose `measured` is its value;
+2. MG-REQ-0817.2: the volume monitor measures the table's row count. Its history is the
+   `measured` of the table's last 10 `volume` rows in `ops.quality`, whatever their status. It
+   is `warned` when the count is below half or above twice the median of the history;
+3. MG-REQ-0817.3: the freshness monitor measures the seconds since the table's previous
+   publication, the `started_at` of the last run whose `ops.runs.manifest_id` is not null and
+   that has a `volume` row for the table. Its history is the `measured` of the table's last 10
+   `freshness` rows. It is `warned` when the value is above twice the median of the history;
+4. MG-REQ-0817.4: with fewer than 3 values of history, a monitor is `skipped`; otherwise it is
+   `passed` or `warned`. A monitor never blocks, and in phase 0.7 it does not change the
+   quality counts or status of the manifest (MG-REQ-0819).
 
 - Kind: behavior
 - Verify: test `mg_req_0817_volume_and_freshness_monitors`
 - Phase: 0.7
-- Decision: 0057
+- Depends: MG-REQ-1102
+- Decision: 0057, 0091
 
 ### MG-REQ-0818 · Column profile
 
 In the same pass, Mergus MUST compute per column: null ratio, approximate distinct count,
-minimum and maximum, stored in `ops.profiles`.
+minimum and maximum, stored in `ops.profiles`:
+
+1. MG-REQ-0818.1: the profile covers every column of every gold table the run computes, over
+   the rows the tests read (MG-REQ-0814): `scope` is `periods` when the tests read only the
+   periods the run computed, and `full` otherwise;
+2. MG-REQ-0818.2: `distinct_count` is DuckDB's `approx_count_distinct`; `null_ratio` is
+   `null_count / row_count`, 0 for an empty table;
+3. MG-REQ-0818.3: `min_value` and `max_value` are DuckDB's `min` and `max` cast to `VARCHAR`
+   for numeric, boolean, text, date, time and timestamp columns; they are null for any other
+   type, for an all-null column, and for a column labelled `pii` or `pseudonymized`.
 
 - Kind: behavior
 - Verify: test `mg_req_0818_profile_in_same_pass`
 - Phase: 0.7
-- Decision: 0057
+- Depends: MG-REQ-1102
+- Decision: 0057, 0091
 
 ### MG-REQ-0819 · Quality travels with the data
 
