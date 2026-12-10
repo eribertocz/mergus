@@ -5,6 +5,7 @@
 #[path = "../raw/memory.rs"]
 mod memory;
 
+mod added_column;
 mod case_names;
 mod deletes;
 mod fixture;

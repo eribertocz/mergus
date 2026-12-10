@@ -7,8 +7,9 @@ use arrow::record_batch::RecordBatch;
 use mergus_adapter::AdapterError;
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError, latest_snapshot};
 use mergus_ports::{
-    Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, LoadedExtension, PortError, ResultColumn, SqlValue,
+    CancelToken, Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess,
+    DuckLakeCatalog, Extension, LoadedExtension, PortError, ResultColumn, SqlValue,
+    verified_catalog,
 };
 
 use crate::{Catalog, RawError, RawSnapshot, SqlCatalog, StepFailure, Zone, ZoneStorage};
@@ -88,7 +89,9 @@ fn open_catalog(
 ///
 /// - [`RawError::CatalogInsideProject`] when a `local` or `shared` catalog resolves inside
 ///   `root` (MG-REQ-0515.2);
-/// - [`RawError::MissingConnection`] for a `cloud` zone without `connection`.
+/// - [`RawError::MissingConnection`] for a `cloud` zone without `connection`;
+/// - [`RawError::UnverifiedTls`] for a `cloud` zone whose connection is not local and sets an
+///   `sslmode` other than `verify-full` (MG-REQ-1052.1).
 pub fn raw_catalog(
     storage: &ZoneStorage,
     root: &Path,
@@ -115,6 +118,11 @@ fn zone_catalog(
             zone,
             secret: storage.catalog.name().to_owned(),
         })?;
+    verified_catalog(&metadata).map_err(|error| RawError::UnverifiedTls {
+        zone,
+        secret: storage.catalog.name().to_owned(),
+        error,
+    })?;
     let alias = match zone {
         Zone::Ops => OPS_ALIAS,
         Zone::Raw | Zone::Gold => RAW_ALIAS,
@@ -226,7 +234,7 @@ fn normalize(path: &Path) -> PathBuf {
 }
 
 /// Whether `error` is the port's refusal of an unencrypted catalog.
-fn is_unencrypted(error: &AdapterError) -> bool {
+pub(crate) fn is_unencrypted(error: &AdapterError) -> bool {
     let AdapterError::Storage(inner) = error else {
         return false;
     };
@@ -237,7 +245,7 @@ fn is_unencrypted(error: &AdapterError) -> bool {
 }
 
 /// A `Database` whose connections attach every DuckLake catalog encrypted.
-struct Encrypted<'a>(&'a dyn Database);
+pub(crate) struct Encrypted<'a>(pub(crate) &'a dyn Database);
 
 impl Database for Encrypted<'_> {
     fn connect(
@@ -252,6 +260,19 @@ impl Database for Encrypted<'_> {
 struct EncryptedConnection(Box<dyn DatabaseConnection>);
 
 impl DatabaseConnection for EncryptedConnection {
+    fn interrupt_on(&mut self, cancel: &CancelToken) {
+        self.0.interrupt_on(cancel);
+    }
+
+    fn query_arrow_each(
+        &mut self,
+        sql: &str,
+        params: &[SqlValue],
+        each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
+    ) -> Result<(), PortError> {
+        self.0.query_arrow_each(sql, params, each)
+    }
+
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
         self.0.execute(sql, params)
     }

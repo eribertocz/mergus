@@ -16,6 +16,10 @@ pub trait StorageAdapter: Send {
     /// Writes the Arrow stream `data` to `table` with the write `mode`. Nothing is visible
     /// before [`commit`](Self::commit).
     ///
+    /// Every column of the stream the table lacks is added to it, nullable, NULL in the rows
+    /// written before; a column the stream lacks stays, NULL in the new rows
+    /// (MG-REQ-0285.1).
+    ///
     /// # Errors
     ///
     /// Returns an [`AdapterError`] when the stream or the storage fails.

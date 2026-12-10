@@ -2,6 +2,7 @@
 
 use arrow::error::ArrowError;
 use mergus_adapter::AdapterError;
+use mergus_ports::PortError;
 
 use crate::Zone;
 
@@ -54,6 +55,17 @@ pub enum RawError {
         /// The secret reference of the catalog's connection.
         secret: String,
     },
+    /// The PostgreSQL connection of a `cloud` catalog is not local and does not verify TLS
+    /// (MG-REQ-1052.1). The error shows it without its password.
+    #[error("the {zone} catalog `{secret}` cannot be attached: {error}")]
+    UnverifiedTls {
+        /// The zone of the catalog.
+        zone: Zone,
+        /// The secret reference of the catalog's connection.
+        secret: String,
+        /// The port's refusal.
+        error: PortError,
+    },
     /// The rows of a load do not fit its schema or its raw tables.
     #[error("the rows of table `{table}` cannot be written to raw: {error}")]
     Rows {
@@ -87,6 +99,7 @@ impl RawError {
             }
             Self::Storage(_) => Some("MG-0506"),
             Self::MissingConnection { .. } => Some("MG-0507"),
+            Self::UnverifiedTls { .. } => Some("MG-1013"),
             Self::Registry(_) => None,
         }
     }

@@ -58,6 +58,8 @@ pub(crate) struct RunContext<'a> {
     pub(crate) run_id: &'a str,
     /// The run's scratch directory.
     pub(crate) scratch: &'a std::path::Path,
+    /// The DuckDB of the run, which spills to its scratch directory (MG-REQ-1053.2).
+    pub(crate) database: &'a dyn mergus_ports::Database,
 }
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
@@ -73,31 +75,26 @@ pub(crate) fn after_stage5(
     outcome: &Result<Executed, RunError>,
 ) -> Option<Stage6> {
     match (outcome, target) {
-        (Ok(Executed::Finished { .. }), Some(target)) => Some(
-            publish(ports, run, read, plan, target)
-                .unwrap_or_else(|error| Stage6::Failed(vec![Diagnostic::of_cli(&error)])),
-        ),
+        (Ok(Executed::Finished { .. }), Some(target)) => {
+            Some(publish(ports, run, read, plan, target))
+        }
         _ => None,
     }
 }
 
-/// Runs stage 6 of `read`, whose stage 5 executed `plan` with no failed step, into `target`.
-///
-/// # Errors
-///
-/// Fails with [`CliError::NoDatabase`] without DuckDB; every failure of stage 6 is a
-/// [`Stage6::Failed`] diagnostic with its own code (MG-REQ-0905).
+/// Runs stage 6 of `read`, whose stage 5 executed `plan` with no failed step, into `target`
+/// on the run's DuckDB. Every failure of stage 6 is a [`Stage6::Failed`] diagnostic with its
+/// own code (MG-REQ-0905).
 fn publish(
     ports: &Ports<'_>,
     run: &RunContext<'_>,
     read: &ReadProject,
     plan: &Plan,
     target: &PublishTarget,
-) -> Result<Stage6, CliError> {
-    let database = ports.database.ok_or(CliError::NoDatabase)?;
+) -> Stage6 {
     let publication = RunPublication {
         files: ports.files,
-        database,
+        database: run.database,
         parser: ports.sql_parser,
         process: ports.process,
         environment_variables: ports.environment,
@@ -113,7 +110,7 @@ fn publish(
         scratch: run.scratch,
         witness: ports.witness,
     };
-    Ok(match publish_run(&publication, read, plan, target) {
+    match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => Stage6::Published {
             manifest_id: published.manifest_id.as_str().to_owned(),
             warnings: published
@@ -124,7 +121,7 @@ fn publish(
         },
         Ok(None) => Stage6::Cancelled,
         Err(error) => Stage6::Failed(failed(&error)),
-    })
+    }
 }
 
 /// The diagnostics of a failed stage 6: one per error of a blocked schema gate

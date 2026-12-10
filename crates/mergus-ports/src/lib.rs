@@ -25,6 +25,7 @@ mod random;
 mod session;
 mod source;
 mod sql_parser;
+mod tls;
 
 #[cfg(feature = "real")]
 #[allow(
@@ -37,8 +38,7 @@ pub mod real;
 pub use clock::{Clock, MonotonicTime, Timestamp};
 pub use column::{ResultColumn, is_column_type};
 pub use database::{
-    Database, DatabaseConnection, DatabaseLocation, Extension, LoadedExtension, PostgresSource,
-    SqlValue,
+    Database, DatabaseConnection, DatabaseLocation, Extension, LoadedExtension, SqlValue,
 };
 pub use ducklake::{DuckLakeAccess, DuckLakeCatalog};
 pub use environment::Environment;
@@ -55,8 +55,10 @@ pub use python::{
 };
 pub use quote::quote_identifier;
 pub use random::Random;
+pub use session::PostgresSource;
 pub use source::{SourceConnector, SourceReader};
 pub use sql_parser::SqlParser;
+pub use tls::{verified_catalog, verified_connection};
 
 /// Whether a run is cancelled (MG-REQ-0708.1). Every clone shares one flag: it is set once,
 /// by the CLI on Ctrl-C, and read anywhere, so the run cycle and the engines it calls see the

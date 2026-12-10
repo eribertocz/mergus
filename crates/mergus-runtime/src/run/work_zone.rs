@@ -17,7 +17,8 @@ pub fn scratch_dir(root: &Path, run_id: &str) -> PathBuf {
 }
 
 /// Deletes every entry of `.mergus/work/runs/` under `root`, left by a run that crashed,
-/// then creates the scratch directory of `run_id` and returns it (MG-REQ-0503.1).
+/// then creates the scratch directory of `run_id`, readable and writable only by the running
+/// user, and returns it (MG-REQ-0503.1, MG-REQ-1053.2).
 pub(crate) fn open_scratch(
     files: &dyn FileSystem,
     root: &Path,
@@ -45,7 +46,7 @@ pub(crate) fn open_scratch(
     }
     let scratch = scratch_dir(root, run_id);
     files
-        .create_dir_all(&scratch)
+        .create_private_dir(&scratch)
         .map_err(|error| failed(&scratch, error))?;
     Ok(scratch)
 }

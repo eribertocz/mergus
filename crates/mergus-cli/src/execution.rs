@@ -3,12 +3,11 @@
 //! through the run cycle of `mergus-runtime`, then stage 6 when every step succeeded or was
 //! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_plan::{
-    Backfill, Cleared, Gate, GateCheck, GateInput, Instant, Plan, PlanError, PlanRequest,
-    determinism, evaluate, type_passport,
+    Cleared, Gate, GateCheck, GateInput, Instant, Plan, PlanError, PlanRequest, determinism,
+    evaluate, type_passport,
 };
 use mergus_ports::{Database, PortError, Python};
 use mergus_project::RunParameters;
@@ -17,8 +16,9 @@ use mergus_runtime::{
     RunReport, child_environment, plan_models, plan_project, read_project, scratch_dir,
 };
 
+mod request;
+
 use crate::args::Invocation;
-use crate::commands::{Command, EXCLUDE, FROM, MAX_PARALLEL, MODEL, SELECTION, TO};
 use crate::detector;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
@@ -27,15 +27,12 @@ use crate::inputs::run_inputs;
 use crate::limits;
 use crate::models::{self, Project};
 use crate::numbering::lines;
-use crate::output::{ENVIRONMENT, Output};
+use crate::output::Output;
 use crate::pii;
 use crate::planning::{refresh_diagnostics, steps};
 use crate::publication::{self, RunContext, Stage6};
 use crate::run::Ports;
-use crate::selection::select;
-use crate::settings::max_parallel;
 use crate::step_events::{Events, engines};
-use crate::time::run_start;
 use crate::work::{Context, work};
 
 const SECONDS_PER_DAY: i64 = 86_400;
@@ -60,7 +57,7 @@ pub(crate) fn run(
         Ok(project) => project,
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
-    let request = request(ports, invocation, &project)?;
+    let request = request::request(ports, invocation, &project)?;
     let database = ports.database.ok_or(CliError::NoDatabase)?;
     let python = match interpreter(ports, &project, output.run_id())? {
         Ok(python) => python,
@@ -70,18 +67,13 @@ pub(crate) fn run(
         Ok(read) => read,
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
-    let cycle = Run::begin_with_limits(
-        ports.files,
-        &project.root,
-        output.run_id(),
-        ports.cancel.clone(),
-        limits::of(invocation, limits::of_project(&read.configuration)),
-        ports.clock,
-    );
-    let cycle = match cycle {
+    let cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
     };
+    // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
+    let spilling = database.spilling_to(cycle.scratch());
+    let database = spilling.as_deref().unwrap_or(database);
     let context = Context {
         ports,
         database,
@@ -97,9 +89,28 @@ pub(crate) fn run(
     let run = RunContext {
         run_id: output.run_id(),
         scratch: cycle.scratch(),
+        database,
     };
     let stage6 = publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome);
     ended(&cycle.finish(outcome), &plan, (stage6, held), output)
+}
+
+/// Begins the run `run_id` of `read`, at `root`, with its limits (MG-REQ-0718).
+fn begin<'a>(
+    ports: &'a Ports<'_>,
+    invocation: &Invocation,
+    root: &'a Path,
+    read: &ReadProject,
+    run_id: &str,
+) -> Result<Run<'a>, RunError> {
+    Run::begin_with_limits(
+        ports.files,
+        root,
+        run_id,
+        ports.cancel.clone(),
+        limits::of(invocation, limits::of_project(&read.configuration)),
+        ports.clock,
+    )
 }
 
 /// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
@@ -201,78 +212,6 @@ fn stages(
     output.report(&passed)?;
     held.extend(late);
     Ok(Staged::Ran(Box::new(plan), outcome, held))
-}
-
-/// The plan request of `invocation`: the selection, or the backfilled model and its range
-/// (MG-REQ-0657), `max_parallel`, and the run's start, read once (MG-REQ-0655.1).
-fn request(
-    ports: &Ports<'_>,
-    invocation: &Invocation,
-    project: &Project,
-) -> Result<PlanRequest, CliError> {
-    let backfill = invocation.command == Command::Backfill;
-    let words = match invocation.value(MODEL) {
-        Some(model) if backfill => vec![model],
-        _ => invocation.values(SELECTION),
-    };
-    let selected = select(project, &words, invocation.value(EXCLUDE))?;
-    let names: BTreeSet<String> = selected.into_keys().collect();
-    let flag = invocation
-        .value(MAX_PARALLEL)
-        .map(|value| (MAX_PARALLEL, value));
-    let setting = max_parallel(flag, ports.environment, ports.files)?;
-    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ENVIRONMENT, names);
-    request.max_parallel = setting.value;
-    let start = run_start(ports.clock)?;
-    request.run_start = Some(start);
-    if let (true, Some(model)) = (backfill, invocation.value(MODEL)) {
-        request
-            .backfill
-            .insert(model.to_owned(), range(invocation, start)?);
-    }
-    Ok(request)
-}
-
-/// The range of a backfill: `--from`, and `--to` or the run's start (MG-REQ-0657.1).
-fn range(invocation: &Invocation, start: Instant) -> Result<Backfill, CliError> {
-    let from_text = invocation.value(FROM).unwrap_or_default();
-    let from = date(FROM, from_text)?;
-    let to = match invocation.value(TO) {
-        Some(text) => date(TO, text)?,
-        None => start,
-    };
-    if to < from {
-        return Err(CliError::InvertedBackfill {
-            from: from_text.to_owned(),
-            to: invocation.value(TO).unwrap_or_default().to_owned(),
-        });
-    }
-    Ok(Backfill { from, to })
-}
-
-/// The date `YYYY-MM-DD` given to `option`.
-fn date(option: &'static str, given: &str) -> Result<Instant, CliError> {
-    let invalid = || CliError::InvalidDate {
-        option,
-        given: given.to_owned(),
-    };
-    let mut parts = given.split('-');
-    let (Some(year), Some(month), Some(day), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(invalid());
-    };
-    let digits = |text: &str, width: usize| {
-        (text.len() == width && text.bytes().all(|byte| byte.is_ascii_digit()))
-            .then(|| text.parse::<u32>().ok())
-            .flatten()
-    };
-    let (Some(year), Some(month), Some(day)) = (digits(year, 4), digits(month, 2), digits(day, 2))
-    else {
-        return Err(invalid());
-    };
-    let year = i32::try_from(year).map_err(|_| invalid())?;
-    Instant::from_date(year, month, day).ok_or_else(invalid)
 }
 
 /// The Python of a run, `None` without a `.py` model, or the diagnostic of none found.

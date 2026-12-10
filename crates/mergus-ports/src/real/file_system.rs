@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod entry;
+mod private;
 
 use super::port_error;
 use crate::file_system::SeekRead;
@@ -109,6 +110,10 @@ impl FileSystem for RealFileSystem {
 
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
         fs::create_dir_all(path).map_err(|error| port_error(&shown(path), &error))
+    }
+
+    fn create_private_dir(&self, path: &Path) -> Result<(), PortError> {
+        private::create(path).map_err(|error| port_error(&shown(path), &error))
     }
 
     fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {

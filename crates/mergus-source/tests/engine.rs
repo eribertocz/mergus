@@ -83,7 +83,7 @@ fn postgres_server(database: &SimDatabase, answer: Option<&str>) {
     }
     // The secret holds the value with the session parameters of MG-REQ-0429.2.
     let uri = SqlValue::Text(format!(
-        "{}?application_name=mergus&options=-c%20lock_timeout%3D5000",
+        "{}?application_name=mergus&options=-c%20lock_timeout%3D5000&sslmode=verify-full",
         postgres().connection
     ));
     let create = "CREATE TEMPORARY SECRET \"mergus_source_erp\" (TYPE postgres, URI ?)";

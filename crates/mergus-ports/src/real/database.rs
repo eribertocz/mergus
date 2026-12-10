@@ -7,17 +7,19 @@ use std::thread;
 use std::time::Duration;
 
 use arrow::record_batch::RecordBatch;
-use duckdb::{Config, Connection};
+use duckdb::Connection;
 
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SqlValue,
+    Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SqlValue, verified_catalog,
 };
+use protection::not_loaded;
 
 #[cfg(test)]
 mod describe_tests;
 mod files;
+mod protection;
 mod sandbox;
 #[cfg(test)]
 mod sandbox_tests;
@@ -39,6 +41,8 @@ pub struct RealDatabase {
     extension_dir: PathBuf,
     /// The repository extensions are installed from; DuckDB's own when `None`.
     repository: Option<String>,
+    /// DuckDB's temporary directory; DuckDB's default when `None` (MG-REQ-1053.2).
+    temp_directory: Option<PathBuf>,
 }
 
 impl RealDatabase {
@@ -52,6 +56,7 @@ impl RealDatabase {
                 .join("duckdb")
                 .join("extensions"),
             repository: None,
+            temp_directory: None,
         }
     }
 
@@ -70,27 +75,6 @@ impl RealDatabase {
                 .map_or(repository, |(_, rest)| rest);
             rest.split('/').next().unwrap_or(rest)
         })
-    }
-
-    /// Returns the configuration of every connection.
-    fn config(&self) -> Result<Config, PortError> {
-        let dir = self.extension_dir.to_str().ok_or_else(|| {
-            PortError::Failed(format!(
-                "the extension directory `{}` is not valid Unicode",
-                self.extension_dir.display()
-            ))
-        })?;
-        let mut config = Config::default()
-            .enable_autoload_extension(false)
-            .and_then(|config| config.with("autoinstall_known_extensions", "false"))
-            .and_then(|config| config.with("extension_directory", dir))
-            .map_err(failed)?;
-        if let Some(repository) = &self.repository {
-            config = config
-                .with("custom_extension_repository", repository)
-                .map_err(failed)?;
-        }
-        Ok(config)
     }
 }
 
@@ -123,6 +107,11 @@ impl Database for RealDatabase {
             loaded: Vec::new(),
             cancel: None,
         }))
+    }
+
+    /// Returns a copy of this database whose connections spill to `dir`.
+    fn spilling_to(&self, dir: &Path) -> Option<Box<dyn Database>> {
+        Some(Box::new(self.spilling_into(dir)))
     }
 
     /// Opens the session with the configuration of every connection, then turns external
@@ -250,7 +239,7 @@ impl DatabaseConnection for RealConnection {
         }
         self.connection
             .execute_batch(&format!("LOAD {name}"))
-            .map_err(failed)?;
+            .map_err(|error| not_loaded(extension, &self.extension_dir, error))?;
         let (_, version) = self.status(extension)?;
         self.loaded.retain(|loaded| loaded.extension != extension);
         self.loaded.push(LoadedExtension { extension, version });
@@ -262,8 +251,8 @@ impl DatabaseConnection for RealConnection {
     }
 
     fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+        let metadata = format!("ducklake:{}", verified_catalog(&catalog.metadata)?);
         self.load_extension(Extension::DuckLake)?;
-        let metadata = format!("ducklake:{}", catalog.metadata);
         let alias = quote_identifier(&catalog.alias);
         // sql: identifiers quoted by quote_identifier
         let attach = format!("ATTACH ? AS {alias} (DATA_PATH ?)");
@@ -278,9 +267,9 @@ impl DatabaseConnection for RealConnection {
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
+        let metadata = format!("ducklake:{}", verified_catalog(&catalog.metadata)?);
         self.load_extension(Extension::Httpfs)?;
         self.load_extension(Extension::DuckLake)?;
-        let metadata = format!("ducklake:{}", catalog.metadata);
         let alias = quote_identifier(&catalog.alias);
         let mut params = vec![
             duckdb::types::Value::Text(metadata),

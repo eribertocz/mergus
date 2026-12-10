@@ -103,7 +103,7 @@ pub fn publish_run(
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
     let lake = gold::catalog(&read.root, &target.gold)
         .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
-    let gold = gold::open(ports, &location, lake)?;
+    let gold = gold::open(ports, &location, lake, target)?;
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let stage = Stage6 {
         catalog: &catalog,
@@ -123,7 +123,7 @@ pub fn publish_run(
     };
     let model = &target.model;
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
-    let mut gold_tables = tables.gold(&target.gold);
+    let mut gold_tables = tables.gold(&target.gold, target.encrypted);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
     publish(&stage, &mut adapter, gold_tables, &mut checks)
 }

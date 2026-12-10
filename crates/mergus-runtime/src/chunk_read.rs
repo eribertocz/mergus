@@ -16,7 +16,7 @@ use crate::chunk_step::{Progress, Shape, Step, record_failed};
 use crate::held::Detector;
 use crate::load_error::LoadError;
 use crate::pii::TablePii;
-use crate::raw_rows::{Metadata, raw_schema};
+use crate::raw_rows::{Metadata, added_nullable, raw_schema};
 use crate::unclassified::check_classified;
 use crate::{CancelToken, RawError};
 
@@ -213,6 +213,7 @@ fn shape_of(
     let Some(source) = source_schema(&chunk.rows, &chunk.deleted, current_rows) else {
         return Ok(None);
     };
+    let source = added_nullable(source, current_rows);
     let schema = raw_schema(&source);
     let count = source.fields().len();
     let rows = Current::new(current_rows, &schema, count, &load.table.key)?;

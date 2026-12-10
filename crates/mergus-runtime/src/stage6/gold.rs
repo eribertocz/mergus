@@ -5,8 +5,9 @@ use std::path::Path;
 use mergus_adapter_ducklake::DuckLakeSession;
 use mergus_ports::DuckLakeCatalog;
 
-use super::{RunPublication, resolve};
-use crate::{Catalog, PublicationStep, PublishError, ZoneStorage};
+use super::{PublishTarget, RunPublication, resolve};
+use crate::raw_open::{Encrypted, is_unencrypted};
+use crate::{Catalog, PublicationStep, PublishError, RawError, Zone, ZoneStorage};
 
 /// The name the gold catalog is attached as.
 pub(super) const GOLD_ALIAS: &str = "gold";
@@ -58,16 +59,20 @@ pub(super) struct GoldLake {
 
 /// Creates the data directory of `catalog`, then attaches it, once for the whole
 /// publication: the adapter and every check borrow the connection of this session, which the
-/// run's cancel token interrupts (MG-REQ-0905.4).
+/// run's cancel token interrupts (MG-REQ-0905.4). It is attached encrypted when `target` is
+/// (MG-REQ-1053.1).
 ///
 /// # Errors
 ///
-/// Fails with [`PublishError::Storage`] when the directory cannot be created, and with
-/// [`PublishError::Gold`] when the catalog cannot be attached; both name `location`.
+/// Fails with [`PublishError::Storage`] when the directory cannot be created, with
+/// [`PublishError::Unencrypted`] when `target` is encrypted and the catalog exists
+/// unencrypted, and with [`PublishError::Gold`] when the catalog cannot be attached
+/// otherwise; all but the second name `location`.
 pub(super) fn open(
     ports: &RunPublication<'_>,
     location: &str,
     catalog: DuckLakeCatalog,
+    target: &PublishTarget,
 ) -> Result<GoldLake, PublishError> {
     let step = PublicationStep::Commit;
     let data = &catalog.data_path;
@@ -79,11 +84,21 @@ pub(super) fn open(
             step,
             &["create `", data, "`"].concat(),
         ))?;
-    let session = DuckLakeSession::open(ports.database, &catalog).map_err(PublishError::gold(
-        location,
-        step,
-        "be attached",
-    ))?;
+    let session = if target.encrypted {
+        DuckLakeSession::open(&Encrypted(ports.database), &catalog)
+    } else {
+        DuckLakeSession::open(ports.database, &catalog)
+    };
+    let session = session.map_err(|error| {
+        if target.encrypted && is_unencrypted(&error) {
+            PublishError::Unencrypted(Box::new(RawError::UnencryptedCatalog {
+                zone: Zone::Gold,
+                catalog: target.gold.catalog.name().to_owned(),
+            }))
+        } else {
+            PublishError::gold(location, step, "be attached")(error)
+        }
+    })?;
     session.connection().interrupt_on(ports.cancel);
     Ok(GoldLake {
         location: location.to_owned(),
