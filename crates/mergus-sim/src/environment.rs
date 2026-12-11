@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use mergus_ports::{Environment, PortError};
 
 /// Environment variables and a configuration directory given at creation; no arguments and
-/// no current directory and no cache directory until [`SimEnvironment::with_args`],
-/// [`SimEnvironment::with_current_dir`] and [`SimEnvironment::with_cache_dir`] set them.
+/// no current directory, no cache directory and no host name until
+/// [`SimEnvironment::with_args`], [`SimEnvironment::with_current_dir`],
+/// [`SimEnvironment::with_cache_dir`] and [`SimEnvironment::with_host_name`] set them.
 #[derive(Clone, Debug, Default)]
 pub struct SimEnvironment {
     args: Vec<String>,
@@ -16,6 +17,7 @@ pub struct SimEnvironment {
     vars: BTreeMap<String, String>,
     config_dir: Option<PathBuf>,
     cache_dir: Option<PathBuf>,
+    host_name: Option<String>,
 }
 
 impl SimEnvironment {
@@ -36,6 +38,7 @@ impl SimEnvironment {
                 .collect(),
             config_dir,
             cache_dir: None,
+            host_name: None,
         }
     }
 
@@ -55,6 +58,15 @@ impl SimEnvironment {
     #[must_use]
     pub fn with_current_dir(mut self, current_dir: impl Into<PathBuf>) -> Self {
         self.current_dir = Some(current_dir.into());
+        self
+    }
+
+    /// Returns this environment with the host name `host_name`; an empty name is none, as
+    /// the port reports it.
+    #[must_use]
+    pub fn with_host_name(mut self, host_name: impl Into<String>) -> Self {
+        let host_name = host_name.into();
+        self.host_name = (!host_name.is_empty()).then_some(host_name);
         self
     }
 
@@ -88,5 +100,9 @@ impl Environment for SimEnvironment {
 
     fn cache_dir(&self) -> Option<PathBuf> {
         self.cache_dir.clone()
+    }
+
+    fn host_name(&self) -> Option<String> {
+        self.host_name.clone()
     }
 }

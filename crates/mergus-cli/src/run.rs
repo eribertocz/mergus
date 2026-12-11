@@ -12,6 +12,7 @@ use mergus_runtime::CancelToken;
 use mergus_security::Witness;
 
 use crate::args::{self, Invocation};
+use crate::audit::audit_verify;
 use crate::cli_schema;
 use crate::commands::{Command, DRY_RUN, EXCLUDE, IDEMPOTENCY_KEY, SELECTION};
 use crate::diagnostic::{Diagnostic, group};
@@ -197,7 +198,7 @@ fn drive<'a>(
             // MG-REQ-1102.1: only `run` and `backfill` journal; MG-REQ-1102.4: the journals
             // other runs left are loaded before anything else.
             if matches!(invocation.command, Command::Run | Command::Backfill) {
-                output.attach(Ops::open(ports, output.run_id()));
+                output.attach(Ops::open(ports, output.run_id(), invocation.command.name()));
             }
             output.started(invocation.command.name(), arguments)?;
             output.ops_warnings()?;
@@ -235,6 +236,7 @@ fn execute(
 ) -> Result<Vec<Diagnostic>, CliError> {
     let plan = match invocation.command {
         Command::Validate => return validate_command(ports, output),
+        Command::AuditVerify => return audit_verify(ports, invocation, output),
         Command::Ls => return ls(ports, invocation, output),
         Command::Doctor => return doctor(ports, invocation, output),
         Command::SecretSet => return secret_set(ports, invocation, output),

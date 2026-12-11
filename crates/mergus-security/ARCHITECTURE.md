@@ -19,6 +19,8 @@
 | `NormalForm` | `Text`, `Email` or `Digits`: how a value is normalized before hashing (MG-REQ-1033.2) |
 | `PiiKey`, `pii_key` | The pseudonym key: the secret `pii_key`, at least 32 bytes; `pseudonym` is hex HMAC-SHA256 |
 | `PiiKeyError` | `Missing` or `TooShort`, both `MG-1003` with the fix `mergus secret set pii_key` |
+| `verify_audit`, `AuditCheck`, `AuditFinding` | Walks the hash chain of the audit log and finds every line that breaks it (MG-REQ-1054.4) |
+| `line_hash`, `next_link`, `FIRST_PREVIOUS` | The `previous` of a line, and the `sequence` and `previous` of the next line (MG-REQ-1054.2) |
 | `SecretString`, `ExposeSecret` | Re-exported from `secrecy`: the value, read only through `expose_secret` |
 
 ## Data flow
@@ -53,13 +55,19 @@ Nothing is kept after the call.
 normalizes the `VARCHAR` text by its `NormalForm`, computes HMAC-SHA256 with the key bytes
 and returns 64 lowercase hex characters; `None` stays `None`.
 
+`verify_audit` reads the log line by line. A line that is not a JSON object is a finding;
+otherwise its `sequence` must be one more than the line before's (1 for the first) and its
+`previous` the `sha256:` hash of the bytes of the line before (64 zeros for the first). The
+next line is always checked against the bytes of the line before, so an edit, a deletion or
+a move is found where the chain breaks, and every break is reported.
+
 ## Dependencies
 
 - `mergus-ports`, without the feature `real`: the `Environment` and `Keychain` traits.
 - `mergus-project`: `is_valid_name`, the name rule of MG-REQ-0305.
 - `secrecy`, without the feature `serde`: `SecretString`.
 - `thiserror`: derives `SecretError` and `PiiKeyError`.
-- `hmac` and `sha2`: HMAC-SHA256 of pseudonyms (MG-REQ-1033.3).
+- `hmac` and `sha2`: HMAC-SHA256 of pseudonyms (MG-REQ-1033.3), SHA-256 of audit lines.
 - Dev-dependencies on `mergus-sim`, for the simulated ports, on `serde`, to check that a
   value cannot be serialized, and on `mergus-ports` with the feature `real`, to run a real
   `python3` with the clean environment when one is installed.

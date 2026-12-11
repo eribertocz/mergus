@@ -237,11 +237,19 @@ impl<'a> Output<'a> {
         Ok(())
     }
 
-    /// Reports that the run ends with exit `code`. With a journal, the finalizer first loads
+    /// Reports that the run ends with exit `code`. A journaled command first appends its audit
+    /// entry, and a warning `MG-1101` when it cannot (MG-REQ-1055). With a journal, the
+    /// finalizer then loads
     /// it with `run_finished` into the ops tables and commits (MG-REQ-1102.3); when it
     /// cannot, the warning `MG-1101` comes before `run_finished`, the journal is kept and the
     /// exit code is unchanged (MG-REQ-0277.1).
     pub(crate) fn finished(&mut self, code: u8) -> Result<(), CliError> {
+        // MG-REQ-1055.1: the audit entry is appended as the command ends, before `run_finished`.
+        if let Some(ops) = self.ops.as_ref()
+            && let Some(warning) = ops.audit(code)?
+        {
+            self.diagnostic(&warning)?;
+        }
         let event = self.run_finished(code)?;
         let Some(mut ops) = self.ops.take() else {
             return self.emit(&event);

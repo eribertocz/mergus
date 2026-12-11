@@ -6,9 +6,14 @@
 //! next command loads any journal a crashed run left ([`recover`]). The ops tables follow the
 //! contract `mergus_ops` 1.0.0 ([`tables`], MG-REQ-0275) and only this crate writes them
 //! (MG-REQ-0278). Logs carry metadata only ([`Log`], MG-REQ-1103).
+//!
+//! Each audited action appends one hash-chained entry to the audit log, `audit.jsonl` in the
+//! ops directory ([`append_audit`], MG-REQ-1054, MG-REQ-1055), which is never loaded into the
+//! ops tables and never expired.
 
 #![forbid(unsafe_code)]
 
+mod audit;
 mod error;
 mod finalize;
 mod journal;
@@ -20,13 +25,14 @@ mod store;
 pub mod tables;
 mod time;
 
+pub use audit::{AuditEntry, append_audit};
 pub use error::OpsError;
 pub use finalize::{Prepared, Recovery, clean, prepare, recover};
 pub use journal::{Journal, LOAD_FAILED, LineKind, load_incident};
 pub use load::JournalLines;
 pub use log::{Code, Field, Level, Log, Name};
 pub use settings::{
-    DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE, OpsSettings,
+    AUDIT_FILE, DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE, OpsSettings,
     Retention,
 };
 pub use store::OpsStore;

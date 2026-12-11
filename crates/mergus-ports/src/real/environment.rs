@@ -47,6 +47,12 @@ impl Environment for RealEnvironment {
         }
         absolute(self.var("XDG_CACHE_HOME")).or_else(|| home().map(|home| home.join(".cache")))
     }
+
+    /// The name of `gethostname`; no environment variable is read.
+    fn host_name(&self) -> Option<String> {
+        let name = gethostname::gethostname().to_string_lossy().into_owned();
+        (!name.is_empty()).then_some(name)
+    }
 }
 
 /// Returns `value` as a path when it is set and absolute.
@@ -69,5 +75,6 @@ mod tests {
             assert!(cache_dir.is_absolute());
         }
         let _ = environment.args();
+        assert_ne!(environment.host_name().as_deref(), Some(""));
     }
 }

@@ -33,6 +33,9 @@ pub(crate) const LIMITS: [&str; 3] = [
     "--max-bytes-scanned",
 ];
 
+/// The environment whose manifest chain `audit verify` walks (MG-REQ-1054.3).
+pub(crate) const ENV: &str = "--env";
+
 /// The model a backfill recomputes, and its first and last dates (MG-REQ-0657).
 pub(crate) const MODEL: &str = "model";
 /// The first date of a backfill.
@@ -49,11 +52,16 @@ const EXIT_CODES: [u8; 3] = [0, 1, 10];
 /// The exit codes of `run` and `backfill`, 7 when cancelled (MG-REQ-0710.2).
 const RUN_EXIT_CODES: [u8; 5] = [0, 1, 6, 7, 10];
 
+/// The exit codes of `audit verify`: 6 when a chain breaks (MG-REQ-1054.4).
+const AUDIT_EXIT_CODES: [u8; 4] = [0, 1, 6, 10];
+
 /// A command the binary runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     /// `mergus add source` (MG-REQ-1304).
     AddSource,
+    /// `mergus audit verify` (MG-REQ-1054).
+    AuditVerify,
     /// `mergus backfill` (MG-REQ-0710, MG-REQ-0657).
     Backfill,
     /// `mergus doctor` (MG-REQ-1004).
@@ -79,8 +87,9 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 12] = [
+pub(crate) const ALL: [Command; 13] = [
     Command::AddSource,
+    Command::AuditVerify,
     Command::Backfill,
     Command::Doctor,
     Command::Explain,
@@ -95,8 +104,9 @@ pub(crate) const ALL: [Command; 12] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 12] = [
+pub(crate) const NAMES: [&str; 13] = [
     "add source",
+    "audit verify",
     "backfill",
     "doctor",
     "explain",
@@ -199,6 +209,14 @@ const ADD_SOURCE: [Argument; 6] = [
     positional("name", true),
     flag(DRY_RUN),
     KEY,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
+/// The environment is `prod` until environments exist (MG-REQ-0296.5).
+const AUDIT_VERIFY: [Argument; 4] = [
+    option(ENV, Some(crate::output::ENVIRONMENT)),
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -341,6 +359,9 @@ impl Command {
     pub(crate) fn summary(self) -> &'static str {
         match self {
             Self::AddSource => "Create a source file that references its connection as a secret.",
+            Self::AuditVerify => {
+                "Verify the hash chains of the audit log and of the manifests of an environment."
+            }
             Self::Backfill => "Recompute the periods of a model in a date range into work.",
             Self::Doctor => {
                 "Show where each secret reference resolves, never its value; with `--source`, check the indexes of that source."
@@ -361,6 +382,7 @@ impl Command {
     pub(crate) fn arguments(self) -> &'static [Argument] {
         match self {
             Self::AddSource => &ADD_SOURCE,
+            Self::AuditVerify => &AUDIT_VERIFY,
             Self::Backfill => &BACKFILL,
             Self::Doctor => &DOCTOR,
             Self::Explain => &EXPLAIN,
@@ -379,6 +401,7 @@ impl Command {
     pub(crate) fn exit_codes(self) -> &'static [u8] {
         match self {
             Self::Run | Self::Backfill => &RUN_EXIT_CODES,
+            Self::AuditVerify => &AUDIT_EXIT_CODES,
             _ => &EXIT_CODES,
         }
     }

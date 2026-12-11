@@ -13,6 +13,9 @@ pub const JOURNAL_DIR: &str = "journal";
 /// The directory of the log files, in the ops directory (MG-REQ-1103.1).
 pub const LOGS_DIR: &str = "logs";
 
+/// The audit log, in the ops directory (MG-REQ-1054.1).
+pub const AUDIT_FILE: &str = "audit.jsonl";
+
 /// The days of ops detail kept when `[ops]` sets none (MG-REQ-1104.1).
 pub const DEFAULT_DETAIL_DAYS: u32 = 30;
 
@@ -90,6 +93,12 @@ impl OpsSettings {
     #[must_use]
     pub fn database(&self) -> PathBuf {
         self.dir.join(OPS_FILE)
+    }
+
+    /// The path of the audit log (MG-REQ-1054.1).
+    #[must_use]
+    pub fn audit(&self) -> PathBuf {
+        self.dir.join(AUDIT_FILE)
     }
 
     /// The directory of the journals.

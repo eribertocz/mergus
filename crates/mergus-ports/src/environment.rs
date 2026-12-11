@@ -1,12 +1,12 @@
-//! The `Environment` port: command-line arguments, current directory, environment variables
-//! and the user configuration and cache directories.
+//! The `Environment` port: command-line arguments, current directory, environment variables,
+//! the user configuration and cache directories, and the host name.
 
 use std::path::PathBuf;
 
 use crate::PortError;
 
-/// Command-line arguments, current directory, environment variables and the user
-/// configuration and cache directories.
+/// Command-line arguments, current directory, environment variables, the user configuration
+/// and cache directories, and the host name.
 pub trait Environment: Send + Sync {
     /// Returns the command-line arguments after the program name, in order. An argument that
     /// is not valid Unicode has each invalid sequence replaced by `U+FFFD`.
@@ -29,4 +29,9 @@ pub trait Environment: Send + Sync {
 
     /// Returns the user cache directory, or `None` when there is none.
     fn cache_dir(&self) -> Option<PathBuf>;
+
+    /// Returns the host name the operating system reports, or `None` when it reports none or
+    /// an empty one (MG-REQ-1055.1). A name that is not valid Unicode has each invalid
+    /// sequence replaced by `U+FFFD`.
+    fn host_name(&self) -> Option<String>;
 }

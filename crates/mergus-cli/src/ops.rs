@@ -7,14 +7,16 @@ use std::path::Path;
 use std::time::Duration;
 
 use mergus_ops::{
-    Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, Name, OpsError, OpsSettings,
-    clean, load_incident, prepare, recover, rfc3339,
+    AuditEntry, Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, Name, OpsError,
+    OpsSettings, append_audit, clean, load_incident, prepare, recover, rfc3339,
 };
 use mergus_ports::{Clock, Database, FileSystem};
+use mergus_security::Witness;
 use serde_json::{Value, json};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
+use crate::output::ENVIRONMENT;
 use crate::project;
 use crate::run::Ports;
 
@@ -33,14 +35,20 @@ pub(crate) struct Ops<'a> {
     steps: BTreeMap<String, (String, String)>,
     /// The warnings of opening: journals kept again, a journal not created.
     warnings: Vec<Diagnostic>,
+    /// The command, the `action` of its audit entry (MG-REQ-1055.1).
+    action: &'static str,
+    /// The host name the operating system reports, the `host` of its audit entry.
+    host: Option<String>,
+    /// The witness that checks the audit entry (MG-REQ-0145).
+    witness: Option<&'a Witness>,
 }
 
 impl<'a> Ops<'a> {
     /// The ops of the run `run_id` of the project the command works on, after loading the
     /// journals other runs left (MG-REQ-1102.4); `None` outside a project, which has no ops
     /// directory (MG-REQ-0278.1). A project whose configuration is not valid gets no
-    /// retention (MG-REQ-1104.1).
-    pub(crate) fn open(ports: &Ports<'a>, run_id: &str) -> Option<Self> {
+    /// retention (MG-REQ-1104.1). `action` is the command, which its audit entry names.
+    pub(crate) fn open(ports: &Ports<'a>, run_id: &str, action: &'static str) -> Option<Self> {
         let root = project::find(ports.environment, ports.files).ok()?;
         let project = ports
             .files
@@ -74,6 +82,9 @@ impl<'a> Ops<'a> {
             broken: None,
             steps: BTreeMap::new(),
             warnings,
+            action,
+            host: ports.environment.host_name(),
+            witness: ports.witness,
         })
     }
 
@@ -196,6 +207,37 @@ impl<'a> Ops<'a> {
             clean(self.files, &self.settings, &path, &expired);
         }
         Ok(())
+    }
+
+    /// Appends the audit entry of the command, which ends with exit `code` (MG-REQ-1055.1).
+    /// Nothing is appended when the ops directory cannot hold the journal, whose warning was
+    /// given (MG-REQ-1055.2). Returns the warning `MG-1101` of an entry that could not be
+    /// appended.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CliError::Internal`] when the entry holds a secret value (MG-REQ-0145).
+    pub(crate) fn audit(&self, code: u8) -> Result<Option<Diagnostic>, CliError> {
+        if self.journal.is_none() {
+            return Ok(None);
+        }
+        let entry = AuditEntry {
+            time: self.clock.now(),
+            action: self.action,
+            run_id: &self.run_id,
+            environment: ENVIRONMENT,
+            actor: None,
+            host: self.host.as_deref(),
+            exit_code: code,
+        };
+        match append_audit(self.files, &self.settings, &entry, self.witness) {
+            Ok(()) => Ok(None),
+            Err(OpsError::SecretLeak(leak)) => Err(CliError::Internal(leak)),
+            Err(error) => Ok(Some(warning(format!(
+                "the audit log `{}` was not appended to: {error}",
+                shown(&self.settings.audit())
+            )))),
+        }
     }
 
     /// The warning `MG-1101` of a journal kept because of `cause` (MG-REQ-0277.1).

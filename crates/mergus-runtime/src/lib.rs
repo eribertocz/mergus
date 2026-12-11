@@ -64,7 +64,8 @@
 //! models of the plan from their candidates, with the tests, the integrity checks of the
 //! project's Ossie model and the catalog documents built from the project.
 //! [`publication_target`] tells, before anything is executed, whether a run publishes and
-//! refuses one that cannot (MG-REQ-0719.4 to .6).
+//! refuses one that cannot (MG-REQ-0719.4 to .6). [`manifest_chain`] walks the manifest chain
+//! of an environment for `mergus audit verify` (MG-REQ-1054.3).
 //!
 //! Stage 6, step 1, checks the schema gate with [`schema_gate`], before anything is committed
 //! (MG-REQ-0720.2): the candidate `catalog_schema` described from the candidates, against
@@ -101,6 +102,7 @@ mod held;
 mod inputs;
 mod leak;
 mod load_error;
+mod manifest_chain;
 mod pii;
 mod pii_labels;
 mod problem;
@@ -131,6 +133,7 @@ pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
 };
 pub use load_error::LoadError;
+pub use manifest_chain::{ManifestChain, ManifestChainError, manifest_chain};
 /// The allowlisted environment of the Python child of a run (MG-REQ-0617.1), which the
 /// caller locates the interpreter with.
 pub use mergus_engine_polars::child_environment;

@@ -1,5 +1,6 @@
 //! Tests of the binary, run on the simulated ports of `mergus-sim`.
 
+mod audit;
 mod care;
 mod contract;
 mod diagnostics;
@@ -228,7 +229,8 @@ impl Setup<'_> {
         let environment =
             SimEnvironment::new(self.vars.iter().copied(), config_dir.map(Into::into))
                 .with_args(self.args.iter().copied())
-                .with_current_dir(self.cwd);
+                .with_current_dir(self.cwd)
+                .with_host_name(HOST);
         let clock = SimClock::new(
             self.seed,
             Timestamp::from_unix_nanos(START),
@@ -262,6 +264,9 @@ impl Setup<'_> {
         }
     }
 }
+
+/// The host name of the machine the tests simulate (MG-REQ-1055.1).
+pub(crate) const HOST: &str = "build-host";
 
 /// A machine without a Python interpreter: the simulated ports run no child.
 pub(crate) struct NoPython;

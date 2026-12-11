@@ -11,7 +11,7 @@
 | `SourceConnector` | Opens a source as a `SourceReader` that yields batches of bytes |
 | `Random` | Random numbers and bytes |
 | `Process` | Runs a `ProcessCommand` and returns its `ProcessOutput` |
-| `Environment` | Command-line arguments, current directory, environment variables and the user configuration and cache directories |
+| `Environment` | Command-line arguments, current directory, environment variables, the user configuration and cache directories, and the host name |
 | `PortError` | `NotFound`, `Failed`, `ExtensionUnavailable` (extension, host, cache directory), `PythonNotFound` (what was tried), `PythonSyntax` (message, line, column) or `TimedOut` (program, limit), among others, returned by every fallible call |
 | `SqlParser` | Returns the tree DuckDB's `json_serialize_sql` gives for a SQL text, without executing it |
 | `Python`, `PythonTree` | Returns the tree of a Python file without importing it: `PythonFunction`s with `PythonParameter`s and `PythonReturn`s, `PythonImport`s and `PythonCall`s with their receiver `PythonSegment`s; `PythonTree::from_json` reads the document the interpreter prints. `run` runs a Python program with arguments in a working directory and returns a `ProcessOutput` |
@@ -54,6 +54,8 @@ Every trait is `Send + Sync` and takes `&self`, so one value can be shared behin
   Services, Credential Manager and the Secret Service through `dbus`, with libdbus built from
   source (`vendored`) and pure-Rust cryptography, so no system library is needed to build.
   It is the only crate allowed to depend on `keyring` (MG-REQ-0126.7).
+- `gethostname` (feature `real` only): the host name of `RealEnvironment::host_name`, through
+  `rustix` on Unix and the Windows API, so this crate needs no `unsafe` (MG-REQ-1055.1).
 - The standard library, used directly only in `src/real/`, which allows Clippy's
   `disallowed_methods` and `disallowed_types` with a written reason (MG-REQ-0130).
 - A dev-dependency on itself with the feature `real`, so `cargo test` runs the tests of the

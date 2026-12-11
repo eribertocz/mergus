@@ -34,9 +34,14 @@
 //! [`Witness`] asserts INV-06 at runtime (MG-REQ-0145): it remembers every secret value read
 //! through the environment and the keychain it wraps, and its [`Witness::writer`] refuses to
 //! write one to an output.
+//!
+//! [`verify_audit`] walks the hash chain of the audit log: each line names, in `previous`, the
+//! SHA-256 of the line before it ([`line_hash`]) and counts itself in `sequence`
+//! (MG-REQ-1054.2); [`next_link`] gives both for the line the log appends next.
 
 #![forbid(unsafe_code)]
 
+mod audit;
 mod decision;
 mod detect;
 mod error;
@@ -49,6 +54,9 @@ mod resolve;
 mod store;
 mod witness;
 
+pub use audit::{
+    AuditCheck, AuditFinding, FIRST_PREVIOUS, PREVIOUS, SEQUENCE, line_hash, next_link, verify_audit,
+};
 pub use decision::{PiiDecision, PiiDecisions, PiiLabel, run_pii_key};
 pub use detect::{PiiKind, detect, detect_name, detect_sample};
 pub use error::SecretError;
