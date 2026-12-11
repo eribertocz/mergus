@@ -65,22 +65,53 @@ files MUST be readable only by the running user and deleted at the end of the ru
 ### MG-REQ-1054 · Hash-chained journal
 
 Each journal entry MUST include the hash of the previous one. `mergus audit verify [--env]`
-MUST walk the journal and manifest chains and report any deletion, edit or reordering.
+MUST walk the journal and manifest chains and report any deletion, edit or reordering:
+
+1. MG-REQ-1054.1: the chained journal is the audit log, `audit.jsonl` in the ops directory
+   (MG-REQ-0278.1), append-only, written only by `mergus-ops`, never loaded into the ops
+   tables and never expired. The run journals of MG-REQ-1102 are not chained;
+2. MG-REQ-1054.2: each line is the canonical JSON (MG-REQ-0208) of one entry of
+   MG-REQ-1055.1, whose `previous` is `sha256:` and the 64 lowercase hexadecimal digits of
+   the SHA-256 of the previous line's bytes without its line feed, and
+   `sha256:` and 64 zeros for the first line; `sequence` counts from 1;
+3. MG-REQ-1054.3: `mergus audit verify [--env <name>]` (default `prod`) reads `audit.jsonl`
+   and the manifests of the environment from its pointer back through
+   `previous_manifest_id`, checking `hash` and `previous_hash` (MG-REQ-0250). It changes
+   nothing and writes no journal;
+4. MG-REQ-1054.4: each finding is a `diagnostic` error: `MG-1015` for an audit line that is
+   not valid JSON or whose `sequence` or `previous` does not follow the line before (an edit,
+   deletion or reordering of the line before it), naming the line number; `MG-1016` for a
+   manifest whose `hash` or `previous_hash` does not verify or whose previous manifest is
+   missing, naming the manifest. All findings are reported, then the command ends with exit
+   code 6; with none it prints one line per chain with its length and ends with 0. A missing
+   `audit.jsonl` is an empty chain.
 
 - Kind: behavior
 - Verify: test `mg_req_1054_audit_verify_detects_tampering`
 - Phase: 0.7
-- Depends: MG-REQ-0148
+- Depends: MG-REQ-0148, MG-REQ-0250
+- Decision: 0095
 
 ### MG-REQ-1055 · Audited actions
 
 `run`, `promote`, `rollback`, `backfill`, `forget`, `secret rotate`, PII decision changes,
 `allow` reasons and label removals MUST be journaled with who, when, from where and which
-identity.
+identity:
+
+1. MG-REQ-1055.1: each action appends one entry to the audit log of MG-REQ-1054.1 when it
+   ends, with `sequence`, `previous`, `time` (MG-REQ-0296.3), `action` (the command, such as
+   `run`), `run_id`, `environment`, `actor` (who, MG-REQ-1108), `host` (from where: the host
+   name the operating system reports, through the `Environment` port), `exit_code`, and
+   `identity` (which identity, MG-REQ-1011) from phase 0.11, absent before. It holds no secret
+   and no row value;
+2. MG-REQ-1055.2: in this phase the audited actions are `run` and `backfill`; each other
+   action listed is audited by the issue that adds it. A command whose ops directory cannot be
+   written warns as MG-REQ-1102.5 and appends nothing.
 
 - Kind: behavior
 - Verify: test `mg_req_1055_sensitive_actions_journaled`
 - Phase: 0.7
+- Decision: 0095
 
 ### MG-REQ-1056 · Right to be forgotten
 
