@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use mergus_ports::FileSystem;
+use mergus_ports::{Database, FileSystem};
 use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
@@ -35,10 +35,26 @@ fn with_ops(files: &SimFileSystem, gold: &Path, keys: &str) {
     write(files, "project.toml", &toml);
 }
 
-/// The rows of `SELECT <columns> <rest>` on `ops`, each its columns joined by `|`.
-fn rows(ops: &FileOps, columns: &str, rest: &str) -> Vec<String> {
-    ops.strings(&format!("SELECT concat_ws('|', {columns}) {rest}"))
-}
+/// The `ops.quality` rows of a run: `run_id|model|test|kind|status|failing_rows|measured`.
+const QUALITY: &str = "SELECT concat_ws('|', run_id, model, test, kind, status, failing_rows, \
+     coalesce(CAST(measured AS VARCHAR), 'null')) FROM quality ORDER BY test";
+
+/// The monitor rows of `orders`: `run_id|test|status|failing_rows|measured`.
+const MONITORS: &str = "SELECT concat_ws('|', run_id, test, status, failing_rows, \
+     coalesce(CAST(measured AS VARCHAR), 'null')) FROM quality \
+     WHERE kind = 'monitor' AND model = 'orders' ORDER BY test";
+
+/// The `ops.failing_rows` rows: `model|test|row_number|row`.
+const FAILING_ROWS: &str = "SELECT concat_ws('|', model, test, row_number, \"row\") \
+     FROM failing_rows ORDER BY test, row_number";
+
+/// The `ops.profiles` rows.
+const PROFILES: &str = "SELECT concat_ws('|', model, column_name, scope, row_count, \
+     null_count, null_ratio, distinct_count, coalesce(min_value, 'null'), \
+     coalesce(max_value, 'null')) FROM profiles ORDER BY model, column_name";
+
+/// The `run_id` and `manifest_id` of every run.
+const RUNS: &str = "SELECT concat_ws('|', run_id, manifest_id) FROM runs ORDER BY run_id";
 
 /// The `quality_result` events of `events`, as `model|test|status|failing_rows`.
 fn results(events: &[Value]) -> Vec<String> {
@@ -95,14 +111,8 @@ fn mg_req_0813_metrics_stored_when_blocked() {
     assert!(last < blocked, "{outcome:?}");
     // MG-REQ-0813.1, .2, .4: the blocked run keeps one row of kind `test` per event.
     let run_id = events[0]["run_id"].as_str().unwrap();
-    let stored = rows(
-        &ops,
-        "run_id, model, test, kind, status, failing_rows, coalesce(CAST(measured AS VARCHAR), \
-         'null')",
-        "FROM quality ORDER BY test",
-    );
     assert_eq!(
-        stored,
+        ops.strings(QUALITY),
         [
             format!("{run_id}|orders|accepted_values(id, [1, 2])|test|failed|1|null"),
             format!("{run_id}|orders|not_null(id)|test|passed|0|null"),
@@ -110,7 +120,7 @@ fn mg_req_0813_metrics_stored_when_blocked() {
         ]
     );
     // A blocked run publishes nothing, so no monitor runs (MG-REQ-0817.1).
-    assert!(rows(&ops, "test", "FROM quality WHERE kind = 'monitor'").is_empty());
+    assert!(ops.strings(MONITORS).is_empty());
 }
 
 #[test]
@@ -138,48 +148,44 @@ fn mg_req_0815_failing_rows_sampled_in_ops() {
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     // MG-REQ-0815.1, .3: one row, the first by every column with no key; every value is
     // the text DuckDB casts it to. Only the failing row-level test samples (MG-REQ-0815.2).
-    let sampled = rows(
-        &ops,
-        "model, test, row_number, \"row\"",
-        "FROM failing_rows ORDER BY test",
-    );
     let row = json!({"id": "2", "label": "n2"});
     assert_eq!(
-        sampled,
+        ops.strings(FAILING_ROWS),
         [format!("orders|warn accepted_values(id, [1])|1|{row}")]
     );
-
     // The default is 100; 0 stores no sample (MG-REQ-0815.1).
-    let again = FileOps::new();
-    with_ops(&files, &gold, "");
-    write(
-        &files,
-        "models/gold/sales/orders.sql",
-        "SELECT id, 'm' || id AS label FROM stg_orders",
-    );
-    let outcome = run_full(&files, &["run", "--json"], (&again, &database), 8);
-    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    let test = "warn accepted_values(id, [1])";
     assert_eq!(
-        rows(
-            &again,
-            "row_number, \"row\"",
-            "FROM failing_rows ORDER BY row_number"
-        ),
+        sample_with(&files, (&gold, &database), "", (M_LABELS, 8)),
         [
-            format!("1|{}", json!({"id": "2", "label": "m2"})),
-            format!("2|{}", json!({"id": "3", "label": "m3"})),
+            format!("orders|{test}|1|{}", json!({"id": "2", "label": "m2"})),
+            format!("orders|{test}|2|{}", json!({"id": "3", "label": "m3"})),
         ]
     );
-    let none = FileOps::new();
-    with_ops(&files, &gold, "failing_rows_sample = 0\n");
-    write(
-        &files,
-        "models/gold/sales/orders.sql",
-        "SELECT id, 'o' || id AS label FROM stg_orders",
-    );
-    let outcome = run_full(&files, &["run", "--json"], (&none, &database), 9);
+    let keys = "failing_rows_sample = 0\n";
+    assert!(sample_with(&files, (&gold, &database), keys, (O_LABELS, 9)).is_empty());
+}
+
+/// `orders` with labels `m<id>`.
+const M_LABELS: &str = "SELECT id, 'm' || id AS label FROM stg_orders";
+
+/// `orders` with labels `o<id>`.
+const O_LABELS: &str = "SELECT id, 'o' || id AS label FROM stg_orders";
+
+/// The failing rows a run with the random seed `seed` stores with the `[ops]` keys `keys`,
+/// `orders` being `sql`, changed so that it computes again.
+fn sample_with(
+    files: &SimFileSystem,
+    (gold, database): (&Path, &dyn Database),
+    keys: &str,
+    (sql, seed): (&str, u64),
+) -> Vec<String> {
+    with_ops(files, gold, keys);
+    write(files, "models/gold/sales/orders.sql", sql);
+    let ops = FileOps::new();
+    let outcome = run_full(files, &["run", "--json"], (&ops, database), seed);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    assert!(rows(&none, "test", "FROM failing_rows").is_empty());
+    ops.strings(FAILING_ROWS)
 }
 
 /// A journal of an earlier run `run_id` started at `started_at`, published when
@@ -212,14 +218,32 @@ fn earlier(run_id: &str, started_at: &str, published: bool, rows: &[(&str, i64)]
 
 /// The monitor rows of `orders` stored by `run_id`, as `test|status|failing_rows|measured`.
 fn monitors(ops: &FileOps, run_id: &str) -> Vec<String> {
-    rows(
-        ops,
-        "test, status, failing_rows, coalesce(CAST(measured AS VARCHAR), 'null')",
-        &format!(
-            "FROM quality WHERE kind = 'monitor' AND model = 'orders' AND run_id = '{run_id}' \
-             ORDER BY test"
-        ),
-    )
+    let prefix = format!("{run_id}|");
+    ops.strings(MONITORS)
+        .iter()
+        .filter_map(|row| row.strip_prefix(&prefix).map(str::to_owned))
+        .collect()
+}
+
+/// Writes the journals of earlier runs of `orders`, which the next run loads first: three
+/// published an hour apart with a volume of 100 and a freshness of 3600 seconds, then one
+/// with a volume row that published nothing, which is not a publication.
+fn history(files: &SimFileSystem) {
+    let runs = [
+        ("a1", "2026-01-01T00:00:00Z", true),
+        ("a2", "2026-01-01T01:00:00Z", true),
+        ("a3", "2026-01-01T02:00:00Z", true),
+        ("a4", "2026-01-01T03:00:00Z", false),
+    ];
+    for (run, at, published) in runs {
+        let rows: &[(&str, i64)] = if published {
+            &[("volume", 100), ("freshness", 3600)]
+        } else {
+            &[("volume", 100)]
+        };
+        let text = earlier(run, at, published, rows);
+        write(files, &format!(".mergus/ops/journal/{run}.jsonl"), &text);
+    }
 }
 
 #[test]
@@ -250,31 +274,9 @@ fn mg_req_0817_volume_and_freshness_monitors() {
     let manifest = published[0]["manifest_id"].as_str().unwrap();
     let at = |kind: &str| events.iter().rposition(|event| event["type"] == kind);
     assert!(at("quality_result") < at("published"), "{first:?}");
-    assert_eq!(
-        ops.strings(&format!(
-            "SELECT manifest_id FROM runs WHERE run_id = '{run_id}'"
-        )),
-        [manifest]
-    );
+    assert_eq!(ops.strings(RUNS), [format!("{run_id}|{manifest}")]);
 
-    // Earlier runs: the volume of `orders` was 100 three times, published an hour apart
-    // with freshness 3600 seconds each time, all before the first run. The journals are loaded at the next start.
-    let journal = Path::new(ROOT).join(".mergus/ops/journal");
-    let history = [
-        ("a1", "2026-01-01T00:00:00Z"),
-        ("a2", "2026-01-01T01:00:00Z"),
-        ("a3", "2026-01-01T02:00:00Z"),
-    ];
-    for (run, at) in history {
-        let text = earlier(run, at, true, &[("volume", 100), ("freshness", 3600)]);
-        write(&files, &format!(".mergus/ops/journal/{run}.jsonl"), &text);
-    }
-    // A later run with a volume row that published nothing is not a publication.
-    let text = earlier("a4", "2026-01-01T03:00:00Z", false, &[("volume", 100)]);
-    files
-        .write(&journal.join("a4.jsonl"), text.as_bytes())
-        .unwrap();
-
+    history(&files);
     let second = run_full(&files, &["run", "--json"], (&ops, &database), 8);
     assert_eq!(second.exit, 0, "{second:?}");
     let events = second.events();
@@ -288,14 +290,9 @@ fn mg_req_0817_volume_and_freshness_monitors() {
         ["freshness|passed|0|0", "volume|warned|1|3"]
     );
     let found = results(&events);
-    assert!(
-        found.contains(&"orders|volume|warned|1".to_owned()),
-        "{second:?}"
-    );
-    assert!(
-        found.contains(&"orders|freshness|passed|0".to_owned()),
-        "{second:?}"
-    );
+    for expected in ["orders|volume|warned|1", "orders|freshness|passed|0"] {
+        assert!(found.contains(&expected.to_owned()), "{second:?}");
+    }
     // A monitor never blocks (MG-REQ-0817.4).
     assert!(second.of("diagnostic").is_empty(), "{second:?}");
 }
@@ -315,14 +312,8 @@ fn mg_req_0818_profile_in_same_pass() {
     let ops = FileOps::new();
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let profiles = rows(
-        &ops,
-        "model, column_name, scope, row_count, null_count, null_ratio, distinct_count, \
-         coalesce(min_value, 'null'), coalesce(max_value, 'null')",
-        "FROM profiles ORDER BY model, column_name",
-    );
     assert_eq!(
-        profiles,
+        ops.strings(PROFILES),
         [
             "orders|bytes|full|3|0|0.0|1|null|null",
             "orders|gone|full|3|3|1.0|0|null|null",

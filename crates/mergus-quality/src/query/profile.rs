@@ -88,12 +88,17 @@ pub fn compile_profile(
         );
     }
     let (changed, parameters) = changed(scope);
-    let sql = format!(
-        "SELECT {} FROM (SELECT *, {changed} AS __mergus_changed FROM {}) AS t \
-         WHERE t.__mergus_changed",
-        select.join(", "),
-        qualified(name)
-    );
+    let mut sql = String::from("SELECT ");
+    for part in [
+        select.join(", ").as_str(),
+        " FROM (SELECT *, ",
+        &changed,
+        " AS __mergus_changed FROM ",
+        &qualified(name),
+        ") AS t WHERE t.__mergus_changed",
+    ] {
+        sql.push_str(part);
+    }
     QualityQuery {
         sql,
         parameters,

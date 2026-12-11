@@ -55,20 +55,7 @@ pub fn compile_sample(
         .collect();
     let mut sql = String::from("SELECT ");
     sql.push_str(&select.join(", "));
-    sql.push_str(" FROM (SELECT *, ");
-    sql.push_str(&changed);
-    sql.push_str(" AS __mergus_changed");
-    for window in &measures.windows {
-        sql.push_str(", ");
-        sql.push_str(window);
-    }
-    sql.push_str(" FROM ");
-    sql.push_str(&qualified(relation.name));
-    sql.push_str(") AS t");
-    for join in &measures.joins {
-        sql.push(' ');
-        sql.push_str(join);
-    }
+    sql.push_str(&source(relation, &changed, &measures));
     for part in [
         " WHERE t.__mergus_changed AND (",
         &violation,
@@ -83,4 +70,24 @@ pub fn compile_sample(
         parameters,
         columns: relation.columns.to_vec(),
     }))
+}
+
+/// The rows a sample reads: ` FROM (<relation> with the changed flag and the windows of
+/// `measures`) AS t`, then the joins of `measures`.
+fn source(relation: &Relation<'_>, changed: &str, measures: &Measures<'_>) -> String {
+    let mut sql = String::from(" FROM (SELECT *, ");
+    sql.push_str(changed);
+    sql.push_str(" AS __mergus_changed");
+    for window in &measures.windows {
+        sql.push_str(", ");
+        sql.push_str(window);
+    }
+    sql.push_str(" FROM ");
+    sql.push_str(&qualified(relation.name));
+    sql.push_str(") AS t");
+    for join in &measures.joins {
+        sql.push(' ');
+        sql.push_str(join);
+    }
+    sql
 }
