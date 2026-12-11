@@ -38,7 +38,7 @@ fn with_staging(gold: &Path, staging_gold: &Path) -> SimFileSystem {
     let mut toml = String::from_utf8(files.read(&path).unwrap()).unwrap();
     toml.push_str(&format!(
         "[environments.staging]\ngold = {{ profile = \"local\", location = \"{}\" }}\n",
-        staging_gold.display()
+        staging_gold.display().to_string().replace('\\', "/")
     ));
     files.write(&path, toml.as_bytes()).unwrap();
     write(
@@ -289,7 +289,9 @@ fn mg_req_1203_unreadable_prod_stops_the_run() {
     };
     let staging_gold = gold.join("staging");
     let other = with_staging(&staging_gold.join("prod"), &staging_gold);
-    let pointer = staging_gold.join("prod/catalog/envs/prod/latest");
+    let pointer = ["prod", "catalog", "envs", "prod", "latest"]
+        .iter()
+        .fold(staging_gold.clone(), |path, part| path.join(part));
     other.create_dir_all(pointer.parent().unwrap()).unwrap();
     let missing = r#"{"manifest_id":"mfs_00000000000000000000000000","hash":"sha256:00"}"#;
     other.write(&pointer, missing.as_bytes()).unwrap();
