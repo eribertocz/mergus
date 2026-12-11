@@ -127,7 +127,7 @@ impl CatalogStore<'_> {
     }
 
     /// Replaces the pointer of `environment` with `bytes` when it names `expected`.
-    fn swap_pointer(
+    pub(crate) fn swap_pointer(
         &self,
         clock: &dyn Clock,
         environment: &str,
