@@ -44,6 +44,13 @@ pub enum CatalogError {
         /// Its path or key.
         key: String,
     },
+    /// A withdrawn marker is not a JSON object with exactly a `manifest_id`, a
+    /// `withdrawn_at`, a `replaced_by` and a `reason` (MG-REQ-0256).
+    #[error("the withdrawn marker `{key}` is malformed")]
+    MalformedWithdrawal {
+        /// Its path or key.
+        key: String,
+    },
     /// No document or manifest is stored under this identifier.
     #[error("the catalog document `{key}` does not exist")]
     NotFound {
@@ -70,6 +77,7 @@ impl CatalogError {
             Self::MalformedPointer { .. } => Some(MALFORMED_POINTER),
             Self::AlreadyExists { .. }
             | Self::MalformedPending { .. }
+            | Self::MalformedWithdrawal { .. }
             | Self::NotFound { .. }
             | Self::Port { .. } => None,
         }

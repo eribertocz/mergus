@@ -183,7 +183,7 @@ found violations.
    warning with its own next free `MG-02xx` code, whose catalog file gives exit code 0, naming
    the check, its relation and the cause (error or timeout). It is reported as a `diagnostic`
    event of severity `warning` and does not change the exit code, like MG-REQ-0428.4.
-2. MG-REQ-0235.2: until run time limits exist (MG-REQ-0739, phase 0.7), a check that runs
+2. MG-REQ-0235.2: until run time limits exist (MG-REQ-0739, phase 0.8), a check that runs
    longer than 10 minutes is cancelled and has timed out.
 
 - Kind: behavior
