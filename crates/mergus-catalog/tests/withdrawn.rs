@@ -206,5 +206,9 @@ fn mg_req_0256_malformed_marker_is_refused() {
     fs.write(Path::new(&path), br#"{"manifest_id":"x"}"#)
         .unwrap();
     let error = store.withdrawal("prod", &id).unwrap_err();
-    assert!(matches!(&error, CatalogError::MalformedWithdrawal { key } if *key == path));
+    // Paths compare by component, so `/` and `\` are the same separator on Windows.
+    assert!(
+        matches!(&error, CatalogError::MalformedWithdrawal { key } if Path::new(key) == Path::new(&path)),
+        "{error:?}"
+    );
 }
