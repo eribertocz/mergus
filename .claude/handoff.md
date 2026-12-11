@@ -16,6 +16,12 @@ Written by the `close-phase` skill at the end of phase 0.6. Read it with
 Phase 0.7 is under way in the same specifier session (`Current phase: 0.7`). The owner asked
 to let the running implementer sessions finish, launch no new ones, and stop.
 
+- `main` at `7a6eb8d` has a stale `Cargo.lock`: `mergus-ops` is listed at 0.5.0 while the
+  workspace version is 0.6.0, so every `--locked` step fails on a branch based on it, this
+  hand-off included. The first implementation pull request to merge fixes it (#581, #583,
+  #586 and #587 list `Cargo.lock`; their sessions were told). Merge `main` into this
+  hand-off's branch after that.
+
 - Done: #579 (ops store, journal, logs, retention; #607), #585 (withdrawn manifests; #619).
 - Running implementer sessions, each waiting for something:
   - #581 (quality metrics, MG-REQ-0813/0815/0817/0818), session
@@ -77,3 +83,7 @@ to let the running implementer sessions finish, launch no new ones, and stop.
 - A release is published with a prefilled link
   (`releases/new?tag=vX.Y.Z&target=release/X.Y.Z&title=vX.Y.Z`) and a short description in
   the form of the previous release, given ready to paste.
+- A release branch bumps the workspace version and `Cargo.lock`; a crate added on `main` while
+  the release waits keeps the old version in the lock, and the merge leaves `main` unbuildable
+  with `--locked`. Merge `main` into the release branch, regenerate the lock and rerun CI
+  before giving the release merge link.
