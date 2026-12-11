@@ -54,7 +54,15 @@ Test results and counts MUST be stored in `ops.quality` even when the publicatio
    `test`, or `integrity` for the Menura integrity checks of MG-REQ-0805, with its
    `failing_rows`, through a `quality` journal line (MG-REQ-1102.2);
 2. MG-REQ-0813.2: the rows are journaled before the publication gate decides, so a blocked or
-   failed run keeps them.
+   failed run keeps them;
+3. MG-REQ-0813.3: `run` and `backfill` emit one `quality_result` event per test, with `model`,
+   `test` (the entry of `checks` as written), `status` (`passed`, `warned` or `failed`) and
+   `failing_rows`; one per Menura integrity check, with `model` the check's target and `test`
+   its `check_id`; and one per monitor (MG-REQ-0817.1). Each is journaled first
+   (MG-REQ-1102.2), in the order the checks end, and all of them come before `published`
+   and before the diagnostic of a blocked publication;
+4. MG-REQ-0813.4: a test or integrity row copies `failing_rows` from its event and has a null
+   `measured`.
 
 - Kind: behavior
 - Verify: test `mg_req_0813_metrics_stored_when_blocked`
@@ -131,17 +139,21 @@ Every published table MUST get, without configuration, a volume monitor and a fr
 monitor based on run history, acting as `warn`:
 
 1. MG-REQ-0817.1: both run on every gold table the run publishes, after its tests. Each gives a
-   `quality_result` event (`test` `volume` or `freshness`) and an `ops.quality` row of kind
-   `monitor` whose `measured` is its value;
+   `quality_result` event (`test` `volume` or `freshness`, `failing_rows` 1 when `warned`, else
+   0) and an `ops.quality` row of kind `monitor` with the same `failing_rows` and whose
+   `measured` is its value;
 2. MG-REQ-0817.2: the volume monitor measures the table's row count. Its history is the
    `measured` of the table's last 10 `volume` rows in `ops.quality`, whatever their status. It
    is `warned` when the count is below half or above twice the median of the history;
-3. MG-REQ-0817.3: the freshness monitor measures the seconds since the table's previous
+3. MG-REQ-0817.3: the freshness monitor measures the seconds from the table's previous
    publication, the `started_at` of the last run whose `ops.runs.manifest_id` is not null and
-   that has a `volume` row for the table. Its history is the `measured` of the table's last 10
-   `freshness` rows. It is `warned` when the value is above twice the median of the history;
-4. MG-REQ-0817.4: with fewer than 3 values of history, a monitor is `skipped`; otherwise it is
-   `passed` or `warned`. A monitor never blocks, and in phase 0.7 it does not change the
+   that has a `volume` row for the table, to the `started_at` of this run. Its history is the
+   non-null `measured` of the table's last 10 `freshness` rows. It is `warned` when the value
+   is above twice the median of the history. With no previous publication, `measured` is null
+   and the monitor is `skipped`;
+4. MG-REQ-0817.4: "last 10" orders rows by the `started_at` of their run, newest first, then
+   by `recorded_at`. With fewer than 3 values of history, a monitor is `skipped`; otherwise it
+   is `passed` or `warned`. A monitor never blocks, and in phase 0.7 it does not change the
    quality counts or status of the manifest (MG-REQ-0819).
 
 - Kind: behavior
