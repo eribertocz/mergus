@@ -84,6 +84,15 @@ fn marker(withdrawn: &ManifestId, target: &ManifestId) -> Withdrawal {
     }
 }
 
+/// The paths a recording file system created or renamed onto, in order.
+fn written(calls: &[(String, PathBuf)]) -> Vec<PathBuf> {
+    calls
+        .iter()
+        .filter(|(name, _)| ["write_new", "rename"].contains(&name.as_str()))
+        .map(|(_, path)| path.clone())
+        .collect()
+}
+
 #[test]
 fn mg_req_0256_rollback_marks_withdrawn() {
     let fs = SimFileSystem::new();
@@ -98,11 +107,7 @@ fn mg_req_0256_rollback_marks_withdrawn() {
         .unwrap();
 
     // Each marker is in place before the pointer moves, and no manifest is written.
-    let renamed: Vec<PathBuf> = recording.calls()[before..]
-        .iter()
-        .filter(|(name, _)| ["write_new", "rename"].contains(&name.as_str()))
-        .map(|(_, path)| path.clone())
-        .collect();
+    let renamed = written(&recording.calls()[before..]);
     let expected = [
         format!("/gold/catalog/envs/prod/withdrawn/{}.json", ids[2]),
         format!("/gold/catalog/envs/prod/withdrawn/{}.json", ids[1]),
