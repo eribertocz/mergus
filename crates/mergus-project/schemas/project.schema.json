@@ -25,8 +25,8 @@
       "$ref": "#/$defs/zone"
     },
     "ops": {
-      "description": "The storage of the ops zone.",
-      "$ref": "#/$defs/zone"
+      "description": "The storage of the ops zone and the retention of ops (MG-REQ-1104.1).",
+      "$ref": "#/$defs/ops_zone"
     },
     "strict_integrity": {
       "description": "Whether a failed Menura integrity check also blocks the publication; false by default (MG-REQ-0805).",
@@ -156,6 +156,63 @@
         "encrypted": {
           "description": "Whether the gold catalog is attached encrypted, so that its data files are encrypted; false by default (MG-REQ-1053.1).",
           "type": "boolean"
+        }
+      },
+      "oneOf": [
+        {
+          "description": "A local zone: a DuckDB catalog in its location (MG-REQ-0521).",
+          "required": ["profile"],
+          "properties": { "profile": { "description": "The profile of this branch.", "const": "local" } }
+        },
+        {
+          "description": "A shared zone: a SQLite catalog in its location (MG-REQ-0521).",
+          "required": ["profile"],
+          "properties": { "profile": { "description": "The profile of this branch.", "const": "shared" } }
+        },
+        {
+          "description": "A cloud zone: a PostgreSQL catalog from a secret reference, which it cannot default (MG-REQ-0521.1).",
+          "required": ["profile", "catalog"],
+          "properties": {
+            "profile": { "description": "The profile of this branch.", "const": "cloud" },
+            "catalog": { "description": "The secret reference of the PostgreSQL catalog.", "$ref": "#/$defs/secret" }
+          }
+        }
+      ]
+    },
+    "ops_zone": {
+      "description": "The storage of the ops zone: the keys of a zone, and how long ops detail and the daily summary are kept (MG-REQ-1104.1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "location"],
+      "properties": {
+        "profile": {
+          "description": "The storage profile of the zone: local, shared or cloud (MG-REQ-0521).",
+          "type": "string",
+          "enum": ["local", "shared", "cloud"]
+        },
+        "location": {
+          "description": "The location of the zone: a local directory for local and shared, an object-store URL for cloud.",
+          "type": "string"
+        },
+        "catalog": {
+          "description": "Overrides the catalog: a path for local and shared, the secret reference of the PostgreSQL catalog for cloud, where it is required (MG-REQ-0521.1, MG-REQ-0521.2).",
+          "type": "string"
+        },
+        "data_path": {
+          "description": "Overrides the directory or object-store prefix of the data files (MG-REQ-0521.2).",
+          "type": "string"
+        },
+        "detail_days": {
+          "description": "The days ops detail is kept: an integer from 1 to 3650, 30 by default (MG-REQ-1104.1).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650
+        },
+        "summary_months": {
+          "description": "The months the daily summary of ops is kept: an integer from 1 to 120, 13 by default (MG-REQ-1104.1).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
         }
       },
       "oneOf": [

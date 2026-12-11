@@ -17,6 +17,7 @@ use crate::error::CliError;
 use crate::exit;
 use crate::layout::render;
 use crate::mode::{Mode, Verbosity};
+use crate::ops::Ops;
 use crate::time::rfc3339;
 
 /// The output of one command run.
@@ -34,6 +35,8 @@ pub(crate) struct Output<'a> {
     stderr: &'a mut dyn Write,
     /// The lines printed on standard error after the diagnostics.
     after: Vec<String>,
+    /// The journal and the log of a command run in a project (MG-REQ-1102).
+    ops: Option<Ops<'a>>,
 }
 
 impl<'a> Output<'a> {
@@ -58,7 +61,13 @@ impl<'a> Output<'a> {
             stdout,
             stderr,
             after: Vec::new(),
+            ops: None,
         }
+    }
+
+    /// Journals every later event in `ops` (MG-REQ-1102.1).
+    pub(crate) fn attach(&mut self, ops: Option<Ops<'a>>) {
+        self.ops = ops;
     }
 
     /// Sets the environment every event names (MG-REQ-1206.3).
@@ -135,9 +144,6 @@ impl<'a> Output<'a> {
 
     /// Reports that `command` starts with the arguments `args`.
     pub(crate) fn started(&mut self, command: &str, args: &[String]) -> Result<(), CliError> {
-        if !self.json {
-            return Ok(());
-        }
         let mut event = self.event(MergusEventsType::RunStarted);
         event.command = Some(command.to_owned());
         event.arguments = Some(args.to_vec());
@@ -147,9 +153,6 @@ impl<'a> Output<'a> {
 
     /// Reports, with `--json`, that the plan of `steps` is ready (MG-REQ-0746).
     pub(crate) fn plan_ready(&mut self, steps: Vec<Step>) -> Result<(), CliError> {
-        if !self.json {
-            return Ok(());
-        }
         let mut event = self.event(MergusEventsType::PlanReady);
         event.environment = Some(self.environment.clone());
         event.steps = Some(steps);
@@ -164,9 +167,6 @@ impl<'a> Output<'a> {
         model: &str,
         engine: &str,
     ) -> Result<(), CliError> {
-        if !self.json {
-            return Ok(());
-        }
         let mut event = self.event(MergusEventsType::StepStarted);
         event.step_id = Some(step_id.to_owned());
         event.model = Some(model.to_owned());
@@ -183,9 +183,6 @@ impl<'a> Output<'a> {
         end: &StepEnd,
         duration: Duration,
     ) -> Result<(), CliError> {
-        if !self.json {
-            return Ok(());
-        }
         let count = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
         let mut event = self.event(MergusEventsType::StepFinished);
         event.step_id = Some(step_id.to_owned());
@@ -205,7 +202,7 @@ impl<'a> Output<'a> {
     /// Reports `diagnostic` and returns the exit code it calls for.
     pub(crate) fn diagnostic(&mut self, diagnostic: &Diagnostic) -> Result<u8, CliError> {
         let resolved = diagnostic.resolve()?;
-        if self.json {
+        {
             let mut event = self.event(MergusEventsType::Diagnostic);
             event.code = Some(diagnostic.code.to_owned());
             event.severity = Some(if diagnostic.warning {
@@ -224,17 +221,55 @@ impl<'a> Output<'a> {
             event.hint = Some(resolved.hint.clone());
             event.next = (!diagnostic.next.is_empty()).then(|| diagnostic.next.clone());
             self.emit(&event)?;
-        } else {
+        }
+        if !self.json {
             write(self.stderr, &render(&resolved, self.color))?;
         }
         Ok(resolved.exit_code)
     }
 
-    /// Reports that the run ends with exit `code`.
-    pub(crate) fn finished(&mut self, code: u8) -> Result<(), CliError> {
-        if !self.json {
-            return Ok(());
+    /// Reports the warnings `MG-1101` of opening the ops of the run: journals kept again,
+    /// or a journal the ops directory cannot hold (MG-REQ-0277.1, MG-REQ-1102.5).
+    pub(crate) fn ops_warnings(&mut self) -> Result<(), CliError> {
+        let warnings = self
+            .ops
+            .as_mut()
+            .map(Ops::take_warnings)
+            .unwrap_or_default();
+        for warning in &warnings {
+            self.diagnostic(warning)?;
         }
+        Ok(())
+    }
+
+    /// Reports that the run ends with exit `code`. With a journal, the finalizer first loads
+    /// it with `run_finished` into the ops tables and commits (MG-REQ-1102.3); when it
+    /// cannot, the warning `MG-1101` comes before `run_finished`, the journal is kept and the
+    /// exit code is unchanged (MG-REQ-0277.1).
+    pub(crate) fn finished(&mut self, code: u8) -> Result<(), CliError> {
+        let event = self.run_finished(code)?;
+        let Some(mut ops) = self.ops.take() else {
+            return self.emit(&event);
+        };
+        let valid =
+            validate_event(&event).map_err(|error| CliError::Internal(error.to_string()))?;
+        match ops.finish(valid.value()) {
+            Ok(()) => self.print(valid.value()),
+            Err(cause) => {
+                // The warning takes the sequence number `run_finished` would have had.
+                self.sequence -= 1;
+                let warning = ops.kept(&cause);
+                ops.incident(&cause)?;
+                self.ops = Some(ops);
+                self.diagnostic(&warning)?;
+                let event = self.run_finished(code)?;
+                self.emit(&event)
+            }
+        }
+    }
+
+    /// The `run_finished` event of exit `code`.
+    fn run_finished(&mut self, code: u8) -> Result<MergusEvents, CliError> {
         // A run cancelled by Ctrl-C resumes from its candidates when run again (MG-REQ-0707).
         let retryable = exit::retryable(code)
             .or((code == exit::CANCELLED).then_some(true))
@@ -256,7 +291,7 @@ impl<'a> Output<'a> {
         event.exit_code = Some(i64::from(code));
         event.retryable = Some(retryable);
         event.duration_ms = Some(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX));
-        self.emit(&event)
+        Ok(event)
     }
 
     /// Reports an internal error that the output itself cannot carry.
@@ -306,10 +341,22 @@ impl<'a> Output<'a> {
         }
     }
 
-    /// Validates `event` (MG-REQ-0295) and prints it as one line of standard output.
+    /// Validates `event` (MG-REQ-0295), appends it to the journal (MG-REQ-1102.2), then,
+    /// with `--json`, prints it as one line of standard output.
     fn emit(&mut self, event: &MergusEvents) -> Result<(), CliError> {
         let valid = validate_event(event).map_err(|error| CliError::Internal(error.to_string()))?;
-        write(self.stdout, &format!("{}\n", valid.value()))
+        if let Some(ops) = self.ops.as_mut() {
+            ops.event(valid.value())?;
+        }
+        self.print(valid.value())
+    }
+
+    /// With `--json`, prints `event` as one line of standard output.
+    fn print(&mut self, event: &serde_json::Value) -> Result<(), CliError> {
+        if !self.json {
+            return Ok(());
+        }
+        write(self.stdout, &format!("{event}\n"))
     }
 }
 

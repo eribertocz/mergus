@@ -17,6 +17,9 @@ const LATEST: &str = "latest";
 /// The directory of the pending records of an environment (MG-REQ-0902.2).
 const PENDING: &str = "pending";
 
+/// The directory of the withdrawn markers of an environment (MG-REQ-0256).
+const WITHDRAWN: &str = "withdrawn";
+
 /// The two kinds of catalog document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DocumentKind {
@@ -67,4 +70,16 @@ pub(crate) const fn latest() -> &'static str {
 pub(crate) fn pending(environment: &str) -> [String; 3] {
     let [envs, name] = self::environment(environment);
     [envs, name, PENDING.to_owned()]
+}
+
+/// The parts of the withdrawn marker of the manifest `id` in `environment` under the catalog
+/// root: `envs/<encoded environment>/withdrawn/<manifest_id>.json`.
+pub(crate) fn withdrawn(environment: &str, id: &ManifestId) -> [String; 4] {
+    let [envs, name] = self::environment(environment);
+    [
+        envs,
+        name,
+        WITHDRAWN.to_owned(),
+        format!("{}.json", id.as_str()),
+    ]
 }

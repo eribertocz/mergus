@@ -109,7 +109,7 @@ only by `mergus-ops`:
    `shared`, and in `.mergus/ops/` under the project root when `[ops]` is absent or its
    `profile` is `cloud` (until phase 0.11 adds a remote ops store);
 2. MG-REQ-0278.2: `mergus-ops` creates the file, the schema and every table of section 2 when
-   they are missing, and writes the one row of `ops.contract` (`mergus_ops`, `1.0.0`);
+   they are missing, only for a command that writes a journal (MG-REQ-1102.1), and writes the one row of `ops.contract` (`mergus_ops`, `1.0.0`);
 3. MG-REQ-0278.3: the ops database is not storage in the sense of MG-REQ-0122: no adapter and
    no other crate writes it, and gold never reads it.
 

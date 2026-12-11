@@ -2,6 +2,92 @@
 
 All notable changes to Mergus. Generated from the commit messages of `main`.
 
+## 0.6.0 - 2026-12-10
+
+Phase 0.6, Protect: files read into raw, PII handled at the door, the gold gate, protection of
+sources, spill files and gold, and summaries built from integrity checks. Commits merged after
+the 0.5.0 release commit are listed here.
+
+### Features
+
+- feat(menura): pin Menura 1.3.0 (#473)
+- feat(ports): file system entries give kind, size and modification time (#474)
+- feat(project): keys of a file table, copy mode and local location only (#474)
+- feat(source): list the files of a table and name their columns (#474)
+- feat(security): PII detector and keyed pseudonyms (#475)
+- feat(runtime): load files of a file source into raw (#476)
+- feat(runtime): apply PII decisions at extraction (#477)
+- feat(project): `[pii]` keys take the column exactly as the table gives it (#477)
+- feat(source): raw keeps the names of the file (#501)
+- feat(project): accept column names as the table gives them (#528)
+- feat(runtime): apply PII decisions to file sources (#519)
+- feat(runtime): number database columns equal but for case (#530)
+- feat(plan): number column names DuckDB cannot tell apart (#514)
+- feat(runtime): hold new source columns that look personal (#478)
+- feat(runtime): report held columns in the run and stop on required ones (#478)
+- feat(security): PII labels follow lineage, gold gate and manifest labels (#479)
+- feat(security): TLS, private spill directory, encrypted gold, verified extensions (#480)
+- feat(runtime): assert INV-07 and INV-06 at runtime, with their tests (#482)
+- feat(runtime): build summaries from integrity checks in step 4 (#481)
+- feat(runtime): check ops rows, catalog documents and manifests for secrets (#482)
+- feat(adapter,runtime): write adds the stream's missing columns, so raw gains an added source column (#547)
+- feat(plan,cli): stage 4 checks the SQL safety gate from phase 0.6 (#573)
+
+### Fixes
+
+- fix: schema keywords of MG-REQ-0361, file and document size limits (#474)
+- fix(project): a files source keeps every mode; only copy reads a local location (#474)
+- fix(project): refuse an object-store location only in copy mode (#474)
+- fix(security): split PII tests and key the HMAC once (#475)
+- fix(runtime): satisfy clippy and reach files only through ports in tests (#476)
+- fix(runtime): meet size and SQL checks for file loads (#476)
+- fix(ports): no private link in the doc of connect_files (#476)
+- fix(source): read file values strictly and keep declared types out of SQL (#476)
+- fix(source): resolve the doc link to json_layout (#476)
+- fix(project): key `[pii]` columns with patternProperties (#477)
+- fix(cli): report the storage rules gate for phase 0.11 (#511)
+- fix(runtime): apply the review of #515 for PII decisions (#477)
+- fix(runtime): box the PII problem of InputError (#477)
+- fix(source): describe the short form as hashed as cast, drop the structural path (#477)
+- fix(source): read the file's own names, keep MG-0415 retired (#501)
+- fix(source): read JSON keys exactly, never guess a file's names (#501)
+- fix(runtime): match [pii] decisions of file tables on raw names (#519)
+- fix(ci): update serde_json to 1.0.157 and set a sixty-minute limit on macOS (#548)
+- fix(deps): update serde to 1.0.230 (#555)
+- fix(runtime): report load lines and load file sources on run (#546)
+- fix(runtime): split file_columns under the size limit (#546)
+- fix(ports): check session parameters before TLS (#480)
+- fix(runtime): box the unencrypted gold error to keep Stop small on Windows (#480)
+- fix(runtime): check ops rows where they are written, not in an adapter (#482)
+
+### Refactoring
+
+- refactor(ports): move the secret helpers of PostgreSQL sources to session.rs (#476)
+- refactor(runtime): keep load_table, open and the PII test under 50 lines (#477)
+- refactor(source): keep read_file and the column-name test within size limits (#528)
+- refactor(runtime): keep named_columns within the size limit (#519)
+- refactor(cli): move the engine of each model next to the step events (#514)
+- refactor(cli): assemble the work of a run in its own function (#514)
+- refactor(cli): build the plan request of mergus plan in its own function (#479)
+- refactor(ports): move PostgresSource next to its session parameters (#480)
+- refactor(ports): split the protection of DuckDB and its tests to meet size limits (#480)
+- refactor(runtime): move the logging file system of the publish tests (#481)
+- refactor(runtime): split the steps of stage 6 and generalize the timed query (#481)
+- refactor(runtime): split long summary functions and place SQL waivers (#481)
+- refactor(cli): move the plan request of run and backfill to its own module (#480)
+
+### Tests
+
+- test(ports): the entry test of the real file system runs inside the crate (#474)
+- test(source): move the PII checks to their own file and split pii_problems (#477)
+- test(source): add the PII check tests file (#477)
+- test(cli): source secret holds sslmode=verify-full (#480)
+- test: protection tests use the ports, as clippy requires (#480)
+- test: source secret fixtures hold sslmode=verify-full (#480)
+- test(runtime): satisfy clippy in the INV-07 scenario (#482)
+- test: meet the size, SQL and secret-variable checks (#482)
+- test(runtime,adapter): failing tests of an added source column (#547)
+
 ## 0.5.0 - 2026-12-06
 
 Phase 0.5, Test and publish: tests, quality gates and the verified publication of gold, with

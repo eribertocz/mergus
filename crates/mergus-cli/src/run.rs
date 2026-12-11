@@ -25,6 +25,7 @@ use crate::idempotency::{self, Found, Tee};
 use crate::init::{init, next_steps};
 use crate::mode::{colors, detect};
 use crate::models;
+use crate::ops::Ops;
 use crate::output::Output;
 use crate::planning::plan;
 use crate::scaffold::{add_source, new_model};
@@ -102,6 +103,9 @@ pub(crate) struct Ports<'a> {
     /// The witness of the secret values the run read, which checks what the run writes to
     /// ops, the catalog and the manifest (MG-REQ-0145); `None` checks nothing.
     pub(crate) witness: Option<&'a Witness>,
+    /// The DuckDB that opens `ops.duckdb` (MG-REQ-0278); `None` keeps every journal and
+    /// warns `MG-1101` (MG-REQ-0277.1).
+    pub(crate) ops_database: Option<&'a dyn Database>,
     /// The environment the command works on: `prod` until `--env` selects another
     /// (MG-REQ-1206.3).
     pub(crate) env: &'a str,
@@ -128,6 +132,7 @@ impl<'a> Ports<'a> {
             python: self.python,
             process: self.process,
             witness: self.witness,
+            ops_database: self.ops_database,
             env,
         }
     }
@@ -207,11 +212,11 @@ fn once(
 /// cancelled run ends with exit code 7 (MG-REQ-0710.2). A command that reads `project.toml`
 /// works on the environment `--env` selects, and stops with `MG-1201` when it is not
 /// declared (MG-REQ-1206.3).
-fn drive(
-    ports: &Ports<'_>,
+fn drive<'a>(
+    ports: &Ports<'a>,
     arguments: &[String],
     failure: Option<CliError>,
-    output: &mut Output<'_>,
+    output: &mut Output<'a>,
 ) -> Result<u8, CliError> {
     let mut code = exit::SUCCESS;
     let diagnostics = match args::parse(arguments) {
@@ -222,10 +227,16 @@ fn drive(
         }
         Ok(invocation) => {
             let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
-            let ports = &ports.on_environment(env);
             output.set_verbosity(invocation.verbosity);
+            // MG-REQ-1102.1: only `run` and `backfill` journal; MG-REQ-1102.4: the journals
+            // other runs left are loaded before anything else.
+            if matches!(invocation.command, Command::Run | Command::Backfill) {
+                output.attach(Ops::open(ports, output.run_id()));
+            }
+            let ports = &ports.on_environment(env);
             output.set_environment(env);
             output.started(invocation.command.name(), arguments)?;
+            output.ops_warnings()?;
             let unknown = if invocation.command.has_environment() {
                 undeclared(ports)?
             } else {

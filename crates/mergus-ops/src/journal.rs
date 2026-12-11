@@ -1,0 +1,175 @@
+//! The journal of a run: one JSON Lines file, appended and flushed line by line
+//! (MG-REQ-1102.1, MG-REQ-1102.2).
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use mergus_ports::FileSystem;
+use mergus_security::Witness;
+use serde_json::{Map, Value, json};
+
+use crate::error::OpsError;
+use crate::settings::OpsSettings;
+use crate::tables::{self, Table};
+
+/// What one journal line holds (MG-REQ-1102.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LineKind {
+    /// A `mergus_events` document, exactly as emitted.
+    Event,
+    /// A row of `ops.steps`.
+    Step,
+    /// A row of `ops.quality`.
+    Quality,
+    /// A row of `ops.profiles`.
+    Profile,
+    /// A row of `ops.failing_rows`.
+    FailingRow,
+    /// A row of `ops.loads`.
+    Load,
+    /// A row of `ops.incidents`.
+    Incident,
+}
+
+impl LineKind {
+    /// Every kind.
+    pub const ALL: [Self; 7] = [
+        Self::Event,
+        Self::Step,
+        Self::Quality,
+        Self::Profile,
+        Self::FailingRow,
+        Self::Load,
+        Self::Incident,
+    ];
+
+    /// The `kind` of the line.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Event => "event",
+            Self::Step => "step",
+            Self::Quality => "quality",
+            Self::Profile => "profile",
+            Self::FailingRow => "failing_row",
+            Self::Load => "load",
+            Self::Incident => "incident",
+        }
+    }
+
+    /// The kind named `name`, or `None`.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// The ops table a line of this kind is a row of; `None` for an event.
+    #[must_use]
+    pub fn table(self) -> Option<&'static Table> {
+        let name = match self {
+            Self::Event => return None,
+            Self::Step => "steps",
+            Self::Quality => "quality",
+            Self::Profile => "profiles",
+            Self::FailingRow => "failing_rows",
+            Self::Load => "loads",
+            Self::Incident => "incidents",
+        };
+        tables::table(name)
+    }
+}
+
+/// The journal of one run, open for appending.
+pub struct Journal<'a> {
+    path: PathBuf,
+    writer: Box<dyn Write + Send>,
+    witness: Option<&'a Witness>,
+}
+
+impl<'a> Journal<'a> {
+    /// Creates the journal of the run `run_id` in the ops directory of `settings`, and the
+    /// directory when it is missing. Every line is checked by `witness` (MG-REQ-0145).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`OpsError::File`] when the directory or the file cannot be created.
+    pub fn create(
+        files: &dyn FileSystem,
+        settings: &OpsSettings,
+        run_id: &str,
+        witness: Option<&'a Witness>,
+    ) -> Result<Self, OpsError> {
+        let path = settings.journal(run_id);
+        let failed = |source| OpsError::File {
+            path: path.display().to_string(),
+            source,
+        };
+        files.create_dir_all(&settings.journals()).map_err(failed)?;
+        let writer = files.create(&path).map_err(failed)?;
+        Ok(Self {
+            path,
+            writer,
+            witness,
+        })
+    }
+
+    /// The path of the journal file.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Appends the line `{"kind": <kind>, "data": <data>}` and flushes it, before the caller
+    /// does anything else with it (MG-REQ-1102.2).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`OpsError::SecretLeak`] when the line holds a secret value the process
+    /// read, and nothing is written; with [`OpsError::File`] when it cannot be written.
+    pub fn append(&mut self, kind: LineKind, data: &Value) -> Result<(), OpsError> {
+        let line = json!({"kind": kind.name(), "data": data}).to_string();
+        if let Some(witness) = self.witness {
+            let output = format!("the journal `{}`", self.path.display());
+            witness
+                .check(&output, line.as_bytes())
+                .map_err(|leak| OpsError::SecretLeak(leak.to_string()))?;
+        }
+        self.writer
+            .write_all(format!("{line}\n").as_bytes())
+            .and_then(|()| self.writer.flush())
+            .map_err(|error| OpsError::File {
+                path: self.path.display().to_string(),
+                source: mergus_ports::PortError::Failed(error.to_string()),
+            })
+    }
+
+    /// Closes the journal and returns its path.
+    #[must_use]
+    pub fn close(self) -> PathBuf {
+        self.path
+    }
+}
+
+/// The `ops.incidents` row of a journal that could not be loaded (MG-REQ-0277.2): code
+/// `MG-1101`, `cause`, the ops tables not written and state `open`, opened at `opened_at`
+/// (RFC 3339).
+#[must_use]
+pub fn load_incident(run_id: &str, cause: &str, affected: &[String], opened_at: &str) -> Value {
+    let mut row = Map::new();
+    row.insert(
+        "incident_id".to_owned(),
+        json!(format!("{run_id}:{LOAD_FAILED}")),
+    );
+    row.insert("run_id".to_owned(), json!(run_id));
+    row.insert("code".to_owned(), json!(LOAD_FAILED));
+    row.insert("cause".to_owned(), json!(cause));
+    row.insert("affected_tables".to_owned(), json!(affected));
+    row.insert("owner".to_owned(), Value::Null);
+    row.insert("state".to_owned(), json!("open"));
+    row.insert("opened_at".to_owned(), json!(opened_at));
+    row.insert("resolved_at".to_owned(), Value::Null);
+    Value::Object(row)
+}
+
+/// The code of a journal the finalizer could not load into the ops tables (MG-REQ-0277).
+pub const LOAD_FAILED: &str = "MG-1101";
