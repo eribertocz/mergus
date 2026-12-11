@@ -163,8 +163,8 @@ pub use retention::{
     source_retention,
 };
 pub use reuse::{
-    PROD_UNREADABLE, ProdProject, ReuseError, ReusePorts, SHARED_TABLE, check_shared_writes,
-    prod_manifest, read_reused, reused_definitions, reused_entry,
+    MIXED_RUN, MixedRun, PROD_UNREADABLE, ProdProject, ReuseError, ReusePorts, SHARED_TABLE,
+    check_shared_writes, mixed_run, prod_manifest, read_reused, reused_definitions, reused_entry,
 };
 pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,

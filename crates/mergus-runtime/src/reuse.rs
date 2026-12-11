@@ -13,7 +13,7 @@ use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeSession};
 use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
-use mergus_plan::{Plan, physical_name};
+use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{Clock, Database, FileSystem};
 use mergus_project::{Configuration, Layout, PROD};
 
@@ -27,6 +27,55 @@ pub const SHARED_TABLE: &str = "MG-1202";
 
 /// The code of a `prod` gold location that cannot be read (MG-REQ-1203.3).
 pub const PROD_UNREADABLE: &str = "MG-1203";
+
+/// The code of the warning of a run that both reuses `prod` entries and computes gold
+/// models, and so publishes nothing in this phase (MG-REQ-1203.5).
+pub const MIXED_RUN: &str = "MG-1205";
+
+/// A plan that both reuses `prod` entries and computes gold models (MG-REQ-1203.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MixedRun {
+    /// The gold models it reuses, in plan order.
+    pub reused: Vec<String>,
+    /// The gold models it computes, in plan order.
+    pub computed: Vec<String>,
+}
+
+impl MixedRun {
+    /// The message of the `MG-1205` warning, naming the reused and the computed models.
+    #[must_use]
+    pub fn message(&self) -> String {
+        let names = |models: &[String]| {
+            models
+                .iter()
+                .map(|model| format!("`{model}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        format!(
+            "the run reuses the `prod` entries of {} and computes {}; until phase 0.8 such a run \
+             publishes nothing: its results stay as candidates in work",
+            names(&self.reused),
+            names(&self.computed)
+        )
+    }
+}
+
+/// The [`MixedRun`] of `plan` when it both reuses a `prod` entry and computes a gold model;
+/// `None` when it only reuses, or only computes, and publishes as usual (MG-REQ-1203.5).
+#[must_use]
+pub fn mixed_run(plan: &Plan) -> Option<MixedRun> {
+    let gold = plan
+        .document()
+        .steps
+        .iter()
+        .filter(|step| plan.storage(&step.model) == Some(Storage::Published));
+    let (reused, computed): (Vec<_>, Vec<_>) = gold
+        .filter(|step| plan.reused(&step.model) || step.action == StepAction::Compute)
+        .map(|step| step.model.clone())
+        .partition(|model| plan.reused(model));
+    (!reused.is_empty() && !computed.is_empty()).then_some(MixedRun { reused, computed })
+}
 
 /// Why reusing `prod` failed.
 #[derive(Debug, thiserror::Error)]
@@ -219,15 +268,7 @@ pub fn read_reused(
         location: gold.location.clone(),
         reason,
     };
-    let catalog = gold_catalog(project.root, &gold).map_err(&unreadable)?;
-    let prod_config = project.configuration.for_environment(PROD).ok();
-    let session = if prod_config.is_some_and(|config| config.gold_encrypted()) {
-        DuckLakeSession::open(&Encrypted(ports.database), &catalog)
-    } else {
-        DuckLakeSession::open(ports.database, &catalog)
-    }
-    .map_err(|error| unreadable(error.to_string()))?;
-    let adapter = DuckLakeAdapter::on(session, Arc::clone(&ports.clock));
+    let adapter = prod_adapter(ports, project, &gold).map_err(&unreadable)?;
     let store = CatalogStore::local(ports.files, &resolve(project.root, &gold.location));
     let directory = scratch.join("pinned");
     ports
@@ -251,6 +292,24 @@ pub fn read_reused(
         results.insert(model.to_owned(), path);
     }
     Ok(results)
+}
+
+/// The DuckLake adapter of the `prod` gold `gold` of `project`, attached encrypted when its
+/// configuration says so (MG-REQ-1053.1).
+fn prod_adapter(
+    ports: &ReusePorts<'_>,
+    project: ProdProject<'_>,
+    gold: &ZoneStorage,
+) -> Result<DuckLakeAdapter, String> {
+    let catalog = gold_catalog(project.root, gold)?;
+    let prod = project.configuration.for_environment(PROD).ok();
+    let session = if prod.is_some_and(|config| config.gold_encrypted()) {
+        DuckLakeSession::open(&Encrypted(ports.database), &catalog)
+    } else {
+        DuckLakeSession::open(ports.database, &catalog)
+    }
+    .map_err(|error| error.to_string())?;
+    Ok(DuckLakeAdapter::on(session, Arc::clone(&ports.clock)))
 }
 
 /// Writes the batches of `stream` to the Arrow IPC file `path`.

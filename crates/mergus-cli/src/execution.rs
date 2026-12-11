@@ -137,6 +137,10 @@ fn ended(
             output.report(&publication::summary(plan, None))?;
             (exit::SUCCESS, Vec::new())
         }
+        (Ok(Executed::Finished { .. }), Some(Stage6::Withheld(warning))) => {
+            output.report(&publication::summary(plan, None))?;
+            (exit::SUCCESS, vec![*warning])
+        }
         (
             Ok(Executed::Finished { .. }),
             Some(Stage6::Published {

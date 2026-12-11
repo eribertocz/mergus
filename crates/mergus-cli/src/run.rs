@@ -237,23 +237,15 @@ fn drive<'a>(
             output.set_environment(env);
             output.started(invocation.command.name(), arguments)?;
             output.ops_warnings()?;
-            let unknown = if invocation.command.has_environment() {
-                undeclared(ports)?
-            } else {
-                None
-            };
-            match failure.map(|error| Diagnostic::of_cli(&error)).or(unknown) {
+            match refused(ports, &invocation, failure)? {
                 Some(diagnostic) => vec![diagnostic],
                 None => match invocation.command {
-                    Command::Run | Command::Backfill => {
-                        match execution::run(ports, &invocation, output) {
-                            Ok((ended, diagnostics)) => {
-                                code = ended;
-                                diagnostics
-                            }
-                            Err(error) => vec![Diagnostic::of_cli(&error)],
-                        }
-                    }
+                    Command::Run | Command::Backfill => execution::run(ports, &invocation, output)
+                        .map(|(ended, diagnostics)| {
+                            code = ended;
+                            diagnostics
+                        })
+                        .unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]),
                     _ => execute(ports, &invocation, output)
                         .unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]),
                 },
@@ -266,6 +258,20 @@ fn drive<'a>(
     output.print_after_diagnostics()?;
     output.finished(code)?;
     Ok(code)
+}
+
+/// The diagnostic that stops `invocation` before it runs: `failure`, else, for a command
+/// that reads `project.toml`, an undeclared environment (MG-REQ-1206.3).
+fn refused(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    failure: Option<CliError>,
+) -> Result<Option<Diagnostic>, CliError> {
+    match failure {
+        Some(error) => Ok(Some(Diagnostic::of_cli(&error))),
+        None if invocation.command.has_environment() => undeclared(ports),
+        None => Ok(None),
+    }
 }
 
 /// Runs the command of `invocation` and returns the diagnostics it found.

@@ -6,7 +6,7 @@ use std::path::Path;
 use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_ports::FileSystem;
-use mergus_ports::real::RealFileSystem;
+use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
 
@@ -86,28 +86,40 @@ fn step_of(outcome: &Outcome, model: &str) -> (String, String) {
     (text("action"), text("reason"))
 }
 
+/// Runs `mergus <args>` on `files` and `database`, which must succeed.
+fn ran(files: &SimFileSystem, database: &RealDatabase, seed: u64, args: &[&str]) -> Outcome {
+    let outcome = run_on(files, database, seed, args);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    outcome
+}
+
+/// The message of the one diagnostic of `outcome`, whose code is `code`.
+fn only_diagnostic(outcome: &Outcome, code: &str) -> String {
+    let diagnostics = outcome.of("diagnostic");
+    assert_eq!(diagnostics.len(), 1, "{outcome:?}");
+    assert_eq!(diagnostics[0]["code"], code, "{outcome:?}");
+    diagnostics[0]["message"].as_str().unwrap().to_owned()
+}
+
+/// Checks that `table` has a definition hash and is stored as `<name>__<h>` (MG-REQ-1201.2).
+fn check_physical(table: &Table) {
+    let definition = table.definition.as_deref().expect("a definition");
+    assert_eq!(definition.len(), 64, "{table:?}");
+    let lower_hex = |b: u8| b.is_ascii_hexdigit() && !b.is_ascii_uppercase();
+    assert!(definition.bytes().all(lower_hex), "{table:?}");
+    let expected = format!("{}__{}", table.name, &definition[..8]);
+    assert_eq!(table.physical, expected);
+}
+
 #[test]
 fn mg_req_1201_physical_table_per_definition() {
     let Some((gold, database)) = lake("physical") else {
         return;
     };
     let files = publishing(&gold);
-    let first = run_on(&files, &database, 7, &["run", "--json"]);
-    assert_eq!(first.exit, 0, "{first:?}");
+    ran(&files, &database, 7, &["run", "--json"]);
     let manifest = manifest_of(&files, &gold, "prod").unwrap();
-    for table in &manifest.tables {
-        let definition = table.definition.as_deref().expect("a definition");
-        assert_eq!(definition.len(), 64, "{table:?}");
-        assert!(
-            definition
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        );
-        assert_eq!(
-            table.physical,
-            format!("{}__{}", table.name, &definition[..8])
-        );
-    }
+    manifest.tables.iter().for_each(check_physical);
     let orders = entry(&manifest, "gold.sales.orders").clone();
     let revenue = entry(&manifest, "gold.finance.revenue").clone();
 
@@ -117,8 +129,7 @@ fn mg_req_1201_physical_table_per_definition() {
         "models/stg_orders.sql",
         "SELECT 1 AS id UNION ALL SELECT 2 AS id UNION ALL SELECT 4 AS id",
     );
-    let second = run_on(&files, &database, 8, &["run", "--json"]);
-    assert_eq!(second.exit, 0, "{second:?}");
+    ran(&files, &database, 8, &["run", "--json"]);
     let changed = manifest_of(&files, &gold, "prod").unwrap();
     assert_ne!(
         entry(&changed, "gold.sales.orders").physical,
@@ -135,8 +146,7 @@ fn mg_req_1201_physical_table_per_definition() {
         "models/gold/finance/revenue.sql",
         "SELECT count(*) AS m FROM stg_orders",
     );
-    let third = run_on(&files, &database, 9, &["run", "--json"]);
-    assert_eq!(third.exit, 0, "{third:?}");
+    ran(&files, &database, 9, &["run", "--json"]);
     let last = manifest_of(&files, &gold, "prod").unwrap();
     assert_eq!(
         entry(&last, "gold.sales.orders").physical,
@@ -155,13 +165,11 @@ fn mg_req_1202_only_prod_writes_shared_tables() {
     };
     // `staging` writes into the prod store, as staging does.
     let files = with_staging(&gold, &gold);
-    let prod = run_on(&files, &database, 7, &["run", "--json"]);
-    assert_eq!(prod.exit, 0, "{prod:?}");
+    ran(&files, &database, 7, &["run", "--json"]);
     let published = manifest_of(&files, &gold, "prod").unwrap();
 
     // Nothing changed: staging computes no gold model and pins every one of prod's entries.
-    let staging = run_on(&files, &database, 8, &["run", "--env", "staging", "--json"]);
-    assert_eq!(staging.exit, 0, "{staging:?}");
+    ran(&files, &database, 8, &["run", "--env", "staging", "--json"]);
     let pinned = manifest_of(&files, &gold, "staging").expect("staging publishes");
     assert_eq!(pinned.environment, "staging");
     for table in &published.tables {
@@ -191,10 +199,7 @@ fn mg_req_1202_only_prod_writes_shared_tables() {
             "--json",
         ],
     );
-    let diagnostics = backfill.of("diagnostic");
-    assert_eq!(diagnostics.len(), 1, "{backfill:?}");
-    assert_eq!(diagnostics[0]["code"], "MG-1202", "{backfill:?}");
-    let message = diagnostics[0]["message"].as_str().unwrap();
+    let message = only_diagnostic(&backfill, "MG-1202");
     assert!(message.contains("`daily`"), "{message}");
     assert!(
         message.contains(&entry(&published, "gold.sales.daily").physical),
@@ -216,6 +221,53 @@ fn mg_req_1203_unchanged_models_read_from_prod() {
         .unwrap();
     let files = with_staging(&gold, &staging_gold);
 
+    ran(&files, &database, 7, &["run", "--json"]);
+    let published = manifest_of(&files, &gold, "prod").unwrap();
+    forget_candidates(&files);
+
+    // `big_orders` changes: it is computed and reads `orders` pinned from prod; `orders`
+    // and `revenue` are skipped.
+    write(
+        &files,
+        "models/gold/sales/big_orders.sql",
+        "SELECT id FROM orders WHERE id > 2",
+    );
+    let staging = ran(&files, &database, 8, &["run", "--env", "staging", "--json"]);
+    let skipped = ("skip".to_owned(), "result_available".to_owned());
+    for model in ["orders", "revenue"] {
+        assert_eq!(step_of(&staging, model), skipped, "{model}");
+    }
+    assert_eq!(step_of(&staging, "big_orders").0, "compute");
+    // `big_orders` read the one row of the pinned `orders` above 2.
+    let finished = staging.of("step_finished");
+    let big = finished.iter().find(|event| event["model"] == "big_orders");
+    assert_eq!(big.unwrap()["rows"], 1, "{staging:?}");
+    assert_eq!(staging.of("run_started")[0]["environment"], "staging");
+
+    // MG-REQ-1203.5: a run that reuses and computes publishes nothing in this phase, warns
+    // `MG-1205` naming both, keeps its candidates and exits with 0.
+    let message = only_diagnostic(&staging, "MG-1205");
+    assert_eq!(staging.of("diagnostic")[0]["severity"], "warning");
+    for model in ["`orders`", "`revenue`", "`big_orders`"] {
+        assert!(message.contains(model), "{message}");
+    }
+    assert!(manifest_of(&files, &staging_gold, "staging").is_none());
+    assert!(manifest_of(&files, &gold, "staging").is_none());
+    assert_eq!(
+        manifest_of(&files, &gold, "prod").unwrap().manifest_id,
+        published.manifest_id
+    );
+    let candidates = Path::new(ROOT).join(".mergus/work/candidates");
+    assert!(!files.list_dir(&candidates).unwrap().is_empty());
+}
+
+/// MG-REQ-1203.3: while `prod` has never published, an environment computes every model.
+#[test]
+fn mg_req_1203_without_prod_every_model_is_computed() {
+    let Some((gold, database)) = lake("fresh") else {
+        return;
+    };
+    let files = with_staging(&gold, &gold.join("staging"));
     // `prod` has never published: staging computes every model.
     let fresh = run_on(
         &files,
@@ -227,42 +279,15 @@ fn mg_req_1203_unchanged_models_read_from_prod() {
     for model in ["orders", "revenue", "big_orders"] {
         assert_eq!(step_of(&fresh, model).0, "compute", "{fresh:?}");
     }
+}
 
-    let prod = run_on(&files, &database, 7, &["run", "--json"]);
-    assert_eq!(prod.exit, 0, "{prod:?}");
-    let published = manifest_of(&files, &gold, "prod").unwrap();
-    forget_candidates(&files);
-
-    // `big_orders` changes: it is computed and reads `orders` pinned from prod; `orders`
-    // and `revenue` are skipped.
-    write(
-        &files,
-        "models/gold/sales/big_orders.sql",
-        "SELECT id FROM orders WHERE id > 2",
-    );
-    let staging = run_on(&files, &database, 8, &["run", "--env", "staging", "--json"]);
-    assert_eq!(staging.exit, 0, "{staging:?}");
-    for model in ["orders", "revenue"] {
-        let step = step_of(&staging, model);
-        assert_eq!(
-            step,
-            ("skip".to_owned(), "result_available".to_owned()),
-            "{model}"
-        );
-    }
-    assert_eq!(step_of(&staging, "big_orders").0, "compute");
-    let built = manifest_of(&files, &gold, "staging").unwrap();
-    assert_eq!(entry(&built, "gold.sales.big_orders").row_count, Some(1));
-    assert_eq!(
-        entry(&built, "gold.sales.orders"),
-        entry(&published, "gold.sales.orders")
-    );
-    assert!(
-        staging.of("run_started")[0]["environment"] == "staging",
-        "{staging:?}"
-    );
-
-    // The prod gold cannot be read: its pointer names a manifest that does not exist.
+/// MG-REQ-1203.3: a `prod` gold that cannot be read stops the run with `MG-1203`.
+#[test]
+fn mg_req_1203_unreadable_prod_stops_the_run() {
+    let Some((gold, database)) = lake("unreadable") else {
+        return;
+    };
+    let staging_gold = gold.join("staging");
     let other = with_staging(&staging_gold.join("prod"), &staging_gold);
     let pointer = staging_gold.join("prod/catalog/envs/prod/latest");
     other.create_dir_all(pointer.parent().unwrap()).unwrap();
@@ -336,8 +361,12 @@ fn mg_req_1206_environment_overrides() {
         codes(&command(&files, &["ls", "--env", "qa", "--json"])),
         ["MG-1201"]
     );
+}
 
-    // An environment holds only `gold`, with the keys of `[gold]`; its name is checked.
+/// MG-REQ-1206.1: an environment holds only `gold`, with the keys of `[gold]`, and its name
+/// is checked, as any key of MG-REQ-0316 is.
+#[test]
+fn mg_req_1206_environment_keys_are_checked() {
     let unknown_key = "name = \"sales\"\nunknown = 1\n";
     let expected = codes(&command(
         &project(&[("project.toml", unknown_key)]),

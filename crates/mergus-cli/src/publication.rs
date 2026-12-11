@@ -8,8 +8,8 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
 use mergus_runtime::{
-    Executed, PublishError, PublishTarget, ReadProject, RunError, RunPublication, TargetError,
-    publication_target, publish_run,
+    Executed, MIXED_RUN, PublishError, PublishTarget, ReadProject, RunError, RunPublication,
+    TargetError, mixed_run, publication_target, publish_run,
 };
 
 use crate::diagnostic::Diagnostic;
@@ -28,6 +28,10 @@ pub(crate) enum Stage6 {
     Failed(Vec<Diagnostic>),
     /// The run's cancel token stopped stage 6; nothing was published (MG-REQ-0905.4).
     Cancelled,
+    /// Stage 6 did not run: the run of an environment other than `prod` both reuses `prod`
+    /// entries and computes gold models, which this phase does not publish; this is its
+    /// `MG-1205` warning (MG-REQ-1203.5).
+    Withheld(Box<Diagnostic>),
 }
 
 /// Where the run of `read` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5), or
@@ -65,7 +69,8 @@ pub(crate) struct RunContext<'a> {
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
 /// succeeded or was skipped and the run publishes (MG-REQ-0710.3, MG-REQ-0719), `None`
-/// otherwise. Any failure is a [`Stage6::Failed`] with its diagnostics, so that the caller still
+/// otherwise. A run of an environment other than `prod` that both reuses `prod` entries and
+/// computes gold models is [`Stage6::Withheld`] instead (MG-REQ-1203.5). Any failure is a [`Stage6::Failed`] with its diagnostics, so that the caller still
 /// finishes the run cycle and reports the finalizer's warnings with it.
 pub(crate) fn after_stage5(
     ports: &Ports<'_>,
@@ -76,6 +81,13 @@ pub(crate) fn after_stage5(
     outcome: &Result<Executed, RunError>,
 ) -> Option<Stage6> {
     match (outcome, target) {
+        (Ok(Executed::Finished { .. }), _) if run.prod.is_some() && mixed_run(plan).is_some() => {
+            let message = mixed_run(plan)
+                .map(|mixed| mixed.message())
+                .unwrap_or_default();
+            let warning = Diagnostic::warning_of_code(MIXED_RUN, message);
+            Some(Stage6::Withheld(Box::new(warning)))
+        }
         (Ok(Executed::Finished { .. }), Some(target)) => {
             Some(publish(ports, run, read, plan, target))
         }
