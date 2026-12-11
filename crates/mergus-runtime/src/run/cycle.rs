@@ -2,7 +2,7 @@
 //! MG-REQ-0705, MG-REQ-0707, MG-REQ-0708), its limits (MG-REQ-0718) and its finalizer
 //! (MG-REQ-0709).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use mergus_plan::{Cleared, Plan};
@@ -19,6 +19,7 @@ use super::{CancelToken, Executed, Limits, RunError, RunReport, Work};
 #[derive(Debug)]
 pub struct Adopted<'p> {
     plan: &'p Plan,
+    pinned: BTreeMap<String, PathBuf>,
 }
 
 impl Adopted<'_> {
@@ -26,6 +27,14 @@ impl Adopted<'_> {
     #[must_use]
     pub fn plan(&self) -> &Plan {
         self.plan
+    }
+
+    /// The plan with `pinned`, the result file of each skipped model read pinned from
+    /// another environment's manifest, by model: a skipped step without a complete candidate
+    /// gives its readers that file (MG-REQ-1203.2).
+    #[must_use]
+    pub fn with_pinned(self, pinned: BTreeMap<String, PathBuf>) -> Self {
+        Self { pinned, ..self }
     }
 }
 
@@ -140,7 +149,10 @@ impl<'a> Run<'a> {
     /// Fails with [`RunError::Work`] when a candidate cannot be deleted.
     pub fn adopt<'p>(&self, plan: &'p Plan) -> Result<Adopted<'p>, RunError> {
         Candidates::new(self.files, self.root).prune_unnamed(plan)?;
-        Ok(Adopted { plan })
+        Ok(Adopted {
+            plan,
+            pinned: BTreeMap::new(),
+        })
     }
 
     /// Stage 5: executes the adopted plan, which stage 4 cleared, with `work`
@@ -182,6 +194,7 @@ impl<'a> Run<'a> {
             run_id: &self.run_id,
             cancel: &self.cancel,
             meter: &self.meter,
+            pinned: &adopted.pinned,
         };
         stage.execute(plan, work, events)
     }

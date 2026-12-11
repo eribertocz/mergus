@@ -99,7 +99,7 @@ impl<'a> ProjectChecks<'a> {
             let columns = table.rows.as_ref().map(Rows::columns);
             relations.push(Relation {
                 name: &table.name,
-                physical: &table.name,
+                physical: table.stored(),
                 not_null: quality::not_null(&entries, &columns.unwrap_or_default()),
                 rows: table.rows.as_ref(),
             });
@@ -207,14 +207,18 @@ impl<'a> ProjectChecks<'a> {
 
     /// Every gold table, readable at `version` by its logical name.
     pub(super) fn pinned(&self, version: &VersionRef) -> Vec<PinnedTable> {
-        let planned = self.tables.planned.iter().map(|t| (&t.name, &t.name));
-        let kept = self.tables.kept.iter().map(|t| (&t.name, &t.physical));
+        let planned = self.tables.planned.iter().map(|t| (&t.name, t.stored()));
+        let kept = self
+            .tables
+            .kept
+            .iter()
+            .map(|t| (&t.name, t.physical.as_str()));
         planned
             .chain(kept)
             .map(|(name, physical)| PinnedTable {
                 name: name.clone(),
                 location: self.gold.catalog.data_path.clone(),
-                table: physical.clone(),
+                table: physical.to_owned(),
                 version: version.clone(),
             })
             .collect()

@@ -16,7 +16,7 @@ use crate::care::attach;
 use crate::commands::SOURCE;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::output::{ENVIRONMENT, Output};
+use crate::output::Output;
 use crate::project;
 use crate::run::Ports;
 use crate::validate::collect;
@@ -88,7 +88,7 @@ fn indexes(
             )
             .map(str::to_owned),
         })?;
-    let care = SourceCare::of(source, ENVIRONMENT);
+    let care = SourceCare::of(source, ports.env);
     let mut attached = match attach(ports, root, source, &care) {
         Ok(Some(attached)) => attached,
         Ok(None) => return Ok(Vec::new()),

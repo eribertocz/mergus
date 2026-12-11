@@ -19,15 +19,14 @@ use crate::layout::render;
 use crate::mode::{Mode, Verbosity};
 use crate::time::rfc3339;
 
-/// The environment every command works on until environments exist (MG-REQ-0296.5).
-pub(crate) const ENVIRONMENT: &str = "prod";
-
 /// The output of one command run.
 pub(crate) struct Output<'a> {
     json: bool,
     color: bool,
     verbosity: Verbosity,
     clock: &'a dyn Clock,
+    /// The environment of every event (MG-REQ-0296.5, MG-REQ-1206.3).
+    environment: String,
     run_id: String,
     sequence: i64,
     started: MonotonicTime,
@@ -52,6 +51,7 @@ impl<'a> Output<'a> {
             color,
             verbosity: Verbosity::Normal,
             clock,
+            environment: mergus_project::PROD.to_owned(),
             run_id: run_id(random),
             sequence: 0,
             started: clock.monotonic(),
@@ -59,6 +59,11 @@ impl<'a> Output<'a> {
             stderr,
             after: Vec::new(),
         }
+    }
+
+    /// Sets the environment every event names (MG-REQ-1206.3).
+    pub(crate) fn set_environment(&mut self, environment: &str) {
+        environment.clone_into(&mut self.environment);
     }
 
     /// Whether the run prints events (`--json`).
@@ -136,7 +141,7 @@ impl<'a> Output<'a> {
         let mut event = self.event(MergusEventsType::RunStarted);
         event.command = Some(command.to_owned());
         event.arguments = Some(args.to_vec());
-        event.environment = Some(ENVIRONMENT.to_owned());
+        event.environment = Some(self.environment.clone());
         self.emit(&event)
     }
 
@@ -146,7 +151,7 @@ impl<'a> Output<'a> {
             return Ok(());
         }
         let mut event = self.event(MergusEventsType::PlanReady);
-        event.environment = Some(ENVIRONMENT.to_owned());
+        event.environment = Some(self.environment.clone());
         event.steps = Some(steps);
         self.emit(&event)
     }

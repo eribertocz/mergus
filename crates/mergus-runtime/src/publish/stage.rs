@@ -204,6 +204,9 @@ pub struct Stage6<'a> {
     /// documents and the manifest before they are written (MG-REQ-0145); `None` checks
     /// nothing.
     pub witness: Option<&'a Witness>,
+    /// The tables whose entry is copied unchanged from another environment's manifest,
+    /// by name: step 5 keeps their version, token, pin and quality (MG-REQ-1202.1).
+    pub copied: BTreeSet<String>,
 }
 
 /// A publication that moved the pointer.

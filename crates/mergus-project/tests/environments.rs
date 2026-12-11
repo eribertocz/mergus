@@ -1,0 +1,47 @@
+//! MG-REQ-1206: the environments of `project.toml` and the configuration each one sees.
+
+use std::path::Path;
+
+use mergus_ports::FileSystem;
+use mergus_project::{Configuration, LayoutError, ProjectError, read_configuration};
+use mergus_sim::SimFileSystem;
+use serde_json::json;
+
+const ROOT: &str = "/project";
+
+/// Reads the configuration of a simulated project whose `project.toml` is `toml`.
+fn read(toml: &str) -> Result<Configuration, LayoutError> {
+    let fs = SimFileSystem::new();
+    fs.create_dir_all(Path::new(ROOT))?;
+    fs.write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())?;
+    read_configuration(&fs, Path::new(ROOT))
+}
+
+#[test]
+fn mg_req_1206_environment_sees_its_own_gold() {
+    let toml = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/g\"\n\
+                [environments.dev]\ngold = { profile = \"shared\", location = \"/d\" }\n\
+                [environments.qa]\n";
+    let configuration = read(toml).unwrap();
+    assert_eq!(configuration.environments(), ["dev", "prod", "qa"]);
+    let gold =
+        |name: &str| configuration.for_environment(name).unwrap().project.value["gold"].clone();
+    assert_eq!(gold("prod"), json!({"profile": "local", "location": "/g"}));
+    assert_eq!(gold("dev"), json!({"profile": "shared", "location": "/d"}));
+    assert_eq!(gold("qa"), serde_json::Value::Null);
+    let undeclared = configuration.for_environment("deb").unwrap_err();
+    assert_eq!(undeclared.closest, "dev");
+
+    let own = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/g\"\n\
+               [environments.prod.gold]\nprofile = \"local\"\nlocation = \"/p\"\n";
+    let configuration = read(own).unwrap();
+    let prod = configuration.for_environment("prod").unwrap();
+    assert_eq!(prod.project.value["gold"]["location"], "/p");
+
+    let other_key = "name = \"sales\"\n[environments.prod]\nraw = 1\n";
+    let Err(LayoutError::Invalid(problems)) = read(other_key) else {
+        panic!("an environment holds only `gold`");
+    };
+    let keys: Vec<Option<&str>> = problems.iter().map(ProjectError::key).collect();
+    assert_eq!(keys, [Some("environments.prod.raw")]);
+}

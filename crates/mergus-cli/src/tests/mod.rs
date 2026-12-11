@@ -5,6 +5,7 @@ mod contract;
 mod diagnostics;
 mod doctor;
 mod encrypted_gold;
+mod environments;
 mod explain;
 mod formats;
 mod gates;
@@ -205,6 +206,7 @@ impl Setup<'_> {
             python: &NoPython,
             process,
             witness: None,
+            env: mergus_project::PROD,
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();

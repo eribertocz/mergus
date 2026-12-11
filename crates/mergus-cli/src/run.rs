@@ -13,9 +13,10 @@ use mergus_security::Witness;
 
 use crate::args::{self, Invocation};
 use crate::cli_schema;
-use crate::commands::{Command, DRY_RUN, EXCLUDE, IDEMPOTENCY_KEY, SELECTION};
+use crate::commands::{Command, DRY_RUN, ENV, EXCLUDE, IDEMPOTENCY_KEY, SELECTION};
 use crate::diagnostic::{Diagnostic, group};
 use crate::doctor::doctor;
+use crate::environment::undeclared;
 use crate::error::CliError;
 use crate::execution;
 use crate::exit;
@@ -101,6 +102,35 @@ pub(crate) struct Ports<'a> {
     /// The witness of the secret values the run read, which checks what the run writes to
     /// ops, the catalog and the manifest (MG-REQ-0145); `None` checks nothing.
     pub(crate) witness: Option<&'a Witness>,
+    /// The environment the command works on: `prod` until `--env` selects another
+    /// (MG-REQ-1206.3).
+    pub(crate) env: &'a str,
+}
+
+impl<'a> Ports<'a> {
+    /// These ports, working on the environment `env`.
+    fn on_environment<'b>(&self, env: &'b str) -> Ports<'b>
+    where
+        'a: 'b,
+    {
+        Ports {
+            environment: self.environment,
+            files: self.files,
+            clock: self.clock,
+            random: self.random,
+            sql_parser: self.sql_parser,
+            terminal: self.terminal,
+            input: self.input,
+            secret_input: self.secret_input,
+            keychain: self.keychain,
+            database: self.database,
+            cancel: self.cancel.clone(),
+            python: self.python,
+            process: self.process,
+            witness: self.witness,
+            env,
+        }
+    }
 }
 
 /// Runs the command of the arguments of `ports.environment` and returns its exit code
@@ -174,7 +204,9 @@ fn once(
 /// Parses `arguments`, runs the command, or reports `failure` in its place, and reports every
 /// diagnostic, grouped by file (MG-REQ-1323). An invalid command line reports its diagnostic
 /// without `run_started` (MG-REQ-0297). `schema` prints its document alone (MG-REQ-1348). A
-/// cancelled run ends with exit code 7 (MG-REQ-0710.2).
+/// cancelled run ends with exit code 7 (MG-REQ-0710.2). A command that reads `project.toml`
+/// works on the environment `--env` selects, and stops with `MG-1201` when it is not
+/// declared (MG-REQ-1206.3).
 fn drive(
     ports: &Ports<'_>,
     arguments: &[String],
@@ -189,10 +221,18 @@ fn drive(
             return Ok(exit::SUCCESS);
         }
         Ok(invocation) => {
+            let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
+            let ports = &ports.on_environment(env);
             output.set_verbosity(invocation.verbosity);
+            output.set_environment(env);
             output.started(invocation.command.name(), arguments)?;
-            match failure {
-                Some(error) => vec![Diagnostic::of_cli(&error)],
+            let unknown = if invocation.command.has_environment() {
+                undeclared(ports)?
+            } else {
+                None
+            };
+            match failure.map(|error| Diagnostic::of_cli(&error)).or(unknown) {
+                Some(diagnostic) => vec![diagnostic],
                 None => match invocation.command {
                     Command::Run | Command::Backfill => {
                         match execution::run(ports, &invocation, output) {

@@ -105,6 +105,7 @@ impl World {
             previous: previous.as_ref(),
             cancel: &CancelToken::new(),
             witness: None,
+            copied: std::collections::BTreeSet::new(),
         };
         let tables = self
             .levels

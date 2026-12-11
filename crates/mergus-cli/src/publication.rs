@@ -14,7 +14,6 @@ use mergus_runtime::{
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::output::ENVIRONMENT;
 use crate::run::Ports;
 
 /// How stage 6 ended.
@@ -60,6 +59,8 @@ pub(crate) struct RunContext<'a> {
     pub(crate) scratch: &'a std::path::Path,
     /// The DuckDB of the run, which spills to its scratch directory (MG-REQ-1053.2).
     pub(crate) database: &'a dyn mergus_ports::Database,
+    /// The current `prod` manifest, for an environment other than `prod` (MG-REQ-1202.1).
+    pub(crate) prod: Option<&'a mergus_contracts::generated::mergus_manifest_v1::MergusManifest>,
 }
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
@@ -105,7 +106,8 @@ fn publish(
         random: ports.random,
         cancel: &ports.cancel,
         run_id: run.run_id,
-        environment: ENVIRONMENT,
+        environment: ports.env,
+        prod: run.prod,
         mergus_version: env!("CARGO_PKG_VERSION"),
         scratch: run.scratch,
         witness: ports.witness,
