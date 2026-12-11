@@ -14,7 +14,9 @@
 //! [`CatalogStore::publish`] writes a [`Publication`] in the order of MG-REQ-0247 and moves
 //! the pointer `envs/<environment>/latest` by compare-and-swap (MG-REQ-0248). A run writes its
 //! [`Pending`] record under `envs/<environment>/pending/` before its data commit
-//! (MG-REQ-0902.2). The members of
+//! (MG-REQ-0902.2). [`CatalogStore::roll_back`] writes the marker
+//! `envs/<environment>/withdrawn/<manifest_id>.json` of each manifest a [`Rollback`] withdraws
+//! before it moves the pointer (MG-REQ-0256). The members of
 //! a table entry come from [`data_token`] (MG-REQ-0251) and [`freshness`] (MG-REQ-0259), and
 //! `readable_until` from [`readable_until`] (MG-REQ-0255).
 //!
@@ -54,6 +56,7 @@ mod read;
 mod store;
 mod time;
 mod token;
+mod withdrawn;
 
 pub use chain::{ChainError, Sealed, manifest_hash, seal, verify_chain};
 pub use encode::encode;
@@ -79,3 +82,4 @@ pub use read::ReadError;
 pub use store::CatalogStore;
 pub use time::{DEFAULT_ROLLBACK_WINDOW, readable_until, rfc3339};
 pub use token::{TableData, TokenError, data_token};
+pub use withdrawn::{Rollback, Withdrawal};
