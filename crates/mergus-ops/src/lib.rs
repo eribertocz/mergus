@@ -5,12 +5,14 @@
 //! tables of `ops.duckdb` and applies retention in one transaction ([`prepare`]), and the
 //! next command loads any journal a crashed run left ([`recover`]). The ops tables follow the
 //! contract `mergus_ops` 1.0.0 ([`tables`], MG-REQ-0275) and only this crate writes them
-//! (MG-REQ-0278). Logs carry metadata only ([`Log`], MG-REQ-1103).
+//! (MG-REQ-0278). Logs carry metadata only ([`Log`], MG-REQ-1103). The monitors of a table
+//! read their run history from them ([`monitor_history`], MG-REQ-0817).
 
 #![forbid(unsafe_code)]
 
 mod error;
 mod finalize;
+mod history;
 mod journal;
 mod load;
 mod log;
@@ -22,6 +24,7 @@ mod time;
 
 pub use error::OpsError;
 pub use finalize::{Prepared, Recovery, clean, prepare, recover};
+pub use history::{MonitorHistory, monitor_history};
 pub use journal::{Journal, LOAD_FAILED, LineKind, load_incident};
 pub use load::JournalLines;
 pub use log::{Code, Field, Level, Log, Name};
