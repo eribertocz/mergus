@@ -1,5 +1,5 @@
-//! MG-REQ-1201, MG-REQ-1202, MG-REQ-1203 and MG-REQ-1206: environments, physical tables per
-//! definition and reuse from `prod`.
+//! MG-REQ-1201, MG-REQ-1202 and MG-REQ-1203: physical tables per definition and reuse from
+//! `prod`.
 
 use std::path::Path;
 
@@ -7,11 +7,10 @@ use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_ports::FileSystem;
 use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_sim::{SimFileSystem, SimRandom};
-use serde_json::Value;
+use mergus_sim::SimFileSystem;
 
 use super::publish::{lake, publishing, run_on};
-use super::{Outcome, ROOT, Setup, project};
+use super::{Outcome, ROOT};
 
 /// The manifest the pointer of `environment` names in the gold at `gold`.
 fn manifest_of(files: &SimFileSystem, gold: &Path, environment: &str) -> Option<MergusManifest> {
@@ -287,104 +286,32 @@ fn mg_req_1203_unreadable_prod_stops_the_run() {
     let Some((gold, database)) = lake("unreadable") else {
         return;
     };
-    let staging_gold = gold.join("staging");
-    let other = with_staging(&staging_gold.join("prod"), &staging_gold);
-    let pointer = ["prod", "catalog", "envs", "prod", "latest"]
-        .iter()
-        .fold(staging_gold.clone(), |path, part| path.join(part));
-    other.create_dir_all(pointer.parent().unwrap()).unwrap();
-    let missing = r#"{"manifest_id":"mfs_00000000000000000000000000","hash":"sha256:00"}"#;
-    other.write(&pointer, missing.as_bytes()).unwrap();
-    let unreadable = run_on(&other, &database, 9, &["run", "--env", "staging", "--json"]);
+    let files = with_staging(&gold, &gold);
+    ran(&files, &database, 7, &["run", "--json"]);
+    // The manifest the `prod` pointer names disappears from the store.
+    let id = CatalogStore::local(&files, &gold)
+        .latest("prod")
+        .unwrap()
+        .unwrap();
+    let removed = remove_named(&files, &gold, &format!("{}.json", id.as_str()));
+    assert_eq!(removed, 1);
+    let unreadable = run_on(&files, &database, 9, &["run", "--env", "staging", "--json"]);
     let diagnostics = unreadable.of("diagnostic");
     assert_eq!(diagnostics.len(), 1, "{unreadable:?}");
     assert_eq!(diagnostics[0]["code"], "MG-1203", "{unreadable:?}");
     assert_eq!(unreadable.exit, 3, "{unreadable:?}");
 }
 
-/// Runs `mergus <args>` on `files`, with no database.
-fn command(files: &SimFileSystem, args: &[&str]) -> Outcome {
-    let random = SimRandom::new(5);
-    Setup {
-        files,
-        cwd: ROOT,
-        args,
-        vars: &[],
-        random: &random,
-        seed: 5,
-        terminal: false,
-        input: None,
+/// Removes every file named `name` under `dir` of `files`, and returns how many.
+fn remove_named(files: &SimFileSystem, dir: &Path, name: &str) -> usize {
+    let mut removed = 0;
+    for entry in files.list_dir(dir).unwrap_or_default() {
+        if entry.file_name().is_some_and(|file| file == name) {
+            files.remove_file(&entry).unwrap();
+            removed += 1;
+        } else {
+            removed += remove_named(files, &entry, name);
+        }
     }
-    .run()
-}
-
-/// The codes of the diagnostics of `outcome`.
-fn codes(outcome: &Outcome) -> Vec<Value> {
-    outcome
-        .of("diagnostic")
-        .iter()
-        .map(|diagnostic| diagnostic["code"].clone())
-        .collect()
-}
-
-#[test]
-fn mg_req_1206_environment_overrides() {
-    let toml = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n\
-                [environments.staging]\ngold = { profile = \"local\", location = \"/srv/st\" }\n\
-                [environments.dev-ana.gold]\nprofile = \"shared\"\nlocation = \"/srv/dev\"\n";
-    let files = project(&[("project.toml", toml)]);
-
-    // `--env` selects a declared environment, `prod` by default; every event names it.
-    let staging = command(&files, &["validate", "--env", "staging", "--json"]);
-    assert_eq!(staging.exit, 0, "{staging:?}");
-    assert_eq!(staging.of("run_started")[0]["environment"], "staging");
-    let default = command(&files, &["validate", "--json"]);
-    assert_eq!(default.exit, 0, "{default:?}");
-    assert_eq!(default.of("run_started")[0]["environment"], "prod");
-    let prod = command(&files, &["ls", "--env", "prod", "--json"]);
-    assert_eq!(prod.exit, 0, "{prod:?}");
-    for name in [
-        "validate", "ls", "plan", "run", "backfill", "doctor", "explain",
-    ] {
-        let schema = command(&files, &["schema", name]);
-        assert!(schema.stdout.contains("\"--env\""), "{name}: {schema:?}");
-    }
-
-    // An undeclared name stops the command, naming the closest declared one.
-    let typo = command(&files, &["validate", "--env", "stagin", "--json"]);
-    assert_eq!(codes(&typo), ["MG-1201"], "{typo:?}");
-    let message = typo.of("diagnostic")[0]["message"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert!(message.contains("`staging`"), "{message}");
-    assert_eq!(typo.exit, 1, "{typo:?}");
-    assert_eq!(
-        codes(&command(&files, &["ls", "--env", "qa", "--json"])),
-        ["MG-1201"]
-    );
-}
-
-/// MG-REQ-1206.1: an environment holds only `gold`, with the keys of `[gold]`, and its name
-/// is checked, as any key of MG-REQ-0316 is.
-#[test]
-fn mg_req_1206_environment_keys_are_checked() {
-    let unknown_key = "name = \"sales\"\nunknown = 1\n";
-    let expected = codes(&command(
-        &project(&[("project.toml", unknown_key)]),
-        &["validate", "--json"],
-    ));
-    for bad in [
-        "name = \"sales\"\n[environments.staging]\nraw = { profile = \"local\", location = \"/r\" }\n",
-        "name = \"sales\"\n[environments.staging.gold]\nprofile = \"local\"\nlocation = \"/g\"\nencrypted = true\n",
-        "name = \"sales\"\n[environments.Staging.gold]\nprofile = \"local\"\nlocation = \"/g\"\n",
-    ] {
-        let outcome = command(&project(&[("project.toml", bad)]), &["validate", "--json"]);
-        assert_eq!(outcome.exit, 1, "{bad}: {outcome:?}");
-        assert!(!codes(&outcome).is_empty(), "{bad}: {outcome:?}");
-        assert!(
-            codes(&outcome).iter().all(|code| expected.contains(code)),
-            "{bad}: {outcome:?}"
-        );
-    }
+    removed
 }

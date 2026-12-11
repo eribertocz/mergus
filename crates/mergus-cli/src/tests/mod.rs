@@ -5,6 +5,7 @@ mod contract;
 mod diagnostics;
 mod doctor;
 mod encrypted_gold;
+mod environment_config;
 mod environments;
 mod explain;
 mod formats;
