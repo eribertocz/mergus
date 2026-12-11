@@ -31,24 +31,59 @@ A published model MUST have a stable logical name and one physical table per def
 version (hash of canonical code and configuration, without data versions), for example
 `fact_sales__a3f9`. The manifest maps logical name → physical table → data version.
 
+1. MG-REQ-1201.1: a model's definition hash is the lowercase hexadecimal SHA-256 of the
+   canonical JSON (MG-REQ-0208) of the object `code`, `config` and `output_contract` exactly as
+   in its fingerprint (MG-REQ-0743), plus `upstream`: each upstream model's name to its
+   definition hash. Raw tokens, data versions, parameters and engine versions never enter it.
+2. MG-REQ-1201.2: the physical table of a gold model is `<logical>__<h>`, where `<h>` is the
+   first 8 characters of its definition hash. Summary tables keep their names of
+   MG-REQ-0237.7 in this phase.
+3. MG-REQ-1201.3: the manifest's table entry keeps `name` (logical) and `physical`, and gains
+   the optional member `definition`, the full hash (`mergus_manifest` 1.2.0). The data version
+   stays in `pin` and `data_version`.
+4. MG-REQ-1201.4: when an earlier manifest of the environment maps the same `physical` to
+   another `definition`, the run stops before writing with `MG-1204`, exit code 1.
+5. MG-REQ-1201.5: entries written before this rule keep their `physical` and have no
+   `definition`; they count as a changed definition, so the next run that computes the model
+   writes it under its new name.
+
 - Kind: behavior
 - Verify: test `mg_req_1201_physical_table_per_definition`
+- Decision: 0093
 
 ### MG-REQ-1202 · Never write another definition's table
 
 A run MUST NOT write a physical table of a different definition. When a model is unchanged,
 environments share its physical table, but only `prod` writes to it; others read it pinned.
 
+1. MG-REQ-1202.1: an environment other than `prod` never writes a physical table that the
+   current `prod` manifest names. Its manifest copies that table's `prod` entry unchanged:
+   `physical`, `definition`, `pin` and `data_version`, which is what pinned means;
+2. MG-REQ-1202.2: a plan of such an environment that would write one stops before stage 5
+   with `MG-1202`, exit code 1, naming the model and the physical table.
+
 - Kind: behavior
 - Verify: test `mg_req_1202_only_prod_writes_shared_tables`
+- Decision: 0093
 
 ### MG-REQ-1203 · Reuse from prod
 
 An environment MUST build only models whose definition changed and their affected
 dependents; everything else MUST be read from prod pinned to its published version.
 
+1. MG-REQ-1203.1: an environment other than `prod` reads the current `prod` manifest through
+   the pointer `envs/prod/latest` of the `prod` gold location (MG-REQ-1206.2) when it plans;
+2. MG-REQ-1203.2: a gold model whose definition hash equals the `definition` of its entry in
+   that manifest is a `skip` step with reason `result_available`, and its upstream reads use
+   that entry's pin. Every other model is computed; its dependents then have a new definition
+   hash by MG-REQ-1201.1 and are computed too;
+3. MG-REQ-1203.3: when `prod` has never published, every model is computed. When the `prod`
+   gold location cannot be read, the run stops with `MG-1203`, exit code 3, retryable;
+4. MG-REQ-1203.4: until phase 0.8 every environment reads the project's `[raw]`.
+
 - Kind: behavior
 - Verify: test `mg_req_1203_unchanged_models_read_from_prod`
+- Decision: 0093
 
 ### MG-REQ-1204 · Change classification
 
@@ -57,6 +92,8 @@ or breaking (that model and its dependents), by analysing the SQL and the Polars
 
 - Kind: behavior
 - Verify: test `mg_req_1204_change_classification`
+- Phase: 0.8
+- Decision: 0093
 
 ### MG-REQ-1205 · Coherent dev sample
 
@@ -66,14 +103,31 @@ key and `allow` PII masked.
 
 - Kind: behavior
 - Verify: test `mg_req_1205_dev_sample_coherent_and_masked`
+- Phase: 0.8
+- Decision: 0093
 
 ### MG-REQ-1206 · Per-environment configuration
 
 `[environments.<name>]` MAY override only gold location, credentials and source bindings.
 `--env <name>` selects the environment for any command.
 
+1. MG-REQ-1206.1: `<name>` matches `^[a-z][a-z0-9-]{0,39}$`. In this phase a table
+   `[environments.<name>]` holds only `gold`, a table with the keys of `[gold]` (`profile`,
+   `location`, and the optional `catalog`, whose secret reference is the credential, and
+   `data_path`). Source bindings come in phase 0.8. Any other key is an error of MG-REQ-0316;
+2. MG-REQ-1206.2: `prod` always exists. Its gold is `[environments.prod].gold` when present,
+   else `[gold]`. Another environment exists only when declared, and its gold is its own;
+3. MG-REQ-1206.3: every command that reads `project.toml` takes `--env <name>`, default
+   `prod`. An undeclared name stops the command with `MG-1201`, exit code 1, naming the
+   closest declared name. The selected name is the `environment` of every event
+   (MG-REQ-0296.5) and of `ops.runs`, and the pointer moved is `envs/<name>/latest` in that
+   environment's gold;
+4. MG-REQ-1206.4: environment sections take part in the precedence of MG-REQ-1309 as "the
+   environment section of `project.toml`".
+
 - Kind: behavior
 - Verify: test `mg_req_1206_environment_overrides`
+- Decision: 0093
 
 ### MG-REQ-1207 · Cleanup by references
 
@@ -83,6 +137,8 @@ their pull request closes or after a configurable idle time.
 
 - Kind: behavior
 - Verify: test `mg_req_1207_cleanup_by_reference`
+- Phase: 0.8
+- Decision: 0093
 
 ### MG-REQ-1208 · Branch environments
 
@@ -93,4 +149,5 @@ is merged or deleted. An agent tests a proposed change there before review (MG-R
 - Kind: behavior
 - Verify: test `mg_req_1208_branch_environment_is_isolated_and_cleaned`
 - Depends: MG-REQ-1205, MG-REQ-0191
-- Decision: 0010
+- Phase: 0.8
+- Decision: 0010, 0093
