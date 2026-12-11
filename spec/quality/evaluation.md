@@ -102,7 +102,7 @@ zone, never in gold, with `pii` columns pseudonymized:
    `unique`, `accepted_values`, `range`, `relationship` and `expr`. `row_count_change`,
    `freshness` and the monitors judge the whole table and store no sample;
 3. MG-REQ-0815.3: a sampled row is one `ops.failing_rows` row: `row_number` from 1, and `row` a
-   JSON object with one member per column of the model, in column order, each value as DuckDB
+   JSON object with one member per column of the model, sorted by name, each value as DuckDB
    casts it to `VARCHAR` (null stays null). The sample is the first rows in the order of the
    model's key, or of all its columns when it has no key;
 4. MG-REQ-0815.4: a column labelled `pii` holds the pseudonym of MG-REQ-1033 (`mergus-security`,
