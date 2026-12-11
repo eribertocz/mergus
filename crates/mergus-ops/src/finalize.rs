@@ -155,12 +155,13 @@ impl Prepared {
     }
 }
 
-/// Deletes the journal at `journal`, once loaded, and the log files of `expired`
-/// (MG-REQ-1102.3, MG-REQ-1103.3). A file that cannot be deleted is left: a journal loaded
+/// Deletes the journal at `journal`, once loaded, and the log files and run reports of
+/// `expired` (MG-REQ-1102.3, MG-REQ-1103.3, MG-REQ-1106.5). A file that cannot be deleted is left: a journal loaded
 /// again replaces its rows (MG-REQ-1102.4).
 pub fn clean(files: &dyn FileSystem, settings: &OpsSettings, journal: &Path, expired: &[String]) {
     let _ = files.remove_file(journal);
     for run_id in expired {
         let _ = files.remove_file(&settings.log(run_id));
+        let _ = files.remove_file(&settings.report(run_id));
     }
 }

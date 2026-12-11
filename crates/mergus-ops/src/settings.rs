@@ -13,6 +13,9 @@ pub const JOURNAL_DIR: &str = "journal";
 /// The directory of the log files, in the ops directory (MG-REQ-1103.1).
 pub const LOGS_DIR: &str = "logs";
 
+/// The directory of the run reports, in the ops directory (MG-REQ-1106.1).
+pub const REPORTS_DIR: &str = "reports";
+
 /// The days of ops detail kept when `[ops]` sets none (MG-REQ-1104.1).
 pub const DEFAULT_DETAIL_DAYS: u32 = 30;
 
@@ -40,7 +43,7 @@ impl Default for Retention {
 /// The ops directory of a project and its retention.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpsSettings {
-    /// The ops directory: it holds `ops.duckdb`, `journal/` and `logs/`.
+    /// The ops directory: it holds `ops.duckdb`, `journal/`, `logs/` and `reports/`.
     pub dir: PathBuf,
     /// The retention of `[ops]`; `None` when it is not valid, so that the finalizer loads
     /// journals but expires nothing (MG-REQ-1104.1).
@@ -108,5 +111,17 @@ impl OpsSettings {
     #[must_use]
     pub fn log(&self, run_id: &str) -> PathBuf {
         self.dir.join(LOGS_DIR).join(format!("{run_id}.jsonl"))
+    }
+
+    /// The directory of the run reports.
+    #[must_use]
+    pub fn reports(&self) -> PathBuf {
+        self.dir.join(REPORTS_DIR)
+    }
+
+    /// The report of the run `run_id` (MG-REQ-1106.1).
+    #[must_use]
+    pub fn report(&self, run_id: &str) -> PathBuf {
+        self.reports().join(format!("{run_id}.json"))
     }
 }

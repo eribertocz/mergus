@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::io::{BufRead, Write};
 use std::path::Path;
 
+use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ports::{
     Clock, Database, Environment, FileSystem, Keychain, PortError, Process, Python, Random,
     SqlParser,
@@ -196,8 +197,14 @@ fn drive<'a>(
             output.set_verbosity(invocation.verbosity);
             // MG-REQ-1102.1: only `run` and `backfill` journal; MG-REQ-1102.4: the journals
             // other runs left are loaded before anything else.
+            // MG-REQ-1108.1: who started them is the account of the process.
             if matches!(invocation.command, Command::Run | Command::Backfill) {
-                output.attach(Ops::open(ports, output.run_id()));
+                let actor = Actor {
+                    id: ports.environment.account(),
+                    kind: ActorKind::Person,
+                    on_behalf_of: None,
+                };
+                output.attach(Ops::open(ports, output.run_id()), actor);
             }
             output.started(invocation.command.name(), arguments)?;
             output.ops_warnings()?;

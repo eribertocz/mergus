@@ -58,6 +58,7 @@ mod polars;
 mod project;
 mod publication;
 mod run;
+mod run_report;
 mod scaffold;
 mod secret;
 mod selection;

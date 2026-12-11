@@ -47,6 +47,15 @@ impl Environment for RealEnvironment {
         }
         absolute(self.var("XDG_CACHE_HOME")).or_else(|| home().map(|home| home.join(".cache")))
     }
+
+    #[cfg(unix)]
+    fn account(&self) -> String {
+        let uid = nix::unistd::Uid::effective();
+        match nix::unistd::User::from_uid(uid) {
+            Ok(Some(user)) => user.name,
+            Ok(None) | Err(_) => format!("uid:{uid}"),
+        }
+    }
 }
 
 /// Returns `value` as a path when it is set and absolute.

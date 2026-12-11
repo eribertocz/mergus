@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use mergus_ops::{CANCELLED, NO_GOLD};
 use mergus_plan::{
     Cleared, Gate, GateCheck, GateInput, GateReport, Instant, Plan, PlanError, PlanRequest,
     determinism, evaluate, type_passport,
@@ -32,6 +33,7 @@ use crate::pii;
 use crate::planning::{refresh_diagnostics, steps};
 use crate::publication::{self, RunContext, Stage6};
 use crate::run::Ports;
+use crate::run_report;
 use crate::step_events::{Events, engines};
 use crate::work::{Context, work};
 
@@ -117,7 +119,7 @@ fn begin<'a>(
 /// it ran, after its human summary, which names the manifest published (MG-REQ-0719.3); the
 /// finalizer's failures are warnings after the run's own error (MG-REQ-0709.2), and after them
 /// the warnings `held` of the columns the PII detector held (MG-REQ-0406.2) and of very late
-/// rows (MG-REQ-0420.2).
+/// rows (MG-REQ-0420.2). Why nothing was published goes to the run report (MG-REQ-1106.2).
 fn ended(
     report: &RunReport,
     plan: &Plan,
@@ -126,6 +128,7 @@ fn ended(
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
     let (code, mut diagnostics) = match (&report.outcome, stage6) {
         (Ok(Executed::Finished { .. }), None) => {
+            output.planned(|planned| planned.not_published = Some(NO_GOLD.to_owned()));
             output.report(&publication::summary(plan, None))?;
             (exit::SUCCESS, Vec::new())
         }
@@ -139,8 +142,13 @@ fn ended(
             output.report(&publication::summary(plan, Some(&manifest_id)))?;
             (exit::SUCCESS, warnings)
         }
-        (Ok(_), Some(Stage6::Failed(diagnostics))) => (exit::SUCCESS, diagnostics),
+        (Ok(_), Some(Stage6::Failed(diagnostics))) => {
+            let code = diagnostics.first().map(|first| first.code.to_owned());
+            output.planned(|planned| planned.not_published = code);
+            (exit::SUCCESS, diagnostics)
+        }
         (Ok(Executed::Cancelled), _) | (Ok(_), Some(Stage6::Cancelled)) => {
+            output.planned(|planned| planned.not_published = Some(CANCELLED.to_owned()));
             output.report("run cancelled; nothing was published\n")?;
             (exit::CANCELLED, Vec::new())
         }
@@ -180,11 +188,15 @@ fn stages(
         }
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
+    output.planned(|planned| {
+        planned.plan_id = Some(plan.plan_id().to_owned());
+        planned.models = run_report::models(&plan);
+    });
     let pii = match pii::of_read(context.ports.sql_parser, read)? {
         Ok(pii) => pii,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let cleared = match gates(read, &pii)? {
+    let cleared = match gates(read, &pii, output)? {
         Ok(cleared) => cleared,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
@@ -310,12 +322,15 @@ pub(crate) fn stage4(read: &ReadProject, pii: &ProjectPii) -> Result<GateReport,
     evaluate(&input).map_err(|error| CliError::Internal(error.to_string()))
 }
 
-/// Stage 4 refused by a blocking gate, or cleared (MG-REQ-0720).
+/// Stage 4 refused by a blocking gate, or cleared (MG-REQ-0720); the gates checked go to the
+/// run report (MG-REQ-1106.4).
 fn gates(
     read: &ReadProject,
     pii: &ProjectPii,
+    output: &mut Output<'_>,
 ) -> Result<Result<Cleared, Vec<Diagnostic>>, CliError> {
     let report = stage4(read, pii)?;
+    output.planned(|planned| planned.gates = run_report::gates(&report));
     Ok(report.clear().map_err(|blocked| {
         blocked
             .errors()

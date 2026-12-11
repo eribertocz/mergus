@@ -1554,6 +1554,7 @@ name = "mergus-ops"
 version = "0.6.0"
 dependencies = [
  "arrow",
+ "mergus-contracts",
  "mergus-ports",
  "mergus-security",
  "mergus-sim",
@@ -1581,6 +1582,7 @@ dependencies = [
  "duckdb",
  "keyring",
  "mergus-ports",
+ "nix 0.29.0",
  "serde",
  "serde_json",
  "thiserror",

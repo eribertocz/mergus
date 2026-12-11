@@ -1,0 +1,325 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_run_report/v1/schema.json",
+  "title": "mergus_run_report",
+  "description": "The report of one run, written by its finalizer as `reports/<run_id>.json` in the ops directory (MG-REQ-1106). It holds names, counts, durations and codes, never a row value. It has either `manifest_id` or `not_published`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "run_id",
+    "command",
+    "environment",
+    "actor",
+    "started_at",
+    "finished_at",
+    "status",
+    "exit_code",
+    "models",
+    "gates",
+    "tests",
+    "failing_row_samples"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_run_report"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "run_id": {
+      "description": "The run, as its events name it (MG-REQ-0296.1).",
+      "type": "string"
+    },
+    "command": {
+      "description": "The command of the run, as `run_started` names it.",
+      "type": "string"
+    },
+    "environment": {
+      "description": "The environment of the run (MG-REQ-0296.5).",
+      "type": "string"
+    },
+    "actor": {
+      "$ref": "#/$defs/actor",
+      "description": "Who started the run (MG-REQ-0264, MG-REQ-1108)."
+    },
+    "started_at": {
+      "description": "When the run started: the `timestamp` of `run_started`, RFC 3339 in UTC.",
+      "type": "string"
+    },
+    "finished_at": {
+      "description": "When the run finished: the `timestamp` of `run_finished`, RFC 3339 in UTC.",
+      "type": "string"
+    },
+    "status": {
+      "description": "How the run ended, as `run_finished` says.",
+      "enum": [
+        "succeeded",
+        "failed"
+      ]
+    },
+    "exit_code": {
+      "description": "The exit code of the run, as `run_finished` says.",
+      "type": "integer"
+    },
+    "error_code": {
+      "description": "The `MG-####` code of the error that ended a failed run.",
+      "type": "string"
+    },
+    "plan_id": {
+      "description": "The plan the run executed (MG-REQ-0743); absent when no plan was made.",
+      "type": "string"
+    },
+    "models": {
+      "description": "One object per plan step, in plan order (MG-REQ-1106.3).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/model",
+        "description": "One step."
+      }
+    },
+    "gates": {
+      "description": "One object per gate checked (MG-REQ-1106.4).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/gate",
+        "description": "One gate."
+      }
+    },
+    "tests": {
+      "description": "One object per `quality_result` event, in order (MG-REQ-1106.4).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/test",
+        "description": "One test result."
+      }
+    },
+    "failing_row_samples": {
+      "description": "One object per test with a failing-row sample (MG-REQ-0815), never a row value (MG-REQ-1106.4).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sample",
+        "description": "One sample."
+      }
+    },
+    "manifest_id": {
+      "description": "The manifest the run published.",
+      "type": "string"
+    },
+    "not_published": {
+      "description": "Why the run published nothing: the code of the cause, an `MG-####` error code or `nothing_to_publish` when every step was skipped (MG-REQ-1106.2).",
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "actor": {
+      "description": "Who started a command (MG-REQ-0264).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "description": "The identifier of the actor.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "What the actor is.",
+          "enum": [
+            "person",
+            "agent",
+            "service"
+          ]
+        },
+        "on_behalf_of": {
+          "description": "The identifier of the person an agent or a service acts for.",
+          "type": "string"
+        }
+      }
+    },
+    "model": {
+      "description": "One plan step (MG-REQ-1106.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "action",
+        "periods",
+        "boundaries"
+      ],
+      "properties": {
+        "model": {
+          "description": "The model of the step.",
+          "type": "string"
+        },
+        "action": {
+          "description": "What the plan decided: `skip`, `full` or `incremental`.",
+          "enum": [
+            "skip",
+            "full",
+            "incremental"
+          ]
+        },
+        "periods": {
+          "description": "The periods the plan computed for the step, as the plan writes them; empty for `skip` and `full`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/period",
+            "description": "One period."
+          }
+        },
+        "rows": {
+          "description": "The rows the step wrote; absent for a step that did not run.",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "description": "How long the step took, in milliseconds; absent for a step that did not run.",
+          "type": "integer"
+        },
+        "boundaries": {
+          "description": "The boundaries of the step (MG-REQ-0747.1), as the plan writes them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/boundary",
+            "description": "One boundary."
+          }
+        }
+      }
+    },
+    "period": {
+      "description": "One period a step recomputes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "description": "The start of the period, an RFC 3339 timestamp in UTC.",
+          "type": "string"
+        },
+        "end": {
+          "description": "The end of the period, an RFC 3339 timestamp in UTC.",
+          "type": "string"
+        }
+      }
+    },
+    "boundary": {
+      "description": "Where data crosses from one segment to another (MG-REQ-0633).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "columns",
+        "transport"
+      ],
+      "properties": {
+        "from": {
+          "description": "The index of the segment the data leaves.",
+          "type": "integer"
+        },
+        "to": {
+          "description": "The index of the segment the data enters.",
+          "type": "integer"
+        },
+        "columns": {
+          "description": "The names of the columns crossing, in their output order.",
+          "type": "array",
+          "items": {
+            "description": "One column name.",
+            "type": "string"
+          }
+        },
+        "transport": {
+          "description": "How the data crosses (MG-REQ-0633).",
+          "enum": [
+            "arrow",
+            "parquet"
+          ]
+        }
+      }
+    },
+    "gate": {
+      "description": "One gate checked (MG-REQ-1106.4).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gate",
+        "status"
+      ],
+      "properties": {
+        "gate": {
+          "description": "The name of the gate.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Whether the gate passed or blocked the run.",
+          "enum": [
+            "passed",
+            "blocked"
+          ]
+        }
+      }
+    },
+    "test": {
+      "description": "One `quality_result` event (MG-REQ-1106.4).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "test",
+        "status",
+        "failing_rows"
+      ],
+      "properties": {
+        "model": {
+          "description": "The model tested.",
+          "type": "string"
+        },
+        "test": {
+          "description": "The test.",
+          "type": "string"
+        },
+        "status": {
+          "description": "The status of the test, as the event says.",
+          "type": "string"
+        },
+        "failing_rows": {
+          "description": "The number of failing rows, as the event says.",
+          "type": "integer"
+        }
+      }
+    },
+    "sample": {
+      "description": "The failing-row sample of one test (MG-REQ-1106.4).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "test",
+        "rows"
+      ],
+      "properties": {
+        "model": {
+          "description": "The model tested.",
+          "type": "string"
+        },
+        "test": {
+          "description": "The test.",
+          "type": "string"
+        },
+        "rows": {
+          "description": "The number of rows stored in `ops.failing_rows`.",
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

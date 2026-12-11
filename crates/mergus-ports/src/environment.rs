@@ -29,4 +29,10 @@ pub trait Environment: Send + Sync {
 
     /// Returns the user cache directory, or `None` when there is none.
     fn cache_dir(&self) -> Option<PathBuf>;
+
+    /// Returns the account the operating system reports for the process, read from the
+    /// system and never from an environment variable (MG-REQ-1108.1): on Unix the user name
+    /// of the effective user id in the system's user database, or `uid:<number>` when it has
+    /// none.
+    fn account(&self) -> String;
 }
