@@ -188,6 +188,7 @@ fn new_entry(name: &str, gold: &ZoneStorage) -> Table {
     Table {
         name: name.to_owned(),
         physical: name.to_owned(),
+        definition: None,
         level: TableLevel::A,
         engine: ENGINE.to_owned(),
         location: gold.data_path.clone(),
