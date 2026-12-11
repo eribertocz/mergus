@@ -100,7 +100,11 @@ pub fn verify_audit(log: &str) -> AuditCheck {
 
 /// Why a line with `sequence` and `previous` does not follow the line before, which calls
 /// for `expected`; `None` when it does.
-fn broken(sequence: Option<u64>, previous: Option<&str>, expected: &(u64, String)) -> Option<String> {
+fn broken(
+    sequence: Option<u64>,
+    previous: Option<&str>,
+    expected: &(u64, String),
+) -> Option<String> {
     let (expected_sequence, expected_previous) = expected;
     if sequence != Some(*expected_sequence) {
         let found = sequence.map_or_else(|| "missing".to_owned(), |value| value.to_string());

@@ -10,9 +10,11 @@ use mergus_security::{FIRST_PREVIOUS, line_hash, verify_audit};
 use mergus_sim::{SimEnvironment, SimFileSystem};
 use serde_json::{Value, json};
 
+#[cfg(test)]
 /// 2026-11-22T23:15:14Z.
 const NOW: i128 = 1_795_389_314_000_000_000;
 
+#[cfg(test)]
 /// An entry of `action` that ended with exit `code`.
 fn entry<'a>(action: &'a str, host: Option<&'a str>, actor: Option<&'a Value>) -> AuditEntry<'a> {
     AuditEntry {
@@ -26,6 +28,7 @@ fn entry<'a>(action: &'a str, host: Option<&'a str>, actor: Option<&'a Value>) -
     }
 }
 
+#[cfg(test)]
 fn lines(files: &SimFileSystem, settings: &OpsSettings) -> Vec<String> {
     let bytes = files.read(&settings.audit()).unwrap();
     String::from_utf8(bytes)
@@ -39,10 +42,13 @@ fn lines(files: &SimFileSystem, settings: &OpsSettings) -> Vec<String> {
 fn mg_req_1054_audit_log_is_chained_canonical_json() {
     let files = SimFileSystem::new();
     let settings = OpsSettings::of_project(Path::new("/project"), None);
-    assert_eq!(settings.audit(), Path::new("/project/.mergus/ops/audit.jsonl"));
+    assert_eq!(
+        settings.audit(),
+        Path::new("/project/.mergus/ops/audit.jsonl")
+    );
     let actor = json!({"id": "ana", "kind": "person"});
-    append_audit(&files, &settings, &entry("run", Some("build-host"), Some(&actor)), None)
-        .unwrap();
+    let first = entry("run", Some("build-host"), Some(&actor));
+    append_audit(&files, &settings, &first, None).unwrap();
     append_audit(&files, &settings, &entry("backfill", None, None), None).unwrap();
 
     let lines = lines(&files, &settings);
@@ -67,15 +73,18 @@ fn mg_req_1054_audit_log_is_chained_canonical_json() {
     assert_eq!(second["sequence"], 2);
     assert_eq!(second["previous"], line_hash(&lines[0]).as_str());
     assert!(second.get("host").is_none(), "an unknown host is absent");
-    assert!(second.get("actor").is_none());
-    assert!(second.get("identity").is_none());
+    assert!(second.get("actor").is_none() && second.get("identity").is_none());
 
     let text = String::from_utf8(files.read(&settings.audit()).unwrap()).unwrap();
     let check = verify_audit(&text);
     assert_eq!(check.entries, 2);
     assert!(check.findings.is_empty(), "{check:?}");
     // Only the log is left in the ops directory, besides its lock.
-    assert!(!files.exists(&settings.dir.join(".audit.jsonl.tmp")).unwrap());
+    assert!(
+        !files
+            .exists(&settings.dir.join(".audit.jsonl.tmp"))
+            .unwrap()
+    );
 }
 
 #[test]

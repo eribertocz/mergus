@@ -44,29 +44,7 @@ pub(crate) fn audit_verify(
         return Ok(diagnostics);
     };
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
-    let path = settings.audit();
-    let log = match ports.files.read(&path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(PortError::NotFound(_)) => String::new(),
-        Err(error) => return Err(CliError::Unreadable(error.to_string())),
-    };
-    let audit = verify_audit(&log);
-    let file = relative(&root, &path);
-    diagnostics.extend(audit.findings.iter().map(|finding| {
-        let mut diagnostic = Diagnostic::of_code(
-            AUDIT_BROKEN,
-            format!(
-                "line {} of the audit log `{file}` breaks its hash chain: {}",
-                finding.line, finding.reason
-            ),
-        );
-        diagnostic.location = Some(Location {
-            file: file.clone(),
-            line: Some(finding.line),
-            column: None,
-        });
-        diagnostic
-    }));
+    let entries = audit_findings(ports, &root, &settings.audit(), &mut diagnostics)?;
     let manifests = match manifest_chain(ports.files, &root, &configuration, environment) {
         Ok(ManifestChain::Verified(length)) => length,
         Ok(ManifestChain::Broken {
@@ -87,11 +65,44 @@ pub(crate) fn audit_verify(
     if diagnostics.is_empty() {
         output.report(&format!(
             "audit: {}\nmanifests {environment}: {}\n",
-            counted(audit.entries, "entry", "entries"),
+            counted(entries, "entry", "entries"),
             counted(manifests, "manifest", "manifests"),
         ))?;
     }
     Ok(diagnostics)
+}
+
+/// Walks the audit log at `path` and adds a diagnostic `MG-1015` for each line that breaks
+/// its chain; returns how many lines it holds. A missing log is an empty chain.
+fn audit_findings(
+    ports: &Ports<'_>,
+    root: &Path,
+    path: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<usize, CliError> {
+    let log = match ports.files.read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(PortError::NotFound(_)) => String::new(),
+        Err(error) => return Err(CliError::Unreadable(error.to_string())),
+    };
+    let audit = verify_audit(&log);
+    let file = relative(root, path);
+    diagnostics.extend(audit.findings.iter().map(|finding| {
+        let mut diagnostic = Diagnostic::of_code(
+            AUDIT_BROKEN,
+            format!(
+                "line {} of the audit log `{file}` breaks its hash chain: {}",
+                finding.line, finding.reason
+            ),
+        );
+        diagnostic.location = Some(Location {
+            file: file.clone(),
+            line: Some(finding.line),
+            column: None,
+        });
+        diagnostic
+    }));
+    Ok(audit.entries)
 }
 
 /// `<n> <one>` when `n` is 1, `<n> <many>` otherwise.

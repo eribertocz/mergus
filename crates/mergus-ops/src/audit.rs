@@ -77,14 +77,11 @@ pub fn append_audit(
         .create_dir_all(&settings.dir)
         .map_err(failed(&settings.dir))?;
     let lock = settings.dir.join(LOCK);
-    let _held = files
-        .lock(&lock)
-        .map_err(failed(&lock))?
-        .ok_or_else(|| {
-            failed(&path)(PortError::Conflict(
-                "another command is appending to it".to_owned(),
-            ))
-        })?;
+    let _held = files.lock(&lock).map_err(failed(&lock))?.ok_or_else(|| {
+        failed(&path)(PortError::Conflict(
+            "another command is appending to it".to_owned(),
+        ))
+    })?;
     let mut log = match files.read(&path) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(PortError::NotFound(_)) => String::new(),

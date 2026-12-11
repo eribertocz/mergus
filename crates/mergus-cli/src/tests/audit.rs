@@ -15,7 +15,10 @@ use serde_json::Value;
 
 use super::ops::{FileOps, run_full};
 use super::run::orders;
-use super::{HOST, Outcome, ROOT, mergus};
+use super::{Outcome, ROOT, mergus};
+
+/// The host name [`super::Setup`] gives the simulated machine (MG-REQ-1055.1).
+const HOST: &str = "build-host";
 
 /// The audit log of the project at [`ROOT`].
 fn audit_path() -> PathBuf {
@@ -62,10 +65,9 @@ fn mg_req_1055_sensitive_actions_journaled() {
         .iter()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    for (entry, (action, outcome, code)) in
-        entries
-            .iter()
-            .zip([("run", &run, 0), ("backfill", &backfill, 1)])
+    for (entry, (action, outcome, code)) in entries
+        .iter()
+        .zip([("run", &run, 0), ("backfill", &backfill, 1)])
     {
         assert_eq!(entry["action"], action, "{entry}");
         assert_eq!(entry["run_id"], run_id(outcome).as_str(), "{entry}");
@@ -120,7 +122,10 @@ fn mg_req_1054_audit_verify_detects_tampering() {
 
     let clean = mergus(&files, &["audit", "verify"]);
     assert_eq!(clean.exit, 0, "{clean:?}");
-    assert_eq!(clean.stdout, "audit: 3 entries\nmanifests prod: 0 manifests\n");
+    assert_eq!(
+        clean.stdout,
+        "audit: 3 entries\nmanifests prod: 0 manifests\n"
+    );
     let json = mergus(&files, &["audit", "verify", "--json"]);
     let kinds: Vec<Value> = json.events().iter().map(|e| e["type"].clone()).collect();
     assert_eq!(kinds, ["run_started", "run_finished"], "{json:?}");
@@ -130,10 +135,27 @@ fn mg_req_1054_audit_verify_detects_tampering() {
         "audit verify writes nothing"
     );
 
+    audit_detects_tampering(&files, &original);
+
+    // A missing audit log is an empty chain.
+    files.remove_file(&audit_path()).unwrap();
+    let empty = mergus(&files, &["audit", "verify"]);
+    assert_eq!(empty.exit, 0, "{empty:?}");
+    assert_eq!(
+        empty.stdout,
+        "audit: 0 entries\nmanifests prod: 0 manifests\n"
+    );
+
+    write_audit(&files, &original);
+    manifests_detect_tampering(&files);
+}
+
+/// The part of MG-REQ-1054 about the audit log, whose untouched lines are `original`.
+fn audit_detects_tampering(files: &SimFileSystem, original: &[&str]) {
     // An edit of line 1 breaks the link of line 2.
     let edited = original[0].replace("\"exit_code\":0", "\"exit_code\":1");
-    write_audit(&files, &[&edited, original[1], original[2]]);
-    let outcome = mergus(&files, &["audit", "verify", "--json"]);
+    write_audit(files, &[&edited, original[1], original[2]]);
+    let outcome = mergus(files, &["audit", "verify", "--json"]);
     assert_eq!(outcome.exit, 6, "{outcome:?}");
     let found = findings(&outcome);
     assert_eq!(found.len(), 1, "{found:?}");
@@ -142,28 +164,19 @@ fn mg_req_1054_audit_verify_detects_tampering() {
     assert_eq!(outcome.of("diagnostic")[0]["location"]["line"], 2);
 
     // A deletion of line 1, then a reordering: every finding is reported.
-    write_audit(&files, &[original[1], original[2]]);
-    let deleted = findings(&mergus(&files, &["audit", "verify", "--json"]));
+    write_audit(files, &[original[1], original[2]]);
+    let deleted = findings(&mergus(files, &["audit", "verify", "--json"]));
     assert_eq!(deleted.len(), 1, "{deleted:?}");
     assert!(deleted[0].1.contains("line 1"), "{deleted:?}");
-    write_audit(&files, &[original[1], original[0], original[2]]);
-    let reordered = findings(&mergus(&files, &["audit", "verify", "--json"]));
+    write_audit(files, &[original[1], original[0], original[2]]);
+    let reordered = findings(&mergus(files, &["audit", "verify", "--json"]));
     assert_eq!(reordered.len(), 3, "{reordered:?}");
     assert!(reordered.iter().all(|(code, _)| code == "MG-1015"));
 
     // A line that is not JSON.
-    write_audit(&files, &[original[0], "{not json", original[2]]);
-    let broken = findings(&mergus(&files, &["audit", "verify", "--json"]));
+    write_audit(files, &[original[0], "{not json", original[2]]);
+    let broken = findings(&mergus(files, &["audit", "verify", "--json"]));
     assert_eq!(broken.len(), 2, "{broken:?}");
-
-    // A missing audit log is an empty chain.
-    files.remove_file(&audit_path()).unwrap();
-    let empty = mergus(&files, &["audit", "verify"]);
-    assert_eq!(empty.exit, 0, "{empty:?}");
-    assert_eq!(empty.stdout, "audit: 0 entries\nmanifests prod: 0 manifests\n");
-
-    write_audit(&files, &original);
-    manifests_detect_tampering(&files);
 }
 
 /// The gold of the manifest part of the test.
@@ -251,9 +264,15 @@ fn manifests_detect_tampering(files: &SimFileSystem) {
     let published = publish_chain(files, 3);
     let clean = mergus(files, &["audit", "verify"]);
     assert_eq!(clean.exit, 0, "{clean:?}");
-    assert_eq!(clean.stdout, "audit: 3 entries\nmanifests prod: 3 manifests\n");
+    assert_eq!(
+        clean.stdout,
+        "audit: 3 entries\nmanifests prod: 3 manifests\n"
+    );
     let staging = mergus(files, &["audit", "verify", "--env", "staging"]);
-    assert_eq!(staging.stdout, "audit: 3 entries\nmanifests staging: 0 manifests\n");
+    assert_eq!(
+        staging.stdout,
+        "audit: 3 entries\nmanifests staging: 0 manifests\n"
+    );
 
     // An edit of the second manifest.
     let (second, bytes) = &published[1];

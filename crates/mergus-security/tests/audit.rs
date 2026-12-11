@@ -3,17 +3,20 @@
 use mergus_security::{FIRST_PREVIOUS, line_hash, next_link, verify_audit};
 use serde_json::json;
 
+#[cfg(test)]
 /// A log of `count` chained lines.
 fn log(count: u64) -> Vec<String> {
     let mut lines = Vec::new();
     for _ in 0..count {
         let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let (sequence, previous) = next_link(&text);
-        lines.push(json!({"sequence": sequence, "previous": previous, "action": "run"}).to_string());
+        lines
+            .push(json!({"sequence": sequence, "previous": previous, "action": "run"}).to_string());
     }
     lines
 }
 
+#[cfg(test)]
 fn text(lines: &[&str]) -> String {
     lines.iter().map(|line| format!("{line}\n")).collect()
 }
@@ -49,7 +52,10 @@ fn mg_req_1054_audit_verify_finds_every_break() {
     let check = verify_audit(&text(&[&lines[0], &lines[2]]));
     assert_eq!(check.findings.len(), 1);
     assert_eq!(check.findings[0].line, 2);
-    assert!(check.findings[0].reason.contains("`sequence` is 3"), "{check:?}");
+    assert!(
+        check.findings[0].reason.contains("`sequence` is 3"),
+        "{check:?}"
+    );
 
     let check = verify_audit(&text(&[&lines[1], &lines[0], &lines[2]]));
     let broken: Vec<usize> = check.findings.iter().map(|finding| finding.line).collect();
