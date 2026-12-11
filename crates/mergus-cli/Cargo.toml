@@ -19,6 +19,8 @@ arrow = { version = "60.2.0", default-features = false }
 # MG-REQ-0710.4: Ctrl-C sets the run's cancel token instead of ending the process.
 ctrlc = "3.5.3"
 mergus-contracts = { path = "../mergus-contracts" }
+# MG-REQ-1102: the journal, the log and the ops tables of every command run in a project.
+mergus-ops = { path = "../mergus-ops" }
 mergus-plan = { path = "../mergus-plan" }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-project = { path = "../mergus-project" }

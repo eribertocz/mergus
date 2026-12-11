@@ -13,6 +13,8 @@ mod human;
 mod idempotency;
 mod init;
 mod layout;
+mod ops;
+mod ops_failures;
 mod plan;
 mod project;
 mod publish;
@@ -31,7 +33,7 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use mergus_ports::real::RealSqlParser;
+use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{Database, Keychain};
 use mergus_ports::{FileSystem, Random, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimRandom};
@@ -49,6 +51,23 @@ pub(crate) const START: i128 = 1_795_389_314_123_000_456;
 /// The real SQL parser, shared by every test: `validate` checks `.sql` models with DuckDB's
 /// parser itself (MG-REQ-0193).
 static SQL_PARSER: LazyLock<RealSqlParser> = LazyLock::new(RealSqlParser::new);
+
+/// The ops database of the simulated ports: `ops.duckdb` cannot be a real file on the
+/// simulated file system, so each connection is a real DuckDB in memory.
+pub(crate) struct MemoryOps(RealDatabase);
+
+impl Database for MemoryOps {
+    fn connect(
+        &self,
+        _location: &mergus_ports::DatabaseLocation,
+    ) -> Result<Box<dyn mergus_ports::DatabaseConnection>, mergus_ports::PortError> {
+        self.0.connect(&mergus_ports::DatabaseLocation::InMemory)
+    }
+}
+
+/// The ops database of every simulated run.
+static OPS_DATABASE: LazyLock<MemoryOps> =
+    LazyLock::new(|| MemoryOps(RealDatabase::new(Path::new(""))));
 
 /// A valid `project.toml`.
 pub(crate) const PROJECT: &str = "name = \"sales\"\n";
@@ -171,6 +190,19 @@ impl Setup<'_> {
         self.run_ports(config_dir, keychain, stdin, database, cancel, &process)
     }
 
+    /// Runs the binary on simulated ports and `database`, whose ops database is `ops`.
+    pub(crate) fn run_with_ops_and_database(
+        &self,
+        ops: &dyn Database,
+        database: &dyn Database,
+    ) -> Outcome {
+        let cancel = mergus_runtime::CancelToken::new();
+        let process = publish::FakeMenura;
+        let keychain = SimKeychain::new();
+        let database = Some(database);
+        self.run_all_ports(None, (&keychain, &NoInput), database, cancel, &process, ops)
+    }
+
     fn run_ports(
         &self,
         config_dir: Option<&str>,
@@ -179,6 +211,19 @@ impl Setup<'_> {
         database: Option<&dyn Database>,
         cancel: mergus_runtime::CancelToken,
         process: &dyn mergus_ports::Process,
+    ) -> Outcome {
+        let (keys, ops) = (keychain, &*OPS_DATABASE);
+        self.run_all_ports(config_dir, (keys, stdin), database, cancel, process, ops)
+    }
+
+    fn run_all_ports(
+        &self,
+        config_dir: Option<&str>,
+        (keychain, stdin): (&dyn Keychain, &dyn SecretInput),
+        database: Option<&dyn Database>,
+        cancel: mergus_runtime::CancelToken,
+        process: &dyn mergus_ports::Process,
+        ops: &dyn Database,
     ) -> Outcome {
         let environment =
             SimEnvironment::new(self.vars.iter().copied(), config_dir.map(Into::into))
@@ -205,6 +250,7 @@ impl Setup<'_> {
             python: &NoPython,
             process,
             witness: None,
+            ops_database: Some(ops),
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();

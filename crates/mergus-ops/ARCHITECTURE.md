@@ -1,0 +1,38 @@
+# mergus-ops architecture
+
+## Main types
+
+| Type | Role |
+|---|---|
+| `OpsSettings` | The ops directory and the retention of a project (MG-REQ-0278.1, MG-REQ-1104.1) |
+| `Journal`, `LineKind` | The journal of a run and the kinds of its lines (MG-REQ-1102.2) |
+| `JournalLines` | A journal read back: its run, its lines, its `ops.runs` row |
+| `OpsStore` | A connection to `ops.duckdb`, with the schema and tables created (MG-REQ-0278.2) |
+| `tables` | The tables of the contract `mergus_ops` 1.0.0: columns, types, nullability |
+| `prepare`, `Prepared` | The finalizer's load and retention, in a transaction the caller commits |
+| `recover`, `Recovery` | Loads the journals other runs left (MG-REQ-1102.4) |
+| `clean` | Deletes a loaded journal and the log files of expired runs |
+| `Log`, `Name`, `Code`, `Field`, `Level` | The typed logging API (MG-REQ-1103) |
+| `load_incident` | The `ops.incidents` row of a journal not loaded (MG-REQ-0277.2) |
+| `OpsError` | File, database, journal, secret leak and log value failures |
+
+## Data flow
+
+1. At the start of a command, the caller builds `OpsSettings` from the project root and
+   `project.toml`, calls `recover`, then creates its `Journal` and its `Log`.
+2. Every event and ops row is appended to the journal, then printed or acted on.
+3. At the end, the caller calls `prepare` with the `run_finished` event it is about to emit:
+   the journal and that event are loaded and retention applied, uncommitted.
+4. On success, the caller appends `run_finished`, commits, closes the journal and calls
+   `clean`. On failure, it keeps the journal, appends the row of `load_incident` and reports
+   `MG-1101` (MG-REQ-0277).
+
+Rows are inserted with bound parameters, each cast to its column type; identifiers are
+quoted with `quote_identifier` (MG-REQ-0007).
+
+## Dependencies
+
+- `mergus-ports`: the `Database`, `FileSystem` and `Clock` ports.
+- `mergus-security`: the `Witness` the journal checks each line with (MG-REQ-0145).
+- `arrow`: the run ids retention reads back.
+- `serde_json`, `thiserror`.

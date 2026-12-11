@@ -1488,6 +1488,7 @@ dependencies = [
  "mergus-catalog",
  "mergus-contracts",
  "mergus-menura",
+ "mergus-ops",
  "mergus-plan",
  "mergus-ports",
  "mergus-project",
@@ -1543,6 +1544,18 @@ dependencies = [
  "jsonschema",
  "mergus-contracts",
  "mergus-ports",
+ "mergus-sim",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mergus-ops"
+version = "0.5.0"
+dependencies = [
+ "arrow",
+ "mergus-ports",
+ "mergus-security",
  "mergus-sim",
  "serde_json",
  "thiserror",

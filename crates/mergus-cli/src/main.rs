@@ -50,6 +50,7 @@ mod mode;
 mod models;
 mod name;
 mod numbering;
+mod ops;
 mod output;
 mod pii;
 mod planning;
@@ -124,6 +125,8 @@ fn main() -> ExitCode {
     let database = RealEnvironment
         .cache_dir()
         .map(|cache_dir| RealDatabase::new(&cache_dir));
+    // MG-REQ-0278: `ops.duckdb` loads no extension, so it opens without a user cache too.
+    let ops_database = RealDatabase::new(&RealEnvironment.cache_dir().unwrap_or_default());
     // MG-REQ-0145, INV-06 asserted at runtime: every secret value read is remembered, and
     // standard output and error refuse to write one.
     let witness = Witness::new();
@@ -146,6 +149,7 @@ fn main() -> ExitCode {
         python: &ProjectPython,
         process: &RealProcess,
         witness: Some(&witness),
+        ops_database: Some(&ops_database),
     };
     let mut stdout = witness.writer("standard output", std::io::stdout());
     let mut stderr = witness.writer("standard error", std::io::stderr());
