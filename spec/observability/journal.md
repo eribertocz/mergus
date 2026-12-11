@@ -119,9 +119,12 @@ manifest or the reason for not publishing, and the failing-row samples.
 2. MG-REQ-1106.2: its members are `contract`, `contract_version`, `run_id`, `command`,
    `environment`, `actor` (MG-REQ-0264), `started_at`, `finished_at`, `status` and
    `exit_code` (as `run_finished`), optional `error_code` (the `MG-####` that ended a failed
-   run), optional `plan_id` (absent when no plan was made), `models`, `gates`, `tests`,
-   `failing_row_samples`, and either `manifest_id` or `not_published` (the code of the cause:
-   the error code, or `nothing_to_publish` when every step was skipped);
+   run: the code of its first `diagnostic` of severity `error`), optional `plan_id` (absent
+   when no plan was made), `models`, `gates`, `tests`, `failing_row_samples`, and either
+   `manifest_id` or `not_published` (the code of the cause: the error code; the warning code
+   that stopped publication, such as `MG-1205`; `cancelled` for a run interrupted under
+   MG-REQ-0708; `no_gold` when stage 6 is skipped under MG-REQ-0719.5; or
+   `nothing_to_publish` when every step was skipped);
 3. MG-REQ-1106.3: `models` has one object per plan step, in plan order: `model`, `action`
    (`skip`, `full` or `incremental`, as the plan decided), `periods` (the computed periods as
    the plan writes them, empty for `skip` and `full`), `rows` and `duration_ms` (absent for a
@@ -135,7 +138,7 @@ manifest or the reason for not publishing, and the failing-row samples.
 
 - Kind: behavior
 - Verify: test `mg_req_1106_run_report_contents`
-- Decision: 0095
+- Decision: 0095, 0098
 
 ### MG-REQ-1107 · Actor in the journal and the audit chain
 
