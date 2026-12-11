@@ -66,7 +66,7 @@ pub fn run_report(lines: &JournalLines, planned: &Planned) -> Result<ValidDocume
         .next()
         .ok_or_else(|| invalid("the journal has no `run_started` event"))?;
     let finished = events("run_finished")
-        .last()
+        .next_back()
         .ok_or_else(|| invalid("the journal has no `run_finished` event"))?;
     let actor: Actor = serde_json::from_value(started["actor"].clone())
         .map_err(|_| invalid("its `run_started` names no actor (MG-REQ-1108)"))?;
@@ -79,7 +79,7 @@ pub fn run_report(lines: &JournalLines, planned: &Planned) -> Result<ValidDocume
         })
         .flatten();
     let manifest_id = events("published")
-        .last()
+        .next_back()
         .and_then(|event| text(event, "manifest_id"));
     let not_published = match (&manifest_id, &error_code) {
         (Some(_), _) => None,

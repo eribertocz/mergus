@@ -22,3 +22,10 @@ fn mg_req_1108_account_is_the_effective_user_of_the_system() {
         assert_eq!(account, format!("uid:{uid}"));
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn mg_req_1108_account_is_the_sid_of_the_process_token() {
+    let account = RealEnvironment.account();
+    assert!(account.starts_with("sid:S-1-"), "{account}");
+}

@@ -56,6 +56,25 @@ impl Environment for RealEnvironment {
             Ok(None) | Err(_) => format!("uid:{uid}"),
         }
     }
+
+    /// The SID of the process token, in string form (`S-1-5-...`), read through a safe API.
+    #[cfg(windows)]
+    fn account(&self) -> String {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, get_current_pid};
+        let sid = get_current_pid().ok().and_then(|pid| {
+            let mut system = System::new().ok()?;
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                false,
+                ProcessRefreshKind::nothing().with_user(UpdateKind::Always),
+            );
+            system
+                .process(pid)?
+                .user_id()
+                .map(|uid| (**uid).to_string())
+        });
+        format!("sid:{}", sid.unwrap_or_else(|| "unknown".to_owned()))
+    }
 }
 
 /// Returns `value` as a path when it is set and absolute.

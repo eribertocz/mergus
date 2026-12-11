@@ -33,6 +33,6 @@ pub trait Environment: Send + Sync {
     /// Returns the account the operating system reports for the process, read from the
     /// system and never from an environment variable (MG-REQ-1108.1): on Unix the user name
     /// of the effective user id in the system's user database, or `uid:<number>` when it has
-    /// none.
+    /// none; on Windows `sid:<sid>`, the SID of the process token in string form.
     fn account(&self) -> String;
 }
