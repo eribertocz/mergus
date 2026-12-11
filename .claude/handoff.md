@@ -23,17 +23,19 @@ to let the running implementer sessions finish, launch no new ones, and stop.
   hand-off's branch after that.
 
 - Done: #579 (ops store, journal, logs, retention; #607), #585 (withdrawn manifests; #619).
-- Running implementer sessions, each waiting for something:
+- Running implementer sessions, paused when the owner stopped work on 2026-12-11:
   - #581 (quality metrics, MG-REQ-0813/0815/0817/0818), session
     `session_01MFyANQ8kmyqDhirsE4MmYU`: work done locally, stopped because the auto-mode
     classifier denied its commit and push (comment on #581). Waits for the owner (see
-    Decisions pending). It must emit `quality_result` per #615 (merged).
+    Decisions pending). It already follows #615.
   - #583 (environments, MG-REQ-1201/1202/1203/1206), session
-    `session_01MFyANU2MfeoGfuHR71BQp3`: waits for #618 (MG-REQ-1203.5) to merge; then tell it.
+    `session_01MFyANU2MfeoGfuHR71BQp3`: told that #618 merged; implementing MG-REQ-1203.5.
   - #586 (run report and actor, MG-REQ-1106/1108), session
-    `session_01MFyANSX42HoKrG2Z9rHmfM`, and #587 (audit log, MG-REQ-1054/1055/1107),
-    session `session_01MFyANSRLV7fVWyxoCvCAv2`: both wait for #614 to merge; then tell them
-    to merge `main` and implement.
+    `session_01MFyANSX42HoKrG2Z9rHmfM`: told that #614 merged; its questions (#621, and the
+    scope answer on #586) are answered by #623 and by the widened Files.
+  - #587 (audit log, MG-REQ-1054/1055/1107), session `session_01MFyANSRLV7fVWyxoCvCAv2`:
+    now depends on #586; its questions (#622) are answered by #623. Tell it to go on when #623
+    and #586 merge.
 - Not launched yet, in this order: #582 (MG-REQ-0233; depends on #579 and #586), #588
   (promotion), #591 (insight), #592 (CLI), #593 (MG-REQ-0148), #594 (MG-REQ-0183).
 - #588 needs its promotion details checked against what moved to 0.8 before launch
@@ -46,14 +48,13 @@ to let the running implementer sessions finish, launch no new ones, and stop.
 
 ## Open items
 
-- #612 (spec, #608): PII key rotation moves to 0.11. Green; waits for the owner's merge.
-- #614 (spec, #610, #611): run report, actor id and audit log. Green; waits for the merge;
-  #586 and #587 wait for it.
-- #616 (spec, #609): scheduling moves to 0.8. Green; waits for the merge.
-- #618 (spec, #617): mixed non-prod runs publish nothing (MG-REQ-1203.5). Green; waits for
-  the merge; #583 waits for it.
-- #608, #609, #610, #611, #617 (spec-defect): answered by the pull requests above; they close
-  with them.
+- #623 (spec, #621, #622): `audit verify` output, unknown host, causes of not publishing
+  (decision 0098). Its guards fail only on the stale `Cargo.lock`; merge `main` into it after
+  the lock is fixed, then give the link. #586 and #587 need it.
+- #620 (spec): this hand-off. Same `Cargo.lock` wait.
+- #621, #622 (spec-defect): answered by #623.
+- #608, #609, #610, #611, #617 (spec-defect): answered by merged #612, #614, #616, #618;
+  close them if they are still open.
 - #504 (spec-defect): `--no-extract`. Not yet specified.
 - #496 (spec-defect): maintenance (expiry, compaction, cleanup). Not yet specified.
 - #575, #576 (spec-defect): pull request CI takes 13 to 28 minutes; check `ci-duration`
