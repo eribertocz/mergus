@@ -102,7 +102,8 @@ affected raw and gold tables and is audited.
 
 - Kind: behavior
 - Verify: test `mg_req_1034_pii_rotation_rebuilds_and_audits`
-- Phase: 0.7
+- Phase: 0.11
+- Decision: 0094
 
 ### MG-REQ-1035 · Labels follow lineage
 
