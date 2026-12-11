@@ -164,8 +164,8 @@ argument or an environment variable:
 1. MG-REQ-1108.1: the CLI: kind `person`, `id` the account the operating system reports for
    the process, read from the system, not from the environment: on Unix the user name of the
    effective user id in the system's user database, or `uid:<number>` when it has none; on
-   Windows `<domain>\<user>` of the process token, or `sid:<sid>` when no name resolves. It is
-   read through the `Environment` port;
+   Windows `sid:<sid>`, the security identifier of the process token in its string form
+   (`S-1-5-...`). It is read through the `Environment` port;
 2. MG-REQ-1108.2: a trigger (MG-REQ-0733), from the phase that adds triggers: kind `service`,
    `id` `trigger:<name>`;
 3. MG-REQ-1108.3: the UI (MG-REQ-1409) and the MCP adapter (MG-REQ-0290), as their rules say.
@@ -176,5 +176,5 @@ change something are the commands that write a journal (MG-REQ-1102.1).
 - Kind: behavior
 - Verify: test `mg_req_1108_run_records_who_started_it`
 - Depends: MG-REQ-0264, MG-REQ-1107
-- Decision: 0081, 0095
+- Decision: 0081, 0095, 0098
 

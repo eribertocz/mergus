@@ -10,6 +10,8 @@ MG-REQ-1054.4 said `audit verify` prints one line per chain with its length, wit
 of the line or its form with `--json`. MG-REQ-1055.1 read `host` from the operating system
 without saying what happens when it reports none. MG-REQ-1106.2 named no cause for a run
 cancelled by the user or one with no gold, and no rule for a run with several errors.
+MG-REQ-1108.1 asked for `<domain>\<user>` on Windows, which no maintained crate reads from the
+process token without `unsafe` in Mergus code (MG-REQ-0009).
 
 ## Decision
 The lines are `audit: <n> entries` and `manifests <environment>: <n> manifests`, in human
@@ -18,7 +20,8 @@ output only. With `--json` no new event is added: the findings are diagnostics a
 when the operating system reports no name, as `identity` is absent before phase 0.11: Mergus
 never invents a value it did not read. A run report's `error_code` is its first error; a run
 that publishes nothing without an error says why with `cancelled`, `no_gold`, the warning code
-that stopped it, or `nothing_to_publish`.
+that stopped it, or `nothing_to_publish`. On Windows the actor is always `sid:<sid>` of the
+process token: it is read from the system, unique and stable, where a name is not.
 
 ## Consequences
 - #586 implements the causes of MG-REQ-1106.2.
