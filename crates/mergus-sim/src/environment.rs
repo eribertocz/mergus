@@ -1,5 +1,5 @@
-//! A simulated environment: arguments, current directory, variables and configuration and
-//! cache directories set by the test.
+//! A simulated environment: arguments, current directory, variables, configuration and
+//! cache directories and the account set by the test.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -16,9 +16,13 @@ pub struct SimEnvironment {
     vars: BTreeMap<String, String>,
     config_dir: Option<PathBuf>,
     cache_dir: Option<PathBuf>,
+    account: Option<String>,
 }
 
 impl SimEnvironment {
+    /// The account of an environment given none.
+    pub const DEFAULT_ACCOUNT: &'static str = "sim";
+
     /// Returns an environment with `vars` and the configuration directory `config_dir`.
     #[must_use]
     pub fn new<I, K, V>(vars: I, config_dir: Option<PathBuf>) -> Self
@@ -36,6 +40,7 @@ impl SimEnvironment {
                 .collect(),
             config_dir,
             cache_dir: None,
+            account: None,
         }
     }
 
@@ -55,6 +60,14 @@ impl SimEnvironment {
     #[must_use]
     pub fn with_current_dir(mut self, current_dir: impl Into<PathBuf>) -> Self {
         self.current_dir = Some(current_dir.into());
+        self
+    }
+
+    /// Returns this environment with the operating-system account `account`, which
+    /// [`Environment::account`] returns instead of [`SimEnvironment::DEFAULT_ACCOUNT`].
+    #[must_use]
+    pub fn with_account(mut self, account: impl Into<String>) -> Self {
+        self.account = Some(account.into());
         self
     }
 
@@ -88,5 +101,12 @@ impl Environment for SimEnvironment {
 
     fn cache_dir(&self) -> Option<PathBuf> {
         self.cache_dir.clone()
+    }
+
+    fn account(&self) -> Result<String, PortError> {
+        Ok(self
+            .account
+            .clone()
+            .unwrap_or_else(|| Self::DEFAULT_ACCOUNT.to_owned()))
     }
 }

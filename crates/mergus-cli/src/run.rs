@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::io::{BufRead, Write};
 use std::path::Path;
 
+use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ports::{
     Clock, Database, Environment, FileSystem, Keychain, PortError, Process, Python, Random,
     SqlParser,
@@ -230,8 +231,9 @@ fn drive<'a>(
             output.set_verbosity(invocation.verbosity);
             // MG-REQ-1102.1: only `run` and `backfill` journal; MG-REQ-1102.4: the journals
             // other runs left are loaded before anything else.
+            // MG-REQ-1108.1: who started them is the account of the process.
             if matches!(invocation.command, Command::Run | Command::Backfill) {
-                output.attach(Ops::open(ports, output.run_id()));
+                output.attach(Ops::open(ports, output.run_id()), actor(ports)?);
             }
             let ports = &ports.on_environment(env);
             output.set_environment(env);
@@ -258,6 +260,25 @@ fn drive<'a>(
     output.print_after_diagnostics()?;
     output.finished(code)?;
     Ok(code)
+}
+
+/// The person who started the command: the account the operating system reports for the
+/// process, never a variable, an argument or a project file (MG-REQ-1108.1).
+///
+/// # Errors
+///
+/// Fails with [`CliError::Internal`] when the system cannot say: a run with no actor is not
+/// possible.
+fn actor(ports: &Ports<'_>) -> Result<Actor, CliError> {
+    let id = ports
+        .environment
+        .account()
+        .map_err(|error| CliError::Internal(format!("who started the run is unknown: {error}")))?;
+    Ok(Actor {
+        id,
+        kind: ActorKind::Person,
+        on_behalf_of: None,
+    })
 }
 
 /// The diagnostic that stops `invocation` before it runs: `failure`, else, for a command

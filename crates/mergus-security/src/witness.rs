@@ -141,6 +141,10 @@ impl Environment for WitnessedEnvironment<'_> {
     fn cache_dir(&self) -> Option<PathBuf> {
         self.inner.cache_dir()
     }
+
+    fn account(&self) -> Result<String, PortError> {
+        self.inner.account()
+    }
 }
 
 /// A [`Keychain`] whose secret values a [`Witness`] remembers.

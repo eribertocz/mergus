@@ -29,4 +29,15 @@ pub trait Environment: Send + Sync {
 
     /// Returns the user cache directory, or `None` when there is none.
     fn cache_dir(&self) -> Option<PathBuf>;
+
+    /// Returns the account the operating system reports for the process, read from the
+    /// system and never from an environment variable (MG-REQ-1108.1): on Unix the user name
+    /// of the effective user id in the system's user database, or `uid:<number>` when it has
+    /// none; on Windows `sid:<sid>`, the SID of the process token in string form.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Failed`] when the system cannot say: on Windows, when the SID
+    /// of the process token cannot be read. On Unix it never fails.
+    fn account(&self) -> Result<String, PortError>;
 }

@@ -10,7 +10,7 @@ description = "I/O traits and their real implementations."
 [features]
 default = []
 # MG-REQ-0133: the real implementations compile only with this feature.
-real = ["dep:duckdb", "dep:keyring"]
+real = ["dep:duckdb", "dep:keyring", "dep:nix", "dep:sysinfo"]
 
 [dependencies]
 # MG-REQ-0194: the `Database` port reads and writes Arrow record batches. Only the array and
@@ -33,6 +33,17 @@ keyring = { version = "3.6.3", default-features = false, features = ["apple-nati
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
+
+# MG-REQ-1108.1: the real `Environment` reads the account of the effective user id from the
+# system's user database (`getpwuid_r`) through a safe API, so that Mergus has no `unsafe`
+# (MG-REQ-0009). Only under the feature `real` (MG-REQ-0133).
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.29.0", default-features = false, features = ["user"], optional = true }
+
+# MG-REQ-1108.1: on Windows, the SID of the process token, read through a safe API. Only
+# under the feature `real` (MG-REQ-0133).
+[target.'cfg(windows)'.dependencies]
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"], optional = true }
 
 [lints]
 workspace = true

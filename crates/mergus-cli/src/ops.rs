@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use mergus_ops::{
     Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, MonitorHistory, Name,
-    OpsError, OpsSettings, clean, load_incident, monitor_history, prepare, recover, rfc3339,
+    OpsError, OpsSettings, Planned, clean, load_incident, monitor_history, prepare, recover,
+    rfc3339, run_report, write_report,
 };
 use mergus_ports::{Clock, Database, FileSystem};
 use serde_json::{Map, Value, json};
@@ -35,6 +36,8 @@ pub(crate) struct Ops<'a> {
     started_at: Option<String>,
     /// The warnings of opening: journals kept again, a journal not created.
     warnings: Vec<Diagnostic>,
+    /// What the run report takes from the plan and stage 4 (MG-REQ-1106).
+    planned: Planned,
 }
 
 impl<'a> Ops<'a> {
@@ -77,7 +80,13 @@ impl<'a> Ops<'a> {
             steps: BTreeMap::new(),
             started_at: None,
             warnings,
+            planned: Planned::default(),
         })
+    }
+
+    /// Keeps, for the run report, what the run takes from its plan and stage 4.
+    pub(crate) fn planned(&mut self) -> &mut Planned {
+        &mut self.planned
     }
 
     /// The warnings of opening, once.
@@ -188,14 +197,15 @@ impl<'a> Ops<'a> {
         }
     }
 
-    /// The finalizer's load (MG-REQ-1102.3): loads the journal with `finished`, appends
-    /// `finished` to it, commits, then deletes it. Nothing to do without a journal
-    /// (MG-REQ-1102.5).
+    /// The finalizer's report and load: writes the run report of the journal with
+    /// `finished` (MG-REQ-1106.1), then loads the journal with `finished`, appends
+    /// `finished` to it, commits, then deletes it (MG-REQ-1102.3). Nothing to do without a
+    /// journal (MG-REQ-1102.5).
     ///
     /// # Errors
     ///
-    /// Fails with the cause when the journal cannot be loaded or the load committed; the
-    /// journal is kept (MG-REQ-0277.1).
+    /// Fails with the cause when the report cannot be written, or the journal cannot be
+    /// loaded or the load committed; the journal is kept (MG-REQ-0277.1).
     pub(crate) fn finish(&mut self, finished: &Value) -> Result<(), String> {
         if let Some(cause) = &self.broken {
             return Err(cause.clone());
@@ -203,10 +213,12 @@ impl<'a> Ops<'a> {
         let Some(journal) = self.journal.as_ref() else {
             return Ok(());
         };
+        let pending = [(LineKind::Event, finished.clone())];
+        self.report(journal.path(), &pending)
+            .map_err(|error| error.to_string())?;
         let Some(database) = self.database else {
             return Err("no database can open the ops database".to_owned());
         };
-        let pending = [(LineKind::Event, finished.clone())];
         let now = self.clock.now();
         let prepared = prepare(
             database,
@@ -227,6 +239,20 @@ impl<'a> Ops<'a> {
             clean(self.files, &self.settings, &path, &expired);
         }
         Ok(())
+    }
+
+    /// Writes the run report of the journal at `journal` followed by `pending`
+    /// (MG-REQ-1106.1).
+    fn report(&self, journal: &Path, pending: &[(LineKind, Value)]) -> Result<(), OpsError> {
+        let shown = shown(journal);
+        let bytes = self.files.read(journal).map_err(|source| OpsError::File {
+            path: shown.clone(),
+            source,
+        })?;
+        let mut lines = JournalLines::parse(&shown, &String::from_utf8_lossy(&bytes))?;
+        lines.lines.extend(pending.iter().cloned());
+        let report = run_report(&lines, &self.planned)?;
+        write_report(self.files, &self.settings, &report)
     }
 
     /// The warning `MG-1101` of a journal kept because of `cause` (MG-REQ-0277.1).

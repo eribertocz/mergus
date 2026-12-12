@@ -6,7 +6,8 @@
 //! next command loads any journal a crashed run left ([`recover`]). The ops tables follow the
 //! contract `mergus_ops` 1.0.0 ([`tables`], MG-REQ-0275) and only this crate writes them
 //! (MG-REQ-0278). Logs carry metadata only ([`Log`], MG-REQ-1103). The monitors of a table
-//! read their run history from them ([`monitor_history`], MG-REQ-0817).
+//! read their run history from them ([`monitor_history`], MG-REQ-0817). The finalizer writes
+//! the run report ([`run_report`], [`write_report`], MG-REQ-1106).
 
 #![forbid(unsafe_code)]
 
@@ -16,6 +17,7 @@ mod history;
 mod journal;
 mod load;
 mod log;
+mod report;
 mod retention;
 mod settings;
 mod store;
@@ -28,9 +30,10 @@ pub use history::{MonitorHistory, monitor_history};
 pub use journal::{Journal, LOAD_FAILED, LineKind, load_incident};
 pub use load::JournalLines;
 pub use log::{Code, Field, Level, Log, Name};
+pub use report::{CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH, Planned, run_report, write_report};
 pub use settings::{
     DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE, OpsSettings,
-    Retention,
+    REPORTS_DIR, Retention,
 };
 pub use store::OpsStore;
 pub use time::{day, rfc3339};

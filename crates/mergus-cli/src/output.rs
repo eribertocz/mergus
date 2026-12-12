@@ -6,9 +6,10 @@ use std::io::Write;
 use std::time::Duration;
 
 use mergus_contracts::generated::mergus_events_v1::{
-    Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
+    Actor, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
 };
 use mergus_contracts::{Contract, ValidDocument, validate_event};
+use mergus_ops::Planned;
 use mergus_ports::{Clock, MonotonicTime, Random};
 use mergus_runtime::StepEnd;
 
@@ -18,6 +19,7 @@ use crate::exit;
 use crate::layout::render;
 use crate::mode::{Mode, Verbosity};
 use crate::ops::Ops;
+use crate::run_id;
 use crate::time::rfc3339;
 
 /// The output of one command run.
@@ -36,6 +38,8 @@ pub(crate) struct Output<'a> {
     after: Vec<String>,
     /// The journal and the log of a command run in a project (MG-REQ-1102).
     ops: Option<Ops<'a>>,
+    /// Who started a command that changes something, set on its every event (MG-REQ-1108).
+    actor: Option<Actor>,
 }
 
 impl<'a> Output<'a> {
@@ -54,19 +58,30 @@ impl<'a> Output<'a> {
             verbosity: Verbosity::Normal,
             clock,
             environment: mergus_project::PROD.to_owned(),
-            run_id: run_id(random),
+            run_id: run_id::draw(random),
             sequence: 0,
             started: clock.monotonic(),
             stdout,
             stderr,
             after: Vec::new(),
             ops: None,
+            actor: None,
         }
     }
 
-    /// Journals every later event in `ops` (MG-REQ-1102.1).
-    pub(crate) fn attach(&mut self, ops: Option<Ops<'a>>) {
+    /// Journals every later event in `ops` (MG-REQ-1102.1), each naming `actor`, who started
+    /// the command (MG-REQ-1107.1, MG-REQ-1108).
+    pub(crate) fn attach(&mut self, ops: Option<Ops<'a>>, actor: Actor) {
         self.ops = ops;
+        self.actor = Some(actor);
+    }
+
+    /// Keeps, for the run report of a journaled run, what it takes from its plan and stage 4
+    /// (MG-REQ-1106).
+    pub(crate) fn planned(&mut self, update: impl FnOnce(&mut Planned)) {
+        if let Some(ops) = self.ops.as_mut() {
+            update(ops.planned());
+        }
     }
 
     /// Sets the environment every event names (MG-REQ-0296.5, MG-REQ-1206.3).
@@ -327,7 +342,7 @@ impl<'a> Output<'a> {
             run_id: self.run_id.clone(),
             sequence: self.sequence,
             timestamp: rfc3339(self.clock.now()),
-            actor: None,
+            actor: self.actor.clone(),
             command: None,
             arguments: None,
             environment: None,
@@ -381,20 +396,4 @@ fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
         .map_err(|error| CliError::Internal(format!("the output cannot be written: {error}")))
-}
-
-/// A W3C trace id drawn from `random`: 32 lowercase hexadecimal characters, never all zero
-/// (MG-REQ-0296.1).
-fn run_id(random: &dyn Random) -> String {
-    let mut bytes = [0_u8; 16];
-    for _ in 0..8 {
-        random.fill(&mut bytes);
-        if bytes.iter().any(|byte| *byte != 0) {
-            break;
-        }
-    }
-    if bytes.iter().all(|byte| *byte == 0) {
-        bytes[15] = 1;
-    }
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
