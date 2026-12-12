@@ -135,15 +135,19 @@ pub fn pinned_tables(manifest: &MergusManifest) -> Result<Vec<PinnedTable>, PinE
 }
 
 /// Returns the `catalogs[]` of a manifest whose entries are `tables`: one entry
-/// {`ducklake`, `location`, `snapshot_id`} per distinct DuckLake `location`, sorted by
-/// location, at the snapshot every table of that catalog is pinned at (MG-REQ-0258.1,
-/// MG-REQ-0258.4).
+/// {`ducklake`, `location`, `data_path`, `snapshot_id`} per distinct DuckLake `location`,
+/// sorted by location, at the snapshot every table of that catalog is pinned at
+/// (MG-REQ-0258.1, MG-REQ-0258.4). The `data_path` of a catalog is its entry in
+/// `data_paths`, by location, and is absent when it has none (MG-REQ-0254.8).
 ///
 /// # Errors
 ///
 /// Fails with [`PinError::Catalog`] when two tables of one catalog are pinned at different
 /// snapshots, a table has no pinned version, or its `data_token` is newer than the snapshot.
-pub fn ducklake_catalogs(tables: &[Table]) -> Result<Vec<Catalog>, PinError> {
+pub fn ducklake_catalogs(
+    tables: &[Table],
+    data_paths: &BTreeMap<String, String>,
+) -> Result<Vec<Catalog>, PinError> {
     let mut snapshots: BTreeMap<&str, &str> = BTreeMap::new();
     for table in tables.iter().filter(|table| in_ducklake(table)) {
         let version = pinned_version(table)?;
@@ -155,6 +159,7 @@ pub fn ducklake_catalogs(tables: &[Table]) -> Result<Vec<Catalog>, PinError> {
         .map(|(location, snapshot)| Catalog {
             engine: DUCKLAKE.to_owned(),
             location: location.to_owned(),
+            data_path: data_paths.get(location).cloned(),
             snapshot_id: snapshot.to_owned(),
         })
         .collect())

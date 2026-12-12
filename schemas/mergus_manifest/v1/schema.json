@@ -130,7 +130,11 @@
           "const": "ducklake"
         },
         "location": {
-          "description": "The logical location of the catalog, with no credential (MG-REQ-0254).",
+          "description": "The logical location of the catalog, with no credential (MG-REQ-0254): the attach string of its metadata catalog, such as `ducklake:<file>` or `ducklake:sqlite:<file>` (MG-REQ-0254.8).",
+          "type": "string"
+        },
+        "data_path": {
+          "description": "The directory or object-store prefix of the catalog's data files; absent in a manifest written before it (MG-REQ-0254.8).",
           "type": "string"
         },
         "snapshot_id": {

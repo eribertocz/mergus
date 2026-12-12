@@ -207,6 +207,9 @@ pub struct Stage6<'a> {
     /// The tables whose entry is copied unchanged from another environment's manifest,
     /// by name: step 5 keeps their version, token, pin and quality (MG-REQ-1202.1).
     pub copied: BTreeSet<String>,
+    /// The data path of each DuckLake catalog the tables are stored in, by its manifest
+    /// `location`: the `data_path` of its `catalogs[]` entry (MG-REQ-0254.8).
+    pub data_paths: BTreeMap<String, String>,
 }
 
 /// A publication that moved the pointer.
