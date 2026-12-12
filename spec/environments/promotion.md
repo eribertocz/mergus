@@ -2,7 +2,7 @@
 id: environments-promotion
 title: diff, promote and rollback
 crate: mergus-runtime
-phase: "0.7"
+phase: "0.8"
 status: draft
 depends_on: [environments-environments]
 ---
@@ -66,7 +66,6 @@ incremental run fills data that arrived in between.
 
 - Kind: behavior
 - Verify: test `mg_req_1227_dev_not_scheduled`
-- Phase: 0.8
 - Decision: 0099
 
 ### MG-REQ-1228 · diff of a branch environment
