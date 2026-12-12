@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use mergus_contracts::hash::sha256_hex;
 
+use crate::definition::definitions;
 use crate::fingerprint::{FingerprintInputs, fingerprint};
 use crate::graph::Graph;
 use crate::incremental::{self, Fields, Refreshes};
@@ -28,6 +29,8 @@ pub struct Plan {
     valid: ValidDocument,
     storage: BTreeMap<String, Storage>,
     numbered: Vec<Numbered>,
+    definitions: BTreeMap<String, String>,
+    reused: BTreeSet<String>,
 }
 
 impl Plan {
@@ -74,6 +77,20 @@ impl Plan {
         &self.numbered
     }
 
+    /// The definition hash of `model` (MG-REQ-1201.1), or `None` when the plan has no step
+    /// of that model.
+    #[must_use]
+    pub fn definition(&self, model: &str) -> Option<&str> {
+        self.definitions.get(model).map(String::as_str)
+    }
+
+    /// Whether the step of `model` is skipped because the request's reused definition of it
+    /// equals its own: its result is read from that entry, not from work (MG-REQ-1203.2).
+    #[must_use]
+    pub fn reused(&self, model: &str) -> bool {
+        self.reused.contains(model)
+    }
+
     /// The bytes of the plan artifact: its canonical JSON (MG-REQ-0208).
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
@@ -104,7 +121,8 @@ pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanErr
     }
     let refreshes = incremental::resolve(&graph, request)?;
     let fingerprints = fingerprints(&graph, request);
-    let steps = steps(&graph, request, &fingerprints, &refreshes);
+    let definitions = definitions(&graph);
+    let steps = steps(&graph, request, (&fingerprints, &definitions), &refreshes);
     execution::check(&steps)?;
     let mut document = MergusPlan {
         contract: MergusPlan::NAME.to_owned(),
@@ -115,30 +133,26 @@ pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanErr
         max_parallel: i64::from(request.max_parallel.get()),
         selected: request.selected.iter().cloned().collect(),
         steps,
-        stale_upstream: stale_upstream(&graph, request, &fingerprints),
+        stale_upstream: stale_upstream(&graph, request, (&fingerprints, &definitions)),
         gates: None,
     };
     document.plan_id = plan_id(&validate(&document)?);
     let valid = validate(&document)?;
-    let storage = document
-        .steps
-        .iter()
-        .filter_map(|step| {
-            let storage = refreshes.storage.get(step.model.as_str())?;
-            Some((step.model.clone(), *storage))
-        })
-        .collect();
+    let storage = storage_of(&document.steps, &refreshes);
     let numbered = document
         .steps
         .iter()
         .filter_map(|step| models.iter().find(|model| model.name == step.model))
         .flat_map(numbered_of)
         .collect();
+    let (definitions, reused) = planned_definitions(&document.steps, request, &definitions);
     Ok(Plan {
         document,
         valid,
         storage,
         numbered,
+        definitions,
+        reused,
     })
 }
 
@@ -174,11 +188,55 @@ fn fingerprints<'a>(graph: &Graph<'a>, request: &PlanRequest) -> BTreeMap<&'a st
     found
 }
 
+/// Where the result of each step is stored (MG-REQ-0656).
+fn storage_of(steps: &[Step], refreshes: &Refreshes<'_>) -> BTreeMap<String, Storage> {
+    steps
+        .iter()
+        .filter_map(|step| {
+            let storage = refreshes.storage.get(step.model.as_str())?;
+            Some((step.model.clone(), *storage))
+        })
+        .collect()
+}
+
+/// The definition hash of each step's model, and the skipped models whose result the request
+/// reuses (MG-REQ-1201.1, MG-REQ-1203.2).
+fn planned_definitions(
+    steps: &[Step],
+    request: &PlanRequest,
+    definitions: &BTreeMap<&str, String>,
+) -> (BTreeMap<String, String>, BTreeSet<String>) {
+    let reused = steps
+        .iter()
+        .filter(|step| step.action == StepAction::Skip)
+        .filter(|step| is_reused(request, definitions, &step.model))
+        .map(|step| step.model.clone())
+        .collect();
+    let hashes = steps
+        .iter()
+        .filter_map(|step| {
+            let hash = definitions.get(step.model.as_str())?;
+            Some((step.model.clone(), hash.clone()))
+        })
+        .collect();
+    (hashes, reused)
+}
+
+/// Whether the request reuses the result of `model`: the definition it gives for `model`
+/// equals the model's own (MG-REQ-1203.2).
+fn is_reused(request: &PlanRequest, definitions: &BTreeMap<&str, String>, model: &str) -> bool {
+    let own = definitions.get(model);
+    own.is_some() && request.reuse.get(model) == own
+}
+
+/// The fingerprint and the definition hash of each model, by name.
+type Hashes<'h, 'a> = (&'h BTreeMap<&'a str, String>, &'h BTreeMap<&'a str, String>);
+
 /// One step per selected model, cut into parallel groups (MG-REQ-0744).
 fn steps(
     graph: &Graph<'_>,
     request: &PlanRequest,
-    fingerprints: &BTreeMap<&str, String>,
+    (fingerprints, definitions): Hashes<'_, '_>,
     refreshes: &Refreshes<'_>,
 ) -> Vec<Step> {
     let mut by_depth: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
@@ -198,7 +256,9 @@ fn steps(
                     let lookback = refreshes.lookback.get(name).copied().unwrap_or(0);
                     let refresh = refreshes.refresh.get(name);
                     let fields = incremental::fields(name, refresh, lookback, request);
-                    steps.push(step(model, print, group, &request.available, rows, fields));
+                    let available =
+                        request.available.contains(&print) || is_reused(request, definitions, name);
+                    steps.push(step(model, print, group, available, rows, fields));
                 }
             }
         }
@@ -207,18 +267,18 @@ fn steps(
 }
 
 /// The step of `model`, whose fingerprint is `print`, in the parallel group `group`, whose
-/// boundaries carry about `rows` rows, with the refresh fields `fields`. A backfilled step is
-/// computed whatever the changes (MG-REQ-0657.2).
+/// result is `available` or not, whose boundaries carry about `rows` rows, with the refresh
+/// fields `fields`. A backfilled step is computed whatever the changes (MG-REQ-0657.2).
 fn step(
     model: &PlanModel,
     print: String,
     group: i64,
-    available: &BTreeSet<String>,
+    available: bool,
     rows: Option<u64>,
     fields: Fields,
 ) -> Step {
     let (segments, boundaries) = execution::fields(model, rows);
-    let (action, reason) = if available.contains(&print) && !fields.backfilled {
+    let (action, reason) = if available && !fields.backfilled {
         (StepAction::Skip, StepReason::ResultAvailable)
     } else {
         (StepAction::Compute, StepReason::NoResult)
@@ -249,7 +309,7 @@ fn step(
 fn stale_upstream(
     graph: &Graph<'_>,
     request: &PlanRequest,
-    fingerprints: &BTreeMap<&str, String>,
+    (fingerprints, definitions): Hashes<'_, '_>,
 ) -> Vec<Stale> {
     let mut downstream: BTreeMap<&str, &str> = BTreeMap::new();
     for selected in &request.selected {
@@ -261,9 +321,10 @@ fn stale_upstream(
         .into_iter()
         .filter(|(model, _)| !request.selected.contains(*model))
         .filter(|(model, _)| {
-            fingerprints
+            let available = fingerprints
                 .get(model)
-                .is_none_or(|print| !request.available.contains(print))
+                .is_some_and(|print| request.available.contains(print));
+            !available && !is_reused(request, definitions, model)
         })
         .map(|(model, first)| Stale {
             model: model.to_owned(),

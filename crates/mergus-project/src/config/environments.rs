@@ -1,0 +1,86 @@
+//! The environments of `project.toml` (MG-REQ-1206): `prod`, which always exists, and each
+//! `[environments.<name>]`, which overrides only the gold zone in this phase.
+
+use serde_json::Value;
+
+use super::Configuration;
+use crate::names::closest_within;
+
+/// The environment that always exists, selected when no other is (MG-REQ-1206.2).
+pub const PROD: &str = "prod";
+
+/// The table of the environments in `project.toml`.
+const ENVIRONMENTS: &str = "environments";
+
+/// The key of the gold zone, in `project.toml` and in an environment's table.
+const GOLD: &str = "gold";
+
+/// An environment that `project.toml` does not declare (MG-REQ-1206.3).
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the environment `{name}` is not declared; the closest declared one is `{closest}`")]
+pub struct UndeclaredEnvironment {
+    /// The name given.
+    pub name: String,
+    /// The declared name closest to it.
+    pub closest: String,
+}
+
+impl Configuration {
+    /// The names of the environments: `prod` and every declared one, sorted (MG-REQ-1206.2).
+    #[must_use]
+    pub fn environments(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .project
+            .value
+            .get(ENVIRONMENTS)
+            .and_then(Value::as_object)
+            .map(|declared| declared.keys().cloned().collect())
+            .unwrap_or_default();
+        if !names.iter().any(|name| name == PROD) {
+            names.push(PROD.to_owned());
+        }
+        names.sort();
+        names
+    }
+
+    /// The configuration seen from the environment `name`: its `[gold]` is the environment's
+    /// own gold, or, for `prod` without one, `[gold]` (MG-REQ-1206.2). Another environment
+    /// without a gold has none. Nothing else changes (MG-REQ-1206.1, MG-REQ-1206.4).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`UndeclaredEnvironment`], naming the closest declared name, when `name`
+    /// is neither `prod` nor declared (MG-REQ-1206.3).
+    pub fn for_environment(&self, name: &str) -> Result<Self, UndeclaredEnvironment> {
+        let names = self.environments();
+        if !names.iter().any(|declared| declared == name) {
+            let closest = closest_within(name, names.iter().map(String::as_str), usize::MAX)
+                .unwrap_or(PROD)
+                .to_owned();
+            return Err(UndeclaredEnvironment {
+                name: name.to_owned(),
+                closest,
+            });
+        }
+        let own = self
+            .project
+            .value
+            .get(ENVIRONMENTS)
+            .and_then(|declared| declared.get(name))
+            .and_then(|environment| environment.get(GOLD))
+            .cloned();
+        let mut selected = self.clone();
+        if let Value::Object(project) = &mut selected.project.value {
+            match own {
+                Some(gold) => {
+                    project.insert(GOLD.to_owned(), gold);
+                }
+                None if name != PROD => {
+                    project.remove(GOLD);
+                }
+                None => {}
+            }
+        }
+        Ok(selected)
+    }
+}

@@ -110,6 +110,9 @@ pub struct PlanRequest {
     pub selected: BTreeSet<String>,
     /// The fingerprints of the available results; none from the CLI in 0.2.
     pub available: BTreeSet<String>,
+    /// The definition hash of each model whose result the environment reads from `prod`, by
+    /// model name: a model whose own definition equals it is skipped (MG-REQ-1203.2).
+    pub reuse: BTreeMap<String, String>,
     /// The version of each raw input the caller knows, by input name (`raw.<table>`).
     pub versions: BTreeMap<String, String>,
     /// The version of each engine, by name.
@@ -145,7 +148,7 @@ pub struct Backfill {
 
 impl PlanRequest {
     /// A request for `selected` with the default `max_parallel`, no available result, no
-    /// input version, no engine version, no row estimate, no affected period, no run start,
+    /// reused definition, no input version, no engine version, no row estimate, no affected period, no run start,
     /// no backfill, and no history rebuild confirmed.
     #[must_use]
     pub fn new(mergus_version: &str, environment: &str, selected: BTreeSet<String>) -> Self {
@@ -155,6 +158,7 @@ impl PlanRequest {
             max_parallel: DEFAULT_MAX_PARALLEL,
             selected,
             available: BTreeSet::new(),
+            reuse: BTreeMap::new(),
             versions: BTreeMap::new(),
             engines: BTreeMap::new(),
             rows: BTreeMap::new(),

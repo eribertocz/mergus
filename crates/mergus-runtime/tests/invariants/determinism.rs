@@ -179,6 +179,7 @@ fn stage6<'a>(
         previous,
         cancel: Box::leak(Box::new(CancelToken::new())),
         witness: None,
+        copied: std::collections::BTreeSet::new(),
     }
 }
 

@@ -73,6 +73,9 @@ pub struct Table {
     pub name: String,
     /// The physical name of the table.
     pub physical: String,
+    /// The definition hash of the model the table holds: 64 lowercase hexadecimal digits; absent for an entry written before definitions (MG-REQ-1201.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<String>,
     /// The publication level of the table.
     pub level: TableLevel,
     /// The engine the table is read with: `ducklake`, `iceberg`, `delta`, `parquet`, or for a `connect` or `live` table the source's engine, such as `postgres` (MG-REQ-0254).
@@ -263,6 +266,6 @@ pub enum PiiColumnLabelsItem {
 impl crate::Contract for MergusManifest {
     const NAME: &'static str = "mergus_manifest";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.1.0";
+    const SEMANTIC_VERSION: &'static str = "1.2.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_manifest/v1/schema.json");
 }

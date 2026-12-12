@@ -8,14 +8,14 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
 use mergus_runtime::{
-    Executed, PublishError, PublishTarget, ReadProject, RunError, RunPublication, TargetError,
-    publication_target, publish_run,
+    Executed, MIXED_RUN, PublishError, PublishTarget, ReadProject, RunError, RunPublication,
+    TargetError, mixed_run, publication_target, publish_run,
 };
 use mergus_security::PiiKey;
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::output::{ENVIRONMENT, Output};
+use crate::output::Output;
 use crate::quality::Recorder;
 use crate::run::Ports;
 
@@ -31,6 +31,10 @@ pub(crate) enum Stage6 {
     Failed(Vec<Diagnostic>),
     /// The run's cancel token stopped stage 6; nothing was published (MG-REQ-0905.4).
     Cancelled,
+    /// Stage 6 did not run: the run of an environment other than `prod` both reuses `prod`
+    /// entries and computes gold models, which this phase does not publish; this is its
+    /// `MG-1205` warning (MG-REQ-1203.5).
+    Withheld(Box<Diagnostic>),
 }
 
 /// Where the run of `read` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5), or
@@ -62,11 +66,32 @@ pub(crate) struct RunContext<'a> {
     pub(crate) scratch: &'a std::path::Path,
     /// The DuckDB of the run, which spills to its scratch directory (MG-REQ-1053.2).
     pub(crate) database: &'a dyn mergus_ports::Database,
+    /// The current `prod` manifest, for an environment other than `prod` (MG-REQ-1202.1).
+    pub(crate) prod: Option<&'a mergus_contracts::generated::mergus_manifest_v1::MergusManifest>,
+}
+
+impl<'a> RunContext<'a> {
+    /// The context of the run `run_id`, with its `scratch` directory, its `database` and,
+    /// for an environment other than `prod`, the current `prod` manifest.
+    pub(crate) fn new(
+        run_id: &'a str,
+        scratch: &'a std::path::Path,
+        database: &'a dyn mergus_ports::Database,
+        prod: Option<&'a mergus_contracts::generated::mergus_manifest_v1::MergusManifest>,
+    ) -> Self {
+        Self {
+            run_id,
+            scratch,
+            database,
+            prod,
+        }
+    }
 }
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
 /// succeeded or was skipped and the run publishes (MG-REQ-0710.3, MG-REQ-0719), `None`
-/// otherwise. Any failure is a [`Stage6::Failed`] with its diagnostics, so that the caller still
+/// otherwise. A run of an environment other than `prod` that both reuses `prod` entries and
+/// computes gold models is [`Stage6::Withheld`] instead (MG-REQ-1203.5). Any failure is a [`Stage6::Failed`] with its diagnostics, so that the caller still
 /// finishes the run cycle and reports the finalizer's warnings with it.
 pub(crate) fn after_stage5(
     ports: &Ports<'_>,
@@ -78,6 +103,13 @@ pub(crate) fn after_stage5(
     output: &mut Output<'_>,
 ) -> Option<Stage6> {
     match (outcome, target) {
+        (Ok(Executed::Finished { .. }), _) if run.prod.is_some() && mixed_run(plan).is_some() => {
+            let message = mixed_run(plan)
+                .map(|mixed| mixed.message())
+                .unwrap_or_default();
+            let warning = Diagnostic::warning_of_code(MIXED_RUN, message);
+            Some(Stage6::Withheld(Box::new(warning)))
+        }
         (Ok(Executed::Finished { .. }), Some(target)) => {
             Some(publish(ports, run, (read, plan), target, output))
         }
@@ -111,15 +143,15 @@ fn publish(
         random: ports.random,
         cancel: &ports.cancel,
         run_id: run.run_id,
-        environment: ENVIRONMENT,
+        environment: ports.env,
+        prod: run.prod,
         mergus_version: env!("CARGO_PKG_VERSION"),
         scratch: run.scratch,
         witness: ports.witness,
         quality: &recorder,
         pii_key: pii_key.as_ref(),
     };
-    let result = publish_run(&publication, read, plan, target);
-    match result {
+    match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => {
             let manifest_id = published.manifest_id.as_str().to_owned();
             // The pointer has moved: `published` follows every `quality_result` (MG-REQ-0813.3).

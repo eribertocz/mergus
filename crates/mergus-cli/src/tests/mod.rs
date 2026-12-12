@@ -5,6 +5,8 @@ mod contract;
 mod diagnostics;
 mod doctor;
 mod encrypted_gold;
+mod environment_config;
+mod environments;
 mod explain;
 mod formats;
 mod gates;
@@ -35,8 +37,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{Database, Keychain};
-use mergus_ports::{FileSystem, Random, Timestamp};
+use mergus_ports::{Database, FileSystem, Keychain, Random, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimRandom};
 use serde_json::Value;
 
@@ -252,6 +253,7 @@ impl Setup<'_> {
             process,
             witness: None,
             ops_database: Some(ops),
+            env: mergus_project::PROD,
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();

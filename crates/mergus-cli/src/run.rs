@@ -13,9 +13,10 @@ use mergus_security::Witness;
 
 use crate::args::{self, Invocation};
 use crate::cli_schema;
-use crate::commands::{Command, DRY_RUN, EXCLUDE, IDEMPOTENCY_KEY, SELECTION};
+use crate::commands::{Command, DRY_RUN, ENV, EXCLUDE, IDEMPOTENCY_KEY, SELECTION};
 use crate::diagnostic::{Diagnostic, group};
 use crate::doctor::doctor;
+use crate::environment::undeclared;
 use crate::error::CliError;
 use crate::execution;
 use crate::exit;
@@ -105,6 +106,36 @@ pub(crate) struct Ports<'a> {
     /// The DuckDB that opens `ops.duckdb` (MG-REQ-0278); `None` keeps every journal and
     /// warns `MG-1101` (MG-REQ-0277.1).
     pub(crate) ops_database: Option<&'a dyn Database>,
+    /// The environment the command works on: `prod` until `--env` selects another
+    /// (MG-REQ-1206.3).
+    pub(crate) env: &'a str,
+}
+
+impl<'a> Ports<'a> {
+    /// These ports, working on the environment `env`.
+    fn on_environment<'b>(&self, env: &'b str) -> Ports<'b>
+    where
+        'a: 'b,
+    {
+        Ports {
+            environment: self.environment,
+            files: self.files,
+            clock: self.clock,
+            random: self.random,
+            sql_parser: self.sql_parser,
+            terminal: self.terminal,
+            input: self.input,
+            secret_input: self.secret_input,
+            keychain: self.keychain,
+            database: self.database,
+            cancel: self.cancel.clone(),
+            python: self.python,
+            process: self.process,
+            witness: self.witness,
+            ops_database: self.ops_database,
+            env,
+        }
+    }
 }
 
 /// Runs the command of the arguments of `ports.environment` and returns its exit code
@@ -178,7 +209,9 @@ fn once(
 /// Parses `arguments`, runs the command, or reports `failure` in its place, and reports every
 /// diagnostic, grouped by file (MG-REQ-1323). An invalid command line reports its diagnostic
 /// without `run_started` (MG-REQ-0297). `schema` prints its document alone (MG-REQ-1348). A
-/// cancelled run ends with exit code 7 (MG-REQ-0710.2).
+/// cancelled run ends with exit code 7 (MG-REQ-0710.2). A command that reads `project.toml`
+/// works on the environment `--env` selects, and stops with `MG-1201` when it is not
+/// declared (MG-REQ-1206.3).
 fn drive<'a>(
     ports: &Ports<'a>,
     arguments: &[String],
@@ -193,26 +226,26 @@ fn drive<'a>(
             return Ok(exit::SUCCESS);
         }
         Ok(invocation) => {
+            let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
             output.set_verbosity(invocation.verbosity);
             // MG-REQ-1102.1: only `run` and `backfill` journal; MG-REQ-1102.4: the journals
             // other runs left are loaded before anything else.
             if matches!(invocation.command, Command::Run | Command::Backfill) {
                 output.attach(Ops::open(ports, output.run_id()));
             }
+            let ports = &ports.on_environment(env);
+            output.set_environment(env);
             output.started(invocation.command.name(), arguments)?;
             output.ops_warnings()?;
-            match failure {
-                Some(error) => vec![Diagnostic::of_cli(&error)],
+            match refused(ports, &invocation, failure)? {
+                Some(diagnostic) => vec![diagnostic],
                 None => match invocation.command {
-                    Command::Run | Command::Backfill => {
-                        match execution::run(ports, &invocation, output) {
-                            Ok((ended, diagnostics)) => {
-                                code = ended;
-                                diagnostics
-                            }
-                            Err(error) => vec![Diagnostic::of_cli(&error)],
-                        }
-                    }
+                    Command::Run | Command::Backfill => execution::run(ports, &invocation, output)
+                        .map(|(ended, diagnostics)| {
+                            code = ended;
+                            diagnostics
+                        })
+                        .unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]),
                     _ => execute(ports, &invocation, output)
                         .unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]),
                 },
@@ -225,6 +258,20 @@ fn drive<'a>(
     output.print_after_diagnostics()?;
     output.finished(code)?;
     Ok(code)
+}
+
+/// The diagnostic that stops `invocation` before it runs: `failure`, else, for a command
+/// that reads `project.toml`, an undeclared environment (MG-REQ-1206.3).
+fn refused(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    failure: Option<CliError>,
+) -> Result<Option<Diagnostic>, CliError> {
+    match failure {
+        Some(error) => Ok(Some(Diagnostic::of_cli(&error))),
+        None if invocation.command.has_environment() => undeclared(ports),
+        None => Ok(None),
+    }
 }
 
 /// Runs the command of `invocation` and returns the diagnostics it found.
