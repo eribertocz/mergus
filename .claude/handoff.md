@@ -36,6 +36,10 @@ to let the running implementer sessions finish, launch no new ones, and stop.
   - #587 (audit log, MG-REQ-1054/1055/1107), session `session_01MFyANSRLV7fVWyxoCvCAv2`:
     now depends on #586; its questions (#622) are answered by #623. Tell it to go on when #623
     and #586 merge.
+- State when work stopped (2026-12-12): #624 (#581) and #625 (#583) have `Verdict: ready`
+  and green `ci`; #626 (#586) is open, not yet reviewed. Every guard fails on the stale lock,
+  and the owner could not use "Bypass requirements" on #624 from the phone (button disabled).
+  Find a fix for `main` that does not need the owner to bypass, and do not insist on that step.
 - Not launched yet, in this order: #582 (MG-REQ-0233; depends on #579 and #586), #588
   (promotion), #591 (insight), #592 (CLI), #593 (MG-REQ-0148), #594 (MG-REQ-0183).
 - #588 needs its promotion details checked against what moved to 0.8 before launch
