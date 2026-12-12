@@ -188,10 +188,7 @@ fn stages(
         }
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
-    output.planned(|planned| {
-        planned.plan_id = Some(plan.plan_id().to_owned());
-        planned.models = run_report::models(&plan);
-    });
+    run_report::keep_plan(output, &plan);
     let pii = match pii::of_read(context.ports.sql_parser, read)? {
         Ok(pii) => pii,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),

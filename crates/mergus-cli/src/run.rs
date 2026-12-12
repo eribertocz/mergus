@@ -199,12 +199,7 @@ fn drive<'a>(
             // other runs left are loaded before anything else.
             // MG-REQ-1108.1: who started them is the account of the process.
             if matches!(invocation.command, Command::Run | Command::Backfill) {
-                let actor = Actor {
-                    id: ports.environment.account(),
-                    kind: ActorKind::Person,
-                    on_behalf_of: None,
-                };
-                output.attach(Ops::open(ports, output.run_id()), actor);
+                output.attach(Ops::open(ports, output.run_id()), actor(ports));
             }
             output.started(invocation.command.name(), arguments)?;
             output.ops_warnings()?;
@@ -232,6 +227,16 @@ fn drive<'a>(
     output.print_after_diagnostics()?;
     output.finished(code)?;
     Ok(code)
+}
+
+/// The person who started the command: the account the operating system reports for the
+/// process, never a variable, an argument or a project file (MG-REQ-1108.1).
+fn actor(ports: &Ports<'_>) -> Actor {
+    Actor {
+        id: ports.environment.account(),
+        kind: ActorKind::Person,
+        on_behalf_of: None,
+    }
 }
 
 /// Runs the command of `invocation` and returns the diagnostics it found.

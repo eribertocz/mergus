@@ -55,49 +55,17 @@ pub fn run_report(lines: &JournalLines, planned: &Planned) -> Result<ValidDocume
         line: 1,
         reason: reason.to_owned(),
     };
-    let events = |kind: &'static str| {
-        lines
-            .lines
-            .iter()
-            .filter(move |(line, data)| *line == LineKind::Event && data["type"] == kind)
-            .map(|(_, data)| data)
-    };
-    let started = events("run_started")
+    let started = events(lines, "run_started")
         .next()
         .ok_or_else(|| invalid("the journal has no `run_started` event"))?;
-    let finished = events("run_finished")
+    let finished = events(lines, "run_finished")
         .next_back()
         .ok_or_else(|| invalid("the journal has no `run_finished` event"))?;
     let actor: Actor = serde_json::from_value(started["actor"].clone())
         .map_err(|_| invalid("its `run_started` names no actor (MG-REQ-1108)"))?;
     let succeeded = finished["status"] == "succeeded";
-    let error_code = (!succeeded)
-        .then(|| {
-            events("diagnostic")
-                .find(|event| event["severity"] == "error")
-                .and_then(|event| text(event, "code"))
-        })
-        .flatten();
-    let manifest_id = events("published")
-        .next_back()
-        .and_then(|event| text(event, "manifest_id"));
-    let not_published = match (&manifest_id, &error_code) {
-        (Some(_), _) => None,
-        (None, Some(code)) => Some(code.clone()),
-        (None, None) => Some(
-            planned
-                .not_published
-                .clone()
-                .or_else(|| {
-                    planned
-                        .models
-                        .iter()
-                        .all(|model| model.action == ModelAction::Skip)
-                        .then(|| NOTHING_TO_PUBLISH.to_owned())
-                })
-                .ok_or_else(|| invalid("the run published nothing and names no cause"))?,
-        ),
-    };
+    let (error_code, manifest_id, not_published) = outcome(lines, planned, succeeded)
+        .ok_or_else(|| invalid("the run published nothing and names no cause"))?;
     let report = MergusRunReport {
         contract: MergusRunReport::NAME.to_owned(),
         contract_version: i64::from(MergusRunReport::VERSION),
@@ -117,19 +85,75 @@ pub fn run_report(lines: &JournalLines, planned: &Planned) -> Result<ValidDocume
         plan_id: planned.plan_id.clone(),
         models: models(lines, planned),
         gates: planned.gates.clone(),
-        tests: events("quality_result")
-            .map(|event| Test {
-                model: text(event, "model").unwrap_or_default(),
-                test: text(event, "test").unwrap_or_default(),
-                status: text(event, "status").unwrap_or_default(),
-                failing_rows: event["failing_rows"].as_i64().unwrap_or_default(),
-            })
-            .collect(),
+        tests: tests(lines),
         failing_row_samples: samples(lines),
         manifest_id,
         not_published,
     };
     validate(&report).map_err(|error| invalid(&error.to_string()))
+}
+
+/// The events of type `kind` of `lines`, in order.
+fn events<'a>(
+    lines: &'a JournalLines,
+    kind: &'static str,
+) -> impl DoubleEndedIterator<Item = &'a Value> {
+    lines
+        .lines
+        .iter()
+        .filter(move |(line, data)| *line == LineKind::Event && data["type"] == kind)
+        .map(|(_, data)| data)
+}
+
+/// The `error_code`, `manifest_id` and `not_published` of the run of `lines` and `planned`
+/// (MG-REQ-1106.2): the code of its first `diagnostic` of severity `error` when it failed,
+/// the manifest of its last `published` event, and otherwise why it published nothing;
+/// `None` when it published nothing for no known cause.
+fn outcome(
+    lines: &JournalLines,
+    planned: &Planned,
+    succeeded: bool,
+) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    let error_code = (!succeeded)
+        .then(|| {
+            events(lines, "diagnostic")
+                .find(|event| event["severity"] == "error")
+                .and_then(|event| text(event, "code"))
+        })
+        .flatten();
+    let manifest_id = events(lines, "published")
+        .next_back()
+        .and_then(|event| text(event, "manifest_id"));
+    let not_published = match (&manifest_id, &error_code) {
+        (Some(_), _) => None,
+        (None, Some(code)) => Some(code.clone()),
+        (None, None) => Some(cause(planned)?),
+    };
+    Some((error_code, manifest_id, not_published))
+}
+
+/// Why a run that reported no error and published no manifest published nothing: the cause
+/// the caller gave, or [`NOTHING_TO_PUBLISH`] when every step was skipped.
+fn cause(planned: &Planned) -> Option<String> {
+    planned.not_published.clone().or_else(|| {
+        planned
+            .models
+            .iter()
+            .all(|model| model.action == ModelAction::Skip)
+            .then(|| NOTHING_TO_PUBLISH.to_owned())
+    })
+}
+
+/// One object per `quality_result` event, in order (MG-REQ-1106.4).
+fn tests(lines: &JournalLines) -> Vec<Test> {
+    events(lines, "quality_result")
+        .map(|event| Test {
+            model: text(event, "model").unwrap_or_default(),
+            test: text(event, "test").unwrap_or_default(),
+            status: text(event, "status").unwrap_or_default(),
+            failing_rows: event["failing_rows"].as_i64().unwrap_or_default(),
+        })
+        .collect()
 }
 
 /// The steps of `planned` with the `rows` and `duration_ms` of the `step_finished` events

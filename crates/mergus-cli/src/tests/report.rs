@@ -74,23 +74,9 @@ fn mg_req_1108_run_records_who_started_it() {
     assert_eq!(report(&files, run_id)["actor"], actor);
 }
 
-#[test]
-fn mg_req_1106_run_writes_its_report() {
-    let files = orders();
-    let ops = FileOps::new();
-    let outcome = run(&files, &["run", "--json"], &ops);
-    assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let events = outcome.events();
-    let run_id = events[0]["run_id"].as_str().unwrap();
-    let report = report(&files, run_id);
-    assert_eq!(report["contract"], "mergus_run_report");
-    assert_eq!(report["run_id"], run_id);
-    assert_eq!(report["command"], "run");
-    assert_eq!(report["status"], "succeeded");
-    assert_eq!(report["exit_code"], 0);
-    assert_eq!(report["started_at"], events[0]["timestamp"]);
-    assert_eq!(report["finished_at"], events.last().unwrap()["timestamp"]);
-    assert_eq!(report["plan_id"].as_str().map(str::len), Some(64));
+/// Checks that the `models` of `report` are the planned steps of `outcome`, in plan order,
+/// each with the rows and duration of its `step_finished` event.
+fn check_models(outcome: &Outcome, report: &Value) {
     let plan_ready = outcome.of("plan_ready");
     let planned: Vec<&Value> = plan_ready[0]["steps"]
         .as_array()
@@ -117,6 +103,26 @@ fn mg_req_1106_run_writes_its_report() {
         assert_eq!(model["rows"], finished["rows"]);
         assert_eq!(model["duration_ms"], finished["duration_ms"]);
     }
+}
+
+#[test]
+fn mg_req_1106_run_writes_its_report() {
+    let files = orders();
+    let ops = FileOps::new();
+    let outcome = run(&files, &["run", "--json"], &ops);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    let events = outcome.events();
+    let run_id = events[0]["run_id"].as_str().unwrap();
+    let report = report(&files, run_id);
+    assert_eq!(report["contract"], "mergus_run_report");
+    assert_eq!(report["run_id"], run_id);
+    assert_eq!(report["command"], "run");
+    assert_eq!(report["status"], "succeeded");
+    assert_eq!(report["exit_code"], 0);
+    assert_eq!(report["started_at"], events[0]["timestamp"]);
+    assert_eq!(report["finished_at"], events.last().unwrap()["timestamp"]);
+    assert_eq!(report["plan_id"].as_str().map(str::len), Some(64));
+    check_models(&outcome, &report);
     let gates = report["gates"].as_array().unwrap();
     assert!(!gates.is_empty());
     assert!(

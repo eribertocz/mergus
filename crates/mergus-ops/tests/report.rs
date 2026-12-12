@@ -62,10 +62,8 @@ fn failing_row(number: i64) -> (LineKind, Value) {
     )
 }
 
-#[test]
-fn mg_req_1106_run_report_contents() {
-    let root = temp_root("report");
-    let settings = settings(&root);
+/// A plan of three steps, `full`, `incremental` with a period and a boundary, and `skip`.
+fn three_steps() -> Planned {
     let period = Period {
         start: "2026-11-21T00:00:00Z".to_owned(),
         end: "2026-11-22T00:00:00Z".to_owned(),
@@ -77,7 +75,7 @@ fn mg_req_1106_run_report_contents() {
         columns: vec!["id".to_owned()],
         transport: BoundaryTransport::Arrow,
     });
-    let plan = Planned {
+    Planned {
         plan_id: Some("a".repeat(64)),
         models: vec![
             planned("orders", ModelAction::Full, Vec::new()),
@@ -89,8 +87,12 @@ fn mg_req_1106_run_report_contents() {
             status: GateStatus::Passed,
         }],
         not_published: None,
-    };
-    let lines = journal(
+    }
+}
+
+/// The journal of a run that ran `orders`, tested it and published.
+fn published_run() -> JournalLines {
+    journal(
         vec![
             (
                 LineKind::Event,
@@ -128,8 +130,38 @@ fn mg_req_1106_run_report_contents() {
             ),
         ],
         0,
-    );
-    let report = run_report(&lines, &plan).unwrap();
+    )
+}
+
+/// The report of [`three_steps`] and [`published_run`].
+fn expected() -> Value {
+    json!({
+        "contract": "mergus_run_report", "contract_version": 1, "run_id": RUN,
+        "command": "run", "environment": "prod",
+        "actor": {"id": "alice", "kind": "person"},
+        "started_at": T0, "finished_at": T1, "status": "succeeded", "exit_code": 0,
+        "plan_id": "a".repeat(64),
+        "models": [
+            {"model": "orders", "action": "full", "periods": [], "rows": 42,
+             "duration_ms": 17, "boundaries": []},
+            {"model": "daily", "action": "incremental",
+             "periods": [{"start": "2026-11-21T00:00:00Z", "end": "2026-11-22T00:00:00Z"}],
+             "boundaries": [{"from": 0, "to": 1, "columns": ["id"], "transport": "arrow"}]},
+            {"model": "dim", "action": "skip", "periods": [], "boundaries": []},
+        ],
+        "gates": [{"gate": "type_passport", "status": "passed"}],
+        "tests": [{"model": "orders", "test": "not_null_id", "status": "warned",
+                   "failing_rows": 2}],
+        "failing_row_samples": [{"model": "orders", "test": "not_null_id", "rows": 2}],
+        "manifest_id": "b".repeat(64),
+    })
+}
+
+#[test]
+fn mg_req_1106_run_report_contents() {
+    let root = temp_root("report");
+    let settings = settings(&root);
+    let report = run_report(&published_run(), &three_steps()).unwrap();
     write_report(&FILES, &settings, &report).unwrap();
     let path = settings.report(RUN);
     assert_eq!(
@@ -140,29 +172,7 @@ fn mg_req_1106_run_report_contents() {
     let written: Value = serde_json::from_slice(&bytes).unwrap();
     // MG-REQ-1106.1: the canonical JSON of the document.
     assert_eq!(String::from_utf8(bytes).unwrap(), canonical_json(&written));
-    assert_eq!(
-        written,
-        json!({
-            "contract": "mergus_run_report", "contract_version": 1, "run_id": RUN,
-            "command": "run", "environment": "prod",
-            "actor": {"id": "alice", "kind": "person"},
-            "started_at": T0, "finished_at": T1, "status": "succeeded", "exit_code": 0,
-            "plan_id": "a".repeat(64),
-            "models": [
-                {"model": "orders", "action": "full", "periods": [], "rows": 42,
-                 "duration_ms": 17, "boundaries": []},
-                {"model": "daily", "action": "incremental",
-                 "periods": [{"start": "2026-11-21T00:00:00Z", "end": "2026-11-22T00:00:00Z"}],
-                 "boundaries": [{"from": 0, "to": 1, "columns": ["id"], "transport": "arrow"}]},
-                {"model": "dim", "action": "skip", "periods": [], "boundaries": []},
-            ],
-            "gates": [{"gate": "type_passport", "status": "passed"}],
-            "tests": [{"model": "orders", "test": "not_null_id", "status": "warned",
-                       "failing_rows": 2}],
-            "failing_row_samples": [{"model": "orders", "test": "not_null_id", "rows": 2}],
-            "manifest_id": "b".repeat(64),
-        })
-    );
+    assert_eq!(written, expected());
     // MG-REQ-1106.5: the report follows the detail retention, like the log file.
     clean(
         &FILES,
