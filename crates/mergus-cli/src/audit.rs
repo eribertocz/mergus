@@ -61,7 +61,7 @@ pub(crate) fn audit_verify(
         output.report(&format!(
             "audit: {}\nmanifests {environment}: {}\n",
             counted(entries, "entry", "entries"),
-            counted(chain.length, "manifest", "manifests"),
+            counted(chain.length, MANIFEST, &format!("{MANIFEST}s")),
         ))?;
     }
     Ok(diagnostics)
@@ -99,6 +99,9 @@ fn audit_findings(
     }));
     Ok(audit.entries)
 }
+
+/// The noun of the manifest line (MG-REQ-1054.5); its plural adds `s`.
+const MANIFEST: &str = "manifest";
 
 /// `<n> <one>` when `n` is 1, `<n> <many>` otherwise.
 fn counted(n: usize, one: &str, many: &str) -> String {

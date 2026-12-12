@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use mergus_contracts::canonical_json;
 use mergus_ops::{AuditEntry, OpsError, OpsSettings, append_audit};
-use mergus_ports::{Clock, Environment, FileLock, FileSystem, MonotonicTime, Timestamp};
-use mergus_security::{FIRST_PREVIOUS, line_hash, verify_audit};
-use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem};
+use mergus_ports::{Clock, FileLock, FileSystem, Keychain, MonotonicTime, Timestamp};
+use mergus_security::{FIRST_PREVIOUS, KEYCHAIN_SERVICE, line_hash, verify_audit};
+use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimKeychain};
 use serde_json::{Value, json};
 
 #[cfg(test)]
@@ -95,8 +95,9 @@ fn mg_req_0145_audit_entry_never_holds_a_secret() {
     let files = SimFileSystem::new();
     let settings = OpsSettings::of_project(Path::new("/project"), None);
     let witness = mergus_security::Witness::new();
-    let environment = SimEnvironment::new([("MERGUS_SECRET_SHOP", "hunter2-hunter2")], None);
-    let _ = witness.environment(&environment).var("MERGUS_SECRET_SHOP");
+    let keychain = SimKeychain::with_entries([(KEYCHAIN_SERVICE, "shop", "hunter2-hunter2")]);
+    let read = witness.keychain(&keychain).get(KEYCHAIN_SERVICE, "shop");
+    assert_eq!(read.unwrap().as_deref(), Some("hunter2-hunter2"));
     let error = append_audit(
         &files,
         &settings,
