@@ -80,6 +80,11 @@ dependents; everything else MUST be read from prod pinned to its published versi
 3. MG-REQ-1203.3: when `prod` has never published, every model is computed. When the `prod`
    gold location cannot be read, the run stops with `MG-1203`, exit code 3, retryable;
 4. MG-REQ-1203.4: until phase 0.8 every environment reads the project's `[raw]`.
+5. MG-REQ-1203.5: until phase 0.8, a run of an environment other than `prod` whose plan both
+   reuses a `prod` entry and computes a gold model publishes nothing: it ends after stage 5
+   with a `diagnostic` warning `MG-1205` naming the reused and the computed models, keeps its
+   candidates in work, moves no pointer and exits with 0. A run that only reuses, or only
+   computes, publishes as usual.
 
 - Kind: behavior
 - Verify: test `mg_req_1203_unchanged_models_read_from_prod`
