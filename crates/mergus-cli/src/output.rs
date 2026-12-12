@@ -26,7 +26,6 @@ pub(crate) struct Output<'a> {
     color: bool,
     verbosity: Verbosity,
     clock: &'a dyn Clock,
-    /// The environment of every event (MG-REQ-0296.5, MG-REQ-1206.3).
     environment: String,
     run_id: String,
     sequence: i64,
@@ -70,7 +69,7 @@ impl<'a> Output<'a> {
         self.ops = ops;
     }
 
-    /// Sets the environment every event names (MG-REQ-1206.3).
+    /// Sets the environment every event names (MG-REQ-0296.5, MG-REQ-1206.3).
     pub(crate) fn set_environment(&mut self, environment: &str) {
         environment.clone_into(&mut self.environment);
     }

@@ -70,6 +70,24 @@ pub(crate) struct RunContext<'a> {
     pub(crate) prod: Option<&'a mergus_contracts::generated::mergus_manifest_v1::MergusManifest>,
 }
 
+impl<'a> RunContext<'a> {
+    /// The context of the run `run_id`, with its `scratch` directory, its `database` and,
+    /// for an environment other than `prod`, the current `prod` manifest.
+    pub(crate) fn new(
+        run_id: &'a str,
+        scratch: &'a std::path::Path,
+        database: &'a dyn mergus_ports::Database,
+        prod: Option<&'a mergus_contracts::generated::mergus_manifest_v1::MergusManifest>,
+    ) -> Self {
+        Self {
+            run_id,
+            scratch,
+            database,
+            prod,
+        }
+    }
+}
+
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
 /// succeeded or was skipped and the run publishes (MG-REQ-0710.3, MG-REQ-0719), `None`
 /// otherwise. A run of an environment other than `prod` that both reuses `prod` entries and
@@ -133,8 +151,7 @@ fn publish(
         quality: &recorder,
         pii_key: pii_key.as_ref(),
     };
-    let result = publish_run(&publication, read, plan, target);
-    match result {
+    match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => {
             let manifest_id = published.manifest_id.as_str().to_owned();
             // The pointer has moved: `published` follows every `quality_result` (MG-REQ-0813.3).
