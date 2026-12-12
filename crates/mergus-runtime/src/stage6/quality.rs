@@ -10,24 +10,27 @@ use mergus_quality::{Action, CheckContext, CheckEntry, Gate, ReadError, Relation
 use serde_json::Value;
 
 use super::candidate::{self, Rows};
+use super::outputs::Outputs;
 use super::tables::{PlanTable, Tables};
 use super::{INTERNAL, failure};
-use crate::{GOLD_STORAGE, ReadProject, StepFailure, TableTests, test_candidates};
+use crate::{GOLD_STORAGE, ReadProject, StepFailure, TableTests};
 
 /// Runs the tests of every candidate of `tables` that the run writes, on a session that
-/// `cancel` interrupts. `run_time` is the run's start time in microseconds since 1970-01-01
-/// 00:00:00 UTC.
+/// `cancel` interrupts, and reports each result to `outputs` as it ends, then the samples of
+/// the failing rows and the profile of every candidate. When no test blocks, the monitors of
+/// every gold table of the plan run last (MG-REQ-0813, MG-REQ-0815, MG-REQ-0817,
+/// MG-REQ-0818).
 ///
 /// # Errors
 ///
-/// Fails, naming the model, when its checks cannot be read, its candidate cannot be loaded
-/// or its tests cannot run.
+/// Fails, naming the model, when its checks cannot be read, its candidate cannot be loaded,
+/// its tests cannot run or an output cannot be read or recorded.
 pub(super) fn run_tests(
     database: &dyn Database,
     parser: &dyn SqlParser,
     read: &ReadProject,
     tables: &Tables,
-    run_time: i64,
+    outputs: &Outputs<'_>,
     cancel: &CancelToken,
 ) -> Result<Gate, StepFailure> {
     let failed = |name: &str, error: PortError| {
@@ -65,7 +68,9 @@ pub(super) fn run_tests(
             published_rows: table.published,
         })
         .collect();
-    test_candidates(connection.as_mut(), &tests, run_time, &mut |_| {})
+    let gate = outputs.tests(connection.as_mut(), &tests)?;
+    outputs.after_tests(connection.as_mut(), &tables.planned, &written, &gate)?;
+    Ok(gate)
 }
 
 /// What the tests of one written candidate read.

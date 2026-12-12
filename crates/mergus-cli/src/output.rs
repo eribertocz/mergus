@@ -194,6 +194,19 @@ impl<'a> Output<'a> {
         self.emit(&event)
     }
 
+    /// Reports that the pointer of the environment names the manifest `manifest_id`.
+    pub(crate) fn published(&mut self, manifest_id: &str) -> Result<(), CliError> {
+        let mut event = self.event(MergusEventsType::Published);
+        event.environment = Some(self.environment.clone());
+        event.manifest_id = Some(manifest_id.to_owned());
+        self.emit(&event)
+    }
+
+    /// The journal of the run, when it has one.
+    pub(crate) fn ops(&mut self) -> Option<&mut Ops<'a>> {
+        self.ops.as_mut()
+    }
+
     /// The clock of the run.
     pub(crate) fn clock(&self) -> &'a dyn Clock {
         self.clock
@@ -306,7 +319,7 @@ impl<'a> Output<'a> {
     }
 
     /// An event of `kind` with the common fields, the next sequence number and the time now.
-    fn event(&mut self, kind: MergusEventsType) -> MergusEvents {
+    pub(crate) fn event(&mut self, kind: MergusEventsType) -> MergusEvents {
         self.sequence += 1;
         MergusEvents {
             contract: MergusEvents::NAME.to_owned(),
@@ -343,7 +356,7 @@ impl<'a> Output<'a> {
 
     /// Validates `event` (MG-REQ-0295), appends it to the journal (MG-REQ-1102.2), then,
     /// with `--json`, prints it as one line of standard output.
-    fn emit(&mut self, event: &MergusEvents) -> Result<(), CliError> {
+    pub(crate) fn emit(&mut self, event: &MergusEvents) -> Result<(), CliError> {
         let valid = validate_event(event).map_err(|error| CliError::Internal(error.to_string()))?;
         if let Some(ops) = self.ops.as_mut() {
             ops.event(valid.value())?;

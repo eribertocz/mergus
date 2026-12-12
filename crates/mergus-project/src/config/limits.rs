@@ -1,4 +1,5 @@
-//! The `[limits]` (MG-REQ-0718.1) and `strict_integrity` (MG-REQ-0805) of `project.toml`.
+//! The `[limits]` (MG-REQ-0718.1), `strict_integrity` (MG-REQ-0805) and `[ops]`
+//! `failing_rows_sample` (MG-REQ-0815.1) of `project.toml`.
 
 use std::time::Duration;
 
@@ -39,6 +40,19 @@ impl Configuration {
             .get("strict_integrity")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false)
+    }
+
+    /// Returns `failing_rows_sample` of the `[ops]` table of `project.toml`, which its schema
+    /// has validated: the most failing rows of each test the ops zone stores; `None` when
+    /// unset (MG-REQ-0815.1).
+    #[must_use]
+    pub fn failing_rows_sample(&self) -> Option<u32> {
+        self.project
+            .value
+            .get("ops")
+            .and_then(|ops| ops.get("failing_rows_sample"))
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
     }
 
     /// Returns `encrypted` of the `[gold]` table of `project.toml`: whether the gold catalog

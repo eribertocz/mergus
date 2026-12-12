@@ -20,6 +20,11 @@
 //! failing and total rows, up to three keys that [`compile_examples`] finds, and the manifest
 //! that stays visible (MG-REQ-0816).
 //!
+//! [`compile_sample`] selects the first failing rows of a row-level test for the ops zone
+//! (MG-REQ-0815), and [`compile_profile`] the null ratio, approximate distinct count, minimum
+//! and maximum of every column of a table (MG-REQ-0818). The monitors [`volume`] and
+//! [`freshness`] judge a published table on its run history, as `warn` (MG-REQ-0817).
+//!
 //! [`propagate`] finds the tables a warning reaches: the warned tables and every table
 //! downstream of one through lineage, of any layer (MG-REQ-0819.1).
 
@@ -30,6 +35,7 @@ mod error;
 mod expr;
 mod gate;
 mod lineage;
+mod monitor;
 mod query;
 mod read;
 mod syntax;
@@ -38,9 +44,13 @@ pub use check::{Action, Check, ExprParameter, RunParameter, TESTS, Test};
 pub use error::{CheckError, LocatedError};
 pub use gate::{BLOCKED, Examples, Gate, Outcome, Tally, TestResult};
 pub use lineage::propagate;
+pub use monitor::{
+    MIN_MONITOR_HISTORY, MONITOR_HISTORY, Monitor, MonitorResult, MonitorStatus, freshness, volume,
+};
 pub use query::{
-    CompileError, EXAMPLE_KEYS, Parameter, QualityQuery, Relation, Scope, compile,
-    compile_examples, example_columns,
+    CompileError, DEFAULT_FAILING_ROWS_SAMPLE, EXAMPLE_KEYS, MAX_FAILING_ROWS_SAMPLE, Parameter,
+    ProfileColumn, QualityQuery, Relation, Scope, compile, compile_examples, compile_profile,
+    compile_sample, example_columns, has_min_max, profile_scope,
 };
 pub use read::{CheckEntry, ReadError, read_checks};
 pub use syntax::{CheckContext, parse_check};

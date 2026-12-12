@@ -12,18 +12,21 @@ use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_menura::{Check, IntegrityChecks, IntegrityInputs, Menura};
 use mergus_plan::GateError;
 use mergus_ports::DatabaseConnection;
-use mergus_quality::Gate;
+use mergus_quality::{DEFAULT_FAILING_ROWS_SAMPLE, Gate};
 use serde_json::Value;
 
 use super::candidate::Rows;
 use super::documents::{self, Schema};
 use super::gold::{GOLD_ALIAS, GoldLake};
+use super::outputs::Outputs;
 use super::quality;
+use super::record::QualityRecord;
 use super::tables::Tables;
 use super::{INTERNAL, MENURA, RunPublication, failure};
 use crate::{
-    CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, PublicationChecks, ReadProject,
-    StepFailure, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, run_checks,
+    CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, ProjectPii, PublicationChecks,
+    ReadProject, StepFailure, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources,
+    run_checks,
 };
 
 /// The file the `catalog_schema` of the committed version is written to for Menura, in the
@@ -55,6 +58,10 @@ pub(super) struct ProjectChecks<'a> {
     pub(super) model: &'a Path,
     pub(super) catalog: &'a CatalogStore<'a>,
     pub(super) previous: Option<&'a MergusManifest>,
+    /// The PII labels of the project's tables, which the samples of failing rows follow
+    /// (MG-REQ-0815.4) and which keep the bounds of a labelled column out of its profile
+    /// (MG-REQ-0818.3).
+    pub(super) labels: Option<&'a ProjectPii>,
 }
 
 impl<'a> ProjectChecks<'a> {
@@ -77,6 +84,7 @@ impl<'a> ProjectChecks<'a> {
             model,
             catalog,
             previous,
+            labels: None,
         }
     }
 
@@ -229,12 +237,23 @@ impl PublicationChecks for ProjectChecks<'_> {
     fn run_tests(&mut self) -> Result<Gate, StepFailure> {
         let nanos = self.ports.clock.now().unix_nanos();
         let run_time = i64::try_from(nanos.div_euclid(1_000)).unwrap_or(i64::MAX);
+        let outputs = Outputs {
+            recorder: self.ports.quality,
+            labels: self.labels,
+            pii_key: self.ports.pii_key,
+            sample: self
+                .read
+                .configuration
+                .failing_rows_sample()
+                .unwrap_or(DEFAULT_FAILING_ROWS_SAMPLE),
+            run_time,
+        };
         quality::run_tests(
             self.ports.database,
             self.ports.parser,
             self.read,
             self.tables,
-            run_time,
+            &outputs,
             self.ports.cancel,
         )
     }
@@ -264,7 +283,17 @@ impl PublicationChecks for ProjectChecks<'_> {
             clock: self.ports.clock,
             cancel: self.ports.cancel,
         };
-        let integrity = run_checks(&mut session, &checks, &mut |_: CheckEvent<'_>| {})?;
+        let recorder = self.ports.quality;
+        let mut unrecorded = None;
+        let integrity = run_checks(&mut session, &checks, &mut |event: CheckEvent<'_>| {
+            if let (CheckEvent::Result(result), None) = (event, &unrecorded) {
+                unrecorded = recorder.record(QualityRecord::Integrity(result)).err();
+            }
+        })?;
+        if let Some(message) = unrecorded {
+            let message = format!("a quality output cannot be recorded: {message}");
+            return Err(failure("integrity_checks", INTERNAL, message));
+        }
         Ok(Verified {
             integrity,
             schema_document_id: schema.id,

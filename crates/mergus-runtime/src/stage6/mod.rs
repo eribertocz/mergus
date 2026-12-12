@@ -7,16 +7,18 @@ mod checks;
 mod definitions;
 mod documents;
 mod gold;
+mod outputs;
 mod partitions;
 mod pii;
 mod quality;
+mod record;
 mod schema;
 mod state;
 mod summaries;
 mod tables;
 mod target;
 
-use mergus_security::Witness;
+use mergus_security::{PiiKey, Witness};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +31,7 @@ use mergus_ports::{
     CancelToken, Clock, Database, Environment, FileSystem, Process, Random, SqlParser,
 };
 
+pub use record::{ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
 pub use target::{CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, TargetError, publication_target};
 
 pub(crate) use gold::catalog as gold_catalog;
@@ -76,6 +79,13 @@ pub struct RunPublication<'a> {
     /// documents and the manifest before they are written (MG-REQ-0145); `None` checks
     /// nothing.
     pub witness: Option<&'a Witness>,
+    /// Where the quality outputs of the run are reported as they end: the results of the
+    /// tests and integrity checks, the samples of failing rows, the profiles and the
+    /// monitors (MG-REQ-0813, MG-REQ-0815, MG-REQ-0817, MG-REQ-0818).
+    pub quality: &'a dyn QualityRecorder,
+    /// The key of the pseudonyms of the environment, which a sampled `pii` value takes
+    /// (MG-REQ-0815.4); `None` when it is not set: such a value is then stored null.
+    pub pii_key: Option<&'a PiiKey>,
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
@@ -135,6 +145,7 @@ pub fn publish_run(
     };
     let model = &target.model;
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
+    checks.labels = Some(&labels);
     let mut gold_tables = tables.gold(&target.gold, target.encrypted);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
     publish(&stage, &mut adapter, gold_tables, &mut checks)
