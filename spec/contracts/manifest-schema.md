@@ -41,6 +41,7 @@ are those of MG-REQ-0253.8.
 | document id | `snapshot` | string, version | never |
 | catalog | `engine` | string, `ducklake` | never |
 | catalog | `location` | string (MG-REQ-0254) | never |
+| catalog | `data_path` | string (MG-REQ-0254.8) | in documents of a minor version before 1.3.0 |
 | catalog | `snapshot_id` | string, version | never |
 | table entry | `name`, `physical` | string | never |
 | table entry | `level` | string: `A`, `A-ext`, `B`, `C`, `C+` or `F` | never |

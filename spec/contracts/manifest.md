@@ -198,10 +198,15 @@ credential, a secret reference or a query parameter that carries one. Every `loc
 7. MG-REQ-0254.7: a credential needed to read a location is never in the manifest. Mergus
    resolves its own through secret references (MG-REQ-1001), and a consumer through its own
    configuration.
+8. MG-REQ-0254.8: a DuckLake `catalogs[].location` is the metadata catalog attach string of
+   the profile (MG-REQ-0521): `ducklake:<file>`, `ducklake:sqlite:<file>` or
+   `ducklake:postgres:<keyword string>` less the parameters of MG-REQ-0254.5; `data_path` is
+   the data files' directory or prefix; its table entries have its `location`. A DuckDB older
+   than the pinned `duckdb` crate may not read it.
 
 - Kind: behavior
 - Verify: test `mg_req_0254_location_has_no_credentials`
-- Decision: 0054, 0061
+- Decision: 0054, 0061, 0100
 
 ### MG-REQ-0255 · Readable until
 
