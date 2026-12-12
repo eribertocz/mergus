@@ -112,18 +112,44 @@ Every run MUST produce a report with `run_id`, `plan_id`, start and end, per mod
 full, which periods, rows, duration), boundaries, gates passed, test results, the published
 manifest or the reason for not publishing, and the failing-row samples.
 
+1. MG-REQ-1106.1: every command that writes a journal (MG-REQ-1102.1) writes, in its
+   finalizer, the file `reports/<run_id>.json` in the ops directory, also when it fails before
+   planning. It is the canonical JSON (MG-REQ-0208) of one object, the contract
+   `mergus_run_report` 1.0.0 in `schemas/mergus_run_report/v1/`;
+2. MG-REQ-1106.2: its members are `contract`, `contract_version`, `run_id`, `command`,
+   `environment`, `actor` (MG-REQ-0264), `started_at`, `finished_at`, `status` and
+   `exit_code` (as `run_finished`), optional `error_code` (the `MG-####` that ended a failed
+   run), optional `plan_id` (absent when no plan was made), `models`, `gates`, `tests`,
+   `failing_row_samples`, and either `manifest_id` or `not_published` (the code of the cause:
+   the error code, or `nothing_to_publish` when every step was skipped);
+3. MG-REQ-1106.3: `models` has one object per plan step, in plan order: `model`, `action`
+   (`skip`, `full` or `incremental`, as the plan decided), `periods` (the computed periods as
+   the plan writes them, empty for `skip` and `full`), `rows` and `duration_ms` (absent for a
+   step that did not run), and `boundaries` (the step's `boundaries` of MG-REQ-0747.1);
+4. MG-REQ-1106.4: `gates` has one object per gate checked, `gate` and `status` (`passed` or
+   `blocked`); `tests` one object per `quality_result` event, `model`, `test`, `status` and
+   `failing_rows`; `failing_row_samples` one object per test with a sample (MG-REQ-0815),
+   `model`, `test` and `rows` (the number of rows stored in `ops.failing_rows`), never a row
+   value;
+5. MG-REQ-1106.5: reports follow the detail retention of MG-REQ-1104, like log files.
+
 - Kind: behavior
 - Verify: test `mg_req_1106_run_report_contents`
+- Decision: 0095
 
 ### MG-REQ-1107 · Actor in the journal and the audit chain
 
 The journal and the hash-chained audit entries (MG-REQ-1054) MUST record the `actor` of
-MG-REQ-0264 when one is set, with its `id`, `kind` and `on_behalf_of`, under the same trust rule.
+MG-REQ-0264 when one is set, with its `id`, `kind` and `on_behalf_of`, under the same trust rule:
+
+1. MG-REQ-1107.1: in the journal, the actor is the `actor` member of every event of the run
+   (MG-REQ-1102.2), set from the sources of MG-REQ-1108 only;
+2. MG-REQ-1107.2: in the audit log, it is the `actor` member of each entry (MG-REQ-1055.1).
 
 - Kind: behavior
 - Verify: test `mg_req_1107_audit_records_trusted_actor`
 - Depends: MG-REQ-0264, MG-REQ-1054
-- Decision: 0008, 0015
+- Decision: 0008, 0015, 0095
 
 ### MG-REQ-1108 · Every run names who started it
 
@@ -133,14 +159,19 @@ entries. Mergus takes the actor only from these places, never from a project fil
 argument or an environment variable:
 
 1. MG-REQ-1108.1: the CLI: kind `person`, `id` the account the operating system reports for
-   the process, read from the system, not from the environment;
-2. MG-REQ-1108.2: a trigger (MG-REQ-0733): kind `service`, `id` `trigger:<name>`;
+   the process, read from the system, not from the environment: on Unix the user name of the
+   effective user id in the system's user database, or `uid:<number>` when it has none; on
+   Windows `<domain>\<user>` of the process token, or `sid:<sid>` when no name resolves. It is
+   read through the `Environment` port;
+2. MG-REQ-1108.2: a trigger (MG-REQ-0733), from the phase that adds triggers: kind `service`,
+   `id` `trigger:<name>`;
 3. MG-REQ-1108.3: the UI (MG-REQ-1409) and the MCP adapter (MG-REQ-0290), as their rules say.
 
-A run with no actor is not possible: the CLI always has one.
+A run with no actor is not possible: the CLI always has one. In this phase the actions that
+change something are the commands that write a journal (MG-REQ-1102.1).
 
 - Kind: behavior
 - Verify: test `mg_req_1108_run_records_who_started_it`
 - Depends: MG-REQ-0264, MG-REQ-1107
-- Decision: 0081
+- Decision: 0081, 0095
 

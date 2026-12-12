@@ -2,7 +2,7 @@
 id: run-scheduling
 title: Freshness, triggers, locking, retries and explanations
 crate: mergus-runtime
-phase: "0.7"
+phase: "0.8"
 status: draft
 depends_on: [run-stages]
 ---

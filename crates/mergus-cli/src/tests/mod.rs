@@ -18,6 +18,7 @@ mod ops_failures;
 mod plan;
 mod project;
 mod publish;
+mod quality_ops;
 mod run;
 mod scaffold;
 mod schema;
