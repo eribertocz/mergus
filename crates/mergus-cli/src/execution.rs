@@ -86,12 +86,14 @@ pub(crate) fn run(
         Staged::Refused(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
         Staged::Ran(plan, outcome, held) => (plan, outcome, held),
     };
+    let run_id = output.run_id().to_owned();
     let run = RunContext {
-        run_id: output.run_id(),
+        run_id: &run_id,
         scratch: cycle.scratch(),
         database,
     };
-    let stage6 = publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome);
+    let stage6 =
+        publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome, output);
     ended(&cycle.finish(outcome), &plan, (stage6, held), output)
 }
 
