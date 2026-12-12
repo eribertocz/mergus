@@ -38,8 +38,9 @@ pub(crate) struct Ops<'a> {
     started_at: Option<String>,
     /// The warnings of opening: journals kept again, a journal not created.
     warnings: Vec<Diagnostic>,
-    /// The command, the `action` of its audit entry (MG-REQ-1055.1).
-    action: &'static str,
+    /// The `command` of the run's `run_started` event, the `action` of its audit entry
+    /// (MG-REQ-1055.1).
+    action: String,
     /// The host name the operating system reports, the `host` of its audit entry.
     host: Option<String>,
     /// The witness that checks the audit entry (MG-REQ-0145).
@@ -52,8 +53,8 @@ impl<'a> Ops<'a> {
     /// The ops of the run `run_id` of the project the command works on, after loading the
     /// journals other runs left (MG-REQ-1102.4); `None` outside a project, which has no ops
     /// directory (MG-REQ-0278.1). A project whose configuration is not valid gets no
-    /// retention (MG-REQ-1104.1). `action` is the command, which its audit entry names.
-    pub(crate) fn open(ports: &Ports<'a>, run_id: &str, action: &'static str) -> Option<Self> {
+    /// retention (MG-REQ-1104.1).
+    pub(crate) fn open(ports: &Ports<'a>, run_id: &str) -> Option<Self> {
         let root = project::find(ports.environment, ports.files).ok()?;
         let project = ports
             .files
@@ -88,7 +89,7 @@ impl<'a> Ops<'a> {
             steps: BTreeMap::new(),
             started_at: None,
             warnings,
-            action,
+            action: String::new(),
             host: ports.environment.host_name(),
             witness: ports.witness,
             planned: Planned::default(),
@@ -113,6 +114,10 @@ impl<'a> Ops<'a> {
     pub(crate) fn event(&mut self, event: &Value) -> Result<(), CliError> {
         if event["type"] == "run_started" {
             self.started_at = event["timestamp"].as_str().map(str::to_owned);
+            event["command"]
+                .as_str()
+                .unwrap_or_default()
+                .clone_into(&mut self.action);
         }
         if event["type"] == "step_started" {
             let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
@@ -273,7 +278,7 @@ impl<'a> Ops<'a> {
         }
         let entry = AuditEntry {
             time: self.clock.now(),
-            action: self.action,
+            action: &self.action,
             run_id: &self.run_id,
             environment,
             actor: actor.as_ref(),

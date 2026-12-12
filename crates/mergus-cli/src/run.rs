@@ -234,10 +234,7 @@ fn drive<'a>(
             // other runs left are loaded before anything else.
             // MG-REQ-1108.1: who started them is the account of the process.
             if matches!(invocation.command, Command::Run | Command::Backfill) {
-                output.attach(
-                    Ops::open(ports, output.run_id(), invocation.command.name()),
-                    actor(ports)?,
-                );
+                output.attach(Ops::open(ports, output.run_id()), actor(ports)?);
             }
             let ports = &ports.on_environment(env);
             output.set_environment(env);
