@@ -1,6 +1,5 @@
 //! Tests of the binary, run on the simulated ports of `mergus-sim`.
 
-mod audit;
 mod care;
 mod contract;
 mod diagnostics;
@@ -231,8 +230,7 @@ impl Setup<'_> {
         let environment =
             SimEnvironment::new(self.vars.iter().copied(), config_dir.map(Into::into))
                 .with_args(self.args.iter().copied())
-                .with_current_dir(self.cwd)
-                .with_host_name("build-host");
+                .with_current_dir(self.cwd);
         let clock = SimClock::new(
             self.seed,
             Timestamp::from_unix_nanos(START),

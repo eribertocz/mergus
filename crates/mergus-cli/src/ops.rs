@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
+use mergus_contracts::generated::mergus_events_v1::Actor;
 use mergus_ops::{
     AuditEntry, Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, MonitorHistory,
     Name, OpsError, OpsSettings, Planned, append_audit, clean, load_incident, monitor_history,
@@ -264,8 +265,9 @@ impl<'a> Ops<'a> {
         &self,
         code: u8,
         environment: &str,
-        actor: Option<&Value>,
+        actor: Option<&Actor>,
     ) -> Result<Option<Diagnostic>, CliError> {
+        let actor = actor.and_then(|actor| serde_json::to_value(actor).ok());
         if self.journal.is_none() {
             return Ok(None);
         }
@@ -274,7 +276,7 @@ impl<'a> Ops<'a> {
             action: self.action,
             run_id: &self.run_id,
             environment,
-            actor,
+            actor: actor.as_ref(),
             host: self.host.as_deref(),
             exit_code: code,
         };

@@ -13,12 +13,12 @@ use mergus_security::{FIRST_PREVIOUS, line_hash};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 use serde_json::Value;
 
-use super::ops::{FileOps, run_full};
-use super::run::orders;
-use super::{Outcome, ROOT, mergus};
+use super::{FileOps, run_full};
+use crate::tests::run::orders;
+use crate::tests::{Outcome, ROOT, mergus};
 
-/// The host name [`super::Setup`] gives the simulated machine (MG-REQ-1055.1).
-const HOST: &str = "build-host";
+/// The host name of the simulated machine (MG-REQ-1055.1).
+const HOST: &str = mergus_sim::SimEnvironment::DEFAULT_HOST_NAME;
 
 /// The audit log of the project at [`ROOT`].
 fn audit_path() -> PathBuf {
@@ -102,7 +102,7 @@ fn mg_req_1107_audit_records_trusted_actor() {
     let ops = FileOps::new();
     let database = mergus_ports::real::RealDatabase::new(Path::new("/nonexistent"));
     let random = mergus_sim::SimRandom::new(7);
-    let outcome = super::Setup {
+    let outcome = crate::tests::Setup {
         files: &files,
         cwd: ROOT,
         args: &["run", "--json"],
@@ -296,7 +296,7 @@ fn manifests_detect_tampering(files: &SimFileSystem) {
     let toml = format!(
         "{}\n[gold]\nprofile = \"local\"\nlocation = \"{GOLD}\"\n\
          [environments.staging]\ngold = {{ profile = \"local\", location = \"/staging\" }}\n",
-        super::PROJECT
+        crate::tests::PROJECT
     );
     files
         .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())

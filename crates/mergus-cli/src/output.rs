@@ -15,12 +15,13 @@ use mergus_runtime::StepEnd;
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::exit;
 use crate::layout::render;
 use crate::mode::{Mode, Verbosity};
 use crate::ops::Ops;
 use crate::run_id;
 use crate::time::rfc3339;
+
+mod finish;
 
 /// The output of one command run.
 pub(crate) struct Output<'a> {
@@ -267,67 +268,6 @@ impl<'a> Output<'a> {
             self.diagnostic(warning)?;
         }
         Ok(())
-    }
-
-    /// Reports that the run ends with exit `code`, after its audit entry (MG-REQ-1055.1). The
-    /// finalizer loads the journal with `run_finished` into the ops tables and commits
-    /// (MG-REQ-1102.3); when it cannot, the warning `MG-1101` comes before `run_finished`, the
-    /// journal is kept and the exit code is unchanged (MG-REQ-0277.1).
-    pub(crate) fn finished(&mut self, code: u8) -> Result<(), CliError> {
-        let actor = self
-            .actor
-            .as_ref()
-            .and_then(|actor| serde_json::to_value(actor).ok());
-        let audited =
-            (self.ops.as_ref()).map(|ops| ops.audit(code, &self.environment, actor.as_ref()));
-        if let Some(warning) = audited.transpose()?.flatten() {
-            self.diagnostic(&warning)?;
-        }
-        let event = self.run_finished(code)?;
-        let Some(mut ops) = self.ops.take() else {
-            return self.emit(&event);
-        };
-        let valid =
-            validate_event(&event).map_err(|error| CliError::Internal(error.to_string()))?;
-        match ops.finish(valid.value()) {
-            Ok(()) => self.print(valid.value()),
-            Err(cause) => {
-                // The warning takes the sequence number `run_finished` would have had.
-                self.sequence -= 1;
-                let warning = ops.kept(&cause);
-                ops.incident(&cause)?;
-                self.ops = Some(ops);
-                self.diagnostic(&warning)?;
-                let event = self.run_finished(code)?;
-                self.emit(&event)
-            }
-        }
-    }
-
-    /// The `run_finished` event of exit `code`.
-    fn run_finished(&mut self, code: u8) -> Result<MergusEvents, CliError> {
-        // A run cancelled by Ctrl-C resumes from its candidates when run again (MG-REQ-0707).
-        let retryable = exit::retryable(code)
-            .or((code == exit::CANCELLED).then_some(true))
-            .ok_or_else(|| CliError::Internal(format!("exit code {code} is not in the table")))?;
-        let elapsed = self
-            .clock
-            .monotonic()
-            .elapsed()
-            .saturating_sub(self.started.elapsed());
-        let mut event = self.event(MergusEventsType::RunFinished);
-        event.status = Some(
-            if code == exit::SUCCESS {
-                "succeeded"
-            } else {
-                "failed"
-            }
-            .to_owned(),
-        );
-        event.exit_code = Some(i64::from(code));
-        event.retryable = Some(retryable);
-        event.duration_ms = Some(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX));
-        Ok(event)
     }
 
     /// Reports an internal error that the output itself cannot carry.

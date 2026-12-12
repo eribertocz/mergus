@@ -1,5 +1,5 @@
 //! A simulated environment: arguments, current directory, variables, configuration and
-//! cache directories and the account set by the test.
+//! cache directories, the host name and the account set by the test.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -7,9 +7,10 @@ use std::path::PathBuf;
 use mergus_ports::{Environment, PortError};
 
 /// Environment variables and a configuration directory given at creation; no arguments and
-/// no current directory, no cache directory and no host name until
-/// [`SimEnvironment::with_args`], [`SimEnvironment::with_current_dir`],
-/// [`SimEnvironment::with_cache_dir`] and [`SimEnvironment::with_host_name`] set them.
+/// no current directory and no cache directory until [`SimEnvironment::with_args`],
+/// [`SimEnvironment::with_current_dir`] and [`SimEnvironment::with_cache_dir`] set them; the
+/// host name is [`SimEnvironment::DEFAULT_HOST_NAME`] until
+/// [`SimEnvironment::with_host_name`] sets another.
 #[derive(Clone, Debug, Default)]
 pub struct SimEnvironment {
     args: Vec<String>,
@@ -24,6 +25,9 @@ pub struct SimEnvironment {
 impl SimEnvironment {
     /// The account of an environment given none.
     pub const DEFAULT_ACCOUNT: &'static str = "sim";
+
+    /// The host name of an environment given none.
+    pub const DEFAULT_HOST_NAME: &'static str = "sim-host";
 
     /// Returns an environment with `vars` and the configuration directory `config_dir`.
     #[must_use]
@@ -67,11 +71,10 @@ impl SimEnvironment {
     }
 
     /// Returns this environment with the host name `host_name`; an empty name is none, as
-    /// the port reports it.
+    /// the port reports it when the system reports no name.
     #[must_use]
     pub fn with_host_name(mut self, host_name: impl Into<String>) -> Self {
-        let host_name = host_name.into();
-        self.host_name = (!host_name.is_empty()).then_some(host_name);
+        self.host_name = Some(host_name.into());
         self
     }
 
@@ -123,6 +126,9 @@ impl Environment for SimEnvironment {
     }
 
     fn host_name(&self) -> Option<String> {
-        self.host_name.clone()
+        match &self.host_name {
+            None => Some(Self::DEFAULT_HOST_NAME.to_owned()),
+            Some(name) => (!name.is_empty()).then(|| name.clone()),
+        }
     }
 }
