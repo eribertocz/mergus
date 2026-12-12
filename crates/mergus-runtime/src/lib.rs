@@ -119,6 +119,7 @@ mod raw_write;
 mod registry;
 mod registry_read;
 mod retention;
+mod reuse;
 mod run;
 mod schema_gate;
 mod separate;
@@ -165,6 +166,10 @@ pub use registry_read::{LastLoad, TableLoads, table_loads};
 pub use retention::{
     DEFAULT_RETENTION, expire_raw, keeps_raw, raw_off_sources, raw_retention, show_retention,
     source_retention,
+};
+pub use reuse::{
+    MIXED_RUN, MixedRun, PROD_UNREADABLE, ProdProject, ReuseError, ReusePorts, SHARED_TABLE,
+    check_shared_writes, mixed_run, prod_manifest, read_reused, reused_definitions, reused_entry,
 };
 pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,

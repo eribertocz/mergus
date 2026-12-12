@@ -22,15 +22,13 @@ use crate::ops::Ops;
 use crate::run_id;
 use crate::time::rfc3339;
 
-/// The environment every command works on until environments exist (MG-REQ-0296.5).
-pub(crate) const ENVIRONMENT: &str = "prod";
-
 /// The output of one command run.
 pub(crate) struct Output<'a> {
     json: bool,
     color: bool,
     verbosity: Verbosity,
     clock: &'a dyn Clock,
+    environment: String,
     run_id: String,
     sequence: i64,
     started: MonotonicTime,
@@ -59,6 +57,7 @@ impl<'a> Output<'a> {
             color,
             verbosity: Verbosity::Normal,
             clock,
+            environment: mergus_project::PROD.to_owned(),
             run_id: run_id::draw(random),
             sequence: 0,
             started: clock.monotonic(),
@@ -83,6 +82,11 @@ impl<'a> Output<'a> {
         if let Some(ops) = self.ops.as_mut() {
             update(ops.planned());
         }
+    }
+
+    /// Sets the environment every event names (MG-REQ-0296.5, MG-REQ-1206.3).
+    pub(crate) fn set_environment(&mut self, environment: &str) {
+        environment.clone_into(&mut self.environment);
     }
 
     /// Whether the run prints events (`--json`).
@@ -157,14 +161,14 @@ impl<'a> Output<'a> {
         let mut event = self.event(MergusEventsType::RunStarted);
         event.command = Some(command.to_owned());
         event.arguments = Some(args.to_vec());
-        event.environment = Some(ENVIRONMENT.to_owned());
+        event.environment = Some(self.environment.clone());
         self.emit(&event)
     }
 
     /// Reports, with `--json`, that the plan of `steps` is ready (MG-REQ-0746).
     pub(crate) fn plan_ready(&mut self, steps: Vec<Step>) -> Result<(), CliError> {
         let mut event = self.event(MergusEventsType::PlanReady);
-        event.environment = Some(ENVIRONMENT.to_owned());
+        event.environment = Some(self.environment.clone());
         event.steps = Some(steps);
         self.emit(&event)
     }
@@ -207,7 +211,7 @@ impl<'a> Output<'a> {
     /// Reports that the pointer of the environment names the manifest `manifest_id`.
     pub(crate) fn published(&mut self, manifest_id: &str) -> Result<(), CliError> {
         let mut event = self.event(MergusEventsType::Published);
-        event.environment = Some(ENVIRONMENT.to_owned());
+        event.environment = Some(self.environment.clone());
         event.manifest_id = Some(manifest_id.to_owned());
         self.emit(&event)
     }

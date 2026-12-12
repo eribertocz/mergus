@@ -35,6 +35,7 @@ mod commands;
 mod detector;
 mod diagnostic;
 mod doctor;
+mod environment;
 mod error;
 mod execution;
 mod exit;
@@ -153,6 +154,7 @@ fn main() -> ExitCode {
         process: &RealProcess,
         witness: Some(&witness),
         ops_database: Some(&ops_database),
+        env: mergus_project::PROD,
     };
     let mut stdout = witness.writer("standard output", std::io::stdout());
     let mut stderr = witness.writer("standard error", std::io::stderr());

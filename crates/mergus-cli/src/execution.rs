@@ -5,19 +5,23 @@
 
 use std::path::Path;
 
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{CANCELLED, NO_GOLD};
 use mergus_plan::{
     Cleared, Gate, GateCheck, GateInput, GateReport, Instant, Plan, PlanError, PlanRequest,
     determinism, evaluate, type_passport,
 };
 use mergus_ports::{Database, PortError, Python};
-use mergus_project::RunParameters;
+use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
     Executed, ProjectPii, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError,
     RunReport, child_environment, plan_models, plan_project, read_project, scratch_dir,
 };
 
 mod request;
+mod reuse;
+
+use reuse::{Reuse, adopt, prod_of};
 
 use crate::args::Invocation;
 use crate::detector;
@@ -59,16 +63,18 @@ pub(crate) fn run(
         Ok(project) => project,
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
-    let request = request::request(ports, invocation, &project)?;
+    let mut request = request::request(ports, invocation, &project)?;
     let database = ports.database.ok_or(CliError::NoDatabase)?;
     let python = match interpreter(ports, &project, output.run_id())? {
         Ok(python) => python,
         Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
     };
-    let (read, target) = match read_stage(ports, database, python.as_deref(), &project.root)? {
+    let root = (project.root.as_path(), &mut request);
+    let (read, target, every, prod) = match read_stage(ports, database, python.as_deref(), root)? {
         Ok(read) => read,
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
+    let reuse = prod.as_ref().map(|prod| Reuse::new(prod, &read, &every));
     let cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
@@ -84,16 +90,13 @@ pub(crate) fn run(
         parameters: parameters(&request),
     };
     // A run that ends before stage 5 is finalized when `cycle` is dropped (MG-REQ-0709.1).
-    let (plan, outcome, held) = match stages(&context, &project, &read, &request, &cycle, output)? {
+    let stage = (&context, &cycle, reuse.as_ref());
+    let (plan, outcome, held) = match stages(stage, &project, &read, &request, output)? {
         Staged::Refused(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
         Staged::Ran(plan, outcome, held) => (plan, outcome, held),
     };
     let run_id = output.run_id().to_owned();
-    let run = RunContext {
-        run_id: &run_id,
-        scratch: cycle.scratch(),
-        database,
-    };
+    let run = RunContext::new(&run_id, cycle.scratch(), database, prod.as_ref());
     let stage6 =
         publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome, output);
     ended(&cycle.finish(outcome), &plan, (stage6, held), output)
@@ -133,6 +136,10 @@ fn ended(
             output.planned(|planned| planned.not_published = Some(NO_GOLD.to_owned()));
             output.report(&publication::summary(plan, None))?;
             (exit::SUCCESS, Vec::new())
+        }
+        (Ok(Executed::Finished { .. }), Some(Stage6::Withheld(warning))) => {
+            output.report(&publication::summary(plan, None))?;
+            (exit::SUCCESS, vec![*warning])
         }
         (
             Ok(Executed::Finished { .. }),
@@ -174,13 +181,19 @@ enum Staged {
     Ran(Box<Plan>, Result<Executed, RunError>, Vec<Diagnostic>),
 }
 
-/// Stages 2 to 5 inside the run cycle `cycle`, which the caller finishes.
+/// The context of stages 2 to 5: the run's work context, its cycle, which the caller
+/// finishes, and what it reuses from `prod`.
+type StageContext<'s, 'a> = (&'s Context<'a>, &'s Run<'a>, Option<&'s Reuse<'s>>);
+
+/// Stages 2 to 5 inside the run cycle of `stage`, which the caller finishes. In an
+/// environment other than `prod`, a plan that would write a table of the current `prod`
+/// manifest stops before stage 5 (MG-REQ-1202.2), and each reused model that a computed
+/// step reads is read pinned from `prod` (MG-REQ-1203.2).
 fn stages(
-    context: &Context<'_>,
+    (context, cycle, reuse): StageContext<'_, '_>,
     project: &Project,
     read: &ReadProject,
     request: &PlanRequest,
-    cycle: &Run<'_>,
     output: &mut Output<'_>,
 ) -> Result<Staged, CliError> {
     let plan = match plan_project(read, request, cycle.available()) {
@@ -191,6 +204,9 @@ fn stages(
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
     run_report::keep_plan(output, &plan);
+    if let Some(diagnostic) = reuse.and_then(|reuse| reuse.shared_write(&plan)) {
+        return Ok(Staged::Refused(vec![diagnostic]));
+    }
     let pii = match pii::of_read(context.ports.sql_parser, read)? {
         Ok(pii) => pii,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
@@ -207,9 +223,9 @@ fn stages(
         Ok(work) => work,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let adopted = match cycle.adopt(&plan) {
+    let adopted = match adopt(context, cycle, reuse, &plan)? {
         Ok(adopted) => adopted,
-        Err(error) => return Ok(Staged::Refused(vec![of_run(&error)?])),
+        Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
     output.plan_ready(steps(&plan))?;
     output.report(&lines(&numbered))?;
@@ -259,16 +275,25 @@ fn interpreter(ports: &Ports<'_>, project: &Project, run_id: &str) -> Result<Loc
     }
 }
 
-/// The read project, and where its run publishes; `None` when it does not.
-type Stage1 = (ReadProject, Option<PublishTarget>);
+/// The read project, as the selected environment sees it, where its run publishes, `None`
+/// when it does not, the configuration of every environment, and the current `prod`
+/// manifest an environment other than `prod` reuses.
+type Stage1 = (
+    ReadProject,
+    Option<PublishTarget>,
+    Configuration,
+    Option<MergusManifest>,
+);
 
-/// Stage 1 through the runtime, every error at once (MG-REQ-0702), and where the run
-/// publishes, refused before anything is executed when it cannot (MG-REQ-0719.4, .6).
+/// Stage 1 through the runtime, every error at once (MG-REQ-0702), of the project at `root`,
+/// seen from the environment of `ports` (MG-REQ-1206.2), and where the run publishes, refused
+/// before anything is executed when it cannot (MG-REQ-0719.4, .6). For an environment other
+/// than `prod`, `request` reuses the current `prod` manifest (MG-REQ-1203.1).
 fn read_stage(
     ports: &Ports<'_>,
     database: &dyn Database,
     python: Option<&dyn Python>,
-    root: &Path,
+    (root, request): (&Path, &mut PlanRequest),
 ) -> Result<Result<Stage1, Vec<Diagnostic>>, CliError> {
     let read_ports = ReadPorts {
         files: ports.files,
@@ -277,9 +302,19 @@ fn read_stage(
         database: Some(database),
     };
     match read_project(&read_ports, root) {
-        Ok(read) => Ok(publication::target(ports, &read)?
-            .map(|target| (read, target))
-            .map_err(|diagnostic| vec![*diagnostic])),
+        Ok(mut read) => {
+            let original = read.configuration.clone();
+            read.configuration = original
+                .for_environment(ports.env)
+                .map_err(|error| CliError::Internal(error.to_string()))?;
+            let target = match publication::target(ports, &read)? {
+                Ok(target) => target,
+                Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
+            };
+            Ok(prod_of(ports, &read, &original, request)
+                .map(|prod| (read, target, original, prod))
+                .map_err(|diagnostic| vec![*diagnostic]))
+        }
         Err(ReadError::Invalid(files)) => Ok(Err(files
             .iter()
             .flat_map(|file| file.errors.iter().map(Diagnostic::of_project))
