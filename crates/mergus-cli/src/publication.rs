@@ -11,10 +11,12 @@ use mergus_runtime::{
     Executed, PublishError, PublishTarget, ReadProject, RunError, RunPublication, TargetError,
     publication_target, publish_run,
 };
+use mergus_security::PiiKey;
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::output::ENVIRONMENT;
+use crate::output::{ENVIRONMENT, Output};
+use crate::quality::Recorder;
 use crate::run::Ports;
 
 /// How stage 6 ended.
@@ -73,25 +75,29 @@ pub(crate) fn after_stage5(
     plan: &Plan,
     target: Option<&PublishTarget>,
     outcome: &Result<Executed, RunError>,
+    output: &mut Output<'_>,
 ) -> Option<Stage6> {
     match (outcome, target) {
         (Ok(Executed::Finished { .. }), Some(target)) => {
-            Some(publish(ports, run, read, plan, target))
+            Some(publish(ports, run, (read, plan), target, output))
         }
         _ => None,
     }
 }
 
 /// Runs stage 6 of `read`, whose stage 5 executed `plan` with no failed step, into `target`
-/// on the run's DuckDB. Every failure of stage 6 is a [`Stage6::Failed`] diagnostic with its
-/// own code (MG-REQ-0905).
+/// on the run's DuckDB, reporting its quality outputs on `output` as they end (MG-REQ-0813).
+/// Every failure of stage 6 is a [`Stage6::Failed`] diagnostic with its own code
+/// (MG-REQ-0905).
 fn publish(
     ports: &Ports<'_>,
     run: &RunContext<'_>,
-    read: &ReadProject,
-    plan: &Plan,
+    (read, plan): (&ReadProject, &Plan),
     target: &PublishTarget,
+    output: &mut Output<'_>,
 ) -> Stage6 {
+    let recorder = Recorder::new(&mut *output);
+    let pii_key = pii_key(ports, read);
     let publication = RunPublication {
         files: ports.files,
         database: run.database,
@@ -109,19 +115,43 @@ fn publish(
         mergus_version: env!("CARGO_PKG_VERSION"),
         scratch: run.scratch,
         witness: ports.witness,
+        quality: &recorder,
+        pii_key: pii_key.as_ref(),
     };
-    match publish_run(&publication, read, plan, target) {
-        Ok(Some(published)) => Stage6::Published {
-            manifest_id: published.manifest_id.as_str().to_owned(),
-            warnings: published
-                .omitted
-                .iter()
-                .map(|omitted| warning(omitted.code(), omitted.message()))
-                .collect(),
-        },
+    let result = publish_run(&publication, read, plan, target);
+    match result {
+        Ok(Some(published)) => {
+            let manifest_id = published.manifest_id.as_str().to_owned();
+            // The pointer has moved: `published` follows every `quality_result` (MG-REQ-0813.3).
+            if let Err(error) = output.published(&manifest_id) {
+                return Stage6::Failed(vec![Diagnostic::of_cli(&error)]);
+            }
+            Stage6::Published {
+                manifest_id,
+                warnings: published
+                    .omitted
+                    .iter()
+                    .map(|omitted| warning(omitted.code(), omitted.message()))
+                    .collect(),
+            }
+        }
         Ok(None) => Stage6::Cancelled,
         Err(error) => Stage6::Failed(failed(&error)),
     }
+}
+
+/// The key of the pseudonyms of a sampled `pii` value (MG-REQ-0815.4), resolved only when a
+/// source of `read` has `[pii]` decisions, which every `pii` label comes from; `None` when it
+/// does not resolve.
+fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
+    let labelled = read
+        .configuration
+        .sources
+        .iter()
+        .any(|source| source.file.value.get("pii").is_some());
+    labelled
+        .then(|| mergus_security::pii_key(ports.environment, ports.keychain).ok())
+        .flatten()
 }
 
 /// The diagnostics of a failed stage 6: one per error of a blocked schema gate
