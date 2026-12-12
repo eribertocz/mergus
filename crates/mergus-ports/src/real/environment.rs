@@ -89,7 +89,9 @@ impl Environment for RealEnvironment {
     /// The computer name the system reports, through a safe API; no variable is read.
     #[cfg(windows)]
     fn host_name(&self) -> Option<String> {
-        sysinfo::System::host_name().filter(|name| !name.is_empty())
+        sysinfo::System::host_name()
+            .ok()
+            .filter(|name| !name.is_empty())
     }
 }
 
