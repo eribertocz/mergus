@@ -19,6 +19,9 @@ Journal, ops tables, logs, OpenTelemetry, OpenLineage.
 - Applies two-tier retention: summarizes each day older than `detail_days` into
   `ops.daily_summary`, deletes its detail except open incidents and unresolved alerts, and
   deletes summary rows older than `summary_months` (MG-REQ-1104).
+- Builds the run report from the journal and the plan, and writes `reports/<run_id>.json`,
+  the canonical JSON of a `mergus_run_report` 1.0.0 document; retention deletes it with the
+  run's log file (MG-REQ-1106).
 - Builds the `ops.incidents` row `MG-1101` of a journal that could not be loaded
   (MG-REQ-0277.2).
 - Writes log lines of metadata only: names, counts, durations and codes, typed so that no
