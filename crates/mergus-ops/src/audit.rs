@@ -2,9 +2,10 @@
 //! loaded into the ops tables and never expired (MG-REQ-1054.1, MG-REQ-1055.1).
 
 use std::path::Path;
+use std::time::Duration;
 
 use mergus_contracts::canonical_json;
-use mergus_ports::{FileSystem, PortError, Timestamp};
+use mergus_ports::{Clock, FileSystem, PortError, Timestamp};
 use mergus_security::{PREVIOUS, SEQUENCE, Witness, next_link};
 use serde_json::{Map, Value, json};
 
@@ -54,19 +55,21 @@ impl AuditEntry<'_> {
 /// Appends `entry` to the audit log of `settings`, creating it when it is missing: one line,
 /// the canonical JSON of the entry with the `sequence` and `previous` that follow the last line
 /// (MG-REQ-1054.2). The log is rewritten whole through a temporary file renamed onto it, under
-/// the lock of the log, so a reader never sees a part of a line. The line is checked by
-/// `witness` first (MG-REQ-0145).
+/// the lock of the log, so a reader never sees a part of a line. While another command holds
+/// the lock, it waits on `clock` and tries again until the lock is free: no entry is dropped.
+/// The line is checked by `witness` first (MG-REQ-0145).
 ///
 /// # Errors
 ///
 /// Fails with [`OpsError::SecretLeak`] when the line holds a secret value the process read,
-/// and nothing is written; with [`OpsError::File`] when the log cannot be read, locked or
-/// written.
+/// and nothing is written; with [`OpsError::File`] when the log or its lock cannot be read,
+/// opened or written.
 pub fn append_audit(
     files: &dyn FileSystem,
     settings: &OpsSettings,
     entry: &AuditEntry<'_>,
     witness: Option<&Witness>,
+    clock: &dyn Clock,
 ) -> Result<(), OpsError> {
     let path = settings.audit();
     let failed = |path: &Path| {
@@ -77,11 +80,12 @@ pub fn append_audit(
         .create_dir_all(&settings.dir)
         .map_err(failed(&settings.dir))?;
     let lock = settings.dir.join(LOCK);
-    let _held = files.lock(&lock).map_err(failed(&lock))?.ok_or_else(|| {
-        failed(&path)(PortError::Conflict(
-            "another command is appending to it".to_owned(),
-        ))
-    })?;
+    let _held = loop {
+        match files.lock(&lock).map_err(failed(&lock))? {
+            Some(held) => break held,
+            None => clock.sleep(LOCK_PAUSE),
+        }
+    };
     let mut log = match files.read(&path) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(PortError::NotFound(_)) => String::new(),
@@ -109,6 +113,9 @@ pub fn append_audit(
         .map_err(failed(&temporary))?;
     files.rename(&temporary, &path).map_err(failed(&path))
 }
+
+/// How long an append waits before it tries the lock of the log again.
+const LOCK_PAUSE: Duration = Duration::from_millis(10);
 
 /// The lock file of the audit log, in the ops directory.
 const LOCK: &str = ".audit.jsonl.lock";

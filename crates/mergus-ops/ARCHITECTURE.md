@@ -30,7 +30,8 @@
    `MG-1101` (MG-REQ-0277).
 
 5. As a `run` or `backfill` ends, before `run_finished`, the caller appends its entry to the
-   audit log with `append_audit`. The log is read under its lock, the canonical JSON of the
+   audit log with `append_audit`. It waits on the `Clock` until the lock of the log is free, then
+   reads the log, the canonical JSON of the
    entry with the next `sequence` and `previous` is added, and the whole log is written to a
    temporary file renamed onto it. The audit log is never loaded into the ops tables and
    never expired.

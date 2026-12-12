@@ -285,7 +285,7 @@ impl<'a> Ops<'a> {
             host: self.host.as_deref(),
             exit_code: code,
         };
-        match append_audit(self.files, &self.settings, &entry, self.witness) {
+        match append_audit(self.files, &self.settings, &entry, self.witness, self.clock) {
             Ok(()) => Ok(None),
             Err(OpsError::SecretLeak(leak)) => Err(CliError::Internal(leak)),
             Err(error) => Ok(Some(warning(format!(

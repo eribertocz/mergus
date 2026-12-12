@@ -7,7 +7,7 @@ use std::path::Path;
 use mergus_ops::OpsSettings;
 use mergus_ports::PortError;
 use mergus_project::read_configuration;
-use mergus_runtime::{ManifestChain, manifest_chain};
+use mergus_runtime::manifest_chain;
 use mergus_security::verify_audit;
 
 use crate::diagnostic::{Diagnostic, Location};
@@ -46,28 +46,22 @@ pub(crate) fn audit_verify(
     let Ok(seen) = configuration.for_environment(environment) else {
         return Ok(diagnostics);
     };
-    let manifests = match manifest_chain(ports.files, &root, &seen, environment) {
-        Ok(ManifestChain::Verified(length)) => length,
-        Ok(ManifestChain::Broken {
-            manifest_id,
-            reason,
-        }) => {
-            diagnostics.push(Diagnostic::of_code(
-                MANIFEST_BROKEN,
-                format!(
-                    "the manifest `{manifest_id}` of the environment `{environment}` breaks \
-                     its hash chain: {reason}"
-                ),
-            ));
-            0
-        }
-        Err(error) => return Err(CliError::Unreadable(error.to_string())),
-    };
+    let chain = manifest_chain(ports.files, &root, &seen, environment)
+        .map_err(|error| CliError::Unreadable(error.to_string()))?;
+    diagnostics.extend(chain.broken.iter().map(|broken| {
+        Diagnostic::of_code(
+            MANIFEST_BROKEN,
+            format!(
+                "the manifest `{}` of the environment `{environment}` breaks its hash chain: {}",
+                broken.manifest_id, broken.reason
+            ),
+        )
+    }));
     if diagnostics.is_empty() {
         output.report(&format!(
             "audit: {}\nmanifests {environment}: {}\n",
             counted(entries, "entry", "entries"),
-            counted(manifests, "manifest", "manifests"),
+            counted(chain.length, "manifest", "manifests"),
         ))?;
     }
     Ok(diagnostics)

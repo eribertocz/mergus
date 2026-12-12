@@ -139,7 +139,7 @@ pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
 };
 pub use load_error::LoadError;
-pub use manifest_chain::{ManifestChain, ManifestChainError, manifest_chain};
+pub use manifest_chain::{BrokenManifest, ManifestChain, ManifestChainError, manifest_chain};
 /// The allowlisted environment of the Python child of a run (MG-REQ-0617.1), which the
 /// caller locates the interpreter with.
 pub use mergus_engine_polars::child_environment;

@@ -2,12 +2,14 @@
 //! entry at a time.
 
 use std::path::Path;
+use std::sync::Mutex;
+use std::time::Duration;
 
 use mergus_contracts::canonical_json;
 use mergus_ops::{AuditEntry, OpsError, OpsSettings, append_audit};
-use mergus_ports::{Environment, FileSystem, Timestamp};
+use mergus_ports::{Clock, Environment, FileLock, FileSystem, MonotonicTime, Timestamp};
 use mergus_security::{FIRST_PREVIOUS, line_hash, verify_audit};
-use mergus_sim::{SimEnvironment, SimFileSystem};
+use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem};
 use serde_json::{Value, json};
 
 #[cfg(test)]
@@ -48,8 +50,9 @@ fn mg_req_1054_audit_log_is_chained_canonical_json() {
     );
     let actor = json!({"id": "ana", "kind": "person"});
     let first = entry("run", Some("build-host"), Some(&actor));
-    append_audit(&files, &settings, &first, None).unwrap();
-    append_audit(&files, &settings, &entry("backfill", None, None), None).unwrap();
+    append_audit(&files, &settings, &first, None, &clock()).unwrap();
+    let second = entry("backfill", None, None);
+    append_audit(&files, &settings, &second, None, &clock()).unwrap();
 
     let lines = lines(&files, &settings);
     assert_eq!(lines.len(), 2);
@@ -99,8 +102,63 @@ fn mg_req_0145_audit_entry_never_holds_a_secret() {
         &settings,
         &entry("run", Some("hunter2-hunter2"), None),
         Some(&witness),
+        &clock(),
     )
     .unwrap_err();
     assert!(matches!(error, OpsError::SecretLeak(_)), "{error}");
     assert!(!files.exists(&settings.audit()).unwrap());
+}
+
+#[cfg(test)]
+/// A clock that never waits.
+fn clock() -> SimClock {
+    SimClock::new(1, Timestamp::from_unix_nanos(NOW), ClockFaults::default())
+}
+
+#[cfg(test)]
+/// A clock whose first wait releases a lock another command held, and counts the waits.
+struct Releasing {
+    held: Mutex<Option<FileLock>>,
+    waits: Mutex<u32>,
+}
+
+#[cfg(test)]
+impl Clock for Releasing {
+    fn now(&self) -> Timestamp {
+        Timestamp::from_unix_nanos(NOW)
+    }
+
+    fn monotonic(&self) -> MonotonicTime {
+        MonotonicTime::from_elapsed(Duration::ZERO)
+    }
+
+    fn sleep(&self, _: Duration) {
+        *self.waits.lock().unwrap() += 1;
+        self.held.lock().unwrap().take();
+    }
+}
+
+#[test]
+fn mg_req_1055_append_waits_for_a_held_lock() {
+    let files = SimFileSystem::new();
+    let settings = OpsSettings::of_project(Path::new("/project"), None);
+    append_audit(&files, &settings, &entry("run", None, None), None, &clock()).unwrap();
+    // Another command holds the lock of the log.
+    let held = files.lock(&settings.dir.join(".audit.jsonl.lock")).unwrap();
+    assert!(held.is_some());
+    let releasing = Releasing {
+        held: Mutex::new(held),
+        waits: Mutex::new(0),
+    };
+    let backfill = entry("backfill", None, None);
+    append_audit(&files, &settings, &backfill, None, &releasing).unwrap();
+    assert_eq!(
+        *releasing.waits.lock().unwrap(),
+        1,
+        "it waited for the lock"
+    );
+    let lines = lines(&files, &settings);
+    assert_eq!(lines.len(), 2, "no entry is dropped");
+    let text = String::from_utf8(files.read(&settings.audit()).unwrap()).unwrap();
+    assert!(verify_audit(&text).findings.is_empty());
 }
