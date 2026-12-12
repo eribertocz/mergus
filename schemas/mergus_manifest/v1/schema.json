@@ -165,6 +165,10 @@
           "description": "The physical name of the table.",
           "type": "string"
         },
+        "definition": {
+          "description": "The definition hash of the model the table holds: 64 lowercase hexadecimal digits; absent for an entry written before definitions (MG-REQ-1201.3).",
+          "type": "string"
+        },
         "level": {
           "description": "The publication level of the table.",
           "type": "string",

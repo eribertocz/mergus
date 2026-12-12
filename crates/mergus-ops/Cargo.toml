@@ -10,6 +10,7 @@ description = "Journal, ops tables, logs, OpenTelemetry, OpenLineage."
 [dependencies]
 # The run ids of the runs retention removes are read back as Arrow; the version of the port.
 arrow = { version = "60.2.0", default-features = false }
+# MG-REQ-1106.1: the run report is the canonical JSON of a `mergus_run_report` document.
 # MG-REQ-1054.2: each audit line is the canonical JSON of its entry.
 mergus-contracts = { path = "../mergus-contracts" }
 # The `Database`, `FileSystem` and `Clock` ports, without the feature `real` (MG-REQ-0133).

@@ -18,7 +18,6 @@ use mergus_source::SourceCare;
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::output::ENVIRONMENT;
 use crate::run::Ports;
 
 /// The name the raw catalog is attached as in a segment that also reads a source in place.
@@ -169,7 +168,7 @@ fn postgres(
     source: &Source,
     attached: &mut InPlace,
 ) -> Result<Result<(), Diagnostic>, CliError> {
-    let care = SourceCare::of(source, ENVIRONMENT);
+    let care = SourceCare::of(source, ports.env);
     let reference = care
         .extraction_reference()
         .and_then(SecretRef::parse)

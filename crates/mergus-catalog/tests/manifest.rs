@@ -65,7 +65,7 @@ use support::{Zeros, accepted, examples};
 #[test]
 fn mg_req_0253_manifest_validates_against_schema() {
     assert_eq!(MergusManifest::NAME, "mergus_manifest");
-    assert_eq!(MergusManifest::SEMANTIC_VERSION, "1.1.0");
+    assert_eq!(MergusManifest::SEMANTIC_VERSION, "1.2.0");
     let mut valid = Vec::new();
     for (path, example) in examples("valid") {
         assert!(accepted(&example), "{path} is a manifest");

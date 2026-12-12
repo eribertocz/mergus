@@ -10,11 +10,9 @@ use mergus_project::read_configuration;
 use mergus_runtime::{ManifestChain, manifest_chain};
 use mergus_security::verify_audit;
 
-use crate::args::Invocation;
-use crate::commands::ENV;
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
-use crate::output::{ENVIRONMENT, Output};
+use crate::output::Output;
 use crate::project;
 use crate::run::Ports;
 use crate::validate::collect;
@@ -33,10 +31,9 @@ const MANIFEST_BROKEN: &str = "MG-1016";
 /// Fails with [`CliError::Unreadable`] when the audit log or the manifests cannot be read.
 pub(crate) fn audit_verify(
     ports: &Ports<'_>,
-    invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
-    let environment = invocation.value(ENV).unwrap_or(ENVIRONMENT);
+    let environment = ports.env;
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -45,7 +42,11 @@ pub(crate) fn audit_verify(
     };
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let entries = audit_findings(ports, &root, &settings.audit(), &mut diagnostics)?;
-    let manifests = match manifest_chain(ports.files, &root, &configuration, environment) {
+    // An undeclared environment stopped the command before it ran (MG-REQ-1206.3).
+    let Ok(seen) = configuration.for_environment(environment) else {
+        return Ok(diagnostics);
+    };
+    let manifests = match manifest_chain(ports.files, &root, &seen, environment) {
         Ok(ManifestChain::Verified(length)) => length,
         Ok(ManifestChain::Broken {
             manifest_id,

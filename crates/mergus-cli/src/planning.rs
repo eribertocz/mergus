@@ -1,7 +1,7 @@
 //! `mergus plan [<selection>]` (MG-REQ-0746): writes the plan of the selected models to
 //! `.mergus/plans/<plan_id>.json` and executes nothing.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -9,8 +9,10 @@ use mergus_contracts::generated::mergus_events_v1::Step as EventStep;
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
 use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
-use mergus_project::{Configuration, Source, read_configuration};
-use mergus_runtime::{raw_off_sources, raw_retention, show_retention};
+use mergus_project::{Configuration, PROD, Source, read_configuration, read_layout};
+use mergus_runtime::{
+    prod_manifest, raw_off_sources, raw_retention, reused_definitions, show_retention,
+};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::args::Invocation;
@@ -19,7 +21,7 @@ use crate::commands::{EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
 use crate::models::{self, Project};
-use crate::output::{ENVIRONMENT, Output};
+use crate::output::Output;
 use crate::pii;
 use crate::run::Ports;
 use crate::selection::select;
@@ -55,7 +57,11 @@ pub(crate) fn plan(
     else {
         return Ok(diagnostics);
     };
-    let request = plan_request(ports, invocation, &project)?;
+    let mut request = plan_request(ports, invocation, &project)?;
+    match reuse(ports, &project.root, &configuration)? {
+        Ok(reuse) => request.reuse = reuse,
+        Err(diagnostics) => return Ok(diagnostics),
+    }
     let planned = planned_models(&project);
     let plan = match mergus_plan::plan(&planned, &request) {
         Ok(plan) => plan,
@@ -80,6 +86,38 @@ pub(crate) fn plan(
     Ok(diagnostics)
 }
 
+/// The definitions an environment other than `prod` reuses from the current `prod` manifest
+/// of the project at `root` (MG-REQ-1203.1); none for `prod`, or when `prod` has never
+/// published. The diagnostics are those of the `MG-1203` failure, or of the layout.
+///
+/// # Errors
+///
+/// Fails when the layout cannot be read.
+fn reuse(
+    ports: &Ports<'_>,
+    root: &Path,
+    configuration: &Configuration,
+) -> Result<Result<BTreeMap<String, String>, Vec<Diagnostic>>, CliError> {
+    if ports.env == PROD {
+        return Ok(Ok(BTreeMap::new()));
+    }
+    let prod = match prod_manifest(ports.files, root, configuration) {
+        Ok(Some(prod)) => prod,
+        Ok(None) => return Ok(Ok(BTreeMap::new())),
+        Err(error) => {
+            let diagnostic = Diagnostic::of_code(error.code(), error.to_string());
+            return Ok(Err(vec![diagnostic]));
+        }
+    };
+    let mut diagnostics = Vec::new();
+    Ok(
+        match collect(read_layout(ports.files, root), &mut diagnostics)? {
+            Some(layout) => Ok(reused_definitions(&layout, &prod)),
+            None => Err(diagnostics),
+        },
+    )
+}
+
 /// The plan request of `invocation` for `project`: its selection, `max_parallel` and the
 /// run's start.
 ///
@@ -101,7 +139,7 @@ fn plan_request(
         .map(|value| (MAX_PARALLEL, value));
     let setting = max_parallel(flag, ports.environment, ports.files)?;
     let names: BTreeSet<String> = selected.into_keys().collect();
-    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ENVIRONMENT, names);
+    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ports.env, names);
     request.max_parallel = setting.value;
     request.run_start = Some(run_start(ports.clock)?);
     Ok(request)
@@ -179,7 +217,7 @@ fn impacts(
     if mode.is_some_and(|mode| mode != "copy") || declared_tables(source).is_empty() {
         return (Vec::new(), None);
     }
-    let care = SourceCare::of(source, ENVIRONMENT);
+    let care = SourceCare::of(source, ports.env);
     let (mut attached, mut reason) = match attach(ports, root, source, &care) {
         Ok(attached) => (attached, None),
         Err(diagnostic) => (

@@ -9,7 +9,6 @@ use crate::args::Invocation;
 use crate::commands::{Command, EXCLUDE, FROM, MAX_PARALLEL, MODEL, SELECTION, TO};
 use crate::error::CliError;
 use crate::models::Project;
-use crate::output::ENVIRONMENT;
 use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
@@ -33,7 +32,7 @@ pub(super) fn request(
         .value(MAX_PARALLEL)
         .map(|value| (MAX_PARALLEL, value));
     let setting = max_parallel(flag, ports.environment, ports.files)?;
-    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ENVIRONMENT, names);
+    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ports.env, names);
     request.max_parallel = setting.value;
     let start = run_start(ports.clock)?;
     request.run_start = Some(start);

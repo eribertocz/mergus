@@ -68,7 +68,7 @@ fn step5(
         stage.location,
         gold,
         written,
-        &entries_of.levels,
+        (&entries_of.levels, &stage.copied),
         version,
         previous,
         &manifest_id,
@@ -80,6 +80,12 @@ fn step5(
         previous,
         &mut tables,
     );
+    // A copied entry keeps every member of the manifest it comes from (MG-REQ-1202.1).
+    for (table, (original, _)) in tables.iter_mut().zip(&entries_of.written) {
+        if stage.copied.contains(&original.name) {
+            table.clone_from(original);
+        }
+    }
     Ok((manifest_id, tables))
 }
 

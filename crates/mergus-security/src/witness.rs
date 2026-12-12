@@ -142,6 +142,10 @@ impl Environment for WitnessedEnvironment<'_> {
         self.inner.cache_dir()
     }
 
+    fn account(&self) -> Result<String, PortError> {
+        self.inner.account()
+    }
+
     fn host_name(&self) -> Option<String> {
         self.inner.host_name()
     }

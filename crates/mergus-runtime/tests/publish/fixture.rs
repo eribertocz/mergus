@@ -329,6 +329,7 @@ pub fn stage<'a>(
         previous: Box::leak(Box::new(Previous::read(catalog, "prod").unwrap())).as_ref(),
         cancel: Box::leak(Box::new(CancelToken::new())),
         witness: None,
+        copied: std::collections::BTreeSet::new(),
     }
 }
 

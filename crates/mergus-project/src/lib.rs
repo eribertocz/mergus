@@ -12,6 +12,9 @@
 //! (MG-REQ-0364) and returns each file as JSON with its canonical form (MG-REQ-0318).
 //! [`key_line`] gives the line of a key in such a file, so that other crates locate their
 //! problems without parsing TOML themselves (MG-REQ-0186).
+//! [`Configuration::for_environment`] gives the configuration an environment sees: `prod`, by
+//! default, or one of `[environments.<name>]`, which overrides only the gold zone
+//! (MG-REQ-1206).
 //!
 //! [`read_renames`] reads `ids.toml` (MG-REQ-0370), and [`Identifiers`] gives each model,
 //! source, source table and column its stable identifier (MG-REQ-0209): the stored one, or one
@@ -58,9 +61,9 @@ mod reuse;
 mod sql;
 
 pub use config::{
-    ConfigFile, ConfigKind, Configuration, Effective, ModelOptions, Origin, ProjectLimits, Setting,
-    Source, key_line, parse_positive, parse_wall_time, read_configuration, read_model_options,
-    toml_to_json,
+    ConfigFile, ConfigKind, Configuration, Effective, ModelOptions, Origin, PROD, ProjectLimits,
+    Setting, Source, UndeclaredEnvironment, key_line, parse_positive, parse_wall_time,
+    read_configuration, read_model_options, toml_to_json,
 };
 pub use error::{LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError};
 pub use ids::{IdKind, Identifier, Identifiers, Renames, derive_identifier, read_renames};

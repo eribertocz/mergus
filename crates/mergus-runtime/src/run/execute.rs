@@ -55,6 +55,9 @@ pub(crate) struct Stage<'a> {
     pub(crate) run_id: &'a str,
     pub(crate) cancel: &'a CancelToken,
     pub(crate) meter: &'a Meter<'a>,
+    /// The result file of each skipped model read pinned, used when it has no complete
+    /// candidate (MG-REQ-1203.2).
+    pub(crate) pinned: &'a BTreeMap<String, PathBuf>,
 }
 
 /// The progress of the computed steps.
@@ -204,7 +207,8 @@ impl Stage<'_> {
     }
 
     /// The progress before any computed step runs: `skip` steps are finished, with the
-    /// candidate they name as their result when it is complete (MG-REQ-0704.1).
+    /// candidate they name as their result when it is complete (MG-REQ-0704.1), else with
+    /// their pinned result when they have one (MG-REQ-1203.2).
     fn progress<'p>(&self, steps: &'p [Step]) -> Result<Progress<'p>, RunError> {
         let mut progress = Progress {
             pending: Vec::new(),
@@ -222,6 +226,8 @@ impl Stage<'_> {
                     if self.candidates.is_complete(&step.fingerprint)? {
                         let result = self.candidates.result(&step.fingerprint);
                         progress.results.insert(step.model.clone(), result);
+                    } else if let Some(pinned) = self.pinned.get(&step.model) {
+                        progress.results.insert(step.model.clone(), pinned.clone());
                     }
                     progress.finished.insert(step.model.clone());
                 }

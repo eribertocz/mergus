@@ -1,0 +1,21 @@
+{
+  "contract": "mergus_run_report",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "command": "run",
+  "environment": "prod",
+  "actor": {
+    "id": "alice",
+    "kind": "person"
+  },
+  "started_at": "2026-12-11T10:00:00Z",
+  "finished_at": "2026-12-11T10:00:05Z",
+  "status": "failed",
+  "exit_code": 1,
+  "models": [],
+  "gates": [],
+  "tests": [],
+  "failing_row_samples": [],
+  "error_code": "MG-0101",
+  "not_published": "MG-0101"
+}

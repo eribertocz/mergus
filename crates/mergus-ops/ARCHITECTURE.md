@@ -13,6 +13,7 @@
 | `recover`, `Recovery` | Loads the journals other runs left (MG-REQ-1102.4) |
 | `clean` | Deletes a loaded journal and the log files of expired runs |
 | `Log`, `Name`, `Code`, `Field`, `Level` | The typed logging API (MG-REQ-1103) |
+| `run_report`, `write_report`, `Planned` | The run report and what it takes from the plan (MG-REQ-1106) |
 | `load_incident` | The `ops.incidents` row of a journal not loaded (MG-REQ-0277.2) |
 | `append_audit`, `AuditEntry` | Appends one hash-chained entry to `audit.jsonl` (MG-REQ-1054, MG-REQ-1055) |
 | `OpsError` | File, database, journal, secret leak and log value failures |
@@ -40,8 +41,9 @@ quoted with `quote_identifier` (MG-REQ-0007).
 ## Dependencies
 
 - `mergus-ports`: the `Database`, `FileSystem` and `Clock` ports.
+- `mergus-contracts`: the `mergus_run_report` type, its validation and canonical JSON, and the
+  canonical JSON of each audit line (MG-REQ-0208).
 - `mergus-security`: the `Witness` the journal checks each line with (MG-REQ-0145), and the
   hash chain of the audit log (`next_link`).
-- `mergus-contracts`: the canonical JSON of each audit line (MG-REQ-0208).
 - `arrow`: the run ids retention reads back.
 - `serde_json`, `thiserror`.

@@ -10,7 +10,7 @@ description = "I/O traits and their real implementations."
 [features]
 default = []
 # MG-REQ-0133: the real implementations compile only with this feature.
-real = ["dep:duckdb", "dep:gethostname", "dep:keyring"]
+real = ["dep:duckdb", "dep:keyring", "dep:nix", "dep:sysinfo"]
 
 [dependencies]
 # MG-REQ-0194: the `Database` port reads and writes Arrow record batches. Only the array and
@@ -22,10 +22,6 @@ arrow = { version = "60.2.0", default-features = false }
 # DuckDB's Parquet support statically, so DuckLake can write its data files; a statically
 # linked extension is neither installed nor loaded.
 duckdb = { version = "=1.20001.0", default-features = false, features = ["bundled", "json", "appender-arrow", "parquet"], optional = true }
-# MG-REQ-1055.1: the host name the operating system reports, for the audit log. Only under
-# the feature `real` (MG-REQ-0133). It calls `gethostname` through `rustix` on Unix and
-# `GetComputerNameExW` on Windows, so this crate needs no `unsafe` and reads no variable.
-gethostname = { version = "1.1.0", optional = true }
 # MG-REQ-1001.2: the real `Keychain`. Only under the feature `real` (MG-REQ-0133); only this
 # crate may depend on `keyring` (MG-REQ-0126.7). Keychain Services on macOS, Credential Manager
 # on Windows, and the Secret Service elsewhere through `dbus`, with libdbus built from source
@@ -37,6 +33,18 @@ keyring = { version = "3.6.3", default-features = false, features = ["apple-nati
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
+
+# MG-REQ-1108.1: the real `Environment` reads the account of the effective user id from the
+# system's user database (`getpwuid_r`) through a safe API, so that Mergus has no `unsafe`
+# (MG-REQ-0009). Only under the feature `real` (MG-REQ-0133). MG-REQ-1055.1: the feature
+# `hostname` reads the host name with `gethostname`, never from a variable.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.29.0", default-features = false, features = ["hostname", "user"], optional = true }
+
+# MG-REQ-1108.1: on Windows, the SID of the process token, read through a safe API, and
+# MG-REQ-1055.1: the host name. Only under the feature `real` (MG-REQ-0133).
+[target.'cfg(windows)'.dependencies]
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"], optional = true }
 
 [lints]
 workspace = true

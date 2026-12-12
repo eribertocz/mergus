@@ -19,7 +19,7 @@ pub(super) const GOLD_ALIAS: &str = "gold";
 ///
 /// Fails, with a message, for a `cloud` catalog, which a publishing run refuses before
 /// executing (MG-REQ-0719.6).
-pub(super) fn catalog(root: &Path, storage: &ZoneStorage) -> Result<DuckLakeCatalog, String> {
+pub(crate) fn catalog(root: &Path, storage: &ZoneStorage) -> Result<DuckLakeCatalog, String> {
     let resolved = |file: &str| resolve(root, file).display().to_string();
     let catalog = match &storage.catalog {
         Catalog::DuckDb { file } => Catalog::DuckDb {

@@ -4,6 +4,7 @@
 
 mod candidate;
 mod checks;
+mod definitions;
 mod documents;
 mod gold;
 mod outputs;
@@ -24,6 +25,7 @@ use std::time::Duration;
 
 use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_catalog::{CatalogStore, DEFAULT_ROLLBACK_WINDOW};
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_plan::Plan;
 use mergus_ports::{
     CancelToken, Clock, Database, Environment, FileSystem, Process, Random, SqlParser,
@@ -31,6 +33,8 @@ use mergus_ports::{
 
 pub use record::{ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
 pub use target::{CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, TargetError, publication_target};
+
+pub(crate) use gold::catalog as gold_catalog;
 
 use crate::{
     Previous, PublicationStep, PublishError, Published, ReadProject, Stage6, StepFailure, publish,
@@ -63,6 +67,9 @@ pub struct RunPublication<'a> {
     pub run_id: &'a str,
     /// The environment whose pointer moves.
     pub environment: &'a str,
+    /// The current `prod` manifest, for an environment other than `prod`: the plan's reused
+    /// models are its entries, copied unchanged (MG-REQ-1202.1).
+    pub prod: Option<&'a MergusManifest>,
     /// The Mergus version, as in the plan.
     pub mergus_version: &'a str,
     /// The run's scratch directory, where the candidate `catalog_schema` is written for
@@ -82,7 +89,9 @@ pub struct RunPublication<'a> {
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
-/// into `target` (MG-REQ-0719). The published manifest is read once, before step 1
+/// into `target` (MG-REQ-0719). Each gold model it writes goes to the physical table of its
+/// definition, which no earlier manifest of the environment maps to another definition
+/// (MG-REQ-1201). The published manifest is read once, before step 1
 /// (MG-REQ-0905.5); the gold catalog is attached once, and its connection, like every other
 /// one of stage 6, is interrupted by the run's cancel token (MG-REQ-0905.4).
 ///
@@ -102,7 +111,8 @@ pub fn publish_run(
     let catalog = CatalogStore::local(ports.files, &gold_dir);
     let previous = Previous::read(&catalog, ports.environment)?;
     let manifest = previous.as_ref().map(Previous::manifest);
-    let tables = tables::tables(ports.files, read, plan, manifest).map_err(|error| {
+    let manifests = (manifest, ports.prod);
+    let tables = tables::tables(ports.files, read, plan, manifests).map_err(|error| {
         failed(
             PublicationStep::Tests,
             "candidates",
@@ -110,6 +120,7 @@ pub fn publish_run(
             error.to_string(),
         )
     })?;
+    definitions::check_definitions(&catalog, ports.environment, &tables)?;
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
     let lake = gold::catalog(&read.root, &target.gold)
         .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
@@ -130,6 +141,7 @@ pub fn publish_run(
         previous: previous.as_ref(),
         cancel: ports.cancel,
         witness: ports.witness,
+        copied: tables.copied(),
     };
     let model = &target.model;
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);

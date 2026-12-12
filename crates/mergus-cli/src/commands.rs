@@ -23,6 +23,10 @@ pub(crate) const MAX_PARALLEL: &str = "--max-parallel";
 /// The option that names the source whose indexes `doctor` checks (MG-REQ-0431).
 pub(crate) const SOURCE: &str = "--source";
 
+/// The option that selects the environment of a command that reads `project.toml`
+/// (MG-REQ-1206.3).
+pub(crate) const ENV: &str = "--env";
+
 /// The option that makes a command that changes state idempotent (MG-REQ-1313).
 pub(crate) const IDEMPOTENCY_KEY: &str = "--idempotency-key";
 
@@ -32,9 +36,6 @@ pub(crate) const LIMITS: [&str; 3] = [
     "--max-rows-written",
     "--max-bytes-scanned",
 ];
-
-/// The environment whose manifest chain `audit verify` walks (MG-REQ-1054.3).
-pub(crate) const ENV: &str = "--env";
 
 /// The model a backfill recomputes, and its first and last dates (MG-REQ-0657).
 pub(crate) const MODEL: &str = "model";
@@ -199,6 +200,9 @@ const fn positional(name: &'static str, required: bool) -> Argument {
 /// The options every command accepts (MG-REQ-0260, MG-REQ-1347).
 const GLOBAL: [Argument; 3] = [flag(JSON), flag(QUIET), flag(VERBOSE)];
 
+/// The environment, `prod` by default (MG-REQ-1206.3).
+const ENVIRONMENT: Argument = option(ENV, Some(mergus_project::PROD));
+
 /// The profiles `init` offers in phase 0.2 (MG-REQ-1349.1).
 pub(crate) const PROFILES: [&str; 1] = ["local"];
 
@@ -214,18 +218,20 @@ const ADD_SOURCE: [Argument; 6] = [
     GLOBAL[2],
 ];
 
-/// The environment is `prod` until environments exist (MG-REQ-0296.5).
-const AUDIT_VERIFY: [Argument; 4] = [
-    option(ENV, Some(crate::output::ENVIRONMENT)),
+/// The environment whose manifest chain `audit verify` walks (MG-REQ-1054.3).
+const AUDIT_VERIFY: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+
+const DOCTOR: [Argument; 5] = [
+    option(SOURCE, None),
+    ENVIRONMENT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
 
-const DOCTOR: [Argument; 4] = [option(SOURCE, None), GLOBAL[0], GLOBAL[1], GLOBAL[2]];
-
-const EXPLAIN: [Argument; 4] = [
+const EXPLAIN: [Argument; 5] = [
     positional("argument", true),
+    ENVIRONMENT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -244,7 +250,14 @@ const EXCLUDED: Argument = Argument {
     ..option(EXCLUDE, None)
 };
 
-const LS: [Argument; 5] = [SELECTED, EXCLUDED, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const LS: [Argument; 6] = [
+    SELECTED,
+    EXCLUDED,
+    ENVIRONMENT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
 
 /// `argument`, with integer values.
 const fn integer(argument: Argument) -> Argument {
@@ -256,8 +269,14 @@ const fn integer(argument: Argument) -> Argument {
 
 const PARALLEL: Argument = integer(option(MAX_PARALLEL, Some("4")));
 
-const PLAN: [Argument; 6] = [
-    SELECTED, EXCLUDED, PARALLEL, GLOBAL[0], GLOBAL[1], GLOBAL[2],
+const PLAN: [Argument; 7] = [
+    SELECTED,
+    EXCLUDED,
+    PARALLEL,
+    ENVIRONMENT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
 ];
 
 /// The run limits (MG-REQ-0718.1): a wall time is a string, rows and bytes are integers.
@@ -266,20 +285,21 @@ const ROWS_WRITTEN: Argument = integer(option(LIMITS[1], None));
 const BYTES_SCANNED: Argument = integer(option(LIMITS[2], None));
 
 /// What `run` and `backfill` share with `plan`, then the limits and the key (MG-REQ-0710.1).
-const RUN: [Argument; 10] = [
+const RUN: [Argument; 11] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
     WALL_TIME,
     ROWS_WRITTEN,
     BYTES_SCANNED,
+    ENVIRONMENT,
     KEY,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
 
-const BACKFILL: [Argument; 11] = [
+const BACKFILL: [Argument; 12] = [
     positional(MODEL, true),
     Argument {
         required: true,
@@ -290,6 +310,7 @@ const BACKFILL: [Argument; 11] = [
     WALL_TIME,
     ROWS_WRITTEN,
     BYTES_SCANNED,
+    ENVIRONMENT,
     KEY,
     GLOBAL[0],
     GLOBAL[1],
@@ -323,6 +344,8 @@ const NEW_MODEL: [Argument; 9] = [
     GLOBAL[1],
     GLOBAL[2],
 ];
+
+const VALIDATE: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
 /// The value is read from standard input, never taken as an argument (MG-REQ-1007).
 const SECRET_SET: [Argument; 6] = [
@@ -393,7 +416,7 @@ impl Command {
             Self::Run => &RUN,
             Self::Schema => &SCHEMA,
             Self::SecretSet => &SECRET_SET,
-            Self::Validate => &GLOBAL,
+            Self::Validate => &VALIDATE,
         }
     }
 
@@ -409,6 +432,11 @@ impl Command {
     /// Whether `--json` makes the command print events; `schema` prints its document alone.
     pub(crate) fn json(self) -> bool {
         self != Self::Schema
+    }
+
+    /// Whether the command reads `project.toml`, and so takes `--env` (MG-REQ-1206.3).
+    pub(crate) fn has_environment(self) -> bool {
+        self.arguments().iter().any(|argument| argument.name == ENV)
     }
 
     /// Whether the command accepts `--dry-run`.

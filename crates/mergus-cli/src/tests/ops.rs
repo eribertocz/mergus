@@ -1,6 +1,8 @@
 //! MG-REQ-1101, MG-REQ-1102, MG-REQ-0277: the journal, the ops tables and the warning
 //! `MG-1101` of a command run in a project.
 
+mod report;
+
 use std::path::{Path, PathBuf};
 
 use arrow::array::Array;

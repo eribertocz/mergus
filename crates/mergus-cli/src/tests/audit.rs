@@ -79,7 +79,7 @@ fn mg_req_1055_sensitive_actions_journaled() {
             "RFC 3339 in UTC: {entry}"
         );
         assert!(entry.get("identity").is_none(), "no identity before 0.11");
-        assert!(entry.get("actor").is_none(), "no trusted actor was given");
+        assert_eq!(entry["actor"], trusted_actor(), "{entry}");
     }
     assert_eq!(entries[0]["sequence"], 1);
     assert_eq!(entries[0]["previous"], FIRST_PREVIOUS);
@@ -89,6 +89,45 @@ fn mg_req_1055_sensitive_actions_journaled() {
     for (line, entry) in lines.iter().zip(&entries) {
         assert_eq!(*line, mergus_contracts::canonical_json(entry));
     }
+}
+
+/// The actor of MG-REQ-1108.1 on the simulated machine: the account it reports.
+fn trusted_actor() -> Value {
+    serde_json::json!({"id": mergus_sim::SimEnvironment::DEFAULT_ACCOUNT, "kind": "person"})
+}
+
+#[test]
+fn mg_req_1107_audit_records_trusted_actor() {
+    let files = orders();
+    let ops = FileOps::new();
+    let database = mergus_ports::real::RealDatabase::new(Path::new("/nonexistent"));
+    let random = mergus_sim::SimRandom::new(7);
+    let outcome = super::Setup {
+        files: &files,
+        cwd: ROOT,
+        args: &["run", "--json"],
+        vars: &[
+            ("PATH", "/usr/bin"),
+            ("MERGUS_ACTOR", "{\"id\":\"eve\",\"kind\":\"person\"}"),
+        ],
+        random: &random,
+        seed: 7,
+        terminal: false,
+        input: None,
+    }
+    .run_with_ops_and_database(&ops, &database);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    for event in outcome.events() {
+        assert_eq!(event["actor"], trusted_actor(), "{event}");
+    }
+    let lines = audit_lines(&files).unwrap();
+    let entry: Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!(
+        entry["actor"],
+        trusted_actor(),
+        "the variable is not trusted"
+    );
+    assert!(!lines[0].contains("eve"), "{}", lines[0]);
 }
 
 /// Writes the audit log `lines`, each followed by a line feed.
@@ -255,7 +294,8 @@ fn manifest_file(files: &dyn FileSystem, id: &ManifestId) -> PathBuf {
 /// The part of MG-REQ-1054 about the manifest chain of `prod`.
 fn manifests_detect_tampering(files: &SimFileSystem) {
     let toml = format!(
-        "{}\n[gold]\nprofile = \"local\"\nlocation = \"{GOLD}\"\n",
+        "{}\n[gold]\nprofile = \"local\"\nlocation = \"{GOLD}\"\n\
+         [environments.staging]\ngold = {{ profile = \"local\", location = \"/staging\" }}\n",
         super::PROJECT
     );
     files
@@ -304,6 +344,7 @@ fn table() -> Table {
     Table {
         name: "orders".to_owned(),
         physical: "gold.orders".to_owned(),
+        definition: None,
         level: TableLevel::A,
         engine: "ducklake".to_owned(),
         location: "s3://lake/gold/".to_owned(),

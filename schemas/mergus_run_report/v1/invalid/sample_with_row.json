@@ -1,0 +1,71 @@
+{
+  "contract": "mergus_run_report",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "command": "run",
+  "environment": "prod",
+  "actor": {
+    "id": "alice",
+    "kind": "person"
+  },
+  "started_at": "2026-12-11T10:00:00Z",
+  "finished_at": "2026-12-11T10:00:05Z",
+  "status": "succeeded",
+  "exit_code": 0,
+  "plan_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "models": [
+    {
+      "model": "orders",
+      "action": "full",
+      "periods": [],
+      "rows": 3,
+      "duration_ms": 12,
+      "boundaries": []
+    },
+    {
+      "model": "daily",
+      "action": "incremental",
+      "periods": [
+        {
+          "start": "2026-12-10T00:00:00Z",
+          "end": "2026-12-11T00:00:00Z"
+        }
+      ],
+      "boundaries": [
+        {
+          "from": 0,
+          "to": 1,
+          "columns": [
+            "id"
+          ],
+          "transport": "arrow"
+        }
+      ]
+    }
+  ],
+  "gates": [
+    {
+      "gate": "type_passport",
+      "status": "passed"
+    }
+  ],
+  "tests": [
+    {
+      "model": "orders",
+      "test": "not_null_id",
+      "status": "failed",
+      "failing_rows": 2
+    }
+  ],
+  "failing_row_samples": [
+    {
+      "model": "orders",
+      "test": "not_null_id",
+      "rows": 2,
+      "row": {
+        "id": null
+      }
+    }
+  ],
+  "manifest_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

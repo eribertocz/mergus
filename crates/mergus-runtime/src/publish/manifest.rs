@@ -1,6 +1,8 @@
 //! Step 5 and the manifest of a publication: the level, version, token and pin of each
 //! table entry (MG-REQ-0911, MG-REQ-0251), and the members that chain it to its predecessor.
 
+use std::collections::BTreeSet;
+
 use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_catalog::{
     CatalogStore, ChainError, ManifestId, TableData, data_token, ducklake_catalogs, pin,
@@ -119,12 +121,13 @@ pub(super) fn read_manifest(id: &ManifestId, bytes: &[u8]) -> Result<MergusManif
 
 /// Step 5: the entry of each table, with its level, its data version and pin at `version`,
 /// and its data token: the version at which this run wrote it, the previous token for one it
-/// did not (MG-REQ-0251, MG-REQ-0258.2).
+/// did not (MG-REQ-0251, MG-REQ-0258.2). The entry of a table of `copied` is kept as it is
+/// (MG-REQ-1202.1).
 pub(super) fn entries(
     location: &str,
     gold: &dyn StorageAdapter,
     tables: Vec<(Table, Option<VersionRef>)>,
-    levels: &[TableLevel],
+    (levels, copied): (&[TableLevel], &BTreeSet<String>),
     version: &VersionRef,
     previous: Option<&Previous>,
     publication: &ManifestId,
@@ -133,6 +136,9 @@ pub(super) fn entries(
         .into_iter()
         .zip(levels)
         .map(|((mut table, written), level)| {
+            if copied.contains(&table.name) {
+                return Ok(table);
+            }
             let kept = previous.and_then(|previous| previous.token(&table.name));
             let data = match (*level, written.as_ref(), kept) {
                 (TableLevel::F, _, _) => TableData::Live,

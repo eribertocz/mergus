@@ -13,7 +13,6 @@ use mergus_source::SourceCare;
 use crate::care::attach;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::output::ENVIRONMENT;
 use crate::work::Context;
 
 /// The inputs of `plan`, or the diagnostic of why they cannot be prepared; nothing is
@@ -33,7 +32,7 @@ pub(crate) fn run_inputs<'a>(
         files: ports.files,
         clock: ports.clock,
         random: ports.random,
-        environment: ENVIRONMENT,
+        environment: ports.env,
     };
     let secrets = CatalogSecrets {
         environment: ports.environment,

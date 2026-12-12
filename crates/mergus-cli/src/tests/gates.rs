@@ -7,7 +7,7 @@ use mergus_runtime::{ReadPorts, read_project};
 
 use super::run::orders;
 use super::{ROOT, SQL_PARSER};
-use crate::execution::stage4;
+use crate::execution::gates::stage4;
 use crate::pii;
 
 /// MG-REQ-0720.1: from phase 0.6, stage 4 of a valid project checks the SQL safety gate;

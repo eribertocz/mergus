@@ -54,6 +54,24 @@
         }
       }
     },
+    "environments": {
+      "description": "The environments besides the default one, each by its name; `prod` always exists (MG-REQ-1206).",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-z0-9-]{0,39}$": {
+          "description": "One environment: in this phase only its gold, which `[gold]` is for `prod` when it has none (MG-REQ-1206.1, MG-REQ-1206.2).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gold": {
+              "description": "The storage of the environment's gold zone, with the keys of `[gold]` (MG-REQ-1206.1).",
+              "$ref": "#/$defs/zone"
+            }
+          }
+        }
+      }
+    },
     "seeds": {
       "description": "The seeds: each seeds/<name>.csv by its name, a lowercase identifier, loaded as raw.seed__<name> (MG-REQ-0645).",
       "type": "object",

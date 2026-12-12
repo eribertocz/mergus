@@ -14,6 +14,7 @@ pub fn entry(name: &str) -> Table {
     Table {
         name: name.to_owned(),
         physical: format!("gold.{name}"),
+        definition: None,
         level: TableLevel::C,
         engine: "ducklake".to_owned(),
         location: "/gold/lake/".to_owned(),

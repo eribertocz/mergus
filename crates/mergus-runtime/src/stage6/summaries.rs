@@ -27,8 +27,10 @@ use crate::{
 
 /// The base of a summary, partitioned by `column` at `grain`.
 struct Base<'a> {
-    /// Its logical name, which is also its physical table.
+    /// Its logical name.
     name: &'a str,
+    /// Its physical table.
+    physical: &'a str,
     /// Its partition column.
     column: &'a str,
     /// The grain of its periods.
@@ -99,6 +101,7 @@ impl ProjectChecks<'_> {
             }
             let base = Base {
                 name: summary.base,
+                physical: self.tables.stored(summary.base),
                 column: &column,
                 grain,
                 written: base_written,
@@ -144,7 +147,7 @@ impl ProjectChecks<'_> {
             return Err(failure(base.name, INTERNAL, message));
         };
         let table = Partitioned {
-            physical: base.name,
+            physical: base.physical,
             column: base.column,
             grain: base.grain,
             token,

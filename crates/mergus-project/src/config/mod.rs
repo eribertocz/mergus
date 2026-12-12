@@ -1,15 +1,18 @@
 //! The configuration files `project.toml`, `sources/*.toml` and folder `mergus.toml`: TOML 1.0
 //! validated by their JSON Schemas (MG-REQ-0316), literal values only (MG-REQ-0364), secrets
 //! by reference only (MG-REQ-0320), canonical
-//! JSON (MG-REQ-0318), and the effective options of each model (MG-REQ-0332).
+//! JSON (MG-REQ-0318), the effective options of each model (MG-REQ-0332), and the
+//! configuration each environment sees (MG-REQ-1206).
 
 mod convert;
+mod environments;
 mod folder;
 mod limits;
 mod options;
 mod schema;
 mod secret;
 
+pub use environments::{PROD, UndeclaredEnvironment};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
 pub use options::{Effective, ModelOptions, Origin, Setting, read_model_options};
 
