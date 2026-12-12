@@ -7,17 +7,15 @@ use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{CANCELLED, NO_GOLD};
-use mergus_plan::{
-    Cleared, Gate, GateCheck, GateInput, GateReport, Instant, Plan, PlanError, PlanRequest,
-    determinism, evaluate, type_passport,
-};
+use mergus_plan::{Instant, Plan, PlanError, PlanRequest};
 use mergus_ports::{Database, PortError, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
-    Executed, ProjectPii, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError,
-    RunReport, child_environment, plan_models, plan_project, read_project, scratch_dir,
+    Executed, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport,
+    child_environment, plan_project, read_project, scratch_dir,
 };
 
+pub(crate) mod gates;
 mod request;
 mod reuse;
 
@@ -138,6 +136,7 @@ fn ended(
             (exit::SUCCESS, Vec::new())
         }
         (Ok(Executed::Finished { .. }), Some(Stage6::Withheld(warning))) => {
+            output.planned(|planned| planned.not_published = Some(warning.code.to_owned()));
             output.report(&publication::summary(plan, None))?;
             (exit::SUCCESS, vec![*warning])
         }
@@ -196,14 +195,10 @@ fn stages(
     request: &PlanRequest,
     output: &mut Output<'_>,
 ) -> Result<Staged, CliError> {
-    let plan = match plan_project(read, request, cycle.available()) {
+    let plan = match plan(project, read, request, cycle, output)? {
         Ok(plan) => plan,
-        Err(PlanError::Refresh(errors)) => {
-            return Ok(Staged::Refused(refresh_diagnostics(project, &errors)));
-        }
-        Err(error) => return Err(CliError::Internal(error.to_string())),
+        Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    run_report::keep_plan(output, &plan);
     if let Some(diagnostic) = reuse.and_then(|reuse| reuse.shared_write(&plan)) {
         return Ok(Staged::Refused(vec![diagnostic]));
     }
@@ -211,7 +206,7 @@ fn stages(
         Ok(pii) => pii,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let cleared = match gates(read, &pii, output)? {
+    let cleared = match gates::gates(read, &pii, output)? {
         Ok(cleared) => cleared,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
@@ -239,6 +234,25 @@ fn stages(
     output.report(&passed)?;
     held.extend(late);
     Ok(Staged::Ran(Box::new(plan), outcome, held))
+}
+
+/// Stage 3: the plan of `request`, kept for the run report (MG-REQ-1106.3), or the
+/// diagnostics of a refresh that cannot be planned.
+fn plan(
+    project: &Project,
+    read: &ReadProject,
+    request: &PlanRequest,
+    cycle: &Run<'_>,
+    output: &mut Output<'_>,
+) -> Result<Result<Plan, Vec<Diagnostic>>, CliError> {
+    match plan_project(read, request, cycle.available()) {
+        Ok(plan) => {
+            run_report::keep_plan(output, &plan);
+            Ok(Ok(plan))
+        }
+        Err(PlanError::Refresh(errors)) => Ok(Err(refresh_diagnostics(project, &errors))),
+        Err(error) => Err(CliError::Internal(error.to_string())),
+    }
 }
 
 /// The Python of a run, `None` without a `.py` model, or the diagnostic of none found.
@@ -321,57 +335,6 @@ fn read_stage(
             .collect())),
         Err(ReadError::Unreadable(error)) => Err(CliError::Unreadable(error.to_string())),
     }
-}
-
-/// Stage 4: the gates this phase checks, the schema gate in stage 6, the others waiting. The
-/// PII gate checks the gold columns of `pii` (MG-REQ-1036.1). A step that is not read-only
-/// was already rejected at validation (MG-REQ-0308, MG-REQ-0374), so the SQL safety gate
-/// finds nothing here.
-pub(crate) fn stage4(read: &ReadProject, pii: &ProjectPii) -> Result<GateReport, CliError> {
-    let models = plan_models(read);
-    // A gate this phase does not check yet waits for the phase of MG-REQ-0720.1.
-    let later = |phase: &str| GateCheck::NotApplicable {
-        phase: phase.to_owned(),
-    };
-    let checks = Gate::ALL
-        .into_iter()
-        .filter(|gate| *gate != Gate::Credentials)
-        .map(|gate| {
-            let check = match gate {
-                Gate::TypePassport => GateCheck::Checked(type_passport(&models)),
-                Gate::Determinism => GateCheck::Checked(determinism(&models)),
-                Gate::Pii => GateCheck::Checked(pii.gold_gate()),
-                Gate::SqlSafety => GateCheck::Checked(Vec::new()),
-                Gate::OutputContract => later("0.8"),
-                Gate::StorageRules => later("0.11"),
-                _ => GateCheck::InStage6,
-            };
-            (gate, check)
-        })
-        .collect();
-    let input = GateInput {
-        checks,
-        ..GateInput::default()
-    };
-    evaluate(&input).map_err(|error| CliError::Internal(error.to_string()))
-}
-
-/// Stage 4 refused by a blocking gate, or cleared (MG-REQ-0720); the gates checked go to the
-/// run report (MG-REQ-1106.4).
-fn gates(
-    read: &ReadProject,
-    pii: &ProjectPii,
-    output: &mut Output<'_>,
-) -> Result<Result<Cleared, Vec<Diagnostic>>, CliError> {
-    let report = stage4(read, pii)?;
-    output.planned(|planned| planned.gates = run_report::gates(&report));
-    Ok(report.clear().map_err(|blocked| {
-        blocked
-            .errors()
-            .iter()
-            .map(|error| Diagnostic::of_code(error.code, error.to_string()))
-            .collect()
-    }))
 }
 
 /// The diagnostic of a failed run cycle; an error without a code is a defect of Mergus.

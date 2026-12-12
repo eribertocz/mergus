@@ -21,7 +21,6 @@ mod plan;
 mod project;
 mod publish;
 mod quality_ops;
-mod report;
 mod run;
 mod scaffold;
 mod schema;

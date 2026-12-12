@@ -8,9 +8,9 @@ use mergus_ports::real::RealDatabase;
 use mergus_sim::{SimEnvironment, SimRandom};
 use serde_json::{Value, json};
 
-use super::ops::FileOps;
-use super::run::orders;
-use super::{Outcome, ROOT, Setup};
+use super::FileOps;
+use crate::tests::run::orders;
+use crate::tests::{Outcome, ROOT, Setup};
 
 /// Runs `mergus <args>` on the orders project in `files`, with variables that name another
 /// user, which must not become the actor.
