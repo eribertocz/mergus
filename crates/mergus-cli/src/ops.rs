@@ -7,11 +7,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use mergus_ops::{
-    Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, Name, OpsError, OpsSettings,
-    Planned, clean, load_incident, prepare, recover, rfc3339, run_report, write_report,
+    Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, MonitorHistory, Name,
+    OpsError, OpsSettings, Planned, clean, load_incident, monitor_history, prepare, recover,
+    rfc3339, run_report, write_report,
 };
 use mergus_ports::{Clock, Database, FileSystem};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
@@ -31,6 +32,8 @@ pub(crate) struct Ops<'a> {
     log: Log<'a>,
     /// The engine and the start of each step started, by step id.
     steps: BTreeMap<String, (String, String)>,
+    /// The `timestamp` of the run's `run_started` event, once emitted.
+    started_at: Option<String>,
     /// The warnings of opening: journals kept again, a journal not created.
     warnings: Vec<Diagnostic>,
     /// What the run report takes from the plan and stage 4 (MG-REQ-1106).
@@ -75,6 +78,7 @@ impl<'a> Ops<'a> {
             journal,
             broken: None,
             steps: BTreeMap::new(),
+            started_at: None,
             warnings,
             planned: Planned::default(),
         })
@@ -96,6 +100,9 @@ impl<'a> Ops<'a> {
     ///
     /// Fails with [`CliError::Internal`] when the event holds a secret value (MG-REQ-0145).
     pub(crate) fn event(&mut self, event: &Value) -> Result<(), CliError> {
+        if event["type"] == "run_started" {
+            self.started_at = event["timestamp"].as_str().map(str::to_owned);
+        }
         if event["type"] == "step_started" {
             let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
             self.steps
@@ -148,6 +155,31 @@ impl<'a> Ops<'a> {
             let _ = self.log.write(Level::Info, &event, &fields);
         }
         Ok(())
+    }
+
+    /// Appends `row`, a row of the ops table of `kind`, with the run's `run_id` and
+    /// `recorded_at` now (MG-REQ-1102.2).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CliError::Internal`] when the row holds a secret value (MG-REQ-0145).
+    pub(crate) fn row(
+        &mut self,
+        kind: LineKind,
+        mut row: Map<String, Value>,
+    ) -> Result<(), CliError> {
+        row.insert("run_id".to_owned(), json!(self.run_id));
+        row.insert("recorded_at".to_owned(), json!(rfc3339(self.clock.now())));
+        self.append(kind, &Value::Object(row))
+    }
+
+    /// The monitor history of `model` in the ops tables, for this run (MG-REQ-0817); empty
+    /// when the ops database cannot be read, which never blocks a run (MG-REQ-0277).
+    pub(crate) fn history(&self, model: &str) -> MonitorHistory {
+        let (Some(database), Some(started_at)) = (self.database, self.started_at.as_deref()) else {
+            return MonitorHistory::default();
+        };
+        monitor_history(database, self.files, &self.settings, model, started_at).unwrap_or_default()
     }
 
     /// Appends one line, or remembers why the journal cannot be written.

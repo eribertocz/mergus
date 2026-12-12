@@ -28,6 +28,10 @@ specification pull request.
   links, in order, for when the owner is back.
 - When asked how to do an owner step (a tag, a release), give complete steps in plain words,
   with every field to fill in.
+- Never make it complicated for the owner: one-click links only. Never ask for bypasses,
+  settings changes or procedures of several steps. For a release, give the merge link, then
+  the prefilled release link and the description ready to paste.
+- Subscribe to every pull request whose merge link you give.
 - Owner's principles for Mergus (2026-12-06): Mergus never cleans or changes a value on its
   own, the user does, in models; Mergus never says it did something it did not do: what it
   cannot do, it says before it starts.
