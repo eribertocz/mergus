@@ -19,6 +19,7 @@ use crate::exit;
 use crate::layout::render;
 use crate::mode::{Mode, Verbosity};
 use crate::ops::Ops;
+use crate::run_id;
 use crate::time::rfc3339;
 
 /// The environment every command works on until environments exist (MG-REQ-0296.5).
@@ -58,7 +59,7 @@ impl<'a> Output<'a> {
             color,
             verbosity: Verbosity::Normal,
             clock,
-            run_id: run_id(random),
+            run_id: run_id::draw(random),
             sequence: 0,
             started: clock.monotonic(),
             stdout,
@@ -391,20 +392,4 @@ fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
         .map_err(|error| CliError::Internal(format!("the output cannot be written: {error}")))
-}
-
-/// A W3C trace id drawn from `random`: 32 lowercase hexadecimal characters, never all zero
-/// (MG-REQ-0296.1).
-fn run_id(random: &dyn Random) -> String {
-    let mut bytes = [0_u8; 16];
-    for _ in 0..8 {
-        random.fill(&mut bytes);
-        if bytes.iter().any(|byte| *byte != 0) {
-            break;
-        }
-    }
-    if bytes.iter().all(|byte| *byte == 0) {
-        bytes[15] = 1;
-    }
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
