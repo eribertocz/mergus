@@ -1625,6 +1625,7 @@ dependencies = [
  "mergus-engine-duckdb",
  "mergus-engine-polars",
  "mergus-menura",
+ "mergus-ops",
  "mergus-plan",
  "mergus-ports",
  "mergus-project",
