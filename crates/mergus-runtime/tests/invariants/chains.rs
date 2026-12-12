@@ -182,18 +182,25 @@ fn mg_req_0148_an_edited_chain_is_a_violation() {
     let catalog = crate::world::catalog(files);
     let head = catalog.latest(ENVIRONMENT).unwrap().unwrap();
     let bytes = catalog.read_manifest(&head).unwrap();
-    let previous = serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
-        ["previous_manifest_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let previous =
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["previous_manifest_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
     let path = manifest_path(files, &previous);
     let text = String::from_utf8(files.read(&path).unwrap()).unwrap();
     files
-        .write(&path, text.replacen("\"run_id\":\"", "\"run_id\":\"x", 1).as_bytes())
+        .write(
+            &path,
+            text.replacen("\"run_id\":\"", "\"run_id\":\"x", 1)
+                .as_bytes(),
+        )
         .unwrap();
     let violation = state.verify().unwrap_err().to_string();
-    assert!(violation.contains("the manifest chain breaks"), "{violation}");
+    assert!(
+        violation.contains("the manifest chain breaks"),
+        "{violation}"
+    );
 }
 
 /// The file of the manifest `id` under the catalog of the world.
