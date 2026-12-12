@@ -1,5 +1,6 @@
 //! The DuckLake catalog of a `local` or `shared` gold, attached as `gold`.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_adapter_ducklake::DuckLakeSession;
@@ -51,6 +52,12 @@ pub(crate) fn catalog(root: &Path, storage: &ZoneStorage) -> Result<DuckLakeCata
 /// attach string, `ducklake:<file>` or `ducklake:sqlite:<file>` (MG-REQ-0254.8).
 pub(crate) fn manifest_location(catalog: &DuckLakeCatalog) -> String {
     ["ducklake:", catalog.metadata.as_str()].concat()
+}
+
+/// The data path of the DuckLake catalog `catalog`, by its manifest `location`: the
+/// `data_path` of its `catalogs[]` entry (MG-REQ-0254.8).
+pub(super) fn data_paths(catalog: &DuckLakeCatalog) -> BTreeMap<String, String> {
+    BTreeMap::from([(manifest_location(catalog), catalog.data_path.clone())])
 }
 
 /// The gold of one publication: its DuckLake catalog, attached once on `session`.
