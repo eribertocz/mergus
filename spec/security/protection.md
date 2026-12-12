@@ -84,13 +84,19 @@ MUST walk the journal and manifest chains and report any deletion, edit or reord
    manifest whose `hash` or `previous_hash` does not verify or whose previous manifest is
    missing, naming the manifest. All findings are reported, then the command ends with exit
    code 6; with none it prints one line per chain with its length and ends with 0. A missing
-   `audit.jsonl` is an empty chain.
+   `audit.jsonl` is an empty chain;
+5. MG-REQ-1054.5: the lines of MG-REQ-1054.4 go to standard output in human output, in this
+   order: `audit: <n> entries`, then `manifests <environment>: <n> manifests`, with `<n>` in
+   decimal and `entry`/`manifest` when `<n>` is 1. With `--json` they are not printed: the
+   stream is `run_started`, the findings as `diagnostic` events, and `run_finished`; the
+   `mergus_events` contract does not change. `audit verify` is not an audited action
+   (MG-REQ-1055.2).
 
 - Kind: behavior
 - Verify: test `mg_req_1054_audit_verify_detects_tampering`
 - Phase: 0.7
 - Depends: MG-REQ-0148, MG-REQ-0250
-- Decision: 0095
+- Decision: 0095, 0098
 
 ### MG-REQ-1055 · Audited actions
 
@@ -101,7 +107,8 @@ identity:
 1. MG-REQ-1055.1: each action appends one entry to the audit log of MG-REQ-1054.1 when it
    ends, with `sequence`, `previous`, `time` (MG-REQ-0296.3), `action` (the command, such as
    `run`), `run_id`, `environment`, `actor` (who, MG-REQ-1108), `host` (from where: the host
-   name the operating system reports, through the `Environment` port), `exit_code`, and
+   name the operating system reports, through the `Environment` port; absent when it reports
+   none or an empty name), `exit_code`, and
    `identity` (which identity, MG-REQ-1011) from phase 0.11, absent before. It holds no secret
    and no row value;
 2. MG-REQ-1055.2: in this phase the audited actions are `run` and `backfill`; each other
@@ -111,7 +118,7 @@ identity:
 - Kind: behavior
 - Verify: test `mg_req_1055_sensitive_actions_journaled`
 - Phase: 0.7
-- Decision: 0095
+- Decision: 0095, 0098
 
 ### MG-REQ-1056 · Right to be forgotten
 

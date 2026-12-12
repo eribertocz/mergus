@@ -58,6 +58,7 @@ mod planning;
 mod polars;
 mod project;
 mod publication;
+mod quality;
 mod run;
 mod scaffold;
 mod secret;

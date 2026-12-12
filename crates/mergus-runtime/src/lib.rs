@@ -62,7 +62,12 @@
 //!
 //! A run publishes with [`publish_run`] once stage 5 has no failed step (MG-REQ-0719): the gold
 //! models of the plan from their candidates, with the tests, the integrity checks of the
-//! project's Ossie model and the catalog documents built from the project.
+//! project's Ossie model and the catalog documents built from the project. Each quality output
+//! is a [`QualityRecord`] its [`QualityRecorder`] gets as it ends, before the gate decides: the
+//! result of each test and integrity check (MG-REQ-0813), the sample of the failing rows of
+//! each test (MG-REQ-0815), the [`ColumnProfile`] of every column of every candidate
+//! (MG-REQ-0818) and, when no test blocks, the volume and freshness monitors of every gold
+//! table of the plan on its [`MonitorHistory`] (MG-REQ-0817).
 //! [`publication_target`] tells, before anything is executed, whether a run publishes and
 //! refuses one that cannot (MG-REQ-0719.4 to .6). [`manifest_chain`] walks the manifest chain
 //! of an environment for `mergus audit verify` (MG-REQ-1054.3).
@@ -177,8 +182,8 @@ pub use schema_gate::{
 };
 pub use separate::check_storage;
 pub use stage6::{
-    CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, RunPublication, TargetError, publication_target,
-    publish_run,
+    CLOUD_GOLD, ColumnProfile, MonitorHistory, NO_OSSIE_MODEL, NoRecorder, PublishTarget,
+    QualityRecord, QualityRecorder, RunPublication, TargetError, publication_target, publish_run,
 };
 pub use unclassified::UnclassifiedPii;
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

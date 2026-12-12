@@ -189,6 +189,19 @@ impl<'a> Output<'a> {
         self.emit(&event)
     }
 
+    /// Reports that the pointer of the environment names the manifest `manifest_id`.
+    pub(crate) fn published(&mut self, manifest_id: &str) -> Result<(), CliError> {
+        let mut event = self.event(MergusEventsType::Published);
+        event.environment = Some(ENVIRONMENT.to_owned());
+        event.manifest_id = Some(manifest_id.to_owned());
+        self.emit(&event)
+    }
+
+    /// The journal of the run, when it has one.
+    pub(crate) fn ops(&mut self) -> Option<&mut Ops<'a>> {
+        self.ops.as_mut()
+    }
+
     /// The clock of the run.
     pub(crate) fn clock(&self) -> &'a dyn Clock {
         self.clock
@@ -237,17 +250,13 @@ impl<'a> Output<'a> {
         Ok(())
     }
 
-    /// Reports that the run ends with exit `code`. A journaled command first appends its audit
-    /// entry, and a warning `MG-1101` when it cannot (MG-REQ-1055). With a journal, the
-    /// finalizer then loads
-    /// it with `run_finished` into the ops tables and commits (MG-REQ-1102.3); when it
-    /// cannot, the warning `MG-1101` comes before `run_finished`, the journal is kept and the
-    /// exit code is unchanged (MG-REQ-0277.1).
+    /// Reports that the run ends with exit `code`, after its audit entry (MG-REQ-1055.1). The
+    /// finalizer loads the journal with `run_finished` into the ops tables and commits
+    /// (MG-REQ-1102.3); when it cannot, the warning `MG-1101` comes before `run_finished`, the
+    /// journal is kept and the exit code is unchanged (MG-REQ-0277.1).
     pub(crate) fn finished(&mut self, code: u8) -> Result<(), CliError> {
-        // MG-REQ-1055.1: the audit entry is appended as the command ends, before `run_finished`.
-        if let Some(ops) = self.ops.as_ref()
-            && let Some(warning) = ops.audit(code)?
-        {
+        let audited = self.ops.as_ref().map(|ops| ops.audit(code));
+        if let Some(warning) = audited.transpose()?.flatten() {
             self.diagnostic(&warning)?;
         }
         let event = self.run_finished(code)?;
@@ -309,7 +318,7 @@ impl<'a> Output<'a> {
     }
 
     /// An event of `kind` with the common fields, the next sequence number and the time now.
-    fn event(&mut self, kind: MergusEventsType) -> MergusEvents {
+    pub(crate) fn event(&mut self, kind: MergusEventsType) -> MergusEvents {
         self.sequence += 1;
         MergusEvents {
             contract: MergusEvents::NAME.to_owned(),
@@ -346,7 +355,7 @@ impl<'a> Output<'a> {
 
     /// Validates `event` (MG-REQ-0295), appends it to the journal (MG-REQ-1102.2), then,
     /// with `--json`, prints it as one line of standard output.
-    fn emit(&mut self, event: &MergusEvents) -> Result<(), CliError> {
+    pub(crate) fn emit(&mut self, event: &MergusEvents) -> Result<(), CliError> {
         let valid = validate_event(event).map_err(|error| CliError::Internal(error.to_string()))?;
         if let Some(ops) = self.ops.as_mut() {
             ops.event(valid.value())?;
