@@ -145,6 +145,10 @@ impl Environment for WitnessedEnvironment<'_> {
     fn account(&self) -> Result<String, PortError> {
         self.inner.account()
     }
+
+    fn host_name(&self) -> Option<String> {
+        self.inner.host_name()
+    }
 }
 
 /// A [`Keychain`] whose secret values a [`Witness`] remembers.

@@ -77,6 +77,22 @@ impl Environment for RealEnvironment {
             PortError::Failed("the SID of the process token cannot be read".to_owned())
         })
     }
+
+    /// `gethostname`, through a safe API; no variable is read.
+    #[cfg(unix)]
+    fn host_name(&self) -> Option<String> {
+        let name = nix::unistd::gethostname().ok()?;
+        let name = name.to_string_lossy().into_owned();
+        (!name.is_empty()).then_some(name)
+    }
+
+    /// The computer name the system reports, through a safe API; no variable is read.
+    #[cfg(windows)]
+    fn host_name(&self) -> Option<String> {
+        sysinfo::System::host_name()
+            .ok()
+            .filter(|name| !name.is_empty())
+    }
 }
 
 /// Returns `value` as a path when it is set and absolute.
@@ -99,5 +115,6 @@ mod tests {
             assert!(cache_dir.is_absolute());
         }
         let _ = environment.args();
+        assert_ne!(environment.host_name().as_deref(), Some(""));
     }
 }

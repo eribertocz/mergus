@@ -6,12 +6,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
+use mergus_contracts::generated::mergus_events_v1::Actor;
 use mergus_ops::{
-    Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, MonitorHistory, Name,
-    OpsError, OpsSettings, Planned, clean, load_incident, monitor_history, prepare, recover,
-    rfc3339, run_report, write_report,
+    AuditEntry, Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, MonitorHistory,
+    Name, OpsError, OpsSettings, Planned, append_audit, clean, load_incident, monitor_history,
+    prepare, recover, rfc3339, run_report, write_report,
 };
 use mergus_ports::{Clock, Database, FileSystem};
+use mergus_security::Witness;
 use serde_json::{Map, Value, json};
 
 use crate::diagnostic::Diagnostic;
@@ -36,6 +38,13 @@ pub(crate) struct Ops<'a> {
     started_at: Option<String>,
     /// The warnings of opening: journals kept again, a journal not created.
     warnings: Vec<Diagnostic>,
+    /// The `command` of the run's `run_started` event, the `action` of its audit entry
+    /// (MG-REQ-1055.1).
+    action: String,
+    /// The host name the operating system reports, the `host` of its audit entry.
+    host: Option<String>,
+    /// The witness that checks the audit entry (MG-REQ-0145).
+    witness: Option<&'a Witness>,
     /// What the run report takes from the plan and stage 4 (MG-REQ-1106).
     planned: Planned,
 }
@@ -80,6 +89,9 @@ impl<'a> Ops<'a> {
             steps: BTreeMap::new(),
             started_at: None,
             warnings,
+            action: String::new(),
+            host: ports.environment.host_name(),
+            witness: ports.witness,
             planned: Planned::default(),
         })
     }
@@ -102,6 +114,10 @@ impl<'a> Ops<'a> {
     pub(crate) fn event(&mut self, event: &Value) -> Result<(), CliError> {
         if event["type"] == "run_started" {
             self.started_at = event["timestamp"].as_str().map(str::to_owned);
+            event["command"]
+                .as_str()
+                .unwrap_or_default()
+                .clone_into(&mut self.action);
         }
         if event["type"] == "step_started" {
             let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
@@ -239,6 +255,44 @@ impl<'a> Ops<'a> {
             clean(self.files, &self.settings, &path, &expired);
         }
         Ok(())
+    }
+
+    /// Appends the audit entry of the command, which ends with exit `code` on `environment`,
+    /// started by `actor` (MG-REQ-1055.1, MG-REQ-1107.2).
+    /// Nothing is appended when the ops directory cannot hold the journal, whose warning was
+    /// given (MG-REQ-1055.2). Returns the warning `MG-1101` of an entry that could not be
+    /// appended.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CliError::Internal`] when the entry holds a secret value (MG-REQ-0145).
+    pub(crate) fn audit(
+        &self,
+        code: u8,
+        environment: &str,
+        actor: Option<&Actor>,
+    ) -> Result<Option<Diagnostic>, CliError> {
+        let actor = actor.and_then(|actor| serde_json::to_value(actor).ok());
+        if self.journal.is_none() {
+            return Ok(None);
+        }
+        let entry = AuditEntry {
+            time: self.clock.now(),
+            action: &self.action,
+            run_id: &self.run_id,
+            environment,
+            actor: actor.as_ref(),
+            host: self.host.as_deref(),
+            exit_code: code,
+        };
+        match append_audit(self.files, &self.settings, &entry, self.witness, self.clock) {
+            Ok(()) => Ok(None),
+            Err(OpsError::SecretLeak(leak)) => Err(CliError::Internal(leak)),
+            Err(error) => Ok(Some(warning(format!(
+                "the audit log `{}` was not appended to: {error}",
+                shown(&self.settings.audit())
+            )))),
+        }
     }
 
     /// Writes the run report of the journal at `journal` followed by `pending`

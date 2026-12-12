@@ -27,6 +27,9 @@ Secret resolution, PII handling, hash chains.
   reaches it (MG-REQ-0006).
 - Returns every value as a `SecretString` (`secrecy`), which cannot be printed, formatted,
   serialized or logged (MG-REQ-1002).
+- Verifies the hash chain of the audit log with `verify_audit`: every line that is not JSON,
+  or whose `sequence` or `previous` does not follow the line before, is a finding
+  (MG-REQ-1054.4).
 
 ## What it does not
 

@@ -13,6 +13,7 @@ use mergus_runtime::CancelToken;
 use mergus_security::Witness;
 
 use crate::args::{self, Invocation};
+use crate::audit::audit_verify;
 use crate::cli_schema;
 use crate::commands::{Command, DRY_RUN, ENV, EXCLUDE, IDEMPOTENCY_KEY, SELECTION};
 use crate::diagnostic::{Diagnostic, group};
@@ -303,6 +304,7 @@ fn execute(
 ) -> Result<Vec<Diagnostic>, CliError> {
     let plan = match invocation.command {
         Command::Validate => return validate_command(ports, output),
+        Command::AuditVerify => return audit_verify(ports, output),
         Command::Ls => return ls(ports, invocation, output),
         Command::Doctor => return doctor(ports, invocation, output),
         Command::SecretSet => return secret_set(ports, invocation, output),

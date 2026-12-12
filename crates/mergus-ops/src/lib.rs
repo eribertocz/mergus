@@ -8,9 +8,14 @@
 //! (MG-REQ-0278). Logs carry metadata only ([`Log`], MG-REQ-1103). The monitors of a table
 //! read their run history from them ([`monitor_history`], MG-REQ-0817). The finalizer writes
 //! the run report ([`run_report`], [`write_report`], MG-REQ-1106).
+//!
+//! Each audited action appends one hash-chained entry to the audit log, `audit.jsonl` in the
+//! ops directory ([`append_audit`], MG-REQ-1054, MG-REQ-1055), which is never loaded into the
+//! ops tables and never expired.
 
 #![forbid(unsafe_code)]
 
+mod audit;
 mod error;
 mod finalize;
 mod history;
@@ -24,6 +29,7 @@ mod store;
 pub mod tables;
 mod time;
 
+pub use audit::{AuditEntry, append_audit};
 pub use error::OpsError;
 pub use finalize::{Prepared, Recovery, clean, prepare, recover};
 pub use history::{MonitorHistory, monitor_history};
@@ -32,8 +38,8 @@ pub use load::JournalLines;
 pub use log::{Code, Field, Level, Log, Name};
 pub use report::{CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH, Planned, run_report, write_report};
 pub use settings::{
-    DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE, OpsSettings,
-    REPORTS_DIR, Retention,
+    AUDIT_FILE, DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE,
+    OpsSettings, REPORTS_DIR, Retention,
 };
 pub use store::OpsStore;
 pub use time::{day, rfc3339};

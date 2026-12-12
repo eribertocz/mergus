@@ -24,6 +24,10 @@ Journal, ops tables, logs, OpenTelemetry, OpenLineage.
   run's log file (MG-REQ-1106).
 - Builds the `ops.incidents` row `MG-1101` of a journal that could not be loaded
   (MG-REQ-0277.2).
+- Appends one entry per `run` or `backfill` to the audit log, `audit.jsonl` in the ops
+  directory: the canonical JSON of the entry with `sequence` and `previous`, the SHA-256 of
+  the line before (MG-REQ-1054, MG-REQ-1055). It is never loaded into the ops tables and
+  never expired.
 - Writes log lines of metadata only: names, counts, durations and codes, typed so that no
   free text or row value can be passed (MG-REQ-1103).
 

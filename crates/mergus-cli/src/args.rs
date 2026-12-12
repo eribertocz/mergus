@@ -7,7 +7,7 @@ use crate::error::CliError;
 use crate::mode::Verbosity;
 
 /// The commands in the order they are suggested when nothing is closer.
-const SUGGESTED: [&str; 11] = [
+const SUGGESTED: [&str; 12] = [
     "validate",
     "init",
     "new model",
@@ -19,6 +19,7 @@ const SUGGESTED: [&str; 11] = [
     "ls",
     "explain",
     "secret set",
+    "audit verify",
 ];
 
 /// The options every command accepts.
