@@ -49,17 +49,17 @@ impl Environment for RealEnvironment {
     }
 
     #[cfg(unix)]
-    fn account(&self) -> String {
+    fn account(&self) -> Result<String, PortError> {
         let uid = nix::unistd::Uid::effective();
-        match nix::unistd::User::from_uid(uid) {
+        Ok(match nix::unistd::User::from_uid(uid) {
             Ok(Some(user)) => user.name,
             Ok(None) | Err(_) => format!("uid:{uid}"),
-        }
+        })
     }
 
     /// The SID of the process token, in string form (`S-1-5-...`), read through a safe API.
     #[cfg(windows)]
-    fn account(&self) -> String {
+    fn account(&self) -> Result<String, PortError> {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, get_current_pid};
         let sid = get_current_pid().ok().and_then(|pid| {
             let mut system = System::new().ok()?;
@@ -73,7 +73,9 @@ impl Environment for RealEnvironment {
                 .user_id()
                 .map(|uid| (**uid).to_string())
         });
-        format!("sid:{}", sid.unwrap_or_else(|| "unknown".to_owned()))
+        sid.map(|sid| format!("sid:{sid}")).ok_or_else(|| {
+            PortError::Failed("the SID of the process token cannot be read".to_owned())
+        })
     }
 }
 

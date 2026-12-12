@@ -142,7 +142,7 @@ impl Environment for WitnessedEnvironment<'_> {
         self.inner.cache_dir()
     }
 
-    fn account(&self) -> String {
+    fn account(&self) -> Result<String, PortError> {
         self.inner.account()
     }
 }

@@ -103,9 +103,10 @@ impl Environment for SimEnvironment {
         self.cache_dir.clone()
     }
 
-    fn account(&self) -> String {
-        self.account
+    fn account(&self) -> Result<String, PortError> {
+        Ok(self
+            .account
             .clone()
-            .unwrap_or_else(|| Self::DEFAULT_ACCOUNT.to_owned())
+            .unwrap_or_else(|| Self::DEFAULT_ACCOUNT.to_owned()))
     }
 }

@@ -23,7 +23,7 @@ fn mg_req_1108_account_is_the_effective_user_of_the_system() {
         (output.code == Some(0))
             .then(|| String::from_utf8(output.stdout).unwrap().trim().to_owned())
     };
-    let account = RealEnvironment.account();
+    let account = RealEnvironment.account().unwrap();
     match id("-un") {
         Some(name) => assert_eq!(account, name),
         None => assert_eq!(account, format!("uid:{}", id("-u").unwrap())),
@@ -33,6 +33,6 @@ fn mg_req_1108_account_is_the_effective_user_of_the_system() {
 #[cfg(windows)]
 #[test]
 fn mg_req_1108_account_is_the_sid_of_the_process_token() {
-    let account = RealEnvironment.account();
+    let account = RealEnvironment.account().unwrap();
     assert!(account.starts_with("sid:S-1-"), "{account}");
 }
