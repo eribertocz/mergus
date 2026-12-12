@@ -59,8 +59,11 @@ pub struct DocumentId {
 pub struct Catalog {
     /// The engine of the catalog.
     pub engine: String,
-    /// The logical location of the catalog, with no credential (MG-REQ-0254).
+    /// The logical location of the catalog, with no credential (MG-REQ-0254): the attach string of its metadata catalog, such as `ducklake:<file>` or `ducklake:sqlite:<file>` (MG-REQ-0254.8).
     pub location: String,
+    /// The directory or object-store prefix of the catalog's data files; absent in a manifest written before it (MG-REQ-0254.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_path: Option<String>,
     /// The snapshot of the catalog. A string of the decimal digits of the storage's integer version, never a JSON number (MG-REQ-0253.7).
     pub snapshot_id: String,
 }
@@ -266,6 +269,6 @@ pub enum PiiColumnLabelsItem {
 impl crate::Contract for MergusManifest {
     const NAME: &'static str = "mergus_manifest";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.2.0";
+    const SEMANTIC_VERSION: &'static str = "1.3.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_manifest/v1/schema.json");
 }

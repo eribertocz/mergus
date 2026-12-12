@@ -118,7 +118,7 @@ mod support {
     /// A manifest of `tables`, with the `catalogs[]` they give.
     pub fn with_tables(digit: char, tables: Vec<Table>) -> MergusManifest {
         let mut body = manifest(&manifest_id(digit), None);
-        body.catalogs = ducklake_catalogs(&tables).unwrap();
+        body.catalogs = ducklake_catalogs(&tables, &BTreeMap::new()).unwrap();
         body.tables = tables;
         body
     }
@@ -148,6 +148,7 @@ mod support {
         Catalog {
             engine: "ducklake".to_owned(),
             location: location.to_owned(),
+            data_path: None,
             snapshot_id: snapshot.to_owned(),
         }
     }
@@ -280,7 +281,7 @@ fn mg_req_0258_one_snapshot_per_ducklake_catalog() {
         entry(&lake, "customers", "s3://lake/gold/", "7", "3"),
         connect,
     ];
-    let catalogs = ducklake_catalogs(&tables).unwrap();
+    let catalogs = ducklake_catalogs(&tables, &BTreeMap::new()).unwrap();
     assert_eq!(
         catalogs,
         vec![
@@ -288,6 +289,11 @@ fn mg_req_0258_one_snapshot_per_ducklake_catalog() {
             catalog("s3://other/lake/", "41")
         ]
     );
+    // MG-REQ-0254.8: a catalog's `data_path` is the one given for its location.
+    let data_paths = BTreeMap::from([("s3://lake/gold/".to_owned(), "s3://lake/data/".to_owned())]);
+    let with_data = ducklake_catalogs(&tables, &data_paths).unwrap();
+    assert_eq!(with_data[0].data_path.as_deref(), Some("s3://lake/data/"));
+    assert_eq!(with_data[1].data_path, None);
     let good = with_tables('1', tables.clone());
     check_catalogs(&good).unwrap();
     seal(good.clone(), None).unwrap();
@@ -295,12 +301,18 @@ fn mg_req_0258_one_snapshot_per_ducklake_catalog() {
     // Two tables of one catalog at different snapshots.
     let mut split = tables.clone();
     split[1] = entry(&lake, "customers", "s3://lake/gold/", "8", "8");
-    assert_catalog_error(ducklake_catalogs(&split), "s3://lake/gold/");
+    assert_catalog_error(
+        ducklake_catalogs(&split, &BTreeMap::new()),
+        "s3://lake/gold/",
+    );
 
     // A data token newer than the catalog's snapshot.
     let mut newer = tables.clone();
     newer[0].data_token = Some("10".to_owned());
-    assert_catalog_error(ducklake_catalogs(&newer), "s3://lake/gold/");
+    assert_catalog_error(
+        ducklake_catalogs(&newer, &BTreeMap::new()),
+        "s3://lake/gold/",
+    );
 
     assert_never_sealed(good);
 }

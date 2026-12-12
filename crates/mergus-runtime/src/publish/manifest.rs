@@ -212,7 +212,7 @@ pub(super) fn manifest(
         state_document_id: documents.state_document_id.clone(),
         published_at: rfc3339(now),
         readable_until: rfc3339(readable_until(now, stage.rollback_window)),
-        catalogs: ducklake_catalogs(&tables)?,
+        catalogs: ducklake_catalogs(&tables, &stage.data_paths)?,
         tables,
         model_hash: documents.model_hash.clone(),
         run_id: stage.run_id.to_owned(),

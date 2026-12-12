@@ -112,14 +112,7 @@ pub fn publish_run(
     let previous = Previous::read(&catalog, ports.environment)?;
     let manifest = previous.as_ref().map(Previous::manifest);
     let manifests = (manifest, ports.prod);
-    let tables = tables::tables(ports.files, read, plan, manifests).map_err(|error| {
-        failed(
-            PublicationStep::Tests,
-            "candidates",
-            CANDIDATE,
-            error.to_string(),
-        )
-    })?;
+    let tables = tables::tables(ports.files, read, plan, manifests).map_err(unusable)?;
     definitions::check_definitions(&catalog, ports.environment, &tables)?;
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
     let lake = gold::catalog(&read.root, &target.gold)
@@ -142,11 +135,12 @@ pub fn publish_run(
         cancel: ports.cancel,
         witness: ports.witness,
         copied: tables.copied(),
+        data_paths: gold::data_paths(&gold.catalog),
     };
     let model = &target.model;
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
     checks.labels = Some(&labels);
-    let mut gold_tables = tables.gold(&target.gold, target.encrypted);
+    let mut gold_tables = tables.gold(&gold::manifest_location(&gold.catalog), target.encrypted);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
     publish(&stage, &mut adapter, gold_tables, &mut checks)
 }
@@ -175,6 +169,16 @@ const CANDIDATE: &str = "MG-0704";
 /// The code of a Menura command that cannot run, or whose output Mergus cannot read
 /// (MG-REQ-0905.2).
 const MENURA: &str = "MG-0207";
+
+/// The failure of a candidate that cannot be used (MG-0704).
+fn unusable(error: impl std::fmt::Display) -> PublishError {
+    failed(
+        PublicationStep::Tests,
+        "candidates",
+        CANDIDATE,
+        error.to_string(),
+    )
+}
 
 /// The failure of `step` of stage 6, naming `name`, with `code`.
 fn failed(step: PublicationStep, name: &str, code: &'static str, message: String) -> PublishError {

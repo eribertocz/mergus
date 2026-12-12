@@ -179,6 +179,7 @@ pub fn manifest(id: &ManifestId, previous: Option<&ManifestId>) -> MergusManifes
         catalogs: vec![Catalog {
             engine: "ducklake".to_owned(),
             location: "s3://lake/gold/".to_owned(),
+            data_path: None,
             snapshot_id: "7".to_owned(),
         }],
         tables: vec![table()],

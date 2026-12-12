@@ -15,7 +15,7 @@ use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{FileSystem, PortError};
 
 use super::candidate::{self, Rows};
-use crate::{GoldTable, ReadProject, ZoneStorage, gold_capabilities, plan_levels};
+use crate::{GoldTable, ReadProject, gold_capabilities, plan_levels};
 
 /// The engine of every gold table: the DuckLake adapter.
 const ENGINE: &str = "ducklake";
@@ -210,15 +210,18 @@ impl Tables {
     }
 
     /// The gold tables of stage 6, in the order planned then kept. The model of a kept table
-    /// is its name. Each entry says whether gold is `encrypted` (MG-REQ-1053.1).
-    pub(super) fn gold(&self, gold: &ZoneStorage, encrypted: bool) -> Vec<GoldTable> {
+    /// is its name. Each entry says whether gold is `encrypted` (MG-REQ-1053.1) and, unless
+    /// it is copied from another environment's manifest, has the `location` of the gold
+    /// catalog (MG-REQ-0254.8).
+    pub(super) fn gold(&self, location: &str, encrypted: bool) -> Vec<GoldTable> {
         let planned = self.planned.iter().map(|table| {
             let mut entry = table
                 .previous
                 .clone()
-                .unwrap_or_else(|| new_entry(&table.name, gold));
+                .unwrap_or_else(|| new_entry(&table.name, location));
             if !table.copied {
                 entry.encrypted = encrypted;
+                location.clone_into(&mut entry.location);
             }
             let write = table.rows.as_ref().map(|rows| {
                 entry.physical.clone_from(&table.physical);
@@ -236,6 +239,7 @@ impl Tables {
             model: entry.name.clone(),
             entry: Table {
                 encrypted,
+                location: location.to_owned(),
                 ..entry.clone()
             },
             write: None,
@@ -244,16 +248,16 @@ impl Tables {
     }
 }
 
-/// The manifest entry of the gold table `name`, before stage 6 fills its level, version,
-/// token, pin and quality.
-fn new_entry(name: &str, gold: &ZoneStorage) -> Table {
+/// The manifest entry of the gold table `name`, in the gold catalog at `location`, before
+/// stage 6 fills its level, version, token, pin and quality.
+fn new_entry(name: &str, location: &str) -> Table {
     Table {
         name: name.to_owned(),
         physical: name.to_owned(),
         definition: None,
         level: TableLevel::A,
         engine: ENGINE.to_owned(),
-        location: gold.data_path.clone(),
+        location: location.to_owned(),
         encrypted: false,
         data_version: None,
         data_token: None,
