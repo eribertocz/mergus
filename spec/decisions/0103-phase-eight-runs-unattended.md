@@ -1,0 +1,30 @@
+# 0103 · Phase 0.8 runs unattended; Reach moves to 0.9; the UI is one phase
+
+- Status: accepted
+- Date: 2026-12-13
+- Context for: roadmap phases 0.8 to 0.10, MG-REQ-1789, MG-REQ-1790, MG-REQ-1799, #644
+
+## Context
+After decisions 0099 and 0102 the 0.8 row held about 70 rules in unrelated themes: new
+sources and authoring tools, documentation and the MCP adapter, scheduling, promotion and
+insight. A minor version has one theme a user adopts together (MG-REQ-1789) and a target date
+(MG-REQ-1790). Scheduling, promotion and insight lean on each other: freshness (MG-REQ-0732)
+feeds health and alerts, promotion needs change classification (MG-REQ-1204) and scheduling
+(MG-REQ-1227). The new sources and tools lean on none of them. Phase 0.11 is referenced by code
+and tests, so it keeps its number.
+
+## Decision
+- Phase 0.8, "Run unattended": run/scheduling, the remaining environment rules, promotion,
+  insight, model owners and the CLI state commands. Target date 2027-01-06, freeze
+  2026-12-30.
+- Phase 0.9, "Reach": extract/rest, project/tools, governance/docs, the MCP adapter
+  (MG-REQ-0290 to MG-REQ-0294), ADBC drivers (MG-REQ-0197), MySQL and SQLite (MG-REQ-0196.4),
+  locked output (MG-REQ-0802), `init --from` (MG-REQ-1303), `dev` (MG-REQ-1308) and
+  completions (MG-REQ-1311). Its date is set when 0.8 ships.
+- Phase 0.10, "The UI": ui/integration joins ui/experience; the former phase 0.9 is removed.
+- The 0.7 row names DuckLake locations in manifests (decision 0100), which 0.7.0 ships.
+Rule texts do not change; only phases move.
+
+## Consequences
+The 0.8 issues cover scheduling, environments, promotion and insight only. The UI and its
+host dependencies are due by phase 0.10.

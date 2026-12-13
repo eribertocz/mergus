@@ -78,7 +78,7 @@ A model with `output = "locked"` MUST produce exactly the columns, types and nul
 
 - Kind: behavior
 - Verify: test `mg_req_0802_locked_output_enforced`
-- Phase: 0.8
+- Phase: 0.9
 - Depends: MG-REQ-0356
 - Decision: 0057
 

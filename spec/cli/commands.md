@@ -45,7 +45,7 @@ staging model per table and PII suggestions for the user to confirm. PostgreSQL 
 
 - Kind: behavior
 - Verify: test `mg_req_1303_init_from_postgres`
-- Phase: 0.8
+- Phase: 0.9
 
 ### MG-REQ-1304 · new model and add source
 
@@ -93,7 +93,7 @@ refresh the preview of a saved model on a sample in work. It MUST never publish.
 
 - Kind: behavior
 - Verify: test `mg_req_1308_dev_revalidates_and_never_publishes`
-- Phase: 0.8
+- Phase: 0.9
 
 ### MG-REQ-1309 · Configuration precedence
 
@@ -119,7 +119,7 @@ environment, source and tag names dynamically.
 
 - Kind: behavior
 - Verify: test `mg_req_1311_dynamic_completions`
-- Phase: 0.8
+- Phase: 0.9
 
 ### MG-REQ-1312 · describe --json
 

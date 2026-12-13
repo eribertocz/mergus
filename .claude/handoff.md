@@ -41,7 +41,7 @@ Written by the `close-phase` skill at the end of phase 0.6, updated during phase
 - Accipiter 0.4.0 depends on Mergus 0.7.0 (manifest 1.3.0, #634). Answer external
   specifiers (Accipiter, session `session_01MFyANRxHoPUUhgojJFBhTp`) through a
   `spec-defect` issue and a comment there, so the owner can see it.
-- When planning phase 0.9, add UI rules for what `spec/ui/` lacks, aligned with Ceyx (the
+- When planning phase 0.10, add UI rules for what `spec/ui/` lacks, aligned with Ceyx (the
   host): data visualization quality, motion (durations, reduced motion), interface writing,
   contrast per color, user research. Ask the owner for read access to the Ceyx repository.
 - The owner turned on "Automatically delete head branches": merged branches disappear.
