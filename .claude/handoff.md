@@ -39,6 +39,9 @@ low on 2026-12-12.
 - The owner wants the 0.7.0 tag soon; Accipiter 0.4.0 needs only #634 from it. Answer
   external specifiers (Accipiter, session `session_01MFyANRxHoPUUhgojJFBhTp`) through
   a `spec-defect` issue and a comment there, so the owner can see it.
+- When planning phase 0.9, add UI rules for what `spec/ui/` lacks, aligned with Ceyx (the
+  host): data visualization quality, motion (durations, reduced motion), interface writing,
+  contrast per color, user research. Ask the owner for read access to the Ceyx repository.
 - Implementer sessions are told in `append_system_prompt` to write no chat text and to
   message the specifier when their pull request opens and when its CI is green.
 
