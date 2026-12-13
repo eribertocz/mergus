@@ -68,8 +68,9 @@ by itself.
 
 ### MG-REQ-1628 · Python only when needed
 
-A project with `.py` models MUST get its Python and Polars environment created and pinned by
-Mergus itself; a SQL-only project MUST NOT require Python.
-
+- Status: retired
+- Reason: replaced by MG-REQ-0681, which defines the environment and is due in phase 0.9.
+  Decision 0106.
 - Kind: behavior
-- Verify: test `mg_req_1628_python_managed_only_when_needed`
+- Verify: review `retired_by_decision_0106`
+- Decision: 0106
