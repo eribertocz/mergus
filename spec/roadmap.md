@@ -32,7 +32,7 @@ prints every rule with its phase and state. The specifier files the issues of a 
 | 0.9 | Write step by step | model/steps, model/python-environment (decision 0106) | Models written as steps of one dialect each, DuckDB SQL or Polars, in one file; step names; the `.sql` and `.py` forms kept in step by Mergus; `preview` of any step on all rows; a Python environment with pinned Polars that Mergus creates and removes (`mergus python`); step operations (MG-REQ-0377); `dev`; dev environments with every raw row, masked | — | to be set (MG-REQ-1790) |
 | 0.10 | The UI | ui/integration, ui/experience (decision 0103) | The host and `mergus ui`; transformations written step by step (MG-REQ-1408); runs followed live; home, map, environments, incidents and settings; time machine, impact radius, trust page | 0.7.0 `describe`, `explain`, column lineage; model-dependencies contract | to be set (MG-REQ-1790) |
 | 0.11 | Harden | security/identities, ops, distribution, cli/performance, governance/privacy; the UI included | Recovery, upgrades, signed channels, performance targets met; `describe --json` with state and `profile` (decision 0103) | — | to be set (MG-REQ-1790) |
-| 0.12 | Reach | extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) (decisions 0103, 0106) | REST APIs, MySQL and SQLite sources (MG-REQ-0196.4), ADBC drivers, Excel and Avro files, `init --from`, project tools, locked output, branch environments and their cleanup, `diff` of a branch, `review`, completions, OpenTelemetry and OpenLineage exports, documentation site, agent guide, MCP adapter | — | to be set (MG-REQ-1790) |
+| 0.12 | Reach | extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) (decisions 0103, 0106), project/extensions (decision 0107) | REST APIs, MySQL and SQLite sources (MG-REQ-0196.4), ADBC drivers, Excel and Avro files, declared DuckDB extensions with spatial functions, geometry columns and spatial files, `init --from`, project tools, locked output, branch environments and their cleanup, `diff` of a branch, `review`, completions, OpenTelemetry and OpenLineage exports, documentation site, agent guide, MCP adapter | — | to be set (MG-REQ-1790) |
 | **1.0** | **MVP** | No new rules | Release candidate becomes 1.0.0 | The pinned 1.x release (`menura.*` names) | to be set (MG-REQ-1790) |
 
 ## 2. Gates of every phase
@@ -97,4 +97,5 @@ the release tag (MG-REQ-0299.3).
 | Half-open validity with a sentinel, and "as of" joins (Menura VAL, decision 0053) | Menura | 1.2.0 | MG-REQ-0663 |
 | ClickHouse dialect | Menura | 1.2.0 (since 1.1.0) | Level C |
 | UI manifest, message protocol, W3C tokens, search index, stable references | Host / distribution | needed by phase 0.10 | `ui/integration.md` |
+| Logical type for geometry columns | Menura | to be requested, wanted by phase 0.12 | MG-REQ-0381.2 |
 | Host and executor specifications | Ecosystem | not scheduled | `contracts/consumers.md` |
