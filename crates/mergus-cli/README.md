@@ -35,6 +35,10 @@ The `mergus` binary; translates arguments and output only.
   `[limits]` in `project.toml` and of `--max-wall-time` (`90s`, `30m`, `2h`),
   `--max-rows-written` and `--max-bytes-scanned` (positive integers), the smaller of each
   pair, go to the run cycle; an invalid flag value is an invalid command line (MG-REQ-0718).
+- Takes `--force-schema` with `--reason <text>` on `run` only: a schema gate that would block
+  does not, each finding becomes an `MG-0209` warning followed by an `MG-0214` warning holding
+  the reason, all journaled with the run's actor; one option without the other, or a reason
+  empty, only white space or over 500 characters, is an invalid command line (MG-REQ-0233).
 - Takes `--idempotency-key <key>` on `init`, `new model`, `add source`, `secret set`, `run`
   and `backfill`: within 24 hours the same key and arguments print the first result again
   without new effects, and other arguments fail with `MG-1314` (MG-REQ-1313).

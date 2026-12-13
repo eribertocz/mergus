@@ -78,6 +78,13 @@ pub(crate) enum CliError {
         "`secret set` takes only the name of the secret; the value is read from standard input"
     )]
     SecretArgument,
+    /// The reason of `--reason` is empty, only white space or longer than its limit
+    /// (MG-REQ-0233.1).
+    #[error("the reason of `--reason` must hold text of at most {limit} characters")]
+    InvalidReason {
+        /// The most characters a reason may have.
+        limit: usize,
+    },
     /// A required argument is missing.
     #[error("`{command}` needs the argument `{argument}`")]
     MissingArgument {
@@ -223,6 +230,7 @@ impl CliError {
             | Self::InvalidValue { .. }
             | Self::InvalidLimit { .. }
             | Self::SecretArgument
+            | Self::InvalidReason { .. }
             | Self::MissingArgument { .. } => "MG-1301",
             Self::ProjectNotFound { .. } => "MG-1302",
             Self::Unreadable(_) => "MG-1303",
@@ -263,6 +271,9 @@ impl CliError {
             Self::MissingValue { option } => Some(format!("Write the value after `{option}`.")),
             Self::InvalidLimit { option, .. } => Some(limit_hint(option).to_owned()),
             Self::RepeatedOption { option } => Some(format!("Give `{option}` once.")),
+            Self::InvalidReason { limit } => Some(format!(
+                "Give `--reason` a text of 1 to {limit} characters that is not only white space."
+            )),
             Self::MissingArgument {
                 command: "schema", ..
             } => Some("Name a command, or give `--all`.".to_owned()),

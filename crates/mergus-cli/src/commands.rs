@@ -30,6 +30,12 @@ pub(crate) const ENV: &str = "--env";
 /// The option that makes a command that changes state idempotent (MG-REQ-1313).
 pub(crate) const IDEMPOTENCY_KEY: &str = "--idempotency-key";
 
+/// The flag of `run` that publishes despite the schema gate (MG-REQ-0233).
+pub(crate) const FORCE_SCHEMA: &str = "--force-schema";
+
+/// The option of `run` that gives why `--force-schema` is used (MG-REQ-0233).
+pub(crate) const REASON: &str = "--reason";
+
 /// The run limits of MG-REQ-0710.1 and MG-REQ-0718.1.
 pub(crate) const LIMITS: [&str; 3] = [
     "--max-wall-time",
@@ -284,8 +290,9 @@ const WALL_TIME: Argument = option(LIMITS[0], None);
 const ROWS_WRITTEN: Argument = integer(option(LIMITS[1], None));
 const BYTES_SCANNED: Argument = integer(option(LIMITS[2], None));
 
-/// What `run` and `backfill` share with `plan`, then the limits and the key (MG-REQ-0710.1).
-const RUN: [Argument; 11] = [
+/// What `run` and `backfill` share with `plan`, then the limits and the key (MG-REQ-0710.1),
+/// then what only `run` takes: forcing the schema gate (MG-REQ-0233.1).
+const RUN: [Argument; 13] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
@@ -294,6 +301,8 @@ const RUN: [Argument; 11] = [
     BYTES_SCANNED,
     ENVIRONMENT,
     KEY,
+    flag(FORCE_SCHEMA),
+    option(REASON, None),
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],

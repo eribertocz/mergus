@@ -24,6 +24,7 @@
 | `execution::run` | `mergus run` and `mergus backfill`: stages 1 to 5 through the run cycle of `mergus-runtime` |
 | `work::work` | One `SqlWork` per `.sql` model the plan computes, its schema described by DuckDB |
 | `arrow_types::schema` | The Arrow schema of the columns DuckDB describes |
+| `force_schema` | `--force-schema` and `--reason` of `run`: their check, and the warnings of a forced schema gate |
 | `idempotency` | The records of `--idempotency-key` under `.mergus/idempotency/`, for 24 hours |
 | `doctor::doctor` | `mergus doctor`: the origin of each secret reference, from `mergus-security` |
 | `explain::explain` | `mergus explain`: a code's catalog file, or a model and its options |

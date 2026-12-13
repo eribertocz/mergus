@@ -183,7 +183,8 @@ pub use run::{
     plan_models, plan_project, read_project, scratch_dir, stored_schema,
 };
 pub use schema_gate::{
-    PublishedSchema, SCHEMA_GATE_BLOCKED, SchemaChange, SchemaGateError, schema_gate,
+    PublishedSchema, SCHEMA_GATE_BLOCKED, SCHEMA_GATE_FORCED, SchemaChange, SchemaForce,
+    SchemaGateError, schema_gate,
 };
 pub use separate::check_storage;
 pub use stage6::{

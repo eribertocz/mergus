@@ -10,6 +10,8 @@ use mergus_sim::SimFileSystem;
 use super::publish::{lake, published, publishing, run_on};
 use super::{Outcome, ROOT};
 
+mod force_schema;
+
 /// Sets the Ossie model of the project in `files` to `name`.
 fn ossie(files: &SimFileSystem, name: &str) {
     let root = Path::new(ROOT);

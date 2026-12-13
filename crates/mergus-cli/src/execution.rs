@@ -94,7 +94,8 @@ pub(crate) fn run(
         Staged::Ran(plan, outcome, held) => (plan, outcome, held),
     };
     let run_id = output.run_id().to_owned();
-    let run = RunContext::new(&run_id, cycle.scratch(), database, prod.as_ref());
+    let mut run = RunContext::new(&run_id, cycle.scratch(), database, prod.as_ref());
+    run.force_reason = crate::force_schema::reason(invocation);
     let stage6 =
         publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome, output);
     ended(&cycle.finish(outcome), &plan, (stage6, held), output)

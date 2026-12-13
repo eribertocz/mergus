@@ -69,8 +69,28 @@ impl ProjectChecks<'_> {
         self.assemble(candidates.as_mut(), self.ports.run_id, &described)
     }
 
+    /// Every error of the schema gate on the candidates that blocks: none when the run
+    /// forces the gate, which reports them instead (MG-REQ-0233.2). A gate that cannot decide
+    /// still fails (MG-REQ-0233.3).
+    pub(super) fn blocking_schema_errors(&self) -> Result<Vec<GateError>, StepFailure> {
+        let errors = self.schema_errors()?;
+        match self.ports.force_schema {
+            Some(force) if !errors.is_empty() => {
+                force.forced(&errors).map_err(|message| {
+                    failure(
+                        "schema_gate",
+                        INTERNAL,
+                        format!("the forced schema gate cannot be recorded: {message}"),
+                    )
+                })?;
+                Ok(Vec::new())
+            }
+            _ => Ok(errors),
+        }
+    }
+
     /// Every error of the schema gate on the candidates.
-    pub(super) fn schema_errors(&self) -> Result<Vec<GateError>, StepFailure> {
+    fn schema_errors(&self) -> Result<Vec<GateError>, StepFailure> {
         let candidate = self.candidate_schema()?;
         let candidate_path = self.scratch_file(CANDIDATE_FILE, &candidate.document)?;
         let previous = documents::previous_schema(self.catalog, self.previous);

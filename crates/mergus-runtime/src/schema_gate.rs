@@ -12,6 +12,22 @@ use serde_json::Value;
 /// The code of an error or a new warning that blocks a publication (MG-REQ-0232).
 pub const SCHEMA_GATE_BLOCKED: &str = "MG-0209";
 
+/// The code of the warning that holds the reason a run forces the schema gate
+/// (MG-REQ-0233.2).
+pub const SCHEMA_GATE_FORCED: &str = "MG-0214";
+
+/// Where a run given `--force-schema` and `--reason` reports the findings of the schema gate
+/// it publishes despite (MG-REQ-0233).
+pub trait SchemaForce {
+    /// Emits and journals `findings`, each an `MG-0209` error the schema gate would block
+    /// with, as warnings followed by the reason, before stage 6 goes on (MG-REQ-0233.2).
+    ///
+    /// # Errors
+    ///
+    /// Fails, with the reason, when they cannot be recorded; stage 6 then fails.
+    fn forced(&self, findings: &[GateError]) -> Result<(), String>;
+}
+
 /// The code of an internal error: a candidate Mergus built that does not match Menura's
 /// schema (MG-1304).
 const INTERNAL: &str = "MG-1304";
