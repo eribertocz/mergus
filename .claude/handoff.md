@@ -20,11 +20,11 @@ low on 2026-12-12.
 - The stale `Cargo.lock` left by the 0.6.0 release merge was fixed by #624 (merged
   2026-12-12, the owner bypassed the guards from a computer).
 - Done: #579 (#607), #585 (#619), #581 (#624), #583 (#625), #586 (#626), #587 (#633),
-  #632 (#634, DuckLake locations for Accipiter, decision 0100).
+  #632 (#634, DuckLake locations for Accipiter, decision 0100), #593 (#637).
 - Moved to phase 0.8: promotion, all of `environments/promotion.md` (decision 0099, #628);
   #588 is in milestone 0.8 and waits for #630 to be answered there.
-- Running: #593 (hash chains verify), session `session_01MFyANQeWSDjhYaKWdxgpJT`. Review
-  its PR, give the link, archive the session.
+- Done too: #593 (#637, which also fixed the `data_path` test fixture that broke `main`
+  when #633 and #634 merged together). No implementer session is running.
 - Blocked on the specification: #591 (insight, MG-REQ-1121 to 1127) by spec-defect #635.
   The rules leave output, options, codes, configuration keys, contracts and payloads open,
   and MG-REQ-1121's states contradict the manifest `health` enum. Next step for the
