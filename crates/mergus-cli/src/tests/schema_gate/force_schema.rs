@@ -4,9 +4,9 @@
 use mergus_sim::SimEnvironment;
 use serde_json::{Value, json};
 
-use super::publish::{lake, published, publishing, run_on};
-use super::schema_gate::{diagnostics, ossie};
-use super::{Outcome, mergus, shop};
+use super::{diagnostics, ossie};
+use crate::tests::publish::{lake, published, publishing, run_on};
+use crate::tests::{Outcome, mergus, shop};
 
 /// The `code` of the only diagnostic of `outcome`.
 fn only_code(outcome: &Outcome) -> String {

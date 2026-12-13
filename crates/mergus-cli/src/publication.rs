@@ -141,8 +141,7 @@ fn publish(
         process: ports.process,
         environment_variables: ports.environment,
         clock: ports.clock,
-        // The DuckLake adapter reads its clock only to expire snapshots, which a run does
-        // not do.
+        // DuckLake reads this clock only to expire snapshots, which a run does not do.
         adapter_clock: Arc::new(RealClock::new()),
         random: ports.random,
         cancel: &ports.cancel,

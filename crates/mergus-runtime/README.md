@@ -109,9 +109,6 @@ Run cycle and scheduling; wires ports to crates.
   with the current model, through `mergus-menura`; every error, and every `W0*` warning the
   report of the published schema lacks with the same code and location, is an `MG-0209`
   error of the gate (exit code 5). With nothing published, every `W0*` warning is new.
-  When `RunPublication::force_schema` is given, those errors do not block: they go to its
-  `SchemaForce` and the publication goes on; a gate that cannot decide still fails
-  (MG-REQ-0233).
 - Runs Menura's integrity checks with `run_checks`, every check whose kind is not `summary`,
   on a session where `pin_sources` makes each source name read the version the manifest
   being built pins, with the check's SQL unchanged and each parameter bound by `position`
