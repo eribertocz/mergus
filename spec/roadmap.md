@@ -19,20 +19,20 @@ prints every rule with its phase and state. The specifier files the issues of a 
 
 ## 1. Phases to the MVP
 
-| Phase | Goal | Areas (files whose rules are due) | Usable result | Menura needed |
-|---|---|---|---|---|
-| 0.1 | Foundations | kernel, architecture, contracts/overview, governance | Repository, CI guards, spec tool, ports, simulator skeleton, contract schemas | — |
-| 0.2 | Read and plan | project (layout, TOML), run/plan, cli (commands, output, errors), contracts/events | `mergus validate`, `plan`, `ls`, `--json` | — |
-| 0.3 | Extract | extract (sources, loads, source care), storage, contracts/adapter, security/secrets | Sources land in encrypted raw on DuckLake; resume works | — |
-| 0.4 | Transform | model, run (stages, gates) | SQL and Python models run end to end into work | — |
-| 0.5 | Test and publish | quality, publish, contracts (manifest, Menura catalog and inputs) | First verified publication with catalog validated by Menura; `init --demo` | 1.2.0, pinned (MG-REQ-0299) |
-| 0.6 | Protect | security (PII, protection), extract/files | Files read into raw, PII handled at the door, gold gate, summaries | 1.3.0, pinned (MG-REQ-0299) |
-| 0.7 | Operate | observability, environments, contracts/ops-tables | `status`, `lineage`, environments | 1.2.0 (since 0.7.0) for `describe`/`explain` links |
-| 0.8 | Reach | run/scheduling, extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) | REST APIs, MySQL and SQLite sources (MG-REQ-0196.4), Excel and Avro files, `schedule` and triggers, project tools, model step operations (MG-REQ-0377), documentation site, agent guide, MCP adapter, `diff`, `promote`, `rollback` (decision 0099) | — |
-| 0.9 | Write in the UI | ui/integration | The host and `mergus ui`; transformations written step by step (MG-REQ-1408); runs followed live | — |
-| 0.10 | Observe and operate in the UI | ui/experience | Home, map, environments, incidents and settings; time machine, impact radius, trust page | 0.7.0 `describe`, `explain`, column lineage; model-dependencies contract |
-| 0.11 | Harden and ship | security/identities, ops, distribution, cli/performance, governance/privacy; the UI included | Recovery, upgrades, signed channels, performance targets met | — |
-| **1.0** | **MVP** | No new rules | Release candidate becomes 1.0.0 | The pinned 1.x release (`menura.*` names) |
+| Phase | Goal | Areas (files whose rules are due) | Usable result | Menura needed | Target date |
+|---|---|---|---|---|---|
+| 0.1 | Foundations | kernel, architecture, contracts/overview, governance | Repository, CI guards, spec tool, ports, simulator skeleton, contract schemas | — | released |
+| 0.2 | Read and plan | project (layout, TOML), run/plan, cli (commands, output, errors), contracts/events | `mergus validate`, `plan`, `ls`, `--json` | — | released |
+| 0.3 | Extract | extract (sources, loads, source care), storage, contracts/adapter, security/secrets | Sources land in encrypted raw on DuckLake; resume works | — | released |
+| 0.4 | Transform | model, run (stages, gates) | SQL and Python models run end to end into work | — | released |
+| 0.5 | Test and publish | quality, publish, contracts (manifest, Menura catalog and inputs) | First verified publication with catalog validated by Menura; `init --demo` | 1.2.0, pinned (MG-REQ-0299) | released |
+| 0.6 | Protect | security (PII, protection), extract/files | Files read into raw, PII handled at the door, gold gate, summaries | 1.3.0, pinned (MG-REQ-0299) | released |
+| 0.7 | Operate | observability, environments, contracts/ops-tables | `status`, `lineage`, environments | 1.2.0 (since 0.7.0) for `describe`/`explain` links | 2026-12-23 (freeze 2026-12-16) |
+| 0.8 | Reach | run/scheduling, extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) | REST APIs, MySQL and SQLite sources (MG-REQ-0196.4), Excel and Avro files, `schedule` and triggers, project tools, model step operations (MG-REQ-0377), documentation site, agent guide, MCP adapter, `diff`, `promote`, `rollback` (decision 0099) | — | to be set (MG-REQ-1790) |
+| 0.9 | Write in the UI | ui/integration | The host and `mergus ui`; transformations written step by step (MG-REQ-1408); runs followed live | — | to be set (MG-REQ-1790) |
+| 0.10 | Observe and operate in the UI | ui/experience | Home, map, environments, incidents and settings; time machine, impact radius, trust page | 0.7.0 `describe`, `explain`, column lineage; model-dependencies contract | to be set (MG-REQ-1790) |
+| 0.11 | Harden and ship | security/identities, ops, distribution, cli/performance, governance/privacy; the UI included | Recovery, upgrades, signed channels, performance targets met | — | to be set (MG-REQ-1790) |
+| **1.0** | **MVP** | No new rules | Release candidate becomes 1.0.0 | The pinned 1.x release (`menura.*` names) | to be set (MG-REQ-1790) |
 
 ## 2. Gates of every phase
 
