@@ -41,7 +41,19 @@ reviewed how a user writes transformations and set these requirements:
   becomes 0.12, so its documentation site, agent guide and MCP adapter describe the final
   form.
 
+- Polars steps run in a Python environment that Mergus creates with `uv` in the user cache,
+  with the Python and Polars versions pinned by each Mergus version: the latest stable ones
+  on the freeze date (MG-REQ-0681 to MG-REQ-0683, MG-REQ-1545). The Python of the machine
+  and the project's `.venv` are no longer used, so the user installs nothing and every
+  machine computes with the same Polars. `mergus python` shows, creates and removes it.
+
 ## Alternatives rejected
+- The Python of the machine, as Power BI does, or a server the user runs, as Tableau Prep
+  does with TabPy: results depend on each machine and the user must install Python.
+- One environment per project, as Meltano does per plugin: the user picks no package, so
+  one environment per Mergus version serves every project.
+- Always the newest Polars: Polars removes deprecated behavior at each major version, about
+  every six months, so a step could change its result with no change in the project.
 - Keep functions and generate them from the UI only: the file a user opens would still need
   functions.
 - One file per run of same-engine steps: thirty interleaved steps would give fifteen files.
@@ -51,6 +63,9 @@ reviewed how a user writes transformations and set these requirements:
   into a program, and the check on the syntax tree could no longer bound what a step does.
 
 ## Consequences
+- The first Polars step on a machine downloads `uv`, Python and Polars. An offline machine
+  needs `mergus python install` beforehand; an offline installer is not specified.
+- The UI settings get a Python section when the UI rules of phase 0.10 are planned.
 - Phase 0.9 changes the implementation of rules already tested: MG-REQ-0602 and
   MG-REQ-0631.2 gain a sentence, and the tests of MG-REQ-0611 to MG-REQ-0619 are removed
   when their replacements land. The issues of phase 0.9 must name them.

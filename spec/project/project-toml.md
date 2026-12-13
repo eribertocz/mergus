@@ -38,7 +38,11 @@ columns = { code = "text", name = "text" }
 | `[alerts]` | Webhook and signing key of alerts | `observability/insight.md` |
 | `[security]` | PII keys, identities, secret backends | `security/` |
 | `[seeds.<name>]` | Seed schemas | `model/reuse.md` |
+<<<<<<< HEAD
 | `[extensions]` | DuckDB extensions the project declares (phase 0.12) | `project/extensions.md` |
+=======
+| `[python]` | `interpreter`: a Python to use instead of the managed environment | `model/python-environment.md` |
+>>>>>>> spec/model-steps
 | `[recovery]` | `rpo`, `rto`, backups | `ops/recovery.md` |
 | `[resources]` | Memory, threads, temporary disk | `ops/resources.md` |
 | `strict_integrity` | Failed Menura integrity checks block publication | `quality/tests.md` |
