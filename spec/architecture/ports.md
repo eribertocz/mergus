@@ -81,8 +81,9 @@ Crates other than `mergus-ports` MUST NOT depend on the `duckdb` crate; they rea
 through the `Database` port (MG-REQ-0186). Its real implementation MUST disable the automatic
 installing and loading of extensions, MUST NOT allow unsigned extensions, and MAY install and
 load only the `ducklake` extension, `httpfs` when DuckLake's encrypted mode needs it to write
-(MG-REQ-0515), `sqlite` and `postgres` for DuckLake catalogs (MG-REQ-0521.3), and the scanner extensions of MG-REQ-0196 (`postgres` in phase 0.3; `mysql`
-and `sqlite` in phase 0.12):
+(MG-REQ-0515), `sqlite` and `postgres` for DuckLake catalogs (MG-REQ-0521.3), the scanner extensions of MG-REQ-0196 (`postgres` in phase 0.3; `mysql`
+and `sqlite` in phase 0.12), and from phase 0.12 the extensions a project declares
+(MG-REQ-0378):
 
 1. MG-REQ-0194.1: at the build that matches the DuckDB of the release's `duckdb` crate and the
    platform, from `extensions.duckdb.org`, with DuckDB's signature check; the version DuckDB
