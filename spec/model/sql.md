@@ -9,7 +9,8 @@ depends_on: [project-layout]
 
 # SQL models
 
-A `.sql` model is one DuckDB `SELECT` (CTEs allowed) that can be pasted into DuckDB as is.
+A `.sql` model is one DuckDB `SELECT` that can be pasted into DuckDB as is. From phase 0.9 its
+top-level common table expressions are the steps of the model (`model/steps.md`).
 
 ```sql
 -- models/gold/sales/fact_sales.sql
@@ -29,7 +30,8 @@ A `.sql` model MUST contain exactly one query statement (`SELECT`, `WITH … SEL
 ### MG-REQ-0602 · Inputs deduced from the query
 
 The inputs of a SQL model MUST be deduced by DuckDB's parser from the relations it names.
-A CTE named like a model shadows the model inside that query.
+A CTE named like a model shadows the model inside that query. From phase 0.9 this holds for a
+CTE written inside a step; a step cannot be named like a model (MG-REQ-0672).
 
 - Kind: behavior
 - Verify: test `mg_req_0602_inputs_deduced_and_cte_shadows`

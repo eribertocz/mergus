@@ -45,10 +45,13 @@ is then compared and promoted like any change; prod never stops.
 ### MG-REQ-1545 · Pinned engines
 
 Each Mergus version MUST pin exact DuckDB and Polars versions; changing them is a new Mergus
-version with behavior-change notes.
+version with behavior-change notes. From phase 0.9 it also pins the Python and `uv` versions
+of MG-REQ-0681, and each minor version pins the latest stable release of each on its freeze
+date (MG-REQ-1793).
 
 - Kind: process
 - Verify: check `pinned-engines`
+- Decision: 0106
 
 ### MG-REQ-1546 · Deprecation policy
 

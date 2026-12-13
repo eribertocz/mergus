@@ -2,7 +2,7 @@
 id: project-tools
 title: Commands that edit and explain the project for the user
 crate: mergus-cli
-phase: "0.9"
+phase: "0.12"
 status: draft
 depends_on: [project-folder-config]
 ---
@@ -80,21 +80,30 @@ possibly incompatible, or affecting history.
 
 ### MG-REQ-0377 · Model steps edited through the runtime
 
-The runtime MUST offer operations that add, edit, reorder and delete the steps of a model and
-set each step's engine, writing the model file itself, so that no client writes model code:
+The runtime MUST offer operations that add, edit, rename, move and delete the steps of a
+model and set each step's engine, writing the model file itself, so that no client writes
+model code:
 
-1. MG-REQ-0377.1: a model of one DuckDB step is written as a `.sql` file; any other model as a
-   `.py` file with one function per step, as `model/python.md` defines; Mergus writes the
-   function definitions, their parameters and their returns, and the client gives only each
-   step's engine, inputs and transformation;
-2. MG-REQ-0377.2: reading a written file gives back the same steps, engines, inputs and
-   transformations, byte for byte;
-3. MG-REQ-0377.3: a file edited by hand that `model/python.md` accepts is read as steps the
-   same way; a file whose code is not one transformation per step is shown as one block,
-   edited as text;
-4. MG-REQ-0377.4: the operations are the ones the UI (MG-REQ-1408) and the MCP adapter
-   (MG-REQ-0290) use, with the CLI's validation and errors.
+1. MG-REQ-0377.1: the client gives only a step's engine, name, title and text. Mergus writes
+   the file in the form of MG-REQ-0677, with the imports and the code around each step.
+2. MG-REQ-0377.2: a new step is placed after a given step, or first. Its name is `_step<N>`
+   and its text is a template that reads the step before it: `SELECT * FROM <previous>` for
+   DuckDB and `<previous>` for Polars. A new first step reads what the former first step
+   read.
+3. MG-REQ-0377.3: after an add, a move or a delete, Mergus renames every `_step<N>` to its new
+   position and rewrites the references to the renamed steps in the other steps. A name the
+   user gave is kept. Renaming a step rewrites its references the same way.
+4. MG-REQ-0377.4: deleting a step makes the step after it read the step before the deleted
+   one, wherever it read the deleted one. Deleting the first step makes the next step read
+   what the deleted step read. A reference to a column that no longer exists is left as
+   written, and is the error of the step that has it.
+5. MG-REQ-0377.5: deleting every step leaves one DuckDB step, `SELECT * FROM <relation>`, on
+   the first relation the former first step read. A model never has zero steps.
+6. MG-REQ-0377.6: each operation returns the new list of steps and the validation result of
+   the model, with the CLI's errors. The operations are the ones the UI (MG-REQ-1408) and
+   the MCP adapter (MG-REQ-0290) use.
 
 - Kind: behavior
 - Verify: test `mg_req_0377_model_steps_round_trip`
-- Decision: 0078
+- Phase: 0.9
+- Decision: 0078, 0106
