@@ -33,6 +33,7 @@ columns = { code = "text", name = "text" }
 | `mergus` | Version requirement of the binary | here |
 | `[gold]`, `[raw]`, `[ops]` | Storage profile and location of each zone | `storage/` |
 | `[environments.<name>]` | Environments | `environments/` |
+| `[promotion]` | `branch`: the main branch promotion accepts | `environments/promotion.md` |
 | `[triggers]` | Schedules and events | `run/` |
 | `[security]` | PII keys, identities, secret backends | `security/` |
 | `[seeds.<name>]` | Seed schemas | `model/reuse.md` |
