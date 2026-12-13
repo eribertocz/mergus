@@ -2,7 +2,7 @@
 id: governance-docs
 title: User documentation
 crate: none
-phase: "0.8"
+phase: "0.9"
 status: draft
 depends_on: [cli-errors]
 ---
