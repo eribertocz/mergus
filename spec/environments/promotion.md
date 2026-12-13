@@ -78,5 +78,5 @@ of both sides. With `--json` it prints the same as a versioned contract document
 - Kind: behavior
 - Verify: test `mg_req_1228_branch_diff_counts_by_key`
 - Depends: MG-REQ-1208, MG-REQ-1221
-- Phase: 0.8
+- Phase: 0.9
 - Decision: 0014, 0093

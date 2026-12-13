@@ -23,7 +23,7 @@ mergus/
   docs/                 user documentation
   spec/                 this specification
   xtask/                repository automation (boundaries, traceability, ci)
-  ui/                   web UI (phases 0.9 and 0.10)
+  ui/                   web UI (phase 0.10)
 ```
 
 ## 2. Crates

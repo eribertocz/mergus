@@ -82,7 +82,7 @@ through the `Database` port (MG-REQ-0186). Its real implementation MUST disable 
 installing and loading of extensions, MUST NOT allow unsigned extensions, and MAY install and
 load only the `ducklake` extension, `httpfs` when DuckLake's encrypted mode needs it to write
 (MG-REQ-0515), `sqlite` and `postgres` for DuckLake catalogs (MG-REQ-0521.3), and the scanner extensions of MG-REQ-0196 (`postgres` in phase 0.3; `mysql`
-and `sqlite` in phase 0.8):
+and `sqlite` in phase 0.9):
 
 1. MG-REQ-0194.1: at the build that matches the DuckDB of the release's `duckdb` crate and the
    platform, from `extensions.duckdb.org`, with DuckDB's signature check; the version DuckDB
@@ -133,7 +133,7 @@ bundles, with results in Arrow:
    scan; if the count ever exceeds `max_connections`, parallel `ctid` scans are turned off
    (`pg_use_ctid_scan = false`) for every source;
 4. MG-REQ-0196.4: MySQL (`mysql` extension) and SQLite (`sqlite` extension) follow the same
-   pattern in phase 0.8, once their read-only session and timeouts are specified.
+   pattern in phase 0.9, once their read-only session and timeouts are specified.
 
 Its simulated implementation answers from results recorded with the real one and injects the
 faults of `architecture/testing.md`.
@@ -156,6 +156,6 @@ database, the host and the cache directory.
 
 - Kind: behavior
 - Verify: test `mg_req_0197_adbc_driver_pinned_and_cached`
-- Phase: 0.8
+- Phase: 0.9
 - Depends: MG-REQ-0186
 - Decision: 0033, 0040

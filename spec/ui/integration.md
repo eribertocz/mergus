@@ -2,7 +2,7 @@
 id: ui-integration
 title: UI architecture, ecosystem rule, two modes and security
 crate: none
-phase: "0.9"
+phase: "0.10"
 status: draft
 depends_on: [contracts-overview]
 ---
@@ -12,7 +12,7 @@ depends_on: [contracts-overview]
 The UI answers "are my data OK?" in three seconds and leads to cause and action. It lets the
 user write transformations step by step (MG-REQ-1408), observes and operates. The code it
 writes lives in the project's files, so Git stays the source of truth. It is part of the MVP:
-phase 0.9 brings the host, the step editor and runs, phase 0.10 the rest of the experience.
+phase 0.10 brings the host, the step editor, runs and the rest of the experience.
 
 Ecosystem rule, agreed with Menura: **the host is the only owner of the experience. Modules
 contribute isolated pieces declared in a manifest and data through contracts, share a design
