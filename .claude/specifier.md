@@ -35,6 +35,8 @@ specification pull request.
 - Owner's principles for Mergus (2026-12-06): Mergus never cleans or changes a value on its
   own, the user does, in models; Mergus never says it did something it did not do: what it
   cannot do, it says before it starts.
+- Owner's rule (2026-12-13): a step preview checks every row, never a sample; only the rows
+  shown are limited (decision 0106).
 
 ## Running implementers
 

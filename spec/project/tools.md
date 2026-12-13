@@ -98,3 +98,21 @@ set each step's engine, writing the model file itself, so that no client writes 
 - Kind: behavior
 - Verify: test `mg_req_0377_model_steps_round_trip`
 - Decision: 0078
+
+### MG-REQ-0378 · Each step is checked on every row
+
+The preview of a model step, in `mergus dev` (MG-REQ-1308), the UI (MG-REQ-1408) and the MCP
+adapter, MUST compute that step and the steps before it over every row of their inputs in the
+environment, never over a sample of them:
+
+1. MG-REQ-0378.1: an error raised by any row stops the preview at the step that raised it and
+   names the step, the error with its code and, when the engine reports it, the value and the
+   count of rows that raise it, such as `strptime` on `30/02/2026`;
+2. MG-REQ-0378.2: a step that ends shows its first 100 rows and its total row count; only the
+   rows shown are limited, never the rows computed;
+3. MG-REQ-0378.3: a preview writes only to work, publishes nothing and moves no pointer.
+
+- Kind: behavior
+- Verify: test `mg_req_0378_step_preview_covers_every_row`
+- Depends: MG-REQ-0377, MG-REQ-1308
+- Decision: 0106

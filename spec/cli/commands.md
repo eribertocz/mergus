@@ -89,7 +89,7 @@ require `--yes`, else exit 1 explaining how to continue. All of them MUST suppor
 ### MG-REQ-1308 · dev
 
 `mergus dev` MUST watch the project, revalidate stages 1–4 within one second of a save, and
-refresh the preview of a saved model on a sample in work. It MUST never publish.
+refresh the preview of a saved model as MG-REQ-0378 states. It MUST never publish.
 
 - Kind: behavior
 - Verify: test `mg_req_1308_dev_revalidates_and_never_publishes`
