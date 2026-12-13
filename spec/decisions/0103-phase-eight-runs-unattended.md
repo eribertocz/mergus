@@ -23,7 +23,8 @@ and tests, so it keeps its number.
   locked output (MG-REQ-0802), `init --from` (MG-REQ-1303), `dev` (MG-REQ-1308), completions
   (MG-REQ-1311), and the developer's environments: dev sample (MG-REQ-1205), cleanup
   (MG-REQ-1207), branch environments (MG-REQ-1208), their `diff` (MG-REQ-1228) and `review`
-  (MG-REQ-1317), which lean on `dev`. Its date is set when 0.8 ships.
+  (MG-REQ-1317), which lean on `dev`. OpenTelemetry (MG-REQ-1126) and OpenLineage (MG-REQ-1127) export to
+  other tools, so they join Reach. Its date is set when 0.8 ships.
 - `describe --json` (MG-REQ-1312), its state (MG-REQ-1314) and `profile` (MG-REQ-1315) show
   only what the current identity may see, so they move to phase 0.11 with the identities
   (`security/identities.md`): Mergus 1.0 ships them.
