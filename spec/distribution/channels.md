@@ -72,3 +72,55 @@ Mergus MUST offer `stable`, `beta` and `nightly` channels.
 
 - Kind: behavior
 - Verify: test `mg_req_1605_try_without_installing`
+
+### MG-REQ-1607 · Release binaries before the channels
+
+From version 0.8.0, a tag `v<semver>` MUST attach to its GitHub release, for every platform
+of MG-REQ-1601, files that an integrator can pin and verify. The other channels wait for
+phase 0.11:
+
+1. MG-REQ-1607.1: one archive per platform, `mergus-<version>-<target>.tar.gz` (`.zip` on
+   Windows), holding the binary, `LICENSE` and `NOTICE`;
+2. MG-REQ-1607.2: `SHA256SUMS` with the checksum of every archive, a keyless Sigstore
+   signature of `SHA256SUMS` and of each archive, made in CI, and one CycloneDX SBOM per
+   platform;
+3. MG-REQ-1607.3: each binary passes the smoke test of MG-REQ-1606.2 before anything is
+   attached, and when one platform fails nothing is attached;
+4. MG-REQ-1607.4: the workflow builds from the tagged commit with `--locked` and attaches
+   files only; it never creates the tag or the release (MG-REQ-1701).
+
+- Kind: process
+- Verify: check `release-artifacts`
+- Phase: 0.8
+- Decision: 0108
+
+### MG-REQ-1608 · The container image
+
+The image of MG-REQ-1605 MUST hold the release's own Linux binaries (MG-REQ-1602) and
+nothing a run does not need:
+
+1. MG-REQ-1608.1: it is multi-arch (x86_64 and arm64), has no shell and no package manager,
+   runs as a user other than root, works with a read-only root file system and a writable
+   project volume, and its entry point is `mergus`;
+2. MG-REQ-1608.2: it is signed with Sigstore from CI and has a CycloneDX SBOM attached, as
+   the binaries are (MG-REQ-1057), and is published by version tag, so a digest can be
+   pinned;
+3. MG-REQ-1608.3: the `-python` variant follows the same items and adds only the Python
+   environment of a Polars step.
+
+- Kind: process
+- Verify: check `release-artifacts`
+- Decision: 0108
+
+### MG-REQ-1609 · README
+
+The repository MUST have a root `README.md` that says, in this order: what Mergus is, in
+one paragraph; its status, the released version and what a user can do with it today; how
+to try it from a release, with the verification of the download; and where the license, the
+security policy and the contribution guide are. The release pull request MUST update the
+status and the version.
+
+- Kind: process
+- Verify: review `readme-current`
+- Phase: 0.8
+- Decision: 0108
