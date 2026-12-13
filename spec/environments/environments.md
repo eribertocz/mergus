@@ -79,16 +79,41 @@ dependents; everything else MUST be read from prod pinned to its published versi
    hash by MG-REQ-1201.1 and are computed too;
 3. MG-REQ-1203.3: when `prod` has never published, every model is computed. When the `prod`
    gold location cannot be read, the run stops with `MG-1203`, exit code 3, retryable;
-4. MG-REQ-1203.4: until phase 0.8 every environment reads the project's `[raw]`.
-5. MG-REQ-1203.5: until phase 0.8, a run of an environment other than `prod` whose plan both
-   reuses a `prod` entry and computes a gold model publishes nothing: it ends after stage 5
-   with a `diagnostic` warning `MG-1205` naming the reused and the computed models, keeps its
-   candidates in work, moves no pointer and exits with 0. A run that only reuses, or only
-   computes, publishes as usual.
+4. MG-REQ-1203.4: until phase 0.9 every environment reads the project's `[raw]`.
+5. MG-REQ-1203.5: until phase 0.12, a run of an environment whose gold differs from `prod`'s and
+   whose plan both reuses a `prod` entry and computes a gold model publishes nothing: it ends
+   after stage 5 with a `diagnostic` warning `MG-1205` naming the reused and the computed
+   models, keeps its candidates in work, moves no pointer and exits with 0. A run that only
+   reuses, or only computes, publishes as usual. A run whose gold equals `prod`'s follows
+   MG-REQ-1209.
 
 - Kind: behavior
 - Verify: test `mg_req_1203_unchanged_models_read_from_prod`
 - Decision: 0093
+
+### MG-REQ-1209 · Mixed manifests in the prod store
+
+An environment whose gold equals `prod`'s MUST publish a manifest that copies the `prod`
+entries it reuses next to the tables it computed, and every manifest MUST say what it was
+built from:
+
+1. MG-REQ-1209.1: after the commit of step 2 of MG-REQ-0901, the `data_token` of each copied
+   table at the new snapshot MUST equal the copied entry's, so one snapshot holds every entry
+   (MG-REQ-0258). Otherwise `prod` wrote the table since the plan: the run stops with
+   `MG-1206`, exit code 4, retryable, and nothing reaches readers (MG-REQ-0902).
+2. MG-REQ-1209.2: the manifest of an environment other than `prod` carries
+   `base_manifest_id`, the `manifest_id` of the `prod` manifest read by MG-REQ-1203.1, absent
+   when `prod` had not published (`mergus_manifest` 1.4.0).
+3. MG-REQ-1209.3: every manifest carries `source_commit`, the commit the run was built from,
+   when the project is in a Git work tree whose `git status --porcelain` lists no change under
+   the project directory when the run plans; otherwise, or when there is no `git` program, it
+   is absent. Mergus asks `git` through the `Process` port.
+
+- Kind: behavior
+- Verify: test `mg_req_1209_mixed_manifest_in_prod_store`
+- Phase: 0.8
+- Depends: MG-REQ-1203, MG-REQ-0258
+- Decision: 0097, 0104
 
 ### MG-REQ-1204 · Change classification
 
