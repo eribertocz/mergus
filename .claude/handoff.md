@@ -19,25 +19,26 @@ low on 2026-12-12.
 
 - The stale `Cargo.lock` left by the 0.6.0 release merge was fixed by #624 (merged
   2026-12-12, the owner bypassed the guards from a computer).
-- Done: #579 (#607), #585 (#619), #581 (#624), #583 (#625).
-- Running implementer sessions:
-  - #586 (run report and actor, MG-REQ-1106/1108), session
-    `session_01MFyANSX42HoKrG2Z9rHmfM`, PR #626. Code reviewed at 022fe94 with no blocking
-    finding; asked to fix the 400-line limit, drop the undefined Windows `sid:unknown`
-    (it now returns a port error), and merge `main` after #625. When CI is green, post the
-    verdict (only the delta since 022fe94 needs a look), give the link, archive the session.
-  - #587 (audit log, MG-REQ-1054/1055/1107), session `session_01MFyANSRLV7fVWyxoCvCAv2`:
-    has not started coding; waits for #586. #623 merged. The owner chose to leave it for
-    later because of quota: tell it to go on when #626 merges and the owner says so.
-- Not launched yet, in this order: #582 (MG-REQ-0233; depends on #579 and #586), #588
-  (promotion), #591 (insight), #592 (CLI), #593 (MG-REQ-0148), #594 (MG-REQ-0183).
-- #588 needs its promotion details checked against what moved to 0.8 before launch
-  (MG-REQ-1228 moved to 0.8 by decision 0093).
-- Phase 0.8 (milestone 4) holds scheduling (#589, #590; run/scheduling.md) and the rest of
-  environments (MG-REQ-1204, 1205, 1207, 1208, 1228, mixed manifests of #618). Both must be
-  fully specified before 0.8 issues are launched.
-- Phase 0.11: identities (MG-REQ-1108.2 triggers), PII key rotation (MG-REQ-1034, #612),
-  MG-REQ-0238.
+- Done: #579 (#607), #585 (#619), #581 (#624), #583 (#625), #586 (#626), #587 (#633),
+  #632 (#634, DuckLake locations for Accipiter, decision 0100), #593 (#637).
+- Moved to phase 0.8: promotion, all of `environments/promotion.md` (decision 0099, #628);
+  #588 is in milestone 0.8 and waits for #630 to be answered there.
+- Done too: #593 (#637, which also fixed the `data_path` test fixture that broke `main`
+  when #633 and #634 merged together). No implementer session is running.
+- Blocked on the specification: #591 (insight, MG-REQ-1121 to 1127) by spec-defect #635.
+  The rules leave output, options, codes, configuration keys, contracts and payloads open,
+  and MG-REQ-1121's states contradict the manifest `health` enum. Next step for the
+  specifier: answer #635. Recommended: keep MG-REQ-1121 to 1123 (`status`, `lineage`,
+  `audit <table> --at`) in 0.7 and specify them fully (manifest contract change for 1121);
+  move MG-REQ-1124 to 1127 (alerts, incidents, OpenTelemetry, OpenLineage) to phase 0.8
+  with a decision; split #591 into one issue per command. #594 (owner shown on incidents)
+  and #592 (CLI) depend on #591: check their rules for the same gaps before launching.
+- Not launched yet: #582 (MG-REQ-0233, runs alone: "Parallel with nothing").
+- The owner wants the 0.7.0 tag soon; Accipiter 0.4.0 needs only #634 from it. Answer
+  external specifiers (Accipiter, session `session_01MFyANRxHoPUUhgojJFBhTp`) through
+  a `spec-defect` issue and a comment there, so the owner can see it.
+- Implementer sessions are told in `append_system_prompt` to write no chat text and to
+  message the specifier when their pull request opens and when its CI is green.
 
 ## Open items
 
