@@ -224,7 +224,8 @@ layout, the import lines and the titles MUST NOT change the fingerprint.
 ### MG-REQ-0679 · Polars steps are planned and run in a child process
 
 Mergus MUST obtain a Polars step's output schema, and run the step, by evaluating its
-expression in a Python child process started through the Python port:
+expression in a Python child process started through the Python port, in the environment of
+MG-REQ-0681:
 
 1. MG-REQ-0679.1: the child's environment is only the allowlisted one of MG-REQ-0006, and
    its working directory is the step's own directory under the run's work directory, fresh
@@ -239,11 +240,9 @@ expression in a Python child process started through the Python port:
    table in memory.
 4. MG-REQ-0679.4: an exception while the expression is evaluated or its result is written,
    and a result that is not a LazyFrame, are a typed error with the next free `MG-06xx` code
-   and exit code 1. It names the model, the step, and the exception's type and message. A
-   child that cannot import `polars`, and a project where no interpreter is found (the
-   configured `[python] interpreter`, the project's `.venv`, then `python3` on the search
-   path), share another next free `MG-06xx` code and exit code 1, with the fix "set
-   `[python] interpreter` or create the project's `.venv` with polars".
+   and exit code 1. It names the model, the step, and the exception's type and message. The
+   interpreter is the one of MG-REQ-0681, or of MG-REQ-0682 when the project configures
+   one.
 
 - Kind: behavior
 - Verify: test `mg_req_0679_polars_step_evaluated_in_child`
