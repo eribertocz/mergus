@@ -29,6 +29,9 @@ Written by the `close-phase` skill at the end of phase 0.6, updated during phase
   the merge link (merge commit, not squash); after the merge check `main` builds with
   `--locked`; give the prefilled tag and release link for `v0.7.0` on `c027948`; run
   `close-phase`.
+- The tag `v0.7.0` goes on `c027948`, the commit the campaign tested, whatever `main` holds
+  later. Until #642 merges, merge no code into `main` (specification pull requests are fine):
+  code on `main` would need a merge into the release branch and a new 24-hour campaign.
 - Phase 0.8 is next: answer #630 (promotion) and #635 (insight; recommended: keep
   MG-REQ-1121 to 1123 together, fully specified, with a manifest contract change for
   1121's states, and split #591 by command), set the 0.8 target date (MG-REQ-1790), file
