@@ -14,13 +14,18 @@ feeds health and alerts, promotion needs change classification (MG-REQ-1204) and
 and tests, so it keeps its number.
 
 ## Decision
-- Phase 0.8, "Run unattended": run/scheduling, the remaining environment rules, promotion,
-  insight, model owners and the CLI state commands. Target date 2027-01-06, freeze
+- Phase 0.8, "Run unattended": run/scheduling, change classification (MG-REQ-1204),
+  promotion, insight, model owners, `run status` (MG-REQ-1316) and confirmations
+  (MG-REQ-1307). Target date 2027-01-06, freeze
   2026-12-30.
 - Phase 0.9, "Reach": extract/rest, project/tools, governance/docs, the MCP adapter
   (MG-REQ-0290 to MG-REQ-0294), ADBC drivers (MG-REQ-0197), MySQL and SQLite (MG-REQ-0196.4),
-  locked output (MG-REQ-0802), `init --from` (MG-REQ-1303), `dev` (MG-REQ-1308) and
-  completions (MG-REQ-1311). Its date is set when 0.8 ships.
+  locked output (MG-REQ-0802), `init --from` (MG-REQ-1303), `dev` (MG-REQ-1308), completions
+  (MG-REQ-1311), and the developer's environments: dev sample (MG-REQ-1205), cleanup
+  (MG-REQ-1207), branch environments (MG-REQ-1208), their `diff` (MG-REQ-1228) and `review`
+  (MG-REQ-1317), which lean on `dev`. Its date is set when 0.8 ships.
+- `describe` state (MG-REQ-1314) and `profile` (MG-REQ-1315) extend `describe --json`
+  (MG-REQ-1312) and move with it to phase 1.1.
 - Phase 0.10, "The UI": ui/integration joins ui/experience; the former phase 0.9 is removed.
 - The 0.7 row names DuckLake locations in manifests (decision 0100), which 0.7.0 ships.
 Rule texts do not change; only phases move.
