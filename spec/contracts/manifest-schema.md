@@ -23,6 +23,8 @@ are those of MG-REQ-0253.8.
 | `manifest_id` | string, id | never | MG-REQ-0253.5 |
 | `environment` | string | never | Environment name |
 | `previous_manifest_id` | string, id | first manifest of the environment | The manifest it replaces |
+| `base_manifest_id` | string, id | `prod` manifests; `prod` had not published when the run planned; minor versions before 1.4.0 | The `prod` manifest the run reused from (MG-REQ-1209.2) |
+| `source_commit` | string, 40 lowercase hexadecimal digits | the project was not a clean Git work tree (MG-REQ-1209.3); minor versions before 1.4.0 | The commit the run was built from |
 | `schema_document_id`, `state_document_id` | document id | never | The catalog documents it publishes (MG-REQ-0245.4) |
 | `published_at`, `readable_until` | string, time | never | Publication time and rollback-window end (MG-REQ-0255) |
 | `catalogs[]` | array of catalog | never; empty when no table is in a DuckLake catalog | MG-REQ-0258 |
@@ -106,4 +108,4 @@ follows contract versioning (MG-REQ-0204). Each `tables[]` entry has exactly:
 
 - Kind: behavior
 - Verify: test `mg_req_0253_manifest_validates_against_schema`
-- Decision: 0054, 0057, 0060
+- Decision: 0054, 0057, 0060, 0104
