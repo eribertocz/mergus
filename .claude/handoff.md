@@ -33,7 +33,11 @@ low on 2026-12-12.
   move MG-REQ-1124 to 1127 (alerts, incidents, OpenTelemetry, OpenLineage) to phase 0.8
   with a decision; split #591 into one issue per command. #594 (owner shown on incidents)
   and #592 (CLI) depend on #591: check their rules for the same gaps before launching.
-- Not launched yet: #582 (MG-REQ-0233, runs alone: "Parallel with nothing").
+- Done too: #582 (#639, `run --force-schema --reason`).
+- Release policy: `spec/governance/releases.md` (MG-REQ-1789 to 1799, decision 0101, #638).
+  Phase 0.7 freezes on 2026-12-16, target date 2026-12-23 (`spec/roadmap.md`). Whatever of
+  #591, #594 and #592 is not merged and tested by the freeze moves to 0.8 (MG-REQ-1791,
+  MG-REQ-1793); the version may ship earlier when the rest is done (MG-REQ-1790).
 - The owner wants the 0.7.0 tag soon; Accipiter 0.4.0 needs only #634 from it. Answer
   external specifiers (Accipiter, session `session_01MFyANRxHoPUUhgojJFBhTp`) through
   a `spec-defect` issue and a comment there, so the owner can see it.
