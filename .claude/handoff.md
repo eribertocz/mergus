@@ -25,18 +25,23 @@ low on 2026-12-12.
   #588 is in milestone 0.8 and waits for #630 to be answered there.
 - Done too: #593 (#637, which also fixed the `data_path` test fixture that broke `main`
   when #633 and #634 merged together). No implementer session is running.
-- Blocked on the specification: #591 (insight, MG-REQ-1121 to 1127) by spec-defect #635.
-  The rules leave output, options, codes, configuration keys, contracts and payloads open,
-  and MG-REQ-1121's states contradict the manifest `health` enum. Next step for the
-  specifier: answer #635. Recommended: keep MG-REQ-1121 to 1123 (`status`, `lineage`,
-  `audit <table> --at`) in 0.7 and specify them fully (manifest contract change for 1121);
-  move MG-REQ-1124 to 1127 (alerts, incidents, OpenTelemetry, OpenLineage) to phase 0.8
-  with a decision; split #591 into one issue per command. #594 (owner shown on incidents)
-  and #592 (CLI) depend on #591: check their rules for the same gaps before launching.
-- Not launched yet: #582 (MG-REQ-0233, runs alone: "Parallel with nothing").
+- Decision 0102 (#641) moves insight (MG-REQ-1121 to 1127, spec-defect #635), MG-REQ-0183
+  and MG-REQ-1307, 1314 to 1317 to phase 0.8 with #591, #592 and #594. #635 is answered in
+  0.8 before #591 is launched: keep 1121 to 1123 together, fully specified (manifest
+  contract change for 1121's states), and split #591 by command. Spec-defects #575 to #577
+  (CI duration, missing checks) moved to milestone 0.8.
+- Phase 0.7 is complete once #641 merges: next step is a release preparer session for 0.7.0
+  (merge `main` into the release branch and check `cargo metadata --locked` before the link).
+- Done too: #582 (#639, `run --force-schema --reason`).
+- Release policy: `spec/governance/releases.md` (MG-REQ-1789 to 1799, decision 0101, #638).
+  Phase 0.7's target date is 2026-12-23 (freeze 2026-12-16); it may ship earlier
+  (MG-REQ-1790). Set the 0.8 target date when planning it (MG-REQ-1799).
 - The owner wants the 0.7.0 tag soon; Accipiter 0.4.0 needs only #634 from it. Answer
   external specifiers (Accipiter, session `session_01MFyANRxHoPUUhgojJFBhTp`) through
   a `spec-defect` issue and a comment there, so the owner can see it.
+- When planning phase 0.9, add UI rules for what `spec/ui/` lacks, aligned with Ceyx (the
+  host): data visualization quality, motion (durations, reduced motion), interface writing,
+  contrast per color, user research. Ask the owner for read access to the Ceyx repository.
 - Implementer sessions are told in `append_system_prompt` to write no chat text and to
   message the specifier when their pull request opens and when its CI is green.
 
