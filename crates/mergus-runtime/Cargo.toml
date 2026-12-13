@@ -36,5 +36,7 @@ workspace = true
 
 # The real `Database` runs the encryption test when its extensions are in the user cache.
 [dev-dependencies]
+# INV-09 appends audit lines as a command ends (MG-REQ-0148).
+mergus-ops = { path = "../mergus-ops" }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }

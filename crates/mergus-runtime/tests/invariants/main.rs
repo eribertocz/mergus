@@ -14,6 +14,8 @@
 //! and `MERGUS_SIMULATION_COMMIT`, the commit named in the replay command of a failure.
 
 #[cfg(test)]
+mod chains;
+#[cfg(test)]
 mod determinism;
 #[cfg(test)]
 mod failures;
