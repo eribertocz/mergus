@@ -25,7 +25,8 @@ a coherent set of features that a user adopts together.
 
 Each minor version MUST have a target date in `roadmap.md`. On that date the version ships
 with what is complete, and any unfinished item moves to the next version. The date moves
-only for a defect that would make the release unsafe.
+only for a defect that would make the release unsafe. When everything planned for the
+version is complete and tested before the date, the version MAY ship early.
 
 - Kind: process
 - Verify: review `release-policy`
