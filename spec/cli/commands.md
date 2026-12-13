@@ -83,7 +83,8 @@ require `--yes`, else exit 1 explaining how to continue. All of them MUST suppor
 
 - Kind: behavior
 - Verify: test `mg_req_1307_irreversible_actions_confirm`
-- Phase: 0.7
+- Phase: 0.8
+- Decision: 0102
 
 ### MG-REQ-1308 · dev
 
@@ -142,9 +143,9 @@ reason (MG-REQ-1121), the status and identifier of its last run, and the PII lab
 
 - Kind: behavior
 - Verify: test `mg_req_1314_describe_includes_state`
-- Phase: 0.7
+- Phase: 0.8
 - Depends: MG-REQ-1312
-- Decision: 0014
+- Decision: 0014, 0102
 
 ### MG-REQ-1315 · profile
 
@@ -155,9 +156,9 @@ cannot see MUST be absent.
 
 - Kind: behavior
 - Verify: test `mg_req_1315_profile_respects_pii_and_visibility`
-- Phase: 0.7
+- Phase: 0.8
 - Depends: MG-REQ-0818, MG-REQ-1312
-- Decision: 0014
+- Decision: 0014, 0102
 
 ### MG-REQ-1316 · run status
 
@@ -169,8 +170,8 @@ polling. The command exits 0 whenever it printed a status; the run's own exit co
 
 - Kind: behavior
 - Verify: test `mg_req_1316_run_status_waits_until_end_or_timeout`
-- Phase: 0.7
-- Decision: 0014
+- Phase: 0.8
+- Decision: 0014, 0102
 
 ### MG-REQ-1317 · review
 
@@ -182,9 +183,9 @@ result of `validate`, the plan, the data diff of its branch environment against 
 
 - Kind: behavior
 - Verify: test `mg_req_1317_review_reports_a_branch`
-- Phase: 0.7
+- Phase: 0.8
 - Depends: MG-REQ-1208, MG-REQ-1228
-- Decision: 0015
+- Decision: 0015, 0102
 
 ### MG-REQ-1344 · Finding the project
 

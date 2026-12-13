@@ -2,7 +2,7 @@
 id: observability-insight
 title: Health status, lineage, audit in time, alerts and open standards
 crate: mergus-ops
-phase: "0.7"
+phase: "0.8"
 status: draft
 depends_on: [observability-journal]
 ---
