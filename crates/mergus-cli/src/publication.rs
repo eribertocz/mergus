@@ -68,6 +68,9 @@ pub(crate) struct RunContext<'a> {
     pub(crate) database: &'a dyn mergus_ports::Database,
     /// The current `prod` manifest, for an environment other than `prod` (MG-REQ-1202.1).
     pub(crate) prod: Option<&'a mergus_contracts::generated::mergus_manifest_v1::MergusManifest>,
+    /// The reason the run forces the schema gate with; `None` when it does not
+    /// (MG-REQ-0233).
+    pub(crate) force_reason: Option<&'a str>,
 }
 
 impl<'a> RunContext<'a> {
@@ -84,6 +87,7 @@ impl<'a> RunContext<'a> {
             scratch,
             database,
             prod,
+            force_reason: None,
         }
     }
 }
@@ -128,7 +132,7 @@ fn publish(
     target: &PublishTarget,
     output: &mut Output<'_>,
 ) -> Stage6 {
-    let recorder = Recorder::new(&mut *output);
+    let recorder = Recorder::new(&mut *output, run.force_reason);
     let pii_key = pii_key(ports, read);
     let publication = RunPublication {
         files: ports.files,
@@ -150,6 +154,7 @@ fn publish(
         witness: ports.witness,
         quality: &recorder,
         pii_key: pii_key.as_ref(),
+        force_schema: recorder.force_schema(),
     };
     match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => {

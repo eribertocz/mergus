@@ -140,6 +140,7 @@ fn arguments(command: Command, args: &[String], words: &[usize]) -> Result<Invoc
         given,
     };
     exclusive(&invocation)?;
+    crate::force_schema::check(&invocation)?;
     Ok(Invocation {
         verbosity: verbosity(invocation.flag(QUIET), invocation.flag(VERBOSE))?,
         ..invocation

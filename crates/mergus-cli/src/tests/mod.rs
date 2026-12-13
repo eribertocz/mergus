@@ -8,6 +8,7 @@ mod encrypted_gold;
 mod environment_config;
 mod environments;
 mod explain;
+mod force_schema;
 mod formats;
 mod gates;
 mod guarantee;

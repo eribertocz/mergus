@@ -42,6 +42,7 @@ mod execution;
 mod exit;
 mod explain;
 mod files;
+mod force_schema;
 mod idempotency;
 mod in_place;
 mod init;

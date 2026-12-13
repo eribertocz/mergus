@@ -37,7 +37,8 @@ pub use target::{CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, TargetError, publica
 pub(crate) use gold::catalog as gold_catalog;
 
 use crate::{
-    Previous, PublicationStep, PublishError, Published, ReadProject, Stage6, StepFailure, publish,
+    Previous, PublicationStep, PublishError, Published, ReadProject, SchemaForce, Stage6,
+    StepFailure, publish,
 };
 use checks::ProjectChecks;
 
@@ -86,6 +87,9 @@ pub struct RunPublication<'a> {
     /// The key of the pseudonyms of the environment, which a sampled `pii` value takes
     /// (MG-REQ-0815.4); `None` when it is not set: such a value is then stored null.
     pub pii_key: Option<&'a PiiKey>,
+    /// Where the findings of a schema gate forced by `--force-schema` are reported; `None`
+    /// when the run does not force it, so that the gate blocks (MG-REQ-0233).
+    pub force_schema: Option<&'a dyn SchemaForce>,
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,

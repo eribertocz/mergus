@@ -11,7 +11,7 @@ use super::publish::{lake, published, publishing, run_on};
 use super::{Outcome, ROOT};
 
 /// Sets the Ossie model of the project in `files` to `name`.
-fn ossie(files: &SimFileSystem, name: &str) {
+pub(super) fn ossie(files: &SimFileSystem, name: &str) {
     let root = Path::new(ROOT);
     files
         .write(&root.join("ossie/latest"), format!("{name}\n").as_bytes())
@@ -22,7 +22,7 @@ fn ossie(files: &SimFileSystem, name: &str) {
 }
 
 /// The `code` and the message of each diagnostic of `outcome`.
-fn diagnostics(outcome: &Outcome) -> Vec<(String, String)> {
+pub(super) fn diagnostics(outcome: &Outcome) -> Vec<(String, String)> {
     outcome
         .of("diagnostic")
         .iter()

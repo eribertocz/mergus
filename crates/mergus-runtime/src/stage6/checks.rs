@@ -259,7 +259,7 @@ impl PublicationChecks for ProjectChecks<'_> {
     }
 
     fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure> {
-        self.schema_errors()
+        self.blocking_schema_errors()
     }
 
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {

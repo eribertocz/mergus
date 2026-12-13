@@ -6,23 +6,34 @@ use std::cell::RefCell;
 
 use mergus_contracts::generated::mergus_events_v1::MergusEventsType;
 use mergus_ops::LineKind;
-use mergus_runtime::{ColumnProfile, MonitorHistory, QualityRecord, QualityRecorder};
+use mergus_plan::GateError;
+use mergus_runtime::{ColumnProfile, MonitorHistory, QualityRecord, QualityRecorder, SchemaForce};
 use serde_json::{Map, Value, json};
 
 use crate::error::CliError;
 use crate::output::Output;
 
-/// The recorder of the quality outputs of a run, which reports them on its output.
+/// The recorder of the quality outputs of a run, which reports them on its output, and of
+/// the findings of a schema gate the run forces (MG-REQ-0233).
 pub(crate) struct Recorder<'o, 'a> {
     output: RefCell<&'o mut Output<'a>>,
+    /// The reason the run forces the schema gate with; `None` when it does not.
+    reason: Option<&'o str>,
 }
 
 impl<'o, 'a> Recorder<'o, 'a> {
-    /// The recorder that reports on `output`.
-    pub(crate) fn new(output: &'o mut Output<'a>) -> Self {
+    /// The recorder that reports on `output`, for a run that forces the schema gate with
+    /// `reason` when one is given.
+    pub(crate) fn new(output: &'o mut Output<'a>, reason: Option<&'o str>) -> Self {
         Self {
             output: RefCell::new(output),
+            reason,
         }
+    }
+
+    /// The recorder of the findings of the schema gate, when the run forces it.
+    pub(crate) fn force_schema(&self) -> Option<&dyn SchemaForce> {
+        self.reason.map(|_| self as &dyn SchemaForce)
     }
 
     /// Emits the `quality_result` event of `test` of `model`, then journals its `ops.quality`
@@ -108,6 +119,14 @@ impl QualityRecorder for Recorder<'_, '_> {
             freshness: history.freshness,
             since_publication: history.since_publication,
         }
+    }
+}
+
+impl SchemaForce for Recorder<'_, '_> {
+    fn forced(&self, findings: &[GateError]) -> Result<(), String> {
+        let mut output = self.output.borrow_mut();
+        let reason = self.reason.unwrap_or_default();
+        crate::force_schema::report(&mut output, findings, reason).map_err(|e| e.to_string())
     }
 }
 
