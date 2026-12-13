@@ -5,9 +5,10 @@ All notable changes to Mergus. Generated from the commit messages of `main`.
 ## 0.7.0 - 2026-12-13
 
 Phase 0.7, Operate: the run journal and the `ops` tables, the run report, quality metrics and
-profiles, the hash-chained audit log and `audit verify`, environments, withdrawn manifests and
-forced schema changes. Produces `mergus_manifest` 1.2.0. Commits merged after the 0.6.0 release
-commit are listed here.
+profiles, the hash-chained audit log and `audit verify`, environments, withdrawn manifests,
+DuckLake catalog locations and `data_path` in manifests, and forced schema changes. Produces
+`mergus_manifest` 1.3.0 and the new `mergus_run_report` 1.0.0. Commits merged after the 0.6.0
+release commit are listed here.
 
 ### Features
 
