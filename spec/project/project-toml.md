@@ -35,6 +35,7 @@ columns = { code = "text", name = "text" }
 | `[environments.<name>]` | Environments | `environments/` |
 | `[promotion]` | `branch`: the main branch promotion accepts | `environments/promotion.md` |
 | `[triggers]` | Schedules and events | `run/` |
+| `[alerts]` | Webhook and signing key of alerts | `observability/insight.md` |
 | `[security]` | PII keys, identities, secret backends | `security/` |
 | `[seeds.<name>]` | Seed schemas | `model/reuse.md` |
 | `[recovery]` | `rpo`, `rto`, backups | `ops/recovery.md` |
