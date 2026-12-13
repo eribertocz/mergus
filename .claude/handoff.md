@@ -1,6 +1,6 @@
 # Specifier hand-off
 
-Written by the `close-phase` skill at the end of phase 0.6. Read it with
+Written by the `close-phase` skill at the end of phase 0.6, updated during phase 0.7. Read it with
 `.claude/specifier.md` before anything else.
 
 ## Released
@@ -11,39 +11,40 @@ Written by the `close-phase` skill at the end of phase 0.6. Read it with
 - Simulation campaign: run 48461781799 on the release branch head `ac7ff89`, all five parts
   green.
 
-## Next phase
+## Phase 0.7: state on 2026-12-13
 
-Phase 0.7 is under way in the same specifier session (`Current phase: 0.7`). The owner asked
-to let the running implementer sessions finish, launch no new ones, and stop. Quota was
-low on 2026-12-12.
-
-- The stale `Cargo.lock` left by the 0.6.0 release merge was fixed by #624 (merged
-  2026-12-12, the owner bypassed the guards from a computer).
-- Done: #579 (#607), #585 (#619), #581 (#624), #583 (#625), #586 (#626), #587 (#633),
-  #632 (#634, DuckLake locations for Accipiter, decision 0100), #593 (#637).
-- Moved to phase 0.8: promotion, all of `environments/promotion.md` (decision 0099, #628);
-  #588 is in milestone 0.8 and waits for #630 to be answered there.
-- Done too: #593 (#637, which also fixed the `data_path` test fixture that broke `main`
-  when #633 and #634 merged together). No implementer session is running.
-- Decision 0102 (#641) moves insight (MG-REQ-1121 to 1127, spec-defect #635), MG-REQ-0183
-  and MG-REQ-1307, 1314 to 1317 to phase 0.8 with #591, #592 and #594. #635 is answered in
-  0.8 before #591 is launched: keep 1121 to 1123 together, fully specified (manifest
-  contract change for 1121's states), and split #591 by command. Spec-defects #575 to #577
-  (CI duration, missing checks) moved to milestone 0.8.
-- Phase 0.7 is complete once #641 merges: next step is a release preparer session for 0.7.0
-  (merge `main` into the release branch and check `cargo metadata --locked` before the link).
-- Done too: #582 (#639, `run --force-schema --reason`).
-- Release policy: `spec/governance/releases.md` (MG-REQ-1789 to 1799, decision 0101, #638).
-  Phase 0.7's target date is 2026-12-23 (freeze 2026-12-16); it may ship earlier
-  (MG-REQ-1790). Set the 0.8 target date when planning it (MG-REQ-1799).
-- The owner wants the 0.7.0 tag soon; Accipiter 0.4.0 needs only #634 from it. Answer
-  external specifiers (Accipiter, session `session_01MFyANRxHoPUUhgojJFBhTp`) through
-  a `spec-defect` issue and a comment there, so the owner can see it.
+- Scope closed by decision 0102 (#641): every behavior rule of 0.7 is implemented and tested.
+  Implemented: #579, #581, #582, #583, #585, #586, #587, #593, #632. Moved to 0.8: promotion
+  (decision 0099, #588, #630) and insight, model owners and the CLI state commands
+  (decision 0102, #591, #592, #594, #635). No implementer session is running.
+- Release 0.7.0: pull request #642, branch `release/0.7.0`, head `c027948`, `Verdict: ready`,
+  CI green. The release session is `session_01MFyANQubJDz42Vkf1EGc5p`. Changelog: manifest
+  contract 1.3.0 (decision 0100, `data_path`) and the new `mergus_run_report` 1.0.0.
+- Simulation campaign: run 49116332781 on `c027948`, dispatched by the owner on 2026-12-13
+  13:36 UTC; it ends about 24 hours later. Sessions may not dispatch it: the owner opens the
+  `simulation-campaign.yml` workflow page, "Run workflow", branch `release/X.Y.Z`.
+- Next steps, in order: when the campaign is green, put its run link in the Invariants gate
+  of #642's body and check that `main` has not moved (else merge `main`, regenerate the
+  lock, check `cargo metadata --locked`, and a new campaign is needed, MG-REQ-0198.2); give
+  the merge link (merge commit, not squash); after the merge check `main` builds with
+  `--locked`; give the prefilled tag and release link for `v0.7.0` on `c027948`; run
+  `close-phase`.
+- The tag `v0.7.0` goes on `c027948`, the commit the campaign tested, whatever `main` holds
+  later. Until #642 merges, merge no code into `main` (specification pull requests are fine):
+  code on `main` would need a merge into the release branch and a new 24-hour campaign.
+- Phase 0.8 is next: answer #630 (promotion) and #635 (insight; recommended: keep
+  MG-REQ-1121 to 1123 together, fully specified, with a manifest contract change for
+  1121's states, and split #591 by command), set the 0.8 target date (MG-REQ-1790), file
+  the issues and launch implementers.
+- Release policy (decision 0101, `spec/governance/releases.md`): theme first, a target date,
+  only complete items, a freeze one week before, may ship earlier when complete.
+- Accipiter 0.4.0 depends on Mergus 0.7.0 (manifest 1.3.0, #634). Answer external
+  specifiers (Accipiter, session `session_01MFyANRxHoPUUhgojJFBhTp`) through a
+  `spec-defect` issue and a comment there, so the owner can see it.
 - When planning phase 0.9, add UI rules for what `spec/ui/` lacks, aligned with Ceyx (the
   host): data visualization quality, motion (durations, reduced motion), interface writing,
   contrast per color, user research. Ask the owner for read access to the Ceyx repository.
-- Implementer sessions are told in `append_system_prompt` to write no chat text and to
-  message the specifier when their pull request opens and when its CI is green.
+- The owner turned on "Automatically delete head branches": merged branches disappear.
 
 ## Open items
 
@@ -52,9 +53,9 @@ low on 2026-12-12.
   close them if they are still open.
 - #504 (spec-defect): `--no-extract`. Not yet specified.
 - #496 (spec-defect): maintenance (expiry, compaction, cleanup). Not yet specified.
-- #575, #576 (spec-defect): pull request CI takes 13 to 28 minutes; check `ci-duration`
-  is named but not implemented (MG-REQ-0166).
-- #577 (spec-defect): check `no-ossie-parser` is named but not implemented (MG-REQ-0231).
+- #575, #576, #577 (spec-defect, milestone 0.8): CI takes 13 to 57 minutes; checks
+  `ci-duration` and `no-ossie-parser` are named but not implemented. Known deviations of
+  0.6.0 and 0.7.0.
 - #453 (spec-defect): implementers run the whole suite locally and again in CI. Unanswered.
 - #136, #140 (needs-owner): CI time limits for the bundled DuckDB build.
 - #123 (needs-owner): `deny.toml` exceptions for the duckdb crate.
@@ -69,6 +70,10 @@ None.
 
 ## Lessons
 
+- Two pull requests that each pass CI can break `main` when merged together (#633 and #634
+  did). After merging pull requests in parallel, check `main` CI and fix it at once.
+- Spec files have a 300-line limit (`spec lint`); the `pr-format` guard wants the exact
+  headings and every rule of the issue named under "Rules covered".
 - Before giving a release merge link, merge `main` into the release branch, regenerate
   `Cargo.lock` and check `cargo metadata --locked` on the result; a stale lock on `main`
   blocks every pull request and needs an owner bypass. The owner asked that it never
