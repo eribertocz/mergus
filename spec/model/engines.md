@@ -26,7 +26,8 @@ chain) or one chained LazyFrame:
 1. MG-REQ-0631.1: steps are fused only inside one model.
 2. MG-REQ-0631.2: a `.sql` model is one step, named like the model, and so one segment
    `{index: 0, engine: duckdb, steps: [<model name>]}`. Every model in a plan has at least one
-   segment.
+   segment. From phase 0.9 the steps of every model, with their names, are the ones of
+   MG-REQ-0671 and MG-REQ-0672.
 
 - Kind: behavior
 - Verify: test `mg_req_0631_consecutive_steps_fused`
@@ -60,7 +61,7 @@ information MUST block the run (MG-REQ-0180). Types are checked again at executi
 
 1. MG-REQ-0634.1: the caller gives the planner each step's output columns, with their DuckDB
    type names as `DESCRIBE` writes them. For a Polars step, these are the types of its empty
-   frame (MG-REQ-0617), mapped to DuckDB names.
+   frame (MG-REQ-0617; MG-REQ-0679 from phase 0.9), mapped to DuckDB names.
 2. MG-REQ-0634.2: these types lose information across a DuckDB to Polars boundary, and only
    these: `HUGEINT`, `UHUGEINT`, `UNION`, `BIT`, `INTERVAL`, `DECIMAL` with more than 38 digits,
    and any type name the planner does not know. Every other conversion is lossless.
@@ -96,7 +97,7 @@ In server mode, every Polars step with Python code MUST run isolated, with no ac
 credentials, the network or files outside its work directory:
 
 1. MG-REQ-0636.1: until a phase adds server mode, the isolation of every Polars step is the
-   one of MG-REQ-0617.1. No secret value is in the child's environment, its arguments or the
+   one of MG-REQ-0617.1 (MG-REQ-0679.1 from phase 0.9). No secret value is in the child's environment, its arguments or the
    files of its working directory, and the step's working directory is fresh for each step
    and each run. The network and file system limits apply when server mode is added.
 

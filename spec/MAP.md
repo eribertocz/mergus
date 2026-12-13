@@ -50,7 +50,8 @@ Implementers never use this map: they use `just spec-context`.
 | Raw layer | storage | [raw](storage/raw.md) |
 | Storage profiles and guarantee levels | storage | [profiles](storage/profiles.md) |
 | SQL models | model | [sql](model/sql.md) |
-| Python models, steps, engines by return | model | [python](model/python.md) |
+| Model steps, their names, the two file forms, preview | model | [steps](model/steps.md) |
+| Python models written as functions (retired) | model | [python](model/python.md) |
 | Segments, boundaries, Polars levels, non-determinism | model | [engines](model/engines.md) |
 | Macros and seeds | model | [reuse](model/reuse.md) |
 | full / incremental refresh, lookback, materialize, backfill | model | [refresh](model/refresh.md) |
@@ -69,7 +70,7 @@ Implementers never use this map: they use `just spec-context`.
 | Sandbox, TLS, encryption, audit chain, forget, supply chain | security | [protection](security/protection.md) |
 | run_id, journal, retention, run report | observability | [journal](observability/journal.md) |
 | Status, lineage, audit at time, alerts, OTel, OpenLineage | observability | [insight](observability/insight.md) |
-| Environments, physical tables, dev sample | environments | [environments](environments/environments.md) |
+| Environments, physical tables, dev raw | environments | [environments](environments/environments.md) |
 | diff, promote, rollback | environments | [promotion](environments/promotion.md) |
 | Command map, init, selection, confirmations, precedence | cli | [commands](cli/commands.md) |
 | Output modes and error layout | cli | [output](cli/output.md) |

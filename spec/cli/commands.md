@@ -45,7 +45,7 @@ staging model per table and PII suggestions for the user to confirm. PostgreSQL 
 
 - Kind: behavior
 - Verify: test `mg_req_1303_init_from_postgres`
-- Phase: 0.9
+- Phase: 0.12
 
 ### MG-REQ-1304 · new model and add source
 
@@ -89,11 +89,13 @@ require `--yes`, else exit 1 explaining how to continue. All of them MUST suppor
 ### MG-REQ-1308 · dev
 
 `mergus dev` MUST watch the project, revalidate stages 1–4 within one second of a save, and
-refresh the preview of a saved model on a sample in work. It MUST never publish.
+refresh the preview of a saved model on all its rows in work (MG-REQ-0680). It MUST never
+publish.
 
 - Kind: behavior
 - Verify: test `mg_req_1308_dev_revalidates_and_never_publishes`
 - Phase: 0.9
+- Decision: 0106
 
 ### MG-REQ-1309 · Configuration precedence
 
@@ -119,7 +121,7 @@ environment, source and tag names dynamically.
 
 - Kind: behavior
 - Verify: test `mg_req_1311_dynamic_completions`
-- Phase: 0.9
+- Phase: 0.12
 
 ### MG-REQ-1312 · describe --json
 
@@ -183,7 +185,7 @@ result of `validate`, the plan, the data diff of its branch environment against 
 
 - Kind: behavior
 - Verify: test `mg_req_1317_review_reports_a_branch`
-- Phase: 0.9
+- Phase: 0.12
 - Depends: MG-REQ-1208, MG-REQ-1228
 - Decision: 0015, 0102
 

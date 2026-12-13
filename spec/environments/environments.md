@@ -14,7 +14,7 @@ environments can point to the same data without copying it.
 
 | Environment | Purpose | Writes to | Reads |
 |---|---|---|---|
-| `dev-<person>` | Iterate | Its own isolated store; its credential can never write prod | Prod gold read-only; a coherent raw sample |
+| `dev-<person>` | Iterate | Its own isolated store; its credential can never write prod | Prod gold read-only; every raw row, masked |
 | `staging`, `ci-<n>` | Validate a change on real data | New physical tables in the prod store, invisible, with the prod identity | Prod |
 | `prod` | What dashboards see | Gold | — |
 
@@ -100,16 +100,15 @@ or breaking (that model and its dependents), by analysing the SQL and the Polars
 - Phase: 0.8
 - Decision: 0093
 
-### MG-REQ-1205 · Coherent dev sample
+### MG-REQ-1205 · Dev raw holds every row, masked
 
-A `dev-*` environment MUST receive raw as a deterministic sample over a business key
-(default 1% of keys) applied coherently across tables, with pseudonyms computed with the dev
-key and `allow` PII masked.
+A `dev-*` environment MUST receive every row of every raw table, never a sample, with
+pseudonyms computed with the dev key and `allow` PII masked.
 
 - Kind: behavior
-- Verify: test `mg_req_1205_dev_sample_coherent_and_masked`
+- Verify: test `mg_req_1205_dev_raw_all_rows_masked`
 - Phase: 0.9
-- Decision: 0093
+- Decision: 0093, 0106
 
 ### MG-REQ-1206 · Per-environment configuration
 
@@ -142,17 +141,17 @@ their pull request closes or after a configurable idle time.
 
 - Kind: behavior
 - Verify: test `mg_req_1207_cleanup_by_reference`
-- Phase: 0.9
+- Phase: 0.12
 - Decision: 0093
 
 ### MG-REQ-1208 · Branch environments
 
 `mergus dev --branch` MUST create an isolated environment for the current Git branch, with the
-dev sample of MG-REQ-1205 and no write access outside it, and MUST remove it when the branch
+dev raw of MG-REQ-1205 and no write access outside it, and MUST remove it when the branch
 is merged or deleted. An agent tests a proposed change there before review (MG-REQ-0191).
 
 - Kind: behavior
 - Verify: test `mg_req_1208_branch_environment_is_isolated_and_cleaned`
 - Depends: MG-REQ-1205, MG-REQ-0191
-- Phase: 0.9
+- Phase: 0.12
 - Decision: 0010, 0093
