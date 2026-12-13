@@ -162,7 +162,7 @@ fails, the run continues and the journal keeps everything.
 
 - Kind: behavior
 - Verify: test `mg_req_1126_otel_trace_shape`
-- Phase: 0.9
+- Phase: 0.12
 
 ### MG-REQ-1127 · OpenLineage
 
@@ -171,4 +171,4 @@ column lineage, to a file or an HTTP endpoint, only when configured.
 
 - Kind: behavior
 - Verify: test `mg_req_1127_openlineage_events`
-- Phase: 0.9
+- Phase: 0.12

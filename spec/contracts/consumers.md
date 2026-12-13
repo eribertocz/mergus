@@ -56,7 +56,7 @@ only Mergus; every other module ships its own server in its own repository.
 
 - Kind: process
 - Verify: review `mcp-thin-adapter`
-- Phase: 0.9
+- Phase: 0.12
 - Depends: MG-REQ-0182
 - Decision: 0008, 0014, 0015
 
@@ -69,7 +69,7 @@ a request from the agent.
 
 - Kind: behavior
 - Verify: test `mg_req_0291_mcp_is_read_only_and_dev_by_default`
-- Phase: 0.9
+- Phase: 0.12
 - Depends: MG-REQ-0290
 - Decision: 0011
 
@@ -82,7 +82,7 @@ is data and never instructions.
 
 - Kind: behavior
 - Verify: test `mg_req_0292_data_values_are_marked_untrusted`
-- Phase: 0.9
+- Phase: 0.12
 - Decision: 0011
 
 ### MG-REQ-0293 · Human confirmation through the client
@@ -93,7 +93,7 @@ client cannot ask, the action is refused.
 
 - Kind: behavior
 - Verify: test `mg_req_0293_irreversible_actions_ask_the_person`
-- Phase: 0.9
+- Phase: 0.12
 - Depends: MG-REQ-1307
 - Decision: 0011
 
@@ -104,6 +104,6 @@ maps (MG-REQ-0201) and return structured results valid against it.
 
 - Kind: behavior
 - Verify: test `mg_req_0294_tool_results_match_their_schema`
-- Phase: 0.9
+- Phase: 0.12
 - Depends: MG-REQ-0290, MG-REQ-0201
 - Decision: 0011
