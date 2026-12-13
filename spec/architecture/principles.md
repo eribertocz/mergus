@@ -43,7 +43,8 @@ trust page MUST show it.
 
 - Kind: behavior
 - Verify: test `mg_req_0183_owner_shown_on_incident`
-- Phase: 0.7
+- Phase: 0.8
+- Decision: 0102
 
 ### MG-REQ-0190 · No AI inside Mergus
 
