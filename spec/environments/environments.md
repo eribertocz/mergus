@@ -108,7 +108,7 @@ key and `allow` PII masked.
 
 - Kind: behavior
 - Verify: test `mg_req_1205_dev_sample_coherent_and_masked`
-- Phase: 0.8
+- Phase: 0.9
 - Decision: 0093
 
 ### MG-REQ-1206 · Per-environment configuration
@@ -142,7 +142,7 @@ their pull request closes or after a configurable idle time.
 
 - Kind: behavior
 - Verify: test `mg_req_1207_cleanup_by_reference`
-- Phase: 0.8
+- Phase: 0.9
 - Decision: 0093
 
 ### MG-REQ-1208 · Branch environments
@@ -154,5 +154,5 @@ is merged or deleted. An agent tests a proposed change there before review (MG-R
 - Kind: behavior
 - Verify: test `mg_req_1208_branch_environment_is_isolated_and_cleaned`
 - Depends: MG-REQ-1205, MG-REQ-0191
-- Phase: 0.8
+- Phase: 0.9
 - Decision: 0010, 0093
