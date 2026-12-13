@@ -42,6 +42,10 @@ specification pull request.
   the order of "Depends on". Launch issues in parallel only when they are marked parallel.
 - The launch prompt is one line, nothing more: `Implement issue #<n>.` The rules an
   implementer needs are in `AGENTS.md` and the `implement-issue` skill, not in the prompt.
+  Its `append_system_prompt` says: write no chat text (the owner's rule: chat text wastes
+  tokens), and message the specifier (`@parent`) when the pull request opens, when its CI is
+  green and when blocked. A release preparer session is launched the same way.
+- An implementer session can lose GitHub read access; read its CI for it and send the cause.
 
 - An issue says what to achieve: its rules and acceptance criteria. It never says how to
   implement them, and nothing sent to an implementer does.
