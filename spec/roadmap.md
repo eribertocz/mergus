@@ -31,7 +31,7 @@ prints every rule with its phase and state. The specifier files the issues of a 
 | 0.8 | Run unattended | run/scheduling, environments/promotion, observability/insight (decision 0103) | `schedule`, triggers, freshness, retries and time limits; change classification; `diff`, `promote`, `rollback` (decision 0099); `status`, `lineage`, `audit --at`, alerts, OpenTelemetry, OpenLineage, model owners, `run status`, confirmations (decision 0102) | — | 2027-01-06 (freeze 2026-12-30) |
 | 0.9 | Reach | extract/rest, project/tools, governance/docs, MCP adapter (MG-REQ-0290) (decision 0103) | REST APIs, MySQL and SQLite sources (MG-REQ-0196.4), ADBC drivers, Excel and Avro files, `init --from`, project tools, locked output, model step operations (MG-REQ-0377), `dev`, dev sample, branch environments and their cleanup, `diff` of a branch, `review`, completions, documentation site, agent guide, MCP adapter | — | to be set (MG-REQ-1790) |
 | 0.10 | The UI | ui/integration, ui/experience (decision 0103) | The host and `mergus ui`; transformations written step by step (MG-REQ-1408); runs followed live; home, map, environments, incidents and settings; time machine, impact radius, trust page | 0.7.0 `describe`, `explain`, column lineage; model-dependencies contract | to be set (MG-REQ-1790) |
-| 0.11 | Harden and ship | security/identities, ops, distribution, cli/performance, governance/privacy; the UI included | Recovery, upgrades, signed channels, performance targets met | — | to be set (MG-REQ-1790) |
+| 0.11 | Harden and ship | security/identities, ops, distribution, cli/performance, governance/privacy; the UI included | Recovery, upgrades, signed channels, performance targets met; `describe --json` with state and `profile` (decision 0103) | — | to be set (MG-REQ-1790) |
 | **1.0** | **MVP** | No new rules | Release candidate becomes 1.0.0 | The pinned 1.x release (`menura.*` names) | to be set (MG-REQ-1790) |
 
 ## 2. Gates of every phase
@@ -63,7 +63,7 @@ A phase is released only when every gate passes in CI on `main`.
 
 | Phase | Content |
 |---|---|
-| 1.1 | Server-mode sandbox (MG-REQ-1051), `forget` (MG-REQ-1056), `describe --json` with state and `profile` (MG-REQ-1312, MG-REQ-1314, MG-REQ-1315, decision 0103) |
+| 1.1 | Server-mode sandbox (MG-REQ-1051), `forget` (MG-REQ-1056) |
 | 1.2 | Iceberg and Delta adapters; levels B, C, C+; quarantine action; quality score |
 | 1.3 | CDC sources; cloud secret managers; Airbyte declarative manifests; Python escape for REST |
 | 1.4 | Editor extension; HTTP API for server mode |

@@ -24,8 +24,9 @@ and tests, so it keeps its number.
   (MG-REQ-1311), and the developer's environments: dev sample (MG-REQ-1205), cleanup
   (MG-REQ-1207), branch environments (MG-REQ-1208), their `diff` (MG-REQ-1228) and `review`
   (MG-REQ-1317), which lean on `dev`. Its date is set when 0.8 ships.
-- `describe` state (MG-REQ-1314) and `profile` (MG-REQ-1315) extend `describe --json`
-  (MG-REQ-1312) and move with it to phase 1.1.
+- `describe --json` (MG-REQ-1312), its state (MG-REQ-1314) and `profile` (MG-REQ-1315) show
+  only what the current identity may see, so they move to phase 0.11 with the identities
+  (`security/identities.md`): Mergus 1.0 ships them.
 - Phase 0.10, "The UI": ui/integration joins ui/experience; the former phase 0.9 is removed.
 - The 0.7 row names DuckLake locations in manifests (decision 0100), which 0.7.0 ships.
 Rule texts do not change; only phases move.

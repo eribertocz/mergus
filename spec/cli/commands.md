@@ -130,7 +130,7 @@ that does not exist. The document MUST contain no data values and no secrets.
 
 - Kind: behavior
 - Verify: test `mg_req_1312_describe_shows_only_what_is_visible`
-- Phase: 1.1
+- Phase: 0.11
 - Depends: MG-REQ-1404
 - Decision: 0008
 
@@ -143,7 +143,7 @@ reason (MG-REQ-1121), the status and identifier of its last run, and the PII lab
 
 - Kind: behavior
 - Verify: test `mg_req_1314_describe_includes_state`
-- Phase: 1.1
+- Phase: 0.11
 - Depends: MG-REQ-1312
 - Decision: 0014, 0102
 
@@ -156,7 +156,7 @@ cannot see MUST be absent.
 
 - Kind: behavior
 - Verify: test `mg_req_1315_profile_respects_pii_and_visibility`
-- Phase: 1.1
+- Phase: 0.11
 - Depends: MG-REQ-0818, MG-REQ-1312
 - Decision: 0014, 0102
 
