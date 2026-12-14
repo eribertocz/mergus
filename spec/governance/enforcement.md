@@ -83,7 +83,7 @@ never a guard (MG-REQ-0166). Checks of the tree alone, such as `spec-check` and 
 `language`, run in `cargo xtask ci` with the head's code, never as guards.
 
 - Kind: process
-- Verify: check `ci-guards`
+- Verify: test `mg_req_1724_the_guard_workflow_runs_every_guard_job`
 - Decision: 0005, 0007
 
 ### MG-REQ-1727 · Required checks

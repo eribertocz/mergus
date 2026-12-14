@@ -9,8 +9,8 @@ depends_on: [architecture-principles]
 
 # Performance targets
 
-Every target is a benchmark in CI (MG-REQ-0181), on the reference machines described in
-`bench/README.md`.
+Every target is a benchmark in CI (MG-REQ-0181), on reference machines that #680 defines
+before this file's phase (0.11).
 
 ### MG-REQ-1341 · CLI responsiveness
 

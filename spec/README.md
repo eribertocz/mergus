@@ -84,13 +84,13 @@ depends_on: [contracts-adapter, MG-REQ-0101]   # file ids or rule ids
 Every rule is a level-3 heading followed by its statement and a metadata list:
 
 ```markdown
-### MG-REQ-0412 · Refresh OAuth2 tokens before expiry
+### MG-REQ-9999 · Refresh OAuth2 tokens before expiry
 
 The REST adapter MUST refresh an OAuth2 access token when less than 60 seconds of its
 lifetime remain, before sending the next request.
 
 - Kind: behavior
-- Verify: test `mg_req_0412_token_refreshed_before_expiry`
+- Verify: test `mg_req_9999_token_refreshed_before_expiry`
 - Phase: 0.4
 - Decision: 0007
 ```
@@ -103,7 +103,7 @@ lifetime remain, before sending the next request.
 | `Decision` | no | Number of the decision record that explains it |
 | `Depends` | no | Other rule IDs this rule needs |
 
-- The statement is one paragraph, or a short numbered list whose items are `MG-REQ-0412.1`,
+- The statement is one paragraph, or a short numbered list whose items are `MG-REQ-9999.1`,
   `MG-REQ-0412.2` and so on.
 - Every `behavior` rule is verified by at least one test whose name starts with its ID in
   snake case (`mg_req_0412_`). Every `process` rule is verified by a CI check or a review item.
