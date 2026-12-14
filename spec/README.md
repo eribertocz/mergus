@@ -101,6 +101,7 @@ lifetime remain, before sending the next request.
 | `Verify` | yes | `test <name>`, `check <ci-job>` or `review <checklist-item>` |
 | `Phase` | no | Overrides the file's phase for this rule |
 | `Decision` | no | Number of the decision record that explains it |
+| `Until` | no | `<phase> (replaced by MG-REQ-NNNN, decision NNNN)`: the phase whose release retires the rule |
 | `Depends` | no | Other rule IDs this rule needs |
 
 - The statement is one paragraph, or a short numbered list whose items are `MG-REQ-0412.1`,
@@ -112,6 +113,9 @@ lifetime remain, before sending the next request.
 
 - IDs are never reused and never renumbered. A rule that no longer applies keeps its heading,
   gets `- Status: retired` and a one-line reason.
+- A rule replaced by a rule of a later phase stays live until that phase ships, with
+  `- Until: <phase> (replaced by MG-REQ-NNNN, decision NNNN)`. It is retired by the
+  `close-phase` session of that phase, never earlier.
 - Each area owns a range. The next free ID is the highest used in the range plus one.
 
 | Range | Area | Range | Area |
