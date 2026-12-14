@@ -97,10 +97,12 @@ each rule, deviations raised as issues, and the self-check list.
 
 ### MG-REQ-1707 · Branch names
 
-Branches MUST be named `issue-<n>-<short-name>`, `spec/<topic>` or `release/<version>`.
+Merged into MG-REQ-1731.1 (decision 0124).
 
 - Kind: process
 - Verify: check `scope`
+- Status: retired
+- Decision: 0124
 
 ### MG-REQ-1708 · Commits
 
@@ -155,19 +157,21 @@ continue.
 
 ### MG-REQ-1711 · Release pull request
 
-The release pull request MUST bump the version, contain the generated changelog, and show
-that every gate of the phase in `roadmap.md` passes. It changes nothing else.
+Merged into MG-REQ-1739 (decision 0124).
 
 - Kind: process
 - Verify: check `pr-format`
+- Status: retired
+- Decision: 0124
 
 ### MG-REQ-1712 · Tags trigger publishing
 
-Only a tag `v<semver>` pushed by the owner on a commit of `main` MAY start the publishing
-pipeline of `distribution/`.
+Merged into MG-REQ-1715 (decision 0124).
 
 - Kind: process
 - Verify: check `release-trigger`
+- Status: retired
+- Decision: 0124
 
 ## 5. The owner's queue
 
@@ -195,11 +199,11 @@ verdict, the open `needs-owner` issues, and any merged release pull request with
 
 ### MG-REQ-1715 · Release trigger check
 
-The `release-trigger` check of `cargo xtask ci` MUST fail when a workflow under
-`.github/workflows/` grants `contents: write`, `packages: write` or `id-token: write` and is
+Only a tag `v<semver>` pushed by the owner on a commit of `main` MAY start the publishing
+pipeline of `distribution/`. The `release-trigger` check of `cargo xtask ci` MUST fail when a
+workflow under `.github/workflows/` grants `contents: write`, `packages: write` or `id-token: write` and is
 triggered by anything other than `push` of tags matching `v*`.
 
 - Kind: process
 - Verify: check `release-trigger`
-- Depends: MG-REQ-1712
-- Decision: 0009
+- Decision: 0009, 0124

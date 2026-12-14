@@ -10,7 +10,7 @@ depends_on: [governance-workflow]
 # Release policy
 
 How versions are planned, frozen, tagged and announced. The release pull request and the
-tag are in `workflow.md` (MG-REQ-1711, MG-REQ-1712).
+tag are in `workflow.md` (MG-REQ-1715) and `guards.md` (MG-REQ-1739).
 
 ### MG-REQ-1789 · Theme first
 

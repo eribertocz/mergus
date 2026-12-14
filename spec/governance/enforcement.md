@@ -23,12 +23,12 @@ MG-REQ-0015 forbids workarounds and why the owner merges by hand.
 
 ### MG-REQ-1720 · Protected main
 
-`main` MUST be protected by a ruleset requiring a pull request and every blocking check, and
-forbidding force pushes and deletion. Tags `v*` MUST be protected so that only the owner can
-create them.
+Merged into MG-REQ-1738 (decision 0124).
 
 - Kind: process
 - Verify: check `repository-settings`
+- Status: retired
+- Decision: 0124
 
 ### MG-REQ-1721 · Deny rules
 
@@ -67,14 +67,14 @@ CI MUST run these guards on every pull request, all blocking:
 
 | Guard | Checks |
 |---|---|
-| `scope` | MG-REQ-1707, MG-REQ-1723 |
+| `scope` | MG-REQ-1731, MG-REQ-1723 |
 | `session-identity` | MG-REQ-1702 |
 | `independent-review` | MG-REQ-1703 (required before merge) |
 | `issue-format` | MG-REQ-1704 |
 | `pr-format` | MG-REQ-1706 |
 | `commit-format` | MG-REQ-1708 |
 | `deny-rules` | MG-REQ-1701, MG-REQ-1721 |
-| `repository-settings` | MG-REQ-1720 |
+| `repository-settings` | MG-REQ-1738 |
 | `contract-compatibility` | MG-REQ-0204, MG-REQ-0205 (runs inside the `scope` job, so it needs no required check of its own) |
 
 A guard judges the pull request against its base, so it runs only in the guard workflow, from
@@ -94,7 +94,7 @@ has a job in the guard workflow, `ci` on Linux, macOS and Windows, `traceability
 
 - Kind: process
 - Verify: check `repository-settings`
-- Depends: MG-REQ-1720, MG-REQ-1724
+- Depends: MG-REQ-1738, MG-REQ-1724
 - Decision: 0007
 
 ### MG-REQ-1725 · Repository setup script
