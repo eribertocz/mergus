@@ -72,6 +72,7 @@ Implementers never use this map: they use `just spec-context`.
 | Four identities, least privilege | security | [identities](security/identities.md) |
 | PII decisions, detector, labels, gold gate | security | [pii](security/pii.md) |
 | Sandbox, TLS, encryption, audit chain, forget, supply chain | security | [protection](security/protection.md) |
+| Threat model, private local files, key wrapping, bounded Python child | security | [threat-model](security/threat-model.md) |
 | run_id, journal, retention, run report | observability | [journal](observability/journal.md) |
 | Status, lineage, audit at time, alerts, OTel, OpenLineage | observability | [insight](observability/insight.md) |
 | Environments, physical tables, dev raw | environments | [environments](environments/environments.md) |
