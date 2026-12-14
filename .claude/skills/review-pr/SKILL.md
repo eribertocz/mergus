@@ -24,6 +24,9 @@ description: Review one Mergus pull request against its issue and the specificat
      - `refactor-separate` (MG-REQ-0014): no commit mixes a refactor with a behavior change; the
        `scope` check cannot see this.
      - `tests-first` (MG-REQ-0011): each rule's test is in the pull request and named after it.
+     - `threat-model` (MG-REQ-1061): a new file written, process started, network connection
+       or value read from outside updates `spec/security/threat-model.md`, or the body says
+       why it adds no asset, boundary or attacker.
      - `no-workaround` (MG-REQ-0015): no denied command reached by another tool or script.
      - `naming` (MG-REQ-0173): names state intent in full English words.
      - `types` (MG-REQ-0174): enums and newtypes instead of strings and flags for states.
