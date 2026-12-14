@@ -50,8 +50,8 @@ Only the owner adds the label `owner-authorized`, by hand. Sessions MUST NOT add
 
 - Kind: process
 - Verify: check `scope`
-- Depends: MG-REQ-1707, MG-REQ-1723, MG-REQ-0013, MG-REQ-0014
-- Decision: 0003, 0016
+- Depends: MG-REQ-1723, MG-REQ-0013, MG-REQ-0014
+- Decision: 0003, 0016, 0124
 
 ### MG-REQ-1732 · Commit-format guard
 
@@ -139,7 +139,9 @@ merges.
 
 ### MG-REQ-1738 · Repository-settings guard
 
-The `repository-settings` guard MUST read the repository's rulesets and fail when:
+`main` MUST be protected by a ruleset requiring a pull request and every blocking check, and
+forbidding force pushes and deletion; tags `v*` MUST be protected so that only the owner can
+create them. The `repository-settings` guard MUST read the repository's rulesets and fail when:
 
 1. MG-REQ-1738.1: no active branch ruleset targets the default branch with the rules
    `deletion`, `non_fast_forward` and `pull_request` and an empty bypass list;
@@ -154,12 +156,13 @@ does not fail; the owner adds the rule once the guards run in CI (MG-REQ-1725).
 
 - Kind: process
 - Verify: check `repository-settings`
-- Depends: MG-REQ-1720
-- Decision: 0003
+- Decision: 0003, 0124
 
 ### MG-REQ-1739 · Release pull request check
 
-On a `release/<version>` branch, the `pr-format` guard MUST also fail when:
+The release pull request bumps the version, contains the generated changelog, shows that
+every gate of the phase in `roadmap.md` passes, and changes nothing else (MG-REQ-1731.4). On a
+`release/<version>` branch, the `pr-format` guard MUST also fail when:
 
 1. MG-REQ-1739.1: the workspace version in the root `Cargo.toml` differs from `<version>`;
 2. MG-REQ-1739.2: `CHANGELOG.md` has no `## <version>` section;
@@ -180,5 +183,5 @@ code of the head (MG-REQ-1722).
 
 - Kind: process
 - Verify: test `mg_req_1739_release_version_changelog_and_gates`
-- Depends: MG-REQ-1711, MG-REQ-1736
-- Decision: 0009, 0013, 0016, 0018
+- Depends: MG-REQ-1736
+- Decision: 0009, 0013, 0016, 0018, 0124

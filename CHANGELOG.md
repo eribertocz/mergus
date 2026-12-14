@@ -2,6 +2,78 @@
 
 All notable changes to Mergus. Generated from the commit messages of `main`.
 
+## 0.7.0 - 2026-12-13
+
+Phase 0.7, Operate: the run journal and the `ops` tables, the run report, quality metrics and
+profiles, the hash-chained audit log and `audit verify`, environments, withdrawn manifests,
+DuckLake catalog locations and `data_path` in manifests, and forced schema changes. Produces
+`mergus_manifest` 1.3.0 and the new `mergus_run_report` 1.0.0. Commits merged after the 0.6.0
+release commit are listed here.
+
+### Features
+
+- feat(project): [ops] takes detail_days and summary_months (#579)
+- feat(ops): journal, ops database, retention and metadata logs (#579)
+- feat(cli): every command in a project journals its events into ops (#579)
+- feat(cli): only run and backfill journal into ops (#579)
+- feat(catalog): mark withdrawn manifests on rollback (#585)
+- feat(contracts): manifest table entry gains definition, mergus_manifest 1.2.0 (#583)
+- feat(runtime,cli): environments, physical tables per definition, reuse from prod (#583)
+- feat(quality): quality results, failing-row samples, monitors and profiles in ops (#581)
+- feat(ops): hash-chained audit log and audit verify (#587)
+- feat(ops): run report and the actor of each run (#586)
+- feat(cli,runtime): a run that reuses prod and computes gold publishes nothing (#583)
+- feat(ports): Windows actor is the SID of the process token (#586)
+- feat(runtime): DuckLake catalog location and data_path in manifests (#632)
+- feat(run): force a breaking schema change with --force-schema and --reason (#582)
+
+### Fixes
+
+- fix(cli): register MG-1101 and tie the ops of a command to its output (#579)
+- fix(ops): an invalid retention expires nothing (#579)
+- fix(cli): warn MG-1101 for a failed commit, an unwritable ops directory and kept journals (#579)
+- fix(quality): keep functions under the size limit and SQL free of format placeholders (#581)
+- fix(ports): fail when the Windows SID cannot be read instead of inventing one (#586)
+- fix(cli): MG-1205 is the cause of a withheld publication; stage 4 in its own module (#586)
+- fix(cli): take the audited action from run_started (#587)
+- fix: report every broken manifest and wait for the audit lock (#587)
+- fix(ports): read the Windows host name from the Result of sysinfo (#587)
+- fix: keep secret variable names and catalog words out of the audit code (#587)
+- fix(cli): add data_path to the audit manifest test fixture (#593)
+
+### Refactoring
+
+- refactor: split the run report and its tests under the size limit (#586)
+- refactor(cli): keep files and functions within the size limits after the merge (#583)
+- refactor(cli): move the run id out of the output module (#586)
+- refactor(cli): end a run in output/finish.rs and move the audit tests under ops (#587)
+- refactor(runtime): keep publish_run within the size limit (#632)
+
+### Style
+
+- style(runtime): format the INV-09 test (#593)
+
+### Tests
+
+- test(ops): use the file system port and test-only helpers (#579)
+- test(ops): bind SQL values and name no secret variable (#579)
+- test(ops): write the refused accented name as an escape (#579)
+- test(cli): build ops paths component by component (#579)
+- test(catalog): keep the rollback test under the size limit (#585)
+- test(catalog): compare the marker key by path components (#585)
+- test(cli): split audit tests and list audit verify in the schema tests (#587)
+- test(ports): read the expected account through the Process port (#586)
+- test(ports): keep the account test helper inside the test (#586)
+- test(cli): write the staging gold path portably in environment tests (#583)
+- test(cli): reach the prod manifest through the catalog API in environment tests (#583)
+- test(runtime): INV-09 hash chains verify under the simulator (#593)
+- test(cli): keep the forced schema gate test under the schema gate tests (#582)
+
+### Chores
+
+- chore: update mergus-ops to 0.6.0 in Cargo.lock (#586)
+- chore: record mergus-ops 0.6.0 in Cargo.lock (#581)
+
 ## 0.6.0 - 2026-12-10
 
 Phase 0.6, Protect: files read into raw, PII handled at the door, the gold gate, protection of

@@ -21,6 +21,8 @@ description: Review one Mergus pull request against its issue and the specificat
    - Syntax: no notation of Mergus's own in project files; data operations in DuckDB or DuckLake syntax (MG-REQ-0383).
    - Review items: for every rule of the issue verified by `review <item>`, the diff meets the rule's statement, and in every diff the items below hold:
      - `no-invented-behavior` (MG-REQ-0002): nothing observable the rules do not define.
+     - `refactor-separate` (MG-REQ-0014): no commit mixes a refactor with a behavior change; the
+       `scope` check cannot see this.
      - `tests-first` (MG-REQ-0011): each rule's test is in the pull request and named after it.
      - `no-workaround` (MG-REQ-0015): no denied command reached by another tool or script.
      - `naming` (MG-REQ-0173): names state intent in full English words.
