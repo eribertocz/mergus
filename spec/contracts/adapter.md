@@ -10,8 +10,8 @@ depends_on: [contracts-overview]
 # Storage adapter
 
 An adapter connects Mergus to one storage format. The rest of Mergus does not know which
-storage is behind it. The contract is a public Rust trait in `mergus-adapter`, protected by
-`cargo-semver-checks`.
+storage is behind it. The contract is a public Rust trait in `mergus-adapter`, checked against
+the last release by `cargo-semver-checks` (MG-REQ-1549).
 
 | Operation | Does |
 |---|---|

@@ -11,12 +11,20 @@ depends_on: [ops-recovery]
 
 ### MG-REQ-1541 · State version is separate
 
-The state format MUST have its own version. A binary newer than the state MUST require
-`mergus migrate`, which backs up first and supports `rollback`; a binary older than the state
-MUST refuse to run with a clear message.
+The state format MUST have its own version, separate from the version of Mergus:
+
+1. MG-REQ-1541.1: the state is the manifests, the pending records, the files under
+   `.mergus/` and the ops database; each written file and the ops database carry the state
+   version that wrote them;
+2. MG-REQ-1541.2: a binary that finds state of an older version MUST require
+   `mergus migrate`, which backs up first and supports `rollback`;
+3. MG-REQ-1541.3: a binary older than the state MUST refuse to run, exit with code 1 and name
+   both versions.
 
 - Kind: behavior
+- Phase: 0.9
 - Verify: test `mg_req_1541_state_version_checked`
+- Decision: 0119
 
 ### MG-REQ-1542 · Upgrading does not recompute everything
 
@@ -60,3 +68,44 @@ months, with a suggested migration applied by `mergus migrate --project`.
 
 - Kind: process
 - Verify: review `deprecation-policy`
+
+### MG-REQ-1547 · The ops schema has ordered migrations
+
+The ops database MUST carry its schema version in `ops.contract` (MG-REQ-0278.2):
+
+1. MG-REQ-1547.1: each change to an ops table is a numbered migration; a binary that opens an
+   ops database of an older version applies the missing migrations in order, in one
+   transaction, after a copy of the file;
+2. MG-REQ-1547.2: creating missing tables is not a migration: a table that exists with another
+   shape is migrated or refused, never left as it is;
+3. MG-REQ-1547.3: a binary that opens an ops database of a newer version writes nothing to it
+   and follows MG-REQ-1541.3.
+
+- Kind: behavior
+- Phase: 0.9
+- Verify: test `mg_req_1547_ops_schema_migrates_in_order`
+- Decision: 0119
+
+### MG-REQ-1548 · Released state is read by every later version
+
+For each released version from 0.9 on, the repository MUST keep a fixture of its state: a
+small project with its manifests, a pending record, its `.mergus/` files and its ops
+database, written by that version. The tests read every fixture with the current code and
+run it to a publication, after the migrations of MG-REQ-1541 and MG-REQ-1547. When a phase closes,
+the specifier files the issue that adds the fixture of the released version.
+
+- Kind: behavior
+- Phase: 0.9
+- Verify: test `mg_req_1548_released_state_fixtures_are_read`
+- Decision: 0119
+
+### MG-REQ-1549 · The public Rust API is checked against the last release
+
+The public API of `mergus-adapter` and of every crate that publishes a contract trait MUST be
+compared with the last release tag in CI; a breaking change fails unless the release is a
+major (MG-REQ-1796).
+
+- Kind: process
+- Phase: 0.9
+- Verify: check `semver-checks`
+- Decision: 0119
