@@ -49,10 +49,13 @@ mergus/
 | `mergus-security` | 3 | no | Secret resolution, PII handling, hash chains |
 | `mergus-menura` | 3 | no | Bridge to Menura contracts |
 | `mergus-fetch` | 3 | no | Download, verify and cache versions and adapters |
-| `mergus-runtime` | 4 | no | Run cycle and scheduling; wires ports to crates |
-| `mergus-cli` | 5 | no | The `mergus` binary; translates arguments and output only |
-| `mergus-py` | 5 | no | Python bindings (maturin) |
-| `mergus-mcp` | 5 | no | MCP server: maps MCP tools onto `mergus` commands (MG-REQ-0290) |
+| `mergus-load` | 4 | no | Load extracted rows into raw: chunks, files, resume and PII at load |
+| `mergus-publish` | 4 | no | Stage 6: judge the candidates and publish gold, catalog and manifest |
+| `mergus-runtime` | 5 | no | The command API: runs every command, its cycle and its schedule |
+| `mergus-cli` | 6 | no | The `mergus` binary; translates arguments and output only |
+| `mergus-py` | 6 | no | Python bindings (maturin) |
+| `mergus-mcp` | 6 | no | MCP server: maps MCP tools onto `mergus` commands (MG-REQ-0290) |
+| `mergus-http` | 6 | no | The Mergus HTTP API and UI files; maps requests onto the command API (phase 0.10) |
 | `mergus-certify` | 3 | no | Conformance kit every storage adapter must pass |
 | `mergus-sim` | test | no | Deterministic simulator |
 | `mergus-testkit` | test | no | Fixtures, generators, golden datasets |
@@ -111,8 +114,49 @@ build reproducibly: two builds of the same commit produce identical binaries.
 
 ### MG-REQ-0114 · Business logic stays out of the edges
 
-`mergus-cli` and `mergus-py` MUST contain no business logic: they parse input, call
-`mergus-runtime` or library crates, and render output.
+The layer-6 crates (the edges) MUST contain no business logic: they parse input, call the
+command API of `mergus-runtime` (MG-REQ-0116) and render its events and result. A decision
+that changes what a command does (what is run, published, refused, retried or reported)
+belongs to a lower layer, never to an edge.
 
 - Kind: process
 - Verify: review `thin-edges`
+
+### MG-REQ-0116 · One command API for every edge
+
+From phase 0.9, `mergus-runtime` MUST expose every `mergus` command as one entry of a single
+public command API, and every edge MUST reach Mergus only through it:
+
+1. MG-REQ-0116.1: each command is a function that takes a typed request, built from the
+   project root and the command's options, and returns a typed result or a typed error with
+   its code (MG-REQ-0007), while it sends its events of `contracts/events.md` to a sink the
+   caller gives.
+2. MG-REQ-0116.2: the request, the result and the error are the same for every edge, so the
+   same request gives the same events, result and exit code from the CLI, Python, MCP and the
+   UI (MG-REQ-1405). Confirmation, idempotency keys and audit are done inside the API, never
+   by an edge.
+3. MG-REQ-0116.3: an edge MAY depend on `mergus-runtime`, `mergus-contracts` and
+   `mergus-ports` only; it MUST NOT depend on any other member. The boundary check enforces
+   it (MG-REQ-0126.9).
+4. MG-REQ-0116.4: moving existing code behind the API changes no output, exit code, event or
+   file of any command; the existing tests pass unchanged.
+
+- Kind: process
+- Verify: check `boundaries`
+- Phase: 0.9
+- Depends: MG-REQ-0114, MG-REQ-0126, MG-REQ-1405
+- Decision: 0111
+
+### MG-REQ-0117 · A crate stays small enough to own
+
+From phase 0.9, no crate MUST hold more than 10,000 lines of Rust under `src/`, counted
+without blank lines, comment lines, files under a `tests` directory and `#[cfg(test)]`
+modules. The `crate-size` check fails above it and names the crate, its count and the limit.
+A crate that needs more is split, by a specification change that adds the new crate here,
+with a decision; the limit is never raised for one crate.
+
+- Kind: process
+- Verify: check `crate-size`
+- Phase: 0.9
+- Depends: MG-REQ-0111
+- Decision: 0111
