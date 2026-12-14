@@ -172,3 +172,21 @@ reported with the suggested `mergus backfill` command.
 - Kind: behavior
 - Verify: test `mg_req_0420_very_late_rows_reported`
 - Decision: 0047, 0049
+
+### MG-REQ-0460 · Loads filter in the database
+
+From phase 0.9, the rows a load reads back from raw (its change history, the current rows,
+the rows of one load) MUST be selected by SQL predicates on the raw tables (`load_id`, key
+ranges, the last committed key), never by reading a whole table and filtering it in memory:
+
+1. MG-REQ-0460.1: the memory a chunked load holds is bounded by its chunk size
+   (MG-REQ-0417), whatever the length of the table's history;
+2. MG-REQ-0460.2: the work of one load grows with the rows it reads from the source and the
+   rows it matches, not with the number of earlier loads; a test runs 50 incremental loads of
+   one chunk each and fails when the last load reads more than twice the rows of the first.
+
+- Kind: behavior
+- Verify: test `mg_req_0460_loads_filter_in_sql`
+- Phase: 0.9
+- Depends: MG-REQ-0417, MG-REQ-0418
+- Decision: 0118
