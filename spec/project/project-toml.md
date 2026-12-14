@@ -222,3 +222,17 @@ The schema of `sources/*.toml` MUST hold exactly these keys, and every other key
 - Depends: MG-REQ-0361, MG-REQ-0401, MG-REQ-1001
 - Decision: 0031
 
+### MG-REQ-0383 · No syntax of Mergus's own
+
+A value of a project file that expresses an operation on data MUST be written in the syntax of
+the engine that performs it: a DuckDB SQL expression, a DuckDB type name or a DuckLake
+partition function, exactly as their documentation writes it. Every other value MUST use
+TOML's own types: strings, numbers, booleans, arrays and tables. Mergus MUST NOT add a
+notation of its own, and MUST accept only a subset of the engine's syntax, never an extension
+of it.
+
+- Kind: process
+- Verify: review `no-invented-syntax`
+- Phase: 0.9
+- Decision: 0109
+

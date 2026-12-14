@@ -51,6 +51,7 @@ Implementers never use this map: they use `just spec-context`.
 | Raw layer | storage | [raw](storage/raw.md) |
 | Storage profiles and guarantee levels | storage | [profiles](storage/profiles.md) |
 | SQL models | model | [sql](model/sql.md) |
+| File layout of published tables: partitions and order | model | [layout](model/layout.md) |
 | Model steps, their names, the two file forms, preview | model | [steps](model/steps.md) |
 | Managed Python environment for Polars steps, `mergus python` | model | [python-environment](model/python-environment.md) |
 | Python models written as functions (retired) | model | [python](model/python.md) |
