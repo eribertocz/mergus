@@ -160,3 +160,23 @@ database, the host and the cache directory.
 - Phase: 0.12
 - Depends: MG-REQ-0186
 - Decision: 0033, 0040
+
+### MG-REQ-0134 · The run session is locked
+
+From phase 0.8, the DuckDB session in which a run executes model steps and test queries MUST,
+after it has attached every catalog, source and extension the run needs and set its temporary
+directory, set `enable_external_access = false` and then `lock_configuration = true`, before
+it executes the first text that comes from the project:
+
+1. MG-REQ-0134.1: a project text that tries to read a file or URL, attach, install or load
+   fails with DuckDB's error, which Mergus reports with exit code 6, naming the model or the
+   test, never a value;
+2. MG-REQ-0134.2: reads of source files keep their own locked connection with
+   `allowed_directories` (extract/files.md), and the `SqlParser` port keeps its own
+   (MG-REQ-0193).
+
+- Kind: behavior
+- Verify: test `mg_req_0134_run_session_locked`
+- Phase: 0.8
+- Depends: MG-REQ-0193, MG-REQ-0194
+- Decision: 0116

@@ -55,7 +55,7 @@ Implementers never use this map: they use `just spec-context`.
 | File layout of published tables: partitions and order | model | [layout](model/layout.md) |
 | Model steps, their names, the two file forms, preview | model | [steps](model/steps.md) |
 | Managed Python environment for Polars steps, `mergus python` | model | [python-environment](model/python-environment.md) |
-| Python models written as functions (retired) | model | [python](model/python.md) |
+| Python models written as functions, until phase 0.9 | model | [python](model/python.md) |
 | Segments, boundaries, Polars levels, non-determinism | model | [engines](model/engines.md) |
 | Macros and seeds | model | [reuse](model/reuse.md) |
 | full / incremental refresh, lookback, materialize, backfill | model | [refresh](model/refresh.md) |
