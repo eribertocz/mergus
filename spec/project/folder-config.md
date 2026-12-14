@@ -14,8 +14,10 @@ models of that folder and its subfolders; `models/mergus.toml` holds the outermo
 
 ```toml
 [all]                       # every model in this folder and below
-checks = ["not_null(*_id)"]
-fresh = "6h"
+fresh = "6 hours"
+
+[all.checks]
+not_null = ["*_id"]
 
 [fact_sales]                # the model models/.../fact_sales.sql
 refresh = "incremental"
@@ -100,8 +102,9 @@ In phase 0.2 the folder schema MUST accept exactly these options and values; `pi
    grain one of `day`, `week`, `month`, `quarter` and `year`; from phase 0.9 also the form of
    MG-REQ-0658, and this one is deprecated;
 5. MG-REQ-0366.5: `lookback`: an integer from 0; `fresh`: a duration, a positive integer
-   followed by `m`, `h` or `d`, such as `6h`;
-6. MG-REQ-0366.6: `checks` and `nondeterministic`: lists of non-empty strings; `tags`: a list
+   followed by `m`, `h` or `d`, such as `6h`; from phase 0.9 the form of MG-REQ-0384, and this
+   one is deprecated;
+6. MG-REQ-0366.6: `checks` (from phase 0.9 also the tables of MG-REQ-0806) and `nondeterministic`: lists of non-empty strings; `tags`: a list
    of names of MG-REQ-0305; `owner`: a non-empty string; `materialize`: a boolean; `output`:
    `"locked"`;
 7. MG-REQ-0366.7: `inherit`: a boolean, in a model table only, not in `[all]`.

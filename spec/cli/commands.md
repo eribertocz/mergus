@@ -251,7 +251,8 @@ alone on standard output, with or without `--json`.
    function named `<name>` returning a one-column Polars data frame. `--sql` is the default.
 2. MG-REQ-1350.2: `add source` writes `sources/<name>.toml` with its `#:schema` line,
    `kind = "database"`, `engine = "postgresql"` (MG-REQ-0409.4) and
-   `connection = "secret:<name>"`, in that order, so `mergus validate` accepts it.
+   `connection = "secret:<name>"` (from phase 0.9 `connection = { secret = "<name>" }`,
+   MG-REQ-1008), in that order, so `mergus validate` accepts it.
 3. MG-REQ-1350.3: An invalid (MG-REQ-0305) or taken (MG-REQ-0303) name, or an existing file,
    is an error with exit code 1. `init`, `new model` and `add source` accept `--dry-run`, which
    lists the files they would write and writes none.

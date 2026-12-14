@@ -13,16 +13,16 @@ depends_on: [project-layout, project-project-toml]
 # sources/erp.toml
 kind = "database"                 # database | files | rest
 mode = "copy"                     # copy | connect | live
-connection = "secret:erp"
-replica = "secret:erp_replica"    # optional
-overlap = "1h"
+connection = { secret = "erp" }
+replica = { secret = "erp_replica" }    # optional
+overlap = "1 hour"
 
 [tables.sales]
 key = "sale_id"
 incremental = "updated_at"
 deletes = "compare"
 delete_check = "daily"
-delete_window = "90d"
+delete_window = "90 days"
 ```
 
 | Mode | For | Effect |

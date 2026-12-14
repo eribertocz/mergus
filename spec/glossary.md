@@ -46,6 +46,6 @@ documentation. Synonyms in the right column are forbidden in user-facing text.
 | **journal** | The hash-chained, append-only log of everything a run did | audit log, history |
 | **ops tables** | The `ops.*` tables describing runs, tests, freshness and incidents | metadata tables |
 | **incident** | A recorded failure or violation that needs attention | alert, issue |
-| **secret reference** | `secret:<name>`, pointing to a secret resolved by `mergus-security` | credential, password |
+| **secret reference** | `{ secret = "<name>" }` (deprecated: `secret:<name>`), pointing to a secret resolved by `mergus-security` | credential, password |
 | **writer identity** | The only identity allowed to write gold | service account |
 | **owner** | The human maintainer of the repository | admin, maintainer |

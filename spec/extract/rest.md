@@ -13,7 +13,7 @@ depends_on: [extract-sources, extract-loads]
 # sources/stripe.toml
 kind = "rest"
 base_url = "https://api.stripe.com/v1"
-auth = { bearer = "secret:stripe_key" }
+auth = { bearer = { secret = "stripe_key" } }
 rate = { per_second = 20, per_day = 100000 }
 
 [tables.customers]

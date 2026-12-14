@@ -14,7 +14,7 @@ depends_on: [extract-sources]
 | `incremental` | column name | none (full load) |
 | `key` | column or list | none |
 | `overlap` | duration | source `overlap`, else `1h` |
-| `deletes` | `column:<name>` \| `compare` \| `none` | none |
+| `deletes` | `{ column = "<name>" }` (MG-REQ-0384) \| `compare` \| `none` | none |
 | `delete_check` | `every_run` \| `hourly` \| `daily` \| `weekly` | `daily` |
 | `delete_window` | duration | whole table |
 
