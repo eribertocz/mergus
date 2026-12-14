@@ -25,7 +25,8 @@ depends_on: [architecture-invariants]
 | Fuzzing | TOML files, selectors, JSON input | cargo-fuzz | Nightly |
 | Performance | Benchmarks and the targets of `cli/performance.md` | divan + CodSpeed | Every PR |
 
-Runner: `cargo nextest`.
+Runner: `cargo nextest`. From phase 0.9 each level is a rule with a check
+(`architecture/test-levels.md`).
 
 ### MG-REQ-0160 · Flaky tests are quarantined
 
