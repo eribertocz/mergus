@@ -26,7 +26,7 @@ other:
   #590, #660; the audit fixes #688, #690, #691, then #709 (depends on #690).
 - Ops chain: #661, #662, #663, #664 (also after #589 and #590), #594; #692 after #664.
 - The audit of 2026-12-13 is planned by version: 0.8 fixes are the issues #687 to #693, #700
-  and #707 to #710; 0.9 rules came with #701 to #706 and #711 (decisions 0119 to 0124) and get
+  and #707 to #710; 0.9 rules came with #701 to #706 and #711 (all merged) (decisions 0119 to 0124) and get
   their issues at the 0.9 `create-issues`; 0.11 holds MG-REQ-1062 to 1066 (threat-model gaps),
   MG-REQ-1353 and the rest of the upgrade rules.
 - From 0.9 on, `close-phase` files the state-fixture issue of the released version
@@ -52,10 +52,6 @@ other:
 
 ## Open items
 
-- #706 (pull request, `spec/simulator-fidelity`, closes #681): simulator fidelity from 0.9
-  (decision 0123). CI green except macOS, cancelled with no runner; waits for the owner's
-  merge.
-- #681 (spec-defect): answered by #706.
 - #575, #576, #577 (spec-defect, milestone 0.8): CI duration; checks `ci-duration` and
   `no-ossie-parser` named but not implemented. Known deviations of 0.6.0 and 0.7.0.
 - #504 (spec-defect): `--no-extract`. Not yet specified.
