@@ -87,6 +87,78 @@ Every invariant due by the current phase MUST be checked under `mergus-sim`:
 - Phase: 0.3
 - Decision: 0050, 0077
 
+### MG-REQ-0118 · Simulated storage is volatile until synced
+
+The simulated file system and object store MUST model durability, not only failure:
+
+1. MG-REQ-0118.1: written bytes stay volatile until a sync of the file, or a completed put;
+   a rename or a new file stays volatile until a sync of its directory;
+2. MG-REQ-0118.2: a crash drops volatile state, and may keep any prefix of the last write to
+   a file (a torn write);
+3. MG-REQ-0118.3: any write may fail with a full disk.
+
+- Kind: behavior
+- Phase: 0.9
+- Verify: test `mg_req_0118_simulated_storage_loses_unsynced_writes`
+- Decision: 0123
+
+### MG-REQ-0119 · Crash points are enumerated
+
+Each simulated scenario MUST list its crash points: every port call that writes. Over the
+1,000 seeds of a pull request each point of each scenario is reached at least once, chosen
+from that list and not from a fixed modulus, and the run reports how many points it reached.
+
+- Kind: process
+- Phase: 0.9
+- Verify: check `simulation`
+- Decision: 0123
+
+### MG-REQ-0127 · Every fault class is used
+
+Each fault class of MG-REQ-0161 MUST be injected by at least one runtime scenario, and one
+scenario MUST combine crashes with concurrent writers. The `simulation` check fails on a
+fault class no scenario injects.
+
+- Kind: process
+- Phase: 0.9
+- Verify: check `simulation`
+- Decision: 0123
+
+### MG-REQ-0128 · Gold is simulated through the real adapter
+
+Simulation scenarios MUST publish gold through the DuckLake adapter running on the simulated
+file system, not through a model of gold.
+
+- Kind: behavior
+- Phase: 0.9
+- Verify: test `mg_req_0128_simulation_uses_the_ducklake_adapter`
+- Decision: 0123
+
+### MG-REQ-0129 · Seeds, builds and measured coverage of the campaign
+
+1. MG-REQ-0129.1: the seeds of a pull request start at the number formed by the first eight
+   hexadecimal digits of its head commit, so each pull request explores new seeds and each
+   stays replayable (MG-REQ-0162);
+2. MG-REQ-0129.2: the release campaign of MG-REQ-0198.2 runs a release build, and reports
+   simulated time and wall time apart; its 24 hours are simulated time;
+3. MG-REQ-0129.3: every run reports the distinct triples of scenario, crash point and fault
+   it reached.
+
+- Kind: process
+- Phase: 0.9
+- Verify: check `simulation`
+- Decision: 0123
+
+### MG-REQ-0135 · Every due invariant is in the campaign
+
+Each invariant of `architecture/invariants.md` due by the current phase MUST have a
+simulation test that runs in the pull request seeds and in the release campaign.
+
+- Kind: process
+- Phase: 0.9
+- Verify: check `simulation`
+- Decision: 0123
+
 ## 3. Differential tests
 
 | Path under test | Reference |
