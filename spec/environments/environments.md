@@ -100,7 +100,7 @@ built from:
 1. MG-REQ-1209.1: after the commit of step 2 of MG-REQ-0901, the `data_token` of each copied
    table at the new snapshot MUST equal the copied entry's, so one snapshot holds every entry
    (MG-REQ-0258). Otherwise `prod` wrote the table since the plan: the run stops with
-   `MG-1206`, exit code 4, retryable, and nothing reaches readers (MG-REQ-0902).
+   `MG-1207`, exit code 4, retryable, and nothing reaches readers (MG-REQ-0902).
 2. MG-REQ-1209.2: the manifest of an environment other than `prod` carries
    `base_manifest_id`, the `manifest_id` of the `prod` manifest read by MG-REQ-1203.1, absent
    when `prod` had not published (`mergus_manifest` 1.4.0).
@@ -157,6 +157,17 @@ pseudonyms computed with the dev key and `allow` PII masked.
 - Kind: behavior
 - Verify: test `mg_req_1206_environment_overrides`
 - Decision: 0093
+
+### MG-REQ-1229 · An environment that never published
+
+A command that reads the current manifest of an environment MUST stop with `MG-1206`, exit
+code 1, naming the environment, when its pointer `envs/<name>/latest` (MG-REQ-1206.3) does
+not exist: the environment never published. It changes nothing.
+
+- Kind: behavior
+- Verify: test `mg_req_1229_never_published_environment_stops`
+- Phase: 0.8
+- Decision: 0126
 
 ### MG-REQ-1207 · Cleanup by references
 

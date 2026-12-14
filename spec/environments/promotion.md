@@ -11,7 +11,7 @@ depends_on: [environments-environments]
 
 `diff`, `promote` and `rollback` read the current manifest of an environment: the one its
 pointer `envs/<name>/latest` names (MG-REQ-1206.3). An environment whose pointer does not exist
-stops each of them with `MG-1207`, exit code 1. Promotion moves manifests between environments
+stops each of them with `MG-1206` (MG-REQ-1229). Promotion moves manifests between environments
 that share one gold store, so no data is copied (decision 0104).
 
 ### MG-REQ-1221 · diff
