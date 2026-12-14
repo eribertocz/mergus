@@ -21,7 +21,7 @@ depends_on: [architecture-invariants]
 | 3 Plan | Resolved project, previous fingerprints, input versions | Plan | `mergus-plan` |
 | 4 Verify | Plan | Approved plan or errors (`run/gates.md`) | `mergus-plan` |
 | 5 Execute | Approved plan | Candidates in work | `mergus-runtime` |
-| 6 Publish | Candidates | New gold version, catalog, manifest, pointer | `mergus-runtime` |
+| 6 Publish | Candidates | New gold version, catalog, manifest, pointer | `mergus-publish` |
 
 ### MG-REQ-0701 · Stages have defined inputs and outputs
 
@@ -75,7 +75,10 @@ outside the run:
 1. MG-REQ-0705.1: a candidate lives in `.mergus/work/candidates/<fingerprint>/`. It is complete
    only when its last file, `complete.json`, exists. That file is written to a temporary name
    and renamed, and it holds the fingerprint, the run id and the row count. A candidate
-   without it is incomplete.
+   without it is incomplete. From phase 0.8, a candidate is written under the run's scratch
+   directory, `.mergus/work/runs/<run_id>/candidates/<fingerprint>/`, and moved into
+   `.mergus/work/candidates/` by one rename once `complete.json` exists, so that directory
+   holds only complete candidates and an incomplete one is part of a run's scratch.
 2. MG-REQ-0705.2: "invisible" means that no catalog attaches a candidate and no command lists
    it. Only stages 5 and 6 read candidates.
 
@@ -99,11 +102,12 @@ is atomic.
 A retried run MUST compute a new plan and reuse every candidate in work and every committed
 raw load whose fingerprint or `load_id` matches, so that finished work is not repeated:
 
-1. MG-REQ-0707.1: at the start of a run, incomplete candidates are deleted. The fingerprints of
-   the complete ones are given to the plan as available results, so a matching step is
-   `skip` with reason `result_available`.
+1. MG-REQ-0707.1: at the start of a run, incomplete candidates are deleted, except those of a
+   live run (MG-REQ-0503.3). The fingerprints of the complete ones are given to the plan as
+   available results, so a matching step is `skip` with reason `result_available`.
 2. MG-REQ-0707.2: after the plan is built, a complete candidate that no step of the plan names
-   is deleted.
+   is deleted, only when no other run of the project is alive (MG-REQ-0503.3); otherwise it
+   is kept for a later run to delete.
 
 - Kind: behavior
 - Verify: test `mg_req_0707_retry_reuses_finished_work`
@@ -191,8 +195,9 @@ Whether a run succeeds or fails, Mergus MUST clean work files not useful for res
 the run report and send notifications:
 
 1. MG-REQ-0709.1: the finalizer runs once at the end of every run: succeeded, failed, cancelled
-   or stopped by a limit. It deletes the run's scratch directory and incomplete candidates
-   (MG-REQ-0503.1, MG-REQ-0705.1). It never deletes a complete candidate.
+   or stopped by a limit. It deletes the run's scratch directory and its own incomplete
+   candidates (MG-REQ-0503.1, MG-REQ-0705.1), then releases the run's lock (MG-REQ-0503.3). It
+   never deletes a complete candidate nor anything of another run.
 2. MG-REQ-0709.2: the run report is the `run_finished` event, with the exit code and, when the
    run failed, its error code. A failure of the finalizer itself never hides the run's own
    error. It is reported as a warning after it.
