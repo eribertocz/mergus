@@ -18,14 +18,14 @@ that share one gold store, so no data is copied (decision 0104).
 
 `mergus diff <env> <env>` MUST show changed models with their classification, schema changes,
 the schema gate result, row and aggregate differences of affected tables, test results, and
-the estimated cost of rebuilding versus reusing. Until change classification comes in phase
-0.8 (MG-REQ-1204), a model whose definition hash differs is shown as `changed`.
+the estimated cost of rebuilding versus reusing.
 
 1. MG-REQ-1221.1: `mergus diff <from> <to>` compares the current manifests of two environments
    and changes nothing. It prints six sections in this order: Models, Schema, Schema gate,
    Rows, Tests and Cost. It exits 0 whatever the differences.
 2. MG-REQ-1221.2: Models lists, sorted by name, each model whose `definition` differs between
-   the two manifests, with its classification (MG-REQ-1204), or `added` or `removed` when only
+   the two manifests, with its class `compatible` or `breaking` (MG-REQ-1204.3), `<from>` being the older
+   manifest, or `added` or `removed` when only
    one manifest names it.
 3. MG-REQ-1221.3: Schema lists, for each table of Models, each column added, removed, or whose
    logical type or nullability changed, from the `catalog_schema` documents of the two
@@ -48,7 +48,7 @@ the estimated cost of rebuilding versus reusing. Until change classification com
 
 - Kind: behavior
 - Verify: test `mg_req_1221_diff_sections`
-- Decision: 0093, 0104
+- Decision: 0093, 0104, 0125
 
 ### MG-REQ-1222 · Promote by compare-and-swap
 

@@ -94,8 +94,8 @@ for a Python model in 0.2), `action` (`compute` or `skip`), `reason`, `refresh`
 
 `plan_id` MUST be the lowercase hexadecimal SHA-256 of the canonical JSON (MG-REQ-0208) of the
 plan without `plan_id`. A fingerprint (MG-REQ-0711) MUST be the same encoding of the object
-`code` (the model file's text with CRLF turned into LF), `config` (effective option values,
-without origins; lists in the order of MG-REQ-0333), `inputs` (input name to the upstream
+`code` (the model file's text with CRLF turned into LF; from phase 0.8, the code of
+MG-REQ-1204.1 and MG-REQ-1204.2), `config` (effective option values, without origins; lists in the order of MG-REQ-0333), `inputs` (input name to the upstream
 fingerprint, or to the version the caller gives, or `null`), `parameters` (`{}` in 0.2),
 `engines` (name to version, as the caller gives) and `output_contract` (`null` until locked
 outputs exist). Nothing else MAY enter either hash.

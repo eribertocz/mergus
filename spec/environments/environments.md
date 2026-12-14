@@ -117,13 +117,32 @@ built from:
 
 ### MG-REQ-1204 · Change classification
 
-Each change MUST be classified as form only (nothing rebuilt), compatible (only that model),
-or breaking (that model and its dependents), by analysing the SQL and the Polars plan.
+A change that alters only the form of a SQL model MUST rebuild nothing. Every other change of
+a model MUST be classified compatible or breaking, from what the consumers of its table see.
+
+1. MG-REQ-1204.1: the `code` of a `.sql` model, in its fingerprint (MG-REQ-0743) and its
+   definition hash (MG-REQ-1201.1), is the canonical JSON text (MG-REQ-0208) of the tree the
+   `SqlParser` port returns for the file (MG-REQ-0193), with every `query_location` and
+   `query_location_length` member removed. Comments, whitespace, line ends and the case of
+   keywords therefore change neither hash: such a change is form only, the model keeps its
+   physical table, and it is skipped when its result is available (MG-REQ-0744.2).
+2. MG-REQ-1204.2: the `code` of a `.py` model stays its text with CRLF turned into LF. Mergus
+   does not analyse a Polars plan, so every change of that text is a change of the model.
+3. MG-REQ-1204.3: a model whose `definition` differs between two manifests is `breaking` when
+   a column of its table in the older manifest's `catalog_schema` is missing from the newer
+   one, changed logical type, or became nullable; otherwise it is `compatible`. Added columns
+   and columns that became not nullable are compatible.
+4. MG-REQ-1204.4: the class says what the table's consumers see, not what is rebuilt. A changed
+   definition gives the model and every dependent a new definition hash (MG-REQ-1201.1), so
+   each of them is computed under a new physical table, whatever its class.
+5. MG-REQ-1204.5: on a project last run by 0.7 or earlier, the first run of 0.8 gives every
+   `.sql` model a new fingerprint and definition hash, so it computes each of them once under
+   a new physical table. The release notes of 0.8.0 say so.
 
 - Kind: behavior
 - Verify: test `mg_req_1204_change_classification`
 - Phase: 0.8
-- Decision: 0093
+- Decision: 0093, 0125
 
 ### MG-REQ-1205 · Dev raw holds every row, masked
 
