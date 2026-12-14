@@ -19,11 +19,12 @@ All code MUST be licensed Apache-2.0. Crates published for reuse MUST be dual
 
 ### MG-REQ-1742 · DCO, no CLA
 
-Every external contribution MUST carry `Signed-off-by` (Developer Certificate of Origin),
-checked in CI. No contributor license agreement is used.
+Merged into MG-REQ-1748 (decision 0124).
 
 - Kind: process
 - Verify: test `mg_req_1748_dco_fork_commit_without_sign_off_fails`
+- Status: retired
+- Decision: 0124
 
 ### MG-REQ-1743 · No relicensing
 
@@ -91,14 +92,16 @@ no license header.
 
 ### MG-REQ-1748 · DCO check
 
-The `commit-format` guard MUST also fail when the pull request comes from a fork (its head
-repository differs from its base repository) and a single-parent commit lacks a
-`Signed-off-by: <name> <email>` line whose email equals the commit author's email.
+Every external contribution carries `Signed-off-by` (Developer Certificate of Origin); no
+contributor license agreement is used. The `commit-format` guard MUST also fail when the pull
+request comes from a fork (its head repository differs from its base repository) and a
+single-parent commit lacks a `Signed-off-by: <name> <email>` line whose email equals the commit
+author's email.
 
 - Kind: process
 - Verify: test `mg_req_1748_dco_fork_commit_without_sign_off_fails`
-- Depends: MG-REQ-1742, MG-REQ-1732
-- Decision: 0009
+- Depends: MG-REQ-1732
+- Decision: 0009, 0124
 
 ### MG-REQ-1749 · Governance files check
 
