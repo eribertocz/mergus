@@ -26,6 +26,7 @@ Implementers never use this map: they use `just spec-context`.
 | I/O isolation | architecture | [ports](architecture/ports.md) |
 | Invariants INV-01 to INV-10 | architecture | [invariants](architecture/invariants.md) |
 | Test levels, simulator, traceability | architecture | [testing](architecture/testing.md) |
+| Each test level as a rule, nightly runs, reproducible builds (phase 0.9) | architecture | [test-levels](architecture/test-levels.md) |
 | Code style rules | architecture | [code](architecture/code.md) |
 | Product guarantees (correctness, measured efficiency, optional AI, owners) | architecture | [principles](architecture/principles.md) |
 | Which contracts exist, versioning, compatibility | contracts | [overview](contracts/overview.md) |
