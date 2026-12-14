@@ -19,11 +19,12 @@ All code MUST be licensed Apache-2.0. Crates published for reuse MUST be dual
 
 ### MG-REQ-1742 · DCO, no CLA
 
-Every external contribution MUST carry `Signed-off-by` (Developer Certificate of Origin),
-checked in CI. No contributor license agreement is used.
+Merged into MG-REQ-1748 (decision 0124).
 
 - Kind: process
 - Verify: test `mg_req_1748_dco_fork_commit_without_sign_off_fails`
+- Status: retired
+- Decision: 0124
 
 ### MG-REQ-1743 · No relicensing
 
@@ -68,7 +69,8 @@ The repository MUST contain `LICENSE`, `NOTICE`, `CONTRIBUTING.md`, `CODE_OF_CON
 | License `CC0-1.0` | crate `tiny-keccak` only | Public domain; reached through `arrow` of `duckdb` | No dependency needs it |
 | Advisory `RUSTSEC-2026-0543` | `chrono` | Unmaintained notice, no vulnerability; reached through `arrow` of `duckdb` | `duckdb` no longer pulls it |
 
-Duplicate versions of one crate are reported as warnings. Adding a license or an exception
+Duplicate versions of one crate are reported as warnings until phase 0.9, then refused
+(MG-REQ-0156). Adding a license or an exception
 needs a specification change and the owner's approval of `deny.toml` (MG-REQ-1723).
 
 - Kind: process
@@ -91,14 +93,16 @@ no license header.
 
 ### MG-REQ-1748 · DCO check
 
-The `commit-format` guard MUST also fail when the pull request comes from a fork (its head
-repository differs from its base repository) and a single-parent commit lacks a
-`Signed-off-by: <name> <email>` line whose email equals the commit author's email.
+Every external contribution carries `Signed-off-by` (Developer Certificate of Origin); no
+contributor license agreement is used. The `commit-format` guard MUST also fail when the pull
+request comes from a fork (its head repository differs from its base repository) and a
+single-parent commit lacks a `Signed-off-by: <name> <email>` line whose email equals the commit
+author's email.
 
 - Kind: process
 - Verify: test `mg_req_1748_dco_fork_commit_without_sign_off_fails`
-- Depends: MG-REQ-1742, MG-REQ-1732
-- Decision: 0009
+- Depends: MG-REQ-1732
+- Decision: 0009, 0124
 
 ### MG-REQ-1749 · Governance files check
 

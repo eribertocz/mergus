@@ -21,6 +21,6 @@ description: Open the release pull request of a roadmap phase when its gates pas
    - `watched-dependencies` (MG-REQ-0187): each watched dependency was reviewed in the quarter.
    - `setup-script`, `session-type` (MG-REQ-1725, MG-REQ-1726): `scripts/setup_repository.sh`
      matches the labels and checks in use, and `.claude/settings.json` is committed.
-3. On `release/<version>`, bump the version and generate `CHANGELOG.md`. Change nothing else (MG-REQ-1711).
+3. On `release/<version>`, bump the version and generate `CHANGELOG.md`. Change nothing else (MG-REQ-1739).
 4. Open the pull request listing each gate and its evidence.
 5. Stop. The owner merges and pushes the tag.
