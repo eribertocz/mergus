@@ -84,7 +84,7 @@ cached version, it MUST stop with exit code 1 before doing any work.
 ### MG-REQ-0320 · Secrets only by reference
 
 A literal secret in any configuration file (a URL with a password, a token, a private key)
-MUST be a validation error. Secrets are written as `secret:<name>` (`security/`).
+MUST be a validation error. Secrets are written as `{ secret = "<name>" }` (MG-REQ-1008).
 
 - Kind: behavior
 - Verify: test `mg_req_0320_literal_secret_rejected`
@@ -236,3 +236,29 @@ of it.
 - Phase: 0.9
 - Decision: 0109
 
+### MG-REQ-0384 · Durations, times and delete columns in standard syntax
+
+From phase 0.9, every project file MUST accept these forms, with no notation of Mergus's own
+(MG-REQ-0383):
+
+1. MG-REQ-0384.1: a duration (`fresh`, `retention`, `query_timeout`, `overlap`,
+   `delete_window`, `[limits] wall_time`, and `max` of freshness) is a DuckDB interval text,
+   such as `"6 hours"`, `"90 days"` or `"1 day 12 hours"`: one or more parts, each a positive
+   integer, a space and a unit, `second`, `minute`, `hour` or `day`, singular or plural. Its
+   value is what DuckDB's cast to `INTERVAL` gives. Options that accepted only some units
+   accept the same smallest unit as before.
+2. MG-REQ-0384.2: a source `window` is the inline table `{ start = HH:MM:SS, end = HH:MM:SS }`,
+   both TOML local times, with the meaning of MG-REQ-0430.
+3. MG-REQ-0384.3: `deletes` names a logical-delete column as the inline table
+   `{ column = "<name>" }`, with the meaning of MG-REQ-0415.2.
+4. MG-REQ-0384.4: any other value is a validation error with exit code 1 that shows the
+   accepted form. The forms `<n>m|h|d|s` (MG-REQ-0366.5, MG-REQ-0718.1),
+   `"HH:MM-HH:MM"` and `column:<name>` are deprecated: they keep working with a warning, with
+   the next free `MG-03xx` code, that shows the new form, and `mergus migrate --project`
+   rewrites them (MG-REQ-1546). Command-line flags such as `--timeout` keep their own form.
+
+- Kind: behavior
+- Verify: test `mg_req_0384_standard_values`
+- Phase: 0.9
+- Depends: MG-REQ-0383, MG-REQ-0415, MG-REQ-0430, MG-REQ-1546
+- Decision: 0110

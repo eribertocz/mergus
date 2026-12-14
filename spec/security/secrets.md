@@ -11,7 +11,7 @@ depends_on: [kernel, architecture-boundaries]
 
 ### MG-REQ-1001 · Resolution chain
 
-A secret reference is `secret:<name>`, where `<name>` is a name of MG-REQ-0305. It MUST be
+A secret reference is `secret:<name>`, from phase 0.9 `{ secret = "<name>" }` (MG-REQ-1008), where `<name>` is a name of MG-REQ-0305. It MUST be
 resolved by the first of these that answers:
 
 1. MG-REQ-1001.1: the environment variable `MERGUS_SECRET_<NAME>`, where `<NAME>` is `<name>`
@@ -117,3 +117,28 @@ The value MUST NOT be accepted as an argument. It prints no value and exits 0 on
 - Verify: test `mg_req_1007_secret_set_stores_in_keychain`
 - Depends: MG-REQ-1001
 - Decision: 0031, 0039
+
+### MG-REQ-1008 · A secret reference is a TOML table
+
+From phase 0.9, a secret reference MUST be written as the inline table
+`{ secret = "<name>" }`, with `<name>` a name of MG-REQ-0305, and resolved as MG-REQ-1001
+resolves `secret:<name>`:
+
+```toml
+connection = { secret = "erp" }
+auth = { bearer = { secret = "stripe_key" } }
+```
+
+1. MG-REQ-1008.1: a table with the key `secret` and any other key, or a value that is not a
+   name, is a validation error with exit code 6 that names the file, the line and the key.
+2. MG-REQ-1008.2: the string `secret:<name>` is deprecated: it keeps working with a warning,
+   with the next free `MG-10xx` code, that shows the table form, and
+   `mergus migrate --project` rewrites it (MG-REQ-1546).
+3. MG-REQ-1008.3: every hint, template and file Mergus writes uses the table form, among them
+   `mergus add source` (MG-REQ-1350.2) and the hint of MG-REQ-0320.
+
+- Kind: behavior
+- Verify: test `mg_req_1008_secret_reference_table`
+- Phase: 0.9
+- Depends: MG-REQ-0320, MG-REQ-0383, MG-REQ-1001, MG-REQ-1546
+- Decision: 0110

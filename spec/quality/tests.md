@@ -9,7 +9,8 @@ depends_on: [project-folder-config]
 
 # Tests
 
-Tests are written in `checks` of the folder `mergus.toml`. Quality is part of the contract:
+Tests are written in `checks` of the folder `mergus.toml`; from phase 0.9 as TOML tables
+(MG-REQ-0806), and the string form of MG-REQ-0801 is deprecated. Quality is part of the contract:
 a published table promises its columns and types and the rules its data meets.
 
 | Test | Checks | Dimension |
@@ -135,3 +136,50 @@ block publication. By default it does not.
 
 - Kind: behavior
 - Verify: test `mg_req_0805_strict_integrity_blocks`
+
+### MG-REQ-0806 · Checks are TOML tables and DuckDB SQL
+
+From phase 0.9, a model's tests MUST be written as two TOML tables of the folder
+`mergus.toml`, `[<model>.checks]` and `[<model>.warnings]`, also under `[all]`, with no
+notation of Mergus's own (MG-REQ-0383):
+
+```toml
+[fact_sales.checks]          # a failure blocks publication
+not_null = ["*_id"]
+unique = ["sale_id", ["country", "day"]]
+accepted_values = { status = ["paid", "cancelled"] }
+relationship = { customer_id = "dim_customer.customer_id" }
+freshness = { sale_date = "6 hours" }
+row_count_change = 20
+
+[fact_sales.warnings]        # a failure publishes with a warning
+expect = ["amount >= 0", "sale_date <= current_date"]
+```
+
+1. MG-REQ-0806.1: `checks` holds the tests whose failure blocks (`block`), `warnings` those
+   that publish with a warning (`warn`). Both accept the same keys, every key is optional, and
+   any other key is a validation error that names the closest key (MG-REQ-0359).
+2. MG-REQ-0806.2: `not_null`: a list of columns, each a column name or a DuckDB `GLOB`
+   pattern, matched as `SELECT * GLOB '<pattern>'` matches, without case. `unique`: a list
+   whose items are a column, checked alone, or a list of columns, checked together.
+3. MG-REQ-0806.3: `accepted_values`: a table from a column to a list of TOML strings, numbers
+   or booleans. `relationship`: a table from a column to `"<model>.<column>"`, the model one the
+   project defines. `freshness`: a table from a column to a duration (MG-REQ-0384).
+   `row_count_change`: the largest change from the previous publication, in percent, a number
+   from 0.
+4. MG-REQ-0806.4: `expect`: a list of DuckDB SQL boolean expressions, each true for every row,
+   each parsed by the `SqlParser` port as `SELECT <text>` without error (MG-REQ-0193). It
+   replaces `range` and `expr`: `range(amount, min=0, max=10)` is
+   `"amount BETWEEN 0 AND 10"`.
+5. MG-REQ-0806.5: each item is one test, with the semantics of the test of the same name in
+   the table above, and is reported under the item's key and its text.
+6. MG-REQ-0806.6: `checks` written as a list of strings (MG-REQ-0801) is deprecated: it keeps
+   working with a warning, with the next free `MG-08xx` code, that shows the table form, and
+   `mergus migrate --project` rewrites it (MG-REQ-1546). Both forms give the same results and
+   the same fingerprint. `mergus fmt`, `mergus suggest` and the UI write only the table form.
+
+- Kind: behavior
+- Verify: test `mg_req_0806_checks_as_tables`
+- Phase: 0.9
+- Depends: MG-REQ-0193, MG-REQ-0359, MG-REQ-0383, MG-REQ-0384, MG-REQ-1546
+- Decision: 0110

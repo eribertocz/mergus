@@ -16,7 +16,7 @@ Mergus MUST never be the reason a source database becomes slow.
 | `replica` | secret reference | none |
 | `load` | `low` \| `normal` \| `high` | `low` in `prod`, `normal` elsewhere |
 | `max_connections` | integer | 2 |
-| `window` | `"HH:MM-HH:MM"` | none |
+| `window` | `{ start = HH:MM:SS, end = HH:MM:SS }` (MG-REQ-0384) | none |
 | `query_timeout` | duration | `10m` |
 
 ### MG-REQ-0426 · Replica first
