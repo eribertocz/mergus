@@ -106,6 +106,15 @@ deletes in the source will not be seen.
 Large reads MUST use keyset pagination (`WHERE key > last ORDER BY key LIMIT n`), never
 `OFFSET`, with short transactions.
 
+1. MG-REQ-0417.1: from phase 0.8, before the first chunk of a keyed read, Mergus MUST count the
+   source rows in which any key column is NULL, in the same snapshot as the read
+   (MG-REQ-0419). When the count is not zero the load MUST stop before committing anything,
+   with an error with the next free `MG-04xx` code, exit code 1, not retryable, that names the
+   source, the table, the key columns and the count, never a value. Keyset pagination never
+   reaches such rows, so loading the others would lose them silently.
+2. MG-REQ-0417.2: the error's fix names the two remedies: a key whose columns are never NULL,
+   or no `key`, so that the table loads whole (MG-REQ-0418.3).
+
 - Kind: behavior
 - Verify: test `mg_req_0417_keyset_pagination`
 
