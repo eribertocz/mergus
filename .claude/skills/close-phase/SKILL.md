@@ -11,8 +11,9 @@ one after a clear or a new one, knows only what the repository says. Write it do
 1. Check that the phase's release tag exists. If it does not, stop.
 2. Delete every scheduled task and wake-up this session created. Archive its implementer
    sessions.
-3. On `spec/handoff-<version>`, rewrite `.claude/handoff.md` completely, with these sections and
-   nothing else:
+3. On `spec/handoff-release-<version in words>` (for example `spec/handoff-release-seven`;
+   the `scope` guard refuses dots in a branch name), rewrite `.claude/handoff.md`
+   completely, with these sections and nothing else:
    - `## Released`: the version, its tag and the date.
    - `## Next phase`: its number and the first steps already decided (spec changes, pins,
      issues to file), each with the rule IDs or issues it concerns.
