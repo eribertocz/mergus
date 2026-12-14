@@ -17,6 +17,7 @@ description: Review one Mergus pull request against its issue and the specificat
    - AI-native: a new command has `--json`, a `mergus schema` entry, `--dry-run` and an idempotency key when it changes state, stable identifiers and actionable diagnostics (MG-REQ-0192).
    - No AI inside: no language model, AI SDK or AI provider dependency or call (MG-REQ-0190); agent changes arrive only as reviewed branches (MG-REQ-0191).
    - Portability: paths handled as path types, printed with `/`; CI green on Linux, macOS and Windows (MG-REQ-0189).
+   - Syntax: no notation of Mergus's own in project files; data operations in DuckDB or DuckLake syntax (MG-REQ-0383).
    - Review items: for every rule of the issue verified by `review <item>`, the diff meets the rule's statement.
    - Parallel work: the issue's "Depends on" is closed, and no open implementation pull request outside its "Parallel with" changes the same files (MG-REQ-1714).
    - Determinism, security and bound parameters where the change touches them.

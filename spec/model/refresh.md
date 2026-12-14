@@ -117,3 +117,23 @@ and publish them atomically with the rest of the run:
 
 - Kind: behavior
 - Verify: test `mg_req_0657_backfill_recomputes_range`
+
+### MG-REQ-0658 · partition_by is written in DuckDB syntax
+
+`partition_by` MUST accept `date_trunc('<grain>', <column>)`, the DuckDB expression whose value
+is the start of the period, with the grain one of `day`, `week`, `month`, `quarter` and `year`
+and the column a name of MG-REQ-0305. It means the same period as `<column>:<grain>`:
+
+1. MG-REQ-0658.1: any other expression in `partition_by` is a validation error with the next
+   free `MG-06xx` code and exit code 1 that shows the accepted form.
+2. MG-REQ-0658.2: the form `<column>:<grain>` (MG-REQ-0366.4) is deprecated: it keeps working
+   with a warning, with the next free `MG-06xx` code, that shows the new form, and
+   `mergus migrate --project` rewrites it (MG-REQ-1546).
+3. MG-REQ-0658.3: both forms give the same plan, the same periods and the same fingerprint.
+   `mergus fmt` and every option Mergus writes use the new form.
+
+- Kind: behavior
+- Verify: test `mg_req_0658_partition_by_in_duckdb_syntax`
+- Phase: 0.9
+- Decision: 0109
+

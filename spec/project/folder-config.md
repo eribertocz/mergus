@@ -19,7 +19,7 @@ fresh = "6h"
 
 [fact_sales]                # the model models/.../fact_sales.sql
 refresh = "incremental"
-partition_by = "date:month"
+partition_by = "date_trunc('month', date)"
 lookback = 3
 ```
 
@@ -30,7 +30,9 @@ lookback = 3
 | `publish` | string or `false` | from path | Published name, or `false` to stop publishing | `publish/` |
 | `refresh` | `full` \| `incremental` \| `history` | `full` | How the table is rebuilt | `model/` |
 | `key` | string or list | none | Business key | `model/` |
-| `partition_by` | `"<column>:<grain>"` | none | Period column and grain | `model/` |
+| `partition_by` | `"date_trunc('<grain>', <column>)"` (MG-REQ-0658) | none | Period column and grain | `model/` |
+| `partitioned_by` | list of strings | from `partition_by` | Partition columns of the files (phase 0.11) | `model/layout.md` |
+| `order_by` | list of strings | from `partition_by` | Order of the rows in the files (phase 0.11) | `model/layout.md` |
 | `lookback` | integer ≥ 0 | 0 | Periods recomputed each run | `model/refresh.md` |
 | `by`, `deletes` | see history | — | Change detection and deletes of `history` | `model/history.md` |
 | `fresh` | duration | none | Freshness target | `run/` |
@@ -95,7 +97,8 @@ In phase 0.2 the folder schema MUST accept exactly these options and values; `pi
 2. MG-REQ-0366.2: `refresh`: `full`, `incremental` or `history`;
 3. MG-REQ-0366.3: `key`: a name of MG-REQ-0305, or a non-empty list of them;
 4. MG-REQ-0366.4: `partition_by`: `<column>:<grain>`, the column a name of MG-REQ-0305 and the
-   grain one of `day`, `week`, `month`, `quarter` and `year`;
+   grain one of `day`, `week`, `month`, `quarter` and `year`; from phase 0.9 also the form of
+   MG-REQ-0658, and this one is deprecated;
 5. MG-REQ-0366.5: `lookback`: an integer from 0; `fresh`: a duration, a positive integer
    followed by `m`, `h` or `d`, such as `6h`;
 6. MG-REQ-0366.6: `checks` and `nondeterministic`: lists of non-empty strings; `tags`: a list
