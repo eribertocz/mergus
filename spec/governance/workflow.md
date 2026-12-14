@@ -159,7 +159,7 @@ The release pull request MUST bump the version, contain the generated changelog,
 that every gate of the phase in `roadmap.md` passes. It changes nothing else.
 
 - Kind: process
-- Verify: check `release-gates`
+- Verify: check `pr-format`
 
 ### MG-REQ-1712 · Tags trigger publishing
 
