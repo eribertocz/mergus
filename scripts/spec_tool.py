@@ -21,7 +21,7 @@ GENERATED = {"RULES.md", "crates.md"}
 HEADER_FIELDS = ["id", "title", "crate", "phase", "status", "depends_on"]
 STATUSES = {"draft", "stable", "retired"}
 KINDS = {"behavior", "process"}
-META_KEYS = {"Kind", "Verify", "Phase", "Decision", "Depends", "Status"}
+META_KEYS = {"Kind", "Verify", "Phase", "Decision", "Depends", "Status", "Until"}
 MAX_LINES = 300
 RANGES = {
     "kernel": 0, "architecture": 100, "contracts": 200, "project": 300, "extract": 400,
@@ -134,6 +134,10 @@ def lint(docs):
                 errors.append(f"{where}: rules are not allowed in this file")
             elif not (max(base, 1) <= rule["num"] <= base + 99):
                 errors.append(f"{where}: outside the {area} range {base:04d}-{base + 99:04d}")
+            until = rule["meta"].get("Until")
+            if until is not None and (rule["meta"].get("Status") == "retired" or
+                                      not re.match(r"^\d+\.\d+ \(replaced by .+\)$", until)):
+                errors.append(f"{where}: Until must be '<phase> (replaced by ...)' on a live rule")
             kind = rule["meta"].get("Kind")
             if kind not in KINDS:
                 errors.append(f"{where}: Kind must be behavior or process")
