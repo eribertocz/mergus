@@ -183,3 +183,24 @@ expect = ["amount >= 0", "sale_date <= current_date"]
 - Phase: 0.9
 - Depends: MG-REQ-0193, MG-REQ-0359, MG-REQ-0383, MG-REQ-0384, MG-REQ-1546
 - Decision: 0110
+
+### MG-REQ-0807 · Check expressions read only the model's row
+
+From phase 0.8, every SQL text a test holds (the string of `expr`, MG-REQ-0801.4, and from
+phase 0.9 each item of `expect`, MG-REQ-0806.4) MUST be a validation error, with the next free
+`MG-08xx` code, exit code 1, not retryable, and the origin of the entry (MG-REQ-0367), when
+its tree (MG-REQ-0193) holds any of:
+
+1. MG-REQ-0807.1: a subquery, a table function or a table reference: an expression reads only
+   the columns of the row it tests;
+2. MG-REQ-0807.2: a call of `getenv`, `nextval`, `currval`, `setseed`, `current_setting`,
+   `getvariable`, or of a clock or random function MG-REQ-0804 forbids.
+
+The error names the rejected construct. It is raised when the project is validated, before any
+stage runs.
+
+- Kind: behavior
+- Verify: test `mg_req_0807_check_expression_reads_only_its_row`
+- Phase: 0.8
+- Depends: MG-REQ-0193, MG-REQ-0367, MG-REQ-0801, MG-REQ-0804
+- Decision: 0116
