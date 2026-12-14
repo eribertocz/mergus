@@ -93,9 +93,10 @@ no license header.
 ### MG-REQ-1748 · DCO check
 
 Every external contribution carries `Signed-off-by` (Developer Certificate of Origin); no
-contributor license agreement is used. The `commit-format` guard MUST also fail when the pull request comes from a fork (its head
-repository differs from its base repository) and a single-parent commit lacks a
-`Signed-off-by: <name> <email>` line whose email equals the commit author's email.
+contributor license agreement is used. The `commit-format` guard MUST also fail when the pull
+request comes from a fork (its head repository differs from its base repository) and a
+single-parent commit lacks a `Signed-off-by: <name> <email>` line whose email equals the commit
+author's email.
 
 - Kind: process
 - Verify: test `mg_req_1748_dco_fork_commit_without_sign_off_fails`

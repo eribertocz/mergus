@@ -201,8 +201,8 @@ verdict, the open `needs-owner` issues, and any merged release pull request with
 
 Only a tag `v<semver>` pushed by the owner on a commit of `main` MAY start the publishing
 pipeline of `distribution/`. The `release-trigger` check of `cargo xtask ci` MUST fail when a
-workflow under `.github/workflows/` grants `contents: write`, `packages: write` or `id-token: write` and is
-triggered by anything other than `push` of tags matching `v*`.
+workflow under `.github/workflows/` grants `contents: write`, `packages: write` or `id-token:
+write` and is triggered by anything other than `push` of tags matching `v*`.
 
 - Kind: process
 - Verify: check `release-trigger`
