@@ -150,12 +150,83 @@ The `sql-concatenation` check MUST fail on a Rust string literal passed to `form
 `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CREATE`, `DROP`, `ALTER`, `WITH`, `COPY` or
 `ATTACH` and contains a `{` placeholder. A literal is exempt when the line directly above it
 is the waiver comment `// sql: identifiers quoted by <function>`, naming the dialect's
-quoting function (MG-REQ-0007); the review checks that every placeholder is such an
-identifier. No other way around the check is allowed: building the same text with `concat`,
-`push_str` or `+` breaks this rule. Text that must be composed from data, such as a macro
+quoting function (MG-REQ-0007), until phase 0.9 (MG-REQ-0151.3); the review checks that
+every placeholder is such an identifier. No other way around the check is allowed: building
+the same text with `concat`, `push_str` or `+` breaks this rule. Text that must be composed from data, such as a macro
 definition sent to the parser, is joined inside SQL with the data bound as a parameter.
 
 - Kind: process
 - Verify: check `sql-concatenation`
 - Depends: MG-REQ-0176, MG-REQ-0007
 - Decision: 0002
+
+### MG-REQ-0151 · SQL text is a type
+
+Statement text MUST reach a database only as a value of one SQL text type, never as a
+`String` or `&str`:
+
+1. MG-REQ-0151.1: the type is built only from constant text written in the source code, from
+   identifiers and literals quoted by the quoting module (MG-REQ-0152), and from other values
+   of the type; values travel only as bound parameters (MG-REQ-0007);
+2. MG-REQ-0151.2: every function of the Database port that runs or parses a statement takes
+   this type (MG-REQ-0194);
+3. MG-REQ-0151.3: text that DuckDB itself returns, such as a parsed definition, is wrapped by
+   one named function of the port, and the waiver of MG-REQ-0184 is no longer accepted.
+
+- Kind: process
+- Phase: 0.9
+- Verify: check `typed-sql`
+- Decision: 0121
+
+### MG-REQ-0152 · One quoting module
+
+Identifiers and string literals MUST be quoted by one module of `mergus-ports`, one function
+per dialect and kind. No other function in the workspace doubles a quote character or
+wraps text in quotes to build a statement.
+
+- Kind: process
+- Phase: 0.9
+- Verify: check `typed-sql`
+- Decision: 0121
+
+### MG-REQ-0153 · Port failures are typed
+
+A port failure MUST carry its kind, never only a message. Each kind is a diagnostic code with
+its exit code; the internal error `MG-1304` is left for defects of Mergus itself:
+
+| Kind | Code | Exit code | Retryable |
+|---|---|---|---|
+| The source or storage cannot be reached | `MG-0103` | 3 | yes |
+| An operation timed out | `MG-0104` | 3 | yes |
+| The disk or the quota is full | `MG-0105` | 3 | yes |
+| Access is denied | `MG-0106` | 6 | no |
+| An expected file or object is missing | `MG-0107` | 1 | no |
+| A file or object cannot be decoded | `MG-0108` | 1 | no |
+
+The diagnostic names the port, the operation and the path or host, never a secret
+(MG-REQ-1002).
+
+- Kind: behavior
+- Phase: 0.9
+- Verify: test `mg_req_0153_port_failures_are_typed`
+- Decision: 0121
+
+### MG-REQ-0154 · One module computes civil time
+
+Civil dates, timestamps, intervals and partition grains MUST be computed by one module, in
+the lowest crate that needs them (MG-REQ-0120); every other crate calls it.
+
+- Kind: process
+- Phase: 0.9
+- Verify: review `one-time-module`
+- Decision: 0121
+
+### MG-REQ-0155 · One contract validator
+
+Every document checked against a JSON Schema of `schemas/` MUST be checked by one function of
+`mergus-contracts`.
+
+- Kind: process
+- Phase: 0.9
+- Verify: review `one-validator`
+- Decision: 0121

@@ -58,3 +58,14 @@ TypeScript types are generated from it.
 - Kind: process
 - Verify: review `api-contract-first`
 - Phase: 1.1
+
+### MG-REQ-0156 · One version of each crate
+
+From phase 0.9, `deny.toml` MUST set `multiple-versions = "deny"`. A crate in two versions is
+allowed only by a `skip` entry for that crate, with its reason and the dependency that pulls
+the second version, listed in the table of MG-REQ-1746.
+
+- Kind: process
+- Phase: 0.9
+- Verify: check `cargo-deny`
+- Decision: 0121
