@@ -106,7 +106,7 @@ Mergus MUST NOT parse or interpret the Ossie model. It stores it as an immutable
 `ossie/<model_hash>.yaml` with pointer `ossie/latest`, and passes it to Menura.
 
 - Kind: behavior
-- Verify: check `no-ossie-parser`
+- Verify: review `no-ossie-parser`
 
 ### MG-REQ-0232 · Schema gate
 

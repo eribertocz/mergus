@@ -1,7 +1,7 @@
 ---
 id: publish-sequence
 title: The publication sequence of stage 6
-crate: mergus-runtime
+crate: mergus-publish
 phase: "0.5"
 status: draft
 depends_on: [run-stages, contracts-manifest, quality-evaluation]

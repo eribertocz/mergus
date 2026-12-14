@@ -23,7 +23,7 @@ Every external contribution MUST carry `Signed-off-by` (Developer Certificate of
 checked in CI. No contributor license agreement is used.
 
 - Kind: process
-- Verify: check `dco`
+- Verify: test `mg_req_1748_dco_fork_commit_without_sign_off_fails`
 
 ### MG-REQ-1743 · No relicensing
 
@@ -97,7 +97,7 @@ repository differs from its base repository) and a single-parent commit lacks a
 `Signed-off-by: <name> <email>` line whose email equals the commit author's email.
 
 - Kind: process
-- Verify: check `dco`
+- Verify: test `mg_req_1748_dco_fork_commit_without_sign_off_fails`
 - Depends: MG-REQ-1742, MG-REQ-1732
 - Decision: 0009
 

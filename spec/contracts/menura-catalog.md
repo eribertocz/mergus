@@ -9,7 +9,7 @@ depends_on: [contracts-overview]
 
 # Menura catalog
 
-Menura owns these contracts; its specification (`spec/contracts/catalog.md`) is the source of
+Menura owns these contracts; its specification (`spec/contracts/catalog.md` in the Menura repository) is the source of
 truth. Mergus is the producer. Where this file and Menura's specification differ, Menura's
 wins and this file is a defect.
 
