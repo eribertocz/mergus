@@ -32,6 +32,15 @@ specification pull request.
   settings changes or procedures of several steps. For a release, give the merge link, then
   the prefilled release link and the description ready to paste.
 - Subscribe to every pull request whose merge link you give.
+- File no issue, open no pull request and start no process change the owner did not
+  authorize; when unsure, ask first (2026-12-14).
+- Repeat every pending merge link, and the release link, in each message until it is merged
+  or done. Never give a link for a pull request that is not green and `clean`: it confuses.
+  When macOS is cancelled with no runner (see the hand-off) and every other check is green,
+  say so and give the link.
+- Force-push only with the owner's explicit permission, each time.
+- Every problem an audit finds is fixed: plan the version of each one and file its issues.
+- Mergus invents no syntax: standard TOML and DuckDB SQL only.
 - Owner's principles for Mergus (2026-12-06): Mergus never cleans or changes a value on its
   own, the user does, in models; Mergus never says it did something it did not do: what it
   cannot do, it says before it starts.
