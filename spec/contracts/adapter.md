@@ -93,3 +93,21 @@ it covers the six operations, crash points between write and commit, and concurr
 
 - Kind: behavior
 - Verify: test `mg_req_0289_certify_kit_runs_on_ducklake`
+
+### MG-REQ-0279 · Reads stream
+
+From phase 0.9, `read_at` MUST return its batches as the storage produces them, so that the
+memory it holds at any moment is bounded by one batch and the storage's own buffers, never by
+the size of the table or the version:
+
+1. MG-REQ-0279.1: an adapter MUST NOT collect a version into memory before returning its
+   stream; the stream yields its first batch before the last one is read from storage;
+2. MG-REQ-0279.2: the conformance kit (MG-REQ-0289) reads a version of at least ten times the
+   configured batch size and fails when the adapter's peak memory during the read exceeds a
+   bound the kit states in batches.
+
+- Kind: behavior
+- Verify: test `mg_req_0279_read_at_streams_in_bounded_memory`
+- Phase: 0.9
+- Depends: MG-REQ-0285, MG-REQ-0289
+- Decision: 0118

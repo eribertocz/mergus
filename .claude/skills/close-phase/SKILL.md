@@ -21,8 +21,11 @@ one after a clear or a new one, knows only what the repository says. Write it do
    - `## Decisions pending`: what the owner has been asked and not yet answered.
    - `## Lessons`: CI or process problems found in this phase that the next one must avoid,
      each in one line.
-4. From 0.9 on, file the `impl` issue that adds the state fixture of the released version
+4. On the same branch, retire every rule whose `- Until:` names the released phase: keep its
+   heading, replace its body with `- Status: retired` and a one-line reason naming its
+   replacement, and drop the `Until` line (decision 0113).
+5. From 0.9 on, file the `impl` issue that adds the state fixture of the released version
    (MG-REQ-1548) and list it under `## Next phase`.
-5. Update `.claude/specifier.md` with every rule the owner gave in the chat that it lacks.
-6. Open the specification pull request. The owner merges it before starting the next session.
-7. Stop.
+6. Update `.claude/specifier.md` with every rule the owner gave in the chat that it lacks.
+7. Open the specification pull request. The owner merges it before starting the next session.
+8. Stop.

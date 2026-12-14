@@ -63,8 +63,9 @@ date (MG-REQ-1793).
 
 ### MG-REQ-1546 · Deprecation policy
 
-A deprecated option MUST keep working with a warning for at least two minor versions and six
-months, with a suggested migration applied by `mergus migrate --project`.
+A deprecated option MUST keep working, with a warning that names its replacement, until the
+next major version, which is the only version that may remove it (MG-REQ-1796); and
+`mergus migrate --project` MUST rewrite it to its replacement.
 
 - Kind: process
 - Verify: review `deprecation-policy`

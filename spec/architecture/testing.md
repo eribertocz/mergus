@@ -136,7 +136,7 @@ adds native code, such as bundled DuckDB) MAY take up to sixty minutes, which is
 on Linux, macOS and Windows. `cargo xtask ci` MUST run locally exactly what CI runs.
 
 - Kind: process
-- Verify: check `ci-duration`
+- Verify: review `ci-duration`
 - Phase: 0.1
 - Decision: 0029, 0030, 0069, 0085
 

@@ -84,13 +84,13 @@ depends_on: [contracts-adapter, MG-REQ-0101]   # file ids or rule ids
 Every rule is a level-3 heading followed by its statement and a metadata list:
 
 ```markdown
-### MG-REQ-0412 · Refresh OAuth2 tokens before expiry
+### MG-REQ-9999 · Refresh OAuth2 tokens before expiry
 
 The REST adapter MUST refresh an OAuth2 access token when less than 60 seconds of its
 lifetime remain, before sending the next request.
 
 - Kind: behavior
-- Verify: test `mg_req_0412_token_refreshed_before_expiry`
+- Verify: test `mg_req_9999_token_refreshed_before_expiry`
 - Phase: 0.4
 - Decision: 0007
 ```
@@ -101,9 +101,10 @@ lifetime remain, before sending the next request.
 | `Verify` | yes | `test <name>`, `check <ci-job>` or `review <checklist-item>` |
 | `Phase` | no | Overrides the file's phase for this rule |
 | `Decision` | no | Number of the decision record that explains it |
+| `Until` | no | `<phase> (replaced by MG-REQ-NNNN, decision NNNN)`: the phase whose release retires the rule |
 | `Depends` | no | Other rule IDs this rule needs |
 
-- The statement is one paragraph, or a short numbered list whose items are `MG-REQ-0412.1`,
+- The statement is one paragraph, or a short numbered list whose items are `MG-REQ-9999.1`,
   `MG-REQ-0412.2` and so on.
 - Every `behavior` rule is verified by at least one test whose name starts with its ID in
   snake case (`mg_req_0412_`). Every `process` rule is verified by a CI check or a review item.
@@ -112,6 +113,9 @@ lifetime remain, before sending the next request.
 
 - IDs are never reused and never renumbered. A rule that no longer applies keeps its heading,
   gets `- Status: retired` and a one-line reason.
+- A rule replaced by a rule of a later phase stays live until that phase ships, with
+  `- Until: <phase> (replaced by MG-REQ-NNNN, decision NNNN)`. It is retired by the
+  `close-phase` session of that phase, never earlier.
 - Each area owns a range. The next free ID is the highest used in the range plus one.
 
 | Range | Area | Range | Area |
