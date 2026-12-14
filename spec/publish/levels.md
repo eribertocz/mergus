@@ -1,7 +1,7 @@
 ---
 id: publish-levels
 title: Publication levels by storage capability and safe degradation
-crate: mergus-runtime
+crate: mergus-publish
 phase: "0.5"
 status: draft
 depends_on: [publish-sequence, storage-profiles]

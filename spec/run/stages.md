@@ -21,7 +21,7 @@ depends_on: [architecture-invariants]
 | 3 Plan | Resolved project, previous fingerprints, input versions | Plan | `mergus-plan` |
 | 4 Verify | Plan | Approved plan or errors (`run/gates.md`) | `mergus-plan` |
 | 5 Execute | Approved plan | Candidates in work | `mergus-runtime` |
-| 6 Publish | Candidates | New gold version, catalog, manifest, pointer | `mergus-runtime` |
+| 6 Publish | Candidates | New gold version, catalog, manifest, pointer | `mergus-publish` |
 
 ### MG-REQ-0701 · Stages have defined inputs and outputs
 
