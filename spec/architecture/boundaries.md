@@ -16,8 +16,9 @@ Layers come from `architecture/crates.md`. A crate depends only on crates of a l
 1  project
 2  plan
 3  engines, sources, adapters, catalog, quality, ops, security, menura, fetch
-4  runtime
-5  cli, py
+4  load, publish
+5  runtime
+6  cli, py, mcp, http
 ```
 
 `cargo xtask check-boundaries` reads `cargo metadata` and fails on the violations listed in
@@ -85,13 +86,13 @@ following holds. Workspace members are the crates of the crate table in
 1. MG-REQ-0126.1: a member other than `xtask` is not in `crates/<its name>/`, or is not in
    the crate table. `xtask` lives in `xtask/` and has no layer.
 2. MG-REQ-0126.2: a normal or build dependency between members breaks MG-REQ-0120, using the
-   layers of the crate table. `mergus-sim` and `mergus-testkit` MAY depend on layers 0 to 4.
+   layers of the crate table. `mergus-sim` and `mergus-testkit` MAY depend on layers 0 to 5.
    Dev-dependencies are ignored for layers and cycles.
 3. MG-REQ-0126.3: a dependency on a crate named `mergus-*` does not resolve to a workspace
    member (MG-REQ-0003).
 4. MG-REQ-0126.4: a core crate has a normal or build dependency on a member that is not
    core, other than `mergus-ports` (MG-REQ-0004).
-5. MG-REQ-0126.5: a member other than `mergus-runtime`, `mergus-cli`, `mergus-py` and
+5. MG-REQ-0126.5: a member other than `mergus-runtime`, the layer-6 members and
    `mergus-testkit` declares a normal or build dependency on `mergus-ports` with its feature
    `real` enabled, or `mergus-ports` lists `real` in its default features (MG-REQ-0004,
    MG-REQ-0121, MG-REQ-0133).
@@ -102,6 +103,8 @@ following holds. Workspace members are the crates of the crate table in
    outside its feature `real` (MG-REQ-0123, MG-REQ-0133, MG-REQ-0194, MG-REQ-0197).
 8. MG-REQ-0126.8: a member depends on `mergus-sim` or `mergus-testkit` outside
    `[dev-dependencies]` (MG-REQ-0124).
+9. MG-REQ-0126.9: from phase 0.9, a layer-6 member has a normal or build dependency on a member
+   other than `mergus-runtime`, `mergus-contracts` and `mergus-ports` (MG-REQ-0116).
 
 A rule that names a crate that does not exist yet is skipped for that crate.
 

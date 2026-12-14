@@ -49,9 +49,15 @@ start of the next run if a crash left it behind:
 
 1. MG-REQ-0503.1: the work zone of a run is its scratch directory, `.mergus/work/runs/<run_id>/`.
    It is deleted when the run ends, whether it succeeds, fails or is cancelled. At the start of a
-   run, every other directory under `.mergus/work/runs/` is deleted.
+   run, every other directory under `.mergus/work/runs/` whose run is not alive (MG-REQ-0503.3)
+   is deleted; the directory of a live run is never touched.
 2. MG-REQ-0503.2: candidates (`.mergus/work/candidates/`, MG-REQ-0705.1) are not scratch. They
    are kept for resuming, as MG-REQ-0707 says.
+3. MG-REQ-0503.3: a run is alive while it holds an exclusive lock on
+   `.mergus/work/runs/<run_id>.lock`, taken through the `FileSystem` port before the run creates
+   its scratch directory and released after its finalizer (MG-REQ-0709). A run whose lock can be
+   taken by another process is not alive; its directory and lock file are then deleted. Two
+   runs of one project MAY run at once, and neither deletes what the other uses.
 
 - Kind: behavior
 - Verify: test `mg_req_0503_work_zone_cleaned`

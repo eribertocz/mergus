@@ -1,7 +1,7 @@
 ---
 id: storage-raw
 title: The raw layer
-crate: mergus-runtime
+crate: mergus-load
 phase: "0.3"
 status: draft
 depends_on: [storage-zones, extract-sources]
@@ -48,7 +48,7 @@ watermark before and after, duration and result:
 
 | Column | Type | Value |
 |---|---|---|
-| `load_id` | `VARCHAR` | a UUID version 7, lowercase with hyphens, made by `mergus-runtime` from the `Clock` and `Random` ports |
+| `load_id` | `VARCHAR` | a UUID version 7, lowercase with hyphens, made by `mergus-load` from the `Clock` and `Random` ports |
 | `source` | `VARCHAR` | the source's name |
 | `table` | `VARCHAR` | the declared table's name |
 | `mode` | `VARCHAR` | `full`, `incremental` or `raw_off` (MG-REQ-0517) |

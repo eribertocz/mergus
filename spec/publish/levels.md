@@ -1,7 +1,7 @@
 ---
 id: publish-levels
 title: Publication levels by storage capability and safe degradation
-crate: mergus-runtime
+crate: mergus-publish
 phase: "0.5"
 status: draft
 depends_on: [publish-sequence, storage-profiles]
@@ -40,7 +40,7 @@ the table's evidence is withdrawn and an incident raised.
    `warning` and does not change the exit code, like MG-REQ-0428.4.
 
 - Kind: behavior
-- Verify: test `mg_req_0912_external_version_checked`
+- Verify: test `mg_req_0912_missing_external_version_is_a_warning`
 - Decision: 0057
 
 ### MG-REQ-0913 · Safe degradation for C and C+

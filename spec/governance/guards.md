@@ -23,7 +23,7 @@ API with the token in `GITHUB_TOKEN`. It MUST print one finding per line as
 `<guard>: <message>` and exit with status 1 when it has a finding, 0 otherwise.
 
 - Kind: process
-- Verify: check `ci-guards`
+- Verify: test `mg_req_1730_the_event_gives_the_pull_request`
 - Decision: 0003
 
 ### MG-REQ-1731 · Scope guard
@@ -179,6 +179,6 @@ on a behavior rule of that phase or an earlier one without a passing test. The g
 code of the head (MG-REQ-1722).
 
 - Kind: process
-- Verify: check `release-gates`
+- Verify: test `mg_req_1739_release_version_changelog_and_gates`
 - Depends: MG-REQ-1711, MG-REQ-1736
 - Decision: 0009, 0013, 0016, 0018
