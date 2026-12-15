@@ -2,6 +2,7 @@
 //! Do not edit.
 
 pub mod mergus_cli_v1;
+pub mod mergus_diff_v1;
 pub mod mergus_events_v1;
 pub mod mergus_lineage_v1;
 pub mod mergus_manifest_v1;
@@ -12,6 +13,7 @@ pub mod mergus_status_v1;
 /// Every contract that has a schema, sorted by name and version.
 pub const CONTRACTS: &[crate::ContractSchema] = &[
     crate::ContractSchema::of::<mergus_cli_v1::MergusCli>(),
+    crate::ContractSchema::of::<mergus_diff_v1::MergusDiff>(),
     crate::ContractSchema::of::<mergus_events_v1::MergusEvents>(),
     crate::ContractSchema::of::<mergus_lineage_v1::MergusLineage>(),
     crate::ContractSchema::of::<mergus_manifest_v1::MergusManifest>(),

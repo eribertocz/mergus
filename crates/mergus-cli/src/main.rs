@@ -24,7 +24,8 @@
 //! `doctor` shows which link of the resolution chain answers for each secret reference of the
 //! sources, never its value ([`doctor`]). `status` shows the health of each table of the
 //! current manifest of an environment ([`status`]); `lineage` walks the lineage of a model or a
-//! column with the version of each node ([`lineage`]).
+//! column with the version of each node ([`lineage`]); `diff` compares the current manifests
+//! of two environments ([`diff`]).
 
 #![forbid(unsafe_code)]
 
@@ -37,6 +38,7 @@ mod cli_schema;
 mod commands;
 mod detector;
 mod diagnostic;
+mod diff;
 mod doctor;
 mod environment;
 mod error;

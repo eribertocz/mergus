@@ -50,6 +50,11 @@ pub(crate) const FROM: &str = "--from";
 /// The last date of a backfill.
 pub(crate) const TO: &str = "--to";
 
+/// The environment `diff` compares from, and the one it compares to (MG-REQ-1221.1).
+pub(crate) const FROM_ENV: &str = "from";
+/// The environment `diff` compares to.
+pub(crate) const TO_ENV: &str = "to";
+
 /// The positional words of a selection (MG-REQ-1305).
 pub(crate) const SELECTION: &str = "selection";
 
@@ -71,6 +76,8 @@ pub(crate) enum Command {
     AuditVerify,
     /// `mergus backfill` (MG-REQ-0710, MG-REQ-0657).
     Backfill,
+    /// `mergus diff` (MG-REQ-1221).
+    Diff,
     /// `mergus doctor` (MG-REQ-1004).
     Doctor,
     /// `mergus explain` (MG-REQ-1310).
@@ -98,10 +105,11 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 15] = [
+pub(crate) const ALL: [Command; 16] = [
     Command::AddSource,
     Command::AuditVerify,
     Command::Backfill,
+    Command::Diff,
     Command::Doctor,
     Command::Explain,
     Command::Init,
@@ -117,10 +125,11 @@ pub(crate) const ALL: [Command; 15] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 15] = [
+pub(crate) const NAMES: [&str; 16] = [
     "add source",
     "audit verify",
     "backfill",
+    "diff",
     "doctor",
     "explain",
     "init",
@@ -234,6 +243,15 @@ const ADD_SOURCE: [Argument; 6] = [
 
 /// The environment whose manifest chain `audit verify` walks (MG-REQ-1054.3).
 const AUDIT_VERIFY: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+
+/// The two environments whose current manifests `diff` compares (MG-REQ-1221.1).
+const DIFF: [Argument; 5] = [
+    positional(FROM_ENV, true),
+    positional(TO_ENV, true),
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
 
 const DOCTOR: [Argument; 5] = [
     option(SOURCE, None),
@@ -418,6 +436,9 @@ impl Command {
                 "Verify the hash chains of the audit log and of the manifests of an environment."
             }
             Self::Backfill => "Recompute the periods of a model in a date range into work.",
+            Self::Diff => {
+                "Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost."
+            }
             Self::Doctor => {
                 "Show where each secret reference resolves, never its value; with `--source`, check the indexes of that source."
             }
@@ -445,6 +466,7 @@ impl Command {
             Self::AddSource => &ADD_SOURCE,
             Self::AuditVerify => &AUDIT_VERIFY,
             Self::Backfill => &BACKFILL,
+            Self::Diff => &DIFF,
             Self::Doctor => &DOCTOR,
             Self::Explain => &EXPLAIN,
             Self::Init => &INIT,

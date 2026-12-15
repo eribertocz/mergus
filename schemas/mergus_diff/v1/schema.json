@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_diff/v1/schema.json",
+  "title": "mergus_diff",
+  "description": "What `mergus diff <from> <to> --json` prints: how the current manifests of two environments differ (MG-REQ-1221.8).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "from",
+    "to",
+    "models",
+    "schema",
+    "schema_gate",
+    "rows",
+    "tests",
+    "cost"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_diff"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "from": {
+      "$ref": "#/$defs/side",
+      "description": "The environment compared from, whose manifest is the older one."
+    },
+    "to": {
+      "$ref": "#/$defs/side",
+      "description": "The environment compared to."
+    },
+    "models": {
+      "description": "Each model whose definition differs between the two manifests, or that only one names, sorted by name (MG-REQ-1221.2).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/model",
+        "description": "One model."
+      }
+    },
+    "schema": {
+      "description": "Each column of a table of `models` added, removed, or whose logical type or nullability changed, sorted by table then column (MG-REQ-1221.3).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/column_change",
+        "description": "One column."
+      }
+    },
+    "schema_gate": {
+      "$ref": "#/$defs/schema_gate",
+      "description": "The Ossie model hash of each manifest (MG-REQ-1221.4)."
+    },
+    "rows": {
+      "description": "Each table whose physical table or pin differs, sorted by name (MG-REQ-1221.5).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/table_rows",
+        "description": "One table."
+      }
+    },
+    "tests": {
+      "description": "Each test of a model of `models`, with its status on each side, sorted by model then test (MG-REQ-1221.6).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/test",
+        "description": "One test."
+      }
+    },
+    "cost": {
+      "$ref": "#/$defs/cost",
+      "description": "What rebuilding the tables of `to` that `from` does not share would cost (MG-REQ-1221.7)."
+    }
+  },
+  "$defs": {
+    "side": {
+      "description": "An environment and its current manifest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "environment",
+        "manifest_id"
+      ],
+      "properties": {
+        "environment": {
+          "description": "The name of the environment.",
+          "type": "string"
+        },
+        "manifest_id": {
+          "description": "The current manifest of the environment.",
+          "type": "string"
+        }
+      }
+    },
+    "model": {
+      "description": "A model whose definition differs (MG-REQ-1221.2).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "class"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of its table in the manifests.",
+          "type": "string"
+        },
+        "class": {
+          "description": "The class of the change (MG-REQ-1204.3), or `added` or `removed` when only `to` or only `from` names it.",
+          "type": "string",
+          "enum": [
+            "compatible",
+            "breaking",
+            "added",
+            "removed"
+          ]
+        }
+      }
+    },
+    "column_change": {
+      "description": "A column that changed, from the `catalog_schema` documents of the two manifests (MG-REQ-1221.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table",
+        "column",
+        "change"
+      ],
+      "properties": {
+        "table": {
+          "description": "The table of the column.",
+          "type": "string"
+        },
+        "column": {
+          "description": "The name of the column.",
+          "type": "string"
+        },
+        "change": {
+          "description": "Whether only `to` has it, only `from` has it, or its logical type or nullability changed.",
+          "type": "string",
+          "enum": [
+            "added",
+            "removed",
+            "changed"
+          ]
+        },
+        "from": {
+          "$ref": "#/$defs/column",
+          "description": "The column in `from`; absent when it is added."
+        },
+        "to": {
+          "$ref": "#/$defs/column",
+          "description": "The column in `to`; absent when it is removed."
+        }
+      }
+    },
+    "column": {
+      "description": "The logical type and nullability of a column.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logical_type",
+        "nullable"
+      ],
+      "properties": {
+        "logical_type": {
+          "description": "Its `logical_type` in the `catalog_schema` document, as canonical JSON.",
+          "type": "string"
+        },
+        "nullable": {
+          "description": "Whether it is nullable.",
+          "type": "boolean"
+        }
+      }
+    },
+    "schema_gate": {
+      "description": "The schema gate of each manifest, which passed before it was published (MG-REQ-1221.4).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from_model_hash",
+        "to_model_hash",
+        "differs"
+      ],
+      "properties": {
+        "from_model_hash": {
+          "description": "The `model_hash` of the manifest of `from`.",
+          "type": "string"
+        },
+        "to_model_hash": {
+          "description": "The `model_hash` of the manifest of `to`.",
+          "type": "string"
+        },
+        "differs": {
+          "description": "Whether the two differ.",
+          "type": "boolean"
+        }
+      }
+    },
+    "table_rows": {
+      "description": "The rows of a table on each side, read at its pinned version (MG-REQ-1221.5).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table"
+      ],
+      "properties": {
+        "table": {
+          "description": "The name of the table in the manifests.",
+          "type": "string"
+        },
+        "from": {
+          "$ref": "#/$defs/rows",
+          "description": "Its rows in `from`; absent when `from` does not name it or does not pin it at a DuckLake snapshot."
+        },
+        "to": {
+          "$ref": "#/$defs/rows",
+          "description": "Its rows in `to`; absent when `to` does not name it or does not pin it at a DuckLake snapshot."
+        }
+      }
+    },
+    "rows": {
+      "description": "The row count and sums of one side of a table.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "row_count",
+        "sums"
+      ],
+      "properties": {
+        "row_count": {
+          "description": "The number of rows. An integer from 0.",
+          "type": "integer"
+        },
+        "sums": {
+          "description": "The sum of each numeric column present on both sides without a PII label (MG-REQ-1035), sorted by column.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sum",
+            "description": "One column."
+          }
+        }
+      }
+    },
+    "sum": {
+      "description": "The sum of a numeric column.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "column"
+      ],
+      "properties": {
+        "column": {
+          "description": "The name of the column.",
+          "type": "string"
+        },
+        "sum": {
+          "description": "The sum, as DuckDB writes it as text; absent when the column holds no value.",
+          "type": "string"
+        }
+      }
+    },
+    "test": {
+      "description": "A test of a model and its status on each side, from the `ops.quality` rows of the run that published each manifest (MG-REQ-1221.6).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "test"
+      ],
+      "properties": {
+        "model": {
+          "description": "The name of the table of the model in the manifests.",
+          "type": "string"
+        },
+        "test": {
+          "description": "The name of the test.",
+          "type": "string"
+        },
+        "from_status": {
+          "description": "Its `status` in the run that published `from`; absent when that run has no row of it.",
+          "type": "string"
+        },
+        "to_status": {
+          "description": "Its `status` in the run that published `to`; absent when that run has no row of it.",
+          "type": "string"
+        }
+      }
+    },
+    "cost": {
+      "description": "The tables `to` shares with `from` and what recomputing the others cost (MG-REQ-1221.7).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shared",
+        "others",
+        "duration_ms"
+      ],
+      "properties": {
+        "shared": {
+          "description": "The number of tables of `to` that `from` names with the same physical table and pin. An integer from 0.",
+          "type": "integer"
+        },
+        "others": {
+          "description": "The number of the other tables of `to`. An integer from 0.",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "description": "The sum of the `duration_ms` of the `ops.steps` rows of those others in the run that published `to`. An integer from 0.",
+          "type": "integer"
+        }
+      }
+    }
+  }
+}
