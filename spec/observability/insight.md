@@ -18,7 +18,7 @@ publication.
 1. MG-REQ-1121.1: `mergus status [--env <name>] [--json]` reads the environment's current
    manifest and its `ops` tables and changes nothing. It lists every table of the manifest,
    sorted by name, with its state and reason, and exits 0 whatever the states. An environment
-   that never published stops it with `MG-1207`, exit code 1.
+   that never published stops it with `MG-1206` (MG-REQ-1229).
 2. MG-REQ-1121.2: a table is `failing` when the newest `ops.steps` row of its model, among the
    environment's runs that started after the manifest's run, has status `failed`; its reason
    is `last run <run_id> failed: <code>`, with the code of that run's error. Otherwise it is
