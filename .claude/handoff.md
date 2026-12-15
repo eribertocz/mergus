@@ -39,6 +39,9 @@ other:
 - Phase 0.10: add UI rules for what `spec/ui/` lacks, aligned with Ceyx (the host): data
   visualization quality, motion, interface writing, contrast per color, user research. Ask
   the owner for read access to the Ceyx repository.
+- Phase 0.10: #721 (UI tokens) is decided, option 1: pieces ask only for Ceyx token names;
+  standalone, Mergus keeps its brand values (logo, `action`, typefaces) and takes Ceyx's state
+  colors and chart palettes. Write the rules before the first UI issue.
 - To analyze, no version yet: DuckPGQ (property graphs). Community extension, code not vetted
   by DuckDB. Tested on DuckDB 2.0.1: `MATCH` and shortest path work after
   `SET active_grammar_extensions`. `GRAPH_TABLE` queries would go in ordinary DuckDB steps;
