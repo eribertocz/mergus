@@ -16,7 +16,7 @@ use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, Extension, FileSystem, PortError,
-    Random, Timestamp,
+    Random, SqlValue, Timestamp,
 };
 use mergus_project::read_configuration;
 use mergus_runtime::{Catalog, DiffError, DiffPorts, DiffProject, Zone, diff, zone_storage};
@@ -182,6 +182,19 @@ fn publish(
         .unwrap();
 }
 
+/// The entries of `tables`, each its model's name and the letter of its definition and
+/// physical table, all pinned at `catalog`.
+fn entries(tables: &[(&str, char)], (location, snapshot): (&str, &str)) -> Vec<Value> {
+    tables
+        .iter()
+        .map(|(model, letter)| {
+            let name = format!("gold.sales.{model}");
+            let physical = format!("{name}__{}", letter.to_string().repeat(4));
+            table(&name, &physical, *letter, location, snapshot)
+        })
+        .collect()
+}
+
 /// Publishes `prod` and `staging`: `orders` changes, `shops` is shared, `items` is new.
 fn publish_both(root: &Path, location: &str, snapshot: &str) {
     let catalog = (location, snapshot);
@@ -193,22 +206,7 @@ fn publish_both(root: &Path, location: &str, snapshot: &str) {
         PROD_HASH,
         "1",
         catalog,
-        vec![
-            table(
-                "gold.sales.orders",
-                "gold.sales.orders__aaaa",
-                'a',
-                location,
-                snapshot,
-            ),
-            table(
-                "gold.sales.shops",
-                "gold.sales.shops__cccc",
-                'c',
-                location,
-                snapshot,
-            ),
-        ],
+        entries(&[("orders", 'a'), ("shops", 'c')], catalog),
         json!([
             {"source": "gold.sales.orders", "columns": [
                 column("id", false), column("amount", false), column("salary", false),
@@ -224,29 +222,7 @@ fn publish_both(root: &Path, location: &str, snapshot: &str) {
         STAGING_HASH,
         "2",
         catalog,
-        vec![
-            table(
-                "gold.sales.orders",
-                "gold.sales.orders__bbbb",
-                'b',
-                location,
-                snapshot,
-            ),
-            table(
-                "gold.sales.shops",
-                "gold.sales.shops__cccc",
-                'c',
-                location,
-                snapshot,
-            ),
-            table(
-                "gold.sales.items",
-                "gold.sales.items__dddd",
-                'd',
-                location,
-                snapshot,
-            ),
-        ],
+        entries(&[("orders", 'b'), ("shops", 'c'), ("items", 'd')], catalog),
         json!([
             {"source": "gold.sales.orders", "columns": [
                 column("id", false), column("amount", true), column("salary", false),
@@ -261,26 +237,37 @@ fn publish_both(root: &Path, location: &str, snapshot: &str) {
 /// Records the tests and steps of both runs in the ops tables of `settings`.
 fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
     let mut store = OpsStore::open(database, &RealFileSystem, settings).unwrap();
-    let at = "TIMESTAMP '2026-11-22 20:00:00'";
+    let text = |value: &str| SqlValue::Text(value.to_owned());
     for (run, model, test, status) in [
         (PROD_RUN, "orders", "not_null_id", "passed"),
         (STAGING_RUN, "orders", "not_null_id", "failed"),
         (STAGING_RUN, "items", "unique_id", "passed"),
         (STAGING_RUN, "shops", "unique_id", "passed"),
     ] {
-        let sql = format!(
-            "INSERT INTO quality VALUES ('{run}', '{model}', '{test}', 'test', '{status}', \
-             NULL, NULL, {at})"
-        );
-        store.execute(&sql, &[]).unwrap();
+        let values = [text(run), text(model), text(test), text(status)];
+        store
+            .execute(
+                "INSERT INTO quality VALUES (?, ?, ?, 'test', ?, NULL, NULL, \
+                 TIMESTAMP '2026-11-22 20:00:00')",
+                &values,
+            )
+            .unwrap();
     }
     for (model, duration) in [("orders", 1000), ("items", 250), ("shops", 5000)] {
-        let sql = format!(
-            "INSERT INTO steps (run_id, step_id, model, engine, status, duration_ms, \
-             started_at) VALUES ('{STAGING_RUN}', '{model}', '{model}', 'duckdb', 'success', \
-             {duration}, {at})"
-        );
-        store.execute(&sql, &[]).unwrap();
+        let values = [
+            text(STAGING_RUN),
+            text(model),
+            text(model),
+            SqlValue::Integer(duration),
+        ];
+        store
+            .execute(
+                "INSERT INTO steps (run_id, step_id, model, engine, status, duration_ms, \
+                 started_at) VALUES (?, ?, ?, 'duckdb', 'success', ?, \
+                 TIMESTAMP '2026-11-22 20:00:00')",
+                &values,
+            )
+            .unwrap();
     }
 }
 
@@ -306,6 +293,49 @@ fn compare(database: &RealDatabase, root: &Path, from: &str, to: &str) -> Result
     diff(&ports, &project, from, to).map(|document| document.value().clone())
 }
 
+/// The document `mergus diff prod staging` gives: `salary` is labelled, so never summed;
+/// `note` is only in `staging`.
+fn expected() -> Value {
+    let rows = |count: i64, amount: &str, id: &str| {
+        json!({"row_count": count, "sums": [
+            {"column": "amount", "sum": amount}, {"column": "id", "sum": id},
+        ]})
+    };
+    json!({
+        "contract": "mergus_diff",
+        "contract_version": 1,
+        "from": {"environment": "prod", "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736"},
+        "to": {"environment": "staging", "manifest_id": "11f067aa0ba902b7a3ce929d0e0e4736"},
+        "models": [
+            {"name": "gold.sales.items", "class": "added"},
+            {"name": "gold.sales.orders", "class": "breaking"},
+        ],
+        "schema": [
+            {"table": "gold.sales.items", "column": "id", "change": "added",
+             "to": {"logical_type": INTEGER, "nullable": false}},
+            {"table": "gold.sales.orders", "column": "amount", "change": "changed",
+             "from": {"logical_type": INTEGER, "nullable": false},
+             "to": {"logical_type": INTEGER, "nullable": true}},
+            {"table": "gold.sales.orders", "column": "note", "change": "added",
+             "to": {"logical_type": INTEGER, "nullable": false}},
+        ],
+        "schema_gate": {
+            "from_model_hash": PROD_HASH, "to_model_hash": STAGING_HASH, "differs": true,
+        },
+        "rows": [
+            {"table": "gold.sales.items", "to": {"row_count": 1, "sums": []}},
+            {"table": "gold.sales.orders",
+             "from": rows(3, "60", "6"), "to": rows(4, "60", "10")},
+        ],
+        "tests": [
+            {"model": "gold.sales.items", "test": "unique_id", "to_status": "passed"},
+            {"model": "gold.sales.orders", "test": "not_null_id",
+             "from_status": "passed", "to_status": "failed"},
+        ],
+        "cost": {"shared": 1, "others": 2, "duration_ms": 1250},
+    })
+}
+
 #[test]
 fn mg_req_1221_diff_sections() {
     let Some(database) = database() else {
@@ -328,48 +358,7 @@ fn mg_req_1221_diff_sections() {
     let before = gold_files(&root);
 
     let document = compare(&database, &root, "prod", "staging").unwrap();
-    // `salary` is labelled, so never summed; `note` is only in `staging`.
-    let rows = |count: i64, amount: &str, id: &str| {
-        json!({"row_count": count, "sums": [
-            {"column": "amount", "sum": amount}, {"column": "id", "sum": id},
-        ]})
-    };
-    assert_eq!(
-        document,
-        json!({
-            "contract": "mergus_diff",
-            "contract_version": 1,
-            "from": {"environment": "prod", "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736"},
-            "to": {"environment": "staging", "manifest_id": "11f067aa0ba902b7a3ce929d0e0e4736"},
-            "models": [
-                {"name": "gold.sales.items", "class": "added"},
-                {"name": "gold.sales.orders", "class": "breaking"},
-            ],
-            "schema": [
-                {"table": "gold.sales.items", "column": "id", "change": "added",
-                 "to": {"logical_type": INTEGER, "nullable": false}},
-                {"table": "gold.sales.orders", "column": "amount", "change": "changed",
-                 "from": {"logical_type": INTEGER, "nullable": false},
-                 "to": {"logical_type": INTEGER, "nullable": true}},
-                {"table": "gold.sales.orders", "column": "note", "change": "added",
-                 "to": {"logical_type": INTEGER, "nullable": false}},
-            ],
-            "schema_gate": {
-                "from_model_hash": PROD_HASH, "to_model_hash": STAGING_HASH, "differs": true,
-            },
-            "rows": [
-                {"table": "gold.sales.items", "to": {"row_count": 1, "sums": []}},
-                {"table": "gold.sales.orders",
-                 "from": rows(3, "60", "6"), "to": rows(4, "60", "10")},
-            ],
-            "tests": [
-                {"model": "gold.sales.items", "test": "unique_id", "to_status": "passed"},
-                {"model": "gold.sales.orders", "test": "not_null_id",
-                 "from_status": "passed", "to_status": "failed"},
-            ],
-            "cost": {"shared": 1, "others": 2, "duration_ms": 1250},
-        })
-    );
+    assert_eq!(document, expected());
     // MG-REQ-1221.1: it changes nothing.
     assert_eq!(gold_files(&root), before);
 

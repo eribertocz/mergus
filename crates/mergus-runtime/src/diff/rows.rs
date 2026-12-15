@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use arrow::array::{Array, Int64Array, StringArray};
+use arrow::record_batch::RecordBatch;
 use mergus_adapter_ducklake::DuckLakeSession;
 use mergus_contracts::generated::mergus_diff_v1::{Rows, Sum, TableRows};
 use mergus_contracts::generated::mergus_manifest_v1::{PinKind, Table};
@@ -34,6 +35,32 @@ pub(super) fn rows(
     older: &Compared,
     newer: &Compared,
 ) -> Result<Vec<TableRows>, DiffError> {
+    let pairs = differing(older, newer);
+    // One side at a time: both may attach the same gold, which DuckDB cannot open twice.
+    let mut from = Reader::new(database, root, older);
+    let before = pairs
+        .iter()
+        .map(|(_, before, _, summed)| from.read(before.as_ref(), summed))
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(from);
+    let mut to = Reader::new(database, root, newer);
+    let mut found = Vec::with_capacity(pairs.len());
+    for ((table, _, after, summed), from) in pairs.into_iter().zip(before) {
+        found.push(TableRows {
+            from,
+            to: to.read(after.as_ref(), &summed)?,
+            table,
+        });
+    }
+    Ok(found)
+}
+
+/// A table whose rows are compared: its name, its entry on each side, and the columns summed.
+type Pair = (String, Option<Table>, Option<Table>, Vec<String>);
+
+/// Each table whose physical table or pin differs between `older` and `newer`, or that only
+/// one names, sorted by name.
+fn differing(older: &Compared, newer: &Compared) -> Vec<Pair> {
     let entry = |compared: &Compared, name: &str| {
         compared
             .manifest
@@ -64,23 +91,7 @@ pub(super) fn rows(
         };
         pairs.push((name.clone(), before, after, summed));
     }
-    // One side at a time: both may attach the same gold, which DuckDB cannot open twice.
-    let mut from = Reader::new(database, root, older);
-    let before = pairs
-        .iter()
-        .map(|(_, before, _, summed)| from.read(before.as_ref(), summed))
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(from);
-    let mut to = Reader::new(database, root, newer);
-    let mut found = Vec::with_capacity(pairs.len());
-    for ((table, _, after, summed), from) in pairs.into_iter().zip(before) {
-        found.push(TableRows {
-            from,
-            to: to.read(after.as_ref(), &summed)?,
-            table,
-        });
-    }
-    Ok(found)
+    pairs
 }
 
 /// The numeric columns of the table `before` in `older` and `after` in `newer` present on
@@ -176,31 +187,9 @@ impl<'a> Reader<'a> {
             .connection()
             .query_arrow(&query, &[SqlValue::Integer(snapshot)])
             .map_err(|error| failed(format!("`{}`: {error}", table.name)))?;
-        let batch = batches
-            .iter()
-            .find(|batch| batch.num_rows() > 0)
-            .ok_or_else(|| failed(format!("`{}` returned no count", table.name)))?;
-        let row_count = batch
-            .column(0)
-            .as_any()
-            .downcast_ref::<Int64Array>()
-            .filter(|counts| counts.is_valid(0))
-            .map(|counts| counts.value(0))
-            .ok_or_else(|| failed(format!("`{}` returned no count", table.name)))?;
-        let sums = summed
-            .iter()
-            .enumerate()
-            .map(|(index, column)| Sum {
-                column: column.clone(),
-                sum: batch
-                    .columns()
-                    .get(index + 1)
-                    .and_then(|sums| sums.as_any().downcast_ref::<StringArray>())
-                    .filter(|sums| sums.is_valid(0))
-                    .map(|sums| sums.value(0).to_owned()),
-            })
-            .collect();
-        Ok(Some(Rows { row_count, sums }))
+        counted(&batches, summed)
+            .map(Some)
+            .ok_or_else(|| failed(format!("`{}` returned no count", table.name)))
     }
 
     /// The session where the gold of this side is attached, attached encrypted when its
@@ -222,4 +211,30 @@ impl<'a> Reader<'a> {
             .as_ref()
             .ok_or_else(|| unreadable(&self.compared.environment, "the gold is not attached"))
     }
+}
+
+/// The row count and the sums of `summed` in the one row of `batches`; `None` without a
+/// count.
+fn counted(batches: &[RecordBatch], summed: &[String]) -> Option<Rows> {
+    let batch = batches.iter().find(|batch| batch.num_rows() > 0)?;
+    let row_count = batch
+        .column(0)
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .filter(|counts| counts.is_valid(0))
+        .map(|counts| counts.value(0))?;
+    let sums = summed
+        .iter()
+        .enumerate()
+        .map(|(index, column)| Sum {
+            column: column.clone(),
+            sum: batch
+                .columns()
+                .get(index + 1)
+                .and_then(|sums| sums.as_any().downcast_ref::<StringArray>())
+                .filter(|sums| sums.is_valid(0))
+                .map(|sums| sums.value(0).to_owned()),
+        })
+        .collect();
+    Some(Rows { row_count, sums })
 }

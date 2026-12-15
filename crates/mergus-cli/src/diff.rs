@@ -2,6 +2,7 @@
 //! in six sections (MG-REQ-1221). It changes nothing and exits 0 whatever the differences.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use mergus_contracts::ValidDocument;
 use mergus_ops::OpsSettings;
@@ -59,17 +60,7 @@ pub(crate) fn document(
     if !undeclared.is_empty() {
         return Ok(Err(undeclared));
     }
-    // The model of each published table; a layout that cannot be read names none, and each
-    // table is then its own model.
-    let models: BTreeMap<String, String> = read_layout(ports.files, &root)
-        .map(|layout| {
-            layout
-                .models
-                .iter()
-                .filter_map(|model| Some((model.published_name()?, model.name.clone())))
-                .collect()
-        })
-        .unwrap_or_default();
+    let models = published_models(ports, &root);
     let missing = |what: &str| CliError::Internal(format!("no database {what}"));
     let diff_ports = DiffPorts {
         files: ports.files,
@@ -93,6 +84,20 @@ pub(crate) fn document(
         )])),
         Err(error @ DiffError::Unreadable { .. }) => Err(CliError::Unreadable(error.to_string())),
     }
+}
+
+/// The model of each published table of the project at `root`; a layout that cannot be read
+/// names none, and each table is then its own model.
+fn published_models(ports: &Ports<'_>, root: &Path) -> BTreeMap<String, String> {
+    read_layout(ports.files, root)
+        .map(|layout| {
+            layout
+                .models
+                .iter()
+                .filter_map(|model| Some((model.published_name()?, model.name.clone())))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Runs `diff` on the environments of `invocation` and prints its human output; returns the
@@ -153,19 +158,24 @@ pub(crate) fn lines(document: &ValidDocument) -> String {
             )],
         ),
     ];
-    let mut out = String::new();
-    for (title, lines) in sections {
-        out.push_str(title);
+    sections
+        .into_iter()
+        .map(|(title, lines)| section(title, lines))
+        .collect()
+}
+
+/// A section of the human output: its title, then each line indented, `none` when it has
+/// none.
+fn section(title: &str, lines: Vec<String>) -> String {
+    let mut out = format!("{title}\n");
+    if lines.is_empty() {
+        out.push_str(GAP);
+        out.push_str("none\n");
+    }
+    for line in lines {
+        out.push_str(GAP);
+        out.push_str(&line);
         out.push('\n');
-        if lines.is_empty() {
-            out.push_str(GAP);
-            out.push_str("none\n");
-        }
-        for line in lines {
-            out.push_str(GAP);
-            out.push_str(&line);
-            out.push('\n');
-        }
     }
     out
 }
