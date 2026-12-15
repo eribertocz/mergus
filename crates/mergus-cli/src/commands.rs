@@ -89,12 +89,14 @@ pub(crate) enum Command {
     Schema,
     /// `mergus secret set` (MG-REQ-1007).
     SecretSet,
+    /// `mergus status` (MG-REQ-1121).
+    Status,
     /// `mergus validate` (MG-REQ-1345).
     Validate,
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 13] = [
+pub(crate) const ALL: [Command; 14] = [
     Command::AddSource,
     Command::AuditVerify,
     Command::Backfill,
@@ -107,11 +109,12 @@ pub(crate) const ALL: [Command; 13] = [
     Command::Run,
     Command::Schema,
     Command::SecretSet,
+    Command::Status,
     Command::Validate,
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 13] = [
+pub(crate) const NAMES: [&str; 14] = [
     "add source",
     "audit verify",
     "backfill",
@@ -124,6 +127,7 @@ pub(crate) const NAMES: [&str; 13] = [
     "run",
     "schema",
     "secret set",
+    "status",
     "validate",
 ];
 
@@ -356,6 +360,9 @@ const NEW_MODEL: [Argument; 9] = [
 
 const VALIDATE: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
+/// The environment whose current manifest `status` reads (MG-REQ-1121.1).
+const STATUS: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+
 /// The value is read from standard input, never taken as an argument (MG-REQ-1007).
 const SECRET_SET: [Argument; 6] = [
     positional("name", true),
@@ -406,6 +413,9 @@ impl Command {
             Self::Run => "Plan and execute the selected models into work; publish nothing.",
             Self::Schema => "Print the description of a command, or of every command, in JSON.",
             Self::SecretSet => "Store a secret read from standard input in the keychain.",
+            Self::Status => {
+                "Show each table of the current manifest as healthy, warning or failing, with why."
+            }
             Self::Validate => "Check the layout and the configuration of the project.",
         }
     }
@@ -425,6 +435,7 @@ impl Command {
             Self::Run => &RUN,
             Self::Schema => &SCHEMA,
             Self::SecretSet => &SECRET_SET,
+            Self::Status => &STATUS,
             Self::Validate => &VALIDATE,
         }
     }
@@ -438,7 +449,8 @@ impl Command {
         }
     }
 
-    /// Whether `--json` makes the command print events; `schema` prints its document alone.
+    /// Whether `--json` makes the command print events; `schema` prints its document alone
+    /// (MG-REQ-0261.1).
     pub(crate) fn json(self) -> bool {
         self != Self::Schema
     }

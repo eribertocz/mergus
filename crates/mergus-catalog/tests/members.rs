@@ -11,9 +11,9 @@ use std::time::Duration;
 use common::{manifest, manifest_id, table};
 use mergus_catalog::{
     CatalogStore, DEFAULT_ROLLBACK_WINDOW, FreshnessError, TableData, TokenError, data_token,
-    freshness, readable_until, rfc3339, seal,
+    freshness, parse_rfc3339, readable_until, rfc3339, seal, stale_at,
 };
-use mergus_contracts::generated::mergus_manifest_v1::{HealthStatus, TableLevel};
+use mergus_contracts::generated::mergus_manifest_v1::{Freshness, HealthStatus, TableLevel};
 use mergus_ports::Timestamp;
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
@@ -157,5 +157,60 @@ fn mg_req_0259_freshness_in_manifest() {
             Err(FreshnessError::Duration(wrong.to_owned())),
             "{wrong}"
         );
+    }
+}
+
+#[test]
+fn mg_req_1121_freshness_of_an_entry_judged_later() {
+    let member = |data_as_of: Option<&str>, fresh: Option<&str>| Freshness {
+        data_as_of: data_as_of.map(str::to_owned),
+        fresh: fresh.map(str::to_owned),
+    };
+    let six = Some("2026-11-29T06:00:00.000Z");
+    assert!(
+        !stale_at(&member(six, Some("6h")), noon(0)),
+        "equal is not older"
+    );
+    assert!(stale_at(&member(six, Some("6h")), noon(SECOND / 1_000)));
+    assert!(stale_at(&member(six, Some("359m")), noon(0)));
+    for unjudged in [
+        member(None, Some("1h")),
+        member(six, None),
+        member(six, Some("6x")),
+        member(Some("yesterday"), Some("1h")),
+    ] {
+        assert!(!stale_at(&unjudged, noon(100 * HOUR)), "{unjudged:?}");
+    }
+}
+
+#[test]
+fn mg_req_0253_times_are_read_back_as_written() {
+    for nanos in [0, -1_000_000, 123_000_000, 86_400 * SECOND * 90] {
+        let time = noon(nanos);
+        assert_eq!(parse_rfc3339(&rfc3339(time)), Some(time));
+    }
+    assert_eq!(parse_rfc3339("2026-11-29T12:00:00Z"), Some(noon(0)));
+    assert_eq!(
+        parse_rfc3339("2026-11-29T12:00:00.5Z"),
+        Some(noon(SECOND / 2))
+    );
+    assert_eq!(
+        parse_rfc3339("2024-02-29T00:00:00Z")
+            .map(rfc3339)
+            .as_deref(),
+        Some("2024-02-29T00:00:00.000Z")
+    );
+    let wrong = [
+        "2026-11-29 12:00:00Z",
+        "2026-11-29T12:00:00",
+        "2026-13-01T00:00:00Z",
+        "2026-02-29T00:00:00Z",
+        "2026-11-29T24:00:00Z",
+        "2026-11-29T12:00:00.1234567890Z",
+        "2026-1-29T12:00:00Z",
+        "2026-11-29T12:00:00.Z1",
+    ];
+    for text in wrong {
+        assert_eq!(parse_rfc3339(text), None, "{text}");
     }
 }

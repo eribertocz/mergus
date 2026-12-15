@@ -1,0 +1,29 @@
+{
+  "contract": "mergus_status",
+  "contract_version": 1,
+  "environment": "prod",
+  "manifest_id": "01JF0000000000000000000000",
+  "checked_at": "2026-12-15T10:00:00.000Z",
+  "tables": [
+    {
+      "name": "gold.sales.orders",
+      "state": "failing",
+      "reasons": [
+        "last run 4bf92f3577b34da6a3ce929d0e0e4736 failed: MG-0701"
+      ]
+    },
+    {
+      "name": "gold.sales.revenue",
+      "state": "warning",
+      "reasons": [
+        "data as of 2026-12-14T00:00:00.000Z, older than 6h",
+        "2 tests warned"
+      ]
+    },
+    {
+      "name": "gold.sales.shops",
+      "state": "healthy",
+      "reasons": []
+    }
+  ]
+}
