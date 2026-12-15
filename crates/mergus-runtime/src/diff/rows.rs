@@ -1,0 +1,225 @@
+//! The rows section of `mergus diff`: the row count of each table whose physical table or
+//! pin differs, and the sum of its numeric columns, each read at its pinned version
+//! (MG-REQ-1221.5).
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use arrow::array::{Array, Int64Array, StringArray};
+use mergus_adapter_ducklake::DuckLakeSession;
+use mergus_contracts::generated::mergus_diff_v1::{Rows, Sum, TableRows};
+use mergus_contracts::generated::mergus_manifest_v1::{PinKind, Table};
+use mergus_contracts::names::catalog::{KIND, LOGICAL_TYPE, NAME, kind};
+use mergus_ports::{Database, SqlValue, quote_identifier};
+use serde_json::Value;
+
+use super::{Compared, DiffError, unreadable};
+use crate::change::columns;
+use crate::raw_open::Encrypted;
+use crate::stage6::gold_catalog;
+
+/// The kinds of logical type whose columns are summed.
+const NUMERIC: [&str; 3] = [kind::INTEGER, kind::DECIMAL, kind::FLOAT];
+
+/// Each table whose physical table or pin differs between `older` and `newer`, or that only
+/// one names, with its rows on each side that pins it at a DuckLake snapshot, sorted by name.
+///
+/// # Errors
+///
+/// Fails with [`DiffError::Unreadable`] when a gold cannot be attached or a pinned version
+/// cannot be read.
+pub(super) fn rows(
+    database: &dyn Database,
+    root: &Path,
+    older: &Compared,
+    newer: &Compared,
+) -> Result<Vec<TableRows>, DiffError> {
+    let entry = |compared: &Compared, name: &str| {
+        compared
+            .manifest
+            .tables
+            .iter()
+            .find(|table| table.name == name)
+            .cloned()
+    };
+    let names: BTreeSet<&String> = older
+        .manifest
+        .tables
+        .iter()
+        .chain(&newer.manifest.tables)
+        .map(|table| &table.name)
+        .collect();
+    let mut pairs = Vec::new();
+    for name in names {
+        let (before, after) = (entry(older, name), entry(newer, name));
+        if let (Some(before), Some(after)) = (&before, &after)
+            && before.physical == after.physical
+            && before.pin == after.pin
+        {
+            continue;
+        }
+        let summed = match (&before, &after) {
+            (Some(before), Some(after)) => summed(older, newer, before, after),
+            _ => Vec::new(),
+        };
+        pairs.push((name.clone(), before, after, summed));
+    }
+    // One side at a time: both may attach the same gold, which DuckDB cannot open twice.
+    let mut from = Reader::new(database, root, older);
+    let before = pairs
+        .iter()
+        .map(|(_, before, _, summed)| from.read(before.as_ref(), summed))
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(from);
+    let mut to = Reader::new(database, root, newer);
+    let mut found = Vec::with_capacity(pairs.len());
+    for ((table, _, after, summed), from) in pairs.into_iter().zip(before) {
+        found.push(TableRows {
+            from,
+            to: to.read(after.as_ref(), &summed)?,
+            table,
+        });
+    }
+    Ok(found)
+}
+
+/// The numeric columns of the table `before` in `older` and `after` in `newer` present on
+/// both sides, with no PII label on either side (MG-REQ-1035), sorted.
+fn summed(older: &Compared, newer: &Compared, before: &Table, after: &Table) -> Vec<String> {
+    let numeric = |schema: &Value, table: &Table| -> BTreeSet<String> {
+        columns(schema, &table.name)
+            .into_iter()
+            .filter(|column| {
+                let kind = column
+                    .get(LOGICAL_TYPE)
+                    .and_then(|logical| logical.get(KIND));
+                kind.and_then(Value::as_str)
+                    .is_some_and(|kind| NUMERIC.contains(&kind))
+            })
+            .filter_map(|column| Some(column.get(NAME)?.as_str()?.to_owned()))
+            .collect()
+    };
+    let labelled = |table: &Table| -> BTreeSet<String> {
+        table
+            .pii
+            .iter()
+            .flatten()
+            .map(|column| column.column.clone())
+            .collect()
+    };
+    let (labelled_before, labelled_after) = (labelled(before), labelled(after));
+    numeric(&older.schema, before)
+        .intersection(&numeric(&newer.schema, after))
+        .filter(|column| !labelled_before.contains(*column) && !labelled_after.contains(*column))
+        .cloned()
+        .collect()
+}
+
+/// The gold of one side, attached the first time a table of it is read.
+struct Reader<'a> {
+    database: &'a dyn Database,
+    root: &'a Path,
+    compared: &'a Compared,
+    session: Option<DuckLakeSession>,
+}
+
+impl<'a> Reader<'a> {
+    fn new(database: &'a dyn Database, root: &'a Path, compared: &'a Compared) -> Self {
+        Self {
+            database,
+            root,
+            compared,
+            session: None,
+        }
+    }
+
+    /// The rows of `table` at its pinned snapshot, with the sums of `summed`; `None` when
+    /// there is no table or it is not pinned at a DuckLake snapshot.
+    fn read(
+        &mut self,
+        table: Option<&Table>,
+        summed: &[String],
+    ) -> Result<Option<Rows>, DiffError> {
+        let Some(table) = table else {
+            return Ok(None);
+        };
+        let (PinKind::DucklakeSnapshot, Some(snapshot)) = (table.pin.kind, &table.pin.snapshot_id)
+        else {
+            return Ok(None);
+        };
+        let environment = &self.compared.environment;
+        let failed = |reason: String| unreadable(environment, &reason);
+        let snapshot: i64 = snapshot.parse().map_err(|_| {
+            failed(format!(
+                "the pinned snapshot `{snapshot}` of `{}` is not a DuckLake snapshot",
+                table.name
+            ))
+        })?;
+        let session = self.session()?;
+        let mut selected = vec!["count(*)".to_owned()];
+        selected.extend(
+            summed
+                .iter()
+                .map(|column| format!("CAST(sum({}) AS VARCHAR)", quote_identifier(column))),
+        );
+        let target = format!(
+            "{}.{}",
+            quote_identifier(session.alias()),
+            quote_identifier(&table.physical)
+        );
+        let query = format!(
+            // sql: identifiers quoted by quote_identifier
+            "SELECT {} FROM {target} AT (VERSION => ?)",
+            selected.join(", ")
+        );
+        let batches = session
+            .connection()
+            .query_arrow(&query, &[SqlValue::Integer(snapshot)])
+            .map_err(|error| failed(format!("`{}`: {error}", table.name)))?;
+        let batch = batches
+            .iter()
+            .find(|batch| batch.num_rows() > 0)
+            .ok_or_else(|| failed(format!("`{}` returned no count", table.name)))?;
+        let row_count = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .filter(|counts| counts.is_valid(0))
+            .map(|counts| counts.value(0))
+            .ok_or_else(|| failed(format!("`{}` returned no count", table.name)))?;
+        let sums = summed
+            .iter()
+            .enumerate()
+            .map(|(index, column)| Sum {
+                column: column.clone(),
+                sum: batch
+                    .columns()
+                    .get(index + 1)
+                    .and_then(|sums| sums.as_any().downcast_ref::<StringArray>())
+                    .filter(|sums| sums.is_valid(0))
+                    .map(|sums| sums.value(0).to_owned()),
+            })
+            .collect();
+        Ok(Some(Rows { row_count, sums }))
+    }
+
+    /// The session where the gold of this side is attached, attached encrypted when its
+    /// configuration says so (MG-REQ-1053.1).
+    fn session(&mut self) -> Result<&DuckLakeSession, DiffError> {
+        if self.session.is_none() {
+            let compared = self.compared;
+            let failed = |reason: String| unreadable(&compared.environment, &reason);
+            let catalog = gold_catalog(self.root, &compared.gold).map_err(failed)?;
+            let session = if compared.encrypted {
+                DuckLakeSession::open(&Encrypted(self.database), &catalog)
+            } else {
+                DuckLakeSession::open(self.database, &catalog)
+            }
+            .map_err(|error| failed(error.to_string()))?;
+            self.session = Some(session);
+        }
+        self.session
+            .as_ref()
+            .ok_or_else(|| unreadable(&self.compared.environment, "the gold is not attached"))
+    }
+}

@@ -23,7 +23,8 @@
 //! `--idempotency-key`, runs once per key and arguments ([`idempotency`]).
 //! `doctor` shows which link of the resolution chain answers for each secret reference of the
 //! sources, never its value ([`doctor`]). `status` shows the health of each table of the
-//! current manifest of an environment ([`status`]).
+//! current manifest of an environment ([`status`]); `diff` compares the current manifests of
+//! two environments ([`diff`]).
 
 #![forbid(unsafe_code)]
 
@@ -36,6 +37,7 @@ mod cli_schema;
 mod commands;
 mod detector;
 mod diagnostic;
+mod diff;
 mod doctor;
 mod environment;
 mod error;

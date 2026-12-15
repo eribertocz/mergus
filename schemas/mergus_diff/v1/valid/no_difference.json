@@ -1,0 +1,16 @@
+{
+  "contract": "mergus_diff",
+  "contract_version": 1,
+  "from": {"environment": "staging", "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736"},
+  "to": {"environment": "prod", "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736"},
+  "models": [],
+  "schema": [],
+  "schema_gate": {
+    "from_model_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "to_model_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "differs": false
+  },
+  "rows": [],
+  "tests": [],
+  "cost": {"shared": 2, "others": 0, "duration_ms": 0}
+}

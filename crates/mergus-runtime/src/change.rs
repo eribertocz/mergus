@@ -94,13 +94,13 @@ fn classify(older: &[&Value], newer: &[&Value]) -> ChangeClass {
 }
 
 /// Whether `column` is nullable.
-fn nullable(column: &Value) -> bool {
+pub(crate) fn nullable(column: &Value) -> bool {
     column.get(NULLABLE).and_then(Value::as_bool) == Some(true)
 }
 
 /// The columns of the relation `source` of the `catalog_schema` document `schema`; none when
 /// it has no such relation.
-fn columns<'a>(schema: &'a Value, source: &str) -> Vec<&'a Value> {
+pub(crate) fn columns<'a>(schema: &'a Value, source: &str) -> Vec<&'a Value> {
     schema
         .get(RELATIONS)
         .and_then(Value::as_array)

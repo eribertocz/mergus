@@ -54,6 +54,9 @@
 //! [`ChangeClass`] of each table whose definition differs between two manifests, from their
 //! `catalog_schema` documents (MG-REQ-1204.3).
 //!
+//! [`diff`] compares the current manifests of two environments for `mergus diff`, in six
+//! sections: models, schema, schema gate, rows, tests and cost (MG-REQ-1221).
+//!
 //! Stage 6 is [`publish`]: the eight steps of MG-REQ-0901 in order, stopping at the first
 //! failure, the pointer last, so a run publishes every table or none (MG-REQ-0902); it is the
 //! only writer of gold (MG-REQ-0502). [`plan_levels`] gives each gold table its level at
@@ -97,6 +100,7 @@ mod chunk_names;
 mod chunk_read;
 mod chunk_rows;
 mod chunk_step;
+mod diff;
 mod file_current;
 mod file_describe;
 mod file_error;
@@ -139,6 +143,7 @@ mod zone;
 
 pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, finished_changes, load_table};
+pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use file_error::FileLoadError;
 pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
 pub use file_names::RAW_COLUMNS;

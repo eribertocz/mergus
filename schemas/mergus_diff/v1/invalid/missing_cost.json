@@ -1,0 +1,11 @@
+{
+  "contract": "mergus_diff",
+  "contract_version": 1,
+  "from": {"environment": "staging", "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736"},
+  "to": {"environment": "prod", "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736"},
+  "models": [],
+  "schema": [],
+  "schema_gate": {"from_model_hash": "sha256:a", "to_model_hash": "sha256:a", "differs": false},
+  "rows": [],
+  "tests": []
+}

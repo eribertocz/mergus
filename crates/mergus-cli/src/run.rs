@@ -17,6 +17,7 @@ use crate::audit::audit_verify;
 use crate::cli_schema;
 use crate::commands::{Command, DRY_RUN, ENV, EXCLUDE, IDEMPOTENCY_KEY, SELECTION};
 use crate::diagnostic::{Diagnostic, group};
+use crate::diff;
 use crate::doctor::doctor;
 use crate::environment::undeclared;
 use crate::error::CliError;
@@ -201,8 +202,12 @@ fn once(
     let color = colors(mode, ports.environment);
     let mut output = Output::new(mode, color, ports.clock, ports.random, stdout, stderr);
     let failed = failure.is_some();
-    let ended =
-        status::alone(ports, arguments, failed, &mut output).and_then(|alone| match alone {
+    let ended = status::alone(ports, arguments, failed, &mut output)
+        .and_then(|alone| match alone {
+            Some(code) => Ok(Some(code)),
+            None => diff::alone(ports, arguments, failed, &mut output),
+        })
+        .and_then(|alone| match alone {
             Some(code) => Ok(code),
             None => drive(ports, arguments, failure, &mut output),
         });
@@ -324,6 +329,7 @@ fn execute(
                 Err(diagnostics) => Ok(diagnostics),
             };
         }
+        Command::Diff => return diff::command(ports, invocation, output),
         Command::Explain => {
             let argument = invocation.value("argument").unwrap_or_default();
             return match explain(ports, argument)? {
