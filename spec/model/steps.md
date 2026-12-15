@@ -214,8 +214,9 @@ file MUST give back the same names, engines, texts and titles:
 ### MG-REQ-0678 · The code of a model is its steps
 
 For the fingerprint (MG-REQ-0711) and the definition hash, the code of a model MUST be the
-list of its steps, each with its name, its engine and its text. The file's extension, its
-layout, the import lines and the titles MUST NOT change the fingerprint.
+list of its steps, each with its name, its engine and its text. The text of a DuckDB step is
+its code of MG-REQ-1204.1. The file's extension, its layout, the import lines and the titles
+MUST NOT change the fingerprint.
 
 - Kind: behavior
 - Verify: test `mg_req_0678_fingerprint_ignores_file_form`
