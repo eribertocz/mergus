@@ -31,7 +31,7 @@ Common fields of every event: `contract`, `contract_version`, `type`, `run_id`, 
 
 ### MG-REQ-0260 · Events are a public contract
 
-Except for `mergus schema` (MG-REQ-1348), `--json` output MUST contain only events valid
+Except for the documents of MG-REQ-0261.1, `--json` output MUST contain only events valid
 against the events schema, in increasing `sequence` order, and MUST end with exactly one
 `run_finished`.
 
@@ -41,10 +41,18 @@ against the events schema, in increasing `sequence` order, and MUST end with exa
 ### MG-REQ-0261 · Nothing else on standard output
 
 With `--json`, Mergus MUST NOT write anything to standard output that is not an event, except
-the document of `mergus schema`.
+the document of a command of MG-REQ-0261.1.
+
+1. MG-REQ-0261.1: a command whose rule says that with `--json` it prints one document
+   (`schema`, `status`, `lineage`, `audit --at`, `diff`, `rollback`) prints, when it succeeds,
+   that document alone on standard output, on one line, and no event. When it stops on an
+   error, it prints the events of any command instead: `run_started`, its `diagnostic` and
+   `run_finished`. Its entry in `mergus_cli` (MG-REQ-1348) has `json` true, except `schema`,
+   which prints its document with or without `--json`.
 
 - Kind: behavior
 - Verify: test `mg_req_0261_json_stdout_contains_only_events`
+- Decision: 0127
 
 ### MG-REQ-0295 · The events schema
 
