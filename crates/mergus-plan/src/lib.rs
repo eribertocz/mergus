@@ -6,9 +6,12 @@
 //! It returns the [`Plan`], a `mergus_plan` document valid against its schema and identified
 //! by its hash (MG-REQ-0714, MG-REQ-0742, MG-REQ-0743).
 //!
-//! Each model gets a [`fingerprint`] (MG-REQ-0711) and a definition hash, which names its
-//! physical table ([`physical_name`], MG-REQ-1201); a selected model whose fingerprint is
-//! available, or whose definition equals the one the request reuses, is skipped (MG-REQ-0712,
+//! Each model gets a [`fingerprint`] (MG-REQ-0711) and a definition hash, both of its code:
+//! for a `.sql` model the [`sql_code`] of its parsed tree, so that a change of form only
+//! changes neither (MG-REQ-1204.1), for a `.py` model its text (MG-REQ-1204.2). The
+//! definition hash names its physical table ([`physical_name`], MG-REQ-1201); a selected
+//! model whose fingerprint is available, or whose definition equals the one the request
+//! reuses, is skipped (MG-REQ-0712,
 //! MG-REQ-0744.2, MG-REQ-1203.2); steps of the same depth are cut into
 //! parallel groups of at most `max_parallel` (MG-REQ-0716, MG-REQ-0744.3); stale models left
 //! out of the selection are listed with the selector that includes them (MG-REQ-0717,
@@ -51,6 +54,7 @@
 #![forbid(unsafe_code)]
 
 mod build;
+mod code;
 mod definition;
 mod determinism;
 mod error;
@@ -69,6 +73,7 @@ mod segment;
 mod types;
 
 pub use build::{Plan, plan};
+pub use code::sql_code;
 pub use definition::{PHYSICAL_SUFFIX, physical_name};
 pub use determinism::{Detected, Operation, detect_sql, determinism};
 pub use error::{PlanError, RefreshError};

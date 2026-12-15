@@ -175,7 +175,7 @@ fn planned_models(project: &Project) -> Vec<PlanModel> {
             PlanModel::from_project(
                 &model.options,
                 &model.identifier,
-                &model.code,
+                &model.definition_code,
                 &model.inputs,
             )
         })

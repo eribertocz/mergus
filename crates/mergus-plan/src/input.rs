@@ -18,7 +18,9 @@ pub struct PlanModel {
     pub name: String,
     /// Its stable identifier (MG-REQ-0368).
     pub model_id: String,
-    /// The text of its file, CRLF turned into LF (MG-REQ-0743).
+    /// Its code (MG-REQ-0743): for a `.sql` model the [`crate::sql_code`] of its parsed tree
+    /// (MG-REQ-1204.1), for a `.py` model the text of its file (MG-REQ-1204.2); CRLF is turned
+    /// into LF.
     pub code: String,
     /// Its effective option values, without origins (MG-REQ-0743).
     pub config: BTreeMap<String, Value>,
@@ -34,7 +36,8 @@ pub struct PlanModel {
 
 impl PlanModel {
     /// Builds the model from what `mergus-project` read: its effective options, its
-    /// identifier, the text of its file and its resolved references
+    /// identifier, its code (the [`crate::sql_code`] of a `.sql` model's tree, a `.py` model's
+    /// text) and its resolved references
     /// ([`mergus_project::read_sql_references`]; none for a Python model). A `.sql` model is
     /// one DuckDB step named like the model (MG-REQ-0631.2); a Python model gets no step here.
     #[must_use]

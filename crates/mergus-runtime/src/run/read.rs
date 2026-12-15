@@ -14,6 +14,7 @@ use mergus_project::{
 };
 
 use super::read_errors::{FileErrors, group};
+use crate::model_code;
 
 /// The ports stage 1 reads through. Without `python`, `.py` models are not read; without
 /// `database`, `macros/` is not.
@@ -38,6 +39,9 @@ pub struct ReadModel {
     pub identifier: Identifier,
     /// The text of its file.
     pub code: String,
+    /// The code its fingerprint and definition hash take: the [`crate::model_code`] of its
+    /// file (MG-REQ-1204.1, MG-REQ-1204.2).
+    pub definition_code: String,
     /// The tables it reads: a model bare, a raw table as `raw.<table>`.
     pub inputs: Vec<String>,
 }
@@ -119,11 +123,14 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
     let mut models = Vec::with_capacity(options.len());
     for (options, identifier) in options.into_iter().zip(identifiers) {
         let code = read_text(ports.files, root, &options.path)?;
+        let definition_code = model_code(ports.parser, &options.path, &code)
+            .map_err(|error| ReadError::Unreadable(LayoutError::Port(error)))?;
         let inputs = references.get(&options.name).cloned().unwrap_or_default();
         models.push(ReadModel {
             options,
             identifier,
             code,
+            definition_code,
             inputs,
         });
     }
