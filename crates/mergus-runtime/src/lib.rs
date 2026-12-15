@@ -48,6 +48,12 @@
 //! [`CancelToken`] (MG-REQ-0708). The caller gives the work of each model: a [`SqlWork`] for
 //! DuckDB, a [`PolarsWork`] for the Polars steps of a `.py` model.
 //!
+//! Each model enters its fingerprint and definition hash with its [`model_code`]: a `.sql`
+//! model its parsed tree without locations, so a change of form only rebuilds nothing
+//! (MG-REQ-1204.1), a `.py` model its text (MG-REQ-1204.2). [`change_classes`] gives the
+//! [`ChangeClass`] of each table whose definition differs between two manifests, from their
+//! `catalog_schema` documents (MG-REQ-1204.3).
+//!
 //! Stage 6 is [`publish`]: the eight steps of MG-REQ-0901 in order, stopping at the first
 //! failure, the pointer last, so a run publishes every table or none (MG-REQ-0902); it is the
 //! only writer of gold (MG-REQ-0502). [`plan_levels`] gives each gold table its level at
@@ -84,6 +90,7 @@
 
 #![forbid(unsafe_code)]
 
+mod change;
 mod chunk_load;
 mod chunk_names;
 mod chunk_read;
@@ -129,6 +136,7 @@ mod stage6;
 mod unclassified;
 mod zone;
 
+pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, finished_changes, load_table};
 pub use file_error::FileLoadError;
 pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
