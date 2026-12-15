@@ -1,0 +1,12 @@
+{
+  "contract": "mergus_lineage",
+  "contract_version": 1,
+  "environment": "prod",
+  "manifest_id": "01JF0000000000000000000000",
+  "direction": "upstream",
+  "root": "orders",
+  "nodes": [
+    {"id": "orders", "kind": "seed", "name": "orders"}
+  ],
+  "edges": []
+}

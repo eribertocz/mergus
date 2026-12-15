@@ -23,7 +23,8 @@
 //! `--idempotency-key`, runs once per key and arguments ([`idempotency`]).
 //! `doctor` shows which link of the resolution chain answers for each secret reference of the
 //! sources, never its value ([`doctor`]). `status` shows the health of each table of the
-//! current manifest of an environment ([`status`]).
+//! current manifest of an environment ([`status`]); `lineage` walks the lineage of a model or a
+//! column with the version of each node ([`lineage`]).
 
 #![forbid(unsafe_code)]
 
@@ -50,6 +51,7 @@ mod init;
 mod inputs;
 mod layout;
 mod limits;
+mod lineage;
 mod mode;
 mod models;
 mod name;

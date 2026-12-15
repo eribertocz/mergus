@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_lineage/v1/schema.json",
+  "title": "mergus_lineage",
+  "description": "What `mergus lineage --json` prints: the lineage of a model or of one of its columns, with the version each node came from (MG-REQ-1122.5).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "environment",
+    "manifest_id",
+    "direction",
+    "root",
+    "nodes",
+    "edges"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_lineage"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "environment": {
+      "description": "The environment whose current manifest is read.",
+      "type": "string"
+    },
+    "manifest_id": {
+      "description": "The current manifest of the environment.",
+      "type": "string"
+    },
+    "direction": {
+      "description": "Whether the walk goes to the inputs or to the outputs of the root.",
+      "type": "string",
+      "enum": [
+        "upstream",
+        "downstream"
+      ]
+    },
+    "root": {
+      "description": "The `id` of the node the walk starts from.",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "Every node the walk reaches, the root included, sorted by `id`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node",
+        "description": "One node."
+      }
+    },
+    "edges": {
+      "description": "Every edge between two nodes, sorted by `from` then `to`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/edge",
+        "description": "One edge."
+      }
+    }
+  },
+  "$defs": {
+    "node": {
+      "description": "A model or a raw table, or one of its columns (MG-REQ-1122.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "description": "The name, with `.` and the column when the node is a column.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Whether the node is a model or a raw table.",
+          "type": "string",
+          "enum": [
+            "model",
+            "raw"
+          ]
+        },
+        "name": {
+          "description": "The model name, or the raw table as `raw.<table>`.",
+          "type": "string"
+        },
+        "column": {
+          "description": "The column; absent when the node is the whole table.",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/version",
+          "description": "The version the node came from; absent when none is known."
+        },
+        "note": {
+          "description": "Why the node is followed differently, such as `column lineage not available for Polars steps`.",
+          "type": "string"
+        }
+      }
+    },
+    "version": {
+      "description": "For a model, the `data_version` of its manifest entry; for a raw table, the newest succeeded load that finished before the reading run started.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data_version": {
+          "description": "The `data_version` of the model's manifest entry.",
+          "type": "string"
+        },
+        "run_id": {
+          "description": "The run of the load.",
+          "type": "string"
+        },
+        "finished_at": {
+          "description": "When the load finished, RFC 3339 in UTC.",
+          "type": "string"
+        },
+        "rows": {
+          "description": "The rows of the load.",
+          "type": "integer"
+        }
+      }
+    },
+    "edge": {
+      "description": "An input of a node: `from` is the input, `to` the node that reads it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "description": "The `id` of the input node.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The `id` of the node that reads it.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

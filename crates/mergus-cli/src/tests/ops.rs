@@ -2,6 +2,7 @@
 //! `MG-1101` of a command run in a project.
 
 mod audit;
+mod lineage;
 mod report;
 mod status;
 
