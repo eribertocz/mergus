@@ -1,0 +1,24 @@
+{
+  "contract": "mergus_lineage",
+  "contract_version": 1,
+  "environment": "prod",
+  "manifest_id": "01JF0000000000000000000000",
+  "direction": "downstream",
+  "root": "scores",
+  "nodes": [
+    {
+      "id": "ranked",
+      "kind": "model",
+      "name": "ranked",
+      "note": "column lineage not available for Polars steps"
+    },
+    {
+      "id": "scores",
+      "kind": "model",
+      "name": "scores"
+    }
+  ],
+  "edges": [
+    {"from": "scores", "to": "ranked"}
+  ]
+}

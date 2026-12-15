@@ -1,0 +1,39 @@
+{
+  "contract": "mergus_lineage",
+  "contract_version": 1,
+  "environment": "prod",
+  "manifest_id": "01JF0000000000000000000000",
+  "direction": "upstream",
+  "root": "revenue.amount",
+  "nodes": [
+    {
+      "id": "orders.amount",
+      "kind": "model",
+      "name": "orders",
+      "column": "amount",
+      "version": {"data_version": "41"}
+    },
+    {
+      "id": "raw.erp__orders.total",
+      "kind": "raw",
+      "name": "raw.erp__orders",
+      "column": "total",
+      "version": {
+        "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "finished_at": "2026-12-15T09:00:00.000Z",
+        "rows": 1200
+      }
+    },
+    {
+      "id": "revenue.amount",
+      "kind": "model",
+      "name": "revenue",
+      "column": "amount",
+      "version": {"data_version": "42"}
+    }
+  ],
+  "edges": [
+    {"from": "orders.amount", "to": "revenue.amount"},
+    {"from": "raw.erp__orders.total", "to": "orders.amount"}
+  ]
+}

@@ -77,6 +77,8 @@ pub(crate) enum Command {
     Explain,
     /// `mergus init` (MG-REQ-1301).
     Init,
+    /// `mergus lineage` (MG-REQ-1122).
+    Lineage,
     /// `mergus ls` (MG-REQ-1305).
     Ls,
     /// `mergus new model` (MG-REQ-1304).
@@ -96,13 +98,14 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 14] = [
+pub(crate) const ALL: [Command; 15] = [
     Command::AddSource,
     Command::AuditVerify,
     Command::Backfill,
     Command::Doctor,
     Command::Explain,
     Command::Init,
+    Command::Lineage,
     Command::Ls,
     Command::NewModel,
     Command::Plan,
@@ -114,13 +117,14 @@ pub(crate) const ALL: [Command; 14] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 14] = [
+pub(crate) const NAMES: [&str; 15] = [
     "add source",
     "audit verify",
     "backfill",
     "doctor",
     "explain",
     "init",
+    "lineage",
     "ls",
     "new model",
     "plan",
@@ -363,6 +367,18 @@ const VALIDATE: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 /// The environment whose current manifest `status` reads (MG-REQ-1121.1).
 const STATUS: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
+/// The model or column whose lineage is walked, exactly one direction, and the environment
+/// whose current manifest is read (MG-REQ-1122.1).
+const LINEAGE: [Argument; 7] = [
+    positional(crate::lineage::TARGET, true),
+    flag(crate::lineage::UPSTREAM),
+    flag(crate::lineage::DOWNSTREAM),
+    ENVIRONMENT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
 /// The value is read from standard input, never taken as an argument (MG-REQ-1007).
 const SECRET_SET: [Argument; 6] = [
     positional("name", true),
@@ -407,6 +423,9 @@ impl Command {
             }
             Self::Explain => "Explain an error code, or a model and its effective options.",
             Self::Init => "Create a project in the current folder.",
+            Self::Lineage => {
+                "Show the lineage of a model or a column, with the version each node came from."
+            }
             Self::Ls => "List the selected models and why each one is selected.",
             Self::NewModel => "Create a model file with a minimal example.",
             Self::Plan => "Write the plan of the selected models; execute nothing.",
@@ -429,6 +448,7 @@ impl Command {
             Self::Doctor => &DOCTOR,
             Self::Explain => &EXPLAIN,
             Self::Init => &INIT,
+            Self::Lineage => &LINEAGE,
             Self::Ls => &LS,
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,

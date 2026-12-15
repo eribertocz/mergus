@@ -11,7 +11,9 @@
 //!
 //! `mergus status` reads the health of every table of a manifest from its freshness, its
 //! quality and the steps of the runs after it ([`status`], MG-REQ-1121); a table's health at
-//! publication combines the first two ([`publication_health`]).
+//! publication combines the first two ([`publication_health`]). `mergus lineage` walks the
+//! `ops.lineage` rows of the runs that published the entries of a manifest, with the version each
+//! node came from ([`lineage`], MG-REQ-1122).
 //!
 //! Each audited action appends one hash-chained entry to the audit log, `audit.jsonl` in the
 //! ops directory ([`append_audit`], MG-REQ-1054, MG-REQ-1055), which is never loaded into the
@@ -25,6 +27,7 @@ mod finalize;
 mod health;
 mod history;
 mod journal;
+mod lineage;
 mod load;
 mod log;
 mod report;
@@ -41,6 +44,7 @@ pub use finalize::{Prepared, Recovery, clean, prepare, recover};
 pub use health::publication_health;
 pub use history::{MonitorHistory, monitor_history};
 pub use journal::{Journal, LOAD_FAILED, LineKind, load_incident};
+pub use lineage::{Direction, Lineage, Traced, lineage};
 pub use load::JournalLines;
 pub use log::{Code, Field, Level, Log, Name};
 pub use report::{CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH, Planned, run_report, write_report};
