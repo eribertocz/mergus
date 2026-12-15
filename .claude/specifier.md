@@ -81,7 +81,9 @@ specification pull request.
   `Claude-Session: <url>` and the footer. The `independent-review` guard needs a verdict
   newer than the head commit, so a push after a verdict needs a new verdict.
 - Specification pull requests: `spec/<topic>` branch, an issue to close (`spec-defect`), a
-  body with Issue, Rules covered, Decisions, Deviations and Self-check.
+  body with the headings of
+  `.github/PULL_REQUEST_TEMPLATE.md`: Issue, Rules covered, Decisions taken inside the crate,
+  Deviations raised as issues and Self-check (the `pr-format` guard, MG-REQ-1736).
 
 ## Tools and limits of this environment
 
