@@ -18,6 +18,9 @@ pub struct MergusManifest {
     /// The manifest this one replaces; absent for the first manifest of the environment. 32 lowercase hexadecimal characters, not all zero (MG-REQ-0296.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_manifest_id: Option<String>,
+    /// The `manifest_id` of the `prod` manifest the run of an environment other than `prod` read when it planned; absent for `prod`, and when `prod` had not published (MG-REQ-1209.2). 32 lowercase hexadecimal characters, not all zero (MG-REQ-0296.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_manifest_id: Option<String>,
     /// The `catalog_schema` document it publishes (MG-REQ-0245.4).
     pub schema_document_id: DocumentId,
     /// The `catalog_state` document it publishes (MG-REQ-0245.4).
@@ -36,6 +39,9 @@ pub struct MergusManifest {
     pub run_id: String,
     /// The Mergus version that produced it, as in the plan.
     pub mergus_version: String,
+    /// The Git commit the run was built from, when the project is in a Git work tree with no change under the project directory when the run plans; absent otherwise, or when there is no `git` program (MG-REQ-1209.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_commit: Option<String>,
     /// The `hash` of the manifest named by `previous_manifest_id`; absent for the first manifest of the environment (MG-REQ-0250.2). `sha256:` and 64 lowercase hexadecimal digits (MG-REQ-0250.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_hash: Option<String>,
@@ -269,6 +275,6 @@ pub enum PiiColumnLabelsItem {
 impl crate::Contract for MergusManifest {
     const NAME: &'static str = "mergus_manifest";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.3.0";
+    const SEMANTIC_VERSION: &'static str = "1.4.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_manifest/v1/schema.json");
 }

@@ -33,7 +33,7 @@ use crate::numbering::lines;
 use crate::output::Output;
 use crate::pii;
 use crate::planning::{refresh_diagnostics, steps};
-use crate::publication::{self, RunContext, Stage6};
+use crate::publication::{self, Origin, RunContext, Stage6};
 use crate::run::Ports;
 use crate::run_report;
 use crate::step_events::{Events, engines};
@@ -46,7 +46,8 @@ const NO_PYTHON: &str = "MG-0629";
 
 /// Runs stages 1 to 5 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
-/// (MG-REQ-0710.1).
+/// (MG-REQ-0710.1). The commit the run is built from is found before it plans
+/// (MG-REQ-1209.3).
 ///
 /// # Errors
 ///
@@ -73,6 +74,7 @@ pub(crate) fn run(
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
     let reuse = prod.as_ref().map(|prod| Reuse::new(prod, &read, &every));
+    let origin = Origin::of(ports, &every, &project.root);
     let cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
@@ -96,6 +98,7 @@ pub(crate) fn run(
     let run_id = output.run_id().to_owned();
     let mut run = RunContext::new(&run_id, cycle.scratch(), database, prod.as_ref());
     run.force_reason = crate::force_schema::reason(invocation);
+    run.origin = origin;
     let stage6 =
         publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome, output);
     ended(&cycle.finish(outcome), &plan, (stage6, held), output)

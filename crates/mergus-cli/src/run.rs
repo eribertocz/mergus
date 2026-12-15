@@ -31,6 +31,7 @@ use crate::models;
 use crate::ops::Ops;
 use crate::output::Output;
 use crate::planning::plan;
+use crate::promote;
 use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
 use crate::selection::{listing, select};
@@ -242,10 +243,10 @@ fn drive<'a>(
         Ok(invocation) => {
             let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
             output.set_verbosity(invocation.verbosity);
-            // MG-REQ-1102.1: only `run` and `backfill` journal; MG-REQ-1102.4: the journals
-            // other runs left are loaded before anything else.
+            // MG-REQ-1102.1 and MG-REQ-1222.4: only `run`, `backfill` and `promote` journal.
+            // MG-REQ-1102.4: the journals other runs left are loaded before anything else.
             // MG-REQ-1108.1: who started them is the account of the process.
-            if matches!(invocation.command, Command::Run | Command::Backfill) {
+            if invocation.command.journals() {
                 output.attach(Ops::open(ports, output.run_id()), actor(ports)?);
             }
             let ports = &ports.on_environment(env);
@@ -255,15 +256,15 @@ fn drive<'a>(
             match refused(ports, &invocation, failure)? {
                 Some(diagnostic) => vec![diagnostic],
                 None => match invocation.command {
-                    Command::Run | Command::Backfill => execution::run(ports, &invocation, output)
-                        .map(|(ended, diagnostics)| {
-                            code = ended;
-                            diagnostics
-                        })
-                        .unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]),
-                    _ => execute(ports, &invocation, output)
-                        .unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]),
-                },
+                    Command::Run | Command::Backfill => execution::run(ports, &invocation, output),
+                    Command::Promote => promote::command(ports, &invocation, output),
+                    _ => execute(ports, &invocation, output).map(|found| (exit::SUCCESS, found)),
+                }
+                .map(|(ended, diagnostics)| {
+                    code = ended;
+                    diagnostics
+                })
+                .unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]),
             }
         }
     };
@@ -333,7 +334,7 @@ fn execute(
         Command::Init => init(ports, invocation, output)?,
         Command::NewModel => new_model(ports, invocation)?,
         Command::AddSource => add_source(ports, invocation)?,
-        Command::Schema | Command::Run | Command::Backfill => {
+        Command::Schema | Command::Run | Command::Backfill | Command::Promote => {
             return Err(CliError::Internal(format!(
                 "`{}` is not run here",
                 invocation.command.name()

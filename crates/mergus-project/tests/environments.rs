@@ -45,3 +45,18 @@ fn mg_req_1206_environment_sees_its_own_gold() {
     let keys: Vec<Option<&str>> = problems.iter().map(ProjectError::key).collect();
     assert_eq!(keys, [Some("environments.prod.raw")]);
 }
+
+#[test]
+fn mg_req_1225_promotion_branch_in_project_toml() {
+    let plain = read("name = \"sales\"\n").unwrap();
+    assert_eq!(plain.promotion_branch(), "main");
+    let named = read("name = \"sales\"\n[promotion]\nbranch = \"release\"\n").unwrap();
+    assert_eq!(named.promotion_branch(), "release");
+
+    let other_key = "name = \"sales\"\n[promotion]\nremote = \"origin\"\n";
+    let Err(LayoutError::Invalid(problems)) = read(other_key) else {
+        panic!("`[promotion]` holds only `branch`");
+    };
+    let keys: Vec<Option<&str>> = problems.iter().map(ProjectError::key).collect();
+    assert_eq!(keys, [Some("promotion.remote")]);
+}

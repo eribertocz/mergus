@@ -9,6 +9,8 @@ use mergus_ports::FileSystem;
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_sim::SimFileSystem;
 
+mod promotion;
+
 use super::publish::{lake, publishing, run_on};
 use super::{Outcome, ROOT};
 

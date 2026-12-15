@@ -64,6 +64,7 @@ mod pii;
 mod planning;
 mod polars;
 mod project;
+mod promote;
 mod publication;
 mod quality;
 mod run;

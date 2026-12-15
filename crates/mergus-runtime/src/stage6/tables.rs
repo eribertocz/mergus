@@ -37,6 +37,9 @@ pub(super) struct PlanTable {
     pub(super) previous: Option<Table>,
     /// Whether its entry is the `prod` one, copied unchanged (MG-REQ-1202.1).
     pub(super) copied: bool,
+    /// Whether its entry is the `prod` one of the same gold store, pinned at the new
+    /// snapshot (MG-REQ-1209.1).
+    pub(super) reused: bool,
 }
 
 /// What stage 6 publishes.
@@ -55,6 +58,10 @@ pub(super) struct Tables {
 /// `prod` one an environment other than `prod` reuses (MG-REQ-1203).
 pub(super) type Manifests<'m> = (Option<&'m MergusManifest>, Option<&'m MergusManifest>);
 
+/// The manifests a publication starts from, and whether its gold is `prod`'s
+/// (MG-REQ-1206.2).
+pub(super) type Start<'m> = (Manifests<'m>, bool);
+
 /// The tables of the plan of `read` in gold `storage`, given the `manifests`. A gold model is
 /// written when its step computed it, or the previous manifest does not map its name to its
 /// physical table and definition (MG-REQ-1201.5); a reused one is the `prod` entry.
@@ -66,10 +73,10 @@ pub(super) fn tables(
     files: &dyn FileSystem,
     read: &ReadProject,
     plan: &Plan,
-    manifests: Manifests<'_>,
+    (manifests, shares_prod): Start<'_>,
 ) -> Result<Tables, PortError> {
     let previous = manifests.0;
-    let planned = planned(files, read, plan, manifests)?;
+    let planned = planned(files, read, plan, (manifests, shares_prod))?;
     let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
     let kept: Vec<Table> = previous
         .map(|manifest| manifest.tables.as_slice())
@@ -91,7 +98,18 @@ pub(super) fn tables(
     })
 }
 
-/// The gold models of `plan`, each with the rows of its candidate when it is written.
+/// The published name of each gold model of `read`, by model.
+fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
+    read.layout
+        .models
+        .iter()
+        .filter_map(|model| Some((model.name.as_str(), model.published_name()?)))
+        .collect()
+}
+
+/// The gold models of `plan`, each with the rows of its candidate when it is written. A
+/// reused model's `prod` entry is copied unchanged, or, when the gold is `prod`'s, pinned at
+/// the new snapshot (MG-REQ-1209.1).
 ///
 /// # Errors
 ///
@@ -100,15 +118,9 @@ fn planned(
     files: &dyn FileSystem,
     read: &ReadProject,
     plan: &Plan,
-    manifests: Manifests<'_>,
+    ((previous, prod), shares_prod): Start<'_>,
 ) -> Result<Vec<PlanTable>, PortError> {
-    let published: BTreeMap<&str, String> = read
-        .layout
-        .models
-        .iter()
-        .filter_map(|model| Some((model.name.as_str(), model.published_name()?)))
-        .collect();
-    let (previous, prod) = manifests;
+    let published = published_names(read);
     let named = |manifest: Option<&MergusManifest>, name: &str| {
         manifest.and_then(|m| m.tables.iter().find(|t| t.name == name).cloned())
     };
@@ -125,12 +137,12 @@ fn planned(
         };
         let physical = physical_name(name, definition);
         let reused = named(prod, name).filter(|_| plan.reused(&step.model));
-        let copied = reused.is_some();
+        let from_prod = reused.is_some();
         let previous = reused.or_else(|| named(previous, name));
         let same = previous.as_ref().is_some_and(|entry| {
             entry.physical == physical && entry.definition.as_deref() == Some(definition)
         });
-        let write = !copied && (step.action == StepAction::Compute || !same);
+        let write = !from_prod && (step.action == StepAction::Compute || !same);
         let rows = write
             .then(|| candidate::read(files, &read.root, &step.fingerprint))
             .transpose()?;
@@ -141,7 +153,8 @@ fn planned(
             definition: definition.to_owned(),
             rows,
             previous,
-            copied,
+            copied: from_prod && !shares_prod,
+            reused: from_prod && shares_prod,
         });
     }
     Ok(planned)
@@ -197,6 +210,16 @@ impl Tables {
         self.planned
             .iter()
             .filter(|table| table.copied)
+            .map(|table| table.name.clone())
+            .collect()
+    }
+
+    /// The names of the tables whose entry is copied from the `prod` manifest of the same
+    /// gold store (MG-REQ-1209.1).
+    pub(super) fn reused(&self) -> BTreeSet<String> {
+        self.planned
+            .iter()
+            .filter(|table| table.reused)
             .map(|table| table.name.clone())
             .collect()
     }

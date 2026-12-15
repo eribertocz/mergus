@@ -17,6 +17,7 @@ mod state;
 mod summaries;
 mod tables;
 mod target;
+mod unchanged;
 
 use mergus_security::{PiiKey, Witness};
 use std::path::{Path, PathBuf};
@@ -71,6 +72,12 @@ pub struct RunPublication<'a> {
     /// The current `prod` manifest, for an environment other than `prod`: the plan's reused
     /// models are its entries, copied unchanged (MG-REQ-1202.1).
     pub prod: Option<&'a MergusManifest>,
+    /// Whether the gold of the environment is `prod`'s (MG-REQ-1206.2): the entries of `prod`
+    /// it reuses are then pinned at its new snapshot (MG-REQ-1209.1).
+    pub shares_prod: bool,
+    /// The commit the run was built from, as [`crate::source_commit`] found it when the run
+    /// planned (MG-REQ-1209.3).
+    pub source_commit: Option<&'a str>,
     /// The Mergus version, as in the plan.
     pub mergus_version: &'a str,
     /// The run's scratch directory, where the candidate `catalog_schema` is written for
@@ -116,7 +123,8 @@ pub fn publish_run(
     let previous = Previous::read(&catalog, ports.environment)?;
     let manifest = previous.as_ref().map(Previous::manifest);
     let manifests = (manifest, ports.prod);
-    let tables = tables::tables(ports.files, read, plan, manifests).map_err(unusable)?;
+    let tables = tables::tables(ports.files, read, plan, (manifests, ports.shares_prod))
+        .map_err(unusable)?;
     definitions::check_definitions(&catalog, ports.environment, &tables)?;
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
     let lake = gold::catalog(&read.root, &target.gold)
@@ -140,6 +148,9 @@ pub fn publish_run(
         witness: ports.witness,
         copied: tables.copied(),
         data_paths: gold::data_paths(&gold.catalog),
+        reused: tables.reused(),
+        base_manifest_id: ports.prod.map(|prod| prod.manifest_id.as_str()),
+        source_commit: ports.source_commit,
     };
     let model = &target.model;
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);

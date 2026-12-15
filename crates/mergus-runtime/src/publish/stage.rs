@@ -20,7 +20,7 @@ use super::integrity::{Integrity, OmitCause, OmittedCheck};
 use super::manifest::Previous;
 use super::pending::restore;
 use super::step1::step1;
-use super::steps::{commit, finish, levels, verify};
+use super::steps::{check_reused, commit, finish, levels, verify};
 use super::storable::storable;
 use super::summary::{Entries, Summaries, SummaryPlan, SummaryRows, step4};
 use crate::StepFailure;
@@ -52,6 +52,23 @@ pub trait PublicationChecks {
     ///
     /// Fails when the version cannot be published.
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure>;
+
+    /// Step 2, after the commit: whether the table stored as `physical` holds at the
+    /// committed `version` the data it held at the version `since`, so that its `data_token`
+    /// there is still `since` (MG-REQ-1209.1). The default says it does.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the files of the table cannot be read.
+    fn unchanged_since(
+        &mut self,
+        physical: &str,
+        since: &VersionRef,
+        version: &VersionRef,
+    ) -> Result<bool, StepFailure> {
+        let _ = (physical, since, version);
+        Ok(true)
+    }
 
     /// Step 4: the summaries to build on the `version` committed in step 2, from the checks
     /// of kind `summary` that step 3 `verified` read, given the logical names of the tables
@@ -210,6 +227,15 @@ pub struct Stage6<'a> {
     /// The data path of each DuckLake catalog the tables are stored in, by its manifest
     /// `location`: the `data_path` of its `catalogs[]` entry (MG-REQ-0254.8).
     pub data_paths: BTreeMap<String, String>,
+    /// The tables whose entry is copied from the `prod` manifest of the same gold store, by
+    /// name: step 5 pins them at the new snapshot and keeps the rest of their entry, once
+    /// their `data_token` there is checked to be the copied one (MG-REQ-1209.1).
+    pub reused: BTreeSet<String>,
+    /// The `base_manifest_id` of the manifest: the `prod` manifest an environment other than
+    /// `prod` read when it planned (MG-REQ-1209.2).
+    pub base_manifest_id: Option<&'a str>,
+    /// The `source_commit` of the manifest (MG-REQ-1209.3).
+    pub source_commit: Option<&'a str>,
 }
 
 /// A publication that moved the pointer.
@@ -293,6 +319,7 @@ fn steps(
     proceed(stage)?;
     let restored = restore(stage, gold, &tables, stage.previous)?;
     let (committed, written) = commit(stage, gold, tables, &restored)?;
+    check_reused(stage, checks, &committed, &written)?;
     proceed(stage)?;
     let mut verified = verify(stage, checks, &committed)?;
     proceed(stage)?;

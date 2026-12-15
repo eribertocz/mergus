@@ -1,0 +1,134 @@
+//! Whether a gold table changed between two snapshots (MG-REQ-1209.1): no snapshot after the
+//! first, up to the second, inserted or deleted a row of it, inlined rows included.
+
+use arrow::array::AsArray;
+use arrow::datatypes::Int64Type;
+use mergus_adapter::VersionRef;
+use mergus_ports::{DatabaseConnection, SqlValue};
+
+use super::gold::GOLD_ALIAS;
+
+/// The count, at most one, of the rows of the table of the catalog bound first, in its schema
+/// bound second, named third, that the snapshots from the fourth to the fifth changed.
+const CHANGES: &str = "SELECT count(*) AS changes FROM (SELECT 1 FROM \
+                       ducklake_table_changes(?, ?, ?, ?, ?) LIMIT 1)";
+
+/// The schema of every gold table.
+const SCHEMA: &str = "main";
+
+/// Whether the gold table `physical` holds at `version` the data it held at `since`.
+///
+/// # Errors
+///
+/// Fails, with a message, when a version is not a snapshot or the changes cannot be read.
+pub(super) fn unchanged(
+    connection: &mut dyn DatabaseConnection,
+    physical: &str,
+    since: &VersionRef,
+    version: &VersionRef,
+) -> Result<bool, String> {
+    let snapshot = |version: &VersionRef| {
+        version
+            .as_str()
+            .parse::<i64>()
+            .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))
+    };
+    let (since, at) = (snapshot(since)?, snapshot(version)?);
+    if at <= since {
+        return Ok(true);
+    }
+    let params = [
+        SqlValue::Text(GOLD_ALIAS.to_owned()),
+        SqlValue::Text(SCHEMA.to_owned()),
+        SqlValue::Text(physical.to_owned()),
+        SqlValue::Integer(since + 1),
+        SqlValue::Integer(at),
+    ];
+    let batches = connection
+        .query_arrow(CHANGES, &params)
+        .map_err(|error| format!("the changes of `{physical}` cannot be read: {error}"))?;
+    let changes = batches
+        .first()
+        .and_then(|batch| batch.column(0).as_primitive_opt::<Int64Type>())
+        .map(|column| column.value(0))
+        .ok_or_else(|| format!("the changes of `{physical}` cannot be read"))?;
+    Ok(changes == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use arrow::array::AsArray;
+    use arrow::datatypes::Int64Type;
+    use mergus_adapter::VersionRef;
+    use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
+    use mergus_ports::{
+        Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, Extension,
+        FileSystem, PortError,
+    };
+
+    use super::unchanged;
+
+    /// The newest snapshot of the catalog `gold`.
+    fn snapshot(connection: &mut dyn DatabaseConnection) -> VersionRef {
+        let batches = connection
+            .query_arrow(
+                "SELECT max(snapshot_id) FROM ducklake_snapshots('gold')",
+                &[],
+            )
+            .unwrap();
+        let id = batches[0].column(0).as_primitive::<Int64Type>().value(0);
+        VersionRef::new(id.to_string())
+    }
+
+    /// MG-REQ-1209.1: a table holds at a later snapshot the data it held at an earlier one
+    /// until a commit writes it; a commit that writes another table does not change it.
+    #[test]
+    fn mg_req_1209_table_unchanged_between_snapshots() {
+        let in_ci = RealEnvironment.var("CI").is_some();
+        let Some(cache) = RealEnvironment.cache_dir() else {
+            assert!(!in_ci, "no user cache directory in CI");
+            return;
+        };
+        let root =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/ducklake-unchanged");
+        let _ = RealFileSystem.remove_dir_all(&root);
+        RealFileSystem.create_dir_all(&root.join("data")).unwrap();
+        let mut connection = RealDatabase::new(&cache)
+            .connect(&DatabaseLocation::InMemory)
+            .unwrap();
+        match connection.load_extension(Extension::DuckLake) {
+            Ok(()) => {}
+            Err(error @ PortError::ExtensionUnavailable { .. }) => {
+                assert!(!in_ci, "{error}");
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        }
+        let lake = DuckLakeCatalog {
+            alias: "gold".to_owned(),
+            metadata: root.join("catalog.ducklake").display().to_string(),
+            data_path: format!("{}/", root.join("data").display()),
+        };
+        connection.attach_ducklake(&lake).unwrap();
+        let run = |connection: &mut Box<dyn DatabaseConnection>, sql: &str| {
+            connection.execute(sql, &[]).unwrap();
+        };
+        run(
+            &mut connection,
+            "CREATE TABLE gold.t AS SELECT * FROM range(3) AS r(n)",
+        );
+        let written = snapshot(connection.as_mut());
+        run(&mut connection, "CREATE TABLE gold.other AS SELECT 1 AS n");
+        let other = snapshot(connection.as_mut());
+        assert!(unchanged(connection.as_mut(), "t", &written, &other).unwrap());
+        run(&mut connection, "INSERT INTO gold.t VALUES (9)");
+        let rewritten = snapshot(connection.as_mut());
+        assert!(!unchanged(connection.as_mut(), "t", &written, &rewritten).unwrap());
+        assert!(unchanged(connection.as_mut(), "t", &rewritten, &rewritten).unwrap());
+        run(&mut connection, "DELETE FROM gold.t WHERE n = 0");
+        let deleted = snapshot(connection.as_mut());
+        assert!(!unchanged(connection.as_mut(), "t", &rewritten, &deleted).unwrap());
+    }
+}

@@ -2,14 +2,17 @@
 //! checked before anything is executed, and the publication once stage 5 has no failed step.
 
 use std::fmt::Write as _;
+use std::path::Path;
 use std::sync::Arc;
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
+use mergus_project::Configuration;
 use mergus_runtime::{
-    Executed, MIXED_RUN, PublishError, PublishTarget, ReadProject, RunError, RunPublication,
-    TargetError, mixed_run, publication_target, publish_run,
+    Executed, MIXED_RUN, PublishError, PublishTarget, Published, ReadProject, RunError,
+    RunPublication, TargetError, mixed_run, publication_target, publish_run, shares_prod_gold,
+    source_commit,
 };
 use mergus_security::PiiKey;
 
@@ -71,6 +74,28 @@ pub(crate) struct RunContext<'a> {
     /// The reason the run forces the schema gate with; `None` when it does not
     /// (MG-REQ-0233).
     pub(crate) force_reason: Option<&'a str>,
+    /// What the run is built from (MG-REQ-1209).
+    pub(crate) origin: Origin,
+}
+
+/// What a run is built from: whether the gold of its environment is `prod`'s
+/// (MG-REQ-1206.2), so that a run that reuses and computes publishes (MG-REQ-1209), and the
+/// commit it was built from (MG-REQ-1209.3).
+#[derive(Default)]
+pub(crate) struct Origin {
+    shares_prod: bool,
+    source_commit: Option<String>,
+}
+
+impl Origin {
+    /// What the run of the project at `root`, whose configuration of every environment is
+    /// `every`, is built from, found before it plans.
+    pub(crate) fn of(ports: &Ports<'_>, every: &Configuration, root: &Path) -> Self {
+        Self {
+            shares_prod: shares_prod_gold(every, ports.env),
+            source_commit: source_commit(ports.process, root),
+        }
+    }
 }
 
 impl<'a> RunContext<'a> {
@@ -88,14 +113,17 @@ impl<'a> RunContext<'a> {
             database,
             prod,
             force_reason: None,
+            origin: Origin::default(),
         }
     }
 }
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
 /// succeeded or was skipped and the run publishes (MG-REQ-0710.3, MG-REQ-0719), `None`
-/// otherwise. A run of an environment other than `prod` that both reuses `prod` entries and
-/// computes gold models is [`Stage6::Withheld`] instead (MG-REQ-1203.5). Any failure is a [`Stage6::Failed`] with its diagnostics, so that the caller still
+/// otherwise. A run of an environment other than `prod` whose gold is not `prod`'s and that
+/// both reuses `prod` entries and computes gold models is [`Stage6::Withheld`] instead
+/// (MG-REQ-1203.5); one whose gold is `prod`'s publishes (MG-REQ-1209). Any failure is a
+/// [`Stage6::Failed`] with its diagnostics, so that the caller still
 /// finishes the run cycle and reports the finalizer's warnings with it.
 pub(crate) fn after_stage5(
     ports: &Ports<'_>,
@@ -107,7 +135,9 @@ pub(crate) fn after_stage5(
     output: &mut Output<'_>,
 ) -> Option<Stage6> {
     match (outcome, target) {
-        (Ok(Executed::Finished { .. }), _) if run.prod.is_some() && mixed_run(plan).is_some() => {
+        (Ok(Executed::Finished { .. }), _)
+            if run.prod.is_some() && !run.origin.shares_prod && mixed_run(plan).is_some() =>
+        {
             let message = mixed_run(plan)
                 .map(|mixed| mixed.message())
                 .unwrap_or_default();
@@ -148,6 +178,8 @@ fn publish(
         run_id: run.run_id,
         environment: ports.env,
         prod: run.prod,
+        shares_prod: run.origin.shares_prod,
+        source_commit: run.origin.source_commit.as_deref(),
         mergus_version: env!("CARGO_PKG_VERSION"),
         scratch: run.scratch,
         witness: ports.witness,
@@ -156,23 +188,26 @@ fn publish(
         force_schema: recorder.force_schema(),
     };
     match publish_run(&publication, read, plan, target) {
-        Ok(Some(published)) => {
-            let manifest_id = published.manifest_id.as_str().to_owned();
-            // The pointer has moved: `published` follows every `quality_result` (MG-REQ-0813.3).
-            if let Err(error) = output.published(&manifest_id) {
-                return Stage6::Failed(vec![Diagnostic::of_cli(&error)]);
-            }
-            Stage6::Published {
-                manifest_id,
-                warnings: published
-                    .omitted
-                    .iter()
-                    .map(|omitted| warning(omitted.code(), omitted.message()))
-                    .collect(),
-            }
-        }
+        Ok(Some(published)) => moved(&published, output),
         Ok(None) => Stage6::Cancelled,
         Err(error) => Stage6::Failed(failed(&error)),
+    }
+}
+
+/// Stage 6 once the pointer moved to the manifest of `published`: `published` follows every
+/// `quality_result` (MG-REQ-0813.3).
+fn moved(published: &Published, output: &mut Output<'_>) -> Stage6 {
+    let manifest_id = published.manifest_id.as_str().to_owned();
+    if let Err(error) = output.published(&manifest_id) {
+        return Stage6::Failed(vec![Diagnostic::of_cli(&error)]);
+    }
+    Stage6::Published {
+        manifest_id,
+        warnings: published
+            .omitted
+            .iter()
+            .map(|omitted| warning(omitted.code(), omitted.message()))
+            .collect(),
     }
 }
 

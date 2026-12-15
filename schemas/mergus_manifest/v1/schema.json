@@ -42,6 +42,10 @@
       "description": "The manifest this one replaces; absent for the first manifest of the environment. 32 lowercase hexadecimal characters, not all zero (MG-REQ-0296.1).",
       "type": "string"
     },
+    "base_manifest_id": {
+      "description": "The `manifest_id` of the `prod` manifest the run of an environment other than `prod` read when it planned; absent for `prod`, and when `prod` had not published (MG-REQ-1209.2). 32 lowercase hexadecimal characters, not all zero (MG-REQ-0296.1).",
+      "type": "string"
+    },
     "schema_document_id": {
       "$ref": "#/$defs/document_id",
       "description": "The `catalog_schema` document it publishes (MG-REQ-0245.4)."
@@ -84,6 +88,10 @@
     },
     "mergus_version": {
       "description": "The Mergus version that produced it, as in the plan.",
+      "type": "string"
+    },
+    "source_commit": {
+      "description": "The Git commit the run was built from, when the project is in a Git work tree with no change under the project directory when the run plans; absent otherwise, or when there is no `git` program (MG-REQ-1209.3).",
       "type": "string"
     },
     "previous_hash": {
