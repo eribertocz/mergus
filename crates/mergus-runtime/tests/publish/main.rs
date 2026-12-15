@@ -11,6 +11,8 @@ mod files;
 #[cfg(test)]
 mod fixture;
 #[cfg(test)]
+mod health;
+#[cfg(test)]
 mod integrity;
 #[cfg(test)]
 mod levels;

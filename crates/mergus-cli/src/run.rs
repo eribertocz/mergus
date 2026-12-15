@@ -33,6 +33,7 @@ use crate::planning::plan;
 use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
 use crate::selection::{listing, select};
+use crate::status;
 use crate::validate::validate;
 
 /// What the user types on a terminal, one line at a time.
@@ -115,7 +116,7 @@ pub(crate) struct Ports<'a> {
 
 impl<'a> Ports<'a> {
     /// These ports, working on the environment `env`.
-    fn on_environment<'b>(&self, env: &'b str) -> Ports<'b>
+    pub(crate) fn on_environment<'b>(&self, env: &'b str) -> Ports<'b>
     where
         'a: 'b,
     {
@@ -199,7 +200,13 @@ fn once(
     );
     let color = colors(mode, ports.environment);
     let mut output = Output::new(mode, color, ports.clock, ports.random, stdout, stderr);
-    match drive(ports, arguments, failure, &mut output) {
+    let failed = failure.is_some();
+    let ended =
+        status::alone(ports, arguments, failed, &mut output).and_then(|alone| match alone {
+            Some(code) => Ok(code),
+            None => drive(ports, arguments, failure, &mut output),
+        });
+    match ended {
         Ok(code) => code,
         Err(error) => {
             output.internal(&error);
@@ -309,6 +316,14 @@ fn execute(
         Command::Doctor => return doctor(ports, invocation, output),
         Command::SecretSet => return secret_set(ports, invocation, output),
         Command::Plan => return plan(ports, invocation, output),
+        Command::Status => {
+            return match status::document(ports)? {
+                Ok(document) => output
+                    .report(&status::lines(&document))
+                    .map(|()| Vec::new()),
+                Err(diagnostics) => Ok(diagnostics),
+            };
+        }
         Command::Explain => {
             let argument = invocation.value("argument").unwrap_or_default();
             return match explain(ports, argument)? {

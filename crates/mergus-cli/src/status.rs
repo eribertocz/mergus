@@ -1,0 +1,137 @@
+//! `mergus status [--env <name>] [--json]`: each table of the current manifest of an
+//! environment as healthy, warning or failing, with why (MG-REQ-1121). It changes nothing.
+
+use std::collections::BTreeMap;
+
+use mergus_contracts::ValidDocument;
+use mergus_ops::OpsSettings;
+use mergus_project::{read_configuration, read_layout};
+use mergus_runtime::current_manifest;
+
+use crate::args;
+use crate::commands::{Command, ENV};
+use crate::diagnostic::Diagnostic;
+use crate::environment::undeclared;
+use crate::error::CliError;
+use crate::exit;
+use crate::output::Output;
+use crate::project;
+use crate::run::Ports;
+use crate::validate::collect;
+
+/// The code of an environment that never published (MG-REQ-1229).
+const NEVER_PUBLISHED: &str = "MG-1206";
+
+/// What separates the columns of a line of the human output.
+const GAP: &str = "  ";
+
+/// The `mergus_status` document of the environment `ports.env` (MG-REQ-1121.4), or the
+/// diagnostics that stop the command: the project's configuration, an undeclared
+/// environment, which the caller reports (MG-REQ-1206.3), and `MG-1206` when the environment
+/// never published (MG-REQ-1229).
+///
+/// # Errors
+///
+/// Fails with [`CliError::Unreadable`] when the project, the manifest or the ops tables cannot
+/// be read, and with [`CliError::Internal`] without an ops database.
+pub(crate) fn document(
+    ports: &Ports<'_>,
+) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CliError> {
+    let environment = ports.env;
+    let root = project::find(ports.environment, ports.files)?;
+    let mut diagnostics = Vec::new();
+    let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
+    else {
+        return Ok(Err(diagnostics));
+    };
+    let Ok(seen) = configuration.for_environment(environment) else {
+        return Ok(Err(diagnostics));
+    };
+    let manifest = current_manifest(ports.files, &root, &seen, environment)
+        .map_err(|error| CliError::Unreadable(error.to_string()))?;
+    let Some(manifest) = manifest else {
+        return Ok(Err(vec![Diagnostic::of_code(
+            NEVER_PUBLISHED,
+            format!("the environment `{environment}` never published: it has no current manifest"),
+        )]));
+    };
+    // The model of each published table; a layout that cannot be read names none, and each
+    // table is then its own model.
+    let models: BTreeMap<String, String> = read_layout(ports.files, &root)
+        .map(|layout| {
+            layout
+                .models
+                .iter()
+                .filter_map(|model| Some((model.published_name()?, model.name.clone())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
+    let database = ports
+        .ops_database
+        .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
+    let now = ports.clock.now();
+    mergus_ops::status(database, ports.files, &settings, &manifest, &models, now)
+        .map(Ok)
+        .map_err(|error| CliError::Unreadable(error.to_string()))
+}
+
+/// The human output of `document`: one line per table, its name padded to the longest,
+/// its state and, when it has any, its reasons joined by `; ` (MG-REQ-1121.5).
+pub(crate) fn lines(document: &ValidDocument) -> String {
+    let tables = document.value()["tables"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+    let width = tables
+        .iter()
+        .map(|table| text(&table["name"]).chars().count())
+        .max()
+        .unwrap_or_default();
+    let mut lines = String::new();
+    for table in &tables {
+        let name = text(&table["name"]);
+        let reasons: Vec<String> = table["reasons"]
+            .as_array()
+            .map(|reasons| reasons.iter().map(text).collect())
+            .unwrap_or_default();
+        let mut line = format!("{name:<width$}{GAP}{}", text(&table["state"]));
+        if !reasons.is_empty() {
+            line.push_str(GAP);
+            line.push_str(&reasons.join("; "));
+        }
+        lines.push_str(&line);
+        lines.push('\n');
+    }
+    lines
+}
+
+/// With `--json`, prints the `mergus_status` document alone when `status` does not stop and
+/// returns its exit code (MG-REQ-0261.1, MG-REQ-1121.4); `None` otherwise, and the command
+/// then runs and reports as any other.
+pub(crate) fn alone(
+    ports: &Ports<'_>,
+    arguments: &[String],
+    failed: bool,
+    output: &mut Output<'_>,
+) -> Result<Option<u8>, CliError> {
+    let Ok(invocation) = args::parse(arguments) else {
+        return Ok(None);
+    };
+    if failed || invocation.command != Command::Status || !output.json() {
+        return Ok(None);
+    }
+    let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
+    let ports = &ports.on_environment(env);
+    if undeclared(ports)?.is_some() {
+        return Ok(None);
+    }
+    match document(ports) {
+        Ok(Ok(document)) => {
+            output.document(&document)?;
+            Ok(Some(exit::SUCCESS))
+        }
+        Ok(Err(_)) | Err(_) => Ok(None),
+    }
+}

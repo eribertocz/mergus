@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 13] = [
+const COMMANDS: [&str; 14] = [
     "add source",
     "audit verify",
     "backfill",
@@ -20,6 +20,7 @@ const COMMANDS: [&str; 13] = [
     "run",
     "schema",
     "secret set",
+    "status",
     "validate",
 ];
 
