@@ -34,9 +34,12 @@ publication.
 4. MG-REQ-1121.4: with `--json` it prints one `mergus_status` 1.0.0 document
    (`schemas/mergus_status/v1/`): `contract`, `contract_version`, `environment`,
    `manifest_id`, `checked_at`, and `tables`, each {`name`, `state`, `reasons`}.
+5. MG-REQ-1121.5: without `--json` it prints one line per table: its name padded with spaces
+   to the longest name, two spaces and its state, then, when it has reasons, two spaces and
+   the reasons joined by `; `.
 
 - Kind: behavior
-- Decision: 0105
+- Decision: 0105, 0127
 - Verify: test `mg_req_1121_status_combines_three_signals`
 
 ### MG-REQ-1122 · Versioned lineage
