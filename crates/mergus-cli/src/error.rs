@@ -326,6 +326,8 @@ fn missing_hint(command: &str, argument: &str) -> String {
 fn limit_hint(option: &str) -> &'static str {
     if option == crate::commands::LIMITS[0] {
         "Give a positive integer and `s`, `m` or `h`, such as `30m`."
+    } else if option == crate::audit_at::AT {
+        "Give an RFC 3339 time with an offset, such as `2026-11-22T10:00:00Z`."
     } else {
         "Give a positive integer, such as `1000`."
     }

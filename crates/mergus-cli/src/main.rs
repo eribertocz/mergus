@@ -32,6 +32,7 @@
 mod args;
 mod arrow_types;
 mod audit;
+mod audit_at;
 mod care;
 mod catalog;
 mod cli_schema;
