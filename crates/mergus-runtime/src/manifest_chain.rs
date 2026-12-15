@@ -7,10 +7,10 @@ use std::path::Path;
 
 use std::collections::BTreeSet;
 
-use mergus_catalog::{CatalogError, CatalogStore, ChainError, ManifestId, manifest_hash};
+use mergus_catalog::{CatalogError, CatalogStore, ChainError, ManifestId, manifest_hash, stale_at};
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::FileSystem;
+use mergus_ports::{FileSystem, Timestamp};
 use mergus_project::Configuration;
 use serde_json::Value;
 
@@ -114,6 +114,18 @@ pub fn current_manifest(
             reason: error.to_string(),
         })?;
     Ok(current.map(|current| current.manifest().clone()))
+}
+
+/// The names of the tables of `manifest` older than their freshness target at `now`, as
+/// `mergus_catalog::stale_at` judges them (MG-REQ-1121.2, MG-REQ-0259.3).
+#[must_use]
+pub fn stale_tables(manifest: &MergusManifest, now: Timestamp) -> BTreeSet<String> {
+    manifest
+        .tables
+        .iter()
+        .filter(|table| stale_at(&table.freshness, now))
+        .map(|table| table.name.clone())
+        .collect()
 }
 
 /// Walks the chain back from `head`, recording every manifest that breaks it. A manifest

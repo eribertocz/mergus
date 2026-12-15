@@ -61,7 +61,7 @@ mod withdrawn;
 pub use chain::{ChainError, Sealed, manifest_hash, seal, verify_chain};
 pub use encode::encode;
 pub use error::CatalogError;
-pub use freshness::{FreshnessError, TableFreshness, freshness};
+pub use freshness::{FreshnessError, TableFreshness, freshness, stale_at};
 pub use id::ManifestId;
 pub use layout::{DocumentId, DocumentKind};
 pub use location::{LocationError, check_location};
@@ -80,6 +80,6 @@ pub use pin::{PinError, PinnedTable, check_catalogs, ducklake_catalogs, pin, pin
 pub use pointer::Publication;
 pub use read::ReadError;
 pub use store::CatalogStore;
-pub use time::{DEFAULT_ROLLBACK_WINDOW, readable_until, rfc3339};
+pub use time::{DEFAULT_ROLLBACK_WINDOW, parse_rfc3339, readable_until, rfc3339};
 pub use token::{TableData, TokenError, data_token};
 pub use withdrawn::{Rollback, Withdrawal};

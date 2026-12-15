@@ -3,14 +3,14 @@
 #[cfg(test)]
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use common::{DAY, FILES, NOW, database, reopen, settings, temp_root};
+use common::{FILES, NOW, database, reopen, settings, temp_root};
 use mergus_contracts::generated::mergus_manifest_v1::{
     HealthStatus, MergusManifest, QualityStatus, Table,
 };
-use mergus_ops::{OpsStore, publication_health, status};
+use mergus_ops::{Checked, OpsStore, publication_health, status};
 use mergus_ports::{FileSystem, SqlValue, Timestamp};
 use serde_json::{Value, json};
 
@@ -236,16 +236,17 @@ fn mg_req_1121_status_combines_three_signals() {
         .into_iter()
         .map(|model| (format!("gold.sales.{model}"), model.to_owned()))
         .collect();
-    let now = Timestamp::from_unix_nanos(NOW);
-    let document = status(
-        &database(&root),
-        &FILES,
-        &settings(&root),
-        &manifest,
-        &models,
-        now,
-    )
-    .unwrap();
+    // The caller judged `stock` and `orders` older than their target.
+    let stale: BTreeSet<String> = ["gold.sales.orders", "gold.sales.stock"]
+        .map(str::to_owned)
+        .into();
+    let checked = Checked {
+        manifest: &manifest,
+        models: &models,
+        stale: &stale,
+        now: Timestamp::from_unix_nanos(NOW),
+    };
+    let document = status(&database(&root), &FILES, &settings(&root), &checked).unwrap();
     assert_eq!(document.value(), &expected());
 }
 
@@ -254,15 +255,13 @@ fn mg_req_1121_status_without_ops_database_changes_nothing() {
     let root = temp_root("status-empty");
     let settings = settings(&root);
     let manifest = manifest(vec![table("gold.sales.shops", None, None, 0)]);
-    let document = status(
-        &database(&root),
-        &FILES,
-        &settings,
-        &manifest,
-        &BTreeMap::new(),
-        Timestamp::from_unix_nanos(NOW),
-    )
-    .unwrap();
+    let checked = Checked {
+        manifest: &manifest,
+        models: &BTreeMap::new(),
+        stale: &BTreeSet::new(),
+        now: Timestamp::from_unix_nanos(NOW),
+    };
+    let document = status(&database(&root), &FILES, &settings, &checked).unwrap();
     assert_eq!(
         document.value()["tables"],
         json!([{"name": "gold.sales.shops", "state": "healthy", "reasons": []}])
@@ -278,27 +277,22 @@ fn entry(value: Value) -> Table {
 
 #[test]
 fn mg_req_1121_publication_health_is_stale_degraded_or_healthy() {
-    let now = Timestamp::from_unix_nanos(NOW);
     let old = Some("2026-11-22T20:00:00.000Z");
-    let stale = publication_health(&entry(table("t", old, Some("1h"), 2)), now);
+    let stale = publication_health(&entry(table("t", old, Some("1h"), 2)), true);
     assert_eq!(stale.status, HealthStatus::Stale);
     assert_eq!(
         stale.reason.as_deref(),
         Some("data as of 2026-11-22T20:00:00.000Z, older than 1h; 2 tests warned")
     );
-    let degraded = publication_health(&entry(table("t", old, Some("1d"), 1)), now);
+    let degraded = publication_health(&entry(table("t", old, Some("1d"), 1)), false);
     assert_eq!(degraded.status, HealthStatus::Degraded);
     assert_eq!(degraded.reason.as_deref(), Some("1 tests warned"));
     let mut inherited = entry(table("t", None, None, 0));
     inherited.quality.status = QualityStatus::Warned;
-    let inherited = publication_health(&inherited, now);
+    let inherited = publication_health(&inherited, false);
     assert_eq!(inherited.status, HealthStatus::Degraded);
     assert_eq!(inherited.reason.as_deref(), Some("0 tests warned"));
-    let healthy = publication_health(&entry(table("t", old, None, 0)), now);
+    let healthy = publication_health(&entry(table("t", old, Some("1d"), 0)), false);
     assert_eq!(healthy.status, HealthStatus::Healthy);
     assert_eq!(healthy.reason, None);
-    // Exactly the target is not older than it.
-    let edge = Timestamp::from_unix_nanos(NOW - DAY);
-    let at = entry(table("t", Some("2026-11-20T23:15:14.000Z"), Some("1d"), 0));
-    assert_eq!(publication_health(&at, edge).status, HealthStatus::Healthy);
 }

@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use mergus_contracts::ValidDocument;
-use mergus_ops::OpsSettings;
+use mergus_ops::{Checked, OpsSettings};
 use mergus_project::{read_configuration, read_layout};
-use mergus_runtime::current_manifest;
+use mergus_runtime::{current_manifest, stale_tables};
 
 use crate::args;
 use crate::commands::{Command, ENV};
@@ -71,7 +71,14 @@ pub(crate) fn document(
         .ops_database
         .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let now = ports.clock.now();
-    mergus_ops::status(database, ports.files, &settings, &manifest, &models, now)
+    let stale = stale_tables(&manifest, now);
+    let checked = Checked {
+        manifest: &manifest,
+        models: &models,
+        stale: &stale,
+        now,
+    };
+    mergus_ops::status(database, ports.files, &settings, &checked)
         .map(Ok)
         .map_err(|error| CliError::Unreadable(error.to_string()))
 }

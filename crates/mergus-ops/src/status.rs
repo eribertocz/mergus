@@ -2,7 +2,7 @@
 //! combining its last run, its freshness and its quality (MG-REQ-1121.1, MG-REQ-1121.2,
 //! MG-REQ-1121.4). Nothing is written.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::{Array, StringArray};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
@@ -28,10 +28,24 @@ const FAILED_STEPS: &str = "SELECT model, run_id FROM (\
  (SELECT started_at FROM runs WHERE run_id = ?), CAST(? AS TIMESTAMP))) AS h \
  WHERE newest = 1 AND status = 'failed'";
 
-/// The `mergus_status` document of `manifest`, the current manifest of its environment,
-/// checked at `now` against the ops tables of `settings` (MG-REQ-1121.4). `models` gives the
-/// model of each table by its name; a table it does not name is its own model. Every table
-/// of the manifest is listed, sorted by name. Without an ops database, no run failed.
+/// What `mergus status` checks: the current manifest of an environment, the model of each of
+/// its tables, the tables older than their freshness target, and when.
+#[derive(Clone, Copy, Debug)]
+pub struct Checked<'a> {
+    /// The current manifest of the environment.
+    pub manifest: &'a MergusManifest,
+    /// The model of each table, by its name; a table it does not name is its own model.
+    pub models: &'a BTreeMap<String, String>,
+    /// The names of the tables older than their freshness target at `now`, judged by the
+    /// caller (MG-REQ-1121.2).
+    pub stale: &'a BTreeSet<String>,
+    /// When the health is computed.
+    pub now: Timestamp,
+}
+
+/// The `mergus_status` document of `checked`, against the ops tables of `settings`
+/// (MG-REQ-1121.4). Every table of the manifest is listed, sorted by name. Without an ops
+/// database, no run failed.
 ///
 /// # Errors
 ///
@@ -42,19 +56,18 @@ pub fn status(
     database: &dyn Database,
     files: &dyn FileSystem,
     settings: &OpsSettings,
-    manifest: &MergusManifest,
-    models: &BTreeMap<String, String>,
-    now: Timestamp,
+    checked: &Checked<'_>,
 ) -> Result<ValidDocument, OpsError> {
+    let manifest = checked.manifest;
     let failed = failed_runs(database, files, settings, manifest)?;
     let mut tables = Vec::with_capacity(manifest.tables.len());
     for entry in &manifest.tables {
-        let model = models.get(&entry.name).unwrap_or(&entry.name);
+        let model = checked.models.get(&entry.name).unwrap_or(&entry.name);
         let last_run = match failed.get(model) {
             Some(run_id) => Some(failure(files, settings, run_id)?),
             None => None,
         };
-        let freshness = freshness_reason(entry, now);
+        let freshness = freshness_reason(entry, checked.stale.contains(&entry.name));
         let quality = quality_reason(entry);
         let state = if last_run.is_some() {
             TableState::Failing
@@ -79,7 +92,7 @@ pub fn status(
         contract_version: i64::from(MergusStatus::VERSION),
         environment: manifest.environment.clone(),
         manifest_id: manifest.manifest_id.clone(),
-        checked_at: rfc3339(now),
+        checked_at: rfc3339(checked.now),
         tables,
     };
     validate(&document).map_err(|error| OpsError::Journal {

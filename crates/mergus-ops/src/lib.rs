@@ -48,6 +48,6 @@ pub use settings::{
     AUDIT_FILE, DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE,
     OpsSettings, REPORTS_DIR, Retention,
 };
-pub use status::status;
+pub use status::{Checked, status};
 pub use store::OpsStore;
 pub use time::{day, rfc3339};

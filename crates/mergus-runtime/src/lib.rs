@@ -142,6 +142,7 @@ pub use inputs::{
 pub use load_error::LoadError;
 pub use manifest_chain::{
     BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
+    stale_tables,
 };
 /// The allowlisted environment of the Python child of a run (MG-REQ-0617.1), which the
 /// caller locates the interpreter with.
