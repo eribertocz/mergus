@@ -1,19 +1,21 @@
 //! The manifest chain of an environment as `mergus audit verify` walks it (MG-REQ-1054.3):
 //! from the pointer back through `previous_manifest_id`, checking `hash` and `previous_hash`
-//! (MG-REQ-0250). Nothing is written.
+//! (MG-REQ-0250), and the current manifest of an environment that `mergus status` reads
+//! (MG-REQ-1229). Nothing is written.
 
 use std::path::Path;
 
 use std::collections::BTreeSet;
 
-use mergus_catalog::{CatalogError, CatalogStore, ChainError, ManifestId, manifest_hash};
+use mergus_catalog::{CatalogError, CatalogStore, ChainError, ManifestId, manifest_hash, stale_at};
 use mergus_contracts::canonical_json;
-use mergus_ports::FileSystem;
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_ports::{FileSystem, Timestamp};
 use mergus_project::Configuration;
 use serde_json::Value;
 
 use crate::stage6::resolve;
-use crate::{Profile, Zone, zone_storage};
+use crate::{Previous, Profile, Zone, zone_storage};
 
 /// What the walk of a manifest chain found: how many manifests it read, and every manifest
 /// that breaks the chain (MG-REQ-1054.4).
@@ -80,6 +82,50 @@ pub fn manifest_chain(
     let catalog = CatalogStore::local(files, &resolve(root, &gold.location));
     let head = catalog.latest(environment).map_err(unreadable)?;
     walk(&catalog, head).map_err(unreadable)
+}
+
+/// The current manifest of `environment`, the one its pointer `envs/<name>/latest` names in
+/// the gold that `configuration` declares, its relative location resolved against `root`;
+/// `None` when the project has no gold or the pointer does not exist (MG-REQ-1229).
+///
+/// # Errors
+///
+/// Fails with [`ManifestChainError::CloudGold`] for a `cloud` gold, and with
+/// [`ManifestChainError::Unreadable`] when the pointer or the manifest cannot be read.
+pub fn current_manifest(
+    files: &dyn FileSystem,
+    root: &Path,
+    configuration: &Configuration,
+    environment: &str,
+) -> Result<Option<MergusManifest>, ManifestChainError> {
+    let Some(gold) = zone_storage(configuration)
+        .into_iter()
+        .find(|storage| storage.zone == Zone::Gold)
+    else {
+        return Ok(None);
+    };
+    if gold.profile == Profile::Cloud {
+        return Err(ManifestChainError::CloudGold);
+    }
+    let catalog = CatalogStore::local(files, &resolve(root, &gold.location));
+    let current =
+        Previous::read(&catalog, environment).map_err(|error| ManifestChainError::Unreadable {
+            environment: environment.to_owned(),
+            reason: error.to_string(),
+        })?;
+    Ok(current.map(|current| current.manifest().clone()))
+}
+
+/// The names of the tables of `manifest` older than their freshness target at `now`, as
+/// `mergus_catalog::stale_at` judges them (MG-REQ-1121.2, MG-REQ-0259.3).
+#[must_use]
+pub fn stale_tables(manifest: &MergusManifest, now: Timestamp) -> BTreeSet<String> {
+    manifest
+        .tables
+        .iter()
+        .filter(|table| stale_at(&table.freshness, now))
+        .map(|table| table.name.clone())
+        .collect()
 }
 
 /// Walks the chain back from `head`, recording every manifest that breaks it. A manifest

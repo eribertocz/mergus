@@ -22,7 +22,8 @@
 //! ([`execution`], [`work`], [`polars`]). A command that changes state, given
 //! `--idempotency-key`, runs once per key and arguments ([`idempotency`]).
 //! `doctor` shows which link of the resolution chain answers for each secret reference of the
-//! sources, never its value ([`doctor`]).
+//! sources, never its value ([`doctor`]). `status` shows the health of each table of the
+//! current manifest of an environment ([`status`]).
 
 #![forbid(unsafe_code)]
 
@@ -68,6 +69,7 @@ mod scaffold;
 mod secret;
 mod selection;
 mod settings;
+mod status;
 mod step_events;
 mod time;
 mod validate;

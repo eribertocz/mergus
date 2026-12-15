@@ -2,8 +2,10 @@
 //! the integrity checks, the manifest entries, the catalog documents and the pointer.
 
 use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
-use mergus_catalog::ManifestId;
+use mergus_catalog::{ManifestId, stale_at};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_ops::publication_health;
+use mergus_ports::Timestamp;
 
 use super::conform::conform;
 use super::error::{PublicationStep, PublishError};
@@ -29,6 +31,8 @@ pub(super) fn finish(
     restored: &Restored,
 ) -> Result<Published, Stop> {
     let (manifest_id, mut tables) = step5(stage, gold, entries_of, version)?;
+    let now = stage.clock.now();
+    judge_health(stage, &mut tables, now);
     follow_bases(&mut tables, &verified.summaries);
     proceed(stage)?;
     let documents = evidence(stage, checks, version, &verified, &tables)?;
@@ -40,6 +44,7 @@ pub(super) fn finish(
         tables,
         expected: &entries_of.expected,
         version,
+        now,
     };
     write_manifest(stage, body)?;
     settle(stage, restored);
@@ -50,6 +55,19 @@ pub(super) fn finish(
         version: version.clone(),
         omitted,
     })
+}
+
+/// Sets the `health` of each table of `tables` published at `now`, stale as
+/// `mergus_catalog::stale_at` judges its freshness (MG-REQ-1121.3, MG-REQ-0259.3), except
+/// one copied from another environment's manifest, which keeps its own (MG-REQ-1202.1).
+fn judge_health(stage: &Stage6<'_>, tables: &mut [Table], now: Timestamp) {
+    for table in tables
+        .iter_mut()
+        .filter(|table| !stage.copied.contains(&table.name))
+    {
+        let stale = stale_at(&table.freshness, now);
+        table.health = publication_health(table, stale);
+    }
 }
 
 /// Step 5: the identifier of the new manifest, and the entry of each table pinned at

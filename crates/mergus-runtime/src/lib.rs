@@ -48,6 +48,12 @@
 //! [`CancelToken`] (MG-REQ-0708). The caller gives the work of each model: a [`SqlWork`] for
 //! DuckDB, a [`PolarsWork`] for the Polars steps of a `.py` model.
 //!
+//! Each model enters its fingerprint and definition hash with its [`model_code`]: a `.sql`
+//! model its parsed tree without locations, so a change of form only rebuilds nothing
+//! (MG-REQ-1204.1), a `.py` model its text (MG-REQ-1204.2). [`change_classes`] gives the
+//! [`ChangeClass`] of each table whose definition differs between two manifests, from their
+//! `catalog_schema` documents (MG-REQ-1204.3).
+//!
 //! Stage 6 is [`publish`]: the eight steps of MG-REQ-0901 in order, stopping at the first
 //! failure, the pointer last, so a run publishes every table or none (MG-REQ-0902); it is the
 //! only writer of gold (MG-REQ-0502). [`plan_levels`] gives each gold table its level at
@@ -70,7 +76,8 @@
 //! table of the plan on its [`MonitorHistory`] (MG-REQ-0817).
 //! [`publication_target`] tells, before anything is executed, whether a run publishes and
 //! refuses one that cannot (MG-REQ-0719.4 to .6). [`manifest_chain`] walks the manifest chain
-//! of an environment for `mergus audit verify` (MG-REQ-1054.3).
+//! of an environment for `mergus audit verify` (MG-REQ-1054.3); [`current_manifest`] reads the
+//! manifest its pointer names (MG-REQ-1229).
 //!
 //! Stage 6, step 1, checks the schema gate with [`schema_gate`], before anything is committed
 //! (MG-REQ-0720.2): the candidate `catalog_schema` described from the candidates, against
@@ -84,6 +91,7 @@
 
 #![forbid(unsafe_code)]
 
+mod change;
 mod chunk_load;
 mod chunk_names;
 mod chunk_read;
@@ -129,6 +137,7 @@ mod stage6;
 mod unclassified;
 mod zone;
 
+pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, finished_changes, load_table};
 pub use file_error::FileLoadError;
 pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
@@ -139,7 +148,10 @@ pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
 };
 pub use load_error::LoadError;
-pub use manifest_chain::{BrokenManifest, ManifestChain, ManifestChainError, manifest_chain};
+pub use manifest_chain::{
+    BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
+    stale_tables,
+};
 /// The allowlisted environment of the Python child of a run (MG-REQ-0617.1), which the
 /// caller locates the interpreter with.
 pub use mergus_engine_polars::child_environment;

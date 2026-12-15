@@ -1,5 +1,5 @@
-//! Times of the manifest: RFC 3339 in UTC with milliseconds (MG-REQ-0253.8), and the end of
-//! the rollback window (MG-REQ-0255).
+//! Times of the manifest: RFC 3339 in UTC with milliseconds (MG-REQ-0253.8), written and read
+//! back, and the end of the rollback window (MG-REQ-0255).
 
 use std::time::Duration;
 
@@ -39,6 +39,67 @@ pub fn rfc3339(time: Timestamp) -> String {
         of_day % 60,
         millis.rem_euclid(1_000)
     )
+}
+
+/// Reads a time as [`rfc3339`] writes it, `YYYY-MM-DDTHH:MM:SS[.f]Z` in UTC with up to nine
+/// digits of fraction, such as the `data_as_of` of a manifest entry (MG-REQ-0253.8); `None`
+/// when `text` is not of that form or names no valid date.
+#[must_use]
+pub fn parse_rfc3339(text: &str) -> Option<Timestamp> {
+    let text = text.strip_suffix('Z')?;
+    let (date, time) = text.split_once('T')?;
+    let (time, fraction) = time.split_once('.').unwrap_or((time, ""));
+    let [year, month, day] = fields(date, '-', [4, 2, 2])?;
+    let [hour, minute, second] = fields(time, ':', [2, 2, 2])?;
+    if !(1..=12).contains(&month) || day < 1 || day > days_in(year, month) {
+        return None;
+    }
+    if hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    if fraction.len() > 9 || !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let nanos: i128 = format!("{fraction:0<9}").parse().ok()?;
+    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second;
+    Some(Timestamp::from_unix_nanos(seconds * 1_000_000_000 + nanos))
+}
+
+/// The numbers of `text` split by `separator`, each of exactly its count of digits.
+fn fields(text: &str, separator: char, widths: [usize; 3]) -> Option<[i128; 3]> {
+    let mut parts = text.split(separator);
+    let mut values = [0; 3];
+    for (value, width) in values.iter_mut().zip(widths) {
+        let part = parts.next()?;
+        if part.len() != width || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        *value = part.parse().ok()?;
+    }
+    parts.next().is_none().then_some(values)
+}
+
+/// The days of `month` in `year`.
+fn days_in(year: i128, month: i128) -> i128 {
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// The days from 1970-01-01 to the proleptic Gregorian date `year-month-day` (H. Hinnant's
+/// `days_from_civil`).
+fn days_from_civil(year: i128, month: i128, day: i128) -> i128 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year.rem_euclid(400);
+    let month_index = if month > 2 { month - 3 } else { month + 9 };
+    let of_year = (153 * month_index + 2) / 5 + day - 1;
+    let of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + of_year;
+    era * 146_097 + of_era - 719_468
 }
 
 /// `time` rounded down to the millisecond.

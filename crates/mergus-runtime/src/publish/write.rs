@@ -6,6 +6,7 @@ use mergus_catalog::{
     CatalogError, CatalogStore, DocumentId, DocumentKind, ManifestId, Publication,
 };
 use mergus_contracts::generated::mergus_manifest_v1::Table;
+use mergus_ports::Timestamp;
 use mergus_security::{INV_06, Witness};
 
 use super::error::{PublicationStep, PublishError};
@@ -23,12 +24,14 @@ pub(super) struct Body<'b> {
     pub(super) expected: &'b [String],
     /// The version committed in step 2.
     pub(super) version: &'b VersionRef,
+    /// The `published_at` of the manifest, at which the health of its tables was judged
+    /// (MG-REQ-1121.3).
+    pub(super) now: Timestamp,
 }
 
 /// Steps 7 and 8: checks that the manifest is complete (INV-01), seals it, writes it and
 /// moves the pointer through the writer of `mergus-catalog`.
 pub(super) fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), PublishError> {
-    let now = stage.clock.now();
     let Body {
         manifest_id,
         previous,
@@ -36,6 +39,7 @@ pub(super) fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), P
         tables,
         expected,
         version,
+        now,
     } = body;
     let manifest = manifest(stage, manifest_id, previous, documents, tables, now)?;
     check_complete(&manifest, expected, version)?;

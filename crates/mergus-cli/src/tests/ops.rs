@@ -3,6 +3,7 @@
 
 mod audit;
 mod report;
+mod status;
 
 use std::path::{Path, PathBuf};
 

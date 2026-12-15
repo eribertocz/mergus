@@ -9,6 +9,7 @@ use mergus_project::{
     Configuration, Effective, Identifier, Identifiers, ModelOptions, read_configuration,
     read_layout, read_model_options, read_renames, read_sql_references,
 };
+use mergus_runtime::model_code;
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
@@ -25,6 +26,9 @@ pub(crate) struct ProjectModel {
     pub(crate) identifier: Identifier,
     /// The text of its file.
     pub(crate) code: String,
+    /// The code its fingerprint and definition hash take: the
+    /// [`mergus_runtime::model_code`] of its file (MG-REQ-1204.1, MG-REQ-1204.2).
+    pub(crate) definition_code: String,
     /// The tables it reads, resolved (MG-REQ-0373): a model bare, a raw table as
     /// `raw.<table>`.
     pub(crate) inputs: Vec<String>,
@@ -121,12 +125,13 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
     let mut models = Vec::with_capacity(options.len());
     for options in options {
         let identifier = identifiers.model(&options.name, &options.path);
-        let code = read_text(ports.files, &root, &options.path)?;
+        let (code, definition_code) = read_code(ports, &root, &options.path)?;
         let inputs = references.get(&options.name).cloned().unwrap_or_default();
         models.push(ProjectModel {
             options,
             identifier,
             code,
+            definition_code,
             inputs,
         });
     }
@@ -138,6 +143,19 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
         sources: source_names(&configuration),
         models,
     }))
+}
+
+/// The text of the model file at `path`, relative to `root`, and the code its hashes take
+/// (MG-REQ-1204.1, MG-REQ-1204.2).
+fn read_code(
+    ports: &Ports<'_>,
+    root: &std::path::Path,
+    path: &str,
+) -> Result<(String, String), CliError> {
+    let code = read_text(ports.files, root, path)?;
+    let definition_code = model_code(ports.sql_parser, path, &code)
+        .map_err(|error| CliError::Unreadable(error.to_string()))?;
+    Ok((code, definition_code))
 }
 
 /// The names of the sources of `configuration`, sorted.

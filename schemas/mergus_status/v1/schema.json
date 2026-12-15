@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_status/v1/schema.json",
+  "title": "mergus_status",
+  "description": "What `mergus status --json` prints: the health of every table of the current manifest of an environment (MG-REQ-1121.4).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "environment",
+    "manifest_id",
+    "checked_at",
+    "tables"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_status"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "environment": {
+      "description": "The environment whose current manifest is read.",
+      "type": "string"
+    },
+    "manifest_id": {
+      "description": "The current manifest of the environment.",
+      "type": "string"
+    },
+    "checked_at": {
+      "description": "When the health was computed, RFC 3339 in UTC.",
+      "type": "string"
+    },
+    "tables": {
+      "description": "Every table of the manifest, sorted by name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/table",
+        "description": "One table."
+      }
+    }
+  },
+  "$defs": {
+    "table": {
+      "description": "The health of one table (MG-REQ-1121.2).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "state",
+        "reasons"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of the table in the manifest.",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state of the table.",
+          "type": "string",
+          "enum": [
+            "healthy",
+            "warning",
+            "failing"
+          ]
+        },
+        "reasons": {
+          "description": "Why the table has this state, in the order last run, freshness, quality; empty when it is healthy.",
+          "type": "array",
+          "items": {
+            "description": "One reason.",
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

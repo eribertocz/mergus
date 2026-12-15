@@ -9,6 +9,10 @@
 //! read their run history from them ([`monitor_history`], MG-REQ-0817). The finalizer writes
 //! the run report ([`run_report`], [`write_report`], MG-REQ-1106).
 //!
+//! `mergus status` reads the health of every table of a manifest from its freshness, its
+//! quality and the steps of the runs after it ([`status`], MG-REQ-1121); a table's health at
+//! publication combines the first two ([`publication_health`]).
+//!
 //! Each audited action appends one hash-chained entry to the audit log, `audit.jsonl` in the
 //! ops directory ([`append_audit`], MG-REQ-1054, MG-REQ-1055), which is never loaded into the
 //! ops tables and never expired.
@@ -18,6 +22,7 @@
 mod audit;
 mod error;
 mod finalize;
+mod health;
 mod history;
 mod journal;
 mod load;
@@ -25,6 +30,7 @@ mod log;
 mod report;
 mod retention;
 mod settings;
+mod status;
 mod store;
 pub mod tables;
 mod time;
@@ -32,6 +38,7 @@ mod time;
 pub use audit::{AuditEntry, append_audit};
 pub use error::OpsError;
 pub use finalize::{Prepared, Recovery, clean, prepare, recover};
+pub use health::publication_health;
 pub use history::{MonitorHistory, monitor_history};
 pub use journal::{Journal, LOAD_FAILED, LineKind, load_incident};
 pub use load::JournalLines;
@@ -41,5 +48,6 @@ pub use settings::{
     AUDIT_FILE, DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE,
     OpsSettings, REPORTS_DIR, Retention,
 };
+pub use status::{Checked, status};
 pub use store::OpsStore;
 pub use time::{day, rfc3339};

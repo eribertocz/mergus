@@ -1,0 +1,141 @@
+//! MG-REQ-1121 and MG-REQ-1229: `mergus status` and an environment that never published.
+
+use std::path::Path;
+
+use mergus_catalog::{CatalogStore, Publication, seal};
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_ports::{FileSystem, Timestamp};
+use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
+use serde_json::{Value, json};
+
+use crate::tests::{Outcome, ROOT, START, Setup, project};
+
+/// The gold of `prod`.
+const GOLD: &str = "/srv/gold";
+
+/// A project whose `prod` gold is [`GOLD`], with the environment `staging`, and the gold
+/// model `orders` published as `gold.sales.orders`.
+fn files() -> SimFileSystem {
+    project(&[
+        (
+            "project.toml",
+            "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n\
+             [environments.staging]\ngold = { profile = \"local\", location = \"/srv/st\" }\n",
+        ),
+        ("models/gold/sales/orders.sql", "SELECT 1 AS id"),
+    ])
+}
+
+/// The entry of the table `name`, data as of `data_as_of` with the target `1h`, and
+/// `warned` tests warned.
+fn table(name: &str, data_as_of: &str, warned: i64) -> Value {
+    let quality = if warned > 0 { "warned" } else { "passed" };
+    json!({
+        "name": name, "physical": format!("{name}__1"), "level": "A", "engine": "ducklake",
+        "location": GOLD, "encrypted": false, "live": false,
+        "freshness": {"data_as_of": data_as_of, "fresh": "1h"},
+        "pin": {"kind": "live"},
+        "quality": {"status": quality, "passed": 1, "warned": warned, "failed": 0},
+        "health": {"status": "healthy"},
+    })
+}
+
+/// Publishes in `prod` a manifest of the tables `orders`, stale and warned, and `shops`.
+fn publish(files: &SimFileSystem) -> String {
+    let id = "00f067aa0ba902b7a3ce929d0e0e4736";
+    let manifest: MergusManifest = serde_json::from_value(json!({
+        "contract": "mergus_manifest", "contract_version": 1,
+        "manifest_id": id, "environment": "prod",
+        "schema_document_id": {"origin": "ducklake:prod", "snapshot": "1"},
+        "state_document_id": {"origin": "ducklake:prod", "snapshot": "1"},
+        "published_at": "2026-11-22T20:00:00.000Z", "readable_until": "2026-11-29T20:00:00.000Z",
+        "catalogs": [],
+        "tables": [
+            table("gold.sales.shops", "2026-11-22T23:00:00.000Z", 0),
+            table("gold.sales.orders", "2026-11-22T20:00:00.000Z", 2),
+        ],
+        "model_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "run_id": "0af7651916cd43dd8448eb211c80319c", "mergus_version": "0.8.0", "hash": "",
+    }))
+    .unwrap();
+    let sealed = seal(manifest, None).unwrap();
+    let clock = SimClock::new(1, Timestamp::from_unix_nanos(START), ClockFaults::default());
+    let publication = Publication {
+        schema: Some(b"{}"),
+        state: b"{}",
+        manifest: &sealed,
+        moved_at: Timestamp::from_unix_nanos(START),
+        clock: &clock,
+    };
+    CatalogStore::local(files, Path::new(GOLD))
+        .publish(&publication)
+        .unwrap();
+    id.to_owned()
+}
+
+/// Runs `mergus <args>` in the project of `files`.
+fn status(files: &SimFileSystem, args: &[&str]) -> Outcome {
+    Setup {
+        files,
+        cwd: ROOT,
+        args,
+        vars: &[],
+        random: &SimRandom::new(1),
+        seed: 1,
+        terminal: false,
+        input: None,
+    }
+    .run()
+}
+
+#[test]
+fn mg_req_1229_never_published_environment_stops() {
+    let files = files();
+    publish(&files);
+    let outcome = status(&files, &["status", "--env", "staging", "--json"]);
+    assert_eq!(outcome.exit, 1, "{outcome:?}");
+    let diagnostics = outcome.of("diagnostic");
+    assert_eq!(diagnostics.len(), 1, "{outcome:?}");
+    assert_eq!(diagnostics[0]["code"], "MG-1206");
+    let message = diagnostics[0]["message"].as_str().unwrap();
+    assert!(message.contains("`staging`"), "{message}");
+    assert!(!files.exists(Path::new("/srv/st")).unwrap());
+    let human = status(&files, &["status", "--env", "staging"]);
+    assert_eq!(human.exit, 1, "{human:?}");
+    assert!(human.stderr.contains("MG-1206"), "{human:?}");
+    assert_eq!(human.stdout, "");
+}
+
+#[test]
+fn mg_req_1121_status_lists_every_table_with_its_state() {
+    let files = files();
+    let id = publish(&files);
+    let outcome = status(&files, &["status"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    assert_eq!(
+        outcome.stdout,
+        "gold.sales.orders  warning  data as of 2026-11-22T20:00:00.000Z, older than 1h; \
+         2 tests warned\n\
+         gold.sales.shops   healthy\n"
+    );
+    let json = status(&files, &["status", "--json"]);
+    assert_eq!(json.exit, 0, "{json:?}");
+    let document: Value = serde_json::from_str(json.stdout.trim_end()).unwrap();
+    assert_eq!(json.stdout.lines().count(), 1, "{json:?}");
+    assert_eq!(
+        document,
+        json!({
+            "contract": "mergus_status",
+            "contract_version": 1,
+            "environment": "prod",
+            "manifest_id": id,
+            "checked_at": "2026-11-22T23:15:14.123Z",
+            "tables": [
+                {"name": "gold.sales.orders", "state": "warning", "reasons": [
+                    "data as of 2026-11-22T20:00:00.000Z, older than 1h", "2 tests warned"
+                ]},
+                {"name": "gold.sales.shops", "state": "healthy", "reasons": []},
+            ],
+        })
+    );
+}
