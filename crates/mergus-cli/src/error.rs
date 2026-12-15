@@ -274,10 +274,7 @@ impl CliError {
             Self::InvalidReason { limit } => Some(format!(
                 "Give `--reason` a text of 1 to {limit} characters that is not only white space."
             )),
-            Self::MissingArgument {
-                command: "schema", ..
-            } => Some("Name a command, or give `--all`.".to_owned()),
-            Self::MissingArgument { argument, .. } => Some(format!("Give `{argument}`.")),
+            Self::MissingArgument { argument, command } => Some(missing_hint(command, argument)),
             Self::UnexpectedArgument { given, .. } => Some(format!("Remove `{given}`.")),
             Self::SecretArgument => {
                 Some("Give only the name, and write the value on standard input.".to_owned())
@@ -312,6 +309,16 @@ impl CliError {
             }
             _ => Vec::new(),
         }
+    }
+}
+
+/// What to give when `command` misses `argument`: `schema` a command name or `--all`,
+/// `lineage` one direction (MG-REQ-1122.1).
+fn missing_hint(command: &str, argument: &str) -> String {
+    match command {
+        "schema" => "Name a command, or give `--all`.".to_owned(),
+        "lineage" => "Give `--upstream` or `--downstream`.".to_owned(),
+        _ => format!("Give `{argument}`."),
     }
 }
 

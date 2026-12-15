@@ -3,6 +3,7 @@
 
 mod audit;
 mod diff;
+mod lineage;
 mod report;
 mod status;
 

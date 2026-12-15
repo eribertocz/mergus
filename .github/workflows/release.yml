@@ -1,0 +1,223 @@
+# The files of a release (MG-REQ-1607): for every platform of MG-REQ-1601, an archive with the
+# binary, `LICENSE` and `NOTICE`, its CycloneDX SBOM, `SHA256SUMS` and keyless Sigstore
+# signatures. Each binary passes the smoke test of MG-REQ-1606.2 first, and the files are
+# attached only when every platform passed. The workflow builds the tagged commit and attaches
+# files to the release the owner creates; it never creates the tag or the release
+# (MG-REQ-1701). Only a push of a `v*` tag triggers it, as its write permissions require
+# (MG-REQ-1715).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      # MG-REQ-1607.3: one failed platform blocks the attachment of every file.
+      fail-fast: true
+      matrix:
+        include:
+          # MG-REQ-1601: static musl builds, compiled in Alpine, whose C and C++ toolchain
+          # targets musl natively, on a runner of the same architecture.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+            musl: true
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            musl: true
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+          - target: x86_64-pc-windows-msvc
+            os: windows-2025
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build in Alpine
+        if: matrix.musl
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e TARGET alpine:3.22 sh -euc '
+            apk add --no-cache build-base cmake rustup
+            rustup-init -y --profile minimal --default-toolchain none
+            . "$HOME/.cargo/env"
+            rustup toolchain install
+            rustup target add "$TARGET"
+            cargo build --release --locked --target "$TARGET" -p mergus-cli
+            if readelf -l "target/$TARGET/release/mergus" | grep -q INTERP; then
+              echo "target/$TARGET/release/mergus is not statically linked" >&2
+              exit 1
+            fi
+          '
+      - name: Build
+        if: ${{ !matrix.musl }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          # MG-REQ-1601: the Windows binary links the C runtime statically.
+          RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          cargo build --release --locked --target "$TARGET" -p mergus-cli
+      - name: Smoke test the binary
+        # MG-REQ-1606.2: the release binary itself, in an empty folder. `schema` needs a
+        # command or `--all`; its `mergus_version` must be the version of the tag.
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          binary="$PWD/target/$TARGET/release/mergus"
+          [ -f "$binary.exe" ] && binary="$binary.exe"
+          project="$RUNNER_TEMP/smoke"
+          mkdir "$project"
+          cd "$project"
+          found="$("$binary" schema --all | grep -o '"mergus_version":"[^"]*"')"
+          if [ "$found" != "\"mergus_version\":\"${TAG#v}\"" ]; then
+            echo "mergus schema --all gives $found, expected the version ${TAG#v}" >&2
+            exit 1
+          fi
+          "$binary" init --demo --yes
+          "$binary" validate
+          "$binary" plan
+      - name: Pack the archive
+        # MG-REQ-1607.1: `mergus-<version>-<target>`, the binary with `LICENSE` and `NOTICE`.
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="mergus-${TAG#v}-$TARGET"
+          mkdir -p "$RUNNER_TEMP/pack" dist
+          cp LICENSE NOTICE "$RUNNER_TEMP/pack/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$TARGET/release/mergus.exe" "$RUNNER_TEMP/pack/"
+            (cd "$RUNNER_TEMP/pack" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$name.zip" .)
+          else
+            cp "target/$TARGET/release/mergus" "$RUNNER_TEMP/pack/"
+            tar -czf "dist/$name.tar.gz" -C "$RUNNER_TEMP/pack" .
+          fi
+      - name: Keep the archive for the attach job
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist
+          key: release-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.target }}
+
+  release-artifacts:
+    # MG-REQ-1607.2, .3, .4: runs only when every platform built and passed its smoke test.
+    name: release-artifacts
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      # Attaches files to the existing release.
+      contents: write
+      # Keyless Sigstore signing with the workflow's OIDC identity.
+      id-token: write
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore x86_64-unknown-linux-musl
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist
+          key: release-${{ github.run_id }}-${{ github.run_attempt }}-x86_64-unknown-linux-musl
+          fail-on-cache-miss: true
+      - name: Restore aarch64-unknown-linux-musl
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist
+          key: release-${{ github.run_id }}-${{ github.run_attempt }}-aarch64-unknown-linux-musl
+          fail-on-cache-miss: true
+      - name: Restore aarch64-apple-darwin
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist
+          key: release-${{ github.run_id }}-${{ github.run_attempt }}-aarch64-apple-darwin
+          fail-on-cache-miss: true
+      - name: Restore x86_64-apple-darwin
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist
+          key: release-${{ github.run_id }}-${{ github.run_attempt }}-x86_64-apple-darwin
+          fail-on-cache-miss: true
+      - name: Restore x86_64-pc-windows-msvc
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist
+          key: release-${{ github.run_id }}-${{ github.run_attempt }}-x86_64-pc-windows-msvc
+          fail-on-cache-miss: true
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Install cargo-cyclonedx and cosign
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-cyclonedx,cosign
+      - name: Write the SBOMs
+        # MG-REQ-1607.2: one CycloneDX SBOM of the `mergus` crate per platform.
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
+            aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc; do
+            cargo cyclonedx --manifest-path crates/mergus-cli/Cargo.toml --format json \
+              --target "$target" --override-filename sbom
+            mv crates/mergus-cli/sbom.json "dist/mergus-${TAG#v}-$target.cdx.json"
+          done
+      - name: Write SHA256SUMS
+        # MG-REQ-1607.2: the checksum of every archive.
+        working-directory: dist
+        run: |
+          count="$(ls mergus-*.tar.gz mergus-*.zip | wc -l)"
+          if [ "$count" != 5 ]; then
+            echo "expected 5 archives, found $count" >&2
+            exit 1
+          fi
+          sha256sum mergus-*.tar.gz mergus-*.zip > SHA256SUMS
+          cat SHA256SUMS
+      - name: Sign SHA256SUMS and every archive
+        # MG-REQ-1607.2: keyless, with the identity of this workflow at the tag.
+        working-directory: dist
+        run: |
+          for file in SHA256SUMS mergus-*.tar.gz mergus-*.zip; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          done
+      - name: Attach the files to the release
+        # MG-REQ-1607.4: the owner creates the release; this step waits for it up to 30
+        # minutes and only uploads files.
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          for attempt in $(seq 60); do
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 && break
+            if [ "$attempt" = 60 ]; then
+              echo "no release for $TAG after 30 minutes" >&2
+              exit 1
+            fi
+            sleep 30
+          done
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" -- *

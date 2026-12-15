@@ -321,14 +321,7 @@ fn execute(
         Command::Doctor => return doctor(ports, invocation, output),
         Command::SecretSet => return secret_set(ports, invocation, output),
         Command::Plan => return plan(ports, invocation, output),
-        Command::Status => {
-            return match status::document(ports)? {
-                Ok(document) => output
-                    .report(&status::lines(&document))
-                    .map(|()| Vec::new()),
-                Err(diagnostics) => Ok(diagnostics),
-            };
-        }
+        Command::Status | Command::Lineage => return status::report(ports, invocation, output),
         Command::Diff => return diff::command(ports, invocation, output),
         Command::Explain => {
             let argument = invocation.value("argument").unwrap_or_default();

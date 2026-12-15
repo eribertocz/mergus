@@ -1,5 +1,7 @@
 //! `mergus status [--env <name>] [--json]`: each table of the current manifest of an
 //! environment as healthy, warning or failing, with why (MG-REQ-1121). It changes nothing.
+//! The reports of `status` and `lineage`, which both print one document alone with `--json`,
+//! are dispatched here ([`report`], [`alone`]).
 
 use std::collections::BTreeMap;
 
@@ -8,7 +10,7 @@ use mergus_ops::{Checked, OpsSettings};
 use mergus_project::{read_configuration, read_layout};
 use mergus_runtime::{current_manifest, stale_tables};
 
-use crate::args;
+use crate::args::{self, Invocation};
 use crate::commands::{Command, ENV};
 use crate::diagnostic::Diagnostic;
 use crate::environment::undeclared;
@@ -114,9 +116,35 @@ pub(crate) fn lines(document: &ValidDocument) -> String {
     lines
 }
 
-/// With `--json`, prints the `mergus_status` document alone when `status` does not stop and
-/// returns its exit code (MG-REQ-0261.1, MG-REQ-1121.4); `None` otherwise, and the command
-/// then runs and reports as any other.
+/// The human output of `status` or `lineage`, or the diagnostics that stop it.
+///
+/// # Errors
+///
+/// Fails as [`document`] and [`crate::lineage::document`] do, and when the output cannot be
+/// written.
+pub(crate) fn report(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    output: &mut Output<'_>,
+) -> Result<Vec<Diagnostic>, CliError> {
+    let (document, text): (_, fn(&ValidDocument) -> String) =
+        if invocation.command == Command::Lineage {
+            (
+                crate::lineage::document(ports, invocation)?,
+                crate::lineage::tree,
+            )
+        } else {
+            (document(ports)?, lines)
+        };
+    match document {
+        Ok(document) => output.report(&text(&document)).map(|()| Vec::new()),
+        Err(diagnostics) => Ok(diagnostics),
+    }
+}
+
+/// With `--json`, prints the `mergus_status` or `mergus_lineage` document alone when the
+/// command does not stop and returns its exit code (MG-REQ-0261.1, MG-REQ-1121.4,
+/// MG-REQ-1122.5); `None` otherwise, and the command then runs and reports as any other.
 pub(crate) fn alone(
     ports: &Ports<'_>,
     arguments: &[String],
@@ -126,7 +154,8 @@ pub(crate) fn alone(
     let Ok(invocation) = args::parse(arguments) else {
         return Ok(None);
     };
-    if failed || invocation.command != Command::Status || !output.json() {
+    let documented = matches!(invocation.command, Command::Status | Command::Lineage);
+    if failed || !documented || !output.json() {
         return Ok(None);
     }
     let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
@@ -134,7 +163,12 @@ pub(crate) fn alone(
     if undeclared(ports)?.is_some() {
         return Ok(None);
     }
-    match document(ports) {
+    let document = if invocation.command == Command::Lineage {
+        crate::lineage::document(ports, &invocation)
+    } else {
+        document(ports)
+    };
+    match document {
         Ok(Ok(document)) => {
             output.document(&document)?;
             Ok(Some(exit::SUCCESS))

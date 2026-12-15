@@ -269,11 +269,13 @@ fn check_value(command: Command, name: &str, value: &str) -> Result<(), CliError
     })
 }
 
-/// Fails when two arguments that exclude each other are given, or `schema` has neither a
-/// command name nor `--all`.
+/// Fails when two arguments that exclude each other are given, `schema` has neither a
+/// command name nor `--all`, or `lineage` has neither `--upstream` nor `--downstream`
+/// (MG-REQ-1122.1).
 fn exclusive(invocation: &Invocation) -> Result<(), CliError> {
     let pairs: &[(&'static str, &'static str)] = match invocation.command {
         Command::NewModel => &[("--sql", "--py")],
+        Command::Lineage => &[(crate::lineage::UPSTREAM, crate::lineage::DOWNSTREAM)],
         Command::Schema => &[("--all", "command")],
         _ => &[],
     };
@@ -281,6 +283,15 @@ fn exclusive(invocation: &Invocation) -> Result<(), CliError> {
         if invocation.flag(first) && invocation.flag(second) {
             return Err(CliError::ConflictingOptions { first, second });
         }
+    }
+    if invocation.command == Command::Lineage
+        && !invocation.flag(crate::lineage::UPSTREAM)
+        && !invocation.flag(crate::lineage::DOWNSTREAM)
+    {
+        return Err(CliError::MissingArgument {
+            argument: crate::lineage::UPSTREAM,
+            command: invocation.command.name(),
+        });
     }
     if invocation.command == Command::Schema
         && !invocation.flag("--all")
