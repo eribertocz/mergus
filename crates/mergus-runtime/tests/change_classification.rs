@@ -73,27 +73,32 @@ fn schema(relations: &[(&str, Vec<Value>)]) -> Value {
     json!({"contract": "menura.catalog_schema", "relations": relations})
 }
 
-#[test]
-fn mg_req_1204_change_classification() {
-    let parser = RealSqlParser::new();
-    // MG-REQ-1204.1: comments, whitespace, line ends and keyword case are form only.
-    let base = sql(&parser, "SELECT id, amount FROM orders\n");
+/// MG-REQ-1204.1: comments, whitespace, line ends and keyword case are form only; any other
+/// change of the tree changes both hashes.
+fn assert_form_only(parser: &RealSqlParser) {
+    let base = sql(parser, "SELECT id, amount FROM orders\n");
     let form = sql(
-        &parser,
+        parser,
         "-- the orders\r\nselect id,\r\n       amount   /* paid */\r\n  from orders",
     );
     assert_eq!(base, form);
     assert_eq!(hashes(&base), hashes(&form));
     assert!(!base.contains("query_location"));
-    let changed = sql(&parser, "SELECT id, amount FROM orders WHERE amount > 0\n");
+    let changed = sql(parser, "SELECT id, amount FROM orders WHERE amount > 0\n");
     assert_ne!(hashes(&base).0, hashes(&changed).0);
     assert_ne!(hashes(&base).1, hashes(&changed).1);
-    // MG-REQ-1204.2: a `.py` model's code is its text, CRLF turned into LF.
-    let python = |text: &str| model_code(&parser, "models/orders.py", text).unwrap();
+}
+
+/// MG-REQ-1204.2: a `.py` model's code is its text, CRLF turned into LF.
+fn assert_python_text(parser: &RealSqlParser) {
+    let python = |text: &str| model_code(parser, "models/orders.py", text).unwrap();
     assert_eq!(python("df = 1\r\n"), "df = 1\n");
     assert_ne!(python("df = 1\n"), python("df = 1 # one\n"));
+}
 
-    // MG-REQ-1204.3: from the older and the newer `catalog_schema`.
+/// MG-REQ-1204.3: the class of each changed table, from the older and the newer
+/// `catalog_schema`.
+fn classified() -> BTreeMap<String, ChangeClass> {
     let older_tables = [
         table("added", "a"),
         table("removed", "a"),
@@ -127,7 +132,7 @@ fn mg_req_1204_change_classification() {
         ("required", vec![id(), column("note", "text", false)]),
         ("same", vec![]),
     ]);
-    let classes = change_classes(
+    change_classes(
         ManifestSchema {
             tables: &older_tables,
             schema: &older,
@@ -136,7 +141,14 @@ fn mg_req_1204_change_classification() {
             tables: &newer_tables,
             schema: &newer,
         },
-    );
+    )
+}
+
+#[test]
+fn mg_req_1204_change_classification() {
+    let parser = RealSqlParser::new();
+    assert_form_only(&parser);
+    assert_python_text(&parser);
     let expected = BTreeMap::from([
         ("added".to_owned(), ChangeClass::Compatible),
         ("nullable".to_owned(), ChangeClass::Breaking),
@@ -145,5 +157,5 @@ fn mg_req_1204_change_classification() {
         ("retyped".to_owned(), ChangeClass::Breaking),
     ]);
     // An unchanged definition is not classified.
-    assert_eq!(classes, expected);
+    assert_eq!(classified(), expected);
 }
