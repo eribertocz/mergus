@@ -91,6 +91,7 @@ phase 0.11:
 
 - Kind: process
 - Verify: check `release-artifacts`
+- Depends: MG-REQ-1601, MG-REQ-1606
 - Phase: 0.8
 - Decision: 0108
 
