@@ -15,7 +15,7 @@
 | `Log`, `Name`, `Code`, `Field`, `Level` | The typed logging API (MG-REQ-1103) |
 | `run_report`, `write_report`, `Planned` | The run report and what it takes from the plan (MG-REQ-1106) |
 | `load_incident` | The `ops.incidents` row of a journal not loaded (MG-REQ-0277.2) |
-| `lineage`, `Traced`, `Direction`, `Lineage` | The lineage of a model or a column with the version of each node (MG-REQ-1122) |
+| `lineage`, `Traced`, `Direction` | The lineage of a model or a column with the version of each node (MG-REQ-1122) |
 | `append_audit`, `AuditEntry` | Appends one hash-chained entry to `audit.jsonl` (MG-REQ-1054, MG-REQ-1055) |
 | `OpsError` | File, database, journal, secret leak and log value failures |
 
@@ -38,8 +38,8 @@
    never expired.
 
 6. `mergus lineage` reads, for each model, the `ops.lineage` rows of the newest run of the
-   environment that recorded its lineage and did not start after the run of the current
-   manifest, walks them from the root, and gives each raw table the newest succeeded
+   environment that published, recorded its lineage and did not start after the run of the
+   current manifest, walks them from the root, and gives each raw table the newest succeeded
    `ops.loads` row that finished before the run that reads it started. Without `ops.duckdb`,
    nothing is created and the root has no edge.
 

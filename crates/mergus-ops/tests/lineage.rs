@@ -8,7 +8,7 @@ use std::path::Path;
 
 use common::{FILES, database, reopen, settings, temp_root};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ops::{Direction, Lineage, OpsStore, Traced, lineage};
+use mergus_ops::{Direction, OpsStore, Traced, lineage};
 use mergus_ports::SqlValue;
 use serde_json::{Value, json};
 
@@ -17,6 +17,9 @@ const PUBLISHER: &str = "0af7651916cd43dd8448eb211c80319c";
 
 /// An earlier run that built `revenue`, kept by the manifest.
 const EARLIER: &str = "1bf92f3577b34da6a3ce929d0e0e4736";
+
+/// A run after `EARLIER` that rebuilt `revenue` and failed before publishing.
+const UNPUBLISHED: &str = "9bf92f3577b34da6a3ce929d0e0e4736";
 
 /// A run after the publication, whose lineage the manifest does not read.
 const LATER: &str = "2bf92f3577b34da6a3ce929d0e0e4736";
@@ -70,17 +73,24 @@ fn manifest() -> MergusManifest {
 }
 
 #[cfg(test)]
-/// Inserts the `ops.runs` row of `run` in `environment`, started at `started_at`.
-fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str) {
+/// Inserts the `ops.runs` row of `run` in `environment`, started at `started_at`, that
+/// published when `published`.
+fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, published: bool) {
+    let manifest = if published {
+        SqlValue::Text(format!("m{run}"))
+    } else {
+        SqlValue::Null
+    };
     let params = [
         SqlValue::Text(run.to_owned()),
         SqlValue::Text(environment.to_owned()),
         SqlValue::Text(started_at.to_owned()),
+        manifest,
     ];
     store
         .execute(
-            "INSERT INTO runs (run_id, command, environment, started_at, status) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), 'succeeded')",
+            "INSERT INTO runs (run_id, command, environment, started_at, status, manifest_id) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), 'succeeded', ?)",
             &params,
         )
         .unwrap();
@@ -133,91 +143,123 @@ fn load(
         .unwrap();
 }
 
-#[cfg(test)]
-/// The ops tables of the runs around the publication.
-fn history(root: &Path) {
-    let mut store = reopen(root);
-    run(&mut store, EARLIER, "prod", "2026-11-22 08:00:00");
-    run(&mut store, PUBLISHER, "prod", "2026-11-22 10:00:00");
-    run(&mut store, LATER, "prod", "2026-11-22 12:00:00");
-    run(&mut store, ELSEWHERE, "dev", "2026-11-22 09:00:00");
-    for run in [EARLIER, PUBLISHER] {
-        edge(
-            &mut store,
-            run,
-            ("orders", Some("id")),
-            ("raw.erp__orders", Some("id")),
-        );
-        edge(
-            &mut store,
-            run,
-            ("orders", Some("amount")),
-            ("raw.erp__orders", Some("total")),
-        );
-    }
-    edge(
-        &mut store,
+/// The runs: id, environment, start, and whether it published.
+const RUNS: [(&str, &str, &str, bool); 5] = [
+    (EARLIER, "prod", "2026-11-22 08:00:00", true),
+    (UNPUBLISHED, "prod", "2026-11-22 09:00:00", false),
+    (PUBLISHER, "prod", "2026-11-22 10:00:00", true),
+    (LATER, "prod", "2026-11-22 12:00:00", true),
+    (ELSEWHERE, "dev", "2026-11-22 09:00:00", true),
+];
+
+/// A model or an input table, and its column or `None`.
+type End = (&'static str, Option<&'static str>);
+
+/// The `ops.lineage` rows: run, model column, input column.
+const EDGES: [(&str, End, End); 10] = [
+    (
+        EARLIER,
+        ("orders", Some("id")),
+        ("raw.erp__orders", Some("id")),
+    ),
+    (
+        EARLIER,
+        ("orders", Some("amount")),
+        ("raw.erp__orders", Some("total")),
+    ),
+    (
+        PUBLISHER,
+        ("orders", Some("id")),
+        ("raw.erp__orders", Some("id")),
+    ),
+    (
+        PUBLISHER,
+        ("orders", Some("amount")),
+        ("raw.erp__orders", Some("total")),
+    ),
+    (
         EARLIER,
         ("revenue", Some("amount")),
         ("orders", Some("amount")),
-    );
-    edge(
-        &mut store,
+    ),
+    (
+        UNPUBLISHED,
+        ("revenue", Some("amount")),
+        ("raw.erp__bad", Some("x")),
+    ),
+    (
         LATER,
         ("revenue", Some("amount")),
         ("raw.erp__refunds", Some("x")),
-    );
-    edge(
-        &mut store,
+    ),
+    (
         ELSEWHERE,
         ("revenue", Some("amount")),
         ("raw.erp__other", Some("x")),
-    );
-    edge(&mut store, PUBLISHER, ("scores", None), ("orders", None));
-    edge(
-        &mut store,
-        PUBLISHER,
-        ("scores", None),
-        ("raw.crm__leads", None),
-    );
-    let erp = ("erp", "orders");
-    load(
-        &mut store,
+    ),
+    (PUBLISHER, ("scores", None), ("orders", None)),
+    (PUBLISHER, ("scores", None), ("raw.crm__leads", None)),
+];
+
+/// An `ops.loads` row: run, source and table, status, end, rows.
+type LoadRow = (
+    &'static str,
+    (&'static str, &'static str),
+    &'static str,
+    &'static str,
+    i64,
+);
+
+/// The `ops.loads` rows.
+const LOADS: [LoadRow; 4] = [
+    (
         LOAD,
-        erp,
+        ("erp", "orders"),
         "succeeded",
         "2026-11-22 09:30:00",
         120,
-    );
-    load(
-        &mut store,
+    ),
+    (
         "8bf92f3577b34da6a3ce929d0e0e4736",
-        erp,
+        ("erp", "orders"),
         "failed",
         "2026-11-22 09:45:00",
         0,
-    );
-    load(
-        &mut store,
+    ),
+    (
         LATE_LOAD,
-        erp,
+        ("erp", "orders"),
         "succeeded",
         "2026-11-22 10:30:00",
         130,
-    );
-    load(
-        &mut store,
+    ),
+    (
         LEADS,
         ("crm", "leads"),
         "succeeded",
         "2026-11-22 07:00:00",
         7,
-    );
+    ),
+];
+
+#[cfg(test)]
+/// The ops tables of the runs around the publication.
+fn history(root: &Path) {
+    let mut store = reopen(root);
+    for (id, environment, started_at, published) in RUNS {
+        run(&mut store, id, environment, started_at, published);
+    }
+    for (id, model, input) in EDGES {
+        edge(&mut store, id, model, input);
+    }
+    for (id, table, status, finished, rows) in LOADS {
+        load(&mut store, id, table, status, finished, rows);
+    }
 }
 
 #[cfg(test)]
 /// The lineage of `model.column` in `direction`, against the history of `root`.
-fn traced(root: &Path, model: &str, column: Option<&str>, direction: Direction) -> Lineage {
+fn traced(root: &Path, model: &str, column: Option<&str>, direction: Direction) -> Value {
     let manifest = manifest();
     let models: BTreeMap<String, String> = [
         ("gold.sales.orders", "orders"),
@@ -235,16 +277,10 @@ fn traced(root: &Path, model: &str, column: Option<&str>, direction: Direction) 
         column,
         direction,
     };
-    lineage(&database(root), &FILES, &settings(root), &traced).unwrap()
-}
-
-#[cfg(test)]
-/// The document of `lineage`.
-fn document(lineage: Lineage) -> Value {
-    match lineage {
-        Lineage::Document(document) => document.value().clone(),
-        Lineage::UnknownColumn(columns) => panic!("unknown column; columns: {columns:?}"),
-    }
+    lineage(&database(root), &FILES, &settings(root), &traced)
+        .unwrap()
+        .value()
+        .clone()
 }
 
 #[cfg(test)]
@@ -276,7 +312,7 @@ fn mg_req_1122_lineage_with_versions() {
         {"from": "raw.erp__orders.total", "to": "orders.amount"},
     ]);
     assert_eq!(
-        document(upstream),
+        upstream,
         expected("upstream", "revenue.amount", nodes, edges)
     );
     let downstream = traced(&root, "orders", Some("amount"), Direction::Downstream);
@@ -293,7 +329,7 @@ fn mg_req_1122_lineage_with_versions() {
         {"from": "orders.amount", "to": "scores"},
     ]);
     assert_eq!(
-        document(downstream),
+        downstream,
         expected("downstream", "orders.amount", nodes, edges)
     );
 }
@@ -317,20 +353,5 @@ fn mg_req_1122_lineage_follows_polars_steps_at_table_level() {
         {"from": "raw.crm__leads", "to": "scores.score"},
         {"from": "raw.erp__orders", "to": "orders"},
     ]);
-    assert_eq!(
-        document(upstream),
-        expected("upstream", "scores.score", nodes, edges)
-    );
-}
-
-#[test]
-fn mg_req_1122_lineage_refuses_an_unknown_column() {
-    let root = temp_root("lineage-column");
-    history(&root);
-    match traced(&root, "revenue", Some("amout"), Direction::Upstream) {
-        Lineage::UnknownColumn(columns) => {
-            assert_eq!(columns, BTreeSet::from(["amount".to_owned()]));
-        }
-        Lineage::Document(document) => panic!("a document: {}", document.value()),
-    }
+    assert_eq!(upstream, expected("upstream", "scores.score", nodes, edges));
 }

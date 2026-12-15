@@ -3,11 +3,17 @@
 //! the version each node came from (MG-REQ-1122). It changes nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
+use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::ValidDocument;
-use mergus_ops::{Direction, Lineage, OpsSettings, Traced};
-use mergus_project::{ModelLanguage, closest_name, read_configuration, read_layout};
-use mergus_runtime::current_manifest;
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_contracts::names::catalog::{COLUMNS, NAME, RELATIONS, SOURCE};
+use mergus_ops::{Direction, OpsSettings, Traced};
+use mergus_project::{
+    Configuration, Layout, ModelLanguage, closest_name, read_configuration, read_layout,
+};
+use mergus_runtime::{Zone, current_manifest, zone_storage};
 use serde_json::Value;
 
 use crate::args::Invocation;
@@ -43,13 +49,12 @@ const INDENT: &str = "  ";
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the project, the manifest or the ops tables cannot
-/// be read, and with [`CliError::Internal`] without an ops database.
+/// Fails with [`CliError::Unreadable`] when the project, the manifest, its `catalog_schema` or
+/// the ops tables cannot be read, and with [`CliError::Internal`] without an ops database.
 pub(crate) fn document(
     ports: &Ports<'_>,
     invocation: &Invocation,
 ) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CliError> {
-    let environment = ports.env;
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -59,6 +64,42 @@ pub(crate) fn document(
     let Some(layout) = collect(read_layout(ports.files, &root), &mut diagnostics)? else {
         return Ok(Err(diagnostics));
     };
+    let (model, column) = match target(invocation, &layout) {
+        Ok(target) => target,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    let Ok(seen) = configuration.for_environment(ports.env) else {
+        return Ok(Err(diagnostics));
+    };
+    let read = Read {
+        ports,
+        root: &root,
+        configuration: &seen,
+        layout: &layout,
+    };
+    let manifest = match current(&read)? {
+        Ok(manifest) => manifest,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    if let Some(column) = column
+        && let Some(diagnostic) = unknown_column(&read, &manifest, model, column)?
+    {
+        return Ok(Err(vec![diagnostic]));
+    }
+    let direction = if invocation.flag(UPSTREAM) {
+        Direction::Upstream
+    } else {
+        Direction::Downstream
+    };
+    walk(&read, &manifest, (model, column), direction).map(Ok)
+}
+
+/// The model and the column `invocation` names, or the `MG-1102` diagnostic of a model
+/// `layout` does not have (MG-REQ-1122.1).
+fn target<'i>(
+    invocation: &'i Invocation,
+    layout: &Layout,
+) -> Result<(&'i str, Option<&'i str>), Vec<Diagnostic>> {
     let target = invocation.value(TARGET).unwrap_or_default();
     let (model, column) = match target.split_once('.') {
         Some((model, column)) => (model, Some(column)),
@@ -69,61 +110,143 @@ pub(crate) fn document(
         .iter()
         .map(|model| model.name.as_str())
         .collect();
-    if !names.contains(&model) {
-        return Ok(Err(vec![unknown("model", model, names)]));
+    if names.contains(&model) {
+        Ok((model, column))
+    } else {
+        Err(vec![unknown("model", model, names)])
     }
-    let Ok(seen) = configuration.for_environment(environment) else {
-        return Ok(Err(diagnostics));
-    };
-    let manifest = current_manifest(ports.files, &root, &seen, environment)
+}
+
+/// The current manifest of the environment, or `MG-1206` when it never published
+/// (MG-REQ-1229).
+fn current(read: &Read<'_>) -> Result<Result<MergusManifest, Vec<Diagnostic>>, CliError> {
+    let env = read.ports.env;
+    let manifest = current_manifest(read.ports.files, read.root, read.configuration, env)
         .map_err(|error| CliError::Unreadable(error.to_string()))?;
-    let Some(manifest) = manifest else {
-        return Ok(Err(vec![Diagnostic::of_code(
+    Ok(manifest.ok_or_else(|| {
+        vec![Diagnostic::of_code(
             NEVER_PUBLISHED,
-            format!("the environment `{environment}` never published: it has no current manifest"),
-        )]));
-    };
-    let models: BTreeMap<String, String> = layout
-        .models
+            format!("the environment `{env}` never published: it has no current manifest"),
+        )]
+    }))
+}
+
+/// What `lineage` read of the project: its ports, root, the configuration its environment
+/// sees, and its layout.
+struct Read<'r> {
+    ports: &'r Ports<'r>,
+    root: &'r Path,
+    configuration: &'r Configuration,
+    layout: &'r Layout,
+}
+
+/// The `MG-1102` diagnostic when `column` is not a column of `model` in the `catalog_schema`
+/// of `manifest` (MG-REQ-1122.1); `None` when it is.
+fn unknown_column(
+    read: &Read<'_>,
+    manifest: &MergusManifest,
+    model: &str,
+    column: &str,
+) -> Result<Option<Diagnostic>, CliError> {
+    let models = published(read.layout);
+    let table = models.iter().find(|(_, name)| name.as_str() == model);
+    let table = table.map_or(model, |(table, _)| table.as_str());
+    let columns = schema_columns(read, manifest, table)?;
+    if columns.iter().any(|name| name == column) {
+        return Ok(None);
+    }
+    let given = format!("{model}.{column}");
+    let names: Vec<String> = columns
         .iter()
-        .filter_map(|model| Some((model.published_name()?, model.name.clone())))
+        .map(|name| format!("{model}.{name}"))
         .collect();
-    let polars: BTreeSet<String> = layout
+    let names = names.iter().map(String::as_str).collect();
+    Ok(Some(unknown("column", &given, names)))
+}
+
+/// The `mergus_lineage` document of `model` and `column` in `direction`, against the ops
+/// tables of the project.
+fn walk(
+    read: &Read<'_>,
+    manifest: &MergusManifest,
+    (model, column): (&str, Option<&str>),
+    direction: Direction,
+) -> Result<ValidDocument, CliError> {
+    let models = published(read.layout);
+    let polars: BTreeSet<String> = read
+        .layout
         .models
         .iter()
         .filter(|model| model.language == ModelLanguage::Python)
         .map(|model| model.name.clone())
         .collect();
-    let direction = if invocation.flag(UPSTREAM) {
-        Direction::Upstream
-    } else {
-        Direction::Downstream
-    };
     let traced = Traced {
-        manifest: &manifest,
+        manifest,
         models: &models,
         polars: &polars,
         model,
         column,
         direction,
     };
-    let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
-    let database = ports
+    let settings = OpsSettings::of_project(read.root, Some(&read.configuration.project.value));
+    let database = read
+        .ports
         .ops_database
         .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
-    match mergus_ops::lineage(database, ports.files, &settings, &traced) {
-        Ok(Lineage::Document(document)) => Ok(Ok(document)),
-        Ok(Lineage::UnknownColumn(columns)) => {
-            let given = format!("{model}.{}", column.unwrap_or_default());
-            let names: Vec<String> = columns
-                .iter()
-                .map(|name| format!("{model}.{name}"))
-                .collect();
-            let names = names.iter().map(String::as_str).collect();
-            Ok(Err(vec![unknown("column", &given, names)]))
-        }
-        Err(error) => Err(CliError::Unreadable(error.to_string())),
-    }
+    mergus_ops::lineage(database, read.ports.files, &settings, &traced)
+        .map_err(|error| CliError::Unreadable(error.to_string()))
+}
+
+/// The model of each published table of `layout`, by the table's name.
+fn published(layout: &Layout) -> BTreeMap<String, String> {
+    layout
+        .models
+        .iter()
+        .filter_map(|model| Some((model.published_name()?, model.name.clone())))
+        .collect()
+}
+
+/// The columns of the relation of `table` in the `catalog_schema` document that `manifest`
+/// names, in the gold of the project; none when it has no such relation (MG-REQ-1122.1).
+fn schema_columns(
+    read: &Read<'_>,
+    manifest: &MergusManifest,
+    table: &str,
+) -> Result<Vec<String>, CliError> {
+    let gold = zone_storage(read.configuration)
+        .into_iter()
+        .find(|storage| storage.zone == Zone::Gold)
+        .ok_or_else(|| CliError::Internal("the project has no gold zone".to_owned()))?;
+    let location = Path::new(&gold.location);
+    let location = if location.is_absolute() {
+        location.to_path_buf()
+    } else {
+        read.root.join(location)
+    };
+    let id = DocumentId {
+        origin: manifest.schema_document_id.origin.clone(),
+        snapshot: manifest.schema_document_id.snapshot.clone(),
+    };
+    let unreadable = |reason: String| {
+        CliError::Unreadable(format!(
+            "the `catalog_schema` of the current manifest: {reason}"
+        ))
+    };
+    let bytes = CatalogStore::local(read.ports.files, &location)
+        .read_document(DocumentKind::Schema, &id)
+        .map_err(|error| unreadable(error.to_string()))?;
+    let schema: Value =
+        serde_json::from_slice(&bytes).map_err(|error| unreadable(error.to_string()))?;
+    Ok(schema[RELATIONS]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|relation| relation[SOURCE] == table)
+        .and_then(|relation| relation[COLUMNS].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|column| column[NAME].as_str().map(str::to_owned))
+        .collect())
 }
 
 /// The `MG-1102` diagnostic of the unknown `kind` `given`, naming the closest of `names`

@@ -16,8 +16,14 @@ const GOLD: &str = "/srv/gold";
 /// The manifest published in `prod`.
 const MANIFEST: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
 
+/// The `catalog_schema` of the manifest: the columns of `orders` and of `scores`.
+const SCHEMA: &str = r#"{"relations": [
+    {"source": "gold.sales.orders", "columns": [{"name": "amount"}, {"name": "id"}]},
+    {"source": "gold.sales.scores", "columns": [{"name": "score"}]}
+]}"#;
+
 /// A project whose `prod` gold is [`GOLD`], with the gold model `orders` published as
-/// `gold.sales.orders` and the model `revenue`, and a manifest that holds `orders` at the
+/// `gold.sales.orders`, the Polars model `scores` and the model `revenue`, and a manifest that holds `orders` at the
 /// data version `12`.
 fn files() -> SimFileSystem {
     let files = project(&[
@@ -27,6 +33,10 @@ fn files() -> SimFileSystem {
         ),
         ("models/gold/sales/orders.sql", "SELECT 1 AS amount"),
         ("models/revenue.sql", "SELECT amount FROM orders"),
+        (
+            "models/gold/sales/scores.py",
+            "def model(orders):\n    return orders\n",
+        ),
     ]);
     let manifest: MergusManifest = serde_json::from_value(json!({
         "contract": "mergus_manifest", "contract_version": 1,
@@ -50,7 +60,7 @@ fn files() -> SimFileSystem {
     let sealed = seal(manifest, None).unwrap();
     let clock = SimClock::new(1, Timestamp::from_unix_nanos(START), ClockFaults::default());
     let publication = Publication {
-        schema: Some(b"{}"),
+        schema: Some(SCHEMA.as_bytes()),
         state: b"{}",
         manifest: &sealed,
         moved_at: Timestamp::from_unix_nanos(START),

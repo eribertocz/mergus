@@ -12,14 +12,15 @@ use mergus_ports::SqlValue;
 use crate::error::OpsError;
 use crate::store::OpsStore;
 
-/// The `ops.lineage` rows of the newest run of an environment, not started after the run of
-/// a manifest, that recorded lineage for each model: its model, its run and when it started,
-/// then each row. A run the ops tables no longer hold is replaced by the given instant.
+/// The `ops.lineage` rows of the newest run of an environment that published, not started
+/// after the run of a manifest, and recorded lineage for each model (MG-REQ-1122.2): its
+/// model, its run and when it started, then each row. A run the ops tables no longer hold is
+/// replaced by the given instant.
 const READINGS: &str = "WITH reading AS (SELECT model, run_id, started_at FROM (\
  SELECT l.model, l.run_id, r.started_at, row_number() OVER (PARTITION BY l.model \
  ORDER BY r.started_at DESC, l.run_id DESC) AS newest \
  FROM (SELECT DISTINCT model, run_id FROM lineage) l JOIN runs r ON r.run_id = l.run_id \
- WHERE r.environment = ? AND r.started_at <= coalesce(\
+ WHERE r.environment = ? AND r.manifest_id IS NOT NULL AND r.started_at <= coalesce(\
  (SELECT started_at FROM runs WHERE run_id = ?), CAST(? AS TIMESTAMP))) AS c \
  WHERE newest = 1) \
  SELECT l.model, l.run_id, strftime(g.started_at, '%Y-%m-%d %H:%M:%S.%f'), l.column_name, \

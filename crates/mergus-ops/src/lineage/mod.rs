@@ -45,18 +45,9 @@ pub struct Traced<'a> {
     pub direction: Direction,
 }
 
-/// What [`lineage`] finds.
-#[derive(Debug)]
-pub enum Lineage {
-    /// The `mergus_lineage` document (MG-REQ-1122.5).
-    Document(ValidDocument),
-    /// The column is not one the lineage of the model names: the columns it names
-    /// (MG-REQ-1122.1).
-    UnknownColumn(BTreeSet<String>),
-}
-
 /// The lineage of `traced`, against the ops tables of `settings` (MG-REQ-1122). Without an
-/// ops database, which is then not created, the root has no input and no output.
+/// ops database, which is then not created, the root has no input and no output. The caller
+/// checks that the model and the column exist (MG-REQ-1122.1).
 ///
 /// # Errors
 ///
@@ -68,36 +59,13 @@ pub fn lineage(
     files: &dyn FileSystem,
     settings: &OpsSettings,
     traced: &Traced<'_>,
-) -> Result<Lineage, OpsError> {
+) -> Result<ValidDocument, OpsError> {
     let path = settings.database();
-    let exists = files.exists(&path).map_err(|source| OpsError::File {
-        path: path.display().to_string(),
-        source,
-    })?;
-    let mut store = if exists {
-        Some(OpsStore::open(database, files, settings)?)
-    } else {
-        None
-    };
+    let mut store = existing(database, files, settings)?;
     let readings = match store.as_mut() {
         Some(store) => readings(store, traced.manifest)?,
         None => BTreeMap::new(),
     };
-    if let Some(column) = traced.column {
-        let columns: BTreeSet<String> = readings
-            .get(traced.model)
-            .map(|reading| {
-                reading
-                    .rows
-                    .iter()
-                    .filter_map(|row| row.column.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        if !columns.is_empty() && !columns.contains(column) {
-            return Ok(Lineage::UnknownColumn(columns));
-        }
-    }
     let mut walk = Walk::new(traced, &readings);
     let root = walk.run();
     let Found {
@@ -128,11 +96,28 @@ pub fn lineage(
             .map(|(from, to)| Edge { from, to })
             .collect(),
     };
-    validate(&document)
-        .map(Lineage::Document)
-        .map_err(|error| OpsError::Journal {
-            path: path.display().to_string(),
-            line: 0,
-            reason: error.to_string(),
-        })
+    validate(&document).map_err(|error| OpsError::Journal {
+        path: path.display().to_string(),
+        line: 0,
+        reason: error.to_string(),
+    })
+}
+
+/// The ops database of `settings`, or `None` when it does not exist, which is then not
+/// created.
+fn existing(
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    settings: &OpsSettings,
+) -> Result<Option<OpsStore>, OpsError> {
+    let path = settings.database();
+    let exists = files.exists(&path).map_err(|source| OpsError::File {
+        path: path.display().to_string(),
+        source,
+    })?;
+    if exists {
+        OpsStore::open(database, files, settings).map(Some)
+    } else {
+        Ok(None)
+    }
 }

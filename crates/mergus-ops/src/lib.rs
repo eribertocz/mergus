@@ -44,7 +44,7 @@ pub use finalize::{Prepared, Recovery, clean, prepare, recover};
 pub use health::publication_health;
 pub use history::{MonitorHistory, monitor_history};
 pub use journal::{Journal, LOAD_FAILED, LineKind, load_incident};
-pub use lineage::{Direction, Lineage, Traced, lineage};
+pub use lineage::{Direction, Traced, lineage};
 pub use load::JournalLines;
 pub use log::{Code, Field, Level, Log, Name};
 pub use report::{CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH, Planned, run_report, write_report};
