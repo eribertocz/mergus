@@ -34,10 +34,9 @@ an English page MUST update its Spanish page in the same pull request.
    SHA-256 of the English page it was translated from. The check fails when a page has no
    pair, or when the hash is not that of the English page of the same commit.
 2. MG-REQ-1716.2: the generated reference (MG-REQ-1782) is generated in both languages. The
-   Spanish `description` of a schema property is the key
-   `schema-<schema file name>-<JSON pointer of the property, `/` written as `-`>` of
-   `locales/es/schema.ftl`, checked by `messages` (MG-REQ-1318.5); commands, keys and codes
-   are the same in both.
+   Spanish `description` of a schema property is a key of `locales/es/schema.ftl`: `schema-`,
+   the schema's file name without extension, `-`, and the property's JSON pointer, with every
+   `.`, `/` and `~1` written as `-`. Commands, keys and codes are the same in both languages.
 3. MG-REQ-1716.3: code examples are the same in both languages, and both run (MG-REQ-1783).
 4. MG-REQ-1716.4: the same holds for the message files and the error catalog
    (MG-REQ-1318.5): a pull request never leaves Spanish behind English.
@@ -70,7 +69,8 @@ The documentation site MUST publish `llms.txt` and clean Markdown pages.
 ### MG-REQ-1786 · One vocabulary
 
 CLI messages, UI and documentation MUST use the terms of `spec/glossary.md`, and in Spanish
-their fixed words of `locales/es/terms.ftl` (MG-REQ-1318.4); a vocabulary linter in CI flags forbidden synonyms.
+their fixed words of `locales/es/terms.ftl` (MG-REQ-1318.4); a vocabulary linter in CI flags
+forbidden synonyms.
 
 - Kind: process
 - Verify: check `vocabulary`

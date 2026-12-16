@@ -102,7 +102,7 @@ closest valid word (MG-REQ-0359). When `--json` is among the arguments, the outp
 | 1 | Project error: configuration, model, contract, or an invalid command line | No |
 | 2 | Quality blocked the publication | No, until data or test changes |
 | 3 | Source or storage unavailable (transient) | Yes |
-| 4 | Publication conflict: another writer moved the pointer | Yes, after a new plan |
+| 4 | Publication conflict: another writer moved the pointer or holds the publisher lease (MG-REQ-0734) | Yes, after a new plan |
 | 5 | Menura rejected the catalog (schema gate) | No |
 | 6 | Security: permission, secret, undecided PII | No |
 | 7 | Cancelled by the user (a run limit stops with 1, MG-REQ-0718.3) | Yes: a re-run resumes from its candidates |

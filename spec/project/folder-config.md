@@ -104,7 +104,8 @@ In phase 0.2 the folder schema MUST accept exactly these options and values; `pi
    MG-REQ-0658, and this one is deprecated;
 5. MG-REQ-0366.5: `lookback`: an integer from 0; `fresh`: a duration, a positive integer
    followed by `m`, `h` or `d`, such as `6h`; from phase 0.9 the form of MG-REQ-0384, and this
-   one is deprecated; `wall_time`: a duration of MG-REQ-0384.1 (phase 0.8);
+   one is deprecated; `wall_time`: a duration in the form of MG-REQ-0718.1 (phase 0.8), and from phase 0.9 of
+   MG-REQ-0384.1, the older one deprecated;
 6. MG-REQ-0366.6: `checks` (from phase 0.9 also the tables of MG-REQ-0806) and `nondeterministic`: lists of non-empty strings; `tags`: a list
    of names of MG-REQ-0305; `owner`: a non-empty string; `materialize`: a boolean; `output`:
    `"locked"`;

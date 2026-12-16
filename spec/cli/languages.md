@@ -43,27 +43,30 @@ Every text Mergus shows to a person MUST come from a message file in Project Flu
 (`.ftl`) or from the error catalog, never from a string in the code.
 
 1. MG-REQ-1318.1: the files are `locales/<language>/<crate>.ftl`, with `<language>` `en` or
-   `es` and `<crate>` the crate's name without `mergus-`, plus `locales/<language>/terms.ftl`
-   and `locales/<language>/schema.ftl`. English is the source: every key exists in `en`, and
-   `es` holds the same keys with the same variables.
+   `es` and `<crate>` the crate's name without `mergus-`, plus `ui.ftl` for the UI,
+   `terms.ftl` and `schema.ftl`. English is the source: every key exists in `en`, and `es`
+   holds the same keys with the same variables. `en/schema.ftl` is generated from the
+   `description` of the schemas (MG-REQ-0385) and is never edited by hand.
 2. MG-REQ-1318.2: output functions take a message key and named variables (`{ $count }`,
    `{ $model }`), never text; code never joins translated pieces into a sentence. Numbers,
    dates and plurals are formatted by Fluent for the language.
 3. MG-REQ-1318.3: the error catalog (MG-REQ-1331) has one file per code and language:
-   `errors/MG-####.md` in English and `errors/es/MG-####.md` in Spanish, with the same
-   sections. The code, the exit code and the rule IDs are the same in both, and MG-REQ-1346.3
-   takes `why` from the file of the language.
+   `crates/mergus-cli/errors/MG-####.md` in English and `crates/mergus-cli/errors/es/MG-####.md`
+   in Spanish. A Spanish file keeps the English headings (`## Cause`, `## Example`, `## Fix`)
+   and list lines (`- Exit code:` …) of MG-REQ-1335 and translates only the text under them;
+   MG-REQ-1346.3 takes `why` from the file of the language.
 4. MG-REQ-1318.4: `locales/es/terms.ftl` fixes one Spanish word per term of `spec/glossary.md`
    (`-run = ejecución`) and lists the Spanish synonyms the `vocabulary` check forbids
    (MG-REQ-1786). Spanish messages use the terms. Spanish text is neutral and addresses the
    reader as "tú".
 5. MG-REQ-1318.5: the check `messages` fails when a key used in code is missing in `en`, a
-   key of `en` is unused or missing in `es` (or the reverse), the variables of a key differ
-   between languages, a `.ftl` file does not parse, or an `errors/es/` file is missing or its
-   sections differ from the English file.
-6. MG-REQ-1318.6: these files are the only place of the repository with text in a language
-   other than English (MG-REQ-0001); the `language` check skips `locales/es/`, `errors/es/`
-   and `docs/es/`.
+   key of `en` other than `schema.ftl`'s is unused, a key is in one language and not the
+   other, the variables of a key differ between languages, a `.ftl` file does not parse, or a
+   Spanish catalog file is missing or its headings and list lines differ from the English one.
+6. MG-REQ-1318.6: the translation files are `locales/es/`, `crates/mergus-cli/errors/es/` and
+   the documentation pages of `docs/es/` (MG-REQ-1716). They are the only place of the
+   repository with text in a language other than English (MG-REQ-0001), and the `language`
+   check skips them.
 
 - Kind: process
 - Verify: check `messages`
@@ -78,7 +81,9 @@ default.
    variable `MERGUS_LANG`, then the first of the POSIX variables `LC_ALL`, `LC_MESSAGES` and
    `LANG` that is set and not empty, and on Windows the user's display language. `--lang` and
    `MERGUS_LANG` accept exactly `en` or `es`; any other value is an invalid command line
-   (MG-REQ-0297). A system value gives Spanish when it is `es` or starts with `es_`, `es-`,
+   (MG-REQ-0297), except that an invalid `MERGUS_LANG` is ignored with a warning on standard
+   error when `--json` is given, so a variable never breaks `--json`. A system value gives
+   Spanish when it is `es` or starts with `es_`, `es-`,
    `es.` or `es@`; any other system value, or none, gives English.
 2. MG-REQ-1319.2: in the UI the language is the one the host passes to the pieces it shows,
    `en` or `es`. Standalone (`mergus ui`), it is a control in Settings that starts from the
@@ -102,7 +107,8 @@ same, byte for byte (MG-REQ-0149), and so MUST every member of `--json` output o
    user's language and shows them as they come; it translates nothing of Mergus.
 2. MG-REQ-1320.2: with `--json`, `message` and `hint` are in English unless the caller gives
    `--lang`; then they are in that language. A variable or the system's language never
-   changes `--json` output. What is stored (journals, reports, `ops` rows) and what is sent
+   changes `--json` output; `mergus schedule` passes its `--lang` to the runs it starts
+   (MG-REQ-0748.4). What is stored (journals, reports, `ops` rows) and what is sent
    (alerts) is always in English.
 3. MG-REQ-1320.3: a value the user wrote is never translated, changed or re-cased.
 

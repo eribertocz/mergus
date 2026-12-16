@@ -134,7 +134,8 @@ backfill <model> --from <date> [--to <date>]` MUST do the same with the backfill
 MG-REQ-0657:
 
 1. MG-REQ-0710.1: both take the selection, `--max-wall-time`, `--max-rows-written`,
-   `--max-bytes-scanned`, `--idempotency-key` and `--json`, as `plan` does for what they share.
+   `--max-bytes-scanned`, `--idempotency-key` and `--json`, as `plan` does for what they share,
+   and from phase 0.8 `--retries-left` (MG-REQ-0736.2).
    An error in stages 1 to 4 is reported like `plan`'s and exits with code 1. Nothing is executed
    then.
 2. MG-REQ-0710.2: stage 5 writes events as it runs: `plan_ready`, which carries every step's

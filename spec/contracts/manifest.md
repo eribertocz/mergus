@@ -272,8 +272,8 @@ current a table is without querying it:
 2. MG-REQ-0259.2: `fresh`: the model's `fresh` target as declared (such as `6h`), or null.
    A null member is absent (MG-REQ-0253.6).
 3. MG-REQ-0259.3: a reader computes the age of the data as its own clock minus `data_as_of`.
-   At publication, `health.status` is `stale` when the table is in breach (MG-REQ-0732.1):
-   its sources were last checked longer ago than `fresh`.
+   At publication, `health.status` is `stale` when that age exceeds `fresh`; from phase 0.8,
+   when the table is in breach (MG-REQ-0732.1).
 
 - Kind: behavior
 - Verify: test `mg_req_0259_freshness_in_manifest`

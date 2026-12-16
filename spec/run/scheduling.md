@@ -26,7 +26,7 @@ cron = "0 6 * * 1-5"         # at 06:00, Monday to Friday
 [[triggers]]
 name = "new_orders"
 source = "orders"            # a source declared in sources/
-every = "5 minutes"          # how often it is checked for new data; default "15 minutes"
+every = "5m"                 # how often it is checked for new data; default "15m"
 ```
 
 | Key | Type | Default | Meaning |
@@ -36,7 +36,7 @@ every = "5 minutes"          # how often it is checked for new data; default "15
 | `[[triggers]] name` | name of MG-REQ-0305 | required | Names the trigger in `why`, `schedule status` and alerts |
 | `[[triggers]] cron` | cron expression | — | Starts a run at the times it matches |
 | `[[triggers]] source` | name of a declared source | — | Starts a run when the source has new data |
-| `[[triggers]] every` | duration (MG-REQ-0384.1) | `"15 minutes"` | How often a `source` trigger is checked; with `source` only |
+| `[[triggers]] every` | duration, as the model option `wall_time` (MG-REQ-0366.5) | `"15m"` | How often a `source` trigger is checked; with `source` only |
 
 | Trigger | Declared as | Phase |
 |---|---|---|
@@ -51,16 +51,18 @@ every = "5 minutes"          # how often it is checked for new data; default "15
 A gold table with `fresh` MUST be run when its age is about to exceed the target, and MUST
 NOT be computed again when its inputs have no new data.
 
-1. MG-REQ-0731.1: the age of a gold table is the time since its sources were last checked:
-   the clock minus the oldest, across the sources the table reads through its lineage, of
-   the `started_at` of each source's newest `ok` `ops.loads` row, whether or not that load
-   brought rows. Data that did not change at its source is not old.
+1. MG-REQ-0731.1: the age of a gold table is the time since its inputs were last checked: the
+   clock minus the oldest, across the raw tables the gold table reads through its lineage
+   (seeds, `connect` and `live` tables excluded), of the `started_at` of that raw table's
+   newest load with `result = 'ok'` in the load registry (MG-REQ-0514), whether or not that
+   load brought rows. Data that did not change at its source is not old.
 2. MG-REQ-0731.2: a gold table is due when its age plus the expected duration reaches
    `fresh`. The expected duration is the median `duration_ms` of the environment's last 10
    `ops.runs` rows of command `run` and status `succeeded`, when there are at least 3;
-   otherwise a tenth of `fresh`. A gold table that no `ok` load has fed yet is due at once.
-3. MG-REQ-0731.3: a table whose sources are all `connect` or `live` (MG-REQ-0259.1) has no age:
-   it is never due and never in breach, and `fresh` on it is the warning `MG-0718`.
+   otherwise a tenth of `fresh`. A gold table one of whose raw tables has no `ok` load yet is
+   due at once.
+3. MG-REQ-0731.3: a gold table that reads no raw table has no age: it is never due and never
+   in breach, and `fresh` on it is the warning `MG-0718`.
 4. MG-REQ-0731.4: the scheduler runs the due tables with the selection `+<model>` of each
    (MG-REQ-1305), so it extracts only their sources. That run skips every model whose inputs
    did not change (MG-REQ-0712).
@@ -77,7 +79,8 @@ manifest's quality state.
 1. MG-REQ-0732.1: a gold table is in breach when its age (MG-REQ-0731.1) exceeds `fresh`. The
    scheduler checks every such table at every tick, and every run at its end (MG-REQ-1124.2);
    a breach opens a `freshness_breach` incident with `MG-1105` (MG-REQ-1125.1) whose `run_id`
-   is that of the environment's current manifest.
+   is that of the environment's current manifest. An environment that never published has
+   no breach.
 2. MG-REQ-0732.2: no manifest is written to mark a breach: a publication carries
    `health.status` `stale` for a table in breach at that moment (MG-REQ-0259.3).
 3. MG-REQ-0732.3: one incident stays open per table while the breach lasts (MG-REQ-1125.2);
@@ -93,22 +96,27 @@ Triggers MUST be declared in `project.toml` `[[triggers]]`, in standard cron and
 and every `source` trigger MUST respect its `every` as a minimum pause.
 
 1. MG-REQ-0733.1: a trigger has `name` and exactly one of `cron` and `source`; `every` only
-   with `source`, from 1 minute. Names are unique. `time_zone` is a name of the IANA time zone
+   with `source`, from 1 minute, a duration as the model option `wall_time` takes it
+   (MG-REQ-0366.5). Names are unique. `time_zone` is a name of the IANA time zone
    database that the binary embeds, so two machines read a time alike.
 2. MG-REQ-0733.2: `cron` has the five fields of POSIX `crontab`, minute (0–59), hour (0–23),
    day of month (1–31), month (1–12) and day of week (0–6, 0 Sunday), plus the step and the
    Sunday `7` of cron(5). Fields are separated by one space. A field is `*`, `*/n`, or a
-   comma list of items; an item is a number, `a-b` or `a-b/n`. When both day fields are other
-   than exactly `*`, a day matching either one matches. No names, seconds or `@` forms.
+   comma list of items; an item is a number, `a-b` or `a-b/n`, with `a` not above `b` and `n`
+   from 1. As in cron(5), when both day fields start with a character other than `*`, a day
+   matching either one matches; otherwise a day must match both. No names, seconds or `@`
+   forms.
 3. MG-REQ-0733.3: a `cron` trigger fires once at each minute it matches, read as wall-clock
    time in `time_zone`. A local minute skipped by a daylight-saving change does not fire; a
    repeated one fires at its first occurrence.
 4. MG-REQ-0733.4: a `source` trigger checks its source every `every`, with the session, the
    protections and the timeouts of an extraction (MG-REQ-0429), and fires when:
    - for a files source (`extract/files.md`), the listing holds a file that MG-REQ-0453.1
-     would not call unchanged, and that the trigger's previous firing listing did not hold;
+     would not call unchanged and whose path, size and modification time the trigger's
+     previous firing listing did not hold;
    - for another source, the largest value of the `incremental` column of any of its tables,
-     asked of the source, is greater than that table's `watermark_after` (MG-REQ-0413);
+     asked of the source, is greater than that table's last `watermark_after` in the load
+     registry (MG-REQ-0514);
    - for any source, it has no `ok` load yet.
    A check that fails fires nothing, prints one line and is tried again after `every`. A
    source of kind `connect`, `live` or `rest`, a source with `raw = false`, and a non-file
@@ -118,8 +126,8 @@ and every `source` trigger MUST respect its `every` as a minimum pause.
 6. MG-REQ-0733.6: an entry against .1 to .4, or a `[schedule]` value out of its range, is the
    error `MG-0712`, exit code 1, naming the file, the line, the key and what to change, raised
    by `validate` and every command that reads `project.toml`.
-7. MG-REQ-0733.7: the keys of `[schedule]` and `[[triggers]]` carry `description`, `default`
-   and `examples` in the project schema from this phase (MG-REQ-0385).
+7. MG-REQ-0733.7: in the project schema, every key of `[schedule]` and `[[triggers]]` carries
+   `description`, `default` and `examples` as MG-REQ-0385 will require of every key.
 
 - Kind: behavior
 - Verify: test `mg_req_0733_triggers_validated_and_fired`
@@ -132,11 +140,13 @@ heartbeat. An expired lease of a dead run MAY be taken by another run. The lease
 work; the pointer's compare-and-swap (MG-REQ-0248) stays the guarantee.
 
 1. MG-REQ-0734.1: the lease is the document `envs/<environment>/.lease` beside the pointer
-   (MG-REQ-0246.1): the canonical JSON of {`run_id`, `command`, `host`, `pid`, `acquired_at`,
-   `expires_at`}, `expires_at` two minutes after its write. `run` and `backfill` take the
-   lease of their environment before they extract or write anything; `promote` and
-   `rollback` take the lease of the environment whose pointer they move, before any change. A
-   project with no `[gold]` (MG-REQ-0719.5) takes none.
+   (MG-REQ-0246.1): the canonical JSON of {`run_id`, `command`, `host`, `project`, `pid`,
+   `acquired_at`, `expires_at`}, `project` the absolute project root and `expires_at` two
+   minutes after its write. Every command that moves a pointer (`run`, `backfill`, `promote`,
+   `rollback`, and later `restore-table`) takes the lease of the environment whose pointer it
+   moves, before it extracts or changes anything, and after it holds its run lock of
+   MG-REQ-0503.3, which `promote` and `rollback` take too. A project with no `[gold]`
+   (MG-REQ-0719.5) takes none.
 2. MG-REQ-0734.2: on a local disk every read and write of the lease holds the operating-system
    lock of MG-REQ-0248.2, and the version of a lease is its bytes; it is taken by creating it
    only when absent. On an object store, from the phase that publishes there (MG-REQ-0719.6),
@@ -145,10 +155,12 @@ work; the pointer's compare-and-swap (MG-REQ-0248) stays the guarantee.
    moves the pointer, each time by a write conditional on the version it wrote last. The
    lease is lost when a renewal is refused, or when none succeeded for 90 seconds.
 4. MG-REQ-0734.4: clocks of two machines are never compared alone. A lease is dead when its
-   `run_id` names a run of this project directory that is not alive (MG-REQ-0503.3), or when
-   its `expires_at` is past by the reader's clock and, read again 90 seconds later, its
-   version did not change. A dead lease is replaced by a write conditional on the version
-   read.
+   `host` is this machine, its `project` this project root, and the run lock of its `run_id`
+   (MG-REQ-0503.3) exists and can be taken; or when a command about to take the lease finds
+   its `expires_at` past by its own clock, waits 90 seconds, reads it again and finds the
+   same version. A dead lease is replaced by a write conditional on the version read.
+   Readers that do not take the lease (a tick, `schedule status`, `why`) count it live unless
+   the first test proves it dead.
 5. MG-REQ-0734.5: a command that finds a live lease stops before any change with `MG-0713`,
    exit code 4, retryable (MG-REQ-0147), naming the `run_id`, `command`, `host` and
    `expires_at` of the lease.
@@ -167,7 +179,8 @@ Triggers received during a run MUST be merged into at most one pending run, whic
 everything new.
 
 1. MG-REQ-0735.1: a trigger that fires, or a gold table that becomes due, while a run of the
-   environment is in progress, while its lease is live, or while the schedule is paused, adds
+   environment is in progress, while its lease is live (MG-REQ-0734.4), or while the schedule
+   is paused, adds
    its reason and its selection to the one pending run of the schedule state (MG-REQ-0749); a
    second pending run is never recorded.
 2. MG-REQ-0735.2: at the first tick with no run in progress, no live lease and no pause, the

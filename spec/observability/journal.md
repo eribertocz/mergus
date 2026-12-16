@@ -40,8 +40,8 @@ the ops tables. A journal left by a crashed run MUST be loaded at the start of t
    `plan`, `ls`, `explain`, `doctor`, `new model`, `add source` or `secret`, writes no
    journal, no log line and no ops database, and creates no ops directory.
 2. MG-REQ-1102.2: each line is one JSON object `{"kind": <kind>, "data": <object>}`. Kind
-   `event` holds the `mergus_events` document as emitted, with `message` and `hint` in English
-   whatever the language of the output (MG-REQ-1320.2). Kinds `step`, `quality`,
+   `event` holds the `mergus_events` document as emitted, and from phase 0.10 with `message` and
+   `hint` in English whatever the language of the output (MG-REQ-1320.2). Kinds `step`, `quality`,
    `profile`, `failing_row`, `load` and `incident` hold one row of the ops table of the same
    name (`failing_row` for `ops.failing_rows`), its members named as the columns. A line is
    written and flushed before the event is printed or acted on.

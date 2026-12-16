@@ -25,8 +25,9 @@ another orchestrator instead never starts it, and nothing else changes (MG-REQ-0
 `mergus schedule` MUST evaluate freshness and triggers once a minute and start at most one run
 at a time, for one environment.
 
-1. MG-REQ-0748.1: `--env` defaults to `prod`, and accepts `prod` and `staging` only
-   (MG-REQ-1227); any other environment stops the command with `MG-0716`, exit code 1.
+1. MG-REQ-0748.1: `--env` defaults to `prod`. `schedule` and its subcommands accept `prod`
+   and `staging` only (MG-REQ-1227): an environment that is not declared stops them with
+   `MG-1201`, and a declared one other than these two with `MG-0716`, both exit code 1.
 2. MG-REQ-0748.2: one scheduler runs per environment and ops directory: it holds an
    operating-system lock on `schedule/<environment>.lock` in the ops directory
    (MG-REQ-0278.1), a file in which it writes its host and `pid`. A second one stops with
@@ -37,21 +38,29 @@ at a time, for one environment.
    a run is in progress. A tick evaluates, in this order: the pause (MG-REQ-0737), breaches
    (MG-REQ-0732.1), every `cron` time after the previous tick up to this one, taken as one
    firing (MG-REQ-0738), `source` triggers whose `every` has passed, due gold tables
-   (MG-REQ-0731.2), then the retry planned or the pending run (MG-REQ-0735.2).
+   (MG-REQ-0731.2), then the retry planned, whose time is reached at the first tick at or
+   after it, or the pending run (MG-REQ-0735.2).
 4. MG-REQ-0748.4: a run it starts is the child process `mergus run --env <environment>
-   --json --retries-left <n>`, followed by its selection when it has one, with the
-   scheduler's own executable. Before starting it, the scheduler records the run in its
-   state; it starts no run while its child has not ended.
+   --json --retries-left <n>`, with the scheduler's `--lang` when given, followed by its
+   selection when it has one, with the scheduler's own executable, in a process group of its
+   own (on Windows, a new console process group). Before starting it, the scheduler records
+   the child's `pid` and start time in its state, and adds the `run_id` of the child's
+   `run_started` event. It starts no run while its child has not ended.
 5. MG-REQ-0748.5: it prints one line per decision (a run started with its reasons, a run ended
    with its exit code, a retry planned, a pause). With `--json` it prints instead, one after
-   the other, the complete event stream of each run it starts (MG-REQ-0260).
+   the other, the complete event stream of each run it starts (MG-REQ-0260), and no event of
+   its own: its own exit code is not a run's (MG-REQ-0262).
 6. MG-REQ-0748.6: on SIGINT, or the console's Ctrl-C event, it starts no new run, waits for
-   its child and exits with 0; a second one cancels the child (MG-REQ-0708) and exits with 7.
+   its child and exits with 0; on a second one it sends the child SIGINT (on Windows, the
+   Ctrl-Break event), which cancels it (MG-REQ-0708), and exits with 7.
    On a termination signal (SIGTERM, or the console's close event) it cancels the child at
    once and exits with 7, so a supervisor's grace period is enough.
 7. MG-REQ-0748.7: the breach checks and the alerts of a tick, the brake and `resume` write
-   their `ops.incidents` and `ops.alerts` rows directly, in one transaction, opening the ops
-   database only for that write (MG-REQ-1102.1).
+   their `ops.incidents` and `ops.alerts` rows directly (MG-REQ-1102.1), opening the ops
+   database only for one transaction, in which an incident is opened only when no open one
+   has the same key (MG-REQ-1125.2). Their `run_id` is the current manifest's for a breach,
+   and the last scheduled run's for the brake and its resolution. A busy ops database is
+   tried again at the next tick.
 
 - Kind: behavior
 - Verify: test `mg_req_0748_schedule_ticks_and_starts_one_run`
@@ -63,16 +72,18 @@ The scheduler MUST keep its state in `schedule/<environment>.json` in the ops di
 that a restart continues where it stopped.
 
 1. MG-REQ-0749.1: it holds: `paused` and its reason; the count of consecutive failed runs;
-   the time of the last tick; the run in progress, recorded before it starts; per trigger,
-   when it last fired and was last checked, and for a files source the SHA-256 of its last
-   firing listing; the pending run with its reasons and selections; the retry planned with
-   its time and the retries left; per gold table with `fresh` or reached by a trigger, the
-   last decision of MG-REQ-0740.1.
+   the time of the last tick; the run in progress (MG-REQ-0748.4); per trigger, when it last
+   fired and was last checked, and for a files source the path, size and modification time of
+   each file of its last firing listing; the pending run with its reasons and selections; the
+   retry planned with its time and the retries left; per gold table with `fresh` or reached by a
+   trigger, the last decision of MG-REQ-0740.1.
 2. MG-REQ-0749.2: every writer (the scheduler at the end of each tick, `pause`, `resume`)
    reads, changes and renames the file while holding an operating-system lock on
    `schedule/<environment>.state.lock`, so no change is lost.
-3. MG-REQ-0749.3: at start, a run in progress recorded in the state whose run is not alive
-   (MG-REQ-0503.3) counts as one failed run (MG-REQ-0737.1), so a crash loop trips the brake.
+3. MG-REQ-0749.3: at start, a run in progress recorded in the state with no `run_id`, or whose
+   run is not alive (MG-REQ-0503.3), counts as one failed run (MG-REQ-0737.1), so a crash loop
+   trips the brake. One still alive is a run in progress (MG-REQ-0735.1); its result is not
+   counted.
 4. MG-REQ-0749.4: the file is internal: its layout is not a contract; `schedule status` and
    `why` are its public views. An unreadable file is renamed with the suffix `.broken` and
    the scheduler starts from an empty state, with a warning.
@@ -114,10 +125,12 @@ NOT be retried and MUST alert at once with the fix.
 
 1. MG-REQ-0736.1: a scheduled run that ends with exit code 3 or 4 is started again, at most 3
    times, after 1, 2 and 4 minutes, each multiplied by a factor from 0.8 to 1.2 drawn from the
-   `Random` port.
-2. MG-REQ-0736.2: `mergus run --retries-left <n>` tells a run how many retries follow it: with
-   `n` above 0, an exit code 3 opens no `run_failed` incident (MG-REQ-1124.2). The scheduler
-   passes 3, 2, 1 and 0; an external orchestrator that retries may pass the same.
+   `Random` port, at the first tick at or after that time.
+2. MG-REQ-0736.2: `mergus run` and `mergus backfill` take `--retries-left <n>`, an integer
+   from 0 (any other value is MG-REQ-0297), telling the run how many retries follow it: with
+   `n` above 0, an exit code 3 opens no `run_failed` incident (MG-REQ-1124.2). It is not part
+   of the argument hash of MG-REQ-1313. The scheduler passes 3, 2, 1 and 0; an external
+   orchestrator that retries may pass the same.
 3. MG-REQ-0736.3: a run that ends with another code is not started again. Its alert
    (MG-REQ-1124.2) is sent at its end, and its `code` names the error whose catalog file
    holds the fix (MG-REQ-1331).
@@ -164,7 +177,8 @@ a run limit does.
 
 1. MG-REQ-0739.1: per run it is `[limits] wall_time` (MG-REQ-0718).
 2. MG-REQ-0739.2: per model it is the model option `wall_time`, a duration in the form of
-   MG-REQ-0384.1, measured from the start of the model's step and checked between its
+   MG-REQ-0718.1 or, from phase 0.9, of MG-REQ-0384.1, measured from the start of the model's
+   step and checked between its
    batches. Exceeding it stops the step and the run with `MG-0715`, exit code 1, naming the
    model, the limit and the time reached; nothing is published (MG-REQ-0718.3).
 
@@ -177,16 +191,18 @@ a run limit does.
 `mergus why <model>` MUST explain the last decision about the model (ran, skipped, waiting)
 with the facts behind it: freshness, source data times, fingerprint changes.
 
-1. MG-REQ-0740.1: the decision is the newest of the schedule state's and of the model's last
-   `ops.steps` row. It is one of: `ran`, with the `run_id`, its reasons (trigger names,
-   `fresh`, or `manual` for a run the state did not start) and the inputs whose version
-   differs from the previous run's plan (MG-REQ-0743); `skipped`, with the run that skipped
-   it; `failed`, with the run and its error code; `waiting`, with the time it becomes due or
-   the next time of its triggers, and what holds it: nothing, the pause, a live lease, a run
-   in progress or a retry planned.
-2. MG-REQ-0740.2: it also prints `fresh`, the age (MG-REQ-0731.1), `data_as_of`, and per
-   source the time and `watermark_after` of its last `ok` load. It reads the current manifest,
-   the plans, `ops.runs`, `ops.steps`, `ops.loads` and the schedule state, and works with no
+1. MG-REQ-0740.1: the decision is the newest of the schedule state's and of the model's step in
+   the `plan_ready` event of the newest run's journal (MG-REQ-0710.2), which holds every
+   step's action, `skip` included. It is one of: `ran`, with the `run_id`, its reasons (trigger
+   names, `fresh`, or `manual` for a run the state did not start) and the inputs whose version
+   differs from the previous run's plan (MG-REQ-0743); `skipped`, with the run that skipped it;
+   `failed`, with the run and its error code; `waiting`, with the time it becomes due or the
+   next time of its triggers, and what holds it: nothing, the pause, a live lease, a run in
+   progress or a retry planned.
+2. MG-REQ-0740.2: it also prints `fresh`, the age (MG-REQ-0731.1), `data_as_of`, and per raw
+   table the time and `watermark_after` of its last `ok` load. It reads the current manifest,
+   the journals and plans, `ops.runs`, the load registry (MG-REQ-0514) and the schedule
+   state, and works with no
    scheduler running. An environment that never published is a manifest with no table here,
    not MG-REQ-1229.
 3. MG-REQ-0740.3: with `--json` it prints one `mergus_why` 1.0.0 document
@@ -195,7 +211,8 @@ with the facts behind it: freshness, source data times, fingerprint changes.
    (strings), `error_code`, `held_by` (`pause`, `lease`, `run`, `retry`), `due_at`, `fresh`,
    `age_seconds`, `data_as_of` and `sources` (array of {`source`, `table`, `loaded_at`,
    `watermark_after`}, by `source` then `table`). A member with no value is absent. An
-   unknown model is the error of an unknown model name of `explain`.
+   unknown model is the error of `explain` for an unknown model, naming the closest one
+   (MG-REQ-1352.3).
 
 - Kind: behavior
 - Verify: test `mg_req_0740_why_explains_decision`

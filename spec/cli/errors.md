@@ -100,7 +100,8 @@ The `error-catalog` check of `cargo xtask ci` MUST fail when:
    source. Test sources are the files under a `tests/` directory, the files named `tests.rs`,
    and, in any other `.rs` file, the lines from its first `#[cfg(test)]` line to its end;
 6. MG-REQ-1335.6: the codes of an area, the first two digits, do not run from `<aa>01` to
-   their highest without a gap, so a code is never removed or reused (MG-REQ-1332).
+   their highest without a gap, so a code is never removed or reused (MG-REQ-1332); a code
+   reserved by name above counts as present.
 
 A code takes the area of the rule that defines its error. "The next free code" is the next one
 on `main` when the pull request merges `main`: when two open pull requests take the same code,
