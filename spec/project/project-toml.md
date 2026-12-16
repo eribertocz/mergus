@@ -38,6 +38,7 @@ columns = { code = "text", name = "text" }
 | `[alerts]` | Webhook and signing key of alerts | `observability/insight.md` |
 | `[security]` | PII keys, identities, secret backends | `security/` |
 | `[seeds.<name>]` | Seed schemas | `model/reuse.md` |
+| `[parameters]` | Typed values that models read as `$name` or as an argument (phase 0.9) | `model/parameters.md` |
 | `[extensions]` | DuckDB extensions the project declares (phase 0.12) | `project/extensions.md` |
 | `[python]` | `interpreter`: a Python to use instead of the managed environment | `model/python-environment.md` |
 | `[recovery]` | `rpo`, `rto`, backups | `ops/recovery.md` |

@@ -1,6 +1,6 @@
 ---
 id: ui-quick-actions
-title: Quick actions of the step editor
+title: Quick actions, preset functions and parameters in the step editor
 crate: none
 phase: "0.10"
 status: draft
@@ -20,11 +20,11 @@ read and edit afterwards: Mergus adds no syntax of its own.
 | Columns | Rename a column | `SELECT * RENAME (a AS b)` |
 | Columns | Reorder columns | `SELECT <columns in the new order>` |
 | Columns | Change a type | `SELECT * REPLACE (CAST(a AS <type>) AS a)` |
-| Rows | Filter rows | `WHERE <condition>` |
+| Rows | Filter rows | `WHERE <condition>`, with dates relative to `$run_date` through the date presets |
 | Rows | Remove duplicates | `SELECT DISTINCT *`, `DISTINCT ON (...)`, or `QUALIFY row_number() OVER (PARTITION BY ... ORDER BY ...) = 1` |
 | Rows | Remove or replace nulls | `WHERE a IS NOT NULL`, or `REPLACE (coalesce(a, <value>) AS a)` |
 | Values and text | Replace values | `REPLACE (CASE WHEN a = <old> THEN <new> ELSE a END AS a)` |
-| Values and text | Clean text | `trim`, `upper`, `lower`, `title_case` (MG-REQ-0690.6) |
+| Values and text | Clean text | `trim`, `upper`, `lower`, and the presets `clean_spaces`, `blank_to_null`, `title_case` |
 | Values and text | Split a column | `split_part(a, <separator>, <n>) AS <name>` |
 | Values and text | Join columns | `concat_ws(<separator>, a, b) AS <name>` |
 | New columns | Calculated column | `<expression> AS <name>` |
@@ -41,10 +41,10 @@ operations of MG-REQ-0377, whose text is one DuckDB query that reads the selecte
    reads with their types and, for a join, the raw tables, seeds and models of the project
    with their columns (MG-REQ-1408.8). The user types values and expressions, never a
    column or table name.
-2. MG-REQ-1428.2: the text an action writes is a query DuckDB runs with no macro and no
-   function of Mergus, except `title_case`, which is the project's macro of MG-REQ-0690. The
-   UI adds that macro to the project, in the same action, when the project does not define
-   it.
+2. MG-REQ-1428.2: the text an action writes is a query DuckDB runs with no function of
+   Mergus. The only names it uses besides DuckDB's are the preset functions of
+   `model/presets.md`; the action adds the preset to `macros/mergus.sql` (MG-REQ-0690), in the
+   same action, when the project does not define it.
 3. MG-REQ-1428.3: every name is written quoted as DuckDB quotes identifiers and every value
    as a DuckDB literal of the column's type; the text is checked as any step is
    (MG-REQ-0674) before it is saved.
@@ -56,22 +56,35 @@ operations of MG-REQ-0377, whose text is one DuckDB query that reads the selecte
    and, when the user chooses to keep the latest row, the column that orders them. "Remove
    or replace nulls" and "replace values" change only the columns the user picks. A join
    asks for its kind and for the pairs of columns to match, and names the columns that
-   would clash.
+   would clash. "Filter rows" on a date column offers, besides a value, "up to the run date",
+   "up to the end of the month", "of the month", "of the quarter" and "of the year", each N
+   periods before the run date, N 0 or more; it writes `$run_date` or the date presets
+   (`month_end($run_date, -N)`).
 6. MG-REQ-1428.6: an action never changes a value the user did not ask to change, and the
    UI offers no action outside the table.
 
 - Kind: behavior
 - Verify: test `mg_req_1428_quick_actions_write_one_duckdb_step`
-- Decision: 0128
+- Decision: 0128, 0129
 - Depends: MG-REQ-0377, MG-REQ-0690, MG-REQ-1408
 
-### MG-REQ-1429 · Preset macros in the UI
+### MG-REQ-1429 · Preset functions and parameters in the editor
 
-The UI MUST list the project's macros and the preset macros with their state
-(MG-REQ-0690.1), show the text of each, and offer `add` and `restore` for a preset macro as
-actions of MG-REQ-1405.
+The editor MUST show what a step can use besides its inputs:
+
+1. MG-REQ-1429.1: a list of the preset functions (`model/presets.md`) with their state in
+   each language (MG-REQ-0690.1), the text of each, its example, and the actions `add` and
+   `restore` of MG-REQ-1405; and the project's own macros and `lib` functions.
+2. MG-REQ-1429.2: a list of the parameters of MG-REQ-0698, the run parameters apart from the
+   project's, each with its type, its value, its origin and, for a run parameter, its
+   description.
+3. MG-REQ-1429.3: typing `$` in a DuckDB step offers the parameters the step may use, with
+   their type and description.
+4. MG-REQ-1429.4: the result of a step (MG-REQ-1408.6) names the values of the parameters it
+   was computed with, and lets the user compute it again with another value of a project
+   parameter, as `--param` does (MG-REQ-0697), without saving or publishing it.
 
 - Kind: behavior
-- Verify: test `mg_req_1429_preset_macros_listed_and_restored`
-- Decision: 0128
-- Depends: MG-REQ-0690
+- Verify: test `mg_req_1429_presets_and_parameters_in_the_editor`
+- Decision: 0128, 0129
+- Depends: MG-REQ-0690, MG-REQ-0697, MG-REQ-0698
