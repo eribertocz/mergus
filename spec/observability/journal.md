@@ -41,10 +41,11 @@ the ops tables. A journal left by a crashed run MUST be loaded at the start of t
    journal, no log line and no ops database, and creates no ops directory.
 2. MG-REQ-1102.2: each line is one JSON object `{"kind": <kind>, "data": <object>}`. Kind
    `event` holds the `mergus_events` document as emitted, and from phase 0.10 with `message` and
-   `hint` in English whatever the language of the output (MG-REQ-1320.2). Kinds `step`, `quality`,
-   `profile`, `failing_row`, `load` and `incident` hold one row of the ops table of the same
-   name (`failing_row` for `ops.failing_rows`), its members named as the columns. A line is
-   written and flushed before the event is printed or acted on.
+   `hint` in English whatever the language of the output (MG-REQ-1320.2). Kinds `step`,
+   `quality`, `profile`, `failing_row`, `load` and `incident` (only the `MG-1101` incident of
+   MG-REQ-0277.2) hold one row of the ops table of the same name (`failing_row` for
+   `ops.failing_rows`), its members named as the columns. A line is written and flushed before
+   the event is printed or acted on.
 3. MG-REQ-1102.3: the finalizer (MG-REQ-0709) loads the journal into the ops tables in one
    transaction, deriving the `ops.runs` row from the `run_started` and `run_finished` events,
    then deletes the file. A journal that fails to load is kept (MG-REQ-0277.1).
@@ -52,7 +53,8 @@ the ops tables. A journal left by a crashed run MUST be loaded at the start of t
    else, every other file of `journal/`, oldest first by modification time, then deletes each
    one it loaded. A journal with no `run_finished` gives its run `status` `crashed` and a null
    `exit_code`. Loading a journal twice adds no row twice: rows of a `run_id` already in
-   `ops.runs` are replaced.
+   `ops.runs` are replaced; the incidents and alerts of MG-REQ-1124.5 are not loaded from
+   journals and are never replaced.
 5. MG-REQ-1102.5: when such a command cannot create its journal (the ops directory cannot be
    written), it emits one `diagnostic` warning `MG-1101` naming the directory, goes on without
    a journal, and its exit code and publication are unchanged; its rows are not recorded.

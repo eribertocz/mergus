@@ -19,6 +19,7 @@ Schema lives in `schemas/`; its Rust types are generated into `mergus-contracts`
 | Publication manifest and pointer | Mergus | Owner, producer | Host, executor | [manifest](manifest.md) |
 | `--json` events and exit codes | Mergus | Owner, producer | CI, orchestrators, AI agents | [events](events.md) |
 | Ops tables | Mergus | Owner, producer | Users, BI, Menura | [ops-tables](ops-tables.md) |
+| `mergus_alert` | Mergus | Owner, producer | Webhook receivers | `observability/insight.md` |
 | Storage adapter | Mergus | Owner | Adapter authors | [adapter](adapter.md) |
 | `project.toml`, folder `mergus.toml`, `sources/*.toml` | Mergus | Owner, consumer | Users, editors | `project/` area |
 | OpenLineage, OpenTelemetry | Open standards | Producer | Lineage and observability tools | `observability/` area |

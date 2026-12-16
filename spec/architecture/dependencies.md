@@ -21,10 +21,12 @@ depends_on: [architecture-boundaries]
 | Secrets in memory | secrecy | OS keychain | keyring (watched) |
 | Tests | insta, proptest (watched), nextest | SQL tests | sqllogictest-rs |
 | Embedded UI assets | rust-embed (watched) | Permissions (server mode) | Cedar |
-| HTTP client (alerts, then REST sources) | reqwest, blocking, rustls with ring | | |
+| HTTP client (alerts, then REST sources) | reqwest 0.12 | HMAC | hmac (RustCrypto) |
 
-Rejected: miette (low maintenance), any YAML crate (configuration is TOML), utoipa (contract
-first instead), third-party RFC 8785 crates (own certified implementation).
+Rejected: miette (low maintenance), ureq (one main maintainer), any YAML crate (configuration is
+TOML), utoipa (contract first instead), third-party RFC 8785 crates (own certified
+implementation). reqwest is used with `default-features = false` and the features `blocking` and
+`rustls-tls-native-roots`, which uses ring, and redirects off.
 
 ### MG-REQ-0185 · Dependency criteria
 
