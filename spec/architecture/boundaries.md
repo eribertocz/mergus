@@ -99,8 +99,9 @@ following holds. Workspace members are the crates of the crate table in
 6. MG-REQ-0126.6: `mergus-plan` depends, directly or through normal dependencies, on an
    engine, source or adapter crate or on `mergus-runtime` (MG-REQ-0121).
 7. MG-REQ-0126.7: a member other than `mergus-ports` depends on the `keyring` crate, the
-   `duckdb` crate or a crate named `adbc_*`, or `mergus-ports` depends on one of them
-   outside its feature `real` (MG-REQ-0123, MG-REQ-0133, MG-REQ-0194, MG-REQ-0197).
+   `duckdb` crate, a crate named `adbc_*` or, from phase 0.8, `reqwest`, or `mergus-ports`
+   depends on one of them outside its feature `real` (MG-REQ-0123, MG-REQ-0133, MG-REQ-0194,
+   MG-REQ-0197).
 8. MG-REQ-0126.8: a member depends on `mergus-sim` or `mergus-testkit` outside
    `[dev-dependencies]` (MG-REQ-0124).
 9. MG-REQ-0126.9: from phase 0.9, a layer-6 member has a normal or build dependency on a member

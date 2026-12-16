@@ -41,37 +41,40 @@ the ops tables. A journal left by a crashed run MUST be loaded at the start of t
    journal, no log line and no ops database, and creates no ops directory.
 2. MG-REQ-1102.2: each line is one JSON object `{"kind": <kind>, "data": <object>}`. Kind
    `event` holds the `mergus_events` document as emitted, and from phase 0.10 with `message` and
-   `hint` in English whatever the language of the output (MG-REQ-1320.2). Kinds `step`, `quality`,
-   `profile`, `failing_row`, `load` and `incident` hold one row of the ops table of the same
-   name (`failing_row` for `ops.failing_rows`), its members named as the columns. A line is
-   written and flushed before the event is printed or acted on.
+   `hint` in English whatever the language of the output (MG-REQ-1320.2). Kinds `step`,
+   `quality`, `profile`, `failing_row`, `load` and `incident` (only the `MG-1101` incident of
+   MG-REQ-0277.2) hold one row of the ops table of the same name (`failing_row` for
+   `ops.failing_rows`), its members named as the columns. A line is written and flushed before
+   the event is printed or acted on.
 3. MG-REQ-1102.3: the finalizer (MG-REQ-0709) loads the journal into the ops tables in one
    transaction, deriving the `ops.runs` row from the `run_started` and `run_finished` events,
    then deletes the file. A journal that fails to load is kept (MG-REQ-0277.1).
-4. MG-REQ-1102.4: at its start, every command that writes a journal loads, before anything
-   else, every other file of `journal/`, oldest first by modification time, then deletes each
-   one it loaded. A journal with no `run_finished` gives its run `status` `crashed` and a null
+4. MG-REQ-1102.4: at its start, every command that writes a journal loads, before anything else,
+   every other file of `journal/`, oldest first by modification time, then deletes each one it
+   loaded. A journal with no `run_finished` gives its run `status` `crashed` and a null
    `exit_code`. Loading a journal twice adds no row twice: rows of a `run_id` already in
-   `ops.runs` are replaced. From phase 0.8 it takes the lock (.6) of each journal before
-   loading it, skips a journal whose lock is held, keeps the lock until the journal is
-   deleted, and deletes lock files only as .6 says.
+   `ops.runs` are replaced; among `ops.incidents` only `MG-1101` incidents are replaced, and
+   the alerts of MG-REQ-1124.5, never loaded from journals, are never replaced. From phase
+   0.8 it takes the lock (.6) of each journal before loading it, skips a journal whose lock
+   is held, keeps the lock until the journal is deleted, and deletes lock files only as .6
+   says.
 5. MG-REQ-1102.5: when such a command cannot create its journal (the ops directory cannot be
    written), it emits one `diagnostic` warning `MG-1101` naming the directory, goes on without
    a journal, and its exit code and publication are unchanged; its rows are not recorded.
 6. MG-REQ-1102.6: from phase 0.8, a command that writes a journal holds an exclusive lock on
-   `journal/<run_id>.lock`, through the `FileSystem` port as MG-REQ-0248.2 says, from before
-   it creates its journal until its finalizer ends. A lock that can be taken belongs to no
-   live command, so two commands of one project, such as a scheduled run and a `promote`,
-   never load each other's journal while it is written. The finalizer ends in this order:
-   it loads the journal with its pending `run_finished` (.3), appends `run_finished` and
-   commits; when the load fails, the warning `MG-1101` and its incident come before
-   `run_finished` in the journal, which is kept (MG-REQ-0277.1). It then writes the report
-   (MG-REQ-1106.1) and deletes the journal only when it was loaded and the report written.
-   It removes the lease, the scratch directory and the run lock (MG-REQ-0734, MG-REQ-0709),
-   prints `run_finished`, writes the idempotency result (MG-REQ-1313.2), and releases the
-   journal lock last. Only its owner deletes a lock file, after releasing it; recovery (.4)
-   deletes a free lock file only when it has no journal and is more than 24 hours old. A
-   lock that cannot be created is handled as a journal that cannot be created (.5).
+   `journal/<run_id>.lock`, through the `FileSystem` port as MG-REQ-0248.2 says, from before it
+   creates its journal until its finalizer ends. A lock that can be taken belongs to no live
+   command, so two commands of one project, such as a scheduled run and a `promote`, never load
+   each other's journal while it is written. The finalizer ends in this order, after the alert
+   check of MG-REQ-1124.6: it loads the journal with its pending `run_finished` (.3), appends
+   `run_finished` and commits; when the load fails, the warning `MG-1101` and its incident come
+   before `run_finished` in the journal, which is kept (MG-REQ-0277.1). It then writes the
+   report (MG-REQ-1106.1) and deletes the journal only when it was loaded and the report
+   written. It removes the lease, the scratch directory and the run lock (MG-REQ-0734,
+   MG-REQ-0709), prints `run_finished`, writes the idempotency result (MG-REQ-1313.2), and
+   releases the journal lock last. Only its owner deletes a lock file, after releasing it;
+   recovery (.4) deletes a free lock file only when it has no journal and is more than 24 hours
+   old. A lock that cannot be created is handled as a journal that cannot be created (.5).
 
 - Kind: behavior
 - Verify: test `mg_req_1102_journal_survives_crash`

@@ -151,8 +151,8 @@ schedule, raise an incident with the reason, and resume only with `mergus schedu
    (MG-REQ-0736.4) is neither 0 nor 7; a run that ends with 0 sets the count to 0.
 2. MG-REQ-0737.2: a paused schedule starts no run and keeps checking breaches
    (MG-REQ-0732.1); what fires meanwhile joins the pending run (MG-REQ-0735.1). The brake
-   opens the `emergency_brake` incident with `MG-1108`, whose `cause` names the last run and
-   its error code.
+   opens the `emergency_brake` incident with `MG-1108` (MG-REQ-1125.1); its `run_id` is the
+   last run's.
 3. MG-REQ-0737.3: a pause by `schedule pause` opens no incident.
 
 - Kind: behavior

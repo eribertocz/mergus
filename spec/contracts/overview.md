@@ -19,6 +19,7 @@ Schema lives in `schemas/`; its Rust types are generated into `mergus-contracts`
 | Publication manifest and pointer | Mergus | Owner, producer | Host, executor | [manifest](manifest.md) |
 | `--json` events and exit codes | Mergus | Owner, producer | CI, orchestrators, AI agents | [events](events.md) |
 | Ops tables | Mergus | Owner, producer | Users, BI, Menura | [ops-tables](ops-tables.md) |
+| `mergus_alert` | Mergus | Owner, producer | Webhook receivers | `observability/insight.md` |
 | Storage adapter | Mergus | Owner | Adapter authors | [adapter](adapter.md) |
 | `project.toml`, folder `mergus.toml`, `sources/*.toml` | Mergus | Owner, consumer | Users, editors | `project/` area |
 | OpenLineage, OpenTelemetry | Open standards | Producer | Lineage and observability tools | `observability/` area |
@@ -44,7 +45,10 @@ Hand-written duplicates of contract types MUST NOT exist.
 
 Every contract document Mergus emits MUST be validated against its schema before it is
 written or printed. A document that fails validation MUST NOT be emitted and the run ends
-with an internal error.
+with an internal error. From phase 0.8 one exception:
+
+1. MG-REQ-0203.1: a `mergus_alert` document that fails validation is not sent, gives the
+   warning `MG-1104` and leaves the run unchanged (MG-REQ-1124.4).
 
 - Kind: behavior
 - Verify: test `mg_req_0203_invalid_document_never_emitted`
