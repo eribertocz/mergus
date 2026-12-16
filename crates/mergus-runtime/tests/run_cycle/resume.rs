@@ -112,6 +112,40 @@ fn mg_req_0707_retry_reuses_finished_work() {
     changed_model(&files, &database, &first);
 }
 
+#[test]
+fn mg_req_0707_truncated_candidate_not_reused() {
+    let files = orders(COUNT);
+    let database = database();
+    let project = read(&files);
+    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let first = plan(&project, run.available(), 4);
+    let mut work = models(&files, &database, &project, &Log::default(), None);
+    run.execute(&run.adopt(&first).unwrap(), &cleared(), &mut work)
+        .unwrap();
+    end(run);
+    // The rows of `orders_big` lose their end after `complete.json` was written, as a full
+    // disk leaves them; `complete.json` still stands.
+    let big = at(CANDIDATES).join(fingerprint(&first, "orders_big"));
+    let rows = files.read(&big.join("result.arrow")).unwrap();
+    files
+        .write(&big.join("result.arrow"), &rows[..rows.len() / 2])
+        .unwrap();
+    assert!(files.exists(&big.join("complete.json")).unwrap());
+
+    // The retried run does not reuse it: it is deleted and `orders_big` is computed again.
+    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    assert!(!files.exists(&big).unwrap());
+    assert_eq!(run.available().len(), 2);
+    let retried = plan(&project, run.available(), 4);
+    let log = Log::default();
+    let mut work = models(&files, &database, &project, &log, None);
+    run.execute(&run.adopt(&retried).unwrap(), &cleared(), &mut work)
+        .unwrap();
+    end(run);
+    assert_eq!(log.events(), ["start orders_big", "end orders_big"]);
+    assert_eq!(files.read(&big.join("result.arrow")).unwrap(), rows);
+}
+
 /// A changed model is computed alone, from the candidate of its input; the candidate of its
 /// old fingerprint, which no step names, is deleted.
 #[cfg(test)]

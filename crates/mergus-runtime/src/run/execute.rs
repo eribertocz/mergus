@@ -286,7 +286,7 @@ impl Stage<'_> {
             return Ok(None);
         };
         self.candidates
-            .complete(&step.fingerprint, self.run_id, copied.rows)?;
+            .complete(&step.fingerprint, self.run_id, &copied)?;
         Ok(Some(copied))
     }
 }
