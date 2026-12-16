@@ -14,29 +14,23 @@ use mergus_security::Witness;
 
 use crate::args::{self, Invocation};
 use crate::audit::audit_verify;
-use crate::cli_schema;
 use crate::commands::{Command, DRY_RUN, ENV, EXCLUDE, IDEMPOTENCY_KEY, SELECTION};
 use crate::diagnostic::{Diagnostic, group};
-use crate::diff;
 use crate::doctor::doctor;
 use crate::environment::undeclared;
 use crate::error::CliError;
-use crate::execution;
-use crate::exit;
 use crate::explain::explain;
 use crate::idempotency::{self, Found, Tee};
 use crate::init::{init, next_steps};
 use crate::mode::{colors, detect};
-use crate::models;
 use crate::ops::Ops;
 use crate::output::Output;
 use crate::planning::plan;
-use crate::promote;
 use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
 use crate::selection::{listing, select};
-use crate::status;
 use crate::validate::validate;
+use crate::{cli_schema, diff, execution, exit, models, promote, rollback, status};
 
 /// What the user types on a terminal, one line at a time.
 pub(crate) trait Answers {
@@ -251,7 +245,7 @@ fn drive<'a>(
             }
             let ports = &ports.on_environment(env);
             output.set_environment(env);
-            output.started(invocation.command.name(), arguments)?;
+            output.started(invocation.command, arguments)?;
             output.ops_warnings()?;
             match refused(ports, &invocation, failure)? {
                 Some(diagnostic) => vec![diagnostic],
@@ -326,6 +320,7 @@ fn execute(
             return status::report(ports, invocation, output);
         }
         Command::Diff => return diff::command(ports, invocation, output),
+        Command::Rollback => return rollback::command(ports, invocation, output),
         Command::Explain => {
             let argument = invocation.value("argument").unwrap_or_default();
             return match explain(ports, argument)? {

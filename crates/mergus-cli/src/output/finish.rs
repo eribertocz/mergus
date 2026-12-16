@@ -13,7 +13,14 @@ impl Output<'_> {
     /// finalizer loads the journal with `run_finished` into the ops tables and commits
     /// (MG-REQ-1102.3); when it cannot, the warning `MG-1101` comes before `run_finished`, the
     /// journal is kept and the exit code is unchanged (MG-REQ-0277.1).
+    /// Then prints what the run held back (MG-REQ-0261.1).
     pub(crate) fn finished(&mut self, code: u8) -> Result<(), CliError> {
+        self.end(code)?;
+        self.release(code)
+    }
+
+    /// [`Output::finished`], before what was held back is printed.
+    fn end(&mut self, code: u8) -> Result<(), CliError> {
         let (environment, actor) = (&self.environment, self.actor.as_ref());
         let audited = self
             .ops

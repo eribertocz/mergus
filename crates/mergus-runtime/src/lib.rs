@@ -59,7 +59,8 @@
 //! points `prod` to the current manifest of an environment that writes to the `prod` store,
 //! by compare-and-swap, once [`read_source`] read it and [`check_commit`] found its commit on
 //! the promotion branch (MG-REQ-1222 to MG-REQ-1225); [`source_commit`] gives the commit a
-//! run is built from (MG-REQ-1209.3).
+//! run is built from (MG-REQ-1209.3). [`roll_back`] moves the pointer of an environment back
+//! to the first earlier manifest never withdrawn, which [`find_rollback`] finds (MG-REQ-1226).
 //!
 //! Stage 6 is [`publish`]: the eight steps of MG-REQ-0901 in order, stopping at the first
 //! failure, the pointer last, so a run publishes every table or none (MG-REQ-0902); it is the
@@ -139,6 +140,7 @@ mod registry;
 mod registry_read;
 mod retention;
 mod reuse;
+mod rollback;
 mod run;
 mod schema_gate;
 mod separate;
@@ -201,6 +203,10 @@ pub use reuse::{
     MIXED_RUN, MixedRun, PROD_UNREADABLE, ProdProject, ReuseError, ReusePorts, SHARED_TABLE,
     check_shared_writes, mixed_run, prod_manifest, read_reused, reused_definitions, reused_entry,
     shares_prod_gold,
+};
+pub use rollback::{
+    NO_PREVIOUS_MANIFEST, PREVIOUS_EXPIRED, ROLLBACK_MOVED, RollbackError, RollbackPlan,
+    find_rollback, roll_back,
 };
 pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,

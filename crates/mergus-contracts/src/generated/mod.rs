@@ -8,6 +8,7 @@ pub mod mergus_events_v1;
 pub mod mergus_lineage_v1;
 pub mod mergus_manifest_v1;
 pub mod mergus_plan_v1;
+pub mod mergus_rollback_v1;
 pub mod mergus_run_report_v1;
 pub mod mergus_status_v1;
 
@@ -20,6 +21,7 @@ pub const CONTRACTS: &[crate::ContractSchema] = &[
     crate::ContractSchema::of::<mergus_lineage_v1::MergusLineage>(),
     crate::ContractSchema::of::<mergus_manifest_v1::MergusManifest>(),
     crate::ContractSchema::of::<mergus_plan_v1::MergusPlan>(),
+    crate::ContractSchema::of::<mergus_rollback_v1::MergusRollback>(),
     crate::ContractSchema::of::<mergus_run_report_v1::MergusRunReport>(),
     crate::ContractSchema::of::<mergus_status_v1::MergusStatus>(),
 ];

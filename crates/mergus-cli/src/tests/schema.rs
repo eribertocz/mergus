@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 18] = [
+const COMMANDS: [&str; 19] = [
     "add source",
     "audit",
     "audit verify",
@@ -21,6 +21,7 @@ const COMMANDS: [&str; 18] = [
     "new model",
     "plan",
     "promote",
+    "rollback",
     "run",
     "schema",
     "secret set",
@@ -85,7 +86,7 @@ fn mg_req_0263_schema_describes_every_command() {
     );
     assert_eq!(argument(init, "--profile")["default"], "local");
     assert_eq!(argument(init, "--location")["default"], "gold");
-    let schema = &all["commands"][14];
+    let schema = &all["commands"][15];
     assert_eq!(
         argument(schema, "command")["values"],
         serde_json::json!(COMMANDS)
@@ -118,7 +119,7 @@ fn mg_req_0263_schema_describes_selections_and_settings() {
 #[test]
 fn mg_req_0710_schema_describes_run_and_backfill() {
     let all = document(&["schema", "--all"]);
-    let run = &all["commands"][13];
+    let run = &all["commands"][14];
     let backfill = &all["commands"][3];
     for command in [run, backfill] {
         for option in [
@@ -137,7 +138,7 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
     assert_eq!(argument(backfill, "model")["required"], true);
     assert_eq!(argument(backfill, "--from")["required"], true);
     assert_eq!(argument(backfill, "--to")["required"], false);
-    for keyed in [0, 7, 10, 12, 15] {
+    for keyed in [0, 7, 10, 12, 13, 16] {
         let command = &all["commands"][keyed];
         assert_eq!(argument(command, "--idempotency-key")["kind"], "option");
     }
@@ -163,8 +164,15 @@ fn mg_req_1348_cli_schema_document() {
     for command in &typed.commands {
         assert_eq!(
             command.dry_run,
-            ["add source", "init", "new model", "promote", "secret set"]
-                .contains(&command.name.as_str())
+            [
+                "add source",
+                "init",
+                "new model",
+                "promote",
+                "rollback",
+                "secret set"
+            ]
+            .contains(&command.name.as_str())
         );
         assert_eq!(command.json, command.name != "schema");
         for argument in &command.arguments {
