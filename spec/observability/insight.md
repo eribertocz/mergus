@@ -144,8 +144,9 @@ anomaly, emergency brake, abnormal duration. The MVP channel is an outgoing webh
    is a model or a table, else null, and `message` the `cause`. `recipients` is
    `["webhook"]` once the event of the incident's current state was sent, else `[]`. When
    `[alerts]` is declared, each check first sends again the `opened` event of every open
-   incident whose `recipients` is `[]`; a `resolved` event that failed is not sent again. These rows are written directly in the finalizer's transaction
-   (MG-REQ-1102.3), not loaded from the journal, so reloading a journal never changes them.
+   incident whose `recipients` is `[]`; a `resolved` event that failed is not sent again.
+   These rows are written directly in the finalizer's transaction (MG-REQ-1102.3), not
+   loaded from the journal, so reloading a journal never changes them.
 6. MG-REQ-1124.6: the kinds are decided from the run's own plan and results: a failed step,
    a blocking test, a volume monitor's `warned` result, the run's duration and the
    `ops.runs` history. The root of MG-REQ-1125.1 uses the plan's model graph.
