@@ -33,11 +33,15 @@ the ops tables. A journal left by a crashed run MUST be loaded at the start of t
 1. MG-REQ-1102.1: the journal of a run is `journal/<run_id>.jsonl` in the ops directory of
    MG-REQ-0278.1. Only the commands that change data or state write one, with or without
    `--json`: `run` and `backfill`, and `promote`, `rollback`, `forget`, `restore` and
-   `restore-table` once their issues add them. Every other command, such as `validate`,
+   `restore-table` once their issues add them. `schedule`, `schedule pause` and
+   `schedule resume` write no journal, but write their `ops.incidents` and `ops.alerts` rows
+   directly (MG-REQ-0748.7), creating the ops database when it is missing. Every other
+   command, such as `validate`,
    `plan`, `ls`, `explain`, `doctor`, `new model`, `add source` or `secret`, writes no
    journal, no log line and no ops database, and creates no ops directory.
 2. MG-REQ-1102.2: each line is one JSON object `{"kind": <kind>, "data": <object>}`. Kind
-   `event` holds the `mergus_events` document exactly as emitted. Kinds `step`, `quality`,
+   `event` holds the `mergus_events` document as emitted, with `message` and `hint` in English
+   whatever the language of the output (MG-REQ-1320.2). Kinds `step`, `quality`,
    `profile`, `failing_row`, `load` and `incident` hold one row of the ops table of the same
    name (`failing_row` for `ops.failing_rows`), its members named as the columns. A line is
    written and flushed before the event is printed or acted on.

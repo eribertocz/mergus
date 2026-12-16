@@ -16,8 +16,7 @@ issue conflicts with them, stop and open a `spec-defect` issue.
 
 Code, identifiers, comments, documentation, configuration keys, tool messages, commits,
 branches, issues, pull requests and reviews MUST be in English, whatever language the owner
-uses in conversation. Only the translation files of MG-REQ-1318 and MG-REQ-1716 hold another
-language.
+uses in conversation. Only the translation files of MG-REQ-1318.6 hold another language.
 
 - Kind: process
 - Verify: check `language`

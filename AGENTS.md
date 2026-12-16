@@ -40,7 +40,8 @@ If the context is not enough to work without guessing about observable behavior,
 - Work around a denied command with another command, tool, script or API (MG-REQ-0015).
 - Edit the specification scope from an implementation branch (MG-REQ-1723).
 - Weaken a check (MG-REQ-0013).
-- Write in a language other than English in the repository (MG-REQ-0001).
+- Write in a language other than English in the repository (MG-REQ-0001), except the
+  translation files of MG-REQ-1318.6.
 
 ## 4. Before you push
 

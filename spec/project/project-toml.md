@@ -243,7 +243,9 @@ From phase 0.9, every project file MUST accept these forms, with no notation of 
 (MG-REQ-0383):
 
 1. MG-REQ-0384.1: a duration (`fresh`, `retention`, `query_timeout`, `overlap`,
-   `delete_window`, `[limits] wall_time`, and `max` of freshness) is a DuckDB interval text,
+   `delete_window`, `[limits] wall_time`, and `max` of freshness; and, in this form only
+   from phase 0.8, `every` of a trigger and the model option `wall_time`) is a DuckDB
+   interval text,
    such as `"6 hours"`, `"90 days"` or `"1 day 12 hours"`: one or more parts, each a positive
    integer, a space and a unit, `second`, `minute`, `hour` or `day`, singular or plural. Its
    value is what DuckDB's cast to `INTERVAL` gives. Options that accepted only some units
@@ -269,10 +271,9 @@ From phase 0.9, every project file MUST accept these forms, with no notation of 
 Every property of the JSON Schemas of `project.toml`, of a folder `mergus.toml` and of
 `sources/*.toml` MUST carry a `description` of one sentence or more, its `default` when it has
 one, and `examples` with at least one valid value. The reference of every TOML key
-(MG-REQ-1782) is generated from them, in each language of MG-REQ-1716.
+(MG-REQ-1782) is generated from them; its Spanish text comes from the message files (MG-REQ-1716.2).
 
 1. MG-REQ-0385.1: a table carries, as its first example, a whole valid table.
-2. MG-REQ-0385.2: the keys of `[schedule]` and `[[triggers]]` carry them from phase 0.8.
 
 - Kind: process
 - Verify: check `schema-documented`

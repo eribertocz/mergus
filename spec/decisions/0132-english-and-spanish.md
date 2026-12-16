@@ -12,13 +12,14 @@ Spanish documentation is always in step with the English one.
 
 ## Decision
 - Text for people (UI, terminal, documentation) is in both languages. What is stored or sent
-  (contracts, journals, `ops`, alerts) is English. `--json` text is English unless the caller
-  asks for a language with `--lang`; codes, commands, keys and every other member never
-  change (MG-REQ-1320).
+  (contracts, journals, `ops`, alerts) is English. In `--json` output only `message` and
+  `hint` follow `--lang`; codes, commands, keys and every other member never change
+  (MG-REQ-1320).
 - The module that owns a message writes it in the language asked. A host passes the user's
   language and shows the answer; it translates nothing.
-- Messages live in Project Fluent files, `locales/<language>/`, English as the source; the
-  fixed Spanish vocabulary is Fluent terms (MG-REQ-1318).
+- Messages live in Project Fluent files, `locales/<language>/<crate>.ftl`, English as the
+  source; code passes keys and variables, never text; the fixed Spanish vocabulary is Fluent
+  terms; these files are the one exception to English in the repository (MG-REQ-1318).
 - The language is a person's choice: `--lang`, `MERGUS_LANG`, the system's language; in the UI
   the host's, or a control in Settings. No project file holds it (MG-REQ-1319).
 - A Spanish page records the hash of the English page it translates, and a check fails when

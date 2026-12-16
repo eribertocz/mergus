@@ -33,7 +33,8 @@ Common fields of every event: `contract`, `contract_version`, `type`, `run_id`, 
 
 Except for the documents of MG-REQ-0261.1, `--json` output MUST contain only events valid
 against the events schema, in increasing `sequence` order, and MUST end with exactly one
-`run_finished`.
+`run_finished`. `mergus schedule --json` prints the complete streams of the runs it starts,
+one after the other, each such a stream (MG-REQ-0748.5).
 
 - Kind: behavior
 - Verify: test `mg_req_0260_json_output_is_valid_event_stream`

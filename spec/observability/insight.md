@@ -106,8 +106,10 @@ anomaly, emergency brake, abnormal duration. The MVP channel is an outgoing webh
    HTTPS URL resolved as a secret (MG-REQ-1001), with the optional `signing_key =
    "secret:<name>"`. With no `[alerts]`, alerts are recorded in `ops` and sent nowhere. Runs
    of an environment named `dev` or starting with `dev-` never alert.
-2. MG-REQ-1124.2: the kinds and when they open, checked at the end of each run: `run_failed`,
-   the run exits with 1, 3, 5, 6 or 10 to 19; `quality_blocked`, it exits with 2;
+2. MG-REQ-1124.2: the kinds and when they open, checked at the end of each run, and for
+   `freshness_breach` also at every tick of the scheduler (MG-REQ-0732.1): `run_failed`,
+   the run exits with 1, 3, 5, 6 or 10 to 19, except 3 with `--retries-left` above 0
+   (MG-REQ-0736.2); `quality_blocked`, it exits with 2;
    `freshness_breach`, a table of the current manifest is older than its `fresh`
    (MG-REQ-0732); `volume_anomaly`, a volume monitor of the run is `warned` (MG-REQ-0817.2);
    `abnormal_duration`, the run lasted more than twice the median `duration_ms` of the

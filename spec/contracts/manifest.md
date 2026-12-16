@@ -60,11 +60,11 @@ object write on object stores:
 
 1. MG-REQ-0246.1: a writer MAY create, in the directory of the file it writes, working files
    whose names begin with `.`: a temporary file renamed onto the document, and, for the pointer,
-   a lock file. They are not part of the layout of §1.
+   a lock file and the publisher lease (MG-REQ-0734). They are not part of the layout of §1.
 2. MG-REQ-0246.2: a temporary file is renamed or removed before the write returns. One left by a
    crash is removed or overwritten by the next writer; the lock file MAY stay.
 3. MG-REQ-0246.3: a reader of the catalog MUST ignore every entry whose name begins with `.`.
-   Object stores need no working files.
+   Object stores need no working files other than the lease.
 
 - Kind: behavior
 - Verify: test `mg_req_0246_document_writes_are_atomic`
@@ -271,9 +271,9 @@ current a table is without querying it:
    Mergus does not see.
 2. MG-REQ-0259.2: `fresh`: the model's `fresh` target as declared (such as `6h`), or null.
    A null member is absent (MG-REQ-0253.6).
-3. MG-REQ-0259.3: a reader computes the age as its own clock minus `data_as_of`. At
-   publication, `health.status` is `stale` when that age already exceeds `fresh`
-   (MG-REQ-0732).
+3. MG-REQ-0259.3: a reader computes the age of the data as its own clock minus `data_as_of`.
+   At publication, `health.status` is `stale` when the table is in breach (MG-REQ-0732.1):
+   its sources were last checked longer ago than `fresh`.
 
 - Kind: behavior
 - Verify: test `mg_req_0259_freshness_in_manifest`
