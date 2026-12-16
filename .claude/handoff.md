@@ -105,3 +105,8 @@ other:
   0.10 (`cli/languages.md`), documentation in both languages in 0.12 (MG-REQ-1716); each
   module answers in the language the caller asks, English by default, and the host translates
   nothing; the owner wants the same in Ceyx, Menura and Accipiter.
+- Phase 0.12, spatial: decide on GeoPolars (announced 2026-12-15, pola.rs/posts/announcing-geopolars;
+  first release, package `geopolars`, next Polars as the extra `polars[geo]`). Geometries are
+  GeoArrow, so they could cross the DuckDB–Polars stream of MG-REQ-0679 unchanged; GeoParquet
+  I/O; needs GEOS and PROJ in the confined child (MG-REQ-0688) and `polars[geo]` among the
+  imports of MG-REQ-0687. Spatial joins were still upcoming: check them before specifying.
