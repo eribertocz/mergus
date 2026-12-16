@@ -9,6 +9,11 @@ depends_on: [model-sql]
 
 # Reuse: macros and seeds
 
+Shared SQL is a DuckDB macro in `macros/`, in as many files as the user likes. Mergus ships
+preset macros for what DuckDB lacks; one is copied into `macros/mergus.sql` the first time it
+is used, and from then on it is the project's (MG-REQ-0690). Shared Polars code is a Python
+function in `lib/` (MG-REQ-0618).
+
 ```sql
 -- macros/finance.sql
 CREATE MACRO safe_div(a, b) AS CASE WHEN b = 0 THEN NULL ELSE a / b END;
@@ -74,6 +79,51 @@ through another macro:
 
 - Kind: behavior
 - Verify: test `mg_req_0644_macro_change_refingerprints_callers_only`
+
+### MG-REQ-0690 · Preset macros are copied into the project
+
+Mergus MUST carry a set of preset macros, each a `CREATE OR REPLACE MACRO` statement in
+DuckDB SQL. A preset macro MUST exist in a project only as text in `macros/mergus.sql`,
+written there the first time it is used:
+
+1. MG-REQ-0690.1: the runtime offers the operations `add` and `restore` of a preset macro.
+   `add` appends the macro's statement to `macros/mergus.sql`, creating the file with a
+   first comment line that says what it holds, and does nothing when the file already
+   defines that name. `restore` replaces the statement of that name with the preset text and
+   leaves every other statement as written. `mergus macro add <name>`,
+   `mergus macro restore <name>` and `mergus macro ls` are their commands; `ls` lists each
+   preset macro with its state: `absent`, `preset` or `edited`.
+2. MG-REQ-0690.2: `macros/mergus.sql` is a macro file like any other (MG-REQ-0641 to
+   MG-REQ-0644): the user may edit it, and a macro of it is fingerprinted by its definition.
+   Mergus writes no other file of `macros/` and never removes a macro.
+3. MG-REQ-0690.3: no macro is loaded unless a file of `macros/` defines it. A model that
+   calls a preset macro the project does not define gets the unresolved-function error with
+   the fix `mergus macro add <name>`.
+4. MG-REQ-0690.4: a preset name defined in another file of `macros/` is the clash of
+   MG-REQ-0642.3, naming both files.
+5. MG-REQ-0690.5: a new Mergus version never changes `macros/mergus.sql`. `ls` shows
+   `edited` for a macro whose definition differs from the preset of the running version.
+6. MG-REQ-0690.6: the first preset macro is `title_case(s)`: it lowers the text, removes the
+   spaces around it, and raises the first letter of each run of characters that are not a
+   space, a hyphen or an apostrophe. `NULL` gives `NULL`, and the spaces between words are
+   kept. Its text is:
+
+```sql
+CREATE OR REPLACE MACRO title_case(s) AS (
+    array_to_string(
+        list_transform(
+            regexp_extract_all(lower(trim(s)), '[^\s\-'']+|[\s\-'']+'),
+            lambda w: upper(w[1]) || w[2:]
+        ),
+        ''
+    )
+);
+```
+
+- Kind: behavior
+- Verify: test `mg_req_0690_preset_macros_copied_into_project`
+- Phase: 0.10
+- Decision: 0128
 
 ### MG-REQ-0645 · Seeds
 

@@ -18,6 +18,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 |---|---|
 | Source credentials and secrets | The secret chain (MG-REQ-1001); never in a project file |
 | Raw rows, PII included | Raw storage, encrypted (MG-REQ-0515) |
+| Stored intermediates | The raw store, schema `intermediate`, encrypted as raw (MG-REQ-0526) |
 | Raw encryption keys | The raw catalog (MG-REQ-0515.1) |
 | Pseudonym keys | The secret chain (MG-REQ-1033) |
 | Candidates | `.mergus/work/` until published (MG-REQ-0705) |
@@ -29,8 +30,9 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 
 1. The project files: written by the user, trusted as configuration, never as code that may
    read the host (MG-REQ-0807, MG-REQ-0134).
-2. The Python child: runs user code with a clean environment (MG-REQ-1003); its output is
-   data, never commands.
+2. The Python child: runs user code with a clean environment (MG-REQ-1003) and, from phase
+   0.9, confined by the operating system, with no network and no file outside its own
+   directory (MG-REQ-0688); its output is data, never commands.
 3. Sources and storage: reached over verified TLS (MG-REQ-1052) with the least identity
    (MG-REQ-1011); what they return is data.
 4. The local disk: shared with every process of the same user, and readable by anyone who
@@ -42,7 +44,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 
 | Attacker | Can | Cannot |
 |---|---|---|
-| A project author | Write models, checks and Python | Read files or the network from a check (MG-REQ-0807) |
+| A project author | Write models, checks and Python | Read files or the network from a check (MG-REQ-0807) or from a Polars model (MG-REQ-0688) |
 | Another local user | Read files left readable to all | Read files of mode `0600` |
 | A holder of the disk or a backup | Read every file Mergus wrote | Read encrypted raw without its catalog credentials |
 | A compromised source | Send any value | Run code or change a query (bound parameters) |

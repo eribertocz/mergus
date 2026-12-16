@@ -92,3 +92,9 @@ other:
   (MG-REQ-0015): ask the owner.
 - Windows fails tests that compare paths as strings or join `/`-separated paths.
 - A spec change an implementer needs must merge before the implementer is told to go on.
+- Decision 0128 (2026-12-16, #733) changes phase 0.9 and 0.10 before their issues exist: one
+  language per model, Polars models as Python functions, streamed handoff, confined child,
+  stored intermediates in the raw store, quick actions, preset macros, secrets from the UI.
+  The 0.9 `create-issues` reads `model/steps.md`, `model/python.md` and `model/engines.md` as
+  they are now. Open finding, not filed: sums of floating-point columns differ in their last
+  digits between runs in DuckDB and Polars (against MG-REQ-0149); ask the owner before filing.

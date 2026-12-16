@@ -1,6 +1,7 @@
 # 0106 · Models are steps of one dialect each; phase 0.9 is theirs; Reach moves to 0.12
 
-- Status: accepted
+- Status: accepted; superseded in part by 0128 (one language per model, Polars models as
+  functions, no `.py` form of DuckDB steps)
 - Date: 2026-12-13
 - Context for: `model/steps.md`, `model/python.md`, MG-REQ-0377, MG-REQ-1205, MG-REQ-1308,
   MG-REQ-1408, roadmap phases 0.9 to 0.12, #650

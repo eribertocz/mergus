@@ -9,14 +9,14 @@ depends_on: [model-steps]
 
 # The managed Python environment
 
-A user who writes Polars steps installs nothing. Mergus brings its own Python and its own
+A user who writes Polars models installs nothing. Mergus brings its own Python and its own
 Polars, the same on every machine, and never uses the Python of the machine.
 
 | Situation | What Mergus does |
 |---|---|
 | First Polars step on a machine | Downloads Python and Polars once, into the user cache |
 | Later uses, any project | Uses that environment, with no network |
-| The model goes back to DuckDB only | Nothing: the environment stays unused until removed |
+| The project has no `.py` model any more | Nothing: the environment stays unused until removed |
 | New Mergus version | Creates the environment of that version and removes the older ones |
 | The environment is deleted | Creates it again the next time a Polars step needs it |
 
@@ -33,7 +33,8 @@ owns. Mergus MUST NOT use a Python found on the search path, or the project's `.
    cache directory. A `uv` found on the search path is not used.
 3. MG-REQ-0681.3: `uv` installs the Python version and the exact `polars` version recorded
    in the binary, with the hashes recorded for the platform, and nothing else. The machine
-   needs no Python.
+   needs no Python. The recorded `polars` is 2.2.0 or later, the first line tested to
+   compute by batches and to spill sorts and joins to disk (decision 0128).
 4. MG-REQ-0681.4: after it is created, the environment is used with no network. Before each
    use Mergus checks that it reports the recorded Python and `polars` versions; an
    environment that is missing, incomplete or different is created again.

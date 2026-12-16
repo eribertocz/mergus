@@ -118,6 +118,35 @@ The value MUST NOT be accepted as an argument. It prints no value and exits 0 on
 - Depends: MG-REQ-1001
 - Decision: 0031, 0039
 
+### MG-REQ-1009 · A secret value entered in the UI
+
+The runtime MUST offer the operation of `mergus secret set` to its clients, so that a user
+of the UI stores a secret value without a terminal. The value MUST be stored only in the
+keychain (MG-REQ-1001.2) and written to no file:
+
+1. MG-REQ-1009.1: the form of a source asks for a credential in a password field. Saving
+   the form stores the value in the keychain under a name of MG-REQ-0305, by default the
+   source's name, and writes only `{ secret = "<name>" }` in the source file (MG-REQ-1008).
+2. MG-REQ-1009.2: no operation returns a secret value. The UI shows only whether a
+   reference resolves and from where (MG-REQ-1004), and a new value replaces the old one
+   unseen.
+3. MG-REQ-1009.3: the value travels from the field to the runtime in the body of one
+   request, over a local connection or verified TLS (MG-REQ-1052). It is in no address, no
+   log, no event, no audit entry, no idempotency record and no ops table; the audit entry
+   names the secret and the actor only.
+4. MG-REQ-1009.4: inside a host, the field belongs to the Mergus piece and its value goes
+   to the Mergus runtime only; the host receives neither the value nor the request body.
+5. MG-REQ-1009.5: after saving, the form offers a connection check: Mergus opens the source
+   read-only (MG-REQ-0429), closes it, and shows success or the typed error, with no part of
+   the value. On a machine with no keychain the operation fails with `MG-1002` and names
+   `MERGUS_SECRET_<NAME>` as the other way.
+
+- Kind: behavior
+- Verify: test `mg_req_1009_secret_set_from_the_ui`
+- Phase: 0.10
+- Decision: 0128
+- Depends: MG-REQ-1007, MG-REQ-1405
+
 ### MG-REQ-1008 · A secret reference is a TOML table
 
 From phase 0.9, a secret reference MUST be written as the inline table
