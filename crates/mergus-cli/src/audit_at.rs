@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_catalog::{CatalogStore, ManifestId, parse_rfc3339};
+use mergus_catalog::{CatalogStore, StoredManifest, parse_rfc3339};
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{Audited, OpsSettings};
-use mergus_ports::{PortError, Timestamp};
+use mergus_ports::Timestamp;
 use mergus_project::{Configuration, read_configuration, read_layout};
 use mergus_runtime::{Profile, Zone, zone_storage};
 use serde_json::Value;
@@ -30,12 +30,6 @@ pub(crate) const AT: &str = "--at";
 /// The code of a time at which the pointer named no manifest that names the table
 /// (MG-REQ-1123.2).
 const NO_MANIFEST: &str = "MG-1103";
-
-/// The directory of the manifests in a local gold: `catalog/manifests/` (MG-REQ-0245.2).
-const MANIFESTS: [&str; 2] = ["catalog", "manifests"];
-
-/// What a manifest file name ends with.
-const JSON_EXTENSION: &str = ".json";
 
 /// What separates the words of a line of the human output.
 const GAP: &str = "  ";
@@ -98,14 +92,10 @@ pub(crate) fn document(
     let Ok(seen) = configuration.for_environment(environment) else {
         return Ok(Err(diagnostics));
     };
-    let history = History::read(ports, &root, &seen)?;
-    let named = history.at(at)?;
+    let named = History::read(ports, &root, &seen)?.at(at)?;
     let Some((manifest, withdrawn)) = named else {
-        return Ok(Err(vec![no_manifest(
-            environment,
-            given,
-            "its pointer named no manifest then",
-        )]));
+        let why = "its pointer named no manifest then";
+        return Ok(Err(vec![no_manifest(environment, given, why)]));
     };
     let Some(entry) = manifest.tables.iter().find(|entry| entry.name == table) else {
         let reason = format!(
@@ -159,31 +149,24 @@ fn no_manifest(environment: &str, given: &str, why: &str) -> Diagnostic {
 }
 
 /// The manifests of an environment and the moves of its pointer (MG-REQ-1123.2).
-struct History<'c> {
-    catalog: Option<CatalogStore<'c>>,
-    environment: String,
-    /// Each manifest of the environment, by id.
-    manifests: BTreeMap<String, MergusManifest>,
+#[derive(Default)]
+struct History {
+    /// Each manifest of the environment, by id, and when it was withdrawn, if ever.
+    manifests: BTreeMap<String, (MergusManifest, Option<Timestamp>)>,
     /// Each move of the pointer: when, and the manifest it moved to; a rollback sorts after
     /// a publication at the same instant.
     moves: Vec<(Timestamp, u8, String)>,
 }
 
-impl<'c> History<'c> {
+impl History {
     /// Reads every manifest of the environment of `ports` in the gold `configuration`
-    /// declares, and the withdrawn marker of each.
+    /// declares, with the withdrawn marker of each.
     fn read(
-        ports: &Ports<'c>,
+        ports: &Ports<'_>,
         root: &Path,
         configuration: &Configuration,
     ) -> Result<Self, CliError> {
-        let environment = ports.env.to_owned();
-        let mut history = Self {
-            catalog: None,
-            environment,
-            manifests: BTreeMap::new(),
-            moves: Vec::new(),
-        };
+        let mut history = Self::default();
         let Some(gold) = zone_storage(configuration)
             .into_iter()
             .find(|storage| storage.zone == Zone::Gold)
@@ -193,35 +176,36 @@ impl<'c> History<'c> {
         if gold.profile == Profile::Cloud {
             return Err(unreadable("a `cloud` gold cannot be read by this release"));
         }
-        let location = absolute(root, &gold.location);
-        let catalog = CatalogStore::local(ports.files, &location);
-        for id in stored(ports, &location)? {
-            let bytes = catalog
-                .read_manifest(&id)
-                .map_err(|error| unreadable(&error.to_string()))?;
+        let catalog = CatalogStore::local(ports.files, &absolute(root, &gold.location));
+        let stored = catalog
+            .manifests(ports.env)
+            .map_err(|error| unreadable(&error.to_string()))?;
+        for StoredManifest {
+            id,
+            bytes,
+            withdrawal,
+        } in stored
+        {
             let manifest: MergusManifest = serde_json::from_slice(&bytes)
                 .map_err(|error| unreadable(&format!("`{id}`: {error}")))?;
-            if manifest.environment != history.environment {
-                continue;
-            }
-            history.moved(&manifest.published_at, 0, &manifest.manifest_id)?;
-            let marker = catalog
-                .withdrawal(&history.environment, &id)
-                .map_err(|error| unreadable(&error.to_string()))?;
-            if let Some(marker) = marker {
-                history.moved(&marker.withdrawn_at, 1, marker.replaced_by.as_str())?;
-            }
-            history.manifests.insert(id.to_string(), manifest);
+            let published = time(&manifest.published_at)?;
+            history
+                .moves
+                .push((published, 0, manifest.manifest_id.clone()));
+            let withdrawn = match withdrawal {
+                Some(marker) => {
+                    let when = time(&marker.withdrawn_at)?;
+                    let to = marker.replaced_by.to_string();
+                    history.moves.push((when, 1, to));
+                    Some(when)
+                }
+                None => None,
+            };
+            history
+                .manifests
+                .insert(manifest.manifest_id.clone(), (manifest, withdrawn));
         }
-        history.catalog = Some(catalog);
         Ok(history)
-    }
-
-    /// Records that the pointer moved to `to` at `when`.
-    fn moved(&mut self, when: &str, order: u8, to: &str) -> Result<(), CliError> {
-        let at = instant(when).ok_or_else(|| unreadable(&format!("`{when}` is not a time")))?;
-        self.moves.push((at, order, to.to_owned()));
-        Ok(())
     }
 
     /// The manifest the pointer named at `at`, and whether it was withdrawn after `at`;
@@ -234,41 +218,19 @@ impl<'c> History<'c> {
             .rev()
             .find(|(when, _, _)| *when <= at)
             .map(|(_, _, id)| id.clone());
-        let (Some(id), Some(catalog)) = (named, self.catalog.as_ref()) else {
+        let Some(id) = named else {
             return Ok(None);
         };
-        let Some(manifest) = self.manifests.remove(&id) else {
+        let Some((manifest, withdrawn)) = self.manifests.remove(&id) else {
             return Err(unreadable(&format!("the manifest `{id}` is not stored")));
         };
-        let withdrawn = match ManifestId::parse(&id) {
-            Some(parsed) => catalog
-                .withdrawal(&self.environment, &parsed)
-                .map_err(|error| unreadable(&error.to_string()))?
-                .and_then(|marker| instant(&marker.withdrawn_at))
-                .is_some_and(|when| when > at),
-            None => false,
-        };
-        Ok(Some((manifest, withdrawn)))
+        Ok(Some((manifest, withdrawn.is_some_and(|when| when > at))))
     }
 }
 
-/// The id of every manifest stored under `gold`, sorted; none when it has no manifest.
-fn stored(ports: &Ports<'_>, gold: &Path) -> Result<Vec<ManifestId>, CliError> {
-    let directory = MANIFESTS
-        .iter()
-        .fold(gold.to_path_buf(), |path, part| path.join(part));
-    let paths = match ports.files.list_dir(&directory) {
-        Ok(paths) => paths,
-        Err(PortError::NotFound(_)) => Vec::new(),
-        Err(error) => return Err(unreadable(&error.to_string())),
-    };
-    let mut ids: Vec<ManifestId> = paths
-        .iter()
-        .filter_map(|path| path.file_name()?.to_str()?.strip_suffix(JSON_EXTENSION))
-        .filter_map(ManifestId::parse)
-        .collect();
-    ids.sort();
-    Ok(ids)
+/// The instant of `when`, a time a manifest or a withdrawn marker writes.
+fn time(when: &str) -> Result<Timestamp, CliError> {
+    instant(when).ok_or_else(|| unreadable(&format!("`{when}` is not a time")))
 }
 
 /// `location` resolved against `root` when it is relative.

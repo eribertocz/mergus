@@ -48,6 +48,11 @@ pub(crate) fn document(kind: DocumentKind, id: &DocumentId) -> [String; 3] {
     ]
 }
 
+/// The parts of the directory of the manifests under the catalog root: `manifests`.
+pub(crate) fn manifests() -> [String; 1] {
+    [MANIFESTS.to_owned()]
+}
+
 /// The parts of the path of a manifest under the catalog root:
 /// `manifests/<manifest_id>.json`.
 pub(crate) fn manifest(id: &ManifestId) -> [String; 2] {
