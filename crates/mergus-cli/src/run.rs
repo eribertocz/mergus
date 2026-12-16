@@ -14,29 +14,23 @@ use mergus_security::Witness;
 
 use crate::args::{self, Invocation};
 use crate::audit::audit_verify;
-use crate::cli_schema;
 use crate::commands::{Command, DRY_RUN, ENV, EXCLUDE, IDEMPOTENCY_KEY, SELECTION};
 use crate::diagnostic::{Diagnostic, group};
-use crate::diff;
 use crate::doctor::doctor;
 use crate::environment::undeclared;
 use crate::error::CliError;
-use crate::execution;
-use crate::exit;
 use crate::explain::explain;
 use crate::idempotency::{self, Found, Tee};
 use crate::init::{init, next_steps};
 use crate::mode::{colors, detect};
-use crate::models;
 use crate::ops::Ops;
 use crate::output::Output;
 use crate::planning::plan;
-use crate::promote;
 use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
 use crate::selection::{listing, select};
-use crate::status;
 use crate::validate::validate;
+use crate::{cli_schema, diff, execution, exit, models, promote, rollback, status};
 
 /// What the user types on a terminal, one line at a time.
 pub(crate) trait Answers {
@@ -251,6 +245,9 @@ fn drive<'a>(
             }
             let ports = &ports.on_environment(env);
             output.set_environment(env);
+            if invocation.command == Command::Rollback {
+                output.hold_events();
+            }
             output.started(invocation.command.name(), arguments)?;
             output.ops_warnings()?;
             match refused(ports, &invocation, failure)? {
@@ -258,6 +255,7 @@ fn drive<'a>(
                 None => match invocation.command {
                     Command::Run | Command::Backfill => execution::run(ports, &invocation, output),
                     Command::Promote => promote::command(ports, &invocation, output),
+                    Command::Rollback => rollback::command(ports, &invocation, output),
                     _ => execute(ports, &invocation, output).map(|found| (exit::SUCCESS, found)),
                 }
                 .map(|(ended, diagnostics)| {
@@ -273,6 +271,7 @@ fn drive<'a>(
     }
     output.print_after_diagnostics()?;
     output.finished(code)?;
+    output.release(code)?;
     Ok(code)
 }
 
@@ -336,7 +335,11 @@ fn execute(
         Command::Init => init(ports, invocation, output)?,
         Command::NewModel => new_model(ports, invocation)?,
         Command::AddSource => add_source(ports, invocation)?,
-        Command::Schema | Command::Run | Command::Backfill | Command::Promote => {
+        Command::Schema
+        | Command::Run
+        | Command::Backfill
+        | Command::Promote
+        | Command::Rollback => {
             return Err(CliError::Internal(format!(
                 "`{}` is not run here",
                 invocation.command.name()

@@ -25,7 +25,9 @@
 //! sources, never its value ([`doctor`]). `status` shows the health of each table of the
 //! current manifest of an environment ([`status`]); `lineage` walks the lineage of a model or a
 //! column with the version of each node ([`lineage`]); `diff` compares the current manifests
-//! of two environments ([`diff`]).
+//! of two environments ([`diff`]). `promote` moves `prod` to the manifest of another
+//! environment ([`promote`]); `rollback` moves an environment back to its previous manifest
+//! ([`rollback`]).
 
 #![forbid(unsafe_code)]
 
@@ -68,6 +70,7 @@ mod project;
 mod promote;
 mod publication;
 mod quality;
+mod rollback;
 mod run;
 mod run_id;
 mod run_report;

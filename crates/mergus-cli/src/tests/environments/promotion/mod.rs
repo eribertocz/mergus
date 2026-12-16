@@ -3,6 +3,7 @@
 
 mod model;
 mod promote;
+mod rollback;
 mod store;
 
 use std::path::{Path, PathBuf};

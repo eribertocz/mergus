@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_rollback/v1/schema.json",
+  "title": "mergus_rollback",
+  "description": "What `mergus rollback <env> --json` prints: the manifest withdrawn and the one the pointer of the environment names after it (MG-REQ-1226.4).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "environment",
+    "withdrawn_manifest_id",
+    "manifest_id",
+    "published_at",
+    "dry_run"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_rollback"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "environment": {
+      "description": "The environment rolled back.",
+      "type": "string"
+    },
+    "withdrawn_manifest_id": {
+      "description": "The manifest the pointer named before the rollback, now withdrawn.",
+      "type": "string"
+    },
+    "manifest_id": {
+      "description": "The previous manifest, the one the pointer names after the rollback.",
+      "type": "string"
+    },
+    "published_at": {
+      "description": "When the manifest `manifest_id` was published, as in that manifest.",
+      "type": "string"
+    },
+    "dry_run": {
+      "description": "Whether the command ran with `--dry-run` and changed nothing (MG-REQ-1226.5).",
+      "type": "boolean"
+    }
+  }
+}

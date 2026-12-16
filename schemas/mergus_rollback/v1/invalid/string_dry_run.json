@@ -1,0 +1,9 @@
+{
+  "contract": "mergus_rollback",
+  "contract_version": 1,
+  "environment": "prod",
+  "withdrawn_manifest_id": "7c9e6679f4f84f5ab2e0b7a1c3d4e5f6",
+  "manifest_id": "0f8fad5bd9cb469fa165e0f3b0c1a2d3",
+  "published_at": "2026-12-15T10:00:00.000Z",
+  "dry_run": "no"
+}

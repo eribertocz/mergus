@@ -73,6 +73,10 @@ const RUN_EXIT_CODES: [u8; 5] = [0, 1, 6, 7, 10];
 /// cannot be read (3) and `prod` moving during it (4).
 const PROMOTE_EXIT_CODES: [u8; 7] = [0, 1, 3, 4, 6, 7, 10];
 
+/// The exit codes of `rollback`: a store that cannot be read (3) and the pointer moving
+/// during it (4) (MG-REQ-1226.6).
+const ROLLBACK_EXIT_CODES: [u8; 5] = [0, 1, 3, 4, 10];
+
 /// The exit codes of `audit verify`: 6 when a chain breaks (MG-REQ-1054.4).
 const AUDIT_EXIT_CODES: [u8; 4] = [0, 1, 6, 10];
 
@@ -105,6 +109,8 @@ pub(crate) enum Command {
     Plan,
     /// `mergus promote` (MG-REQ-1222).
     Promote,
+    /// `mergus rollback` (MG-REQ-1226).
+    Rollback,
     /// `mergus run` (MG-REQ-0710).
     Run,
     /// `mergus schema` (MG-REQ-0263).
@@ -118,7 +124,7 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 18] = [
+pub(crate) const ALL: [Command; 19] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -132,6 +138,7 @@ pub(crate) const ALL: [Command; 18] = [
     Command::NewModel,
     Command::Plan,
     Command::Promote,
+    Command::Rollback,
     Command::Run,
     Command::Schema,
     Command::SecretSet,
@@ -140,7 +147,7 @@ pub(crate) const ALL: [Command; 18] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 18] = [
+pub(crate) const NAMES: [&str; 19] = [
     "add source",
     "audit",
     "audit verify",
@@ -154,6 +161,7 @@ pub(crate) const NAMES: [&str; 18] = [
     "new model",
     "plan",
     "promote",
+    "rollback",
     "run",
     "schema",
     "secret set",
@@ -398,6 +406,17 @@ const PROMOTE: [Argument; 7] = [
     GLOBAL[2],
 ];
 
+/// The environment rolled back, and `--dry-run`, which changes nothing (MG-REQ-1226.5,
+/// MG-REQ-1226.6).
+const ROLLBACK: [Argument; 6] = [
+    positional(SOURCE_ENV, true),
+    flag(DRY_RUN),
+    KEY,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
 const INIT: [Argument; 10] = [
     option("--name", None),
     Argument {
@@ -502,6 +521,7 @@ impl Command {
             Self::Promote => {
                 "Point `prod` to the current manifest of an environment that writes to the `prod` store."
             }
+            Self::Rollback => "Move an environment back to its previous manifest.",
             Self::Run => "Plan and execute the selected models into work; publish nothing.",
             Self::Schema => "Print the description of a command, or of every command, in JSON.",
             Self::SecretSet => "Store a secret read from standard input in the keychain.",
@@ -528,6 +548,7 @@ impl Command {
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,
             Self::Promote => &PROMOTE,
+            Self::Rollback => &ROLLBACK,
             Self::Run => &RUN,
             Self::Schema => &SCHEMA,
             Self::SecretSet => &SECRET_SET,
@@ -542,6 +563,7 @@ impl Command {
             Self::Run | Self::Backfill => &RUN_EXIT_CODES,
             Self::AuditVerify => &AUDIT_EXIT_CODES,
             Self::Promote => &PROMOTE_EXIT_CODES,
+            Self::Rollback => &ROLLBACK_EXIT_CODES,
             _ => &EXIT_CODES,
         }
     }
@@ -553,9 +575,12 @@ impl Command {
     }
 
     /// Whether the command writes a journal and is in `ops.runs`: `run`, `backfill`
-    /// (MG-REQ-1102.1) and `promote` (MG-REQ-1222.4).
+    /// (MG-REQ-1102.1), `promote` (MG-REQ-1222.4) and `rollback` (MG-REQ-1226.6).
     pub(crate) fn journals(self) -> bool {
-        matches!(self, Self::Run | Self::Backfill | Self::Promote)
+        matches!(
+            self,
+            Self::Run | Self::Backfill | Self::Promote | Self::Rollback
+        )
     }
 
     /// Whether the command reads `project.toml`, and so takes `--env` (MG-REQ-1206.3).

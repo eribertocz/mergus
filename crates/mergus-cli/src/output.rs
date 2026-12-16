@@ -22,6 +22,7 @@ use crate::run_id;
 use crate::time::rfc3339;
 
 mod finish;
+mod held;
 
 /// The output of one command run.
 pub(crate) struct Output<'a> {
@@ -41,6 +42,9 @@ pub(crate) struct Output<'a> {
     ops: Option<Ops<'a>>,
     /// Who started a command that changes something, set on its every event (MG-REQ-1108).
     actor: Option<Actor>,
+    /// The events a command that prints one document holds back until it ends
+    /// (MG-REQ-0261.1), and that document once it has one.
+    held: Option<held::Held>,
 }
 
 impl<'a> Output<'a> {
@@ -67,6 +71,7 @@ impl<'a> Output<'a> {
             after: Vec::new(),
             ops: None,
             actor: None,
+            held: None,
         }
     }
 
@@ -330,6 +335,10 @@ impl<'a> Output<'a> {
     /// With `--json`, prints `event` as one line of standard output.
     fn print(&mut self, event: &serde_json::Value) -> Result<(), CliError> {
         if !self.json {
+            return Ok(());
+        }
+        if let Some(held) = self.held.as_mut() {
+            held.events.push(format!("{event}\n"));
             return Ok(());
         }
         write(self.stdout, &format!("{event}\n"))
