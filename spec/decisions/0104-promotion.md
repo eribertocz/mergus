@@ -30,7 +30,8 @@ computed tables) from publishing, which promotion after `prod` advanced needs.
   `readable_until`, after writing the withdrawn marker.
 - Codes: `MG-1206` copied table changed (4), `MG-1207` no manifest (1), `MG-1208` source not
   in the `prod` store (1), `MG-1209` not a commit on the main branch (1), `MG-1210` `prod`
-  moved twice (4), `MG-1211` nothing to roll back to (1), `MG-1212` rollback target expired (1).
+  moved twice (4), `MG-1211` nothing to roll back to (1), `MG-1212` rollback target expired (1), `MG-1213` the pointer moved during a rollback (4,
+  decision 0130).
 
 ## Consequences
 #588 is split by command: `diff`, `promote`, `rollback`, after MG-REQ-1204 and MG-REQ-1209.

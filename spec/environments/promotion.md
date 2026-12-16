@@ -133,14 +133,24 @@ incremental run fills data that arrived in between.
    stops with `MG-1212`, exit code 1, naming that time; nothing is changed.
 3. MG-REQ-1226.3: it writes the marker of the current manifest with `replaced_by` the previous
    manifest and `reason` `rollback`, then moves the pointer to the previous manifest by
-   compare-and-swap; a pointer moved meanwhile stops it with exit code 4. Data is not touched.
+   compare-and-swap; a pointer moved meanwhile stops it with `MG-1213`, exit code 4,
+   retryable, naming the manifest expected. Data is not touched.
 4. MG-REQ-1226.4: it prints the withdrawn and the current manifest ids and the current one's
-   `published_at`. With `--json` it prints one object {`environment`, `withdrawn_manifest_id`,
-   `manifest_id`, `published_at`}.
+   `published_at`. With `--json` it prints one `mergus_rollback` 1.0.0 document
+   (`schemas/mergus_rollback/v1/`), alone as MG-REQ-0261.1 says: `contract`,
+   `contract_version`, `environment`, `withdrawn_manifest_id`, `manifest_id`, `published_at`
+   and the boolean `dry_run`.
+5. MG-REQ-1226.5: it confirms as MG-REQ-1307 says. `--dry-run` finds the manifests of .1 and
+   .2, prints them as .4 with `dry_run` true, and changes nothing; it ends with the code .1 or
+   .2 gives when either stops it.
+6. MG-REQ-1226.6: it accepts `--idempotency-key` (MG-REQ-1313) and writes its journal and
+   report (MG-REQ-1102.1, MG-REQ-1106.1); the command is `rollback` in `ops.runs`. Its exit
+   codes are 0, 1, 3 and 4. Its summary in `mergus_cli` (MG-REQ-1348) is "Move an environment
+   back to its previous manifest.".
 
 - Kind: behavior
 - Verify: test `mg_req_1226_rollback_previous_manifest`
-- Decision: 0104
+- Decision: 0104, 0130
 
 ### MG-REQ-1227 · Only prod and staging are scheduled
 
