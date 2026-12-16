@@ -25,6 +25,8 @@ mod propagation;
 #[cfg(test)]
 mod quality;
 #[cfg(test)]
+mod reused;
+#[cfg(test)]
 mod secrets;
 #[cfg(test)]
 mod strict;

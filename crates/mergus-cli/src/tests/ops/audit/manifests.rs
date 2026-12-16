@@ -55,6 +55,7 @@ fn manifest(id: &ManifestId, previous: Option<&ManifestId>) -> MergusManifest {
         manifest_id: id.as_str().to_owned(),
         environment: "prod".to_owned(),
         previous_manifest_id: previous.map(|id| id.as_str().to_owned()),
+        base_manifest_id: None,
         schema_document_id: document.clone(),
         state_document_id: document,
         published_at: "2026-11-29T12:00:00.000Z".to_owned(),
@@ -69,6 +70,7 @@ fn manifest(id: &ManifestId, previous: Option<&ManifestId>) -> MergusManifest {
         model_hash: "sha256:00".to_owned(),
         run_id: "0af7651916cd43dd8448eb211c80319c".to_owned(),
         mergus_version: "0.6.0".to_owned(),
+        source_commit: None,
         previous_hash: None,
         hash: String::new(),
     }

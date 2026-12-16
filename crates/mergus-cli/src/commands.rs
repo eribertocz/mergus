@@ -55,6 +55,11 @@ pub(crate) const FROM_ENV: &str = "from";
 /// The environment `diff` compares to.
 pub(crate) const TO_ENV: &str = "to";
 
+/// The environment `promote` promotes (MG-REQ-1222).
+pub(crate) const SOURCE_ENV: &str = "environment";
+/// The environment `promote` promotes to: only `prod` (MG-REQ-1222.1).
+pub(crate) const TARGET_ENV: &str = "--to";
+
 /// The positional words of a selection (MG-REQ-1305).
 pub(crate) const SELECTION: &str = "selection";
 
@@ -63,6 +68,10 @@ const EXIT_CODES: [u8; 3] = [0, 1, 10];
 
 /// The exit codes of `run` and `backfill`, 7 when cancelled (MG-REQ-0710.2).
 const RUN_EXIT_CODES: [u8; 5] = [0, 1, 6, 7, 10];
+
+/// The exit codes of `promote`: those of the run it may start (MG-REQ-1222.3), a store that
+/// cannot be read (3) and `prod` moving during it (4).
+const PROMOTE_EXIT_CODES: [u8; 7] = [0, 1, 3, 4, 6, 7, 10];
 
 /// The exit codes of `audit verify`: 6 when a chain breaks (MG-REQ-1054.4).
 const AUDIT_EXIT_CODES: [u8; 4] = [0, 1, 6, 10];
@@ -94,6 +103,8 @@ pub(crate) enum Command {
     NewModel,
     /// `mergus plan` (MG-REQ-0746).
     Plan,
+    /// `mergus promote` (MG-REQ-1222).
+    Promote,
     /// `mergus run` (MG-REQ-0710).
     Run,
     /// `mergus schema` (MG-REQ-0263).
@@ -107,7 +118,7 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 17] = [
+pub(crate) const ALL: [Command; 18] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -120,6 +131,7 @@ pub(crate) const ALL: [Command; 17] = [
     Command::Ls,
     Command::NewModel,
     Command::Plan,
+    Command::Promote,
     Command::Run,
     Command::Schema,
     Command::SecretSet,
@@ -128,7 +140,7 @@ pub(crate) const ALL: [Command; 17] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 17] = [
+pub(crate) const NAMES: [&str; 18] = [
     "add source",
     "audit",
     "audit verify",
@@ -141,6 +153,7 @@ pub(crate) const NAMES: [&str; 17] = [
     "ls",
     "new model",
     "plan",
+    "promote",
     "run",
     "schema",
     "secret set",
@@ -370,6 +383,21 @@ const BACKFILL: [Argument; 12] = [
     GLOBAL[2],
 ];
 
+/// The environment promoted, the one it is promoted to, and `--dry-run`, which changes
+/// nothing (MG-REQ-1222).
+const PROMOTE: [Argument; 7] = [
+    positional(SOURCE_ENV, true),
+    Argument {
+        required: true,
+        ..option(TARGET_ENV, None)
+    },
+    flag(DRY_RUN),
+    KEY,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
 const INIT: [Argument; 10] = [
     option("--name", None),
     Argument {
@@ -471,6 +499,9 @@ impl Command {
             Self::Ls => "List the selected models and why each one is selected.",
             Self::NewModel => "Create a model file with a minimal example.",
             Self::Plan => "Write the plan of the selected models; execute nothing.",
+            Self::Promote => {
+                "Point `prod` to the current manifest of an environment that writes to the `prod` store."
+            }
             Self::Run => "Plan and execute the selected models into work; publish nothing.",
             Self::Schema => "Print the description of a command, or of every command, in JSON.",
             Self::SecretSet => "Store a secret read from standard input in the keychain.",
@@ -496,6 +527,7 @@ impl Command {
             Self::Ls => &LS,
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,
+            Self::Promote => &PROMOTE,
             Self::Run => &RUN,
             Self::Schema => &SCHEMA,
             Self::SecretSet => &SECRET_SET,
@@ -509,6 +541,7 @@ impl Command {
         match self {
             Self::Run | Self::Backfill => &RUN_EXIT_CODES,
             Self::AuditVerify => &AUDIT_EXIT_CODES,
+            Self::Promote => &PROMOTE_EXIT_CODES,
             _ => &EXIT_CODES,
         }
     }
@@ -517,6 +550,12 @@ impl Command {
     /// (MG-REQ-0261.1).
     pub(crate) fn json(self) -> bool {
         self != Self::Schema
+    }
+
+    /// Whether the command writes a journal and is in `ops.runs`: `run`, `backfill`
+    /// (MG-REQ-1102.1) and `promote` (MG-REQ-1222.4).
+    pub(crate) fn journals(self) -> bool {
+        matches!(self, Self::Run | Self::Backfill | Self::Promote)
     }
 
     /// Whether the command reads `project.toml`, and so takes `--env` (MG-REQ-1206.3).

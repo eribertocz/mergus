@@ -123,6 +123,23 @@ fn prod_gold(configuration: &Configuration) -> Option<ZoneStorage> {
         .find(|storage| storage.zone == Zone::Gold)
 }
 
+/// Whether the gold of `environment` of `configuration` is `prod`'s (MG-REQ-1206.2): an
+/// environment other than `prod` that then publishes into the `prod` store (MG-REQ-1209).
+/// `false` for `prod` itself, and for an environment without a gold.
+#[must_use]
+pub fn shares_prod_gold(configuration: &Configuration, environment: &str) -> bool {
+    if environment == PROD {
+        return false;
+    }
+    let Ok(selected) = configuration.for_environment(environment) else {
+        return false;
+    };
+    let gold = zone_storage(&selected)
+        .into_iter()
+        .find(|storage| storage.zone == Zone::Gold);
+    gold.is_some() && gold == prod_gold(configuration)
+}
+
 /// The current `prod` manifest of the project at `root` with `configuration`, through the
 /// pointer `envs/prod/latest` of the `prod` gold location (MG-REQ-1203.1); `None` when `prod`
 /// has no gold or has never published.

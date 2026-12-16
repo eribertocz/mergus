@@ -15,6 +15,13 @@ const ENVIRONMENTS: &str = "environments";
 /// The key of the gold zone, in `project.toml` and in an environment's table.
 const GOLD: &str = "gold";
 
+/// The table of `project.toml` that says how `mergus promote` accepts a manifest
+/// (MG-REQ-1225).
+const PROMOTION: &str = "promotion";
+
+/// The promotion branch when `[promotion]` names none (MG-REQ-1225.1).
+pub const DEFAULT_PROMOTION_BRANCH: &str = "main";
+
 /// An environment that `project.toml` does not declare (MG-REQ-1206.3).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("the environment `{name}` is not declared; the closest declared one is `{closest}`")]
@@ -26,6 +33,18 @@ pub struct UndeclaredEnvironment {
 }
 
 impl Configuration {
+    /// The branch a commit promoted to `prod` must be reachable from: `branch` of
+    /// `[promotion]`, else [`DEFAULT_PROMOTION_BRANCH`] (MG-REQ-1225.1).
+    #[must_use]
+    pub fn promotion_branch(&self) -> &str {
+        self.project
+            .value
+            .get(PROMOTION)
+            .and_then(|promotion| promotion.get("branch"))
+            .and_then(Value::as_str)
+            .unwrap_or(DEFAULT_PROMOTION_BRANCH)
+    }
+
     /// The names of the environments: `prod` and every declared one, sorted (MG-REQ-1206.2).
     #[must_use]
     pub fn environments(&self) -> Vec<String> {

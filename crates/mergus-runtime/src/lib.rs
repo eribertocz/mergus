@@ -55,7 +55,11 @@
 //! `catalog_schema` documents (MG-REQ-1204.3).
 //!
 //! [`diff`] compares the current manifests of two environments for `mergus diff`, in six
-//! sections: models, schema, schema gate, rows, tests and cost (MG-REQ-1221).
+//! sections: models, schema, schema gate, rows, tests and cost (MG-REQ-1221). [`promote`]
+//! points `prod` to the current manifest of an environment that writes to the `prod` store,
+//! by compare-and-swap, once [`read_source`] read it and [`check_commit`] found its commit on
+//! the promotion branch (MG-REQ-1222 to MG-REQ-1225); [`source_commit`] gives the commit a
+//! run is built from (MG-REQ-1209.3).
 //!
 //! Stage 6 is [`publish`]: the eight steps of MG-REQ-0901 in order, stopping at the first
 //! failure, the pointer last, so a run publishes every table or none (MG-REQ-0902); it is the
@@ -123,6 +127,7 @@ mod manifest_chain;
 mod pii;
 mod pii_labels;
 mod problem;
+mod promote;
 mod publish;
 mod raw_error;
 mod raw_load;
@@ -162,6 +167,11 @@ pub use manifest_chain::{
 pub use mergus_engine_polars::child_environment;
 pub use pii_labels::{PiiModel, ProjectPii};
 pub use problem::StorageProblem;
+pub use promote::{
+    NEVER_PUBLISHED, NOT_ON_BRANCH, NOT_PROD_STORE, PROD_MOVED_AGAIN, PromoteError, PromotePorts,
+    PromoteProject, Promoted, Promotion, Source, check_commit, on_branch, promote, read_source,
+    source_commit,
+};
 pub use publish::{
     BuiltSummary, SUMMARY_GRAIN, SUMMARY_MEMBER_MISSING, Summaries, SummaryPlan, SummaryRows,
 };
@@ -190,6 +200,7 @@ pub use retention::{
 pub use reuse::{
     MIXED_RUN, MixedRun, PROD_UNREADABLE, ProdProject, ReuseError, ReusePorts, SHARED_TABLE,
     check_shared_writes, mixed_run, prod_manifest, read_reused, reused_definitions, reused_entry,
+    shares_prod_gold,
 };
 pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,

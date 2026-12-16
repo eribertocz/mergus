@@ -153,6 +153,9 @@ pub struct Checks {
     /// The tables written in step 2 that step 4 was given, and each summary call with its
     /// version.
     pub summary_calls: Vec<String>,
+    /// The physical tables `prod` wrote since the run planned: step 2 finds their data
+    /// changed (MG-REQ-1209.1).
+    pub moved: Vec<String>,
 }
 
 impl Checks {
@@ -171,6 +174,7 @@ impl Checks {
             build_omitted: None,
             summary_check: Ok(0),
             summary_calls: Vec::new(),
+            moved: Vec::new(),
         }
     }
 
@@ -202,6 +206,17 @@ impl PublicationChecks for Checks {
     fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure> {
         self.call("schema")?;
         Ok(self.schema.clone())
+    }
+
+    fn unchanged_since(
+        &mut self,
+        physical: &str,
+        since: &VersionRef,
+        version: &VersionRef,
+    ) -> Result<bool, StepFailure> {
+        let (since, at) = (since.as_str(), version.as_str());
+        self.log.push(format!("unchanged {physical} {since} {at}"));
+        Ok(!self.moved.iter().any(|moved| moved == physical))
     }
 
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
@@ -331,6 +346,9 @@ pub fn stage<'a>(
         witness: None,
         copied: std::collections::BTreeSet::new(),
         data_paths: std::collections::BTreeMap::new(),
+        reused: std::collections::BTreeSet::new(),
+        base_manifest_id: None,
+        source_commit: None,
     }
 }
 

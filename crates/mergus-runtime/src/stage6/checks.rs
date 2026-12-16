@@ -262,6 +262,17 @@ impl PublicationChecks for ProjectChecks<'_> {
         self.blocking_schema_errors()
     }
 
+    fn unchanged_since(
+        &mut self,
+        physical: &str,
+        since: &VersionRef,
+        version: &VersionRef,
+    ) -> Result<bool, StepFailure> {
+        let mut connection = self.gold.session.connection();
+        super::unchanged::unchanged(connection.as_mut(), physical, since, version)
+            .map_err(|message| self.storage(physical, "be read", &message))
+    }
+
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         let mut connection = self.gold.session.connection();
         let schema = self.build_schema(connection.as_mut(), version, &[])?;

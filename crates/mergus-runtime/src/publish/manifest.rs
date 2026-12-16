@@ -127,7 +127,7 @@ pub(super) fn entries(
     location: &str,
     gold: &dyn StorageAdapter,
     tables: Vec<(Table, Option<VersionRef>)>,
-    (levels, copied): (&[TableLevel], &BTreeSet<String>),
+    (levels, copied, reused): (&[TableLevel], &BTreeSet<String>, &BTreeSet<String>),
     version: &VersionRef,
     previous: Option<&Previous>,
     publication: &ManifestId,
@@ -139,7 +139,14 @@ pub(super) fn entries(
             if copied.contains(&table.name) {
                 return Ok(table);
             }
-            let kept = previous.and_then(|previous| previous.token(&table.name));
+            let kept = if reused.contains(&table.name) {
+                table.data_token.clone()
+            } else {
+                previous
+                    .and_then(|previous| previous.token(&table.name))
+                    .map(str::to_owned)
+            };
+            let kept = kept.as_deref();
             let data = match (*level, written.as_ref(), kept) {
                 (TableLevel::F, _, _) => TableData::Live,
                 (TableLevel::C | TableLevel::CPlus, Some(_), _) => TableData::Written,
@@ -208,6 +215,7 @@ pub(super) fn manifest(
         manifest_id: id.as_str().to_owned(),
         environment: stage.environment.to_owned(),
         previous_manifest_id: previous.map(|previous| previous.id.as_str().to_owned()),
+        base_manifest_id: stage.base_manifest_id.map(str::to_owned),
         schema_document_id: documents.schema_document_id.clone(),
         state_document_id: documents.state_document_id.clone(),
         published_at: rfc3339(now),
@@ -217,6 +225,7 @@ pub(super) fn manifest(
         model_hash: documents.model_hash.clone(),
         run_id: stage.run_id.to_owned(),
         mergus_version: stage.mergus_version.to_owned(),
+        source_commit: stage.source_commit.map(str::to_owned),
         previous_hash: None,
         hash: String::new(),
     })
