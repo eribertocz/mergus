@@ -5,17 +5,18 @@ mod model;
 mod promote;
 mod store;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{PortError, Process, ProcessCommand, ProcessOutput};
+use mergus_ports::{FileSystem, PortError, Process, ProcessCommand, ProcessOutput};
 use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
 
-use super::super::publish::FakeMenura;
+use super::super::publish::{FakeMenura, lake};
 use super::super::{Outcome, ROOT, Setup};
-use super::{with_staging, write};
+use super::{forget_candidates, manifest_of, with_staging, write};
 
 /// The commit of the first `prod` run, on `main`.
 pub(super) const FIRST: &str = "1111111111111111111111111111111111111111";
@@ -138,61 +139,88 @@ impl Process for Git {
     }
 }
 
-/// Runs `mergus <args>` on `files` and `database` with `git`, drawing identifiers from `seed`.
-pub(super) fn run_git(
-    files: &SimFileSystem,
-    database: &RealDatabase,
-    git: &Git,
-    seed: u64,
-    args: &[&str],
-) -> Outcome {
-    let random = SimRandom::new(seed);
-    Setup {
-        files,
-        cwd: ROOT,
-        args,
-        vars: &[("PATH", "/usr/bin")],
-        random: &random,
-        seed,
-        terminal: false,
-        input: None,
-    }
-    .run_with_process(database, git, mergus_runtime::CancelToken::new())
+/// A project whose `staging` writes to the `prod` store, its real gold and DuckDB, and `git`.
+pub(super) struct World {
+    pub(super) gold: PathBuf,
+    database: RealDatabase,
+    pub(super) files: SimFileSystem,
+    pub(super) git: Git,
 }
 
-/// [`run_git`], which must succeed.
-pub(super) fn ran_git(
-    files: &SimFileSystem,
-    database: &RealDatabase,
-    git: &Git,
-    seed: u64,
-    args: &[&str],
-) -> Outcome {
-    let outcome = run_git(files, database, git, seed, args);
-    assert_eq!(outcome.exit, 0, "{outcome:?}");
-    outcome
+/// The arguments of the promotion of `staging` to `prod`.
+pub(super) const PROMOTE: [&str; 5] = ["promote", "staging", "--to", "prod", "--json"];
+
+impl World {
+    /// The world of the test `test`, in a clean work tree at [`FIRST`] on `main`; `None`
+    /// outside CI when DuckLake cannot be loaded.
+    pub(super) fn new(test: &str) -> Option<Self> {
+        let (gold, database) = lake(test)?;
+        let files = shared(&gold);
+        Some(Self {
+            gold,
+            database,
+            files,
+            git: Git::on_main(),
+        })
+    }
+
+    /// Runs `mergus <args>`, drawing identifiers from `seed`.
+    pub(super) fn run(&self, seed: u64, args: &[&str]) -> Outcome {
+        let random = SimRandom::new(seed);
+        Setup {
+            files: &self.files,
+            cwd: ROOT,
+            args,
+            vars: &[("PATH", "/usr/bin")],
+            random: &random,
+            seed,
+            terminal: false,
+            input: None,
+        }
+        .run_with_process(
+            &self.database,
+            &self.git,
+            mergus_runtime::CancelToken::new(),
+        )
+    }
+
+    /// [`World::run`], which must succeed.
+    pub(super) fn ran(&self, seed: u64, args: &[&str]) -> Outcome {
+        let outcome = self.run(seed, args);
+        assert_eq!(outcome.exit, 0, "{outcome:?}");
+        outcome
+    }
+
+    /// The current manifest of `environment`, which must exist.
+    pub(super) fn manifest(&self, environment: &str) -> MergusManifest {
+        manifest_of(&self.files, &self.gold, environment).expect("a current manifest")
+    }
+
+    /// `big_orders` reads ids above `threshold`, then `environment` runs, with `seed`.
+    pub(super) fn changed(&self, environment: &str, threshold: u8, seed: u64) -> Outcome {
+        forget_candidates(&self.files);
+        change_big_orders(&self.files, threshold);
+        self.ran(seed, &["run", "--env", environment, "--json"])
+    }
 }
 
 /// The project of [`with_staging`] whose `staging` writes to the `prod` store at `gold`, with
 /// the environment `dev`, whose gold is its own.
-pub(super) fn shared(gold: &Path) -> SimFileSystem {
+fn shared(gold: &Path) -> SimFileSystem {
     let files = with_staging(gold, gold);
     let path = Path::new(ROOT).join("project.toml");
-    let mut toml =
-        String::from_utf8(mergus_ports::FileSystem::read(&files, &path).unwrap()).unwrap();
+    let mut toml = String::from_utf8(files.read(&path).unwrap()).unwrap();
     toml.push_str(&format!(
         "[environments.dev]\ngold = {{ profile = \"local\", location = \"{}\" }}\n",
         gold.join("dev").display().to_string().replace('\\', "/")
     ));
-    mergus_ports::FileSystem::write(&files, &path, toml.as_bytes()).unwrap();
+    files.write(&path, toml.as_bytes()).unwrap();
     files
 }
 
-/// Changes the gold model `big_orders`, so that `staging` computes it and reuses the others.
+/// Changes the gold model `big_orders` to read the ids above `threshold`, so that `staging`
+/// computes it and reuses the others.
 pub(super) fn change_big_orders(files: &SimFileSystem, threshold: u8) {
-    write(
-        files,
-        "models/gold/sales/big_orders.sql",
-        &format!("SELECT id FROM orders WHERE id > {threshold}"),
-    );
+    let query = ["SELECT id FROM orders WHERE id > ", &threshold.to_string()].concat();
+    write(files, "models/gold/sales/big_orders.sql", &query);
 }

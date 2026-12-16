@@ -12,7 +12,7 @@ use mergus_catalog::{
     readable_until, rfc3339, seal,
 };
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::{Clock, FileSystem, Process, Random};
+use mergus_ports::{Clock, FileSystem, Process, Random, Timestamp};
 use mergus_project::{Configuration, PROD};
 
 pub use git::{on_branch, source_commit};
@@ -234,6 +234,30 @@ pub struct Promotion<'a> {
     pub mergus_version: &'a str,
 }
 
+/// The new `prod` manifest `id` of `source`, published at `now`, before it is sealed: the
+/// source's members, with its own identity and chained to the current `prod` manifest
+/// (MG-REQ-1223.1).
+fn promoted_manifest(
+    source: &Source,
+    promotion: &Promotion<'_>,
+    id: ManifestId,
+    now: Timestamp,
+) -> MergusManifest {
+    MergusManifest {
+        environment: PROD.to_owned(),
+        manifest_id: id.as_str().to_owned(),
+        previous_manifest_id: source.prod_id().map(str::to_owned),
+        base_manifest_id: None,
+        published_at: rfc3339(now),
+        readable_until: rfc3339(readable_until(now, DEFAULT_ROLLBACK_WINDOW)),
+        run_id: promotion.run_id.to_owned(),
+        mergus_version: promotion.mergus_version.to_owned(),
+        previous_hash: None,
+        hash: String::new(),
+        ..source.manifest.clone()
+    }
+}
+
 /// Promotes `source` instantly (MG-REQ-1223.1): the new `prod` manifest copies the source
 /// manifest's catalogs, tables, documents, `model_hash` and `source_commit`, chains to the
 /// current `prod` manifest, and the `prod` pointer moves to it by compare-and-swap against
@@ -263,19 +287,7 @@ pub fn promote(
     let unusable = |error: &dyn std::fmt::Display| PromoteError::Unreadable(error.to_string());
     let store = prod_store(ports.files, project).ok_or_else(|| unusable(&"`prod` has no gold"))?;
     let now = ports.clock.now();
-    let manifest = MergusManifest {
-        environment: PROD.to_owned(),
-        manifest_id: ManifestId::draw(ports.random).as_str().to_owned(),
-        previous_manifest_id: source.prod_id().map(str::to_owned),
-        base_manifest_id: None,
-        published_at: rfc3339(now),
-        readable_until: rfc3339(readable_until(now, DEFAULT_ROLLBACK_WINDOW)),
-        run_id: promotion.run_id.to_owned(),
-        mergus_version: promotion.mergus_version.to_owned(),
-        previous_hash: None,
-        hash: String::new(),
-        ..source.manifest.clone()
-    };
+    let manifest = promoted_manifest(source, &promotion, ManifestId::draw(ports.random), now);
     let previous_hash = source
         .prod
         .as_ref()
