@@ -245,17 +245,13 @@ fn drive<'a>(
             }
             let ports = &ports.on_environment(env);
             output.set_environment(env);
-            if invocation.command == Command::Rollback {
-                output.hold_events();
-            }
-            output.started(invocation.command.name(), arguments)?;
+            output.started(invocation.command, arguments)?;
             output.ops_warnings()?;
             match refused(ports, &invocation, failure)? {
                 Some(diagnostic) => vec![diagnostic],
                 None => match invocation.command {
                     Command::Run | Command::Backfill => execution::run(ports, &invocation, output),
                     Command::Promote => promote::command(ports, &invocation, output),
-                    Command::Rollback => rollback::command(ports, &invocation, output),
                     _ => execute(ports, &invocation, output).map(|found| (exit::SUCCESS, found)),
                 }
                 .map(|(ended, diagnostics)| {
@@ -271,7 +267,6 @@ fn drive<'a>(
     }
     output.print_after_diagnostics()?;
     output.finished(code)?;
-    output.release(code)?;
     Ok(code)
 }
 
@@ -325,6 +320,7 @@ fn execute(
             return status::report(ports, invocation, output);
         }
         Command::Diff => return diff::command(ports, invocation, output),
+        Command::Rollback => return rollback::command(ports, invocation, output),
         Command::Explain => {
             let argument = invocation.value("argument").unwrap_or_default();
             return match explain(ports, argument)? {
@@ -335,11 +331,7 @@ fn execute(
         Command::Init => init(ports, invocation, output)?,
         Command::NewModel => new_model(ports, invocation)?,
         Command::AddSource => add_source(ports, invocation)?,
-        Command::Schema
-        | Command::Run
-        | Command::Backfill
-        | Command::Promote
-        | Command::Rollback => {
+        Command::Schema | Command::Run | Command::Backfill | Command::Promote => {
             return Err(CliError::Internal(format!(
                 "`{}` is not run here",
                 invocation.command.name()

@@ -583,6 +583,13 @@ impl Command {
         )
     }
 
+    /// Whether, with `--json`, the command writes a journal and prints one document alone
+    /// when it succeeds, so its events are held back from standard output (MG-REQ-0261.1,
+    /// MG-REQ-1226.4).
+    pub(crate) fn holds_events(self) -> bool {
+        self == Self::Rollback
+    }
+
     /// Whether the command reads `project.toml`, and so takes `--env` (MG-REQ-1206.3).
     pub(crate) fn has_environment(self) -> bool {
         self.arguments().iter().any(|argument| argument.name == ENV)

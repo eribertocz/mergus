@@ -11,7 +11,6 @@ use crate::args::Invocation;
 use crate::commands::{DRY_RUN, SOURCE_ENV};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::exit;
 use crate::output::Output;
 use crate::project;
 use crate::run::Ports;
@@ -20,10 +19,8 @@ use crate::validate::collect;
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";
 
-/// What a rollback ends with: its exit code and diagnostics.
-type Ended = (u8, Vec<Diagnostic>);
-
-/// Runs `rollback` for `invocation` and returns its exit code and diagnostics.
+/// Runs `rollback` for `invocation` and returns the diagnostics it stopped with, whose codes
+/// give its exit code.
 ///
 /// # Errors
 ///
@@ -33,19 +30,19 @@ pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Ended, CliError> {
+) -> Result<Vec<Diagnostic>, CliError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
     else {
-        return Ok((exit::SUCCESS, diagnostics));
+        return Ok(diagnostics);
     };
     let environment = invocation.value(SOURCE_ENV).unwrap_or_default();
     let configuration = match configuration.for_environment(environment) {
         Ok(configuration) => configuration,
         Err(error) => {
             let diagnostic = Diagnostic::of_code(UNDECLARED, error.to_string());
-            return Ok((exit::SUCCESS, vec![diagnostic]));
+            return Ok(vec![diagnostic]);
         }
     };
     output.set_environment(environment);
@@ -66,7 +63,7 @@ pub(crate) fn command(
     } else {
         output.report(&summary(&plan, dry_run))?;
     }
-    Ok((exit::SUCCESS, Vec::new()))
+    Ok(Vec::new())
 }
 
 /// The diagnostics a rollback stopped with.
@@ -74,12 +71,9 @@ pub(crate) fn command(
 /// # Errors
 ///
 /// Fails with [`CliError::Unreadable`] when the store cannot be used.
-fn stopped(error: &RollbackError) -> Result<Ended, CliError> {
+fn stopped(error: &RollbackError) -> Result<Vec<Diagnostic>, CliError> {
     match error.code() {
-        Some(code) => Ok((
-            exit::SUCCESS,
-            vec![Diagnostic::of_code(code, error.to_string())],
-        )),
+        Some(code) => Ok(vec![Diagnostic::of_code(code, error.to_string())]),
         None => Err(CliError::Unreadable(error.to_string())),
     }
 }

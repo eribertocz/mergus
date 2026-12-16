@@ -13,6 +13,7 @@ use mergus_ops::Planned;
 use mergus_ports::{Clock, MonotonicTime, Random};
 use mergus_runtime::StepEnd;
 
+use crate::commands::Command;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::layout::render;
@@ -162,10 +163,14 @@ impl<'a> Output<'a> {
         &self.run_id
     }
 
-    /// Reports that `command` starts with the arguments `args`.
-    pub(crate) fn started(&mut self, command: &str, args: &[String]) -> Result<(), CliError> {
+    /// Reports that `command` starts with the arguments `args`. With `--json`, the events of
+    /// a command that prints one document are held back from then on (MG-REQ-0261.1).
+    pub(crate) fn started(&mut self, command: Command, args: &[String]) -> Result<(), CliError> {
+        if command.holds_events() {
+            self.hold_events();
+        }
         let mut event = self.event(MergusEventsType::RunStarted);
-        event.command = Some(command.to_owned());
+        event.command = Some(command.name().to_owned());
         event.arguments = Some(args.to_vec());
         event.environment = Some(self.environment.clone());
         self.emit(&event)

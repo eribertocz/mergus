@@ -20,7 +20,7 @@ pub(super) struct Held {
 impl Output<'_> {
     /// With `--json`, holds every later event back from standard output until
     /// [`Output::release`].
-    pub(crate) fn hold_events(&mut self) {
+    pub(super) fn hold_events(&mut self) {
         if self.json {
             self.held = Some(Held::default());
         }
@@ -35,7 +35,7 @@ impl Output<'_> {
 
     /// Prints what was held: the document alone when the command ended with `code` 0 and
     /// has one, otherwise every event held.
-    pub(crate) fn release(&mut self, code: u8) -> Result<(), CliError> {
+    pub(super) fn release(&mut self, code: u8) -> Result<(), CliError> {
         let Some(held) = self.held.take() else {
             return Ok(());
         };

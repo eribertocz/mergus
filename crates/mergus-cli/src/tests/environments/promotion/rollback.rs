@@ -60,14 +60,28 @@ fn mg_req_1226_rollback_previous_manifest() {
         clock: &clock,
     };
     gold.roll_back(&rollback).unwrap();
+    rolled_back(&world, &gold, &first, &third);
+    // Every earlier manifest is withdrawn now.
+    only_diagnostic(&world.run(13, &["rollback", "prod", "--json"]), "MG-1211");
+    human(&world, &first);
+    window_and_swap(&world);
+}
 
+/// MG-REQ-1226.3 to .5: `third` rolls back to `first`, skipping `second`, once with
+/// `--dry-run`, which changes nothing.
+fn rolled_back(
+    world: &World,
+    gold: &CatalogStore<'_>,
+    first: &MergusManifest,
+    third: &MergusManifest,
+) {
     // MG-REQ-1226.5: `--dry-run` finds the manifests and changes nothing.
     let dry = world.ran(11, &["rollback", "prod", "--dry-run", "--json"]);
     let planned = document(&dry);
     assert_eq!(planned["dry_run"], true);
     assert_eq!(planned["manifest_id"], first.manifest_id);
-    assert_eq!(world.manifest("prod"), third);
-    assert_eq!(gold.withdrawal("prod", &id(&third)).unwrap(), None);
+    assert_eq!(world.manifest("prod"), *third);
+    assert_eq!(gold.withdrawal("prod", &id(third)).unwrap(), None);
 
     // MG-REQ-1226.3 and .4: the marker of `third`, then the pointer to `first`.
     let rolled = world.ran(12, &["rollback", "prod", "--json"]);
@@ -77,14 +91,10 @@ fn mg_req_1226_rollback_previous_manifest() {
     assert_eq!(done["manifest_id"], first.manifest_id);
     assert_eq!(done["published_at"], first.published_at);
     assert_eq!(done["dry_run"], false);
-    assert_eq!(world.manifest("prod"), first);
-    let marker = gold.withdrawal("prod", &id(&third)).unwrap().unwrap();
-    assert_eq!(marker.replaced_by, id(&first));
+    assert_eq!(world.manifest("prod"), *first);
+    let marker = gold.withdrawal("prod", &id(third)).unwrap().unwrap();
+    assert_eq!(marker.replaced_by, id(first));
     assert_eq!(marker.reason, "rollback");
-    // Every earlier manifest is withdrawn now.
-    only_diagnostic(&world.run(13, &["rollback", "prod", "--json"]), "MG-1211");
-    human(&world, &first);
-    window_and_swap(&world);
 }
 
 /// An undeclared environment stops with `MG-1201`; one that never published with `MG-1206`.
