@@ -8,7 +8,9 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use common::{manifest, manifest_id, objects};
-use mergus_catalog::{CatalogStore, ManifestId, Publication, Rollback, Sealed, seal};
+use mergus_catalog::{
+    CatalogStore, ManifestAt, ManifestId, Publication, Rollback, Sealed, parse_rfc3339, seal,
+};
 use mergus_ports::real::RealClock;
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_sim::SimFileSystem;
@@ -19,9 +21,12 @@ static CLOCK: LazyLock<RealClock> = LazyLock::new(RealClock::new);
 #[cfg(test)]
 /// Publishes `1 <- 2` in `prod` and `3` in `dev`, then rolls `prod` back to 1, withdrawing 2.
 fn history(store: &CatalogStore<'_>) -> [Sealed; 2] {
-    let first = seal(manifest(&manifest_id('1'), None), None).unwrap();
+    let mut body = manifest(&manifest_id('1'), None);
+    body.published_at = "2026-11-18T10:00:00.000Z".to_owned();
+    let first = seal(body, None).unwrap();
     let mut body = manifest(&manifest_id('2'), Some(first.manifest_id()));
     body.state_document_id.snapshot = "2".to_owned();
+    body.published_at = "2026-11-18T11:00:00.000Z".to_owned();
     let second = seal(body, Some(first.hash())).unwrap();
     let mut other = manifest(&manifest_id('3'), None);
     other.environment = "dev".to_owned();
@@ -88,4 +93,44 @@ fn mg_req_1123_catalog_lists_the_manifests_of_an_environment() {
     let remote = CatalogStore::object(&objects, "s3://bucket/gold");
     let published = history(&remote);
     listed(&remote, &published);
+}
+
+#[cfg(test)]
+/// The manifest `prod` named at `at`, and whether it was withdrawn later.
+fn named(store: &CatalogStore<'_>, at: &str) -> Option<(ManifestId, bool)> {
+    let at = parse_rfc3339(at).unwrap();
+    store.manifest_at("prod", at).unwrap().map(
+        |ManifestAt {
+             id,
+             withdrawn_later,
+             ..
+         }| (id, withdrawn_later),
+    )
+}
+
+#[test]
+fn mg_req_1123_catalog_finds_the_manifest_the_pointer_named_at_a_time() {
+    let files = SimFileSystem::new();
+    let store = CatalogStore::local(&files, Path::new("/gold"));
+    assert_eq!(named(&store, "2026-11-18T10:00:00Z"), None);
+    let [first, second] = history(&store);
+    let (first, second) = (first.manifest_id().clone(), second.manifest_id().clone());
+    assert_eq!(named(&store, "2026-11-18T09:59:59.999Z"), None);
+    assert_eq!(
+        named(&store, "2026-11-18T10:00:00Z"),
+        Some((first.clone(), false))
+    );
+    assert_eq!(
+        named(&store, "2026-11-18T11:00:00Z"),
+        Some((second.clone(), true))
+    );
+    assert_eq!(
+        named(&store, "2026-11-18T11:06:40.122Z"),
+        Some((second, true))
+    );
+    assert_eq!(
+        named(&store, "2026-11-18T11:06:40.123Z"),
+        Some((first.clone(), false))
+    );
+    assert_eq!(named(&store, "2027-01-01T00:00:00Z"), Some((first, false)));
 }
