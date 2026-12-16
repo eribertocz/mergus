@@ -13,7 +13,7 @@ depends_on: [contracts-events]
 |---|---|---|
 | Create | `init`, `new model`, `add source` | here, `extract/rest.md` |
 | Build | `validate`, `plan`, `explain`, `preview`, `dev`, `run`, `backfill` | `run/`, here |
-| Project | `config`, `suggest`, `mv`, `fmt`, `contract lock`, `ls`, `extension`, `python` | `project/tools.md`, `project/extensions.md`, `model/python-environment.md`, here |
+| Project | `config`, `suggest`, `mv`, `fmt`, `contract lock`, `ls`, `extension`, `python`, `macro` | `project/tools.md`, `project/extensions.md`, `model/python-environment.md`, `model/reuse.md`, here |
 | Environments | `diff`, `promote`, `rollback` | `environments/` |
 | Operate | `status`, `why`, `lineage`, `audit`, `schedule`, `source test`, `source record` | `observability/`, `run/` |
 | Recover | `backup`, `restore`, `restore-table`, `migrate`, `upgrade` | `ops/` |

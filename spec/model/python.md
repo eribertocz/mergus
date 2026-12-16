@@ -1,6 +1,6 @@
 ---
 id: model-python
-title: Python models written as functions, until phase 0.9
+title: Polars models written as Python functions
 crate: mergus-project
 phase: "0.4"
 status: draft
@@ -9,23 +9,31 @@ depends_on: [project-layout, model-sql]
 
 # Python models
 
-Phase 0.4 shipped Python models in which every step is a function. These rules hold until
-phase 0.9 ships the steps of `model/steps.md` (decision 0106); each says which rule replaces it.
+A `.py` model is a Polars model written as Python functions. Every public function is a
+step; its parameters name what it reads; the function named like the file is the model. The
+user may write helper functions, variables and classes, and share code in `lib/`. Until
+phase 0.9 a step may also return SQL (MG-REQ-0613); from phase 0.9 a `.py` model is Polars
+only (MG-REQ-0687, decision 0128), and SQL is written in `.sql` models.
 
 ```python
-# models/gold/sales/sales_by_segment.py
+# models/work/sales/sales_by_segment.py
 import polars as pl
+from text import clean_name            # lib/text.py
 
-def joined(fact_sales, exchange_rates):
-    return """
-        SELECT f.*, r.rate FROM fact_sales f JOIN exchange_rates r USING (date)
-    """
+RATE_SCALE = 4
 
-def in_usd(joined):
-    return joined.with_columns((pl.col("amount") * pl.col("rate")).alias("amount_usd"))
+def in_usd(fact_sales, exchange_rates):
+    joined = fact_sales.join(exchange_rates, on="date")
+    return joined.with_columns(
+        (pl.col("amount") * pl.col("rate")).round(RATE_SCALE).alias("amount_usd")
+    )
 
 def sales_by_segment(in_usd):
-    return "SELECT segment, SUM(amount_usd) AS total_usd FROM in_usd GROUP BY ALL"
+    return (
+        in_usd.with_columns(clean_name("segment"))
+        .group_by("segment")
+        .agg(pl.col("amount_usd").sum())
+    )
 ```
 
 ### MG-REQ-0611 · Read without importing
@@ -37,7 +45,6 @@ it, to find its functions, parameters, return kinds and literal SQL:
    with the next free `MG-06xx` code and exit code 1. It names the file, the line and the
    column, and gives Python's message.
 
-- Until: 0.9 (replaced by MG-REQ-0673, decision 0106)
 - Kind: behavior
 - Verify: test `mg_req_0611_python_parsed_not_imported`
 
@@ -50,7 +57,6 @@ starting with `_` are private helpers:
    and methods are not steps. Steps keep their order in the file. A public `async def` is a
    validation error with the next free `MG-06xx` code and exit code 1.
 
-- Until: 0.9 (replaced by MG-REQ-0671, decision 0106)
 - Kind: behavior
 - Verify: test `mg_req_0612_public_functions_are_steps`
 
@@ -71,7 +77,7 @@ variables or f-strings, MUST be a validation error:
    - a return of `None`, or a step with no `return`;
    - a step whose returns do not all have the same kind.
 
-- Until: 0.9 (replaced by MG-REQ-0673, decision 0106)
+- Until: 0.9 (replaced by MG-REQ-0687, decision 0128)
 - Kind: behavior
 - Verify: test `mg_req_0613_return_kind_selects_engine`
 
@@ -90,7 +96,6 @@ seed, in that order of precedence. Raw tables and seeds are named without the sc
    parameter never resolves to the step itself. A default value is allowed and never used,
    because Mergus passes every parameter.
 
-- Until: 0.9 (replaced by MG-REQ-0676, decision 0106)
 - Kind: behavior
 - Verify: test `mg_req_0614_parameters_resolve_inputs`
 
@@ -102,7 +107,6 @@ in the file. A file without it MUST be an error stating the missing function nam
 1. MG-REQ-0615.1: the error has the next free `MG-06xx` code and exit code 1. Its message names
    the file and the expected definition, `def <stem>(...)`.
 
-- Until: 0.9 (replaced by MG-REQ-0671, decision 0106)
 - Kind: behavior
 - Verify: test `mg_req_0615_result_function_required`
 
@@ -117,7 +121,6 @@ reject it with the fix ("return the LazyFrame"):
    validation error with the next free `MG-06xx` code and exit code 1, naming the line and
    giving the fix.
 
-- Until: 0.9 (replaced by MG-REQ-0675, decision 0106)
 - Kind: behavior
 - Verify: test `mg_req_0616_collect_rejected`
 
@@ -152,7 +155,7 @@ same isolation as execution:
    different error with its own next free `MG-06xx` code and exit code 1. It names the model,
    the file, and the exception's type and message, and its fix is to fix the file.
 
-- Until: 0.9 (replaced by MG-REQ-0679, decision 0106)
+- Until: 0.9 (replaced by MG-REQ-0679, decision 0128)
 - Kind: behavior
 - Verify: test `mg_req_0617_polars_planned_with_empty_frames`
 
@@ -169,19 +172,52 @@ imported `lib` modules in the fingerprint of the models that import them:
    value `sha256:<hex>` of the file's bytes, for each lib module it imports directly or through
    other lib modules. Changing one lib file changes the fingerprint of its importers only.
 
-- Until: 0.9 (replaced by MG-REQ-0673, decision 0106)
 - Kind: behavior
 - Verify: test `mg_req_0618_lib_changes_refingerprint_importers`
 
 ### MG-REQ-0619 · Testable as plain functions
 
 A Polars step MUST be callable from a normal Python test with a hand-made LazyFrame, without
-Mergus running. `mergus preview <model> --step <step>` shows the output of any step.:
+Mergus running. `mergus preview <model> --step <step>` shows the output of any step:
 
 1. MG-REQ-0619.1: Mergus adds nothing to the model's module, and the step needs no Mergus
    package. Imported from a test and called with LazyFrames built by hand, the step returns
    the same LazyFrame as when Mergus runs it on the same data.
 
-- Until: 0.9 (replaced by MG-REQ-0680, decision 0106)
 - Kind: behavior
 - Verify: test `mg_req_0619_step_callable_in_pytest`
+
+### MG-REQ-0687 · A `.py` model is Polars only
+
+From phase 0.9 every step of a `.py` model MUST return a Polars LazyFrame. Besides its
+steps, the file MAY hold any other Python: imports, constants, classes and private helper
+functions:
+
+1. MG-REQ-0687.1: a step whose return is a string literal, the SQL step of MG-REQ-0613.1, is
+   a validation error with the next free `MG-06xx` code and exit code 1. It names the file,
+   the step and the line, and its fix is to write that query as a `.sql` model that this
+   model reads. The other errors of MG-REQ-0613.2 stay as they are.
+2. MG-REQ-0687.2: a model file and a `lib` module may import only `polars`, the modules of
+   the standard library of the pinned Python (MG-REQ-0681.3) and the project's `lib` modules
+   (MG-REQ-0618). Any other import is a validation error with the next free `MG-06xx` code
+   and exit code 1 that names the file, the line and the module.
+3. MG-REQ-0687.3: Mergus never writes or reformats a `.py` model. The step operations of
+   MG-REQ-0377 do not apply to it; a client saves its whole text (MG-REQ-0377.7).
+
+- Kind: behavior
+- Verify: test `mg_req_0687_py_model_is_polars_only`
+- Phase: 0.9
+- Decision: 0128
+
+### MG-REQ-0689 · Python functions applied to rows are named
+
+A model that calls a Polars method which runs a Python function on rows or batches
+(`map_elements`, `map_batches`, `map_rows`, `map_groups`, and `apply`) MUST be accepted, and
+MUST give a `diagnostic` warning with the next free `MG-06xx` code that names the file, the
+line and the method, and says that the call runs in Python row by row, is slow, and cannot
+spill. The warning is found on the syntax tree, in the model file and its `lib` modules.
+
+- Kind: behavior
+- Verify: test `mg_req_0689_row_functions_warned`
+- Phase: 0.9
+- Decision: 0128

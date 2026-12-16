@@ -89,7 +89,8 @@ affected ones. A recomputed period is a written period, so it gets a new token
 ### MG-REQ-0656 · Intermediates are computed on the fly
 
 Intermediate models MUST NOT be stored unless `materialize = true`; materialized
-intermediates live in a private internal zone, never in gold:
+intermediates live in a private internal zone, never in gold. From phase 0.9 that zone is
+the schema `intermediate` of the raw store (MG-REQ-0526):
 
 1. MG-REQ-0656.1: the plan exposes, in its Rust API, which models produce stored output. The
    plan contract carries no field for it in 1.1.0.
