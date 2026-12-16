@@ -14,21 +14,26 @@ its journal and record it as crashed.
 
 ## Decision
 - The question appears only when standard input and standard error are terminals and
-  `--json` is absent. An agent never gets a question: without `--yes` it gets `MG-1317` and,
-  in `next`, the same command with `--yes`. A wrong or empty answer is `MG-1318`.
-- The question shows the command's own `--dry-run` text, on standard error, so standard output
-  stays the result. The user types the environment name, which cannot be answered by habit
+  `--json` is absent. An agent uses `--json` and never gets a question: without `--yes` it
+  gets `MG-1317`, whose hint tells it to ask its user, and, in `next`, the same command with
+  `--yes`. A wrong or empty answer is `MG-1318`.
+- The question shows both manifests on standard error, so standard output stays the result. The user types the environment name, which cannot be answered by habit
   as `y` can.
 - `--yes` is left out of the idempotency hash, and a refused call keeps nothing under its key,
   so the same key works on the retry with `--yes`.
 - Each command that writes a journal holds `journal/<run_id>.lock` while it runs. An
   operating-system lock is released by a crash, so a lock that can be taken means the
   command is gone. `run status` and the journal recovery of MG-REQ-1102.4 use the same test.
+- The finalizer releases the journal lock last, after the ops tables, the report and the
+  idempotency result, so a free lock means every public view of the run agrees. The report
+  is written by rename, so no reader sees half of it.
 - `run status` prints one versioned document, `mergus_run_status`, with the run report once
   the run ended. The report is a contract that is kept after the journal is loaded and
   deleted, and the `run_finished` event is not.
-- `run status <run_id>` is the command only when the argument has the form of a `run_id`.
-  A model named `status` still runs with `mergus run status`.
+- `run status <run_id>` is the command when `status` is the first of exactly two positional
+  arguments. A model named `status` still runs with `mergus run status`.
+- `run status` opens the ops database read-only and creates nothing; a busy database is
+  `MG-1319`, exit code 3, retryable.
 - `--timeout` defaults to `10m`: an agent's own call then ends in bounded time, and it calls
   again to keep waiting.
 
@@ -39,10 +44,12 @@ its journal and record it as crashed.
   which an agent would confuse with the observed run's.
 - The run lock of MG-REQ-0503.3: it lies under the project folder, while the ops directory
   can be shared by other copies of the project (MG-REQ-0278.1).
-- A `--env` option: a `run_id` is unique in the project's ops directory.
+- Leaving `--env` out: environment sections can place the ops directory (MG-REQ-1206.4).
+- Three more commands in MG-REQ-1307 now: they do not exist yet, and each names its own
+  word to type.
 - An unlimited default wait: one lost run would hang an agent.
 
 ## Consequences
-- #665 adds `MG-1316` (unknown run), `MG-1317` (confirmation required) and `MG-1318` (the
-  answer does not match), `schemas/mergus_run_status/v1/`, `--yes` on `promote` and
-  `rollback`, and the journal lock of MG-REQ-1102.6.
+- #665 adds `MG-1316` (unknown run), `MG-1317` (confirmation required), `MG-1318` (the
+  answer does not match) and `MG-1319` (ops database busy),
+  `schemas/mergus_run_status/v1/`, `--yes` on `promote` and `rollback`, and the journal lock and finalizer order of MG-REQ-1102.6, and the report written by rename.

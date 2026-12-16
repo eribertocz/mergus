@@ -52,16 +52,23 @@ the ops tables. A journal left by a crashed run MUST be loaded at the start of t
    else, every other file of `journal/`, oldest first by modification time, then deletes each
    one it loaded. A journal with no `run_finished` gives its run `status` `crashed` and a null
    `exit_code`. Loading a journal twice adds no row twice: rows of a `run_id` already in
-   `ops.runs` are replaced. From phase 0.8 it skips a journal whose lock (.6) is held, and
-   deletes the lock file of each journal it loads.
+   `ops.runs` are replaced. From phase 0.8 it takes the lock (.6) of each journal before
+   loading it, skips a journal whose lock is held, keeps the lock until the journal is
+   deleted, and deletes it as .6 says. It also deletes a free `journal/*.lock` that has no
+   journal.
 5. MG-REQ-1102.5: when such a command cannot create its journal (the ops directory cannot be
    written), it emits one `diagnostic` warning `MG-1101` naming the directory, goes on without
    a journal, and its exit code and publication are unchanged; its rows are not recorded.
 6. MG-REQ-1102.6: from phase 0.8, a command that writes a journal holds an exclusive lock on
    `journal/<run_id>.lock`, through the `FileSystem` port as MG-REQ-0248.2 says, from before
-   it creates its journal until its finalizer ends, then deletes the lock file. A journal
-   whose lock can be taken belongs to no live command. Two commands of one project, such as a
-   scheduled run and a `promote`, so never load each other's journal while it is written.
+   it creates its journal until its finalizer ends. A lock that can be taken belongs to no
+   live command, so two commands of one project, such as a scheduled run and a `promote`,
+   never load each other's journal while it is written. The finalizer ends in this order: it
+   appends `run_finished` to the journal, loads the journal and commits (.3), writes the
+   report (MG-REQ-1106.1), deletes the journal when it loaded, prints `run_finished`, writes the
+   idempotency result (MG-REQ-1313.2), then deletes the lock file while it holds the lock
+   and releases it. A lock file that cannot be deleted is left. A lock that cannot be
+   created is handled as a journal that cannot be created (.5).
 
 - Kind: behavior
 - Verify: test `mg_req_1102_journal_survives_crash`
@@ -124,7 +131,8 @@ manifest or the reason for not publishing, and the failing-row samples.
 
 1. MG-REQ-1106.1: every command that writes a journal (MG-REQ-1102.1) writes, in its
    finalizer, the file `reports/<run_id>.json` in the ops directory, also when it fails before
-   planning. It is the canonical JSON (MG-REQ-0208) of one object, the contract
+   planning, written to a temporary file renamed onto it (MG-REQ-0246.1) from phase 0.8. It
+   is the canonical JSON (MG-REQ-0208) of one object, the contract
    `mergus_run_report` 1.0.0 in `schemas/mergus_run_report/v1/`;
 2. MG-REQ-1106.2: its members are `contract`, `contract_version`, `run_id`, `command`,
    `environment`, `actor` (MG-REQ-0264), `started_at`, `finished_at`, `status` and
