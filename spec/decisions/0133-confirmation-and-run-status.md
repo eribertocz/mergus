@@ -52,4 +52,5 @@ its journal and record it as crashed.
 ## Consequences
 - #665 adds `MG-1316` (unknown run), `MG-1317` (confirmation required), `MG-1318` (the
   answer does not match) and `MG-1319` (ops database busy),
-  `schemas/mergus_run_status/v1/`, `--yes` on `promote` and `rollback`, and the journal lock and finalizer order of MG-REQ-1102.6, and the report written by rename.
+  `schemas/mergus_run_status/v1/`, `--yes` on `promote` and `rollback`, the journal lock
+  and finalizer order of MG-REQ-1102.6, and the report written by rename.
