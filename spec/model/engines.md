@@ -1,6 +1,6 @@
 ---
 id: model-engines
-title: Segments, boundaries between engines and Polars execution levels
+title: Segments, boundaries between engines and the confined Polars child
 crate: mergus-plan
 phase: "0.4"
 status: draft
@@ -9,14 +9,15 @@ depends_on: [model-python]
 
 # Engines
 
-Cost lives at the boundaries between engines, not in the steps. Mergus minimizes boundaries
-and makes each one cheap, automatically.
+Cost lives at the boundaries between engines. From phase 0.9 a model has one engine
+(decision 0128), so a boundary exists only where a model of one engine reads a model of the
+other, and where a Polars model reads or writes a store, which DuckDB alone does.
 
 | Polars level | When | How |
 |---|---|---|
-| native | Only Polars expressions, no Python functions | Plan executed by Polars in Rust, in process, zero copy |
-| in-process | Python functions inside the step, local mode | Python in the Mergus process, sharing Arrow memory |
-| isolated | Server mode or untrusted code | Separate process, Arrow over shared memory |
+| native | Not available | Plan executed by Polars in Rust, in process |
+| in-process | Not available | Python in the Mergus process |
+| subprocess | Every Polars model | Separate confined process, Arrow batches over pipes (MG-REQ-0679) |
 
 ### MG-REQ-0631 · Fused segments
 
@@ -27,7 +28,8 @@ chain) or one chained LazyFrame:
 2. MG-REQ-0631.2: a `.sql` model is one step, named like the model, and so one segment
    `{index: 0, engine: duckdb, steps: [<model name>]}`. Every model in a plan has at least one
    segment. From phase 0.9 the steps of every model, with their names, are the ones of
-   MG-REQ-0671 and MG-REQ-0672.
+   MG-REQ-0671 and MG-REQ-0672, and every model is exactly one segment, since a model has
+   one engine.
 
 - Kind: behavior
 - Verify: test `mg_req_0631_consecutive_steps_fused`
@@ -51,6 +53,7 @@ in the work zone read lazily:
 2. MG-REQ-0633.2: the boundary uses `arrow` when that size is at most the budget, 1 GiB until
    `[resources]` exists. It uses `parquet` when the size is larger or no estimate is given.
 
+- Until: 0.9 (replaced by MG-REQ-0679, decision 0128)
 - Kind: behavior
 - Verify: test `mg_req_0633_transport_falls_back_to_parquet`
 
@@ -96,14 +99,42 @@ an optimization, never a requirement:
 In server mode, every Polars step with Python code MUST run isolated, with no access to
 credentials, the network or files outside its work directory:
 
-1. MG-REQ-0636.1: until a phase adds server mode, the isolation of every Polars step is the
-   one of MG-REQ-0617.1 (MG-REQ-0679.1 from phase 0.9). No secret value is in the child's environment, its arguments or the
-   files of its working directory, and the step's working directory is fresh for each step
-   and each run. The network and file system limits apply when server mode is added.
+1. MG-REQ-0636.1: until phase 0.9, the isolation of every Polars step is the one of
+   MG-REQ-0617.1. No secret value is in the child's environment, its arguments or the files
+   of its working directory, and the step's working directory is fresh for each step and
+   each run. From phase 0.9 the child is confined in every mode (MG-REQ-0688).
 
 - Kind: behavior
 - Verify: test `mg_req_0636_server_mode_isolates_python`
 - Depends: MG-REQ-0006
+
+### MG-REQ-0688 · The Python child is confined
+
+From phase 0.9 the Python child of a Polars model (MG-REQ-0679) MUST be confined by the
+operating system, in every mode, before it loads any user code:
+
+1. MG-REQ-0688.1: it can open no network connection of any kind.
+2. MG-REQ-0688.2: it can write only inside its working directory (MG-REQ-0679.4), and read
+   only that directory, the managed environment (MG-REQ-0681), the model file and the
+   project's `lib` directory. It cannot read the rest of the project, `.mergus/`, the stores,
+   the user's home or the keychain.
+3. MG-REQ-0688.3: it can start no other process.
+4. MG-REQ-0688.4: its environment is the allowlist of MG-REQ-1003, and no secret value is
+   in its arguments, its pipes or its working directory.
+5. MG-REQ-0688.5: the confinement uses the mechanism of each platform of MG-REQ-1601 that
+   needs no administrator right. On a machine where it cannot be applied, the model does
+   not run: Mergus stops before starting the child with a typed error, with the next free
+   `MG-06xx` code and exit code 1, that names the missing mechanism. `mergus doctor` reports
+   the same finding before any run. Mergus never runs user Python unconfined and never says
+   a child is confined when it is not.
+6. MG-REQ-0688.6: a denied action reaches the user code as the operating system's error,
+   and so as the step's error of MG-REQ-0679.5.
+
+- Kind: behavior
+- Verify: test `mg_req_0688_python_child_confined`
+- Phase: 0.9
+- Decision: 0128
+- Depends: MG-REQ-0006, MG-REQ-1003
 
 ### MG-REQ-0637 · Non-determinism detector
 
@@ -117,7 +148,8 @@ model declares them in `nondeterministic = [...]`:
 2. MG-REQ-0637.2: SQL is checked on the tree of the `SqlParser` port, never on the text:
    - a `LIMIT` in a `SELECT` with no `ORDER BY` at the same level;
    - a call of `any_value`, `random` or `now`, matched by function name without case.
-3. MG-REQ-0637.3: Polars is checked on the tree of the `Python` port:
+3. MG-REQ-0637.3: Polars is checked on the tree of the `Python` port, in the model file and,
+   from phase 0.9, in the `lib` modules it imports:
    - a `.unique(` call without a `keep` keyword;
    - a `.first(` call with no `.sort(` earlier in the same method chain.
 4. MG-REQ-0637.4: an operation that a published model does not declare is an error of the

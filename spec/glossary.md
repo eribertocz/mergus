@@ -21,10 +21,10 @@ documentation. Synonyms in the right column are forbidden in user-facing text.
 | **raw** | The encrypted, append-only layer holding extracted data as received | bronze, landing |
 | **changes table** | `raw.<source>__<table>__changes`: the row-level changes captured for a table | delta table, CDC log |
 | **model** | One `.sql` or `.py` file that defines one table | transformation, job |
-| **step** | One unit inside a Python model: a function returning SQL or a LazyFrame | node, task |
+| **step** | One transformation inside a model: a top-level common table expression of a `.sql` model, or a public function of a `.py` model returning a LazyFrame | node, task |
 | **intermediate table** | Any model table not under `models/gold/` | silver, staging |
 | **gold table** | A model under `models/gold/<schema>/<table>`, published as `gold.<schema>.<table>` | mart, published model |
-| **macro** | A DuckDB `CREATE MACRO` in `macros/*.sql` | function, UDF |
+| **macro** | A DuckDB `CREATE MACRO` in `macros/*.sql`; a preset macro is one Mergus copies into `macros/mergus.sql` | function, UDF |
 | **seed** | A CSV file in `seeds/` loaded as a raw table | fixture, reference file |
 | **history table** | A model with `refresh = "history"` keeping every version of each key (SCD type 2) | snapshot, SCD table |
 | **watermark** | The highest value of the incremental column already extracted | cursor, bookmark |

@@ -13,6 +13,7 @@ depends_on: [architecture-boundaries]
 |---|---|---|---|---|
 | raw | Extracted data as received | Retention (default 30 days of loads) | Extraction | Models |
 | work | Intermediate results of one run, spill files | Deleted when the run ends | Engines | Engines |
+| intermediate | Intermediate models with `materialize = true` (MG-REQ-0526) | Until unused for 30 days | Models | Models |
 | ops | Ops tables and samples of failing rows | Two-tier retention (`ops/`) | `mergus-ops` | Per permissions |
 | gold | Published tables and summaries | Kept while a manifest or the rollback window needs them | Publication only | Executor (pinned), BI |
 
@@ -35,7 +36,8 @@ that would place both behind the same credentials MUST be a validation error:
 ### MG-REQ-0502 · One direction
 
 Data MUST flow only raw → work → gold. No step reads gold to write raw, and only the
-publication step writes gold (INV-02).
+publication step writes gold (INV-02). A stored intermediate (MG-REQ-0526) is written from
+work and read into work; no step reads gold to write it.
 
 - Kind: behavior
 - Verify: test `mg_req_0502_data_flows_one_way`
@@ -73,3 +75,40 @@ network storage, and MUST respect `temp_max`.
 - Verify: test `mg_req_0504_spill_local_and_bounded`
 - Phase: 0.11
 - Decision: 0042
+
+### MG-REQ-0526 · Stored intermediates live in the raw store
+
+An intermediate model with `materialize = true` (MG-REQ-0656) MUST be stored in the raw
+store, in the schema `intermediate` of the raw catalog, apart from the raw tables. It is as
+sensitive as the raw it is computed from, so it shares raw's credentials and encryption
+(MG-REQ-0515) and is never in gold, in a manifest or in the catalog given to consumers:
+
+1. MG-REQ-0526.1: its table is `intermediate.<model>__<h>`, where `<h>` is the first 8
+   characters of the model's definition hash, computed as MG-REQ-1201.1 says. The model may
+   be DuckDB or Polars.
+2. MG-REQ-0526.2: the table `intermediate.mergus_stored` has one row per stored table:
+   `physical`, `model`, `fingerprint` (MG-REQ-0711), `environment`, `written_at` and
+   `used_at`. A table's rows and its row of `mergus_stored` are written in one transaction
+   of the catalog, so a stopped run leaves either the former table with its row or the new
+   one with its row.
+3. MG-REQ-0526.3: a model whose fingerprint equals the `fingerprint` of its row is a `skip`
+   step with reason `result_available` (MG-REQ-0744.2); the models that read it read the
+   stored table, and the run sets `used_at`. Otherwise the model is computed, and its table
+   and its row are replaced.
+4. MG-REQ-0526.4: an environment other than `prod` never replaces a table whose row names
+   another environment. It reads the table when the fingerprints are equal, and otherwise
+   computes the model on the fly and stores nothing.
+5. MG-REQ-0526.5: maintenance drops a stored table and its row when `used_at` is more than
+   30 days old. A model that loses `materialize = true`, is renamed or is deleted leaves its
+   table to that rule. The user never deletes a stored intermediate.
+6. MG-REQ-0526.6: the rules of raw tables do not apply to this schema: MG-REQ-0511 to
+   MG-REQ-0514, the retention of MG-REQ-0516 and the views of MG-REQ-0518. The raw store
+   exists, with this schema, even when every source sets `raw = false` (MG-REQ-0517).
+7. MG-REQ-0526.7: when the stored table cannot be written, the model's step fails like any
+   failed step (MG-REQ-0706); Mergus never continues as if it were stored.
+
+- Kind: behavior
+- Verify: test `mg_req_0526_stored_intermediates_in_raw_store`
+- Phase: 0.9
+- Decision: 0128
+- Depends: MG-REQ-0656, MG-REQ-1201
