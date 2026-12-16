@@ -181,6 +181,9 @@ fn stage6<'a>(
         witness: None,
         copied: std::collections::BTreeSet::new(),
         data_paths: std::collections::BTreeMap::new(),
+        reused: std::collections::BTreeSet::new(),
+        base_manifest_id: None,
+        source_commit: None,
     }
 }
 

@@ -17,6 +17,11 @@ use super::stage::{
     Documents, GoldTable, PublicationChecks, Published, Stage6, Stop, Verified, proceed,
 };
 use super::summary::{Entries, Written, follow_bases};
+use crate::StepFailure;
+
+/// The code of a table copied from `prod` that `prod` wrote since the run planned
+/// (MG-REQ-1209.1).
+pub const PROD_MOVED: &str = "MG-1207";
 use super::write::{Body, write_documents, write_manifest};
 
 /// Steps 5 to 8, after step 4 committed the summaries at `version`: the entries, the catalog
@@ -57,13 +62,57 @@ pub(super) fn finish(
     })
 }
 
+/// After the commit of step 2: the `data_token` of each table copied from the `prod` manifest
+/// of the same gold store must be, at the committed `version`, the copied entry's, so that
+/// one snapshot holds every entry (MG-REQ-1209.1).
+///
+/// # Errors
+///
+/// Fails with `MG-1207` naming the first table `prod` wrote since the run planned: nothing
+/// reaches readers.
+pub(super) fn check_reused(
+    stage: &Stage6<'_>,
+    checks: &mut dyn PublicationChecks,
+    version: &VersionRef,
+    written: &Written,
+) -> Result<(), PublishError> {
+    let reused = written
+        .iter()
+        .map(|(table, _)| table)
+        .filter(|table| stage.reused.contains(&table.name));
+    for table in reused {
+        let Some(token) = table.data_token.as_deref() else {
+            continue;
+        };
+        let since = VersionRef::new(token);
+        let unchanged = checks
+            .unchanged_since(&table.physical, &since, version)
+            .map_err(PublishError::check(PublicationStep::Commit))?;
+        if !unchanged {
+            return Err(PublishError::Check {
+                step: PublicationStep::Commit,
+                failure: StepFailure {
+                    name: table.name.clone(),
+                    code: Some(PROD_MOVED),
+                    message: format!(
+                        "`prod` wrote the table `{}` since the run planned: its `data_token` at \
+                         the new snapshot is no longer `{token}`; run again",
+                        table.name
+                    ),
+                },
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Sets the `health` of each table of `tables` published at `now`, stale as
 /// `mergus_catalog::stale_at` judges its freshness (MG-REQ-1121.3, MG-REQ-0259.3), except
 /// one copied from another environment's manifest, which keeps its own (MG-REQ-1202.1).
 fn judge_health(stage: &Stage6<'_>, tables: &mut [Table], now: Timestamp) {
     for table in tables
         .iter_mut()
-        .filter(|table| !stage.copied.contains(&table.name))
+        .filter(|table| !stage.copied.contains(&table.name) && !stage.reused.contains(&table.name))
     {
         let stale = stale_at(&table.freshness, now);
         table.health = publication_health(table, stale);
@@ -86,7 +135,7 @@ fn step5(
         stage.location,
         gold,
         written,
-        (&entries_of.levels, &stage.copied),
+        (&entries_of.levels, &stage.copied, &stage.reused),
         version,
         previous,
         &manifest_id,
@@ -98,10 +147,17 @@ fn step5(
         previous,
         &mut tables,
     );
-    // A copied entry keeps every member of the manifest it comes from (MG-REQ-1202.1).
+    // A copied entry keeps every member of the manifest it comes from (MG-REQ-1202.1); one
+    // copied from the same gold store takes only its version and pin at the new snapshot
+    // (MG-REQ-1209.1).
     for (table, (original, _)) in tables.iter_mut().zip(&entries_of.written) {
         if stage.copied.contains(&original.name) {
             table.clone_from(original);
+        } else if stage.reused.contains(&original.name) {
+            let mut entry = original.clone();
+            entry.data_version = table.data_version.take();
+            entry.pin = table.pin.clone();
+            *table = entry;
         }
     }
     Ok((manifest_id, tables))

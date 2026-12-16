@@ -72,6 +72,17 @@
         }
       }
     },
+    "promotion": {
+      "description": "How `mergus promote` accepts a manifest for `prod` (MG-REQ-1225).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "description": "The branch a promoted commit must be reachable from; `main` by default (MG-REQ-1225.1).",
+          "type": "string"
+        }
+      }
+    },
     "seeds": {
       "description": "The seeds: each seeds/<name>.csv by its name, a lowercase identifier, loaded as raw.seed__<name> (MG-REQ-0645).",
       "type": "object",
