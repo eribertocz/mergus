@@ -45,16 +45,22 @@ timeout with the status at that moment, so an agent waits without polling. The c
    7). While another command recovers a crashed journal (MG-REQ-1102.4) it holds that lock,
    so the run reads `running` until the recovery ends.
 5. MG-REQ-1316.5: with `--json` it prints one `mergus_run_status` 1.0.0 document
-   (`schemas/mergus_run_status/v1/`) alone, as MG-REQ-0261.1 says: `contract`,
-   `contract_version`, `run_id`, `command` and `environment` (null when the journal has no
-   complete `run_started`), `status`, `exit_code` (null while `running` or when `crashed`),
-   `current_steps`, `report` and `timed_out`. `current_steps` lists each `step_started` of the
-   journal with no `step_finished` yet, as `step_id`, `model` and `started_at`, by `started_at`
-   then `step_id`; an incomplete last line of the journal is ignored. It is empty unless the run
-   is `running`. `report` is the run report object when it exists, else null. `timed_out` is
-   true only when `--wait` reached its timeout. Without `--json` it prints the lines `Run:
-   <run_id>`, `Status: <status>`, then `Step: <model> (<step_id>)` for each current step, or
-   `Exit code: <n>` once it has one, then `Timed out` when `timed_out` is true.
+   (`schemas/mergus_run_status/v1/`) alone, as MG-REQ-0261.1 says. It always has
+   `contract`, `contract_version`, `run_id`, `status`, `current_steps` and `timed_out`. As
+   the schema subset has no null (`schemas/README.md`), these members are absent when they
+   have no value: `command` and `environment` when the journal has no complete
+   `run_started`, `exit_code` while `running` or when `crashed`, and `report` when the run
+   has no report. `current_steps` lists each `step_started` of the journal with no
+   `step_finished` yet, as `step_id`, `model` and `started_at`, by `started_at` then
+   `step_id`; an incomplete last line of the journal is ignored. It is empty unless the run
+   is `running`. `report` is the run report object, typed by `$defs/run_report`, a copy of
+   the root of `schemas/mergus_run_report/v1/schema.json` without `$schema`, `$id` and
+   `$defs`, whose own `$defs` are merged into the root's; a test fails when the copy
+   differs. `timed_out` is true only when `--wait` reached its timeout. The examples are at
+   least a valid `running` document, a valid ended one with its report, and an invalid one
+   with an unknown member. Without `--json` it prints the lines `Run: <run_id>`, `Status:
+   <status>`, then `Step: <model> (<step_id>)` for each current step, or `Exit code: <n>`
+   once it has one, then `Timed out` when `timed_out` is true.
 6. MG-REQ-1316.6: `--wait` returns within one second, measured by the `Clock` port, after
    the run's journal lock is free. `--timeout <duration>` takes the form of
    `--max-wall-time` (MG-REQ-0718.1) and defaults to `10m`; at the timeout the command prints
