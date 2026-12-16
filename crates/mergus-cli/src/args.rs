@@ -165,14 +165,24 @@ fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), CliError> {
         });
     };
     let word = args[first].as_str();
-    if let Some(command) = commands::lookup(word) {
-        return Ok((command, vec![first]));
-    }
     let second = args
         .get(first + 1)
         .filter(|argument| !argument.starts_with('-'));
-    if let Some(command) = second.and_then(|second| commands::lookup(&format!("{word} {second}"))) {
-        return Ok((command, vec![first, first + 1]));
+    let two = second.and_then(|second| commands::lookup(&format!("{word} {second}")));
+    let one = commands::lookup(word);
+    // `audit verify` stays a command; with `--at` it audits a table named `verify`
+    // (MG-REQ-1123.1).
+    let at = args.iter().any(|argument| {
+        argument == crate::audit_at::AT
+            || argument.starts_with(&format!("{}=", crate::audit_at::AT))
+    });
+    match (one, two) {
+        (Some(Command::Audit), Some(command)) if !at => {
+            return Ok((command, vec![first, first + 1]));
+        }
+        (Some(command), _) => return Ok((command, vec![first])),
+        (None, Some(command)) => return Ok((command, vec![first, first + 1])),
+        (None, None) => {}
     }
     let closest = NAMES
         .iter()
@@ -259,6 +269,12 @@ fn check_value(command: Command, name: &str, value: &str) -> Result<(), CliError
         return Ok(());
     };
     crate::limits::check(spec.name, value)?;
+    if spec.name == crate::audit_at::AT && crate::audit_at::instant(value).is_none() {
+        return Err(CliError::InvalidLimit {
+            option: spec.name,
+            given: value.to_owned(),
+        });
+    }
     if spec.values.is_empty() || spec.values.contains(&value) {
         return Ok(());
     }

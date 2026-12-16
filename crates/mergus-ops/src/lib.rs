@@ -13,7 +13,9 @@
 //! quality and the steps of the runs after it ([`status`], MG-REQ-1121); a table's health at
 //! publication combines the first two ([`publication_health`]). `mergus lineage` walks the
 //! `ops.lineage` rows of the runs that published the entries of a manifest, with the version each
-//! node came from ([`lineage`], MG-REQ-1122).
+//! node came from ([`lineage`], MG-REQ-1122). `mergus audit <table> --at <time>` reads the
+//! entry of a table in the manifest the pointer named then, with the quality and the source
+//! loads of its run while retention keeps them ([`audit_at`], MG-REQ-1123).
 //!
 //! Each audited action appends one hash-chained entry to the audit log, `audit.jsonl` in the
 //! ops directory ([`append_audit`], MG-REQ-1054, MG-REQ-1055), which is never loaded into the
@@ -22,6 +24,7 @@
 #![forbid(unsafe_code)]
 
 mod audit;
+mod audit_at;
 mod error;
 mod finalize;
 mod health;
@@ -39,6 +42,7 @@ pub mod tables;
 mod time;
 
 pub use audit::{AuditEntry, append_audit};
+pub use audit_at::{Audited, audit_at};
 pub use error::OpsError;
 pub use finalize::{Prepared, Recovery, clean, prepare, recover};
 pub use health::publication_health;

@@ -1,0 +1,28 @@
+{
+  "contract": "mergus_audit_at",
+  "contract_version": 1,
+  "environment": "prod",
+  "table": "gold.sales.orders",
+  "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736",
+  "published_at": "2026-11-22T10:00:05.000Z",
+  "withdrawn": false,
+  "entry": {
+    "physical": "orders__1",
+    "freshness": {
+      "data_as_of": "2026-11-22T09:00:00.000Z",
+      "fresh": "1h"
+    },
+    "quality": {
+      "status": "passed",
+      "passed": 1,
+      "warned": 0,
+      "failed": 0
+    },
+    "health": {
+      "status": "healthy"
+    }
+  },
+  "retained": false,
+  "quality": [],
+  "loads": []
+}

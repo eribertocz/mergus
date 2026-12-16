@@ -81,6 +81,8 @@ const AUDIT_EXIT_CODES: [u8; 4] = [0, 1, 6, 10];
 pub(crate) enum Command {
     /// `mergus add source` (MG-REQ-1304).
     AddSource,
+    /// `mergus audit <table> --at <time>` (MG-REQ-1123).
+    Audit,
     /// `mergus audit verify` (MG-REQ-1054).
     AuditVerify,
     /// `mergus backfill` (MG-REQ-0710, MG-REQ-0657).
@@ -116,8 +118,9 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 17] = [
+pub(crate) const ALL: [Command; 18] = [
     Command::AddSource,
+    Command::Audit,
     Command::AuditVerify,
     Command::Backfill,
     Command::Diff,
@@ -137,8 +140,9 @@ pub(crate) const ALL: [Command; 17] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 17] = [
+pub(crate) const NAMES: [&str; 18] = [
     "add source",
+    "audit",
     "audit verify",
     "backfill",
     "diff",
@@ -249,6 +253,20 @@ const ADD_SOURCE: [Argument; 6] = [
     positional("name", true),
     flag(DRY_RUN),
     KEY,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
+/// The table audited, the time, required, and the environment whose pointer is read
+/// (MG-REQ-1123.1).
+const AUDIT: [Argument; 6] = [
+    positional(crate::audit_at::TABLE, true),
+    Argument {
+        required: true,
+        ..option(crate::audit_at::AT, None)
+    },
+    ENVIRONMENT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -460,6 +478,9 @@ impl Command {
     pub(crate) fn summary(self) -> &'static str {
         match self {
             Self::AddSource => "Create a source file that references its connection as a secret.",
+            Self::Audit => {
+                "Show the manifest, version, quality and source loads a table had at a time."
+            }
             Self::AuditVerify => {
                 "Verify the hash chains of the audit log and of the manifests of an environment."
             }
@@ -495,6 +516,7 @@ impl Command {
     pub(crate) fn arguments(self) -> &'static [Argument] {
         match self {
             Self::AddSource => &ADD_SOURCE,
+            Self::Audit => &AUDIT,
             Self::AuditVerify => &AUDIT_VERIFY,
             Self::Backfill => &BACKFILL,
             Self::Diff => &DIFF,

@@ -7,7 +7,9 @@ mod walk;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_contracts::generated::mergus_lineage_v1::{Edge, MergusLineage, MergusLineageDirection};
+use mergus_contracts::generated::mergus_lineage_v1::{
+    Edge, MergusLineage, MergusLineageDirection, Node, NodeKind,
+};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::{Contract, ValidDocument, validate};
 use mergus_ports::{Database, FileSystem};
@@ -74,11 +76,7 @@ pub fn lineage(
         raw,
     } = walk.finish();
     if let Some(store) = store.as_mut() {
-        for node in nodes.iter_mut() {
-            if let Some(started_at) = raw.get(&node.id) {
-                node.version = raw_version(store, &node.name, started_at)?;
-            }
-        }
+        versioned(store, &mut nodes, &raw)?;
     }
     let document = MergusLineage {
         contract: MergusLineage::NAME.to_owned(),
@@ -103,9 +101,54 @@ pub fn lineage(
     })
 }
 
+/// The raw tables upstream of `model` in the lineage the entries of `manifest` were
+/// published with, at table level, each with the load it read (MG-REQ-1122.3), sorted by
+/// name; `models` gives the model of each table.
+pub(crate) fn raw_upstream(
+    store: &mut OpsStore,
+    manifest: &MergusManifest,
+    models: &BTreeMap<String, String>,
+    model: &str,
+) -> Result<Vec<Node>, OpsError> {
+    let readings = readings(store, manifest)?;
+    let polars = BTreeSet::new();
+    let traced = Traced {
+        manifest,
+        models,
+        polars: &polars,
+        model,
+        column: None,
+        direction: Direction::Upstream,
+    };
+    let mut walk = Walk::new(&traced, &readings);
+    walk.run();
+    let Found { nodes, raw, .. } = walk.finish();
+    let mut nodes: Vec<Node> = nodes
+        .into_iter()
+        .filter(|node| node.kind == NodeKind::Raw)
+        .collect();
+    versioned(store, &mut nodes, &raw)?;
+    Ok(nodes)
+}
+
+/// Gives each raw node of `nodes` the version of its load, read before the run that reads
+/// it started, as `raw` gives it by node id.
+fn versioned(
+    store: &mut OpsStore,
+    nodes: &mut [Node],
+    raw: &BTreeMap<String, String>,
+) -> Result<(), OpsError> {
+    for node in nodes.iter_mut() {
+        if let Some(started_at) = raw.get(&node.id) {
+            node.version = raw_version(store, &node.name, started_at)?;
+        }
+    }
+    Ok(())
+}
+
 /// The ops database of `settings`, or `None` when it does not exist, which is then not
 /// created.
-fn existing(
+pub(crate) fn existing(
     database: &dyn Database,
     files: &dyn FileSystem,
     settings: &OpsSettings,

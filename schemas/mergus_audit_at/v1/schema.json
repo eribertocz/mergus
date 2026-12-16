@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_audit_at/v1/schema.json",
+  "title": "mergus_audit_at",
+  "description": "What `mergus audit <table> --at <time> --json` prints: the manifest, version, quality and source loads a table had at that time (MG-REQ-1123.5).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "environment",
+    "table",
+    "manifest_id",
+    "published_at",
+    "withdrawn",
+    "entry",
+    "retained",
+    "quality",
+    "loads"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_audit_at"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "environment": {
+      "description": "The environment whose pointer is read.",
+      "type": "string"
+    },
+    "table": {
+      "description": "The table audited, as the manifest names it.",
+      "type": "string"
+    },
+    "manifest_id": {
+      "description": "The manifest the pointer of the environment named at the time (MG-REQ-1123.2).",
+      "type": "string"
+    },
+    "published_at": {
+      "description": "When that manifest was published, as the manifest writes it.",
+      "type": "string"
+    },
+    "withdrawn": {
+      "description": "Whether that manifest was withdrawn later (MG-REQ-0256).",
+      "type": "boolean"
+    },
+    "entry": {
+      "$ref": "#/$defs/entry",
+      "description": "The entry of the table in that manifest."
+    },
+    "retained": {
+      "description": "Whether the ops tables still hold the run of that manifest; when false, `quality` and `loads` are empty because retention removed them (MG-REQ-1123.4).",
+      "type": "boolean"
+    },
+    "quality": {
+      "description": "The `ops.quality` rows of the manifest's run for the model of the table, sorted by `test` then `recorded_at`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/test",
+        "description": "One row."
+      }
+    },
+    "loads": {
+      "description": "The raw tables upstream of the model in that run, sorted by `table`, each with the load it read (MG-REQ-1122.3).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/load",
+        "description": "One raw table."
+      }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "description": "The members of the table's manifest entry that MG-REQ-1123.3 names.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "physical",
+        "freshness",
+        "quality",
+        "health"
+      ],
+      "properties": {
+        "physical": {
+          "description": "The physical name of the table.",
+          "type": "string"
+        },
+        "data_version": {
+          "description": "The native version of the table; absent when the entry has none (MG-REQ-0253.7).",
+          "type": "string"
+        },
+        "freshness": {
+          "$ref": "#/$defs/freshness",
+          "description": "How fresh the data of the table was (MG-REQ-0259)."
+        },
+        "quality": {
+          "$ref": "#/$defs/quality",
+          "description": "The quality tests of the table (MG-REQ-0253.3)."
+        },
+        "health": {
+          "$ref": "#/$defs/health",
+          "description": "The health of the table (MG-REQ-0253.3)."
+        }
+      }
+    },
+    "freshness": {
+      "description": "How fresh the data of a table is (MG-REQ-0259).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "data_as_of": {
+          "description": "When its data was extracted: `_extracted_at` truncated to milliseconds, RFC 3339 in UTC with milliseconds and `Z`, such as `2026-11-29T12:00:00.000Z` (MG-REQ-0296.3). Absent for `connect` and `live` tables, and without a raw load (MG-REQ-0259.1).",
+          "type": "string"
+        },
+        "fresh": {
+          "description": "The freshness the model declares: a positive integer followed by `m`, `h` or `d` (MG-REQ-0366.5). Absent when the model declares none (MG-REQ-0259.2).",
+          "type": "string"
+        }
+      }
+    },
+    "quality": {
+      "description": "The quality tests of a table (MG-REQ-0253.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "passed",
+        "warned",
+        "failed"
+      ],
+      "properties": {
+        "status": {
+          "description": "The outcome of its tests.",
+          "type": "string",
+          "enum": [
+            "passed",
+            "warned",
+            "failed"
+          ]
+        },
+        "passed": {
+          "description": "The number of tests that passed. An integer from 0.",
+          "type": "integer"
+        },
+        "warned": {
+          "description": "The number of tests that warned. An integer from 0.",
+          "type": "integer"
+        },
+        "failed": {
+          "description": "The number of tests that failed. An integer from 0.",
+          "type": "integer"
+        }
+      }
+    },
+    "health": {
+      "description": "The health of a table (MG-REQ-0253.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "description": "The health status.",
+          "type": "string",
+          "enum": [
+            "healthy",
+            "stale",
+            "degraded"
+          ]
+        },
+        "reason": {
+          "description": "Why the table has this status; absent when the status has no reason.",
+          "type": "string"
+        }
+      }
+    },
+    "test": {
+      "description": "One `ops.quality` row.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test",
+        "kind",
+        "status",
+        "recorded_at"
+      ],
+      "properties": {
+        "test": {
+          "description": "The test.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "The kind of the test.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Its outcome.",
+          "type": "string"
+        },
+        "failing_rows": {
+          "description": "The rows that failed it; absent when not recorded.",
+          "type": "integer"
+        },
+        "measured": {
+          "description": "The value it measured; absent when not recorded.",
+          "type": "integer"
+        },
+        "recorded_at": {
+          "description": "When it was recorded, RFC 3339 in UTC.",
+          "type": "string"
+        }
+      }
+    },
+    "load": {
+      "description": "A raw table upstream of the model, and the newest succeeded load of it that finished before the run started (MG-REQ-1122.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table"
+      ],
+      "properties": {
+        "table": {
+          "description": "The raw table, as `raw.<table>`.",
+          "type": "string"
+        },
+        "run_id": {
+          "description": "The run of the load; absent when no load is known.",
+          "type": "string"
+        },
+        "finished_at": {
+          "description": "When the load finished, RFC 3339 in UTC; absent when no load is known.",
+          "type": "string"
+        },
+        "rows": {
+          "description": "The rows of the load; absent when not known.",
+          "type": "integer"
+        }
+      }
+    }
+  }
+}
