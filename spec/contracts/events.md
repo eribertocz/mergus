@@ -33,7 +33,8 @@ Common fields of every event: `contract`, `contract_version`, `type`, `run_id`, 
 
 Except for the documents of MG-REQ-0261.1, `--json` output MUST contain only events valid
 against the events schema, in increasing `sequence` order, and MUST end with exactly one
-`run_finished`.
+`run_finished`. `mergus schedule --json` prints the complete streams of the runs it starts,
+one after the other, each such a stream (MG-REQ-0748.5).
 
 - Kind: behavior
 - Verify: test `mg_req_0260_json_output_is_valid_event_stream`
@@ -44,7 +45,7 @@ With `--json`, Mergus MUST NOT write anything to standard output that is not an 
 the document of a command of MG-REQ-0261.1.
 
 1. MG-REQ-0261.1: a command whose rule says that with `--json` it prints one document
-   (`schema`, `status`, `lineage`, `audit --at`, `diff`, `rollback`) prints, when it succeeds,
+   (`schema`, `status`, `lineage`, `audit --at`, `diff`, `rollback`, `schedule status`, `why`) prints, when it succeeds,
    that document alone on standard output, on one line, and no event. When it stops on an
    error, it prints the events of any command instead: `run_started`, its `diagnostic` and
    `run_finished`. Its entry in `mergus_cli` (MG-REQ-1348) has `json` true, except `schema`,
@@ -101,7 +102,7 @@ closest valid word (MG-REQ-0359). When `--json` is among the arguments, the outp
 | 1 | Project error: configuration, model, contract, or an invalid command line | No |
 | 2 | Quality blocked the publication | No, until data or test changes |
 | 3 | Source or storage unavailable (transient) | Yes |
-| 4 | Publication conflict: another writer moved the pointer | Yes, after a new plan |
+| 4 | Publication conflict: another writer moved the pointer or holds the publisher lease (MG-REQ-0734) | Yes, after a new plan |
 | 5 | Menura rejected the catalog (schema gate) | No |
 | 6 | Security: permission, secret, undecided PII | No |
 | 7 | Cancelled by the user (a run limit stops with 1, MG-REQ-0718.3) | Yes: a re-run resumes from its candidates |

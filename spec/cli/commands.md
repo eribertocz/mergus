@@ -60,8 +60,9 @@ minimal example in the right folder. `mergus add source <name>` MUST create
 
 Selectors MUST support: `<model>`, `<model>+` (and downstream), `+<model>` (and upstream),
 `+<model>+`, `tag:<t>`, `source:<s>`, `path:<folder>`, `changed` (fingerprint differs from
-prod), union by space, intersection by comma, and `--exclude`. `mergus ls <selection>` prints
-what is selected and why.
+prod), union by space, intersection by comma, and `--exclude`. From phase 0.8, a `+` after
+`source:<s>`, `tag:<t>` or `path:<folder>` adds every model downstream of what they select.
+`mergus ls <selection>` prints what is selected and why.
 
 - Kind: behavior
 - Verify: test `mg_req_1305_selectors`

@@ -154,7 +154,8 @@ incremental run fills data that arrived in between.
 
 ### MG-REQ-1227 · Only prod and staging are scheduled
 
-`dev-*` environments MUST run only on demand.
+Only `prod` and `staging` MUST be scheduled (MG-REQ-0748.1); every other environment, `dev-*`
+included, runs only on demand.
 
 - Kind: behavior
 - Verify: test `mg_req_1227_dev_not_scheduled`

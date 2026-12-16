@@ -44,6 +44,9 @@ A retired code adds the line `- Status: retired` to the list.
 | MG-08xx | quality | MG-14xx | ui |
 | | | MG-17xx | governance |
 
+Reserved by name: `MG-0712` to `MG-0718` (scheduling, decision 0131). A rule that takes "the
+next free" code of an area skips the codes reserved here.
+
 ### MG-REQ-1331 · Every code is documented
 
 Each code MUST have a file with: title, exit code, retryable or not, cause, example, fix, and
@@ -97,7 +100,8 @@ The `error-catalog` check of `cargo xtask ci` MUST fail when:
    source. Test sources are the files under a `tests/` directory, the files named `tests.rs`,
    and, in any other `.rs` file, the lines from its first `#[cfg(test)]` line to its end;
 6. MG-REQ-1335.6: the codes of an area, the first two digits, do not run from `<aa>01` to
-   their highest without a gap, so a code is never removed or reused (MG-REQ-1332).
+   their highest without a gap, so a code is never removed or reused (MG-REQ-1332); a code
+   reserved by name above counts as present.
 
 A code takes the area of the rule that defines its error. "The next free code" is the next one
 on `main` when the pull request merges `main`: when two open pull requests take the same code,

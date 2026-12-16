@@ -65,7 +65,8 @@ Implementers never use this map: they use `just spec-context`.
 | Six stages, failures, resume, cancel, finalizer | run | [stages](run/stages.md) |
 | Fingerprints, plan artifact | run | [plan](run/plan.md) |
 | Gates before execution | run | [gates](run/gates.md) |
-| Freshness, triggers, lock, retries, why | run | [scheduling](run/scheduling.md) |
+| Freshness, `[schedule]` and `[[triggers]]`, the publisher lease, coalescing | run | [scheduling](run/scheduling.md) |
+| `mergus schedule`, its state, retries, brake, time limits, `why` | run | [scheduler](run/scheduler.md) |
 | Tests, actions, locked output | quality | [tests](quality/tests.md) |
 | How tests run, monitors, profiles | quality | [evaluation](quality/evaluation.md) |
 | Publication order, all-or-nothing | publish | [sequence](publish/sequence.md) |
@@ -82,6 +83,7 @@ Implementers never use this map: they use `just spec-context`.
 | Command map, init, selection, confirmations, precedence | cli | [commands](cli/commands.md) |
 | Output modes and error layout | cli | [output](cli/output.md) |
 | Error code catalog | cli | [errors](cli/errors.md) |
+| English and Spanish: message files, choosing the language | cli | [languages](cli/languages.md) |
 | Idempotency keys | cli | [idempotency](cli/idempotency.md) |
 | Performance targets | cli | [performance](cli/performance.md) |
 | UI architecture, ecosystem rule, step editor (phase 0.10) | ui | [integration](ui/integration.md) |

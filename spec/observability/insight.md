@@ -20,12 +20,14 @@ publication.
    sorted by name, with its state and reason, and exits 0 whatever the states. An environment
    that never published stops it with `MG-1206` (MG-REQ-1229).
 2. MG-REQ-1121.2: a table is `failing` when the newest `ops.steps` row of its model, among the
-   environment's runs that started after the manifest's run, has status `failed`; its reason
-   is `last run <run_id> failed: <code>`, with the code of that run's error. Otherwise it is
-   `warning` when its age (now minus `freshness.data_as_of`) exceeds `freshness.fresh`, reason
-   `data as of <data_as_of>, older than <fresh>`, or when its `quality.status` is `warned`,
-   reason `<n> tests warned`. Otherwise it is `healthy`, with no reason. Several reasons are
-   joined by `; ` in this order: last run, freshness, quality.
+   environment's runs that started after the manifest's run, has status `failed`; its reason is
+   `last run <run_id> failed: <code>`, with the code of that run's error. Otherwise it is
+   `warning` when it is in breach (MG-REQ-0732.1), reason `inputs last checked <time>, older
+   than <fresh>`, `<time>` the oldest `started_at` of MG-REQ-0731.1 in RFC 3339 UTC (before
+   phase 0.8: when now minus `freshness.data_as_of` exceeds `freshness.fresh`, reason `data as
+   of <data_as_of>, older than <fresh>`), or when its `quality.status` is `warned`, reason `<n>
+   tests warned`. Otherwise it is `healthy`, with no reason. Several reasons are joined by `; `
+   in this order: last run, freshness, quality.
 3. MG-REQ-1121.3: at publication, `health.status` (MG-REQ-0253.3) is `stale` under the
    freshness condition of .2 (MG-REQ-0259.3), else `degraded` when `quality.status` is
    `warned`, else `healthy`; `reason` is the text of .2. `mergus status` shows `stale` and
@@ -106,8 +108,10 @@ anomaly, emergency brake, abnormal duration. The MVP channel is an outgoing webh
    HTTPS URL resolved as a secret (MG-REQ-1001), with the optional `signing_key =
    "secret:<name>"`. With no `[alerts]`, alerts are recorded in `ops` and sent nowhere. Runs
    of an environment named `dev` or starting with `dev-` never alert.
-2. MG-REQ-1124.2: the kinds and when they open, checked at the end of each run: `run_failed`,
-   the run exits with 1, 3, 5, 6 or 10 to 19; `quality_blocked`, it exits with 2;
+2. MG-REQ-1124.2: the kinds and when they open, checked at the end of each run, and for
+   `freshness_breach` also at every tick of the scheduler (MG-REQ-0732.1): `run_failed`,
+   the run exits with 1, 3, 5, 6 or 10 to 19, except 3 with `--retries-left` above 0
+   (MG-REQ-0736.2); `quality_blocked`, it exits with 2;
    `freshness_breach`, a table of the current manifest is older than its `fresh`
    (MG-REQ-0732); `volume_anomaly`, a volume monitor of the run is `warned` (MG-REQ-0817.2);
    `abnormal_duration`, the run lasted more than twice the median `duration_ms` of the
@@ -137,17 +141,18 @@ cause, grouping the alerts of affected tables and repeats into it. The alert car
 model `owner` and MUST resolve itself when a later run passes.
 
 1. MG-REQ-1125.1: the root of a failed or blocked run is each failing model none of whose
-   upstream models failed in that run; its `cause` is the first line of its error message,
-   or `test <test> failed` for a blocking test, and its `code` is that error's code. The root
-   of the other kinds is the table, the run or the schedule they name, with the code
-   `MG-1105` (`freshness_breach`), `MG-1106` (`volume_anomaly`), `MG-1107`
-   (`abnormal_duration`) or `MG-1108` (`emergency_brake`). `affected_tables` are the root and every table downstream of
+   upstream models failed in that run; its `cause` is the first line of its error message, or
+   `test <test> failed` for a blocking test, and its `code` is that error's code. The root of
+   the other kinds is the table, the run or the schedule they name, with the code `MG-1105`
+   (`freshness_breach`), `MG-1106` (`volume_anomaly`), `MG-1107` (`abnormal_duration`) or
+   `MG-1108` (`emergency_brake`). `affected_tables` are the root and every table downstream of
    it that the run did not publish.
 2. MG-REQ-1125.2: an incident is open per environment, kind, root and code. A later run that
    finds the same key open changes nothing and sends nothing.
    `incident_id` is drawn from the `Random` port like `run_id` (MG-REQ-0296.1).
 3. MG-REQ-1125.3: an open incident is resolved by the first later run of the environment in
-   which its root model succeeds, its table is fresh again, its monitor passes or its run
+   which its root model succeeds, its table is fresh again (or by the scheduler's breach check,
+   MG-REQ-0732.1), its monitor passes or its run
    lasts no longer than the limit of MG-REQ-1124.2; an `emergency_brake` incident by
    `mergus schedule resume`. Resolving sends the `resolved` event once.
 4. MG-REQ-1125.4: `owner` is the root model's `owner` (MG-REQ-0183), absent when undeclared.
