@@ -107,7 +107,9 @@ anomaly, emergency brake, abnormal duration. The MVP channel is an outgoing webh
 1. MG-REQ-1124.1: the webhook is `[alerts] webhook = "secret:<name>"` in `project.toml`, an
    HTTPS URL resolved as a secret (MG-REQ-1001), with the optional `signing_key =
    "secret:<name>"`. With no `[alerts]`, alerts are recorded in `ops` and sent nowhere. Runs
-   of an environment named `dev` or starting with `dev-` never alert.
+   of an environment named `dev` or starting with `dev-` never alert. `mergus-project` parses
+   the table: `webhook` is required, and a value of `webhook` or `signing_key` that is not
+   `secret:<name>`, or another key, is the validation error `MG-1109`, exit code 1.
 2. MG-REQ-1124.2: the kinds and when they open, checked at the end of each run, and for
    `freshness_breach` also at every tick of the scheduler (MG-REQ-0732.1): `run_failed`,
    the run exits with 1, 3, 5, 6 or 10 to 19, except 3 with `--retries-left` above 0
@@ -122,13 +124,31 @@ anomaly, emergency brake, abnormal duration. The MVP channel is an outgoing webh
    `incident_id`, `event` (`opened` or `resolved`), `kind`, `project`, `environment`,
    `run_id`, `root`, `code`, `cause`, `affected_tables`, `owner`, `opened_at` and
    `resolved_at`. With a signing key it carries `X-Mergus-Signature: sha256=<hex>`, the
-   HMAC-SHA256 of the body. It carries no data value and no secret.
+   HMAC-SHA256 of the body. It carries no data value and no secret. Every member is
+   required and no other is allowed; all are strings except: `contract_version` an integer;
+   `root` an object of `kind` (`model`, `table`, `run` or `schedule`) and `name` (the model
+   or table name, the `run_id`, or the environment of the schedule); `affected_tables` an
+   array of unique names in ascending order; `owner` a string or null. `run_id` is the run
+   that opened the incident. `opened_at` and `resolved_at` are as `timestamp`
+   (MG-REQ-0296.3); `resolved_at` is null in an `opened` event.
 4. MG-REQ-1124.4: a send waits at most 10 seconds and is retried twice, after 1 and 2
-   seconds, on a connection error or a 5xx status. When it still fails, the run is not
-   changed: it emits a `diagnostic` warning `MG-1104` naming the host and the status, and the
-   incident stays recorded for the next send.
-5. MG-REQ-1124.5: each opened or resolved incident is one `ops.alerts` row, `alert_id` the
-   `incident_id`, with `recipients` `["webhook"]` when sent, else `[]`.
+   seconds, on a connection error or a 5xx status. When it still fails, or the webhook secret
+   does not resolve or is not an `https://` URL, the run is not changed: it emits a
+   `diagnostic` warning `MG-1104` (exit code 0) naming the reason, and the host only when the
+   URL is valid, and the event waits for the next check. The sends use the `Network` port
+   (MG-REQ-0130).
+5. MG-REQ-1124.5: each incident is one `ops.incidents` row and one `ops.alerts` row, both
+   keyed by `incident_id` (`alert_id`), written when it opens and updated when it is
+   resolved: `state` `resolved` and `resolved_at` set. `run_id` is the run that opened it,
+   `affected_tables` as in the document, `ops.alerts.model` the root's `name` when the root
+   is a model or a table, else null, and `message` the `cause`. `recipients` is
+   `["webhook"]` once the event of the incident's current state was sent, else `[]`. When
+   `[alerts]` is declared, each check first sends again the `opened` event of every open
+   incident whose `recipients` is `[]`; a `resolved` event that failed is not sent again. These rows are written directly in the finalizer's transaction
+   (MG-REQ-1102.3), not loaded from the journal, so reloading a journal never changes them.
+6. MG-REQ-1124.6: the kinds are decided from the run's own plan and results: a failed step,
+   a blocking test, a volume monitor's `warned` result, the run's duration and the
+   `ops.runs` history. The root of MG-REQ-1125.1 uses the plan's model graph.
 
 - Kind: behavior
 - Decision: 0105
@@ -155,7 +175,7 @@ model `owner` and MUST resolve itself when a later run passes.
    MG-REQ-0732.1), its monitor passes or its run
    lasts no longer than the limit of MG-REQ-1124.2; an `emergency_brake` incident by
    `mergus schedule resume`. Resolving sends the `resolved` event once.
-4. MG-REQ-1125.4: `owner` is the root model's `owner` (MG-REQ-0183), absent when undeclared.
+4. MG-REQ-1125.4: `owner` is the root model's `owner` (MG-REQ-0183), null when undeclared.
    The incident is the `ops.incidents` row of the same id.
 
 - Kind: behavior

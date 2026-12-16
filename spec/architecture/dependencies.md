@@ -21,6 +21,7 @@ depends_on: [architecture-boundaries]
 | Secrets in memory | secrecy | OS keychain | keyring (watched) |
 | Tests | insta, proptest (watched), nextest | SQL tests | sqllogictest-rs |
 | Embedded UI assets | rust-embed (watched) | Permissions (server mode) | Cedar |
+| HTTP client (alerts, then REST sources) | reqwest, blocking, rustls with ring | | |
 
 Rejected: miette (low maintenance), any YAML crate (configuration is TOML), utoipa (contract
 first instead), third-party RFC 8785 crates (own certified implementation).
