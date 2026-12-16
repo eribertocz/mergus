@@ -23,15 +23,18 @@ the user types:
 1. MG-REQ-1307.1: the question point is after the checks that can stop the command without
    a change, such as MG-REQ-1222 and MG-REQ-1226.1 and .2, and before its first change. There
    the command asks only when standard input and standard error are both terminals and
-   `--json` is not given. `--dry-run` never asks, and neither does a call that MG-REQ-1313.1
-   answers from its key.
-2. MG-REQ-1307.2: it writes to standard error the lines `Environment: <environment>`,
-   `Current manifest: <id> (published <published_at>)` and `New manifest: <id> (published
-   <published_at>)`. Then `promote` writes `Tables: <n>` and either `Instant: prod did not
-   move` or `Re-plan: <n> models run before publication`. Last comes the question
-   `Type <environment> to continue: `, where `<environment>` is the environment that changes.
-   It reads one line from standard input. The answer matches when, without its line ending,
-   it equals the environment name exactly.
+   `--json` is not given. `--dry-run` neither asks nor requires `--yes`, and neither does a
+   call that MG-REQ-1313.1 answers from its key.
+2. MG-REQ-1307.2: when it asks, it writes to standard error the lines `Environment:
+   <environment>`, the environment that changes, and `Current manifest: <id> (published
+   <published_at>)`, that environment's current manifest. `rollback` then writes `Back to:
+   <id> (published <published_at>)`, the manifest of MG-REQ-1226.1. `promote --to prod`
+   writes `Source: <environment> <id>`, the source environment and its current manifest,
+   `Tables: <n>`, the tables of that manifest, and either `Instant: prod did not move` or
+   `Re-plan: <n> models run before publication`, the steps of the re-plan that are not
+   `skip`. Last comes the question `Type <environment> to continue: `. It reads one line from
+   standard input. The answer matches when, without its line ending, it equals the
+   environment name exactly.
 3. MG-REQ-1307.3: an answer that does not match, an empty answer and the end of input stop
    the command with `MG-1318` ("The confirmation does not match"), exit code 1, before any
    change. Ctrl-C ends the question at once and cancels the command as MG-REQ-0708 says,

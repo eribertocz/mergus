@@ -20,36 +20,41 @@ timeout with the status at that moment, so an agent waits without polling. The c
 
 1. MG-REQ-1316.1: `run status` is a command of its own in `mergus_cli` (MG-REQ-1348), with
    the summary "Show how a run goes, or wait for its end.", `json` true, `dry_run` false and
-   the exit codes 0, 1, 3, 7 and 10. After `run`, when the first positional argument is
+   the exit codes 0, 1, 3, 7 and 10. Its arguments are the positional `run_id`, the flag
+   `--wait`, the option `--timeout` (default `10m`) and the common ones, `--env` included.
+   After `run`, when the first positional argument is
    `status` and exactly one other positional argument follows, options anywhere, the command
    is `run status`; any other positional arguments after `run` are a selection (MG-REQ-1305),
    so `mergus run status` alone and `mergus run sales status` select a model named `status`.
    A second argument not of the form of a `run_id` (MG-REQ-0296.1) stops with `MG-1316`.
-2. MG-REQ-1316.2: it reads the ops directory (MG-REQ-0278.1) of the environment of `--env`
-   (MG-REQ-1206.3) and creates nothing in it. The run is `running` while its journal lock
-   (MG-REQ-1102.6) is held, tested without creating the lock file. Once the lock is free,
-   the run has ended: its report `reports/<run_id>.json` (MG-REQ-1106.1) gives its status;
-   with no report, a journal `journal/<run_id>.jsonl` without `run_finished` means
-   `crashed`; else its `ops.runs` row gives its status. A run found in none of them, or whose
-   journal was never written (MG-REQ-1102.5), stops the command with `MG-1316` ("Unknown
-   run"), exit code 1.
-3. MG-REQ-1316.3: `ops.duckdb` is opened read-only and never created. When another process
-   holds it, the command tries again each second until the timeout of .5, or once when
-   `--wait` is absent, then stops with `MG-1319` ("The ops database is busy"), exit code 3.
+2. MG-REQ-1316.2: it reads the project's ops directory (MG-REQ-0278.1) and creates nothing
+   in it. `--env` is validated as MG-REQ-1206.3 says and does not filter: a `run_id` names
+   one run of the project. The run is `running` while its journal lock (MG-REQ-1102.6) is
+   held, tested without creating the lock file. Once the lock is free, the run has ended:
+   its report `reports/<run_id>.json` (MG-REQ-1106.1) gives its status; with no report, its
+   journal `journal/<run_id>.jsonl` gives it, from its `run_finished` or else `crashed`;
+   with neither, its `ops.runs` row gives it. A run found in none of them, or whose journal
+   was never written (MG-REQ-1102.5), stops the command with `MG-1316` ("Unknown run"),
+   exit code 1. Outside a project the command stops as any other does.
+3. MG-REQ-1316.3: `ops.duckdb` is opened read-only and never created. When another process holds
+   it, the command tries again each second until the timeout of .6, or tries once more after one
+   second when `--wait` is absent, then stops with `MG-1319` ("The ops database is busy"), exit
+   code 3.
 4. MG-REQ-1316.4: the status is `running`, `crashed`, or the `status` of the run's
    `run_finished` event (`succeeded` or `failed`; a cancelled run is `failed` with exit code
    7). While another command recovers a crashed journal (MG-REQ-1102.4) it holds that lock,
    so the run reads `running` until the recovery ends.
 5. MG-REQ-1316.5: with `--json` it prints one `mergus_run_status` 1.0.0 document
    (`schemas/mergus_run_status/v1/`) alone, as MG-REQ-0261.1 says: `contract`,
-   `contract_version`, `run_id`, `command`, `environment`, `status`, `exit_code` (null while
-   `running` or when `crashed`), `current_steps`, `report` and `timed_out`. `current_steps`
-   lists each `step_started` of the journal with no `step_finished` yet, as `step_id`,
-   `model` and `started_at`, by `started_at` then `step_id`; an incomplete last line of the
-   journal is ignored. It is empty unless the run is `running`. `report` is the run report
-   object when it exists, else null. `timed_out` is true only when `--wait` reached its
-   timeout. Without `--json` it prints the lines `Run: <run_id>`, `Status: <status>`, then
-   `Step: <model> (<step_id>)` for each current step, or `Exit code: <n>`.
+   `contract_version`, `run_id`, `command` and `environment` (null when the journal has no
+   complete `run_started`), `status`, `exit_code` (null while `running` or when `crashed`),
+   `current_steps`, `report` and `timed_out`. `current_steps` lists each `step_started` of the
+   journal with no `step_finished` yet, as `step_id`, `model` and `started_at`, by `started_at`
+   then `step_id`; an incomplete last line of the journal is ignored. It is empty unless the run
+   is `running`. `report` is the run report object when it exists, else null. `timed_out` is
+   true only when `--wait` reached its timeout. Without `--json` it prints the lines `Run:
+   <run_id>`, `Status: <status>`, then `Step: <model> (<step_id>)` for each current step, or
+   `Exit code: <n>` once it has one, then `Timed out` when `timed_out` is true.
 6. MG-REQ-1316.6: `--wait` returns within one second, measured by the `Clock` port, after
    the run's journal lock is free. `--timeout <duration>` takes the form of
    `--max-wall-time` (MG-REQ-0718.1) and defaults to `10m`; at the timeout the command prints
