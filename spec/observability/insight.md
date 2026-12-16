@@ -147,7 +147,7 @@ model `owner` and MUST resolve itself when a later run passes.
    finds the same key open changes nothing and sends nothing.
    `incident_id` is drawn from the `Random` port like `run_id` (MG-REQ-0296.1).
 3. MG-REQ-1125.3: an open incident is resolved by the first later run of the environment in
-   which its root model succeeds, its table is fresh again, its monitor passes or its run
+   which its root model succeeds, its table is fresh again (or by the check of MG-REQ-0732.3), its monitor passes or its run
    lasts no longer than the limit of MG-REQ-1124.2; an `emergency_brake` incident by
    `mergus schedule resume`. Resolving sends the `resolved` event once.
 4. MG-REQ-1125.4: `owner` is the root model's `owner` (MG-REQ-0183), absent when undeclared.

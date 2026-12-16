@@ -99,3 +99,8 @@ other:
   they are now. Decision 0129 (#735) adds typed parameters (`model/parameters.md`, 0.9)
   and preset functions in DuckDB and Polars (`model/presets.md`, 0.10). Open finding, not filed: sums of floating-point columns differ in their last
   digits between runs in DuckDB and Polars (against MG-REQ-0149); ask the owner before filing.
+- Decision 0131 (2026-12-16) specifies scheduling in full (`run/scheduling.md`,
+  `run/scheduler.md`); #589 and #590 start only after its pull request merges, and #589 also
+  covers MG-REQ-0748 to MG-REQ-0750. Decision 0132: English and Spanish for people from phase
+  0.10 (`cli/languages.md`), documentation in both languages in 0.12 (MG-REQ-1716); the owner
+  wants the same in Ceyx, and Menura and Accipiter stay English.

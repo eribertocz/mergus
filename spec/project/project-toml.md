@@ -34,7 +34,7 @@ columns = { code = "text", name = "text" }
 | `[gold]`, `[raw]`, `[ops]` | Storage profile and location of each zone | `storage/` |
 | `[environments.<name>]` | Environments | `environments/` |
 | `[promotion]` | `branch`: the main branch promotion accepts | `environments/promotion.md` |
-| `[triggers]` | Schedules and events | `run/` |
+| `[schedule]`, `[[triggers]]` | Time zone, brake, fixed times and source checks | `run/scheduling.md` |
 | `[alerts]` | Webhook and signing key of alerts | `observability/insight.md` |
 | `[security]` | PII keys, identities, secret backends | `security/` |
 | `[seeds.<name>]` | Seed schemas | `model/reuse.md` |
@@ -263,3 +263,18 @@ From phase 0.9, every project file MUST accept these forms, with no notation of 
 - Phase: 0.9
 - Depends: MG-REQ-0383, MG-REQ-0415, MG-REQ-0430, MG-REQ-1546
 - Decision: 0110
+
+### MG-REQ-0385 · Every key documents itself
+
+Every property of the JSON Schemas of `project.toml`, of a folder `mergus.toml` and of
+`sources/*.toml` MUST carry a `description` of one sentence or more, its `default` when it has
+one, and `examples` with at least one valid value. The reference of every TOML key
+(MG-REQ-1782) is generated from them, in each language of MG-REQ-1716.
+
+1. MG-REQ-0385.1: a table carries, as its first example, a whole valid table.
+2. MG-REQ-0385.2: the keys of `[schedule]` and `[[triggers]]` carry them from phase 0.8.
+
+- Kind: process
+- Verify: check `schema-documented`
+- Phase: 0.9
+- Decision: 0131

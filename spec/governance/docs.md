@@ -12,7 +12,7 @@ depends_on: [cli-errors]
 ### MG-REQ-1781 · Four kinds of page
 
 User documentation in `docs/` MUST be organized as tutorials, how-to guides, reference and
-explanations (Diátaxis), in English. Translations come after the MVP.
+explanations (Diátaxis), in English and in Spanish (MG-REQ-1716).
 
 - Kind: process
 - Verify: review `docs-structure`
@@ -24,6 +24,25 @@ CLI parser and the JSON Schemas; CI fails when it is out of date.
 
 - Kind: process
 - Verify: check `docs-generated`
+
+### MG-REQ-1716 · Two languages, always in step
+
+Every page of `docs/en/` MUST have the page of the same path in `docs/es/`, and a change to
+an English page MUST update its Spanish page in the same pull request.
+
+1. MG-REQ-1716.1: a Spanish page starts with front matter `translated_from: <hash>`, the
+   SHA-256 of the English page it was translated from. The check fails when a page has no
+   pair, or when the hash is not that of the English page of the same commit.
+2. MG-REQ-1716.2: the generated reference (MG-REQ-1782) is generated in both languages, from
+   the schemas' texts and their Spanish messages (MG-REQ-1318); its commands, keys and codes
+   are the same in both.
+3. MG-REQ-1716.3: code examples are the same in both languages, and both run (MG-REQ-1783).
+4. MG-REQ-1716.4: the same holds for the message files and the error catalog
+   (MG-REQ-1318.5): a pull request never leaves Spanish behind English.
+
+- Kind: process
+- Verify: check `docs-translated`
+- Decision: 0132
 
 ### MG-REQ-1783 · Examples that run
 
@@ -48,8 +67,8 @@ The documentation site MUST publish `llms.txt` and clean Markdown pages.
 
 ### MG-REQ-1786 · One vocabulary
 
-CLI messages, UI and documentation MUST use the terms of `spec/glossary.md`; a vocabulary
-linter in CI flags forbidden synonyms.
+CLI messages, UI and documentation MUST use the terms of `spec/glossary.md`, and in Spanish
+their fixed words (MG-REQ-1318.4); a vocabulary linter in CI flags forbidden synonyms.
 
 - Kind: process
 - Verify: check `vocabulary`

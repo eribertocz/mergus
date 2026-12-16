@@ -37,7 +37,8 @@ lookback = 3
 | `order_by` | list of strings | from `partition_by` | Order of the rows in the files (phase 0.11) | `model/layout.md` |
 | `lookback` | integer ≥ 0 | 0 | Periods recomputed each run | `model/refresh.md` |
 | `by`, `deletes` | see history | — | Change detection and deletes of `history` | `model/history.md` |
-| `fresh` | duration | none | Freshness target | `run/` |
+| `fresh` | duration | none | Freshness target | `run/scheduling.md` |
+| `wall_time` | duration | none | Longest time the model's step may take (phase 0.8) | MG-REQ-0739 |
 | `checks` | list of strings | `[]` | Tests | `quality/` |
 | `materialize` | boolean | `false` | Store an intermediate table | `model/refresh.md` |
 | `nondeterministic` | list of strings | `[]` | Declared non-deterministic operations | `model/engines.md` |
