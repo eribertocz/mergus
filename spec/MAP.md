@@ -80,7 +80,9 @@ Implementers never use this map: they use `just spec-context`.
 | Status, lineage, audit at time, alerts, OTel, OpenLineage | observability | [insight](observability/insight.md) |
 | Environments, physical tables, dev raw | environments | [environments](environments/environments.md) |
 | diff, promote, rollback | environments | [promotion](environments/promotion.md) |
-| Command map, init, selection, confirmations, precedence | cli | [commands](cli/commands.md) |
+| Command map, init, selection, precedence | cli | [commands](cli/commands.md) |
+| Irreversible actions confirm | cli | [confirmation](cli/confirmation.md) |
+| run status: how a run goes, waiting for its end | cli | [run-status](cli/run-status.md) |
 | Output modes and error layout | cli | [output](cli/output.md) |
 | Error code catalog | cli | [errors](cli/errors.md) |
 | English and Spanish: message files, choosing the language | cli | [languages](cli/languages.md) |

@@ -1,6 +1,6 @@
 ---
 id: cli-commands
-title: Command map, first minute, selection, confirmation and configuration precedence
+title: Command map, first minute, selection and configuration precedence
 crate: mergus-cli
 phase: "0.2"
 status: draft
@@ -74,18 +74,6 @@ prod is automatic.
 
 - Kind: behavior
 - Verify: review `no-manual-state`
-
-### MG-REQ-1307 · Irreversible actions confirm
-
-`promote --to prod`, `rollback`, `forget`, `restore` and `secret rotate --pii` MUST show what
-will change and ask the user to type the environment name. Without a terminal they MUST
-require `--yes`, else exit 1 explaining how to continue. All of them MUST support
-`--dry-run`.
-
-- Kind: behavior
-- Verify: test `mg_req_1307_irreversible_actions_confirm`
-- Phase: 0.8
-- Decision: 0102
 
 ### MG-REQ-1308 · dev
 
@@ -161,19 +149,6 @@ cannot see MUST be absent.
 - Verify: test `mg_req_1315_profile_respects_pii_and_visibility`
 - Phase: 0.11
 - Depends: MG-REQ-0818, MG-REQ-1312
-- Decision: 0014, 0102
-
-### MG-REQ-1316 · run status
-
-`mergus run status <run_id> --json` MUST print the run's status, its current step and its
-`run_finished` event once it ended. With `--wait --timeout <duration>` it MUST return as soon as
-the run ends, or at the timeout with the status at that moment, so an agent waits without
-polling. The command exits 0 whenever it printed a status; the run's own exit code is in its
-`run_finished` event.
-
-- Kind: behavior
-- Verify: test `mg_req_1316_run_status_waits_until_end_or_timeout`
-- Phase: 0.8
 - Decision: 0014, 0102
 
 ### MG-REQ-1317 · review

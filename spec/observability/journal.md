@@ -52,10 +52,16 @@ the ops tables. A journal left by a crashed run MUST be loaded at the start of t
    else, every other file of `journal/`, oldest first by modification time, then deletes each
    one it loaded. A journal with no `run_finished` gives its run `status` `crashed` and a null
    `exit_code`. Loading a journal twice adds no row twice: rows of a `run_id` already in
-   `ops.runs` are replaced.
+   `ops.runs` are replaced. From phase 0.8 it skips a journal whose lock (.6) is held, and
+   deletes the lock file of each journal it loads.
 5. MG-REQ-1102.5: when such a command cannot create its journal (the ops directory cannot be
    written), it emits one `diagnostic` warning `MG-1101` naming the directory, goes on without
    a journal, and its exit code and publication are unchanged; its rows are not recorded.
+6. MG-REQ-1102.6: from phase 0.8, a command that writes a journal holds an exclusive lock on
+   `journal/<run_id>.lock`, through the `FileSystem` port as MG-REQ-0248.2 says, from before
+   it creates its journal until its finalizer ends, then deletes the lock file. A journal
+   whose lock can be taken belongs to no live command. Two commands of one project, such as a
+   scheduled run and a `promote`, so never load each other's journal while it is written.
 
 - Kind: behavior
 - Verify: test `mg_req_1102_journal_survives_crash`
