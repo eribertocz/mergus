@@ -9,7 +9,8 @@ depends_on: [cli-output, cli-errors, governance-docs]
 
 # Languages
 
-Mergus speaks English and Spanish to people, and English only to programs. The repository
+Mergus speaks English and Spanish to people, and English to programs unless they ask for
+Spanish. The repository
 stays in English (MG-REQ-0001); a second language lives only in translation files.
 
 | Text | Read by | Language |
@@ -18,7 +19,8 @@ stays in English (MG-REQ-0001); a second language lives only in translation file
 | Terminal text: errors (title, cause, fix), prompts, summaries, `--help` | a person | English and Spanish |
 | Documentation | a person | English and Spanish (MG-REQ-1716) |
 | Error codes `MG-####`, commands, options, TOML keys, column names | both | the same in every language |
-| `--json` output, events, contracts, journals, `ops` tables, alerts | a program | English |
+| `--json` output and events | a program | English, or the language the caller asks with `--lang` |
+| Contracts, journals, reports, `ops` tables, alerts | a program | English |
 | Names and descriptions the user wrote (models, columns, owners) | a person | shown as written |
 
 ```ftl
@@ -85,8 +87,12 @@ The language MUST change only text shown to a person. With any language, every r
 contract document, event, journal, `ops` row, alert, exit code and fingerprint MUST be the
 same, byte for byte (MG-REQ-0149).
 
-1. MG-REQ-1320.1: with `--json`, every `message`, `hint` and `cause` is in English, whatever
-   the language.
+1. MG-REQ-1320.1: with `--json`, every `message`, `hint` and `cause` is in English unless the
+   caller gives `--lang`; then they are in that language, and every other member is the same.
+   A variable or the system's language never changes `--json` output. What is stored
+   (journals, reports, `ops` rows) and what is sent (alerts) is always in English.
+3. MG-REQ-1320.3: Mergus writes its own messages in the language asked: a host shows them as
+   they come and translates nothing of Mergus.
 2. MG-REQ-1320.2: a value the user wrote is never translated, changed or re-cased.
 
 - Kind: behavior

@@ -102,5 +102,6 @@ other:
 - Decision 0131 (2026-12-16) specifies scheduling in full (`run/scheduling.md`,
   `run/scheduler.md`); #589 and #590 start only after its pull request merges, and #589 also
   covers MG-REQ-0748 to MG-REQ-0750. Decision 0132: English and Spanish for people from phase
-  0.10 (`cli/languages.md`), documentation in both languages in 0.12 (MG-REQ-1716); the owner
-  wants the same in Ceyx, and Menura and Accipiter stay English.
+  0.10 (`cli/languages.md`), documentation in both languages in 0.12 (MG-REQ-1716); each
+  module answers in the language the caller asks, English by default, and the host translates
+  nothing; the owner wants the same in Ceyx, Menura and Accipiter.
