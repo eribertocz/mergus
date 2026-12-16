@@ -145,7 +145,7 @@ incremental run fills data that arrived in between.
    .2 gives when either stops it.
 6. MG-REQ-1226.6: it accepts `--idempotency-key` (MG-REQ-1313) and writes its journal and
    report (MG-REQ-1102.1, MG-REQ-1106.1); the command is `rollback` in `ops.runs`. Its exit
-   codes are 0, 1, 3 and 4. Its summary in `mergus_cli` (MG-REQ-1348) is "Move an environment
+   codes are 0, 1, 3, 4 and 7. Its summary in `mergus_cli` (MG-REQ-1348) is "Move an environment
    back to its previous manifest.".
 
 - Kind: behavior

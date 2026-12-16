@@ -22,7 +22,9 @@ Every command that changes state MUST accept `--idempotency-key <key>`. A key li
    call still running fails with the next free `MG-13xx` code and exit code 3, which is
    retryable, and has no effect.
 3. MG-REQ-1313.3: a result whose exit code is retryable (3, 4 or 7, MG-REQ-0262) is not kept.
-   The claim is released, so a retry with the same key runs the command again.
+   The claim is released, so a retry with the same key runs the command again. From phase
+   0.8, neither is a refused confirmation (`MG-1317`, `MG-1318`), and `--yes` is not one of
+   the arguments compared (MG-REQ-1307.5).
 4. MG-REQ-1313.4: output is written as the command runs, as it is without a key; the record
    keeps a copy of it.
 
