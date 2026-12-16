@@ -94,7 +94,8 @@ other:
 - A spec change an implementer needs must merge before the implementer is told to go on.
 - Decision 0128 (2026-12-16, #733) changes phase 0.9 and 0.10 before their issues exist: one
   language per model, Polars models as Python functions, streamed handoff, confined child,
-  stored intermediates in the raw store, quick actions, preset macros, secrets from the UI.
+  stored intermediates in the raw store, quick actions, preset functions, secrets from the UI.
   The 0.9 `create-issues` reads `model/steps.md`, `model/python.md` and `model/engines.md` as
-  they are now. Open finding, not filed: sums of floating-point columns differ in their last
+  they are now. Decision 0129 (#735) adds typed parameters (`model/parameters.md`, 0.9)
+  and preset functions in DuckDB and Polars (`model/presets.md`, 0.10). Open finding, not filed: sums of floating-point columns differ in their last
   digits between runs in DuckDB and Polars (against MG-REQ-0149); ask the owner before filing.

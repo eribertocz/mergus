@@ -162,7 +162,8 @@ pseudonyms computed with the dev key and `allow` PII masked.
 1. MG-REQ-1206.1: `<name>` matches `^[a-z][a-z0-9-]{0,39}$`. In this phase a table
    `[environments.<name>]` holds only `gold`, a table with the keys of `[gold]` (`profile`,
    `location`, and the optional `catalog`, whose secret reference is the credential, and
-   `data_path`). Source bindings come in phase 0.8. Any other key is an error of MG-REQ-0316;
+   `data_path`). Source bindings come in phase 0.8. From phase 0.9 it may also hold
+   `parameters` (MG-REQ-0693.2). Any other key is an error of MG-REQ-0316;
 2. MG-REQ-1206.2: `prod` always exists. Its gold is `[environments.prod].gold` when present,
    else `[gold]`. Another environment exists only when declared, and its gold is its own;
 3. MG-REQ-1206.3: every command that reads `project.toml` takes `--env <name>`, default

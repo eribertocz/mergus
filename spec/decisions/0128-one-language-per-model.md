@@ -45,8 +45,8 @@ filed, the owner reviewed it again with the specifier and set these requirements
   Mergus keeps three stores.
 - The step editor offers a closed list of quick actions in five groups; each writes one
   ordinary DuckDB step (MG-REQ-1428). A `.py` model is edited as code (MG-REQ-1408.4).
-- Preset macros are copied into `macros/mergus.sql` when first used and are then the
-  project's; `title_case` is the first (MG-REQ-0690).
+- Preset functions are copied into the project when first used and are then the project's;
+  `title_case` is the first (MG-REQ-0690; decision 0129 completes the set).
 - The runtime offers `secret set` to its clients, so the UI stores a value in the keychain
   (MG-REQ-1009).
 

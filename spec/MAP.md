@@ -56,6 +56,8 @@ Implementers never use this map: they use `just spec-context`.
 | Model steps, one language per model, the `.sql` form, the Polars child and its streams, preview | model | [steps](model/steps.md) |
 | Managed Python environment for Polars steps, `mergus python` | model | [python-environment](model/python-environment.md) |
 | Polars models written as Python functions, `lib`, row functions | model | [python](model/python.md) |
+| Run and project parameters, typed, in SQL and Polars, `--param`, `ls --parameters` | model | [parameters](model/parameters.md) |
+| Preset functions in DuckDB and Polars, `mergus preset` | model | [presets](model/presets.md) |
 | Segments, boundaries, the confined Python child, non-determinism | model | [engines](model/engines.md) |
 | Macros and seeds | model | [reuse](model/reuse.md) |
 | full / incremental refresh, lookback, materialize, backfill | model | [refresh](model/refresh.md) |
@@ -84,7 +86,7 @@ Implementers never use this map: they use `just spec-context`.
 | Performance targets | cli | [performance](cli/performance.md) |
 | UI architecture, ecosystem rule, step editor (phase 0.10) | ui | [integration](ui/integration.md) |
 | UI sections, capabilities, identity (phase 0.10) | ui | [experience](ui/experience.md) |
-| Quick actions of the step editor, preset macros in the UI (phase 0.10) | ui | [quick-actions](ui/quick-actions.md) |
+| Quick actions of the step editor, presets and parameters in the UI (phase 0.10) | ui | [quick-actions](ui/quick-actions.md) |
 | Resource governor | ops | [resources](ops/resources.md) |
 | Backups and recovery | ops | [recovery](ops/recovery.md) |
 | Migrations and upgrades | ops | [upgrades](ops/upgrades.md) |
