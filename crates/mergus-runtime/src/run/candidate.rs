@@ -8,6 +8,8 @@ use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError};
 
 use super::RunError;
+use super::checksum;
+use super::copy::Copied;
 use super::work_zone::{remove_entry, under};
 
 /// The folder of the candidates, relative to the project root (MG-REQ-0705.1).
@@ -69,6 +71,31 @@ impl<'a> Candidates<'a> {
         self.files.exists(&complete).map_err(self.failed(&complete))
     }
 
+    /// Whether the candidate of `fingerprint` is complete and its rows are the ones it was
+    /// completed with: the checksum its `complete.json` records is that of its
+    /// `result.arrow` (MG-REQ-0707.1). A `complete.json` that cannot be parsed or records no
+    /// checksum, or a missing `result.arrow`, makes it unverified.
+    fn is_verified(&self, fingerprint: &str) -> Result<bool, RunError> {
+        let complete = self.dir(fingerprint).join(COMPLETE);
+        let document = match self.files.read(&complete) {
+            Ok(document) => document,
+            Err(PortError::NotFound(_)) => return Ok(false),
+            Err(error) => return Err(RunError::work(self.root, &complete, &error)),
+        };
+        let recorded = serde_json::from_slice::<serde_json::Value>(&document)
+            .ok()
+            .and_then(|document| document.get("checksum")?.as_str().map(str::to_owned));
+        let Some(recorded) = recorded else {
+            return Ok(false);
+        };
+        let result = self.result(fingerprint);
+        match checksum::of_file(self.files, &result) {
+            Ok(actual) => Ok(actual == recorded),
+            Err(PortError::NotFound(_)) => Ok(false),
+            Err(error) => Err(RunError::work(self.root, &result, &error)),
+        }
+    }
+
     /// The fingerprints of every candidate, complete or not, sorted.
     fn fingerprints(&self) -> Result<Vec<String>, RunError> {
         if !self
@@ -98,12 +125,28 @@ impl<'a> Candidates<'a> {
         Ok(())
     }
 
-    /// Deletes every incomplete candidate and returns the fingerprints of the complete ones,
-    /// the results available to the plan (MG-REQ-0707.1, MG-REQ-0708.2).
-    pub(crate) fn prune_incomplete(&self) -> Result<BTreeSet<String>, RunError> {
+    /// Deletes every incomplete candidate, and every complete one whose rows do not match
+    /// its checksum, and returns the fingerprints of the others, the results available to
+    /// the plan (MG-REQ-0707.1). Reads the rows of every complete candidate.
+    pub(crate) fn prune_unverified(&self) -> Result<BTreeSet<String>, RunError> {
+        self.prune(|fingerprint| self.is_verified(fingerprint))
+    }
+
+    /// Deletes every incomplete candidate (MG-REQ-0708.2); [`Candidates::prune_unverified`]
+    /// checks the complete ones at the start of the next run.
+    pub(crate) fn prune_incomplete(&self) -> Result<(), RunError> {
+        self.prune(|fingerprint| self.is_complete(fingerprint))
+            .map(drop)
+    }
+
+    /// Deletes every candidate `keep` refuses and returns the fingerprints of the others.
+    fn prune(
+        &self,
+        keep: impl Fn(&str) -> Result<bool, RunError>,
+    ) -> Result<BTreeSet<String>, RunError> {
         let mut complete = BTreeSet::new();
         for fingerprint in self.fingerprints()? {
-            if self.is_complete(&fingerprint)? {
+            if keep(&fingerprint)? {
                 complete.insert(fingerprint);
             } else {
                 self.remove(&fingerprint)?;
@@ -137,13 +180,14 @@ impl<'a> Candidates<'a> {
 
     /// Completes the candidate of `fingerprint`: renames its rows from `result.arrow.tmp`
     /// to `result.arrow`, which puts them on the disk, then writes `complete.json` with its
-    /// fingerprint, the run id and its row count to a temporary name and renames it
-    /// (MG-REQ-0705.1). So a `complete.json` never stands over rows that are not there.
+    /// fingerprint, the run id, and the row count and checksum `copied` gives to a temporary
+    /// name and renames it (MG-REQ-0705.1). So a `complete.json` never stands over rows that
+    /// are not there, and rows lost after it are found by their checksum (MG-REQ-0707.1).
     pub(crate) fn complete(
         &self,
         fingerprint: &str,
         run_id: &str,
-        rows: u64,
+        copied: &Copied,
     ) -> Result<(), RunError> {
         let rows_temporary = self.result_temporary(fingerprint);
         let result = self.result(fingerprint);
@@ -156,7 +200,8 @@ impl<'a> Candidates<'a> {
         let document = serde_json::json!({
             "fingerprint": fingerprint,
             "run_id": run_id,
-            "rows": rows,
+            "rows": copied.rows,
+            "checksum": copied.checksum,
         });
         let mut bytes = document.to_string().into_bytes();
         bytes.push(b'\n');

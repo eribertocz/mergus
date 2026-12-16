@@ -4,6 +4,7 @@
 
 mod cancel;
 mod candidate;
+mod checksum;
 mod copy;
 mod cycle;
 mod error;

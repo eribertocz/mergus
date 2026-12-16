@@ -101,7 +101,7 @@ impl<'a> Run<'a> {
         meter: Meter<'a>,
     ) -> Result<Self, RunError> {
         let scratch = open_scratch(files, root, run_id)?;
-        let available = match Candidates::new(files, root).prune_incomplete() {
+        let available = match Candidates::new(files, root).prune_unverified() {
             Ok(available) => available,
             Err(error) => {
                 // No run exists to finalize: remove the scratch directory here. The start's

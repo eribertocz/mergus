@@ -164,6 +164,7 @@ fn assert_complete(files: &SimFileSystem, planned: &Plan) {
         assert_eq!(complete["fingerprint"], step.fingerprint.as_str());
         assert_eq!(complete["run_id"], "run2");
         assert!(complete["rows"].as_u64().is_some());
+        assert_eq!(complete["checksum"].as_str().map(str::len), Some(64));
     }
 }
 
