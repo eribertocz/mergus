@@ -27,7 +27,8 @@ the user types:
    call that MG-REQ-1313.1 answers from its key.
 2. MG-REQ-1307.2: when it asks, it writes to standard error the lines `Environment:
    <environment>`, the environment that changes, and `Current manifest: <id> (published
-   <published_at>)`, that environment's current manifest. `rollback` then writes `Back to:
+   <published_at>)`, that environment's current manifest, or `Current manifest: none` when it
+   never published. `rollback` then writes `Back to:
    <id> (published <published_at>)`, the manifest of MG-REQ-1226.1. `promote --to prod`
    writes `Source: <environment> <id>`, the source environment and its current manifest,
    `Tables: <n>`, the tables of that manifest, and either `Instant: prod did not move` or

@@ -54,3 +54,7 @@ its journal and record it as crashed.
   run), `MG-1317` (confirmation required), `MG-1318` (the answer does not match) and `MG-1319`
   (ops database busy), `schemas/mergus_run_status/v1/`, `--yes` on `promote` and `rollback`, the
   journal lock and finalizer order of MG-REQ-1102.6, and the report written by rename.
+- Amended for #749: the members of `mergus_run_status` without a value are absent, not null,
+  as the schema subset of `schemas/README.md` requires; `report` is typed by a copy of the
+  `mergus_run_report` schema under `$defs`, kept equal by a test. A `prod` that never
+  published shows `Current manifest: none`.
