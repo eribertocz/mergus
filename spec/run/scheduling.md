@@ -54,12 +54,13 @@ NOT be computed again when its inputs have no new data.
 1. MG-REQ-0731.1: the age of a gold table is the time since its inputs were last checked: the
    clock minus the oldest, across the raw tables the gold table reads through its lineage
    (seeds, `connect` and `live` tables excluded), of the `started_at` of that raw table's
-   newest load with `result = 'ok'` in the load registry (MG-REQ-0514), whether or not that
-   load brought rows. Data that did not change at its source is not old.
+   newest `ops.loads` row (`contracts/ops-tables.md` §2) with status `succeeded`, made by a
+   run of this environment (its `run_id` in the environment's `ops.runs`), whether or not
+   that load brought rows. Data that did not change at its source is not old.
 2. MG-REQ-0731.2: a gold table is due when its age plus the expected duration reaches
    `fresh`. The expected duration is the median `duration_ms` of the environment's last 10
    `ops.runs` rows of command `run` and status `succeeded`, when there are at least 3;
-   otherwise a tenth of `fresh`. A gold table one of whose raw tables has no `ok` load yet is
+   otherwise a tenth of `fresh`. A gold table one of whose raw tables has no such row yet is
    due at once.
 3. MG-REQ-0731.3: a gold table that reads no raw table has no age: it is never due and never
    in breach, and `fresh` on it is the warning `MG-0718`.
@@ -117,12 +118,12 @@ and every `source` trigger MUST respect its `every` as a minimum pause.
    - for another source, the largest value of the `incremental` column of any of its tables,
      asked of the source, is greater than that table's last `watermark_after` in the load
      registry (MG-REQ-0514);
-   - for any source, it has no `ok` load yet.
+   - for any source, the load registry (MG-REQ-0514) has no load of it with `result = 'ok'`.
    A check that fails fires nothing, prints one line and is tried again after `every`. A
    source of kind `connect`, `live` or `rest`, a source with `raw = false`, and a non-file
    source with no `incremental` table cannot be a trigger.
 5. MG-REQ-0733.5: a fired `cron` trigger runs the environment with no selection; a fired
-   `source` trigger runs the selection `source:<name>+` (MG-REQ-1305).
+   `source` trigger runs the selection `source:<s>+` (MG-REQ-1305), `<s>` its `source`.
 6. MG-REQ-0733.6: an entry against .1 to .4, or a `[schedule]` value out of its range, is the
    error `MG-0712`, exit code 1, naming the file, the line, the key and what to change, raised
    by `validate` and every command that reads `project.toml`.
@@ -160,7 +161,8 @@ work; the pointer's compare-and-swap (MG-REQ-0248) stays the guarantee.
    its `expires_at` past by its own clock, waits 90 seconds, reads it again and finds the
    same version. A dead lease is replaced by a write conditional on the version read.
    Readers that do not take the lease (a tick, `schedule status`, `why`) count it live unless
-   the first test proves it dead.
+   the first test proves it dead or its `expires_at` is more than 90 seconds past by their
+   clock; a run then started applies the whole test before it takes the lease.
 5. MG-REQ-0734.5: a command that finds a live lease stops before any change with `MG-0713`,
    exit code 4, retryable (MG-REQ-0147), naming the `run_id`, `command`, `host` and
    `expires_at` of the lease.

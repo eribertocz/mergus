@@ -49,7 +49,9 @@ at a time, for one environment.
 5. MG-REQ-0748.5: it prints one line per decision (a run started with its reasons, a run ended
    with its exit code, a retry planned, a pause). With `--json` it prints instead, one after
    the other, the complete event stream of each run it starts (MG-REQ-0260), and no event of
-   its own: its own exit code is not a run's (MG-REQ-0262).
+   its own: its own exit code is not a run's (MG-REQ-0262). An error before its first run
+   (MG-REQ-0748.1, .2) prints `run_started`, the error's `diagnostic` and `run_finished`, as
+   any command that fails (MG-REQ-0297).
 6. MG-REQ-0748.6: on SIGINT, or the console's Ctrl-C event, it starts no new run, waits for
    its child and exits with 0; on a second one it sends the child SIGINT (on Windows, the
    Ctrl-Break event), which cancels it (MG-REQ-0708), and exits with 7.
@@ -200,7 +202,8 @@ with the facts behind it: freshness, source data times, fingerprint changes.
    next time of its triggers, and what holds it: nothing, the pause, a live lease, a run in
    progress or a retry planned.
 2. MG-REQ-0740.2: it also prints `fresh`, the age (MG-REQ-0731.1), `data_as_of`, and per raw
-   table the time and `watermark_after` of its last `ok` load. It reads the current manifest,
+   table the `started_at` of the `ops.loads` row of MG-REQ-0731.1 and the last
+   `watermark_after` of the load registry (MG-REQ-0514). It reads the current manifest,
    the journals and plans, `ops.runs`, the load registry (MG-REQ-0514) and the schedule
    state, and works with no
    scheduler running. An environment that never published is a manifest with no table here,

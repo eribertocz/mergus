@@ -46,7 +46,9 @@ Every text Mergus shows to a person MUST come from a message file in Project Flu
    `es` and `<crate>` the crate's name without `mergus-`, plus `ui.ftl` for the UI,
    `terms.ftl` and `schema.ftl`. English is the source: every key exists in `en`, and `es`
    holds the same keys with the same variables. `en/schema.ftl` is generated from the
-   `description` of the schemas (MG-REQ-0385) and is never edited by hand.
+   `description` of the schemas (MG-REQ-0385) and is never edited by hand. The key of a schema
+   property is `schema-`, the schema's file name without extension, `-`, and the property's
+   JSON pointer, with every `.`, `/` and `~1` written as `-`.
 2. MG-REQ-1318.2: output functions take a message key and named variables (`{ $count }`,
    `{ $model }`), never text; code never joins translated pieces into a sentence. Numbers,
    dates and plurals are formatted by Fluent for the language.

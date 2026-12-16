@@ -30,13 +30,13 @@ CLI parser and the JSON Schemas; CI fails when it is out of date.
 Every page of `docs/en/` MUST have the page of the same path in `docs/es/`, and a change to
 an English page MUST update its Spanish page in the same pull request.
 
-1. MG-REQ-1716.1: a Spanish page starts with front matter `translated_from: <hash>`, the
-   SHA-256 of the English page it was translated from. The check fails when a page has no
-   pair, or when the hash is not that of the English page of the same commit.
+1. MG-REQ-1716.1: a Spanish page starts with front matter `translated_from: <hash>`, the SHA-256
+   of the bytes of the English page it was translated from, in lowercase hexadecimal. The check
+   fails when a page has no pair, or when the hash is not that of the English page of the same
+   commit.
 2. MG-REQ-1716.2: the generated reference (MG-REQ-1782) is generated in both languages. The
-   Spanish `description` of a schema property is a key of `locales/es/schema.ftl`: `schema-`,
-   the schema's file name without extension, `-`, and the property's JSON pointer, with every
-   `.`, `/` and `~1` written as `-`. Commands, keys and codes are the same in both languages.
+   Spanish `description` of a schema property is its key of `locales/es/schema.ftl`
+   (MG-REQ-1318.1). Commands, keys and codes are the same in both languages.
 3. MG-REQ-1716.3: code examples are the same in both languages, and both run (MG-REQ-1783).
 4. MG-REQ-1716.4: the same holds for the message files and the error catalog
    (MG-REQ-1318.5): a pull request never leaves Spanish behind English.
