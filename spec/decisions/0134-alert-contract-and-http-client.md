@@ -20,12 +20,20 @@ say who parses `[alerts]`, nor how a send relates to the ops transaction. Mergus
   delivered. No send ever holds the ops database, and a crash between send and mark sends
   the event again: delivery is at least once, and receivers drop duplicates by
   `incident_id` and `event`.
+- At the end of a run the check runs before `run_finished`, so its warnings are events of
+  the run and the stream still ends with `run_finished`. The scheduler, which prints no
+  events of its own, logs them instead.
+- Sends stop at the first failure and after 30 seconds per check, so a dead receiver never
+  holds a run or a tick for minutes.
+- `ops.alerts` and `ops.incidents` gain an `environment` column (`mergus_ops` 1.1.0, a minor
+  change): the incident key must not depend on `ops.runs` rows that retention deletes.
+- A crashed run opens no incident: its cause is unknown, and the brake counts it.
 - Undelivered events are sent again only for 24 hours, so adding `[alerts]` later does not
   flood a receiver with old incidents.
 - Alert rows are never derived from journals, so reloading a journal never undoes them.
-- `[alerts]` is validated as any other table: `MG-0304`, `MG-0305`, and `MG-0309` for a
-  literal URL, which is a secret. Alerting never changes a run: a failed send, an unusable
-  webhook or an invalid document is the warning `MG-1104`.
+- `[alerts]` is validated as any other table: `MG-0304`, and `MG-0305` also for a
+  literal URL, whose value is never printed. Alerting never changes a run: a failed send, an
+  unusable webhook or an invalid document is the warning `MG-1104`.
 - The HTTP client is reqwest 0.12, blocking, with rustls on ring and native roots, and
   redirects off. It is maintained by the hyper team, it serves REST sources later (0.12),
   and it is only in `mergus-ports` behind the `Network` port (MG-REQ-0126.7, MG-REQ-0186).
@@ -34,7 +42,8 @@ say who parses `[alerts]`, nor how a send relates to the ops transaction. Mergus
 
 ## Alternatives rejected
 - `root` as plain text: a model and an environment would need guessing.
-- A new error code for `[alerts]`: the configuration codes already cover it.
+- A new error code for `[alerts]`: the configuration codes already cover it. `MG-0309`
+  (exit code 6): MG-REQ-0363 defines literal secrets by key names, and these are not among them.
 - Sending inside the transaction: it locks every other writer of the ops database for up to
   half a minute per event.
 - ureq: one main maintainer (MG-REQ-0185).
@@ -43,4 +52,6 @@ say who parses `[alerts]`, nor how a send relates to the ops transaction. Mergus
 ## Consequences
 - #664 adds the real `Network` implementation with a per-attempt timeout to `mergus-ports`,
   the `[alerts]` schema to `mergus-project`, `schemas/mergus_alert/v1/` with examples
-  (MG-REQ-0201), and the codes `MG-1104` to `MG-1108`.
+  (MG-REQ-0201), the `environment` columns and the version `1.1.0` of `mergus_ops`, and the
+  codes `MG-1104` to `MG-1108`, whose catalog files list only `MG-REQ-11xx` rules.
+- MG-REQ-0203.1 lets an invalid alert document skip the send instead of ending the run.

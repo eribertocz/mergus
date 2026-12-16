@@ -42,12 +42,16 @@ text of a JSON value, stored as `VARCHAR`.
 | `ops.quality` | `run_id VARCHAR`, `model VARCHAR`, `test VARCHAR`, `kind VARCHAR`, `status VARCHAR`, `failing_rows BIGINT?`, `measured BIGINT?`, `recorded_at TIMESTAMP` |
 | `ops.profiles` | `run_id VARCHAR`, `model VARCHAR`, `column_name VARCHAR`, `scope VARCHAR`, `row_count BIGINT`, `null_count BIGINT`, `null_ratio DOUBLE`, `distinct_count BIGINT`, `min_value VARCHAR?`, `max_value VARCHAR?`, `recorded_at TIMESTAMP` |
 | `ops.lineage` | `run_id VARCHAR`, `model VARCHAR`, `column_name VARCHAR?`, `input_table VARCHAR`, `input_column VARCHAR?`, `recorded_at TIMESTAMP` |
-| `ops.alerts` | `alert_id VARCHAR`, `run_id VARCHAR`, `kind VARCHAR`, `model VARCHAR?`, `message VARCHAR`, `recipients JSON`, `opened_at TIMESTAMP`, `resolved_at TIMESTAMP?` |
-| `ops.incidents` | `incident_id VARCHAR`, `run_id VARCHAR`, `code VARCHAR`, `cause VARCHAR`, `affected_tables JSON`, `owner VARCHAR?`, `state VARCHAR`, `opened_at TIMESTAMP`, `resolved_at TIMESTAMP?` |
+| `ops.alerts` | `alert_id VARCHAR`, `run_id VARCHAR`, `kind VARCHAR`, `model VARCHAR?`, `message VARCHAR`, `recipients JSON`, `opened_at TIMESTAMP`, `resolved_at TIMESTAMP?`, `environment VARCHAR?` |
+| `ops.incidents` | `incident_id VARCHAR`, `run_id VARCHAR`, `code VARCHAR`, `cause VARCHAR`, `affected_tables JSON`, `owner VARCHAR?`, `state VARCHAR`, `opened_at TIMESTAMP`, `resolved_at TIMESTAMP?`, `environment VARCHAR?` |
 | `ops.loads` | `run_id VARCHAR`, `source VARCHAR`, `table_name VARCHAR`, `mode VARCHAR`, `rows BIGINT?`, `watermark VARCHAR?`, `status VARCHAR`, `started_at TIMESTAMP`, `finished_at TIMESTAMP?` |
 | `ops.failing_rows` | `run_id VARCHAR`, `model VARCHAR`, `test VARCHAR`, `row_number INTEGER`, `row JSON`, `recorded_at TIMESTAMP` |
 | `ops.daily_summary` | `day DATE`, `model VARCHAR`, `runs BIGINT`, `succeeded BIGINT`, `duration_ms BIGINT`, `rows BIGINT`, `tests_passed BIGINT`, `tests_warned BIGINT`, `tests_failed BIGINT` |
 | `ops.contract` | `contract VARCHAR`, `version VARCHAR` |
+
+From phase 0.8, `mergus_ops` is version `1.1.0`: it adds `environment` to `ops.alerts` and
+`ops.incidents` as their last column, null only for an `MG-1101` incident (MG-REQ-0277.2)
+and for rows written before 0.8.
 
 Values with a fixed vocabulary:
 
@@ -110,7 +114,7 @@ only by `mergus-ops`:
    `profile` is `cloud` (until phase 0.11 adds a remote ops store);
 2. MG-REQ-0278.2: `mergus-ops` creates the file, the schema and every table of section 2 when
    they are missing, only for a command that writes a journal or `ops` rows (MG-REQ-1102.1),
-   and writes the one row of `ops.contract` (`mergus_ops`, `1.0.0`);
+   and writes the one row of `ops.contract` (`mergus_ops` and its version);
 3. MG-REQ-0278.3: the ops database is not storage in the sense of MG-REQ-0122: no adapter and
    no other crate writes it, and gold never reads it.
 
