@@ -128,9 +128,10 @@ heartbeat. An expired lease of a dead run MAY be taken by another run.
    conditional on absence on an object store), and removed by the finalizer.
 2. MG-REQ-0734.2: the holder renews it every 30 seconds with `expires_at` two minutes ahead,
    by a write conditional on the version it wrote last.
-3. MG-REQ-0734.3: a lease is dead when `expires_at` is past by the reader's clock, or when it
-   names this host and a `pid` that is not running. A dead lease is replaced by a write
-   conditional on the version read.
+3. MG-REQ-0734.3: clocks of two machines are never compared alone. A lease that names this
+   host and a `pid` that is not running is dead. Any other lease whose `expires_at` is past by
+   the reader's clock is read again after 35 seconds: it is dead only when its version did
+   not change meanwhile. A dead lease is replaced by a write conditional on the version read.
 4. MG-REQ-0734.4: a command that finds a live lease stops before any change with `MG-0713`,
    exit code 3, retryable, naming the `run_id`, `command`, `host` and `expires_at` it holds.
 5. MG-REQ-0734.5: a run that could not renew its lease stops before moving the pointer with

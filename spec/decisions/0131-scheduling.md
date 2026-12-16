@@ -23,8 +23,10 @@ documented well enough to generate a complete manual.
   `time_zone`, and `source`, checked every `every`. File arrival is a `source` trigger on a
   files source: it reuses the declared location and its secret (MG-REQ-0733).
 - One publisher per environment by a lease document beside the pointer, renewed every 30
-  seconds, dead after two minutes or when its local process is gone; a second command stops
-  with `MG-0713`, exit code 3 (MG-REQ-0734). The pointer's compare-and-swap stays.
+  seconds, dead when its local process is gone or when, past its expiry, it is seen unchanged
+  for longer than a renewal, so a clock that differs between machines never frees a live
+  lease; a second command stops with `MG-0713`, exit code 3 (MG-REQ-0734). The pointer's
+  compare-and-swap stays.
 - Triggers during a run join one pending run in the schedule state, an internal file whose
   public views are `schedule status` and `why` (MG-REQ-0735, MG-REQ-0749).
 - Exit codes 3 and 4 are retried three times after 1, 2 and 4 minutes with jitter; any other
