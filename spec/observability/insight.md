@@ -126,12 +126,13 @@ anomaly, emergency brake, abnormal duration. The MVP channel is an outgoing webh
    `resolved`), `kind`, `project`, `environment`, `run_id`, `root`, `code`, `cause`,
    `affected_tables`, `owner`, `opened_at` and `resolved_at`. With a signing key it carries
    `X-Mergus-Signature: sha256=<hex>`, the HMAC-SHA256 of the exact bytes sent. It carries no
-   data value and no secret. Every member is required and no other is allowed; all are
-   strings except: `contract_version` an integer; `root` an object of `kind` (`model`,
-   `table`, `environment` or `schedule`) and `name`; `affected_tables` an array of unique
-   names in ascending UTF-8 byte order; `owner` a string or null. `opened_at` and
-   `resolved_at` are as `timestamp` (MG-REQ-0296.3); `resolved_at` is null in an `opened`
-   event. A document that fails its schema is not sent (MG-REQ-0203.1).
+   data value and no secret. Every member is required, except `owner`, absent when
+   undeclared, and `resolved_at`, absent in an `opened` event (the schema subset has no
+   null, `schemas/README.md`); no other member is allowed. All are strings except:
+   `contract_version` an integer; `root` an object of `kind` (`model`, `table`,
+   `environment` or `schedule`) and `name`; `affected_tables` an array of unique names in
+   ascending UTF-8 byte order. `opened_at` and `resolved_at` are as `timestamp`
+   (MG-REQ-0296.3). A document that fails its schema is not sent (MG-REQ-0203.1).
 4. MG-REQ-1124.4: each attempt waits at most 10 seconds; a send is retried twice, after 1
    and 2 seconds, on a connection error, a timeout or a 5xx status, and a redirect is a
    failure. A failed send, an unresolved `webhook` or `signing_key` (nothing is then sent,
@@ -198,7 +199,8 @@ model `owner` and MUST resolve itself when a later run passes.
    check, MG-REQ-0732.1), its monitor passes or a run lasts no longer than the limit of
    MG-REQ-1124.2; an `emergency_brake` incident by `mergus schedule resume`. The resolving
    transaction sets `recipients` to `[]`, and MG-REQ-1124.5 sends the `resolved` event.
-4. MG-REQ-1125.4: `owner` is the root model's `owner` (MG-REQ-0183), null when undeclared.
+4. MG-REQ-1125.4: `owner` is the root model's `owner` (MG-REQ-0183), absent from the document
+   and null in the ops rows when undeclared.
    The incident is the `ops.incidents` row of the same id.
 
 - Kind: behavior

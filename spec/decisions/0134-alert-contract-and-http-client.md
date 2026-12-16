@@ -13,7 +13,8 @@ say who parses `[alerts]`, nor how a send relates to the ops transaction. Mergus
 ## Decision
 - `root` is an object with a `kind` and a `name`, so a receiver tells a model from an
   environment without parsing text. `abnormal_duration` is rooted at the environment, so
-  its repeats group into one incident. `owner` is null, never absent.
+  its repeats group into one incident. `owner` and `resolved_at` are absent when they have
+  no value, as the schema subset has no null.
 - `cause` is the code's catalog title, never the engine's message, which can quote values.
 - One incident is one row in `ops.incidents` and one in `ops.alerts`, updated in place.
   A check decides in one transaction, sends outside any transaction, then marks what was
