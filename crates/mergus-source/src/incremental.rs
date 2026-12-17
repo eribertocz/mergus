@@ -12,6 +12,7 @@ use mergus_project::Source;
 
 use crate::engine::AttachedSource;
 use crate::incremental_error::ExtractError;
+use crate::null_keys::refuse_null_keys;
 use crate::options::{DeletePolicy, LoadOptions, load_options};
 use crate::read::{Projection, ReadOptions, last_key, statement};
 use crate::schema_change::{SourceColumn, source_columns};
@@ -75,7 +76,8 @@ impl std::fmt::Debug for IncrementalReader<'_> {
 
 impl<'a> IncrementalReader<'a> {
     /// Opens the read of every column of `table` of `source` from `attached`. The table's
-    /// columns are read first with `DESCRIBE`. With a watermark, the read starts at
+    /// columns are read first with `DESCRIBE`, then, for a table with `key`, the rows with a
+    /// NULL in a key column are counted (MG-REQ-0417.1). With a watermark, the read starts at
     /// `watermark − overlap` for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` incremental column,
     /// and at the watermark for any other (MG-REQ-0412.2).
     ///
@@ -85,6 +87,8 @@ impl<'a> IncrementalReader<'a> {
     ///   the source has no such column (MG-REQ-0415.2);
     /// - [`ExtractError::DeletesNotRunnable`] for `compare` without `key`, or `delete_window`
     ///   without an incremental column of a date or time type (MG-REQ-0415.4);
+    /// - [`ExtractError::NullKeys`] when rows of a table with `key` have a NULL in a key
+    ///   column, counted before the first chunk (MG-REQ-0417.1);
     /// - [`ExtractError::Port`] when a statement fails, the watermark is not a value of the
     ///   incremental column's type, or `resume_after` lacks a key column.
     pub fn open(
@@ -105,6 +109,7 @@ impl<'a> IncrementalReader<'a> {
             });
         }
         refuse_unrunnable(source, table, &options, &columns)?;
+        refuse_null_keys(attached, &source.name, table)?;
         let since = match (&table.incremental, &start.watermark) {
             (Some(column), Some(watermark)) => {
                 Some(read_since(&columns, column, watermark, &options)?)
