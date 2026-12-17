@@ -10,6 +10,7 @@ use std::sync::Barrier;
 use common::race::{RacingFiles, RacingObjects};
 use common::{Recording, RecordingObjects, manifest, manifest_id, objects};
 use mergus_catalog::{CatalogError, CatalogStore, DocumentKind, Publication, Sealed, seal};
+use mergus_contracts::{MANIFEST_POINTER_SCHEMA, Schema};
 use mergus_ports::real::{RealClock, RealFileSystem, RealRandom};
 use mergus_ports::{FileSystem, ObjectStore, Random, Timestamp};
 use mergus_sim::SimFileSystem;
@@ -288,5 +289,51 @@ fn mg_req_0248_malformed_pointer_is_refused() {
             "{pointer}"
         );
         assert_eq!(error.code(), Some("MG-0203"));
+    }
+}
+
+#[test]
+fn mg_req_0253_4_pointer_validates_against_its_schema() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../schemas/mergus_manifest/v1/latest.schema.json");
+    let text = String::from_utf8(RealFileSystem.read(&path).unwrap()).unwrap();
+    assert_eq!(
+        text, MANIFEST_POINTER_SCHEMA,
+        "the schema the crate validates with"
+    );
+    let schema = Schema::parse(&text).unwrap();
+
+    let fs = SimFileSystem::new();
+    let store = CatalogStore::local(&fs, Path::new("/gold"));
+    store.publish(&publication(&sealed('1', None))).unwrap();
+    let written: Value = serde_json::from_slice(&fs.read(Path::new(POINTER)).unwrap()).unwrap();
+    assert_eq!(
+        schema.validate(&written),
+        Vec::new(),
+        "a written pointer is valid"
+    );
+
+    let id = manifest_id('1');
+    for pointer in [
+        serde_json::json!({"manifest_id": id.as_str()}),
+        serde_json::json!({"moved_at": "2026-11-17T23:33:20.000Z"}),
+        serde_json::json!({"manifest_id": 1, "moved_at": "2026-11-17T23:33:20.000Z"}),
+        serde_json::json!({"manifest_id": id.as_str(), "moved_at": null}),
+        serde_json::json!({"manifest_id": id.as_str(), "moved_at": "2026-11-17T23:33:20.000Z", "x": 1}),
+        serde_json::json!([id.as_str()]),
+    ] {
+        assert!(
+            !schema.validate(&pointer).is_empty(),
+            "{pointer} is refused"
+        );
+        fs.write(Path::new(POINTER), pointer.to_string().as_bytes())
+            .unwrap();
+        assert!(
+            matches!(
+                store.latest("prod"),
+                Err(CatalogError::MalformedPointer { .. })
+            ),
+            "{pointer}"
+        );
     }
 }

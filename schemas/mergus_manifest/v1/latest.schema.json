@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_manifest/v1/latest.schema.json",
+  "title": "mergus_manifest pointer",
+  "description": "The pointer `envs/<environment>/latest`: the manifest an environment currently publishes, and when the pointer moved to it (MG-REQ-0253.4). It holds no null value (MG-REQ-0253.6).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifest_id",
+    "moved_at"
+  ],
+  "properties": {
+    "manifest_id": {
+      "description": "The identifier of the manifest the pointer names: 32 lowercase hexadecimal characters, not all zero (MG-REQ-0296.1).",
+      "type": "string"
+    },
+    "moved_at": {
+      "description": "When the pointer moved to the manifest: RFC 3339 in UTC with milliseconds and `Z`, such as `2026-11-29T12:00:00.000Z` (MG-REQ-0296.3).",
+      "type": "string"
+    }
+  }
+}
