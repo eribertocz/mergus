@@ -1,10 +1,11 @@
 //! The SQL of an `expr`, checked on the `SqlParser` tree of `SELECT <text>` (MG-REQ-0193):
 //! it parses as one condition (MG-REQ-0801.4), calls no non-deterministic function
-//! (MG-REQ-0804.1) and uses no parameter but `$run_date` and `$run_time` (MG-REQ-0804.2).
+//! (MG-REQ-0804.1), reads only the row it tests (MG-REQ-0807) and uses no parameter but
+//! `$run_date` and `$run_time` (MG-REQ-0804.2).
 
 use serde_json::{Map, Value};
 
-use crate::{ExprParameter, RunParameter};
+use crate::{ExprParameter, RunParameter, row};
 
 /// The functions an `expr` may not call, without case (MG-REQ-0804.1).
 const CLOCK: [&str; 13] = [
@@ -58,6 +59,8 @@ pub(crate) enum Refusal {
     Malformed(String),
     /// It calls this non-deterministic function, as written.
     Clock(String),
+    /// It reads outside the row it tests through this construct (MG-REQ-0807).
+    OutsideRow(String),
 }
 
 /// Checks `sql`, whose `SELECT <sql>` tree is the JSON text `tree`, and returns the run
@@ -71,12 +74,16 @@ pub(crate) fn check(sql: &str, tree: &str) -> Result<Vec<ExprParameter>, Refusal
     let mut walk = Walk {
         sql,
         clock: None,
+        outside: None,
         problem: None,
         parameters: Vec::new(),
     };
     walk.visit(condition);
     if let Some(function) = walk.clock {
         return Err(Refusal::Clock(function));
+    }
+    if let Some(construct) = walk.outside {
+        return Err(Refusal::OutsideRow(construct));
     }
     if let Some(problem) = walk.problem {
         return Err(Refusal::Malformed(problem));
@@ -138,6 +145,7 @@ fn text<'a>(node: &'a Value, key: &str) -> &'a str {
 struct Walk<'a> {
     sql: &'a str,
     clock: Option<String>,
+    outside: Option<String>,
     problem: Option<String>,
     parameters: Vec<ExprParameter>,
 }
@@ -155,6 +163,9 @@ impl Walk<'_> {
     }
 
     fn node(&mut self, node: &Map<String, Value>) {
+        if self.outside.is_none() {
+            self.outside = row::outside(node);
+        }
         let class = node
             .get("class")
             .and_then(Value::as_str)
