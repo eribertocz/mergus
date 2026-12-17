@@ -46,6 +46,7 @@ fn attached(names: &[&str], rows: &[&[i64]]) -> AttachedSource {
         Vec::new(),
         vec![described],
     );
+    crate::fixture::record_no_null_keys(&database, "\"erp\".\"stock\"", "id");
     let columns = names.iter().enumerate().map(|(index, name)| {
         let values = rows.iter().map(|row| row[index]).collect::<Vec<_>>();
         (*name, Arc::new(Int64Array::from(values)) as ArrayRef)

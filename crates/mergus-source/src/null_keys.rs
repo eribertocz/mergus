@@ -30,12 +30,10 @@ pub(crate) fn refuse_null_keys(
         .map(|column| format!("{} IS NULL", quote_identifier(column)))
         .collect::<Vec<_>>()
         .join(" OR ");
+    let alias = quote_identifier(&attached.alias);
+    let name = quote_identifier(&table.name);
     // sql: identifiers quoted by quote_identifier
-    let sql = format!(
-        "SELECT count(*) FROM {}.{} WHERE {condition}",
-        quote_identifier(&attached.alias),
-        quote_identifier(&table.name)
-    );
+    let sql = format!("SELECT count(*) FROM {alias}.{name} WHERE {condition}");
     let batches = attached.connection.query_arrow(&sql, &[])?;
     let count = first_count(&batches)?;
     if count == 0 {
