@@ -57,7 +57,14 @@ fn old_run(root: &std::path::Path, settings: &OpsSettings) {
         .create_dir_all(settings.log(OLD).parent().unwrap())
         .unwrap();
     FILES.write(&settings.log(OLD), b"{}\n").unwrap();
-    recover(&database(root), &FILES, settings, RUN).unwrap();
+    recover(
+        &database(root),
+        &FILES,
+        settings,
+        RUN,
+        Timestamp::from_unix_nanos(NOW),
+    )
+    .unwrap();
     // Two summary rows of the whole project: 14 months old, and 12 months old.
     let mut store = reopen(root, settings);
     let sql = "INSERT INTO daily_summary VALUES \
@@ -128,7 +135,14 @@ fn ten_days_later(root: &std::path::Path, settings: &OpsSettings) -> Vec<String>
     old.append(LineKind::Event, &finished(OLD, &ago(10), 1))
         .unwrap();
     drop(old.close());
-    recover(&database(root), &FILES, settings, RUN).unwrap();
+    recover(
+        &database(root),
+        &FILES,
+        settings,
+        RUN,
+        Timestamp::from_unix_nanos(NOW),
+    )
+    .unwrap();
     let mut journal = Journal::create(&FILES, settings, RUN, None).unwrap();
     journal
         .append(LineKind::Event, &started(RUN, &ago(0)))

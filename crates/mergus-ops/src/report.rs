@@ -233,7 +233,14 @@ pub fn write_report(
         source,
     };
     files.create_dir_all(&settings.reports()).map_err(failed)?;
+    // Written to a temporary file whose name begins with `.`, then renamed onto the report,
+    // so a reader sees no report or a whole one (MG-REQ-1106.1).
+    let temporary = settings.reports().join(format!(".{run_id}.json"));
     files
-        .write(&path, canonical_json(report.value()).as_bytes())
-        .map_err(failed)
+        .write(&temporary, canonical_json(report.value()).as_bytes())
+        .map_err(failed)?;
+    files.rename(&temporary, &path).map_err(|source| {
+        let _ = files.remove_file(&temporary);
+        failed(source)
+    })
 }

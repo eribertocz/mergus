@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod entry;
+mod lock;
 mod private;
 
 use super::port_error;
@@ -68,18 +69,11 @@ impl FileSystem for RealFileSystem {
     }
 
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)
-            .map_err(|error| port_error(&shown(path), &error))?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(FileLock::new(Box::new(file)))),
-            Err(fs::TryLockError::WouldBlock) => Ok(None),
-            Err(fs::TryLockError::Error(error)) => Err(port_error(&shown(path), &error)),
-        }
+        lock::try_lock(path, true)
+    }
+
+    fn lock_existing(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        lock::try_lock(path, false)
     }
 
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {

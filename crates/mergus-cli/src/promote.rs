@@ -1,7 +1,9 @@
-//! `mergus promote <env> --to prod [--dry-run]` (MG-REQ-1222 to MG-REQ-1225): `prod` points
-//! to the current manifest of `<env>` by compare-and-swap when `prod` did not move since that
-//! manifest was planned; otherwise `<env>` runs again first, with every gate.
+//! `mergus promote <env> --to prod [--dry-run] [--yes]` (MG-REQ-1222 to MG-REQ-1225): `prod`
+//! points to the current manifest of `<env>` by compare-and-swap when `prod` did not move
+//! since that manifest was planned; otherwise `<env>` runs again first, with every gate. It
+//! asks the user to confirm before its first change (MG-REQ-1307).
 
+use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_project::{PROD, read_configuration};
 use mergus_runtime::{
     PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit, promote,
@@ -10,12 +12,13 @@ use mergus_runtime::{
 
 use crate::args::{self, Invocation};
 use crate::commands::{DRY_RUN, SOURCE_ENV, TARGET_ENV};
+use crate::confirm::{confirm, current_line};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::execution;
 use crate::exit;
 use crate::output::Output;
-use crate::planning::plan;
+use crate::planning::{make, plan};
 use crate::project;
 use crate::run::Ports;
 use crate::validate::collect;
@@ -44,8 +47,10 @@ pub(crate) fn command(
     };
     let environment = invocation.value(SOURCE_ENV).unwrap_or_default();
     if let Err(error) = configuration.for_environment(environment) {
-        let diagnostic = Diagnostic::of_code(UNDECLARED, error.to_string());
-        return Ok((exit::SUCCESS, vec![diagnostic]));
+        return Ok((
+            exit::SUCCESS,
+            vec![Diagnostic::of_code(UNDECLARED, error.to_string())],
+        ));
     }
     let project = PromoteProject {
         root: &root,
@@ -53,9 +58,7 @@ pub(crate) fn command(
     };
     let source = match invocation.value(TARGET_ENV) {
         Some(PROD) => read_source(ports.files, project, environment),
-        _ => Err(PromoteError::NotProdStore {
-            environment: environment.to_owned(),
-        }),
+        _ => Err(not_prod_store(environment)),
     };
     let source = match source {
         Ok(source) => source,
@@ -64,11 +67,7 @@ pub(crate) fn command(
     let branch = configuration.promotion_branch();
     let dry_run = invocation.flag(DRY_RUN);
     if source.instant() {
-        let commit = source.manifest().source_commit.as_deref();
-        if let Err(error) = check_commit(ports.process, &root, commit, branch) {
-            return stopped(&error);
-        }
-        return instant(ports, project, &source, dry_run, output);
+        return checked_instant(ports, invocation, output, project, &source);
     }
     output.report(&replan_notice(&source))?;
     // MG-REQ-1225.2: the run is checked from the working tree before it starts.
@@ -76,7 +75,100 @@ pub(crate) fn command(
     if let Err(error) = check_commit(ports.process, &root, working.as_deref(), branch) {
         return stopped(&error);
     }
+    if !dry_run && let Some(refused) = ask_replan(ports, invocation, output, &source)? {
+        return Ok(refused);
+    }
     replan(ports, project, environment, dry_run, output)
+}
+
+/// The instant promotion of `source` once its commit is on the promotion branch
+/// (MG-REQ-1225.2) and the user confirmed it (MG-REQ-1307).
+fn checked_instant(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    output: &mut Output<'_>,
+    project: PromoteProject<'_>,
+    source: &Source,
+) -> Result<Ended, CliError> {
+    let commit = source.manifest().source_commit.as_deref();
+    let branch = project.configuration.promotion_branch();
+    if let Err(error) = check_commit(ports.process, project.root, commit, branch) {
+        return stopped(&error);
+    }
+    let dry_run = invocation.flag(DRY_RUN);
+    let shown = "Instant: prod did not move".to_owned();
+    if !dry_run && let Some(refused) = ask(ports, invocation, output, source, shown)? {
+        return Ok(refused);
+    }
+    instant(ports, project, source, dry_run, output)
+}
+
+/// The refusal of a promotion to an environment other than `prod` (MG-REQ-1222.1).
+fn not_prod_store(environment: &str) -> PromoteError {
+    PromoteError::NotProdStore {
+        environment: environment.to_owned(),
+    }
+}
+
+/// Asks to confirm a promotion that runs `source` again first, naming how many models the
+/// re-plan runs (MG-REQ-1307.2); a plan that cannot be made stops it before any change.
+fn ask_replan(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    output: &mut Output<'_>,
+    source: &Source,
+) -> Result<Option<Ended>, CliError> {
+    let runs = match replanned(ports, source.environment())? {
+        Ok(runs) => runs,
+        Err(diagnostics) => return Ok(Some((exit::SUCCESS, diagnostics))),
+    };
+    let shown = format!("Re-plan: {runs} models run before publication");
+    ask(ports, invocation, output, source, shown)
+}
+
+/// Asks, at the question point, to confirm the promotion of `source` (MG-REQ-1307.2): the
+/// environment `prod` and its current manifest, the source and the count of its tables, then
+/// `kind`, which says whether the promotion is instant or re-plans.
+fn ask(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    output: &mut Output<'_>,
+    source: &Source,
+    kind: String,
+) -> Result<Option<Ended>, CliError> {
+    let current = source.prod_id().zip(source.prod_published_at());
+    let manifest = source.manifest();
+    let lines = [
+        format!("Environment: {PROD}"),
+        current_line(current),
+        format!("Source: {} {}", source.environment(), manifest.manifest_id),
+        format!("Tables: {}", manifest.tables.len()),
+        kind,
+    ];
+    confirm(ports, invocation, output, PROD, &lines)
+}
+
+/// The count of the steps of the re-plan of `environment` that are not `skip`
+/// (MG-REQ-1307.2), or the diagnostics that stop planning it, before any change.
+///
+/// # Errors
+///
+/// Fails when the plan cannot be made.
+fn replanned(
+    ports: &Ports<'_>,
+    environment: &str,
+) -> Result<Result<usize, Vec<Diagnostic>>, CliError> {
+    let words = ["plan", "--env", environment].map(str::to_owned);
+    let invocation = args::parse(&words)?;
+    let on_source = ports.on_environment(environment);
+    Ok(make(&on_source, &invocation)?.map(|made| {
+        made.plan
+            .document()
+            .steps
+            .iter()
+            .filter(|step| step.action != StepAction::Skip)
+            .count()
+    }))
 }
 
 /// The diagnostics a promotion stopped with before any change.

@@ -143,6 +143,23 @@ pub trait FileSystem: Send + Sync {
         Ok(Some(FileLock::new(Box::new(()))))
     }
 
+    /// Takes the exclusive lock of the existing file at `path`, as [`FileSystem::lock`] does,
+    /// but never creates it: a caller can test a lock without leaving a file behind.
+    ///
+    /// The default checks that the file exists, then takes it with [`FileSystem::lock`]; the
+    /// real file system opens the file without creating it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when no file exists at `path`, and with
+    /// [`PortError::Failed`] when it cannot be opened or locked.
+    fn lock_existing(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        if !self.exists(path)? {
+            return Err(PortError::NotFound(path.display().to_string()));
+        }
+        self.lock(path)
+    }
+
     /// Removes the file at `path`.
     ///
     /// # Errors

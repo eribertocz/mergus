@@ -2,7 +2,7 @@
 
 use mergus_project::closest_name;
 
-use crate::commands::{self, Argument, Command, JSON, Kind, NAMES, QUIET, VERBOSE};
+use crate::commands::{self, Argument, Command, JSON, Kind, NAMES, QUIET, TIMEOUT, VERBOSE, WAIT};
 use crate::error::CliError;
 use crate::mode::Verbosity;
 
@@ -165,6 +165,9 @@ fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), CliError> {
         });
     };
     let word = args[first].as_str();
+    if let Some(status) = run_status(args, first) {
+        return Ok((Command::RunStatus, vec![first, status]));
+    }
     let second = args
         .get(first + 1)
         .filter(|argument| !argument.starts_with('-'));
@@ -193,6 +196,37 @@ fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), CliError> {
         given: word.to_owned(),
         closest,
     })
+}
+
+/// The position of `status` when the words after `run`, at `first`, are `status` and exactly
+/// one other positional argument, options anywhere: the command is then `run status`;
+/// otherwise the words are a selection of `run` (MG-REQ-1316.1).
+fn run_status(args: &[String], first: usize) -> Option<usize> {
+    if args.get(first).map(String::as_str) != Some(Command::Run.name()) {
+        return None;
+    }
+    let options: Vec<&str> = Command::RunStatus
+        .arguments()
+        .iter()
+        .filter(|spec| spec.kind == Kind::Option)
+        .map(|spec| spec.name)
+        .collect();
+    let mut positions = Vec::new();
+    let mut value_next = false;
+    for (index, argument) in args.iter().enumerate().skip(first + 1) {
+        if std::mem::take(&mut value_next) {
+            continue;
+        }
+        if argument.starts_with('-') {
+            value_next = options.contains(&argument.as_str());
+        } else {
+            positions.push(index);
+        }
+    }
+    match positions.as_slice() {
+        [status, _] if args[*status] == "status" => Some(*status),
+        _ => None,
+    }
 }
 
 /// Reads the option or flag `argument` of `command`, taking the value of an option from
@@ -269,6 +303,12 @@ fn check_value(command: Command, name: &str, value: &str) -> Result<(), CliError
         return Ok(());
     };
     crate::limits::check(spec.name, value)?;
+    if spec.name == TIMEOUT && mergus_project::parse_wall_time(value).is_none() {
+        return Err(CliError::InvalidLimit {
+            option: spec.name,
+            given: value.to_owned(),
+        });
+    }
     if spec.name == crate::audit_at::AT && crate::audit_at::instant(value).is_none() {
         return Err(CliError::InvalidLimit {
             option: spec.name,
@@ -286,8 +326,8 @@ fn check_value(command: Command, name: &str, value: &str) -> Result<(), CliError
 }
 
 /// Fails when two arguments that exclude each other are given, `schema` has neither a
-/// command name nor `--all`, or `lineage` has neither `--upstream` nor `--downstream`
-/// (MG-REQ-1122.1).
+/// command name nor `--all`, `lineage` has neither `--upstream` nor `--downstream`
+/// (MG-REQ-1122.1), or `run status` has `--timeout` without `--wait` (MG-REQ-1316.6).
 fn exclusive(invocation: &Invocation) -> Result<(), CliError> {
     let pairs: &[(&'static str, &'static str)] = match invocation.command {
         Command::NewModel => &[("--sql", "--py")],
@@ -306,6 +346,16 @@ fn exclusive(invocation: &Invocation) -> Result<(), CliError> {
     {
         return Err(CliError::MissingArgument {
             argument: crate::lineage::UPSTREAM,
+            command: invocation.command.name(),
+        });
+    }
+    // MG-REQ-1316.6: `--timeout` is a duration to wait, so it needs `--wait`.
+    if invocation.command == Command::RunStatus
+        && invocation.flag(TIMEOUT)
+        && !invocation.flag(WAIT)
+    {
+        return Err(CliError::MissingArgument {
+            argument: WAIT,
             command: invocation.command.name(),
         });
     }

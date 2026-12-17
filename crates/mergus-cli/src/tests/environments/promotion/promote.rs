@@ -66,7 +66,7 @@ fn refusals(world: &World) {
 fn human(world: &World) {
     world.changed("staging", 0, 26);
     let next = world.manifest("staging");
-    let human = world.ran(27, &["promote", "staging", "--to", "prod"]);
+    let human = world.ran(27, &["promote", "staging", "--to", "prod", "--yes"]);
     let current = world.manifest("prod");
     for text in [
         &next.manifest_id,

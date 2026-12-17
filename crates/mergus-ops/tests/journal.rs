@@ -11,8 +11,8 @@ use common::{
     temp_root,
 };
 use mergus_ops::{
-    Field, Journal, JournalLines, Level, LineKind, Log, Name, OpsError, OpsSettings, load_incident,
-    prepare, recover,
+    Field, Journal, JournalLines, JournalLock, Level, LineKind, Log, Name, OpsError, OpsSettings,
+    journal_locked, load_incident, prepare, recover,
 };
 use mergus_ports::FileSystem;
 use mergus_ports::{Clock, Database, DatabaseConnection, DatabaseLocation, PortError, Timestamp};
@@ -65,7 +65,14 @@ fn mg_req_1102_journal_survives_crash() {
     let copy = FILES.read(&kept).unwrap();
 
     // The next run loads it first, then deletes it.
-    let recovery = recover(&database(&root), &FILES, &settings, RUN).unwrap();
+    let recovery = recover(
+        &database(&root),
+        &FILES,
+        &settings,
+        RUN,
+        Timestamp::from_unix_nanos(NOW),
+    )
+    .unwrap();
     assert_eq!(recovery.loaded, std::slice::from_ref(&kept));
     assert!(!FILES.exists(&kept).unwrap());
     let mut store = reopen(&root);
@@ -81,10 +88,66 @@ fn mg_req_1102_journal_survives_crash() {
 
     // Loading it twice adds no row twice.
     FILES.write(&kept, &copy).unwrap();
-    recover(&database(&root), &FILES, &settings, RUN).unwrap();
+    recover(
+        &database(&root),
+        &FILES,
+        &settings,
+        RUN,
+        Timestamp::from_unix_nanos(NOW),
+    )
+    .unwrap();
     let mut store = reopen(&root);
     assert_eq!(strings(&mut store, "SELECT count(*) FROM runs"), ["1"]);
     assert_eq!(strings(&mut store, "SELECT count(*) FROM steps"), ["1"]);
+    drop(store);
+    locked_journals(&root, &settings);
+}
+
+#[cfg(test)]
+/// MG-REQ-1102.4 and .6: a journal whose lock a live command holds is skipped, and loaded once
+/// the lock is released; only its owner deletes its lock file, and recovery deletes a free
+/// lock file with no journal only when it is more than 24 hours old.
+fn locked_journals(root: &Path, settings: &OpsSettings) {
+    let held = JournalLock::take(&FILES, settings, OTHER).unwrap().unwrap();
+    assert!(
+        JournalLock::take(&FILES, settings, OTHER)
+            .unwrap()
+            .is_none()
+    );
+    assert!(journal_locked(&FILES, settings, OTHER).unwrap());
+    let mut journal = Journal::create(&FILES, settings, OTHER, None).unwrap();
+    journal
+        .append(LineKind::Event, &started(OTHER, AT))
+        .unwrap();
+    let live = journal.close();
+    let now = Timestamp::from_unix_nanos(NOW);
+    let recovery = recover(&database(root), &FILES, settings, RUN, now).unwrap();
+    assert_eq!(recovery.skipped, std::slice::from_ref(&live));
+    assert!(recovery.loaded.is_empty());
+    assert!(FILES.exists(&live).unwrap());
+
+    // Its owner crashed: the lock is free, the journal is loaded and deleted, and the lock
+    // file stays until it is old.
+    drop(held);
+    assert!(!journal_locked(&FILES, settings, OTHER).unwrap());
+    let lock_file = settings.journal_lock(OTHER);
+    let recovery = recover(&database(root), &FILES, settings, RUN, now).unwrap();
+    assert_eq!(recovery.loaded, [live]);
+    assert!(FILES.exists(&lock_file).unwrap());
+    let modified = FILES.entry(&lock_file).unwrap().modified.unix_nanos();
+    let hours = |count: i128| Timestamp::from_unix_nanos(modified + count * 3_600_000_000_000);
+    recover(&database(root), &FILES, settings, RUN, hours(23)).unwrap();
+    assert!(FILES.exists(&lock_file).unwrap());
+    recover(&database(root), &FILES, settings, RUN, hours(25)).unwrap();
+    assert!(!FILES.exists(&lock_file).unwrap());
+
+    // A lock tested without being held leaves no file; its owner deletes it on release.
+    assert!(!journal_locked(&FILES, settings, OTHER).unwrap());
+    assert!(!FILES.exists(&lock_file).unwrap());
+    let owned = JournalLock::take(&FILES, settings, OTHER).unwrap().unwrap();
+    assert!(FILES.exists(&lock_file).unwrap());
+    owned.release(&FILES);
+    assert!(!FILES.exists(&lock_file).unwrap());
 }
 
 #[test]
@@ -106,7 +169,14 @@ fn mg_req_1102_journals_load_oldest_first() {
     }
     let older_time = FILES.entry(&older).unwrap().modified;
     assert!(older_time < FILES.entry(&newer).unwrap().modified);
-    let recovery = recover(&database(&root), &FILES, &settings, RUN).unwrap();
+    let recovery = recover(
+        &database(&root),
+        &FILES,
+        &settings,
+        RUN,
+        Timestamp::from_unix_nanos(NOW),
+    )
+    .unwrap();
     assert_eq!(recovery.loaded, [older, newer]);
     let mut store = reopen(&root);
     assert_eq!(strings(&mut store, "SELECT command FROM runs"), ["run"]);
@@ -276,7 +346,8 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
     assert!(FILES.exists(&kept).unwrap());
 
     // A later run loads it, with its incident.
-    let recovery = recover(&database(&root), &FILES, &settings, OTHER).unwrap();
+    let now = Timestamp::from_unix_nanos(NOW);
+    let recovery = recover(&database(&root), &FILES, &settings, OTHER, now).unwrap();
     assert_eq!(recovery.loaded, [kept]);
     let mut store = reopen(&root);
     let incidents = "SELECT code || ' ' || state || ' ' || affected_tables || ' ' || run_id \

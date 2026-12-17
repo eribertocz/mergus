@@ -1,6 +1,6 @@
 //! The finalizer's part of ops: loading the run's journal and applying retention in one
 //! transaction (MG-REQ-1102.3, MG-REQ-1104.2), and loading the journals other runs left
-//! (MG-REQ-1102.4).
+//! (MG-REQ-1102.4), each under its lock (MG-REQ-1102.6).
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::error::OpsError;
 use crate::journal::LineKind;
 use crate::load::{JournalLines, insert};
+use crate::lock::{lock_of, sweep};
 use crate::retention;
 use crate::settings::OpsSettings;
 use crate::store::OpsStore;
@@ -21,11 +22,16 @@ pub struct Recovery {
     pub loaded: Vec<PathBuf>,
     /// The journals kept, with why each could not be loaded.
     pub kept: Vec<(PathBuf, OpsError)>,
+    /// The journals skipped because a live command holds their lock.
+    pub skipped: Vec<PathBuf>,
 }
 
 /// Loads every journal of the ops directory of `settings` but that of `own_run_id`, oldest
 /// first by modification time, each in its own transaction, and deletes each one loaded
-/// (MG-REQ-1102.4). A journal that fails to load is kept.
+/// (MG-REQ-1102.4). It takes the lock of each journal before loading it, skips a journal
+/// whose lock is held, and keeps the lock until the journal is deleted; it then deletes the
+/// free lock files that have no journal and are more than 24 hours old at `now`
+/// (MG-REQ-1102.6). A journal that fails to load is kept.
 ///
 /// # Errors
 ///
@@ -36,6 +42,7 @@ pub fn recover(
     files: &dyn FileSystem,
     settings: &OpsSettings,
     own_run_id: &str,
+    now: Timestamp,
 ) -> Result<Recovery, OpsError> {
     let dir = settings.journals();
     let listed = match files.list_dir(&dir) {
@@ -49,7 +56,13 @@ pub fn recover(
         }
     };
     let own = settings.journal(own_run_id);
-    let mut journals: Vec<(Timestamp, PathBuf)> = listed
+    let own_lock = settings.journal_lock(own_run_id);
+    let others: Vec<PathBuf> = listed
+        .into_iter()
+        .filter(|path| *path != own_lock)
+        .collect();
+    sweep(files, &others, now);
+    let mut journals: Vec<(Timestamp, PathBuf)> = others
         .into_iter()
         .filter(|path| *path != own && path.extension().is_some_and(|ext| ext == "jsonl"))
         .map(|path| {
@@ -68,16 +81,41 @@ pub fn recover(
     }
     let mut store = OpsStore::open(database, files, settings)?;
     for (_, path) in journals {
-        let loaded = read(files, &path).and_then(|journal| transaction(&mut store, &journal));
-        match loaded {
-            Ok(()) => {
-                let _ = files.remove_file(&path);
-                recovery.loaded.push(path);
-            }
-            Err(error) => recovery.kept.push((path, error)),
-        }
+        load_locked(files, &mut store, path, &mut recovery);
     }
     Ok(recovery)
+}
+
+/// Loads the journal at `path` under its lock, then deletes it, recording what happened in
+/// `recovery`: skipped when a live command holds the lock, kept when it fails to load.
+fn load_locked(
+    files: &dyn FileSystem,
+    store: &mut OpsStore,
+    path: PathBuf,
+    recovery: &mut Recovery,
+) {
+    let lock_path = lock_of(&path);
+    let lock = match files.lock(&lock_path) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => return recovery.skipped.push(path),
+        Err(source) => {
+            let path_shown = lock_path.display().to_string();
+            let error = OpsError::File {
+                path: path_shown,
+                source,
+            };
+            return recovery.kept.push((path, error));
+        }
+    };
+    let loaded = read(files, &path).and_then(|journal| transaction(store, &journal));
+    match loaded {
+        Ok(()) => {
+            let _ = files.remove_file(&path);
+            recovery.loaded.push(path);
+        }
+        Err(error) => recovery.kept.push((path, error)),
+    }
+    drop(lock);
 }
 
 /// Reads and parses the journal at `path`.

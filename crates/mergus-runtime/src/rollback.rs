@@ -99,6 +99,8 @@ impl RollbackError {
 pub struct RollbackPlan {
     environment: String,
     current: ManifestId,
+    /// When the current manifest was published.
+    current_published_at: String,
     target: ManifestId,
     manifest: MergusManifest,
 }
@@ -114,6 +116,12 @@ impl RollbackPlan {
     #[must_use]
     pub fn withdrawn_manifest_id(&self) -> &str {
         self.current.as_str()
+    }
+
+    /// When the current manifest, which the rollback withdraws, was published.
+    #[must_use]
+    pub fn withdrawn_published_at(&self) -> &str {
+        &self.current_published_at
     }
 
     /// The previous manifest, which the pointer moves to.
@@ -200,6 +208,7 @@ pub fn find_rollback(
     Ok(RollbackPlan {
         environment: environment.to_owned(),
         current: current.id().clone(),
+        current_published_at: current.manifest().published_at.clone(),
         target,
         manifest,
     })

@@ -1,0 +1,113 @@
+//! MG-REQ-1316.2 to .5: how a run goes, read from the ops directory without changing it.
+
+#[cfg(test)]
+mod common;
+
+use std::path::Path;
+
+use common::{FILES, RUN, database, finalize, finished, settings, started, temp_root};
+use mergus_ops::{Journal, JournalLock, LineKind, OpsError, run_state};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Timestamp,
+};
+use serde_json::json;
+
+const AT: &str = "2026-11-22T23:15:14.000Z";
+
+/// A database another process holds.
+struct Held;
+
+impl Database for Held {
+    fn connect(
+        &self,
+        location: &DatabaseLocation,
+    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Err(PortError::Conflict(format!("{location:?}")))
+    }
+}
+
+#[cfg(test)]
+/// A `step_started` event of `RUN`.
+fn step_started(step_id: &str, model: &str, at: &str) -> serde_json::Value {
+    common::event(
+        RUN,
+        "step_started",
+        2,
+        at,
+        json!({"step_id": step_id, "model": model, "engine": "duckdb"}),
+    )
+}
+
+#[test]
+fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
+    let root = temp_root("run-state");
+    let settings = settings(&root);
+    let db = database(&root);
+    // An unknown run creates nothing.
+    assert_eq!(run_state(&FILES, &db, &settings, RUN).unwrap(), None);
+    assert!(!FILES.exists(&settings.dir).unwrap());
+
+    // Running: its lock is held; an incomplete last line is ignored.
+    let lock = JournalLock::take(&FILES, &settings, RUN).unwrap().unwrap();
+    let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
+    journal.append(LineKind::Event, &started(RUN, AT)).unwrap();
+    let late = "2026-11-22T23:15:15.000Z";
+    journal
+        .append(LineKind::Event, &step_started("s2", "orders", late))
+        .unwrap();
+    journal
+        .append(LineKind::Event, &step_started("s1", "customers", AT))
+        .unwrap();
+    let path = journal.path().to_path_buf();
+    append_raw(&path, "{\"kind\": \"event\", \"da");
+    let running = run_state(&FILES, &db, &settings, RUN).unwrap().unwrap();
+    assert_eq!(running.status, "running");
+    assert_eq!(running.command.as_deref(), Some("run"));
+    let steps: Vec<&str> = running
+        .current_steps
+        .iter()
+        .map(|s| s.model.as_str())
+        .collect();
+    assert_eq!(steps, ["customers", "orders"]);
+
+    // Crashed: the lock is free and the journal has no `run_finished`.
+    drop(lock);
+    let crashed = run_state(&FILES, &db, &settings, RUN).unwrap().unwrap();
+    assert_eq!(
+        (crashed.status.as_str(), crashed.exit_code),
+        ("crashed", None)
+    );
+    assert!(crashed.current_steps.is_empty());
+    assert!(!FILES.exists(&settings.database()).unwrap());
+
+    // Loaded and deleted, with no report: its `ops.runs` row, read-only.
+    FILES.write(&path, b"").unwrap();
+    let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
+    journal.append(LineKind::Event, &started(RUN, AT)).unwrap();
+    let now = Timestamp::from_unix_nanos(common::NOW);
+    finalize(&root, &settings, journal, &finished(RUN, AT, 1), now);
+    let row = run_state(&FILES, &db, &settings, RUN).unwrap().unwrap();
+    assert_eq!((row.status.as_str(), row.exit_code), ("failed", Some(1)));
+    assert_eq!(row.environment.as_deref(), Some("prod"));
+
+    // MG-REQ-1316.3: another process holds `ops.duckdb`.
+    let busy = run_state(&FILES, &Held, &settings, RUN).unwrap_err();
+    assert!(
+        matches!(
+            busy,
+            OpsError::Database {
+                source: PortError::Conflict(_),
+                ..
+            }
+        ),
+        "{busy:?}"
+    );
+}
+
+#[cfg(test)]
+/// Appends `text`, without a line ending, to the file at `path`.
+fn append_raw(path: &Path, text: &str) {
+    let mut bytes = FILES.read(path).unwrap();
+    bytes.extend_from_slice(text.as_bytes());
+    FILES.write(path, &bytes).unwrap();
+}
