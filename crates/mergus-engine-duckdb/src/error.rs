@@ -68,15 +68,21 @@ pub enum EngineError {
         /// The history table.
         table: String,
     },
-    /// The input of the history table `table` is not a changes view and has the key `key`
-    /// more than once, so its rows have no order to be applied in (MG-REQ-0662). The history
-    /// table is unchanged.
-    #[error("the input of the history table `{table}` has the key `{key}` more than once")]
+    /// The input of the history table `table` is not a changes view and has `count` values
+    /// of its key column `column` more than once, so its rows have no order to be applied in
+    /// (MG-REQ-0662). The history table is unchanged. The values themselves are row data and
+    /// are never carried (MG-REQ-1103).
+    #[error(
+        "the input of the history table `{table}` has {count} {} of the key `{column}` more than once",
+        if *count == 1 { "value" } else { "values" }
+    )]
     HistoryRepeatedKey {
         /// The history table.
         table: String,
-        /// The repeated key, as text.
-        key: String,
+        /// The key column.
+        column: String,
+        /// How many key values occur more than once.
+        count: u64,
     },
     /// The `by = "<column>"` column `column` of the input of the history table `table` has
     /// the DuckDB type `data_type`, not `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`, so its value
