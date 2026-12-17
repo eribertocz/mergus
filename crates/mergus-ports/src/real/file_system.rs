@@ -5,12 +5,14 @@ use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod directory;
 mod entry;
 mod private;
 
 use super::port_error;
 use crate::file_system::SeekRead;
 use crate::{Entry, FileLock, FileSystem, PortError};
+use directory::sync_directory;
 
 /// The number of temporary files [`FileSystem::write_new`] has named in this process, so
 /// that two writers never share one.
@@ -108,6 +110,10 @@ impl FileSystem for RealFileSystem {
         Ok(())
     }
 
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        directory::rename(from, to)
+    }
+
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
         fs::create_dir_all(path).map_err(|error| port_error(&shown(path), &error))
     }
@@ -194,22 +200,6 @@ fn write_synced(path: &Path, contents: &[u8]) -> io::Result<()> {
         .open(path)?;
     file.write_all(contents)?;
     file.sync_all()
-}
-
-/// On Unix, flushes the directory of `path`, so that its new entry is on the disk.
-fn sync_directory(path: &Path) -> Result<(), PortError> {
-    #[cfg(unix)]
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        File::open(parent)
-            .and_then(|directory| directory.sync_all())
-            .map_err(|error| port_error(&shown(parent), &error))?;
-    }
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
 }
 
 #[cfg(test)]

@@ -120,8 +120,18 @@ fn mg_req_0705_candidates_invisible() {
     files.crash_before_next_rename();
     let failed = run.execute(&run.adopt(&planned).unwrap(), &cleared(), &mut work);
     assert_eq!(failed.unwrap_err().code(), Some("MG-0704"));
-    end(run);
+    // The incomplete candidate is in the run's scratch directory, not among the others.
     let stg = at(".mergus/work/candidates").join(fingerprint(&planned, "stg_orders"));
+    assert!(
+        !files.exists(&stg).unwrap(),
+        "an incomplete candidate is among the others"
+    );
+    let staged = run
+        .scratch()
+        .join("candidates")
+        .join(fingerprint(&planned, "stg_orders"));
+    assert!(files.exists(&staged).unwrap());
+    end(run);
     assert!(
         !files.exists(&stg).unwrap(),
         "an incomplete candidate is kept"

@@ -194,6 +194,11 @@ impl FileSystem for CrashingFileSystem {
         self.inner.rename(from, to)
     }
 
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        self.enter("rename", from)?;
+        self.inner.rename_dir(from, to)
+    }
+
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
         self.enter("create", path)?;
         self.inner.create_dir_all(path)

@@ -6,13 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use mergus_plan::{Cleared, Plan};
-use mergus_ports::{Clock, FileSystem};
+use mergus_ports::{Clock, FileLock, FileSystem};
 
 use super::candidate::Candidates;
 use super::events::{NoEvents, StepEvents};
 use super::execute::Stage;
 use super::limits::Meter;
-use super::work_zone::{open_scratch, remove_scratch};
+use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch};
 use super::{CancelToken, Executed, Limits, RunError, RunReport, Work};
 
 /// A plan whose unnamed candidates [`Run::adopt`] deleted: the only way to stage 5.
@@ -38,7 +38,8 @@ impl Adopted<'_> {
     }
 }
 
-/// A run in progress: it owns its scratch directory, `.mergus/work/runs/<run_id>/`.
+/// A run in progress: it owns its scratch directory, `.mergus/work/runs/<run_id>/`, and is
+/// alive while it holds the lock `.mergus/work/runs/<run_id>.lock` (MG-REQ-0503.3).
 ///
 /// The finalizer cannot be skipped: [`Run::finish`] runs it and returns the report, and a
 /// run dropped without it is finalized on drop, its own failures then unreported.
@@ -49,14 +50,14 @@ pub struct Run<'a> {
     cancel: CancelToken,
     meter: Meter<'a>,
     scratch: PathBuf,
+    lock: Option<FileLock>,
     available: BTreeSet<String>,
-    finalized: bool,
 }
 
 impl<'a> Run<'a> {
-    /// Starts the run `run_id` of the project at `root`: deletes the scratch directories
-    /// a crash left (MG-REQ-0503.1) and the incomplete candidates (MG-REQ-0707.1), and
-    /// creates its own scratch directory.
+    /// Starts the run `run_id` of the project at `root`: takes its lock, deletes the scratch
+    /// directories of the runs that are not alive (MG-REQ-0503.1, MG-REQ-0503.3) and the
+    /// incomplete candidates (MG-REQ-0707.1), and creates its own scratch directory.
     ///
     /// # Errors
     ///
@@ -100,13 +101,14 @@ impl<'a> Run<'a> {
         cancel: CancelToken,
         meter: Meter<'a>,
     ) -> Result<Self, RunError> {
-        let scratch = open_scratch(files, root, run_id)?;
-        let available = match Candidates::new(files, root).prune_unverified() {
+        let (scratch, lock) = open_scratch(files, root, run_id)?;
+        let available = match Candidates::new(files, root, &scratch).prune_unverified() {
             Ok(available) => available,
             Err(error) => {
-                // No run exists to finalize: remove the scratch directory here. The start's
-                // own error is the one reported.
+                // No run exists to finalize: remove the scratch directory and release the
+                // lock here. The start's own error is the one reported.
                 drop(remove_scratch(files, root, &scratch));
+                drop(release(files, root, run_id, lock));
                 return Err(error);
             }
         };
@@ -117,8 +119,8 @@ impl<'a> Run<'a> {
             cancel,
             meter,
             scratch,
+            lock: Some(lock),
             available,
-            finalized: false,
         })
     }
 
@@ -142,13 +144,17 @@ impl<'a> Run<'a> {
     }
 
     /// Takes `plan` as the run's plan: deletes every complete candidate no step of it names
-    /// (MG-REQ-0707.2), and returns the plan adopted, which stage 5 needs.
+    /// when no other run of the project is alive, and keeps them otherwise (MG-REQ-0707.2),
+    /// and returns the plan adopted, which stage 5 needs.
     ///
     /// # Errors
     ///
-    /// Fails with [`RunError::Work`] when a candidate cannot be deleted.
+    /// Fails with [`RunError::Work`] when a candidate cannot be deleted, and with
+    /// [`RunError::Scratch`] when the locks of the other runs cannot be read.
     pub fn adopt<'p>(&self, plan: &'p Plan) -> Result<Adopted<'p>, RunError> {
-        Candidates::new(self.files, self.root).prune_unnamed(plan)?;
+        if !other_run_alive(self.files, self.root, &self.run_id)? {
+            Candidates::new(self.files, self.root, &self.scratch).prune_unnamed(plan)?;
+        }
         Ok(Adopted {
             plan,
             pinned: BTreeMap::new(),
@@ -185,7 +191,7 @@ impl<'a> Run<'a> {
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
         let plan = adopted.plan;
-        let candidates = Candidates::new(self.files, self.root);
+        let candidates = Candidates::new(self.files, self.root, &self.scratch);
         let stage = Stage {
             candidates: &candidates,
             files: self.files,
@@ -200,8 +206,9 @@ impl<'a> Run<'a> {
     }
 
     /// The finalizer: ends the run, whether it succeeded, failed, was cancelled or stopped
-    /// by a limit. Deletes the incomplete candidates and the scratch directory, keeps the
-    /// complete candidates (MG-REQ-0503.1, MG-REQ-0708.2, MG-REQ-0709.1), and returns the
+    /// by a limit. Deletes the scratch directory, with the run's own incomplete candidates,
+    /// then releases the run's lock; keeps the complete candidates and touches nothing of
+    /// another run (MG-REQ-0503.1, MG-REQ-0708.2, MG-REQ-0709.1). Returns the
     /// report of `outcome`, with the finalizer's own failures as warnings after it
     /// (MG-REQ-0709.2). Notifications are a no-op (MG-REQ-0709.3).
     #[must_use]
@@ -210,15 +217,14 @@ impl<'a> Run<'a> {
         RunReport { outcome, warnings }
     }
 
-    /// Cleans the work zone once, and returns what failed.
+    /// Cleans the run's work zone and releases its lock, once, and returns what failed.
     fn finalize(&mut self) -> Vec<RunError> {
-        if self.finalized {
+        let Some(lock) = self.lock.take() else {
             return Vec::new();
-        }
-        self.finalized = true;
-        let pruned = Candidates::new(self.files, self.root).prune_incomplete();
+        };
         let removed = remove_scratch(self.files, self.root, &self.scratch);
-        [pruned.err(), removed.err()]
+        let released = release(self.files, self.root, &self.run_id, lock);
+        [removed.err(), released.err()]
             .into_iter()
             .flatten()
             .collect()
