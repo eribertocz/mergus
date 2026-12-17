@@ -67,9 +67,12 @@ impl CatalogStore<'_> {
     /// # Errors
     ///
     /// Fails with [`CatalogError::Conflict`] when the pointer does not name the
-    /// `previous_manifest_id`, or another publication moves it first: the pointer is left
-    /// as the other one moved it. Fails with the errors of the store when a document cannot
-    /// be written, before the pointer moves.
+    /// `previous_manifest_id`, another publication moves it first, or another writer holds
+    /// the lock of the pointer for longer than this one waits: the pointer is left as the
+    /// other one moved it. Fails with the errors of the store when a document cannot be
+    /// written, before the pointer moves, or when the swap fails and the pointer, read again,
+    /// does not name the manifest; a swap that fails after the pointer moved to the manifest
+    /// is a success (MG-REQ-0147).
     pub fn publish(&self, publication: &Publication<'_>) -> Result<(), CatalogError> {
         let manifest = publication.manifest;
         let environment = manifest.environment();
@@ -94,12 +97,33 @@ impl CatalogStore<'_> {
             "manifest_id": manifest.manifest_id().as_str(),
             "moved_at": rfc3339(publication.moved_at),
         });
-        self.swap_pointer(
+        let swapped = self.swap_pointer(
             publication.clock,
             environment,
             manifest.previous_manifest_id(),
             canonical_json(&pointer).as_bytes(),
-        )
+        );
+        match swapped {
+            Err(error @ CatalogError::Port { .. }) => {
+                self.moved_anyway(environment, manifest, error)
+            }
+            swapped => swapped,
+        }
+    }
+
+    /// Settles a swap that failed in its port: the pointer may have moved before the port
+    /// reported the error, as when the flush of the directory after the rename fails. The
+    /// pointer is read again, and the publication succeeded when it names `manifest`.
+    fn moved_anyway(
+        &self,
+        environment: &str,
+        manifest: &Sealed,
+        error: CatalogError,
+    ) -> Result<(), CatalogError> {
+        match self.latest(environment) {
+            Ok(Some(latest)) if &latest == manifest.manifest_id() => Ok(()),
+            _ => Err(error),
+        }
     }
 
     /// Stores the document `id` of kind `kind`, or keeps the stored one when it holds the
@@ -175,7 +199,8 @@ impl CatalogStore<'_> {
 /// The compare-and-swap of the pointer file in `directory`: under the lock of the pointer,
 /// it checks the manifest the pointer names, writes a temporary file and renames it onto the
 /// pointer (MG-REQ-0248.2). A lock held by another writer is tried again for about two
-/// seconds; the operating system releases it if that writer dies.
+/// seconds; the operating system releases it if that writer dies. A lock still held after
+/// that is a conflict: another writer is publishing the environment (MG-REQ-0147).
 fn swap_file(
     fs: &dyn FileSystem,
     clock: &dyn Clock,
@@ -188,7 +213,9 @@ fn swap_file(
     let key = shown(&path);
     let failed = |error: PortError| CatalogError::port(&key, error);
     fs.create_dir_all(directory).map_err(failed)?;
-    let _held = lock(fs, clock, &directory.join(LOCK)).map_err(failed)?;
+    let Some(_held) = lock(fs, clock, &directory.join(LOCK)).map_err(failed)? else {
+        return Err(conflict(environment));
+    };
     let current = read_file(fs, &path)?;
     if parse(current.as_deref(), &key)?.as_ref() != expected {
         return Err(conflict(environment));
@@ -198,20 +225,22 @@ fn swap_file(
     fs.rename(&temporary, &path).map_err(failed)
 }
 
-/// Takes the lock `path`, trying again while another holder has it.
-fn lock(fs: &dyn FileSystem, clock: &dyn Clock, path: &Path) -> Result<FileLock, PortError> {
+/// Takes the lock `path`, trying again while another holder has it; `None` when it stays
+/// held by another writer.
+fn lock(
+    fs: &dyn FileSystem,
+    clock: &dyn Clock,
+    path: &Path,
+) -> Result<Option<FileLock>, PortError> {
     for attempt in 0..LOCK_ATTEMPTS {
         if let Some(held) = fs.lock(path)? {
-            return Ok(held);
+            return Ok(Some(held));
         }
         if attempt + 1 < LOCK_ATTEMPTS {
             clock.sleep(LOCK_PAUSE);
         }
     }
-    Err(PortError::Failed(format!(
-        "the lock `{}` stayed held by another writer",
-        shown(path)
-    )))
+    Ok(None)
 }
 
 fn read_file(fs: &dyn FileSystem, path: &Path) -> Result<Option<Vec<u8>>, CatalogError> {
