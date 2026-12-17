@@ -7,6 +7,7 @@ mod candidate;
 mod checksum;
 mod copy;
 mod cycle;
+mod deadline;
 mod error;
 mod events;
 mod execute;
