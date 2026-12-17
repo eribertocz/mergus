@@ -9,7 +9,7 @@ use mergus_ports::{DatabaseConnection, SqlValue};
 
 use crate::EngineError;
 use crate::history::{ChangeDetection, Deletes, History, HistoryInput};
-use crate::history_sql::{BY_TYPES, changed, first_text, scalar_i64, scalar_text, valid_from};
+use crate::history_sql::{BY_TYPES, changed, scalar_i64, scalar_text, valid_from};
 use crate::segment::quote_identifier;
 
 /// The raw metadata columns of a changes view, never columns of a history table
@@ -258,15 +258,15 @@ fn unique_keys(
     let Names { input, key, .. } = names;
     let sql = format!(
         // sql: identifiers quoted by quote_identifier
-        "SELECT CAST({key} AS VARCHAR) FROM {input} GROUP BY {key} HAVING count(*) > 1 \
-         ORDER BY {key} LIMIT 1"
+        "SELECT CAST(count(*) AS BIGINT) FROM \
+         (SELECT 1 FROM {input} GROUP BY {key} HAVING count(*) > 1)"
     );
-    let batches = session.query_arrow(&sql, &[])?;
-    if batches.iter().any(|batch| batch.num_rows() > 0) {
-        let value = first_text(&batches).unwrap_or_else(|| "NULL".to_owned());
+    let count = scalar_i64(session, &sql)?.unwrap_or(0);
+    if count > 0 {
         return Err(EngineError::HistoryRepeatedKey {
             table: history.table.clone(),
-            key: value,
+            column: history.key.clone(),
+            count: u64::try_from(count).unwrap_or(u64::MAX),
         });
     }
     Ok(())
