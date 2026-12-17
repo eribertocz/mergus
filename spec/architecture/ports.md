@@ -169,12 +169,12 @@ directory, set `enable_external_access = false` and then `lock_configuration = t
 it executes the first text that comes from the project:
 
 1. MG-REQ-0134.1: a project text that the locked session refuses (a file, URL, attach,
-   install, load or setting) fails the run with `MG-0109` ("A project text was refused by the
+   install, load or setting) fails the run with `MG-0103` ("A project text was refused by the
    locked run session"), exit code 6, not retryable. Mergus gives that code when DuckDB's
    error is a Permission Error, or an Invalid Input Error whose text ends with "the
    configuration has been locked"; any other error of a model's SQL stays `MG-0708`. The
    message names the model or the test and the kind of access refused, never DuckDB's text,
-   which can quote a path or URL. A test query refused this way fails the run with `MG-0109`
+   which can quote a path or URL. A test query refused this way fails the run with `MG-0103`
    too, never as a failed test. The session of test queries is locked as well, with nothing
    allowed (MG-REQ-0134.3);
 2. MG-REQ-0134.2: reads of source files keep their own locked connection with

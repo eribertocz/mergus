@@ -40,8 +40,10 @@ Arrow and read no file.
   spill, against the lazy reads of MG-REQ-0633, and does not remove the DuckLake data path.
 
 - A refusal by the lock is an attempt to leave the session, not a mistake in SQL, so it gets
-  its own code. The code is `MG-0109`, in the area of MG-REQ-0134: `MG-0103` to `MG-0108` are
-  named by MG-REQ-0153. The exit code is 6, the code of security refusals.
+  its own code. The code is `MG-0103`, the next free code in the area of MG-REQ-0134. The
+  port failure codes of MG-REQ-0153 (phase 0.9, not yet emitted) move up one, to `MG-0104`
+  to `MG-0109`: MG-REQ-1335.6 keeps the codes of an area without gaps, so a code emitted now
+  cannot sit above codes no one emits yet. The exit code is 6, the code of security refusals.
 - DuckDB raises every refusal of external access as a `PermissionException` ("Permission
   Error"), with several texts, and raises a refused setting as an `InvalidInputException`
   ending "the configuration has been locked". The error type is the signal, not one text.
