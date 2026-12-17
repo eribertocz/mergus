@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-17
-- Context for: MG-REQ-0134, MG-REQ-1053, #756, #708, #757, #758. Completes decision 0116.
+- Context for: MG-REQ-0134, MG-REQ-1053, #756, #708, #757, #758, #759. Completes decision 0116.
 
 ## Context
 MG-REQ-0134 turns external access off in the run session after setup. The session still
@@ -39,11 +39,18 @@ Arrow and read no file.
 - Rejected: materializing Parquet inputs into tables before the lock. It costs memory and
   spill, against the lazy reads of MG-REQ-0633, and does not remove the DuckLake data path.
 
-- A refusal by the lock is an attempt to leave the session, not a mistake in SQL. It gets its
-  own code, `MG-0719` (the next free run code after the reserved `MG-0712` to `MG-0718`), with
-  the exit code of security refusals, 6. It is told apart from other errors by DuckDB's
-  message, the only signal DuckDB gives. A test query refused this way stops the run instead
-  of counting as a failed test, so a breach attempt is never hidden among quality results.
+- A refusal by the lock is an attempt to leave the session, not a mistake in SQL, so it gets
+  its own code. The code is `MG-0109`, in the area of MG-REQ-0134: `MG-0103` to `MG-0108` are
+  named by MG-REQ-0153. The exit code is 6, the code of security refusals.
+- DuckDB raises every refusal of external access as a `PermissionException` ("Permission
+  Error"), with several texts, and raises a refused setting as an `InvalidInputException`
+  ending "the configuration has been locked". The error type is the signal, not one text.
+  A Permission Error from another setting, such as the temporary directory, is also a
+  security refusal and gets the same code on purpose.
+- The message never carries DuckDB's text, which can quote a path or URL holding a
+  credential.
+- A test query refused this way stops the run instead of counting as a failed test, so an
+  attempt to leave the session is never hidden among quality results.
 
 ## Consequences
 - #708 adds `crates/mergus-engine-duckdb/` and `crates/mergus-cli/` (where the spill directory
