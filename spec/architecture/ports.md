@@ -174,9 +174,15 @@ it executes the first text that comes from the project:
 2. MG-REQ-0134.2: reads of source files keep their own locked connection with
    `allowed_directories` (extract/files.md), and the `SqlParser` port keeps its own
    (MG-REQ-0193).
+3. MG-REQ-0134.3: the files the session itself reads or writes for the run, the Parquet
+   boundaries of MG-REQ-0633 and the output file of a step, are named one by one in
+   `allowed_paths` before the lock, and nothing else: no directory goes in
+   `allowed_directories`. A project text can then reach only files the session already reads or
+   writes for the same steps, inside the run's scratch directory (MG-REQ-0503.1). A session that
+   needs no such file sets `allowed_paths` to none.
 
 - Kind: behavior
 - Verify: test `mg_req_0134_run_session_locked`
 - Phase: 0.8
 - Depends: MG-REQ-0193, MG-REQ-0194
-- Decision: 0116
+- Decision: 0116, 0135
