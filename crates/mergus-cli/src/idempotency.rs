@@ -13,7 +13,7 @@ use mergus_ports::{FileLock, Random};
 use serde_json::{Value, json};
 
 use crate::args::Invocation;
-use crate::commands::IDEMPOTENCY_KEY;
+use crate::commands::{IDEMPOTENCY_KEY, YES};
 use crate::error::CliError;
 use crate::exit;
 use crate::project;
@@ -117,7 +117,8 @@ fn outcome(record: &Value) -> Outcome {
 }
 
 /// Whether the result of a call that ended with `exit_code` is kept: a retryable one, 3, 4 or
-/// 7, is not, so that a retry runs the command again (MG-REQ-1313.3).
+/// 7, is not, so that a retry runs the command again (MG-REQ-1313.3). Nor is a refused
+/// confirmation, which the caller knows from its codes.
 pub(crate) fn is_kept(exit_code: u8) -> bool {
     !matches!(exit_code, 3 | 4 | exit::CANCELLED)
 }
@@ -232,13 +233,14 @@ fn folder(ports: &Ports<'_>) -> Result<PathBuf, CliError> {
     Ok(FOLDER.split('/').fold(root, |path, part| path.join(part)))
 }
 
-/// The hash of the canonical arguments: the command and every argument given but the key,
-/// sorted, so that their order and the `--name=value` spelling do not count.
+/// The hash of the canonical arguments: the command and every argument given but the key and
+/// `--yes` (MG-REQ-1307.5), sorted, so that their order and the `--name=value` spelling do
+/// not count.
 fn arguments_hash(invocation: &Invocation) -> String {
     let mut given: Vec<(&str, &str)> = invocation
         .given()
         .iter()
-        .filter(|(name, _)| *name != IDEMPOTENCY_KEY)
+        .filter(|(name, _)| *name != IDEMPOTENCY_KEY && *name != YES)
         .map(|(name, value)| (*name, value.as_str()))
         .collect();
     given.sort_unstable();

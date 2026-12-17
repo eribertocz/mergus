@@ -1,16 +1,10 @@
 //! One run of the binary: arguments in, output and exit code out.
 
-use std::cell::RefCell;
-use std::io::{BufRead, Write};
-use std::path::Path;
+use std::io::Write;
 
 use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
-use mergus_ports::{
-    Clock, Database, Environment, FileSystem, Keychain, Network, PortError, Process, Python,
-    Random, SqlParser,
-};
-use mergus_runtime::CancelToken;
-use mergus_security::Witness;
+use mergus_ops::JournalLock;
+use mergus_ports::FileSystem;
 
 use crate::args::{self, Invocation};
 use crate::audit::audit_verify;
@@ -30,126 +24,41 @@ use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
 use crate::selection::{listing, select};
 use crate::validate::validate;
-use crate::{cli_schema, diff, execution, exit, models, promote, rollback, status};
+use crate::{cli_schema, diff, execution, exit, models, promote, rollback, run_status, status};
 
-/// What the user types on a terminal, one line at a time.
-pub(crate) trait Answers {
-    /// The next line typed, without its line ending; `None` at the end of the input or when
-    /// it cannot be read.
-    fn line(&self) -> Option<String>;
+pub(crate) use crate::ports::{Answers, Interpreters, Ports, SecretInput};
+
+/// How one call of a command ended.
+struct Ended {
+    /// Its exit code.
+    code: u8,
+    /// The lock of its journal, released last (MG-REQ-1102.6).
+    lock: Option<JournalLock>,
+    /// Whether it stopped on a refused confirmation (MG-REQ-1307.5).
+    refused: bool,
 }
 
-impl<R: BufRead> Answers for RefCell<R> {
-    fn line(&self) -> Option<String> {
-        let mut line = String::new();
-        match self.borrow_mut().read_line(&mut line) {
-            Ok(0) | Err(_) => None,
-            Ok(_) => Some(line.trim_end_matches(['\n', '\r']).to_owned()),
+impl Ended {
+    /// Releases the journal lock and returns the exit code.
+    fn release(self, files: &dyn FileSystem) -> u8 {
+        if let Some(lock) = self.lock {
+            lock.release(files);
         }
-    }
-}
-
-/// Standard input as `secret set` reads it (MG-REQ-1007).
-pub(crate) trait SecretInput {
-    /// Whether standard input is a terminal.
-    fn is_terminal(&self) -> bool;
-
-    /// The next line typed on the terminal, not echoed, without its line ending; `None` when
-    /// it cannot be read.
-    fn hidden_line(&self) -> Option<String>;
-
-    /// All of standard input; `None` when it cannot be read or is not UTF-8.
-    fn all(&self) -> Option<String>;
-}
-
-/// Finds the Python interpreter of a project (MG-REQ-0617.1).
-pub(crate) trait Interpreters {
-    /// The interpreter of the project at `root`, whose children get exactly `env`.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`PortError::PythonNotFound`] when there is none.
-    fn locate(&self, root: &Path, env: Vec<(String, String)>)
-    -> Result<Box<dyn Python>, PortError>;
-}
-
-/// The ports a run uses, created by `main` or by a test.
-pub(crate) struct Ports<'a> {
-    pub(crate) environment: &'a dyn Environment,
-    pub(crate) files: &'a dyn FileSystem,
-    pub(crate) clock: &'a dyn Clock,
-    pub(crate) random: &'a dyn Random,
-    /// DuckDB's SQL parser, which `validate` checks `.sql` models with (MG-REQ-0193).
-    pub(crate) sql_parser: &'a dyn SqlParser,
-    /// Whether standard output is a terminal (MG-REQ-1321).
-    pub(crate) terminal: bool,
-    /// Standard input when it is a terminal, which `init` asks its questions on
-    /// (MG-REQ-1349.1).
-    pub(crate) input: Option<&'a dyn Answers>,
-    /// Standard input, which `secret set` reads the value from (MG-REQ-1007).
-    pub(crate) secret_input: &'a dyn SecretInput,
-    /// The keychain `secret set` writes into (MG-REQ-1007) and `doctor` reads (MG-REQ-1004).
-    pub(crate) keychain: &'a dyn Keychain,
-    /// The DuckDB `doctor --source` and `plan` attach database sources to (MG-REQ-0431,
-    /// MG-REQ-0432); `None` when there is no user cache directory for its extensions.
-    pub(crate) database: Option<&'a dyn Database>,
-    /// The cancel token of `run` and `backfill`, which Ctrl-C sets (MG-REQ-0710.4).
-    pub(crate) cancel: CancelToken,
-    /// Where `run` and `backfill` find the Python of the Polars steps, once per run.
-    pub(crate) python: &'a dyn Interpreters,
-    /// The child processes of a run: Menura, which stage 6 runs (MG-REQ-0719.4).
-    pub(crate) process: &'a dyn Process,
-    /// The witness of the secret values the run read, which checks what the run writes to
-    /// ops, the catalog and the manifest (MG-REQ-0145); `None` checks nothing.
-    pub(crate) witness: Option<&'a Witness>,
-    /// The DuckDB that opens `ops.duckdb` (MG-REQ-0278); `None` keeps every journal and
-    /// warns `MG-1101` (MG-REQ-0277.1).
-    pub(crate) ops_database: Option<&'a dyn Database>,
-    /// The network the alerts of a run are sent through (MG-REQ-1124.4).
-    pub(crate) network: &'a dyn Network,
-    /// The environment the command works on: `prod` until `--env` selects another
-    /// (MG-REQ-1206.3).
-    pub(crate) env: &'a str,
-}
-
-impl<'a> Ports<'a> {
-    /// These ports, working on the environment `env`.
-    pub(crate) fn on_environment<'b>(&self, env: &'b str) -> Ports<'b>
-    where
-        'a: 'b,
-    {
-        Ports {
-            environment: self.environment,
-            files: self.files,
-            clock: self.clock,
-            random: self.random,
-            sql_parser: self.sql_parser,
-            terminal: self.terminal,
-            input: self.input,
-            secret_input: self.secret_input,
-            keychain: self.keychain,
-            database: self.database,
-            cancel: self.cancel.clone(),
-            python: self.python,
-            process: self.process,
-            witness: self.witness,
-            ops_database: self.ops_database,
-            network: self.network,
-            env,
-        }
+        self.code
     }
 }
 
 /// Runs the command of the arguments of `ports.environment` and returns its exit code
 /// (MG-REQ-0262). A command given `--idempotency-key` runs at most once per key and
-/// arguments (MG-REQ-1313).
+/// arguments (MG-REQ-1313). The journal lock of the command is released last, after its
+/// idempotency result (MG-REQ-1102.6).
 pub(crate) fn run(ports: &Ports<'_>, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     let arguments = ports.environment.args();
     let keyed = args::parse(&arguments)
         .ok()
         .filter(|invocation| invocation.value(IDEMPOTENCY_KEY).is_some());
     let Some(invocation) = keyed else {
-        return once(ports, &arguments, None, stdout, stderr);
+        return once(ports, &arguments, None, stdout, stderr).release(ports.files);
     };
     let claim = match idempotency::find(ports, &invocation) {
         Ok(Found::Claimed(claim)) => claim,
@@ -160,28 +69,30 @@ pub(crate) fn run(ports: &Ports<'_>, stdout: &mut dyn Write, stderr: &mut dyn Wr
             };
         }
         Ok(Found::Refused(error)) | Err(error) => {
-            return once(ports, &arguments, Some(error), stdout, stderr);
+            return once(ports, &arguments, Some(error), stdout, stderr).release(ports.files);
         }
     };
     // The output streams as the command runs, and the record keeps a copy of it.
     let mut out = Tee::new(stdout);
     let mut err = Tee::new(stderr);
-    let exit_code = once(ports, &arguments, None, &mut out, &mut err);
-    if !idempotency::is_kept(exit_code) {
-        return exit_code;
+    let ended = once(ports, &arguments, None, &mut out, &mut err);
+    // MG-REQ-1313.3: neither a retryable result nor a refused confirmation is kept.
+    if !idempotency::is_kept(ended.code) || ended.refused {
+        return ended.release(ports.files);
     }
     let kept = idempotency::Outcome {
         stdout: out.copy,
         stderr: err.copy,
-        exit_code,
+        exit_code: ended.code,
     };
     if let Err(error) = idempotency::keep(ports, &invocation, &claim.path, &kept) {
         let text = format!("error[{}]: {error}\n", error.code());
         if stderr.write_all(text.as_bytes()).is_err() {
+            ended.release(ports.files);
             return exit::INTERNAL;
         }
     }
-    exit_code
+    ended.release(ports.files)
 }
 
 /// Runs the command of `arguments` once, or reports `failure` in its place.
@@ -191,7 +102,7 @@ fn once(
     failure: Option<CliError>,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
-) -> u8 {
+) -> Ended {
     let mode = detect(
         args::wants_json(arguments),
         ports.terminal,
@@ -209,12 +120,17 @@ fn once(
             Some(code) => Ok(code),
             None => drive(ports, arguments, failure, &mut output),
         });
-    match ended {
+    let code = match ended {
         Ok(code) => code,
         Err(error) => {
             output.internal(&error);
             exit::INTERNAL
         }
+    };
+    Ended {
+        code,
+        lock: output.take_journal_lock(),
+        refused: output.refused(),
     }
 }
 
@@ -255,6 +171,8 @@ fn drive<'a>(
                 None => match invocation.command {
                     Command::Run | Command::Backfill => execution::run(ports, &invocation, output),
                     Command::Promote => promote::command(ports, &invocation, output),
+                    Command::Rollback => rollback::command(ports, &invocation, output),
+                    Command::RunStatus => run_status::command(ports, &invocation, output),
                     _ => execute(ports, &invocation, output).map(|found| (exit::SUCCESS, found)),
                 }
                 .map(|(ended, diagnostics)| {
@@ -323,7 +241,6 @@ fn execute(
             return status::report(ports, invocation, output);
         }
         Command::Diff => return diff::command(ports, invocation, output),
-        Command::Rollback => return rollback::command(ports, invocation, output),
         Command::Explain => {
             let argument = invocation.value("argument").unwrap_or_default();
             return match explain(ports, argument)? {
@@ -334,7 +251,12 @@ fn execute(
         Command::Init => init(ports, invocation, output)?,
         Command::NewModel => new_model(ports, invocation)?,
         Command::AddSource => add_source(ports, invocation)?,
-        Command::Schema | Command::Run | Command::Backfill | Command::Promote => {
+        Command::Schema
+        | Command::Run
+        | Command::Backfill
+        | Command::Promote
+        | Command::Rollback
+        | Command::RunStatus => {
             return Err(CliError::Internal(format!(
                 "`{}` is not run here",
                 invocation.command.name()

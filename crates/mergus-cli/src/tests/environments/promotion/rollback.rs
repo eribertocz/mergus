@@ -84,7 +84,7 @@ fn rolled_back(
     assert_eq!(gold.withdrawal("prod", &id(third)).unwrap(), None);
 
     // MG-REQ-1226.3 and .4: the marker of `third`, then the pointer to `first`.
-    let rolled = world.ran(12, &["rollback", "prod", "--json"]);
+    let rolled = world.ran(12, &["rollback", "prod", "--json", "--yes"]);
     let done = document(&rolled);
     assert_eq!(done["environment"], "prod");
     assert_eq!(done["withdrawn_manifest_id"], third.manifest_id);
@@ -108,7 +108,7 @@ fn refusals(world: &World) {
 fn human(world: &World, first: &MergusManifest) {
     world.changed("prod", 0, 14);
     let fourth = world.manifest("prod");
-    let human = world.ran(15, &["rollback", "prod"]);
+    let human = world.ran(15, &["rollback", "prod", "--yes"]);
     for text in [&fourth.manifest_id, &first.manifest_id, &first.published_at] {
         assert!(human.stdout.contains(text.as_str()), "{text}: {human:?}");
     }

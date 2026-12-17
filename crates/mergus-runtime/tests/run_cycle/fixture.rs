@@ -292,6 +292,18 @@ impl FileSystem for CrashAfter<'_> {
         self.inner.rename(from, to)
     }
 
+    /// Crashes after the move of a candidate among the others when `file` is `candidates`.
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        let among = to
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == self.file);
+        if among && self.armed.swap(false, Ordering::SeqCst) {
+            self.inner.crash_after_next_rename();
+        }
+        self.inner.rename_dir(from, to)
+    }
+
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
         self.inner.create_dir_all(path)
     }

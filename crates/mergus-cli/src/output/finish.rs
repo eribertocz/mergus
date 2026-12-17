@@ -1,8 +1,10 @@
-//! The end of a run: its audit entry, the finalizer's load of its journal and `run_finished`
-//! (MG-REQ-1055.1, MG-REQ-1102.3, MG-REQ-0277.1).
+//! The end of a run: its audit entry, the finalizer's load of its journal, its report and
+//! `run_finished` (MG-REQ-1055.1, MG-REQ-1102.3, MG-REQ-1102.6, MG-REQ-0277.1).
 
 use mergus_contracts::generated::mergus_events_v1::{MergusEvents, MergusEventsType};
 use mergus_contracts::validate_event;
+
+use mergus_ops::JournalLock;
 
 use super::Output;
 use crate::error::CliError;
@@ -19,7 +21,11 @@ impl Output<'_> {
         self.release(code)
     }
 
-    /// [`Output::finished`], before what was held back is printed.
+    /// [`Output::finished`], before what was held back is printed. The finalizer ends in the
+    /// order of MG-REQ-1102.6: it loads the journal with `run_finished` and commits, or, when
+    /// it cannot, journals the warning `MG-1101`, its incident and then `run_finished`; it
+    /// writes the report, deletes a loaded journal, then prints `run_finished`. It keeps the
+    /// journal lock for the caller to release last.
     fn end(&mut self, code: u8) -> Result<(), CliError> {
         let (environment, actor) = (&self.environment, self.actor.as_ref());
         let audited = self
@@ -45,8 +51,11 @@ impl Output<'_> {
         };
         let valid =
             validate_event(&event).map_err(|error| CliError::Internal(error.to_string()))?;
-        match ops.finish(valid.value()) {
-            Ok(()) => self.print(valid.value()),
+        let printed = match ops.load(valid.value()) {
+            Ok(expired) => {
+                self.journal_lock = ops.close(Some(&expired));
+                valid.value().clone()
+            }
             Err(cause) => {
                 // The warning takes the sequence number `run_finished` would have had.
                 self.sequence -= 1;
@@ -55,9 +64,22 @@ impl Output<'_> {
                 self.ops = Some(ops);
                 self.diagnostic(&warning)?;
                 let event = self.run_finished(code, duration_ms)?;
-                self.emit(&event)
+                let valid = validate_event(&event)
+                    .map_err(|error| CliError::Internal(error.to_string()))?;
+                if let Some(mut ops) = self.ops.take() {
+                    ops.event(valid.value())?;
+                    self.journal_lock = ops.close(None);
+                }
+                valid.value().clone()
             }
-        }
+        };
+        self.print(&printed)
+    }
+
+    /// The lock of the journal of the run, once its finalizer ended: the caller releases it
+    /// last, after the idempotency result (MG-REQ-1102.6).
+    pub(crate) fn take_journal_lock(&mut self) -> Option<JournalLock> {
+        self.journal_lock.take()
     }
 
     /// The `run_finished` event of exit `code`, after `duration_ms`.

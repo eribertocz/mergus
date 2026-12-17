@@ -143,6 +143,23 @@ pub trait FileSystem: Send + Sync {
         Ok(Some(FileLock::new(Box::new(()))))
     }
 
+    /// Takes the exclusive lock of the existing file at `path`, as [`FileSystem::lock`] does,
+    /// but never creates it: a caller can test a lock without leaving a file behind.
+    ///
+    /// The default checks that the file exists, then takes it with [`FileSystem::lock`]; the
+    /// real file system opens the file without creating it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when no file exists at `path`, and with
+    /// [`PortError::Failed`] when it cannot be opened or locked.
+    fn lock_existing(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        if !self.exists(path)? {
+            return Err(PortError::NotFound(path.display().to_string()));
+        }
+        self.lock(path)
+    }
+
     /// Removes the file at `path`.
     ///
     /// # Errors
@@ -179,6 +196,25 @@ pub trait FileSystem: Send + Sync {
     fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
         Err(PortError::Failed(format!(
             "this file system cannot rename `{}` to `{}`",
+            from.display(),
+            to.display()
+        )))
+    }
+
+    /// Moves the directory at `from`, with everything in it, to `to` in one step, so a reader
+    /// sees it whole at `from` or whole at `to`, never a part of it at `to`. Nothing may
+    /// exist at `to`, and its parent must exist. Both paths must be on the same file system.
+    ///
+    /// The default fails: a file system that does not implement it cannot rename directories.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Conflict`] when something exists at `to`, which is left as it
+    /// is, with [`PortError::NotFound`] when `from` or the parent of `to` does not exist, and
+    /// with [`PortError::Failed`] when the directory cannot be moved.
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        Err(PortError::Failed(format!(
+            "this file system cannot rename the directory `{}` to `{}`",
             from.display(),
             to.display()
         )))

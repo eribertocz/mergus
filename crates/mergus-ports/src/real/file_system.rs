@@ -5,12 +5,15 @@ use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod directory;
 mod entry;
+mod lock;
 mod private;
 
 use super::port_error;
 use crate::file_system::SeekRead;
 use crate::{Entry, FileLock, FileSystem, PortError};
+use directory::sync_directory;
 
 /// The number of temporary files [`FileSystem::write_new`] has named in this process, so
 /// that two writers never share one.
@@ -68,18 +71,11 @@ impl FileSystem for RealFileSystem {
     }
 
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)
-            .map_err(|error| port_error(&shown(path), &error))?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(FileLock::new(Box::new(file)))),
-            Err(fs::TryLockError::WouldBlock) => Ok(None),
-            Err(fs::TryLockError::Error(error)) => Err(port_error(&shown(path), &error)),
-        }
+        lock::try_lock(path, true)
+    }
+
+    fn lock_existing(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
+        lock::try_lock(path, false)
     }
 
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
@@ -106,6 +102,10 @@ impl FileSystem for RealFileSystem {
                 .map_err(|error| port_error(&shown(parent), &error))?;
         }
         Ok(())
+    }
+
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        directory::rename(from, to)
     }
 
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
@@ -194,22 +194,6 @@ fn write_synced(path: &Path, contents: &[u8]) -> io::Result<()> {
         .open(path)?;
     file.write_all(contents)?;
     file.sync_all()
-}
-
-/// On Unix, flushes the directory of `path`, so that its new entry is on the disk.
-fn sync_directory(path: &Path) -> Result<(), PortError> {
-    #[cfg(unix)]
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        File::open(parent)
-            .and_then(|directory| directory.sync_all())
-            .map_err(|error| port_error(&shown(parent), &error))?;
-    }
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
 }
 
 #[cfg(test)]

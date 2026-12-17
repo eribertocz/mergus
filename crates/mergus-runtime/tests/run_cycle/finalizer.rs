@@ -10,6 +10,7 @@ use mergus_sim::SimFileSystem;
 use crate::fixture::{
     COUNT, Log, at, cleared, database, fingerprint, models, orders, read, root, tree,
 };
+use crate::live::{RUNS, live, live_entries};
 
 /// A work that fails with the code `MG-0101`.
 #[cfg(test)]
@@ -45,11 +46,15 @@ fn mg_req_0709_finalizer_runs_on_failure() {
     let files = orders(COUNT);
     let database = database();
     let project = read(&files);
+    let held = live(&files, "live");
     let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
     let planned = crate::fixture::plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
-    // An incomplete candidate, as a step stopped half-way leaves it.
-    let partial = at(CANDIDATES).join(fingerprint(&planned, "orders_count"));
+    // An incomplete candidate of the run, as a step stopped half-way leaves it.
+    let partial = run
+        .scratch()
+        .join("candidates")
+        .join(fingerprint(&planned, "orders_count"));
     files.create_dir_all(&partial).unwrap();
     files
         .write(&partial.join("result.arrow.tmp"), b"rows")
@@ -69,6 +74,15 @@ fn mg_req_0709_finalizer_runs_on_failure() {
         "the scratch directory is kept"
     );
     only_stg_kept(&files, &fingerprint(&planned, "stg_orders"));
+    // The run's lock is released and its file deleted; the live run's work is untouched.
+    assert_eq!(tree(&files, &at(RUNS)), live_entries("live"));
+    assert!(
+        files
+            .lock(&at(&format!("{RUNS}/run1.lock")))
+            .unwrap()
+            .is_some()
+    );
+    drop(held);
 }
 
 #[test]
@@ -119,7 +133,7 @@ fn mg_req_0709_a_run_dropped_unfinished_is_finalized() {
     let files = orders(COUNT);
     let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
     let scratch = run.scratch().to_path_buf();
-    let partial = at(CANDIDATES).join("abc");
+    let partial = scratch.join("candidates").join("abc");
     files.create_dir_all(&partial).unwrap();
     assert!(files.exists(&scratch).unwrap());
     drop(run);
@@ -132,6 +146,7 @@ fn mg_req_0709_a_run_dropped_unfinished_is_finalized() {
         !files.exists(&partial).unwrap(),
         "an incomplete candidate is kept"
     );
+    assert!(tree(&files, &at(RUNS)).is_empty(), "the lock is kept");
 }
 
 /// The simulated file system, refusing to delete `dir`.

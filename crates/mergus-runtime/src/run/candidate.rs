@@ -27,20 +27,27 @@ pub const RESULT: &str = "result.arrow";
 /// The temporary name the rows are copied to before they are renamed.
 const RESULT_TEMPORARY: &str = "result.arrow.tmp";
 
-/// The candidates of the project at `root`.
+/// The folder of the candidates a run is writing, under its scratch directory
+/// (MG-REQ-0705.1).
+const STAGED: &str = "candidates";
+
+/// The candidates of the project at `root`, and those the run of `scratch` is writing.
 pub(crate) struct Candidates<'a> {
     files: &'a dyn FileSystem,
     root: &'a Path,
     dir: PathBuf,
+    staged: PathBuf,
 }
 
 impl<'a> Candidates<'a> {
-    /// The candidates of the project at `root`, read and written through `files`.
-    pub(crate) fn new(files: &'a dyn FileSystem, root: &'a Path) -> Self {
+    /// The candidates of the project at `root`, read and written through `files`; the run of
+    /// the scratch directory `scratch` writes its own under it, until they are complete.
+    pub(crate) fn new(files: &'a dyn FileSystem, root: &'a Path, scratch: &Path) -> Self {
         Self {
             files,
             root,
             dir: under(root, CANDIDATES),
+            staged: scratch.join(STAGED),
         }
     }
 
@@ -59,10 +66,16 @@ impl<'a> Candidates<'a> {
         self.dir(fingerprint).join(RESULT)
     }
 
+    /// The directory where the run writes the candidate of `fingerprint` until it is
+    /// complete.
+    fn staged(&self, fingerprint: &str) -> PathBuf {
+        self.staged.join(fingerprint)
+    }
+
     /// The file the rows of the candidate of `fingerprint` are copied to, before
     /// [`Candidates::complete`] renames it.
     pub(crate) fn result_temporary(&self, fingerprint: &str) -> PathBuf {
-        self.dir(fingerprint).join(RESULT_TEMPORARY)
+        self.staged(fingerprint).join(RESULT_TEMPORARY)
     }
 
     /// Whether the candidate of `fingerprint` is complete: its `complete.json` exists.
@@ -132,13 +145,6 @@ impl<'a> Candidates<'a> {
         self.prune(|fingerprint| self.is_verified(fingerprint))
     }
 
-    /// Deletes every incomplete candidate (MG-REQ-0708.2); [`Candidates::prune_unverified`]
-    /// checks the complete ones at the start of the next run.
-    pub(crate) fn prune_incomplete(&self) -> Result<(), RunError> {
-        self.prune(|fingerprint| self.is_complete(fingerprint))
-            .map(drop)
-    }
-
     /// Deletes every candidate `keep` refuses and returns the fingerprints of the others.
     fn prune(
         &self,
@@ -171,18 +177,23 @@ impl<'a> Candidates<'a> {
         Ok(())
     }
 
-    /// Starts the candidate of `fingerprint` afresh: an empty, incomplete directory.
+    /// Starts the candidate of `fingerprint` afresh: an empty, incomplete directory in the
+    /// run's scratch directory.
     pub(crate) fn start(&self, fingerprint: &str) -> Result<(), RunError> {
-        self.remove(fingerprint)?;
-        let dir = self.dir(fingerprint);
+        let dir = self.staged(fingerprint);
+        if self.files.exists(&dir).map_err(self.failed(&dir))? {
+            remove_entry(self.files, &dir).map_err(self.failed(&dir))?;
+        }
         self.files.create_dir_all(&dir).map_err(self.failed(&dir))
     }
 
     /// Completes the candidate of `fingerprint`: renames its rows from `result.arrow.tmp`
     /// to `result.arrow`, which puts them on the disk, then writes `complete.json` with its
     /// fingerprint, the run id, and the row count and checksum `copied` gives to a temporary
-    /// name and renames it (MG-REQ-0705.1). So a `complete.json` never stands over rows that
-    /// are not there, and rows lost after it are found by their checksum (MG-REQ-0707.1).
+    /// name and renames it, all in the run's scratch directory, then moves the candidate
+    /// among the others by one rename (MG-REQ-0705.1). So a `complete.json` never stands
+    /// over rows that are not there, rows lost after it are found by their checksum
+    /// (MG-REQ-0707.1), and the folder of the candidates holds only complete ones.
     pub(crate) fn complete(
         &self,
         fingerprint: &str,
@@ -190,11 +201,11 @@ impl<'a> Candidates<'a> {
         copied: &Copied,
     ) -> Result<(), RunError> {
         let rows_temporary = self.result_temporary(fingerprint);
-        let result = self.result(fingerprint);
+        let dir = self.staged(fingerprint);
+        let result = dir.join(RESULT);
         self.files
             .rename(&rows_temporary, &result)
             .map_err(self.failed(&result))?;
-        let dir = self.dir(fingerprint);
         let temporary = dir.join(COMPLETE_TEMPORARY);
         let complete = dir.join(COMPLETE);
         let document = serde_json::json!({
@@ -210,6 +221,27 @@ impl<'a> Candidates<'a> {
             .map_err(self.failed(&temporary))?;
         self.files
             .rename(&temporary, &complete)
-            .map_err(self.failed(&complete))
+            .map_err(self.failed(&complete))?;
+        self.publish(fingerprint)
+    }
+
+    /// Moves the complete candidate of `fingerprint` from the run's scratch directory among
+    /// the others by one rename. When another run completed the same fingerprint first, its
+    /// candidate is kept, never touched, and this one deleted: their rows are the same
+    /// result (MG-REQ-0503.3, MG-REQ-0709.1).
+    fn publish(&self, fingerprint: &str) -> Result<(), RunError> {
+        let staged = self.staged(fingerprint);
+        let dir = self.dir(fingerprint);
+        self.files
+            .create_dir_all(&self.dir)
+            .map_err(self.failed(&self.dir))?;
+        if !self.is_complete(fingerprint)? {
+            match self.files.rename_dir(&staged, &dir) {
+                Ok(()) => return Ok(()),
+                Err(PortError::Conflict(_)) if self.is_complete(fingerprint)? => {}
+                Err(error) => return Err(RunError::work(self.root, &dir, &error)),
+            }
+        }
+        remove_entry(self.files, &staged).map_err(self.failed(&staged))
     }
 }

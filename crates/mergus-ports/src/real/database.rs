@@ -85,10 +85,14 @@ impl Database for RealDatabase {
     ) -> Result<Box<dyn DatabaseConnection>, PortError> {
         let config = self.config()?;
         let connection = match location {
-            DatabaseLocation::InMemory => Connection::open_in_memory_with_flags(config),
-            DatabaseLocation::File(path) => Connection::open_with_flags(path, config),
-        }
-        .map_err(failed)?;
+            DatabaseLocation::InMemory => {
+                Connection::open_in_memory_with_flags(config).map_err(failed)
+            }
+            DatabaseLocation::File(path) => {
+                Connection::open_with_flags(path, config).map_err(failed)
+            }
+            DatabaseLocation::ReadOnly(path) => files::read_only(config, path),
+        }?;
         Ok(Box::new(RealConnection {
             connection,
             extension_dir: self.extension_dir.clone(),

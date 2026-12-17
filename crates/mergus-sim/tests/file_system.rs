@@ -1,5 +1,5 @@
-//! The rename of the simulated file system: one step, replacing the target, and a crash
-//! before or after it on demand; and its exclusive locks.
+//! The renames of the simulated file system: one step, replacing the target file, moving a
+//! directory whole, and a crash before or after it on demand; and its exclusive locks.
 
 use std::path::Path;
 
@@ -92,4 +92,44 @@ fn sim_file_system_lock_is_exclusive_until_dropped() {
         files.lock(Path::new("/none/x.lock")),
         Err(PortError::NotFound(_))
     ));
+}
+
+#[test]
+fn sim_file_system_renames_a_directory_whole() {
+    let files = SimFileSystem::new();
+    let from = Path::new("/w/runs/r1/candidates/f1");
+    files.create_dir_all(&from.join("part")).unwrap();
+    files.write(&from.join("complete.json"), b"{}").unwrap();
+    files.write(&from.join("part").join("rows"), b"r").unwrap();
+    files.create_dir_all(Path::new("/w/candidates")).unwrap();
+    let to = Path::new("/w/candidates/f1");
+
+    files.rename_dir(from, to).unwrap();
+    assert!(!files.exists(from).unwrap());
+    assert_eq!(files.read(&to.join("complete.json")).unwrap(), b"{}");
+    assert_eq!(files.read(&to.join("part").join("rows")).unwrap(), b"r");
+
+    // Something at `to` is a conflict, and nothing moves.
+    files.create_dir_all(from).unwrap();
+    assert!(matches!(
+        files.rename_dir(from, to),
+        Err(PortError::Conflict(_))
+    ));
+    assert!(files.exists(from).unwrap());
+    assert!(matches!(
+        files.rename_dir(Path::new("/w/none"), Path::new("/w/x")),
+        Err(PortError::NotFound(_))
+    ));
+    assert!(matches!(
+        files.rename_dir(from, Path::new("/none/f1")),
+        Err(PortError::NotFound(_))
+    ));
+    // A crash before the rename moves nothing.
+    files.crash_before_next_rename();
+    assert!(
+        files
+            .rename_dir(from, Path::new("/w/candidates/f2"))
+            .is_err()
+    );
+    assert!(files.exists(from).unwrap());
 }

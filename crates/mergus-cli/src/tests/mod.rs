@@ -16,7 +16,6 @@ mod human;
 mod idempotency;
 mod init;
 mod layout;
-mod machine;
 mod ops;
 mod ops_failures;
 mod plan;
@@ -33,6 +32,7 @@ mod settings;
 mod sources;
 mod stage6_errors;
 mod storage;
+mod typing;
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -43,8 +43,9 @@ use mergus_ports::{Database, FileSystem, Keychain, Random, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimRandom};
 use serde_json::Value;
 
+use crate::confirm::Confirmations;
 use crate::run::{Answers, Ports, SecretInput, run};
-pub(crate) use machine::{NoInput, NoNetwork, NoPython};
+pub(crate) use typing::{NoInput, NoNetwork, NoPython};
 
 /// The root of the simulated project.
 pub(crate) const ROOT: &str = "/work/sales";
@@ -240,6 +241,7 @@ impl Setup<'_> {
             ClockFaults::default(),
         );
         let input = self.input.map(|typed| RefCell::new(typed.as_bytes()));
+        let typing = self.input.map(typing::Typing::new);
         let ports = Ports {
             environment: &environment,
             files: self.files,
@@ -248,6 +250,8 @@ impl Setup<'_> {
             sql_parser: &*SQL_PARSER,
             terminal: self.terminal,
             input: input.as_ref().map(|typed| typed as &dyn Answers),
+            confirmations: typing.as_ref().map(|it| it as &dyn Confirmations),
+            stderr_terminal: self.terminal,
             secret_input: stdin,
             keychain,
             database,
@@ -259,8 +263,7 @@ impl Setup<'_> {
             network: &NoNetwork,
             env: mergus_project::PROD,
         };
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let exit = run(&ports, &mut stdout, &mut stderr);
         Outcome {
             stdout: String::from_utf8(stdout).unwrap(),
