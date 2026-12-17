@@ -51,6 +51,7 @@ fn attached(
         Vec::new(),
         vec![described],
     );
+    crate::fixture::record_no_null_keys(&database, "\"erp\".\"people\"", "id");
     let rows = RecordBatch::try_from_iter([
         (
             answered[0],

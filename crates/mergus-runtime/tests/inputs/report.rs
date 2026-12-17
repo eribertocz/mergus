@@ -55,6 +55,7 @@ fn people(chunk: u32) -> AttachedSource {
         Vec::new(),
         vec![described],
     );
+    fixture::record_no_null_keys(&database, "\"erp\".\"people\"", "id");
     let rows = RecordBatch::try_from_iter([
         ("id", Arc::new(Int64Array::from(vec![1])) as ArrayRef),
         (
