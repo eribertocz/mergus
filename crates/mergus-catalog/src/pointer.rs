@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use mergus_contracts::canonical_json;
+use mergus_contracts::{MANIFEST_POINTER_SCHEMA, Schema, canonical_json};
 use mergus_ports::{Clock, FileLock, FileSystem, ObjectStore, PortError, Timestamp};
 use serde_json::{Value, json};
 
@@ -26,9 +26,6 @@ const LOCK_ATTEMPTS: u32 = 200;
 
 /// How long it waits between two tries of the lock.
 const LOCK_PAUSE: Duration = Duration::from_millis(10);
-
-/// The members of a pointer document (MG-REQ-0253.4).
-const POINTER_MEMBERS: [&str; 2] = ["manifest_id", "moved_at"];
 
 /// One publication: the catalog documents and the sealed manifest it writes, and the time
 /// its pointer moves.
@@ -241,25 +238,26 @@ fn object_key(root: &str, environment: &str) -> String {
     )
 }
 
-/// The manifest the pointer `bytes` names, `None` when there is no pointer. A pointer is a
-/// JSON object with exactly `manifest_id`, an identifier, and `moved_at`, a time of
-/// MG-REQ-0253.8 (MG-REQ-0253.4).
+/// The manifest the pointer `bytes` names, `None` when there is no pointer. A pointer
+/// validates against [`MANIFEST_POINTER_SCHEMA`], its `manifest_id` is an identifier and its
+/// `moved_at` a time of MG-REQ-0253.8 (MG-REQ-0253.4).
 fn parse(bytes: Option<&[u8]>, key: &str) -> Result<Option<ManifestId>, CatalogError> {
     let Some(bytes) = bytes else {
         return Ok(None);
     };
+    let schema = Schema::parse(MANIFEST_POINTER_SCHEMA).ok();
     let pointer = serde_json::from_slice::<Value>(bytes).ok();
-    let members = pointer.as_ref().and_then(Value::as_object);
-    let closed = members.is_some_and(|members| {
-        members.len() == POINTER_MEMBERS.len()
-            && members
+    let valid = pointer.as_ref().filter(|pointer| {
+        schema
+            .as_ref()
+            .is_some_and(|schema| schema.validate(pointer).is_empty())
+            && pointer
                 .get("moved_at")
                 .and_then(Value::as_str)
                 .is_some_and(is_time)
     });
-    members
-        .filter(|_| closed)
-        .and_then(|members| members.get("manifest_id"))
+    valid
+        .and_then(|pointer| pointer.get("manifest_id"))
         .and_then(Value::as_str)
         .and_then(ManifestId::parse)
         .map(Some)

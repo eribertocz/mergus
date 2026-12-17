@@ -13,6 +13,9 @@
 //! [`validate_manifest`] also checks the formats of `mergus_manifest` and the members of each
 //! `pin` (MG-REQ-0253.8), and the order of the `pii` member of each table (MG-REQ-1037.1).
 //!
+//! [`MANIFEST_POINTER_SCHEMA`] is the schema of the pointer `envs/<environment>/latest` of
+//! `mergus_manifest` (MG-REQ-0253.4).
+//!
 //! [`read`] reads a document of any minor version of a known major version (MG-REQ-0206).
 //! A document is hashed or signed only as its canonical JSON (RFC 8785):
 //! [`ValidDocument::hash_input`] and [`canonical_json`] give it (MG-REQ-0208).
@@ -40,3 +43,9 @@ pub use events::{required_fields, validate_event};
 pub use read::{ReadError, read};
 pub use schema::{KEYWORDS, Schema, SchemaError};
 pub use validate::{Violation, validate_manifest};
+
+/// The JSON Schema of the pointer `envs/<environment>/latest`, a document
+/// {`manifest_id`, `moved_at`} that names the manifest an environment publishes
+/// (MG-REQ-0253.4). Its formats are those of MG-REQ-0253.8, checked in code.
+pub const MANIFEST_POINTER_SCHEMA: &str =
+    include_str!("../../../schemas/mergus_manifest/v1/latest.schema.json");
