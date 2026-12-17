@@ -1,13 +1,10 @@
 //! Alerts sent by webhook: the kinds a run opens and resolves, and each event posted as a
 //! signed `mergus_alert` document (MG-REQ-1124).
 
-#[cfg(test)]
-mod common;
-
 use std::time::Duration;
 
-use common::RUN;
-use common::alerts::{
+use crate::common::RUN;
+use crate::common::alerts::{
     Bench, KEY, URL, failed_run, findings, journal, kinds, of_kind, pair, webhook,
 };
 use mergus_contracts::generated::mergus_alert_v1::MergusAlert;

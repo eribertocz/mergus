@@ -2,12 +2,9 @@
 //! grouped, the owner carried, and the incident resolved by a later run that passes
 //! (MG-REQ-1125).
 
-#[cfg(test)]
-mod common;
-
 use std::time::Duration;
 
-use common::alerts::{Bench, URL, findings, journal, kinds, pair, webhook};
+use crate::common::alerts::{Bench, URL, findings, journal, kinds, pair, webhook};
 use mergus_ops::JournalLines;
 use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved, kind_code};
 use serde_json::{Value, json};

@@ -1,12 +1,11 @@
 //! Alerts not sent: retries, the reasons of `MG-1104`, the limits of one check, and the
 //! events that wait for a later check (MG-REQ-1124.4, MG-REQ-1124.5).
 
-#[cfg(test)]
-mod common;
-
 use std::time::Duration;
 
-use common::alerts::{Bench, HOST, URL, failed_run, findings, kinds, pair, warning, webhook};
+use crate::common::alerts::{
+    Bench, HOST, URL, failed_run, findings, kinds, pair, warning, webhook,
+};
 use mergus_ops::alerts::{AlertSecret, Findings, Webhook};
 use mergus_ports::{Clock, PortError};
 use mergus_security::SecretString;
