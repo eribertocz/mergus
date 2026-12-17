@@ -8,7 +8,7 @@ use mergus_adapter::AdapterError;
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError, latest_snapshot};
 use mergus_ports::{
     CancelToken, Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess,
-    DuckLakeCatalog, Extension, LoadedExtension, PortError, ResultColumn, SqlValue,
+    DuckLakeCatalog, Extension, FileSystem, LoadedExtension, PortError, ResultColumn, SqlValue,
     verified_catalog,
 };
 
@@ -34,12 +34,13 @@ pub const OPS_ALIAS: &str = "ops";
 /// - [`RawError::Storage`] when the catalog cannot be attached.
 pub fn open_raw(
     database: &dyn Database,
+    files: &dyn FileSystem,
     storage: &ZoneStorage,
     root: &Path,
     connection: Option<&str>,
     clock: Arc<dyn Clock>,
 ) -> Result<DuckLakeAdapter, RawError> {
-    let catalog = raw_catalog(storage, root, connection)?;
+    let catalog = zone_catalog(Some(files), storage, root, connection, Zone::Raw)?;
     open_catalog(database, storage, &catalog, clock, Zone::Raw)
 }
 
@@ -52,12 +53,13 @@ pub fn open_raw(
 /// Fails as [`open_raw`] does, the errors naming the ops catalog.
 pub fn open_ops(
     database: &dyn Database,
+    files: &dyn FileSystem,
     storage: &ZoneStorage,
     root: &Path,
     connection: Option<&str>,
     clock: Arc<dyn Clock>,
 ) -> Result<DuckLakeAdapter, RawError> {
-    let catalog = zone_catalog(storage, root, connection, Zone::Ops)?;
+    let catalog = zone_catalog(Some(files), storage, root, connection, Zone::Ops)?;
     open_catalog(database, storage, &catalog, clock, Zone::Ops)
 }
 
@@ -97,18 +99,19 @@ pub fn raw_catalog(
     root: &Path,
     connection: Option<&str>,
 ) -> Result<DuckLakeCatalog, RawError> {
-    zone_catalog(storage, root, connection, Zone::Raw)
+    zone_catalog(None, storage, root, connection, Zone::Raw)
 }
 
 /// The DuckLake catalog of `zone`, stored as `storage`, attached as the zone's name.
 fn zone_catalog(
+    files: Option<&dyn FileSystem>,
     storage: &ZoneStorage,
     root: &Path,
     connection: Option<&str>,
     zone: Zone,
 ) -> Result<DuckLakeCatalog, RawError> {
     if let Catalog::DuckDb { file } | Catalog::Sqlite { file } = &storage.catalog {
-        check_outside(file, root, &storage.catalog, zone)?;
+        check_outside(files, file, root, &storage.catalog, zone)?;
     }
     let metadata = storage
         .catalog
@@ -197,9 +200,22 @@ pub(crate) fn attach_kind(error: &PortError) -> &'static str {
 }
 
 /// Fails when the catalog file `file` of `zone` resolves inside `root` (MG-REQ-0515.2).
-fn check_outside(file: &str, root: &Path, catalog: &Catalog, zone: Zone) -> Result<(), RawError> {
+/// With `files`, both paths are resolved through its symbolic links first; without, they
+/// are compared as written.
+fn check_outside(
+    files: Option<&dyn FileSystem>,
+    file: &str,
+    root: &Path,
+    catalog: &Catalog,
+    zone: Zone,
+) -> Result<(), RawError> {
     let root = normalize(root);
-    if !normalize(&root.join(file)).starts_with(&root) {
+    let joined = root.join(file);
+    let inside = match files {
+        Some(files) => resolved(files, &joined).starts_with(resolved(files, &root)),
+        None => normalize(&joined).starts_with(&root),
+    };
+    if !inside {
         return Ok(());
     }
     let project = root
@@ -216,6 +232,21 @@ fn check_outside(file: &str, root: &Path, catalog: &Catalog, zone: Zone) -> Resu
         path: file.to_owned(),
         suggestion: suggestion.display().to_string(),
     })
+}
+
+/// `path` as `files` reaches it: its longest part that `files` resolves, every symbolic
+/// link followed, then the parts that do not exist yet, normalized.
+fn resolved(files: &dyn FileSystem, path: &Path) -> PathBuf {
+    for existing in path.ancestors() {
+        if existing.as_os_str().is_empty() {
+            break;
+        }
+        if let Ok(canonical) = files.canonicalize(existing) {
+            let rest = path.strip_prefix(existing).unwrap_or(Path::new(""));
+            return normalize(&canonical.join(rest));
+        }
+    }
+    normalize(path)
 }
 
 /// `path` with its `.` parts dropped and each `..` part removing the part before it.

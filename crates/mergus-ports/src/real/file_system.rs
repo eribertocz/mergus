@@ -131,6 +131,10 @@ impl FileSystem for RealFileSystem {
             .map_err(|error| port_error(&shown(path), &error))
     }
 
+    fn canonicalize(&self, path: &Path) -> Result<PathBuf, PortError> {
+        fs::canonicalize(path).map_err(|error| port_error(&shown(path), &error))
+    }
+
     fn entry(&self, path: &Path) -> Result<Entry, PortError> {
         entry::of(path).map_err(|error| port_error(&shown(path), &error))
     }

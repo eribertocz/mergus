@@ -17,7 +17,7 @@ use mergus_ports::{
 use mergus_runtime::{
     Catalog, Clients, Profile, RawError, RawLoad, Zone, ZoneStorage, open_raw, write_raw,
 };
-use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
+use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase, SimFileSystem};
 use mergus_source::DeclaredTable;
 
 /// A text that must never appear in a data file of an encrypted catalog.
@@ -52,6 +52,23 @@ fn duckdb_file(file: &str) -> Catalog {
     }
 }
 
+#[cfg(test)]
+/// Opens raw `storage` of the project at `root` on `database` and the simulated files.
+fn open_sim(
+    database: &SimDatabase,
+    storage: &ZoneStorage,
+    root: &Path,
+) -> Result<DuckLakeAdapter, RawError> {
+    open_raw(
+        database,
+        &SimFileSystem::new(),
+        storage,
+        root,
+        None,
+        sim_clock(),
+    )
+}
+
 #[test]
 fn mg_req_0515_raw_encrypted_at_rest() {
     let root = Path::new("/project");
@@ -63,7 +80,7 @@ fn mg_req_0515_raw_encrypted_at_rest() {
         duckdb_file("/srv/raw/catalog.ducklake"),
         "/srv/raw/data/",
     );
-    open_raw(&database, &storage, root, None, sim_clock()).unwrap();
+    open_sim(&database, &storage, root).unwrap();
     let expected = DuckLakeCatalog {
         alias: "raw".to_owned(),
         metadata: "/srv/raw/catalog.ducklake".to_owned(),
@@ -83,9 +100,7 @@ fn mg_req_0515_raw_encrypted_at_rest() {
 fn unencrypted_is_refused(root: &Path, storage: &ZoneStorage) {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     database.record_unencrypted("/srv/raw/catalog.ducklake");
-    let error = open_raw(&database, storage, root, None, sim_clock())
-        .err()
-        .unwrap();
+    let error = open_sim(&database, storage, root).err().unwrap();
     assert_eq!(error.code(), Some("MG-0503"));
     let RawError::UnencryptedCatalog { catalog, .. } = &error else {
         panic!("{error}");
@@ -107,6 +122,7 @@ fn unencrypted_is_refused(root: &Path, storage: &ZoneStorage) {
     );
     let error = open_raw(
         &database,
+        &SimFileSystem::new(),
         &cloud,
         root,
         Some("password=hunter2"),
@@ -138,9 +154,7 @@ fn inside_the_project_is_refused(root: &Path) {
     for (profile, catalog) in inside {
         let database = SimDatabase::new(1, DatabaseFaults::default());
         let storage = raw(profile, catalog.clone(), "lake/raw/data/");
-        let error = open_raw(&database, &storage, root, None, sim_clock())
-            .err()
-            .unwrap();
+        let error = open_sim(&database, &storage, root).err().unwrap();
         assert_eq!(error.code(), Some("MG-0502"), "{catalog:?}");
         let RawError::CatalogInsideProject { path, .. } = &error else {
             panic!("{error}");
@@ -162,7 +176,7 @@ fn inside_the_project_is_refused(root: &Path) {
         duckdb_file("/project/../project-raw/catalog.ducklake"),
         "lake/raw/data/",
     );
-    open_raw(&database, &outside, root, None, sim_clock()).unwrap();
+    open_sim(&database, &outside, root).unwrap();
     assert_eq!(database.attached_encrypted().len(), 1);
 }
 
@@ -244,15 +258,21 @@ fn real_catalog_is_encrypted() {
     let data = dir.join("raw").join("data").display().to_string();
     let storage = raw(Profile::Local, duckdb_file(&file), &data);
     let root = dir.join("project");
-    let mut adapter: DuckLakeAdapter =
-        match open_raw(&database, &storage, &root, None, Arc::new(RealClock::new())) {
-            Ok(adapter) => adapter,
-            Err(error) if extension_unavailable(&error) => {
-                assert!(!in_ci, "an extension is unavailable in CI: {error}");
-                return;
-            }
-            Err(error) => panic!("{error}"),
-        };
+    let mut adapter: DuckLakeAdapter = match open_raw(
+        &database,
+        &RealFileSystem,
+        &storage,
+        &root,
+        None,
+        Arc::new(RealClock::new()),
+    ) {
+        Ok(adapter) => adapter,
+        Err(error) if extension_unavailable(&error) => {
+            assert!(!in_ci, "an extension is unavailable in CI: {error}");
+            return;
+        }
+        Err(error) => panic!("{error}"),
+    };
     let first = write_raw(&mut adapter, &notes(1), None).unwrap();
     // The second load reads the current rows back from the encrypted files.
     let second = write_raw(&mut adapter, &notes(2), Some(&first)).unwrap();
@@ -304,9 +324,16 @@ fn plain_catalog_is_refused(database: &RealDatabase, dir: &Path, root: &Path) {
     connection.attach_ducklake(&catalog).unwrap();
     drop(connection);
     let storage = raw(Profile::Local, duckdb_file(&plain), &catalog.data_path);
-    let error = open_raw(database, &storage, root, None, Arc::new(RealClock::new()))
-        .err()
-        .unwrap();
+    let error = open_raw(
+        database,
+        &RealFileSystem,
+        &storage,
+        root,
+        None,
+        Arc::new(RealClock::new()),
+    )
+    .err()
+    .unwrap();
     let RawError::UnencryptedCatalog { catalog, .. } = &error else {
         panic!("{error}");
     };

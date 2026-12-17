@@ -5,7 +5,7 @@
 //! in CI (`CI` set), where that fails the test.
 
 use mergus_adapter::FileSizes;
-use mergus_ports::real::{RealDatabase, RealEnvironment};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{Environment, FileSystem, Timestamp};
 use mergus_runtime::{
     CANDIDATES, CancelToken, Limit, LimitStop, Limits, Run, RunError, RunReport, ZoneStorage,
@@ -32,7 +32,7 @@ fn real_raw() -> Option<(RealDatabase, ZoneStorage)> {
     };
     let database = RealDatabase::new(&cache_dir);
     let storage = raw_storage(&scratch());
-    match open_raw(&database, &storage, root(), None, clock()) {
+    match open_raw(&database, &RealFileSystem, &storage, root(), None, clock()) {
         Ok(adapter) => drop(adapter),
         Err(error) if extension_unavailable(&error) => {
             assert!(!in_ci, "an extension is unavailable in CI: {error}");
@@ -46,7 +46,7 @@ fn real_raw() -> Option<(RealDatabase, ZoneStorage)> {
 /// The bytes of the files of `app__orders` and `seed__countries` at raw's latest version.
 #[cfg(test)]
 fn read_by_the_model(database: &RealDatabase, storage: &ZoneStorage) -> u64 {
-    let raw = open_raw(database, storage, root(), None, clock()).unwrap();
+    let raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
     let version = raw.latest().unwrap().unwrap();
     ["app__orders", "seed__countries"]
         .iter()
@@ -57,7 +57,7 @@ fn read_by_the_model(database: &RealDatabase, storage: &ZoneStorage) -> u64 {
 /// The extraction of the run: `MANY` orders and the seed, written into raw.
 #[cfg(test)]
 fn extract_many(database: &RealDatabase, storage: &ZoneStorage) {
-    let mut raw = open_raw(database, storage, root(), None, clock()).unwrap();
+    let mut raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
     let many: Vec<(i64, &str)> = (0..MANY).map(|id| (id, "PE")).collect();
     write_raw(&mut raw, &orders(&many), None).unwrap();
     write_seed(&mut raw);

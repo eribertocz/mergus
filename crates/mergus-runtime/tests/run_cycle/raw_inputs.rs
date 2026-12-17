@@ -39,7 +39,7 @@ fn mg_req_0704_sql_segment_reads_raw_read_only() {
     };
     let database = RealDatabase::new(&cache_dir);
     let storage = raw_storage(&scratch());
-    match open_raw(&database, &storage, root(), None, clock()) {
+    match open_raw(&database, &RealFileSystem, &storage, root(), None, clock()) {
         Ok(adapter) => drop(adapter),
         Err(error) if extension_unavailable(&error) => {
             assert!(!in_ci, "an extension is unavailable in CI: {error}");
@@ -84,13 +84,13 @@ fn run_reads_raw(files: &SimFileSystem, database: &RealDatabase, storage: &ZoneS
     let taken = std::cell::Cell::new(None);
     let mut work = named_work(files, database, storage, Vec::new());
     work.extractions.push(Box::new(|_cancel: &CancelToken| {
-        let mut raw = open_raw(database, storage, root(), None, clock()).unwrap();
+        let mut raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
         write_raw(&mut raw, &orders(&[(1, "PE"), (2, "CL")]), None).unwrap();
         write_seed(&mut raw);
         Ok(())
     }));
     work.raw_snapshot = Some(Box::new(|| {
-        let mut raw = open_raw(database, storage, root(), None, clock()).unwrap();
+        let mut raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
         let snapshot = raw_snapshot(&raw).map_err(failure)?;
         taken.set(snapshot);
         // A commit after the snapshot, which the segment must not see.
@@ -150,7 +150,7 @@ fn segment_cannot_write_raw(files: &SimFileSystem, database: &RealDatabase, stor
     // The snapshot the CLI takes after the extractions is raw's latest.
     let take = take_raw_snapshot(database, sql_catalog(storage));
     assert_eq!(take().unwrap(), before);
-    let raw = open_raw(database, storage, root(), None, clock()).unwrap();
+    let raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
     let version = raw.latest().unwrap().unwrap();
     assert!(raw.read_at("intruder", &version).is_err());
 }
@@ -217,7 +217,7 @@ fn named_rows(files: &SimFileSystem, path: &Path) -> Vec<(i64, String)> {
 /// The latest snapshot of raw.
 #[cfg(test)]
 pub(crate) fn latest(database: &RealDatabase, storage: &ZoneStorage) -> Option<i64> {
-    let raw = open_raw(database, storage, root(), None, clock()).unwrap();
+    let raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
     raw_snapshot(&raw).unwrap()
 }
 
