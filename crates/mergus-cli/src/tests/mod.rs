@@ -31,6 +31,7 @@ mod settings;
 mod sources;
 mod stage6_errors;
 mod storage;
+mod typing;
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -41,7 +42,9 @@ use mergus_ports::{Database, FileSystem, Keychain, Random, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimRandom};
 use serde_json::Value;
 
-use crate::run::{Answers, Interpreters, Ports, SecretInput, run};
+use crate::confirm::Confirmations;
+use crate::run::{Answers, Ports, SecretInput, run};
+pub(crate) use typing::{NoInput, NoPython};
 
 /// The root of the simulated project.
 pub(crate) const ROOT: &str = "/work/sales";
@@ -237,6 +240,7 @@ impl Setup<'_> {
             ClockFaults::default(),
         );
         let input = self.input.map(|typed| RefCell::new(typed.as_bytes()));
+        let typing = self.input.map(typing::Typing::new);
         let ports = Ports {
             environment: &environment,
             files: self.files,
@@ -245,6 +249,8 @@ impl Setup<'_> {
             sql_parser: &*SQL_PARSER,
             terminal: self.terminal,
             input: input.as_ref().map(|typed| typed as &dyn Answers),
+            confirmations: typing.as_ref().map(|it| it as &dyn Confirmations),
+            stderr_terminal: self.terminal,
             secret_input: stdin,
             keychain,
             database,
@@ -255,46 +261,13 @@ impl Setup<'_> {
             ops_database: Some(ops),
             env: mergus_project::PROD,
         };
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let exit = run(&ports, &mut stdout, &mut stderr);
         Outcome {
             stdout: String::from_utf8(stdout).unwrap(),
             stderr: String::from_utf8(stderr).unwrap(),
             exit,
         }
-    }
-}
-
-/// A machine without a Python interpreter: the simulated ports run no child.
-pub(crate) struct NoPython;
-
-impl Interpreters for NoPython {
-    fn locate(
-        &self,
-        root: &Path,
-        _env: Vec<(String, String)>,
-    ) -> Result<Box<dyn mergus_ports::Python>, mergus_ports::PortError> {
-        Err(mergus_ports::PortError::PythonNotFound {
-            searched: vec![root.join(".venv/bin/python").display().to_string()],
-        })
-    }
-}
-
-/// Standard input that is not a terminal and holds nothing.
-pub(crate) struct NoInput;
-
-impl SecretInput for NoInput {
-    fn is_terminal(&self) -> bool {
-        false
-    }
-
-    fn hidden_line(&self) -> Option<String> {
-        None
-    }
-
-    fn all(&self) -> Option<String> {
-        Some(String::new())
     }
 }
 

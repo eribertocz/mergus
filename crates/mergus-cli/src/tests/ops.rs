@@ -6,6 +6,7 @@ mod audit_at;
 mod diff;
 mod lineage;
 mod report;
+mod run_status;
 mod status;
 
 use std::path::{Path, PathBuf};
@@ -109,6 +110,9 @@ pub(super) fn journals(files: &dyn FileSystem) -> Vec<PathBuf> {
     files
         .list_dir(&Path::new(ROOT).join(".mergus").join("ops").join("journal"))
         .unwrap_or_default()
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
+        .collect()
 }
 
 #[test]

@@ -46,6 +46,10 @@ pub(crate) struct Output<'a> {
     /// The events a command that prints one document holds back until it ends
     /// (MG-REQ-0261.1), and that document once it has one.
     held: Option<held::Held>,
+    /// The lock of the journal, once the finalizer ended (MG-REQ-1102.6).
+    journal_lock: Option<mergus_ops::JournalLock>,
+    /// Whether a confirmation was refused, by `MG-1317` or `MG-1318` (MG-REQ-1307.5).
+    refused: bool,
 }
 
 impl<'a> Output<'a> {
@@ -73,6 +77,8 @@ impl<'a> Output<'a> {
             ops: None,
             actor: None,
             held: None,
+            journal_lock: None,
+            refused: false,
         }
     }
 
@@ -227,6 +233,11 @@ impl<'a> Output<'a> {
         self.emit(&event)
     }
 
+    /// Whether the command stopped on a refused confirmation (MG-REQ-1307.5).
+    pub(crate) fn refused(&self) -> bool {
+        self.refused
+    }
+
     /// The journal of the run, when it has one.
     pub(crate) fn ops(&mut self) -> Option<&mut Ops<'a>> {
         self.ops.as_mut()
@@ -240,6 +251,9 @@ impl<'a> Output<'a> {
     /// Reports `diagnostic` and returns the exit code it calls for.
     pub(crate) fn diagnostic(&mut self, diagnostic: &Diagnostic) -> Result<u8, CliError> {
         let resolved = diagnostic.resolve()?;
+        if crate::confirm::REFUSALS.contains(&diagnostic.code) {
+            self.refused = true;
+        }
         {
             let mut event = self.event(MergusEventsType::Diagnostic);
             event.code = Some(diagnostic.code.to_owned());

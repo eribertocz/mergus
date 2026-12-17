@@ -78,6 +78,10 @@ pub enum DatabaseLocation {
     InMemory,
     /// The DuckDB file at this path, created when it does not exist.
     File(PathBuf),
+    /// The DuckDB file at this path, opened read-only and never created. Opening it fails
+    /// with [`PortError::NotFound`] when it does not exist, and with [`PortError::Conflict`]
+    /// when another process holds it.
+    ReadOnly(PathBuf),
 }
 
 /// In-process DuckDB.
