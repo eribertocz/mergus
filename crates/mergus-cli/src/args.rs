@@ -205,9 +205,10 @@ fn run_status(args: &[String], first: usize) -> Option<usize> {
     if args.get(first).map(String::as_str) != Some(Command::Run.name()) {
         return None;
     }
-    let options: Vec<&str> = Command::RunStatus
-        .arguments()
+    // The value of every option of `run` and of `run status` is not a positional argument.
+    let options: Vec<&str> = [Command::Run, Command::RunStatus]
         .iter()
+        .flat_map(|command| command.arguments())
         .filter(|spec| spec.kind == Kind::Option)
         .map(|spec| spec.name)
         .collect();

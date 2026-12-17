@@ -79,13 +79,19 @@ fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
     );
     assert!(crashed.current_steps.is_empty());
     assert!(!FILES.exists(&settings.database()).unwrap());
+    loaded(&root, &path);
+}
 
-    // Loaded and deleted, with no report: its `ops.runs` row, read-only.
-    FILES.write(&path, b"").unwrap();
+#[cfg(test)]
+/// Loaded and deleted, with no report: the `ops.runs` row of the run at `root`, read-only, or
+/// `MG-REQ-1316.3`'s busy database; `path` is its crashed journal.
+fn loaded(root: &Path, path: &Path) {
+    let (settings, db) = (settings(root), database(root));
+    FILES.write(path, b"").unwrap();
     let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
     journal.append(LineKind::Event, &started(RUN, AT)).unwrap();
     let now = Timestamp::from_unix_nanos(common::NOW);
-    finalize(&root, &settings, journal, &finished(RUN, AT, 1), now);
+    finalize(root, &settings, journal, &finished(RUN, AT, 1), now);
     let row = run_state(&FILES, &db, &settings, RUN).unwrap().unwrap();
     assert_eq!((row.status.as_str(), row.exit_code), ("failed", Some(1)));
     assert_eq!(row.environment.as_deref(), Some("prod"));
@@ -110,4 +116,26 @@ fn append_raw(path: &Path, text: &str) {
     let mut bytes = FILES.read(path).unwrap();
     bytes.extend_from_slice(text.as_bytes());
     FILES.write(path, &bytes).unwrap();
+}
+
+#[test]
+fn mg_req_1316_report_comes_before_the_journal() {
+    // MG-REQ-1316.2: once the lock is free the report gives the status; a journal that cannot
+    // be read is not needed.
+    let root = temp_root("run-state-report");
+    let settings = settings(&root);
+    FILES.create_dir_all(&settings.journal(RUN)).unwrap();
+    FILES.create_dir_all(&settings.reports()).unwrap();
+    let report = json!({"run_id": RUN, "status": "failed", "exit_code": 2, "command": "run"});
+    FILES
+        .write(&settings.report(RUN), report.to_string().as_bytes())
+        .unwrap();
+    let state = run_state(&FILES, &database(&root), &settings, RUN)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (state.status.as_str(), state.exit_code),
+        ("failed", Some(2))
+    );
+    assert_eq!(state.report, Some(report));
 }

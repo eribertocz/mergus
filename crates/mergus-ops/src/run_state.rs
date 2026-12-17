@@ -3,7 +3,10 @@
 //! `ops.runs` row.
 
 use arrow::array::{Array, Int64Array, StringArray};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, PortError, SqlValue, quote_identifier};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlValue,
+    quote_identifier,
+};
 use serde_json::Value;
 
 use crate::error::OpsError;
@@ -55,9 +58,9 @@ pub fn run_state(
     settings: &OpsSettings,
     run_id: &str,
 ) -> Result<Option<RunState>, OpsError> {
-    let journal = read_optional(files, &settings.journal(run_id))?;
-    let events = journal.as_deref().map(events).unwrap_or_default();
+    let journal = || read_optional(files, &settings.journal(run_id));
     if journal_locked(files, settings, run_id)? {
+        let events = journal()?.as_deref().map(events).unwrap_or_default();
         let mut state = started(&events);
         "running".clone_into(&mut state.status);
         state.current_steps = current_steps(&events);
@@ -78,7 +81,8 @@ pub fn run_state(
             report: Some(report),
         }));
     }
-    if journal.is_some() {
+    if let Some(bytes) = journal()? {
+        let events = events(&bytes);
         let mut state = started(&events);
         match events.iter().find(|event| event["type"] == "run_finished") {
             Some(finished) => {
@@ -159,6 +163,25 @@ fn current_steps(events: &[Value]) -> Vec<CurrentStep> {
     steps
 }
 
+/// The quoted name of `ops.runs` in the database `connection` opened: its catalog, the schema
+/// `ops` and the table.
+fn runs_table(connection: &mut dyn DatabaseConnection) -> Result<String, PortError> {
+    let catalog = connection
+        .query_arrow("SELECT current_database()", &[])?
+        .first()
+        .and_then(|batch| {
+            let column = batch.column(0).as_any().downcast_ref::<StringArray>()?;
+            (!column.is_empty() && column.is_valid(0)).then(|| column.value(0).to_owned())
+        })
+        .ok_or_else(|| PortError::Failed("no current database".to_owned()))?;
+    Ok(format!(
+        "{}.{}.{}",
+        quote_identifier(&catalog),
+        quote_identifier(crate::tables::SCHEMA),
+        quote_identifier(crate::tables::RUNS.name)
+    ))
+}
+
 /// The status, exit code, command and environment of `run_id` in `ops.runs`, `ops.duckdb`
 /// opened read-only and never created; `None` when the file or the row does not exist.
 fn runs_row(
@@ -181,32 +204,23 @@ fn runs_row(
         Err(PortError::NotFound(_)) => return Ok(None),
         Err(source) => return Err(failed(source)),
     };
-    let catalog = connection
-        .query_arrow("SELECT current_database()", &[])
-        .map_err(failed)?
-        .first()
-        .and_then(|batch| {
-            let column = batch.column(0).as_any().downcast_ref::<StringArray>()?;
-            (!column.is_empty() && column.is_valid(0)).then(|| column.value(0).to_owned())
-        })
-        .ok_or_else(|| failed(PortError::Failed("no current database".to_owned())))?;
-    let table = format!(
-        "{}.{}.{}",
-        quote_identifier(&catalog),
-        quote_identifier(crate::tables::SCHEMA),
-        quote_identifier(crate::tables::RUNS.name)
-    );
-    // sql: identifiers quoted by quote_identifier
+    let table = runs_table(connection.as_mut()).map_err(failed)?;
     let sql = format!(
+        // sql: identifiers quoted by quote_identifier
         "SELECT status, CAST(exit_code AS BIGINT), command, environment FROM {table} \
          WHERE run_id = ?"
     );
     let batches = connection
         .query_arrow(&sql, &[SqlValue::Text(run_id.to_owned())])
         .map_err(failed)?;
-    let Some(batch) = batches.iter().find(|batch| batch.num_rows() > 0) else {
-        return Ok(None);
-    };
+    Ok(batches
+        .iter()
+        .find(|batch| batch.num_rows() > 0)
+        .map(row_state))
+}
+
+/// The state the first row of `batch`, a row of `ops.runs`, gives.
+fn row_state(batch: &arrow::record_batch::RecordBatch) -> RunState {
     let text = |index: usize| {
         batch
             .column(index)
@@ -221,12 +235,12 @@ fn runs_row(
         .downcast_ref::<Int64Array>()
         .filter(|column| column.is_valid(0))
         .map(|column| column.value(0));
-    Ok(Some(RunState {
+    RunState {
         status: text(0).unwrap_or_default(),
         exit_code,
         command: text(2),
         environment: text(3),
         current_steps: Vec::new(),
         report: None,
-    }))
+    }
 }

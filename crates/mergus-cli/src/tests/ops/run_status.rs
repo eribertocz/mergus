@@ -161,10 +161,14 @@ fn command_line(files: &SimFileSystem, ops: &FileOps) {
     ] {
         stopped(&run(files, args, ops), "MG-1316", 1);
     }
-    // `run status` alone, and `run sales status`, are selections of `run`.
+    // `run status` alone, `run sales status`, and `run status` with the value of an option of
+    // `run`, are selections of `run`: options are not positional arguments.
     for args in [
         &["run", "status", "--json"][..],
         &["run", "sales", "status", "--json"],
+        &["run", "status", "--max-parallel", "2", "--json"],
+        &["run", "status", "--idempotency-key", "k", "--json"],
+        &["run", "status", "--max-wall-time", "1h", "--json"],
     ] {
         let outcome = run_seeded(files, args, ops, 9);
         assert_eq!(outcome.events()[0]["command"], "run", "{outcome:?}");
@@ -221,6 +225,18 @@ fn running(files: &SimFileSystem, ops: &FileOps) {
     assert_eq!(now["current_steps"][0]["model"], "customers");
     assert_eq!(now["timed_out"], false);
 
+    waited(files, ops);
+    drop(lock);
+    // The lock is free and the journal has no `run_finished`: the run crashed.
+    let crashed = document(&run(files, &args, ops));
+    assert_eq!(crashed["status"], "crashed");
+    assert!(crashed.get("exit_code").is_none(), "{crashed}");
+    assert_eq!(crashed["current_steps"], json!([]));
+}
+
+/// MG-REQ-1316.6: while the run is running, `--wait` returns at its timeout, and Ctrl-C ends
+/// the wait with exit code 7.
+fn waited(files: &SimFileSystem, ops: &FileOps) {
     let waited = run(
         files,
         &["run", "status", OTHER, "--wait", "--timeout", "3s"],
@@ -249,12 +265,6 @@ fn running(files: &SimFileSystem, ops: &FileOps) {
     }
     .run_cancelled(ops);
     assert_eq!(cancelled.exit, 7, "{cancelled:?}");
-    drop(lock);
-    // The lock is free and the journal has no `run_finished`: the run crashed.
-    let crashed = document(&run(files, &args, ops));
-    assert_eq!(crashed["status"], "crashed");
-    assert!(crashed.get("exit_code").is_none(), "{crashed}");
-    assert_eq!(crashed["current_steps"], json!([]));
 }
 
 /// A file system whose journal lock of `OTHER` is held until it is tested `release_at` times.

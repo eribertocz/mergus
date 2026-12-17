@@ -87,7 +87,9 @@ pub fn recover(
 }
 
 /// Loads the journal at `path` under its lock, then deletes it, recording what happened in
-/// `recovery`: skipped when a live command holds the lock, kept when it fails to load.
+/// `recovery`: skipped when a live command holds the lock, kept when it fails to load. A
+/// journal gone once the lock is taken was loaded by its owner meanwhile: it is not recorded,
+/// and the lock file this call created is deleted.
 fn load_locked(
     files: &dyn FileSystem,
     store: &mut OpsStore,
@@ -107,6 +109,11 @@ fn load_locked(
             return recovery.kept.push((path, error));
         }
     };
+    if !files.exists(&path).unwrap_or(true) {
+        drop(lock);
+        let _ = files.remove_file(&lock_path);
+        return;
+    }
     let loaded = read(files, &path).and_then(|journal| transaction(store, &journal));
     match loaded {
         Ok(()) => {
