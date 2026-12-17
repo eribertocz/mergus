@@ -50,6 +50,19 @@ fn mg_req_1313_same_key_has_no_second_effect() {
 
     claimed_key_has_no_effect();
     cancelled_call_runs_again();
+    yes_is_not_compared();
+}
+
+/// MG-REQ-1313.3 from phase 0.8: `--yes` is not one of the arguments compared
+/// (MG-REQ-1307.5); a refused confirmation is not kept, which
+/// `mg_req_1307_irreversible_actions_confirm` checks on `rollback`.
+fn yes_is_not_compared() {
+    let files = project(&[]);
+    let args = ["init", "--name", "shop", "--idempotency-key", "y1"];
+    let first = mergus(&files, &args);
+    assert_eq!(first.exit, 0, "{first:?}");
+    let with_yes = [&args[..], &["--yes"]].concat();
+    assert_eq!(mergus(&files, &with_yes), first);
 }
 
 /// A simulated file system whose locks are exclusive, kept in memory.

@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 19] = [
+const COMMANDS: [&str; 20] = [
     "add source",
     "audit",
     "audit verify",
@@ -23,6 +23,7 @@ const COMMANDS: [&str; 19] = [
     "promote",
     "rollback",
     "run",
+    "run status",
     "schema",
     "secret set",
     "status",
@@ -86,7 +87,7 @@ fn mg_req_0263_schema_describes_every_command() {
     );
     assert_eq!(argument(init, "--profile")["default"], "local");
     assert_eq!(argument(init, "--location")["default"], "gold");
-    let schema = &all["commands"][15];
+    let schema = &all["commands"][16];
     assert_eq!(
         argument(schema, "command")["values"],
         serde_json::json!(COMMANDS)
@@ -138,7 +139,22 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
     assert_eq!(argument(backfill, "model")["required"], true);
     assert_eq!(argument(backfill, "--from")["required"], true);
     assert_eq!(argument(backfill, "--to")["required"], false);
-    for keyed in [0, 7, 10, 12, 13, 16] {
+    // MG-REQ-1316.1: `run status` is a command of its own.
+    let status = &all["commands"][15];
+    assert_eq!(
+        status["summary"],
+        "Show how a run goes, or wait for its end."
+    );
+    assert_eq!(status["exit_codes"], serde_json::json!([0, 1, 3, 7, 10]));
+    assert_eq!(
+        (&status["json"], &status["dry_run"]),
+        (&Value::from(true), &Value::from(false))
+    );
+    assert_eq!(argument(status, "run_id")["kind"], "positional");
+    assert_eq!(argument(status, "--wait")["kind"], "flag");
+    assert_eq!(argument(status, "--timeout")["default"], "10m");
+    assert_eq!(argument(status, "--env")["kind"], "option");
+    for keyed in [0, 7, 10, 12, 13, 17] {
         let command = &all["commands"][keyed];
         assert_eq!(argument(command, "--idempotency-key")["kind"], "option");
     }

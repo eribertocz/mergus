@@ -1,0 +1,10 @@
+{
+  "contract": "mergus_run_status",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "status": "crashed",
+  "command": "run",
+  "environment": "prod",
+  "current_steps": [],
+  "timed_out": true
+}

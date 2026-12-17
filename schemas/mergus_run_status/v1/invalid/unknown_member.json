@@ -1,0 +1,17 @@
+{
+  "contract": "mergus_run_status",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "status": "running",
+  "command": "run",
+  "environment": "prod",
+  "current_steps": [
+    {
+      "step_id": "s1",
+      "model": "orders",
+      "started_at": "2026-12-15T10:00:01.000Z"
+    }
+  ],
+  "timed_out": false,
+  "progress": 0.5
+}

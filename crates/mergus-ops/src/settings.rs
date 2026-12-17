@@ -116,6 +116,12 @@ impl OpsSettings {
         self.journals().join(format!("{run_id}.jsonl"))
     }
 
+    /// The lock of the journal of the run `run_id` (MG-REQ-1102.6).
+    #[must_use]
+    pub fn journal_lock(&self, run_id: &str) -> PathBuf {
+        self.journals().join(format!("{run_id}.lock"))
+    }
+
     /// The log file of the run `run_id` (MG-REQ-1103.1).
     #[must_use]
     pub fn log(&self, run_id: &str) -> PathBuf {
