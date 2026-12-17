@@ -1,6 +1,6 @@
 //! Directories moved in one step, and directory entries flushed to the disk.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -46,7 +46,7 @@ pub(super) fn sync_directory(path: &Path) -> Result<(), PortError> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
-        File::open(parent)
+        fs::File::open(parent)
             .and_then(|directory| directory.sync_all())
             .map_err(|error| port_error(&shown(parent), &error))?;
     }
