@@ -40,7 +40,7 @@ pub fn open_raw(
     connection: Option<&str>,
     clock: Arc<dyn Clock>,
 ) -> Result<DuckLakeAdapter, RawError> {
-    let catalog = zone_catalog(Some(files), storage, root, connection, Zone::Raw)?;
+    let catalog = zone_catalog(files, storage, root, connection, Zone::Raw)?;
     open_catalog(database, storage, &catalog, clock, Zone::Raw)
 }
 
@@ -59,7 +59,7 @@ pub fn open_ops(
     connection: Option<&str>,
     clock: Arc<dyn Clock>,
 ) -> Result<DuckLakeAdapter, RawError> {
-    let catalog = zone_catalog(Some(files), storage, root, connection, Zone::Ops)?;
+    let catalog = zone_catalog(files, storage, root, connection, Zone::Ops)?;
     open_catalog(database, storage, &catalog, clock, Zone::Ops)
 }
 
@@ -85,7 +85,8 @@ fn open_catalog(
 
 /// The DuckLake catalog of the raw zone `storage`, of the project at `root`, attached as
 /// [`RAW_ALIAS`]. `connection` is the resolved value of the catalog secret of a `cloud`
-/// zone; it is ignored for `local` and `shared`. Nothing is attached.
+/// zone; it is ignored for `local` and `shared`. A local catalog path is resolved through
+/// the symbolic links of `files`. Nothing is attached.
 ///
 /// # Errors
 ///
@@ -95,16 +96,17 @@ fn open_catalog(
 /// - [`RawError::UnverifiedTls`] for a `cloud` zone whose connection is not local and sets an
 ///   `sslmode` other than `verify-full` (MG-REQ-1052.1).
 pub fn raw_catalog(
+    files: &dyn FileSystem,
     storage: &ZoneStorage,
     root: &Path,
     connection: Option<&str>,
 ) -> Result<DuckLakeCatalog, RawError> {
-    zone_catalog(None, storage, root, connection, Zone::Raw)
+    zone_catalog(files, storage, root, connection, Zone::Raw)
 }
 
 /// The DuckLake catalog of `zone`, stored as `storage`, attached as the zone's name.
 fn zone_catalog(
-    files: Option<&dyn FileSystem>,
+    files: &dyn FileSystem,
     storage: &ZoneStorage,
     root: &Path,
     connection: Option<&str>,
@@ -200,22 +202,16 @@ pub(crate) fn attach_kind(error: &PortError) -> &'static str {
 }
 
 /// Fails when the catalog file `file` of `zone` resolves inside `root` (MG-REQ-0515.2).
-/// With `files`, both paths are resolved through its symbolic links first; without, they
-/// are compared as written.
+/// Both paths are resolved through the symbolic links of `files` first.
 fn check_outside(
-    files: Option<&dyn FileSystem>,
+    files: &dyn FileSystem,
     file: &str,
     root: &Path,
     catalog: &Catalog,
     zone: Zone,
 ) -> Result<(), RawError> {
     let root = normalize(root);
-    let joined = root.join(file);
-    let inside = match files {
-        Some(files) => resolved(files, &joined).starts_with(resolved(files, &root)),
-        None => normalize(&joined).starts_with(&root),
-    };
-    if !inside {
+    if !resolved(files, &root.join(file)).starts_with(resolved(files, &root)) {
         return Ok(());
     }
     let project = root

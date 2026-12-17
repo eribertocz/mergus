@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use mergus_ports::real::{RealFileSystem, RealRandom};
 use mergus_ports::{Clock, FileSystem, Random, Timestamp};
-use mergus_runtime::{Catalog, Clients, Profile, RawError, Zone, ZoneStorage, open_raw};
+use mergus_runtime::{
+    Catalog, Clients, Profile, RawError, Zone, ZoneStorage, open_raw, raw_catalog,
+};
 use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 
 #[cfg(test)]
@@ -104,5 +106,20 @@ fn mg_req_0515_2_symlink_into_project_refused() {
     )
     .unwrap();
     assert_eq!(database.attached_encrypted().len(), 1);
+    let _ = RealFileSystem.remove_dir_all(&dir);
+}
+
+#[test]
+fn mg_req_0515_2_raw_catalog_resolves_links() {
+    let dir = scratch();
+    let root = links(&dir);
+    let file = dir.join("into-project").join("catalog.ducklake");
+    let error = raw_catalog(&RealFileSystem, &local(&file), &root, None)
+        .err()
+        .unwrap();
+    assert_eq!(error.code(), Some("MG-0502"));
+    let outside = dir.join("outside").join("catalog.ducklake");
+    let catalog = raw_catalog(&RealFileSystem, &local(&outside), &root, None).unwrap();
+    assert_eq!(catalog.metadata, outside.display().to_string());
     let _ = RealFileSystem.remove_dir_all(&dir);
 }

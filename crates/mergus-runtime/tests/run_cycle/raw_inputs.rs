@@ -193,7 +193,7 @@ pub(crate) fn named_work<'a>(
 #[cfg(test)]
 pub(crate) fn sql_catalog(storage: &ZoneStorage) -> SqlCatalog {
     SqlCatalog {
-        catalog: raw_catalog(storage, root(), None).unwrap(),
+        catalog: raw_catalog(&RealFileSystem, storage, root(), None).unwrap(),
         name: storage.catalog.name().to_owned(),
     }
 }

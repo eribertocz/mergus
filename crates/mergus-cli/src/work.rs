@@ -231,7 +231,7 @@ fn raw_input(
         Catalog::DuckDb { .. } | Catalog::Sqlite { .. } => None,
     };
     let connection = connection.as_ref().map(|value| value.expose_secret());
-    match raw_catalog(&storage, &project.root, connection) {
+    match raw_catalog(context.ports.files, &storage, &project.root, connection) {
         Ok(catalog) => Ok(Ok(SqlCatalog {
             catalog,
             name: storage.catalog.name().to_owned(),
