@@ -174,12 +174,15 @@ it executes the first text that comes from the project:
 2. MG-REQ-0134.2: reads of source files keep their own locked connection with
    `allowed_directories` (extract/files.md), and the `SqlParser` port keeps its own
    (MG-REQ-0193).
-3. MG-REQ-0134.3: the files the session itself reads or writes for the run, the Parquet
-   boundaries of MG-REQ-0633 and the output file of a step, are named one by one in
-   `allowed_paths` before the lock, and nothing else: no directory goes in
-   `allowed_directories`. A project text can then reach only files the session already reads or
-   writes for the same steps, inside the run's scratch directory (MG-REQ-0503.1). A session that
-   needs no such file sets `allowed_paths` to none.
+3. MG-REQ-0134.3: after the lock, DuckDB lets the session reach only: each Parquet boundary
+   file it reads (MG-REQ-0633, MG-REQ-0679 from phase 0.9), named in `allowed_paths` with the
+   same path text it reads; the `data_path` of each DuckLake catalog it attaches, in
+   `allowed_directories`; the files of the catalogs it attaches and its temporary directory,
+   which DuckDB allows by itself. That temporary directory is a directory of its own inside the
+   run's spill directory (MG-REQ-1053.2), holding only this session's spill files, so a project
+   text never reaches another session's files. A session that runs no project text, such as
+   the one that writes a Parquet output, is not locked.
+4. MG-REQ-0134.4: the lock comes before the first project text, macros included.
 
 - Kind: behavior
 - Verify: test `mg_req_0134_run_session_locked`

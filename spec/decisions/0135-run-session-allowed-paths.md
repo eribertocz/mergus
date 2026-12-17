@@ -1,29 +1,45 @@
-# 0135 · The locked run session names its own files in `allowed_paths`
+# 0135 · What the locked run session may still reach
 
 - Status: accepted
 - Date: 2026-12-17
-- Context for: MG-REQ-0134, #756, #708. Completes decision 0116.
+- Context for: MG-REQ-0134, MG-REQ-1053, #756, #708, #757. Completes decision 0116.
 
 ## Context
-MG-REQ-0134 turns off external access in the run session after setup. The session itself
-still reads Parquet boundaries lazily (`read_parquet` over a variable) and writes a step's
-output with `COPY ... TO`, both after the lock, so the lock as written broke the run's own
-file I/O. The session is opened in `mergus-engine-duckdb`, and test queries run through
-`mergus-quality`; #708 listed neither crate.
+MG-REQ-0134 turns external access off in the run session after setup. The session still
+needs some files after the lock:
+- it reads Parquet boundaries lazily, with `read_parquet` over a variable;
+- it reads the data files of the DuckLake catalogs it attaches;
+- it spills into DuckDB's temporary directory.
+
+As the rule was written, the lock broke all three. Checked with DuckDB 2.0.1, the version
+bundled by `libduckdb-sys`:
+- DuckDB allows the files of attached databases and the temporary directory by itself
+  (`custom_settings.cpp`), but not a DuckLake `data_path`.
+- `allowed_paths` and `allowed_directories` cover writes as well as reads.
+- Neither setting can change once external access is off.
+- Paths are matched exactly, after DuckDB normalizes them.
+
+A step's Parquet output is written by a second database instance, which runs no project text.
+The session is opened in `mergus-engine-duckdb`. Test queries load their candidates through
+Arrow and read no file.
 
 ## Decision
-- The session names, one by one in `allowed_paths`, the files it reads or writes for its steps,
-  and nothing else. No directory is allowed. A project text can reach only those files, which
-  hold data of the same run that the session already reads or writes.
-- Rejected: materializing Parquet inputs into tables before the lock and writing output through
-  Arrow. That costs memory and spill, against the lazy reads of MG-REQ-0633, for no gain in
-  what a project text can reach.
-- Rejected: `allowed_directories` set to the run's scratch directory. That would also expose
-  the candidates and the other segments' files of the run.
+- Allow exactly what the session reads:
+  - each boundary file by its path;
+  - each DuckLake `data_path` as a directory;
+  - nothing else beyond what DuckDB allows by itself.
+- A locked session spills into a directory of its own inside the run's spill directory.
+  Otherwise the temporary directory DuckDB allows would be the whole spill directory of the
+  run, and a project text could reach every other session's files.
+- The output session runs no project text and is not locked.
+- A project text could write to an allowed path, since DuckDB does not tell reads from writes.
+  The first layer stops that: model SQL and check expressions are single queries (MG-REQ-0374,
+  MG-REQ-0807), and a `COPY` is refused before any session runs. Only data of the same run, or
+  files of the lake that no catalog lists, could be touched if that layer failed.
+- Rejected: materializing Parquet inputs into tables before the lock. It costs memory and
+  spill, against the lazy reads of MG-REQ-0633, and does not remove the DuckLake data path.
 
 ## Consequences
-- #708 adds `crates/mergus-engine-duckdb/` and `crates/mergus-quality/` to its files. The
-  setup and the lock are made where the session is opened.
-- DuckDB refuses to change `allowed_paths` once external access is off (checked in
-  `custom_settings.cpp` of the bundled 1.2 source), so every locked session is opened with its
-  own list, never one shared by sessions that need different files.
+- #708 adds `crates/mergus-engine-duckdb/` and `crates/mergus-cli/` (where the spill directory
+  is chosen) to its files. `crates/mergus-quality/` is not needed, since test queries read no
+  file.

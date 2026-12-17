@@ -41,7 +41,7 @@ verified TLS MUST be accepted only when it is local:
 
 - Kind: behavior
 - Verify: test `mg_req_1052_tls_required_outside_local`
-- Decision: 0089
+- Decision: 0089, 0135
 
 ### MG-REQ-1053 · Encryption at rest
 
@@ -56,7 +56,8 @@ files MUST be readable only by the running user and deleted at the end of the ru
    Windows, an access list with the user alone from phase 0.7, and until then the access list
    it inherits from its parent), and removed with its content when the run
    ends, whether it succeeded, failed or was cancelled; a directory left by a crashed run is
-   removed by the next run.
+   removed by the next run. A locked DuckDB session spills into a directory of its own inside
+   it (MG-REQ-0134.3).
 
 - Kind: behavior
 - Verify: test `mg_req_1053_spill_files_private_and_deleted`
