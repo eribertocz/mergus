@@ -1,4 +1,4 @@
-//! The validation errors of `checks` entries (MG-REQ-0801, MG-REQ-0804).
+//! The validation errors of `checks` entries (MG-REQ-0801, MG-REQ-0804, MG-REQ-0807).
 
 use std::fmt;
 
@@ -40,6 +40,17 @@ pub enum CheckError {
         /// The function, as written.
         function: String,
     },
+    /// `MG-0806`: the SQL of the entry reads outside the row it tests.
+    #[error(
+        "MG-0806: check `{entry}` reads outside its row through {construct}: an expression \
+         reads only the columns of the row it tests"
+    )]
+    OutsideRow {
+        /// The entry, as written.
+        entry: String,
+        /// The rejected construct, such as `a subquery` or ``the function `getenv` ``.
+        construct: String,
+    },
 }
 
 impl CheckError {
@@ -50,6 +61,7 @@ impl CheckError {
             Self::UnknownTest { .. } => "MG-0801",
             Self::Malformed { .. } => "MG-0802",
             Self::NonDeterministic { .. } => "MG-0803",
+            Self::OutsideRow { .. } => "MG-0806",
         }
     }
 
@@ -58,7 +70,7 @@ impl CheckError {
     pub fn closest(&self) -> Option<&'static str> {
         match self {
             Self::UnknownTest { closest, .. } | Self::Malformed { closest, .. } => *closest,
-            Self::NonDeterministic { .. } => None,
+            Self::NonDeterministic { .. } | Self::OutsideRow { .. } => None,
         }
     }
 }

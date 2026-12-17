@@ -90,6 +90,9 @@ impl FileSystem for Locking {
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         self.files.write(path, contents)
     }
+    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.files.write_new(path, contents)
+    }
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
         self.files.remove_file(path)
     }
@@ -183,7 +186,9 @@ fn mg_req_1313_record_is_written_whole_or_not_at_all() {
         &["new", "model", "orders", "--idempotency-key", "k1"],
     );
     assert!(exists(&files, "models/orders.sql"), "{crashed:?}");
-    assert!(!exists(&files, &record), "{crashed:?}");
+    // What is left is the claim, whole: valid JSON with no result.
+    let claim: Value = serde_json::from_str(&text(&files, &record).unwrap()).unwrap();
+    assert!(claim.get("exit_code").is_none(), "{claim}");
 
     let kept = mergus(
         &files,
@@ -193,6 +198,34 @@ fn mg_req_1313_record_is_written_whole_or_not_at_all() {
     let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"k2"));
     let stored: Value = serde_json::from_str(&text(&files, &record).unwrap()).unwrap();
     assert_eq!(stored["exit_code"], 0);
+}
+
+#[test]
+fn mg_req_1313_crash_after_effect_does_not_repeat() {
+    let files = project(&[("project.toml", PROJECT)]);
+    let args = ["new", "model", "orders", "--idempotency-key", "k1"];
+    // The command has its effect, then the process dies before its result is kept.
+    files.crash_before_next_rename();
+    let crashed = mergus(&files, &args);
+    assert!(exists(&files, "models/orders.sql"), "{crashed:?}");
+    files
+        .remove_file(&Path::new(ROOT).join("models/orders.sql"))
+        .unwrap();
+
+    // The key is still claimed: a retry fails with MG-1315, exit code 3, and has no effect.
+    let retried = mergus(&files, &args);
+    assert_eq!(retried.exit, 3, "{retried:?}");
+    assert!(retried.stderr.contains("MG-1315"), "{retried:?}");
+    assert!(!exists(&files, "models/orders.sql"), "{retried:?}");
+
+    // The same key with other arguments is still refused with MG-1314.
+    let other = mergus(
+        &files,
+        &["new", "model", "customers", "--idempotency-key", "k1"],
+    );
+    assert_eq!(other.exit, 1, "{other:?}");
+    assert!(other.stderr.contains("MG-1314"), "{other:?}");
+    assert!(!exists(&files, "models/customers.sql"));
 }
 
 #[test]

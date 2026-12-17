@@ -60,7 +60,8 @@ Execute DuckDB steps.
   - from a changes view (`HistoryInput::Changes`), only the rows of `ok` loads past the last
     applied `_load_id`, each key's rows in `_extracted_at` then `_load_id` order, without the
     raw metadata columns; it returns the new highest `_load_id` (MG-REQ-0667);
-  - an input that is not a changes view with a key twice fails with `MG-0608`, a
+  - an input that is not a changes view with a key twice fails with `MG-0608`, which names
+    the key column and the count of repeated values, never a value (MG-REQ-1103), a
     `by = "<column>"` that is not a date or a timestamp with `MG-0609`, and a NULL key with
     `MG-0610`, all before anything is written; a `by` value not later than the current
     version's `_valid_from` gives way to the detection time, so no range is inverted, and

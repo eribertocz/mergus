@@ -34,6 +34,24 @@ pub enum ExtractError {
         /// Why it cannot run.
         reason: String,
     },
+    /// Rows of a keyed table have a NULL in a key column, which keyset chunks never reach
+    /// (MG-REQ-0417.1). Counted before the first chunk; nothing of the table was read.
+    #[error(
+        "table `{table}` of source `{source_name}` has {count} rows with a NULL in its key \
+         {columns}; keyset chunks never read them, so the load stops. Declare a key whose \
+         columns are never NULL, or remove `key` so that the table loads whole",
+        columns = key_list(.key)
+    )]
+    NullKeys {
+        /// The source.
+        source_name: String,
+        /// The declared table.
+        table: String,
+        /// The key columns.
+        key: Vec<String>,
+        /// How many rows have a NULL in a key column.
+        count: u64,
+    },
     /// The source or the rows read failed.
     #[error(transparent)]
     Port(#[from] PortError),
@@ -47,9 +65,18 @@ impl ExtractError {
         match self {
             Self::MissingDeleteColumn { .. } => Some("MG-0411"),
             Self::DeletesNotRunnable { .. } => Some("MG-0413"),
+            Self::NullKeys { .. } => Some("MG-0420"),
             Self::Port(_) => None,
         }
     }
+}
+
+/// The key columns, each quoted in backticks: `` `a`, `b` ``.
+fn key_list(key: &[String]) -> String {
+    key.iter()
+        .map(|column| format!("`{column}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Rows that arrived with an incremental value older than `watermark − overlap`, found by a

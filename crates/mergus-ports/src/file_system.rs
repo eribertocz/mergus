@@ -97,6 +97,22 @@ pub trait FileSystem: Send + Sync {
         )))
     }
 
+    /// Flushes the contents of the existing file at `path` to the disk, so they survive a
+    /// power loss or a crash of the system. Bytes written through a stream of
+    /// [`FileSystem::create`] are flushed once the stream itself has been flushed.
+    ///
+    /// The default does nothing: a file system with no disk, such as the simulator, holds
+    /// nothing to flush.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when the file does not exist, and with
+    /// [`PortError::Failed`] when it cannot be flushed.
+    fn sync_file(&self, path: &Path) -> Result<(), PortError> {
+        let _ = path;
+        Ok(())
+    }
+
     /// Creates or replaces the file at `path` with `contents`. Its parent must exist.
     ///
     /// # Errors
@@ -252,6 +268,20 @@ pub trait FileSystem: Send + Sync {
     ///
     /// Fails with [`PortError::Failed`] when the answer cannot be known.
     fn exists(&self, path: &Path) -> Result<bool, PortError>;
+
+    /// Returns the absolute form of the existing `path`, with every symbolic link resolved
+    /// and no `.` or `..` part, as the operating system reaches it.
+    ///
+    /// The default returns `path` as it is: it is meant for a file system without symbolic
+    /// links. The real file system asks the operating system.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when nothing exists at `path`, and with
+    /// [`PortError::Failed`] when it cannot be resolved.
+    fn canonicalize(&self, path: &Path) -> Result<PathBuf, PortError> {
+        Ok(path.to_path_buf())
+    }
 
     /// Returns the kind, size and modification time of the entry at `path`, without following
     /// a symbolic link at `path`.

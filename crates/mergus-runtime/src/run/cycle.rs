@@ -9,6 +9,7 @@ use mergus_plan::{Cleared, Plan};
 use mergus_ports::{Clock, FileLock, FileSystem};
 
 use super::candidate::Candidates;
+use super::deadline::watched;
 use super::events::{NoEvents, StepEvents};
 use super::execute::Stage;
 use super::limits::Meter;
@@ -162,7 +163,8 @@ impl<'a> Run<'a> {
     }
 
     /// Stage 5: executes the adopted plan, which stage 4 cleared, with `work`
-    /// (MG-REQ-0704), within the run's limits (MG-REQ-0718.2).
+    /// (MG-REQ-0704), within the run's limits (MG-REQ-0718.2): the engines see a token that
+    /// is set at the wall-time deadline, so the work in flight stops there.
     ///
     /// # Errors
     ///
@@ -192,17 +194,20 @@ impl<'a> Run<'a> {
     ) -> Result<Executed, RunError> {
         let plan = adopted.plan;
         let candidates = Candidates::new(self.files, self.root, &self.scratch);
-        let stage = Stage {
-            candidates: &candidates,
-            files: self.files,
-            root: self.root,
-            scratch: &self.scratch,
-            run_id: &self.run_id,
-            cancel: &self.cancel,
-            meter: &self.meter,
-            pinned: &adopted.pinned,
-        };
-        stage.execute(plan, work, events)
+        watched(&self.cancel, &self.meter, |engines| {
+            let stage = Stage {
+                candidates: &candidates,
+                files: self.files,
+                root: self.root,
+                scratch: &self.scratch,
+                run_id: &self.run_id,
+                cancel: &self.cancel,
+                engines,
+                meter: &self.meter,
+                pinned: &adopted.pinned,
+            };
+            stage.execute(plan, work, events)
+        })
     }
 
     /// The finalizer: ends the run, whether it succeeded, failed, was cancelled or stopped
