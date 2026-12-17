@@ -253,3 +253,73 @@ impl ModelWork for Empty<'_> {
         Ok(())
     }
 }
+
+#[test]
+fn mg_req_0718_long_statement_stopped_at_deadline() {
+    let files = orders(COUNT);
+    let clock = clock();
+    let database = database();
+    let project = read(&files);
+    let wall = Limits {
+        wall_time: Some(Duration::from_secs(10)),
+        ..Limits::default()
+    };
+    let cancel = CancelToken::new();
+    let run = Run::begin_with_limits(&files, root(), "run1", cancel.clone(), wall, &clock).unwrap();
+    let planned = crate::fixture::plan(&project, run.available(), 1);
+    let adopted = run.adopt(&planned).unwrap();
+    let log = Log::default();
+    let mut work = models(&files, &database, &project, &log, None);
+    // `orders_big` is one statement that passes the deadline and runs until its token stops
+    // it: no batch or segment boundary comes to check the wall time.
+    let hung = Hung { clock: &clock };
+    work.models.insert("orders_big".to_owned(), Box::new(hung));
+    let executed = run.execute(&adopted, &cleared(), &mut work);
+    drop(work);
+    let report = run.finish(executed);
+
+    let stopped = stop(&report);
+    assert_eq!(stopped.limit, Limit::WallTime);
+    assert_eq!(stopped.value, 10_000);
+    assert!(stopped.reached > 10_000, "{stopped:?}");
+    // A limit stop is not a cancellation: the run's own token stays as the caller left it.
+    assert!(!cancel.is_cancelled());
+    assert!(files.list_dir(&at(".mergus/work/runs")).unwrap().is_empty());
+}
+
+/// A statement that passes the wall time, then runs until its token is set, as a DuckDB
+/// statement or a Polars child does; it gives up after [`HUNG_POLLS`] polls of [`HUNG_POLL`].
+#[cfg(test)]
+struct Hung<'a> {
+    clock: &'a SimClock,
+}
+
+/// How long [`Hung`] waits, in real time, between two looks at its token.
+#[cfg(test)]
+const HUNG_POLL: Duration = Duration::from_millis(5);
+
+/// How many times [`Hung`] looks at its token: about five seconds.
+#[cfg(test)]
+const HUNG_POLLS: u32 = 1_000;
+
+#[cfg(test)]
+impl ModelWork for Hung<'_> {
+    fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
+        self.clock.advance(Duration::from_secs(11));
+        // Nothing is ever sent: the channel only waits in real time.
+        let (_sender, never) = std::sync::mpsc::channel::<()>();
+        let mut message = "never interrupted";
+        for _ in 0..HUNG_POLLS {
+            if context.cancel.is_cancelled() {
+                message = "interrupted";
+                break;
+            }
+            let _ = never.recv_timeout(HUNG_POLL);
+        }
+        Err(StepFailure {
+            name: context.model.to_owned(),
+            code: None,
+            message: message.to_owned(),
+        })
+    }
+}

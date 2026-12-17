@@ -3,7 +3,7 @@
 //! step starts once every step it reads has finished, with at most the plan's
 //! `max_parallel` running at once. A `skip` step runs nothing. The bytes the plan reads are
 //! measured at that snapshot and checked once, before the first segment, and wall time
-//! before each segment (MG-REQ-0718.2).
+//! before each segment (MG-REQ-0718.2); the deadline also stops the work in flight.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{self, AssertUnwindSafe};
@@ -54,6 +54,8 @@ pub(crate) struct Stage<'a> {
     pub(crate) scratch: &'a Path,
     pub(crate) run_id: &'a str,
     pub(crate) cancel: &'a CancelToken,
+    /// The token the engines watch: the run's, or one also set at the wall-time deadline.
+    pub(crate) engines: &'a CancelToken,
     pub(crate) meter: &'a Meter<'a>,
     /// The result file of each skipped model read pinned, used when it has no complete
     /// candidate (MG-REQ-1203.2).
@@ -122,9 +124,10 @@ impl Stage<'_> {
             if self.cancel.is_cancelled() {
                 return Ok(Some(Executed::Cancelled));
             }
-            if let Err(failure) = extraction(self.cancel) {
-                // An extraction stopped by the token ends the run cancelled (MG-REQ-0708).
-                if self.cancel.is_cancelled() {
+            if let Err(failure) = extraction(self.engines) {
+                // An extraction stopped by the token ends the run cancelled (MG-REQ-0708),
+                // or stopped at its wall time (MG-REQ-0718).
+                if self.halted()? {
                     return Ok(Some(Executed::Cancelled));
                 }
                 if failure.code.is_some_and(|code| TABLE_ONLY.contains(&code)) {
@@ -260,13 +263,13 @@ impl Stage<'_> {
             inputs,
             output: &output,
             scratch: &scratch,
-            cancel: self.cancel,
+            cancel: self.engines,
             raw_snapshot: snapshot,
         };
         if let Err(failure) = work.run(&context) {
-            // A step stopped by the token, its Polars child killed or its DuckDB segment
-            // stopped between batches, ends the run cancelled (MG-REQ-0708).
-            if self.cancel.is_cancelled() {
+            // A step stopped by the token (a Polars child killed, a DuckDB statement
+            // interrupted) ends the run cancelled (MG-REQ-0708) or at its wall time (0718).
+            if self.halted()? {
                 return Ok(None);
             }
             return Err(RunError::Step(failure));
@@ -278,16 +281,31 @@ impl Stage<'_> {
             self.files,
             &output,
             &target,
-            self.cancel,
+            self.engines,
             self.meter,
             failed,
         )?;
         let Some(copied) = copied else {
-            return Ok(None);
+            return self.halted().map(|_| None);
         };
         self.candidates
             .complete(&step.fingerprint, self.run_id, &copied)?;
         Ok(Some(copied))
+    }
+}
+
+impl Stage<'_> {
+    /// Why the engines' token is set: `true` when the run was cancelled, the wall-time limit
+    /// stop when the deadline set it, and `false` when it is not set.
+    fn halted(&self) -> Result<bool, RunError> {
+        if self.cancel.is_cancelled() {
+            return Ok(true);
+        }
+        if self.engines.is_cancelled() {
+            self.meter.check_time().map_err(RunError::Limit)?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 }
 
