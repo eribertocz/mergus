@@ -7,7 +7,7 @@
 | `Clock` | Wall-clock `Timestamp`, monotonic `MonotonicTime`, sleeping |
 | `FileSystem` | Read, write, remove, create and list local files and directories, remove a directory tree; stream a file with `open` (a `SeekRead`) and `create`; `entry` gives an `Entry`: its `EntryKind` (file, directory, symbolic link, other), size and modification time, a link not followed |
 | `ObjectStore` | Get, put, delete and list objects by key |
-| `Network` | HTTP requests (`HttpRequest`, `HttpResponse`) and TCP `Connection`s |
+| `Network` | HTTP requests (`HttpRequest`, `HttpResponse`), with a timeout (`http_within`), and TCP `Connection`s |
 | `SourceConnector` | Opens a source as a `SourceReader` that yields batches of bytes |
 | `Random` | Random numbers and bytes |
 | `Process` | Runs a `ProcessCommand` and returns its `ProcessOutput` |
@@ -17,7 +17,7 @@
 | `Python`, `PythonTree` | Returns the tree of a Python file without importing it: `PythonFunction`s with `PythonParameter`s and `PythonReturn`s, `PythonImport`s and `PythonCall`s with their receiver `PythonSegment`s; `PythonTree::from_json` reads the document the interpreter prints. `run` runs a Python program with arguments in a working directory and returns a `ProcessOutput` |
 | `Database`, `DatabaseConnection` | Connects to a `DatabaseLocation`; runs SQL with bound `SqlValue`s, returns, streams (`query_arrow_each`, DuckDB's streaming execution in the real port) and appends Arrow `RecordBatch`es, attaches a `DuckLakeCatalog`, a DuckDB file or a `PostgresSource` read-only, detaches them, loads an `Extension` and lists each `LoadedExtension` with its version; `connect_files` opens an in-memory connection whose `allowed_directories` is one location, with external access off and the configuration locked (MG-REQ-0454) |
 | `Keychain` | Get, set and delete operating system keychain entries by service and account |
-| `real::*` | `RealClock`, `RealDatabase`, `RealEnvironment`, `RealFileSystem`, `RealKeychain`, `RealProcess`, `RealPython`, `RealRandom`, `RealSqlParser` (feature `real`) |
+| `real::*` | `RealClock`, `RealDatabase`, `RealEnvironment`, `RealFileSystem`, `RealKeychain`, `RealNetwork`, `RealProcess`, `RealPython`, `RealRandom`, `RealSqlParser` (feature `real`) |
 
 Every trait is `Send + Sync` and takes `&self`, so one value can be shared behind an `Arc`.
 
@@ -54,6 +54,10 @@ Every trait is `Send + Sync` and takes `&self`, so one value can be shared behin
   Services, Credential Manager and the Secret Service through `dbus`, with libdbus built from
   source (`vendored`) and pure-Rust cryptography, so no system library is needed to build.
   It is the only crate allowed to depend on `keyring` (MG-REQ-0126.7).
+- `reqwest` 0.12 (feature `real` only; default features off, `blocking` and
+  `rustls-tls-native-roots`): `RealNetwork`, HTTPS through rustls with ring and the system's
+  root certificates, a timeout per request and no redirect followed (MG-REQ-1124.4). It is the
+  only crate allowed to depend on `reqwest` (MG-REQ-0126.7).
 - `gethostname` (feature `real` only): the host name of `RealEnvironment::host_name`, through
   `rustix` on Unix and the Windows API, so this crate needs no `unsafe` (MG-REQ-1055.1).
 - The standard library, used directly only in `src/real/`, which allows Clippy's

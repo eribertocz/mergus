@@ -31,6 +31,9 @@
 //! table. [`ModelPii`] reads a model's `pii` option, whose `none` entries remove labels and
 //! whose `allow` entries let [`gold_gate`] publish a gold column labelled `pii` (MG-REQ-1036).
 //!
+//! [`sign`] gives the `X-Mergus-Signature` of an alert, the HMAC-SHA256 of its exact bytes
+//! keyed by the secret `signing_key` of `[alerts]` (MG-REQ-1124.3).
+//!
 //! [`Witness`] asserts INV-06 at runtime (MG-REQ-0145): it remembers every secret value read
 //! through the environment and the keychain it wraps, and its [`Witness::writer`] refuses to
 //! write one to an output.
@@ -51,6 +54,7 @@ mod pseudonym;
 mod python;
 mod reference;
 mod resolve;
+mod signature;
 mod store;
 mod witness;
 
@@ -68,6 +72,7 @@ pub use python::python_command;
 pub use reference::SecretRef;
 pub use resolve::{KEYCHAIN_SERVICE, SecretOrigin, origin, resolve};
 pub use secrecy::{ExposeSecret, SecretString};
+pub use signature::sign;
 pub use store::{StoreError, check, store};
 pub use witness::{
     INV_06, SecretLeak, Witness, WitnessedEnvironment, WitnessedKeychain, WitnessedWrite,

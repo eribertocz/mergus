@@ -29,6 +29,15 @@ impl Output<'_> {
         if let Some(warning) = audited.transpose()?.flatten() {
             self.diagnostic(&warning)?;
         }
+        // MG-REQ-1124.6: the check of alerts, whose warnings come before `run_finished`.
+        let duration_ms = self.duration_ms();
+        let alerted = self
+            .ops
+            .as_ref()
+            .map(|ops| ops.alerts(code, &self.environment, duration_ms));
+        for warning in alerted.unwrap_or_default() {
+            self.diagnostic(&warning)?;
+        }
         let event = self.run_finished(code)?;
         let Some(mut ops) = self.ops.take() else {
             return self.emit(&event);
@@ -56,11 +65,7 @@ impl Output<'_> {
         let retryable = exit::retryable(code)
             .or((code == exit::CANCELLED).then_some(true))
             .ok_or_else(|| CliError::Internal(format!("exit code {code} is not in the table")))?;
-        let elapsed = self
-            .clock
-            .monotonic()
-            .elapsed()
-            .saturating_sub(self.started.elapsed());
+        let duration_ms = self.duration_ms();
         let mut event = self.event(MergusEventsType::RunFinished);
         event.status = Some(
             if code == exit::SUCCESS {
@@ -72,7 +77,17 @@ impl Output<'_> {
         );
         event.exit_code = Some(i64::from(code));
         event.retryable = Some(retryable);
-        event.duration_ms = Some(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX));
+        event.duration_ms = Some(duration_ms);
         Ok(event)
+    }
+
+    /// The milliseconds since the run started.
+    fn duration_ms(&self) -> i64 {
+        let elapsed = self
+            .clock
+            .monotonic()
+            .elapsed()
+            .saturating_sub(self.started.elapsed());
+        i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
     }
 }

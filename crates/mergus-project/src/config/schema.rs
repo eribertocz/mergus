@@ -79,8 +79,22 @@ impl Report<'_> {
             ValidationErrorKind::OneOfNotValid { context } if self.is_object(&at) => {
                 self.push_branch(&at, context, problems);
             }
+            _ if self.is_alert_value(&at) => problems.push(ProjectError::InvalidValue {
+                path: self.path.to_owned(),
+                line: self.line(&at, false),
+                key: dotted(&at),
+                message: "is not a secret reference `secret:<name>`".to_owned(),
+                suggestion: None,
+            }),
             _ => problems.push(self.invalid(&at, self.line(&at, false), error, None)),
         }
+    }
+
+    /// Whether `at` is a value of `[alerts]` of `project.toml`, a secret reference whose
+    /// value is never printed (MG-REQ-1124.1).
+    fn is_alert_value(&self, at: &[Segment]) -> bool {
+        self.kind == ConfigKind::Project
+            && matches!(at, [Segment::Key(alerts), Segment::Key(_)] if alerts == "alerts")
     }
 
     /// Reports an object that matches no branch of a `oneOf`, such as a source of one kind

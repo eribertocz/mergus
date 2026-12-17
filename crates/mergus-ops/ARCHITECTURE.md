@@ -8,7 +8,7 @@
 | `Journal`, `LineKind` | The journal of a run and the kinds of its lines (MG-REQ-1102.2) |
 | `JournalLines` | A journal read back: its run, its lines, its `ops.runs` row |
 | `OpsStore` | A connection to `ops.duckdb`, with the schema and tables created (MG-REQ-0278.2) |
-| `tables` | The tables of the contract `mergus_ops` 1.0.0: columns, types, nullability |
+| `tables` | The tables of the contract `mergus_ops` 1.1.0: columns, types, nullability |
 | `prepare`, `Prepared` | The finalizer's load and retention, in a transaction the caller commits |
 | `recover`, `Recovery` | Loads the journals other runs left (MG-REQ-1102.4) |
 | `clean` | Deletes a loaded journal and the log files of expired runs |
@@ -17,6 +17,10 @@
 | `load_incident` | The `ops.incidents` row of a journal not loaded (MG-REQ-0277.2) |
 | `lineage`, `Traced`, `Direction` | The lineage of a model or a column with the version of each node (MG-REQ-1122) |
 | `append_audit`, `AuditEntry` | Appends one hash-chained entry to `audit.jsonl` (MG-REQ-1054, MG-REQ-1055) |
+| `alerts::check`, `alerts::Check`, `alerts::Findings` | One check of alerts: incidents opened and resolved, events sent (MG-REQ-1124.5) |
+| `alerts::run_findings`, `alerts::RunFacts` | What the end of a run opens and resolves, from its journal and model graph (MG-REQ-1124.2, MG-REQ-1125.1) |
+| `alerts::Incident`, `alerts::Resolved` | An incident found and a key resolved (MG-REQ-1125.2, MG-REQ-1125.3) |
+| `alerts::Webhook`, `alerts::AlertWarning` | The webhook of `[alerts]`, resolved by the caller, and the warning `MG-1104` |
 | `OpsError` | File, database, journal, secret leak and log value failures |
 
 ## Data flow
@@ -43,15 +47,24 @@
    `ops.loads` row that finished before the run that reads it started. Without `ops.duckdb`,
    nothing is created and the root has no edge.
 
+7. As a `run` or `backfill` ends, before `run_finished`, the caller calls `alerts::check`
+   with the `run_findings` of its journal. One transaction opens the incidents whose key
+   (environment, kind, model, code) is not open and resolves those the run resolves; then,
+   with a webhook, the events not yet sent and less than 24 hours old are posted, oldest
+   first, as canonical `mergus_alert` documents through the `Network` port, and each one sent
+   gets `recipients` `["webhook"]`. The first step is tried again for 10 seconds while the ops
+   database fails. Loading a journal replaces only the `ops.alerts` and `ops.incidents` rows
+   of its own lines.
+
 Rows are inserted with bound parameters, each cast to its column type; identifiers are
 quoted with `quote_identifier` (MG-REQ-0007).
 
 ## Dependencies
 
-- `mergus-ports`: the `Database`, `FileSystem` and `Clock` ports.
-- `mergus-contracts`: the `mergus_run_report` type, its validation and canonical JSON, and the
+- `mergus-ports`: the `Database`, `FileSystem`, `Clock`, `Network` and `Random` ports.
+- `mergus-contracts`: the `mergus_run_report` and `mergus_alert` types, its validation and canonical JSON, and the
   canonical JSON of each audit line (MG-REQ-0208).
 - `mergus-security`: the `Witness` the journal checks each line with (MG-REQ-0145), and the
-  hash chain of the audit log (`next_link`).
+  hash chain of the audit log (`next_link`), and the signature of an alert (`sign`).
 - `arrow`: the run ids retention reads back.
 - `serde_json`, `thiserror`.

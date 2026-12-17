@@ -257,7 +257,9 @@ fn children(map: &serde_json::Map<String, serde_json::Value>) -> Vec<(String, &s
 fn mg_req_0362_only_due_keys_are_known() {
     let project: serde_json::Value = serde_json::from_str(ConfigKind::Project.schema()).unwrap();
     let keys = project["properties"].as_object().unwrap().keys();
-    let due = "environments gold limits mergus name ops promotion raw seeds strict_integrity";
+    // MG-REQ-1124.1 adds `[alerts]`.
+    let due =
+        "alerts environments gold limits mergus name ops promotion raw seeds strict_integrity";
     assert!(keys.eq(due.split_whitespace()));
     assert_eq!(project["required"], serde_json::json!(["name"]));
     let zone = &project["$defs"]["zone"]["properties"];

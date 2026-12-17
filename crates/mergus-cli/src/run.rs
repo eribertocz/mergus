@@ -6,8 +6,8 @@ use std::path::Path;
 
 use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ports::{
-    Clock, Database, Environment, FileSystem, Keychain, PortError, Process, Python, Random,
-    SqlParser,
+    Clock, Database, Environment, FileSystem, Keychain, Network, PortError, Process, Python,
+    Random, SqlParser,
 };
 use mergus_runtime::CancelToken;
 use mergus_security::Witness;
@@ -105,6 +105,8 @@ pub(crate) struct Ports<'a> {
     /// The DuckDB that opens `ops.duckdb` (MG-REQ-0278); `None` keeps every journal and
     /// warns `MG-1101` (MG-REQ-0277.1).
     pub(crate) ops_database: Option<&'a dyn Database>,
+    /// The network the alerts of a run are sent through (MG-REQ-1124.4).
+    pub(crate) network: &'a dyn Network,
     /// The environment the command works on: `prod` until `--env` selects another
     /// (MG-REQ-1206.3).
     pub(crate) env: &'a str,
@@ -132,6 +134,7 @@ impl<'a> Ports<'a> {
             process: self.process,
             witness: self.witness,
             ops_database: self.ops_database,
+            network: self.network,
             env,
         }
     }

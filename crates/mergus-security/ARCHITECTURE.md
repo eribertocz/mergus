@@ -18,6 +18,7 @@
 | `PiiKind` | What the detector names a column: email, phone, document, IBAN, card, name, address |
 | `NormalForm` | `Text`, `Email` or `Digits`: how a value is normalized before hashing (MG-REQ-1033.2) |
 | `PiiKey`, `pii_key` | The pseudonym key: the secret `pii_key`, at least 32 bytes; `pseudonym` is hex HMAC-SHA256 |
+| `sign` | The `X-Mergus-Signature` of an alert: `sha256=` and the hex HMAC-SHA256 of its bytes (MG-REQ-1124.3) |
 | `PiiKeyError` | `Missing` or `TooShort`, both `MG-1003` with the fix `mergus secret set pii_key` |
 | `verify_audit`, `AuditCheck`, `AuditFinding` | Walks the hash chain of the audit log and finds every line that breaks it (MG-REQ-1054.4) |
 | `line_hash`, `next_link`, `FIRST_PREVIOUS` | The `previous` of a line, and the `sequence` and `previous` of the next line (MG-REQ-1054.2) |

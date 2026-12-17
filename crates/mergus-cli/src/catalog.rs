@@ -2,7 +2,7 @@
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 154] = [
+const FILES: [(&str, &str); 159] = [
     ("MG-0101", include_str!("../errors/MG-0101.md")),
     ("MG-0102", include_str!("../errors/MG-0102.md")),
     ("MG-0201", include_str!("../errors/MG-0201.md")),
@@ -129,6 +129,11 @@ const FILES: [(&str, &str); 154] = [
     ("MG-1101", include_str!("../errors/MG-1101.md")),
     ("MG-1102", include_str!("../errors/MG-1102.md")),
     ("MG-1103", include_str!("../errors/MG-1103.md")),
+    ("MG-1104", include_str!("../errors/MG-1104.md")),
+    ("MG-1105", include_str!("../errors/MG-1105.md")),
+    ("MG-1106", include_str!("../errors/MG-1106.md")),
+    ("MG-1107", include_str!("../errors/MG-1107.md")),
+    ("MG-1108", include_str!("../errors/MG-1108.md")),
     ("MG-1201", include_str!("../errors/MG-1201.md")),
     ("MG-1202", include_str!("../errors/MG-1202.md")),
     ("MG-1203", include_str!("../errors/MG-1203.md")),
@@ -179,6 +184,14 @@ pub(crate) struct Entry {
 pub(crate) fn entry(code: &str) -> Option<Entry> {
     let (code, text) = FILES.iter().find(|(known, _)| *known == code)?;
     parse(code, text)
+}
+
+/// Returns the English title of `code`, the text after ` · ` on the first line of its file,
+/// or `None` when the code has no file (MG-REQ-1125.1).
+pub(crate) fn title(code: &str) -> Option<String> {
+    let text = file(code)?;
+    let (_, title) = text.lines().next()?.split_once(" · ")?;
+    Some(title.trim().to_owned())
 }
 
 /// Returns the text of the catalog file of `code`, or `None` when the code has none
@@ -266,6 +279,30 @@ mod tests {
         let missing = entry("MG-0901").unwrap();
         assert_eq!(missing.exit_code, 0);
         assert!(!missing.retryable);
+    }
+
+    #[test]
+    fn mg_req_1125_alert_codes_are_titled_as_in_the_catalog() {
+        // The `cause` of the kinds whose root is not a model is the English title of their
+        // code; these codes and `MG-1104` exit with 0 and are not retryable.
+        use mergus_ops::alerts::{AlertKind, kind_code};
+        for kind in [
+            AlertKind::FreshnessBreach,
+            AlertKind::VolumeAnomaly,
+            AlertKind::AbnormalDuration,
+            AlertKind::EmergencyBrake,
+        ] {
+            let (code, title) = kind_code(kind).unwrap();
+            assert_eq!(super::title(code).as_deref(), Some(title));
+            let coded = entry(code).unwrap();
+            assert_eq!((coded.exit_code, coded.retryable), (0, false));
+        }
+        let warning = entry("MG-1104").unwrap();
+        assert_eq!((warning.exit_code, warning.retryable), (0, false));
+        assert_eq!(
+            super::title("MG-1104").as_deref(),
+            Some("An alert could not be sent")
+        );
     }
 
     #[test]

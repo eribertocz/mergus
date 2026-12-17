@@ -1,5 +1,7 @@
 //! The `Network` port: HTTP and TCP connections.
 
+use std::time::Duration;
+
 use crate::PortError;
 
 /// An HTTP request.
@@ -52,6 +54,23 @@ pub trait Network: Send + Sync {
     /// Fails with [`PortError::NotFound`] when the host does not exist, and with
     /// [`PortError::Failed`] when the request fails.
     fn http(&self, request: &HttpRequest) -> Result<HttpResponse, PortError>;
+
+    /// Sends an HTTP request as [`Network::http`] does, waiting at most `timeout` for the whole
+    /// exchange, and returns its response; a redirect is returned as it is, never followed.
+    /// By default, [`Network::http`].
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Network::http`] does, and with [`PortError::TimedOut`] when `timeout`
+    /// passes first.
+    fn http_within(
+        &self,
+        request: &HttpRequest,
+        timeout: Duration,
+    ) -> Result<HttpResponse, PortError> {
+        let _ = timeout;
+        self.http(request)
+    }
 
     /// Opens a TCP connection to `host` on `port`.
     ///

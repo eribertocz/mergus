@@ -2,6 +2,8 @@
 //! journals other runs left, and the finalizer's load of its own journal (MG-REQ-1101 to
 //! MG-REQ-1104, MG-REQ-0277, MG-REQ-0278).
 
+mod alerts;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
@@ -20,6 +22,7 @@ use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::project;
 use crate::run::Ports;
+use alerts::Alerts;
 
 /// The journal and the log of one command.
 pub(crate) struct Ops<'a> {
@@ -47,6 +50,8 @@ pub(crate) struct Ops<'a> {
     witness: Option<&'a Witness>,
     /// What the run report takes from the plan and stage 4 (MG-REQ-1106).
     planned: Planned,
+    /// What the check of alerts at the end of the run needs (MG-REQ-1124).
+    alerts: Alerts<'a>,
 }
 
 impl<'a> Ops<'a> {
@@ -93,6 +98,7 @@ impl<'a> Ops<'a> {
             host: ports.environment.host_name(),
             witness: ports.witness,
             planned: Planned::default(),
+            alerts: Alerts::of_project(ports, project.as_ref()),
         })
     }
 

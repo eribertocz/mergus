@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_alert/v1/schema.json",
+  "title": "mergus_alert",
+  "description": "One alert event sent to the webhook of `[alerts]`: an incident opened or resolved, with its probable cause and no data value or secret (MG-REQ-1124.3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "incident_id",
+    "event",
+    "kind",
+    "project",
+    "environment",
+    "run_id",
+    "root",
+    "code",
+    "cause",
+    "affected_tables",
+    "opened_at"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_alert"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "incident_id": {
+      "description": "The incident the event is about, 32 lowercase hexadecimal characters; a receiver drops an `incident_id` and `event` it already has.",
+      "type": "string"
+    },
+    "event": {
+      "description": "Whether the incident was opened or resolved.",
+      "type": "string",
+      "enum": [
+        "opened",
+        "resolved"
+      ]
+    },
+    "kind": {
+      "description": "What the incident is about.",
+      "type": "string",
+      "enum": [
+        "run_failed",
+        "quality_blocked",
+        "freshness_breach",
+        "volume_anomaly",
+        "abnormal_duration",
+        "emergency_brake"
+      ]
+    },
+    "project": {
+      "description": "The name of the project.",
+      "type": "string"
+    },
+    "environment": {
+      "description": "The environment of the incident.",
+      "type": "string"
+    },
+    "run_id": {
+      "description": "The run that opened the incident, 32 lowercase hexadecimal characters.",
+      "type": "string"
+    },
+    "root": {
+      "$ref": "#/$defs/root",
+      "description": "The first failing point found by walking lineage up."
+    },
+    "code": {
+      "description": "The `MG-####` code of the probable cause.",
+      "type": "string"
+    },
+    "cause": {
+      "description": "The probable cause: the English catalog title of `code`, or `test <test> failed` for a blocking test.",
+      "type": "string"
+    },
+    "affected_tables": {
+      "description": "The root and the tables downstream of it that are affected, unique, in ascending UTF-8 byte order; empty for an environment or schedule root.",
+      "type": "array",
+      "items": {
+        "description": "The name of one table.",
+        "type": "string"
+      }
+    },
+    "owner": {
+      "description": "The `owner` of the root model; absent when it declares none.",
+      "type": "string"
+    },
+    "opened_at": {
+      "description": "When the incident was opened, RFC 3339 in UTC with milliseconds.",
+      "type": "string"
+    },
+    "resolved_at": {
+      "description": "When the incident was resolved, RFC 3339 in UTC with milliseconds; absent in an `opened` event.",
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "root": {
+      "description": "The root of an incident.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "kind": {
+          "description": "What the root is.",
+          "type": "string",
+          "enum": [
+            "model",
+            "table",
+            "environment",
+            "schedule"
+          ]
+        },
+        "name": {
+          "description": "The name of the model or table, or of the environment, which also names its schedule.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

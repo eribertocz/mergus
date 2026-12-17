@@ -1,5 +1,6 @@
 //! Tests of the binary, run on the simulated ports of `mergus-sim`.
 
+mod alerts;
 mod care;
 mod contract;
 mod diagnostics;
@@ -43,7 +44,7 @@ use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeycha
 use serde_json::Value;
 
 use crate::run::{Answers, Ports, SecretInput, run};
-pub(crate) use machine::{NoInput, NoPython};
+pub(crate) use machine::{NoInput, NoNetwork, NoPython};
 
 /// The root of the simulated project.
 pub(crate) const ROOT: &str = "/work/sales";
@@ -255,6 +256,7 @@ impl Setup<'_> {
             process,
             witness: None,
             ops_database: Some(ops),
+            network: &NoNetwork,
             env: mergus_project::PROD,
         };
         let mut stdout = Vec::new();

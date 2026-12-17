@@ -11,7 +11,7 @@ I/O traits and their real implementations.
   functions with their parameters and returns, imports and calls, each with line and column
   (MG-REQ-0611).
 - Holds, under the non-default feature `real`, the real implementations that wrap the
-  operating system: `RealClock`, `RealEnvironment`, `RealFileSystem`, `RealKeychain`, `RealProcess`
+  operating system: `RealClock`, `RealEnvironment`, `RealFileSystem`, `RealKeychain`, `RealNetwork`, `RealProcess`
   and `RealRandom`, and `RealSqlParser`, DuckDB's parser in an in-memory DuckDB without external
   access that never executes the text (MG-REQ-0193), and `RealPython`, which runs a Python
   interpreter as a child process with `-I -S` and exactly the environment its caller gives,
@@ -39,7 +39,7 @@ I/O traits and their real implementations.
   (MG-REQ-0132).
 - It does not enable `real` by default; only `mergus-runtime`, `mergus-cli`, `mergus-py` and
   `mergus-testkit` may enable it (MG-REQ-0133, MG-REQ-0126.5).
-- It has no real `ObjectStore`, `Network` or `SourceConnector` yet; they come with the crates
+- It has no real `ObjectStore` or `SourceConnector` yet; they come with the crates
   that need them.
 - `RealRandom` is fit for identifiers, not for secrets.
 - It never embeds Python, and does not build the Python environment: the caller builds it
