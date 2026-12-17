@@ -73,7 +73,8 @@ pub enum EngineError {
     /// (MG-REQ-0662). The history table is unchanged. The values themselves are row data and
     /// are never carried (MG-REQ-1103).
     #[error(
-        "the input of the history table `{table}` has {count} values of the key `{column}` more than once"
+        "the input of the history table `{table}` has {count} {} of the key `{column}` more than once",
+        if *count == 1 { "value" } else { "values" }
     )]
     HistoryRepeatedKey {
         /// The history table.

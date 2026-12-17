@@ -16,7 +16,14 @@ fn mg_req_0662_repeated_key_fails_and_changes_nothing() {
     apply_history(session.as_mut(), &run(MARCH)).unwrap();
     input(session.as_mut(), "(1, NULL, 'b', 'x'), (1, NULL, 'c', 'x')");
     let error = apply_history(session.as_mut(), &run(APRIL)).unwrap_err();
-    assert!(matches!(&error, EngineError::HistoryRepeatedKey { .. }));
+    assert!(matches!(
+        &error,
+        EngineError::HistoryRepeatedKey { count: 1, .. }
+    ));
+    assert!(
+        error.to_string().contains("has 1 value of the key `id`"),
+        "{error}"
+    );
     assert_eq!(error.code(), Some("MG-0608"));
     let unchanged = vec![version(1, Some("a"), ON_MARCH, END, CURRENT)];
     assert_eq!(versions(session.as_mut()), unchanged);
@@ -56,7 +63,7 @@ fn mg_req_1103_repeated_key_names_column_not_value() {
         !shown.contains("7041") && !shown.contains("9352"),
         "{shown}"
     );
-    assert!(shown.contains("`id`") && shown.contains('2'), "{shown}");
+    assert!(shown.contains("has 2 values of the key `id`"), "{shown}");
 }
 
 #[test]
