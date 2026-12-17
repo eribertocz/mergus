@@ -8,6 +8,7 @@ use mergus_ops::alerts::{
     ALERT_NOT_SENT, AlertPorts, AlertSecret, Check, RunFacts, Webhook, check, run_findings,
 };
 use mergus_ops::{JournalLines, LOAD_FAILED, OpsSettings};
+use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, Environment, FileSystem, Keychain, Network, Random};
 use mergus_project::Effective;
 use mergus_runtime::ReadProject;
@@ -50,9 +51,10 @@ struct Place<'p> {
 }
 
 impl Ops<'_> {
-    /// Keeps the model graph and the owners of `read` for the check of alerts.
-    pub(crate) fn keep_models(&mut self, read: &ReadProject) {
-        self.alerts.keep(read);
+    /// Keeps the model graph of `plan` and the owners of its models in `read` for the check
+    /// of alerts.
+    pub(crate) fn keep_models(&mut self, plan: &Plan, read: &ReadProject) {
+        self.alerts.keep(plan, read);
     }
 
     /// The check of alerts at the end of a `run` or `backfill` on `environment`, which ends
@@ -112,17 +114,27 @@ impl<'a> Alerts<'a> {
         }
     }
 
-    /// Keeps the model graph and the owners of `read` (MG-REQ-1124.7, MG-REQ-1125.4).
-    pub(crate) fn keep(&mut self, read: &ReadProject) {
-        for model in &read.models {
-            let name = model.options.name.clone();
-            if let Some(Effective::Single(owner)) = model.options.options.get("owner")
-                && let Some(owner) = owner.value.as_str()
-            {
-                self.owners.insert(name.clone(), owner.to_owned());
-            }
-            self.inputs.insert(name, model.inputs.clone());
-        }
+    /// Keeps the model graph of `plan`, each model with its input tables (MG-REQ-1124.7),
+    /// and the declared owner of each of its models in `read` (MG-REQ-1125.4).
+    fn keep(&mut self, plan: &Plan, read: &ReadProject) {
+        self.inputs = plan
+            .document()
+            .steps
+            .iter()
+            .map(|step| (step.model.clone(), step.inputs.clone()))
+            .collect();
+        self.owners = read
+            .models
+            .iter()
+            .filter(|model| self.inputs.contains_key(&model.options.name))
+            .filter_map(|model| match model.options.options.get("owner") {
+                Some(Effective::Single(owner)) => owner
+                    .value
+                    .as_str()
+                    .map(|owner| (model.options.name.clone(), owner.to_owned())),
+                _ => None,
+            })
+            .collect();
     }
 
     /// The check at the end of the run of `lines` in `place`, which ends with exit `code`

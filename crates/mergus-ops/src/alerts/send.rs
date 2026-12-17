@@ -106,23 +106,21 @@ pub(super) fn send(
         Ok(target) => target,
         Err(warning) => return vec![warning],
     };
-    let start = ports.clock.monotonic().elapsed();
+    let deadline = ports.clock.monotonic().elapsed().saturating_add(SENDING);
     let mut sent = Vec::new();
     let mut warnings = Vec::new();
     for event in pending {
-        if ports.clock.monotonic().elapsed().saturating_sub(start) >= SENDING {
-            break;
-        }
         let Some(event) = event else {
             warnings.push(warn(&target, "invalid document"));
             break;
         };
-        match post(ports, &target, &event.alert) {
+        match post(ports, &target, &event.alert, deadline) {
             Ok(()) => sent.push(event),
-            Err(reason) => {
+            Err(Some(reason)) => {
                 warnings.push(warn(&target, &reason));
                 break;
             }
+            Err(None) => break,
         }
     }
     for event in sent {
@@ -145,20 +143,24 @@ fn warn(target: &Target<'_>, reason: &str) -> AlertWarning {
 /// The URL and key of `webhook`, or the warning of a secret not resolved or of a URL that is
 /// not `https://`.
 fn target(webhook: &Webhook) -> Result<Target<'_>, AlertWarning> {
-    let unresolved = || AlertWarning {
-        reason: "secret not resolved".to_owned(),
-        host: None,
-    };
     let AlertSecret::Resolved(url) = &webhook.url else {
-        return Err(unresolved());
-    };
-    let key = match &webhook.signing_key {
-        None => None,
-        Some(AlertSecret::Resolved(key)) => Some(key),
-        Some(AlertSecret::Unresolved) => return Err(unresolved()),
+        return Err(AlertWarning {
+            reason: "secret not resolved".to_owned(),
+            host: None,
+        });
     };
     let address = url.expose_secret();
     let host = host(address);
+    let key = match &webhook.signing_key {
+        None => None,
+        Some(AlertSecret::Resolved(key)) => Some(key),
+        Some(AlertSecret::Unresolved) => {
+            return Err(AlertWarning {
+                reason: "secret not resolved".to_owned(),
+                host,
+            });
+        }
+    };
     if !address.starts_with("https://") || host.is_none() {
         return Err(AlertWarning {
             reason: "not https".to_owned(),
@@ -224,9 +226,16 @@ fn pending(check: &Check<'_>, row: &[Option<String>]) -> Option<Pending> {
 }
 
 /// Posts `alert` to `target`, trying again on a connection error, a timeout or a `5xx`
-/// status; the reason of the last failure.
-fn post(ports: AlertPorts<'_>, target: &Target<'_>, alert: &MergusAlert) -> Result<(), String> {
-    let valid = validate(alert).map_err(|_| "invalid document".to_owned())?;
+/// status, each attempt and pause within the monotonic `deadline` (MG-REQ-1124.5): the
+/// reason of the last failure, or `None` when no time was left for a first attempt.
+fn post(
+    ports: AlertPorts<'_>,
+    target: &Target<'_>,
+    alert: &MergusAlert,
+    deadline: Duration,
+) -> Result<(), Option<String>> {
+    let left = || deadline.saturating_sub(ports.clock.monotonic().elapsed());
+    let valid = validate(alert).map_err(|_| Some("invalid document".to_owned()))?;
     let body = canonical_json(valid.value()).into_bytes();
     let mut headers = vec![("Content-Type".to_owned(), "application/json".to_owned())];
     if let Some(key) = target.key {
@@ -238,19 +247,22 @@ fn post(ports: AlertPorts<'_>, target: &Target<'_>, alert: &MergusAlert) -> Resu
         headers,
         body,
     };
-    let mut reason = attempt(ports, &request);
+    if left().is_zero() {
+        return Err(None);
+    }
+    let mut reason = attempt(ports, &request, left());
     for pause in RETRIES {
         match &reason {
-            Attempt::Retry(_) => {
+            Attempt::Retry(_) if left() > pause => {
                 ports.clock.sleep(pause);
-                reason = attempt(ports, &request);
+                reason = attempt(ports, &request, left());
             }
-            Attempt::Sent | Attempt::Failed(_) => break,
+            Attempt::Retry(_) | Attempt::Sent | Attempt::Failed(_) => break,
         }
     }
     match reason {
         Attempt::Sent => Ok(()),
-        Attempt::Retry(reason) | Attempt::Failed(reason) => Err(reason),
+        Attempt::Retry(reason) | Attempt::Failed(reason) => Err(Some(reason)),
     }
 }
 
@@ -263,9 +275,9 @@ enum Attempt {
     Failed(String),
 }
 
-/// One attempt of `request`.
-fn attempt(ports: AlertPorts<'_>, request: &HttpRequest) -> Attempt {
-    match ports.network.http_within(request, ATTEMPT) {
+/// One attempt of `request`, waiting at most [`ATTEMPT`] and at most `left`.
+fn attempt(ports: AlertPorts<'_>, request: &HttpRequest, left: Duration) -> Attempt {
+    match ports.network.http_within(request, ATTEMPT.min(left)) {
         Ok(response) if (200..300).contains(&response.status) => Attempt::Sent,
         Ok(response) if (300..400).contains(&response.status) => {
             Attempt::Failed("redirect".to_owned())

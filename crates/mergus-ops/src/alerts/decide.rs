@@ -47,30 +47,56 @@ pub fn run_findings(lines: &JournalLines, facts: &RunFacts<'_>) -> Findings {
         duration_ms: Some(facts.duration_ms),
         ..Findings::default()
     };
-    let error = run.error.clone();
-    if let Some(code) = error.filter(|_| fails(facts.exit_code)) {
-        let cause = (facts.title)(&code).unwrap_or_else(|| code.clone());
-        for model in run.roots(facts.inputs, &run.failed) {
-            findings.opened.push(run.incident(
-                facts,
-                (AlertKind::RunFailed, &model),
-                (&code, &cause),
-            ));
-        }
+    findings.opened.extend(failed_roots(&run, facts));
+    findings.opened.extend(blocked_roots(&run, facts));
+    volume(&run, facts, &mut findings);
+    for model in run
+        .succeeded
+        .iter()
+        .filter(|model| !run.blocked.contains_key(*model))
+    {
+        findings
+            .resolved
+            .push(resolved(AlertKind::RunFailed, model));
+        findings
+            .resolved
+            .push(resolved(AlertKind::QualityBlocked, model));
     }
-    if let Some(code) = run.error.clone().filter(|_| facts.exit_code == 2) {
-        let failing: BTreeSet<String> = run.blocked.keys().chain(&run.failed).cloned().collect();
-        for model in run.roots(facts.inputs, &failing) {
-            if let Some(test) = run.blocked.get(&model) {
-                let cause = format!("test {test} failed");
-                findings.opened.push(run.incident(
-                    facts,
-                    (AlertKind::QualityBlocked, &model),
-                    (&code, &cause),
-                ));
-            }
-        }
-    }
+    findings
+}
+
+/// The `run_failed` incidents of a run that exits with a code that opens it: one per model
+/// that failed with no upstream model that did.
+fn failed_roots(run: &Run, facts: &RunFacts<'_>) -> Vec<Incident> {
+    let Some(code) = run.error.clone().filter(|_| fails(facts.exit_code)) else {
+        return Vec::new();
+    };
+    let cause = (facts.title)(&code).unwrap_or_else(|| code.clone());
+    run.roots(facts.inputs, &run.failed)
+        .iter()
+        .map(|model| run.incident(facts, (AlertKind::RunFailed, model), (&code, &cause)))
+        .collect()
+}
+
+/// The `quality_blocked` incidents of a run that exits with 2: one per model whose blocking
+/// test failed with no upstream model that failed or was blocked.
+fn blocked_roots(run: &Run, facts: &RunFacts<'_>) -> Vec<Incident> {
+    let Some(code) = run.error.clone().filter(|_| facts.exit_code == 2) else {
+        return Vec::new();
+    };
+    let failing: BTreeSet<String> = run.blocked.keys().chain(&run.failed).cloned().collect();
+    run.roots(facts.inputs, &failing)
+        .iter()
+        .filter_map(|model| {
+            let cause = format!("test {} failed", run.blocked.get(model)?);
+            Some(run.incident(facts, (AlertKind::QualityBlocked, model), (&code, &cause)))
+        })
+        .collect()
+}
+
+/// Opens `volume_anomaly` for each table whose `volume` monitor warned, and resolves it for
+/// each one whose monitor passed.
+fn volume(run: &Run, facts: &RunFacts<'_>, findings: &mut Findings) {
     for (table, status) in &run.volume {
         match status.as_str() {
             "warned" => findings.opened.extend(Incident::coded(
@@ -85,19 +111,6 @@ pub fn run_findings(lines: &JournalLines, facts: &RunFacts<'_>) -> Findings {
             _ => {}
         }
     }
-    for model in run
-        .succeeded
-        .iter()
-        .filter(|model| !run.blocked.contains_key(*model))
-    {
-        findings
-            .resolved
-            .push(resolved(AlertKind::RunFailed, model));
-        findings
-            .resolved
-            .push(resolved(AlertKind::QualityBlocked, model));
-    }
-    findings
 }
 
 /// What resolves `kind` for `model`.

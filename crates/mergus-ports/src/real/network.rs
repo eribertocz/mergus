@@ -79,12 +79,13 @@ impl Network for RealNetwork {
     }
 }
 
-/// The host of `url`, or `url` itself when it has none.
+/// The host of `url`, or `the server` when it has none: a URL may hold a secret, so it is
+/// never named.
 fn host(url: &str) -> String {
     reqwest::Url::parse(url)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
-        .unwrap_or_else(|| url.to_owned())
+        .unwrap_or_else(|| "the server".to_owned())
 }
 
 /// The port error of `error` on `host`: [`PortError::TimedOut`] when `timeout` passed, and
@@ -120,5 +121,19 @@ impl Connection for RealConnection {
             .map_err(|error| PortError::Failed(format!("the connection failed: {error}")))?;
         buffer.truncate(read);
         Ok(buffer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::host;
+
+    #[test]
+    fn a_url_is_never_named() {
+        assert_eq!(
+            host("https://hooks.example.com/a/secret"),
+            "hooks.example.com"
+        );
+        assert_eq!(host("hooks.example.com/a/secret"), "the server");
     }
 }

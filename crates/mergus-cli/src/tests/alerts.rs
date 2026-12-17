@@ -54,6 +54,8 @@ fn mg_req_1124_alerts_table_is_validated_without_printing_its_value() {
             "[alerts]\nwebhook = \"https://hooks.example.com/x\"\n",
             "MG-0305",
         ),
+        // `[alerts]` that is not a table.
+        ("alerts = \"https://hooks.example.com/x\"\n", "MG-0305"),
         (
             "[alerts]\nwebhook = \"secret:hook\"\nurl = \"secret:x\"\n",
             "MG-0304",

@@ -253,7 +253,7 @@ fn plan(
         Ok(plan) => {
             run_report::keep_plan(output, &plan);
             if let Some(ops) = output.ops() {
-                ops.keep_models(read);
+                ops.keep_models(&plan, read);
             }
             Ok(Ok(plan))
         }

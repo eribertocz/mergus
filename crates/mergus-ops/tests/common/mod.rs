@@ -2,6 +2,8 @@
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
+pub mod alerts;
+
 use std::path::{Path, PathBuf};
 
 use arrow::array::Array;

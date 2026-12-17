@@ -29,7 +29,8 @@ impl Output<'_> {
         if let Some(warning) = audited.transpose()?.flatten() {
             self.diagnostic(&warning)?;
         }
-        // MG-REQ-1124.6: the check of alerts, whose warnings come before `run_finished`.
+        // MG-REQ-1124.6: the check of alerts, whose warnings come before `run_finished`; it
+        // judges the duration `run_finished` reports.
         let duration_ms = self.duration_ms();
         let alerted = self
             .ops
@@ -38,7 +39,7 @@ impl Output<'_> {
         for warning in alerted.unwrap_or_default() {
             self.diagnostic(&warning)?;
         }
-        let event = self.run_finished(code)?;
+        let event = self.run_finished(code, duration_ms)?;
         let Some(mut ops) = self.ops.take() else {
             return self.emit(&event);
         };
@@ -53,19 +54,18 @@ impl Output<'_> {
                 ops.incident(&cause)?;
                 self.ops = Some(ops);
                 self.diagnostic(&warning)?;
-                let event = self.run_finished(code)?;
+                let event = self.run_finished(code, duration_ms)?;
                 self.emit(&event)
             }
         }
     }
 
-    /// The `run_finished` event of exit `code`.
-    fn run_finished(&mut self, code: u8) -> Result<MergusEvents, CliError> {
+    /// The `run_finished` event of exit `code`, after `duration_ms`.
+    fn run_finished(&mut self, code: u8, duration_ms: i64) -> Result<MergusEvents, CliError> {
         // A run cancelled by Ctrl-C resumes from its candidates when run again (MG-REQ-0707).
         let retryable = exit::retryable(code)
             .or((code == exit::CANCELLED).then_some(true))
             .ok_or_else(|| CliError::Internal(format!("exit code {code} is not in the table")))?;
-        let duration_ms = self.duration_ms();
         let mut event = self.event(MergusEventsType::RunFinished);
         event.status = Some(
             if code == exit::SUCCESS {
