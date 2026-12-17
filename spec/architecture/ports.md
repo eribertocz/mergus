@@ -169,8 +169,11 @@ directory, set `enable_external_access = false` and then `lock_configuration = t
 it executes the first text that comes from the project:
 
 1. MG-REQ-0134.1: a project text that tries to read a file or URL, attach, install or load
-   fails with DuckDB's error, which Mergus reports with exit code 6, naming the model or the
-   test, never a value;
+   fails the run with `MG-0719` ("A project text reached outside the locked run session"),
+   exit code 6, not retryable, naming the model or the test, never a value. Mergus gives that
+   code when DuckDB's error says that external access is disabled or that the configuration is
+   locked; any other error of a model's SQL stays `MG-0708`. A test query refused this way
+   fails the run with `MG-0719` too, never as a failed test;
 2. MG-REQ-0134.2: reads of source files keep their own locked connection with
    `allowed_directories` (extract/files.md), and the `SqlParser` port keeps its own
    (MG-REQ-0193).

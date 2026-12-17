@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-17
-- Context for: MG-REQ-0134, MG-REQ-1053, #756, #708, #757. Completes decision 0116.
+- Context for: MG-REQ-0134, MG-REQ-1053, #756, #708, #757, #758. Completes decision 0116.
 
 ## Context
 MG-REQ-0134 turns external access off in the run session after setup. The session still
@@ -38,6 +38,12 @@ Arrow and read no file.
   files of the lake that no catalog lists, could be touched if that layer failed.
 - Rejected: materializing Parquet inputs into tables before the lock. It costs memory and
   spill, against the lazy reads of MG-REQ-0633, and does not remove the DuckLake data path.
+
+- A refusal by the lock is an attempt to leave the session, not a mistake in SQL. It gets its
+  own code, `MG-0719` (the next free run code after the reserved `MG-0712` to `MG-0718`), with
+  the exit code of security refusals, 6. It is told apart from other errors by DuckDB's
+  message, the only signal DuckDB gives. A test query refused this way stops the run instead
+  of counting as a failed test, so a breach attempt is never hidden among quality results.
 
 ## Consequences
 - #708 adds `crates/mergus-engine-duckdb/` and `crates/mergus-cli/` (where the spill directory
