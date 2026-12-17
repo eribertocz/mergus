@@ -227,28 +227,21 @@ impl<'a> Candidates<'a> {
 
     /// Moves the complete candidate of `fingerprint` from the run's scratch directory among
     /// the others by one rename. When another run completed the same fingerprint first, its
-    /// candidate is kept and this one deleted: their rows are the same result. An incomplete
-    /// one left there by an earlier version is replaced.
+    /// candidate is kept, never touched, and this one deleted: their rows are the same
+    /// result (MG-REQ-0503.3, MG-REQ-0709.1).
     fn publish(&self, fingerprint: &str) -> Result<(), RunError> {
         let staged = self.staged(fingerprint);
         let dir = self.dir(fingerprint);
         self.files
             .create_dir_all(&self.dir)
             .map_err(self.failed(&self.dir))?;
-        for _ in 0..2 {
-            if self.is_complete(fingerprint)? {
-                return remove_entry(self.files, &staged).map_err(self.failed(&staged));
-            }
-            self.remove(fingerprint)?;
+        if !self.is_complete(fingerprint)? {
             match self.files.rename_dir(&staged, &dir) {
-                Err(PortError::Conflict(_)) => {}
-                renamed => return renamed.map_err(self.failed(&dir)),
+                Ok(()) => return Ok(()),
+                Err(PortError::Conflict(_)) if self.is_complete(fingerprint)? => {}
+                Err(error) => return Err(RunError::work(self.root, &dir, &error)),
             }
         }
-        Err(RunError::work(
-            self.root,
-            &dir,
-            &PortError::Conflict("another run keeps writing it".to_owned()),
-        ))
+        remove_entry(self.files, &staged).map_err(self.failed(&staged))
     }
 }
