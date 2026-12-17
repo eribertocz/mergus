@@ -5,7 +5,9 @@
 //! [`parse_check`]. An unknown test or a malformed entry is a [`CheckError`] with its code and
 //! the closest test. The SQL of `expr` is checked on the tree the `SqlParser` port gives for
 //! `SELECT <text>`: it must parse, call no clock or random function such as `current_date` or
-//! `now()`, and use no parameter but `$run_date` and `$run_time` (MG-REQ-0804).
+//! `now()`, and use no parameter but `$run_date` and `$run_time` (MG-REQ-0804). It must read
+//! only the row it tests: no subquery, table function, table reference or function such as
+//! `getenv` (MG-REQ-0807).
 //!
 //! [`compile`] turns all the tests of a table into one query that reads the table once and
 //! returns one `BIGINT` count of violations per test, then `checked_rows` (MG-REQ-0812). For
@@ -38,6 +40,7 @@ mod lineage;
 mod monitor;
 mod query;
 mod read;
+mod row;
 mod syntax;
 
 pub use check::{Action, Check, ExprParameter, RunParameter, TESTS, Test};

@@ -1,5 +1,5 @@
 //! The syntax of a `checks` entry: `[block|warn] <test>(<arguments>)` (MG-REQ-0801), with no
-//! non-deterministic function (MG-REQ-0804).
+//! non-deterministic function (MG-REQ-0804) and no read outside the row (MG-REQ-0807).
 
 mod arguments;
 mod builders;
@@ -37,7 +37,8 @@ pub struct CheckContext<'a> {
 /// [`CheckError::UnknownTest`] for a name that is not a test, [`CheckError::Malformed`] for an
 /// entry that does not parse or whose arguments do not fit its test, and
 /// [`CheckError::NonDeterministic`] for an `expr` that calls a clock or random function such
-/// as `current_date` or `now()`.
+/// as `current_date` or `now()`, and [`CheckError::OutsideRow`] for an `expr` that reads
+/// outside the row it tests (MG-REQ-0807).
 pub fn parse_check(
     entry: &str,
     context: &CheckContext<'_>,
@@ -69,6 +70,12 @@ pub fn parse_check(
                 }
                 Ok(parameters) => Test::Expr { sql, parameters },
                 Err(Refusal::Malformed(reason)) => return Ok(Err(malformed(reason))),
+                Err(Refusal::OutsideRow(construct)) => {
+                    return Ok(Err(CheckError::OutsideRow {
+                        entry: entry.to_owned(),
+                        construct,
+                    }));
+                }
                 Err(Refusal::Clock(function)) => {
                     return Ok(Err(CheckError::NonDeterministic {
                         entry: entry.to_owned(),

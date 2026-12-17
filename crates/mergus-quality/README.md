@@ -16,6 +16,9 @@ Tests, contracts, monitors, gate decisions.
   (MG-REQ-0193): it must parse as one expression, use no parameter but `$run_date` and
   `$run_time`, and call no clock or random function such as `current_date` or `now()`
   (`MG-0803`, MG-REQ-0804). A string literal never matches.
+- Refuses an `expr` that reads outside the row it tests (`MG-0806`, MG-REQ-0807): a
+  subquery, a table function, a table reference, or a call of `getenv`, `nextval`,
+  `currval`, `setseed`, `current_setting` or `getvariable`. The error names the construct.
 - Compiles all the tests of a table into one query that reads the table once and returns one
   `BIGINT` count of violations per test, `check_<n>`, then `checked_rows` (MG-REQ-0812).
   Every literal, bound, published row count, `$run_date`, `$run_time` and period is bound.

@@ -10,7 +10,7 @@
 | `Check`, `Action`, `Test` | A parsed entry: `Block` or `Warn`, and the test with its arguments |
 | `ExprParameter`, `RunParameter` | A `$run_date` or `$run_time` of an `expr`, at its place in the text |
 | `TESTS` | The names of the tests of `quality/tests.md` |
-| `CheckError` | `UnknownTest` (`MG-0801`), `Malformed` (`MG-0802`), `NonDeterministic` (`MG-0803`) |
+| `CheckError` | `UnknownTest` (`MG-0801`), `Malformed` (`MG-0802`), `NonDeterministic` (`MG-0803`), `OutsideRow` (`MG-0806`) |
 | `LocatedError`, `ReadError` | A `CheckError` with its file and line; a port failure or the invalid entries |
 | `compile`, `CompileError` | Turns the tests of one table into one `QualityQuery` |
 | `Relation`, `Scope` | The candidate table, its columns and referenced relations; every row, or the changed periods |
@@ -32,6 +32,10 @@
    DuckDB writes `current_date`) may name a clock or random function, and every `PARAMETER`
    must be `$run_date` or `$run_time`, whose places in the text are kept. Bare `COLUMN_REF`s
    match only the five names DuckDB binds without parentheses, so a column `uuid` is valid.
+   No node may be a `SUBQUERY` expression, a table reference (a node with a table `type`,
+   such as `BASE_TABLE` or `TABLE_FUNCTION`, and no `class`), or a `FUNCTION` that reads
+   state outside the row (`row.rs`, MG-REQ-0807). The walk keeps the first such construct
+   in preorder; a clock function still wins with `MG-0803`.
    A second parse of the text as the query splices it, `NOT coalesce((<text>\n), false)`,
    refuses what the first tree drops, such as an unused `WINDOW`; the newline ends a line
    comment.
