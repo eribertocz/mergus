@@ -287,6 +287,47 @@ impl FileSystem for SimFileSystem {
         Ok(())
     }
 
+    /// Moves every entry under `from` at once; [`SimFileSystem::crash_before_next_rename`]
+    /// and [`SimFileSystem::crash_after_next_rename`] apply to it as to a file.
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        let crash = lock(&self.crash).take();
+        let crashed = || PortError::Failed(format!("crash while renaming `{}`", shown(from)));
+        if crash == Some(RenameCrash::Before) {
+            return Err(crashed());
+        }
+        let mut nodes = lock(&self.nodes);
+        match nodes.get(from) {
+            Some(Node::Directory) => {}
+            Some(Node::File(_) | Node::Link(_)) => {
+                return Err(PortError::Failed(format!(
+                    "`{}` is not a directory",
+                    shown(from)
+                )));
+            }
+            None => return Err(PortError::NotFound(shown(from))),
+        }
+        if !is_directory(&nodes, to.parent()) {
+            return Err(PortError::NotFound(shown(to)));
+        }
+        if nodes.contains_key(to) || to.starts_with(from) {
+            return Err(PortError::Conflict(shown(to)));
+        }
+        let moved: Vec<PathBuf> = nodes
+            .keys()
+            .filter(|key| key.starts_with(from))
+            .cloned()
+            .collect();
+        for path in moved {
+            if let (Some(node), Ok(rest)) = (nodes.remove(&path), path.strip_prefix(from)) {
+                nodes.insert(to.join(rest), node);
+            }
+        }
+        if crash == Some(RenameCrash::After) {
+            return Err(crashed());
+        }
+        Ok(())
+    }
+
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
         let mut nodes = lock(&self.nodes);
         let mut current = PathBuf::new();

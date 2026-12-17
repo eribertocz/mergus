@@ -184,6 +184,25 @@ pub trait FileSystem: Send + Sync {
         )))
     }
 
+    /// Moves the directory at `from`, with everything in it, to `to` in one step, so a reader
+    /// sees it whole at `from` or whole at `to`, never a part of it at `to`. Nothing may
+    /// exist at `to`, and its parent must exist. Both paths must be on the same file system.
+    ///
+    /// The default fails: a file system that does not implement it cannot rename directories.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Conflict`] when something exists at `to`, which is left as it
+    /// is, with [`PortError::NotFound`] when `from` or the parent of `to` does not exist, and
+    /// with [`PortError::Failed`] when the directory cannot be moved.
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        Err(PortError::Failed(format!(
+            "this file system cannot rename the directory `{}` to `{}`",
+            from.display(),
+            to.display()
+        )))
+    }
+
     /// Creates the directory at `path` and every missing parent.
     ///
     /// # Errors

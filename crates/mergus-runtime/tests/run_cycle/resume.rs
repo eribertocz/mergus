@@ -49,7 +49,7 @@ fn mg_req_0503_work_zone_cleaned() {
     let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
     assert_eq!(
         tree(&files, &at(".mergus/work/runs")),
-        [".mergus/work/runs/run1"]
+        [".mergus/work/runs/run1", ".mergus/work/runs/run1.lock"]
     );
     let planned = plan(&project, run.available(), 4);
     let mut work = models(&files, &database, &project, &Log::default(), None);
@@ -72,6 +72,9 @@ fn mg_req_0503_work_zone_cleaned() {
     assert_eq!(failed.code(), Some("MG-0101"));
     end(run);
     assert!(tree(&files, &at(".mergus/work/runs")).is_empty());
+
+    // Two runs at once: neither deletes what the other uses.
+    crate::live::work_zone_spares_a_live_run();
 }
 
 #[test]
@@ -110,6 +113,7 @@ fn mg_req_0707_retry_reuses_finished_work() {
     assert!(log.events().is_empty());
 
     changed_model(&files, &database, &first);
+    crate::live::resume_spares_a_live_run(&first);
 }
 
 #[test]
@@ -179,7 +183,8 @@ fn changed_model(files: &SimFileSystem, database: &RealDatabase, first: &Plan) {
 }
 
 /// Runs the fixture with one step at a time, crashing right after the first rename of a
-/// file named `file`, then runs it again. Returns the results available to the second run
+/// file named `file`, or the first move of a candidate into a folder named `file`, then runs
+/// it again. Returns the results available to the second run
 /// and the models it started.
 #[cfg(test)]
 fn crash_then_retry(file: &'static str) -> (Vec<String>, Vec<String>) {
@@ -228,10 +233,20 @@ fn crash_then_retry(file: &'static str) -> (Vec<String>, Vec<String>) {
 
 #[test]
 fn mg_req_0707_candidate_renamed_before_a_crash_is_reused() {
-    // `stg_orders`, the first step, renames its `complete.json`, then the run crashes.
-    let (available, started) = crash_then_retry("complete.json");
+    // `stg_orders`, the first step, moves its complete candidate among the others, then
+    // the run crashes.
+    let (available, started) = crash_then_retry("candidates");
     assert_eq!(available, ["stg_orders"]);
     assert_eq!(started, ["orders_big", "orders_count"]);
+}
+
+#[test]
+fn mg_req_0705_candidate_not_moved_before_a_crash_is_incomplete() {
+    // `stg_orders` renames its `complete.json` in the run's scratch directory, then the run
+    // crashes before the move: the candidate is scratch, deleted and computed again.
+    let (available, started) = crash_then_retry("complete.json");
+    assert!(available.is_empty(), "{available:?}");
+    assert_eq!(started, ["stg_orders", "orders_big", "orders_count"]);
 }
 
 #[test]
