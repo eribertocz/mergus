@@ -125,6 +125,14 @@ impl Source {
         self.prod.as_ref().map(|prod| prod.id().as_str())
     }
 
+    /// When the current `prod` manifest was published, `None` when `prod` never published.
+    #[must_use]
+    pub fn prod_published_at(&self) -> Option<&str> {
+        self.prod
+            .as_ref()
+            .map(|prod| prod.manifest().published_at.as_str())
+    }
+
     /// Whether the promotion is instant: the `prod` pointer names the manifest the source
     /// was validated against, its `base_manifest_id` (MG-REQ-1222.2).
     #[must_use]

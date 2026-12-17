@@ -17,6 +17,10 @@
 //! entry of a table in the manifest the pointer named then, with the quality and the source
 //! loads of its run while retention keeps them ([`audit_at`], MG-REQ-1123).
 //!
+//! A command that writes a journal holds its lock until its finalizer ends ([`JournalLock`],
+//! MG-REQ-1102.6), and `mergus run status` reads how a run goes from that lock, its report,
+//! its journal or its `ops.runs` row ([`run_state`], MG-REQ-1316).
+//!
 //! Each audited action appends one hash-chained entry to the audit log, `audit.jsonl` in the
 //! ops directory ([`append_audit`], MG-REQ-1054, MG-REQ-1055), which is never loaded into the
 //! ops tables and never expired.
@@ -32,9 +36,11 @@ mod history;
 mod journal;
 mod lineage;
 mod load;
+mod lock;
 mod log;
 mod report;
 mod retention;
+mod run_state;
 mod settings;
 mod status;
 mod store;
@@ -50,8 +56,10 @@ pub use history::{MonitorHistory, monitor_history};
 pub use journal::{Journal, LOAD_FAILED, LineKind, load_incident};
 pub use lineage::{Direction, Traced, lineage};
 pub use load::JournalLines;
+pub use lock::{JournalLock, journal_locked};
 pub use log::{Code, Field, Level, Log, Name};
 pub use report::{CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH, Planned, run_report, write_report};
+pub use run_state::{CurrentStep, RunState, run_state};
 pub use settings::{
     AUDIT_FILE, DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE,
     OpsSettings, REPORTS_DIR, Retention,

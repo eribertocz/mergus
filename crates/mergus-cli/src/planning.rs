@@ -32,6 +32,15 @@ use crate::validate::collect;
 /// The folder of the plans, relative to the project root.
 const PLANS: &str = ".mergus/plans";
 
+/// A plan made, with what it was made from.
+pub(crate) struct Made {
+    pub(crate) plan: Plan,
+    project: Project,
+    configuration: Configuration,
+    /// The warnings found while reading the configuration.
+    diagnostics: Vec<Diagnostic>,
+}
+
 /// Plans the models `invocation` selects, writes the plan unless a file of that name exists,
 /// then reports `plan_ready` and the steps. Returns the diagnostics of the project when it is
 /// not valid.
@@ -45,33 +54,15 @@ pub(crate) fn plan(
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
-    let project = match models::read(ports)? {
-        Ok(project) => project,
+    let Made {
+        plan,
+        project,
+        configuration,
+        mut diagnostics,
+    } = match make(ports, invocation)? {
+        Ok(made) => made,
         Err(diagnostics) => return Ok(diagnostics),
     };
-    let mut diagnostics = Vec::new();
-    let Some(configuration) = collect(
-        read_configuration(ports.files, &project.root),
-        &mut diagnostics,
-    )?
-    else {
-        return Ok(diagnostics);
-    };
-    let mut request = plan_request(ports, invocation, &project)?;
-    match reuse(ports, &project.root, &configuration)? {
-        Ok(reuse) => request.reuse = reuse,
-        Err(diagnostics) => return Ok(diagnostics),
-    }
-    let planned = planned_models(&project);
-    let plan = match mergus_plan::plan(&planned, &request) {
-        Ok(plan) => plan,
-        Err(PlanError::Refresh(errors)) => return Ok(refresh_diagnostics(&project, &errors)),
-        Err(error) => return Err(CliError::Internal(error.to_string())),
-    };
-    let sources = &configuration.sources;
-    if let Err(found) = pii::of_project(ports.sql_parser, &project, sources)? {
-        return Ok(found);
-    }
     let relative = write(ports.files, &project.root, &plan)?;
     output.plan_ready(steps(&plan))?;
     let mut text = summary(&plan, &relative);
@@ -84,6 +75,52 @@ pub(crate) fn plan(
     ));
     output.report(&text)?;
     Ok(diagnostics)
+}
+
+/// Makes the plan of the models `invocation` selects, writing nothing; or returns the
+/// diagnostics that stop it.
+///
+/// # Errors
+///
+/// Fails when the project cannot be read, the selection or a setting is invalid, or the plan
+/// cannot be made.
+pub(crate) fn make(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+) -> Result<Result<Made, Vec<Diagnostic>>, CliError> {
+    let project = match models::read(ports)? {
+        Ok(project) => project,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    let mut diagnostics = Vec::new();
+    let Some(configuration) = collect(
+        read_configuration(ports.files, &project.root),
+        &mut diagnostics,
+    )?
+    else {
+        return Ok(Err(diagnostics));
+    };
+    let mut request = plan_request(ports, invocation, &project)?;
+    match reuse(ports, &project.root, &configuration)? {
+        Ok(reuse) => request.reuse = reuse,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    }
+    let planned = planned_models(&project);
+    let plan = match mergus_plan::plan(&planned, &request) {
+        Ok(plan) => plan,
+        Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(&project, &errors))),
+        Err(error) => return Err(CliError::Internal(error.to_string())),
+    };
+    let sources = &configuration.sources;
+    if let Err(found) = pii::of_project(ports.sql_parser, &project, sources)? {
+        return Ok(Err(found));
+    }
+    Ok(Ok(Made {
+        plan,
+        project,
+        configuration,
+        diagnostics,
+    }))
 }
 
 /// The definitions an environment other than `prod` reuses from the current `prod` manifest

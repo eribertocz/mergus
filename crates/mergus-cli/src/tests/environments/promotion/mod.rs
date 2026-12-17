@@ -1,6 +1,7 @@
 //! MG-REQ-1209 and MG-REQ-1222 to MG-REQ-1225: an environment that writes to the `prod`
 //! store publishes mixed manifests, and `mergus promote` moves the `prod` pointer to them.
 
+mod confirm;
 mod model;
 mod promote;
 mod rollback;
@@ -148,8 +149,9 @@ pub(super) struct World {
     pub(super) git: Git,
 }
 
-/// The arguments of the promotion of `staging` to `prod`.
-pub(super) const PROMOTE: [&str; 5] = ["promote", "staging", "--to", "prod", "--json"];
+/// The arguments of the promotion of `staging` to `prod`, confirmed by `--yes`
+/// (MG-REQ-1307).
+pub(super) const PROMOTE: [&str; 6] = ["promote", "staging", "--to", "prod", "--json", "--yes"];
 
 impl World {
     /// The world of the test `test`, in a clean work tree at [`FIRST`] on `main`; `None`
@@ -167,6 +169,29 @@ impl World {
 
     /// Runs `mergus <args>`, drawing identifiers from `seed`.
     pub(super) fn run(&self, seed: u64, args: &[&str]) -> Outcome {
+        self.typed(seed, args, None, mergus_runtime::CancelToken::new())
+    }
+
+    /// [`World::run`] where, when `typed` is given, standard input and the outputs are
+    /// terminals and the user types `typed`; `cancel` is the run's cancel token.
+    pub(super) fn typed(
+        &self,
+        seed: u64,
+        args: &[&str],
+        typed: Option<&str>,
+        cancel: mergus_runtime::CancelToken,
+    ) -> Outcome {
+        self.on(seed, args, (typed, typed.is_some()), cancel)
+    }
+
+    /// [`World::typed`] where the outputs are terminals only when `terminal` is true.
+    pub(super) fn on(
+        &self,
+        seed: u64,
+        args: &[&str],
+        (typed, terminal): (Option<&str>, bool),
+        cancel: mergus_runtime::CancelToken,
+    ) -> Outcome {
         let random = SimRandom::new(seed);
         Setup {
             files: &self.files,
@@ -175,14 +200,10 @@ impl World {
             vars: &[("PATH", "/usr/bin")],
             random: &random,
             seed,
-            terminal: false,
-            input: None,
+            terminal,
+            input: typed,
         }
-        .run_with_process(
-            &self.database,
-            &self.git,
-            mergus_runtime::CancelToken::new(),
-        )
+        .run_with_process(&self.database, &self.git, cancel)
     }
 
     /// [`World::run`], which must succeed.

@@ -8,13 +8,18 @@ use std::time::Duration;
 
 use mergus_contracts::generated::mergus_events_v1::Actor;
 use mergus_ops::{
-    AuditEntry, Field, Journal, JournalLines, LOAD_FAILED, Level, LineKind, Log, MonitorHistory,
-    Name, OpsError, OpsSettings, Planned, append_audit, clean, load_incident, monitor_history,
-    prepare, recover, rfc3339, run_report, write_report,
+    AuditEntry, Field, Journal, JournalLines, JournalLock, LOAD_FAILED, Level, LineKind, Log,
+    MonitorHistory, Name, OpsError, OpsSettings, Planned, append_audit, clean, load_incident,
+    monitor_history, prepare, rfc3339, run_report, write_report,
 };
 use mergus_ports::{Clock, Database, FileSystem};
 use mergus_security::Witness;
 use serde_json::{Map, Value, json};
+
+mod recovery;
+
+use recovery::recovered;
+pub(crate) use recovery::settings;
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
@@ -28,6 +33,8 @@ pub(crate) struct Ops<'a> {
     clock: &'a dyn Clock,
     settings: OpsSettings,
     run_id: String,
+    /// The lock of the journal, held until the finalizer ends (MG-REQ-1102.6).
+    lock: Option<JournalLock>,
     journal: Option<Journal<'a>>,
     /// Why the journal stopped being written, when it did.
     broken: Option<String>,
@@ -50,32 +57,31 @@ pub(crate) struct Ops<'a> {
 }
 
 impl<'a> Ops<'a> {
-    /// The ops of the run `run_id` of the project the command works on, after loading the
-    /// journals other runs left (MG-REQ-1102.4); `None` outside a project, which has no ops
-    /// directory (MG-REQ-0278.1). A project whose configuration is not valid gets no
-    /// retention (MG-REQ-1104.1).
+    /// The ops of the run `run_id` of the project the command works on: it takes the lock of
+    /// its journal (MG-REQ-1102.6), loads the journals other runs left (MG-REQ-1102.4), then
+    /// creates its journal; `None` outside a project, which has no ops directory
+    /// (MG-REQ-0278.1). A lock that cannot be taken is a journal that cannot be created
+    /// (MG-REQ-1102.5). A project whose configuration is not valid gets no retention
+    /// (MG-REQ-1104.1).
     pub(crate) fn open(ports: &Ports<'a>, run_id: &str) -> Option<Self> {
         let root = project::find(ports.environment, ports.files).ok()?;
-        let project = ports
-            .files
-            .read(&root.join("project.toml"))
-            .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
-            .and_then(|text| mergus_project::toml_to_json("project.toml", &text).ok());
-        let mut settings = OpsSettings::of_project(&root, project.as_ref());
-        if mergus_project::read_configuration(ports.files, &root).is_err() {
-            settings = settings.without_retention();
-        }
+        let settings = settings(ports, &root);
         let mut warnings = Vec::new();
+        let lock = take_lock(ports.files, &settings, run_id, &mut warnings);
         if let Some(database) = ports.ops_database {
-            warnings.extend(recovered(database, ports.files, &settings, run_id));
+            let now = ports.clock.now();
+            warnings.extend(recovered(database, ports.files, &settings, run_id, now));
         }
-        let journal = match Journal::create(ports.files, &settings, run_id, ports.witness) {
-            Ok(journal) => Some(journal),
-            Err(error) => {
+        let journal = match lock
+            .as_ref()
+            .map(|_| Journal::create(ports.files, &settings, run_id, ports.witness))
+        {
+            Some(Ok(journal)) => Some(journal),
+            Some(Err(error)) => {
                 warnings.push(not_created(&settings, &error));
                 None
             }
+            None => None,
         };
         Some(Self {
             files: ports.files,
@@ -84,6 +90,7 @@ impl<'a> Ops<'a> {
             log: Log::new(ports.files, ports.clock, &settings, run_id),
             settings,
             run_id: run_id.to_owned(),
+            lock,
             journal,
             broken: None,
             steps: BTreeMap::new(),
@@ -213,28 +220,25 @@ impl<'a> Ops<'a> {
         }
     }
 
-    /// The finalizer's report and load: writes the run report of the journal with
-    /// `finished` (MG-REQ-1106.1), then loads the journal with `finished`, appends
-    /// `finished` to it, commits, then deletes it (MG-REQ-1102.3). Nothing to do without a
-    /// journal (MG-REQ-1102.5).
+    /// The finalizer's load: loads the journal with `finished` into the ops tables, appends
+    /// `finished` to it and commits (MG-REQ-1102.3, MG-REQ-1102.6). Returns the runs whose
+    /// detail retention removed. Nothing to do without a journal (MG-REQ-1102.5).
     ///
     /// # Errors
     ///
-    /// Fails with the cause when the report cannot be written, or the journal cannot be
-    /// loaded or the load committed; the journal is kept (MG-REQ-0277.1).
-    pub(crate) fn finish(&mut self, finished: &Value) -> Result<(), String> {
+    /// Fails with the cause when the journal cannot be loaded or the load committed; the
+    /// journal is kept (MG-REQ-0277.1).
+    pub(crate) fn load(&mut self, finished: &Value) -> Result<Vec<String>, String> {
         if let Some(cause) = &self.broken {
             return Err(cause.clone());
         }
         let Some(journal) = self.journal.as_ref() else {
-            return Ok(());
+            return Ok(Vec::new());
         };
-        let pending = [(LineKind::Event, finished.clone())];
-        self.report(journal.path(), &pending)
-            .map_err(|error| error.to_string())?;
         let Some(database) = self.database else {
             return Err("no database can open the ops database".to_owned());
         };
+        let pending = [(LineKind::Event, finished.clone())];
         let now = self.clock.now();
         let prepared = prepare(
             database,
@@ -250,11 +254,22 @@ impl<'a> Ops<'a> {
         if let Some(cause) = &self.broken {
             return Err(cause.clone());
         }
-        let expired = prepared.commit().map_err(|error| error.to_string())?;
-        if let Some(path) = self.journal.take().map(Journal::close) {
-            clean(self.files, &self.settings, &path, &expired);
+        prepared.commit().map_err(|error| error.to_string())
+    }
+
+    /// The end of the finalizer, once `run_finished` is in the journal: writes the run report
+    /// of the journal (MG-REQ-1106.1), then deletes the journal, and the details of
+    /// `expired`, only when it was `loaded` and the report written (MG-REQ-1102.6). Returns
+    /// the lock of the journal, which the caller releases last.
+    pub(crate) fn close(&mut self, loaded: Option<&[String]>) -> Option<JournalLock> {
+        if let Some(journal) = self.journal.take() {
+            let reported = self.report(journal.path()).is_ok();
+            let path = journal.close();
+            if let (Some(expired), true) = (loaded, reported) {
+                clean(self.files, &self.settings, &path, expired);
+            }
         }
-        Ok(())
+        self.lock.take()
     }
 
     /// Appends the audit entry of the command, which ends with exit `code` on `environment`,
@@ -295,16 +310,14 @@ impl<'a> Ops<'a> {
         }
     }
 
-    /// Writes the run report of the journal at `journal` followed by `pending`
-    /// (MG-REQ-1106.1).
-    fn report(&self, journal: &Path, pending: &[(LineKind, Value)]) -> Result<(), OpsError> {
+    /// Writes the run report of the journal at `journal` (MG-REQ-1106.1).
+    fn report(&self, journal: &Path) -> Result<(), OpsError> {
         let shown = shown(journal);
         let bytes = self.files.read(journal).map_err(|source| OpsError::File {
             path: shown.clone(),
             source,
         })?;
-        let mut lines = JournalLines::parse(&shown, &String::from_utf8_lossy(&bytes))?;
-        lines.lines.extend(pending.iter().cloned());
+        let lines = JournalLines::parse(&shown, &String::from_utf8_lossy(&bytes))?;
         let report = run_report(&lines, &self.planned)?;
         write_report(self.files, &self.settings, &report)
     }
@@ -334,27 +347,24 @@ impl<'a> Ops<'a> {
     }
 }
 
-/// Loads the journals other runs left; the warning `MG-1101` of each one kept
-/// (MG-REQ-0277.1).
-fn recovered(
-    database: &dyn Database,
+/// Takes the lock of the journal of `run_id` (MG-REQ-1102.6); `None`, with the warning of a
+/// journal that cannot be created, when it cannot be taken (MG-REQ-1102.5).
+fn take_lock(
     files: &dyn FileSystem,
     settings: &OpsSettings,
     run_id: &str,
-) -> Vec<Diagnostic> {
-    match recover(database, files, settings, run_id) {
-        Ok(recovery) => recovery
-            .kept
-            .iter()
-            .map(|(path, error)| {
-                warning(format!("the journal `{}` was kept: {error}", shown(path)))
-            })
-            .collect(),
-        Err(error) => vec![warning(format!(
-            "the journals of `{}` were kept: {error}",
-            shown(&settings.journals())
-        ))],
-    }
+    warnings: &mut Vec<Diagnostic>,
+) -> Option<JournalLock> {
+    let error = match JournalLock::take(files, settings, run_id) {
+        Ok(Some(lock)) => return Some(lock),
+        Ok(None) => OpsError::File {
+            path: shown(&settings.journal_lock(run_id)),
+            source: mergus_ports::PortError::Conflict("held by another command".into()),
+        },
+        Err(error) => error,
+    };
+    warnings.push(not_created(settings, &error));
+    None
 }
 
 /// The warning `MG-1101` of a journal the ops directory cannot hold (MG-REQ-1102.5).

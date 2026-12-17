@@ -27,7 +27,8 @@
 //! column with the version of each node ([`lineage`]); `diff` compares the current manifests
 //! of two environments ([`diff`]). `promote` moves `prod` to the manifest of another
 //! environment ([`promote`]); `rollback` moves an environment back to its previous manifest
-//! ([`rollback`]).
+//! ([`rollback`]). Both ask the user to confirm before they change anything ([`confirm`]).
+//! `run status` shows how a run goes, or waits for its end ([`run_status`]).
 
 #![forbid(unsafe_code)]
 
@@ -39,6 +40,7 @@ mod care;
 mod catalog;
 mod cli_schema;
 mod commands;
+mod confirm;
 mod detector;
 mod diagnostic;
 mod diff;
@@ -66,6 +68,7 @@ mod output;
 mod pii;
 mod planning;
 mod polars;
+mod ports;
 mod project;
 mod promote;
 mod publication;
@@ -74,6 +77,7 @@ mod rollback;
 mod run;
 mod run_id;
 mod run_report;
+mod run_status;
 mod scaffold;
 mod secret;
 mod selection;
@@ -84,10 +88,11 @@ mod time;
 mod validate;
 mod work;
 
-use std::cell::RefCell;
-use std::io::{IsTerminal, Read, StdinLock};
+use std::io::{BufRead, IsTerminal, Read};
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use mergus_ports::real::{
     RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealProcess,
@@ -97,10 +102,46 @@ use mergus_ports::{Database, Environment, PortError, Python};
 use mergus_runtime::CancelToken;
 use mergus_security::Witness;
 
-/// Standard input, read through the lock `main` holds (MG-REQ-1007).
-struct Stdin<'a>(&'a RefCell<StdinLock<'static>>);
+/// Standard input, locked for each read (MG-REQ-1007).
+struct Stdin;
 
-impl run::SecretInput for Stdin<'_> {
+impl run::Answers for Stdin {
+    fn line(&self) -> Option<String> {
+        let mut line = String::new();
+        match std::io::stdin().lock().read_line(&mut line) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => Some(line.trim_end_matches(['\n', '\r']).to_owned()),
+        }
+    }
+}
+
+/// How often a question looks at its cancel token while it waits for a line.
+const QUESTION_POLL: Duration = Duration::from_millis(50);
+
+impl confirm::Confirmations for Stdin {
+    /// Reads the line on another thread, so that Ctrl-C ends the question at once
+    /// (MG-REQ-1307.3); the process ends without waiting for that thread.
+    fn answer(&self, cancel: &CancelToken) -> confirm::Typed {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(run::Answers::line(&Stdin));
+        });
+        loop {
+            if cancel.is_cancelled() {
+                return confirm::Typed::Cancelled;
+            }
+            match receiver.recv_timeout(QUESTION_POLL) {
+                Ok(Some(line)) => return confirm::Typed::Line(line),
+                Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return confirm::Typed::End;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+}
+
+impl run::SecretInput for Stdin {
     fn is_terminal(&self) -> bool {
         std::io::stdin().is_terminal()
     }
@@ -112,7 +153,7 @@ impl run::SecretInput for Stdin<'_> {
 
     fn all(&self) -> Option<String> {
         let mut value = String::new();
-        self.0.borrow_mut().read_to_string(&mut value).ok()?;
+        std::io::stdin().lock().read_to_string(&mut value).ok()?;
         Some(value)
     }
 }
@@ -138,7 +179,6 @@ fn main() -> ExitCode {
     let cancel = CancelToken::new();
     let token = cancel.clone();
     ctrlc::set_handler(move || token.cancel()).ok();
-    let stdin = RefCell::new(std::io::stdin().lock());
     let database = RealEnvironment
         .cache_dir()
         .map(|cache_dir| RealDatabase::new(&cache_dir));
@@ -158,8 +198,12 @@ fn main() -> ExitCode {
         terminal: std::io::stdout().is_terminal(),
         input: std::io::stdin()
             .is_terminal()
-            .then_some(&stdin as &dyn run::Answers),
-        secret_input: &Stdin(&stdin),
+            .then_some(&Stdin as &dyn run::Answers),
+        confirmations: std::io::stdin()
+            .is_terminal()
+            .then_some(&Stdin as &dyn confirm::Confirmations),
+        stderr_terminal: std::io::stderr().is_terminal(),
+        secret_input: &Stdin,
         keychain: &keychain,
         database: database.as_ref().map(|database| database as &dyn Database),
         cancel,
