@@ -1,5 +1,5 @@
-//! The journal of a run: one JSON Lines file, appended and flushed line by line
-//! (MG-REQ-1102.1, MG-REQ-1102.2).
+//! The journal of a run: one JSON Lines file, appended and flushed line by line, and flushed
+//! to the disk at the boundaries of the run's stages (MG-REQ-1102.1, MG-REQ-1102.2).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -82,9 +82,20 @@ impl LineKind {
 /// The journal of one run, open for appending.
 pub struct Journal<'a> {
     path: PathBuf,
+    files: &'a dyn FileSystem,
     writer: Box<dyn Write + Send>,
     witness: Option<&'a Witness>,
 }
+
+/// The events that end a stage of a run, after which the journal is flushed to the disk, so
+/// that a crash of the system loses no finished stage.
+const STAGE_BOUNDARIES: [&str; 5] = [
+    "run_started",
+    "plan_ready",
+    "step_finished",
+    "published",
+    "run_finished",
+];
 
 impl<'a> Journal<'a> {
     /// Creates the journal of the run `run_id` in the ops directory of `settings`, and the
@@ -94,7 +105,7 @@ impl<'a> Journal<'a> {
     ///
     /// Fails with [`OpsError::File`] when the directory or the file cannot be created.
     pub fn create(
-        files: &dyn FileSystem,
+        files: &'a dyn FileSystem,
         settings: &OpsSettings,
         run_id: &str,
         witness: Option<&'a Witness>,
@@ -108,6 +119,7 @@ impl<'a> Journal<'a> {
         let writer = files.create(&path).map_err(failed)?;
         Ok(Self {
             path,
+            files,
             writer,
             witness,
         })
@@ -120,7 +132,9 @@ impl<'a> Journal<'a> {
     }
 
     /// Appends the line `{"kind": <kind>, "data": <data>}` and flushes it, before the caller
-    /// does anything else with it (MG-REQ-1102.2).
+    /// does anything else with it (MG-REQ-1102.2). After an event that ends a stage
+    /// (`run_started`, `plan_ready`, `step_finished`, `published` or `run_finished`) it also
+    /// flushes the file to the disk.
     ///
     /// # Errors
     ///
@@ -134,13 +148,23 @@ impl<'a> Journal<'a> {
                 .check(&output, line.as_bytes())
                 .map_err(|leak| OpsError::SecretLeak(leak.to_string()))?;
         }
+        let failed = |source| OpsError::File {
+            path: self.path.display().to_string(),
+            source,
+        };
         self.writer
             .write_all(format!("{line}\n").as_bytes())
             .and_then(|()| self.writer.flush())
-            .map_err(|error| OpsError::File {
-                path: self.path.display().to_string(),
-                source: mergus_ports::PortError::Failed(error.to_string()),
-            })
+            .map_err(|error| failed(mergus_ports::PortError::Failed(error.to_string())))?;
+        let boundary = kind == LineKind::Event
+            && data
+                .get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|event| STAGE_BOUNDARIES.contains(&event));
+        if boundary {
+            self.files.sync_file(&self.path).map_err(failed)?;
+        }
+        Ok(())
     }
 
     /// Closes the journal and returns its path.

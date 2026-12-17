@@ -43,6 +43,18 @@ impl FileSystem for RealFileSystem {
         Ok(Box::new(BufWriter::new(file)))
     }
 
+    /// Opens the file for writing, without writing or truncating it, because Windows
+    /// flushes only a file opened so, and flushes it to the disk; on Unix it then flushes
+    /// its directory, so a new file's entry is on the disk too.
+    fn sync_file(&self, path: &Path) -> Result<(), PortError> {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.sync_all())
+            .map_err(|error| port_error(&shown(path), &error))?;
+        sync_directory(path)
+    }
+
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         fs::write(path, contents).map_err(|error| port_error(&shown(path), &error))
     }

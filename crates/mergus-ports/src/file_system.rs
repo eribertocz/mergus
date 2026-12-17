@@ -97,6 +97,22 @@ pub trait FileSystem: Send + Sync {
         )))
     }
 
+    /// Flushes the contents of the existing file at `path` to the disk, so they survive a
+    /// power loss or a crash of the system. Bytes written through a stream of
+    /// [`FileSystem::create`] are flushed once the stream itself has been flushed.
+    ///
+    /// The default does nothing: a file system with no disk, such as the simulator, holds
+    /// nothing to flush.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when the file does not exist, and with
+    /// [`PortError::Failed`] when it cannot be flushed.
+    fn sync_file(&self, path: &Path) -> Result<(), PortError> {
+        let _ = path;
+        Ok(())
+    }
+
     /// Creates or replaces the file at `path` with `contents`. Its parent must exist.
     ///
     /// # Errors

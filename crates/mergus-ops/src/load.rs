@@ -23,6 +23,9 @@ pub struct JournalLines {
 impl JournalLines {
     /// Reads the text of the journal at `path`.
     ///
+    /// A last line with no ending newline that is not JSON was torn by a crash in the middle
+    /// of its write, and is ignored (MG-REQ-1102.4).
+    ///
     /// # Errors
     ///
     /// Fails with [`OpsError::Journal`] when a line is not a JSON object
@@ -36,12 +39,16 @@ impl JournalLines {
         };
         let mut lines = Vec::new();
         let mut run_id: Option<String> = None;
+        let torn = (!text.ends_with('\n')).then(|| text.lines().count());
         for (number, line) in (1..).zip(text.lines()) {
             if line.trim().is_empty() {
                 continue;
             }
-            let value: Value =
-                serde_json::from_str(line).map_err(|error| invalid(number, &error.to_string()))?;
+            let value: Value = match serde_json::from_str(line) {
+                Ok(value) => value,
+                Err(_) if torn == Some(number) => break,
+                Err(error) => return Err(invalid(number, &error.to_string())),
+            };
             let kind = value
                 .get("kind")
                 .and_then(Value::as_str)
