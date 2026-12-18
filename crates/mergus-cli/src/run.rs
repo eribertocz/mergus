@@ -76,16 +76,30 @@ pub(crate) fn run(ports: &Ports<'_>, stdout: &mut dyn Write, stderr: &mut dyn Wr
     let mut out = Tee::new(stdout);
     let mut err = Tee::new(stderr);
     let ended = once(ports, &arguments, None, &mut out, &mut err);
-    // MG-REQ-1313.3: neither a retryable result nor a refused confirmation is kept.
+    // MG-REQ-1313.3: neither a retryable result nor a refused confirmation is kept, and the
+    // claim is released.
     if !idempotency::is_kept(ended.code) || ended.refused {
-        return ended.release(ports.files);
+        let released = idempotency::release(ports, &claim);
+        return finish(released, ended, ports, stderr);
     }
     let kept = idempotency::Outcome {
         stdout: out.copy,
         stderr: err.copy,
         exit_code: ended.code,
     };
-    if let Err(error) = idempotency::keep(ports, &invocation, &claim.path, &kept) {
+    let kept_result = idempotency::keep(ports, &invocation, &claim.path, &kept);
+    finish(kept_result, ended, ports, stderr)
+}
+
+/// Reports the failure to keep or release the record of a keyed call, if any, on `stderr`,
+/// then releases the journal lock of `ended` and returns its exit code.
+fn finish(
+    result: Result<(), CliError>,
+    ended: Ended,
+    ports: &Ports<'_>,
+    stderr: &mut dyn Write,
+) -> u8 {
+    if let Err(error) = result {
         let text = format!("error[{}]: {error}\n", error.code());
         if stderr.write_all(text.as_bytes()).is_err() {
             ended.release(ports.files);

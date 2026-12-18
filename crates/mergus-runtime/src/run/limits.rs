@@ -104,6 +104,11 @@ impl<'a> Meter<'a> {
         }
     }
 
+    /// Whether the run has a wall-time limit and a clock to measure it on.
+    pub(crate) fn watches_time(&self) -> bool {
+        self.limits.wall_time.is_some() && self.clock.is_some()
+    }
+
     /// Fails when the run has taken longer than `wall_time`.
     pub(crate) fn check_time(&self) -> Result<(), LimitStop> {
         let (Some(limit), Some((clock, start))) = (self.limits.wall_time, self.clock) else {

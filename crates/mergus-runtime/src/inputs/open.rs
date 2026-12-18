@@ -101,6 +101,7 @@ fn stores<'a>(
     let value = connection(raw_zone, secrets)?;
     let raw = open_raw(
         database,
+        ports.files,
         raw_zone,
         root,
         value.as_ref().map(ExposeSecret::expose_secret),
@@ -110,6 +111,7 @@ fn stores<'a>(
     let value = connection(ops_zone, secrets)?;
     let ops = open_ops(
         database,
+        ports.files,
         ops_zone,
         root,
         value.as_ref().map(ExposeSecret::expose_secret),

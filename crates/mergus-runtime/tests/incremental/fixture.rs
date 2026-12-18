@@ -224,6 +224,26 @@ fn record_describe(database: &SimDatabase, describe: &[&str]) {
         Vec::new(),
         vec![RecordBatch::try_from_iter([("column_name", names), ("column_type", kinds)]).unwrap()],
     );
+    record_no_null_keys(database, FROM, "sale_id");
+}
+
+#[cfg(test)]
+/// Records that no row of `from`, a quoted table, has a NULL in its key column `key`
+/// (MG-REQ-0417.1).
+pub fn record_no_null_keys(database: &SimDatabase, from: &str, key: &str) {
+    let count: ArrayRef = Arc::new(Int64Array::from(vec![0]));
+    database.record_query(
+        [
+            "SELECT count(*) FROM ",
+            from,
+            " WHERE \"",
+            key,
+            "\" IS NULL",
+        ]
+        .concat(),
+        Vec::new(),
+        vec![RecordBatch::try_from_iter([("count_star()", count)]).unwrap()],
+    );
 }
 
 #[cfg(test)]

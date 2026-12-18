@@ -59,6 +59,13 @@ fn describe(columns: &[(&str, &str)]) -> SimDatabase {
         Vec::new(),
         vec![RecordBatch::try_from_iter([("column_name", names), ("column_type", types)]).unwrap()],
     );
+    // No row has a NULL key (MG-REQ-0417.1).
+    let nulls: ArrayRef = Arc::new(Int64Array::from(vec![0]));
+    database.record_query(
+        "SELECT count(*) FROM \"erp\".\"sales\" WHERE \"sale_id\" IS NULL",
+        Vec::new(),
+        vec![RecordBatch::try_from_iter([("count_star()", nulls)]).unwrap()],
+    );
     database
 }
 

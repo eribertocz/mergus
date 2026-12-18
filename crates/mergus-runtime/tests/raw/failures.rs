@@ -10,7 +10,7 @@ use mergus_runtime::{
     Catalog, Clients, LoadMode, LoadRecord, LoadResult, Profile, Zone, ZoneStorage, last_watermark,
     load_raw, load_raw_off_failed, open_raw, record_load,
 };
-use mergus_sim::{DatabaseFaults, SimDatabase};
+use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
 use super::memory::Memory;
 use super::registry::{clock_at, incremental, marks, optional_texts};
@@ -114,7 +114,8 @@ fn mg_req_0514_every_failed_load_has_a_code() {
     };
     let database = SimDatabase::new(1, DatabaseFaults::default());
     let clock: Arc<dyn Clock> = Arc::new(clock_at(FIRST_AT));
-    let Err(error) = open_raw(&database, &storage, Path::new("/project"), None, clock) else {
+    let (files, root) = (SimFileSystem::new(), Path::new("/project"));
+    let Err(error) = open_raw(&database, &files, &storage, root, None, clock) else {
         panic!("a cloud catalog without its connection was opened");
     };
     assert_eq!(error.code(), Some("MG-0507"));
