@@ -38,6 +38,14 @@ missing_panics_doc = "deny"
 disallowed_types = "deny"
 disallowed_macros = "deny"
 
+# MG-REQ-0166: dev and test builds keep line tables only, so panics and backtraces still name
+# file and line while test binaries that link DuckDB stay small enough for the CI runners'
+# disk. `debug-assertions` and `overflow-checks` stay on.
+[profile.dev]
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+
 # MG-REQ-0194: `libduckdb-sys` defines `DEBUG` for the bundled DuckDB whenever debuginfo is on,
 # and `NDEBUG` otherwise. The signed extensions from `extensions.duckdb.org` are release
 # (`NDEBUG`) builds, and once attached, a `DEBUG` DuckDB aborts on its own allocator check
