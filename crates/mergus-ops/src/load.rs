@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use crate::error::OpsError;
 use crate::journal::LineKind;
 use crate::store::OpsStore;
-use crate::tables::{Column, RUNS, TABLES, Table, qualified};
+use crate::tables::{ALERTS, Column, INCIDENTS, RUNS, TABLES, Table, qualified};
 
 /// The lines of one journal, read back.
 #[derive(Clone, Debug, PartialEq)]
@@ -164,7 +164,9 @@ impl JournalLines {
 }
 
 /// Writes the rows of `journal` into `store`, replacing every row of its run already there
-/// (MG-REQ-1102.4). The caller holds the transaction.
+/// (MG-REQ-1102.4). The rows of `ops.alerts` and `ops.incidents` a check of alerts wrote for
+/// the run are not the journal's (MG-REQ-1124.5): only those of its own lines are replaced.
+/// The caller holds the transaction.
 ///
 /// # Errors
 ///
@@ -174,8 +176,23 @@ pub(crate) fn insert(store: &mut OpsStore, journal: &JournalLines) -> Result<(),
     let run = [SqlValue::Text(journal.run_id.clone())];
     for table in TABLES.iter().filter(|table| table.has_run_id()) {
         let name = qualified(table);
-        // sql: identifiers quoted by quote_identifier
-        store.execute(&format!("DELETE FROM {name} WHERE run_id = ?"), &run)?;
+        match keyed(table) {
+            Some(key) => {
+                for (kind, data) in &journal.lines {
+                    let id = data.get(key).and_then(Value::as_str);
+                    if let (Some(id), true) = (id, kind.table() == Some(table)) {
+                        let key = quote_identifier(key);
+                        // sql: identifiers quoted by quote_identifier
+                        let sql = format!("DELETE FROM {name} WHERE {key} = ?");
+                        store.execute(&sql, &[SqlValue::Text(id.to_owned())])?;
+                    }
+                }
+            }
+            None => {
+                // sql: identifiers quoted by quote_identifier
+                store.execute(&format!("DELETE FROM {name} WHERE run_id = ?"), &run)?;
+            }
+        }
     }
     insert_row(store, journal, &RUNS, &journal.runs_row()?)?;
     for (kind, data) in &journal.lines {
@@ -184,6 +201,18 @@ pub(crate) fn insert(store: &mut OpsStore, journal: &JournalLines) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// The key of the rows of `table` a journal replaces one by one: those of `ops.alerts` and
+/// `ops.incidents`.
+fn keyed(table: &Table) -> Option<&'static str> {
+    if *table == ALERTS {
+        Some("alert_id")
+    } else if *table == INCIDENTS {
+        Some("incident_id")
+    } else {
+        None
+    }
 }
 
 /// Inserts `data`, whose members are named as the columns of `table`.

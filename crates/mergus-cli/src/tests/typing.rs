@@ -1,9 +1,11 @@
 //! What the user types at the question of an irreversible command (MG-REQ-1307), and the
-//! standard input and Python of a machine that has neither.
+//! standard input, Python and network of a machine that has none.
 
 use std::cell::RefCell;
 
 use std::path::Path;
+
+use mergus_ports::{Connection, HttpRequest, HttpResponse, Network, PortError};
 
 use crate::confirm::{Confirmations, Typed};
 use crate::run::{Interpreters, SecretInput};
@@ -58,5 +60,18 @@ impl SecretInput for NoInput {
 
     fn all(&self) -> Option<String> {
         Some(String::new())
+    }
+}
+
+/// A machine with no network: every host is unknown.
+pub(crate) struct NoNetwork;
+
+impl Network for NoNetwork {
+    fn http(&self, request: &HttpRequest) -> Result<HttpResponse, PortError> {
+        Err(PortError::NotFound(request.url.clone()))
+    }
+
+    fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
+        Err(PortError::NotFound(host.to_owned()))
     }
 }

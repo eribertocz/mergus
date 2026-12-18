@@ -28,6 +28,10 @@
       "description": "The storage of the ops zone and the retention of ops (MG-REQ-1104.1).",
       "$ref": "#/$defs/ops_zone"
     },
+    "alerts": {
+      "description": "Where alerts are sent: an outgoing webhook (MG-REQ-1124.1). Without it, alerts are recorded in ops and sent nowhere.",
+      "$ref": "#/$defs/alerts"
+    },
     "strict_integrity": {
       "description": "Whether a failed Menura integrity check also blocks the publication; false by default (MG-REQ-0805).",
       "type": "boolean"
@@ -280,6 +284,22 @@
           "description": "Whether the first line holds the column names.",
           "type": "boolean",
           "default": true
+        }
+      }
+    },
+    "alerts": {
+      "description": "The outgoing webhook of alerts (MG-REQ-1124.1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["webhook"],
+      "properties": {
+        "webhook": {
+          "description": "The secret reference of the HTTPS URL each alert is posted to.",
+          "$ref": "#/$defs/secret"
+        },
+        "signing_key": {
+          "description": "The secret reference of the key of the HMAC-SHA256 signature `X-Mergus-Signature` (MG-REQ-1124.3).",
+          "$ref": "#/$defs/secret"
         }
       }
     },

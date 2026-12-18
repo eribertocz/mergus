@@ -1,0 +1,22 @@
+{
+  "contract": "mergus_alert",
+  "contract_version": 1,
+  "incident_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "event": "acknowledged",
+  "kind": "run_failed",
+  "project": "shop",
+  "environment": "prod",
+  "run_id": "00f067aa0ba902b74bf92f3577b34da6",
+  "root": {
+    "kind": "model",
+    "name": "silver.sales.orders"
+  },
+  "code": "MG-0701",
+  "cause": "A secret is missing",
+  "affected_tables": [
+    "gold.sales.revenue",
+    "silver.sales.orders"
+  ],
+  "owner": "sales-data",
+  "opened_at": "2026-12-15T10:00:00.000Z"
+}

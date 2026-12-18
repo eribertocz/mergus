@@ -95,8 +95,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use mergus_ports::real::{
-    RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealProcess,
-    RealPython, RealRandom, RealSqlParser,
+    RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealNetwork,
+    RealProcess, RealPython, RealRandom, RealSqlParser,
 };
 use mergus_ports::{Database, Environment, PortError, Python};
 use mergus_runtime::CancelToken;
@@ -211,6 +211,7 @@ fn main() -> ExitCode {
         process: &RealProcess,
         witness: Some(&witness),
         ops_database: Some(&ops_database),
+        network: &RealNetwork::new(),
         env: mergus_project::PROD,
     };
     let mut stdout = witness.writer("standard output", std::io::stdout());

@@ -1,4 +1,4 @@
-//! The ops tables of the contract `mergus_ops` 1.0.0: their columns, types and nullability,
+//! The ops tables of the contract `mergus_ops` 1.1.0: their columns, types and nullability,
 //! in order (MG-REQ-0275).
 
 use mergus_ports::quote_identifier;
@@ -7,7 +7,7 @@ use mergus_ports::quote_identifier;
 pub const CONTRACT: &str = "mergus_ops";
 
 /// The version of the ops contract (MG-REQ-0278.2).
-pub const CONTRACT_VERSION: &str = "1.0.0";
+pub const CONTRACT_VERSION: &str = "1.1.0";
 
 /// The schema of the ops tables.
 pub const SCHEMA: &str = "ops";
@@ -104,6 +104,7 @@ pub const INCIDENTS: Table = Table {
         col("state", V),
         col("opened_at", T),
         opt("resolved_at", T),
+        opt("environment", V),
     ],
 };
 
@@ -119,6 +120,7 @@ pub const ALERTS: Table = Table {
         col("recipients", "JSON"),
         col("opened_at", T),
         opt("resolved_at", T),
+        opt("environment", V),
     ],
 };
 

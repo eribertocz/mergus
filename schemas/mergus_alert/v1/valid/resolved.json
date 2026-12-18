@@ -1,0 +1,19 @@
+{
+  "contract": "mergus_alert",
+  "contract_version": 1,
+  "incident_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "event": "resolved",
+  "kind": "abnormal_duration",
+  "project": "shop",
+  "environment": "prod",
+  "run_id": "00f067aa0ba902b74bf92f3577b34da6",
+  "root": {
+    "kind": "environment",
+    "name": "prod"
+  },
+  "code": "MG-1107",
+  "cause": "A run took more than twice its usual time",
+  "affected_tables": [],
+  "opened_at": "2026-12-15T10:00:00.000Z",
+  "resolved_at": "2026-12-15T11:00:00.000Z"
+}

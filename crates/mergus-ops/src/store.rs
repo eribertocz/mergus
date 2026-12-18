@@ -67,6 +67,7 @@ impl OpsStore {
         for table in &TABLES {
             self.execute(&create_statement(table), &[])?;
         }
+        self.upgrade()?;
         let contract = qualified(&CONTRACT_TABLE);
         let params = [
             SqlValue::Text(CONTRACT.to_owned()),
@@ -77,6 +78,66 @@ impl OpsStore {
             "INSERT INTO {contract} SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM {contract})"
         );
         self.execute(&sql, &params).map(|_| ())
+    }
+
+    /// Adds to a database of an earlier minor version of the contract the nullable columns it
+    /// lacks, appended last as each minor version appends them, and names the version in
+    /// `ops.contract` (MG-REQ-0275).
+    fn upgrade(&mut self) -> Result<(), OpsError> {
+        let present = self.columns()?;
+        for table in &TABLES {
+            for column in table.columns.iter().filter(|column| column.nullable) {
+                if !present.contains(&(table.name.to_owned(), column.name.to_owned())) {
+                    let sql = format!(
+                        // sql: identifiers quoted by quote_identifier
+                        "ALTER TABLE {} ADD COLUMN {} {}",
+                        qualified(table),
+                        quote_identifier(column.name),
+                        column.sql_type()
+                    );
+                    self.execute(&sql, &[])?;
+                }
+            }
+        }
+        let contract = qualified(&CONTRACT_TABLE);
+        let sql = format!(
+            // sql: identifiers quoted by quote_identifier
+            "UPDATE {contract} SET version = ? WHERE contract = ? AND version <> ?"
+        );
+        let params = [
+            SqlValue::Text(CONTRACT_VERSION.to_owned()),
+            SqlValue::Text(CONTRACT.to_owned()),
+            SqlValue::Text(CONTRACT_VERSION.to_owned()),
+        ];
+        self.execute(&sql, &params).map(|_| ())
+    }
+
+    /// Every table and column of the schema `ops` of the database the connection opened.
+    fn columns(&mut self) -> Result<Vec<(String, String)>, OpsError> {
+        let batches = self
+            .connection
+            .query_arrow(
+                "SELECT table_name, column_name FROM information_schema.columns \
+                 WHERE table_catalog = current_database() AND table_schema = ?",
+                &[SqlValue::Text(SCHEMA.to_owned())],
+            )
+            .map_err(|source| self.failed(source))?;
+        let mut columns = Vec::new();
+        for batch in &batches {
+            let text = |index: usize| {
+                batch
+                    .columns()
+                    .get(index)
+                    .and_then(|column| column.as_any().downcast_ref::<StringArray>())
+            };
+            if let (Some(tables), Some(names)) = (text(0), text(1)) {
+                columns.extend(
+                    (0..batch.num_rows())
+                        .map(|row| (tables.value(row).to_owned(), names.value(row).to_owned())),
+                );
+            }
+        }
+        Ok(columns)
     }
 
     /// The quoted name of the database the connection opened.

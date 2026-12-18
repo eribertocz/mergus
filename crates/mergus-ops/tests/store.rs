@@ -11,7 +11,7 @@ use mergus_ports::FileSystem;
 use mergus_ports::SqlValue;
 use serde_json::json;
 
-/// The columns of section 2 of the contract `mergus_ops` 1.0.0, as DuckDB describes them:
+/// The columns of section 2 of the contract `mergus_ops` 1.1.0, as DuckDB describes them:
 /// table, column, type and nullability, in order.
 const CONTRACT: &[(&str, &str)] = &[
     (
@@ -36,11 +36,11 @@ const CONTRACT: &[(&str, &str)] = &[
     ),
     (
         "alerts",
-        "alert_id VARCHAR NO, run_id VARCHAR NO, kind VARCHAR NO, model VARCHAR YES, message VARCHAR NO, recipients VARCHAR NO, opened_at TIMESTAMP NO, resolved_at TIMESTAMP YES",
+        "alert_id VARCHAR NO, run_id VARCHAR NO, kind VARCHAR NO, model VARCHAR YES, message VARCHAR NO, recipients VARCHAR NO, opened_at TIMESTAMP NO, resolved_at TIMESTAMP YES, environment VARCHAR YES",
     ),
     (
         "incidents",
-        "incident_id VARCHAR NO, run_id VARCHAR NO, code VARCHAR NO, cause VARCHAR NO, affected_tables VARCHAR NO, owner VARCHAR YES, state VARCHAR NO, opened_at TIMESTAMP NO, resolved_at TIMESTAMP YES",
+        "incident_id VARCHAR NO, run_id VARCHAR NO, code VARCHAR NO, cause VARCHAR NO, affected_tables VARCHAR NO, owner VARCHAR YES, state VARCHAR NO, opened_at TIMESTAMP NO, resolved_at TIMESTAMP YES, environment VARCHAR YES",
     ),
     (
         "loads",
@@ -130,9 +130,34 @@ fn mg_req_0278_ops_database_location() {
             &mut store,
             "SELECT contract || ' ' || version FROM contract"
         ),
-        ["mergus_ops 1.0.0"]
+        ["mergus_ops 1.1.0"]
     );
     drop(store);
     let mut again = OpsStore::open(&database(&root), &FILES, &local).unwrap();
     assert_eq!(strings(&mut again, "SELECT count(*) FROM contract"), ["1"]);
+}
+
+#[test]
+fn mg_req_0275_ops_database_of_an_earlier_minor_version_is_upgraded() {
+    // A database of `mergus_ops` 1.0.0 lacks the `environment` of `ops.alerts` and
+    // `ops.incidents`; opening it appends them and names 1.1.0.
+    let root = temp_root("upgrade");
+    let mut store = OpsStore::open(&database(&root), &FILES, &settings(&root)).unwrap();
+    for sql in [
+        "ALTER TABLE alerts DROP COLUMN environment",
+        "ALTER TABLE incidents DROP COLUMN environment",
+    ] {
+        store.connection().execute(sql, &[]).unwrap();
+    }
+    let sql = "UPDATE contract SET version = '1.0.0'";
+    store.connection().execute(sql, &[]).unwrap();
+    drop(store);
+    let mut store = OpsStore::open(&database(&root), &FILES, &settings(&root)).unwrap();
+    assert_eq!(
+        strings(&mut store, "SELECT version FROM contract"),
+        ["1.1.0"]
+    );
+    let sql = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ops' \
+               AND table_name = 'incidents' ORDER BY ordinal_position DESC LIMIT 1";
+    assert_eq!(strings(&mut store, sql), ["environment"]);
 }

@@ -252,6 +252,9 @@ fn plan(
     match plan_project(read, request, cycle.available()) {
         Ok(plan) => {
             run_report::keep_plan(output, &plan);
+            if let Some(ops) = output.ops() {
+                ops.keep_models(&plan, read);
+            }
             Ok(Ok(plan))
         }
         Err(PlanError::Refresh(errors)) => Ok(Err(refresh_diagnostics(project, &errors))),
