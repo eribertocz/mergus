@@ -197,12 +197,12 @@ its exit code; the internal error `MG-1304` is left for defects of Mergus itself
 
 | Kind | Code | Exit code | Retryable |
 |---|---|---|---|
-| The source or storage cannot be reached | `MG-0103` | 3 | yes |
-| An operation timed out | `MG-0104` | 3 | yes |
-| The disk or the quota is full | `MG-0105` | 3 | yes |
-| Access is denied | `MG-0106` | 6 | no |
-| An expected file or object is missing | `MG-0107` | 1 | no |
-| A file or object cannot be decoded | `MG-0108` | 1 | no |
+| The source or storage cannot be reached | `MG-0104` | 3 | yes |
+| An operation timed out | `MG-0105` | 3 | yes |
+| The disk or the quota is full | `MG-0106` | 3 | yes |
+| Access is denied | `MG-0107` | 6 | no |
+| An expected file or object is missing | `MG-0108` | 1 | no |
+| A file or object cannot be decoded | `MG-0109` | 1 | no |
 
 The diagnostic names the port, the operation and the path or host, never a secret
 (MG-REQ-1002).
