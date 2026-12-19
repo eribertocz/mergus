@@ -232,7 +232,9 @@ CI MUST spend that pool sparingly:
    once per commit, and every job has a time limit;
 5. MG-REQ-0136.5: the specifier cancels every waiting or running run that can no longer be
    merged, such as that of a superseded commit or of a closed pull request. When Mergus has
-   more than 20 runs waiting, it cleans its queue at once (Ornis DEP-4).
+   more than 20 runs waiting, it cleans its queue at once (Ornis DEP-4);
+6. MG-REQ-0136.6: at most two implementation sessions work at a time (owner, 2026-12-19); the
+   next one starts when one of them has its pull request merged or closed.
 
 - Kind: process
 - Verify: review `ci-duration`
