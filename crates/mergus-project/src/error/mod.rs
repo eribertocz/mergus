@@ -127,6 +127,18 @@ pub enum ProjectError {
         /// The key, dotted from the root of the file.
         key: String,
     },
+    /// A `[schedule]` value or a `[[triggers]]` entry is invalid (MG-REQ-0733.6).
+    #[error("`{path}` line {line}: key `{key}`: {message}")]
+    InvalidSchedule {
+        /// The path of `project.toml`.
+        path: String,
+        /// The line of the key, from 1.
+        line: usize,
+        /// The key, dotted from the root of the file.
+        key: String,
+        /// What is wrong and what to change.
+        message: String,
+    },
     /// A float is NaN or infinite, which JSON cannot hold (MG-REQ-0365).
     #[error("`{path}` line {line}: key `{key}` is NaN or infinite")]
     NonFiniteFloat {

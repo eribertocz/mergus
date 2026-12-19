@@ -14,6 +14,7 @@ impl ProjectError {
             Self::InvalidValue { .. } => "MG-0305",
             Self::Expression { .. } => "MG-0306",
             Self::NonFiniteFloat { .. } => "MG-0307",
+            Self::InvalidSchedule { .. } => "MG-0712",
             Self::UnknownSection { .. } => "MG-0308",
             Self::LiteralSecret { .. } => "MG-0309",
             Self::InvalidIds { .. } => "MG-0310",
@@ -62,6 +63,7 @@ impl ProjectError {
             | Self::UndeclaredSeed { path, .. }
             | Self::SeedWithoutFile { path, .. }
             | Self::UnknownSeedKey { path, .. }
+            | Self::InvalidSchedule { path, .. }
             | Self::UnknownSeedType { path, .. } => path,
             Self::ModelCycle { references, .. } => references.first().map_or("", |(path, _)| path),
             Self::Python(error) => error.path(),
@@ -95,6 +97,7 @@ impl ProjectError {
             | Self::PositionalParameter { line, .. }
             | Self::SeedWithoutFile { line, .. }
             | Self::UnknownSeedKey { line, .. }
+            | Self::InvalidSchedule { line, .. }
             | Self::UnknownSeedType { line, .. } => Some(*line),
             Self::ModelCycle { references, .. } => references.first().map(|(_, line)| *line),
             Self::Python(error) => error.line(),
@@ -143,6 +146,7 @@ impl ProjectError {
             | Self::LiteralSecret { key, .. }
             | Self::DuplicateIdsEntry { second: key, .. }
             | Self::UnknownSeedKey { key, .. }
+            | Self::InvalidSchedule { key, .. }
             | Self::UnknownSeedType { key, .. } => Some(key),
         }
     }

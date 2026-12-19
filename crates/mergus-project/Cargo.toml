@@ -8,6 +8,9 @@ publish.workspace = true
 description = "Read and validate the project: files, `project.toml`, folder `mergus.toml`."
 
 [dependencies]
+# MG-REQ-0733.1: the IANA time zone database, embedded at build time so that two machines read
+# a time alike (MG-REQ-0005); no system database and no environment variable is read.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 jsonschema = { version = "0.63.0", default-features = false }
 mergus-contracts = { version = "0.7.0", path = "../mergus-contracts" }
 mergus-ports = { path = "../mergus-ports" }

@@ -5,16 +5,22 @@
 //! configuration each environment sees (MG-REQ-1206).
 
 mod convert;
+mod cron;
 mod environments;
 mod folder;
 mod limits;
 mod options;
+mod schedule;
 mod schema;
 mod secret;
 
+pub use cron::Cron;
 pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
 pub use options::{Effective, ModelOptions, Origin, Setting, read_model_options};
+pub use schedule::{
+    DEFAULT_EVERY, DEFAULT_PAUSE_AFTER, DEFAULT_TIME_ZONE, Schedule, Trigger, TriggerKind,
+};
 
 pub(crate) use convert::key_order;
 
@@ -128,6 +134,14 @@ pub fn read_configuration(
                 sources.push(Source { name, file });
             }
         }
+    }
+    if let Some(project) = &project {
+        let text = files.read(&root.join("project.toml"))?;
+        let text = String::from_utf8_lossy(&text);
+        let mut found = Vec::new();
+        schedule::check(&text, &project.value, &sources, &mut found);
+        sort_problems(&mut found);
+        problems.append(&mut found);
     }
     match project {
         Some(project) if problems.is_empty() => Ok(Configuration { project, sources }),

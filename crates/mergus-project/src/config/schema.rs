@@ -30,10 +30,58 @@ pub(crate) fn validate(
         file,
         schema: &schema,
     };
+    let start = problems.len();
     for error in validator.iter_errors(&file.value) {
         report.push(&error, problems);
     }
+    if kind == ConfigKind::Project {
+        for problem in problems.iter_mut().skip(start) {
+            scheduled(problem);
+        }
+    }
     Ok(())
+}
+
+/// Reports a problem of `[schedule]` or `[[triggers]]` of `project.toml` as `MG-0712`
+/// (MG-REQ-0733.6).
+fn scheduled(problem: &mut ProjectError) {
+    let (path, line, key, message) = match problem {
+        ProjectError::UnknownKey {
+            path,
+            line,
+            key,
+            suggestion,
+        } => (
+            path,
+            line,
+            key,
+            match suggestion {
+                Some(name) => format!("is not a key of the schedule; did you mean `{name}`?"),
+                None => "is not a key of the schedule; remove it".to_owned(),
+            },
+        ),
+        ProjectError::InvalidValue {
+            path,
+            line,
+            key,
+            message,
+            ..
+        } => (path, line, key, message.clone()),
+        _ => return,
+    };
+    let in_schedule = ["schedule", "triggers"].iter().any(|table| {
+        key.as_str() == *table
+            || key.starts_with(&format!("{table}."))
+            || key.starts_with(&format!("{table}["))
+    });
+    if in_schedule {
+        *problem = ProjectError::InvalidSchedule {
+            path: std::mem::take(path),
+            line: *line,
+            key: std::mem::take(key),
+            message,
+        };
+    }
 }
 
 struct Report<'a> {

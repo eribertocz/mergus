@@ -97,6 +97,71 @@
           "$ref": "#/$defs/seed"
         }
       }
+    },
+    "schedule": {
+      "description": "How the scheduler reads the triggers and when it pauses (MG-REQ-0733, MG-REQ-0737).",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "examples": [{ "time_zone": "America/Lima", "pause_after": 3 }],
+      "properties": {
+        "time_zone": {
+          "description": "The zone in which every cron of the triggers is read: a name of the IANA time zone database that Mergus embeds (MG-REQ-0733.1).",
+          "type": "string",
+          "default": "UTC",
+          "examples": ["America/Lima", "UTC"]
+        },
+        "pause_after": {
+          "description": "The consecutive failed runs that pause the schedule (MG-REQ-0737).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 3,
+          "examples": [3]
+        }
+      }
+    },
+    "triggers": {
+      "description": "What starts a scheduled run besides the fresh target of gold tables: each trigger has a name and exactly one of cron and source (MG-REQ-0733).",
+      "type": "array",
+      "default": [],
+      "examples": [
+        [
+          { "name": "weekday_morning", "cron": "0 6 * * 1-5" },
+          { "name": "new_orders", "source": "orders", "every": "5m" }
+        ]
+      ],
+      "items": {
+        "description": "One trigger.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "examples": [{ "name": "weekday_morning", "cron": "0 6 * * 1-5" }],
+        "properties": {
+          "name": {
+            "description": "Names the trigger in why, schedule status and alerts (MG-REQ-0305).",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+            "examples": ["weekday_morning"]
+          },
+          "cron": {
+            "description": "Starts a run at each minute it matches: the five fields of POSIX crontab separated by one space, read in the time zone of the schedule (MG-REQ-0733.2).",
+            "type": "string",
+            "examples": ["0 6 * * 1-5", "*/15 * * * *"]
+          },
+          "source": {
+            "description": "Starts a run when this declared source has new data (MG-REQ-0733.4).",
+            "type": "string",
+            "examples": ["orders"]
+          },
+          "every": {
+            "description": "How often a source trigger is checked: a duration from 1 minute, a positive integer and s, m or h; with source only (MG-REQ-0733.1).",
+            "type": "string",
+            "default": "15m",
+            "examples": ["5m"]
+          }
+        }
+      }
     }
   },
   "$defs": {
