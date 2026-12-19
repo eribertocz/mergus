@@ -80,3 +80,44 @@ fn mg_req_1124_alerts_table_is_validated_without_printing_its_value() {
         assert!(!outcome.stderr.contains("hooks.example.com"), "{outcome:?}");
     }
 }
+
+#[test]
+fn mg_req_0183_owner_shown_on_incident() {
+    let project_toml = "name = \"sales\"\n[alerts]\nwebhook = \"secret:hook\"\n";
+    let files = project(&[
+        ("project.toml", project_toml),
+        ("models/stg_orders.sql", STG),
+        ("models/orders_bad.sql", BAD),
+        (
+            "models/mergus.toml",
+            "[orders_bad]\nowner = \"sales-data\"\n",
+        ),
+    ]);
+    let ops = FileOps::new();
+    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
+    assert_eq!(outcome.exit, 10, "{outcome:?}");
+    // The incident rooted at the failed model shows the owner its folder file declares.
+    let rows = ops.strings("SELECT coalesce(owner, 'NULL') FROM incidents");
+    assert_eq!(rows, ["sales-data"], "{outcome:?}");
+}
+
+#[test]
+fn mg_req_0183_no_owner_when_none_declared() {
+    let project_toml = "name = \"sales\"\n[alerts]\nwebhook = \"secret:hook\"\n";
+    let files = project(&[
+        ("project.toml", project_toml),
+        ("models/stg_orders.sql", STG),
+        ("models/orders_bad.sql", BAD),
+        (
+            "models/mergus.toml",
+            "[stg_orders]\nowner = \"staging-team\"\n",
+        ),
+    ]);
+    let ops = FileOps::new();
+    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
+    assert_eq!(outcome.exit, 10, "{outcome:?}");
+    let rows = ops.strings("SELECT coalesce(owner, 'NULL') FROM incidents");
+    assert_eq!(rows, ["NULL"], "{outcome:?}");
+}
