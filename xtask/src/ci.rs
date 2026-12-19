@@ -3,13 +3,14 @@
 //! against its base (MG-REQ-1724).
 //!
 //! `just check` calls this command instead of listing the steps, so the local run and CI
-//! cannot drift apart.
+//! cannot drift apart. CI runs the same steps as the parallel parts of `cargo xtask ci --part
+//! <part>` (see `ci_parts`).
 
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use crate::failure::Failure;
-use crate::{cargo, simulation, traceability, workspace};
+use crate::{cargo, ci_parts, simulation, traceability, workspace};
 
 /// The steps, in the order they run.
 pub(crate) const STEPS: [&str; 20] = [
@@ -35,16 +36,22 @@ pub(crate) const STEPS: [&str; 20] = [
     "traceability",
 ];
 
-/// Runs every step in order and stops at the first that fails.
+/// The command of the `test` step.
+pub(crate) const TEST: [&str; 4] = ["test", "--workspace", "--all-targets", "--locked"];
+
+/// Runs every step in order and stops at the first that fails, or, with `--part <part>`,
+/// one part of the steps.
 ///
 /// # Errors
 ///
 /// Fails with the failure of the first step that fails or cannot run.
 pub(crate) fn run(args: &[String]) -> Result<ExitCode, Failure> {
-    if !args.is_empty() {
-        return Err(Failure::new("usage: cargo xtask ci"));
-    }
     let root = workspace::root()?;
+    match args {
+        [] => {}
+        [flag, part] if flag == "--part" => return ci_parts::run(&root, part),
+        _ => return Err(Failure::new("usage: cargo xtask ci [--part <part>]")),
+    }
     for step in STEPS {
         announce(step);
         let status = run_step(&root, step)?;
@@ -60,14 +67,10 @@ pub(crate) fn run(args: &[String]) -> Result<ExitCode, Failure> {
 /// # Errors
 ///
 /// Fails if the step fails or cannot run.
-fn run_step(root: &Path, step: &str) -> Result<ExitCode, Failure> {
+pub(crate) fn run_step(root: &Path, step: &str) -> Result<ExitCode, Failure> {
     match step {
         "fmt" => cargo::run(root, &["fmt", "--all", "--check"], &[]),
-        "test" => cargo::run(
-            root,
-            &["test", "--workspace", "--all-targets", "--locked"],
-            &[],
-        ),
+        "test" => cargo::run(root, &TEST, &[]),
         "simulation" => simulation::run(&[
             "--seeds".to_owned(),
             simulation::PULL_REQUEST_SEEDS.to_string(),
@@ -105,7 +108,7 @@ fn spec_check(root: &Path) -> Result<(), Failure> {
     clippy::print_stderr,
     reason = "MG-REQ-0166: `cargo xtask ci` shows which step runs, as `just` did"
 )]
-fn announce(step: &str) {
+pub(crate) fn announce(step: &str) {
     eprintln!("ci: {step}");
 }
 
