@@ -350,3 +350,26 @@ fn mg_req_1335_6_a_gap_in_an_area_fails() {
         ]
     );
 }
+
+#[test]
+fn mg_req_1335_6_a_code_reserved_by_name_fills_a_gap() {
+    let tree = Tree::new("reserved");
+    tree.write(
+        "spec/cli/errors.md",
+        "# Error codes\n\nReserved by name: `MG-0303` to `MG-0304` (names), `MG-0307`\n\
+         (paths). A rule that takes \"the next free\" code skips them.\n",
+    );
+    for code in [
+        "MG-0301", "MG-0302", "MG-0305", "MG-0306", "MG-0308", "MG-0310",
+    ] {
+        tree.entry(code, "MG-REQ-0303", "");
+        tree.emitted(code);
+    }
+    // `MG-0303`, `MG-0304` and `MG-0307` are reserved: present. `MG-0309` is a gap.
+    assert_eq!(
+        tree.item(6),
+        [
+            "error-catalog: MG-REQ-1335.6: crates/mergus-cli/errors/: MG-0309 is missing, so the codes of its area have a gap"
+        ]
+    );
+}
