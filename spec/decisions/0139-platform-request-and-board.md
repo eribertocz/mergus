@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-19
-- Rules: MG-REQ-1754
+- Rules: MG-REQ-1754, MG-REQ-1790 (dates of 0.8 and 0.9)
 
 ## Context
 Ornis integrates every module of the platform. It opened one request issue in each module
@@ -21,11 +21,16 @@ The owner asked for four steps at the start of every specification session (MG-R
 Ornis becomes a neighbor from 0.9, because the 0.9 release workflow runs its
 `ornis-delivery check` (decision 0138).
 
-0.9 gets its target date, 2027-02-10 with the freeze on 2027-02-03 (MG-REQ-1790). Under that
-rule the version ships on its date with what is complete. The C6 items are therefore filed
-and implemented first in 0.9, so that they never move to 0.10. The date leaves Ornis two days
-of margin, which its board shows as yellow.
+The owner moved the dates on 2026-12-19 (MG-REQ-1790):
+- **0.8 ships on 2026-12-24, before Christmas, with its freeze on 2026-12-22.** This is shorter
+  than the week of the release policy, by the owner's exception. The version ships with what
+  is merged at the freeze, and what is not merged moves to 0.9. The rest of the scheduler,
+  MG-REQ-0736 to MG-REQ-0741 (#590), starts as soon as the schedule process (#589) merges,
+  and is the item most at risk.
+- **0.9 ships on 2027-01-20, with its freeze on 2027-01-13.** The C6 items are filed and built
+  first, so that the date rule never moves them to 0.10. This leaves Ornis 23 days before
+  2027-02-12, which its board shows as green.
 
 ## Consequences
 - The hand-off's "How a session starts" adds the request issue and the board.
-- A change to the 0.9 date is said on #783 the same day.
+- A change to the 0.8 or 0.9 date is said on #783 the same day.

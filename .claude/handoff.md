@@ -23,7 +23,7 @@ row in "What others need from `mergus`". Ornis is public: its tags are read with
 - #783: Ornis accepted `project.toml` and the 0.8, 0.9 and 0.10 plan (eribertocz/ornis#22,
   merged). The C6 logs are planned for 0.9 (decision 0138); answered.
 - Board eribertocz/ornis#28, row DEP-6 (red): Ornis 0.3.0 needs Mergus 0.9.0 by about
-  2027-02-12. The 0.9 date, 2027-02-10, is given in decision 0139: yellow once it merges.
+  2027-02-12. The 0.9 date, 2027-01-20, is given in decision 0139: green once it merges.
 - DEP-3: Mergus 0.9.0 needs Ornis 0.1.0 (`ornis-delivery`), promised for 2026-12-26, not
   released.
 
@@ -44,7 +44,7 @@ row in "What others need from `mergus`". Ornis is public: its tags are read with
 
 ## Next phase
 
-Phase 0.8 (Run unattended), target 2027-01-06, freeze 2026-12-30 (`spec/roadmap.md`,
+Phase 0.8 (Run unattended), target 2026-12-24, freeze 2026-12-22 (decision 0139) (`spec/roadmap.md`,
 `Current phase: 0.8`). Its issues are filed (milestone 0.8); no implementer session is
 running. Launch them in this order, one session per issue, a crate's issues one after the
 other:
