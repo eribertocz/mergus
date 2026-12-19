@@ -12,7 +12,7 @@ use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
 use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
 use crate::tls::verified_connection;
-use crate::{CancelToken, Extension, LoadedExtension, PortError};
+use crate::{CancelToken, Extension, LoadedExtension, PortError, SessionLock};
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
 /// concatenated into the SQL text (MG-REQ-0007).
@@ -109,6 +109,22 @@ pub trait DatabaseConnection: Send {
     /// interrupted, even before its first batch, and fails with [`PortError::Cancelled`]
     /// (MG-REQ-0708.1). The default does nothing: the caller checks between batches.
     fn interrupt_on(&mut self, _cancel: &CancelToken) {}
+
+    /// Locks the session before it runs the first project text (MG-REQ-0134): gives it a
+    /// temporary directory of its own inside the database's spill directory, when the
+    /// database has one; allows what `lock` names; then sets `enable_external_access = false`
+    /// and `lock_configuration = true`. Every later statement the session refuses for the
+    /// lock fails with [`PortError::LockRefused`].
+    ///
+    /// The default does nothing: a connection that wraps another MUST forward this method.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Failed`] when a setting cannot be set.
+    fn lock(&mut self, lock: &SessionLock) -> Result<(), PortError> {
+        let _ = lock;
+        Ok(())
+    }
 
     /// Runs the statement `sql` with `params` bound to its parameters, and returns the number
     /// of rows it changed.

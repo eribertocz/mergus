@@ -1,6 +1,6 @@
 //! The failures of a segment.
 
-use mergus_ports::PortError;
+use mergus_ports::{PortError, RefusedAccess};
 
 /// Why a segment did not run to its end.
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +35,17 @@ pub enum EngineError {
         model: String,
         /// DuckDB's message.
         message: String,
+    },
+    /// The locked session of the segment refused a text of the project: a macro, or the
+    /// step's SQL, asked for a file, a URL, an attach, an install, a load or a setting
+    /// (MG-REQ-0134.1). DuckDB's text, which can quote a path or a URL, is not carried. No
+    /// output was written; the run ends with exit code 6.
+    #[error("model `{model}`: a project text was refused by the locked run session: {access}")]
+    Locked {
+        /// The model, the name of the segment's output.
+        model: String,
+        /// The kind of access refused.
+        access: RefusedAccess,
     },
     /// A boundary file cannot be encoded or decoded as Arrow IPC.
     #[error("the boundary `{path}` is not a readable Arrow IPC file: {reason}")]
@@ -168,6 +179,7 @@ impl EngineError {
             Self::Unrepresentable { .. } => Some("MG-0101"),
             Self::ZoneExtensionLoaded => Some("MG-0102"),
             Self::Sql { .. } => Some("MG-0708"),
+            Self::Locked { .. } => Some("MG-0103"),
             Self::HistoryRebuild { .. } => Some("MG-0607"),
             Self::HistoryRepeatedKey { .. } => Some("MG-0608"),
             Self::HistoryByType { .. } => Some("MG-0609"),
