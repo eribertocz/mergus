@@ -12,6 +12,7 @@ mod network;
 mod process;
 mod python;
 mod random;
+mod spawn;
 mod sql_parser;
 
 pub use clock::RealClock;
@@ -23,6 +24,7 @@ pub use network::RealNetwork;
 pub use process::RealProcess;
 pub use python::{PYTHON_TIMEOUT, RealPython};
 pub use random::RealRandom;
+pub use spawn::RealSpawner;
 pub use sql_parser::RealSqlParser;
 
 use std::io;
