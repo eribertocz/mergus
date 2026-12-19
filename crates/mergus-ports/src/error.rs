@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::RefusedAccess;
+
 /// A failure reported by a port.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PortError {
@@ -114,6 +116,14 @@ pub enum PortError {
     /// statement, which wrote nothing more (MG-REQ-0708.1). It is not a failure.
     #[error("the operation was cancelled")]
     Cancelled,
+    /// A session locked for project text refused a statement (MG-REQ-0134.1): DuckDB gave a
+    /// Permission Error, or an Invalid Input Error ending with "the configuration has been
+    /// locked". DuckDB's text, which can quote a path or a URL, is not kept.
+    #[error("the locked session refused the statement: {access}")]
+    LockRefused {
+        /// The kind of access refused.
+        access: RefusedAccess,
+    },
 }
 
 impl PortError {
@@ -125,6 +135,7 @@ impl PortError {
             Self::SessionParameterSet { .. } => Some("MG-0410"),
             Self::UnverifiedTls { .. } => Some("MG-1013"),
             Self::ExtensionRejected { .. } => Some("MG-1014"),
+            Self::LockRefused { .. } => Some("MG-0103"),
             Self::NotFound(_)
             | Self::Failed(_)
             | Self::Conflict(_)
