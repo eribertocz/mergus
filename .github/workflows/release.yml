@@ -1,6 +1,7 @@
-# The files of a release (MG-REQ-1607): for every platform of MG-REQ-1601, an archive with the
-# binary, `LICENSE` and `NOTICE`, its CycloneDX SBOM, `SHA256SUMS` and keyless Sigstore
-# signatures. Each binary passes the smoke test of MG-REQ-1606.2 first, and the files are
+# The files of a release (MG-REQ-1607), named as the Ornis delivery contract C6 1.0 names
+# them: for every platform of MG-REQ-1601, an archive with the binary, `LICENSE` and `NOTICE`
+# at its root and its CycloneDX SBOM; the checksums of these files; and, for each of them, a
+# keyless Sigstore bundle of its SLSA provenance. Each binary passes the smoke test of MG-REQ-1606.2 first, and the files are
 # attached only when every platform passed. The workflow builds the tagged commit and attaches
 # files to the release the owner creates; it never creates the tag or the release
 # (MG-REQ-1701). Only a push of a `v*` tag triggers it, as its write permissions require
@@ -35,16 +36,21 @@ jobs:
           # MG-REQ-1601: static musl builds, compiled in Alpine, whose C and C++ toolchain
           # targets musl natively, on a runner of the same architecture.
           - target: x86_64-unknown-linux-musl
+            platform: linux-x86-64
             os: ubuntu-24.04
             musl: true
           - target: aarch64-unknown-linux-musl
+            platform: linux-arm64
             os: ubuntu-24.04-arm
             musl: true
           - target: aarch64-apple-darwin
+            platform: macos-arm64
             os: macos-15
           - target: x86_64-apple-darwin
+            platform: macos-x86-64
             os: macos-15-intel
           - target: x86_64-pc-windows-msvc
+            platform: windows-x86-64
             os: windows-2025
     steps:
       - name: Check out the tagged commit
@@ -101,21 +107,23 @@ jobs:
           "$binary" validate
           "$binary" plan
       - name: Pack the archive
-        # MG-REQ-1607.1: `mergus-<version>-<target>`, the binary with `LICENSE` and `NOTICE`.
+        # MG-REQ-1607.1: `mergus-<version>-<platform>`, the binary, `LICENSE` and `NOTICE` at
+        # the root of the archive, with no enclosing directory.
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
           TAG: ${{ github.ref_name }}
         run: |
-          name="mergus-${TAG#v}-$TARGET"
+          name="mergus-${TAG#v}-$PLATFORM"
           mkdir -p "$RUNNER_TEMP/pack" dist
           cp LICENSE NOTICE "$RUNNER_TEMP/pack/"
           if [ "$RUNNER_OS" = Windows ]; then
             cp "target/$TARGET/release/mergus.exe" "$RUNNER_TEMP/pack/"
-            (cd "$RUNNER_TEMP/pack" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$name.zip" .)
+            (cd "$RUNNER_TEMP/pack" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$name.zip" mergus.exe LICENSE NOTICE)
           else
             cp "target/$TARGET/release/mergus" "$RUNNER_TEMP/pack/"
-            tar -czf "dist/$name.tar.gz" -C "$RUNNER_TEMP/pack" .
+            tar -czf "dist/$name.tar.gz" -C "$RUNNER_TEMP/pack" mergus LICENSE NOTICE
           fi
       - name: Keep the archive for the attach job
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -174,36 +182,113 @@ jobs:
       - name: Install cargo-cyclonedx and cosign
         uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
-          tool: cargo-cyclonedx,cosign
+          tool: cargo-cyclonedx,cosign@3
       - name: Write the SBOMs
-        # MG-REQ-1607.2: one CycloneDX SBOM of the `mergus` crate per platform.
+        # MG-REQ-1607.2: one CycloneDX 1.5 SBOM of the `mergus` crate per archive.
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
-            aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc; do
+          for pair in x86_64-unknown-linux-musl:linux-x86-64 \
+            aarch64-unknown-linux-musl:linux-arm64 aarch64-apple-darwin:macos-arm64 \
+            x86_64-apple-darwin:macos-x86-64 x86_64-pc-windows-msvc:windows-x86-64; do
             cargo cyclonedx --manifest-path crates/mergus-cli/Cargo.toml --format json \
-              --target "$target" --override-filename sbom
-            mv crates/mergus-cli/sbom.json "dist/mergus-${TAG#v}-$target.cdx.json"
+              --spec-version 1.5 --target "${pair%%:*}" --override-filename sbom
+            mv crates/mergus-cli/sbom.json "dist/mergus-${TAG#v}-${pair#*:}.cdx.json"
           done
-      - name: Write SHA256SUMS
-        # MG-REQ-1607.2: the checksum of every archive.
+      - name: Write the checksums
+        # MG-REQ-1607.2: `sha256sum` over every archive and SBOM, sorted by name.
         working-directory: dist
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          count="$(ls mergus-*.tar.gz mergus-*.zip | wc -l)"
-          if [ "$count" != 5 ]; then
-            echo "expected 5 archives, found $count" >&2
+          count="$(ls mergus-*.tar.gz mergus-*.zip mergus-*.cdx.json | wc -l)"
+          if [ "$count" != 10 ]; then
+            echo "expected 5 archives and 5 SBOMs, found $count files" >&2
             exit 1
           fi
-          sha256sum mergus-*.tar.gz mergus-*.zip > SHA256SUMS
-          cat SHA256SUMS
-      - name: Sign SHA256SUMS and every archive
-        # MG-REQ-1607.2: keyless, with the identity of this workflow at the tag.
+          ls mergus-*.tar.gz mergus-*.zip mergus-*.cdx.json | LC_ALL=C sort \
+            | xargs sha256sum > "mergus-${TAG#v}-sha256sums.txt"
+          cat "mergus-${TAG#v}-sha256sums.txt"
+      - name: Write the SLSA provenance
+        # MG-REQ-1607.2: the SLSA Provenance v1 predicate of this run, in the GitHub Actions
+        # build type, shared by the statement of every file.
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          jq -n \
+            --arg server "$GITHUB_SERVER_URL" \
+            --arg repository "$GITHUB_REPOSITORY" \
+            --arg workflow_ref "$GITHUB_WORKFLOW_REF" \
+            --arg ref "$GITHUB_REF" \
+            --arg sha "$GITHUB_SHA" \
+            --arg event "$GITHUB_EVENT_NAME" \
+            --arg repository_id "$GITHUB_REPOSITORY_ID" \
+            --arg owner_id "$GITHUB_REPOSITORY_OWNER_ID" \
+            --arg run "$GITHUB_RUN_ID" \
+            --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{
+              buildDefinition: {
+                buildType: "https://actions.github.io/buildtypes/workflow/v1",
+                externalParameters: {
+                  workflow: {
+                    ref: $ref,
+                    repository: "\($server)/\($repository)",
+                    path: ($workflow_ref | sub("^[^/]+/[^/]+/"; "") | sub("@.*$"; ""))
+                  }
+                },
+                internalParameters: {
+                  github: {
+                    event_name: $event,
+                    repository_id: $repository_id,
+                    repository_owner_id: $owner_id,
+                    runner_environment: "github-hosted"
+                  }
+                },
+                resolvedDependencies: [
+                  { uri: "git+\($server)/\($repository)@\($ref)", digest: { gitCommit: $sha } }
+                ]
+              },
+              runDetails: {
+                builder: { id: "\($server)/\($workflow_ref)" },
+                metadata: {
+                  invocationId: "\($server)/\($repository)/actions/runs/\($run)/attempts/\($attempt)"
+                }
+              }
+            }' > "$RUNNER_TEMP/provenance.json"
+          cat "$RUNNER_TEMP/provenance.json"
+      - name: Attest every file
+        # MG-REQ-1607.2: for each archive, SBOM and the checksums, `<file>.sigstore.json`, a
+        # Sigstore bundle whose in-toto statement has that file as its only subject. Keyless,
+        # with the identity of this workflow at the tag, and recorded in the public
+        # transparency log.
         working-directory: dist
         run: |
-          for file in SHA256SUMS mergus-*.tar.gz mergus-*.zip; do
-            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          for file in mergus-*.tar.gz mergus-*.zip mergus-*.cdx.json mergus-*-sha256sums.txt; do
+            cosign attest-blob --yes --type slsaprovenance1 \
+              --predicate "$RUNNER_TEMP/provenance.json" --bundle "$file.sigstore.json" "$file"
           done
+      - name: Verify every bundle
+        # MG-REQ-1607.2: each bundle names this repository, this workflow and the tag, carries
+        # an SLSA Provenance v1 predicate, and is in the transparency log.
+        working-directory: dist
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          count=0
+          for bundle in *.sigstore.json; do
+            cosign verify-blob-attestation --type slsaprovenance1 --bundle "$bundle" \
+              --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+              --certificate-github-workflow-ref "refs/tags/$TAG" \
+              "${bundle%.sigstore.json}"
+            count=$((count + 1))
+          done
+          if [ "$count" != 11 ]; then
+            echo "expected 11 bundles, found $count" >&2
+            exit 1
+          fi
+          ls -1
       - name: Attach the files to the release
         # MG-REQ-1607.4: the owner creates the release; this step waits for it up to 30
         # minutes and only uploads files.

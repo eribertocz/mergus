@@ -24,42 +24,47 @@ The [changelog](CHANGELOG.md) lists what each release added.
 ## Try it from a release
 
 From version 0.8.0, every [GitHub release](https://github.com/eribertocz/mergus/releases)
-carries an archive per platform, holding the `mergus` binary, `LICENSE` and `NOTICE`:
+carries an archive per platform, holding at its root the `mergus` binary, `LICENSE` and
+`NOTICE`:
 
 | Platform | Archive |
 |---|---|
-| Linux x86_64 (static, musl) | `mergus-<version>-x86_64-unknown-linux-musl.tar.gz` |
-| Linux arm64 (static, musl) | `mergus-<version>-aarch64-unknown-linux-musl.tar.gz` |
-| macOS arm64 | `mergus-<version>-aarch64-apple-darwin.tar.gz` |
-| macOS x86_64 | `mergus-<version>-x86_64-apple-darwin.tar.gz` |
-| Windows x64 | `mergus-<version>-x86_64-pc-windows-msvc.zip` |
+| Linux x86_64 (static, musl) | `mergus-<version>-linux-x86-64.tar.gz` |
+| Linux arm64 (static, musl) | `mergus-<version>-linux-arm64.tar.gz` |
+| macOS arm64 | `mergus-<version>-macos-arm64.tar.gz` |
+| macOS x86_64 | `mergus-<version>-macos-x86-64.tar.gz` |
+| Windows x64 | `mergus-<version>-windows-x86-64.zip` |
 
-Each release also carries `SHA256SUMS`, a Sigstore signature bundle (`.sigstore.json`) of
-`SHA256SUMS` and of every archive, and a CycloneDX SBOM (`.cdx.json`) per platform.
+Each archive has a CycloneDX SBOM, `mergus-<version>-<platform>.cdx.json`. The release also
+carries `mergus-<version>-sha256sums.txt`, the checksums of every archive and SBOM, and, for
+each of these files, `<file>.sigstore.json`: a Sigstore bundle of its SLSA provenance, signed
+by the release workflow and recorded in the public transparency log.
 
-Download your archive with `SHA256SUMS` and `SHA256SUMS.sigstore.json`, then verify them
-before you run anything. With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/),
-check that the release workflow of this repository signed the checksums at that tag:
+Download your archive with `mergus-<version>-sha256sums.txt` and its `.sigstore.json`, then
+verify them before you run anything. With
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/), check that the
+release workflow of this repository attested the checksums at that tag:
 
 ```sh
 version=0.8.0
-cosign verify-blob SHA256SUMS \
-  --bundle SHA256SUMS.sigstore.json \
+cosign verify-blob-attestation "mergus-$version-sha256sums.txt" \
+  --bundle "mergus-$version-sha256sums.txt.sigstore.json" \
+  --type slsaprovenance1 \
   --certificate-identity "https://github.com/eribertocz/mergus/.github/workflows/release.yml@refs/tags/v$version" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 Then check the archive against the checksums (`shasum -a 256 --check --ignore-missing
-SHA256SUMS` on macOS):
+"mergus-$version-sha256sums.txt"` on macOS):
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS
+sha256sum --check --ignore-missing "mergus-$version-sha256sums.txt"
 ```
 
 Unpack it and try the demo in an empty folder:
 
 ```sh
-tar -xzf "mergus-$version-x86_64-unknown-linux-musl.tar.gz"
+tar -xzf "mergus-$version-linux-x86-64.tar.gz"
 mkdir demo && cd demo
 ../mergus init --demo --yes
 ../mergus validate
