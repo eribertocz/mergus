@@ -35,16 +35,24 @@ The owner chose to deliver early, in steps, without breaking the theme of a vers
   - state places declared, with the backup method `stopped_copy` and a command that verifies
     a copy;
   - the image file;
-  - `ornis-delivery check` in the release workflow.
+  - `ornis-delivery check` in the release workflow;
+  - the logs of C6: with `--json`, standard output keeps the events (the result, MG-REQ-0260)
+    and standard error carries the log lines of MG-REQ-1103, each with `message` and a level
+    in C6's words (`warn`, not `warning`). `message` is the line's event name, never free text,
+    so a log line still holds no row value.
 
   0.9 is the first release that declares C6 1.0, because a release sheet must not claim what
   the release does not do.
 - **0.10**: the language key, with the languages of decision 0132.
 
-Proposed to Ornis, not adopted as asked:
-- the configuration file of C6 is the project's `project.toml`, inside the project directory,
-  because a Mergus project is a directory;
-- the JSON Lines logs are the `--json` event stream (MG-REQ-0260).
+Proposed to Ornis, and accepted there (eribertocz/ornis#22): the configuration file of C6 is the
+project's `project.toml`, and the project directory is a declared state place, because a
+Mergus project is a directory.
+
+Rejected after reading C6: the `--json` event stream as the logs. A tool writes its logs to
+standard error, and every line needs `timestamp`, `level` and `message`. The events go to
+standard output and lack `level` and `message`, so they do not meet that. The log lines of
+MG-REQ-1103 do, once they gain `message` and C6's level words.
 
 ## Consequences
 - The README's verification steps change with the file names.
