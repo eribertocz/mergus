@@ -257,3 +257,15 @@ fn mg_req_0166_the_linux_check_passes_only_when_its_parts_pass() {
          for result in $RESULTS; do\n            if [ \"$result\" != success ]; then"
     ));
 }
+
+#[test]
+fn mg_req_0136_a_new_push_cancels_the_older_guard_run() {
+    let root = workspace::root().unwrap();
+    let path = root.join(".github").join("workflows").join("guards.yml");
+    let guards = workspace::read(&path).unwrap();
+    assert!(guards.contains(
+        "concurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ \
+         github.event.pull_request.number || github.event.issue.number }}\n  \
+         cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}\n"
+    ));
+}
