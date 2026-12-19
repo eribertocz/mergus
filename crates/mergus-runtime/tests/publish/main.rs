@@ -17,6 +17,8 @@ mod integrity;
 #[cfg(test)]
 mod levels;
 #[cfg(test)]
+mod locked;
+#[cfg(test)]
 mod omitted;
 #[cfg(test)]
 mod pending;

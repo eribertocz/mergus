@@ -8,8 +8,8 @@ use mergus_adapter::AdapterError;
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError, latest_snapshot};
 use mergus_ports::{
     CancelToken, Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess,
-    DuckLakeCatalog, Extension, FileSystem, LoadedExtension, PortError, ResultColumn, SqlValue,
-    verified_catalog,
+    DuckLakeCatalog, Extension, FileSystem, LoadedExtension, PortError, ResultColumn, SessionLock,
+    SqlValue, verified_catalog,
 };
 
 use crate::{Catalog, RawError, RawSnapshot, SqlCatalog, StepFailure, Zone, ZoneStorage};
@@ -289,6 +289,10 @@ struct EncryptedConnection(Box<dyn DatabaseConnection>);
 impl DatabaseConnection for EncryptedConnection {
     fn interrupt_on(&mut self, cancel: &CancelToken) {
         self.0.interrupt_on(cancel);
+    }
+
+    fn lock(&mut self, lock: &SessionLock) -> Result<(), PortError> {
+        self.0.lock(lock)
     }
 
     fn query_arrow_each(

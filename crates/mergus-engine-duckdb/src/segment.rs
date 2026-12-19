@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use arrow::datatypes::{Schema, SchemaRef};
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    FileSystem, PortError, PostgresSource, SqlValue,
+    FileSystem, PortError, PostgresSource, SessionLock, SqlValue,
 };
 
 use crate::checks::{declared, described, without_icu};
@@ -60,8 +60,9 @@ pub struct Table {
 
 /// Runs `segment` in a new in-memory DuckDB session of `database`: attaches each of its
 /// catalogs encrypted, read-only and at its snapshot, so that the session cannot write to
-/// them, executes the built-in `as_of` macro (MG-REQ-0666), then each macro text
-/// (MG-REQ-0643), opens each input, runs the SQL, conforms its rows
+/// them, executes the built-in `as_of` macro (MG-REQ-0666), locks the session
+/// (MG-REQ-0134), then executes each macro text (MG-REQ-0643), opens each input, runs the
+/// SQL, conforms its rows
 /// to the declared output schema and writes them with the transport the plan recorded
 /// (MG-REQ-0633).
 ///
@@ -100,7 +101,9 @@ pub struct Table {
 /// a source it reads in place cannot be attached;
 /// with [`EngineError::Sql`] (`MG-0708`) when DuckDB rejects the step's SQL, naming the
 /// output; with [`EngineError::Boundary`] when a boundary file is not Arrow IPC; and with
-/// [`EngineError::Port`] when DuckDB or the file system fails. Stops with
+/// [`EngineError::Port`] when DuckDB or the file system fails. Fails with
+/// [`EngineError::Locked`] (`MG-0103`) when the locked session refuses a macro, an input or
+/// the step's SQL. Stops with
 /// [`EngineError::Cancelled`] when `cancel` is set.
 pub fn run_segment(
     database: &dyn Database,
@@ -112,6 +115,24 @@ pub fn run_segment(
         declared(table)?;
     }
     unless_cancelled(cancel)?;
+    let mut session = locked_session(database, segment, cancel)?;
+    run_locked(session.as_mut(), database, files, segment, cancel).map_err(|error| match error {
+        EngineError::Port(PortError::LockRefused { access }) => EngineError::Locked {
+            model: segment.output.name.clone(),
+            access,
+        },
+        other => other,
+    })
+}
+
+/// Opens the session of `segment` on `database`, attaches what it reads, and locks it before
+/// any project text: it may still read its Parquet inputs, with the same path text it reads
+/// them by, and under the data path of each catalog (MG-REQ-0134.3).
+fn locked_session(
+    database: &dyn Database,
+    segment: &Segment,
+    cancel: &CancelToken,
+) -> Result<Box<dyn DatabaseConnection>, EngineError> {
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
     session.interrupt_on(cancel);
     without_icu(session.as_mut())?;
@@ -126,24 +147,50 @@ pub fn run_segment(
     }
     attach_in_place(session.as_mut(), segment)?;
     session.execute(AS_OF, &[])?;
+    let mut lock = SessionLock::default();
+    for input in &segment.inputs {
+        if input.boundary.transport == Transport::Parquet
+            && let SqlValue::Text(path) = path_value(&input.boundary)?
+        {
+            lock.allowed_paths.push(path);
+        }
+    }
+    lock.allowed_directories = segment
+        .catalogs
+        .iter()
+        .map(|catalog| format!("{}/", catalog.data_path.trim_end_matches('/')))
+        .collect();
+    session.lock(&lock)?;
+    Ok(session)
+}
+
+/// Runs the macros, inputs and SQL of `segment` in its locked `session`, and writes its
+/// output.
+fn run_locked(
+    session: &mut dyn DatabaseConnection,
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    segment: &Segment,
+    cancel: &CancelToken,
+) -> Result<(), EngineError> {
     for text in &segment.macros {
         session.execute(text, &[])?;
     }
-    without_icu(session.as_mut())?;
+    without_icu(session)?;
     for (index, input) in segment.inputs.iter().enumerate() {
-        open_input(session.as_mut(), files, index, input, cancel)?;
+        open_input(session, files, index, input, cancel)?;
     }
     let output = &segment.output;
     let describe = format!("DESCRIBE {}", segment.sql);
     let result = ("the step's result", true);
     // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
     // DuckDB rejecting that SQL.
-    described(session.as_mut(), &describe, &segment.params, output, result)
+    described(session, &describe, &segment.params, output, result)
         .map_err(|error| rejected(&output.name, error, true))?;
-    without_icu(session.as_mut())?;
+    without_icu(session)?;
     let written = match output.boundary.transport {
-        Transport::SharedMemory => write_shared(session.as_mut(), files, segment, cancel),
-        Transport::Parquet => write_parquet(session.as_mut(), database, files, segment, cancel),
+        Transport::SharedMemory => write_shared(session, files, segment, cancel),
+        Transport::Parquet => write_parquet(session, database, files, segment, cancel),
     };
     written.map_err(|error| rejected(&output.name, error, false))
 }
