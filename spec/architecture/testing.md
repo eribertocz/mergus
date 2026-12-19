@@ -227,7 +227,12 @@ CI MUST spend that pool sparingly:
    the branch name, never through a `paths` filter, so every required check still reports;
 3. MG-REQ-0136.3: on Linux the blocking checks run as parallel jobs. On macOS and Windows they
    run as one job each, because every pull request that changes code is still checked on all
-   three systems (MG-REQ-0189).
+   three systems (MG-REQ-0189);
+4. MG-REQ-0136.4: an implementation session pushes once per round of work or of review, never
+   once per commit, and every job has a time limit;
+5. MG-REQ-0136.5: the specifier cancels every waiting or running run that can no longer be
+   merged, such as that of a superseded commit or of a closed pull request. When Mergus has
+   more than 20 runs waiting, it cleans its queue at once (Ornis DEP-4).
 
 - Kind: process
 - Verify: review `ci-duration`

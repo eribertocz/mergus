@@ -42,6 +42,10 @@ macOS and Windows (MG-REQ-0189), and Windows has caught real faults. Instead, ma
 run the checks as one job each, and only Linux splits them into parallel parts. MG-REQ-0166
 therefore keeps its ten minutes on Linux and allows forty on macOS and Windows.
 
+The platform then made shared runners a rule, DEP-4 (eribertocz/ornis#35), proposed by Ceyx.
+Mergus adds two items of it: one push per round of work, and cleaning the queue. Mergus has no
+scheduled workflow, so the staggered nightly hours of DEP-4.3 do not apply to it.
+
 ## Consequences
 - The hand-off's "How a session starts" adds the request issue and the board.
 - A change to the 0.8 or 0.9 date is said on #783 the same day.
