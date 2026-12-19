@@ -120,6 +120,7 @@ mod file_resume;
 mod file_rows;
 mod file_sample;
 mod file_step;
+mod freshness;
 mod held;
 mod inputs;
 mod leak;
@@ -153,6 +154,10 @@ pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, finished_changes, load_table};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use file_error::FileLoadError;
+pub use freshness::{
+    FRESH_WITHOUT_RAW, FreshTable, Judged, add, fresh_duration, fresh_tables, fresh_without_raw,
+    judge,
+};
 pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
 pub use file_names::RAW_COLUMNS;
 pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
