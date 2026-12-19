@@ -10,8 +10,8 @@ use crate::ci::{STEPS, TEST};
 use crate::simulation::SCENARIOS;
 use crate::workspace;
 
-/// The systems of CI, as the prefixes of their job IDs.
-const SYSTEMS: [&str; 3] = ["ubuntu", "macos", "windows"];
+/// The system whose checks run as parallel parts, as the prefix of its job IDs (MG-REQ-0136).
+const SYSTEM: &str = "ubuntu";
 
 /// The lines of the job `id` of `ci.yml`, up to the next job.
 fn job(workflow: &str, id: &str) -> Vec<String> {
@@ -133,18 +133,24 @@ const PART_STEPS: [&str; 9] = [
     "          part: ${{ matrix.part }}",
 ];
 
-#[test]
-fn mg_req_0166_the_action_runs_the_part_in_bash_on_every_system() {
+/// The action that runs a part.
+fn action() -> String {
     let root = workspace::root().unwrap();
     let path = root
         .join(".github")
         .join("actions")
         .join("ci-part")
         .join("action.yml");
-    let action = workspace::read(&path).unwrap();
+    workspace::read(&path).unwrap()
+}
+
+#[test]
+fn mg_req_0166_the_action_runs_the_part_in_bash_on_every_system() {
+    let action = action();
     assert!(action.contains(
-        "      shell: bash\n      run: cargo xtask ci --part \"$PART\"\n      env:\n        \
-         PART: ${{ inputs.part }}\n"
+        "      shell: bash\n      run: |\n        if [ \"$PART\" = all ]; then\n          \
+         cargo xtask ci\n        else\n          cargo xtask ci --part \"$PART\"\n        fi\n      \
+         env:\n        PART: ${{ inputs.part }}\n"
     ));
     let runs = action
         .lines()
@@ -158,53 +164,90 @@ fn mg_req_0166_the_action_runs_the_part_in_bash_on_every_system() {
 }
 
 #[test]
-fn mg_req_0166_ci_runs_every_part_on_each_system() {
+fn mg_req_0136_a_spec_branch_builds_nothing_but_runs_the_spec_check() {
+    let action = action();
+    let steps: Vec<&str> = action.split("\n    - name: ").skip(1).collect();
+    assert!(steps[0].starts_with("Decide whether the job builds\n"));
+    assert!(steps[0].contains("          spec/*) echo \"build=false\" >> \"$GITHUB_OUTPUT\" ;;"));
+    assert!(steps[1].starts_with("Run the spec check\n"));
+    assert!(
+        steps[1]
+            .contains("      if: steps.mode.outputs.build != 'true' && inputs.part == 'checks'\n")
+    );
+    assert!(steps[1].contains("      run: python3 -I scripts/spec_tool.py check"));
+    for step in &steps[2..] {
+        let gated = step.contains("      if: steps.mode.outputs.build == 'true'\n")
+            || step.contains("steps.duckdb-extensions");
+        assert!(gated, "a step builds on a spec branch: {step}");
+    }
+    let workflow = workflow();
+    assert!(!workflow.contains("\n    paths:") && !workflow.contains("\n    paths-ignore:"));
+    assert!(workflow.contains(
+        "concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  \
+         cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
+    ));
+}
+
+#[test]
+fn mg_req_0166_ci_runs_every_part_on_linux() {
     let workflow = workflow();
     let reference: Vec<String> = PART_STEPS.map(str::to_owned).to_vec();
-    for system in SYSTEMS {
-        let mut parts = Vec::new();
-        for kind in ["checks", "tests", "simulation"] {
-            let id = format!("{system}-{kind}");
-            let lines = job(&workflow, &id);
-            assert!(
-                lines.contains(&format!("    runs-on: {system}-latest")),
-                "`{id}` runs elsewhere"
-            );
-            assert!(lines.contains(&format!(
-                "    name: ci part ({system}-latest, ${{{{ matrix.part }}}})"
-            )));
-            assert_eq!(steps(&lines), reference, "`{id}` has other steps");
-            parts.extend(matrix_parts(&lines));
-        }
-        parts.sort();
-        let mut expected: Vec<String> = PARTS.map(str::to_owned).to_vec();
-        expected.sort();
-        assert_eq!(parts, expected, "{system}");
-    }
-}
-
-#[test]
-fn mg_req_0198_the_simulation_waits_for_the_tests_of_its_system() {
-    let workflow = workflow();
-    for system in SYSTEMS {
-        let lines = job(&workflow, &format!("{system}-simulation"));
-        assert!(lines.contains(&format!("    needs: {system}-tests")));
-        let tests = job(&workflow, &format!("{system}-tests"));
-        assert!(!tests.iter().any(|line| line.contains("simulation")));
-    }
-}
-
-#[test]
-fn mg_req_0166_each_required_check_passes_only_when_its_parts_pass() {
-    let workflow = workflow();
-    for system in SYSTEMS {
-        let lines = job(&workflow, &format!("ci-{system}"));
-        assert!(lines.contains(&format!("    name: ci ({system}-latest)")));
-        assert!(lines.contains(&"    if: always()".to_owned()));
+    let mut parts = Vec::new();
+    for kind in ["checks", "tests", "simulation"] {
+        let id = format!("{SYSTEM}-{kind}");
+        let lines = job(&workflow, &id);
+        assert!(
+            lines.contains(&format!("    runs-on: {SYSTEM}-latest")),
+            "`{id}` runs elsewhere"
+        );
         assert!(lines.contains(&format!(
-            "    needs: [{system}-checks, {system}-tests, {system}-simulation]"
+            "    name: ci part ({SYSTEM}-latest, ${{{{ matrix.part }}}})"
         )));
+        assert_eq!(steps(&lines), reference, "`{id}` has other steps");
+        parts.extend(matrix_parts(&lines));
     }
+    parts.sort();
+    let mut expected: Vec<String> = PARTS.map(str::to_owned).to_vec();
+    expected.sort();
+    assert_eq!(parts, expected);
+}
+
+#[test]
+fn mg_req_0136_macos_and_windows_run_every_step_in_one_job() {
+    let workflow = workflow();
+    let lines = job(&workflow, "ci-single");
+    for line in [
+        "    name: ci (${{ matrix.os }})",
+        "    runs-on: ${{ matrix.os }}",
+        "        os: [macos-latest, windows-latest]",
+        "        uses: ./.github/actions/ci-part",
+        "          part: all",
+    ] {
+        assert!(
+            lines.contains(&line.to_owned()),
+            "`ci-single` lacks `{line}`"
+        );
+    }
+}
+
+#[test]
+fn mg_req_0198_the_simulation_waits_for_the_tests() {
+    let workflow = workflow();
+    let lines = job(&workflow, &format!("{SYSTEM}-simulation"));
+    assert!(lines.contains(&format!("    needs: {SYSTEM}-tests")));
+    let tests = job(&workflow, &format!("{SYSTEM}-tests"));
+    assert!(!tests.iter().any(|line| line.contains("simulation")));
+}
+
+#[test]
+fn mg_req_0166_the_linux_check_passes_only_when_its_parts_pass() {
+    let workflow = workflow();
+    let lines = job(&workflow, &format!("ci-{SYSTEM}"));
+    assert!(lines.contains(&format!("    name: ci ({SYSTEM}-latest)")));
+    assert!(lines.contains(&"    if: always()".to_owned()));
+    assert!(lines.contains(&format!(
+        "    needs: [{SYSTEM}-checks, {SYSTEM}-tests, {SYSTEM}-simulation]"
+    )));
     assert!(workflow.contains(
         "          RESULTS: ${{ join(needs.*.result, ' ') }}\n        run: |\n          \
          for result in $RESULTS; do\n            if [ \"$result\" != success ]; then"

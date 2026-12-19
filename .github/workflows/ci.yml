@@ -10,8 +10,10 @@ on:
 permissions:
   contents: read
 
+# MG-REQ-0136: a new push cancels the run of the older commit of a pull request; `main` and
+# tags are never cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -24,15 +26,15 @@ env:
   MENURA_NEXT_VERSION: ""
 
 jobs:
-  # MG-REQ-0166: `cargo xtask ci` runs every blocking check in order; CI runs the same steps as
-  # the parts of `cargo xtask ci --part`, in parallel jobs on each system, so that the slowest
-  # job, not the sum of the steps, sets the time. Each system has three jobs of parts: the
-  # checks and traceability, the tests, and the simulation, which starts only once every test
-  # part of the same system has passed (MG-REQ-0198). A fourth job, `ci (<system>)`, passes only
-  # when every part of that system passed: branch protection requires it. Every job of parts
-  # checks out the repository and runs the action `.github/actions/ci-part`.
-  # Timeouts, decisions 0029, 0030, 0069 and 0085: under ten minutes on a warm cache; a cold
-  # cache may take up to sixty on Ubuntu, macOS and Windows, which is the limit.
+  # MG-REQ-0166, MG-REQ-0136: `cargo xtask ci` runs every blocking check in order. On Linux, CI
+  # runs the same steps as the parts of `cargo xtask ci --part`, in parallel jobs, so that the
+  # slowest job, not the sum of the steps, sets the time: the checks and traceability, the
+  # tests, and the simulation, which starts only once every test part has passed (MG-REQ-0198).
+  # `ci (ubuntu-latest)` passes only when every part passed: branch protection requires it.
+  # macOS and Windows run `cargo xtask ci` in one job each, `ci (<system>)`. Every job that
+  # builds checks out the repository and runs the action `.github/actions/ci-part`.
+  # Timeouts, decisions 0029, 0030, 0069 and 0085: on a warm cache under ten minutes on Linux
+  # and forty on macOS and Windows (#789); a cold cache may take up to sixty, which is the limit.
   ubuntu-checks:
     name: ci part (ubuntu-latest, ${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -106,151 +108,24 @@ jobs:
             fi
           done
 
-  macos-checks:
-    name: ci part (macos-latest, ${{ matrix.part }})
-    runs-on: macos-latest
+  ci-single:
+    # MG-REQ-0136: macOS and Windows run every step in one job, in order, as `just check` does.
+    name: ci (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: [checks, traceability]
+        os: [macos-latest, windows-latest]
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run the part
+      - name: Run every step
         uses: ./.github/actions/ci-part
         with:
-          part: ${{ matrix.part }}
-
-  macos-tests:
-    name: ci part (macos-latest, ${{ matrix.part }})
-    runs-on: macos-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [test-units, test-binaries, test-others]
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run the part
-        uses: ./.github/actions/ci-part
-        with:
-          part: ${{ matrix.part }}
-
-  macos-simulation:
-    name: ci part (macos-latest, ${{ matrix.part }})
-    needs: macos-tests
-    runs-on: macos-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [simulation-1, simulation-2, simulation-3]
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run the part
-        uses: ./.github/actions/ci-part
-        with:
-          part: ${{ matrix.part }}
-
-  ci-macos:
-    name: ci (macos-latest)
-    if: always()
-    needs: [macos-checks, macos-tests, macos-simulation]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Pass only when every part passed
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then
-              echo "::error::Every part must pass; their results: $RESULTS."
-              exit 1
-            fi
-          done
-
-  windows-checks:
-    name: ci part (windows-latest, ${{ matrix.part }})
-    runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [checks, traceability]
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run the part
-        uses: ./.github/actions/ci-part
-        with:
-          part: ${{ matrix.part }}
-
-  windows-tests:
-    name: ci part (windows-latest, ${{ matrix.part }})
-    runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [test-units, test-binaries, test-others]
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run the part
-        uses: ./.github/actions/ci-part
-        with:
-          part: ${{ matrix.part }}
-
-  windows-simulation:
-    name: ci part (windows-latest, ${{ matrix.part }})
-    needs: windows-tests
-    runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [simulation-1, simulation-2, simulation-3]
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run the part
-        uses: ./.github/actions/ci-part
-        with:
-          part: ${{ matrix.part }}
-
-  ci-windows:
-    name: ci (windows-latest)
-    if: always()
-    needs: [windows-checks, windows-tests, windows-simulation]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Pass only when every part passed
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then
-              echo "::error::Every part must pass; their results: $RESULTS."
-              exit 1
-            fi
-          done
+          part: all
 
   menura-releases:
     # MG-REQ-0217.2: the Menura releases the contract tests run against: the pin, and the next
@@ -284,24 +159,39 @@ jobs:
       matrix:
         menura: ${{ fromJSON(needs.menura-releases.outputs.releases) }}
     steps:
+      - name: Decide whether the job builds
+        # MG-REQ-0136: on a `spec/` branch the job reports success without building; decided
+        # here, never with a `paths` filter.
+        id: mode
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          case "$HEAD_REF" in
+            spec/*) echo "build=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "build=true" >> "$GITHUB_OUTPUT" ;;
+          esac
       - name: Check out
+        if: steps.mode.outputs.build == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the toolchain
+        if: steps.mode.outputs.build == 'true'
         run: rustup toolchain install
       - name: Cache the build
+        if: steps.mode.outputs.build == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install the pinned Menura
         # MG-REQ-0299.3: Menura has no prebuilt binaries; the pin, `MENURA_VERSION` of
         # `mergus-contracts`, is installed from its tag. Nothing is downloaded by URL.
-        if: matrix.menura == 'pin'
+        if: steps.mode.outputs.build == 'true' && matrix.menura == 'pin'
         run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli
       - name: Install the next Menura release
         # MG-REQ-0217.3: installed the same way as the pin, with its own tag.
-        if: matrix.menura == 'next'
+        if: steps.mode.outputs.build == 'true' && matrix.menura == 'next'
         run: cargo install --locked --git https://github.com/eribertocz/menura --tag "v$MENURA_NEXT_VERSION" menura-cli
       - name: Run the contract tests
+        if: steps.mode.outputs.build == 'true'
         run: |
           cargo test --locked -p mergus-runtime --test menura_contract --test schema_gate
           cargo test --locked -p mergus-catalog --test menura_contract

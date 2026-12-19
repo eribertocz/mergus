@@ -1,6 +1,6 @@
 //! `cargo xtask ci --part <part>`: one part of `cargo xtask ci`, so that CI runs the parts as
-//! parallel jobs on each system and the slowest job, not the sum of the steps, sets the time
-//! (MG-REQ-0166).
+//! parallel jobs on Linux and the slowest job, not the sum of the steps, sets the time
+//! (MG-REQ-0166). macOS and Windows run `cargo xtask ci` in one job each (MG-REQ-0136).
 //!
 //! Together the parts run every step of [`STEPS`], with the same arguments:
 //!
@@ -10,8 +10,7 @@
 //!   binary, and the other integration tests. Each part keeps `--workspace`, so Cargo resolves
 //!   the same features as the whole step, and together they select exactly `--all-targets`;
 //! - `simulation-1` to `simulation-3`: the `simulation` step split by scenario, each with the
-//!   seeds of a pull request. CI starts them only once every `test-*` part of the same system
-//!   has passed, so the simulation still runs after the tests (MG-REQ-0198);
+//!   seeds of a pull request. CI starts them only once every `test-*` part has passed, so the simulation still runs after the tests (MG-REQ-0198);
 //! - `traceability`: the `traceability` step.
 
 use std::collections::BTreeSet;
