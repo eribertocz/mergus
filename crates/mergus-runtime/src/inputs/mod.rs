@@ -19,6 +19,7 @@ mod error;
 mod load;
 mod open;
 mod planned;
+mod recording;
 mod seed;
 mod seed_csv;
 
@@ -116,6 +117,8 @@ pub struct RunInputs<'a> {
     detected: Rc<RefCell<Detected>>,
     /// What the other report lines of the extractions run so far say.
     report: Rc<RefCell<LoadReport>>,
+    /// The `ops.loads` rows of the registry rows the extractions committed (MG-REQ-1102.2).
+    committed: recording::Committed,
 }
 
 impl<'a> RunInputs<'a> {
@@ -163,6 +166,14 @@ impl<'a> RunInputs<'a> {
             };
             columns.extend(item.names().into_iter().map(|name| (name, found.clone())));
         }
+        let committed = recording::Committed::default();
+        let stores = InputStores {
+            ops: Box::new(recording::Recording::new(
+                stores.ops,
+                std::sync::Arc::clone(&committed),
+            )),
+            ..stores
+        };
         let loader = Loader::new(*ports, &project.root, stores, attached);
         let (detected, report) = (Rc::clone(&loader.detected), Rc::clone(&loader.report));
         Ok(Self {
@@ -172,6 +183,7 @@ impl<'a> RunInputs<'a> {
             loader: Some(Rc::new(RefCell::new(Some(loader)))),
             detected,
             report,
+            committed,
         })
     }
 
@@ -265,6 +277,16 @@ impl<'a> RunInputs<'a> {
         self.report.borrow().clone()
     }
 
+    /// The `ops.loads` row of each load registry row the extractions committed so far, in
+    /// order, without its `run_id` (MG-REQ-1102.2).
+    #[must_use]
+    pub fn committed_loads(&self) -> Vec<serde_json::Map<String, serde_json::Value>> {
+        self.committed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     /// Inputs that extract nothing, for a plan that reads no raw table or seed.
     fn none() -> Self {
         Self {
@@ -274,6 +296,7 @@ impl<'a> RunInputs<'a> {
             loader: None,
             detected: Rc::default(),
             report: Rc::default(),
+            committed: recording::Committed::default(),
         }
     }
 }

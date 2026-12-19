@@ -255,6 +255,12 @@ fn stages(
     let mut events = Events::new(output, &engines);
     let outcome = cycle.execute_with_events(&adopted, &cleared, &mut work, &mut events);
     events.end()?;
+    // MG-REQ-1102.2: one `load` line per load registry row the run committed.
+    if let Some(ops) = output.ops() {
+        for row in inputs.committed_loads() {
+            ops.row(mergus_ops::LineKind::Load, row)?;
+        }
+    }
     let (lines, late) = detector::loads(&inputs.reported());
     output.report(&lines)?;
     let (passed, mut held) = detector::report(&inputs.detected());
