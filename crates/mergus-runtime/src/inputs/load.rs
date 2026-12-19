@@ -31,6 +31,9 @@ pub(crate) struct Loader<'a> {
     pub(crate) detected: Rc<RefCell<Detected>>,
     /// The other report lines of the loads, shared with the inputs.
     pub(crate) report: Rc<RefCell<LoadReport>>,
+    /// The `ops.loads` rows of the registry rows committed, shared with the inputs
+    /// (MG-REQ-1102.2).
+    pub(crate) committed: super::recording::Committed,
 }
 
 impl<'a> Loader<'a> {
@@ -40,6 +43,7 @@ impl<'a> Loader<'a> {
         stores: InputStores<'a>,
         attached: BTreeMap<String, AttachedSource>,
     ) -> Self {
+        let (stores, committed) = super::recording::recorded(stores);
         Self {
             ports,
             root,
@@ -47,6 +51,7 @@ impl<'a> Loader<'a> {
             attached,
             detected: Rc::default(),
             report: Rc::default(),
+            committed,
         }
     }
 

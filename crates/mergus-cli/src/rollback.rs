@@ -6,7 +6,7 @@
 use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
 use mergus_contracts::{Contract, validate};
 use mergus_project::read_configuration;
-use mergus_runtime::{PointerLease, RollbackError, RollbackPlan, find_rollback, roll_back};
+use mergus_runtime::{RollbackError, RollbackPlan, find_rollback, roll_back};
 
 use crate::args::Invocation;
 use crate::commands::{DRY_RUN, SOURCE_ENV};
@@ -64,26 +64,14 @@ pub(crate) fn command(
         // MG-REQ-0734.1: the run lock, then the lease, before anything changes.
         let run_id = output.run_id().to_owned();
         let holder = ("rollback", environment, run_id.as_str());
-        let (lock, held) = match lease::lock_and_take(ports, holder, &root, &configuration)? {
-            Ok(taken) => taken,
+        let rolled = lease::under_lease(ports, holder, &root, &configuration, || {
+            roll_back(ports.files, ports.clock, (&root, &configuration), &plan)
+        })?;
+        let warnings = match rolled {
+            Ok((Ok(_), warnings)) => warnings,
+            Ok((Err(error), _)) => return stopped(&error),
             Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
         };
-        let rolled = match held.as_ref().map(PointerLease::renew_before_move) {
-            Some(Err(error)) => Err(error),
-            _ => Ok(roll_back(
-                ports.files,
-                ports.clock,
-                (&root, &configuration),
-                &plan,
-            )),
-        };
-        let warnings = lease::release(held);
-        drop(lock);
-        match rolled {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => return stopped(&error),
-            Err(error) => return Ok((exit::SUCCESS, vec![lease::diagnostic(&error)?])),
-        }
         output.published(plan.manifest_id())?;
         if !warnings.is_empty() {
             return finish(output, &plan, dry_run, warnings);

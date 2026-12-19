@@ -59,6 +59,7 @@ fn after_a_failed_slow_run(name: &str) -> Bench {
     bench
 }
 
+// size: each alert type is opened, kept and resolved in one history of checks
 #[test]
 fn mg_req_1124_alert_types_sent_by_webhook() {
     let bench = after_a_failed_slow_run("alerts-sent");

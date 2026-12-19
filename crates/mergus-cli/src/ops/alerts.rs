@@ -220,35 +220,9 @@ impl<'a> Alerts<'a> {
         ) else {
             return Vec::new();
         };
-        let rows: Vec<serde_json::Map<String, Value>> = lines
-            .lines
-            .iter()
-            .filter(|(kind, _)| *kind == LineKind::Load)
-            .filter_map(|(_, data)| data.as_object().cloned())
-            .collect();
-        let facts = freshness_facts(
-            place.database,
-            place.files,
-            place.settings,
-            place.environment,
-        )
-        .unwrap_or_default();
-        let facts = with_loads(facts, &rows);
-        let now = place.clock.now();
-        let judged: Vec<_> = tables
-            .iter()
-            .map(|table| (table, judge(table, &facts, now)))
-            .collect();
-        let breached: Vec<&FreshTable> = judged
-            .iter()
-            .filter(|(_, j)| j.breach)
-            .map(|(t, _)| *t)
-            .collect();
-        let fresh: Vec<&FreshTable> = judged
-            .iter()
-            .filter(|(_, j)| j.age.is_some() && !j.breach)
-            .map(|(t, _)| *t)
-            .collect();
+        let (breached, fresh) = judged(place, &tables, lines);
+        let breached: Vec<&FreshTable> = breached.into_iter().collect();
+        let fresh: Vec<&FreshTable> = fresh.into_iter().collect();
         let checked = Check {
             project: &self.project,
             environment: place.environment,
@@ -327,6 +301,41 @@ impl<'a> Alerts<'a> {
             signing_key: signing_key.as_ref().map(secret),
         }
     }
+}
+
+/// The tables of `tables` in breach and those out of it at the end of the run of `lines`,
+/// judged from the ops tables of `place` and the run's own `load` lines (MG-REQ-0731.1).
+fn judged<'t>(
+    place: &Place<'_>,
+    tables: &'t [FreshTable],
+    lines: &JournalLines,
+) -> (Vec<&'t FreshTable>, Vec<&'t FreshTable>) {
+    let rows: Vec<serde_json::Map<String, Value>> = lines
+        .lines
+        .iter()
+        .filter(|(kind, _)| *kind == LineKind::Load)
+        .filter_map(|(_, data)| data.as_object().cloned())
+        .collect();
+    let facts = freshness_facts(
+        place.database,
+        place.files,
+        place.settings,
+        place.environment,
+    )
+    .unwrap_or_default();
+    let facts = with_loads(facts, &rows);
+    let now = place.clock.now();
+    let mut breached = Vec::new();
+    let mut fresh = Vec::new();
+    for table in tables {
+        let judged = judge(table, &facts, now);
+        if judged.breach {
+            breached.push(table);
+        } else if judged.age.is_some() {
+            fresh.push(table);
+        }
+    }
+    (breached, fresh)
 }
 
 /// The warning `code` saying `message`.

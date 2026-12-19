@@ -174,11 +174,11 @@ impl run::Interpreters for ProjectPython {
     }
 }
 
-fn main() -> ExitCode {
-    let random = RealRandom::new();
-    // MG-REQ-0710.4: Ctrl-C sets the cancel token; a second Ctrl-C sets it again, so the run
-    // still ends through its finalizer. Without a handler, Ctrl-C keeps its default.
-    // MG-REQ-0748.6: a second Ctrl-C also sets `cancel_again`, which `schedule` reads.
+/// The cancel tokens Ctrl-C sets. MG-REQ-0710.4: Ctrl-C sets the first; a second Ctrl-C
+/// sets it again, so the run still ends through its finalizer. MG-REQ-0748.6: a second
+/// Ctrl-C also sets the second, which `schedule` reads. Without a handler, Ctrl-C keeps its
+/// default.
+fn interrupts() -> (CancelToken, CancelToken) {
     let cancel = CancelToken::new();
     let cancel_again = CancelToken::new();
     let (token, again) = (cancel.clone(), cancel_again.clone());
@@ -189,6 +189,12 @@ fn main() -> ExitCode {
         token.cancel();
     })
     .ok();
+    (cancel, cancel_again)
+}
+
+fn main() -> ExitCode {
+    let random = RealRandom::new();
+    let (cancel, cancel_again) = interrupts();
     let database = RealEnvironment
         .cache_dir()
         .map(|cache_dir| RealDatabase::new(&cache_dir));

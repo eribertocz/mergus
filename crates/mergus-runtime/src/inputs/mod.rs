@@ -168,24 +168,16 @@ impl<'a> RunInputs<'a> {
             };
             columns.extend(item.names().into_iter().map(|name| (name, found.clone())));
         }
-        let committed = recording::Committed::default();
-        let stores = InputStores {
-            ops: Box::new(recording::Recording::new(
-                stores.ops,
-                std::sync::Arc::clone(&committed),
-            )),
-            ..stores
-        };
         let loader = Loader::new(*ports, &project.root, stores, attached);
         let (detected, report) = (Rc::clone(&loader.detected), Rc::clone(&loader.report));
         Ok(Self {
             items,
             columns,
             raw_off,
+            committed: std::sync::Arc::clone(&loader.committed),
             loader: Some(Rc::new(RefCell::new(Some(loader)))),
             detected,
             report,
-            committed,
         })
     }
 

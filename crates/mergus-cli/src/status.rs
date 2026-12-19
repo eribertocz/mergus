@@ -73,13 +73,7 @@ pub(crate) fn document(
         .ops_database
         .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let now = ports.clock.now();
-    // MG-REQ-1121.2: a table is `warning` when it is in breach (MG-REQ-0732.1).
-    let breaches = read_project(&read_ports(ports, database_of(ports)), &root)
-        .map(|mut read| {
-            read.configuration = seen.clone();
-            crate::freshness::breaches(ports, &read, &settings, &[])
-        })
-        .unwrap_or_default();
+    let breaches = breaches(ports, &root, &seen, &settings);
     let checked = Checked {
         manifest: &manifest,
         models: &models,
@@ -89,6 +83,22 @@ pub(crate) fn document(
     mergus_ops::status(database, ports.files, &settings, &checked)
         .map(Ok)
         .map_err(|error| CliError::Unreadable(error.to_string()))
+}
+
+/// The reason of each table in breach now (MG-REQ-1121.2, MG-REQ-0732.1): a table is then
+/// `warning`. A project stage 1 cannot read has none.
+fn breaches(
+    ports: &Ports<'_>,
+    root: &std::path::Path,
+    seen: &mergus_project::Configuration,
+    settings: &OpsSettings,
+) -> BTreeMap<String, String> {
+    read_project(&read_ports(ports, database_of(ports)), root)
+        .map(|mut read| {
+            read.configuration = seen.clone();
+            crate::freshness::breaches(ports, &read, settings, &[])
+        })
+        .unwrap_or_default()
 }
 
 /// The ports stage 1 reads the project through for `status`: without Python, so `.py`

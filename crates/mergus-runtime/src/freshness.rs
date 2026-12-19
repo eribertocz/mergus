@@ -102,35 +102,12 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
         let Some(fresh) = fresh_duration(&fresh_text) else {
             continue;
         };
-        let upstream = walk(name, |model| {
-            inputs
-                .get(model)
-                .map(|inputs| {
-                    inputs
-                        .iter()
-                        .filter(|input| inputs_of(input))
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default()
-        });
-        let raw = upstream
-            .iter()
-            .chain(std::iter::once(&name.to_owned()))
-            .filter_map(|model| inputs.get(model.as_str()))
-            .flat_map(|inputs| inputs.iter())
-            .filter_map(|input| raw_table(input, &copied))
-            .collect();
-        let downstream = walk(name, |model| {
-            inputs
-                .iter()
-                .filter(|(_, inputs)| inputs.iter().any(|input| input == model))
-                .map(|(reader, _)| (*reader).to_owned())
-                .collect()
-        })
-        .iter()
-        .filter_map(|model| published.get(model.as_str()).cloned())
-        .collect();
+        let graph = Graph {
+            inputs: &inputs,
+            published: &published,
+            copied: &copied,
+        };
+        let (raw, downstream) = (graph.raw(name), graph.downstream(name));
         tables.push(FreshTable {
             model: name.to_owned(),
             table: table.clone(),
@@ -143,6 +120,56 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
     }
     tables.sort_by(|left, right| left.model.cmp(&right.model));
     tables
+}
+
+/// The model graph of a project, which the lineage of a gold table is walked through.
+struct Graph<'g> {
+    /// The tables each model reads, by model.
+    inputs: &'g BTreeMap<&'g str, &'g [String]>,
+    /// The published name of each gold model.
+    published: &'g BTreeMap<&'g str, String>,
+    /// The sources that keep raw tables.
+    copied: &'g BTreeSet<String>,
+}
+
+impl Graph<'_> {
+    /// The raw tables `model` reads through its lineage.
+    fn raw(&self, model: &str) -> BTreeSet<RawTable> {
+        let upstream = walk(model, |name| {
+            self.inputs
+                .get(name)
+                .map(|inputs| {
+                    inputs
+                        .iter()
+                        .filter(|input| inputs_of(input))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        upstream
+            .iter()
+            .map(String::as_str)
+            .chain(std::iter::once(model))
+            .filter_map(|name| self.inputs.get(name))
+            .flat_map(|inputs| inputs.iter())
+            .filter_map(|input| raw_table(input, self.copied))
+            .collect()
+    }
+
+    /// The published names of the gold tables downstream of `model`.
+    fn downstream(&self, model: &str) -> BTreeSet<String> {
+        walk(model, |name| {
+            self.inputs
+                .iter()
+                .filter(|(_, inputs)| inputs.iter().any(|input| input == name))
+                .map(|(reader, _)| (*reader).to_owned())
+                .collect()
+        })
+        .iter()
+        .filter_map(|name| self.published.get(name.as_str()).cloned())
+        .collect()
+    }
 }
 
 /// Whether `input` names a model rather than a raw table.

@@ -121,3 +121,34 @@ pub(crate) fn diagnostic(error: &LeaseError) -> Result<Diagnostic, CliError> {
         .map(|code| Diagnostic::of_code(code, error.to_string()))
         .ok_or_else(|| CliError::Unreadable(error.to_string()))
 }
+
+/// Runs `action`, which moves the pointer of `environment`, under the run lock and the lease
+/// of `command`, run `run_id` (MG-REQ-0734.1): the lease is renewed immediately before, and
+/// removed after. Returns what `action` returned with the warnings of the release, or the
+/// diagnostic of a lock or lease another command holds, or of a lease lost.
+///
+/// # Errors
+///
+/// Fails with [`CliError::Unreadable`] when the lease cannot be read or written.
+pub(crate) fn under_lease<T>(
+    ports: &Ports<'_>,
+    holder: (&str, &str, &str),
+    root: &Path,
+    configuration: &Configuration,
+    action: impl FnOnce() -> T,
+) -> Result<Result<(T, Vec<Diagnostic>), Box<Diagnostic>>, CliError> {
+    let (lock, held) = match lock_and_take(ports, holder, root, configuration)? {
+        Ok(taken) => taken,
+        Err(diagnostic) => return Ok(Err(diagnostic)),
+    };
+    if let Some(Err(error)) = held
+        .as_ref()
+        .map(mergus_runtime::PointerLease::renew_before_move)
+    {
+        return Ok(Err(Box::new(diagnostic(&error)?)));
+    }
+    let done = action();
+    let warnings = release(held);
+    drop(lock);
+    Ok(Ok((done, warnings)))
+}

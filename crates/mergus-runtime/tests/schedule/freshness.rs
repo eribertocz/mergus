@@ -68,6 +68,7 @@ fn checked(pairs: &[(&str, i128)]) -> FreshnessFacts {
     }
 }
 
+// size: each case of MG-REQ-0731.1 to .3 on one project, in order
 #[test]
 fn mg_req_0731_fresh_runs_only_with_new_data() {
     let files = project();

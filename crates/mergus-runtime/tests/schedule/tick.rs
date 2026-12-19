@@ -61,6 +61,7 @@ fn table(model: &str, due: bool) -> (FreshTable, Judged) {
     )
 }
 
+// size: one pending run across four ticks, checked tick by tick
 #[test]
 fn mg_req_0735_triggers_coalesce() {
     let schedule = schedule(vec![

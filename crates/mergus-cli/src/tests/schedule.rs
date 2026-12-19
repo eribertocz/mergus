@@ -33,6 +33,7 @@ fn status(files: &SimFileSystem, env: &str) -> Value {
     serde_json::from_str(&outcome.stdout).unwrap()
 }
 
+// size: one scenario: status, pause, status, resume and its idempotency key, in order
 #[test]
 fn mg_req_0750_schedule_status_pause_resume() {
     let files = scheduled();

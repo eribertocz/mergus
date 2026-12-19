@@ -5,6 +5,7 @@
 //! survives a restart (MG-REQ-0749); `schedule status`, `pause` and `resume` read and change
 //! it (MG-REQ-0750).
 
+mod child;
 mod driver;
 mod sources;
 mod state;

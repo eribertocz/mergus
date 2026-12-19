@@ -40,6 +40,14 @@ impl<'a> Recording<'a> {
     }
 }
 
+/// `stores`, whose ops adapter keeps the rows of the registry rows it commits, and those
+/// rows.
+pub(crate) fn recorded(stores: super::InputStores<'_>) -> (super::InputStores<'_>, Committed) {
+    let committed = Committed::default();
+    let ops = Box::new(Recording::new(stores.ops, Arc::clone(&committed)));
+    (super::InputStores { ops, ..stores }, committed)
+}
+
 impl StorageAdapter for Recording<'_> {
     fn capabilities(&self) -> Capabilities {
         self.inner.capabilities()
@@ -118,33 +126,61 @@ fn rows(batch: &RecordBatch) -> Vec<Map<String, Value>> {
     let (Some(started), Some(duration)) = (started, integer("duration_ms")) else {
         return Vec::new();
     };
-    (0..batch.num_rows())
-        .map(|row| {
-            let at = |micros: i64| rfc3339(Timestamp::from_unix_nanos(i128::from(micros) * 1_000));
-            let status = if result.value(row) == "ok" {
-                "succeeded"
-            } else {
-                "failed"
-            };
-            let started_at = started.value(row);
-            let finished_at = started_at.saturating_add(duration.value(row).saturating_mul(1_000));
-            let watermark = after.is_valid(row).then(|| after.value(row).to_owned());
-            let value = json!({
-                "source": source.value(row),
-                "table_name": table.value(row),
-                "mode": mode.value(row),
-                "rows": rows.value(row),
-                "watermark": watermark,
-                "status": status,
-                "started_at": at(started_at),
-                "finished_at": at(finished_at),
-            });
-            match value {
-                Value::Object(map) => map,
-                _ => Map::new(),
-            }
-        })
-        .collect()
+    let columns = Columns {
+        source,
+        table,
+        mode,
+        rows,
+        after,
+        result,
+        started,
+        duration,
+    };
+    (0..batch.num_rows()).map(|row| columns.row(row)).collect()
+}
+
+/// The columns of a batch of the registry that a row of `ops.loads` takes.
+struct Columns<'c> {
+    source: &'c StringArray,
+    table: &'c StringArray,
+    mode: &'c StringArray,
+    rows: &'c Int64Array,
+    after: &'c StringArray,
+    result: &'c StringArray,
+    started: &'c TimestampMicrosecondArray,
+    duration: &'c Int64Array,
+}
+
+impl Columns<'_> {
+    /// The `ops.loads` row of the row `row`.
+    fn row(&self, row: usize) -> Map<String, Value> {
+        let at = |micros: i64| rfc3339(Timestamp::from_unix_nanos(i128::from(micros) * 1_000));
+        let status = if self.result.value(row) == "ok" {
+            "succeeded"
+        } else {
+            "failed"
+        };
+        let started_at = self.started.value(row);
+        let finished_at = started_at.saturating_add(self.duration.value(row).saturating_mul(1_000));
+        let watermark = self
+            .after
+            .is_valid(row)
+            .then(|| self.after.value(row).to_owned());
+        let value = json!({
+            "source": self.source.value(row),
+            "table_name": self.table.value(row),
+            "mode": self.mode.value(row),
+            "rows": self.rows.value(row),
+            "watermark": watermark,
+            "status": status,
+            "started_at": at(started_at),
+            "finished_at": at(finished_at),
+        });
+        match value {
+            Value::Object(map) => map,
+            _ => Map::new(),
+        }
+    }
 }
 
 #[cfg(test)]

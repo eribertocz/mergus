@@ -174,8 +174,7 @@ impl ScheduleFiles {
         Ok((result, warning))
     }
 
-    /// Reads the state without the lock, for a reader that changes nothing: `schedule
-    /// status`. An unreadable file reads as empty, with a warning, and is left as it is.
+    /// Reads the state without the lock, for `schedule status`: an unreadable file is empty.
     ///
     /// # Errors
     ///
@@ -240,6 +239,68 @@ fn number(value: &Value) -> Option<u32> {
     value.as_u64().and_then(|value| u32::try_from(value).ok())
 }
 
+/// `value` read by `read`: `Some(None)` when it is absent or null, `None` when it is not one.
+fn optional<T>(value: Option<&Value>, read: fn(&Value) -> Option<T>) -> Option<Option<T>> {
+    match value {
+        None | Some(Value::Null) => Some(None),
+        Some(value) => read(value).map(Some),
+    }
+}
+
+fn in_progress(run: &Value) -> Option<InProgress> {
+    Some(InProgress {
+        pid: number(run.get("pid")?)?,
+        started_at: time(run.get("started_at")?)?,
+        run_id: run.get("run_id").and_then(text),
+        reasons: run.get("reasons").map(texts).unwrap_or_default(),
+    })
+}
+
+fn listed(file: &Value) -> Option<ListedFile> {
+    Some(ListedFile {
+        path: text(file.get("path")?)?,
+        size: file.get("size")?.as_u64()?,
+        modified: text(file.get("modified")?)?,
+    })
+}
+
+fn triggers(value: &Value) -> Option<BTreeMap<String, TriggerState>> {
+    let mut triggers = BTreeMap::new();
+    for (name, trigger) in value.as_object()? {
+        let files = trigger
+            .get("files")
+            .and_then(Value::as_array)
+            .map(|files| files.iter().filter_map(listed).collect())
+            .unwrap_or_default();
+        triggers.insert(
+            name.clone(),
+            TriggerState {
+                last_fired_at: trigger.get("last_fired_at").and_then(time),
+                last_checked_at: trigger.get("last_checked_at").and_then(time),
+                files,
+            },
+        );
+    }
+    Some(triggers)
+}
+
+fn pending(pending: &Value) -> Option<Pending> {
+    Some(Pending {
+        since: time(pending.get("since")?)?,
+        reasons: pending.get("reasons").map(texts).unwrap_or_default(),
+        selections: optional(pending.get("selections"), |found| {
+            Some(texts(found).into_iter().collect())
+        })?,
+    })
+}
+
+fn retry(retry: &Value) -> Option<Retry> {
+    Some(Retry {
+        at: time(retry.get("at")?)?,
+        retries_left: number(retry.get("retries_left")?)?,
+    })
+}
+
 impl ScheduleState {
     /// The JSON of the state.
     #[must_use]
@@ -291,60 +352,10 @@ impl ScheduleState {
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let value: Value = serde_json::from_slice(bytes).ok()?;
         let object = value.as_object()?;
-        let run_in_progress = match object.get("run_in_progress") {
-            None | Some(Value::Null) => None,
-            Some(run) => Some(InProgress {
-                pid: number(run.get("pid")?)?,
-                started_at: time(run.get("started_at")?)?,
-                run_id: run.get("run_id").and_then(text),
-                reasons: run.get("reasons").map(texts).unwrap_or_default(),
-            }),
-        };
-        let mut triggers = BTreeMap::new();
-        for (name, trigger) in object.get("triggers")?.as_object()? {
-            let files = trigger
-                .get("files")
-                .and_then(Value::as_array)
-                .map(|files| {
-                    files
-                        .iter()
-                        .filter_map(|file| {
-                            Some(ListedFile {
-                                path: text(file.get("path")?)?,
-                                size: file.get("size")?.as_u64()?,
-                                modified: text(file.get("modified")?)?,
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            triggers.insert(
-                name.clone(),
-                TriggerState {
-                    last_fired_at: trigger.get("last_fired_at").and_then(time),
-                    last_checked_at: trigger.get("last_checked_at").and_then(time),
-                    files,
-                },
-            );
-        }
-        let pending = match object.get("pending") {
-            None | Some(Value::Null) => None,
-            Some(pending) => Some(Pending {
-                since: time(pending.get("since")?)?,
-                reasons: pending.get("reasons").map(texts).unwrap_or_default(),
-                selections: match pending.get("selections") {
-                    None | Some(Value::Null) => None,
-                    Some(selections) => Some(texts(selections).into_iter().collect()),
-                },
-            }),
-        };
-        let retry = match object.get("retry") {
-            None | Some(Value::Null) => None,
-            Some(retry) => Some(Retry {
-                at: time(retry.get("at")?)?,
-                retries_left: number(retry.get("retries_left")?)?,
-            }),
-        };
+        let run_in_progress = optional(object.get("run_in_progress"), in_progress)?;
+        let triggers = triggers(object.get("triggers")?)?;
+        let pending = optional(object.get("pending"), pending)?;
+        let retry = optional(object.get("retry"), retry)?;
         Some(Self {
             paused: object.get("paused")?.as_bool()?,
             paused_reason: object.get("paused_reason").and_then(text),

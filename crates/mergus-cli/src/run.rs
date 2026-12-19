@@ -184,19 +184,12 @@ fn drive<'a>(
             output.ops_warnings()?;
             match refused(ports, &invocation, failure)? {
                 Some(diagnostic) => vec![diagnostic],
-                None => match invocation.command {
-                    Command::Run | Command::Backfill => execution::run(ports, &invocation, output),
-                    Command::Promote => promote::command(ports, &invocation, output),
-                    Command::Rollback => rollback::command(ports, &invocation, output),
-                    Command::RunStatus => run_status::command(ports, &invocation, output),
-                    command if command.schedules() => schedule::command(ports, &invocation, output),
-                    _ => execute(ports, &invocation, output).map(|found| (exit::SUCCESS, found)),
-                }
-                .map(|(ended, diagnostics)| {
-                    code = ended;
-                    diagnostics
-                })
-                .unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]),
+                None => dispatch(ports, &invocation, output)
+                    .map(|(ended, diagnostics)| {
+                        code = ended;
+                        diagnostics
+                    })
+                    .unwrap_or_else(|error| vec![Diagnostic::of_cli(&error)]),
             }
         }
     };
@@ -206,6 +199,23 @@ fn drive<'a>(
     output.print_after_diagnostics()?;
     output.finished(code)?;
     Ok(code)
+}
+
+/// Runs the command of `invocation` and returns the exit code it ends with and its
+/// diagnostics.
+fn dispatch(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    output: &mut Output<'_>,
+) -> Result<(u8, Vec<Diagnostic>), CliError> {
+    match invocation.command {
+        Command::Run | Command::Backfill => execution::run(ports, invocation, output),
+        Command::Promote => promote::command(ports, invocation, output),
+        Command::Rollback => rollback::command(ports, invocation, output),
+        Command::RunStatus => run_status::command(ports, invocation, output),
+        command if command.schedules() => schedule::command(ports, invocation, output),
+        _ => execute(ports, invocation, output).map(|found| (exit::SUCCESS, found)),
+    }
 }
 
 /// The person who started the command: the account the operating system reports for the
@@ -268,19 +278,12 @@ fn execute(
         Command::Init => init(ports, invocation, output)?,
         Command::NewModel => new_model(ports, invocation)?,
         Command::AddSource => add_source(ports, invocation)?,
-        Command::Schema
-        | Command::Run
-        | Command::Backfill
-        | Command::Promote
-        | Command::Rollback
-        | Command::RunStatus
-        | Command::Schedule
-        | Command::SchedulePause
-        | Command::ScheduleResume
-        | Command::ScheduleStatus => {
+        // `schema`, `run`, `backfill`, `promote`, `rollback`, `run status` and `schedule` are
+        // run by [`drive`] and [`dispatch`].
+        command => {
             return Err(CliError::Internal(format!(
                 "`{}` is not run here",
-                invocation.command.name()
+                command.name()
             )));
         }
     };

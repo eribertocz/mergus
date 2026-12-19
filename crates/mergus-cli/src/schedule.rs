@@ -2,6 +2,7 @@
 //! (MG-REQ-0748, MG-REQ-0750): the scheduler of one environment, and what reads and changes
 //! its state with or without a scheduler running.
 
+mod human;
 mod sources;
 mod world;
 
@@ -120,80 +121,9 @@ fn status(
     if output.json() {
         output.hold_document(&document);
     } else {
-        output.report(&lines(document.value()))?;
+        output.report(&human::lines(document.value()))?;
     }
     Ok((exit::SUCCESS, Vec::new()))
-}
-
-/// The human output of `schedule status`: one line per fact.
-fn lines(document: &serde_json::Value) -> String {
-    let text = |value: &serde_json::Value| value.as_str().unwrap_or("-").to_owned();
-    let mut lines = vec![
-        format!(
-            "scheduler: {}",
-            if document["scheduler_running"] == true {
-                "running"
-            } else {
-                "not running"
-            }
-        ),
-        match document["paused"].as_bool() {
-            Some(true) => format!("paused: {}", text(&document["paused_reason"])),
-            _ => "paused: no".to_owned(),
-        },
-        format!("failed runs: {}", document["failed_runs"]),
-    ];
-    if let Some(lease) = document.get("lease") {
-        lines.push(format!(
-            "lease: `{}` run {} on `{}` until {}",
-            text(&lease["command"]),
-            text(&lease["run_id"]),
-            text(&lease["host"]),
-            text(&lease["expires_at"])
-        ));
-    }
-    if let Some(run) = document.get("run_in_progress") {
-        lines.push(format!("run in progress: {}", text(&run["run_id"])));
-    }
-    if let Some(pending) = document.get("pending") {
-        let reasons: Vec<String> = pending["reasons"]
-            .as_array()
-            .map(|reasons| reasons.iter().map(text).collect())
-            .unwrap_or_default();
-        lines.push(format!(
-            "pending since {}: {}",
-            text(&pending["since"]),
-            reasons.join("; ")
-        ));
-    }
-    if let Some(retry) = document.get("retry") {
-        lines.push(format!(
-            "retry at {}, {} left",
-            text(&retry["at"]),
-            retry["retries_left"]
-        ));
-    }
-    for trigger in document["triggers"].as_array().into_iter().flatten() {
-        lines.push(format!(
-            "trigger {} ({}): next {}, last fired {}",
-            text(&trigger["name"]),
-            text(&trigger["kind"]),
-            text(&trigger["next_at"]),
-            text(&trigger["last_fired_at"])
-        ));
-    }
-    for table in document["tables"].as_array().into_iter().flatten() {
-        let age = table["age_seconds"]
-            .as_i64()
-            .map_or_else(|| "-".to_owned(), |age| format!("{age}s"));
-        lines.push(format!(
-            "table {} (fresh {}): age {age}, due at {}",
-            text(&table["model"]),
-            text(&table["fresh"]),
-            text(&table["due_at"])
-        ));
-    }
-    lines.iter().map(|line| format!("{line}\n")).collect()
 }
 
 /// `schedule pause` or, with `paused` false, the state change of `schedule resume`
@@ -289,8 +219,6 @@ fn run(
         terminate: mergus_runtime::CancelToken::new(),
     };
     ports.spawner.on_termination(signals.terminate.clone());
-    let root = world.root.clone();
-    let host = world.host.clone();
     let scheduler = Scheduler {
         ports: SchedulerPorts {
             files: ports.files,
@@ -299,8 +227,8 @@ fn run(
         },
         world: &world,
         files,
-        root,
-        host,
+        root: world.root.clone(),
+        host: world.host.clone(),
         json: output.json(),
         run_options: Vec::new(),
     };

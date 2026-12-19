@@ -3,7 +3,6 @@
 //! signals that stop it.
 
 use std::collections::BTreeSet;
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -13,12 +12,11 @@ use mergus_ports::{
 };
 use serde_json::Value;
 
+use super::child::{next_minute, start_error, stream};
 use super::state::{InProgress, ScheduleFiles, ScheduleState};
 use super::tick::{Tick, tick};
 use super::{ScheduleError, ScheduleWorld};
 
-/// Nanoseconds per minute.
-const MINUTE: i128 = 60_000_000_000;
 /// How often the loop looks at its child and its signals.
 const POLL: Duration = Duration::from_millis(200);
 /// The exit code of a scheduler stopped by a second Ctrl-C or a termination signal.
@@ -218,21 +216,7 @@ impl Scheduler<'_> {
             ));
             Vec::new()
         });
-        let breached: Vec<_> = fresh
-            .iter()
-            .filter(|(_, judged)| judged.breach)
-            .map(|(table, _)| table)
-            .collect();
-        let fresh_again: Vec<_> = fresh
-            .iter()
-            .filter(|(_, judged)| judged.age.is_some() && !judged.breach)
-            .map(|(table, _)| table)
-            .collect();
-        if let Err(message) = self.world.record_breaches(&breached, &fresh_again) {
-            out.decision(&format!(
-                "the breaches are checked again at the next tick: {message}"
-            ));
-        }
+        self.breaches(&fresh, out);
         if foreign
             .as_deref()
             .is_some_and(|run_id| !self.world.run_alive(run_id))
@@ -260,6 +244,26 @@ impl Scheduler<'_> {
             return Ok(None);
         };
         self.start(now, reasons, &selection, out).map(Some)
+    }
+
+    /// Opens a `freshness_breach` incident for each table of `fresh` in breach and resolves
+    /// those out of it (MG-REQ-0732.1); a failure is a line, and the next tick tries again.
+    fn breaches(&self, fresh: &[(crate::FreshTable, crate::Judged)], out: &mut dyn ScheduleOutput) {
+        let breached: Vec<_> = fresh
+            .iter()
+            .filter(|(_, judged)| judged.breach)
+            .map(|(table, _)| table)
+            .collect();
+        let fresh_again: Vec<_> = fresh
+            .iter()
+            .filter(|(_, judged)| judged.age.is_some() && !judged.breach)
+            .map(|(table, _)| table)
+            .collect();
+        if let Err(message) = self.world.record_breaches(&breached, &fresh_again) {
+            out.decision(&format!(
+                "the breaches are checked again at the next tick: {message}"
+            ));
+        }
     }
 
     /// Starts `mergus run --env <environment> --json`, then the run options and
@@ -297,19 +301,7 @@ impl Scheduler<'_> {
                 reasons,
             });
         })?;
-        let (sender, lines) = mpsc::channel();
-        if let Some(stdout) = child.take_stdout() {
-            std::thread::spawn(move || {
-                for line in BufReader::new(stdout).lines() {
-                    let Ok(line) = line else {
-                        return;
-                    };
-                    if sender.send(line).is_err() {
-                        return;
-                    }
-                }
-            });
-        }
+        let lines = stream(child.as_mut());
         let selected = if selection.is_empty() {
             "the whole environment".to_owned()
         } else {
@@ -384,14 +376,4 @@ impl Scheduler<'_> {
         out.decision(&format!("run ended with exit code {shown}"));
         Ok(())
     }
-}
-
-fn start_error(error: mergus_ports::PortError) -> ScheduleError {
-    ScheduleError::Start(error.to_string())
-}
-
-/// Second 0 of the minute after `now`.
-fn next_minute(now: Timestamp) -> Timestamp {
-    let minute = now.unix_nanos().div_euclid(MINUTE).saturating_add(1);
-    Timestamp::from_unix_nanos(minute.saturating_mul(MINUTE))
 }

@@ -29,13 +29,15 @@ pub fn has_newer(
         quote_identifier(&table.name)
     );
     let largest = format!("max({})", quote_identifier(column));
-    // sql: identifiers quoted by quote_identifier; the watermark is a bound parameter
+    // The watermark is a bound parameter.
     let (sql, params) = match watermark {
         Some(watermark) => (
+            // sql: identifiers quoted by quote_identifier
             format!("SELECT coalesce({largest} > ?, false) FROM {from}"),
             vec![SqlValue::Text(watermark.to_owned())],
         ),
         None => (
+            // sql: identifiers quoted by quote_identifier
             format!("SELECT {largest} IS NOT NULL FROM {from}"),
             Vec::new(),
         ),

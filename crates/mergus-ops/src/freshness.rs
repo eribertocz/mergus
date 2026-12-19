@@ -61,8 +61,18 @@ pub fn freshness_facts(
     }
     let mut store = OpsStore::open(database, files, settings)?;
     let params = [SqlValue::Text(environment.to_owned())];
+    let last_checked = last_checked(&query(&mut store, LAST_CHECKED, &params)?);
+    let expected = expected(&query(&mut store, EXPECTED, &params)?);
+    Ok(FreshnessFacts {
+        last_checked,
+        expected,
+    })
+}
+
+/// The newest check of each raw table, from the batches of [`LAST_CHECKED`].
+fn last_checked(batches: &[arrow::array::RecordBatch]) -> BTreeMap<RawTable, Timestamp> {
     let mut last_checked = BTreeMap::new();
-    for batch in &query(&mut store, LAST_CHECKED, &params)? {
+    for batch in batches {
         let text = |index: usize| {
             batch
                 .columns()
@@ -81,27 +91,27 @@ pub fn freshness_facts(
             }
         }
     }
-    let mut expected = None;
-    for batch in &query(&mut store, EXPECTED, &params)? {
+    last_checked
+}
+
+/// The expected duration of a run, from the batches of [`EXPECTED`]: the median of the last
+/// runs when there are at least [`FEWEST_RUNS`].
+fn expected(batches: &[arrow::array::RecordBatch]) -> Option<Duration> {
+    batches.iter().find_map(|batch| {
         let column = |index: usize| {
             batch
                 .columns()
                 .get(index)
                 .and_then(|column| column.as_any().downcast_ref::<Int64Array>())
         };
-        if let (Some(median), Some(count)) = (column(0), column(1))
-            && batch.num_rows() > 0
-            && count.value(0) >= FEWEST_RUNS
-            && median.is_valid(0)
-        {
-            expected = u64::try_from(median.value(0))
-                .ok()
-                .map(Duration::from_millis);
-        }
-    }
-    Ok(FreshnessFacts {
-        last_checked,
-        expected,
+        let (median, count) = (column(0)?, column(1)?);
+        (batch.num_rows() > 0 && count.value(0) >= FEWEST_RUNS && median.is_valid(0))
+            .then(|| {
+                u64::try_from(median.value(0))
+                    .ok()
+                    .map(Duration::from_millis)
+            })
+            .flatten()
     })
 }
 

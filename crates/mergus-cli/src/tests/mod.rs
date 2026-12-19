@@ -227,6 +227,7 @@ impl Setup<'_> {
         self.run_all_ports(config_dir, (keys, stdin), database, cancel, process, ops)
     }
 
+    // size: every port of a simulated run is set here, one per line
     fn run_all_ports(
         &self,
         config_dir: Option<&str>,

@@ -10,13 +10,13 @@ use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_ports::{Database, FileSystem};
 use mergus_project::{Configuration, Source};
 use mergus_source::{
-    AttachedSource, FileTable, declared_tables, file_options, has_newer, list_files,
+    AttachedSource, DeclaredTable, FileTable, declared_tables, file_options, has_newer, list_files,
 };
 
 use super::{ListedFile, SourceCheck};
 use crate::file_registry::recorded_files;
 use crate::inputs::{CatalogSecrets, connection, file_location};
-use crate::registry_read::table_loads;
+use crate::registry_read::{TableLoads, table_loads};
 use crate::stage6::resolve;
 use crate::{Zone, open_ops, zone_storage};
 
@@ -140,42 +140,18 @@ fn checked_in(
     let never = loads.iter().all(|found| found.ok.is_empty());
     if let Some(location) = file_location(source) {
         let directory = resolve(root, location);
+        let table_files = TableFiles {
+            ops,
+            version,
+            files,
+            source,
+            location,
+            directory: &directory,
+        };
         let mut listing = Vec::new();
         let mut fired = never;
         for (table, found) in tables.iter().zip(&loads) {
-            let Some(options) = file_options(source, &table.name) else {
-                continue;
-            };
-            let file_table = FileTable {
-                source_name: &source.name,
-                table: &table.name,
-                location,
-                directory: &directory,
-            };
-            let listed =
-                list_files(files, file_table, &options.globs).map_err(|error| error.to_string())?;
-            let states = recorded_files(
-                ops,
-                Some(version),
-                [source.name.as_str(), table.name.as_str()],
-                &found.ok_order,
-            )
-            .map_err(|error| error.to_string())?;
-            for file in listed.files {
-                let unchanged = states.get(&file.path).is_some_and(|state| {
-                    u64::try_from(state.latest.size_bytes).ok() == Some(file.size)
-                        && state.latest.modified_at == file.modified
-                });
-                let entry = ListedFile {
-                    path: format!("{}/{}", table.name, file.path),
-                    size: file.size,
-                    modified: file.modified.to_string(),
-                };
-                if !unchanged && !previous.contains(&entry) {
-                    fired = true;
-                }
-                listing.push(entry);
-            }
+            fired |= table_files.list(table, found, previous, &mut listing)?;
         }
         return Ok(if fired {
             SourceCheck::Fired(listing)
@@ -186,8 +162,75 @@ fn checked_in(
     if never {
         return Ok(SourceCheck::Fired(Vec::new()));
     }
+    newer(source, &tables, &loads, attach)
+}
+
+/// Where the files of the tables of a files source are listed and recorded.
+struct TableFiles<'t> {
+    ops: &'t dyn StorageAdapter,
+    version: &'t VersionRef,
+    files: &'t dyn FileSystem,
+    source: &'t Source,
+    location: &'t str,
+    directory: &'t Path,
+}
+
+impl TableFiles<'_> {
+    /// Adds the files of `table`, whose loads are `found`, to `listing`; returns whether one
+    /// of them is neither unchanged (MG-REQ-0453.1) nor in `previous`.
+    fn list(
+        &self,
+        table: &DeclaredTable,
+        found: &TableLoads,
+        previous: &[ListedFile],
+        listing: &mut Vec<ListedFile>,
+    ) -> Result<bool, String> {
+        let Some(options) = file_options(self.source, &table.name) else {
+            return Ok(false);
+        };
+        let file_table = FileTable {
+            source_name: &self.source.name,
+            table: &table.name,
+            location: self.location,
+            directory: self.directory,
+        };
+        let listed = list_files(self.files, file_table, &options.globs)
+            .map_err(|error| error.to_string())?;
+        let states = recorded_files(
+            self.ops,
+            Some(self.version),
+            [self.source.name.as_str(), table.name.as_str()],
+            &found.ok_order,
+        )
+        .map_err(|error| error.to_string())?;
+        let mut fired = false;
+        for file in listed.files {
+            let unchanged = states.get(&file.path).is_some_and(|state| {
+                u64::try_from(state.latest.size_bytes).ok() == Some(file.size)
+                    && state.latest.modified_at == file.modified
+            });
+            let entry = ListedFile {
+                path: format!("{}/{}", table.name, file.path),
+                size: file.size,
+                modified: file.modified.to_string(),
+            };
+            fired |= !unchanged && !previous.contains(&entry);
+            listing.push(entry);
+        }
+        Ok(fired)
+    }
+}
+
+/// Whether a table of the database source `source` has an `incremental` value greater than
+/// its last `watermark_after`, asked of the source through `attach`.
+fn newer(
+    source: &Source,
+    tables: &[DeclaredTable],
+    loads: &[TableLoads],
+    attach: &mut AttachSource<'_>,
+) -> Result<SourceCheck, String> {
     let mut attached = attach(source)?;
-    for (table, found) in tables.iter().zip(&loads) {
+    for (table, found) in tables.iter().zip(loads) {
         let watermark = found
             .last
             .as_ref()

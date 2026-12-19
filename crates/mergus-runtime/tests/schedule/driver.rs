@@ -57,6 +57,7 @@ fn scheduler<'a>(ports: SchedulerPorts<'a>, world: &'a World, json: bool) -> Sch
     }
 }
 
+// size: one scheduler run over four ticks, checked tick by tick
 #[test]
 fn mg_req_0748_schedule_ticks_and_starts_one_run() {
     let fs = SimFileSystem::new();

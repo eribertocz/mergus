@@ -111,6 +111,7 @@ fn mg_req_0734_a_lost_lease_publishes_nothing() {
         .unwrap();
     let lost = held.renew_before_move().unwrap_err();
     assert_eq!(lost.code(), Some(LEASE_LOST));
+    assert_eq!(LEASE_LOST, "MG-0714");
     assert!(held.renew().is_err());
     // The finalizer leaves the other writer's lease.
     held.release().unwrap();

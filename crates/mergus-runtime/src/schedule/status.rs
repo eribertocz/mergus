@@ -37,6 +37,34 @@ pub struct StatusFacts<'a> {
     pub now: Timestamp,
 }
 
+/// The member of `trigger` in the document of `facts`: its next time or next check, and when
+/// it last fired.
+fn trigger_member(facts: &StatusFacts<'_>, trigger: &mergus_project::Trigger) -> Trigger {
+    let remembered = facts.state.triggers.get(&trigger.name);
+    let last_fired_at = remembered.and_then(|remembered| remembered.last_fired_at);
+    let (kind, next_at) = match &trigger.kind {
+        TriggerKind::Cron(cron) => {
+            let first = facts.now.unix_nanos().div_euclid(MINUTE).saturating_add(1);
+            let first = i64::try_from(first).unwrap_or(i64::MAX);
+            let next = (first..first.saturating_add(HORIZON_MINUTES))
+                .find(|minute| cron.fires_at(*minute, &facts.schedule.time_zone))
+                .map(|minute| Timestamp::from_unix_nanos(i128::from(minute) * MINUTE));
+            (Kind::Cron, next)
+        }
+        TriggerKind::Source { every, .. } => {
+            let checked = remembered.and_then(|remembered| remembered.last_checked_at);
+            let next = checked.map_or(facts.now, |checked| add(checked, *every));
+            (Kind::Source, Some(next.max(facts.now)))
+        }
+    };
+    Trigger {
+        name: trigger.name.clone(),
+        kind,
+        next_at: next_at.map(rfc3339),
+        last_fired_at: last_fired_at.map(rfc3339),
+    }
+}
+
 /// The `mergus_schedule` document of `facts`.
 ///
 /// # Errors
@@ -48,31 +76,7 @@ pub fn schedule_status(facts: &StatusFacts<'_>) -> Result<ValidDocument, String>
         .schedule
         .triggers
         .iter()
-        .map(|trigger| {
-            let remembered = state.triggers.get(&trigger.name);
-            let last_fired_at = remembered.and_then(|remembered| remembered.last_fired_at);
-            let (kind, next_at) = match &trigger.kind {
-                TriggerKind::Cron(cron) => {
-                    let first = facts.now.unix_nanos().div_euclid(MINUTE).saturating_add(1);
-                    let first = i64::try_from(first).unwrap_or(i64::MAX);
-                    let next = (first..first.saturating_add(HORIZON_MINUTES))
-                        .find(|minute| cron.fires_at(*minute, &facts.schedule.time_zone))
-                        .map(|minute| Timestamp::from_unix_nanos(i128::from(minute) * MINUTE));
-                    (Kind::Cron, next)
-                }
-                TriggerKind::Source { every, .. } => {
-                    let checked = remembered.and_then(|remembered| remembered.last_checked_at);
-                    let next = checked.map_or(facts.now, |checked| add(checked, *every));
-                    (Kind::Source, Some(next.max(facts.now)))
-                }
-            };
-            Trigger {
-                name: trigger.name.clone(),
-                kind,
-                next_at: next_at.map(rfc3339),
-                last_fired_at: last_fired_at.map(rfc3339),
-            }
-        })
+        .map(|trigger| trigger_member(facts, trigger))
         .collect();
     triggers.sort_by(|left, right| left.name.cmp(&right.name));
     let mut tables: Vec<Table> = facts

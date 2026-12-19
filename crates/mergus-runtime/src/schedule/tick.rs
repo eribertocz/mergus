@@ -50,6 +50,45 @@ pub fn tick(
     became_due: &mut BTreeSet<String>,
 ) -> Decision {
     let mut decision = Decision::default();
+    let mut reasons = fired(state, tick, check, &mut decision.lines);
+    for (table, judged) in tick.fresh {
+        if !judged.due {
+            became_due.remove(&table.model);
+            continue;
+        }
+        if became_due.insert(table.model.clone()) {
+            let reason = format!("`{}` is due: fresh `{}`", table.model, table.fresh_text);
+            reasons.push((reason, Some(format!("+{}", table.model))));
+        }
+    }
+    if tick.busy || state.paused {
+        for (reason, selection) in &reasons {
+            state.add_pending(tick.now, reason, selection.as_deref());
+        }
+    } else {
+        for (reason, selection) in &reasons {
+            state.add_pending(tick.now, reason, selection.as_deref());
+        }
+        if let Some(pending) = state.pending.take() {
+            let selection = pending
+                .selections
+                .map(|selections| selections.into_iter().collect())
+                .unwrap_or_default();
+            decision.start = Some((pending.reasons, selection));
+        }
+    }
+    state.last_tick = Some(tick.now);
+    decision
+}
+
+/// The reasons of the triggers that fire at `tick`, the `cron` times since the previous tick
+/// first, then the `source` triggers whose `every` passed; one line per failed check.
+fn fired(
+    state: &mut ScheduleState,
+    tick: &Tick<'_>,
+    check: &mut dyn FnMut(&str, &[ListedFile]) -> SourceCheck,
+    lines: &mut Vec<String>,
+) -> Vec<Reason> {
     let mut reasons: Vec<Reason> = Vec::new();
     let previous = state.last_tick;
     for trigger in &tick.schedule.triggers {
@@ -81,7 +120,7 @@ pub fn tick(
                         reasons.push((reason, Some(format!("source:{source}+"))));
                     }
                     SourceCheck::Quiet => {}
-                    SourceCheck::Failed(message) => decision.lines.push(format!(
+                    SourceCheck::Failed(message) => lines.push(format!(
                         "trigger `{}`: the check of source `{source}` failed: {message}; it is \
                          tried again in {}",
                         trigger.name,
@@ -91,34 +130,7 @@ pub fn tick(
             }
         }
     }
-    for (table, judged) in tick.fresh {
-        if !judged.due {
-            became_due.remove(&table.model);
-            continue;
-        }
-        if became_due.insert(table.model.clone()) {
-            let reason = format!("`{}` is due: fresh `{}`", table.model, table.fresh_text);
-            reasons.push((reason, Some(format!("+{}", table.model))));
-        }
-    }
-    if tick.busy || state.paused {
-        for (reason, selection) in &reasons {
-            state.add_pending(tick.now, reason, selection.as_deref());
-        }
-    } else {
-        for (reason, selection) in &reasons {
-            state.add_pending(tick.now, reason, selection.as_deref());
-        }
-        if let Some(pending) = state.pending.take() {
-            let selection = pending
-                .selections
-                .map(|selections| selections.into_iter().collect())
-                .unwrap_or_default();
-            decision.start = Some((pending.reasons, selection));
-        }
-    }
-    state.last_tick = Some(tick.now);
-    decision
+    reasons
 }
 
 /// Every minute after the one of `previous` up to the one of `now`, in minutes since the

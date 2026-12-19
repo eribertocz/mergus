@@ -93,6 +93,7 @@ fn mg_req_0733_triggers_validated_and_fired() {
     assert!(defaults.triggers.is_empty());
 }
 
+// size: one row per invalid entry of MG-REQ-0733.1 to .4, each with its line and key
 #[test]
 fn mg_req_0733_invalid_schedule_is_mg_0712() {
     let head = "name = \"sales\"\n";

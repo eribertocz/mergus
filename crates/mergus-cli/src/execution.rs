@@ -6,20 +6,22 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ops::{CANCELLED, NO_GOLD, OpsSettings};
+use mergus_ops::OpsSettings;
 use mergus_plan::{Instant, Plan, PlanError, PlanRequest};
 use mergus_ports::{Database, PortError, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
-    Executed, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport,
-    child_environment, plan_project, read_project, scratch_dir,
+    Executed, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, child_environment,
+    plan_project, read_project, scratch_dir,
 };
 
+mod finish;
 pub(crate) mod gates;
 pub(crate) mod lease;
 mod request;
 mod reuse;
 
+use finish::ended;
 use reuse::{Reuse, adopt, prod_of};
 
 use crate::args::Invocation;
@@ -35,7 +37,7 @@ use crate::numbering::lines;
 use crate::output::Output;
 use crate::pii;
 use crate::planning::{refresh_diagnostics, steps};
-use crate::publication::{self, Origin, RunContext, Stage6};
+use crate::publication::{self, Origin, RunContext};
 use crate::run::Ports;
 use crate::run_report;
 use crate::step_events::{Events, engines};
@@ -46,6 +48,7 @@ const SECONDS_PER_DAY: i64 = 86_400;
 /// The code of a project whose Python cannot run its Polars steps (MG-REQ-0617.4).
 const NO_PYTHON: &str = "MG-0629";
 
+// size: the run cycle runs its stages in order, under the lease renewed around them (MG-REQ-0734.3)
 /// Runs stages 1 to 5 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
 /// (MG-REQ-0710.1). The commit the run is built from is found before it plans
@@ -81,8 +84,8 @@ pub(crate) fn run(
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
     };
-    // MG-REQ-0734.1: the lease after the run lock, before anything is extracted or changed;
-    // dropped before `cycle`, so it is removed before the run lock is released.
+    // MG-REQ-0734.1: the lease is taken after the run lock and before anything is extracted
+    // or changed. It is dropped before `cycle`, so it is removed before the run lock.
     let gold = target.as_ref().map(|target| target.gold.location.as_str());
     let held = match lease::take(ports, invocation, &project.root, gold, output.run_id())? {
         Ok(held) => held,
@@ -151,61 +154,8 @@ fn begin<'a>(
     )
 }
 
-/// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
-/// it ran, after its human summary, which names the manifest published (MG-REQ-0719.3); the
-/// finalizer's failures are warnings after the run's own error (MG-REQ-0709.2), and after them
-/// the warnings `held` of the columns the PII detector held (MG-REQ-0406.2) and of very late
-/// rows (MG-REQ-0420.2). Why nothing was published goes to the run report (MG-REQ-1106.2).
-fn ended(
-    report: &RunReport,
-    plan: &Plan,
-    (stage6, held): (Option<Stage6>, Vec<Diagnostic>),
-    output: &mut Output<'_>,
-) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    let (code, mut diagnostics) = match (&report.outcome, stage6) {
-        (Ok(Executed::Finished { .. }), None) => {
-            output.planned(|planned| planned.not_published = Some(NO_GOLD.to_owned()));
-            output.report(&publication::summary(plan, None))?;
-            (exit::SUCCESS, Vec::new())
-        }
-        (Ok(Executed::Finished { .. }), Some(Stage6::Withheld(warning))) => {
-            output.planned(|planned| planned.not_published = Some(warning.code.to_owned()));
-            output.report(&publication::summary(plan, None))?;
-            (exit::SUCCESS, vec![*warning])
-        }
-        (
-            Ok(Executed::Finished { .. }),
-            Some(Stage6::Published {
-                manifest_id,
-                warnings,
-            }),
-        ) => {
-            output.report(&publication::summary(plan, Some(&manifest_id)))?;
-            (exit::SUCCESS, warnings)
-        }
-        (Ok(_), Some(Stage6::Failed(diagnostics))) => {
-            let code = diagnostics.first().map(|first| first.code.to_owned());
-            output.planned(|planned| planned.not_published = code);
-            (exit::SUCCESS, diagnostics)
-        }
-        (Ok(Executed::Cancelled), _) | (Ok(_), Some(Stage6::Cancelled)) => {
-            output.planned(|planned| planned.not_published = Some(CANCELLED.to_owned()));
-            output.report("run cancelled; nothing was published\n")?;
-            (exit::CANCELLED, Vec::new())
-        }
-        (Err(error), _) => (exit::SUCCESS, vec![of_run(error)?]),
-    };
-    for error in &report.warnings {
-        let mut warning = of_run(error)?;
-        warning.warning = true;
-        diagnostics.push(warning);
-    }
-    diagnostics.extend(held);
-    Ok((code, diagnostics))
-}
-
 /// The `ops.loads` rows of the loads of a run.
-type Loads = Vec<serde_json::Map<String, serde_json::Value>>;
+pub(super) type Loads = Vec<serde_json::Map<String, serde_json::Value>>;
 
 /// How stages 2 to 5 ended.
 enum Staged {
@@ -270,13 +220,7 @@ fn stages(
     let mut events = Events::new(output, &engines);
     let outcome = cycle.execute_with_events(&adopted, &cleared, &mut work, &mut events);
     events.end()?;
-    // MG-REQ-1102.2: one `load` line per load registry row the run committed.
-    let loads = inputs.committed_loads();
-    if let Some(ops) = output.ops() {
-        for row in &loads {
-            ops.row(mergus_ops::LineKind::Load, row.clone())?;
-        }
-    }
+    let loads = finish::journal_loads(output, &inputs)?;
     let (lines, late) = detector::loads(&inputs.reported());
     output.report(&lines)?;
     let (passed, mut held) = detector::report(&inputs.detected());
@@ -390,7 +334,7 @@ fn read_stage(
 }
 
 /// The diagnostic of a failed run cycle; an error without a code is a defect of Mergus.
-fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
+pub(super) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
     error
         .code()
         .map(|code| Diagnostic::of_code(code, error.to_string()))

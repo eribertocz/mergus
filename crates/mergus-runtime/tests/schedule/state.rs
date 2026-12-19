@@ -46,6 +46,7 @@ fn in_progress(run_id: Option<&str>) -> InProgress {
     }
 }
 
+// size: one state across three restarts, each case of MG-REQ-0749.3
 #[test]
 fn mg_req_0749_schedule_state_survives_restart() {
     let fs = SimFileSystem::new();

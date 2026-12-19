@@ -138,27 +138,12 @@ pub(crate) fn check(
             message,
         });
     };
-    if let Some(zone) = value
-        .get("schedule")
-        .and_then(|table| table.get("time_zone"))
-        .and_then(Value::as_str)
-        && TimeZone::get(zone).is_err()
-    {
-        push(
-            keys(&["schedule", "time_zone"]),
-            format!(
-                "`{zone}` is not a name of the IANA time zone database; write one such as \
-                 `UTC` or `America/Lima`"
-            ),
-        );
+    if let Some(message) = zone_problem(value) {
+        push(keys(&["schedule", "time_zone"]), message);
     }
-    let entries = value
-        .get("triggers")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let entries = value.get("triggers").and_then(Value::as_array);
     let mut names = BTreeSet::new();
-    for (index, entry) in entries.iter().enumerate() {
+    for (index, entry) in entries.into_iter().flatten().enumerate() {
         let at = |key: &str| {
             vec![
                 Segment::Key("triggers".to_owned()),
@@ -178,6 +163,20 @@ pub(crate) fn check(
             push(at(key), message);
         }
     }
+}
+
+/// What is wrong with `[schedule] time_zone`, if anything (MG-REQ-0733.1).
+fn zone_problem(value: &Value) -> Option<String> {
+    let zone = value
+        .get("schedule")
+        .and_then(|table| table.get("time_zone"))
+        .and_then(Value::as_str)?;
+    TimeZone::get(zone).is_err().then(|| {
+        format!(
+            "`{zone}` is not a name of the IANA time zone database; write one such as \
+             `UTC` or `America/Lima`"
+        )
+    })
 }
 
 /// The problems of one `[[triggers]]` entry, each with the key it is about.
