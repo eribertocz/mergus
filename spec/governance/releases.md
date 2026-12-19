@@ -116,3 +116,57 @@ moved out is listed in a later row, never dropped.
 - Kind: process
 - Verify: review `release-policy`
 - Decision: 0101
+
+## Neighbors
+
+### MG-REQ-1750 · Neighbors and their versions
+
+The neighbors of Mergus MUST be the modules it depends on directly, as `roadmap.md` section 5
+names them. The row of each version in `roadmap.md` MUST name the exact version of each
+neighbor that version needs, and the version is built and released against those versions.
+
+- Kind: process
+- Verify: review `neighbors`
+- Phase: 0.8
+- Decision: 0136
+
+### MG-REQ-1751 · Read the neighbors
+
+The specifier MUST read the last release, the release notes and the roadmap of every
+neighbor at these moments:
+
+1. MG-REQ-1751.1: at the start of every specification session, before any other work;
+2. MG-REQ-1751.2: before the plan of a version is presented to the owner;
+3. MG-REQ-1751.3: before a version is released;
+4. MG-REQ-1751.4: when an automatic watch of a neighbor reports a change.
+
+Each reading is written in `.claude/handoff.md` with its date: the last release of each
+neighbor and what the next version of Mergus needs from it. A neighbor's version is taken
+from its published release, never from memory.
+
+- Kind: process
+- Verify: review `neighbors`
+- Phase: 0.8
+- Decision: 0136
+
+### MG-REQ-1752 · The plan names the neighbors
+
+The first line of the plan of every version MUST name, for each neighbor, the version it
+needs and whether that version is released on the day the plan is presented, as read by
+MG-REQ-1751.2 (for example: "needs Menura 1.3.0, released; Ceyx 0.16.0, not released").
+
+- Kind: process
+- Verify: review `neighbors`
+- Phase: 0.8
+- Decision: 0136
+
+### MG-REQ-1753 · Tell the owner at once
+
+When a neighbor's release answers something Mergus asked for, or changes what a planned
+version needs, the specifier MUST tell the owner at once, with its effect on the plan and a
+recommendation.
+
+- Kind: process
+- Verify: review `neighbors`
+- Phase: 0.8
+- Decision: 0136
