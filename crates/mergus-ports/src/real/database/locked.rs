@@ -137,57 +137,45 @@ mod tests {
         column.value(0).to_owned()
     }
 
-    #[test]
-    fn mg_req_0134_locked_session_refuses_project_access() {
-        let dir = scratch();
-        let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    /// Writes a one-row Parquet file at each of `paths`.
+    fn parquet(dir: &Path, paths: &[&str]) {
         let mut writer = RealDatabase::new(&dir.join("cache"))
             .connect(&DatabaseLocation::InMemory)
             .unwrap();
-        for file in ["allowed.parquet", "other.parquet"] {
+        for path in paths {
             let copy = "COPY (SELECT 1 AS a) TO ? (FORMAT parquet)";
-            writer.execute(copy, &[SqlValue::Text(path(file))]).unwrap();
+            let path = SqlValue::Text((*path).to_owned());
+            writer.execute(copy, &[path]).unwrap();
         }
-        std::fs::create_dir_all(dir.join("lake")).unwrap();
-        let lake = format!("{}/", path("lake"));
-        let copy = "COPY (SELECT 1 AS a) TO ? (FORMAT parquet)";
-        let in_lake = format!("{lake}data.parquet");
-        writer
-            .execute(copy, &[SqlValue::Text(in_lake.clone())])
-            .unwrap();
+    }
 
-        let spill = dir.join("spill");
-        let database = RealDatabase::new(&dir.join("cache")).spilling_into(&spill);
-        let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-        let lock = SessionLock {
-            allowed_paths: vec![path("allowed.parquet")],
-            allowed_directories: vec![lake],
-        };
-        session.lock(&lock).unwrap();
+    /// The access the locked `session` refused `sql` with `param` bound.
+    fn refused_with(session: &mut dyn DatabaseConnection, sql: &str, param: &str) -> RefusedAccess {
+        match session.execute(sql, &[SqlValue::Text(param.to_owned())]) {
+            Err(PortError::LockRefused { access }) => access,
+            other => panic!("`{sql}` with `{param}` gave {other:?}"),
+        }
+    }
 
-        // What the lock allows is read.
-        let read = |file: &str| format!("SELECT * FROM read_parquet('{file}')");
-        session
-            .query_arrow(&read(&path("allowed.parquet")), &[])
-            .unwrap();
-        session.query_arrow(&read(&in_lake), &[]).unwrap();
-        // Anything else is refused, with its kind and none of DuckDB's text.
-        let session = session.as_mut();
-        let other = read(&path("other.parquet"));
-        assert_eq!(refused(session, &other), RefusedAccess::File);
-        let copy = format!("COPY (SELECT 1) TO '{}'", path("out.csv"));
-        assert_eq!(refused(session, &copy), RefusedAccess::File);
-        let url = read("https://example.com/x.parquet");
-        assert_eq!(refused(session, &url), RefusedAccess::Url);
+    /// Every kind of access the locked `session` refuses, with none of DuckDB's text.
+    fn refuses_the_rest(session: &mut dyn DatabaseConnection, other: &str) {
+        let read = "SELECT * FROM read_parquet(?)";
+        assert_eq!(refused_with(session, read, other), RefusedAccess::File);
+        let copy = "COPY (SELECT 1) TO ?";
         assert_eq!(
-            refused(session, &read("s3://bucket/x.parquet")),
-            RefusedAccess::Url
+            refused_with(session, copy, "/nonexistent/out.csv"),
+            RefusedAccess::File
         );
-        let attach = format!("ATTACH '{}' AS other", path("other.duckdb"));
-        assert_eq!(refused(session, &attach), RefusedAccess::File);
+        let url = "https://example.com/x.parquet";
+        assert_eq!(refused_with(session, read, url), RefusedAccess::Url);
+        let s3 = "s3://bucket/x.parquet";
+        assert_eq!(refused_with(session, read, s3), RefusedAccess::Url);
+        let attach = "ATTACH ? AS other";
+        let file = "/nonexistent/other.duckdb";
+        assert_eq!(refused_with(session, attach, file), RefusedAccess::File);
         assert_eq!(refused(session, "INSTALL json"), RefusedAccess::Install);
-        let load = format!("LOAD '{}'", path("x.duckdb_extension"));
-        assert_eq!(refused(session, &load), RefusedAccess::Load);
+        let load = "LOAD '/nonexistent/x.duckdb_extension'";
+        assert_eq!(refused(session, load), RefusedAccess::Load);
         for set in [
             "SET threads = 1",
             "SET enable_external_access = true",
@@ -197,7 +185,8 @@ mod tests {
         ] {
             assert_eq!(refused(session, set), RefusedAccess::Setting, "{set}");
         }
-        let error = session.execute(&other, &[]).unwrap_err().to_string();
+        let params = [SqlValue::Text(other.to_owned())];
+        let error = session.execute(read, &params).unwrap_err().to_string();
         assert!(
             !error.contains("other.parquet") && !error.contains("Permission"),
             "{error}"
@@ -205,17 +194,40 @@ mod tests {
         // An error that is not the lock's is not a refusal.
         let missing = session.execute("SELECT * FROM no_such_table", &[]);
         assert!(matches!(missing, Err(PortError::Failed(_))), "{missing:?}");
+    }
+
+    #[test]
+    fn mg_req_0134_locked_session_refuses_project_access() {
+        let dir = scratch();
+        let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+        std::fs::create_dir_all(dir.join("lake")).unwrap();
+        let lake = format!("{}/", path("lake"));
+        let in_lake = format!("{lake}data.parquet");
+        let (allowed, other) = (path("allowed.parquet"), path("other.parquet"));
+        parquet(&dir, &[&allowed, &other, &in_lake]);
+
+        let spill = dir.join("spill");
+        let database = RealDatabase::new(&dir.join("cache")).spilling_into(&spill);
+        let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
+        let lock = SessionLock {
+            allowed_paths: vec![allowed.clone()],
+            allowed_directories: vec![lake],
+        };
+        session.lock(&lock).unwrap();
+        // What the lock allows is read.
+        let read = "SELECT * FROM read_parquet(?)";
+        for file in [allowed, in_lake] {
+            session.query_arrow(read, &[SqlValue::Text(file)]).unwrap();
+        }
+        refuses_the_rest(session.as_mut(), &other);
 
         // Its temporary directory is its own, inside the spill directory.
-        let temp = text(session, "SELECT current_setting('temp_directory')::VARCHAR");
+        let setting = "SELECT current_setting('temp_directory')::VARCHAR";
+        let temp = text(session.as_mut(), setting);
         assert_eq!(Path::new(&temp).parent(), Some(spill.as_path()));
         let mut second = database.connect(&DatabaseLocation::InMemory).unwrap();
         second.lock(&SessionLock::default()).unwrap();
-        let second = text(
-            second.as_mut(),
-            "SELECT current_setting('temp_directory')::VARCHAR",
-        );
-        assert_ne!(second, temp);
+        assert_ne!(text(second.as_mut(), setting), temp);
     }
 
     #[test]

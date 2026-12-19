@@ -83,18 +83,19 @@ fn read_ipc(path: &Path) -> Vec<RecordBatch> {
     reader.map(|batch| batch.unwrap()).collect()
 }
 
-/// Fails `sql` after `macros` and checks the failure is `MG-0103`, naming `orders` and
-/// `kind`, quoting nothing of DuckDB's text nor `hidden`.
+/// Fails `sql`, with `params` bound, after `macros`, and checks the failure is `MG-0103`,
+/// naming `orders` and `kind`, quoting nothing of DuckDB's text nor `hidden`.
 #[cfg(test)]
 fn refused(
     database: &dyn Database,
     dir: &Path,
-    sql: &str,
+    (sql, params): (&str, Vec<SqlValue>),
     macros: &[&str],
-    kind: &str,
-    hidden: &str,
+    (kind, hidden): (&str, &str),
 ) {
-    let error = run(database, &segment(dir, sql, macros, Vec::new(), ids())).unwrap_err();
+    let mut segment = segment(dir, sql, macros, Vec::new(), ids());
+    segment.params = params;
+    let error = run(database, &segment).unwrap_err();
     assert_eq!(error.code(), Some("MG-0103"), "{sql}: {error}");
     let message = error.to_string();
     assert!(message.contains("model `orders`"), "{message}");
@@ -104,6 +105,97 @@ fn refused(
     assert!(!RealFileSystem.exists(&dir.join("orders.arrow")).unwrap());
 }
 
+/// The path of `file` as a bound value.
+#[cfg(test)]
+fn path(file: &Path) -> SqlValue {
+    SqlValue::Text(file.to_str().unwrap().to_owned())
+}
+
+/// The rows of the output of the segment, which is then removed.
+#[cfg(test)]
+fn taken(dir: &Path) -> Vec<RecordBatch> {
+    let batches = read_ipc(&dir.join("orders.arrow"));
+    RealFileSystem
+        .remove_file(&dir.join("orders.arrow"))
+        .unwrap();
+    batches
+}
+
+/// A Parquet boundary the segment reads stays readable once the session is locked.
+#[cfg(test)]
+fn reads_its_boundary(database: &dyn Database, dir: &Path) {
+    let staged = dir.join("staged.parquet");
+    let mut writer = database.connect(&DatabaseLocation::InMemory).unwrap();
+    let copy = "COPY (SELECT 7::BIGINT AS id) TO ? (FORMAT parquet)";
+    writer.execute(copy, &[path(&staged)]).unwrap();
+    writer
+        .execute(copy, &[path(&dir.join("other.parquet"))])
+        .unwrap();
+    let input = table("staged", ids(), Transport::Parquet, &staged);
+    let macros = ["CREATE MACRO same(a) AS a;"];
+    let sql = "SELECT same(id) AS id FROM staged";
+    run(database, &segment(dir, sql, &macros, vec![input], ids())).unwrap();
+    let batches = taken(dir);
+    let read = batches[0]
+        .column(0)
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .unwrap();
+    assert_eq!(read.values().to_vec(), vec![7]);
+}
+
+/// The locked session spills into a directory of its own inside `spill`.
+#[cfg(test)]
+fn spills_on_its_own(database: &dyn Database, dir: &Path, spill: &Path) {
+    let temp = Arc::new(Schema::new(vec![Field::new("dir", DataType::Utf8, true)]));
+    let sql = "SELECT current_setting('temp_directory')::VARCHAR AS dir";
+    run(database, &segment(dir, sql, &[], Vec::new(), temp)).unwrap();
+    let batches = taken(dir);
+    let own = batches[0].column(0).as_string::<i32>().value(0).to_owned();
+    assert_eq!(Path::new(&own).parent(), Some(spill));
+}
+
+/// Anything else a project text asks for is refused, in the model's SQL or in a macro.
+#[cfg(test)]
+fn refuses_the_rest(database: &dyn Database, dir: &Path) {
+    let read = "SELECT id FROM read_parquet(?)";
+    let other = path(&dir.join("other.parquet"));
+    refused(
+        database,
+        dir,
+        (read, vec![other]),
+        &[],
+        ("a file", "other.parquet"),
+    );
+    let url = SqlValue::Text("https://example.com/orders.parquet".to_owned());
+    refused(
+        database,
+        dir,
+        (read, vec![url]),
+        &[],
+        ("a URL", "example.com"),
+    );
+    let one = ("SELECT 1::BIGINT AS id", Vec::new());
+    let attach = ["ATTACH '/nonexistent/other.duckdb' AS other;"];
+    refused(
+        database,
+        dir,
+        one.clone(),
+        &attach,
+        ("a file", "other.duckdb"),
+    );
+    let set = ["SET enable_external_access = true;"];
+    refused(
+        database,
+        dir,
+        one.clone(),
+        &set,
+        ("a setting", "enable_external"),
+    );
+    let install = ["INSTALL json;"];
+    refused(database, dir, one, &install, ("an extension", "json"));
+}
+
 #[test]
 fn mg_req_0134_run_session_locked() {
     let dir = scratch();
@@ -111,74 +203,7 @@ fn mg_req_0134_run_session_locked() {
     let database = RealDatabase::new(&dir.join("cache"))
         .spilling_to(&spill)
         .unwrap();
-    let database = database.as_ref();
-
-    // A Parquet boundary the segment reads stays readable.
-    let staged = dir.join("staged.parquet");
-    let mut writer = database.connect(&DatabaseLocation::InMemory).unwrap();
-    let path = |file: &Path| SqlValue::Text(file.to_str().unwrap().to_owned());
-    let copy = "COPY (SELECT 7::BIGINT AS id) TO ? (FORMAT parquet)";
-    writer.execute(copy, &[path(&staged)]).unwrap();
-    let other = dir.join("other.parquet");
-    writer.execute(copy, &[path(&other)]).unwrap();
-    let input = table("staged", ids(), Transport::Parquet, &staged);
-    let macros = ["CREATE MACRO same(a) AS a;"];
-    let sql = "SELECT same(id) AS id FROM staged";
-    run(database, &segment(&dir, sql, &macros, vec![input], ids())).unwrap();
-    let batches = read_ipc(&dir.join("orders.arrow"));
-    let read = batches[0]
-        .column(0)
-        .as_any()
-        .downcast_ref::<Int64Array>()
-        .unwrap();
-    assert_eq!(read.values().to_vec(), vec![7]);
-    RealFileSystem
-        .remove_file(&dir.join("orders.arrow"))
-        .unwrap();
-
-    // It spills into a directory of its own inside the spill directory.
-    let temp = Arc::new(Schema::new(vec![Field::new("dir", DataType::Utf8, true)]));
-    let sql = "SELECT current_setting('temp_directory')::VARCHAR AS dir";
-    run(database, &segment(&dir, sql, &[], Vec::new(), temp)).unwrap();
-    let batches = read_ipc(&dir.join("orders.arrow"));
-    let own = batches[0].column(0).as_string::<i32>().value(0).to_owned();
-    assert_eq!(Path::new(&own).parent(), Some(spill.as_path()));
-    RealFileSystem
-        .remove_file(&dir.join("orders.arrow"))
-        .unwrap();
-
-    // Anything else a project text asks for is refused: in the model's SQL...
-    let other = other.to_str().unwrap();
-    let file = format!("SELECT id FROM read_parquet('{other}')");
-    refused(database, &dir, &file, &[], "a file", other);
-    let url = "SELECT id FROM read_parquet('https://example.com/orders.parquet')";
-    refused(database, &dir, url, &[], "a URL", "example.com");
-    // ... and in a macro, which runs after the lock.
-    let attach = format!("ATTACH '{}' AS other;", dir.join("other.duckdb").display());
-    refused(
-        database,
-        &dir,
-        "SELECT 1::BIGINT AS id",
-        &[&attach],
-        "a file",
-        "other.duckdb",
-    );
-    let set = ["SET enable_external_access = true;"];
-    refused(
-        database,
-        &dir,
-        "SELECT 1::BIGINT AS id",
-        &set,
-        "a setting",
-        "enable_external",
-    );
-    let install = ["INSTALL json;"];
-    refused(
-        database,
-        &dir,
-        "SELECT 1::BIGINT AS id",
-        &install,
-        "an extension",
-        "json",
-    );
+    reads_its_boundary(database.as_ref(), &dir);
+    spills_on_its_own(database.as_ref(), &dir, &spill);
+    refuses_the_rest(database.as_ref(), &dir);
 }
