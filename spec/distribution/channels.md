@@ -79,11 +79,17 @@ From version 0.8.0, a tag `v<semver>` MUST attach to its GitHub release, for eve
 of MG-REQ-1601, files that an integrator can pin and verify. The other channels wait for
 phase 0.11:
 
-1. MG-REQ-1607.1: one archive per platform, `mergus-<version>-<target>.tar.gz` (`.zip` on
-   Windows), holding the binary, `LICENSE` and `NOTICE`;
-2. MG-REQ-1607.2: `SHA256SUMS` with the checksum of every archive, a keyless Sigstore
-   signature of `SHA256SUMS` and of each archive, made in CI, and one CycloneDX SBOM per
-   platform;
+1. MG-REQ-1607.1: one archive per platform, `mergus-<version>-<platform>.tar.gz` (`.zip` on
+   Windows), holding at its root, with no enclosing directory, the binary, `LICENSE` and
+   `NOTICE`. `<version>` has no leading `v`; `<platform>` is `linux-x86-64`, `linux-arm64`,
+   `macos-x86-64`, `macos-arm64` or `windows-x86-64`, the names of the Ornis delivery
+   contract C6 1.0;
+2. MG-REQ-1607.2: `mergus-<version>-<platform>.cdx.json`, the CycloneDX SBOM (1.5 or later) of
+   each archive; `mergus-<version>-sha256sums.txt`, the output of `sha256sum` over every other
+   file of .1 and .2 except the signatures, sorted by name; and for each of these files
+   `<file>.sigstore.json`, a Sigstore bundle holding an in-toto statement whose predicate is
+   SLSA Provenance version 1 and whose only subject is that file, signed keyless in CI by the
+   release workflow for the tag and recorded in the public transparency log;
 3. MG-REQ-1607.3: each binary passes the smoke test of MG-REQ-1606.2 before anything is
    attached, and when one platform fails nothing is attached;
 4. MG-REQ-1607.4: the workflow builds from the tagged commit with `--locked` and attaches
