@@ -16,7 +16,7 @@ its roadmap in `spec/roadmap.md` of a shallow clone. Write versions only from wh
 | Neighbor | Last release | What the next version of Mergus needs from it |
 |---|---|---|
 | Menura | 1.5.0 (2026-12-17): window metrics, rankings, stable ids, business metadata; DuckDB 2.0.1 | 0.8 and 0.9 need Menura 1.3.0, the pinned release (released). Menura's model-dependency contract exists since its 0.8.0: the plan of 0.10 checks whether it meets MG-REQ-1423 and picks the version |
-| Ceyx | 0.2.0 (tag `v0.2.0`, 2026-12-18): sign-in and the frame, design tokens `ceyx.design_tokens` 1.0.0 | Nothing before 0.10. Mounting the UI of 0.10 in Ceyx needs Ceyx 0.16.0 (its RDM-5.11, the host), not released and with no date. Ceyx has a request to Mergus on the host contracts (its P-4), written, not sent |
+| Ceyx | 0.2.0 (tag `v0.2.0`, 2026-12-18): sign-in and the frame, design tokens `ceyx.design_tokens` 1.0.0 | Nothing. The owner decided on 2026-12-19 that 0.10 ships `mergus ui` on its own, with the host protocol tested against a test host; mounting the UI in Ceyx waits for Ceyx 0.16.0 (its RDM-5.11, the host), not released and with no date. Ceyx has a request to Mergus on the host contracts (its P-4), written, not sent |
 
 ## Released
 
