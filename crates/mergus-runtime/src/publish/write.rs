@@ -48,7 +48,9 @@ pub(super) fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), P
     check_secrets(stage.witness, "the manifest", sealed.bytes())?;
     // MG-REQ-0734.3 and .6: a run that lost its lease stops before the pointer moves.
     if let Some(lease) = stage.lease {
-        lease.renew_before_move().map_err(PublishError::Lease)?;
+        lease
+            .renew_before_move()
+            .map_err(|error| PublishError::Lease(Box::new(error)))?;
     }
     let publication = Publication {
         schema: documents.schema.as_deref(),

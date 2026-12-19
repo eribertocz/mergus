@@ -79,7 +79,7 @@ pub enum PublishError {
     SchemaGate(Vec<GateError>),
     /// The run lost its publisher lease before the pointer moved (MG-REQ-0734.6).
     #[error("publication stopped at the pointer: {0}")]
-    Lease(crate::LeaseError),
+    Lease(Box<crate::LeaseError>),
     /// The PII checks of the models that are not resolved block in step 1 (MG-REQ-1035.7,
     /// MG-REQ-1036.2): every `MG-1012` and `MG-1010` error; nothing was committed.
     #[error(
