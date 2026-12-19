@@ -122,6 +122,9 @@ pub(crate) fn diagnostic(error: &LeaseError) -> Result<Diagnostic, CliError> {
         .ok_or_else(|| CliError::Unreadable(error.to_string()))
 }
 
+/// What an action run under a lease returned, with the warnings of the release.
+pub(crate) type Leased<T> = (T, Vec<Diagnostic>);
+
 /// Runs `action`, which moves the pointer of `environment`, under the run lock and the lease
 /// of `command`, run `run_id` (MG-REQ-0734.1): the lease is renewed immediately before, and
 /// removed after. Returns what `action` returned with the warnings of the release, or the
@@ -136,7 +139,7 @@ pub(crate) fn under_lease<T>(
     root: &Path,
     configuration: &Configuration,
     action: impl FnOnce() -> T,
-) -> Result<Result<(T, Vec<Diagnostic>), Box<Diagnostic>>, CliError> {
+) -> Result<Result<Leased<T>, Box<Diagnostic>>, CliError> {
     let (lock, held) = match lock_and_take(ports, holder, root, configuration)? {
         Ok(taken) => taken,
         Err(diagnostic) => return Ok(Err(diagnostic)),

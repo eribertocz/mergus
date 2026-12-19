@@ -149,7 +149,7 @@ fn schema() -> SchemaRef {
 }
 
 /// `record` as a batch of one row of `ops.loads`.
-fn row(record: &LoadRecord) -> Result<RecordBatch, ArrowError> {
+pub(crate) fn row(record: &LoadRecord) -> Result<RecordBatch, ArrowError> {
     let text = |value: &str| Arc::new(StringArray::from(vec![value])) as ArrayRef;
     let optional =
         |value: &Option<String>| Arc::new(StringArray::from(vec![value.clone()])) as ArrayRef;
