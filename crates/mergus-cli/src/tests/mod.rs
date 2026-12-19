@@ -71,6 +71,9 @@ impl Database for MemoryOps {
     }
 }
 
+/// The children of every simulated run: none is queued, and its process id is 4242.
+static SPAWNER: LazyLock<mergus_sim::SimSpawner> = LazyLock::new(mergus_sim::SimSpawner::default);
+
 /// The ops database of every simulated run.
 static OPS_DATABASE: LazyLock<MemoryOps> =
     LazyLock::new(|| MemoryOps(RealDatabase::new(Path::new(""))));
@@ -256,6 +259,8 @@ impl Setup<'_> {
             keychain,
             database,
             cancel,
+            cancel_again: mergus_runtime::CancelToken::new(),
+            spawner: &*SPAWNER,
             python: &NoPython,
             process,
             witness: None,

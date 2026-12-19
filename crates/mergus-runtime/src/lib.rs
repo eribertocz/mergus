@@ -123,6 +123,7 @@ mod file_step;
 mod held;
 mod inputs;
 mod leak;
+mod lease;
 mod load_error;
 mod manifest_chain;
 mod pii;
@@ -158,6 +159,10 @@ pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
+};
+pub use lease::{
+    GRACE, Held, LEASE_HELD, LEASE_LOST, LEASE_TERM, LeaseError, PointerLease, RENEW_EVERY, Taker,
+    acquire, gold_catalog, live_for_reader,
 };
 pub use load_error::LoadError;
 pub use manifest_chain::{

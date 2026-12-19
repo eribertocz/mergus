@@ -76,6 +76,8 @@ pub(crate) struct RunContext<'a> {
     pub(crate) force_reason: Option<&'a str>,
     /// What the run is built from (MG-REQ-1209).
     pub(crate) origin: Origin,
+    /// The publisher lease the run holds (MG-REQ-0734); `None` when it takes none.
+    pub(crate) lease: Option<&'a dyn mergus_runtime::PointerLease>,
 }
 
 /// What a run is built from: whether the gold of its environment is `prod`'s
@@ -114,6 +116,7 @@ impl<'a> RunContext<'a> {
             prod,
             force_reason: None,
             origin: Origin::default(),
+            lease: None,
         }
     }
 }
@@ -186,6 +189,7 @@ fn publish(
         quality: &recorder,
         pii_key: pii_key.as_ref(),
         force_schema: recorder.force_schema(),
+        lease: run.lease,
     };
     match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => moved(&published, output),

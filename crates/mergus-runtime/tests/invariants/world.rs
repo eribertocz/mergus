@@ -110,6 +110,7 @@ impl World {
             reused: std::collections::BTreeSet::new(),
             base_manifest_id: None,
             source_commit: None,
+            lease: None,
         };
         let tables = self
             .levels

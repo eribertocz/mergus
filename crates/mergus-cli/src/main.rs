@@ -96,7 +96,7 @@ use std::time::Duration;
 
 use mergus_ports::real::{
     RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealNetwork,
-    RealProcess, RealPython, RealRandom, RealSqlParser,
+    RealProcess, RealPython, RealRandom, RealSpawner, RealSqlParser,
 };
 use mergus_ports::{Database, Environment, PortError, Python};
 use mergus_runtime::CancelToken;
@@ -176,9 +176,17 @@ fn main() -> ExitCode {
     let random = RealRandom::new();
     // MG-REQ-0710.4: Ctrl-C sets the cancel token; a second Ctrl-C sets it again, so the run
     // still ends through its finalizer. Without a handler, Ctrl-C keeps its default.
+    // MG-REQ-0748.6: a second Ctrl-C also sets `cancel_again`, which `schedule` reads.
     let cancel = CancelToken::new();
-    let token = cancel.clone();
-    ctrlc::set_handler(move || token.cancel()).ok();
+    let cancel_again = CancelToken::new();
+    let (token, again) = (cancel.clone(), cancel_again.clone());
+    ctrlc::set_handler(move || {
+        if token.is_cancelled() {
+            again.cancel();
+        }
+        token.cancel();
+    })
+    .ok();
     let database = RealEnvironment
         .cache_dir()
         .map(|cache_dir| RealDatabase::new(&cache_dir));
@@ -207,6 +215,8 @@ fn main() -> ExitCode {
         keychain: &keychain,
         database: database.as_ref().map(|database| database as &dyn Database),
         cancel,
+        cancel_again,
+        spawner: &RealSpawner,
         python: &ProjectPython,
         process: &RealProcess,
         witness: Some(&witness),

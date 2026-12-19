@@ -52,6 +52,7 @@ mod freshness;
 mod history;
 mod id;
 mod layout;
+mod lease;
 mod location;
 mod menura;
 mod pending;
@@ -70,6 +71,7 @@ pub use freshness::{FreshnessError, TableFreshness, freshness, stale_at};
 pub use history::{ManifestAt, StoredManifest};
 pub use id::ManifestId;
 pub use layout::{DocumentId, DocumentKind};
+pub use lease::{Lease, LeaseFound, LeaseVersion};
 pub use location::{LocationError, check_location};
 pub use menura::{
     AGGREGATE_TIME_ZONE, AggregateBuild, add_aggregate_builds, aggregate_build, aggregate_builds,

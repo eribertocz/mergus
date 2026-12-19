@@ -16,6 +16,7 @@ use mergus_runtime::{
 };
 
 pub(crate) mod gates;
+pub(crate) mod lease;
 mod request;
 mod reuse;
 
@@ -79,6 +80,13 @@ pub(crate) fn run(
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
     };
+    // MG-REQ-0734.1: the lease after the run lock, before anything is extracted or changed;
+    // dropped before `cycle`, so it is removed before the run lock is released.
+    let gold = target.as_ref().map(|target| target.gold.location.as_str());
+    let held = match lease::take(ports, invocation, &project.root, gold, output.run_id())? {
+        Ok(held) => held,
+        Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
+    };
     // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
@@ -91,17 +99,32 @@ pub(crate) fn run(
     };
     // A run that ends before stage 5 is finalized when `cycle` is dropped (MG-REQ-0709.1).
     let stage = (&context, &cycle, reuse.as_ref());
-    let (plan, outcome, held) = match stages(stage, &project, &read, &request, output)? {
-        Staged::Refused(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
-        Staged::Ran(plan, outcome, held) => (plan, outcome, held),
+    let renewed = lease::renewing(held.as_ref(), || {
+        let (plan, outcome, warned) = match stages(stage, &project, &read, &request, output)? {
+            Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
+            Staged::Ran(plan, outcome, warned) => (plan, outcome, warned),
+        };
+        let run_id = output.run_id().to_owned();
+        let mut run = RunContext::new(&run_id, cycle.scratch(), database, prod.as_ref());
+        run.force_reason = crate::force_schema::reason(invocation);
+        run.origin = origin;
+        run.lease = held
+            .as_ref()
+            .map(|held| held as &dyn mergus_runtime::PointerLease);
+        let stage6 =
+            publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome, output);
+        Ok(Ok((plan, outcome, stage6, warned)))
+    })?;
+    let (plan, outcome, stage6, warned) = match renewed {
+        Ok(ran) => ran,
+        Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
-    let run_id = output.run_id().to_owned();
-    let mut run = RunContext::new(&run_id, cycle.scratch(), database, prod.as_ref());
-    run.force_reason = crate::force_schema::reason(invocation);
-    run.origin = origin;
-    let stage6 =
-        publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome, output);
-    ended(&cycle.finish(outcome), &plan, (stage6, held), output)
+    // MG-REQ-1102.6: the finalizer removes the lease, then the scratch directory and the run
+    // lock.
+    let released = lease::release(held);
+    let mut ended = ended(&cycle.finish(outcome), &plan, (stage6, warned), output)?;
+    ended.1.extend(released);
+    Ok(ended)
 }
 
 /// Begins the run `run_id` of `read`, at `root`, with its limits (MG-REQ-0718).
