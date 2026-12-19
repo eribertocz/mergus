@@ -81,7 +81,8 @@ manifest's quality state.
    scheduler checks every such table at every tick, and every run at its end (MG-REQ-1124.2);
    a breach opens a `freshness_breach` incident with `MG-1105` (MG-REQ-1125.1) whose `run_id`
    is that of the environment's current manifest. An environment that never published has
-   no breach.
+   no breach, and neither has a gold table with no age: one with a raw table that has no
+   such row yet (MG-REQ-0731.2) or that reads no raw table (MG-REQ-0731.3).
 2. MG-REQ-0732.2: no manifest is written to mark a breach: a publication carries
    `health.status` `stale` for a table in breach at that moment (MG-REQ-0259.3).
 3. MG-REQ-0732.3: one incident stays open per table while the breach lasts (MG-REQ-1125.2);
