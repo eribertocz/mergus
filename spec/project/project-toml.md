@@ -111,7 +111,7 @@ they create or format, so that editors validate and complete.
 Each configuration schema MUST be a JSON Schema 2020-12 file at the path of the table above,
 with that `$id`, closed objects (`additionalProperties: false`) and a `description` on every
 node. It MAY use, besides the keywords of contract schemas, `type` as an array of types,
-`oneOf`, `pattern`, `patternProperties`, `minimum`, `maximum` and `default`, and nothing
+`oneOf`, `pattern`, `patternProperties`, `minimum`, `maximum`, `default` and `examples`, and nothing
 else. Tables keyed by a name, such as one table per model, use `patternProperties` with the
 name pattern of MG-REQ-0305. It has no `contract`
 or `contract_version` property: configuration files are not contract documents, so they live

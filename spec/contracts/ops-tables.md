@@ -63,6 +63,11 @@ Values with a fixed vocabulary:
 - `ops.profiles.scope`: `full`, or `periods` when only the periods the run computed were
   profiled (MG-REQ-0814).
 - `ops.incidents.state`: `open` or `resolved`.
+- `ops.loads`: one row per row of the load registry (MG-REQ-0514) that a run writes, journaled
+  as a `load` line (MG-REQ-1102.2) once that registry row is committed. `source`, `mode`,
+  `rows` and `started_at` are the registry's; `table_name` is its `table`; `watermark` is its
+  `watermark_after`; `status` is `succeeded` for `result` `ok` and `failed` for `failed`;
+  `finished_at` is `started_at` plus `duration_ms`.
 - `ops.daily_summary.model`: a model name, or `*` for the row of the whole project.
 
 A table filled by a later issue or phase exists from the start, with no rows until then.
