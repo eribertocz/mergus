@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-19
-- Rules: MG-REQ-1754, MG-REQ-1790 (dates of 0.8 and 0.9)
+- Rules: MG-REQ-1754, MG-REQ-0136, MG-REQ-0166, MG-REQ-1790 (dates of 0.8 and 0.9)
 
 ## Context
 Ornis integrates every module of the platform. It opened one request issue in each module
@@ -30,6 +30,17 @@ The owner moved the dates on 2026-12-19 (MG-REQ-1790):
 - **0.9 ships on 2027-01-20, with its freeze on 2027-01-13.** The C6 items are filed and built
   first, so that the date rule never moves them to 0.10. This leaves Ornis 23 days before
   2027-02-12, which its board shows as green.
+
+Ornis also recommended three changes to CI (2026-12-19), because the platform shares about 20
+hosted runners, of which 5 run macOS, and jobs waited more than 20 minutes. The owner accepted
+two of them as MG-REQ-0136:
+- superseded runs are cancelled;
+- `spec/` branches skip the build and the tests.
+
+The third, Linux alone on pull requests, is rejected. It would merge code never checked on
+macOS and Windows (MG-REQ-0189), and Windows has caught real faults. Instead, macOS and Windows
+run the checks as one job each, and only Linux splits them into parallel parts. MG-REQ-0166
+therefore keeps its ten minutes on Linux and allows forty on macOS and Windows.
 
 ## Consequences
 - The hand-off's "How a session starts" adds the request issue and the board.

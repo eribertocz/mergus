@@ -203,8 +203,9 @@ advances when it files the issues of the next phase; rules of a later phase are 
 
 ### MG-REQ-0166 · Pull request CI under ten minutes
 
-The blocking checks of a pull request MUST finish in under ten minutes on Linux, macOS and
-Windows when the build cache is warm. A run on a cold cache (after a `Cargo.lock` change that
+The blocking checks of a pull request MUST finish, when the build cache is warm, in under ten
+minutes on Linux and in under forty minutes on macOS and Windows, which run them as one job
+each (MG-REQ-0136.3). A run on a cold cache (after a `Cargo.lock` change that
 adds native code, such as bundled DuckDB) MAY take up to sixty minutes, which is the jobs' time limit
 on Linux, macOS and Windows. `cargo xtask ci` MUST run locally exactly what CI runs.
 
@@ -212,6 +213,26 @@ on Linux, macOS and Windows. `cargo xtask ci` MUST run locally exactly what CI r
 - Verify: review `ci-duration`
 - Phase: 0.1
 - Decision: 0029, 0030, 0069, 0085
+
+### MG-REQ-0136 · CI shares the platform's runners
+
+Every repository of the platform draws on one pool of hosted runners, of which few run macOS.
+CI MUST spend that pool sparingly:
+
+1. MG-REQ-0136.1: a new push to a pull request cancels the CI run of its older commit, which
+   is still running; runs on `main` and on tags are never cancelled;
+2. MG-REQ-0136.2: on a `spec/` branch, whose changes the `scope` check holds to the
+   specification scope (MG-REQ-1723), the build, test and simulation jobs report success
+   without building, and the specification check and the guards run. The job decides it from
+   the branch name, never through a `paths` filter, so every required check still reports;
+3. MG-REQ-0136.3: on Linux the blocking checks run as parallel jobs. On macOS and Windows they
+   run as one job each, because every pull request that changes code is still checked on all
+   three systems (MG-REQ-0189).
+
+- Kind: process
+- Verify: review `ci-duration`
+- Phase: 0.8
+- Decision: 0139
 
 ### MG-REQ-0168 · External agent compatibility
 
