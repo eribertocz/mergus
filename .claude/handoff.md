@@ -11,6 +11,22 @@ neighbor (MG-REQ-1751), and rewrite the section below with the date. Menura:
 `git ls-remote --tags https://github.com/eribertocz/ceyx`, its notes in `spec/releases/` and
 its roadmap in `spec/roadmap.md` of a shallow clone. Write versions only from what you read.
 
+Then the platform (MG-REQ-1754): read every comment of the request issue #783 and answer there,
+and read the board with `gh api repos/eribertocz/ornis/issues/28`. Act on every yellow or red
+row in "What others need from `mergus`". Ornis is public: its tags are read with
+`git ls-remote --tags https://github.com/eribertocz/ornis`, and its issues need it attached
+(`add_repo`). A promised version or date that changes is said on
+#783 the same day.
+
+## Platform (read on 2026-12-19)
+
+- #783: Ornis accepted `project.toml` and the 0.8, 0.9 and 0.10 plan (eribertocz/ornis#22,
+  merged). The C6 logs are planned for 0.9 (decision 0138); answered.
+- Board eribertocz/ornis#28, row DEP-6 (red): Ornis 0.3.0 needs Mergus 0.9.0 by about
+  2027-02-12. The 0.9 date, 2027-02-10, is given in decision 0139: yellow once it merges.
+- DEP-3: Mergus 0.9.0 needs Ornis 0.1.0 (`ornis-delivery`), promised for 2026-12-26, not
+  released.
+
 ## Neighbors (read on 2026-12-19)
 
 | Neighbor | Last release | What the next version of Mergus needs from it |

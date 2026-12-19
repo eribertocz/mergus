@@ -170,3 +170,24 @@ recommendation.
 - Verify: review `neighbors`
 - Phase: 0.8
 - Decision: 0136
+
+### MG-REQ-1754 · The platform request and the dependency board
+
+Ornis, the platform's integrator, keeps one request issue per module and a dependency board
+that it copies from each module's roadmap. Mergus's request issue is eribertocz/mergus#783 and
+the board is eribertocz/ornis#28. At the start of every specification session, after the
+reading of MG-REQ-1751.1, the specifier MUST:
+
+1. MG-REQ-1754.1: read every comment of the request issue and answer there;
+2. MG-REQ-1754.2: read the board and act on every yellow or red row where Mergus is the module
+   others wait for: give the version and date it needs, or say on the request issue why it
+   cannot, and tell the owner (MG-REQ-1753);
+3. MG-REQ-1754.3: keep in `roadmap.md` what Mergus needs from other modules, each with its
+   version and the date it is needed by, because Ornis copies the board from there;
+4. MG-REQ-1754.4: when a version or a date Mergus promised changes, say so on the request
+   issue the same day.
+
+- Kind: process
+- Verify: review `neighbors`
+- Phase: 0.8
+- Decision: 0139
