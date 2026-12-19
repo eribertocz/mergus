@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 20] = [
+const COMMANDS: [&str; 24] = [
     "add source",
     "audit",
     "audit verify",
@@ -24,6 +24,10 @@ const COMMANDS: [&str; 20] = [
     "rollback",
     "run",
     "run status",
+    "schedule",
+    "schedule pause",
+    "schedule resume",
+    "schedule status",
     "schema",
     "secret set",
     "status",
@@ -87,7 +91,7 @@ fn mg_req_0263_schema_describes_every_command() {
     );
     assert_eq!(argument(init, "--profile")["default"], "local");
     assert_eq!(argument(init, "--location")["default"], "gold");
-    let schema = &all["commands"][16];
+    let schema = &all["commands"][20];
     assert_eq!(
         argument(schema, "command")["values"],
         serde_json::json!(COMMANDS)
