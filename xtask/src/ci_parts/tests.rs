@@ -6,7 +6,7 @@ use super::{
     IntegrationTest, PARTS, SIMULATION_PARTS, SPLIT_STEPS, UNIT_TARGETS, checks, integration_tests,
     parse_tests, split,
 };
-use crate::ci::{STEPS, TEST};
+use crate::ci::{DOCTESTS, STEPS, TEST};
 use crate::simulation::SCENARIOS;
 use crate::workspace;
 
@@ -67,7 +67,11 @@ fn mg_req_0166_the_parts_run_every_step_once() {
 
 #[test]
 fn mg_req_0166_the_test_parts_select_every_target_once() {
-    assert!(TEST.contains(&"--all-targets") && TEST.contains(&"--workspace"));
+    assert_eq!(
+        TEST,
+        ["nextest", "run", "--workspace", "--all-targets", "--locked"]
+    );
+    assert_eq!(DOCTESTS, ["test", "--workspace", "--doc", "--locked"]);
     assert_eq!(UNIT_TARGETS, ["--lib", "--bins", "--benches", "--examples"]);
     let root = workspace::root().unwrap();
     let tests = integration_tests(&root).unwrap();

@@ -34,20 +34,20 @@ runs:
       shell: bash
       run: rustup toolchain install
     - name: Cache the build
-      # One cache per system for the parts that build the tests, and one for `checks`, which
-      # builds for Clippy and rustdoc instead; `all` builds both into `ci`. Every job restores it, so the parallel jobs do
-      # not each compile from scratch; one job of each saves it, after building everything
-      # the others need. The `ci` key is the one the single job saved before (MG-REQ-0166).
+      # #778: every job of a system restores one shared cache, `ci`, so the jobs do not each
+      # compile from scratch. Only runs on `main` save it, so pull requests do not evict one
+      # another from the cache limit; of those, the job that builds every test target saves:
+      # `traceability` on Linux, `all` on macOS and Windows.
       if: steps.mode.outputs.build == 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        shared-key: ${{ inputs.part == 'checks' && 'ci-checks' || 'ci' }}
-        save-if: ${{ inputs.part == 'checks' || inputs.part == 'traceability' || inputs.part == 'all' }}
-    - name: Install cargo-deny
+        shared-key: ci
+        save-if: ${{ github.ref == 'refs/heads/main' && (inputs.part == 'traceability' || inputs.part == 'all') }}
+    - name: Install cargo-deny and cargo-nextest
       if: steps.mode.outputs.build == 'true'
       uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
       with:
-        tool: cargo-deny
+        tool: cargo-deny,cargo-nextest
     - name: Install polars for the Python tests
       # The Polars engine tests run a real Python child with `polars` and do not skip in CI.
       # `polars` goes into a virtual environment whose interpreter comes first on `PATH`, so

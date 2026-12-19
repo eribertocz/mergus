@@ -36,8 +36,12 @@ pub(crate) const STEPS: [&str; 20] = [
     "traceability",
 ];
 
-/// The command of the `test` step.
-pub(crate) const TEST: [&str; 4] = ["test", "--workspace", "--all-targets", "--locked"];
+/// The command of the `test` step: every target's tests, with `cargo nextest`, which runs the
+/// same tests as `cargo test --workspace --all-targets` (MG-REQ-0166, #778).
+pub(crate) const TEST: [&str; 5] = ["nextest", "run", "--workspace", "--all-targets", "--locked"];
+
+/// The doctests, which `cargo nextest` does not run; the `test` step runs them after [`TEST`].
+pub(crate) const DOCTESTS: [&str; 4] = ["test", "--workspace", "--doc", "--locked"];
 
 /// Runs every step in order and stops at the first that fails, or, with `--part <part>`,
 /// one part of the steps.
@@ -70,7 +74,7 @@ pub(crate) fn run(args: &[String]) -> Result<ExitCode, Failure> {
 pub(crate) fn run_step(root: &Path, step: &str) -> Result<ExitCode, Failure> {
     match step {
         "fmt" => cargo::run(root, &["fmt", "--all", "--check"], &[]),
-        "test" => cargo::run(root, &TEST, &[]),
+        "test" => cargo::run(root, &TEST, &[]).and_then(|()| cargo::run(root, &DOCTESTS, &[])),
         "simulation" => simulation::run(&[
             "--seeds".to_owned(),
             simulation::PULL_REQUEST_SEEDS.to_string(),

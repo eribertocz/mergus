@@ -6,7 +6,7 @@
 //!
 //! - `checks`: every step but `test`, `simulation` and `traceability`, in order;
 //! - `test-units`, `test-binaries`, `test-others`: the `test` step split by target. The
-//!   unit tests of every library and binary, the integration tests of the packages that have a
+//!   unit tests of every library and binary with the doctests, the integration tests of the packages that have a
 //!   binary, and the other integration tests. Each part keeps `--workspace`, so Cargo resolves
 //!   the same features as the whole step, and together they select exactly `--all-targets`;
 //! - `simulation-1` to `simulation-3`: the `simulation` step split by scenario, each with the
@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::ci::{STEPS, TEST, announce, run_step};
+use crate::ci::{DOCTESTS, STEPS, TEST, announce, run_step};
 use crate::failure::Failure;
 use crate::json::Json;
 use crate::simulation::{SCENARIOS, Scenario};
@@ -85,28 +85,40 @@ pub(crate) fn run(root: &Path, part: &str) -> Result<ExitCode, Failure> {
         }
         "test-units" | "test-binaries" | "test-others" => {
             announce(part);
-            let selection = match part {
-                "test-units" => UNIT_TARGETS.map(str::to_owned).to_vec(),
-                _ => {
-                    let (binaries, others) = split(&integration_tests(root)?);
-                    let names = if part == "test-binaries" {
-                        binaries
-                    } else {
-                        others
-                    };
-                    names
-                        .into_iter()
-                        .flat_map(|name| ["--test".to_owned(), name])
-                        .collect()
-                }
-            };
-            run_tests(root, &selection)
+            test_part(root, part)
         }
         _ => Err(Failure::new(format!(
             "unknown part `{part}`; usage: cargo xtask ci [--part <{}>]",
             PARTS.join("|")
         ))),
     }
+}
+
+/// Runs the test part `part`; `test-units` also runs the doctests.
+///
+/// # Errors
+///
+/// Fails if the workspace cannot be read or Cargo fails.
+fn test_part(root: &Path, part: &str) -> Result<ExitCode, Failure> {
+    let selection = if part == "test-units" {
+        UNIT_TARGETS.map(str::to_owned).to_vec()
+    } else {
+        let (binaries, others) = split(&integration_tests(root)?);
+        let names = if part == "test-binaries" {
+            binaries
+        } else {
+            others
+        };
+        names
+            .into_iter()
+            .flat_map(|name| ["--test".to_owned(), name])
+            .collect()
+    };
+    run_tests(root, &selection)?;
+    if part == "test-units" {
+        cargo::run(root, &DOCTESTS, &[])?;
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The steps of the `checks` part, in the order of [`STEPS`].

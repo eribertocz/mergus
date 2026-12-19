@@ -19,6 +19,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: 0
+  # #778: CI builds without debug info, which shortens linking the test binaries; `libduckdb-sys`
+  # already has none.
+  CARGO_PROFILE_DEV_DEBUG: 0
   # MG-REQ-0217.2, .3: the newest published Menura release of the pin's major version, when it
   # is newer than the pin. It is a fixed version, never looked up on the network, and changes
   # only by a specification change that names it, followed by an owner pull request. Empty
@@ -179,8 +182,12 @@ jobs:
         if: steps.mode.outputs.build == 'true'
         run: rustup toolchain install
       - name: Cache the build
+        # The system's shared cache, which only runs on `main` save (#778).
         if: steps.mode.outputs.build == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci
+          save-if: false
       - name: Install the pinned Menura
         # MG-REQ-0299.3: Menura has no prebuilt binaries; the pin, `MENURA_VERSION` of
         # `mergus-contracts`, is installed from its tag. Nothing is downloaded by URL.
@@ -229,8 +236,7 @@ jobs:
         if: steps.rules.outputs.rules != ''
         run: rustup toolchain install
       - name: Cache the build
-        # The tests' cache of `ci`, which a push to `main` saves: this job never runs there, so
-        # a cache of its own would always be cold (MG-REQ-0166).
+        # The system's shared cache, which only runs on `main` save (#778).
         if: steps.rules.outputs.rules != ''
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
