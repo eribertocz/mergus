@@ -25,6 +25,7 @@ mod publish;
 mod quality_ops;
 mod run;
 mod scaffold;
+mod schedule;
 mod schema;
 mod schema_gate;
 mod secret;

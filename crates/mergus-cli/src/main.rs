@@ -79,6 +79,7 @@ mod run_id;
 mod run_report;
 mod run_status;
 mod scaffold;
+mod schedule;
 mod secret;
 mod selection;
 mod settings;

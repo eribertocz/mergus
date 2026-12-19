@@ -2,7 +2,7 @@
 //! journals other runs left, and the finalizer's load of its own journal (MG-REQ-1101 to
 //! MG-REQ-1104, MG-REQ-0277, MG-REQ-0278).
 
-mod alerts;
+pub(crate) mod alerts;
 
 use std::collections::BTreeMap;
 use std::path::Path;

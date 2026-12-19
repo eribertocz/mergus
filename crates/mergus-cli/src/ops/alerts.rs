@@ -186,6 +186,52 @@ impl<'a> Alerts<'a> {
         }
     }
 
+    /// Records `findings` of a check that is not the end of a run in the ops database of
+    /// `settings`, for the environment of `ports`, the incidents opened with `run_id`, and
+    /// sends their events (MG-REQ-0748.7, MG-REQ-1124.5): the messages of the events not sent.
+    ///
+    /// # Errors
+    ///
+    /// Fails with what is wrong when the ops database cannot record them; nothing is recorded
+    /// then, and the next check tries again.
+    pub(crate) fn record(
+        &self,
+        ports: &Ports<'_>,
+        settings: &OpsSettings,
+        run_id: &str,
+        findings: mergus_ops::alerts::Findings,
+    ) -> Result<Vec<String>, String> {
+        let database = ports
+            .ops_database
+            .ok_or_else(|| "no database opens `ops.duckdb`".to_owned())?;
+        let webhook = self
+            .declared
+            .as_ref()
+            .map(|declared| self.webhook(declared));
+        let checked = Check {
+            project: &self.project,
+            environment: ports.env,
+            run_id,
+            findings,
+            webhook: webhook.as_ref(),
+        };
+        let alert_ports = AlertPorts {
+            database,
+            files: ports.files,
+            network: self.network,
+            clock: ports.clock,
+            random: self.random,
+        };
+        check(alert_ports, settings, &checked)
+            .map(|warnings| {
+                warnings
+                    .iter()
+                    .map(mergus_ops::alerts::AlertWarning::message)
+                    .collect()
+            })
+            .map_err(|error| error.to_string())
+    }
+
     /// The webhook of `declared`, its secrets resolved (MG-REQ-1001).
     fn webhook(&self, (url, signing_key): &Declared) -> Webhook {
         let secret = |reference: &Option<SecretRef>| {

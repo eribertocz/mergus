@@ -183,6 +183,11 @@ fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), CliError> {
         (Some(Command::Audit), Some(command)) if !at => {
             return Ok((command, vec![first, first + 1]));
         }
+        // `schedule` takes no positional argument: a second word names its subcommand
+        // (MG-REQ-0750).
+        (Some(Command::Schedule), Some(command)) => {
+            return Ok((command, vec![first, first + 1]));
+        }
         (Some(command), _) => return Ok((command, vec![first])),
         (None, Some(command)) => return Ok((command, vec![first, first + 1])),
         (None, None) => {}

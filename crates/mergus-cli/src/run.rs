@@ -24,7 +24,9 @@ use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
 use crate::selection::{listing, select};
 use crate::validate::validate;
-use crate::{cli_schema, diff, execution, exit, models, promote, rollback, run_status, status};
+use crate::{
+    cli_schema, diff, execution, exit, models, promote, rollback, run_status, schedule, status,
+};
 
 pub(crate) use crate::ports::{Answers, Interpreters, Ports, SecretInput};
 
@@ -187,6 +189,7 @@ fn drive<'a>(
                     Command::Promote => promote::command(ports, &invocation, output),
                     Command::Rollback => rollback::command(ports, &invocation, output),
                     Command::RunStatus => run_status::command(ports, &invocation, output),
+                    command if command.schedules() => schedule::command(ports, &invocation, output),
                     _ => execute(ports, &invocation, output).map(|found| (exit::SUCCESS, found)),
                 }
                 .map(|(ended, diagnostics)| {
@@ -270,7 +273,11 @@ fn execute(
         | Command::Backfill
         | Command::Promote
         | Command::Rollback
-        | Command::RunStatus => {
+        | Command::RunStatus
+        | Command::Schedule
+        | Command::SchedulePause
+        | Command::ScheduleResume
+        | Command::ScheduleStatus => {
             return Err(CliError::Internal(format!(
                 "`{}` is not run here",
                 invocation.command.name()
