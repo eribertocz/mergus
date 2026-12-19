@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::world::{World, source};
 
+#[cfg(test)]
 fn check(world: &World, previous: &[mergus_runtime::ListedFile]) -> SourceCheck {
     let orders = source(json!({ "path": "*.csv", "format": "csv", "key": "id" }));
     let version =

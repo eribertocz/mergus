@@ -150,7 +150,7 @@ mod tests {
     /// Waits for the child to end and returns its exit code.
     fn wait(child: &mut dyn crate::Child) -> Option<i32> {
         loop {
-            if let Some(code) = child.try_wait().unwrap() {
+            if let Ok(Some(code)) = child.try_wait() {
                 return code;
             }
             std::thread::yield_now();

@@ -12,6 +12,7 @@ use mergus_sim::{SimFileSystem, SimSpawner};
 use super::driver::{Printed, clock, files};
 use super::world::World;
 
+#[cfg(test)]
 fn restart(fs: &SimFileSystem, world: &World) -> Printed {
     let clock = clock();
     let spawner = SimSpawner::default();
@@ -35,6 +36,7 @@ fn restart(fs: &SimFileSystem, world: &World) -> Printed {
     printed
 }
 
+#[cfg(test)]
 fn in_progress(run_id: Option<&str>) -> InProgress {
     InProgress {
         pid: 12,

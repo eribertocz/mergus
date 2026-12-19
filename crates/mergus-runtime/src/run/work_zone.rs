@@ -174,50 +174,6 @@ pub(crate) fn remove_entry(files: &dyn FileSystem, entry: &Path) -> Result<(), P
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use mergus_ports::FileSystem;
-    use mergus_sim::SimFileSystem;
-
-    use super::open_scratch;
-    use crate::RunError;
-
-    #[test]
-    fn a_run_id_is_one_plain_component() {
-        let files = SimFileSystem::new();
-        let root = Path::new("/p");
-        for bad in ["", ".", "..", "../x", "a/b", "/abs"] {
-            assert_eq!(
-                open_scratch(&files, root, bad).map(|(scratch, _)| scratch),
-                Err(RunError::RunId(bad.to_owned())),
-                "{bad}"
-            );
-        }
-        let (scratch, _held) = open_scratch(&files, root, "0193a").unwrap();
-        let expected = root.join(".mergus").join("work").join("runs").join("0193a");
-        assert_eq!(scratch, expected);
-    }
-
-    #[test]
-    fn mg_req_0503_an_unusable_scratch_directory_is_mg_0508() {
-        let files = SimFileSystem::new();
-        let root = Path::new("/p");
-        let work = root.join(".mergus").join("work");
-        files.create_dir_all(&work).unwrap();
-        files.write(&work.join("runs"), b"a file").unwrap();
-        let Err(failed) = open_scratch(&files, root, "0193a") else {
-            panic!("the scratch directory opened");
-        };
-        assert_eq!(failed.code(), Some("MG-0508"));
-        assert!(
-            failed.to_string().contains("`.mergus/work/runs`"),
-            "{failed}"
-        );
-    }
-}
-
 /// The run lock of a command that moves a pointer without a scratch directory, `promote` and
 /// `rollback`: it is alive while it holds it (MG-REQ-0503.3, MG-REQ-0734.1).
 pub struct RunLock<'a> {
@@ -275,5 +231,49 @@ impl Drop for RunLock<'_> {
             // Nobody is left to report to: a lock file left behind belongs to no live run.
             drop(release(self.files, &self.root, &self.run_id, held));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use mergus_ports::FileSystem;
+    use mergus_sim::SimFileSystem;
+
+    use super::open_scratch;
+    use crate::RunError;
+
+    #[test]
+    fn a_run_id_is_one_plain_component() {
+        let files = SimFileSystem::new();
+        let root = Path::new("/p");
+        for bad in ["", ".", "..", "../x", "a/b", "/abs"] {
+            assert_eq!(
+                open_scratch(&files, root, bad).map(|(scratch, _)| scratch),
+                Err(RunError::RunId(bad.to_owned())),
+                "{bad}"
+            );
+        }
+        let (scratch, _held) = open_scratch(&files, root, "0193a").unwrap();
+        let expected = root.join(".mergus").join("work").join("runs").join("0193a");
+        assert_eq!(scratch, expected);
+    }
+
+    #[test]
+    fn mg_req_0503_an_unusable_scratch_directory_is_mg_0508() {
+        let files = SimFileSystem::new();
+        let root = Path::new("/p");
+        let work = root.join(".mergus").join("work");
+        files.create_dir_all(&work).unwrap();
+        files.write(&work.join("runs"), b"a file").unwrap();
+        let Err(failed) = open_scratch(&files, root, "0193a") else {
+            panic!("the scratch directory opened");
+        };
+        assert_eq!(failed.code(), Some("MG-0508"));
+        assert!(
+            failed.to_string().contains("`.mergus/work/runs`"),
+            "{failed}"
+        );
     }
 }

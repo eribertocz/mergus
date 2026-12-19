@@ -13,10 +13,12 @@ use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 const GOLD: &str = "/gold";
 const START: i128 = 1_800_000_000_000_000_000;
 
+#[cfg(test)]
 fn clock() -> SimClock {
     SimClock::new(7, Timestamp::from_unix_nanos(START), ClockFaults::default())
 }
 
+#[cfg(test)]
 fn taker(run_id: &str, host: &str) -> Taker {
     Taker {
         run_id: run_id.to_owned(),
@@ -27,10 +29,12 @@ fn taker(run_id: &str, host: &str) -> Taker {
     }
 }
 
+#[cfg(test)]
 fn store(files: &SimFileSystem) -> CatalogStore<'_> {
     CatalogStore::local(files, Path::new(GOLD))
 }
 
+#[cfg(test)]
 fn lease_path() -> PathBuf {
     Path::new(GOLD).join("catalog/envs/prod/.lease")
 }
@@ -178,6 +182,7 @@ fn mg_req_0734_expired_leases_wait_before_they_are_taken() {
     assert!(live_for_reader(&files, &taker("r", "gamma"), &found, clock_now(&clock)).is_none());
 }
 
+#[cfg(test)]
 fn clock_now(clock: &SimClock) -> Timestamp {
     mergus_ports::Clock::now(clock)
 }

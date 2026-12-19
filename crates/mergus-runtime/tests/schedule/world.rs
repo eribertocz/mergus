@@ -24,6 +24,7 @@ pub struct World {
     pub breaches: RefCell<Vec<(Vec<String>, Vec<String>)>>,
 }
 
+#[cfg(test)]
 /// A cron trigger.
 pub fn cron(name: &str, expression: &str) -> Trigger {
     Trigger {
@@ -32,6 +33,7 @@ pub fn cron(name: &str, expression: &str) -> Trigger {
     }
 }
 
+#[cfg(test)]
 impl ScheduleWorld for World {
     fn schedule(&self) -> Result<Schedule, String> {
         let tick = {

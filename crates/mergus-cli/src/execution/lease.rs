@@ -30,6 +30,9 @@ pub(crate) fn take<'a>(
     take_on(ports, (command, ports.env, run_id), root, gold)
 }
 
+/// The run lock of a command and its lease, `None` without a `[gold]`.
+pub(crate) type Locked<'a> = (RunLock<'a>, Option<Held<'a>>);
+
 /// The run lock and the lease of `command`, run `run_id`, which moves the pointer of
 /// `environment`, whose configuration is `configuration` (MG-REQ-0734.1): `promote` and
 /// `rollback` take the run lock of MG-REQ-0503.3 first, then the lease; the lease is `None`
@@ -43,7 +46,7 @@ pub(crate) fn lock_and_take<'a>(
     (command, environment, run_id): (&str, &str, &str),
     root: &Path,
     configuration: &Configuration,
-) -> Result<Result<(RunLock<'a>, Option<Held<'a>>), Box<Diagnostic>>, CliError> {
+) -> Result<Result<Locked<'a>, Box<Diagnostic>>, CliError> {
     let lock = match RunLock::take(ports.files, root, run_id) {
         Ok(lock) => lock,
         Err(error) => {

@@ -16,6 +16,7 @@ use mergus_sim::SimFileSystem;
 const HOUR: i128 = 3_600_000_000_000;
 const T: i128 = 1_800_000_000_000_000_000;
 
+#[cfg(test)]
 fn project() -> SimFileSystem {
     let files = SimFileSystem::new();
     for (path, text) in [
@@ -51,10 +52,12 @@ fn project() -> SimFileSystem {
     files
 }
 
+#[cfg(test)]
 fn at(hours: i128) -> Timestamp {
     Timestamp::from_unix_nanos(T + hours * HOUR)
 }
 
+#[cfg(test)]
 fn checked(pairs: &[(&str, i128)]) -> FreshnessFacts {
     FreshnessFacts {
         last_checked: pairs

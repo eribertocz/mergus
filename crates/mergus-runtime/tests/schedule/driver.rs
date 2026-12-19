@@ -1,6 +1,5 @@
 //! MG-REQ-0748: the schedule process.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -22,6 +21,7 @@ pub struct Printed {
     pub events: Vec<String>,
 }
 
+#[cfg(test)]
 impl ScheduleOutput for Printed {
     fn decision(&mut self, line: &str) {
         self.decisions.push(line.to_owned());
@@ -32,16 +32,19 @@ impl ScheduleOutput for Printed {
     }
 }
 
+#[cfg(test)]
 pub fn clock() -> SimClock {
     SimClock::new(3, Timestamp::from_unix_nanos(T), ClockFaults::default())
 }
 
+#[cfg(test)]
 pub fn files() -> ScheduleFiles {
     ScheduleFiles::new(Path::new("/p/.mergus/ops"), "prod")
 }
 
 const STARTED: &str = "{\"type\":\"run_started\",\"run_id\":\"0af7651916cd43dd8448eb211c80319c\"}\n{\"type\":\"run_finished\"}\n";
 
+#[cfg(test)]
 fn scheduler<'a>(ports: SchedulerPorts<'a>, world: &'a World, json: bool) -> Scheduler<'a> {
     Scheduler {
         ports,
@@ -170,7 +173,6 @@ fn mg_req_0748_signals_stop_the_scheduler() {
         });
         let signals = Signals::default();
         let sent = signals.clone();
-        let ticks = RefCell::new(0);
         let world = World {
             triggers: vec![cron("every_minute", "* * * * *")],
             on_tick: Some(Box::new(move |tick| {
@@ -200,6 +202,5 @@ fn mg_req_0748_signals_stop_the_scheduler() {
         let state = files().read(&fs).unwrap();
         assert_eq!(state.run_in_progress, None);
         assert_eq!(state.failed_runs, 1);
-        drop(ticks);
     }
 }

@@ -136,9 +136,9 @@ fn minutes(previous: Option<Timestamp>, now: Timestamp) -> impl Iterator<Item = 
 /// A duration as `<n>s`, `<n>m` or `<n>h`.
 fn shown(duration: Duration) -> String {
     let seconds = duration.as_secs();
-    if seconds % 3600 == 0 {
+    if seconds.is_multiple_of(3600) {
         format!("{}h", seconds / 3600)
-    } else if seconds % 60 == 0 {
+    } else if seconds.is_multiple_of(60) {
         format!("{}m", seconds / 60)
     } else {
         format!("{seconds}s")

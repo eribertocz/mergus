@@ -31,6 +31,7 @@ const SOURCES: [(&str, &str); 6] = [
     ("api", "kind = \"rest\"\n"),
 ];
 
+#[cfg(test)]
 fn read(project: &str) -> Result<Configuration, LayoutError> {
     let files = SimFileSystem::new();
     let root = Path::new(ROOT);
@@ -42,6 +43,7 @@ fn read(project: &str) -> Result<Configuration, LayoutError> {
     read_configuration(&files, root)
 }
 
+#[cfg(test)]
 /// The problems of `project`, which must be every one `MG-0712` in `project.toml`.
 fn problems(project: &str) -> Vec<(usize, String)> {
     let Err(LayoutError::Invalid(problems)) = read(project) else {
@@ -245,6 +247,7 @@ fn mg_req_0733_invalid_schedule_is_mg_0712() {
     assert!(message.contains("did you mean `orders`?"), "{message}");
 }
 
+#[cfg(test)]
 /// The minute that starts at `text`, an RFC 3339 instant, in minutes since the epoch.
 fn minute(text: &str) -> i64 {
     text.parse::<jiff::Timestamp>().unwrap().as_second() / 60

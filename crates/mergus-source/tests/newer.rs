@@ -7,6 +7,7 @@ use mergus_ports::real::RealDatabase;
 use mergus_ports::{Database, DatabaseLocation};
 use mergus_source::{AttachedSource, DatabaseEngine, DeclaredTable, EngineIdentity, has_newer};
 
+#[cfg(test)]
 fn source(rows: &str) -> AttachedSource {
     let database = RealDatabase::new(Path::new("/nonexistent"));
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
@@ -29,6 +30,7 @@ fn source(rows: &str) -> AttachedSource {
     }
 }
 
+#[cfg(test)]
 fn orders(incremental: Option<&str>) -> DeclaredTable {
     DeclaredTable {
         name: "orders".to_owned(),

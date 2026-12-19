@@ -46,6 +46,6 @@ pub fn has_newer(
             .columns()
             .first()
             .and_then(|column| column.as_boolean_opt())
-            .is_some_and(|values| values.len() > 0 && values.is_valid(0) && values.value(0))
+            .is_some_and(|values| !values.is_empty() && values.is_valid(0) && values.value(0))
     }))
 }

@@ -13,10 +13,12 @@ const MINUTE: i128 = 60_000_000_000;
 /// 2027-01-15T08:00:00Z, a Friday.
 const T: i128 = 1_800_000_000_000_000_000;
 
+#[cfg(test)]
 fn minute(count: i128) -> Timestamp {
     Timestamp::from_unix_nanos(T + count * MINUTE)
 }
 
+#[cfg(test)]
 fn schedule(triggers: Vec<Trigger>) -> Schedule {
     Schedule {
         time_zone: jiff::tz::TimeZone::UTC,
@@ -26,6 +28,7 @@ fn schedule(triggers: Vec<Trigger>) -> Schedule {
     }
 }
 
+#[cfg(test)]
 fn source(name: &str, source: &str, minutes: u64) -> Trigger {
     Trigger {
         name: name.to_owned(),
@@ -36,6 +39,7 @@ fn source(name: &str, source: &str, minutes: u64) -> Trigger {
     }
 }
 
+#[cfg(test)]
 fn table(model: &str, due: bool) -> (FreshTable, Judged) {
     (
         FreshTable {
@@ -215,6 +219,7 @@ fn mg_req_0748_cron_times_since_the_previous_tick_fire_once() {
     );
 }
 
+#[cfg(test)]
 fn schedule_with_source() -> Schedule {
     schedule(vec![source("drops", "files", 15)])
 }
