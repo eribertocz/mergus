@@ -102,6 +102,8 @@ struct World {
     strict: bool,
     /// The direct upstream models of each model.
     lineage: BTreeMap<String, Vec<String>>,
+    /// The reason of each table in breach at publication (MG-REQ-0732.2).
+    breaches: BTreeMap<String, String>,
     /// The witness of the secret values read, if any (MG-REQ-0145).
     witness: Option<mergus_security::Witness>,
 }
@@ -118,6 +120,7 @@ impl World {
             random: SimRandom::new(7),
             strict: false,
             lineage: BTreeMap::new(),
+            breaches: BTreeMap::new(),
             witness: None,
             log,
         }
@@ -133,6 +136,7 @@ impl World {
         let mut stage = stage(&store, &levels, &self.clock, &self.random);
         stage.strict_integrity = self.strict;
         stage.lineage = &self.lineage;
+        stage.breaches = &self.breaches;
         stage.witness = self.witness.as_ref();
         done(publish(&stage, &mut self.gold, tables, &mut self.checks))
     }

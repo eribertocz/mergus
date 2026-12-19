@@ -148,3 +148,24 @@ fn mg_req_0748_schedule_prints_only_its_runs() {
     assert!(refused.stdout.contains("beta"), "{refused:?}");
     drop(held);
 }
+
+#[test]
+fn mg_req_0731_fresh_on_a_table_without_raw_warns() {
+    let files = project(&[
+        ("project.toml", "name = \"sales\"\n"),
+        ("models/gold/sales/calendar.sql", "SELECT 1 AS day"),
+        (
+            "models/gold/sales/mergus.toml",
+            "[calendar]\nfresh = \"1d\"\n",
+        ),
+    ]);
+    let outcome = mergus(&files, &["validate", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    let warning = &outcome.of("diagnostic")[0];
+    assert_eq!(warning["code"], "MG-0718");
+    assert_eq!(warning["severity"], "warning");
+    assert_eq!(
+        warning["location"]["file"],
+        "models/gold/sales/calendar.sql"
+    );
+}

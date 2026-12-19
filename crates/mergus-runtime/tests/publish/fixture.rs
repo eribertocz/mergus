@@ -350,6 +350,7 @@ pub fn stage<'a>(
         base_manifest_id: None,
         source_commit: None,
         lease: None,
+        breaches: Box::leak(Box::default()),
     }
 }
 

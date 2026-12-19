@@ -78,6 +78,8 @@ pub(crate) struct RunContext<'a> {
     pub(crate) origin: Origin,
     /// The publisher lease the run holds (MG-REQ-0734); `None` when it takes none.
     pub(crate) lease: Option<&'a dyn mergus_runtime::PointerLease>,
+    /// The reason of each table in breach at publication (MG-REQ-0732.2); `None` for none.
+    pub(crate) breaches: Option<&'a std::collections::BTreeMap<String, String>>,
 }
 
 /// What a run is built from: whether the gold of its environment is `prod`'s
@@ -117,6 +119,7 @@ impl<'a> RunContext<'a> {
             force_reason: None,
             origin: Origin::default(),
             lease: None,
+            breaches: None,
         }
     }
 }
@@ -165,6 +168,7 @@ fn publish(
     target: &PublishTarget,
     output: &mut Output<'_>,
 ) -> Stage6 {
+    let no_breach = std::collections::BTreeMap::new();
     let recorder = Recorder::new(&mut *output, run.force_reason);
     let pii_key = pii_key(ports, read);
     let publication = RunPublication {
@@ -190,6 +194,7 @@ fn publish(
         pii_key: pii_key.as_ref(),
         force_schema: recorder.force_schema(),
         lease: run.lease,
+        breaches: run.breaches.unwrap_or(&no_breach),
     };
     match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => moved(&published, output),

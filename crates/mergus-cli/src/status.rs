@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use mergus_contracts::ValidDocument;
 use mergus_ops::{Checked, OpsSettings};
 use mergus_project::{read_configuration, read_layout};
-use mergus_runtime::{current_manifest, stale_tables};
+use mergus_runtime::{ReadPorts, current_manifest, read_project};
 
 use crate::args::{self, Invocation};
 use crate::commands::{Command, ENV};
@@ -73,16 +73,41 @@ pub(crate) fn document(
         .ops_database
         .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let now = ports.clock.now();
-    let stale = stale_tables(&manifest, now);
+    // MG-REQ-1121.2: a table is `warning` when it is in breach (MG-REQ-0732.1).
+    let breaches = read_project(&read_ports(ports, database_of(ports)), &root)
+        .map(|mut read| {
+            read.configuration = seen.clone();
+            crate::freshness::breaches(ports, &read, &settings, &[])
+        })
+        .unwrap_or_default();
     let checked = Checked {
         manifest: &manifest,
         models: &models,
-        stale: &stale,
+        breaches: &breaches,
         now,
     };
     mergus_ops::status(database, ports.files, &settings, &checked)
         .map(Ok)
         .map_err(|error| CliError::Unreadable(error.to_string()))
+}
+
+/// The ports stage 1 reads the project through for `status`: without Python, so `.py`
+/// models are not read.
+fn read_ports<'p>(
+    ports: &'p Ports<'_>,
+    database: Option<&'p dyn mergus_ports::Database>,
+) -> ReadPorts<'p> {
+    ReadPorts {
+        files: ports.files,
+        parser: ports.sql_parser,
+        python: None,
+        database,
+    }
+}
+
+/// The DuckDB of `ports`, which reads `macros/`.
+fn database_of<'p>(ports: &'p Ports<'_>) -> Option<&'p dyn mergus_ports::Database> {
+    ports.database
 }
 
 /// The human output of `document`: one line per table, its name padded to the longest,

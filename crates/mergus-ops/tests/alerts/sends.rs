@@ -8,6 +8,7 @@ use crate::common::alerts::{
     Bench, KEY, URL, failed_run, findings, journal, kinds, of_kind, pair, webhook,
 };
 use mergus_contracts::generated::mergus_alert_v1::MergusAlert;
+use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
 use mergus_ports::HttpRequest;
 use mergus_security::{SecretString, sign};
 use serde_json::{Value, json};
@@ -101,6 +102,60 @@ fn mg_req_1124_alert_types_sent_by_webhook() {
         bench.rows("SELECT DISTINCT environment || ' ' || state FROM incidents"),
         ["prod open"]
     );
+    // MG-REQ-0732.1: a table in breach opens `freshness_breach`, rooted at the table and
+    // affecting its downstream tables; the first check that finds it fresh resolves it.
+    let hook = webhook(URL, Some(KEY));
+    let breach = |opened: bool| Findings {
+        opened: Incident::coded(
+            AlertKind::FreshnessBreach,
+            "gold.sales.orders",
+            vec![
+                "gold.sales.totals".to_owned(),
+                "gold.sales.orders".to_owned(),
+            ],
+            Some("ana".to_owned()),
+        )
+        .into_iter()
+        .filter(|_| opened)
+        .collect(),
+        resolved: (!opened)
+            .then(|| Resolved {
+                kind: AlertKind::FreshnessBreach,
+                model: Some("gold.sales.orders".to_owned()),
+            })
+            .into_iter()
+            .collect(),
+        duration_ms: None,
+    };
+    bench.check("prod", breach(true), Some(&hook));
+    // Found again while it lasts: one incident, nothing sent.
+    bench.check("prod", breach(true), Some(&hook));
+    let sent: Vec<Value> = bench
+        .requests()
+        .iter()
+        .map(|request| serde_json::from_slice(&request.body).unwrap())
+        .collect();
+    assert_eq!(kinds(&sent), [pair("freshness_breach", "opened")]);
+    let fresh = of_kind(&sent, "freshness_breach");
+    assert_eq!(fresh["code"], "MG-1105");
+    assert_eq!(fresh["cause"], "A table is older than its freshness target");
+    assert_eq!(
+        fresh["root"],
+        json!({"kind": "table", "name": "gold.sales.orders"})
+    );
+    assert_eq!(
+        fresh["affected_tables"],
+        json!(["gold.sales.orders", "gold.sales.totals"])
+    );
+    assert_eq!(fresh["owner"], "ana");
+    bench.clock.advance(Duration::from_secs(60));
+    bench.check("prod", breach(false), Some(&hook));
+    let sent: Vec<Value> = bench
+        .requests()
+        .iter()
+        .map(|request| serde_json::from_slice(&request.body).unwrap())
+        .collect();
+    assert_eq!(kinds(&sent), [pair("freshness_breach", "resolved")]);
 }
 
 #[test]

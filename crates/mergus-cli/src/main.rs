@@ -52,6 +52,7 @@ mod exit;
 mod explain;
 mod files;
 mod force_schema;
+mod freshness;
 mod idempotency;
 mod in_place;
 mod init;

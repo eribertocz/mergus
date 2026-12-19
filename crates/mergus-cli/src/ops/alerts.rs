@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 use mergus_ops::alerts::{
     ALERT_NOT_SENT, AlertPorts, AlertSecret, Check, RunFacts, Webhook, check, run_findings,
 };
-use mergus_ops::{JournalLines, LOAD_FAILED, OpsSettings};
+use mergus_ops::{JournalLines, LOAD_FAILED, LineKind, OpsSettings, freshness_facts};
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, Environment, FileSystem, Keychain, Network, Random};
 use mergus_project::Effective;
-use mergus_runtime::ReadProject;
+use mergus_runtime::{FreshTable, ReadProject, current_manifest, fresh_tables, judge, with_loads};
 use mergus_security::{SecretRef, resolve};
 use serde_json::Value;
 
@@ -19,6 +19,7 @@ use super::{Ops, shown};
 use crate::catalog;
 use crate::diagnostic::Diagnostic;
 use crate::run::Ports;
+use crate::schedule::breach_findings;
 
 /// The secret references of `[alerts]`: `webhook` and `signing_key`, each `None` when it is
 /// not a reference.
@@ -38,6 +39,9 @@ pub(crate) struct Alerts<'a> {
     inputs: BTreeMap<String, Vec<String>>,
     /// The declared `owner` of each model that has one.
     owners: BTreeMap<String, String>,
+    /// The project the run read, whose gold tables with `fresh` are checked for a breach at
+    /// the end of the run (MG-REQ-0732.1).
+    read: Option<ReadProject>,
 }
 
 /// Where a check reads and writes.
@@ -111,6 +115,7 @@ impl<'a> Alerts<'a> {
             declared,
             inputs: BTreeMap::new(),
             owners: BTreeMap::new(),
+            read: None,
         }
     }
 
@@ -135,6 +140,7 @@ impl<'a> Alerts<'a> {
                 _ => None,
             })
             .collect();
+        self.read = Some(read.clone());
     }
 
     /// The check at the end of the run of `lines` in `place`, which ends with exit `code`
@@ -174,7 +180,7 @@ impl<'a> Alerts<'a> {
             clock: place.clock,
             random: self.random,
         };
-        match check(ports, place.settings, &checked) {
+        let mut warnings = match check(ports, place.settings, &checked) {
             Ok(warnings) => warnings
                 .iter()
                 .map(|warning| warn(ALERT_NOT_SENT, warning.message()))
@@ -182,6 +188,82 @@ impl<'a> Alerts<'a> {
             Err(error) => vec![warn(
                 LOAD_FAILED,
                 format!("the alerts of this run were not recorded: {error}"),
+            )],
+        };
+        warnings.extend(self.breaches(place, ports, lines, webhook.as_ref()));
+        warnings
+    }
+
+    /// The breach check at the end of the run of `lines` (MG-REQ-0732.1, MG-REQ-1124.2): each
+    /// gold table with `fresh` in breach opens a `freshness_breach` incident whose `run_id` is
+    /// the current manifest's, each one out of breach resolves its own; nothing when the
+    /// environment never published.
+    fn breaches(
+        &self,
+        place: &Place<'_>,
+        ports: AlertPorts<'_>,
+        lines: &JournalLines,
+        webhook: Option<&Webhook>,
+    ) -> Vec<Diagnostic> {
+        let Some(read) = &self.read else {
+            return Vec::new();
+        };
+        let tables = fresh_tables(read);
+        if tables.is_empty() {
+            return Vec::new();
+        }
+        let Ok(Some(manifest)) = current_manifest(
+            place.files,
+            &read.root,
+            &read.configuration,
+            place.environment,
+        ) else {
+            return Vec::new();
+        };
+        let rows: Vec<serde_json::Map<String, Value>> = lines
+            .lines
+            .iter()
+            .filter(|(kind, _)| *kind == LineKind::Load)
+            .filter_map(|(_, data)| data.as_object().cloned())
+            .collect();
+        let facts = freshness_facts(
+            place.database,
+            place.files,
+            place.settings,
+            place.environment,
+        )
+        .unwrap_or_default();
+        let facts = with_loads(facts, &rows);
+        let now = place.clock.now();
+        let judged: Vec<_> = tables
+            .iter()
+            .map(|table| (table, judge(table, &facts, now)))
+            .collect();
+        let breached: Vec<&FreshTable> = judged
+            .iter()
+            .filter(|(_, j)| j.breach)
+            .map(|(t, _)| *t)
+            .collect();
+        let fresh: Vec<&FreshTable> = judged
+            .iter()
+            .filter(|(_, j)| j.age.is_some() && !j.breach)
+            .map(|(t, _)| *t)
+            .collect();
+        let checked = Check {
+            project: &self.project,
+            environment: place.environment,
+            run_id: &manifest.run_id,
+            findings: breach_findings(&manifest, &breached, &fresh),
+            webhook,
+        };
+        match check(ports, place.settings, &checked) {
+            Ok(warnings) => warnings
+                .iter()
+                .map(|warning| warn(ALERT_NOT_SENT, warning.message()))
+                .collect(),
+            Err(error) => vec![warn(
+                LOAD_FAILED,
+                format!("the freshness breaches of this run were not recorded: {error}"),
             )],
         }
     }

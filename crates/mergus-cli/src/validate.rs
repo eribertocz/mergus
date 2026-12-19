@@ -60,6 +60,9 @@ pub(crate) fn validate(
             &mut diagnostics,
         )?;
     }
+    if configuration.is_some() && diagnostics.iter().all(|found| found.warning) {
+        diagnostics.extend(fresh_without_raw(ports, &root));
+    }
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);
     }
@@ -69,6 +72,37 @@ pub(crate) fn validate(
         _ => Vec::new(),
     };
     Ok((diagnostics, guarantees))
+}
+
+/// The warning `MG-0718` of each gold model with `fresh` that reads no raw table, located at
+/// its file (MG-REQ-0731.3); none when stage 1 does not read the project.
+fn fresh_without_raw(ports: &Ports<'_>, root: &std::path::Path) -> Vec<Diagnostic> {
+    let read_ports = mergus_runtime::ReadPorts {
+        files: ports.files,
+        parser: ports.sql_parser,
+        python: None,
+        database: ports.database,
+    };
+    let Ok(read) = mergus_runtime::read_project(&read_ports, root) else {
+        return Vec::new();
+    };
+    mergus_runtime::fresh_without_raw(&read)
+        .into_iter()
+        .map(|(model, path)| Diagnostic {
+            location: Some(crate::diagnostic::Location {
+                file: path,
+                line: Some(1),
+                column: None,
+            }),
+            ..Diagnostic::warning_of_code(
+                mergus_runtime::FRESH_WITHOUT_RAW,
+                format!(
+                    "model `{model}` has `fresh` and reads no raw table, so the target has no \
+                     effect: it is never due and never in breach"
+                ),
+            )
+        })
+        .collect()
 }
 
 /// The code of the warning of a gold table that is not Verified (MG-REQ-0522.4).

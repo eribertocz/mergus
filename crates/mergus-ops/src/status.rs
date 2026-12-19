@@ -2,7 +2,7 @@
 //! combining its last run, its freshness and its quality (MG-REQ-1121.1, MG-REQ-1121.2,
 //! MG-REQ-1121.4). Nothing is written.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use arrow::array::{Array, StringArray};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
@@ -12,7 +12,7 @@ use mergus_ports::{Database, FileSystem, PortError, SqlValue, Timestamp};
 use serde_json::Value;
 
 use crate::error::OpsError;
-use crate::health::{freshness_reason, quality_reason};
+use crate::health::quality_reason;
 use crate::settings::OpsSettings;
 use crate::store::OpsStore;
 use crate::time::rfc3339;
@@ -36,9 +36,9 @@ pub struct Checked<'a> {
     pub manifest: &'a MergusManifest,
     /// The model of each table, by its name; a table it does not name is its own model.
     pub models: &'a BTreeMap<String, String>,
-    /// The names of the tables older than their freshness target at `now`, judged by the
-    /// caller (MG-REQ-1121.2).
-    pub stale: &'a BTreeSet<String>,
+    /// The reason of each table in breach at `now`, by name, judged by the caller
+    /// (MG-REQ-1121.2, MG-REQ-0732.1).
+    pub breaches: &'a BTreeMap<String, String>,
     /// When the health is computed.
     pub now: Timestamp,
 }
@@ -67,7 +67,7 @@ pub fn status(
             Some(run_id) => Some(failure(files, settings, run_id)?),
             None => None,
         };
-        let freshness = freshness_reason(entry, checked.stale.contains(&entry.name));
+        let freshness = checked.breaches.get(&entry.name).cloned();
         let quality = quality_reason(entry);
         let state = if last_run.is_some() {
             TableState::Failing

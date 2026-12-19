@@ -264,3 +264,51 @@ pub fn fresh_without_raw(read: &ReadProject) -> Vec<(String, String)> {
         })
         .collect()
 }
+
+/// The reason of each table of `tables` in breach at `now`, by published name
+/// (MG-REQ-0732.1, MG-REQ-1121.2).
+#[must_use]
+pub fn breaches(
+    tables: &[FreshTable],
+    facts: &FreshnessFacts,
+    now: Timestamp,
+) -> BTreeMap<String, String> {
+    tables
+        .iter()
+        .filter_map(|table| {
+            let judged = judge(table, facts, now);
+            let checked_at = judged.checked_at.filter(|_| judged.breach)?;
+            let reason =
+                mergus_ops::breach_reason(&mergus_catalog::rfc3339(checked_at), &table.fresh_text);
+            Some((table.table.clone(), reason))
+        })
+        .collect()
+}
+
+/// `facts` with the `ops.loads` rows `rows` of a run that the ops tables do not hold yet,
+/// such as those of the run that ends (MG-REQ-0731.1): a `succeeded` row checks its raw table
+/// at its `started_at`.
+#[must_use]
+pub fn with_loads(
+    mut facts: FreshnessFacts,
+    rows: &[serde_json::Map<String, Value>],
+) -> FreshnessFacts {
+    for row in rows {
+        let text = |key: &str| row.get(key).and_then(Value::as_str);
+        let (Some("succeeded"), Some(source), Some(table), Some(at)) = (
+            text("status"),
+            text("source"),
+            text("table_name"),
+            text("started_at").and_then(mergus_catalog::parse_rfc3339),
+        ) else {
+            continue;
+        };
+        let key = (source.to_owned(), table.to_owned());
+        let newest = facts
+            .last_checked
+            .get(&key)
+            .map_or(at, |known| (*known).max(at));
+        facts.last_checked.insert(key, newest);
+    }
+    facts
+}

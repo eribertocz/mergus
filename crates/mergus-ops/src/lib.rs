@@ -58,7 +58,7 @@ pub use audit_at::{Audited, audit_at};
 pub use error::OpsError;
 pub use finalize::{Prepared, Recovery, clean, prepare, recover};
 pub use freshness::{FreshnessFacts, RawTable, freshness_facts};
-pub use health::publication_health;
+pub use health::{breach_reason, publication_health};
 pub use history::{MonitorHistory, monitor_history};
 pub use journal::{Journal, LOAD_FAILED, LineKind, load_incident};
 pub use lineage::{Direction, Traced, lineage};
