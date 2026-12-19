@@ -13,6 +13,7 @@ mod database;
 mod ducklake;
 mod environment;
 mod error;
+mod extension;
 mod file_system;
 mod keychain;
 mod macros;
@@ -37,12 +38,11 @@ pub mod real;
 
 pub use clock::{Clock, MonotonicTime, Timestamp};
 pub use column::{ResultColumn, is_column_type};
-pub use database::{
-    Database, DatabaseConnection, DatabaseLocation, Extension, LoadedExtension, SqlValue,
-};
+pub use database::{Database, DatabaseConnection, DatabaseLocation, SqlValue};
 pub use ducklake::{DuckLakeAccess, DuckLakeCatalog};
 pub use environment::Environment;
 pub use error::PortError;
+pub use extension::{Extension, LoadedExtension};
 pub use file_system::{Entry, EntryKind, FileLock, FileSystem, SeekRead};
 pub use keychain::Keychain;
 pub use macros::{CatalogMacro, MacroRun};

@@ -12,7 +12,7 @@ use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
 use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
 use crate::tls::verified_connection;
-use crate::{CancelToken, PortError};
+use crate::{CancelToken, Extension, LoadedExtension, PortError};
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
 /// concatenated into the SQL text (MG-REQ-0007).
@@ -35,40 +35,6 @@ pub enum SqlValue {
     /// reads with `CAST(<parameter> AS TIMESTAMPTZ)`. Without the `icu` extension, which
     /// MG-REQ-0194 does not load, DuckDB casts it as UTC: the instant is kept.
     TimestampTz(i64),
-}
-
-/// A DuckDB extension the port may install and load (MG-REQ-0194).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Extension {
-    /// `ducklake`, for DuckLake catalogs.
-    DuckLake,
-    /// `postgres`, for PostgreSQL sources (MG-REQ-0196.2).
-    Postgres,
-    /// `httpfs`, whose crypto module DuckDB needs to write the files of an encrypted DuckLake
-    /// catalog (MG-REQ-0515).
-    Httpfs,
-}
-
-impl Extension {
-    /// Returns the name DuckDB installs and loads the extension by.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::DuckLake => "ducklake",
-            Self::Postgres => "postgres",
-            Self::Httpfs => "httpfs",
-        }
-    }
-}
-
-/// An extension a connection loaded, with the version DuckDB reports for it
-/// (MG-REQ-0194.1).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LoadedExtension {
-    /// The extension.
-    pub extension: Extension,
-    /// The version DuckDB reports for it once loaded.
-    pub version: String,
 }
 
 /// Where a connection keeps its database.
