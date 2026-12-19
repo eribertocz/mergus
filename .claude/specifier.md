@@ -1,7 +1,8 @@
 # Specifier playbook
 
 How the specifier session works. It holds what a specifier session learned in the chat and
-must not lose when it is cleared. Read it with `.claude/handoff.md` before anything else. Keep
+must not lose when it is cleared. Read it with `.claude/handoff.md` before anything else,
+then read the neighbors as its section "How a session starts" says (MG-REQ-1751). Keep
 it current. A rule the owner gives in the chat goes here in the same session, in a
 specification pull request.
 
