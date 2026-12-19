@@ -3,7 +3,8 @@
 
 use std::path::Path;
 
-use mergus_runtime::{Held, LeaseError, Taker, acquire, gold_catalog};
+use mergus_project::Configuration;
+use mergus_runtime::{Held, LeaseError, RunLock, Taker, Zone, acquire, gold_catalog, zone_storage};
 
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
@@ -25,18 +26,59 @@ pub(crate) fn take<'a>(
     gold: Option<&str>,
     run_id: &str,
 ) -> Result<Result<Option<Held<'a>>, Box<Diagnostic>>, CliError> {
+    let command = invocation.command.name();
+    take_on(ports, (command, ports.env, run_id), root, gold)
+}
+
+/// The run lock and the lease of `command`, run `run_id`, which moves the pointer of
+/// `environment`, whose configuration is `configuration` (MG-REQ-0734.1): `promote` and
+/// `rollback` take the run lock of MG-REQ-0503.3 first, then the lease; the lease is `None`
+/// without a `[gold]`. Or the diagnostic of a lock or lease another command holds.
+///
+/// # Errors
+///
+/// Fails with [`CliError::Unreadable`] when the lease cannot be read or written.
+pub(crate) fn lock_and_take<'a>(
+    ports: &'a Ports<'_>,
+    (command, environment, run_id): (&str, &str, &str),
+    root: &Path,
+    configuration: &Configuration,
+) -> Result<Result<(RunLock<'a>, Option<Held<'a>>), Box<Diagnostic>>, CliError> {
+    let lock = match RunLock::take(ports.files, root, run_id) {
+        Ok(lock) => lock,
+        Err(error) => {
+            let code = error
+                .code()
+                .ok_or_else(|| CliError::Internal(error.to_string()))?;
+            return Ok(Err(Box::new(Diagnostic::of_code(code, error.to_string()))));
+        }
+    };
+    let gold = zone_storage(configuration)
+        .into_iter()
+        .find(|storage| storage.zone == Zone::Gold)
+        .map(|storage| storage.location);
+    let held = take_on(ports, (command, environment, run_id), root, gold.as_deref())?;
+    Ok(held.map(|held| (lock, held)))
+}
+
+fn take_on<'a>(
+    ports: &'a Ports<'_>,
+    (command, environment, run_id): (&str, &str, &str),
+    root: &Path,
+    gold: Option<&str>,
+) -> Result<Result<Option<Held<'a>>, Box<Diagnostic>>, CliError> {
     let Some(gold) = gold else {
         return Ok(Ok(None));
     };
     let taker = Taker {
         run_id: run_id.to_owned(),
-        command: invocation.command.name().to_owned(),
+        command: command.to_owned(),
         host: ports.environment.host_name().unwrap_or_default(),
         project: root.to_path_buf(),
         pid: ports.spawner.own_id(),
     };
     let catalog = gold_catalog(ports.files, root, gold);
-    match acquire(catalog, ports.files, ports.clock, ports.env, taker) {
+    match acquire(catalog, ports.files, ports.clock, environment, taker) {
         Ok(held) => Ok(Ok(Some(held))),
         Err(error) => diagnostic(&error).map(|diagnostic| Err(Box::new(diagnostic))),
     }

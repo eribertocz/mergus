@@ -217,7 +217,7 @@ pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,
     Extraction, FileErrors, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Limit, LimitStop,
     Limits, ModelWork, PolarsInput, PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS,
-    RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError, RunReport,
+    RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError, RunLock, RunReport,
     SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work,
     plan_models, plan_project, read_project, scratch_dir, stored_schema,
 };

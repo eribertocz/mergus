@@ -217,3 +217,63 @@ mod tests {
         );
     }
 }
+
+/// The run lock of a command that moves a pointer without a scratch directory, `promote` and
+/// `rollback`: it is alive while it holds it (MG-REQ-0503.3, MG-REQ-0734.1).
+pub struct RunLock<'a> {
+    files: &'a dyn FileSystem,
+    root: PathBuf,
+    run_id: String,
+    held: Option<FileLock>,
+}
+
+impl<'a> RunLock<'a> {
+    /// Takes the lock of the run `run_id` of the project at `root`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Scratch`] when the lock cannot be created or another holds it.
+    pub fn take(files: &'a dyn FileSystem, root: &Path, run_id: &str) -> Result<Self, RunError> {
+        let runs = under(root, RUNS);
+        let failed = |path: &Path, error: PortError| RunError::scratch(root, path, &error);
+        files
+            .create_dir_all(&runs)
+            .map_err(|error| failed(&runs, error))?;
+        let own = lock_file(&runs, run_id);
+        let held = files
+            .lock(&own)
+            .map_err(|error| failed(&own, error))?
+            .ok_or_else(|| {
+                failed(
+                    &own,
+                    PortError::Conflict("the run is already running".into()),
+                )
+            })?;
+        Ok(Self {
+            files,
+            root: root.to_path_buf(),
+            run_id: run_id.to_owned(),
+            held: Some(held),
+        })
+    }
+
+    /// Releases the lock and deletes its file.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Scratch`] when the file cannot be deleted.
+    pub fn release(mut self) -> Result<(), RunError> {
+        self.held.take().map_or(Ok(()), |held| {
+            release(self.files, &self.root, &self.run_id, held)
+        })
+    }
+}
+
+impl Drop for RunLock<'_> {
+    fn drop(&mut self) {
+        if let Some(held) = self.held.take() {
+            // Nobody is left to report to: a lock file left behind belongs to no live run.
+            drop(release(self.files, &self.root, &self.run_id, held));
+        }
+    }
+}

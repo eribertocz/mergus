@@ -6,13 +6,14 @@
 use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
 use mergus_contracts::{Contract, validate};
 use mergus_project::read_configuration;
-use mergus_runtime::{RollbackError, RollbackPlan, find_rollback, roll_back};
+use mergus_runtime::{PointerLease, RollbackError, RollbackPlan, find_rollback, roll_back};
 
 use crate::args::Invocation;
 use crate::commands::{DRY_RUN, SOURCE_ENV};
 use crate::confirm::{Stopped, confirm, current_line};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
+use crate::execution::lease;
 use crate::exit;
 use crate::output::Output;
 use crate::project;
@@ -60,17 +61,50 @@ pub(crate) fn command(
         if let Some(refused) = confirm(ports, invocation, output, environment, &question(&plan))? {
             return Ok(refused);
         }
-        if let Err(error) = roll_back(ports.files, ports.clock, (&root, &configuration), &plan) {
-            return stopped(&error);
+        // MG-REQ-0734.1: the run lock, then the lease, before anything changes.
+        let run_id = output.run_id().to_owned();
+        let holder = ("rollback", environment, run_id.as_str());
+        let (lock, held) = match lease::lock_and_take(ports, holder, &root, &configuration)? {
+            Ok(taken) => taken,
+            Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
+        };
+        let rolled = match held.as_ref().map(PointerLease::renew_before_move) {
+            Some(Err(error)) => Err(error),
+            _ => Ok(roll_back(
+                ports.files,
+                ports.clock,
+                (&root, &configuration),
+                &plan,
+            )),
+        };
+        let warnings = lease::release(held);
+        drop(lock);
+        match rolled {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => return stopped(&error),
+            Err(error) => return Ok((exit::SUCCESS, vec![lease::diagnostic(&error)?])),
         }
         output.published(plan.manifest_id())?;
+        if !warnings.is_empty() {
+            return finish(output, &plan, dry_run, warnings);
+        }
     }
+    finish(output, &plan, dry_run, Vec::new())
+}
+
+/// Prints what the rollback did, or would do, and ends with `warnings`.
+fn finish(
+    output: &mut Output<'_>,
+    plan: &RollbackPlan,
+    dry_run: bool,
+    warnings: Vec<Diagnostic>,
+) -> Result<Stopped, CliError> {
     if output.json() {
-        output.hold_document(&document(&plan, dry_run)?);
+        output.hold_document(&document(plan, dry_run)?);
     } else {
-        output.report(&summary(&plan, dry_run))?;
+        output.report(&summary(plan, dry_run))?;
     }
-    Ok((exit::SUCCESS, Vec::new()))
+    Ok((exit::SUCCESS, warnings))
 }
 
 /// What a rollback shows before it asks (MG-REQ-1307.2): the environment, its current

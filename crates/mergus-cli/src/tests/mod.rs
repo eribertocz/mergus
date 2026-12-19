@@ -16,6 +16,7 @@ mod human;
 mod idempotency;
 mod init;
 mod layout;
+mod lease;
 mod ops;
 mod ops_failures;
 mod plan;

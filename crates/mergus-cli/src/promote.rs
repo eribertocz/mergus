@@ -6,8 +6,8 @@
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_project::{PROD, read_configuration};
 use mergus_runtime::{
-    PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit, promote,
-    read_source, source_commit,
+    PointerLease, PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source,
+    check_commit, promote, read_source, source_commit,
 };
 
 use crate::args::{self, Invocation};
@@ -15,7 +15,7 @@ use crate::commands::{DRY_RUN, SOURCE_ENV, TARGET_ENV};
 use crate::confirm::{confirm, current_line};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::execution;
+use crate::execution::{self, lease};
 use crate::exit;
 use crate::output::Output;
 use crate::planning::{make, plan};
@@ -214,13 +214,33 @@ fn instant(
         run_id: &run_id,
         mergus_version: env!("CARGO_PKG_VERSION"),
     };
-    match promote(promote_ports, project, source, promotion) {
-        Ok(promoted) => {
+    // MG-REQ-0734.1: the run lock, then the lease of `prod`, before anything changes.
+    let holder = ("promote", PROD, run_id.as_str());
+    let prod = project
+        .configuration
+        .for_environment(PROD)
+        .map_err(|error| CliError::Internal(error.to_string()))?;
+    let (lock, held) = match lease::lock_and_take(ports, holder, project.root, &prod)? {
+        Ok(taken) => taken,
+        Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
+    };
+    let promoted = match held.as_ref().map(PointerLease::renew_before_move) {
+        Some(Err(error)) => Err(error),
+        _ => Ok(promote(promote_ports, project, source, promotion)),
+    };
+    let mut warnings = lease::release(held);
+    drop(lock);
+    match promoted {
+        Ok(Ok(promoted)) => {
             output.published(&promoted.manifest_id)?;
             output.report(&summary(source.environment(), &promoted))?;
-            Ok((exit::SUCCESS, Vec::new()))
+            Ok((exit::SUCCESS, warnings))
         }
-        Err(error) => stopped(&error),
+        Ok(Err(error)) => stopped(&error).map(|(code, mut found)| {
+            found.append(&mut warnings);
+            (code, found)
+        }),
+        Err(error) => Ok((exit::SUCCESS, vec![lease::diagnostic(&error)?])),
     }
 }
 

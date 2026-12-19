@@ -37,4 +37,4 @@ pub use sql_work::{
     InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlCatalog, SqlInput, SqlWork,
 };
 pub use work::{BytesScanned, Extraction, ModelWork, RawSnapshot, StepContext, Work};
-pub use work_zone::{RUNS, scratch_dir};
+pub use work_zone::{RUNS, RunLock, scratch_dir};
