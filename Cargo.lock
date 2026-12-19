@@ -1938,6 +1938,7 @@ name = "mergus-runtime"
 version = "0.7.0"
 dependencies = [
  "arrow",
+ "jiff",
  "mergus-adapter",
  "mergus-adapter-ducklake",
  "mergus-catalog",

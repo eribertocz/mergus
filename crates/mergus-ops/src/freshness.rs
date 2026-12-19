@@ -94,7 +94,9 @@ pub fn freshness_facts(
             && count.value(0) >= FEWEST_RUNS
             && median.is_valid(0)
         {
-            expected = u64::try_from(median.value(0)).ok().map(Duration::from_millis);
+            expected = u64::try_from(median.value(0))
+                .ok()
+                .map(Duration::from_millis);
         }
     }
     Ok(FreshnessFacts {

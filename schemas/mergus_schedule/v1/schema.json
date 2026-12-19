@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_schedule/v1/schema.json",
+  "title": "mergus_schedule",
+  "description": "What `mergus schedule status --json` prints: what the schedule of an environment will do next and why (MG-REQ-0750.1). A member with no value is absent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "environment",
+    "scheduler_running",
+    "paused",
+    "failed_runs",
+    "triggers",
+    "tables"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_schedule"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "environment": {
+      "description": "The environment of the schedule.",
+      "type": "string"
+    },
+    "scheduler_running": {
+      "description": "Whether a scheduler of the environment runs with this ops directory.",
+      "type": "boolean"
+    },
+    "paused": {
+      "description": "Whether the schedule is paused.",
+      "type": "boolean"
+    },
+    "paused_reason": {
+      "description": "Why it is paused.",
+      "type": "string"
+    },
+    "failed_runs": {
+      "description": "The count of consecutive failed runs.",
+      "type": "integer"
+    },
+    "lease": {
+      "description": "The live publisher lease of the environment (MG-REQ-0734).",
+      "$ref": "#/$defs/lease"
+    },
+    "run_in_progress": {
+      "description": "The run the scheduler started and has not seen end.",
+      "$ref": "#/$defs/run_in_progress"
+    },
+    "pending": {
+      "description": "The one pending run (MG-REQ-0735).",
+      "$ref": "#/$defs/pending"
+    },
+    "retry": {
+      "description": "The retry planned (MG-REQ-0736).",
+      "$ref": "#/$defs/retry"
+    },
+    "triggers": {
+      "description": "Every trigger of `project.toml`, sorted by name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/trigger",
+        "description": "One trigger."
+      }
+    },
+    "tables": {
+      "description": "Every gold table with `fresh`, sorted by model.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/table",
+        "description": "One table."
+      }
+    }
+  },
+  "$defs": {
+    "lease": {
+      "description": "A publisher lease.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "command", "host", "expires_at"],
+      "properties": {
+        "run_id": {
+          "description": "The run that holds it.",
+          "type": "string"
+        },
+        "command": {
+          "description": "Its command.",
+          "type": "string"
+        },
+        "host": {
+          "description": "Its host.",
+          "type": "string"
+        },
+        "expires_at": {
+          "description": "When it expires, RFC 3339 in UTC.",
+          "type": "string"
+        }
+      }
+    },
+    "run_in_progress": {
+      "description": "A run in progress.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "run_id": {
+          "description": "Its run, once its `run_started` event was seen.",
+          "type": "string"
+        }
+      }
+    },
+    "pending": {
+      "description": "The pending run.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["since", "reasons"],
+      "properties": {
+        "since": {
+          "description": "When its first reason came, RFC 3339 in UTC.",
+          "type": "string"
+        },
+        "reasons": {
+          "description": "Its reasons, in the order they came.",
+          "type": "array",
+          "items": {
+            "description": "One reason.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "retry": {
+      "description": "A retry planned.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "retries_left"],
+      "properties": {
+        "at": {
+          "description": "When it is due, RFC 3339 in UTC.",
+          "type": "string"
+        },
+        "retries_left": {
+          "description": "The retries left.",
+          "type": "integer"
+        }
+      }
+    },
+    "trigger": {
+      "description": "One trigger.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind"],
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "What fires it.",
+          "type": "string",
+          "enum": ["cron", "source"]
+        },
+        "next_at": {
+          "description": "Its next time for a `cron` trigger, its next check for a `source` trigger, RFC 3339 in UTC.",
+          "type": "string"
+        },
+        "last_fired_at": {
+          "description": "When it last fired, RFC 3339 in UTC.",
+          "type": "string"
+        }
+      }
+    },
+    "table": {
+      "description": "One gold table with `fresh` (MG-REQ-0731).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "fresh"],
+      "properties": {
+        "model": {
+          "description": "Its model.",
+          "type": "string"
+        },
+        "fresh": {
+          "description": "Its target, as declared.",
+          "type": "string"
+        },
+        "age_seconds": {
+          "description": "Its age in whole seconds, when every raw table it reads was checked.",
+          "type": "integer"
+        },
+        "due_at": {
+          "description": "When it becomes due, RFC 3339 in UTC; absent when it reads no raw table.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

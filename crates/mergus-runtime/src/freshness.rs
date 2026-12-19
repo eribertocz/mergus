@@ -91,7 +91,8 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
     let mut tables = Vec::new();
     for model in &read.models {
         let name = model.options.name.as_str();
-        let (Some(table), Publication::Gold { .. }) = (published.get(name), &model.options.publication)
+        let (Some(table), Publication::Gold { .. }) =
+            (published.get(name), &model.options.publication)
         else {
             continue;
         };
@@ -104,7 +105,13 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
         let upstream = walk(name, |model| {
             inputs
                 .get(model)
-                .map(|inputs| inputs.iter().filter(|input| inputs_of(input)).cloned().collect())
+                .map(|inputs| {
+                    inputs
+                        .iter()
+                        .filter(|input| inputs_of(input))
+                        .cloned()
+                        .collect()
+                })
                 .unwrap_or_default()
         });
         let raw = upstream

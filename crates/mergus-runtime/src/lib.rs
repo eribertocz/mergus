@@ -144,6 +144,7 @@ mod retention;
 mod reuse;
 mod rollback;
 mod run;
+mod schedule;
 mod schema_gate;
 mod separate;
 mod stage6;
@@ -154,13 +155,13 @@ pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, finished_changes, load_table};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use file_error::FileLoadError;
+pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
+pub use file_names::RAW_COLUMNS;
+pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
 pub use freshness::{
     FRESH_WITHOUT_RAW, FreshTable, Judged, add, fresh_duration, fresh_tables, fresh_without_raw,
     judge,
 };
-pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
-pub use file_names::RAW_COLUMNS;
-pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
@@ -225,6 +226,11 @@ pub use run::{
     RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError, RunLock, RunReport,
     SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work,
     plan_models, plan_project, read_project, scratch_dir, stored_schema,
+};
+pub use schedule::{
+    Decision, InProgress, ListedFile, NOT_SCHEDULED, Pending, Retry, SCHEDULED, SCHEDULER_RUNNING,
+    ScheduleError, ScheduleFiles, ScheduleOutput, ScheduleState, ScheduleWorld, Scheduler,
+    SchedulerPorts, Signals, SourceCheck, StatusFacts, Tick, TriggerState, schedule_status, tick,
 };
 pub use schema_gate::{
     PublishedSchema, SCHEMA_GATE_BLOCKED, SCHEMA_GATE_FORCED, SchemaChange, SchemaForce,
