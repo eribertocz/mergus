@@ -3,6 +3,21 @@
 Written by the `close-phase` skill at the end of phase 0.7. Read it with
 `.claude/specifier.md` before anything else.
 
+## How a session starts
+
+Before any other work, read the last release, the release notes and the roadmap of each
+neighbor (MG-REQ-1751), and rewrite the section below with the date. Menura:
+`gh api repos/eribertocz/menura/releases`. Ceyx is public and not attached: its tags with
+`git ls-remote --tags https://github.com/eribertocz/ceyx`, its notes in `spec/releases/` and
+its roadmap in `spec/roadmap.md` of a shallow clone. Write versions only from what you read.
+
+## Neighbors (read on 2026-12-19)
+
+| Neighbor | Last release | What the next version of Mergus needs from it |
+|---|---|---|
+| Menura | 1.5.0 (2026-12-17): window metrics, rankings, stable ids, business metadata; DuckDB 2.0.1 | 0.8 and 0.9 need Menura 1.3.0, the pinned release (released). Menura's model-dependency contract exists since its 0.8.0: the plan of 0.10 checks whether it meets MG-REQ-1423 and picks the version |
+| Ceyx | 0.2.0 (tag `v0.2.0`, 2026-12-18): sign-in and the frame, design tokens `ceyx.design_tokens` 1.0.0 | Nothing before 0.10. Mounting the UI of 0.10 in Ceyx needs Ceyx 0.16.0 (its RDM-5.11, the host), not released and with no date. Ceyx has a request to Mergus on the host contracts (its P-4), written, not sent |
+
 ## Released
 
 - 0.7.0, phase 0.7 (Operate), tag `v0.7.0` on `c027948` (head of `release/0.7.0`), published
