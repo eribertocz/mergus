@@ -6,6 +6,7 @@
 //! it (MG-REQ-0750).
 
 mod driver;
+mod sources;
 mod state;
 mod status;
 mod tick;
@@ -15,6 +16,7 @@ use mergus_ports::Timestamp;
 use mergus_project::Schedule;
 
 pub use driver::{ScheduleOutput, Scheduler, SchedulerPorts, Signals};
+pub use sources::{AttachSource, Registry, TriggerCheck, check_source, check_source_in};
 pub use state::{
     InProgress, ListedFile, Pending, Retry, ScheduleFiles, ScheduleState, TriggerState,
 };

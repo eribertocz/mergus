@@ -228,9 +228,11 @@ pub use run::{
     plan_models, plan_project, read_project, scratch_dir, stored_schema,
 };
 pub use schedule::{
-    Decision, InProgress, ListedFile, NOT_SCHEDULED, Pending, Retry, SCHEDULED, SCHEDULER_RUNNING,
-    ScheduleError, ScheduleFiles, ScheduleOutput, ScheduleState, ScheduleWorld, Scheduler,
-    SchedulerPorts, Signals, SourceCheck, StatusFacts, Tick, TriggerState, schedule_status, tick,
+    AttachSource, Decision, InProgress, ListedFile, NOT_SCHEDULED, Pending,
+    Registry as TriggerRegistry, Retry, SCHEDULED, SCHEDULER_RUNNING, ScheduleError, ScheduleFiles,
+    ScheduleOutput, ScheduleState, ScheduleWorld, Scheduler, SchedulerPorts, Signals, SourceCheck,
+    StatusFacts, Tick, TriggerCheck, TriggerState, check_source, check_source_in, schedule_status,
+    tick,
 };
 pub use schema_gate::{
     PublishedSchema, SCHEMA_GATE_BLOCKED, SCHEMA_GATE_FORCED, SchemaChange, SchemaForce,

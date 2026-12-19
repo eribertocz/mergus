@@ -40,10 +40,12 @@ use crate::{Detected, Extraction, ReadProject, StepFailure};
 
 pub use error::InputError;
 pub use open::CatalogSecrets;
+pub(crate) use open::connection;
 
 use described::{described, described_files};
 use load::Loader;
-use planned::{Item, file_location, planned};
+pub(crate) use planned::file_location;
+use planned::{Item, planned};
 
 /// What the loads of a run report besides the PII detector.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
