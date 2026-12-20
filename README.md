@@ -42,8 +42,8 @@ by the release workflow and recorded in the public transparency log.
 
 Download your archive with `mergus-<version>-sha256sums.txt` and its `.sigstore.json`, then
 verify them before you run anything. With
-[cosign](https://docs.sigstore.dev/cosign/system_config/installation/), check that the
-release workflow of this repository attested the checksums at that tag:
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3 or later, check
+that the release workflow of this repository attested the checksums at that tag:
 
 ```sh
 version=0.8.0
