@@ -53,10 +53,14 @@ at a time, for one environment.
    (MG-REQ-0748.1, .2) prints `run_started`, the error's `diagnostic` and `run_finished`, as
    any command that fails (MG-REQ-0297).
 6. MG-REQ-0748.6: on SIGINT, or the console's Ctrl-C event, it starts no new run, waits for
-   its child and exits with 0; on a second one it sends the child SIGINT (on Windows, the
-   Ctrl-Break event), which cancels it (MG-REQ-0708), and exits with 7.
-   On a termination signal (SIGTERM, or the console's close event) it cancels the child at
-   once and exits with 7, so a supervisor's grace period is enough.
+   its child and exits with 0; on a second one it sends the child's process group SIGINT,
+   which cancels it (MG-REQ-0708), and exits with 7. On a termination signal (SIGTERM) it
+   sends the child's process group SIGINT at once and exits with 7, so a supervisor's grace
+   period is enough. On Windows, sending a console event to one process group needs code
+   Mergus does not have (no `unsafe`, MG-REQ-0170): the console's close event reaches the
+   child as well, which cancels itself (MG-REQ-0708); on a second Ctrl-C the scheduler ends
+   the child through the `Process` port's termination and exits with 7, and the next run of
+   the environment recovers the child's journal as `crashed` (MG-REQ-1102.4).
 7. MG-REQ-0748.7: the breach checks and the alerts of a tick, the brake and `resume` write
    their `ops.incidents` and `ops.alerts` rows directly (MG-REQ-1102.1), opening the ops
    database only for one transaction, in which an incident is opened only when no open one

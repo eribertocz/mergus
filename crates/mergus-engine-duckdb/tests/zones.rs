@@ -15,7 +15,7 @@ use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
 const MADRID: &str = "Europe/Madrid";
 const LOADED_ICU: &str =
-    "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?";
+    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?";
 const SQL: &str = "SELECT at FROM events";
 
 #[cfg(test)]
@@ -59,7 +59,7 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
     files.create_dir_all(Path::new("/work")).unwrap();
     let database = SimDatabase::new(7, DatabaseFaults::default());
     database.record_execute(AS_OF, vec![], 0);
-    let icu = vec![SqlValue::Text("icu".to_owned())];
+    let icu = vec![SqlValue::Text("icu_sort_key".to_owned())];
     database.record_query(LOADED_ICU, icu, vec![]);
     let names: ArrayRef = Arc::new(StringArray::from(vec!["at"]));
     let types: ArrayRef = Arc::new(StringArray::from(vec!["TIMESTAMP WITH TIME ZONE"]));

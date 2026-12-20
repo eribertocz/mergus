@@ -11,10 +11,12 @@ use crate::exact::{duckdb_type, unrepresentable};
 use crate::stored::declared_names;
 use crate::{EngineError, Table};
 
-/// The statement that lists a loaded `icu` extension: with it, DuckDB would give a
-/// `TIMESTAMPTZ` back in the session's zone, which can be the host's, instead of UTC.
+/// The statement that lists `icu_sort_key`, a function only the `icu` extension defines, so
+/// that it lists a row when `icu` is loaded: with it, DuckDB would give a `TIMESTAMPTZ` back
+/// in the session's zone, which can be the host's, instead of UTC. It reads the catalog, not
+/// the extension directory, which a locked session cannot read (MG-REQ-0134).
 pub(crate) const LOADED_ICU: &str =
-    "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?";
+    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?";
 
 /// Checks that every column of `table` has a DuckDB type that holds it exactly, and that no
 /// two columns share a name.
@@ -33,7 +35,7 @@ pub(crate) fn declared(table: &Table) -> Result<(), EngineError> {
 
 /// Fails with [`EngineError::ZoneExtensionLoaded`] when the session has loaded `icu`.
 pub(crate) fn without_icu(session: &mut dyn DatabaseConnection) -> Result<(), EngineError> {
-    let icu = [SqlValue::Text("icu".to_owned())];
+    let icu = [SqlValue::Text("icu_sort_key".to_owned())];
     let loaded = session.query_arrow(LOADED_ICU, &icu)?;
     if loaded.iter().any(|batch| batch.num_rows() > 0) {
         return Err(EngineError::ZoneExtensionLoaded);

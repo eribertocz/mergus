@@ -116,7 +116,9 @@ lifetime remain, before sending the next request.
 - A rule replaced by a rule of a later phase stays live until that phase ships, with
   `- Until: <phase> (replaced by MG-REQ-NNNN, decision NNNN)`. It is retired by the
   `close-phase` session of that phase, never earlier.
-- Each area owns a range. The next free ID is the highest used in the range plus one.
+- Each area owns a range. The next free ID is the highest used in the range plus one. When
+  the last ID of the range is used, it is the lowest ID of the range that no version of the
+  repository ever held (`git log -S`), so no ID is reused.
 
 | Range | Area | Range | Area |
 |---|---|---|---|

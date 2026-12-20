@@ -363,8 +363,8 @@ fn cloud_database() -> mergus_sim::SimDatabase {
     let database = mergus_sim::SimDatabase::new(1, mergus_sim::DatabaseFaults::default());
     database.record_unencrypted("postgres:password=hunter2");
     database.record_query(
-        "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?",
-        vec![mergus_ports::SqlValue::Text("icu".to_owned())],
+        "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?",
+        vec![mergus_ports::SqlValue::Text("icu_sort_key".to_owned())],
         vec![],
     );
     database

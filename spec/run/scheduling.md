@@ -67,6 +67,14 @@ NOT be computed again when its inputs have no new data.
 4. MG-REQ-0731.4: the scheduler runs the due tables with the selection `+<model>` of each
    (MG-REQ-1305), so it extracts only their sources. That run skips every model whose inputs
    did not change (MG-REQ-0712).
+5. MG-REQ-0731.5: `status`, `validate` and the scheduler read the lineage of a `.py` model
+   with the project's Python (MG-REQ-0617). When that Python cannot be started, they report
+   the warning `MG-0719`, which names the interpreter tried, judge no gold table whose
+   lineage passes through a `.py` model (neither due nor in breach, and no `MG-0718` for it),
+   and otherwise go on with exit code 0 (decision 0139). With `--json`, the warning is a
+   `diagnostic` event of `validate`; beside the document of `status` (MG-REQ-0261.1), and for
+   the scheduler, which prints only the streams of its runs (MG-REQ-0748.5), it is printed for
+   a person on standard error.
 
 - Kind: behavior
 - Verify: test `mg_req_0731_fresh_runs_only_with_new_data`
@@ -81,7 +89,8 @@ manifest's quality state.
    scheduler checks every such table at every tick, and every run at its end (MG-REQ-1124.2);
    a breach opens a `freshness_breach` incident with `MG-1105` (MG-REQ-1125.1) whose `run_id`
    is that of the environment's current manifest. An environment that never published has
-   no breach.
+   no breach, and neither has a gold table with no age: one with a raw table that has no
+   such row yet (MG-REQ-0731.2) or that reads no raw table (MG-REQ-0731.3).
 2. MG-REQ-0732.2: no manifest is written to mark a breach: a publication carries
    `health.status` `stale` for a table in breach at that moment (MG-REQ-0259.3).
 3. MG-REQ-0732.3: one incident stays open per table while the breach lasts (MG-REQ-1125.2);
