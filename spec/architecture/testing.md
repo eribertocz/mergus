@@ -243,7 +243,13 @@ CI MUST spend that pool sparingly:
    then end cancelled;
 8. MG-REQ-0136.8: a scheduled workflow, if Mergus adds one, starts at an hour no other module
    uses for its heaviest runs, read from the board (MG-REQ-1754), and waits while the
-   repository's queue is not empty.
+   repository's queue is not empty;
+9. MG-REQ-0136.9: on a pull request, the simulation of MG-REQ-0198.1 runs on Linux only; on
+   `main` it runs on all three systems. The tests compile the dependencies, not the
+   workspace's own crates, with optimizations, and each crate has at most one integration test
+   binary, so that macOS and Windows link few programs; the Menura program the contract jobs
+   need is restored from a cache keyed by its pinned version, not built at every run (owner,
+   2026-12-20).
 
 - Kind: process
 - Verify: review `ci-duration`
