@@ -14,11 +14,14 @@ request made the same day of five days of work and three of freeze.
 ## Decision
 - A version's target date is five days after the previous release, and that day is its freeze:
   only fixes merge on it (MG-REQ-1790, MG-REQ-1793).
-- 0.8 keeps 2026-12-24, which already fits, and its freeze moves from 2026-12-22 to the day
-  itself: two more days of implementation for #590.
-- 0.9 moves from 2027-01-20 to 2026-12-29. Its C6 items are built first, as decision 0139 says;
-  what is not complete on 2026-12-29 moves to 0.10, on 2027-01-03, which still leaves Ornis
-  0.3.0 its 2027-02-12. Ornis 0.1.0, which the 0.9 release workflow needs, is promised for
+- 0.8 is the current version, and the owner fits it to the cycle (2026-12-20): two more days of
+  implementation, 2026-12-20 and 2026-12-21, then its freeze and release on 2026-12-22. It was
+  2026-12-24 with a freeze from 2026-12-22. What is not merged by the end of 2026-12-21, at
+  risk #590, moves to 0.9.
+- 0.9 moves from 2027-01-20 to 2026-12-27: implementation from 2026-12-23 to 2026-12-26,
+  freeze and release on 2026-12-27. Its C6 items are built first, as decision 0139 says; what
+  is not complete on 2026-12-27 moves to 0.10, on 2027-01-01, which still leaves Ornis 0.3.0
+  its 2027-02-12. Ornis 0.1.0, which the 0.9 release workflow needs, is promised for
   2026-12-23.
 - Each later version gets its date when the one before it ships: five days after its release.
 
