@@ -22,11 +22,12 @@ The state format MUST have its own version, separate from the version of Mergus:
    (manifests, the `latest` pointer, run reports, journal lines) carry no state version:
    their `contract_version` versions them. The state version written by 0.9 is `1`;
    state written by 0.8 is version `0`;
-2. MG-REQ-1541.2: a command that opens the ops database, a pending record or a catalog
-   store and finds state of an older version MUST write nothing and fail with `MG-1504`,
+2. MG-REQ-1541.2: a command that finds an older `state_version` file or pending record
+   MUST write nothing and fail with `MG-1504`,
    exit code 1, naming both versions and the command `mergus migrate` (MG-REQ-1553);
    commands that need no state (`schema`, `validate`, `explain`, `version`, `migrate`) do
-   not check it;
+   not check it; an older ops database is migrated when opened (MG-REQ-1547.1); a root that
+   holds no state gets the marker of the binary's version at its first write;
 3. MG-REQ-1541.3: a binary older than the state MUST refuse to run with the error `MG-1501`,
    exit with code 1 and name both versions.
 
