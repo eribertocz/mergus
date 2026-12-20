@@ -59,7 +59,14 @@ pub fn snapshot(root: &Path, skip: &[&str]) -> BTreeMap<String, Vec<u8>> {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         for path in RealFileSystem.list_dir(&dir).unwrap() {
-            let relative = path.strip_prefix(root).unwrap().display().to_string();
+            // The relative path with `/` between its parts, on every system.
+            let relative = path
+                .strip_prefix(root)
+                .unwrap()
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
             if skip.iter().any(|skipped| relative.starts_with(skipped)) {
                 continue;
             }
@@ -71,6 +78,14 @@ pub fn snapshot(root: &Path, skip: &[&str]) -> BTreeMap<String, Vec<u8>> {
         }
     }
     files
+}
+
+/// The path `relative`, whose parts are separated by `/`, under `root`, joined part by part
+/// as the binary joins it on every system.
+pub fn at(root: &Path, relative: &str) -> PathBuf {
+    relative
+        .split('/')
+        .fold(root.to_path_buf(), |path, part| path.join(part))
 }
 
 /// A new, empty directory for the test `name`.
@@ -96,11 +111,11 @@ fn project_0_8(name: &str) -> PathBuf {
     let root = scratch(name);
     write(&root.join("project.toml"), PROJECT.as_bytes());
     RealFileSystem
-        .create_dir_all(&root.join(".mergus/work/candidates"))
+        .create_dir_all(&at(&root, ".mergus/work/candidates"))
         .unwrap();
-    write(&root.join("gold/catalog/manifests/m.json"), b"{}");
+    write(&at(&root, "gold/catalog/manifests/m.json"), b"{}");
     write(
-        &root.join("gold/catalog/envs/prod/pending/r08.json"),
+        &at(&root, "gold/catalog/envs/prod/pending/r08.json"),
         RECORD_0_8.as_bytes(),
     );
     root
@@ -128,7 +143,7 @@ fn mg_req_1541_state_version_checked() {
 
     // MG-REQ-1541.3: state of a newer version stops it with MG-1501, naming both versions.
     write(
-        &root.join(".mergus/state_version"),
+        &at(&root, ".mergus/state_version"),
         br#"{"state_version":2}"#,
     );
     let ran = mergus(&root, &["status"]);
@@ -145,14 +160,14 @@ fn mg_req_1541_state_version_checked() {
     assert!(!ran.stderr.contains("MG-1504"), "{}", ran.stderr);
     assert!(
         !RealFileSystem
-            .exists(&fresh.join(".mergus/state_version"))
+            .exists(&at(&fresh, ".mergus/state_version"))
             .unwrap()
     );
     let ran = mergus(&fresh, &["run"]);
     assert!(!ran.stderr.contains("MG-1504"), "{}", ran.stderr);
     assert_eq!(
         RealFileSystem
-            .read(&fresh.join(".mergus/state_version"))
+            .read(&at(&fresh, ".mergus/state_version"))
             .unwrap(),
         br#"{"state_version":1}"#
     );
@@ -163,9 +178,9 @@ fn mg_req_1553_migrate_command() {
     let root = project_0_8("migrate");
     let before = snapshot(&root, &[]);
     let changed = [
-        root.join(".mergus/state_version"),
-        root.join("gold/catalog/envs/prod/pending/r08.json"),
-        root.join("gold/catalog/state_version"),
+        at(&root, ".mergus/state_version"),
+        at(&root, "gold/catalog/envs/prod/pending/r08.json"),
+        at(&root, "gold/catalog/state_version"),
     ];
     let mut expected: Vec<String> = changed.iter().map(|p| p.display().to_string()).collect();
     expected.sort();
@@ -180,14 +195,14 @@ fn mg_req_1553_migrate_command() {
 
     // MG-REQ-1553.1, .2, .4: it backs up, then migrates; manifests are never rewritten.
     let done = migrate(&root, &[]);
-    let backup = root.join(".mergus/backup/state-0");
+    let backup = at(&root, ".mergus/backup/state-0");
     assert_eq!(done["from"], 0);
     assert_eq!(done["to"], 1);
     assert_eq!(done["backup"], backup.display().to_string());
     assert_eq!(done["changed"], serde_json::json!(expected));
     assert!(RealFileSystem.exists(&backup.join("index.json")).unwrap());
     let record = RealFileSystem
-        .read(&root.join("gold/catalog/envs/prod/pending/r08.json"))
+        .read(&at(&root, "gold/catalog/envs/prod/pending/r08.json"))
         .unwrap();
     assert!(
         String::from_utf8(record)
@@ -196,7 +211,7 @@ fn mg_req_1553_migrate_command() {
     );
     assert_eq!(
         RealFileSystem
-            .read(&root.join("gold/catalog/manifests/m.json"))
+            .read(&at(&root, "gold/catalog/manifests/m.json"))
             .unwrap(),
         b"{}"
     );
@@ -228,13 +243,13 @@ fn mg_req_1552_migrate_resumes_and_is_idempotent() {
     // MG-REQ-1552.2: a migration interrupted after it rewrote the pending record, before it
     // wrote the markers, is completed by the next run.
     let root = project_0_8("migrate-again");
-    let record = root.join("gold/catalog/envs/prod/pending/r08.json");
+    let record = at(&root, "gold/catalog/envs/prod/pending/r08.json");
     let migrated = RECORD_0_8.replace(r#""run_id""#, r#""state_version":1,"run_id""#);
     write(&record, migrated.as_bytes());
     let done = migrate(&root, &[]);
     let mut markers = vec![
-        root.join(".mergus/state_version").display().to_string(),
-        root.join("gold/catalog/state_version")
+        at(&root, ".mergus/state_version").display().to_string(),
+        at(&root, "gold/catalog/state_version")
             .display()
             .to_string(),
     ];
@@ -257,8 +272,8 @@ fn mg_req_1553_backup_keeps_the_ops_write_ahead_log() {
     // beside it, and restored with it; a log written since is not left beside the restored
     // database.
     let root = project_0_8("migrate-wal");
-    let database = root.join(".mergus/ops/ops.duckdb");
-    let log = root.join(".mergus/ops/ops.duckdb.wal");
+    let database = at(&root, ".mergus/ops/ops.duckdb");
+    let log = at(&root, ".mergus/ops/ops.duckdb.wal");
     write(&database, b"database");
     write(&log, b"committed");
     let done = migrate(&root, &[]);
@@ -274,8 +289,8 @@ fn mg_req_1553_backup_keeps_the_ops_write_ahead_log() {
 
     // A backup taken without a log leaves none beside the restored database.
     let root = project_0_8("migrate-no-wal");
-    let database = root.join(".mergus/ops/ops.duckdb");
-    let log = root.join(".mergus/ops/ops.duckdb.wal");
+    let database = at(&root, ".mergus/ops/ops.duckdb");
+    let log = at(&root, ".mergus/ops/ops.duckdb.wal");
     write(&database, b"database");
     migrate(&root, &[]);
     write(&log, b"later");

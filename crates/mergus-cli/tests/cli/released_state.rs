@@ -15,20 +15,14 @@
 use std::path::{Path, PathBuf};
 
 use flate2::read::GzDecoder;
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
-use mergus_ports::{
-    Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand,
-};
+use mergus_ports::FileSystem;
+use mergus_ports::real::RealFileSystem;
 use serde_json::Value;
 
 use crate::state::{mergus, migrate, scratch, snapshot};
 
 /// The released versions whose state the repository keeps, oldest first (MG-REQ-1552.3).
 const FIXTURES: [&str; 1] = ["0.8.0"];
-
-/// The folder in which each fixture was written, as `<folder>/<version>/`.
-const WRITTEN_IN: &str = "/tmp/mergus-state-fixtures";
 
 /// The state version each fixture was written with, by version: 0.8 wrote none (MG-REQ-1552.1).
 fn state_version(version: &str) -> u64 {
@@ -41,7 +35,9 @@ fn state_version(version: &str) -> u64 {
 /// Unpacks the fixture of `version` into `into`, and returns its project folder.
 fn unpack(version: &str, into: &Path) -> PathBuf {
     let archive = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/state")
+        .join("tests")
+        .join("fixtures")
+        .join("state")
         .join(format!("{version}.tar.gz"));
     let bytes = RealFileSystem.read(&archive).unwrap();
     tar::Archive::new(GzDecoder::new(bytes.as_slice()))
@@ -90,73 +86,89 @@ fn mg_req_1548_released_state_fixtures_are_read() {
     }
 }
 
+/// The run to a publication, in the folder that wrote each fixture: on Linux only.
 #[cfg(target_os = "linux")]
-#[test]
-fn mg_req_1548_released_state_runs_to_a_publication() {
-    if !ready() {
-        return;
-    }
-    for version in FIXTURES {
-        let folder = Path::new(WRITTEN_IN).join(version);
-        if RealFileSystem.exists(&folder).unwrap() {
+mod publication {
+    use std::path::Path;
+
+    use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
+    use mergus_ports::{
+        Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
+        ProcessCommand,
+    };
+
+    use super::{FIXTURES, unpack};
+    use crate::state::{at, mergus, migrate};
+
+    /// The folder in which each fixture was written, as `<folder>/<version>/`.
+    const WRITTEN_IN: &str = "/tmp/mergus-state-fixtures";
+
+    #[test]
+    fn mg_req_1548_released_state_runs_to_a_publication() {
+        if !ready() {
+            return;
+        }
+        for version in FIXTURES {
+            let folder = Path::new(WRITTEN_IN).join(version);
+            if RealFileSystem.exists(&folder).unwrap() {
+                RealFileSystem.remove_dir_all(&folder).unwrap();
+            }
+            RealFileSystem.create_dir_all(&folder).unwrap();
+            let project = unpack(version, &folder);
+            let manifests = at(&project, "gold/catalog/manifests");
+            let before = RealFileSystem.list_dir(&manifests).unwrap().len();
+            migrate(&project, &[]);
+            let ran = mergus(&project, &["run"]);
+            assert_eq!(ran.code, Some(0), "{version}: {}{}", ran.stdout, ran.stderr);
+            assert!(
+                ran.stdout.contains("published the manifest"),
+                "{}",
+                ran.stdout
+            );
+            assert_eq!(
+                RealFileSystem.list_dir(&manifests).unwrap().len(),
+                before + 1
+            );
+            // The publication restored the pending record the killed run left.
+            let pending = RealFileSystem
+                .list_dir(&at(&project, "gold/catalog/envs/prod/pending"))
+                .unwrap();
+            assert!(
+                !pending
+                    .iter()
+                    .any(|path| path.extension().is_some_and(|e| e == "json")),
+                "{pending:?}"
+            );
             RealFileSystem.remove_dir_all(&folder).unwrap();
         }
-        RealFileSystem.create_dir_all(&folder).unwrap();
-        let project = unpack(version, &folder);
-        let manifests = project.join("gold/catalog/manifests");
-        let before = RealFileSystem.list_dir(&manifests).unwrap().len();
-        migrate(&project, &[]);
-        let ran = mergus(&project, &["run"]);
-        assert_eq!(ran.code, Some(0), "{version}: {}{}", ran.stdout, ran.stderr);
-        assert!(
-            ran.stdout.contains("published the manifest"),
-            "{}",
-            ran.stdout
-        );
-        assert_eq!(
-            RealFileSystem.list_dir(&manifests).unwrap().len(),
-            before + 1
-        );
-        // The publication restored the pending record the killed run left.
-        let pending = RealFileSystem
-            .list_dir(&project.join("gold/catalog/envs/prod/pending"))
-            .unwrap();
-        assert!(
-            !pending
-                .iter()
-                .any(|path| path.extension().is_some_and(|e| e == "json")),
-            "{pending:?}"
-        );
-        RealFileSystem.remove_dir_all(&folder).unwrap();
     }
-}
 
-/// Whether the DuckDB extensions a run loads are cached or can be downloaded, and Menura is
-/// on `PATH`. `false` skips the publication, unless `CI` is set: then it fails.
-#[cfg(target_os = "linux")]
-fn ready() -> bool {
-    let ci = RealEnvironment.var("CI").is_some();
-    let Some(cache_dir) = RealEnvironment.cache_dir() else {
-        assert!(!ci, "no user cache directory in CI");
-        return false;
-    };
-    let database = RealDatabase::new(&cache_dir);
-    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    for extension in [Extension::DuckLake, Extension::Httpfs] {
-        match session.load_extension(extension) {
-            Ok(()) => {}
-            Err(PortError::ExtensionUnavailable { .. }) if !ci => return false,
-            Err(error) => panic!("the DuckDB extension `{}`: {error}", extension.name()),
+    /// Whether the DuckDB extensions a run loads are cached or can be downloaded, and Menura is
+    /// on `PATH`. `false` skips the publication, unless `CI` is set: then it fails.
+    fn ready() -> bool {
+        let ci = RealEnvironment.var("CI").is_some();
+        let Some(cache_dir) = RealEnvironment.cache_dir() else {
+            assert!(!ci, "no user cache directory in CI");
+            return false;
+        };
+        let database = RealDatabase::new(&cache_dir);
+        let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
+        for extension in [Extension::DuckLake, Extension::Httpfs] {
+            match session.load_extension(extension) {
+                Ok(()) => {}
+                Err(PortError::ExtensionUnavailable { .. }) if !ci => return false,
+                Err(error) => panic!("the DuckDB extension `{}`: {error}", extension.name()),
+            }
         }
+        let menura = ProcessCommand {
+            program: "menura".to_owned(),
+            args: Vec::new(),
+            current_dir: None,
+            env: Vec::new(),
+            clear_env: false,
+        };
+        let found = !matches!(RealProcess.run(&menura), Err(PortError::NotFound(_)));
+        assert!(found || !ci, "Menura is not on PATH in CI");
+        found
     }
-    let menura = ProcessCommand {
-        program: "menura".to_owned(),
-        args: Vec::new(),
-        current_dir: None,
-        env: Vec::new(),
-        clear_env: false,
-    };
-    let found = !matches!(RealProcess.run(&menura), Err(PortError::NotFound(_)));
-    assert!(found || !ci, "Menura is not on PATH in CI");
-    found
 }
