@@ -11,6 +11,7 @@ mod deadline;
 mod error;
 mod events;
 mod execute;
+mod handover;
 mod limits;
 mod plan;
 mod polars_work;
@@ -27,6 +28,7 @@ pub use cycle::{Adopted, Run};
 pub use error::{RunError, StepFailure};
 pub use events::{StepEnd, StepEvents};
 pub use execute::Executed;
+pub use handover::WorkZone;
 pub use limits::{Limit, LimitStop, Limits};
 pub use plan::{plan_models, plan_project};
 pub use polars_work::{PolarsInput, PolarsSource, PolarsStep, PolarsWork, stored_schema};
@@ -37,4 +39,4 @@ pub use sql_work::{
     InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlCatalog, SqlInput, SqlWork,
 };
 pub use work::{BytesScanned, Extraction, ModelWork, RawSnapshot, StepContext, Work};
-pub use work_zone::{RUNS, scratch_dir};
+pub use work_zone::{RUNS, RunLock, scratch_dir};

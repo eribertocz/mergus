@@ -12,6 +12,7 @@ mod names;
 mod pii;
 mod registry;
 mod rows;
+mod trigger;
 mod types;
 mod untouched;
 mod world;

@@ -132,7 +132,7 @@ fn stores<'a>(
 
 /// The value of the secret of the catalog of `storage` when it is a `cloud` one, kept in a
 /// [`SecretString`], which is zeroized when dropped (MG-REQ-1002).
-fn connection(
+pub(crate) fn connection(
     storage: &ZoneStorage,
     secrets: &CatalogSecrets<'_>,
 ) -> Result<Option<SecretString>, InputError> {

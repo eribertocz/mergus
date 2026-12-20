@@ -61,6 +61,9 @@ pub struct ReadProject {
     pub macros: Macros,
     /// Its seeds.
     pub seeds: Seeds,
+    /// Whether its `.py` models were read with the project's Python; without, what they
+    /// read is unknown.
+    pub python_read: bool,
 }
 
 /// Why stage 1 failed.
@@ -141,6 +144,7 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
         models,
         macros,
         seeds,
+        python_read: ports.python.is_some(),
     })
 }
 

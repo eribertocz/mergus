@@ -39,5 +39,7 @@ workspace = true
 
 # The real `Database` runs the encryption test when its extensions are in the user cache.
 [dev-dependencies]
+# The time zone of the schedules the tests build (MG-REQ-0733.1), as `mergus-project` takes it.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }

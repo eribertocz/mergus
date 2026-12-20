@@ -26,6 +26,7 @@ mod quote;
 mod random;
 mod session;
 mod source;
+mod spawn;
 mod sql_parser;
 mod tls;
 
@@ -59,6 +60,7 @@ pub use quote::quote_identifier;
 pub use random::Random;
 pub use session::PostgresSource;
 pub use source::{SourceConnector, SourceReader};
+pub use spawn::{Child, Spawner};
 pub use sql_parser::SqlParser;
 pub use tls::{verified_catalog, verified_connection};
 
@@ -81,6 +83,12 @@ impl CancelToken {
     pub fn cancel(&self) {
         self.cancelled
             .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Returns the flag of the token, which a signal handler sets.
+    #[cfg(all(feature = "real", unix))]
+    pub(crate) fn flag(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        std::sync::Arc::clone(&self.cancelled)
     }
 
     /// Returns whether the run is cancelled.

@@ -15,6 +15,8 @@ pub(super) struct Held {
     pub(super) events: Vec<String>,
     /// The document printed when the command succeeds.
     document: Option<String>,
+    /// Whether nothing held is printed, whatever the exit code (MG-REQ-0748.5).
+    silent: bool,
 }
 
 impl Output<'_> {
@@ -36,7 +38,7 @@ impl Output<'_> {
     /// Prints what was held: the document alone when the command ended with `code` 0 and
     /// has one, otherwise every event held.
     pub(super) fn release(&mut self, code: u8) -> Result<(), CliError> {
-        let Some(held) = self.held.take() else {
+        let Some(held) = self.held.take().filter(|held| !held.silent) else {
             return Ok(());
         };
         match held.document {
@@ -45,6 +47,25 @@ impl Output<'_> {
                 .events
                 .iter()
                 .try_for_each(|line| write(self.stdout, line)),
+        }
+    }
+}
+
+impl Output<'_> {
+    /// Writes `line`, one line of the event stream of a run `schedule` started, to standard
+    /// output as it is (MG-REQ-0748.5).
+    pub(crate) fn passthrough(&mut self, line: &str) -> Result<(), CliError> {
+        write(self.stdout, &format!("{line}\n"))
+    }
+
+    /// Drops the events held back, so that `schedule --json` prints none of its own once its
+    /// loop ran (MG-REQ-0748.5).
+    pub(crate) fn discard_held(&mut self) {
+        if self.held.is_some() {
+            self.held = Some(Held {
+                silent: true,
+                ..Held::default()
+            });
         }
     }
 }

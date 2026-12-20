@@ -3,14 +3,14 @@
 #[cfg(test)]
 mod common;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use common::{FILES, NOW, database, reopen, settings, temp_root};
 use mergus_contracts::generated::mergus_manifest_v1::{
     HealthStatus, MergusManifest, QualityStatus, Table,
 };
-use mergus_ops::{Checked, OpsStore, publication_health, status};
+use mergus_ops::{Checked, OpsStore, breach_reason, publication_health, status};
 use mergus_ports::{FileSystem, SqlValue, Timestamp};
 use serde_json::{Value, json};
 
@@ -194,13 +194,13 @@ fn expected() -> Value {
         "tables": [
             {"name": "gold.sales.orders", "state": "failing", "reasons": [
                 format!("last run {FAILED} failed: MG-0701"),
-                "data as of 2026-11-21T00:00:00.000Z, older than 6h".to_owned(),
+                "inputs last checked 2026-11-21T00:00:00.000Z, older than 6h".to_owned(),
                 "1 tests warned".to_owned(),
             ]},
             {"name": "gold.sales.revenue", "state": "warning", "reasons": ["2 tests warned"]},
             {"name": "gold.sales.shops", "state": "healthy", "reasons": []},
             {"name": "gold.sales.stock", "state": "warning", "reasons": [
-                "data as of 2026-11-22T20:00:00.000Z, older than 1h"
+                "inputs last checked 2026-11-22T20:00:00.000Z, older than 1h"
             ]},
         ],
     })
@@ -236,14 +236,18 @@ fn mg_req_1121_status_combines_three_signals() {
         .into_iter()
         .map(|model| (format!("gold.sales.{model}"), model.to_owned()))
         .collect();
-    // The caller judged `stock` and `orders` older than their target.
-    let stale: BTreeSet<String> = ["gold.sales.orders", "gold.sales.stock"]
-        .map(str::to_owned)
-        .into();
+    // The caller judged `stock` and `orders` in breach (MG-REQ-0732.1).
+    let breaches: BTreeMap<String, String> = [
+        ("gold.sales.orders", "2026-11-21T00:00:00.000Z", "6h"),
+        ("gold.sales.stock", "2026-11-22T20:00:00.000Z", "1h"),
+    ]
+    .into_iter()
+    .map(|(name, at, fresh)| (name.to_owned(), breach_reason(at, fresh)))
+    .collect();
     let checked = Checked {
         manifest: &manifest,
         models: &models,
-        stale: &stale,
+        breaches: &breaches,
         now: Timestamp::from_unix_nanos(NOW),
     };
     let document = status(&database(&root), &FILES, &settings(&root), &checked).unwrap();
@@ -258,7 +262,7 @@ fn mg_req_1121_status_without_ops_database_changes_nothing() {
     let checked = Checked {
         manifest: &manifest,
         models: &BTreeMap::new(),
-        stale: &BTreeSet::new(),
+        breaches: &BTreeMap::new(),
         now: Timestamp::from_unix_nanos(NOW),
     };
     let document = status(&database(&root), &FILES, &settings, &checked).unwrap();
@@ -278,21 +282,22 @@ fn entry(value: Value) -> Table {
 #[test]
 fn mg_req_1121_publication_health_is_stale_degraded_or_healthy() {
     let old = Some("2026-11-22T20:00:00.000Z");
-    let stale = publication_health(&entry(table("t", old, Some("1h"), 2)), true);
+    let reason = breach_reason("2026-11-22T20:00:00.000Z", "1h");
+    let stale = publication_health(&entry(table("t", old, Some("1h"), 2)), Some(&reason));
     assert_eq!(stale.status, HealthStatus::Stale);
     assert_eq!(
         stale.reason.as_deref(),
-        Some("data as of 2026-11-22T20:00:00.000Z, older than 1h; 2 tests warned")
+        Some("inputs last checked 2026-11-22T20:00:00.000Z, older than 1h; 2 tests warned")
     );
-    let degraded = publication_health(&entry(table("t", old, Some("1d"), 1)), false);
+    let degraded = publication_health(&entry(table("t", old, Some("1d"), 1)), None);
     assert_eq!(degraded.status, HealthStatus::Degraded);
     assert_eq!(degraded.reason.as_deref(), Some("1 tests warned"));
     let mut inherited = entry(table("t", None, None, 0));
     inherited.quality.status = QualityStatus::Warned;
-    let inherited = publication_health(&inherited, false);
+    let inherited = publication_health(&inherited, None);
     assert_eq!(inherited.status, HealthStatus::Degraded);
     assert_eq!(inherited.reason.as_deref(), Some("0 tests warned"));
-    let healthy = publication_health(&entry(table("t", old, Some("1d"), 0)), false);
+    let healthy = publication_health(&entry(table("t", old, Some("1d"), 0)), None);
     assert_eq!(healthy.status, HealthStatus::Healthy);
     assert_eq!(healthy.reason, None);
 }

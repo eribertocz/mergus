@@ -19,6 +19,7 @@ mod error;
 mod load;
 mod open;
 mod planned;
+mod recording;
 mod seed;
 mod seed_csv;
 
@@ -39,10 +40,12 @@ use crate::{Detected, Extraction, ReadProject, StepFailure};
 
 pub use error::InputError;
 pub use open::CatalogSecrets;
+pub(crate) use open::connection;
 
 use described::{described, described_files};
 use load::Loader;
-use planned::{Item, file_location, planned};
+pub(crate) use planned::file_location;
+use planned::{Item, planned};
 
 /// What the loads of a run report besides the PII detector.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -116,6 +119,8 @@ pub struct RunInputs<'a> {
     detected: Rc<RefCell<Detected>>,
     /// What the other report lines of the extractions run so far say.
     report: Rc<RefCell<LoadReport>>,
+    /// The `ops.loads` rows of the registry rows the extractions committed (MG-REQ-1102.2).
+    committed: recording::Committed,
 }
 
 impl<'a> RunInputs<'a> {
@@ -169,6 +174,7 @@ impl<'a> RunInputs<'a> {
             items,
             columns,
             raw_off,
+            committed: std::sync::Arc::clone(&loader.committed),
             loader: Some(Rc::new(RefCell::new(Some(loader)))),
             detected,
             report,
@@ -265,6 +271,16 @@ impl<'a> RunInputs<'a> {
         self.report.borrow().clone()
     }
 
+    /// The `ops.loads` row of each load registry row the extractions committed so far, in
+    /// order, without its `run_id` (MG-REQ-1102.2).
+    #[must_use]
+    pub fn committed_loads(&self) -> Vec<serde_json::Map<String, serde_json::Value>> {
+        self.committed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     /// Inputs that extract nothing, for a plan that reads no raw table or seed.
     fn none() -> Self {
         Self {
@@ -274,6 +290,7 @@ impl<'a> RunInputs<'a> {
             loader: None,
             detected: Rc::default(),
             report: Rc::default(),
+            committed: recording::Committed::default(),
         }
     }
 }

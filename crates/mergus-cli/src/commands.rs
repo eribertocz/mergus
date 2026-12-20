@@ -91,6 +91,10 @@ const ROLLBACK_EXIT_CODES: [u8; 5] = [0, 1, 3, 4, 10];
 /// (MG-REQ-1316.1).
 const RUN_STATUS_EXIT_CODES: [u8; 5] = [0, 1, 3, 7, 10];
 
+/// The exit codes of `schedule`: 7 after a second Ctrl-C or a termination signal
+/// (MG-REQ-0748.6).
+const SCHEDULE_EXIT_CODES: [u8; 4] = [0, 1, 7, 10];
+
 /// The exit codes of `audit verify`: 6 when a chain breaks (MG-REQ-1054.4).
 const AUDIT_EXIT_CODES: [u8; 4] = [0, 1, 6, 10];
 
@@ -129,6 +133,14 @@ pub(crate) enum Command {
     Run,
     /// `mergus run status` (MG-REQ-1316).
     RunStatus,
+    /// `mergus schedule` (MG-REQ-0748).
+    Schedule,
+    /// `mergus schedule pause` (MG-REQ-0750.2).
+    SchedulePause,
+    /// `mergus schedule resume` (MG-REQ-0750.2).
+    ScheduleResume,
+    /// `mergus schedule status` (MG-REQ-0750.1).
+    ScheduleStatus,
     /// `mergus schema` (MG-REQ-0263).
     Schema,
     /// `mergus secret set` (MG-REQ-1007).
@@ -140,7 +152,7 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 20] = [
+pub(crate) const ALL: [Command; 24] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -157,6 +169,10 @@ pub(crate) const ALL: [Command; 20] = [
     Command::Rollback,
     Command::Run,
     Command::RunStatus,
+    Command::Schedule,
+    Command::SchedulePause,
+    Command::ScheduleResume,
+    Command::ScheduleStatus,
     Command::Schema,
     Command::SecretSet,
     Command::Status,
@@ -164,7 +180,7 @@ pub(crate) const ALL: [Command; 20] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 20] = [
+pub(crate) const NAMES: [&str; 24] = [
     "add source",
     "audit",
     "audit verify",
@@ -181,6 +197,10 @@ pub(crate) const NAMES: [&str; 20] = [
     "rollback",
     "run",
     "run status",
+    "schedule",
+    "schedule pause",
+    "schedule resume",
+    "schedule status",
     "schema",
     "secret set",
     "status",
@@ -479,6 +499,13 @@ const NEW_MODEL: [Argument; 9] = [
 
 const VALIDATE: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
+/// The environment scheduled, `prod` by default (MG-REQ-0748.1): `schedule` and
+/// `schedule status`.
+const SCHEDULE: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+
+/// `schedule pause` and `schedule resume` change the state, once per key (MG-REQ-0750.2).
+const SCHEDULE_CHANGE: [Argument; 5] = [ENVIRONMENT, KEY, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+
 /// The environment whose current manifest `status` reads (MG-REQ-1121.1).
 const STATUS: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
@@ -556,6 +583,14 @@ impl Command {
             Self::Rollback => "Move an environment back to its previous manifest.",
             Self::Run => "Plan and execute the selected models into work; publish nothing.",
             Self::RunStatus => "Show how a run goes, or wait for its end.",
+            Self::Schedule => {
+                "Run the schedule of an environment: start its runs when data must be fresh or a trigger fires."
+            }
+            Self::SchedulePause => "Stop starting scheduled runs until `schedule resume`.",
+            Self::ScheduleResume => {
+                "Start scheduled runs again after a pause or the emergency brake."
+            }
+            Self::ScheduleStatus => "Show what the schedule will do next and why.",
             Self::Schema => "Print the description of a command, or of every command, in JSON.",
             Self::SecretSet => "Store a secret read from standard input in the keychain.",
             Self::Status => {
@@ -584,6 +619,8 @@ impl Command {
             Self::Rollback => &ROLLBACK,
             Self::Run => &RUN,
             Self::RunStatus => &RUN_STATUS,
+            Self::Schedule | Self::ScheduleStatus => &SCHEDULE,
+            Self::SchedulePause | Self::ScheduleResume => &SCHEDULE_CHANGE,
             Self::Schema => &SCHEMA,
             Self::SecretSet => &SECRET_SET,
             Self::Status => &STATUS,
@@ -599,6 +636,7 @@ impl Command {
             Self::Promote => &PROMOTE_EXIT_CODES,
             Self::Rollback => &ROLLBACK_EXIT_CODES,
             Self::RunStatus => &RUN_STATUS_EXIT_CODES,
+            Self::Schedule => &SCHEDULE_EXIT_CODES,
             _ => &EXIT_CODES,
         }
     }
@@ -622,7 +660,18 @@ impl Command {
     /// events are held back from standard output (MG-REQ-0261.1, MG-REQ-1226.4,
     /// MG-REQ-1316.5).
     pub(crate) fn holds_events(self) -> bool {
-        matches!(self, Self::Rollback | Self::RunStatus)
+        matches!(
+            self,
+            Self::Rollback | Self::RunStatus | Self::Schedule | Self::ScheduleStatus
+        )
+    }
+
+    /// Whether the command is `schedule` or one of its subcommands (MG-REQ-0748.1).
+    pub(crate) fn schedules(self) -> bool {
+        matches!(
+            self,
+            Self::Schedule | Self::SchedulePause | Self::ScheduleResume | Self::ScheduleStatus
+        )
     }
 
     /// Whether the command reads `project.toml`, and so takes `--env` (MG-REQ-1206.3).

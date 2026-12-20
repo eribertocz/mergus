@@ -174,13 +174,15 @@ fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), CliError> {
     let two = second.and_then(|second| commands::lookup(&format!("{word} {second}")));
     let one = commands::lookup(word);
     // `audit verify` stays a command; with `--at` it audits a table named `verify`
-    // (MG-REQ-1123.1).
+    // (MG-REQ-1123.1). A second word after `schedule` names its subcommand (MG-REQ-0750).
     let at = args.iter().any(|argument| {
         argument == crate::audit_at::AT
             || argument.starts_with(&format!("{}=", crate::audit_at::AT))
     });
     match (one, two) {
-        (Some(Command::Audit), Some(command)) if !at => {
+        (Some(one @ (Command::Audit | Command::Schedule)), Some(command))
+            if one == Command::Schedule || !at =>
+        {
             return Ok((command, vec![first, first + 1]));
         }
         (Some(command), _) => return Ok((command, vec![first])),

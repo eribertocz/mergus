@@ -26,6 +26,7 @@ mod rng;
 mod schedule;
 mod simulation;
 mod source;
+mod spawn;
 mod sql_parser;
 
 pub use clock::{ClockFaults, SimClock};
@@ -44,4 +45,5 @@ pub use rng::Rate;
 pub use schedule::{SimScheduler, SimTriggers, Turn};
 pub use simulation::{Failure, Outcome, Replay, Scenario, Simulator, StepRecord, Violation};
 pub use source::{SimSourceConnector, SourceFaults};
+pub use spawn::{SimChildScript, SimSpawner};
 pub use sql_parser::SimSqlParser;

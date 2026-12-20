@@ -35,6 +35,7 @@ use crate::run::Ports;
 /// Fails when the project cannot be found or read, or a bundled schema is broken.
 pub(crate) fn validate(
     ports: &Ports<'_>,
+    run_id: &str,
 ) -> Result<(Vec<Diagnostic>, Vec<GoldGuarantee>), CliError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
@@ -60,6 +61,11 @@ pub(crate) fn validate(
             &mut diagnostics,
         )?;
     }
+    if configuration.is_some() {
+        // MG-REQ-1323: `MG-0719` comes with the errors too; `MG-0718` needs a clean project.
+        let clean = diagnostics.iter().all(|found| found.warning);
+        diagnostics.extend(fresh_without_raw(ports, &root, (run_id, clean)));
+    }
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);
     }
@@ -69,6 +75,54 @@ pub(crate) fn validate(
         _ => Vec::new(),
     };
     Ok((diagnostics, guarantees))
+}
+
+/// The warning `MG-0718` of each gold model with `fresh` that reads no raw table, located at
+/// its file (MG-REQ-0731.3); none when the project is not `clean` or stage 1 does not read it. The project's
+/// Python reads its `.py` models; when it cannot be started, the warning `MG-0719` comes
+/// first, and no table whose lineage passes through a `.py` model is checked
+/// (MG-REQ-0731.5).
+fn fresh_without_raw(
+    ports: &Ports<'_>,
+    root: &std::path::Path,
+    (run_id, clean): (&str, bool),
+) -> Vec<Diagnostic> {
+    let mut found = Vec::new();
+    let python = crate::freshness::project_python(ports, root, run_id)
+        .map_err(|warning| found.push(*warning))
+        .ok()
+        .flatten();
+    if !clean {
+        return found;
+    }
+    let read_ports = mergus_runtime::ReadPorts {
+        files: ports.files,
+        parser: ports.sql_parser,
+        python: python.as_deref(),
+        database: ports.database,
+    };
+    let Ok(read) = mergus_runtime::read_project(&read_ports, root) else {
+        return found;
+    };
+    found.extend(
+        mergus_runtime::fresh_without_raw(&read)
+            .into_iter()
+            .map(|(model, path)| Diagnostic {
+                location: Some(crate::diagnostic::Location {
+                    file: path,
+                    line: Some(1),
+                    column: None,
+                }),
+                ..Diagnostic::warning_of_code(
+                    mergus_runtime::FRESH_WITHOUT_RAW,
+                    format!(
+                        "model `{model}` has `fresh` and reads no raw table, so the target has no \
+                     effect: it is never due and never in breach"
+                    ),
+                )
+            }),
+    );
+    found
 }
 
 /// The code of the warning of a gold table that is not Verified (MG-REQ-0522.4).

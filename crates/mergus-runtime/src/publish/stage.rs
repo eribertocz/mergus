@@ -236,6 +236,12 @@ pub struct Stage6<'a> {
     pub base_manifest_id: Option<&'a str>,
     /// The `source_commit` of the manifest (MG-REQ-1209.3).
     pub source_commit: Option<&'a str>,
+    /// The publisher lease the run holds, renewed once more immediately before the pointer
+    /// moves (MG-REQ-0734.3); `None` when the run takes none.
+    pub lease: Option<&'a dyn crate::PointerLease>,
+    /// The reason of each table in breach at publication, by name: its `health.status` is
+    /// `stale` (MG-REQ-0259.3, MG-REQ-0732.2).
+    pub breaches: &'a BTreeMap<String, String>,
 }
 
 /// A publication that moved the pointer.

@@ -31,6 +31,10 @@ pub(crate) struct Loader<'a> {
     pub(crate) detected: Rc<RefCell<Detected>>,
     /// The other report lines of the loads, shared with the inputs.
     pub(crate) report: Rc<RefCell<LoadReport>>,
+    /// The registry rows the run committed, read back at each new version (MG-REQ-1102.2).
+    recorded: super::recording::Recorded,
+    /// Their `ops.loads` rows, shared with the inputs.
+    pub(crate) committed: super::recording::Committed,
 }
 
 impl<'a> Loader<'a> {
@@ -40,6 +44,9 @@ impl<'a> Loader<'a> {
         stores: InputStores<'a>,
         attached: BTreeMap<String, AttachedSource>,
     ) -> Self {
+        let recorded =
+            super::recording::Recorded::before(&*stores.ops, stores.ops_version.as_ref());
+        let committed = std::sync::Arc::clone(&recorded.committed);
         Self {
             ports,
             root,
@@ -47,6 +54,8 @@ impl<'a> Loader<'a> {
             attached,
             detected: Rc::default(),
             report: Rc::default(),
+            recorded,
+            committed,
         }
     }
 
@@ -63,7 +72,7 @@ impl<'a> Loader<'a> {
             message,
         };
         let raw = |error: RawError| failure(error.code(), error.to_string());
-        match item {
+        let loaded = match item {
             Item::Table { source, table, .. } if file_location(source).is_some() => {
                 self.load_file_table(source, table, cancel, &failure)
             }
@@ -74,7 +83,11 @@ impl<'a> Loader<'a> {
             } => self.load_table(source, table, cancel, &failure),
             Item::Table { source, table, .. } => self.record_raw_off(source, table).map_err(raw),
             Item::Seed(found) => self.load_seed(found, &failure),
-        }
+        };
+        // MG-REQ-1102.2: the registry rows this load committed, failed loads included.
+        let ops = &*self.stores.ops;
+        self.recorded.note(ops, self.stores.ops_version.as_ref());
+        loaded
     }
 
     /// Loads `table` of `source` into raw by chunks (MG-REQ-0412).

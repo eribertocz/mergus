@@ -27,6 +27,14 @@ impl Output<'_> {
     /// writes the report, deletes a loaded journal, then prints `run_finished`. It keeps the
     /// journal lock for the caller to release last.
     fn end(&mut self, code: u8) -> Result<(), CliError> {
+        let duration_ms = self.audit_and_alerts(code)?;
+        let event = self.run_finished(code, duration_ms)?;
+        self.load_and_print(code, (event, duration_ms))
+    }
+
+    /// The audit entry and the check of alerts, which come before `run_finished`; returns
+    /// the duration `run_finished` reports.
+    fn audit_and_alerts(&mut self, code: u8) -> Result<i64, CliError> {
         let (environment, actor) = (&self.environment, self.actor.as_ref());
         let audited = self
             .ops
@@ -45,9 +53,20 @@ impl Output<'_> {
         for warning in alerted.unwrap_or_default() {
             self.diagnostic(&warning)?;
         }
-        let event = self.run_finished(code, duration_ms)?;
+        Ok(duration_ms)
+    }
+
+    /// The finalizer's end after `run_finished`, `event`: the journal load and the report,
+    /// the removal of the lease, then `run_finished` printed.
+    fn load_and_print(
+        &mut self,
+        code: u8,
+        (event, duration_ms): (MergusEvents, i64),
+    ) -> Result<(), CliError> {
         let Some(mut ops) = self.ops.take() else {
-            return self.emit(&event);
+            let left = self.hand_over_done();
+            self.emit(&event)?;
+            return self.left_behind(&left);
         };
         let valid =
             validate_event(&event).map_err(|error| CliError::Internal(error.to_string()))?;
@@ -73,7 +92,9 @@ impl Output<'_> {
                 valid.value().clone()
             }
         };
-        self.print(&printed)
+        let left = self.hand_over_done();
+        self.print(&printed)?;
+        self.left_behind(&left)
     }
 
     /// The lock of the journal of the run, once its finalizer ended: the caller releases it

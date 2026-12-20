@@ -7,7 +7,7 @@ use std::path::Path;
 
 use mergus_ports::{
     Clock, Database, Environment, FileSystem, Keychain, Network, PortError, Process, Python,
-    Random, SqlParser,
+    Random, Spawner, SqlParser,
 };
 use mergus_runtime::CancelToken;
 use mergus_security::Witness;
@@ -82,6 +82,11 @@ pub(crate) struct Ports<'a> {
     pub(crate) database: Option<&'a dyn Database>,
     /// The cancel token of `run` and `backfill`, which Ctrl-C sets (MG-REQ-0710.4).
     pub(crate) cancel: CancelToken,
+    /// Set by a second Ctrl-C, after `cancel` (MG-REQ-0748.6).
+    pub(crate) cancel_again: CancelToken,
+    /// The children that run beside this process, and what it knows of itself: the runs
+    /// `schedule` starts (MG-REQ-0748.4) and the process id of a lease (MG-REQ-0734.1).
+    pub(crate) spawner: &'a dyn Spawner,
     /// Where `run` and `backfill` find the Python of the Polars steps, once per run.
     pub(crate) python: &'a dyn Interpreters,
     /// The child processes of a run: Menura, which stage 6 runs (MG-REQ-0719.4).
@@ -119,6 +124,8 @@ impl<'a> Ports<'a> {
             keychain: self.keychain,
             database: self.database,
             cancel: self.cancel.clone(),
+            cancel_again: self.cancel_again.clone(),
+            spawner: self.spawner,
             python: self.python,
             process: self.process,
             witness: self.witness,

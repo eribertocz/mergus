@@ -9,6 +9,7 @@ mod encrypted_gold;
 mod environment_config;
 mod environments;
 mod explain;
+mod finalizer;
 mod formats;
 mod gates;
 mod guarantee;
@@ -16,6 +17,7 @@ mod human;
 mod idempotency;
 mod init;
 mod layout;
+mod lease;
 mod ops;
 mod ops_failures;
 mod plan;
@@ -24,6 +26,7 @@ mod publish;
 mod quality_ops;
 mod run;
 mod scaffold;
+mod schedule;
 mod schema;
 mod schema_gate;
 mod secret;
@@ -70,6 +73,9 @@ impl Database for MemoryOps {
         self.0.connect(&mergus_ports::DatabaseLocation::InMemory)
     }
 }
+
+/// The children of every simulated run: none is queued, and its process id is 4242.
+static SPAWNER: LazyLock<mergus_sim::SimSpawner> = LazyLock::new(mergus_sim::SimSpawner::default);
 
 /// The ops database of every simulated run.
 static OPS_DATABASE: LazyLock<MemoryOps> =
@@ -222,6 +228,7 @@ impl Setup<'_> {
         self.run_all_ports(config_dir, (keys, stdin), database, cancel, process, ops)
     }
 
+    // size: every port of a simulated run is set here, one per line
     fn run_all_ports(
         &self,
         config_dir: Option<&str>,
@@ -256,6 +263,8 @@ impl Setup<'_> {
             keychain,
             database,
             cancel,
+            cancel_again: mergus_runtime::CancelToken::new(),
+            spawner: &*SPAWNER,
             python: &NoPython,
             process,
             witness: None,

@@ -120,9 +120,11 @@ mod file_resume;
 mod file_rows;
 mod file_sample;
 mod file_step;
+mod freshness;
 mod held;
 mod inputs;
 mod leak;
+mod lease;
 mod load_error;
 mod manifest_chain;
 mod pii;
@@ -142,6 +144,7 @@ mod retention;
 mod reuse;
 mod rollback;
 mod run;
+mod schedule;
 mod schema_gate;
 mod separate;
 mod stage6;
@@ -155,9 +158,17 @@ pub use file_error::FileLoadError;
 pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
 pub use file_names::RAW_COLUMNS;
 pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
+pub use freshness::{
+    FRESH_WITHOUT_RAW, FreshTable, Judged, add, breaches, fresh_duration, fresh_tables,
+    fresh_without_raw, judge, with_loads,
+};
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
+};
+pub use lease::{
+    Detached, GRACE, Held, LEASE_HELD, LEASE_LOST, LEASE_TERM, LeaseError, PointerLease,
+    RENEW_EVERY, Taker, acquire, gold_catalog, live_for_reader,
 };
 pub use load_error::LoadError;
 pub use manifest_chain::{
@@ -212,9 +223,16 @@ pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,
     Extraction, FileErrors, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Limit, LimitStop,
     Limits, ModelWork, PolarsInput, PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS,
-    RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError, RunReport,
-    SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work,
+    RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError, RunLock, RunReport,
+    SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work, WorkZone,
     plan_models, plan_project, read_project, scratch_dir, stored_schema,
+};
+pub use schedule::{
+    AttachSource, Decision, DueCheck, InProgress, ListedFile, NOT_SCHEDULED, Pending,
+    Registry as TriggerRegistry, Retry, SCHEDULED, SCHEDULER_RUNNING, ScheduleError, ScheduleFiles,
+    ScheduleOutput, ScheduleState, ScheduleWorld, Scheduler, SchedulerPorts, Signals, SourceCheck,
+    StatusFacts, Tick, TriggerCheck, TriggerState, check_source, check_source_in, due_checks,
+    schedule_status, tick,
 };
 pub use schema_gate::{
     PublishedSchema, SCHEMA_GATE_BLOCKED, SCHEMA_GATE_FORCED, SchemaChange, SchemaForce,

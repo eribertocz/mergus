@@ -227,7 +227,7 @@ fn swap_file(
 
 /// Takes the lock `path`, trying again while another holder has it; `None` when it stays
 /// held by another writer.
-fn lock(
+pub(crate) fn lock(
     fs: &dyn FileSystem,
     clock: &dyn Clock,
     path: &Path,

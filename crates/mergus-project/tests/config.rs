@@ -164,8 +164,9 @@ fn mg_req_0361_configuration_schemas_are_closed() {
     }
 }
 
-/// The keywords MG-REQ-0361 allows: those of contract schemas and its additions.
-const KEYWORDS: [&str; 19] = [
+/// The keywords MG-REQ-0361 allows: those of contract schemas and its additions, and the
+/// `examples` that MG-REQ-0733.7 asks of every key of `[schedule]` and `[[triggers]]`.
+const KEYWORDS: [&str; 20] = [
     "$schema",
     "$id",
     "$defs",
@@ -185,6 +186,7 @@ const KEYWORDS: [&str; 19] = [
     "minimum",
     "maximum",
     "default",
+    "examples",
 ];
 
 /// Checks that a schema node and every node under it is described, closed when it is an
@@ -257,9 +259,9 @@ fn children(map: &serde_json::Map<String, serde_json::Value>) -> Vec<(String, &s
 fn mg_req_0362_only_due_keys_are_known() {
     let project: serde_json::Value = serde_json::from_str(ConfigKind::Project.schema()).unwrap();
     let keys = project["properties"].as_object().unwrap().keys();
-    // MG-REQ-1124.1 adds `[alerts]`.
-    let due =
-        "alerts environments gold limits mergus name ops promotion raw seeds strict_integrity";
+    // MG-REQ-1124.1 adds `[alerts]`; MG-REQ-0733 adds `[schedule]` and `[[triggers]]`.
+    let due = "alerts environments gold limits mergus name ops promotion raw schedule seeds \
+               strict_integrity triggers";
     assert!(keys.eq(due.split_whitespace()));
     assert_eq!(project["required"], serde_json::json!(["name"]));
     let zone = &project["$defs"]["zone"]["properties"];

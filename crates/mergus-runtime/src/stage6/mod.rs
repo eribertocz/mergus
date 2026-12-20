@@ -97,6 +97,10 @@ pub struct RunPublication<'a> {
     /// Where the findings of a schema gate forced by `--force-schema` are reported; `None`
     /// when the run does not force it, so that the gate blocks (MG-REQ-0233).
     pub force_schema: Option<&'a dyn SchemaForce>,
+    /// The publisher lease the run holds (MG-REQ-0734); `None` when it takes none.
+    pub lease: Option<&'a dyn crate::PointerLease>,
+    /// The reason of each table in breach at publication, by name (MG-REQ-0732.2).
+    pub breaches: &'a std::collections::BTreeMap<String, String>,
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
@@ -151,6 +155,8 @@ pub fn publish_run(
         reused: tables.reused(),
         base_manifest_id: ports.prod.map(|prod| prod.manifest_id.as_str()),
         source_commit: ports.source_commit,
+        lease: ports.lease,
+        breaches: ports.breaches,
     };
     let model = &target.model;
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);

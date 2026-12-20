@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use mergus_contracts::ValidDocument;
 use mergus_ops::{Checked, OpsSettings};
 use mergus_project::{read_configuration, read_layout};
-use mergus_runtime::{current_manifest, stale_tables};
+use mergus_runtime::{ReadPorts, current_manifest, read_project};
 
 use crate::args::{self, Invocation};
 use crate::commands::{Command, ENV};
@@ -38,6 +38,8 @@ const GAP: &str = "  ";
 /// be read, and with [`CliError::Internal`] without an ops database.
 pub(crate) fn document(
     ports: &Ports<'_>,
+    run_id: &str,
+    warnings: &mut Vec<Diagnostic>,
 ) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CliError> {
     let environment = ports.env;
     let root = project::find(ports.environment, ports.files)?;
@@ -73,16 +75,50 @@ pub(crate) fn document(
         .ops_database
         .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let now = ports.clock.now();
-    let stale = stale_tables(&manifest, now);
+    let breaches = breaches(ports, (&root, run_id), &seen, &settings, warnings);
     let checked = Checked {
         manifest: &manifest,
         models: &models,
-        stale: &stale,
+        breaches: &breaches,
         now,
     };
     mergus_ops::status(database, ports.files, &settings, &checked)
         .map(Ok)
         .map_err(|error| CliError::Unreadable(error.to_string()))
+}
+
+/// The reason of each table in breach now (MG-REQ-1121.2, MG-REQ-0732.1): a table is then
+/// `warning`. A project stage 1 cannot read has none. The project's Python reads its `.py`
+/// models; when it cannot be started, the warning `MG-0719` in `warnings` says the tables
+/// whose lineage passes through one are not judged (MG-REQ-0731.5).
+fn breaches(
+    ports: &Ports<'_>,
+    (root, run_id): (&std::path::Path, &str),
+    seen: &mergus_project::Configuration,
+    settings: &OpsSettings,
+    warnings: &mut Vec<Diagnostic>,
+) -> BTreeMap<String, String> {
+    let python = crate::freshness::project_python(ports, root, run_id)
+        .map_err(|warning| warnings.push(*warning))
+        .ok()
+        .flatten();
+    let read_ports = ReadPorts {
+        files: ports.files,
+        parser: ports.sql_parser,
+        python: python.as_deref(),
+        database: database_of(ports),
+    };
+    read_project(&read_ports, root)
+        .map(|mut read| {
+            read.configuration = seen.clone();
+            crate::freshness::breaches(ports, &read, settings, &[])
+        })
+        .unwrap_or_default()
+}
+
+/// The DuckDB of `ports`, which reads `macros/`.
+fn database_of<'p>(ports: &'p Ports<'_>) -> Option<&'p dyn mergus_ports::Database> {
+    ports.database
 }
 
 /// The human output of `document`: one line per table, its name padded to the longest,
@@ -127,6 +163,8 @@ pub(crate) fn report(
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
+    let run_id = output.run_id().to_owned();
+    let mut warnings = Vec::new();
     let (document, text): (_, fn(&ValidDocument) -> String) = match invocation.command {
         Command::Lineage => (
             crate::lineage::document(ports, invocation)?,
@@ -136,8 +174,12 @@ pub(crate) fn report(
             crate::audit_at::document(ports, invocation)?,
             crate::audit_at::lines,
         ),
-        _ => (document(ports)?, lines),
+        _ => (document(ports, &run_id, &mut warnings)?, lines),
     };
+    // MG-REQ-0731.5: beside the document, the warning is printed for a person.
+    for warning in &warnings {
+        output.aside(warning)?;
+    }
     match document {
         Ok(document) => output.report(&text(&document)).map(|()| Vec::new()),
         Err(diagnostics) => Ok(diagnostics),
@@ -168,14 +210,20 @@ pub(crate) fn alone(
     if undeclared(ports)?.is_some() {
         return Ok(None);
     }
+    let run_id = output.run_id().to_owned();
+    let mut warnings = Vec::new();
     let document = match invocation.command {
         Command::Lineage => crate::lineage::document(ports, &invocation),
         Command::Audit => crate::audit_at::document(ports, &invocation),
-        _ => document(ports),
+        _ => document(ports, &run_id, &mut warnings),
     };
     match document {
         Ok(Ok(document)) => {
             output.document(&document)?;
+            // Standard output holds the document alone: the warning goes to standard error.
+            for warning in &warnings {
+                output.aside(warning)?;
+            }
             Ok(Some(exit::SUCCESS))
         }
         Ok(Err(_)) | Err(_) => Ok(None),

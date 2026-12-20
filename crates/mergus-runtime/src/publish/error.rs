@@ -77,6 +77,9 @@ pub enum PublishError {
         .0.iter().map(|error| format!("\n{error}")).collect::<String>()
     )]
     SchemaGate(Vec<GateError>),
+    /// The run lost its publisher lease before the pointer moved (MG-REQ-0734.6).
+    #[error("publication stopped at the pointer: {0}")]
+    Lease(Box<crate::LeaseError>),
     /// The PII checks of the models that are not resolved block in step 1 (MG-REQ-1035.7,
     /// MG-REQ-1036.2): every `MG-1012` and `MG-1010` error; nothing was committed.
     #[error(
@@ -244,6 +247,7 @@ impl PublishError {
             | Self::Chain { step, .. }
             | Self::Catalog { step, .. } => Some(*step),
             Self::Unencrypted(_) => Some(PublicationStep::Commit),
+            Self::Lease(_) => Some(PublicationStep::Pointer),
             Self::Pin(_) | Self::Token(_) | Self::NoToken { .. } => Some(PublicationStep::Tokens),
             Self::Invariant { .. } => Some(PublicationStep::Manifest),
             Self::InvalidDocument { .. } | Self::StateRule(_) => Some(PublicationStep::Documents),
@@ -259,6 +263,7 @@ impl PublishError {
         match self {
             Self::Check { failure, .. } => failure.code.unwrap_or(INTERNAL),
             Self::SchemaGate(_) => crate::SCHEMA_GATE_BLOCKED,
+            Self::Lease(error) => error.code().unwrap_or(GOLD_STORAGE),
             Self::Pii(failures) => failures
                 .first()
                 .and_then(|failure| failure.code)

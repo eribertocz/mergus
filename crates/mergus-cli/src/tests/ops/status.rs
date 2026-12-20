@@ -41,7 +41,7 @@ fn table(name: &str, data_as_of: &str, warned: i64) -> Value {
 }
 
 /// Publishes in `prod` a manifest of the tables `orders`, stale and warned, and `shops`.
-fn publish(files: &SimFileSystem) -> String {
+pub(in crate::tests) fn publish(files: &SimFileSystem) -> String {
     let id = "00f067aa0ba902b7a3ce929d0e0e4736";
     let manifest: MergusManifest = serde_json::from_value(json!({
         "contract": "mergus_manifest", "contract_version": 1,
@@ -112,10 +112,11 @@ fn mg_req_1121_status_lists_every_table_with_its_state() {
     let id = publish(&files);
     let outcome = status(&files, &["status"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
+    // From phase 0.8 the freshness of a table is its breach (MG-REQ-0732.1), judged from the
+    // loads of its raw inputs, not from `data_as_of`: this project loads none.
     assert_eq!(
         outcome.stdout,
-        "gold.sales.orders  warning  data as of 2026-11-22T20:00:00.000Z, older than 1h; \
-         2 tests warned\n\
+        "gold.sales.orders  warning  2 tests warned\n\
          gold.sales.shops   healthy\n"
     );
     let json = status(&files, &["status", "--json"]);
@@ -131,9 +132,7 @@ fn mg_req_1121_status_lists_every_table_with_its_state() {
             "manifest_id": id,
             "checked_at": "2026-11-22T23:15:14.123Z",
             "tables": [
-                {"name": "gold.sales.orders", "state": "warning", "reasons": [
-                    "data as of 2026-11-22T20:00:00.000Z, older than 1h", "2 tests warned"
-                ]},
+                {"name": "gold.sales.orders", "state": "warning", "reasons": ["2 tests warned"]},
                 {"name": "gold.sales.shops", "state": "healthy", "reasons": []},
             ],
         })

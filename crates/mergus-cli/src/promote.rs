@@ -15,7 +15,7 @@ use crate::commands::{DRY_RUN, SOURCE_ENV, TARGET_ENV};
 use crate::confirm::{confirm, current_line};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::execution;
+use crate::execution::{self, lease};
 use crate::exit;
 use crate::output::Output;
 use crate::planning::{make, plan};
@@ -214,13 +214,23 @@ fn instant(
         run_id: &run_id,
         mergus_version: env!("CARGO_PKG_VERSION"),
     };
-    match promote(promote_ports, project, source, promotion) {
-        Ok(promoted) => {
+    // MG-REQ-0734.1: the run lock, then the lease of `prod`, before anything changes.
+    let prod = project
+        .configuration
+        .for_environment(PROD)
+        .map_err(|error| CliError::Internal(error.to_string()))?;
+    let holder = ("promote", PROD, run_id.as_str());
+    let promoted = lease::under_lease(ports, holder, (project.root, &prod), output, || {
+        promote(promote_ports, project, source, promotion)
+    })?;
+    match promoted {
+        Ok(Ok(promoted)) => {
             output.published(&promoted.manifest_id)?;
             output.report(&summary(source.environment(), &promoted))?;
             Ok((exit::SUCCESS, Vec::new()))
         }
-        Err(error) => stopped(&error),
+        Ok(Err(error)) => stopped(&error),
+        Err(diagnostic) => Ok((exit::SUCCESS, vec![*diagnostic])),
     }
 }
 

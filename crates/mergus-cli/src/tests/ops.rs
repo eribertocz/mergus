@@ -7,7 +7,7 @@ mod diff;
 mod lineage;
 mod report;
 mod run_status;
-mod status;
+pub(super) mod status;
 
 use std::path::{Path, PathBuf};
 

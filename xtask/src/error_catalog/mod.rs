@@ -128,15 +128,16 @@ fn findings(root: &Path) -> Result<Vec<Finding>, Failure> {
     sources::undocumented(&sources, &entries, &mut findings);
     if has_catalog {
         sources::untested(&sources, &entries, &mut findings);
-        gaps(&entries, &mut findings);
+        gaps(&entries, &spec::reserved(root)?, &mut findings);
     }
     findings.sort();
     findings.dedup();
     Ok(findings)
 }
 
-/// MG-REQ-1335.6: the codes of each area run from `<aa>01` to their highest without a gap.
-fn gaps(entries: &[Entry], findings: &mut Vec<Finding>) {
+/// MG-REQ-1335.6: the codes of each area run from `<aa>01` to their highest without a gap; a
+/// code of `reserved`, reserved by name, counts as present.
+fn gaps(entries: &[Entry], reserved: &BTreeSet<u16>, findings: &mut Vec<Finding>) {
     let mut areas: BTreeMap<u16, BTreeSet<u16>> = BTreeMap::new();
     for entry in entries {
         areas
@@ -157,7 +158,7 @@ fn gaps(entries: &[Entry], findings: &mut Vec<Finding>) {
             continue;
         };
         for number in area * 100 + 1..=highest {
-            if !numbers.contains(&number) {
+            if !numbers.contains(&number) && !reserved.contains(&number) {
                 let message = format!(
                     "{} is missing, so the codes of its area have a gap",
                     Code(number)

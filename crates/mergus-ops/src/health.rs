@@ -1,16 +1,14 @@
 //! The health of a table of a manifest: its freshness and its quality, at publication and
-//! when `mergus status` checks it (MG-REQ-1121.2, MG-REQ-1121.3). Whether a table is older
-//! than its freshness target is judged by the caller, with `mergus_catalog::stale_at`.
+//! when `mergus status` checks it (MG-REQ-1121.2, MG-REQ-1121.3). Whether a table is in
+//! breach of its freshness target is judged by the caller (MG-REQ-0732.1).
 
 use mergus_contracts::generated::mergus_manifest_v1::{Health, HealthStatus, QualityStatus, Table};
 
-/// `data as of <data_as_of>, older than <fresh>` when `stale`, the verdict on the age of
-/// `table` (MG-REQ-1121.2).
+/// The freshness reason of a table in breach: `inputs last checked <time>, older than
+/// <fresh>`, `<time>` the oldest time its raw inputs were last checked (MG-REQ-1121.2).
 #[must_use]
-pub(crate) fn freshness_reason(table: &Table, stale: bool) -> Option<String> {
-    let data_as_of = table.freshness.data_as_of.as_deref()?;
-    let fresh = table.freshness.fresh.as_deref()?;
-    stale.then(|| format!("data as of {data_as_of}, older than {fresh}"))
+pub fn breach_reason(checked_at: &str, fresh: &str) -> String {
+    format!("inputs last checked {checked_at}, older than {fresh}")
 }
 
 /// `<n> tests warned` when the `quality.status` of `table` is `warned`, `n` its `warned`
@@ -21,13 +19,13 @@ pub(crate) fn quality_reason(table: &Table) -> Option<String> {
         .then(|| format!("{} tests warned", table.quality.warned))
 }
 
-/// The `health` of `table` at its publication, `stale` saying whether it is then older than
-/// its freshness target (MG-REQ-1121.3): `stale`, else `degraded` when its quality warned,
-/// else `healthy`; the reason is the text of MG-REQ-1121.2, its reasons joined by `; `,
-/// absent when healthy.
+/// The `health` of `table` at its publication, `breach` the reason of [`breach_reason`] when
+/// it is then in breach (MG-REQ-1121.3, MG-REQ-0259.3): `stale`, else `degraded` when its
+/// quality warned, else `healthy`; the reason is the text of MG-REQ-1121.2, its reasons
+/// joined by `; `, absent when healthy.
 #[must_use]
-pub fn publication_health(table: &Table, stale: bool) -> Health {
-    let freshness = freshness_reason(table, stale);
+pub fn publication_health(table: &Table, breach: Option<&str>) -> Health {
+    let freshness = breach.map(str::to_owned);
     let quality = quality_reason(table);
     let status = if freshness.is_some() {
         HealthStatus::Stale

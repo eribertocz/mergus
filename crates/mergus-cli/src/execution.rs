@@ -6,19 +6,22 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ops::{CANCELLED, NO_GOLD};
+use mergus_ops::OpsSettings;
 use mergus_plan::{Instant, Plan, PlanError, PlanRequest};
 use mergus_ports::{Database, PortError, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
-    Executed, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, RunReport,
+    Executed, Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError,
     child_environment, plan_project, read_project, scratch_dir,
 };
 
+mod finish;
 pub(crate) mod gates;
+pub(crate) mod lease;
 mod request;
 mod reuse;
 
+use finish::ended;
 use reuse::{Reuse, adopt, prod_of};
 
 use crate::args::Invocation;
@@ -26,6 +29,7 @@ use crate::detector;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::exit;
+use crate::freshness;
 use crate::inputs::run_inputs;
 use crate::limits;
 use crate::models::{self, Project};
@@ -33,7 +37,7 @@ use crate::numbering::lines;
 use crate::output::Output;
 use crate::pii;
 use crate::planning::{refresh_diagnostics, steps};
-use crate::publication::{self, Origin, RunContext, Stage6};
+use crate::publication::{self, Origin, RunContext};
 use crate::run::Ports;
 use crate::run_report;
 use crate::step_events::{Events, engines};
@@ -75,33 +79,98 @@ pub(crate) fn run(
     };
     let reuse = prod.as_ref().map(|prod| Reuse::new(prod, &read, &every));
     let origin = Origin::of(ports, &every, &project.root);
-    let cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
+    let mut cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
     };
+    // MG-REQ-1102.6: the finalizer removes the scratch directory and the run lock after the
+    // journal load, the report and the lease; the run keeps its lock until then.
+    output.keep_zone(cycle.hand_over());
+    // MG-REQ-0734.1: the lease is taken after the run lock and before anything is extracted
+    // or changed.
+    let gold = target.as_ref().map(|target| target.gold.location.as_str());
+    let held = match lease::take(ports, invocation, &project.root, gold, output.run_id())? {
+        Ok(held) => held,
+        Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
+    };
+    let begun = Begun {
+        project: &project,
+        read: &read,
+        request: &request,
+        python: python.as_deref(),
+        reuse: reuse.as_ref(),
+        origin,
+        target: target.as_ref(),
+        prod: prod.as_ref(),
+        held,
+        gold,
+    };
+    execute(ports, invocation, (begun, cycle, database), output)
+}
+
+/// What a run has once its run lock and its lease are taken.
+struct Begun<'s> {
+    project: &'s Project,
+    read: &'s ReadProject,
+    request: &'s PlanRequest,
+    python: Option<&'s dyn Python>,
+    reuse: Option<&'s Reuse<'s>>,
+    origin: Origin,
+    target: Option<&'s PublishTarget>,
+    prod: Option<&'s MergusManifest>,
+    held: Option<Held<'s>>,
+    gold: Option<&'s str>,
+}
+
+/// Stages 2 to 6 of `begun` in its run cycle `cycle`, under its lease renewed every 30
+/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's scratch directory.
+fn execute<'s>(
+    ports: &'s Ports<'_>,
+    invocation: &Invocation,
+    (begun, cycle, database): (Begun<'s>, Run<'s>, &'s dyn Database),
+    output: &mut Output<'_>,
+) -> Result<(u8, Vec<Diagnostic>), CliError> {
     // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
     let context = Context {
         ports,
         database,
-        python: python.as_deref(),
+        python: begun.python,
         scratch: cycle.scratch().to_path_buf(),
-        parameters: parameters(&request),
+        parameters: parameters(begun.request),
     };
-    // A run that ends before stage 5 is finalized when `cycle` is dropped (MG-REQ-0709.1).
-    let stage = (&context, &cycle, reuse.as_ref());
-    let (plan, outcome, held) = match stages(stage, &project, &read, &request, output)? {
-        Staged::Refused(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
-        Staged::Ran(plan, outcome, held) => (plan, outcome, held),
+    let stage = (&context, &cycle, begun.reuse);
+    let held = begun.held.as_ref();
+    let renewed = lease::renewing(held, || {
+        let (plan, outcome, warned, loads) =
+            match stages(stage, begun.project, begun.read, begun.request, output)? {
+                Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
+                Staged::Ran(plan, outcome, warned, loads) => (plan, outcome, warned, loads),
+            };
+        let run_id = output.run_id().to_owned();
+        let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
+        run.force_reason = crate::force_schema::reason(invocation);
+        run.origin = begun.origin;
+        run.lease = held.map(|held| held as &dyn mergus_runtime::PointerLease);
+        // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
+        let read = begun.read;
+        let settings = OpsSettings::of_project(&read.root, Some(&read.configuration.project.value));
+        let breaches = freshness::breaches(ports, read, &settings, &loads);
+        run.breaches = Some(&breaches);
+        let stage6 =
+            publication::after_stage5(ports, &run, read, &plan, begun.target, &outcome, output);
+        Ok(Ok((plan, outcome, stage6, warned)))
+    })?;
+    // MG-REQ-1102.6: the finalizer removes the lease after the journal load and the report.
+    if let (Some(held), Some(gold)) = (begun.held, begun.gold) {
+        output.keep_lease((begun.project.root.clone(), gold.to_owned()), held.detach());
+    }
+    let (plan, outcome, stage6, warned) = match renewed {
+        Ok(ran) => ran,
+        Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
-    let run_id = output.run_id().to_owned();
-    let mut run = RunContext::new(&run_id, cycle.scratch(), database, prod.as_ref());
-    run.force_reason = crate::force_schema::reason(invocation);
-    run.origin = origin;
-    let stage6 =
-        publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome, output);
-    ended(&cycle.finish(outcome), &plan, (stage6, held), output)
+    ended(&cycle.finish(outcome), &plan, (stage6, warned), output)
 }
 
 /// Begins the run `run_id` of `read`, at `root`, with its limits (MG-REQ-0718).
@@ -122,66 +191,22 @@ fn begin<'a>(
     )
 }
 
-/// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
-/// it ran, after its human summary, which names the manifest published (MG-REQ-0719.3); the
-/// finalizer's failures are warnings after the run's own error (MG-REQ-0709.2), and after them
-/// the warnings `held` of the columns the PII detector held (MG-REQ-0406.2) and of very late
-/// rows (MG-REQ-0420.2). Why nothing was published goes to the run report (MG-REQ-1106.2).
-fn ended(
-    report: &RunReport,
-    plan: &Plan,
-    (stage6, held): (Option<Stage6>, Vec<Diagnostic>),
-    output: &mut Output<'_>,
-) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    let (code, mut diagnostics) = match (&report.outcome, stage6) {
-        (Ok(Executed::Finished { .. }), None) => {
-            output.planned(|planned| planned.not_published = Some(NO_GOLD.to_owned()));
-            output.report(&publication::summary(plan, None))?;
-            (exit::SUCCESS, Vec::new())
-        }
-        (Ok(Executed::Finished { .. }), Some(Stage6::Withheld(warning))) => {
-            output.planned(|planned| planned.not_published = Some(warning.code.to_owned()));
-            output.report(&publication::summary(plan, None))?;
-            (exit::SUCCESS, vec![*warning])
-        }
-        (
-            Ok(Executed::Finished { .. }),
-            Some(Stage6::Published {
-                manifest_id,
-                warnings,
-            }),
-        ) => {
-            output.report(&publication::summary(plan, Some(&manifest_id)))?;
-            (exit::SUCCESS, warnings)
-        }
-        (Ok(_), Some(Stage6::Failed(diagnostics))) => {
-            let code = diagnostics.first().map(|first| first.code.to_owned());
-            output.planned(|planned| planned.not_published = code);
-            (exit::SUCCESS, diagnostics)
-        }
-        (Ok(Executed::Cancelled), _) | (Ok(_), Some(Stage6::Cancelled)) => {
-            output.planned(|planned| planned.not_published = Some(CANCELLED.to_owned()));
-            output.report("run cancelled; nothing was published\n")?;
-            (exit::CANCELLED, Vec::new())
-        }
-        (Err(error), _) => (exit::SUCCESS, vec![of_run(error)?]),
-    };
-    for error in &report.warnings {
-        let mut warning = of_run(error)?;
-        warning.warning = true;
-        diagnostics.push(warning);
-    }
-    diagnostics.extend(held);
-    Ok((code, diagnostics))
-}
+/// The `ops.loads` rows of the loads of a run.
+pub(super) type Loads = Vec<serde_json::Map<String, serde_json::Value>>;
 
 /// How stages 2 to 5 ended.
 enum Staged {
     /// Stages 2 to 4 refused the run, with these diagnostics; nothing was executed.
     Refused(Vec<Diagnostic>),
-    /// Stage 5 ran the plan, with this outcome, and the warnings of the columns the PII
-    /// detector held (MG-REQ-0406.2) and of very late rows (MG-REQ-0420.2).
-    Ran(Box<Plan>, Result<Executed, RunError>, Vec<Diagnostic>),
+    /// Stage 5 ran the plan, with this outcome, the warnings of the columns the PII detector
+    /// held (MG-REQ-0406.2) and of very late rows (MG-REQ-0420.2), and the `ops.loads` rows of
+    /// its loads (MG-REQ-1102.2).
+    Ran(
+        Box<Plan>,
+        Result<Executed, RunError>,
+        Vec<Diagnostic>,
+        Loads,
+    ),
 }
 
 /// The context of stages 2 to 5: the run's work context, its cycle, which the caller
@@ -232,12 +257,13 @@ fn stages(
     let mut events = Events::new(output, &engines);
     let outcome = cycle.execute_with_events(&adopted, &cleared, &mut work, &mut events);
     events.end()?;
+    let loads = finish::journal_loads(output, &inputs)?;
     let (lines, late) = detector::loads(&inputs.reported());
     output.report(&lines)?;
     let (passed, mut held) = detector::report(&inputs.detected());
     output.report(&passed)?;
     held.extend(late);
-    Ok(Staged::Ran(Box::new(plan), outcome, held))
+    Ok(Staged::Ran(Box::new(plan), outcome, held, loads))
 }
 
 /// Stage 3: the plan of `request`, kept for the run report (MG-REQ-1106.3), or the
@@ -345,7 +371,7 @@ fn read_stage(
 }
 
 /// The diagnostic of a failed run cycle; an error without a code is a defect of Mergus.
-fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
+pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
     error
         .code()
         .map(|code| Diagnostic::of_code(code, error.to_string()))
