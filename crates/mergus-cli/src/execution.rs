@@ -80,10 +80,13 @@ pub(crate) fn run(
     };
     let reuse = prod.as_ref().map(|prod| Reuse::new(prod, &read, &every));
     let origin = Origin::of(ports, &every, &project.root);
-    let cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
+    let mut cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
     };
+    // MG-REQ-1102.6: the finalizer removes the scratch directory and the run lock after the
+    // journal load, the report and the lease; the run keeps its lock until then.
+    output.keep_zone(cycle.hand_over());
     // MG-REQ-0734.1: the lease is taken after the run lock and before anything is extracted
     // or changed.
     let gold = target.as_ref().map(|target| target.gold.location.as_str());
@@ -101,7 +104,6 @@ pub(crate) fn run(
         scratch: cycle.scratch().to_path_buf(),
         parameters: parameters(&request),
     };
-    // A run that ends before stage 5 is finalized when `cycle` is dropped (MG-REQ-0709.1).
     let stage = (&context, &cycle, reuse.as_ref());
     let renewed = lease::renewing(held.as_ref(), || {
         let (plan, outcome, warned, loads) = match stages(stage, &project, &read, &request, output)?
@@ -338,6 +340,17 @@ pub(super) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
         .code()
         .map(|code| Diagnostic::of_code(code, error.to_string()))
         .ok_or_else(|| CliError::Internal(error.to_string()))
+}
+
+/// The warning of a step of the finalizer that failed after the journal load: what it left
+/// behind (MG-REQ-0709.2).
+pub(crate) fn left_behind(error: &RunError) -> Diagnostic {
+    let failed = of_run(error)
+        .unwrap_or_else(|_| Diagnostic::of_cli(&CliError::Unreadable(error.to_string())));
+    Diagnostic {
+        warning: true,
+        ..failed
+    }
 }
 
 /// The run parameters: `$run_date` is the day the run of `request` starts.

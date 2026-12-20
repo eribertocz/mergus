@@ -4,24 +4,11 @@
 use mergus_contracts::generated::mergus_events_v1::{MergusEvents, MergusEventsType};
 use mergus_contracts::validate_event;
 
-use std::path::PathBuf;
-
 use mergus_ops::JournalLock;
-use mergus_runtime::{Detached, gold_catalog};
 
 use super::Output;
 use crate::error::CliError;
 use crate::exit;
-
-/// The lease of a run, kept for its finalizer.
-#[derive(Debug)]
-pub(crate) struct KeptLease {
-    /// The project root.
-    root: PathBuf,
-    /// The location of its gold.
-    location: String,
-    lease: Detached,
-}
 
 impl Output<'_> {
     /// Reports that the run ends with exit `code`, after its audit entry (MG-REQ-1055.1). The
@@ -77,8 +64,9 @@ impl Output<'_> {
         (event, duration_ms): (MergusEvents, i64),
     ) -> Result<(), CliError> {
         let Some(mut ops) = self.ops.take() else {
-            self.remove_lease()?;
-            return self.emit(&event);
+            let left = self.hand_over_done();
+            self.emit(&event)?;
+            return self.left_behind(&left);
         };
         let valid =
             validate_event(&event).map_err(|error| CliError::Internal(error.to_string()))?;
@@ -104,31 +92,9 @@ impl Output<'_> {
                 valid.value().clone()
             }
         };
-        self.remove_lease()?;
-        self.print(&printed)
-    }
-
-    /// Keeps the lease of the run, in the gold at `location` of the project at `root`, for
-    /// the finalizer to remove after the report (MG-REQ-1102.6).
-    pub(crate) fn keep_lease(&mut self, (root, location): (PathBuf, String), lease: Detached) {
-        self.lease = Some(KeptLease {
-            root,
-            location,
-            lease,
-        });
-    }
-
-    /// Removes the lease kept, if any. A failure is a warning on standard error: the
-    /// journal is closed, and the lease left behind expires (MG-REQ-0734.4).
-    fn remove_lease(&mut self) -> Result<(), CliError> {
-        let Some(kept) = self.lease.take() else {
-            return Ok(());
-        };
-        let catalog = gold_catalog(self.files, &kept.root, &kept.location);
-        match kept.lease.release(&catalog, self.clock) {
-            Ok(()) => Ok(()),
-            Err(error) => self.aside(&crate::execution::lease::removal(&error)),
-        }
+        let left = self.hand_over_done();
+        self.print(&printed)?;
+        self.left_behind(&left)
     }
 
     /// The lock of the journal of the run, once its finalizer ended: the caller releases it

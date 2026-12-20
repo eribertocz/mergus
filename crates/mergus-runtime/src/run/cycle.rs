@@ -14,7 +14,7 @@ use super::events::{NoEvents, StepEvents};
 use super::execute::Stage;
 use super::limits::Meter;
 use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch};
-use super::{CancelToken, Executed, Limits, RunError, RunReport, Work};
+use super::{CancelToken, Executed, Limits, RunError, RunReport, Work, WorkZone};
 
 /// A plan whose unnamed candidates [`Run::adopt`] deleted: the only way to stage 5.
 #[derive(Debug)]
@@ -220,6 +220,18 @@ impl<'a> Run<'a> {
     pub fn finish(mut self, outcome: Result<Executed, RunError>) -> RunReport {
         let warnings = self.finalize();
         RunReport { outcome, warnings }
+    }
+
+    /// Hands the scratch directory and the lock to the finalizer, which removes them after
+    /// the journal load and the lease (MG-REQ-1102.6): [`Run::finish`] and dropping the run
+    /// then leave them.
+    pub fn hand_over(&mut self) -> WorkZone {
+        WorkZone {
+            root: self.root.to_path_buf(),
+            scratch: Some(self.scratch.clone()),
+            run_id: self.run_id.clone(),
+            lock: self.lock.take(),
+        }
     }
 
     /// Cleans the run's work zone and releases its lock, once, and returns what failed.

@@ -220,19 +220,16 @@ fn instant(
         .for_environment(PROD)
         .map_err(|error| CliError::Internal(error.to_string()))?;
     let holder = ("promote", PROD, run_id.as_str());
-    let promoted = lease::under_lease(ports, holder, project.root, &prod, || {
+    let promoted = lease::under_lease(ports, holder, (project.root, &prod), output, || {
         promote(promote_ports, project, source, promotion)
     })?;
     match promoted {
-        Ok((Ok(promoted), warnings)) => {
+        Ok(Ok(promoted)) => {
             output.published(&promoted.manifest_id)?;
             output.report(&summary(source.environment(), &promoted))?;
-            Ok((exit::SUCCESS, warnings))
+            Ok((exit::SUCCESS, Vec::new()))
         }
-        Ok((Err(error), mut warnings)) => stopped(&error).map(|(code, mut found)| {
-            found.append(&mut warnings);
-            (code, found)
-        }),
+        Ok(Err(error)) => stopped(&error),
         Err(diagnostic) => Ok((exit::SUCCESS, vec![*diagnostic])),
     }
 }

@@ -64,18 +64,15 @@ pub(crate) fn command(
         // MG-REQ-0734.1: the run lock, then the lease, before anything changes.
         let run_id = output.run_id().to_owned();
         let holder = ("rollback", environment, run_id.as_str());
-        let rolled = lease::under_lease(ports, holder, &root, &configuration, || {
+        let rolled = lease::under_lease(ports, holder, (&root, &configuration), output, || {
             roll_back(ports.files, ports.clock, (&root, &configuration), &plan)
         })?;
-        let warnings = match rolled {
-            Ok((Ok(_), warnings)) => warnings,
-            Ok((Err(error), _)) => return stopped(&error),
+        match rolled {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => return stopped(&error),
             Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
-        };
-        output.published(plan.manifest_id())?;
-        if !warnings.is_empty() {
-            return finish(output, &plan, dry_run, warnings);
         }
+        output.published(plan.manifest_id())?;
     }
     finish(output, &plan, dry_run, Vec::new())
 }

@@ -23,6 +23,7 @@ use crate::run_id;
 use crate::time::rfc3339;
 
 mod finish;
+mod handover;
 mod held;
 
 /// The output of one command run.
@@ -52,9 +53,8 @@ pub(crate) struct Output<'a> {
     refused: bool,
     /// The file system the finalizer removes the lease through.
     files: &'a dyn FileSystem,
-    /// The lease of the run, in the gold at a location of the project at a root, that the
-    /// finalizer removes after the report (MG-REQ-1102.6).
-    lease: Option<finish::KeptLease>,
+    /// What the finalizer removes after the report (MG-REQ-1102.6).
+    handed: handover::Handed,
 }
 
 impl<'a> Output<'a> {
@@ -85,7 +85,7 @@ impl<'a> Output<'a> {
             journal_lock: None,
             refused: false,
             files,
-            lease: None,
+            handed: handover::Handed::default(),
         }
     }
 

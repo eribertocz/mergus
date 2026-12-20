@@ -9,6 +9,7 @@ mod encrypted_gold;
 mod environment_config;
 mod environments;
 mod explain;
+mod finalizer;
 mod formats;
 mod gates;
 mod guarantee;

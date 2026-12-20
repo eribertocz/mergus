@@ -213,6 +213,18 @@ impl<'a> RunLock<'a> {
         })
     }
 
+    /// Hands the lock to the finalizer, which releases it after the journal load and the
+    /// lease (MG-REQ-1102.6).
+    #[must_use]
+    pub fn hand_over(mut self) -> super::WorkZone {
+        super::WorkZone {
+            root: self.root.clone(),
+            scratch: None,
+            run_id: self.run_id.clone(),
+            lock: self.held.take(),
+        }
+    }
+
     /// Releases the lock and deletes its file.
     ///
     /// # Errors

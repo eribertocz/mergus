@@ -9,6 +9,7 @@ use mergus_runtime::{Held, LeaseError, RunLock, Taker, Zone, acquire, gold_catal
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
+use crate::output::Output;
 use crate::run::Ports;
 
 /// The lease the command `invocation` of the run `run_id` takes on the environment of `ports`,
@@ -30,13 +31,16 @@ pub(crate) fn take<'a>(
     take_on(ports, (command, ports.env, run_id), root, gold)
 }
 
-/// The run lock of a command and its lease, `None` without a `[gold]`.
-pub(crate) type Locked<'a> = (RunLock<'a>, Option<Held<'a>>);
+/// The run lock of a command, `None` when it holds it already, and its lease, `None` without
+/// a `[gold]`.
+pub(crate) type Locked<'a> = (Option<RunLock<'a>>, Option<Held<'a>>);
 
 /// The run lock and the lease of `command`, run `run_id`, which moves the pointer of
 /// `environment`, whose configuration is `configuration` (MG-REQ-0734.1): `promote` and
 /// `rollback` take the run lock of MG-REQ-0503.3 first, then the lease; the lease is `None`
-/// without a `[gold]`. Or the diagnostic of a lock or lease another command holds.
+/// without a `[gold]`. A command that ran a run already, as `promote` that runs its source
+/// again, holds the lock of that run until its finalizer (`locked`). Or the diagnostic of a
+/// lock or lease another command holds.
 ///
 /// # Errors
 ///
@@ -44,24 +48,33 @@ pub(crate) type Locked<'a> = (RunLock<'a>, Option<Held<'a>>);
 pub(crate) fn lock_and_take<'a>(
     ports: &'a Ports<'_>,
     (command, environment, run_id): (&str, &str, &str),
-    root: &Path,
+    (root, locked): (&Path, bool),
     configuration: &Configuration,
 ) -> Result<Result<Locked<'a>, Box<Diagnostic>>, CliError> {
-    let lock = match RunLock::take(ports.files, root, run_id) {
-        Ok(lock) => lock,
-        Err(error) => {
-            let code = error
-                .code()
-                .ok_or_else(|| CliError::Internal(error.to_string()))?;
-            return Ok(Err(Box::new(Diagnostic::of_code(code, error.to_string()))));
+    let lock = if locked {
+        None
+    } else {
+        match RunLock::take(ports.files, root, run_id) {
+            Ok(lock) => Some(lock),
+            Err(error) => {
+                let code = error
+                    .code()
+                    .ok_or_else(|| CliError::Internal(error.to_string()))?;
+                return Ok(Err(Box::new(Diagnostic::of_code(code, error.to_string()))));
+            }
         }
     };
-    let gold = zone_storage(configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-        .map(|storage| storage.location);
+    let gold = gold_of(configuration);
     let held = take_on(ports, (command, environment, run_id), root, gold.as_deref())?;
     Ok(held.map(|held| (lock, held)))
+}
+
+/// The location of the gold of `configuration`, if it has one.
+fn gold_of(configuration: &Configuration) -> Option<String> {
+    zone_storage(configuration)
+        .into_iter()
+        .find(|storage| storage.zone == Zone::Gold)
+        .map(|storage| storage.location)
 }
 
 fn take_on<'a>(
@@ -95,19 +108,6 @@ pub(crate) fn renewing<R>(held: Option<&Held<'_>>, body: impl FnOnce() -> R) -> 
     }
 }
 
-/// Removes the lease, if any, while the command still holds the version it wrote last
-/// (MG-REQ-0734.7); a failure is a warning (see [`removal`]).
-pub(crate) fn release(held: Option<Held<'_>>) -> Vec<Diagnostic> {
-    let Some(held) = held else {
-        return Vec::new();
-    };
-    held.release()
-        .err()
-        .map(|error| removal(&error))
-        .into_iter()
-        .collect()
-}
-
 /// The warning of a lease that could not be removed, with the code of what failed: the run
 /// did not lose its lease, and the lease left behind expires (MG-REQ-0734.4).
 pub(crate) fn removal(error: &LeaseError) -> Diagnostic {
@@ -133,13 +133,11 @@ pub(crate) fn diagnostic(error: &LeaseError) -> Result<Diagnostic, CliError> {
         .ok_or_else(|| CliError::Unreadable(error.to_string()))
 }
 
-/// What an action run under a lease returned, with the warnings of the release.
-pub(crate) type Leased<T> = (T, Vec<Diagnostic>);
-
 /// Runs `action`, which moves the pointer of `environment`, under the run lock and the lease
-/// of `command`, run `run_id` (MG-REQ-0734.1): the lease is renewed immediately before, and
-/// removed after. Returns what `action` returned with the warnings of the release, or the
-/// diagnostic of a lock or lease another command holds, or of a lease lost.
+/// of `command`, run `run_id` (MG-REQ-0734.1): the lease is renewed immediately before. The
+/// finalizer of `output` removes the lease and the run lock after the journal load and the
+/// report (MG-REQ-1102.6). Returns what `action` returned, or the diagnostic of a lock or
+/// lease another command holds, or of a lease lost.
 ///
 /// # Errors
 ///
@@ -147,22 +145,27 @@ pub(crate) type Leased<T> = (T, Vec<Diagnostic>);
 pub(crate) fn under_lease<T>(
     ports: &Ports<'_>,
     holder: (&str, &str, &str),
-    root: &Path,
-    configuration: &Configuration,
+    (root, configuration): (&Path, &Configuration),
+    output: &mut Output<'_>,
     action: impl FnOnce() -> T,
-) -> Result<Result<Leased<T>, Box<Diagnostic>>, CliError> {
-    let (lock, held) = match lock_and_take(ports, holder, root, configuration)? {
+) -> Result<Result<T, Box<Diagnostic>>, CliError> {
+    let locked = output.holds_run_lock();
+    let (lock, held) = match lock_and_take(ports, holder, (root, locked), configuration)? {
         Ok(taken) => taken,
         Err(diagnostic) => return Ok(Err(diagnostic)),
     };
-    if let Some(Err(error)) = held
+    if let Some(lock) = lock {
+        output.keep_zone(lock.hand_over());
+    }
+    let renewed = held
         .as_ref()
-        .map(mergus_runtime::PointerLease::renew_before_move)
-    {
+        .map(mergus_runtime::PointerLease::renew_before_move);
+    let gold = gold_of(configuration);
+    if let (Some(held), Some(gold)) = (held, gold) {
+        output.keep_lease((root.to_path_buf(), gold), held.detach());
+    }
+    if let Some(Err(error)) = renewed {
         return Ok(Err(Box::new(diagnostic(&error)?)));
     }
-    let done = action();
-    let warnings = release(held);
-    drop(lock);
-    Ok(Ok((done, warnings)))
+    Ok(Ok(action()))
 }
