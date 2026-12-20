@@ -58,6 +58,12 @@ Ornis FLU-4.3 and FLU-4.4): issues are cut by area of work, neither tiny nor hug
 one crate": that count split one area across sessions and CI runs. The open 0.8 issues were
 grouped by it: #660 (dev environments are not scheduled) joins #590, the rest of the scheduler.
 
+Review of #788 (2026-12-20): `status`, `validate` and the scheduler must read `.py` models to
+follow freshness lineage, and the project's Python may be missing. Failing with `MG-0629`
+(exit 1) would stop `status`, which must work when the project is broken, and an untyped note
+would break MG-REQ-1324. MG-REQ-0731.5 makes it the warning `MG-0719`: the tables behind a
+`.py` model are not judged, and the command goes on.
+
 ## Consequences
 - The hand-off's "How a session starts" adds the request issue and the board.
 - A change to the 0.8 or 0.9 date is said on #783 the same day.
