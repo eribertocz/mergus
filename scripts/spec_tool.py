@@ -347,12 +347,11 @@ def issue(docs, ids):
     missing = [i for i in ids if i not in by_id]
     if missing:
         sys.exit(f"unknown rules: {missing}")
-    crates = {(by_id[i][1]["header"] or {}).get("crate") for i in ids}
-    if len(crates) != 1:
-        sys.exit(f"an issue covers one crate; these rules span {sorted(crates)}")
+    # An issue covers one area of work, which may span crates (MG-REQ-1705).
+    crates = sorted({str((by_id[i][1]["header"] or {}).get("crate")) for i in ids})
     tests = [by_id[i][0]["meta"]["Verify"] for i in ids]
     out = ["## Rules", *[f"- {i} · {by_id[i][0]['title']}" for i in ids], "",
-           "## Crate", crates.pop(), "", "## Read",
+           "## Crate", ", ".join(crates), "", "## Read",
            "Run `just spec-context <this issue number>` and read only its output.", "",
            "Write no chat text: nobody reads the session chat. Talk only through comments on this "
            "issue and its pull request (AGENTS.md, section 5).", "",

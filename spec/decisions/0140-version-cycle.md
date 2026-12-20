@@ -35,3 +35,10 @@ request made the same day of five days of work and three of freeze.
   to the next version (MG-REQ-1790).
 - The issues of a version are filed the day after the previous release, at the latest.
 - Every new date is said on the request issue the same day (MG-REQ-1754).
+- Two sessions at a time is the limit (MG-REQ-0136.6), and most of 0.9 lives in the same crates.
+  So that both work, MG-REQ-1714 lets two issues of one crate run in parallel when they change
+  different files, and treats the lists every issue only extends (the error catalog, the
+  command table, the module list) like `Cargo.lock`: a conflict there is merged by keeping
+  both sides. The specifier reserves the error codes of parallel issues by number. The
+  specification tool's `issue` command also accepts rules of several crates, since an issue is
+  cut by area (MG-REQ-1705).
