@@ -10,7 +10,7 @@ use mergus_contracts::generated::mergus_events_v1::{
 };
 use mergus_contracts::{Contract, ValidDocument, validate_event};
 use mergus_ops::Planned;
-use mergus_ports::{Clock, MonotonicTime, Random};
+use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 use mergus_runtime::StepEnd;
 
 use crate::commands::Command;
@@ -50,6 +50,11 @@ pub(crate) struct Output<'a> {
     journal_lock: Option<mergus_ops::JournalLock>,
     /// Whether a confirmation was refused, by `MG-1317` or `MG-1318` (MG-REQ-1307.5).
     refused: bool,
+    /// The file system the finalizer removes the lease through.
+    files: &'a dyn FileSystem,
+    /// The lease of the run, in the gold at a location of the project at a root, that the
+    /// finalizer removes after the report (MG-REQ-1102.6).
+    lease: Option<finish::KeptLease>,
 }
 
 impl<'a> Output<'a> {
@@ -57,7 +62,7 @@ impl<'a> Output<'a> {
     pub(crate) fn new(
         mode: Mode,
         color: bool,
-        clock: &'a dyn Clock,
+        (clock, files): (&'a dyn Clock, &'a dyn FileSystem),
         random: &dyn Random,
         stdout: &'a mut dyn Write,
         stderr: &'a mut dyn Write,
@@ -79,6 +84,8 @@ impl<'a> Output<'a> {
             held: None,
             journal_lock: None,
             refused: false,
+            files,
+            lease: None,
         }
     }
 
@@ -278,6 +285,18 @@ impl<'a> Output<'a> {
             write(self.stderr, &render(&resolved, self.color))?;
         }
         Ok(resolved.exit_code)
+    }
+
+    /// Prints `line` for a person on standard error, whatever the mode.
+    pub(crate) fn note(&mut self, line: &str) -> Result<(), CliError> {
+        write(self.stderr, line)
+    }
+
+    /// Prints `diagnostic` for a person on standard error alone, without an event: beside a
+    /// document that standard output holds alone (MG-REQ-1348).
+    pub(crate) fn aside(&mut self, diagnostic: &Diagnostic) -> Result<(), CliError> {
+        let resolved = diagnostic.resolve()?;
+        write(self.stderr, &render(&resolved, self.color))
     }
 
     /// Reports the warnings `MG-1101` of opening the ops of the run: journals kept again,

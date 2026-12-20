@@ -120,6 +120,31 @@ fn mg_req_0734_a_lost_lease_publishes_nothing() {
 }
 
 #[test]
+fn mg_req_0734_a_lease_unrenewed_for_90_seconds_is_lost() {
+    let files = SimFileSystem::new();
+    let clock = clock();
+    let held = acquire(store(&files), &files, &clock, "prod", taker("a1", "alpha")).unwrap();
+    clock.advance(Duration::from_secs(89));
+    held.renew().unwrap();
+    // No renewal for 90 seconds: lost, though nothing replaced it and a write would succeed.
+    clock.advance(Duration::from_secs(90));
+    let before = files.read(&lease_path()).unwrap();
+    let lost = held.renew_before_move().unwrap_err();
+    assert_eq!(lost.code(), Some(LEASE_LOST));
+    assert!(matches!(held.renew(), Err(LeaseError::Lost { .. })));
+    assert_eq!(
+        files.read(&lease_path()).unwrap(),
+        before,
+        "written once lost"
+    );
+    // Its finalizer, handed the lease, removes it while it holds the version it wrote last.
+    let detached = held.detach();
+    assert!(files.exists(&lease_path()).unwrap());
+    detached.release(&store(&files), &clock).unwrap();
+    assert!(!files.exists(&lease_path()).unwrap());
+}
+
+#[test]
 fn mg_req_0734_dead_leases_are_taken() {
     let files = SimFileSystem::new();
     let clock = clock();

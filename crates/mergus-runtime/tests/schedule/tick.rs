@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use mergus_ports::Timestamp;
 use mergus_project::{Schedule, Trigger, TriggerKind};
-use mergus_runtime::{FreshTable, Judged, ScheduleState, SourceCheck, Tick, tick};
+use mergus_runtime::{
+    Decision, FreshTable, Judged, ScheduleState, SourceCheck, Tick, due_checks, tick,
+};
 
 use super::world::cron;
 
@@ -61,6 +63,16 @@ fn table(model: &str, due: bool) -> (FreshTable, Judged) {
     )
 }
 
+#[cfg(test)]
+/// One tick on `state`, each `source` trigger due checked with `found`.
+fn run(state: &mut ScheduleState, at: &Tick<'_>, found: &SourceCheck) -> Decision {
+    let checks: BTreeMap<String, SourceCheck> = due_checks(state, at.schedule, at.now)
+        .into_iter()
+        .map(|(name, _, _)| (name, found.clone()))
+        .collect();
+    tick(state, at, &checks)
+}
+
 // size: one pending run across four ticks, checked tick by tick
 #[test]
 fn mg_req_0735_triggers_coalesce() {
@@ -70,24 +82,15 @@ fn mg_req_0735_triggers_coalesce() {
     ]);
     let fresh = vec![table("orders", true), table("items", false)];
     let mut state = ScheduleState::default();
-    let mut due = BTreeSet::new();
-    let mut checks = vec![SourceCheck::Fired(Vec::new())];
-    let mut check = |_: &str, _: &[mergus_runtime::ListedFile]| {
-        if checks.is_empty() {
-            SourceCheck::Quiet
-        } else {
-            checks.remove(0)
-        }
-    };
-    // A busy tick at 08:00: the cron, the source and the due table join one pending run.
+    let fired = SourceCheck::Fired(Vec::new());
+    // A busy tick at 08:00: the cron and the source join one pending run.
     let busy = Tick {
         now: minute(0),
         schedule: &schedule,
         fresh: &fresh,
         busy: true,
     };
-    let decision = tick(&mut state, &busy, &mut check, &mut due);
-    assert_eq!(decision.start, None);
+    assert_eq!(run(&mut state, &busy, &fired).start, None);
     let pending = state.pending.clone().unwrap();
     assert_eq!(pending.since, minute(0));
     assert_eq!(
@@ -95,42 +98,46 @@ fn mg_req_0735_triggers_coalesce() {
         [
             "trigger `hourly` fired at its time",
             "trigger `new_orders` found new data in source `orders`",
-            "`orders` is due: fresh `6h`",
         ]
     );
     // A cron reason has no selection: the run is the whole environment.
     assert_eq!(pending.selections, None);
-    // Still busy a minute later: the table that stays due adds nothing, no second pending.
+    // Still busy a minute later: the source waits for its `every`, no second pending run.
     let later = Tick {
         now: minute(1),
         ..busy
     };
-    assert_eq!(tick(&mut state, &later, &mut check, &mut due).start, None);
-    assert_eq!(state.pending.as_ref().unwrap().reasons.len(), 3);
-    // The first tick with nothing in the way starts the pending run once.
+    assert_eq!(run(&mut state, &later, &fired).start, None);
+    assert_eq!(state.pending.as_ref().unwrap().reasons.len(), 2);
+    // The first tick with nothing in the way starts the pending run once, with the table
+    // due at that tick (MG-REQ-0748.3).
     let free = Tick {
         now: minute(2),
         busy: false,
         ..later
     };
-    let decision = tick(&mut state, &free, &mut check, &mut due);
-    let (reasons, selection) = decision.start.unwrap();
+    let (reasons, selection) = run(&mut state, &free, &fired).start.unwrap();
     assert_eq!(reasons.len(), 3);
+    assert_eq!(reasons[2], "`orders` is due: fresh `6h`");
     assert!(selection.is_empty());
     assert_eq!(state.pending, None);
-    assert_eq!(
-        tick(
-            &mut state,
-            &Tick {
-                now: minute(3),
-                ..free
-            },
-            &mut check,
-            &mut due
-        )
-        .start,
-        None
-    );
+    // While that run is in progress, the table that stays due waits.
+    let running = Tick {
+        now: minute(3),
+        busy: true,
+        ..free
+    };
+    assert_eq!(run(&mut state, &running, &fired).start, None);
+    assert_eq!(state.pending, None);
+    // A table still due once the run ended starts another run (its run may have failed).
+    let after = Tick {
+        now: minute(4),
+        busy: false,
+        ..running
+    };
+    let (reasons, selection) = run(&mut state, &after, &SourceCheck::Quiet).start.unwrap();
+    assert_eq!(reasons, ["`orders` is due: fresh `6h`"]);
+    assert_eq!(selection, ["+orders"]);
 }
 
 #[test]
@@ -141,8 +148,7 @@ fn mg_req_0735_selections_are_united() {
         paused: true,
         ..ScheduleState::default()
     };
-    let mut due = BTreeSet::new();
-    let mut check = |_: &str, _: &[mergus_runtime::ListedFile]| SourceCheck::Fired(Vec::new());
+    let fired = SourceCheck::Fired(Vec::new());
     // Paused: reasons wait in the pending run.
     let paused = Tick {
         now: minute(0),
@@ -150,31 +156,29 @@ fn mg_req_0735_selections_are_united() {
         fresh: &fresh,
         busy: false,
     };
-    assert_eq!(tick(&mut state, &paused, &mut check, &mut due).start, None);
+    assert_eq!(run(&mut state, &paused, &fired).start, None);
     // The `source` trigger waits for its `every` before the next check.
+    assert!(due_checks(&state, &schedule, minute(1)).is_empty());
+    assert_eq!(due_checks(&state, &schedule, minute(5)).len(), 1);
     state.paused = false;
     let resumed = Tick {
         now: minute(1),
         ..paused
     };
-    let (reasons, selection) = tick(&mut state, &resumed, &mut check, &mut due)
-        .start
-        .unwrap();
+    let (reasons, selection) = run(&mut state, &resumed, &fired).start.unwrap();
     assert_eq!(reasons.len(), 2);
     assert_eq!(selection, ["+orders", "source:orders+"]);
     assert_eq!(
         state.triggers["new_orders"].last_checked_at,
         Some(minute(0))
     );
-    let _ = BTreeMap::<(), ()>::new();
 }
 
 #[test]
 fn mg_req_0748_cron_times_since_the_previous_tick_fire_once() {
     let schedule = schedule(vec![cron("ten", "*/10 * * * *")]);
     let mut state = ScheduleState::default();
-    let mut due = BTreeSet::new();
-    let mut check = |_: &str, _: &[mergus_runtime::ListedFile]| SourceCheck::Quiet;
+    let quiet = SourceCheck::Quiet;
     let at = |now| Tick {
         now,
         schedule: &schedule,
@@ -182,25 +186,15 @@ fn mg_req_0748_cron_times_since_the_previous_tick_fire_once() {
         busy: false,
     };
     // 08:05: no match.
-    assert_eq!(
-        tick(&mut state, &at(minute(5)), &mut check, &mut due).start,
-        None
-    );
+    assert_eq!(run(&mut state, &at(minute(5)), &quiet).start, None);
     // The next tick is at 08:35: 08:10, 08:20 and 08:30 were missed, and fire once.
-    let (reasons, _) = tick(&mut state, &at(minute(35)), &mut check, &mut due)
-        .start
-        .unwrap();
+    let (reasons, _) = run(&mut state, &at(minute(35)), &quiet).start.unwrap();
     assert_eq!(reasons, ["trigger `ten` fired at its time"]);
     // The same minute again fires nothing.
-    assert_eq!(
-        tick(&mut state, &at(minute(35)), &mut check, &mut due).start,
-        None
-    );
+    assert_eq!(run(&mut state, &at(minute(35)), &quiet).start, None);
     // A failed source check fires nothing and prints one line.
     let failing = schedule_with_source();
-    let mut fail =
-        |_: &str, _: &[mergus_runtime::ListedFile]| SourceCheck::Failed("refused".to_owned());
-    let decision = tick(
+    let decision = run(
         &mut ScheduleState::default(),
         &Tick {
             now: minute(40),
@@ -208,8 +202,7 @@ fn mg_req_0748_cron_times_since_the_previous_tick_fire_once() {
             fresh: &[],
             busy: false,
         },
-        &mut fail,
-        &mut due,
+        &SourceCheck::Failed("refused".to_owned()),
     );
     assert_eq!(decision.start, None);
     assert_eq!(decision.lines.len(), 1);

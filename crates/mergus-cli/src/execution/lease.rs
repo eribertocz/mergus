@@ -96,17 +96,28 @@ pub(crate) fn renewing<R>(held: Option<&Held<'_>>, body: impl FnOnce() -> R) -> 
 }
 
 /// Removes the lease, if any, while the command still holds the version it wrote last
-/// (MG-REQ-0734.7); a failure is a warning.
+/// (MG-REQ-0734.7); a failure is a warning (see [`removal`]).
 pub(crate) fn release(held: Option<Held<'_>>) -> Vec<Diagnostic> {
     let Some(held) = held else {
         return Vec::new();
     };
-    match held.release() {
-        Ok(()) => Vec::new(),
-        Err(error) => vec![Diagnostic {
-            warning: true,
-            ..Diagnostic::of_code(mergus_runtime::LEASE_LOST, error.to_string())
-        }],
+    held.release()
+        .err()
+        .map(|error| removal(&error))
+        .into_iter()
+        .collect()
+}
+
+/// The warning of a lease that could not be removed, with the code of what failed: the run
+/// did not lose its lease, and the lease left behind expires (MG-REQ-0734.4).
+pub(crate) fn removal(error: &LeaseError) -> Diagnostic {
+    let failed = match error.code() {
+        Some(code) => Diagnostic::of_code(code, error.to_string()),
+        None => Diagnostic::of_cli(&CliError::Unreadable(error.to_string())),
+    };
+    Diagnostic {
+        warning: true,
+        ..failed
     }
 }
 

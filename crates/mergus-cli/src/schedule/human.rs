@@ -7,7 +7,8 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or("-").to_owned()
 }
 
-/// The lines of the `mergus_schedule` document `document`.
+/// The lines of the `mergus_schedule` document `document`; a trigger with no next time
+/// within a year shows `never`.
 pub(super) fn lines(document: &Value) -> String {
     let mut lines = state(document);
     for trigger in document["triggers"].as_array().into_iter().flatten() {
@@ -15,7 +16,7 @@ pub(super) fn lines(document: &Value) -> String {
             "trigger {} ({}): next {}, last fired {}",
             text(&trigger["name"]),
             text(&trigger["kind"]),
-            text(&trigger["next_at"]),
+            trigger["next_at"].as_str().unwrap_or("never"),
             text(&trigger["last_fired_at"])
         ));
     }

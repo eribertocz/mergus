@@ -20,6 +20,8 @@ pub struct World {
     pub alive: BTreeSet<String>,
     /// Called at each tick, with its number from 1.
     pub on_tick: Option<Box<dyn Fn(usize)>>,
+    /// Called at each source check, while it runs.
+    pub on_check: Option<Box<dyn Fn()>>,
     pub ticks: RefCell<usize>,
     pub breaches: RefCell<Vec<(Vec<String>, Vec<String>)>>,
 }
@@ -30,6 +32,18 @@ pub fn cron(name: &str, expression: &str) -> Trigger {
     Trigger {
         name: name.to_owned(),
         kind: TriggerKind::Cron(Cron::parse(expression).unwrap()),
+    }
+}
+
+#[cfg(test)]
+/// A source trigger on `source`, checked every `minutes`.
+pub fn source(name: &str, source: &str, minutes: u64) -> Trigger {
+    Trigger {
+        name: name.to_owned(),
+        kind: TriggerKind::Source {
+            source: source.to_owned(),
+            every: std::time::Duration::from_secs(minutes * 60),
+        },
     }
 }
 
@@ -70,6 +84,9 @@ impl ScheduleWorld for World {
     }
 
     fn check_source(&self, _source: &str, _previous: &[ListedFile]) -> SourceCheck {
+        if let Some(on_check) = &self.on_check {
+            on_check();
+        }
         let mut sources = self.sources.lock().unwrap();
         if sources.is_empty() {
             SourceCheck::Quiet

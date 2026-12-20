@@ -11,8 +11,7 @@ use mergus_ops::alerts::{AlertKind, Findings, Resolved};
 use mergus_project::{Configuration, read_configuration};
 use mergus_runtime::{
     NOT_SCHEDULED, SCHEDULED, ScheduleError, ScheduleFiles, ScheduleOutput, ScheduleWorld,
-    Scheduler, SchedulerPorts, Signals, StatusFacts, child_environment, schedule_status,
-    scratch_dir,
+    Scheduler, SchedulerPorts, Signals, StatusFacts, schedule_status,
 };
 
 use world::World;
@@ -68,7 +67,7 @@ pub(crate) fn command(
     let world = World {
         ports,
         root: root.clone(),
-        python: python(ports, &root, output.run_id()),
+        python: python(ports, &root, output)?,
         host: ports.environment.host_name().unwrap_or_default(),
     };
     match invocation.command {
@@ -81,15 +80,17 @@ pub(crate) fn command(
     }
 }
 
-/// The Python of the project's `.py` models, located once; `None` when there is none.
+/// The Python of the project's `.py` models, located once; `None` when there is none,
+/// and then a line says so.
 fn python(
     ports: &Ports<'_>,
     root: &std::path::Path,
-    run_id: &str,
-) -> Option<Box<dyn mergus_ports::Python>> {
-    let scratch = scratch_dir(root, run_id);
-    let env = child_environment(&scratch.display().to_string(), ports.environment);
-    ports.python.locate(root, env).ok()
+    output: &mut Output<'_>,
+) -> Result<Option<Box<dyn mergus_ports::Python>>, CliError> {
+    match crate::freshness::project_python(ports, root, output.run_id()) {
+        Ok(python) => Ok(python),
+        Err(note) => output.note(&note).map(|()| None),
+    }
 }
 
 /// `schedule status` (MG-REQ-0750.1).

@@ -12,7 +12,12 @@ use std::time::Duration;
 use mergus_catalog::{CatalogError, CatalogStore, Lease, LeaseFound, LeaseVersion};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Timestamp};
 
-use crate::run::scratch_dir;
+mod dead;
+mod detached;
+
+pub use dead::live_for_reader;
+use dead::{expired_and_unchanged, proven_dead};
+pub use detached::Detached;
 
 /// The code of a live lease held by another command (MG-REQ-0734.5).
 pub const LEASE_HELD: &str = "MG-0713";
@@ -58,6 +63,16 @@ pub enum LeaseError {
         /// The run.
         run_id: String,
     },
+    /// Another command wrote the lease between its read and this write, and it was gone
+    /// again when read back (MG-REQ-0734.5).
+    #[error(
+        "another command is taking the publisher lease of `{environment}`; nothing was \
+         changed, try again once it ends"
+    )]
+    Contended {
+        /// The environment.
+        environment: String,
+    },
     /// The lease could not be read or written.
     #[error(transparent)]
     Catalog(#[from] CatalogError),
@@ -68,7 +83,7 @@ impl LeaseError {
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
-            Self::Held { .. } => Some(LEASE_HELD),
+            Self::Held { .. } | Self::Contended { .. } => Some(LEASE_HELD),
             Self::Lost { .. } => Some(LEASE_LOST),
             Self::Catalog(_) => None,
         }
@@ -116,33 +131,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Whether the lease `lease` is dead by the first test of MG-REQ-0734.4: it was taken on this
-/// machine for this project, and the run lock of its run exists and can be taken.
-fn proven_dead(files: &dyn FileSystem, taker: &Taker, lease: &Lease) -> bool {
-    if lease.host != taker.host || Path::new(&lease.project) != taker.project {
-        return false;
-    }
-    let lock = scratch_dir(&taker.project, &lease.run_id).with_extension("lock");
-    matches!(files.lock_existing(&lock), Ok(Some(_)))
-}
-
-/// Whether a reader that does not take the lease counts `found` live (MG-REQ-0734.4): unless
-/// the first test proves it dead, or its `expires_at` is more than 90 seconds past by `now`.
-#[must_use]
-pub fn live_for_reader(
-    files: &dyn FileSystem,
-    reader: &Taker,
-    found: &LeaseFound,
-    now: Timestamp,
-) -> Option<Lease> {
-    let LeaseFound::Held(lease, _) = found else {
-        return None;
-    };
-    let grace = i128::try_from(GRACE.as_nanos()).unwrap_or(i128::MAX);
-    let stale = now.unix_nanos() > lease.expires_at.unix_nanos().saturating_add(grace);
-    (!stale && !proven_dead(files, reader, lease)).then(|| lease.clone())
-}
-
 /// Takes the lease of `environment` in `catalog` for `taker` (MG-REQ-0734.1, .4, .5).
 ///
 /// # Errors
@@ -156,13 +144,45 @@ pub fn acquire<'a>(
     environment: &str,
     taker: Taker,
 ) -> Result<Held<'a>, LeaseError> {
+    // A write refused while no lease is there raced another taker: try once more.
+    for _ in 0..2 {
+        if let Some((version, acquired_at)) = take(&catalog, files, clock, environment, &taker)? {
+            return Ok(Held {
+                catalog,
+                clock,
+                environment: environment.to_owned(),
+                taker,
+                kept: Mutex::new(Kept {
+                    version,
+                    acquired_at,
+                    renewed: clock.monotonic(),
+                    lost: false,
+                    released: false,
+                }),
+            });
+        }
+    }
+    Err(LeaseError::Contended {
+        environment: environment.to_owned(),
+    })
+}
+
+/// One attempt of [`acquire`]: the version written and when; `None` when the write was
+/// refused and no lease is there.
+fn take(
+    catalog: &CatalogStore<'_>,
+    files: &dyn FileSystem,
+    clock: &dyn Clock,
+    environment: &str,
+    taker: &Taker,
+) -> Result<Option<(LeaseVersion, Timestamp)>, LeaseError> {
     let found = catalog.read_lease(clock, environment)?;
     let expected = match &found {
         LeaseFound::Absent => None,
         LeaseFound::Unreadable(version) => Some(version.clone()),
         LeaseFound::Held(lease, version) => {
-            let dead = proven_dead(files, &taker, lease)
-                || expired_and_unchanged(&catalog, clock, environment, lease, version)?;
+            let dead = proven_dead(files, taker, lease)
+                || expired_and_unchanged(catalog, clock, environment, lease, version)?;
             if !dead {
                 return Err(held(environment, lease));
             }
@@ -170,48 +190,14 @@ pub fn acquire<'a>(
         }
     };
     let now = clock.now();
-    let lease = lease_of(&taker, now, now);
+    let lease = lease_of(taker, now, now);
     match catalog.write_lease(clock, environment, expected.as_ref(), &lease)? {
-        Some(version) => Ok(Held {
-            catalog,
-            clock,
-            environment: environment.to_owned(),
-            taker,
-            kept: Mutex::new(Kept {
-                version,
-                acquired_at: now,
-                renewed: clock.monotonic(),
-                lost: false,
-                released: false,
-            }),
-        }),
+        Some(version) => Ok(Some((version, now))),
         None => match catalog.read_lease(clock, environment)? {
             LeaseFound::Held(lease, _) => Err(held(environment, &lease)),
-            _ => Err(LeaseError::Lost {
-                environment: environment.to_owned(),
-                run_id: taker.run_id,
-            }),
+            _ => Ok(None),
         },
     }
-}
-
-/// The second test of MG-REQ-0734.4: `lease` is past its `expires_at` by this clock, and still
-/// at `version` 90 seconds later.
-fn expired_and_unchanged(
-    catalog: &CatalogStore<'_>,
-    clock: &dyn Clock,
-    environment: &str,
-    lease: &Lease,
-    version: &LeaseVersion,
-) -> Result<bool, LeaseError> {
-    if clock.now() <= lease.expires_at {
-        return Ok(false);
-    }
-    clock.sleep(GRACE);
-    Ok(match catalog.read_lease(clock, environment)? {
-        LeaseFound::Held(_, again) | LeaseFound::Unreadable(again) => &again == version,
-        LeaseFound::Absent => false,
-    })
 }
 
 fn held(environment: &str, lease: &Lease) -> LeaseError {
@@ -275,8 +261,8 @@ impl PointerLease for Held<'_> {
 
 impl Held<'_> {
     /// Renews the lease by a write conditional on the version written last
-    /// (MG-REQ-0734.3). A refused write loses it; a failed one loses it once no renewal
-    /// succeeded for 90 seconds.
+    /// (MG-REQ-0734.3). A refused write loses it, and so does any renewal 90 seconds or
+    /// more after the last that succeeded; a failed write is tried again at the next.
     ///
     /// # Errors
     ///
@@ -287,25 +273,28 @@ impl Held<'_> {
 
     fn renew_once(&self, strict: bool) -> Result<(), LeaseError> {
         let mut kept = lock(&self.kept);
-        if kept.lost {
+        // A lease not renewed for 90 seconds is lost, whether or not a write would still
+        // succeed: another command may count it dead by then (MG-REQ-0734.3, .4).
+        let unrenewed = self
+            .clock
+            .monotonic()
+            .elapsed()
+            .saturating_sub(kept.renewed.elapsed());
+        if kept.lost || unrenewed >= GRACE {
+            kept.lost = true;
             return Err(self.lost());
         }
         let lease = lease_of(&self.taker, kept.acquired_at, self.clock.now());
         let written =
             self.catalog
                 .write_lease(self.clock, &self.environment, Some(&kept.version), &lease);
-        let unrenewed = self
-            .clock
-            .monotonic()
-            .elapsed()
-            .saturating_sub(kept.renewed.elapsed());
         match written {
             Ok(Some(version)) => {
                 kept.version = version;
                 kept.renewed = self.clock.monotonic();
                 Ok(())
             }
-            Err(_) if !strict && unrenewed < GRACE => Ok(()),
+            Err(_) if !strict => Ok(()),
             Ok(None) | Err(_) => {
                 kept.lost = true;
                 Err(self.lost())
@@ -328,6 +317,19 @@ impl Held<'_> {
         self.catalog
             .remove_lease(self.clock, &self.environment, &kept.version)?;
         Ok(())
+    }
+
+    /// Stops holding the lease without removing it, for a finalizer that removes it later
+    /// with [`Detached::release`] (MG-REQ-1102.6): renewals end, and the lease is no longer
+    /// removed on drop.
+    #[must_use]
+    pub fn detach(self) -> Detached {
+        let mut kept = lock(&self.kept);
+        kept.released = true;
+        Detached {
+            environment: self.environment.clone(),
+            version: kept.version.clone(),
+        }
     }
 
     /// Runs `body` while a thread renews the lease every 30 seconds; the renewals stop when

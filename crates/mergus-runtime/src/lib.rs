@@ -167,8 +167,8 @@ pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
 };
 pub use lease::{
-    GRACE, Held, LEASE_HELD, LEASE_LOST, LEASE_TERM, LeaseError, PointerLease, RENEW_EVERY, Taker,
-    acquire, gold_catalog, live_for_reader,
+    Detached, GRACE, Held, LEASE_HELD, LEASE_LOST, LEASE_TERM, LeaseError, PointerLease,
+    RENEW_EVERY, Taker, acquire, gold_catalog, live_for_reader,
 };
 pub use load_error::LoadError;
 pub use manifest_chain::{
@@ -228,11 +228,11 @@ pub use run::{
     plan_models, plan_project, read_project, scratch_dir, stored_schema,
 };
 pub use schedule::{
-    AttachSource, Decision, InProgress, ListedFile, NOT_SCHEDULED, Pending,
+    AttachSource, Decision, DueCheck, InProgress, ListedFile, NOT_SCHEDULED, Pending,
     Registry as TriggerRegistry, Retry, SCHEDULED, SCHEDULER_RUNNING, ScheduleError, ScheduleFiles,
     ScheduleOutput, ScheduleState, ScheduleWorld, Scheduler, SchedulerPorts, Signals, SourceCheck,
-    StatusFacts, Tick, TriggerCheck, TriggerState, check_source, check_source_in, schedule_status,
-    tick,
+    StatusFacts, Tick, TriggerCheck, TriggerState, check_source, check_source_in, due_checks,
+    schedule_status, tick,
 };
 pub use schema_gate::{
     PublishedSchema, SCHEMA_GATE_BLOCKED, SCHEMA_GATE_FORCED, SchemaChange, SchemaForce,

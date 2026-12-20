@@ -170,3 +170,51 @@ fn mg_req_0731_fresh_on_a_table_without_raw_warns() {
         "models/gold/sales/calendar.sql"
     );
 }
+
+#[test]
+fn mg_req_0731_fresh_without_python_says_so() {
+    let files = project(&[
+        ("project.toml", "name = \"sales\"\n"),
+        (
+            "models/gold/sales/forecast.py",
+            "def model(ctx):\n    return ctx.ref(\"stg\")\n",
+        ),
+        (
+            "models/gold/sales/mergus.toml",
+            "[forecast]\nfresh = \"1d\"\n",
+        ),
+    ]);
+    let outcome = mergus(&files, &["validate", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    let codes: Vec<String> = outcome
+        .of("diagnostic")
+        .iter()
+        .filter_map(|found| found["code"].as_str().map(str::to_owned))
+        .collect();
+    // Without the project's Python, `.py` models are not read: the check is not made, and
+    // the output says so rather than finding nothing.
+    assert!(codes.is_empty(), "{outcome:?}");
+    assert!(
+        outcome
+            .stderr
+            .contains("note: the project's Python is not found"),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn mg_req_0750_a_cron_with_no_time_shows_never() {
+    let files = project(&[(
+        "project.toml",
+        "name = \"sales\"\n[[triggers]]\nname = \"leap\"\ncron = \"0 0 30 2 *\"\n",
+    )]);
+    let document = status(&files, "prod");
+    let trigger = &document["triggers"][0];
+    assert_eq!(trigger["name"], "leap");
+    assert!(trigger.get("next_at").is_none(), "{document}");
+    let human = mergus(&files, &["schedule", "status"]);
+    assert!(
+        human.stdout.contains("trigger leap (cron): next never"),
+        "{human:?}"
+    );
+}

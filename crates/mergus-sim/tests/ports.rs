@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use mergus_ports::{
     Clock, Environment, FileSystem, HttpRequest, HttpResponse, Keychain, Network, ObjectStore,
-    PortError, Process, ProcessCommand, ProcessOutput, Random, SourceConnector, SqlParser,
+    PortError, Process, ProcessCommand, ProcessOutput, Random, SourceConnector, Spawner, SqlParser,
     Timestamp,
 };
 use mergus_sim::{
-    ClockFaults, NetworkFaults, ObjectStoreFaults, Rate, SimClock, SimEnvironment, SimFileSystem,
-    SimKeychain, SimNetwork, SimObjectStore, SimProcess, SimRandom, SimSourceConnector,
-    SimSqlParser, SourceFaults,
+    ClockFaults, NetworkFaults, ObjectStoreFaults, Rate, SimChildScript, SimClock, SimEnvironment,
+    SimFileSystem, SimKeychain, SimNetwork, SimObjectStore, SimProcess, SimRandom,
+    SimSourceConnector, SimSpawner, SimSqlParser, SourceFaults,
 };
 
 /// One value of every port, as the code under simulation receives them.
@@ -27,6 +27,7 @@ struct Ports {
     environment: Arc<dyn Environment>,
     sql_parser: Arc<dyn SqlParser>,
     keychain: Arc<dyn Keychain>,
+    spawner: Arc<SimSpawner>,
 }
 
 const SOMETIMES: Rate = Rate::per_million(300_000);
@@ -73,6 +74,7 @@ fn simulated(seed: u64) -> Ports {
         ),
         sql_parser: Arc::new(sql_parser),
         keychain: Arc::new(SimKeychain::with_entries([("mergus", "token", "t0")])),
+        spawner: Arc::new(SimSpawner::default()),
     }
 }
 
@@ -153,6 +155,28 @@ fn keychain_round(keychain: &dyn Keychain, round: u32) -> String {
     )
 }
 
+/// Starts one child that writes a line and ends, and records what it wrote and returned.
+fn spawn_round(spawner: &SimSpawner, round: u32) -> String {
+    spawner.push(SimChildScript {
+        stdout: format!("line {round}\n"),
+        code: Some(i32::try_from(round % 3).unwrap_or_default()),
+        ..SimChildScript::default()
+    });
+    let command = ProcessCommand {
+        program: "mergus".to_owned(),
+        ..ProcessCommand::default()
+    };
+    let ended = spawner.spawn(&command).and_then(|mut child| {
+        let mut text = String::new();
+        if let Some(mut stdout) = child.take_stdout() {
+            std::io::Read::read_to_string(&mut stdout, &mut text)
+                .map_err(|error| PortError::Failed(error.to_string()))?;
+        }
+        Ok((child.id(), text, child.try_wait()?))
+    });
+    format!("{ended:?} {} {:?}", spawner.own_id(), spawner.current_exe())
+}
+
 /// Uses every port many times and records what each call returned.
 fn trace(ports: &Ports) -> Result<String, PortError> {
     let mut trace = String::new();
@@ -181,8 +205,10 @@ fn trace(ports: &Ports) -> Result<String, PortError> {
             ..ProcessCommand::default()
         };
         let keychain = keychain_round(ports.keychain.as_ref(), round);
+        let spawned = spawn_round(&ports.spawner, round);
         trace.push_str(&format!(
             "{write:?} {read:?} {put:?} {get:?} {list:?} {http:?} {tcp:?} {batches:?} {keychain:?} \
+             {spawned} \
              {:?} {:?} {:?} {bytes:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}\n",
             ports.clock.now(),
             ports.clock.monotonic(),
@@ -214,4 +240,5 @@ fn mg_req_0131_every_port_is_simulated() {
     );
     assert!(first.contains("simulated object-store error"), "{first}");
     assert!(first.contains("simulated network error"), "{first}");
+    assert!(first.contains("\"line 7\\n\""), "{first}");
 }

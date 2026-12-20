@@ -15,9 +15,9 @@ use crate::{FreshTable, Judged, add};
 
 /// Nanoseconds per minute.
 const MINUTE: i128 = 60_000_000_000;
-/// The most minutes the next time of a `cron` trigger is looked for: a little over four
-/// years, enough for a 29 February.
-const HORIZON_MINUTES: i64 = 4 * 366 * 1440;
+/// The most minutes the next time of a `cron` trigger is looked for: one year. A trigger
+/// with no time in it, such as a 29 February or a 30 February, has no next time.
+const HORIZON_MINUTES: i64 = 366 * 1440;
 
 /// What `schedule status` reads.
 pub struct StatusFacts<'a> {

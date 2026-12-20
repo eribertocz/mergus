@@ -4,11 +4,24 @@
 use mergus_contracts::generated::mergus_events_v1::{MergusEvents, MergusEventsType};
 use mergus_contracts::validate_event;
 
+use std::path::PathBuf;
+
 use mergus_ops::JournalLock;
+use mergus_runtime::{Detached, gold_catalog};
 
 use super::Output;
 use crate::error::CliError;
 use crate::exit;
+
+/// The lease of a run, kept for its finalizer.
+#[derive(Debug)]
+pub(crate) struct KeptLease {
+    /// The project root.
+    root: PathBuf,
+    /// The location of its gold.
+    location: String,
+    lease: Detached,
+}
 
 impl Output<'_> {
     /// Reports that the run ends with exit `code`, after its audit entry (MG-REQ-1055.1). The
@@ -27,6 +40,14 @@ impl Output<'_> {
     /// writes the report, deletes a loaded journal, then prints `run_finished`. It keeps the
     /// journal lock for the caller to release last.
     fn end(&mut self, code: u8) -> Result<(), CliError> {
+        let duration_ms = self.audit_and_alerts(code)?;
+        let event = self.run_finished(code, duration_ms)?;
+        self.load_and_print(code, (event, duration_ms))
+    }
+
+    /// The audit entry and the check of alerts, which come before `run_finished`; returns
+    /// the duration `run_finished` reports.
+    fn audit_and_alerts(&mut self, code: u8) -> Result<i64, CliError> {
         let (environment, actor) = (&self.environment, self.actor.as_ref());
         let audited = self
             .ops
@@ -45,8 +66,18 @@ impl Output<'_> {
         for warning in alerted.unwrap_or_default() {
             self.diagnostic(&warning)?;
         }
-        let event = self.run_finished(code, duration_ms)?;
+        Ok(duration_ms)
+    }
+
+    /// The finalizer's end after `run_finished`, `event`: the journal load and the report,
+    /// the removal of the lease, then `run_finished` printed.
+    fn load_and_print(
+        &mut self,
+        code: u8,
+        (event, duration_ms): (MergusEvents, i64),
+    ) -> Result<(), CliError> {
         let Some(mut ops) = self.ops.take() else {
+            self.remove_lease()?;
             return self.emit(&event);
         };
         let valid =
@@ -73,7 +104,31 @@ impl Output<'_> {
                 valid.value().clone()
             }
         };
+        self.remove_lease()?;
         self.print(&printed)
+    }
+
+    /// Keeps the lease of the run, in the gold at `location` of the project at `root`, for
+    /// the finalizer to remove after the report (MG-REQ-1102.6).
+    pub(crate) fn keep_lease(&mut self, (root, location): (PathBuf, String), lease: Detached) {
+        self.lease = Some(KeptLease {
+            root,
+            location,
+            lease,
+        });
+    }
+
+    /// Removes the lease kept, if any. A failure is a warning on standard error: the
+    /// journal is closed, and the lease left behind expires (MG-REQ-0734.4).
+    fn remove_lease(&mut self) -> Result<(), CliError> {
+        let Some(kept) = self.lease.take() else {
+            return Ok(());
+        };
+        let catalog = gold_catalog(self.files, &kept.root, &kept.location);
+        match kept.lease.release(&catalog, self.clock) {
+            Ok(()) => Ok(()),
+            Err(error) => self.aside(&crate::execution::lease::removal(&error)),
+        }
     }
 
     /// The lock of the journal of the run, once its finalizer ended: the caller releases it

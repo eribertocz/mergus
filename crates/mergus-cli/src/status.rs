@@ -38,6 +38,8 @@ const GAP: &str = "  ";
 /// be read, and with [`CliError::Internal`] without an ops database.
 pub(crate) fn document(
     ports: &Ports<'_>,
+    run_id: &str,
+    notes: &mut Vec<String>,
 ) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CliError> {
     let environment = ports.env;
     let root = project::find(ports.environment, ports.files)?;
@@ -73,7 +75,7 @@ pub(crate) fn document(
         .ops_database
         .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let now = ports.clock.now();
-    let breaches = breaches(ports, &root, &seen, &settings);
+    let breaches = breaches(ports, (&root, run_id), &seen, &settings, notes);
     let checked = Checked {
         manifest: &manifest,
         models: &models,
@@ -86,33 +88,31 @@ pub(crate) fn document(
 }
 
 /// The reason of each table in breach now (MG-REQ-1121.2, MG-REQ-0732.1): a table is then
-/// `warning`. A project stage 1 cannot read has none.
+/// `warning`. A project stage 1 cannot read has none. The project's Python reads its `.py`
+/// models; when it is not found, the line in `notes` says their tables are not judged.
 fn breaches(
     ports: &Ports<'_>,
-    root: &std::path::Path,
+    (root, run_id): (&std::path::Path, &str),
     seen: &mergus_project::Configuration,
     settings: &OpsSettings,
+    notes: &mut Vec<String>,
 ) -> BTreeMap<String, String> {
-    read_project(&read_ports(ports, database_of(ports)), root)
+    let python = crate::freshness::project_python(ports, root, run_id)
+        .map_err(|note| notes.push(note))
+        .ok()
+        .flatten();
+    let read_ports = ReadPorts {
+        files: ports.files,
+        parser: ports.sql_parser,
+        python: python.as_deref(),
+        database: database_of(ports),
+    };
+    read_project(&read_ports, root)
         .map(|mut read| {
             read.configuration = seen.clone();
             crate::freshness::breaches(ports, &read, settings, &[])
         })
         .unwrap_or_default()
-}
-
-/// The ports stage 1 reads the project through for `status`: without Python, so `.py`
-/// models are not read.
-fn read_ports<'p>(
-    ports: &'p Ports<'_>,
-    database: Option<&'p dyn mergus_ports::Database>,
-) -> ReadPorts<'p> {
-    ReadPorts {
-        files: ports.files,
-        parser: ports.sql_parser,
-        python: None,
-        database,
-    }
 }
 
 /// The DuckDB of `ports`, which reads `macros/`.
@@ -162,6 +162,8 @@ pub(crate) fn report(
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
+    let run_id = output.run_id().to_owned();
+    let mut notes = Vec::new();
     let (document, text): (_, fn(&ValidDocument) -> String) = match invocation.command {
         Command::Lineage => (
             crate::lineage::document(ports, invocation)?,
@@ -171,8 +173,11 @@ pub(crate) fn report(
             crate::audit_at::document(ports, invocation)?,
             crate::audit_at::lines,
         ),
-        _ => (document(ports)?, lines),
+        _ => (document(ports, &run_id, &mut notes)?, lines),
     };
+    for note in &notes {
+        output.note(note)?;
+    }
     match document {
         Ok(document) => output.report(&text(&document)).map(|()| Vec::new()),
         Err(diagnostics) => Ok(diagnostics),
@@ -203,14 +208,20 @@ pub(crate) fn alone(
     if undeclared(ports)?.is_some() {
         return Ok(None);
     }
+    let run_id = output.run_id().to_owned();
+    let mut notes = Vec::new();
     let document = match invocation.command {
         Command::Lineage => crate::lineage::document(ports, &invocation),
         Command::Audit => crate::audit_at::document(ports, &invocation),
-        _ => document(ports),
+        _ => document(ports, &run_id, &mut notes),
     };
     match document {
         Ok(Ok(document)) => {
             output.document(&document)?;
+            // Standard output holds the document alone: a note goes to standard error.
+            for note in &notes {
+                output.note(note)?;
+            }
             Ok(Some(exit::SUCCESS))
         }
         Ok(Err(_)) | Err(_) => Ok(None),

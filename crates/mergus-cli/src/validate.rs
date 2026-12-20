@@ -15,6 +15,7 @@ use mergus_source::check_sources;
 
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
+use crate::output::Output;
 use crate::project;
 use crate::run::Ports;
 
@@ -35,6 +36,7 @@ use crate::run::Ports;
 /// Fails when the project cannot be found or read, or a bundled schema is broken.
 pub(crate) fn validate(
     ports: &Ports<'_>,
+    output: &mut Output<'_>,
 ) -> Result<(Vec<Diagnostic>, Vec<GoldGuarantee>), CliError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
@@ -61,7 +63,7 @@ pub(crate) fn validate(
         )?;
     }
     if configuration.is_some() && diagnostics.iter().all(|found| found.warning) {
-        diagnostics.extend(fresh_without_raw(ports, &root));
+        diagnostics.extend(fresh_without_raw(ports, &root, output));
     }
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);
@@ -75,12 +77,25 @@ pub(crate) fn validate(
 }
 
 /// The warning `MG-0718` of each gold model with `fresh` that reads no raw table, located at
-/// its file (MG-REQ-0731.3); none when stage 1 does not read the project.
-fn fresh_without_raw(ports: &Ports<'_>, root: &std::path::Path) -> Vec<Diagnostic> {
+/// its file (MG-REQ-0731.3); none when stage 1 does not read the project. The project's
+/// Python reads its `.py` models; when it is not found, the check is not made and a line
+/// after the diagnostics says so.
+fn fresh_without_raw(
+    ports: &Ports<'_>,
+    root: &std::path::Path,
+    output: &mut Output<'_>,
+) -> Vec<Diagnostic> {
+    let python = match crate::freshness::project_python(ports, root, output.run_id()) {
+        Ok(python) => python,
+        Err(note) => {
+            output.after_diagnostics(note.trim_end().to_owned());
+            return Vec::new();
+        }
+    };
     let read_ports = mergus_runtime::ReadPorts {
         files: ports.files,
         parser: ports.sql_parser,
-        python: None,
+        python: python.as_deref(),
         database: ports.database,
     };
     let Ok(read) = mergus_runtime::read_project(&read_ports, root) else {

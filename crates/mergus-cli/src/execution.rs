@@ -85,7 +85,7 @@ pub(crate) fn run(
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
     };
     // MG-REQ-0734.1: the lease is taken after the run lock and before anything is extracted
-    // or changed. It is dropped before `cycle`, so it is removed before the run lock.
+    // or changed.
     let gold = target.as_ref().map(|target| target.gold.location.as_str());
     let held = match lease::take(ports, invocation, &project.root, gold, output.run_id())? {
         Ok(held) => held,
@@ -124,16 +124,15 @@ pub(crate) fn run(
             publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome, output);
         Ok(Ok((plan, outcome, stage6, warned)))
     })?;
+    // MG-REQ-1102.6: the finalizer removes the lease after the journal load and the report.
+    if let (Some(held), Some(gold)) = (held, gold) {
+        output.keep_lease((project.root.clone(), gold.to_owned()), held.detach());
+    }
     let (plan, outcome, stage6, warned) = match renewed {
         Ok(ran) => ran,
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
-    // MG-REQ-1102.6: the finalizer removes the lease, then the scratch directory and the run
-    // lock.
-    let released = lease::release(held);
-    let mut ended = ended(&cycle.finish(outcome), &plan, (stage6, warned), output)?;
-    ended.1.extend(released);
-    Ok(ended)
+    ended(&cycle.finish(outcome), &plan, (stage6, warned), output)
 }
 
 /// Begins the run `run_id` of `read`, at `root`, with its limits (MG-REQ-0718).

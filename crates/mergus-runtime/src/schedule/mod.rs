@@ -22,7 +22,7 @@ pub use state::{
     InProgress, ListedFile, Pending, Retry, ScheduleFiles, ScheduleState, TriggerState,
 };
 pub use status::{StatusFacts, schedule_status};
-pub use tick::{Decision, Tick, tick};
+pub use tick::{Decision, DueCheck, Tick, due_checks, tick};
 
 use crate::{FreshTable, Judged};
 

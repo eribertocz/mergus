@@ -10,7 +10,7 @@ use mergus_runtime::{
 };
 use mergus_sim::{ClockFaults, SimChildScript, SimClock, SimFileSystem, SimSpawner};
 
-use super::world::{World, cron};
+use super::world::{World, cron, source};
 
 /// 2027-01-15T08:00:30Z.
 const T: i128 = 1_800_000_030_000_000_000;
@@ -126,6 +126,45 @@ fn mg_req_0748_schedule_ticks_and_starts_one_run() {
             .decisions
             .contains(&"run ended with exit code 0".to_owned())
     );
+}
+
+#[test]
+fn mg_req_0750_pause_while_a_source_is_checked() {
+    let fs = Rc::new(SimFileSystem::new());
+    let clock = clock();
+    let spawner = SimSpawner::default();
+    let signals = Signals::default();
+    let stop = signals.interrupt.clone();
+    let paused = Rc::new(std::cell::Cell::new(None));
+    let (pausing, seen) = (Rc::clone(&fs), Rc::clone(&paused));
+    let world = World {
+        triggers: vec![source("new_orders", "orders", 5)],
+        // A source check can take long: `pause` does not wait for it (MG-REQ-0750.2).
+        on_check: Some(Box::new(move || {
+            let changed = files().update(&*pausing, &super::driver::clock(), |state| {
+                state.paused = true;
+            });
+            seen.set(Some(changed.is_ok()));
+        })),
+        on_tick: Some(Box::new(move |tick| {
+            if tick == 2 {
+                stop.cancel();
+            }
+        })),
+        ..World::default()
+    };
+    let ports = SchedulerPorts {
+        files: &*fs,
+        clock: &clock,
+        spawner: &spawner,
+    };
+    let code = scheduler(ports, &world, false)
+        .run(&signals, &mut Printed::default())
+        .unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(paused.get(), Some(true));
+    assert!(files().read(&*fs).unwrap().paused);
+    assert!(spawner.spawned().is_empty());
 }
 
 #[test]

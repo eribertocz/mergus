@@ -125,7 +125,14 @@ fn once(
         ports.environment,
     );
     let color = colors(mode, ports.environment);
-    let mut output = Output::new(mode, color, ports.clock, ports.random, stdout, stderr);
+    let mut output = Output::new(
+        mode,
+        color,
+        (ports.clock, ports.files),
+        ports.random,
+        stdout,
+        stderr,
+    );
     let failed = failure.is_some();
     let ended = status::alone(ports, arguments, failed, &mut output)
         .and_then(|alone| match alone {
@@ -306,8 +313,8 @@ fn validate_command(
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
     let begin = ports.clock.monotonic().elapsed();
-    let (mut diagnostics, guarantees) =
-        validate(ports).unwrap_or_else(|error| (vec![Diagnostic::of_cli(&error)], Vec::new()));
+    let (mut diagnostics, guarantees) = validate(ports, output)
+        .unwrap_or_else(|error| (vec![Diagnostic::of_cli(&error)], Vec::new()));
     let end = ports.clock.monotonic().elapsed();
     output.stage(1, end.saturating_sub(begin))?;
     for table in &guarantees {

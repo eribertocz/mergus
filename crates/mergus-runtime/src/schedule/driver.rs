@@ -2,7 +2,7 @@
 //! directory, a tick at second 0 of every minute, at most one child run at a time, and the
 //! signals that stop it.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -14,8 +14,8 @@ use serde_json::Value;
 
 use super::child::{next_minute, start_error, stream};
 use super::state::{InProgress, ScheduleFiles, ScheduleState};
-use super::tick::{Tick, tick};
-use super::{ScheduleError, ScheduleWorld};
+use super::tick::{Tick, due_checks, tick};
+use super::{ScheduleError, ScheduleWorld, SourceCheck};
 
 /// How often the loop looks at its child and its signals.
 const POLL: Duration = Duration::from_millis(200);
@@ -93,7 +93,6 @@ impl Scheduler<'_> {
         let _held = self.lock()?;
         let mut foreign = self.recover(out)?;
         let mut running: Option<Running> = None;
-        let mut became_due = BTreeSet::new();
         let mut next_tick = next_minute(self.ports.clock.now());
         loop {
             if let Some(run) = running.as_mut() {
@@ -124,8 +123,7 @@ impl Scheduler<'_> {
             let now = self.ports.clock.now();
             if now >= next_tick && !signals.interrupt.is_cancelled() {
                 next_tick = next_minute(now);
-                let started =
-                    self.tick(now, running.is_some(), &mut foreign, &mut became_due, out)?;
+                let started = self.tick(now, running.is_some(), &mut foreign, out)?;
                 if let Some(run) = started {
                     running = Some(run);
                 }
@@ -200,7 +198,6 @@ impl Scheduler<'_> {
         now: Timestamp,
         child: bool,
         foreign: &mut Option<String>,
-        became_due: &mut BTreeSet<String>,
         out: &mut dyn ScheduleOutput,
     ) -> Result<Option<Running>, ScheduleError> {
         let schedule = match self.world.schedule() {
@@ -225,18 +222,19 @@ impl Scheduler<'_> {
             self.update(|state| state.run_in_progress = None)?;
         }
         let busy = child || foreign.is_some() || self.world.live_lease(now).is_some();
-        let world = self.world;
+        // MG-REQ-0750.2: the sources are checked without the state lock.
+        let read = self.files.read(self.ports.files)?;
+        let checks: BTreeMap<String, SourceCheck> = due_checks(&read, &schedule, now)
+            .into_iter()
+            .map(|(name, source, previous)| (name, self.world.check_source(&source, &previous)))
+            .collect();
         let input = Tick {
             now,
             schedule: &schedule,
             fresh: &fresh,
             busy,
         };
-        let (decision, _) = self.update(|state| {
-            let mut check =
-                |source: &str, previous: &[super::ListedFile]| world.check_source(source, previous);
-            tick(state, &input, &mut check, became_due)
-        })?;
+        let (decision, _) = self.update(|state| tick(state, &input, &checks))?;
         for line in &decision.lines {
             out.decision(line);
         }

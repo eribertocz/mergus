@@ -2,7 +2,7 @@
 //! times since the previous tick, the `source` triggers whose `every` passed, the due gold
 //! tables, then the pending run (MG-REQ-0735.2).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use mergus_ports::Timestamp;
@@ -40,23 +40,49 @@ pub struct Decision {
 /// One reason a run is wanted, and its selection; `None` for the whole environment.
 type Reason = (String, Option<String>);
 
-/// Runs one tick on `state`. `check` checks a `source` trigger; `became_due` holds the models
-/// already reported due, so that a table that stays due is reported once, when it becomes
-/// due (MG-REQ-0735.1).
+/// A `source` trigger to check at a tick: its name, its source and the listing of its
+/// previous firing.
+pub type DueCheck = (String, String, Vec<ListedFile>);
+
+/// The `source` triggers of `schedule` whose `every` has passed at `now` by `state`
+/// (MG-REQ-0733.4). The caller checks them before the tick, without the state lock, so that
+/// `pause` and `resume` never wait for a source (MG-REQ-0750.2).
+#[must_use]
+pub fn due_checks(state: &ScheduleState, schedule: &Schedule, now: Timestamp) -> Vec<DueCheck> {
+    schedule
+        .triggers
+        .iter()
+        .filter_map(|trigger| {
+            let TriggerKind::Source { source, every } = &trigger.kind else {
+                return None;
+            };
+            let remembered = state.triggers.get(&trigger.name);
+            let checked = remembered.and_then(|remembered| remembered.last_checked_at);
+            if checked.is_some_and(|checked| add(checked, *every) > now) {
+                return None;
+            }
+            let files = remembered.map(|remembered| remembered.files.clone());
+            Some((
+                trigger.name.clone(),
+                source.clone(),
+                files.unwrap_or_default(),
+            ))
+        })
+        .collect()
+}
+
+/// Runs one tick on `state`, with `checks` the result of each `source` trigger checked for it,
+/// by trigger name. Due gold tables are evaluated at every tick no run is in progress
+/// (MG-REQ-0748.3); while one is, their reasons wait for the next tick that is free.
 pub fn tick(
     state: &mut ScheduleState,
     tick: &Tick<'_>,
-    check: &mut dyn FnMut(&str, &[ListedFile]) -> SourceCheck,
-    became_due: &mut BTreeSet<String>,
+    checks: &BTreeMap<String, SourceCheck>,
 ) -> Decision {
     let mut decision = Decision::default();
-    let mut reasons = fired(state, tick, check, &mut decision.lines);
-    for (table, judged) in tick.fresh {
-        if !judged.due {
-            became_due.remove(&table.model);
-            continue;
-        }
-        if became_due.insert(table.model.clone()) {
+    let mut reasons = fired(state, tick, checks, &mut decision.lines);
+    if !tick.busy {
+        for (table, _) in tick.fresh.iter().filter(|(_, judged)| judged.due) {
             let reason = format!("`{}` is due: fresh `{}`", table.model, table.fresh_text);
             reasons.push((reason, Some(format!("+{}", table.model))));
         }
@@ -86,7 +112,7 @@ pub fn tick(
 fn fired(
     state: &mut ScheduleState,
     tick: &Tick<'_>,
-    check: &mut dyn FnMut(&str, &[ListedFile]) -> SourceCheck,
+    checks: &BTreeMap<String, SourceCheck>,
     lines: &mut Vec<String>,
 ) -> Vec<Reason> {
     let mut reasons: Vec<Reason> = Vec::new();
@@ -104,15 +130,14 @@ fn fired(
                 }
             }
             TriggerKind::Source { source, every } => {
-                let checked = remembered.last_checked_at;
-                if checked.is_some_and(|checked| add(checked, *every) > tick.now) {
+                let Some(check) = checks.get(&trigger.name) else {
                     continue;
-                }
+                };
                 remembered.last_checked_at = Some(tick.now);
-                match check(source, &remembered.files) {
+                match check {
                     SourceCheck::Fired(listing) => {
                         remembered.last_fired_at = Some(tick.now);
-                        remembered.files = listing;
+                        remembered.files.clone_from(listing);
                         let reason = format!(
                             "trigger `{}` found new data in source `{source}`",
                             trigger.name
