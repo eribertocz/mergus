@@ -20,14 +20,20 @@ struct Removals<'a> {
 
 impl Removals<'_> {
     fn note(&self, path: &Path) {
-        let shown = path.display().to_string();
-        let kind = if shown.contains("/journal/") && shown.ends_with(".jsonl") {
+        // By components, so that the separators of the host do not matter.
+        let parts: Vec<String> = path
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        let has = |name: &str| parts.iter().any(|part| part == name);
+        let name = parts.last().cloned().unwrap_or_default();
+        let kind = if has("journal") && name.ends_with(".jsonl") {
             "journal"
-        } else if shown.ends_with("/.lease") {
+        } else if name == ".lease" {
             "lease"
-        } else if shown.contains("/work/runs/") && shown.ends_with(".lock") {
+        } else if has("runs") && has("work") && name.ends_with(".lock") {
             "run lock"
-        } else if shown.contains("/work/runs/") {
+        } else if has("runs") && has("work") {
             "scratch"
         } else {
             return;
