@@ -104,7 +104,10 @@ The simulated file system and object store MUST model durability, not only failu
 
 ### MG-REQ-0119 · Crash points are enumerated
 
-Each simulated scenario MUST list its crash points: every port call that writes. Over the
+Each simulated scenario MUST list its crash points: every port call that writes, that is
+`write`, `rename`, `sync`, `create_dir_all`, `remove_*` and `lock` of the file system, `put`,
+`put_if` and `delete` of the object store, and `execute`, `append_arrow` and `commit` of the
+database. Over the
 1,000 seeds of a pull request each point of each scenario is reached at least once, chosen
 from that list and not from a fixed modulus, and the run reports how many points it reached.
 
@@ -116,8 +119,9 @@ from that list and not from a fixed modulus, and the run reports how many points
 ### MG-REQ-0127 · Every fault class is used
 
 Each fault class of MG-REQ-0161 MUST be injected by at least one runtime scenario, and one
-scenario MUST combine crashes with concurrent writers. The `simulation` check fails on a
-fault class no scenario injects.
+scenario MUST combine crashes with concurrent writers. The fault classes are one enum of
+`mergus-sim`, whose variants a test compares with the list of MG-REQ-0161. The `simulation`
+check fails on a fault class no scenario injects.
 
 - Kind: process
 - Phase: 0.9
@@ -126,8 +130,12 @@ fault class no scenario injects.
 
 ### MG-REQ-0128 · Gold is simulated through the real adapter
 
-Simulation scenarios MUST publish gold through the DuckLake adapter running on the simulated
-file system, not through a model of gold.
+Simulation scenarios MUST publish gold through the DuckLake adapter on the real database
+(DuckDB with its DuckLake extension) in a scratch directory of the scenario, not through a
+model of gold. DuckDB does its own file I/O, so the durability of MG-REQ-0118 covers the files
+Mergus writes through its ports, and the faults of gold are injected at the `Database` port: a
+connection that fails or is dropped before, during or after a statement or a commit, which
+counts as a crash point of MG-REQ-0119. The scenarios are tests of `mergus-sim` (MG-REQ-0126.2).
 
 - Kind: behavior
 - Phase: 0.9
@@ -142,7 +150,12 @@ file system, not through a model of gold.
 2. MG-REQ-0129.2: the release campaign of MG-REQ-0198.2 runs a release build, and reports
    simulated time and wall time apart; its 24 hours are simulated time;
 3. MG-REQ-0129.3: every run reports the distinct triples of scenario, crash point and fault
-   it reached.
+   it reached. Each scenario prints, on standard output, one line
+   `simulation-reached <scenario> <crash point> <fault class>` per distinct triple, one line
+   `simulation-points <scenario> <listed> <reached>`, and one line
+   `simulation-invariant <scenario> <invariant id>` per invariant it checks;
+   `cargo xtask simulation` runs the scenarios with their output shown, reads these lines,
+   and prints the totals.
 
 - Kind: process
 - Phase: 0.9
@@ -152,7 +165,10 @@ file system, not through a model of gold.
 ### MG-REQ-0135 · Every due invariant is in the campaign
 
 Each invariant of `architecture/invariants.md` due by the current phase MUST have a
-simulation test that runs in the pull request seeds and in the release campaign.
+simulation test that runs in the pull request seeds and in the release campaign. The
+`simulation` check reads the invariants and their phases from that file, and the current
+phase from the workspace version, and fails on a due invariant that no
+`simulation-invariant` line names (MG-REQ-0129.3).
 
 - Kind: process
 - Phase: 0.9
