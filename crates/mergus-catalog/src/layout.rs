@@ -20,6 +20,12 @@ const PENDING: &str = "pending";
 /// The directory of the withdrawn markers of an environment (MG-REQ-0256).
 const WITHDRAWN: &str = "withdrawn";
 
+/// The parts of the marker of the state version under the catalog root: `state_version`
+/// (MG-REQ-1541.1).
+pub(crate) fn state_version() -> [String; 1] {
+    [crate::state_version::STATE_FILE.to_owned()]
+}
+
 /// The two kinds of catalog document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DocumentKind {

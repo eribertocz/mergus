@@ -40,7 +40,9 @@ fn mg_req_0902_pending_record_is_written_atomically() {
     let bytes = fs.read(&path).unwrap();
     assert_eq!(
         String::from_utf8(bytes).unwrap(),
-        format!(r#"{{"manifest_id":null,"run_id":"{RUN}","tables":["gold.a","gold.b"]}}"#)
+        format!(
+            r#"{{"manifest_id":null,"run_id":"{RUN}","state_version":1,"tables":["gold.a","gold.b"]}}"#
+        )
     );
     // A temporary file of its own, starting with `.`, renamed onto the record.
     let calls: Vec<_> = recording
