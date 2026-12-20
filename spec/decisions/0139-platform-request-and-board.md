@@ -68,8 +68,9 @@ The same review raised where a failure of the finalizer's last steps goes. MG-RE
 the lease until the journal is loaded, so no other run starts meanwhile, and the event stream
 must end with `run_finished` (MG-REQ-0260). A failure to remove the lease, the scratch
 directory or the run lock therefore cannot be an event or a journal line: MG-REQ-0709.2 prints
-it for a person on standard error. Nothing is lost: a lease not renewed dies after 90 seconds,
-and the next run removes what is left.
+it for a person on standard error. Nothing is blocked: a lease not renewed dies after 90 seconds,
+a lock file that can be taken belongs to no live command, and a scratch directory left behind
+only takes space; the warning names it.
 
 ## Consequences
 - The hand-off's "How a session starts" adds the request issue and the board.
