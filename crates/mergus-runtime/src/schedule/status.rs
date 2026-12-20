@@ -10,7 +10,7 @@ use mergus_contracts::{Contract, ValidDocument, validate};
 use mergus_ports::Timestamp;
 use mergus_project::{Schedule, TriggerKind};
 
-use super::state::ScheduleState;
+use super::state::{ScheduleState, TriggerState};
 use crate::{FreshTable, Judged, add};
 
 /// Nanoseconds per minute.
@@ -42,26 +42,41 @@ pub struct StatusFacts<'a> {
 fn trigger_member(facts: &StatusFacts<'_>, trigger: &mergus_project::Trigger) -> Trigger {
     let remembered = facts.state.triggers.get(&trigger.name);
     let last_fired_at = remembered.and_then(|remembered| remembered.last_fired_at);
-    let (kind, next_at) = match &trigger.kind {
-        TriggerKind::Cron(cron) => {
-            let first = facts.now.unix_nanos().div_euclid(MINUTE).saturating_add(1);
-            let first = i64::try_from(first).unwrap_or(i64::MAX);
-            let next = (first..first.saturating_add(HORIZON_MINUTES))
-                .find(|minute| cron.fires_at(*minute, &facts.schedule.time_zone))
-                .map(|minute| Timestamp::from_unix_nanos(i128::from(minute) * MINUTE));
-            (Kind::Cron, next)
-        }
-        TriggerKind::Source { every, .. } => {
-            let checked = remembered.and_then(|remembered| remembered.last_checked_at);
-            let next = checked.map_or(facts.now, |checked| add(checked, *every));
-            (Kind::Source, Some(next.max(facts.now)))
-        }
+    let kind = match &trigger.kind {
+        TriggerKind::Cron(_) => Kind::Cron,
+        TriggerKind::Source { .. } => Kind::Source,
     };
+    let next_at = next_time(trigger, remembered, facts.schedule, facts.now);
     Trigger {
         name: trigger.name.clone(),
         kind,
         next_at: next_at.map(rfc3339),
         last_fired_at: last_fired_at.map(rfc3339),
+    }
+}
+
+/// The next time of `trigger` after `now`, by what the state `remembered` of it: the next
+/// minute a `cron` fires in the time zone of `schedule`, within a year, or when a `source` trigger is next
+/// checked (MG-REQ-0750.1).
+pub(super) fn next_time(
+    trigger: &mergus_project::Trigger,
+    remembered: Option<&TriggerState>,
+    schedule: &Schedule,
+    now: Timestamp,
+) -> Option<Timestamp> {
+    match &trigger.kind {
+        TriggerKind::Cron(cron) => {
+            let first = now.unix_nanos().div_euclid(MINUTE).saturating_add(1);
+            let first = i64::try_from(first).unwrap_or(i64::MAX);
+            (first..first.saturating_add(HORIZON_MINUTES))
+                .find(|minute| cron.fires_at(*minute, &schedule.time_zone))
+                .map(|minute| Timestamp::from_unix_nanos(i128::from(minute) * MINUTE))
+        }
+        TriggerKind::Source { every, .. } => {
+            let checked = remembered.and_then(|remembered| remembered.last_checked_at);
+            let next = checked.map_or(now, |checked| add(checked, *every));
+            Some(next.max(now))
+        }
     }
 }
 

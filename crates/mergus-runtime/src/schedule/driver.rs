@@ -13,6 +13,7 @@ use mergus_ports::{
 use serde_json::Value;
 
 use super::child::{next_minute, start_error, stream};
+use super::decision::{TableDecision, ran};
 use super::outcome;
 use super::state::{InProgress, ScheduleFiles, ScheduleState};
 use super::tick::{Tick, due_checks, tick};
@@ -210,9 +211,11 @@ impl Scheduler<'_> {
                 return Ok(None);
             }
         };
+        // MG-REQ-0748.3: the pause first, then the breaches.
+        self.brake(&schedule, out)?;
         let fresh = self.fresh(now, out);
         self.breaches(&fresh, out);
-        self.brake(&schedule, out)?;
+        let gold = self.gold(out);
         if foreign
             .as_deref()
             .is_some_and(|run_id| !self.world.run_alive(run_id))
@@ -222,18 +225,14 @@ impl Scheduler<'_> {
         }
         let leased = !child && foreign.is_none() && self.world.live_lease(now).is_some();
         let busy = child || foreign.is_some() || leased;
-        // MG-REQ-0750.2: the sources are checked without the state lock.
-        let read = self.files.read(self.ports.files)?;
-        let checks: BTreeMap<String, SourceCheck> = due_checks(&read, &schedule, now)
-            .into_iter()
-            .map(|(name, source, previous)| (name, self.world.check_source(&source, &previous)))
-            .collect();
+        let checks = self.source_checks(&schedule, now)?;
         let input = Tick {
             now,
             schedule: &schedule,
             fresh: &fresh,
             busy,
             leased,
+            gold: &gold,
         };
         let (decision, _) = self.update(|state| tick(state, &input, &checks))?;
         for line in &decision.lines {
@@ -242,18 +241,31 @@ impl Scheduler<'_> {
         let Some((reasons, selection)) = decision.start else {
             return Ok(None);
         };
-        self.start(now, (reasons, selection, decision.retries_left), out)
-            .map(Some)
+        let started = (reasons, selection, decision.retries_left);
+        self.start(now, started, &decision.reached, out).map(Some)
     }
 
-    /// Starts `mergus run --env <environment> --json --retries-left <n>`, then the run
-    /// options and the selection, with the scheduler's own executable (MG-REQ-0748.4).
-    fn start(
+    /// The checks of the `source` triggers due at `now`, done without the state lock
+    /// (MG-REQ-0750.2).
+    fn source_checks(
         &self,
+        schedule: &mergus_project::Schedule,
         now: Timestamp,
-        (reasons, selection, retries_left): (Vec<String>, Vec<String>, u32),
-        out: &mut dyn ScheduleOutput,
-    ) -> Result<Running, ScheduleError> {
+    ) -> Result<BTreeMap<String, SourceCheck>, ScheduleError> {
+        let read = self.files.read(self.ports.files)?;
+        Ok(due_checks(&read, schedule, now)
+            .into_iter()
+            .map(|(name, source, previous)| (name, self.world.check_source(&source, &previous)))
+            .collect())
+    }
+
+    /// `mergus run --env <environment> --json --retries-left <n>`, then the run options and
+    /// `selection`, with the scheduler's own executable (MG-REQ-0748.4).
+    fn command(
+        &self,
+        selection: &[String],
+        retries_left: u32,
+    ) -> Result<ProcessCommand, ScheduleError> {
         let exe = self.ports.spawner.current_exe().map_err(start_error)?;
         let mut args = vec![
             "run".to_owned(),
@@ -265,16 +277,29 @@ impl Scheduler<'_> {
         ];
         args.extend(self.run_options.iter().cloned());
         args.extend(selection.iter().cloned());
-        let command = ProcessCommand {
+        Ok(ProcessCommand {
             program: exe.display().to_string(),
             args,
             current_dir: Some(self.root.clone()),
             ..ProcessCommand::default()
-        };
+        })
+    }
+
+    /// Starts the run of `selection` (MG-REQ-0748.4) and records it in progress, with the
+    /// tables it reaches as run.
+    fn start(
+        &self,
+        now: Timestamp,
+        (reasons, selection, retries_left): (Vec<String>, Vec<String>, u32),
+        reached: &[String],
+        out: &mut dyn ScheduleOutput,
+    ) -> Result<Running, ScheduleError> {
+        let command = self.command(&selection, retries_left)?;
         let mut child = self.ports.spawner.spawn(&command).map_err(start_error)?;
         let pid = child.id();
         let shown = reasons.join("; ");
         self.update(|state| {
+            ran(state, reached, now, &reasons);
             state.run_in_progress = Some(InProgress {
                 pid,
                 started_at: now,
@@ -336,10 +361,11 @@ impl Scheduler<'_> {
                 };
                 run.run_id = Some(run_id.clone());
                 // The tables the run was started for carry its `run_id` (MG-REQ-0740.1).
-                let at = Value::from(mergus_catalog::rfc3339(run.started_at));
                 for decision in state.decisions.values_mut() {
-                    if decision["decision"] == "ran" && decision["at"] == at {
-                        decision["run_id"] = Value::from(run_id.as_str());
+                    if let TableDecision::Ran { at, run_id: id, .. } = decision
+                        && *at == run.started_at
+                    {
+                        *id = Some(run_id.clone());
                     }
                 }
             })?;

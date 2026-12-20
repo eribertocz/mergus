@@ -5,11 +5,10 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use mergus_catalog::rfc3339;
 use mergus_ports::Timestamp;
 use mergus_project::{Schedule, TriggerKind};
-use serde_json::{Map, Value, json};
 
+use super::decision::{ScheduledTable, decide};
 use super::state::ScheduleState;
 use super::{ListedFile, SourceCheck};
 use crate::{FreshTable, Judged, add};
@@ -30,6 +29,8 @@ pub struct Tick<'a> {
     pub busy: bool,
     /// Whether it is busy because of a live lease of a run it did not start.
     pub leased: bool,
+    /// The gold tables of the project, which the triggers reach (MG-REQ-0749.1).
+    pub gold: &'a [ScheduledTable],
 }
 
 /// The retries of a run the scheduler starts (MG-REQ-0736.1).
@@ -44,6 +45,9 @@ pub struct Decision {
     pub retries_left: u32,
     /// One line per check that failed.
     pub lines: Vec<String>,
+    /// The gold tables the run to start reaches, whose decision is `ran` once it started
+    /// (MG-REQ-0749.1).
+    pub reached: Vec<String>,
 }
 
 /// One reason a run is wanted, and its selection; `None` for the whole environment.
@@ -100,7 +104,7 @@ pub fn tick(
     if !tick.busy && !state.paused {
         start(state, tick.now, &mut decision);
     }
-    decide(state, tick, &decision);
+    decide(state, tick, &mut decision);
     state.last_tick = Some(tick.now);
     decision
 }
@@ -124,49 +128,6 @@ fn start(state: &mut ScheduleState, now: Timestamp, decision: &mut Decision) {
                 decision.retries_left = RETRIES;
             }
         }
-    }
-}
-
-/// What holds a run that waits at `tick`: the pause, a live lease, a run in progress or a
-/// retry planned (MG-REQ-0740.1).
-fn held_by(state: &ScheduleState, tick: &Tick<'_>) -> Option<&'static str> {
-    if state.paused {
-        Some("pause")
-    } else if tick.leased {
-        Some("lease")
-    } else if tick.busy {
-        Some("run")
-    } else {
-        state.retry.is_some().then_some("retry")
-    }
-}
-
-/// Records the decision of `tick` about each gold table with `fresh` (MG-REQ-0749.1): `ran`
-/// with the reasons of the run started when it selects the table, else `waiting` with when it
-/// becomes due and what holds it.
-fn decide(state: &mut ScheduleState, tick: &Tick<'_>, decision: &Decision) {
-    let held = held_by(state, tick);
-    for (table, judged) in tick.fresh {
-        let mut entry = Map::new();
-        entry.insert("at".to_owned(), json!(rfc3339(tick.now)));
-        let ran = decision.start.as_ref().filter(|(_, selection)| {
-            selection.is_empty() || selection.contains(&format!("+{}", table.model))
-        });
-        if let Some((reasons, _)) = ran {
-            entry.insert("decision".to_owned(), json!("ran"));
-            entry.insert("reasons".to_owned(), json!(reasons));
-        } else {
-            entry.insert("decision".to_owned(), json!("waiting"));
-            if let Some(due_at) = judged.due_at {
-                entry.insert("due_at".to_owned(), json!(rfc3339(due_at)));
-            }
-            if let Some(held) = held.filter(|_| judged.due) {
-                entry.insert("held_by".to_owned(), json!(held));
-            }
-        }
-        state
-            .decisions
-            .insert(table.model.clone(), Value::Object(entry));
     }
 }
 

@@ -10,9 +10,9 @@ use mergus_ops::{OpsSettings, freshness_facts};
 use mergus_ports::{Python, Timestamp};
 use mergus_project::{Configuration, Schedule, read_configuration};
 use mergus_runtime::{
-    FreshTable, Judged, ListedFile, ReadPorts, ScheduleWorld, SourceCheck, Taker, Zone,
-    current_manifest, fresh_tables, judge, live_for_reader, read_project, scratch_dir,
-    zone_storage,
+    FreshTable, Judged, ListedFile, ReadPorts, ReadProject, ScheduleWorld, ScheduledTable,
+    SourceCheck, Taker, Zone, current_manifest, fresh_tables, judge, live_for_reader, raw_tables,
+    read_project, scratch_dir, zone_storage,
 };
 
 use crate::ops::alerts::Alerts;
@@ -60,6 +60,21 @@ impl World<'_, '_> {
             .map(|gold| mergus_runtime::gold_catalog(self.ports.files, &self.root, &gold.location))
     }
 
+    /// Stage 1 of the project, seen by its environment, and the configuration of every
+    /// environment.
+    fn read(&self) -> Result<(ReadProject, Configuration), String> {
+        let read_ports = ReadPorts {
+            files: self.ports.files,
+            parser: self.ports.sql_parser,
+            python: self.python.as_deref(),
+            database: self.ports.database,
+        };
+        let mut read = read_project(&read_ports, &self.root).map_err(|error| error.to_string())?;
+        let (every, seen) = self.configuration()?;
+        read.configuration = seen;
+        Ok((read, every))
+    }
+
     fn reader(&self) -> Taker {
         Taker {
             run_id: String::new(),
@@ -82,15 +97,7 @@ impl ScheduleWorld for World<'_, '_> {
     }
 
     fn freshness(&self, now: Timestamp) -> Result<Vec<(FreshTable, Judged)>, String> {
-        let read_ports = ReadPorts {
-            files: self.ports.files,
-            parser: self.ports.sql_parser,
-            python: self.python.as_deref(),
-            database: self.ports.database,
-        };
-        let mut read = read_project(&read_ports, &self.root).map_err(|error| error.to_string())?;
-        let (every, seen) = self.configuration()?;
-        read.configuration = seen;
+        let (read, every) = self.read()?;
         let tables = fresh_tables(&read);
         if tables.is_empty() {
             return Ok(Vec::new());
@@ -173,6 +180,23 @@ impl ScheduleWorld for World<'_, '_> {
         let catalog = self.gold(&seen)?;
         let found = catalog.read_lease(self.ports.clock, self.ports.env).ok()?;
         live_for_reader(self.ports.files, &self.reader(), &found, now)
+    }
+
+    fn gold_tables(&self) -> Result<Vec<ScheduledTable>, String> {
+        let (read, _) = self.read()?;
+        Ok(read
+            .layout
+            .models
+            .iter()
+            .filter(|model| model.published_name().is_some())
+            .map(|model| ScheduledTable {
+                model: model.name.clone(),
+                sources: raw_tables(&read, &model.name)
+                    .into_iter()
+                    .map(|(source, _)| source)
+                    .collect(),
+            })
+            .collect())
     }
 
     fn run_alive(&self, run_id: &str) -> bool {

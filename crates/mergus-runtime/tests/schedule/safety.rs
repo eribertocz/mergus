@@ -19,13 +19,13 @@ use super::world::{World, cron};
 
 #[cfg(test)]
 /// The output of a run whose `run_id` is `run_id`.
-fn started(run_id: &str) -> String {
+pub fn started(run_id: &str) -> String {
     format!("{{\"type\":\"run_started\",\"run_id\":\"{run_id}\"}}\n{{\"type\":\"run_finished\"}}\n")
 }
 
 #[cfg(test)]
 /// A child that prints `run_started` of `run_id` and ends at once with `code`.
-fn ends(run_id: &str, code: i32) -> SimChildScript {
+pub fn ends(run_id: &str, code: i32) -> SimChildScript {
     SimChildScript {
         stdout: started(run_id),
         code: Some(code),
@@ -37,7 +37,7 @@ fn ends(run_id: &str, code: i32) -> SimChildScript {
 #[cfg(test)]
 /// Runs the scheduler of `world` with `children` until the tick `stop_at`; returns what it
 /// printed and the arguments of each run it started.
-fn schedule(
+pub fn schedule(
     fs: &SimFileSystem,
     mut world: World,
     children: Vec<SimChildScript>,
@@ -280,6 +280,7 @@ fn mg_req_0738_single_run_after_downtime() {
         fresh: &[],
         busy: false,
         leased: false,
+        gold: &[],
     };
     let mut state = ScheduleState {
         last_tick: Some(down),

@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use mergus_catalog::Lease;
 use mergus_ports::Timestamp;
 use mergus_project::{Cron, Schedule, Trigger, TriggerKind};
-use mergus_runtime::{FreshTable, Judged, ListedFile, ScheduleWorld, SourceCheck};
+use mergus_runtime::{FreshTable, Judged, ListedFile, ScheduleWorld, ScheduledTable, SourceCheck};
 
 /// What one tick of the world sees and records.
 #[derive(Default)]
@@ -26,6 +26,8 @@ pub struct World {
     pub breaches: RefCell<Vec<(Vec<String>, Vec<String>)>>,
     /// `[schedule] pause_after`; 3 when `None`.
     pub pause_after: Option<u32>,
+    /// The gold tables of the project.
+    pub gold: Vec<ScheduledTable>,
     /// The `run_id` of each brake recorded.
     pub brakes: RefCell<Vec<Option<String>>>,
 }
@@ -106,6 +108,10 @@ impl ScheduleWorld for World {
 
     fn live_lease(&self, _now: Timestamp) -> Option<Lease> {
         self.lease.clone()
+    }
+
+    fn gold_tables(&self) -> Result<Vec<ScheduledTable>, String> {
+        Ok(self.gold.clone())
     }
 
     fn run_alive(&self, run_id: &str) -> bool {

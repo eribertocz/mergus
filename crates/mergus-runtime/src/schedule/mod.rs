@@ -9,17 +9,20 @@
 mod checks;
 mod child;
 mod codec;
+mod decision;
 mod driver;
 mod outcome;
 mod sources;
 mod state;
 mod status;
 mod tick;
+mod why;
 
 use mergus_catalog::Lease;
 use mergus_ports::Timestamp;
 use mergus_project::Schedule;
 
+pub use decision::{HeldBy, ScheduledTable, TableDecision};
 pub use driver::{ScheduleOutput, Scheduler, SchedulerPorts, Signals};
 pub use sources::{AttachSource, Registry, TriggerCheck, check_source, check_source_in};
 pub use state::{
@@ -27,6 +30,7 @@ pub use state::{
 };
 pub use status::{StatusFacts, schedule_status};
 pub use tick::{Decision, DueCheck, RETRIES, Tick, due_checks, tick};
+pub use why::{WhyFacts, WhyRun, why_document};
 
 use crate::{FreshTable, Judged};
 
@@ -126,6 +130,14 @@ pub trait ScheduleWorld {
 
     /// The lease of the environment, when a reader counts it live (MG-REQ-0734.4).
     fn live_lease(&self, now: Timestamp) -> Option<Lease>;
+
+    /// The gold tables of the project, each with the sources its lineage reads, which the
+    /// triggers reach (MG-REQ-0749.1).
+    ///
+    /// # Errors
+    ///
+    /// Fails with what is wrong when the project cannot be read.
+    fn gold_tables(&self) -> Result<Vec<ScheduledTable>, String>;
 
     /// Whether the run `run_id` of the project is alive (MG-REQ-0503.3).
     fn run_alive(&self, run_id: &str) -> bool;

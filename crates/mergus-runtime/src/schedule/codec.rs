@@ -6,6 +6,7 @@ use mergus_catalog::{parse_rfc3339, rfc3339};
 use mergus_ports::Timestamp;
 use serde_json::{Map, Value, json};
 
+use super::decision::{HeldBy, TableDecision};
 use super::state::{InProgress, ListedFile, Pending, Retry, ScheduleState, TriggerState};
 
 fn time(value: &Value) -> Option<Timestamp> {
@@ -97,27 +98,75 @@ fn retry(retry: &Value) -> Option<Retry> {
     })
 }
 
+/// The JSON of `triggers`.
+fn triggers_json(triggers: &BTreeMap<String, TriggerState>) -> Map<String, Value> {
+    triggers
+        .iter()
+        .map(|(name, trigger)| {
+            let files: Vec<Value> = trigger
+                .files
+                .iter()
+                .map(
+                    |file| json!({"path": file.path, "size": file.size, "modified": file.modified}),
+                )
+                .collect();
+            let entry = json!({
+                "last_fired_at": times(trigger.last_fired_at),
+                "last_checked_at": times(trigger.last_checked_at),
+                "files": files,
+            });
+            (name.clone(), entry)
+        })
+        .collect()
+}
+
+/// The JSON of `decision`.
+fn decision_json(decision: &TableDecision) -> Value {
+    match decision {
+        TableDecision::Ran {
+            at,
+            reasons,
+            run_id,
+        } => json!({"decision": "ran", "at": rfc3339(*at), "reasons": reasons, "run_id": run_id}),
+        TableDecision::Waiting {
+            at,
+            due_at,
+            held_by,
+        } => json!({
+            "decision": "waiting",
+            "at": rfc3339(*at),
+            "due_at": times(*due_at),
+            "held_by": held_by.map(HeldBy::name),
+        }),
+    }
+}
+
+/// The decision of `found`; `None` when it is not one.
+fn decision(found: &Value) -> Option<TableDecision> {
+    let at = time(found.get("at")?)?;
+    match found.get("decision")?.as_str()? {
+        "ran" => Some(TableDecision::Ran {
+            at,
+            reasons: found.get("reasons").map(texts).unwrap_or_default(),
+            run_id: found.get("run_id").and_then(text),
+        }),
+        "waiting" => Some(TableDecision::Waiting {
+            at,
+            due_at: found.get("due_at").and_then(time),
+            held_by: found
+                .get("held_by")
+                .and_then(Value::as_str)
+                .and_then(HeldBy::named),
+        }),
+        _ => None,
+    }
+}
+
 impl ScheduleState {
     /// The JSON of the state.
     #[must_use]
     pub fn to_json(&self) -> Value {
-        let triggers: Map<String, Value> = self
-            .triggers
-            .iter()
-            .map(|(name, trigger)| {
-                let files: Vec<Value> = trigger
-                    .files
-                    .iter()
-                    .map(|file| json!({"path": file.path, "size": file.size, "modified": file.modified}))
-                    .collect();
-                let entry = json!({
-                    "last_fired_at": times(trigger.last_fired_at),
-                    "last_checked_at": times(trigger.last_checked_at),
-                    "files": files,
-                });
-                (name.clone(), entry)
-            })
-            .collect();
+        let triggers = triggers_json(&self.triggers);
         json!({
             "paused": self.paused,
             "paused_reason": self.paused_reason,
@@ -145,7 +194,11 @@ impl ScheduleState {
             })),
             "last_run_id": self.last_run_id,
             "brake_unrecorded": self.brake_unrecorded,
-            "decisions": self.decisions,
+            "decisions": self
+                .decisions
+                .iter()
+                .map(|(model, decision)| (model.clone(), decision_json(decision)))
+                .collect::<Map<String, Value>>(),
         })
     }
 
@@ -178,7 +231,7 @@ impl ScheduleState {
                 .map(|decisions| {
                     decisions
                         .iter()
-                        .map(|(model, decision)| (model.clone(), decision.clone()))
+                        .filter_map(|(model, found)| Some((model.clone(), decision(found)?)))
                         .collect()
                 })
                 .unwrap_or_default(),

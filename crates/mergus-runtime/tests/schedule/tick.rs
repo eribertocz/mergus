@@ -90,6 +90,7 @@ fn mg_req_0735_triggers_coalesce() {
         fresh: &fresh,
         busy: true,
         leased: false,
+        gold: &[],
     };
     assert_eq!(run(&mut state, &busy, &fired).start, None);
     let pending = state.pending.clone().unwrap();
@@ -116,6 +117,7 @@ fn mg_req_0735_triggers_coalesce() {
         now: minute(2),
         busy: false,
         leased: false,
+        gold: &[],
         ..later
     };
     let (reasons, selection) = run(&mut state, &free, &fired).start.unwrap();
@@ -128,6 +130,7 @@ fn mg_req_0735_triggers_coalesce() {
         now: minute(3),
         busy: true,
         leased: false,
+        gold: &[],
         ..free
     };
     assert_eq!(run(&mut state, &running, &fired).start, None);
@@ -139,6 +142,7 @@ fn mg_req_0735_triggers_coalesce() {
         now: minute(4),
         busy: false,
         leased: false,
+        gold: &[],
         ..running
     };
     let (reasons, selection) = run(&mut state, &after, &SourceCheck::Quiet).start.unwrap();
@@ -162,6 +166,7 @@ fn mg_req_0735_selections_are_united() {
         fresh: &fresh,
         busy: false,
         leased: false,
+        gold: &[],
     };
     assert_eq!(run(&mut state, &paused, &fired).start, None);
     // The `source` trigger waits for its `every` before the next check.
@@ -192,6 +197,7 @@ fn mg_req_0748_cron_times_since_the_previous_tick_fire_once() {
         fresh: &[],
         busy: false,
         leased: false,
+        gold: &[],
     };
     // 08:05: no match.
     assert_eq!(run(&mut state, &at(minute(5)), &quiet).start, None);
@@ -210,6 +216,7 @@ fn mg_req_0748_cron_times_since_the_previous_tick_fire_once() {
             fresh: &[],
             busy: false,
             leased: false,
+            gold: &[],
         },
         &SourceCheck::Failed("refused".to_owned()),
     );

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mergus_ports::{Clock, FileSystem, PortError, Timestamp};
-use serde_json::Value;
 
 use super::ScheduleError;
+use super::decision::TableDecision;
 
 /// How many times a writer tries the state lock before it gives up.
 const LOCK_ATTEMPTS: u32 = 500;
@@ -106,7 +106,7 @@ pub struct ScheduleState {
     pub brake_unrecorded: bool,
     /// The last decision about each gold table with `fresh` or reached by a trigger
     /// (MG-REQ-0740.1), by model.
-    pub decisions: BTreeMap<String, Value>,
+    pub decisions: BTreeMap<String, TableDecision>,
 }
 
 /// The files of the schedule of one environment in the ops directory.

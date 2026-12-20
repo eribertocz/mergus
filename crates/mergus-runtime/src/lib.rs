@@ -230,11 +230,11 @@ pub use run::{
     stored_schema,
 };
 pub use schedule::{
-    AttachSource, Decision, DueCheck, InProgress, ListedFile, NOT_SCHEDULED, Pending,
+    AttachSource, Decision, DueCheck, HeldBy, InProgress, ListedFile, NOT_SCHEDULED, Pending,
     Registry as TriggerRegistry, Retry, SCHEDULED, SCHEDULER_RUNNING, ScheduleError, ScheduleFiles,
-    ScheduleOutput, ScheduleState, ScheduleWorld, Scheduler, SchedulerPorts, Signals, SourceCheck,
-    StatusFacts, Tick, TriggerCheck, TriggerState, check_source, check_source_in, due_checks,
-    schedule_status, tick,
+    ScheduleOutput, ScheduleState, ScheduleWorld, ScheduledTable, Scheduler, SchedulerPorts,
+    Signals, SourceCheck, StatusFacts, TableDecision, Tick, TriggerCheck, TriggerState, WhyFacts,
+    WhyRun, check_source, check_source_in, due_checks, schedule_status, tick, why_document,
 };
 pub use schema_gate::{
     PublishedSchema, SCHEMA_GATE_BLOCKED, SCHEMA_GATE_FORCED, SchemaChange, SchemaForce,

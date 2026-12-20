@@ -4,6 +4,7 @@
 use mergus_ports::Timestamp;
 use mergus_project::Schedule;
 
+use super::decision::ScheduledTable;
 use super::driver::{ScheduleOutput, Scheduler};
 use super::{ScheduleError, outcome};
 use crate::{FreshTable, Judged};
@@ -20,6 +21,14 @@ impl Scheduler<'_> {
             out.decision(&format!(
                 "the freshness of the gold tables cannot be read: {message}"
             ));
+            Vec::new()
+        })
+    }
+
+    /// The gold tables of the project; none, with a line, when they cannot be read.
+    pub(super) fn gold(&self, out: &mut dyn ScheduleOutput) -> Vec<ScheduledTable> {
+        self.world.gold_tables().unwrap_or_else(|message| {
+            out.decision(&format!("the gold tables cannot be read: {message}"));
             Vec::new()
         })
     }

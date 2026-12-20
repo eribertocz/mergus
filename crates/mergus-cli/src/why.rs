@@ -4,25 +4,22 @@
 //! reports, `ops.runs`, `ops.steps`, the load registry and the schedule state, and works with
 //! no scheduler running.
 
-mod decide;
-
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
 use mergus_catalog::rfc3339;
-use mergus_contracts::generated::mergus_why_v1::{MergusWhy, MergusWhyDecision, Source};
-use mergus_contracts::{Contract, ValidDocument, validate};
-use mergus_ops::{NewestRun, OpsSettings, freshness_facts, newest_run};
+use mergus_contracts::ValidDocument;
+use mergus_contracts::generated::mergus_why_v1::Source;
+use mergus_ops::{FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_facts, newest_run};
 use mergus_ports::real::RealClock;
 use mergus_project::{Configuration, closest_name, read_configuration};
 use mergus_runtime::{
-    CatalogSecrets, ReadPorts, ReadProject, ScheduleFiles, TriggerCheck, current_manifest,
-    fresh_tables, judge, last_watermarks, raw_tables, read_project,
+    CatalogSecrets, FreshTable, Judged, ReadPorts, ReadProject, ScheduleFiles, TriggerCheck,
+    WhyFacts, WhyRun, current_manifest, fresh_tables, judge, last_watermarks, raw_tables,
+    read_project, why_document,
 };
 use serde_json::Value;
-
-use decide::{Decided, RunFacts, decide};
 
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
@@ -73,8 +70,9 @@ pub(crate) fn command(
     else {
         return Ok((exit::SUCCESS, diagnostics));
     };
-    let Ok(seen) = configuration.for_environment(ports.env) else {
-        return Ok((exit::SUCCESS, diagnostics));
+    let seen = match configuration.for_environment(ports.env) {
+        Ok(seen) => seen,
+        Err(error) => return Ok((exit::SUCCESS, vec![undeclared(&error)])),
     };
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let read = read(ports, &root, &seen, output.run_id());
@@ -109,6 +107,18 @@ fn read(ports: &Ports<'_>, root: &Path, seen: &Configuration, run_id: &str) -> O
     Some(read)
 }
 
+/// The table of a model with how fresh it is, when it has `fresh`, and the freshness facts
+/// of the environment.
+type Freshness = (Option<(FreshTable, Judged)>, FreshnessFacts);
+
+/// The code of an environment that is not declared (MG-REQ-1206.3).
+const UNDECLARED: &str = "MG-1201";
+
+/// The diagnostic of an environment that is not declared.
+fn undeclared(error: &dyn std::error::Error) -> Diagnostic {
+    Diagnostic::of_code(UNDECLARED, error.to_string())
+}
+
 /// What the document of a model is made from.
 struct Facts<'f> {
     root: &'f Path,
@@ -119,7 +129,7 @@ struct Facts<'f> {
 
 impl Facts<'_> {
     /// The `mergus_why` document of `model`, whose inputs that are models are
-    /// `model_inputs`.
+    /// `model_inputs`: the facts read here, decided and assembled by `mergus-runtime`.
     fn document(
         &self,
         ports: &Ports<'_>,
@@ -137,27 +147,21 @@ impl Facts<'_> {
             None => None,
         };
         let report = run.as_ref().and_then(|run| self.report(ports, run));
-        let action = report.as_ref().and_then(|report| action(report, model));
-        let run_facts = run.as_ref().map(|run| RunFacts {
-            run,
-            action: action.as_deref(),
-            error_code: report
-                .as_ref()
-                .and_then(|report| report["error_code"].as_str()),
+        let (fresh, freshness) = self.fresh(ports, model)?;
+        let facts = WhyFacts {
+            environment: ports.env,
+            model,
             model_inputs,
-        });
-        let mut decided = decide(model, state.decisions.get(model), run_facts.as_ref());
-        let mut document = empty(ports.env, model);
-        self.freshness(ports, model, &mut document, &mut decided)?;
-        document.decision = decided.decision;
-        document.run_id = decided.run_id;
-        document.reasons = decided.reasons;
-        document.changed_inputs = decided.changed_inputs;
-        document.error_code = decided.error_code;
-        document.held_by = decided.held_by;
-        document.due_at = decided.due_at;
-        document.data_as_of = self.data_as_of(ports, model);
-        validate(&document).map_err(|error| CliError::Internal(error.to_string()))
+            state: state.decisions.get(model),
+            run: run.as_ref().map(|run| WhyRun {
+                run,
+                report: report.as_ref(),
+            }),
+            fresh: fresh.as_ref().map(|(table, judged)| (table, judged)),
+            sources: self.sources(ports, model, &freshness)?,
+            data_as_of: self.data_as_of(ports, model),
+        };
+        why_document(&facts).map_err(CliError::Internal)
     }
 
     /// The run report of `run`, when it was written.
@@ -166,62 +170,59 @@ impl Facts<'_> {
         serde_json::from_slice(&bytes).ok()
     }
 
-    /// `fresh`, the age and the sources of `model` (MG-REQ-0740.2); a model with `fresh` and
-    /// no decision yet is waiting until it is due.
-    fn freshness(
-        &self,
-        ports: &Ports<'_>,
-        model: &str,
-        document: &mut MergusWhy,
-        decided: &mut Decided,
-    ) -> Result<(), CliError> {
-        let Some(read) = self.read else {
-            return Ok(());
-        };
+    /// The freshness facts of the environment, and the table of `model` with how fresh it
+    /// is when it has `fresh` (MG-REQ-0740.2).
+    fn fresh(&self, ports: &Ports<'_>, model: &str) -> Result<Freshness, CliError> {
         let facts = match ports.ops_database {
             Some(database) => freshness_facts(database, ports.files, self.settings, ports.env)
                 .map_err(|error| CliError::Unreadable(error.to_string()))?,
-            None => mergus_ops::FreshnessFacts::default(),
+            None => FreshnessFacts::default(),
         };
-        let now = ports.clock.now();
-        if let Some(table) = fresh_tables(read)
-            .into_iter()
-            .find(|table| table.model == model)
-        {
-            let judged = judge(&table, &facts, now);
-            document.fresh = Some(table.fresh_text.clone());
-            document.age_seconds = judged.age.and_then(|age| i64::try_from(age.as_secs()).ok());
-            if decided.decision.is_none() {
-                decided.decision = Some(MergusWhyDecision::Waiting);
-                decided.due_at = judged.due_at.map(rfc3339);
-            }
-        }
-        let raw = raw_tables(read, model);
-        let watermarks = self.watermarks(ports, &raw);
-        document.sources = raw
-            .into_iter()
-            .map(|(source, table)| {
-                let key = (source, table);
-                Source {
-                    loaded_at: facts.last_checked.get(&key).copied().map(rfc3339),
-                    watermark_after: watermarks.get(&key).cloned(),
-                    source: key.0,
-                    table: key.1,
-                }
-            })
-            .collect();
-        Ok(())
+        let table = self.read.and_then(|read| {
+            fresh_tables(read)
+                .into_iter()
+                .find(|table| table.model == model)
+        });
+        let judged = table.map(|table| {
+            let judged = judge(&table, &facts, ports.clock.now());
+            (table, judged)
+        });
+        Ok((judged, facts))
     }
 
-    /// The last `watermark_after` of each of `raw` in the load registry; none when it cannot
-    /// be read.
+    /// Each raw table `model` reads, with the start of its last checked load in `facts` and
+    /// its last `watermark_after` (MG-REQ-0740.2).
+    fn sources(
+        &self,
+        ports: &Ports<'_>,
+        model: &str,
+        facts: &FreshnessFacts,
+    ) -> Result<Vec<Source>, CliError> {
+        let Some(read) = self.read else {
+            return Ok(Vec::new());
+        };
+        let raw = raw_tables(read, model);
+        let watermarks = self.watermarks(ports, &raw)?;
+        Ok(raw
+            .into_iter()
+            .map(|key| Source {
+                loaded_at: facts.last_checked.get(&key).copied().map(rfc3339),
+                watermark_after: watermarks.get(&key).cloned(),
+                source: key.0,
+                table: key.1,
+            })
+            .collect())
+    }
+
+    /// The last `watermark_after` of each of `raw` in the load registry of the ops zone that
+    /// the environment's configuration declares.
     fn watermarks(
         &self,
         ports: &Ports<'_>,
-        raw: &BTreeSet<(String, String)>,
-    ) -> std::collections::BTreeMap<(String, String), String> {
+        raw: &BTreeSet<RawTable>,
+    ) -> Result<BTreeMap<RawTable, String>, CliError> {
         let Some(database) = ports.database else {
-            return std::collections::BTreeMap::new();
+            return Ok(BTreeMap::new());
         };
         let secrets = CatalogSecrets {
             environment: ports.environment,
@@ -238,7 +239,7 @@ impl Facts<'_> {
             root: self.root,
             configuration: self.seen,
         };
-        last_watermarks(&reader, raw).unwrap_or_default()
+        last_watermarks(&reader, raw).map_err(CliError::Unreadable)
     }
 
     /// The `data_as_of` of the table of `model` in the current manifest; `None` when the
@@ -261,36 +262,6 @@ impl Facts<'_> {
             .freshness
             .data_as_of
             .clone()
-    }
-}
-
-/// The action of the step of `model` in the plan of `report`.
-fn action(report: &Value, model: &str) -> Option<String> {
-    report["models"]
-        .as_array()?
-        .iter()
-        .filter(|step| step["model"] == model)
-        .find_map(|step| step["action"].as_str().map(str::to_owned))
-}
-
-/// The `mergus_why` document of `model` in `environment` with no fact yet.
-fn empty(environment: &str, model: &str) -> MergusWhy {
-    MergusWhy {
-        contract: MergusWhy::NAME.to_owned(),
-        contract_version: i64::from(MergusWhy::VERSION),
-        environment: environment.to_owned(),
-        model: model.to_owned(),
-        decision: None,
-        run_id: None,
-        reasons: None,
-        changed_inputs: None,
-        error_code: None,
-        held_by: None,
-        due_at: None,
-        fresh: None,
-        age_seconds: None,
-        data_as_of: None,
-        sources: Vec::new(),
     }
 }
 
