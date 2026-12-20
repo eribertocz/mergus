@@ -79,7 +79,7 @@ From phase 0.9, Mergus MUST write only in these places, each set by one key of
 
 | `name` | Place | `configuration_key` | `role` | `places` |
 |---|---|---|---|---|
-| `project` | The project directory, `.mergus/` included | see .4 | `durable` | `directory` |
+| `project` | The project directory, `.mergus/` included | `null` (.4) | `durable` | `directory` |
 | `raw` | The raw store (MG-REQ-0521) | `raw.location` | `durable` | `directory` |
 | `gold` | The gold store and its catalog (MG-REQ-0245.1) | `gold.location` | `durable` | `directory` |
 | `ops` | The ops directory (MG-REQ-0278.1) | `ops.location` | `durable` | `directory` |
@@ -94,9 +94,9 @@ From phase 0.9, Mergus MUST write only in these places, each set by one key of
    Emptying it while Mergus is stopped loses nothing: what is missing is fetched again;
 3. MG-REQ-1550.3: a `cloud` profile (MG-REQ-0521) is outside these places; the sheet declares
    only `directory`, because one machine is enough (C6 DLV-9.4);
-4. MG-REQ-1550.4: the `configuration_key` of `project`, the directory of the configuration
-   file itself, is the one Ornis states for it (open question of decision 0138); the sheet is
-   not published before it is known.
+4. MG-REQ-1550.4: the `configuration_key` of `project` is `null`, which C6 reads as the
+   directory that holds `{configuration}` (Ornis's answer of 2026-12-20 on #783). Only that
+   place has `null`, and Mergus writes nothing in it that an installer must write.
 
 - Kind: behavior
 - Verify: test `mg_req_1550_writes_only_in_declared_places`

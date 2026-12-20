@@ -66,6 +66,7 @@ MG-REQ-1103 do, once they gain `message` and C6's level words.
 - MG-REQ-1550: the declared state places, and the new key `cache.location`.
 - MG-REQ-1551: `mergus backup verify <directory>` checks a stopped copy.
 - MG-REQ-1552: `mergus migrate` migrates 0.8 state, resumes and is idempotent.
+- MG-REQ-1008.4 and .5: secrets read from a file.
 - MG-REQ-1354: `--version`, `--project-file`, and `validate` reading secret files.
 - MG-REQ-1128, with MG-REQ-1103.1 and MG-REQ-1007.2 changed: with `--json`, standard error
   holds only log lines, with `message` and the level `warn`.
@@ -75,7 +76,9 @@ long-running mode come later. C6 then asks for no image file, so 0.9 attaches no
 of MG-REQ-1608 stays, and the image file comes with the version that declares `serve`
 (Ornis OPEN-13).
 
-Open with Ornis: the configuration key of the place that is the directory of the configuration
-file (MG-REQ-1550.4); the layout of a stopped copy given as `{source}` (MG-REQ-1551.1 takes one
-directory per place, named as in `state`); the name of the `ornis-delivery` archive and of its
-bundle (MG-REQ-1630.1).
+Answered by Ornis on 2026-12-20 (#783), all three as Mergus proposed: the place that is the
+directory of the configuration file has `configuration_key` `null` (MG-REQ-1550.4); a stopped
+copy given as `{source}` holds one directory per durable place, named as in `state`
+(MG-REQ-1551.1); the archive is `ornis-<version>-linux-x86-64.tar.gz` with its
+`.sigstore.json` bundle and the sums file, checked with the identity of C6 DLV-14.12
+(MG-REQ-1630.2). Mergus also adds the `{ file = "<path>" }` secret reference (MG-REQ-1008.4).

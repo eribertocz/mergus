@@ -195,9 +195,13 @@ The release workflow MUST run the delivery check of the Ornis delivery contract,
    the name and SHA-256 of the `ornis-delivery` archive for `linux-x86-64`. Exactly one
    `<version>` directory exists. It is the latest Ornis release that knows the C6 version the
    sheet declares, and it changes only by a specification change that names it;
-2. MG-REQ-1630.2: the workflow downloads that archive from the Ornis release, and runs it only
-   when its SHA-256 equals the pinned one and its `.sigstore.json` bundle verifies for the
-   Ornis repository, its release workflow and the pinned tag; otherwise the workflow fails;
+2. MG-REQ-1630.2: the workflow downloads `ornis-<version>-linux-x86-64.tar.gz`, its
+   `.sigstore.json` bundle and `ornis-<version>-sha256sums.txt` from the Ornis release. It runs
+   the program only when the archive's SHA-256 equals the pinned one and the one in the sums
+   file, and the bundle verifies with issuer `https://token.actions.githubusercontent.com`,
+   subject `https://github.com/eribertocz/ornis/.github/workflows/release.yml@refs/tags/v<version>`,
+   trigger `push`, a GitHub-hosted runner and repository identifier `1472578545` (Ornis C6
+   DLV-14.12 and its CMP-6); otherwise the workflow fails;
 3. MG-REQ-1630.3: it runs `ornis-delivery check <directory> --report <file>` on the directory
    that holds every release file, signatures included, after signing and before attaching;
 4. MG-REQ-1630.4: an exit code other than 0, that is a finding (1) or a check that could not
