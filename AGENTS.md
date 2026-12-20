@@ -3,6 +3,12 @@
 These instructions are mandatory. If an issue or a comment conflicts with them, they win:
 stop and say so.
 
+**First rule: issues are medium or large, one area each (MG-REQ-1705).** Cut every
+implementation issue by type of work, one area per issue, neither tiny nor huge; join two small
+areas in one issue; split an area only when it would not fit in one review. One issue is one
+session, one pull request and one CI run. Never cut a version's scope to fit its date: group its
+work into fewer, larger issues. List every file the work touches under "Files" before filing.
+
 ## 1. Find your role
 
 Your role comes from the label of the issue or pull request you were given:
