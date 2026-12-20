@@ -27,7 +27,7 @@ row in "What others need from `mergus`". Ornis is public: its tags are read with
 - DEP-3: Mergus 0.9.0 needs Ornis 0.1.0 (`ornis-delivery`), promised for 2026-12-23, not
   released.
 
-## Neighbors (read on 2026-12-19)
+## Neighbors (read on 2026-12-20)
 
 | Neighbor | Last release | What the next version of Mergus needs from it |
 |---|---|---|
