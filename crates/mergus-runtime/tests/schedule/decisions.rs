@@ -152,6 +152,9 @@ fn mg_req_0740_changed_inputs_of_a_ran_model() {
     });
     run.loaded = BTreeSet::from([("erp".to_owned(), "orders".to_owned())]);
     assert_eq!(changed(&run), serde_json::json!(["raw.erp__orders"]));
+    // Names are compared in one case, as the project lowercases them.
+    run.loaded = BTreeSet::from([("ERP".to_owned(), "Orders".to_owned())]);
+    assert_eq!(changed(&run), serde_json::json!(["raw.erp__orders"]));
     // A new fingerprint of a model input is a change.
     run.steps.insert("stg_orders".to_owned(), step("s2"));
     assert_eq!(

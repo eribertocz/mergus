@@ -43,14 +43,31 @@ fn run_with_step(store: &mut OpsStore, (run, at): (&str, &str), (model, step_id)
 }
 
 #[cfg(test)]
-/// A succeeded load of `erp.<table>` of `rows` rows that finished at `at`.
-fn load(store: &mut OpsStore, (table, rows, at): (&str, i64, &str)) {
+/// A succeeded load of `erp.<table>` of `rows` rows that finished at `at`, by the run
+/// `run` of `environment`.
+fn load(
+    store: &mut OpsStore,
+    (run, environment): (&str, &str),
+    (table, rows, at): (&str, i64, &str),
+) {
+    insert(
+        store,
+        "INSERT INTO runs (run_id, command, environment, started_at, status) \
+         VALUES (?, 'load', ?, CAST(? AS TIMESTAMP), 'succeeded')",
+        &[text(run), text(environment), text(at)],
+    );
     insert(
         store,
         "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
-         finished_at) VALUES ('l', 'erp', ?, 'incremental', ?, 'succeeded', \
+         finished_at) VALUES (?, 'erp', ?, 'incremental', ?, 'succeeded', \
          CAST(? AS TIMESTAMP), CAST(? AS TIMESTAMP))",
-        &[text(table), SqlValue::Integer(rows), text(at), text(at)],
+        &[
+            text(run),
+            text(table),
+            SqlValue::Integer(rows),
+            text(at),
+            text(at),
+        ],
     );
 }
 
@@ -68,11 +85,29 @@ fn mg_req_0740_changed_inputs_since_the_earlier_run() {
     assert_eq!(first.earlier, None);
     assert!(first.loaded.is_empty());
     let mut store = reopen(&root);
-    // Between r1 and r2: a load of `orders` with rows, a load of `items` with none, and a
-    // load of `refunds` with rows that finished after r2 started.
-    load(&mut store, ("orders", 4, "2026-11-22T08:30:00Z"));
-    load(&mut store, ("items", 0, "2026-11-22T08:40:00Z"));
-    load(&mut store, ("refunds", 2, "2026-11-22T09:30:00Z"));
+    // Between r1 and r2: a load of `orders` with rows, a load of `items` with none, a load
+    // of `customers` with rows by a run of `staging`, and a load of `refunds` with rows that
+    // finished after r2 started.
+    load(
+        &mut store,
+        ("l1", "prod"),
+        ("orders", 4, "2026-11-22T08:30:00Z"),
+    );
+    load(
+        &mut store,
+        ("l2", "prod"),
+        ("items", 0, "2026-11-22T08:40:00Z"),
+    );
+    load(
+        &mut store,
+        ("l3", "staging"),
+        ("customers", 3, "2026-11-22T08:45:00Z"),
+    );
+    load(
+        &mut store,
+        ("l4", "prod"),
+        ("refunds", 2, "2026-11-22T09:30:00Z"),
+    );
     run_with_step(&mut store, ("r2", "2026-11-22T09:00:00Z"), ("kpi", "f2"));
     drop(store);
     let second = newest_run(&database(&root), &FILES, &settings(&root), "prod", "kpi")

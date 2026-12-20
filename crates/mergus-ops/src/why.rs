@@ -30,12 +30,13 @@ const EARLIER: &str = "SELECT r.run_id FROM runs r \
  AND r.started_at < (SELECT started_at FROM runs WHERE run_id = ?) \
  ORDER BY r.started_at DESC, r.run_id DESC LIMIT 1";
 
-/// The raw tables with a succeeded load of more than 0 rows that finished after one run
-/// started and before another started.
-const LOADED: &str = "SELECT DISTINCT source, table_name FROM loads \
- WHERE status = 'succeeded' AND rows > 0 \
- AND finished_at > (SELECT started_at FROM runs WHERE run_id = ?) \
- AND finished_at < (SELECT started_at FROM runs WHERE run_id = ?)";
+/// The raw tables with a succeeded load of more than 0 rows, by a run of an environment, that
+/// finished after one run started and before another started.
+const LOADED: &str = "SELECT DISTINCT l.source, l.table_name FROM loads l \
+ JOIN runs r ON r.run_id = l.run_id \
+ WHERE r.environment = ? AND l.status = 'succeeded' AND l.rows > 0 \
+ AND l.finished_at > (SELECT started_at FROM runs WHERE run_id = ?) \
+ AND l.finished_at < (SELECT started_at FROM runs WHERE run_id = ?)";
 
 /// One step of a run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,16 +121,17 @@ pub fn newest_run(
         .iter()
         .find_map(|batch| rows1(batch).into_iter().next());
     if let Some(earlier_id) = earlier {
-        earlier_facts(&mut store, &mut run, earlier_id)?;
+        earlier_facts(&mut store, (environment, &mut run), earlier_id)?;
     }
     Ok(Some(run))
 }
 
 /// Fills `run` with the run `earlier_id`, the newest earlier run that computed the model,
-/// with its steps, and the raw tables loaded with rows since it started.
+/// with its steps, and the raw tables loaded with rows by runs of `environment` since it
+/// started.
 fn earlier_facts(
     store: &mut OpsStore,
-    run: &mut NewestRun,
+    (environment, run): (&str, &mut NewestRun),
     earlier_id: String,
 ) -> Result<(), OpsError> {
     let text = |value: &str| SqlValue::Text(value.to_owned());
@@ -139,7 +141,8 @@ fn earlier_facts(
             steps.insert(model, step_id);
         }
     }
-    for batch in query(store, LOADED, &[text(&earlier_id), text(&run.run_id)])? {
+    let params = [text(environment), text(&earlier_id), text(&run.run_id)];
+    for batch in query(store, LOADED, &params)? {
         run.loaded.extend(rows2(&batch));
     }
     run.earlier = Some(EarlierRun {

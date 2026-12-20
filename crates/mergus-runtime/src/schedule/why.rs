@@ -192,10 +192,9 @@ fn changed_inputs(run: &NewestRun, inputs: &[String]) -> Vec<String> {
                 return true;
             };
             match input.strip_prefix("raw.") {
-                Some(name) => run
-                    .loaded
-                    .iter()
-                    .any(|(source, table)| name == format!("{source}__{table}")),
+                Some(name) => run.loaded.iter().any(|(source, table)| {
+                    name.to_lowercase() == format!("{source}__{table}").to_lowercase()
+                }),
                 None => run.steps.get(*input).is_some_and(|step| {
                     step.status == "succeeded" && earlier.steps.get(*input) != Some(&step.step_id)
                 }),
