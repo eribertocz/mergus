@@ -30,3 +30,12 @@ readable again.
 State written by 0.1 to 0.8 has no fixture and no recorded version: the first migration of
 0.9 treats state without a version as version zero. Releases from 0.9 on cannot break the
 state of an earlier release without a migration that a test exercises.
+
+## Amendment 2026-12-20: where the state version lives (#825)
+Contract documents have closed schemas and manifests are never overwritten, so they cannot
+carry a state version. The version lives in one `state_version` file per state root (the
+catalog root and `.mergus/`), in `ops.contract` and in each pending record
+(MG-REQ-1541.1). A missing file means state written by 0.8 (MG-REQ-1552.1). Rejected: a
+field in every contract document, because it changes four contracts and old manifests
+still lack it; deriving the version from `mergus_version`, because it ties the state
+version to the version of Mergus.
