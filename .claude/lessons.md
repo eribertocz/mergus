@@ -2,6 +2,21 @@
 
 The recipe of the specifier and the other sessions of Mergus. It grows: add one rule per lesson, never rewrite it whole (MG-REQ-1755). Read it with `AGENTS.md` and `.claude/handoff.md` before anything else, then read the neighbors (MG-REQ-1751) and the request issue (MG-REQ-1754). A rule the owner gives in the chat goes here in the same session, in a specification pull request.
 
+## How a session starts (moved from the hand-off)
+
+Before any other work, read the last release, the release notes and the roadmap of each
+neighbor (MG-REQ-1751), and write the reading, dated, in the hand-off's `## Neighbors`. Menura:
+`gh api repos/eribertocz/menura/releases`. Ceyx is public and not attached: its tags with
+`git ls-remote --tags https://github.com/eribertocz/ceyx`, its notes in `spec/releases/` and
+its roadmap in `spec/roadmap.md` of a shallow clone. Write versions only from what you read.
+
+Then the platform (MG-REQ-1754): read every comment of the request issue #783 and answer there,
+and read the board with `gh api repos/eribertocz/ornis/issues/28`. Act on every yellow or red
+row in "What others need from `mergus`". Ornis is public: its tags are read with
+`git ls-remote --tags https://github.com/eribertocz/ornis`, and its issues need it attached
+(`add_repo`). A promised version or date that changes is said on
+#783 the same day.
+
 ## The owner
 
 - Write to the owner in Spanish, always, every word, even after English work: a message in
