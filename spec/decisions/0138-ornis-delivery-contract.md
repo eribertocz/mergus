@@ -82,3 +82,8 @@ copy given as `{source}` holds one directory per durable place, named as in `sta
 (MG-REQ-1551.1); the archive is `ornis-<version>-linux-x86-64.tar.gz` with its
 `.sigstore.json` bundle and the sums file, checked with the identity of C6 DLV-14.12
 (MG-REQ-1630.2). Mergus also adds the `{ file = "<path>" }` secret reference (MG-REQ-1008.4).
+- C6 precisions of 2026-12-20 (Ornis DLV-3.5 and DLV-4.5, ornis#60): an archive holds `LICENSE`
+  and `NOTICES`, and every SBOM component names its license in SPDX. Mergus writes it as
+  MG-REQ-1631, built in 0.9 with the release sheet (#794). The 0.8 archives keep `NOTICE`,
+  because the delivery check first runs in 0.9. `NOTICES` holds the third-party notices that
+  the licenses of the linked crates require, which the 0.8 `NOTICE` does not.
