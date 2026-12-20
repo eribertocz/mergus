@@ -2,7 +2,7 @@
 //! adapter in memory.
 
 mod failures;
-mod memory;
+pub(crate) mod memory;
 mod registry;
 mod retention;
 

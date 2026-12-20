@@ -14,4 +14,5 @@ mod null_keys;
 mod pii_checks;
 mod raw_names;
 mod raw_options;
+#[cfg(test)]
 mod scripted;

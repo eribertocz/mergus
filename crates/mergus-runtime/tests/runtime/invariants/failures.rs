@@ -16,7 +16,9 @@ use mergus_sim::{Scenario, SimCrash, SimRandom, Violation};
 
 use crate::invariants::files::{AroundPointer, RunFiles};
 use crate::invariants::lake::SimGold;
-use crate::invariants::stages::{MODELS, at, candidate_rows, candidates, execute, gate, plan, read, tree};
+use crate::invariants::stages::{
+    MODELS, at, candidate_rows, candidates, execute, gate, plan, read, tree,
+};
 use crate::invariants::world::{Checks, GOLD, World, Write};
 use crate::invariants::{ensure, guarded, simulate};
 

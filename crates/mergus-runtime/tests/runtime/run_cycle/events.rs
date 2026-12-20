@@ -5,7 +5,9 @@ use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_ports::FileSystem;
 use mergus_runtime::{CancelToken, Run, StepEnd, StepEvents};
 
-use crate::run_cycle::fixture::{COUNT, Log, at, cleared, database, end, models, orders, plan, read, root};
+use crate::run_cycle::fixture::{
+    COUNT, Log, at, cleared, database, end, models, orders, plan, read, root,
+};
 
 /// Every event, as `started <model> <fingerprint>` or `finished <model> <rows> <bytes>`.
 #[derive(Default)]

@@ -8,7 +8,9 @@ use mergus_ports::{FileLock, FileSystem, PortError, SeekRead};
 use mergus_runtime::{CancelToken, Executed, Run};
 use mergus_sim::SimFileSystem;
 
-use crate::run_cycle::fixture::{COUNT, Log, at, cleared, database, end, models, orders, plan, read, root};
+use crate::run_cycle::fixture::{
+    COUNT, Log, at, cleared, database, end, models, orders, plan, read, root,
+};
 
 /// What the other run's `complete.json` holds.
 const OTHER: &[u8] = b"{\"run_id\":\"other\"}\n";

@@ -3,13 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_contracts::{Contract, ReadError, Schema, read};
+use mergus_contracts::{ReadError, Schema, read};
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
 use serde_json::{Value, json};
 
-#[path = "../fixtures/generated/sample_v1.rs"]
-mod sample_v1;
+use crate::generated::sample_v1;
 
 use sample_v1::{Sample, SampleKind};
 

@@ -7,9 +7,7 @@
 
 #![cfg(test)]
 
-#[allow(dead_code, reason = "shared with the raw tests, which use all of it")]
-#[path = "raw/memory.rs"]
-mod memory;
+use crate::raw::memory;
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;

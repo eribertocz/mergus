@@ -3,8 +3,7 @@
 
 use mergus_contracts::{Contract, ContractSchema, EmitError, ValidDocument};
 
-#[path = "../fixtures/generated/mod.rs"]
-mod generated;
+use crate::generated;
 
 use generated::sample_v1::{Owner, Sample, SampleKind, SampleLocation};
 
@@ -61,8 +60,10 @@ fn mg_req_0203_invalid_document_never_emitted() {
 fn mg_req_0203_valid_document_is_emitted_as_serialized() {
     let mut out = Vec::new();
     emit(&sample(), &mut out).unwrap();
-    let full: serde_json::Value =
-        serde_json::from_str(include_str!("../fixtures/schemas/sample/v1/valid/full.json")).unwrap();
+    let full: serde_json::Value = serde_json::from_str(include_str!(
+        "../fixtures/schemas/sample/v1/valid/full.json"
+    ))
+    .unwrap();
     assert_eq!(out, [full.to_string()]);
 }
 

@@ -4,6 +4,7 @@
 mod alerts;
 mod audit;
 mod audit_at;
+#[cfg(test)]
 mod common;
 mod freshness;
 mod journal;

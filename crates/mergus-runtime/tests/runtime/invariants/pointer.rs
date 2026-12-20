@@ -150,7 +150,8 @@ fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
     let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.runs);
     let result = world.publish(&files, &mut gold, seed, &writes, &mut checks);
     let after = world.check_pointer()?;
-    let names = |view: &Option<crate::invariants::world::View>| view.as_ref().map(|view| view.id.clone());
+    let names =
+        |view: &Option<crate::invariants::world::View>| view.as_ref().map(|view| view.id.clone());
     match &result {
         Ok(published) => {
             let files: &dyn mergus_ports::FileSystem = &*world.files;

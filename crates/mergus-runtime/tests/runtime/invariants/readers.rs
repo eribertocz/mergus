@@ -18,7 +18,9 @@ use crate::invariants::files::RunFiles;
 use crate::invariants::lake::{SimGold, rows};
 use crate::invariants::pointer::draw_writes;
 use crate::invariants::turns::{Seat, Turns};
-use crate::invariants::world::{Checks, ENVIRONMENT, LEVELS, World, Write, catalog, first, pinned, visible};
+use crate::invariants::world::{
+    Checks, ENVIRONMENT, LEVELS, World, Write, catalog, first, pinned, visible,
+};
 use crate::invariants::{guarded, simulate};
 
 /// How many tables a world has: one per level for MG-REQ-0525.

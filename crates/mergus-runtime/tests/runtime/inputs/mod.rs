@@ -2,16 +2,9 @@
 //! and the loads of its seeds (MG-REQ-0704, MG-REQ-0645, MG-REQ-0517), written through
 //! storage adapters in memory, from a source answered by the simulated `Database` port.
 
-#[allow(
-    dead_code,
-    reason = "shared with the incremental tests, which use all of it"
-)]
-#[path = "../incremental/fixture.rs"]
-mod fixture;
+use crate::incremental::fixture;
 mod in_place_errors;
-#[allow(dead_code, reason = "shared with the raw tests, which use all of it")]
-#[path = "../raw/memory.rs"]
-mod memory;
+use crate::raw::memory;
 mod pii;
 mod raw_off;
 mod report;

@@ -13,7 +13,11 @@ macro_rules! fixture {
         (
             $name,
             include_str!(concat!("../../../mergus-project/tests/sql/", $name, ".sql")),
-            include_str!(concat!("../../../mergus-project/tests/sql/", $name, ".json")),
+            include_str!(concat!(
+                "../../../mergus-project/tests/sql/",
+                $name,
+                ".json"
+            )),
         )
     };
 }

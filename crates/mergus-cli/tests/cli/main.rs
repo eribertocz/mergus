@@ -10,4 +10,5 @@ mod pii_gate_run;
 mod polars_run;
 mod raw_off_run;
 mod secret_run;
+#[cfg(test)]
 mod support;

@@ -3,6 +3,7 @@
 
 mod aggregate;
 mod chain;
+#[cfg(test)]
 mod common;
 mod guarantees;
 mod history;

@@ -15,7 +15,9 @@ use mergus_runtime::{
 };
 use mergus_sim::{SimFileSystem, SimRandom};
 
-use crate::publish::fixture::{Checks, Files, Gold, Log, catalog, clock, done, entry, stage, written};
+use crate::publish::fixture::{
+    Checks, Files, Gold, Log, catalog, clock, done, entry, stage, written,
+};
 
 fn capabilities(versioning: Versioning, multi_table_transactions: bool) -> Capabilities {
     Capabilities {

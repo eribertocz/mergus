@@ -3,9 +3,7 @@
 //! load reports an `MG-1008` warning naming it. The source is a real DuckDB in memory, and
 //! raw and ops are storage adapters in memory.
 
-#[allow(dead_code, reason = "shared with the raw tests, which use all of it")]
-#[path = "raw/memory.rs"]
-mod memory;
+use crate::raw::memory;
 
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};

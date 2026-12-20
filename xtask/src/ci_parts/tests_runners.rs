@@ -173,7 +173,10 @@ fn mg_req_0136_dependencies_are_optimized_not_the_workspace() {
         .split("\n[")
         .next()
         .unwrap();
-    assert!(!dev.contains("opt-level"), "the workspace's crates are optimized");
+    assert!(
+        !dev.contains("opt-level"),
+        "the workspace's crates are optimized"
+    );
     assert!(!manifest.contains("[profile.test"));
     assert!(ci().contains("\n  CARGO_PROFILE_DEV_DEBUG: 0\n"));
 }
@@ -196,9 +199,15 @@ fn mg_req_0136_menura_is_restored_from_cache() {
     let workflow = ci();
     let part = ci_part();
     for text in [&workflow, &part] {
-        assert!(!text.contains("cargo install"), "Menura is built at every run");
+        assert!(
+            !text.contains("cargo install"),
+            "Menura is built at every run"
+        );
     }
-    assert_eq!(workflow.matches("uses: ./.github/actions/menura\n").count(), 2);
+    assert_eq!(
+        workflow.matches("uses: ./.github/actions/menura\n").count(),
+        2
+    );
     assert!(part.contains("      uses: ./.github/actions/menura\n"));
     assert!(part.contains("        version: ${{ env.MENURA_VERSION }}\n"));
     let pin = read(&["crates", "mergus-contracts", "src", "names.rs"]);
@@ -230,7 +239,10 @@ fn mg_req_0136_every_job_has_a_time_limit() {
 #[test]
 fn mg_req_0136_caches_are_saved_on_main_only() {
     for text in [ci(), ci_part(), menura()] {
-        assert!(!text.contains("uses: actions/cache@"), "a cache saves on every run");
+        assert!(
+            !text.contains("uses: actions/cache@"),
+            "a cache saves on every run"
+        );
         for step in steps(&text) {
             let saves = step.contains("uses: actions/cache/save@")
                 || step.contains("uses: Swatinem/rust-cache@");
@@ -251,7 +263,10 @@ fn mg_req_0136_every_build_cache_is_shared() {
         for step in steps(&text) {
             if step.contains("uses: Swatinem/rust-cache@") {
                 caches += 1;
-                assert!(step.contains("shared-key: ci\n"), "a cache is not shared: {step}");
+                assert!(
+                    step.contains("shared-key: ci\n"),
+                    "a cache is not shared: {step}"
+                );
             }
         }
     }

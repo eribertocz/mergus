@@ -2,13 +2,12 @@
 //! source answered by the simulated `Database` port (MG-REQ-0412, MG-REQ-0413, MG-REQ-0415,
 //! MG-REQ-0418, MG-REQ-0420, MG-REQ-0143), and INV-04 under `mergus-sim` (MG-REQ-0198).
 
-#[path = "../raw/memory.rs"]
-mod memory;
+use crate::raw::memory;
 
 mod added_column;
 mod case_names;
 mod deletes;
-mod fixture;
+pub(crate) mod fixture;
 mod names;
 mod resume;
 mod simulation;

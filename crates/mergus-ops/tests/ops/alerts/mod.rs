@@ -2,8 +2,7 @@
 //! not sent, and one incident per root cause.
 
 #[cfg(test)]
-#[path = "../common/mod.rs"]
-mod common;
+use crate::common;
 #[cfg(test)]
 mod failures;
 #[cfg(test)]

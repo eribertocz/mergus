@@ -1,11 +1,10 @@
 //! MG-REQ-0208: a document is serialized as canonical JSON (RFC 8785) before it is hashed or
 //! signed.
 
-use mergus_contracts::{Contract, ValidDocument, canonical_json};
+use mergus_contracts::{ValidDocument, canonical_json};
 use serde_json::{Value, json};
 
-#[path = "../fixtures/generated/sample_v1.rs"]
-mod sample_v1;
+use crate::generated::sample_v1;
 
 use sample_v1::{Sample, SampleKind, SampleLocation};
 
