@@ -21,6 +21,7 @@ wires the real implementation; tests and the simulator wire simulated ones.
 | `SourceConnector` | ADBC connections (MG-REQ-0197) and file readers of sources, returning Arrow |
 | `Random` | Random numbers and identifiers |
 | `Process` | Child processes |
+| `Spawner` | The scheduler's run children (MG-REQ-0748): started in their own process group, their standard output streamed, interrupted or ended, waited for without blocking; this process's id and executable, and the stop signals it receives |
 | `Environment` | Command-line arguments, current directory, environment variables and the user configuration directory |
 | `SqlParser` | DuckDB's SQL parser, without executing anything |
 | `Database` | In-process DuckDB connections: run SQL, read and write Arrow, attach DuckLake catalogs |

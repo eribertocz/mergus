@@ -67,6 +67,14 @@ NOT be computed again when its inputs have no new data.
 4. MG-REQ-0731.4: the scheduler runs the due tables with the selection `+<model>` of each
    (MG-REQ-1305), so it extracts only their sources. That run skips every model whose inputs
    did not change (MG-REQ-0712).
+5. MG-REQ-0731.5: `status`, `validate` and the scheduler read the lineage of a `.py` model
+   with the project's Python (MG-REQ-0617). When that Python cannot be started, they report
+   the warning `MG-0719`, which names the interpreter tried, judge no gold table whose
+   lineage passes through a `.py` model (neither due nor in breach, and no `MG-0718` for it),
+   and otherwise go on with exit code 0 (decision 0139). With `--json`, the warning is a
+   `diagnostic` event of `validate`; beside the document of `status` (MG-REQ-0261.1), and for
+   the scheduler, which prints only the streams of its runs (MG-REQ-0748.5), it is printed for
+   a person on standard error.
 
 - Kind: behavior
 - Verify: test `mg_req_0731_fresh_runs_only_with_new_data`
