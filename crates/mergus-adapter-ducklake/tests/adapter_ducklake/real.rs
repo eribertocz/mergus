@@ -23,7 +23,7 @@ use mergus_ports::{
 /// cached and cannot be downloaded, except in CI (`CI` set), where that fails the test so
 /// that a green CI proves the DuckLake SQL ran.
 #[cfg(test)]
-fn open(catalog: &DuckLakeCatalog) -> Option<DuckLakeAdapter> {
+pub fn open(catalog: &DuckLakeCatalog) -> Option<DuckLakeAdapter> {
     let in_ci = RealEnvironment.var("CI").is_some();
     let Some(cache_dir) = RealEnvironment.cache_dir() else {
         assert!(!in_ci, "no user cache directory in CI");
@@ -50,7 +50,7 @@ fn open(catalog: &DuckLakeCatalog) -> Option<DuckLakeAdapter> {
 
 /// Returns a new, empty directory under the target directory of the tests.
 #[cfg(test)]
-fn scratch() -> PathBuf {
+pub fn scratch() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "mergus-ducklake-{:016x}",
         RealRandom::new().next_u64()

@@ -3,7 +3,7 @@
 use std::sync::{Arc, MutexGuard};
 
 use arrow::array::{AsArray, RecordBatch, RecordBatchIterator};
-use arrow::datatypes::{Schema, SchemaRef};
+use arrow::datatypes::{Field, Schema, SchemaRef};
 use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
     Versioning, WriteMode,
@@ -188,6 +188,24 @@ impl DuckLakeAdapter {
         Ok(())
     }
 
+    /// The schema of the result of `query`, from its description: DuckDB returns no batch for
+    /// a result of no row, and a table restored from such a read keeps its columns
+    /// (MG-REQ-0902.3).
+    fn described(&self, query: &str, params: &[SqlValue]) -> Result<SchemaRef, AdapterError> {
+        let columns = self.connection().describe(query, params).map_err(port)?;
+        let fields = columns
+            .iter()
+            .map(|column| {
+                sql::TYPES
+                    .iter()
+                    .find(|(_, stored)| stored.eq_ignore_ascii_case(&column.data_type))
+                    .map(|(data_type, _)| Field::new(&column.name, data_type.clone(), true))
+                    .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_owned()))
+            })
+            .collect::<Result<Vec<Field>, DuckLakeError>>()?;
+        Ok(Arc::new(Schema::new(fields)))
+    }
+
     /// Drops every staging table and forgets the staged writes.
     fn drop_stages(&mut self) -> Result<(), AdapterError> {
         let staged = std::mem::take(&mut self.staged);
@@ -296,10 +314,12 @@ impl StorageAdapter for DuckLakeAdapter {
             return Err(unavailable());
         }
         let query = sql::read_at(&sql::qualified(self.alias_name(), table));
-        let batches = self.query(&query, &[SqlValue::Integer(id)])?;
-        let schema = batches
-            .first()
-            .map_or_else(|| Arc::new(Schema::empty()), RecordBatch::schema);
+        let params = [SqlValue::Integer(id)];
+        let batches = self.query(&query, &params)?;
+        let schema = match batches.first() {
+            Some(batch) => batch.schema(),
+            None => self.described(&query, &params)?,
+        };
         Ok(Box::new(RecordBatchIterator::new(
             batches.into_iter().map(Ok),
             schema,
