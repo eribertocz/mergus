@@ -39,3 +39,7 @@ catalog root and `.mergus/`), in `ops.contract` and in each pending record
 field in every contract document, because it changes four contracts and old manifests
 still lack it; deriving the version from `mergus_version`, because it ties the state
 version to the version of Mergus.
+The command is `mergus migrate`, with its own `--rollback` because `mergus rollback` moves
+an environment's pointer (MG-REQ-1553). Older state fails with `MG-1504`, newer state with
+`MG-1501`. The ops database keeps its contract version as its schema version, so the ops
+contract does not change (#827).
