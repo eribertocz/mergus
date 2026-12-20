@@ -71,3 +71,68 @@ backups MUST be encrypted.
 
 - Kind: behavior
 - Verify: test `mg_req_1527_runbook_generated`
+
+### MG-REQ-1550 · Declared state places
+
+From phase 0.9, Mergus MUST write only in these places, each set by one key of
+`project.toml`, and the release sheet MUST declare them in `state`, in this order (C6 DLV-9):
+
+| `name` | Place | `configuration_key` | `role` | `places` |
+|---|---|---|---|---|
+| `project` | The project directory, `.mergus/` included | `null` (.4) | `durable` | `directory` |
+| `raw` | The raw store (MG-REQ-0521) | `raw.location` | `durable` | `directory` |
+| `gold` | The gold store and its catalog (MG-REQ-0245.1) | `gold.location` | `durable` | `directory` |
+| `ops` | The ops directory (MG-REQ-0278.1) | `ops.location` | `durable` | `directory` |
+| `cache` | The cache directory of .2 | `cache.location` | `cache` | `directory` |
+
+1. MG-REQ-1550.1: Mergus writes nowhere else, except temporary files in the system's
+   temporary directory, which it deletes itself, and the keychain that `mergus secret set`
+   writes (MG-REQ-1007), which an installation by Ornis does not use;
+2. MG-REQ-1550.2: `project.toml` takes the table `[cache]` with one key, `location`, a local
+   directory. When it is set, it replaces `mergus/` under the user cache directory in
+   MG-REQ-0194.2, MG-REQ-0195 and MG-REQ-0681.1 and .2; when it is absent, nothing changes.
+   Emptying it while Mergus is stopped loses nothing: what is missing is fetched again;
+3. MG-REQ-1550.3: a `cloud` profile (MG-REQ-0521) is outside these places; the sheet declares
+   only `directory`, because one machine is enough (C6 DLV-9.4);
+4. MG-REQ-1550.4: the `configuration_key` of `project` is `null`, which C6 reads as the
+   directory that holds `{configuration}` (Ornis's answer of 2026-12-20 on #783). Only that
+   place has `null`, and Mergus writes nothing in it that an installer must write.
+
+- Kind: behavior
+- Verify: test `mg_req_1550_writes_only_in_declared_places`
+- Phase: 0.9
+- Depends: MG-REQ-0194, MG-REQ-0278, MG-REQ-0681
+- Decision: 0138
+
+### MG-REQ-1551 · Verify a stopped copy
+
+`mergus backup verify <directory>` MUST check a copy of the `durable` places of MG-REQ-1550
+made while Mergus was stopped (the backup method `stopped_copy` of C6 DLV-10), and change
+nothing:
+
+1. MG-REQ-1551.1: `<directory>` holds one directory per durable place, named as its `name` in
+   MG-REQ-1550. A place whose key the copy's `project.toml` does not set is not needed; any
+   other missing place is a finding;
+2. MG-REQ-1551.2: it reads each place from its directory in `<directory>`, never from the
+   location its key names. It opens no network connection, starts no child process, writes no
+   journal, log line or ops database, and writes nothing outside the system's temporary
+   directory, which it empties before it ends;
+3. MG-REQ-1551.3: it reports every finding in one pass: a missing place; a `project.toml` that
+   fails stage 1 (MG-REQ-1345), secret references left unresolved because a copy holds no
+   secret (C6 DLV-10.4); state of a version this binary cannot read (MG-REQ-1541.3); a break in the
+   audit chain or a manifest chain of any environment, checked as `audit verify` checks it
+   (MG-REQ-1054.3, with its codes `MG-1015` and `MG-1016`); a table version that a current
+   manifest pins and the copy cannot read (MG-REQ-0252);
+4. MG-REQ-1551.4: a missing place and an unreadable table version are errors with the next two
+   free `MG-15xx` codes, exit code 1, naming the place or the manifest and the table. The
+   command ends with 0 when there is no finding, otherwise with the highest exit code among its
+   errors. With `--json` the stream is `run_started`, a `diagnostic` per finding and
+   `run_finished`;
+5. MG-REQ-1551.5: from phase 0.11, a `<directory>` that holds the backup manifest of
+   MG-REQ-1521 is verified as MG-REQ-1523 says instead.
+
+- Kind: behavior
+- Verify: test `mg_req_1551_backup_verify_checks_a_stopped_copy`
+- Phase: 0.9
+- Depends: MG-REQ-1550, MG-REQ-1054, MG-REQ-1541
+- Decision: 0138

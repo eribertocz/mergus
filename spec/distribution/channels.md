@@ -131,3 +131,87 @@ status and the version.
 - Verify: review `readme-current`
 - Phase: 0.8
 - Decision: 0108
+
+### MG-REQ-1629 · The release sheet
+
+From version 0.9.0, the release workflow MUST attach the release sheet of the Ornis delivery
+contract C6 1.0, `mergus-<version>-release.json`, written by the workflow from the release
+files and from data in the repository, never by hand:
+
+1. MG-REQ-1629.1: it is valid against `release-sheet-1.schema.json` of the pinned Ornis release
+   (MG-REQ-1630.1) and has no member the schema does not define. `delivery_contract` is
+   `"1.0"`, `module` `"mergus"`, `version` the release version, `kind` `"tool"`, and `source`
+   the repository `https://github.com/eribertocz/mergus`, the tag `v<version>`, its commit
+   and `.github/workflows/release.yml`;
+2. MG-REQ-1629.2: `platforms` are the five of MG-REQ-1601. `files` lists each archive (role
+   `archive`) and each SBOM (role `bill_of_materials`) of MG-REQ-1607, sorted by name, with its
+   platform, SHA-256 and size in bytes; nothing else. `programs` is `mergus`, role `main`;
+3. MG-REQ-1629.3: `commands` holds exactly `version` `["--version"]`, `check_configuration`
+   `["validate", "--project-file", "{configuration}", "--json"]`, `verify_backup`
+   `["backup", "verify", "{source}", "--json"]` and `migrate`
+   `["migrate", "--project-file", "{configuration}", "--json"]` (MG-REQ-1354, MG-REQ-1551,
+   MG-REQ-1552). It declares no `serve`, so C6 asks for no image file (its DLV-2.5): the image
+   of MG-REQ-1608 is not a release file and is not listed. The version that declares `serve`
+   adds the image file by a rule of its own;
+4. MG-REQ-1629.4: `configuration` has `format` `"toml"`, `reference` the URL of
+   `crates/mergus-project/schemas/project.schema.json` at the tag on GitHub, `schema` null, and
+   `bindings` with `tls_reload` `"none"`, `secret_reference` `"file_table"`,
+   `generated_secrets` `[]`, `peers` `{}` and every other binding null: Mergus has no listener,
+   no identity and, in 0.9, no language key;
+5. MG-REQ-1629.5: `exit_codes` lists every code of the table of `contracts/events.md` section
+   2, each code of 10–19 on its own, with the table's meaning; `state` lists the places of
+   MG-REQ-1550 and `backup` is `{"method": "stopped_copy"}`;
+6. MG-REQ-1629.6: `upgrade` has `reads_state_from` `">=<previous minor>.0, <<next minor>.0"`
+   (for 0.9.0, `">=0.8.0, <0.10.0"`), `migration` `"command"`, `downgrade` `"restore_only"`
+   (MG-REQ-1541.3) and `configuration_changes` `[]`, because no key is renamed or removed
+   before a major version (MG-REQ-1546); the workflow fails when a key of the previous minor
+   version's `project.toml` schema is missing from the current one;
+7. MG-REQ-1629.7: `accepts` has one entry, `menura`, with the range `=<pin>` of MG-REQ-0299, or
+   `>=<pin>, <=<next>` when `MENURA_NEXT_VERSION` is set (MG-REQ-0217.3), and as `contracts` the
+   documents Mergus reads (MG-REQ-0217.1), each with the range of the major version of its
+   vendored schema. `provides` lists each contract under `schemas/` and the two documents Mergus
+   emits for Menura, each with the version this release writes;
+8. MG-REQ-1629.8: `resources` and `fixes_advisories` (the advisory identifiers the release
+   fixes) are read from `release/sheet.toml`, which the release pull request updates;
+   `resources` starts at `memory_mib` 512 and `disk_mib` 2048. `identity` is null and
+   `advisories` is `https://github.com/eribertocz/mergus/security/advisories`;
+9. MG-REQ-1629.9: the sheet is canonical JSON (MG-REQ-0208), is listed in the checksums file
+   of MG-REQ-1607.2 and has its own `.sigstore.json`, made as for the other files.
+
+- Kind: process
+- Verify: check `release-artifacts`
+- Phase: 0.9
+- Depends: MG-REQ-1607, MG-REQ-1630, MG-REQ-1550
+- Decision: 0138
+
+### MG-REQ-1630 · The delivery check before publication
+
+The release workflow MUST run the delivery check of the Ornis delivery contract,
+`ornis-delivery check`, on every release file before it attaches any (C6 DLV-14.8):
+
+1. MG-REQ-1630.1: one Ornis release is pinned in the repository under `vendor/ornis/<version>/`:
+   a byte-for-byte copy of its `release-sheet-1.schema.json`, its `LICENSE`, and a file
+   `SOURCE` with the repository URL, the tag, its commit, the SHA-256 of each copied file, and
+   the name and SHA-256 of the `ornis-delivery` archive for `linux-x86-64`. Exactly one
+   `<version>` directory exists. It is the latest Ornis release that knows the C6 version the
+   sheet declares, and it changes only by a specification change that names it;
+2. MG-REQ-1630.2: the workflow downloads `ornis-<version>-linux-x86-64.tar.gz`, its
+   `.sigstore.json` bundle and `ornis-<version>-sha256sums.txt` from the Ornis release. It runs
+   the program only when the archive's SHA-256 equals the pinned one and the one in the sums
+   file, and the bundle verifies with issuer `https://token.actions.githubusercontent.com`,
+   subject `https://github.com/eribertocz/ornis/.github/workflows/release.yml@refs/tags/v<version>`,
+   trigger `push`, a GitHub-hosted runner and repository identifier `1472578545` (Ornis C6
+   DLV-14.12 and its CMP-6); otherwise the workflow fails;
+3. MG-REQ-1630.3: it runs `ornis-delivery check <directory> --report <file>` on the directory
+   that holds every release file, signatures included, after signing and before attaching;
+4. MG-REQ-1630.4: an exit code other than 0, that is a finding (1) or a check that could not
+   be completed (2), fails the workflow and nothing is attached (MG-REQ-1607.3). The report is
+   kept as an artifact of the workflow run, never as a release file;
+5. MG-REQ-1630.5: with no pinned Ornis release the workflow fails, so no release declares C6
+   without being checked.
+
+- Kind: process
+- Verify: check `release-artifacts`
+- Phase: 0.9
+- Depends: MG-REQ-1607
+- Decision: 0138

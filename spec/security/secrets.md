@@ -104,8 +104,9 @@ The value MUST NOT be accepted as an argument. It prints no value and exits 0 on
 
 1. MG-REQ-1007.1: the value is all of standard input with one trailing line ending (`\n` or
    `\r\n`) removed, so a value of several lines, such as a PEM key, is kept whole;
-2. MG-REQ-1007.2: when standard input is a terminal, the prompt `Value of secret <name>: ` is
-   written once to standard error, and the value ends at the first line ending;
+2. MG-REQ-1007.2: when standard input is a terminal, the value ends at the first line ending,
+   and, unless `--json` is given (MG-REQ-1128), the prompt `Value of secret <name>: ` is
+   written once to standard error;
 3. MG-REQ-1007.3: an empty value is refused with `MG-1001` (exit code 1) and nothing is
    stored;
 4. MG-REQ-1007.4: a keychain that cannot be written fails with `MG-1002` (exit code 1), whose
@@ -165,6 +166,16 @@ auth = { bearer = { secret = "stripe_key" } }
    `mergus migrate --project` rewrites it (MG-REQ-1546).
 3. MG-REQ-1008.3: every hint, template and file Mergus writes uses the table form, among them
    `mergus add source` (MG-REQ-1350.2) and the hint of MG-REQ-0320.
+4. MG-REQ-1008.4: a secret reference MAY instead be the inline table `{ file = "<path>" }`
+   (Ornis C6 DLV-6.4, `secret_reference: "file_table"`). The path is absolute, or relative to
+   the directory of `project.toml`. The value is the whole content of that file, read as
+   UTF-8, with one trailing line ending (`\n` or `\r\n`) removed. It is read only from that
+   file, never from the chain of MG-REQ-1001.
+5. MG-REQ-1008.5: a file that is missing, cannot be read, is not UTF-8 or is empty after the
+   line ending is removed is the error with the next free `MG-10xx` code and exit code 1,
+   which names the reference's key and the path, and never any part of the content. `validate`
+   reports it too (MG-REQ-1354). A table with `file` and any other key is the error of
+   MG-REQ-1008.1.
 
 - Kind: behavior
 - Verify: test `mg_req_1008_secret_reference_table`
