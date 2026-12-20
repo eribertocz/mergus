@@ -77,3 +77,9 @@ documented well enough to generate a complete manual.
   (no breaking change). Delaying the alert (no alert in a crash loop, the case the brake
   exists for), an optional `run_id` (breaking) and a fresh random one (names nothing) were
   refused.
+- The changed inputs of `why` (spec-defect #818, 2026-12-20) are derived from what the ops
+  tables keep: a model input by its fingerprint in `ops.steps`, a raw input by a committed load
+  with rows since the model was last computed. No plan or input version of an earlier run is
+  kept anywhere `why` can read, and keeping one would change a contract for an explanation
+  only. A load that rewrote the same rows still counts, which is the honest answer to "what
+  may have changed".

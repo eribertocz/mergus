@@ -203,8 +203,11 @@ with the facts behind it: freshness, source data times, fingerprint changes.
 1. MG-REQ-0740.1: the decision is the newest of the schedule state's and of the model's step in
    the `plan_ready` event of the newest run's journal (MG-REQ-0710.2), which holds every
    step's action, `skip` included. It is one of: `ran`, with the `run_id`, its reasons (trigger
-   names, `fresh`, or `manual` for a run the state did not start) and the inputs whose version
-   differs from the previous run's plan (MG-REQ-0743); `skipped`, with the run that skipped it;
+   names, `fresh`, or `manual` for a run the state did not start) and its changed inputs, compared
+   with the newest earlier run that computed the model: a model input whose `ops.steps`
+   `step_id` (its fingerprint, MG-REQ-0743) differs from the one it had in that run, and a raw
+   input with a committed `ops.loads` row of more than 0 `rows` that finished after that run
+   started and before this one started; with no earlier such run, every input; `skipped`, with the run that skipped it;
    `failed`, with the run and its error code; `waiting`, with the time it becomes due or the
    next time of its triggers, and what holds it: nothing, the pause, a live lease, a run in
    progress or a retry planned.
