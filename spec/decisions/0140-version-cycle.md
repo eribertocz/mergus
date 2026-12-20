@@ -1,0 +1,30 @@
+# 0140 · A version lasts at most five days
+
+- Status: accepted
+- Date: 2026-12-20
+- Context for: MG-REQ-1790, MG-REQ-1793, #783.
+
+## Context
+On 2026-12-20 the maintainer gave every module of the platform one cycle (Ornis decision 48,
+eribertocz/mergus#783): a version lasts at most five days, weekends included, four of
+implementation and one of freeze, and may ship earlier when every gate is green. The current
+version shortens its date to fit, and the cycle is mandatory from the next one. It replaces a
+request made the same day of five days of work and three of freeze.
+
+## Decision
+- A version's target date is five days after the previous release, and that day is its freeze:
+  only fixes merge on it (MG-REQ-1790, MG-REQ-1793).
+- 0.8 keeps 2026-12-24, which already fits, and its freeze moves from 2026-12-22 to the day
+  itself: two more days of implementation for #590.
+- 0.9 moves from 2027-01-20 to 2026-12-29. Its C6 items are built first, as decision 0139 says;
+  what is not complete on 2026-12-29 moves to 0.10, on 2027-01-03, which still leaves Ornis
+  0.3.0 its 2027-02-12. Ornis 0.1.0, which the 0.9 release workflow needs, is promised for
+  2026-12-23.
+- Each later version gets its date when the one before it ships: five days after its release.
+
+## Consequences
+- The roadmap's phases are larger than five days of work: each ships what is complete on its
+  date and moves the rest to the next (MG-REQ-1790). Issues are cut by area (MG-REQ-1705) so
+  that each fits one session.
+- The issues of a version are filed the day after the previous release, at the latest.
+- Every new date is said on the request issue the same day (MG-REQ-1754).

@@ -28,9 +28,14 @@ with what is complete, and any unfinished item moves to the next version. The da
 only for a defect that would make the release unsafe. When everything planned for the
 version is complete and tested before the date, the version MAY ship early.
 
+A version lasts at most five days, weekends included: four days of implementation from the day
+after the previous release, then one day of freeze (MG-REQ-1793), which is its target date
+(platform rule, owner 2026-12-20, Ornis decision 48). The target date of a version is set five
+days after the previous release and said on the request issue the same day (MG-REQ-1754).
+
 - Kind: process
 - Verify: review `release-policy`
-- Decision: 0101
+- Decision: 0101, 0140
 
 ### MG-REQ-1791 · Release only complete items
 
@@ -52,12 +57,12 @@ shipped half-done.
 
 ### MG-REQ-1793 · Freeze
 
-From one week before the target date, only fixes MAY be merged: no new feature, contract
-field or rule.
+On the target date, the version's day of freeze, only fixes MAY be merged: no new feature,
+contract field or rule.
 
 - Kind: process
 - Verify: review `release-policy`
-- Decision: 0101
+- Decision: 0101, 0140
 
 ### MG-REQ-1794 · Patches are for fixes only
 
