@@ -94,6 +94,8 @@ FLU-4.3 and FLU-4.4).
    (owner, 2026-12-20). What is still not complete on the date moves on (MG-REQ-1790).
 4. Before filing an issue, the specifier MUST check every file the work will touch and list
    them under "Files" (MG-REQ-1704), so the session is never blocked by a missing file.
+5. A fix, a text, a check or a tool of an area SHOULD join the open issue of that area rather
+   than open a new one (Ornis request, 2026-12-20).
 
 - Kind: process
 - Verify: review `issue-size`
