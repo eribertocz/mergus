@@ -234,7 +234,16 @@ CI MUST spend that pool sparingly:
    merged, such as that of a superseded commit or of a closed pull request. When Mergus has
    more than 20 runs waiting, it cleans its queue at once (Ornis DEP-4);
 6. MG-REQ-0136.6: at most two implementation sessions work at a time (owner, 2026-12-19); the
-   next one starts when one of them has its pull request merged or closed.
+   next one starts when one of them has its pull request merged or closed;
+7. MG-REQ-0136.7: while the platform's queue is not empty, the CI of one pull request runs at
+   a time in Mergus (owner and maintainer, 2026-12-19 and 2026-12-20). The specifier cancels
+   the runs of the other pull requests and reruns them in turn, and runs on `main` are never
+   cancelled. It is done by hand, not with one `concurrency` group for the repository, because
+   such a group cancels the waiting runs of every other pull request, whose required checks
+   then end cancelled;
+8. MG-REQ-0136.8: a scheduled workflow, if Mergus adds one, starts at an hour no other module
+   uses for its heaviest runs, read from the board (MG-REQ-1754), and waits while the
+   repository's queue is not empty.
 
 - Kind: process
 - Verify: review `ci-duration`

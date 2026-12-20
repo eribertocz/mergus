@@ -46,6 +46,12 @@ The platform then made shared runners a rule, DEP-4 (eribertocz/ornis#35), propo
 Mergus adds two items of it: one push per round of work, and cleaning the queue. Mergus has no
 scheduled workflow, so the staggered nightly hours of DEP-4.3 do not apply to it.
 
+The maintainer then asked every module for one workflow run at a time per repository until the
+queue is empty, suggesting one `concurrency` group for the whole repository. Mergus keeps the
+limit by hand instead (MG-REQ-0136.7): GitHub keeps only the newest waiting run of a group and
+cancels the others, so a push to one pull request would cancel the waiting required checks of
+every other one. MG-REQ-0136.8 gives any future scheduled workflow an hour of its own.
+
 On 2026-12-20 the maintainer gave the platform a rule on issue size (eribertocz/ornis#41,
 Ornis FLU-4.3 and FLU-4.4): issues are cut by area of work, neither tiny nor huge, and their
 "Files" are checked before filing. MG-REQ-1705 now says so in place of "one to eight rules of
