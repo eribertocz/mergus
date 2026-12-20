@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 24] = [
+const COMMANDS: [&str; 25] = [
     "add source",
     "audit",
     "audit verify",
@@ -32,6 +32,7 @@ const COMMANDS: [&str; 24] = [
     "secret set",
     "status",
     "validate",
+    "why",
 ];
 
 /// The document `mergus <args>` prints, after checking it is alone on standard output.

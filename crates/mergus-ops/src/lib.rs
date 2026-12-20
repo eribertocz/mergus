@@ -52,6 +52,7 @@ mod status;
 mod store;
 pub mod tables;
 mod time;
+mod why;
 
 pub use audit::{AuditEntry, append_audit};
 pub use audit_at::{Audited, audit_at};
@@ -74,3 +75,4 @@ pub use settings::{
 pub use status::{Checked, status};
 pub use store::OpsStore;
 pub use time::{day, rfc3339};
+pub use why::{NewestRun, RunStep, newest_run};

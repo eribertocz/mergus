@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_why/v1/schema.json",
+  "title": "mergus_why",
+  "description": "What `mergus why <model> --json` prints: the last decision about one model and the facts behind it (MG-REQ-0740.3). A member with no value is absent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "contract_version", "environment", "model", "sources"],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_why"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "environment": {
+      "description": "The environment.",
+      "type": "string"
+    },
+    "model": {
+      "description": "The model.",
+      "type": "string"
+    },
+    "decision": {
+      "description": "The last decision about the model (MG-REQ-0740.1); absent when nothing decided about it yet.",
+      "type": "string",
+      "enum": ["ran", "skipped", "failed", "waiting"]
+    },
+    "run_id": {
+      "description": "The run that ran, skipped or failed the model.",
+      "type": "string"
+    },
+    "reasons": {
+      "description": "Why it ran: trigger names, `fresh`, or `manual` for a run the schedule did not start.",
+      "type": "array",
+      "items": {
+        "description": "One reason.",
+        "type": "string"
+      }
+    },
+    "changed_inputs": {
+      "description": "The inputs of a model that ran whose version differs from the previous run's plan (MG-REQ-0743).",
+      "type": "array",
+      "items": {
+        "description": "One input.",
+        "type": "string"
+      }
+    },
+    "error_code": {
+      "description": "The `MG-####` code of the error of the run that failed the model.",
+      "type": "string"
+    },
+    "held_by": {
+      "description": "What holds a waiting model; absent when nothing does.",
+      "type": "string",
+      "enum": ["pause", "lease", "run", "retry"]
+    },
+    "due_at": {
+      "description": "When a waiting model becomes due, or the next time of its triggers, RFC 3339 in UTC.",
+      "type": "string"
+    },
+    "fresh": {
+      "description": "The freshness target of the model, as declared.",
+      "type": "string"
+    },
+    "age_seconds": {
+      "description": "The age of the model's table in whole seconds (MG-REQ-0731.1), when every raw table it reads was checked.",
+      "type": "integer"
+    },
+    "data_as_of": {
+      "description": "The `data_as_of` of the model's table in the current manifest.",
+      "type": "string"
+    },
+    "sources": {
+      "description": "Every raw table the model reads through its lineage, by `source` then `table`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source",
+        "description": "One raw table."
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "description": "One raw table the model reads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "table"],
+      "properties": {
+        "source": {
+          "description": "Its source.",
+          "type": "string"
+        },
+        "table": {
+          "description": "Its declared table.",
+          "type": "string"
+        },
+        "loaded_at": {
+          "description": "The `started_at` of its newest succeeded load by a run of the environment (MG-REQ-0731.1), RFC 3339 in UTC.",
+          "type": "string"
+        },
+        "watermark_after": {
+          "description": "The last `watermark_after` of the load registry (MG-REQ-0514).",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

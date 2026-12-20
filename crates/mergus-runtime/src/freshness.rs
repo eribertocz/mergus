@@ -119,6 +119,26 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
     tables
 }
 
+/// The raw tables `model` of `read` reads through its lineage (MG-REQ-0731.1), as
+/// `mergus why` lists them (MG-REQ-0740.2); seeds and the tables of `connect` and `live`
+/// sources are not raw tables.
+#[must_use]
+pub fn raw_tables(read: &ReadProject, model: &str) -> BTreeSet<RawTable> {
+    let inputs: BTreeMap<&str, &[String]> = read
+        .models
+        .iter()
+        .map(|model| (model.options.name.as_str(), model.inputs.as_slice()))
+        .collect();
+    let published = published_names(read);
+    let copied = copied_sources(read);
+    Graph {
+        inputs: &inputs,
+        published: &published,
+        copied: &copied,
+    }
+    .raw(model)
+}
+
 /// The published name of each gold model of `read`, by model.
 fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
     read.layout

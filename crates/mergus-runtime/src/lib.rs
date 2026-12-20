@@ -149,6 +149,7 @@ mod schema_gate;
 mod separate;
 mod stage6;
 mod unclassified;
+mod watermarks;
 mod zone;
 
 pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
@@ -160,7 +161,7 @@ pub use file_names::RAW_COLUMNS;
 pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
 pub use freshness::{
     FRESH_WITHOUT_RAW, FreshTable, Judged, add, breaches, fresh_duration, fresh_tables,
-    fresh_without_raw, judge, with_loads,
+    fresh_without_raw, judge, raw_tables, with_loads,
 };
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
@@ -245,4 +246,5 @@ pub use stage6::{
     QualityRecord, QualityRecorder, RunPublication, TargetError, publication_target, publish_run,
 };
 pub use unclassified::UnclassifiedPii;
+pub use watermarks::last_watermarks;
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

@@ -221,6 +221,7 @@ fn dispatch(
         Command::Rollback => rollback::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
         command if command.schedules() => schedule::command(ports, invocation, output),
+        Command::Why => crate::why::command(ports, invocation, output),
         _ => execute(ports, invocation, output).map(|found| (exit::SUCCESS, found)),
     }
 }

@@ -88,6 +88,7 @@ mod status;
 mod step_events;
 mod time;
 mod validate;
+mod why;
 mod work;
 
 use std::io::{BufRead, IsTerminal, Read};
