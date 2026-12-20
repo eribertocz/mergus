@@ -55,7 +55,7 @@ The specification scope is `spec/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`,
 `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` and `scripts/spec_tool.py`.
 A `spec/` branch MUST change only files inside it; an `issue-` branch MUST change none of
 them; a `release/` branch MUST change only version files and `CHANGELOG.md`. The owner's
-files (`.github/workflows/`, `deny.toml`, `CODEOWNERS`) change only by a pull request the
+files (`.github/workflows/`, `.github/actions/`, `deny.toml`, `CODEOWNERS`) change only by a pull request the
 owner opens or explicitly authorizes.
 
 - Kind: process
