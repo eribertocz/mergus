@@ -39,8 +39,9 @@ MUST receive a new token.
 
 1. MG-REQ-0142.1: a run decides "changed" by what it writes, never by comparing rows. A table
    or period the run did not write keeps its token. One it wrote gets a new token, even when
-   its rows are identical, as MG-REQ-0251 allows. So equal tokens always mean equal data, and
-   a new token does not prove the data changed.
+   its rows are identical, as MG-REQ-0251 allows. An append of no row is not a write: the
+   table or period keeps its token, because its data cannot have changed. So equal tokens
+   always mean equal data, and a new token does not prove the data changed.
 2. MG-REQ-0142.2: a run that does not publish changes no token that consumers see.
 
 - Kind: behavior
