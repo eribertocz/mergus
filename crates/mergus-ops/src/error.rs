@@ -22,6 +22,41 @@ pub enum OpsError {
         /// The port error.
         source: PortError,
     },
+    /// The ops database is of a newer `mergus_ops` version than the binary: nothing was
+    /// written to it (MG-REQ-1547.3, MG-REQ-1541.3).
+    #[error(
+        "the ops database `{path}` is of mergus_ops {found}, newer than mergus_ops {binary} of this binary"
+    )]
+    NewerDatabase {
+        /// The path of `ops.duckdb`.
+        path: String,
+        /// The version found.
+        found: String,
+        /// The version of the binary.
+        binary: String,
+    },
+    /// The ops database is of a `mergus_ops` version no migration starts from
+    /// (MG-REQ-1547.1).
+    #[error("the ops database `{path}` is of mergus_ops {found}, which no migration reads")]
+    UnknownVersion {
+        /// The path of `ops.duckdb`.
+        path: String,
+        /// The version found.
+        found: String,
+    },
+    /// An ops table exists with another shape than its version defines: it is refused, never
+    /// left as it is (MG-REQ-1547.2).
+    #[error(
+        "the table `ops.{table}` of the ops database `{path}` does not have the shape of mergus_ops {version}"
+    )]
+    Shape {
+        /// The path of `ops.duckdb`.
+        path: String,
+        /// The table.
+        table: String,
+        /// The version of the database.
+        version: String,
+    },
     /// A line of a journal is not what MG-REQ-1102.2 defines.
     #[error("line {line} of the journal `{path}` is invalid: {reason}")]
     Journal {
@@ -43,4 +78,14 @@ pub enum OpsError {
         /// The value refused.
         value: String,
     },
+}
+
+impl OpsError {
+    /// The `MG-####` code of the error when it has its own: `MG-1501` for an ops database
+    /// newer than the binary (MG-REQ-1541.3); `None` for the others, which the caller reports
+    /// with its own code.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        matches!(self, Self::NewerDatabase { .. }).then_some("MG-1501")
+    }
 }

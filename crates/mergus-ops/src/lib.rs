@@ -25,6 +25,11 @@
 //! MG-REQ-1102.6), and `mergus run status` reads how a run goes from that lock, its report,
 //! its journal or its `ops.runs` row ([`run_state`], MG-REQ-1316).
 //!
+//! The ops database carries its `mergus_ops` version in `ops.contract`: opening one of an
+//! older version copies it, then applies the missing [`migrations`] in order in one
+//! transaction, and one of a newer version is refused untouched (MG-REQ-1547);
+//! [`ops_version`] reads the version without writing.
+//!
 //! Each audited action appends one hash-chained entry to the audit log, `audit.jsonl` in the
 //! ops directory ([`append_audit`], MG-REQ-1054, MG-REQ-1055), which is never loaded into the
 //! ops tables and never expired.
@@ -44,6 +49,7 @@ mod lineage;
 mod load;
 mod lock;
 mod log;
+pub mod migrations;
 mod report;
 mod retention;
 mod run_state;
@@ -69,10 +75,10 @@ pub use log::{Code, Field, Level, Log, Name};
 pub use report::{CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH, Planned, run_report, write_report};
 pub use run_state::{CurrentStep, RunState, run_state};
 pub use settings::{
-    AUDIT_FILE, DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR, OPS_FILE,
-    OpsSettings, REPORTS_DIR, Retention,
+    AUDIT_FILE, BACKUP_DIR, DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, JOURNAL_DIR, LOGS_DIR,
+    OPS_FILE, OpsSettings, REPORTS_DIR, Retention,
 };
 pub use status::{Checked, status};
-pub use store::OpsStore;
+pub use store::{OpsStore, ops_version};
 pub use time::{day, rfc3339};
 pub use why::{EarlierRun, NewestRun, RunStep, newest_run};

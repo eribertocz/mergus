@@ -12,6 +12,7 @@ mod journal_durable;
 mod journal_lock;
 mod lineage;
 mod log;
+mod migrations;
 mod report;
 mod retention;
 mod run_state;

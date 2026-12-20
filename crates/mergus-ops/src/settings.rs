@@ -19,6 +19,10 @@ pub const AUDIT_FILE: &str = "audit.jsonl";
 /// The directory of the run reports, in the ops directory (MG-REQ-1106.1).
 pub const REPORTS_DIR: &str = "reports";
 
+/// The directory of the copies of the ops database made before its migrations, in the ops
+/// directory (MG-REQ-1547.1).
+pub const BACKUP_DIR: &str = "backup";
+
 /// The days of ops detail kept when `[ops]` sets none (MG-REQ-1104.1).
 pub const DEFAULT_DETAIL_DAYS: u32 = 30;
 
@@ -96,6 +100,13 @@ impl OpsSettings {
     #[must_use]
     pub fn database(&self) -> PathBuf {
         self.dir.join(OPS_FILE)
+    }
+
+    /// The copy of `ops.duckdb` made before migrating it from the `mergus_ops` version
+    /// `from` (MG-REQ-1547.1): `backup/ops-<from>.duckdb` in the ops directory.
+    #[must_use]
+    pub fn database_backup(&self, from: &str) -> PathBuf {
+        self.dir.join(BACKUP_DIR).join(format!("ops-{from}.duckdb"))
     }
 
     /// The path of the audit log (MG-REQ-1054.1).
