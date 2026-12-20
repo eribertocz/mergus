@@ -26,8 +26,8 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
       run: |
-        cargo install --locked --root "$RUNNER_TEMP/menura" \
-          --git https://github.com/eribertocz/menura --tag "v$VERSION" menura-cli
+        cargo install --locked --git https://github.com/eribertocz/menura --tag "v$VERSION" menura-cli \
+          --root "$RUNNER_TEMP/menura"
     - name: Save Menura
       if: steps.menura-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

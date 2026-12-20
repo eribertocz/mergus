@@ -172,15 +172,20 @@ fn mg_req_0299_names_are_the_pinned_ones() {
     );
 }
 
-/// MG-REQ-0299.3: CI installs the pin from its tag and downloads nothing by URL.
+/// MG-REQ-0299.3: CI installs the pin from its tag and downloads nothing by URL. The action
+/// `.github/actions/menura` installs the version `ci.yml` gives it, restored from the cache
+/// when it can be (MG-REQ-0136.9).
 #[test]
 fn mg_req_0299_ci_installs_the_pin() {
-    let ci = RealFileSystem
-        .read(&root().join(".github/workflows/ci.yml"))
-        .unwrap();
-    let ci = String::from_utf8(ci).unwrap();
-    assert!(ci.contains(&install_command()));
+    let read =
+        |path: &str| String::from_utf8(RealFileSystem.read(&root().join(path)).unwrap()).unwrap();
+    let ci = read(".github/workflows/ci.yml");
+    let action = read(".github/actions/menura/action.yml");
+    assert!(ci.contains(&format!("\n  MENURA_VERSION: {MENURA_VERSION}\n")));
+    let command = install_command().replace(&format!("v{MENURA_VERSION}"), "\"v$VERSION\"");
+    assert!(action.contains(&command));
     assert!(!ci.contains("releases/download"));
+    assert!(!action.contains("releases/download"));
 }
 
 /// MG-REQ-0299.3, .4: `menura migrate --model <path>` on `PATH`; the version of its report

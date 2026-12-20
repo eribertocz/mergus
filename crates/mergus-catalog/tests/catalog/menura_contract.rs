@@ -211,6 +211,16 @@ fn mg_req_0217_ci_matrix_of_menura_releases() {
         .filter(|line| line.starts_with("MENURA_NEXT_VERSION:"))
         .collect();
     assert_eq!(definitions, [r#"MENURA_NEXT_VERSION: """#]);
-    assert!(ci.contains(r#"--tag "v$MENURA_NEXT_VERSION" menura-cli"#));
+    // MG-REQ-0136.9: the action `.github/actions/menura` installs the release it is given
+    // from its tag, and the next release is given to it as the pin is.
+    let action = RealFileSystem
+        .read(&root().join(".github/actions/menura/action.yml"))
+        .unwrap();
+    let action = String::from_utf8(action).unwrap();
+    assert!(ci.contains(
+        "version: ${{ matrix.menura == 'next' && env.MENURA_NEXT_VERSION || env.MENURA_VERSION }}"
+    ));
+    assert!(action.contains(r#"--tag "v$VERSION" menura-cli"#));
     assert!(!ci.contains("releases/download"));
+    assert!(!action.contains("releases/download"));
 }
