@@ -27,3 +27,12 @@ weaker than its name.
 ## Consequences
 The first runs of the stronger simulator may find durability defects in code released up to
 0.8; each is a bug fix with a failing seed as its test, in a patch when it affects a release.
+
+## Amendment 2026-12-20: gold on the real database (#834)
+DuckDB and DuckLake do their own file I/O and cannot be routed through the `FileSystem` port
+without `unsafe` (MG-REQ-0009). Gold is therefore simulated through the real adapter on the
+real database in a scratch directory, with faults injected at the `Database` port
+(MG-REQ-0128). A DuckLake interpreted over the simulated file system was rejected: it is a
+model of gold. The scenarios move to tests of `mergus-sim`. Crash points, fault classes and
+invariants are reported as `simulation-*` lines on standard output and checked by
+`cargo xtask simulation` (MG-REQ-0119, MG-REQ-0127, MG-REQ-0129.3, MG-REQ-0135).
