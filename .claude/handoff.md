@@ -1,113 +1,68 @@
-# Specifier hand-off
+# Hand-over
 
-Written by the `close-phase` skill at the end of phase 0.7. Read it with
-`.claude/lessons.md` before anything else.
-
-## How a session starts
-
-Before any other work, read the last release, the release notes and the roadmap of each
-neighbor (MG-REQ-1751), and rewrite the section below with the date. Menura:
-`gh api repos/eribertocz/menura/releases`. Ceyx is public and not attached: its tags with
-`git ls-remote --tags https://github.com/eribertocz/ceyx`, its notes in `spec/releases/` and
-its roadmap in `spec/roadmap.md` of a shallow clone. Write versions only from what you read.
-
-Then the platform (MG-REQ-1754): read every comment of the request issue #783 and answer there,
-and read the board with `gh api repos/eribertocz/ornis/issues/28`. Act on every yellow or red
-row in "What others need from `mergus`". Ornis is public: its tags are read with
-`git ls-remote --tags https://github.com/eribertocz/ornis`, and its issues need it attached
-(`add_repo`). A promised version or date that changes is said on
-#783 the same day.
-
-## Platform (read on 2026-12-19)
-
-- #783: Ornis accepted `project.toml` and the 0.8, 0.9 and 0.10 plan (eribertocz/ornis#22,
-  merged). The C6 logs are planned for 0.9 (decision 0138); answered.
-- Board eribertocz/ornis#28, row DEP-6 (red): Ornis 0.3.0 needs Mergus 0.9.0 by about
-  2027-02-12. The 0.9 date, 2026-12-27, is given in decision 0140.
-- DEP-3: Mergus 0.9.0 needs Ornis 0.1.0 (`ornis-delivery`), promised for 2026-12-23, not
-  released.
-
-## Neighbors (read on 2026-12-20)
-
-| Neighbor | Last release | What the next version of Mergus needs from it |
-|---|---|---|
-| Menura | 1.5.0 (2026-12-17): window metrics, rankings, stable ids, business metadata; DuckDB 2.0.1 | 0.8 and 0.9 need Menura 1.3.0, the pinned release (released). Menura's model-dependency contract exists since its 0.8.0: the plan of 0.10 checks whether it meets MG-REQ-1423 and picks the version |
-| Ceyx | 0.2.0 (tag `v0.2.0`, 2026-12-18): sign-in and the frame, design tokens `ceyx.design_tokens` 1.0.0 | Nothing. The owner decided on 2026-12-19 that 0.10 ships `mergus ui` on its own, with the host protocol tested against a test host; mounting the UI in Ceyx waits for Ceyx 0.16.0 (its RDM-5.11, the host), not released and with no date. Ceyx has a request to Mergus on the host contracts (its P-4), written, not sent |
-
-## After the 0.8 release (owner, 2026-12-19)
-
-First issues once 0.8 is tagged, to free the shared runners (MG-REQ-0136):
-- one integration test binary per crate instead of 139: test names unchanged, the biggest
-  cut in compile and link time;
-- the six matrix guards of `guards.yml` as one job. The owner changes the required check
-  names in the same step, and the `repository-settings` guard follows.
+Where the specifier stopped (MG-REQ-1755). Rewritten whole at each release, in at most one
+page. Read it with `AGENTS.md` and `.claude/lessons.md`. Rewritten on 2026-12-20, during 0.8.
 
 ## Released
 
-- 0.7.0, phase 0.7 (Operate), tag `v0.7.0` on `c027948` (head of `release/0.7.0`), published
-  as a pre-release on 2026-12-14. Release pull request #642, merged with a merge commit
-  (`b682c12`).
-- Simulation campaign: run 49116332781 on `c027948`, all five parts and the summary green.
-- Contracts: `mergus_manifest` 1.3.0 and the new `mergus_run_report` 1.0.0.
+- 0.7.0 (Operate): tag `v0.7.0` on `c027948`, 2026-12-14, release pull request #642.
+  Campaign run 49116332781 green.
 
-## Next phase
+## Next version
 
-Phase 0.8 (Run unattended), target 2026-12-22, freeze on 2026-12-22 (decision 0140). #790 (CI speed, MG-REQ-0136.9 of phase 0.8) belongs to 0.8 and merges before the release branch, because the `ci-duration` gate fails without it (`spec/roadmap.md`,
-`Current phase: 0.8`). Its issues are filed (milestone 0.8); no implementer session is
-running. Launch them in this order, one session per issue, a crate's issues one after the
-other:
+- 0.8 (Run unattended): every implementation issue merged by 2026-12-20, except #790 (CI
+  speed, MG-REQ-0136.9), which the `ci-duration` gate needs (Linux median was 21.8 minutes).
+  Then the release preparer branches `release/0.8.0`, the owner dispatches the 24-hour
+  campaign, and the release is 2026-12-22 (freeze day; tag by the owner).
+- 0.9: implementation 2026-12-23 to 12-26, freeze and tag 2026-12-27. Its 17 issues, #794 to
+  #810, are filed by area (milestone 0.9). Order (two sessions at a time): #794 ‖ #795; #796 ‖
+  #797; #798 ‖ #799; #802 ‖ #800; #803 ‖ #801; #804 ‖ #805; #806; #807. #808, #809 and #810
+  are likely to move to 0.10. #794 needs Ornis 0.1.0.
+- Later: 0.10 on 2027-01-01, 0.11 on 01-06, 0.12 on 01-11, 1.0 on 01-16 (decision 0140).
+  When work ends early, the dates move up (MG-REQ-1790) and are said on #783.
 
-- Start now, no dependency, different crates: #656 (runtime, MG-REQ-1204), #661 (ops,
-  MG-REQ-1121), #666 (release binaries, MG-REQ-1607, 1609; touches `.github/workflows/`, needs
-  the owner's `owner-authorized` label), #687 (cli), #689 then #700 (catalog), #693
-  (engine-duckdb), #707 (quality), #708 (ports), #710 (source).
-- Runtime chain: #656, #657, #658, #659, then #665 (cli); #589 (its dependency #579 is merged),
-  #590, #660; the audit fixes #688, #690, #691, then #709 (depends on #690).
-- Ops chain: #661, #662, #663, #664 (also after #589 and #590), #594; #692 after #664.
-- The audit of 2026-12-13 is planned by version: 0.8 fixes are the issues #687 to #693, #700
-  and #707 to #710; 0.9 rules came with #701 to #706 and #711 (all merged) (decisions 0119 to 0124) and get
-  their issues at the 0.9 `create-issues`; 0.11 holds MG-REQ-1062 to 1066 (threat-model gaps),
-  MG-REQ-1353 and the rest of the upgrade rules.
-- From 0.9 on, `close-phase` files the state-fixture issue of the released version
-  (MG-REQ-1548).
-- Phase 0.10: test the UI with the official Playwright image, Linux only; full suite nightly
-  and at release, one smoke test per pull request if it fits MG-REQ-0166; image pinned by
-  digest, version equal to the test package; run as `pwuser` with the seccomp profile, no
-  secrets; never the base of the distributed image (MG-REQ-1608); the package needs approval
-  in `deny.toml`. It covers MG-REQ-1426, 1408 and 1404.
-- Phase 0.10: add UI rules for what `spec/ui/` lacks, aligned with Ceyx (the host): data
-  visualization quality, motion, interface writing, contrast per color, user research. Ask
-  the owner for read access to the Ceyx repository.
-- Phase 0.10: #721 (UI tokens) is decided, option 1: pieces ask only for Ceyx token names;
-  standalone, Mergus keeps its brand values (logo, `action`, typefaces) and takes Ceyx's state
-  colors and chart palettes. Write the rules before the first UI issue.
-- To analyze, no version yet: DuckPGQ (property graphs). Community extension, code not vetted
-  by DuckDB. Tested on DuckDB 2.0.1: `MATCH` and shortest path work after
-  `SET active_grammar_extensions`. `GRAPH_TABLE` queries would go in ordinary DuckDB steps;
-  `CREATE PROPERTY GRAPH` in `graphs/*.sql`, created per run in an in-memory database; it
-  writes only a small `__duckpgq_internal` table and copies no data. It needs a community
-  trust tier in the extension allow list and an `upgrade --check` warning for projects that
-  use it.
-- Accipiter depends on Mergus releases (0.4.0 on 0.7.0). Answer external specifiers
-  (session `session_01MFyANRxHoPUUhgojJFBhTp`) through a `spec-defect` issue and a comment
-  there, so the owner can see it.
+## Neighbors (read on 2026-12-20)
+
+- Board: https://github.com/eribertocz/ornis/issues/28. Request issue: #783.
+- Menura 1.5.0 (2026-12-17); Mergus 0.8 and 0.9 pin 1.3.0.
+- Ceyx 0.2.0 (2026-12-18); nothing needed before Ceyx 0.16.0 (the host, no date).
+- Ornis: 0.1.0 (`ornis-delivery`) promised for 2026-12-23, needed by the 0.9 freeze (DEP-3).
+  Ornis 0.3.0 needs Mergus 0.9.0 (DEP-6).
 
 ## Open items
 
-- #575, #576, #577 (spec-defect, milestone 0.8): CI duration; checks `ci-duration` and
-  `no-ossie-parser` named but not implemented. Known deviations of 0.6.0 and 0.7.0.
-- #504 (spec-defect): `--no-extract`. Not yet specified.
-- #496 (spec-defect): maintenance (expiry, compaction, cleanup). Not yet specified.
-- #453 (spec-defect): implementers run the whole suite locally and again in CI. Unanswered.
-- #136, #140 (needs-owner): CI time limits for the bundled DuckDB build.
-- #123 (needs-owner): `deny.toml` exceptions for the duckdb crate.
-- Notes with no issue yet: `mergus plan` prints no MG-REQ-0639.4 line; Python leaves
-  `__pycache__` beside a `.py` model and the next run refuses it with `MG-0302`; the Windows
-  ACL of MG-REQ-1053.2.
+- Spec-defects: #721 (UI tokens, decided: option 1; write the rules before the first UI
+  issue of 0.10), #504 (`--no-extract`), #496 (maintenance), #453 (suite run twice), #773
+  and #774 (business connectors, Excel to dashboard: not planned).
+- Needs-owner: #136, #140 (CI time for bundled DuckDB), #123 (`deny.toml` for duckdb).
+- Notes with no issue: `mergus plan` prints no MG-REQ-0639.4 line; `__pycache__` beside a
+  `.py` model gives `MG-0302`; the Windows ACL of MG-REQ-1053.2.
+
+## Requests
+
+- To Ornis (#783): C6 1.0 answers applied (MG-REQ-1550.4, 1551.1, 1630.2, 1631). Every
+  platform rule of 2026-12-19 and 12-20 is adopted and answered there: shared runners,
+  issue sizing, five-day cycle, days move up, issues by area in `AGENTS.md`, hand-over.
+- From Accipiter (0.4.0 on Mergus 0.7.0): answer through a `spec-defect` and a comment.
+
+## Owner decisions since 0.7
+
+- Five-day cycle, one freeze day that is the release day (decision 0140); next-version work
+  may start on the freeze day and merges after the tag (MG-REQ-1793).
+- Two implementer sessions at most; CI of one pull request at a time (MG-REQ-0136.6, .7).
+- Scope of a version is grouped into fewer, larger issues, never cut (MG-REQ-1705).
+- `.github/actions/` is an owner file like `.github/workflows/` (MG-REQ-1723).
 
 ## Decisions pending
 
-- Whether to file an issue for the Windows CI failure in the Polars CPU check
-  (`RuntimeError: unknown feature flag: 'sse3'`, `polars/_cpu_check.py`), seen on #695 and
-  #704; each went green on a rerun.
+- None.
 
+## To verify
+
+- The Windows Polars CPU check failure (`unknown feature flag: 'sse3'`, seen on #695, #704)
+  went green on rerun; file an issue if it comes back.
+- For 0.10, before its issues: UI tests with the official Playwright image, Linux only, pinned
+  by digest, never the base of the distributed image (MG-REQ-1426, 1408, 1404); UI rules that
+  `spec/ui/` lacks, aligned with Ceyx (visualization, motion, writing, contrast, research).
+- To analyze, no version: DuckPGQ property graphs (community extension, needs a community
+  trust tier and an `upgrade --check` warning).
