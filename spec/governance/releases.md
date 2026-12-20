@@ -62,6 +62,12 @@ shipped half-done.
 On the target date, the version's day of freeze, only fixes MAY be merged: no new feature,
 contract field or rule.
 
+Work on the next version MAY start on the day of freeze, or earlier when the version's issues
+are all closed: its implementer sessions count towards the limit of MG-REQ-0136.6, its issues
+are filed in the next version's milestone, and its pull requests are merged only after the
+version's tag is pushed. The frozen version's fixes come first in the CI queue of
+MG-REQ-0136.7.
+
 - Kind: process
 - Verify: review `release-policy`
 - Decision: 0101, 0140
