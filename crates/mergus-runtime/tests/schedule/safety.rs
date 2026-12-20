@@ -17,11 +17,13 @@ use mergus_sim::{SimChildScript, SimFileSystem, SimRandom, SimSpawner};
 use super::driver::{Printed, clock, files};
 use super::world::{World, cron};
 
+#[cfg(test)]
 /// The output of a run whose `run_id` is `run_id`.
 fn started(run_id: &str) -> String {
     format!("{{\"type\":\"run_started\",\"run_id\":\"{run_id}\"}}\n{{\"type\":\"run_finished\"}}\n")
 }
 
+#[cfg(test)]
 /// A child that prints `run_started` of `run_id` and ends at once with `code`.
 fn ends(run_id: &str, code: i32) -> SimChildScript {
     SimChildScript {
@@ -32,6 +34,7 @@ fn ends(run_id: &str, code: i32) -> SimChildScript {
     }
 }
 
+#[cfg(test)]
 /// Runs the scheduler of `world` with `children` until the tick `stop_at`; returns what it
 /// printed and the arguments of each run it started.
 fn schedule(
@@ -79,6 +82,7 @@ fn schedule(
     (world, printed, spawned)
 }
 
+#[cfg(test)]
 /// The `--retries-left` of each run started.
 fn retries(spawned: &[Vec<String>]) -> Vec<String> {
     spawned
