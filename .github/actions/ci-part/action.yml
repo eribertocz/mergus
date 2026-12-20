@@ -22,10 +22,21 @@ runs:
       shell: bash
       env:
         HEAD_REF: ${{ github.head_ref }}
+        PART: ${{ inputs.part }}
       run: |
         case "$HEAD_REF" in
           spec/*) echo "build=false" >> "$GITHUB_OUTPUT" ;;
           *) echo "build=true" >> "$GITHUB_OUTPUT" ;;
+        esac
+        # #831: the build cache of the part. The Linux parts build three different sets of
+        # artifacts: `clippy`'s, those of every test target of the workspace, and those of the
+        # one package the simulation tests. Each set has its own cache, saved on `main` by a
+        # part that builds all of it. `all` and `all-but-simulation` share `ci`.
+        case "$PART" in
+          checks) echo "cache=ci-checks" >> "$GITHUB_OUTPUT" ;;
+          test-*|traceability) echo "cache=ci-tests" >> "$GITHUB_OUTPUT" ;;
+          simulation-*) echo "cache=ci-simulation" >> "$GITHUB_OUTPUT" ;;
+          *) echo "cache=ci" >> "$GITHUB_OUTPUT" ;;
         esac
     - name: Run the spec check
       if: steps.mode.outputs.build != 'true' && inputs.part == 'checks'
@@ -36,15 +47,19 @@ runs:
       shell: bash
       run: rustup toolchain install
     - name: Cache the build
-      # #778: every job of a system restores one shared cache, `ci`, so the jobs do not each
-      # compile from scratch. Only runs on `main` save it, so pull requests do not evict one
-      # another from the cache limit; of those, the job that builds every test target saves:
-      # `traceability` on Linux, `all` on macOS and Windows.
+      # #778: the jobs restore a shared cache, so they do not each compile from scratch. Only
+      # runs on `main` save it, so pull requests do not evict one another from the cache limit;
+      # of those, the part that builds all of its cache saves it: `checks`, `traceability` and
+      # `simulation-1` on Linux, `all` on macOS and Windows. #831: rust-cache's own key leaves
+      # out the profiles of `Cargo.toml` and the Cargo configuration, so `key` holds their hash:
+      # a change of the build profile saves a new cache. Flags in `CARGO_*` and `RUST*`
+      # variables, such as `RUSTFLAGS`, are already in rust-cache's key.
       if: steps.mode.outputs.build == 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        shared-key: ci
-        save-if: ${{ github.ref == 'refs/heads/main' && (inputs.part == 'traceability' || inputs.part == 'all') }}
+        shared-key: ${{ steps.mode.outputs.cache }}
+        key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+        save-if: ${{ github.ref == 'refs/heads/main' && contains(fromJSON('["checks", "traceability", "simulation-1", "all"]'), inputs.part) }}
     - name: Install cargo-deny and cargo-nextest
       if: steps.mode.outputs.build == 'true'
       uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
