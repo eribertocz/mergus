@@ -11,8 +11,8 @@ use mergus_plan::{Instant, Plan, PlanError, PlanRequest};
 use mergus_ports::{Database, PortError, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
-    Executed, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, child_environment,
-    plan_project, read_project, scratch_dir,
+    Executed, Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError,
+    child_environment, plan_project, read_project, scratch_dir,
 };
 
 mod finish;
@@ -48,7 +48,6 @@ const SECONDS_PER_DAY: i64 = 86_400;
 /// The code of a project whose Python cannot run its Polars steps (MG-REQ-0617.4).
 const NO_PYTHON: &str = "MG-0629";
 
-// size: the run cycle runs its stages in order, under the lease renewed around them (MG-REQ-0734.3)
 /// Runs stages 1 to 5 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
 /// (MG-REQ-0710.1). The commit the run is built from is found before it plans
@@ -94,41 +93,78 @@ pub(crate) fn run(
         Ok(held) => held,
         Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
     };
+    let begun = Begun {
+        project: &project,
+        read: &read,
+        request: &request,
+        python: python.as_deref(),
+        reuse: reuse.as_ref(),
+        origin,
+        target: target.as_ref(),
+        prod: prod.as_ref(),
+        held,
+        gold,
+    };
+    execute(ports, invocation, (begun, cycle, database), output)
+}
+
+/// What a run has once its run lock and its lease are taken.
+struct Begun<'s> {
+    project: &'s Project,
+    read: &'s ReadProject,
+    request: &'s PlanRequest,
+    python: Option<&'s dyn Python>,
+    reuse: Option<&'s Reuse<'s>>,
+    origin: Origin,
+    target: Option<&'s PublishTarget>,
+    prod: Option<&'s MergusManifest>,
+    held: Option<Held<'s>>,
+    gold: Option<&'s str>,
+}
+
+/// Stages 2 to 6 of `begun` in its run cycle `cycle`, under its lease renewed every 30
+/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's scratch directory.
+fn execute<'s>(
+    ports: &'s Ports<'_>,
+    invocation: &Invocation,
+    (begun, cycle, database): (Begun<'s>, Run<'s>, &'s dyn Database),
+    output: &mut Output<'_>,
+) -> Result<(u8, Vec<Diagnostic>), CliError> {
     // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
     let context = Context {
         ports,
         database,
-        python: python.as_deref(),
+        python: begun.python,
         scratch: cycle.scratch().to_path_buf(),
-        parameters: parameters(&request),
+        parameters: parameters(begun.request),
     };
-    let stage = (&context, &cycle, reuse.as_ref());
-    let renewed = lease::renewing(held.as_ref(), || {
-        let (plan, outcome, warned, loads) = match stages(stage, &project, &read, &request, output)?
-        {
-            Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
-            Staged::Ran(plan, outcome, warned, loads) => (plan, outcome, warned, loads),
-        };
-        // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
-        let settings = OpsSettings::of_project(&read.root, Some(&read.configuration.project.value));
-        let breaches = freshness::breaches(ports, &read, &settings, &loads);
+    let stage = (&context, &cycle, begun.reuse);
+    let held = begun.held.as_ref();
+    let renewed = lease::renewing(held, || {
+        let (plan, outcome, warned, loads) =
+            match stages(stage, begun.project, begun.read, begun.request, output)? {
+                Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
+                Staged::Ran(plan, outcome, warned, loads) => (plan, outcome, warned, loads),
+            };
         let run_id = output.run_id().to_owned();
-        let mut run = RunContext::new(&run_id, cycle.scratch(), database, prod.as_ref());
+        let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
         run.force_reason = crate::force_schema::reason(invocation);
-        run.origin = origin;
-        run.lease = held
-            .as_ref()
-            .map(|held| held as &dyn mergus_runtime::PointerLease);
+        run.origin = begun.origin;
+        run.lease = held.map(|held| held as &dyn mergus_runtime::PointerLease);
+        // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
+        let read = begun.read;
+        let settings = OpsSettings::of_project(&read.root, Some(&read.configuration.project.value));
+        let breaches = freshness::breaches(ports, read, &settings, &loads);
         run.breaches = Some(&breaches);
         let stage6 =
-            publication::after_stage5(ports, &run, &read, &plan, target.as_ref(), &outcome, output);
+            publication::after_stage5(ports, &run, read, &plan, begun.target, &outcome, output);
         Ok(Ok((plan, outcome, stage6, warned)))
     })?;
     // MG-REQ-1102.6: the finalizer removes the lease after the journal load and the report.
-    if let (Some(held), Some(gold)) = (held, gold) {
-        output.keep_lease((project.root.clone(), gold.to_owned()), held.detach());
+    if let (Some(held), Some(gold)) = (begun.held, begun.gold) {
+        output.keep_lease((begun.project.root.clone(), gold.to_owned()), held.detach());
     }
     let (plan, outcome, stage6, warned) = match renewed {
         Ok(ran) => ran,
@@ -335,22 +371,11 @@ fn read_stage(
 }
 
 /// The diagnostic of a failed run cycle; an error without a code is a defect of Mergus.
-pub(super) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
+pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
     error
         .code()
         .map(|code| Diagnostic::of_code(code, error.to_string()))
         .ok_or_else(|| CliError::Internal(error.to_string()))
-}
-
-/// The warning of a step of the finalizer that failed after the journal load: what it left
-/// behind (MG-REQ-0709.2).
-pub(crate) fn left_behind(error: &RunError) -> Diagnostic {
-    let failed = of_run(error)
-        .unwrap_or_else(|_| Diagnostic::of_cli(&CliError::Unreadable(error.to_string())));
-    Diagnostic {
-        warning: true,
-        ..failed
-    }
 }
 
 /// The run parameters: `$run_date` is the day the run of `request` starts.

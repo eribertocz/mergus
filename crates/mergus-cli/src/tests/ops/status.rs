@@ -41,7 +41,7 @@ fn table(name: &str, data_as_of: &str, warned: i64) -> Value {
 }
 
 /// Publishes in `prod` a manifest of the tables `orders`, stale and warned, and `shops`.
-fn publish(files: &SimFileSystem) -> String {
+pub(in crate::tests) fn publish(files: &SimFileSystem) -> String {
     let id = "00f067aa0ba902b7a3ce929d0e0e4736";
     let manifest: MergusManifest = serde_json::from_value(json!({
         "contract": "mergus_manifest", "contract_version": 1,

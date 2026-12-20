@@ -171,6 +171,7 @@ fn mg_req_0731_fresh_on_a_table_without_raw_warns() {
     );
 }
 
+// size: one scenario: `validate`, `status` and `schedule status` on one project without Python
 #[test]
 fn mg_req_0731_fresh_without_python_says_so() {
     let files = project(&[
@@ -211,6 +212,26 @@ fn mg_req_0731_fresh_without_python_says_so() {
             .contains("/work/sales/.venv/bin/python"),
         "{warning}"
     );
+    // `status` prints its document alone, and the warning for a person beside it.
+    let gold = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n";
+    files
+        .write(&Path::new(ROOT).join("project.toml"), gold.as_bytes())
+        .unwrap();
+    super::ops::status::publish(&files);
+    for json in [false, true] {
+        let args: &[&str] = if json {
+            &["status", "--json"]
+        } else {
+            &["status"]
+        };
+        let status = mergus(&files, args);
+        assert_eq!(status.exit, 0, "{status:?}");
+        assert!(status.stderr.contains("MG-0719"), "{status:?}");
+        assert!(!status.stdout.contains("MG-0719"), "{status:?}");
+        if json {
+            assert_eq!(status.stdout.lines().count(), 1, "{status:?}");
+        }
+    }
     // `schedule status` prints its document alone, and the warning for a person.
     let status = mergus(&files, &["schedule", "status", "--json"]);
     assert_eq!(status.exit, 0, "{status:?}");

@@ -61,8 +61,10 @@ pub(crate) fn validate(
             &mut diagnostics,
         )?;
     }
-    if configuration.is_some() && diagnostics.iter().all(|found| found.warning) {
-        diagnostics.extend(fresh_without_raw(ports, &root, run_id));
+    if configuration.is_some() {
+        // MG-REQ-1323: `MG-0719` comes with the errors too; `MG-0718` needs a clean project.
+        let clean = diagnostics.iter().all(|found| found.warning);
+        diagnostics.extend(fresh_without_raw(ports, &root, (run_id, clean)));
     }
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);
@@ -76,16 +78,23 @@ pub(crate) fn validate(
 }
 
 /// The warning `MG-0718` of each gold model with `fresh` that reads no raw table, located at
-/// its file (MG-REQ-0731.3); none when stage 1 does not read the project. The project's
+/// its file (MG-REQ-0731.3); none when the project is not `clean` or stage 1 does not read it. The project's
 /// Python reads its `.py` models; when it cannot be started, the warning `MG-0719` comes
 /// first, and no table whose lineage passes through a `.py` model is checked
 /// (MG-REQ-0731.5).
-fn fresh_without_raw(ports: &Ports<'_>, root: &std::path::Path, run_id: &str) -> Vec<Diagnostic> {
+fn fresh_without_raw(
+    ports: &Ports<'_>,
+    root: &std::path::Path,
+    (run_id, clean): (&str, bool),
+) -> Vec<Diagnostic> {
     let mut found = Vec::new();
     let python = crate::freshness::project_python(ports, root, run_id)
         .map_err(|warning| found.push(*warning))
         .ok()
         .flatten();
+    if !clean {
+        return found;
+    }
     let read_ports = mergus_runtime::ReadPorts {
         files: ports.files,
         parser: ports.sql_parser,

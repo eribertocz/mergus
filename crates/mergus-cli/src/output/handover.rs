@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use mergus_runtime::{Detached, WorkZone, gold_catalog};
+use mergus_runtime::{Detached, RunError, WorkZone, gold_catalog};
 
 use super::Output;
 use crate::diagnostic::Diagnostic;
@@ -59,7 +59,7 @@ impl Output<'_> {
         }
         for zone in handed.zones {
             for error in zone.finish(self.files) {
-                left.push(crate::execution::left_behind(&error));
+                left.push(left_behind(&error));
             }
         }
         left
@@ -70,5 +70,16 @@ impl Output<'_> {
     /// (MG-REQ-0709.2, MG-REQ-0260).
     pub(super) fn left_behind(&mut self, left: &[Diagnostic]) -> Result<(), CliError> {
         left.iter().try_for_each(|warning| self.aside(warning))
+    }
+}
+
+/// The warning of a step of the finalizer that failed after the journal load: what it left
+/// behind (MG-REQ-0709.2).
+fn left_behind(error: &RunError) -> Diagnostic {
+    let failed = crate::execution::of_run(error)
+        .unwrap_or_else(|_| Diagnostic::of_cli(&CliError::Unreadable(error.to_string())));
+    Diagnostic {
+        warning: true,
+        ..failed
     }
 }
