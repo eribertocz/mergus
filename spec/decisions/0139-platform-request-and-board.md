@@ -64,6 +64,13 @@ follow freshness lineage, and the project's Python may be missing. Failing with 
 would break MG-REQ-1324. MG-REQ-0731.5 makes it the warning `MG-0719`: the tables behind a
 `.py` model are not judged, and the command goes on.
 
+The same review raised where a failure of the finalizer's last steps goes. MG-REQ-1102.6 keeps
+the lease until the journal is loaded, so no other run starts meanwhile, and the event stream
+must end with `run_finished` (MG-REQ-0260). A failure to remove the lease, the scratch
+directory or the run lock therefore cannot be an event or a journal line: MG-REQ-0709.2 prints
+it for a person on standard error. Nothing is lost: a lease not renewed dies after 90 seconds,
+and the next run removes what is left.
+
 ## Consequences
 - The hand-off's "How a session starts" adds the request issue and the board.
 - A change to the 0.8 or 0.9 date is said on #783 the same day.
