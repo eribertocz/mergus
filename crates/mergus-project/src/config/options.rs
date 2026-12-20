@@ -70,7 +70,7 @@ enum Rule {
 }
 
 /// The options of the phase and their defaults (section 1, MG-REQ-0366).
-const OPTIONS: [(&str, Rule); 16] = [
+const OPTIONS: [(&str, Rule); 17] = [
     ("by", Rule::First(|| Value::Null)),
     ("checks", Rule::Union),
     ("deletes", Rule::First(|| Value::from("ignore"))),
@@ -89,6 +89,7 @@ const OPTIONS: [(&str, Rule); 16] = [
     ("publish", Rule::Convention),
     ("refresh", Rule::First(|| Value::from("full"))),
     ("tags", Rule::Union),
+    ("wall_time", Rule::First(|| Value::Null)),
 ];
 
 /// Reads the folder `mergus.toml` files of the project at `root` and returns the effective

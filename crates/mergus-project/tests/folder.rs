@@ -195,6 +195,7 @@ fn mg_req_0335_origin_recorded_for_each_value() {
             "publish",
             "refresh",
             "tags",
+            "wall_time",
         ]
     );
     assert_eq!(single!(orders, "refresh").origin, file(SALES, 2));
@@ -227,6 +228,7 @@ fn mg_req_0362_only_due_keys_are_known() {
         "publish",
         "refresh",
         "tags",
+        "wall_time",
     ];
     let all: Vec<&String> = schema["$defs"]["all"]["properties"]
         .as_object()
@@ -287,7 +289,7 @@ fn mg_req_0366_option_values_validated() {
                  partition_by = \"day:quarter\"\nlookback = 0\nfresh = \"30m\"\n\
                  checks = [\"not_null(*_id)\"]\nnondeterministic = [\"random()\"]\n\
                  tags = [\"daily\"]\nowner = \"team\"\nmaterialize = true\noutput = \"locked\"\n\
-                 [orders]\npublish = \"gold.a.b\"\nkey = \"id\"\ninherit = false\n";
+                 wall_time = \"90s\"\n[orders]\npublish = \"gold.a.b\"\nkey = \"id\"\ninherit = false\n";
     assert!(read(&[("models/orders.sql", ""), ("models/mergus.toml", valid)]).is_ok());
     let invalid = [
         "publish = \"silver.a.b\"",
@@ -304,6 +306,11 @@ fn mg_req_0366_option_values_validated() {
         "owner = \"\"",
         "materialize = \"yes\"",
         "output = \"open\"",
+        // MG-REQ-0366.5 (phase 0.8): `wall_time` in the form of MG-REQ-0718.1.
+        "wall_time = \"0m\"",
+        "wall_time = \"6d\"",
+        "wall_time = \"1000000000000000h\"",
+        "wall_time = 30",
     ];
     for option in invalid {
         let text = format!("[orders]\n{option}\n");
@@ -318,6 +325,14 @@ fn mg_req_0366_option_values_validated() {
     ]);
     assert_eq!(inherit_in_all[0].code(), "MG-0304");
     assert_eq!(inherit_in_all[0].key(), Some("all.inherit"));
+    for wall_time in ["30m", "2h", "045s"] {
+        let text = format!("[orders]\nwall_time = \"{wall_time}\"\n");
+        let files = [
+            ("models/orders.sql", ""),
+            ("models/mergus.toml", text.as_str()),
+        ];
+        assert!(read(&files).is_ok(), "{wall_time}");
+    }
 }
 
 #[test]

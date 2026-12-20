@@ -10,6 +10,7 @@ mod finalizer;
 mod fixture;
 mod limits;
 mod live;
+mod model_time;
 mod race;
 mod raw_inputs;
 mod resume;

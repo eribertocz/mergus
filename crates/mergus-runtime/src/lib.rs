@@ -222,10 +222,11 @@ pub use rollback::{
 pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,
     Extraction, FileErrors, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Limit, LimitStop,
-    Limits, ModelWork, PolarsInput, PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS,
-    RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError, RunLock, RunReport,
-    SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work, WorkZone,
-    plan_models, plan_project, read_project, scratch_dir, stored_schema,
+    Limits, ModelTimeStop, ModelWork, PolarsInput, PolarsSource, PolarsStep, PolarsWork, RESULT,
+    RUNS, RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError, RunLock,
+    RunReport, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work,
+    WorkZone, model_wall_times, plan_models, plan_project, read_project, scratch_dir,
+    stored_schema,
 };
 pub use schedule::{
     AttachSource, Decision, DueCheck, InProgress, ListedFile, NOT_SCHEDULED, Pending,

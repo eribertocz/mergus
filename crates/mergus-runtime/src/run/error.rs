@@ -4,7 +4,7 @@ use std::path::Path;
 
 use mergus_ports::PortError;
 
-use super::LimitStop;
+use super::{LimitStop, ModelTimeStop};
 
 /// A failure of one extraction or one step, with the code of the crate that found it.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -52,6 +52,9 @@ pub enum RunError {
     /// A limit stopped the run before it was exceeded (MG-REQ-0718.3).
     #[error("{0}")]
     Limit(LimitStop),
+    /// A model's `wall_time` stopped its step and the run (MG-REQ-0739.2).
+    #[error("{0}")]
+    ModelTime(ModelTimeStop),
     /// The plan computes a model the caller gave no work for.
     #[error("internal error: the plan computes `{0}`, but no work was given for it")]
     NoWork(String),
@@ -75,6 +78,7 @@ impl RunError {
             Self::Scratch { .. } => Some("MG-0508"),
             Self::Work { .. } => Some("MG-0704"),
             Self::Limit(_) => Some("MG-0705"),
+            Self::ModelTime(_) => Some("MG-0715"),
             Self::Extraction(failure) | Self::RawSnapshot(failure) | Self::Step(failure) => {
                 failure.code
             }

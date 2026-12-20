@@ -176,7 +176,8 @@ fn execute<'s>(
     ended(&cycle.finish(outcome), &plan, (stage6, warned), output)
 }
 
-/// Begins the run `run_id` of `read`, at `root`, with its limits (MG-REQ-0718).
+/// Begins the run `run_id` of `read`, at `root`, with its limits (MG-REQ-0718) and the
+/// `wall_time` of its models (MG-REQ-0739.2).
 fn begin<'a>(
     ports: &'a Ports<'_>,
     invocation: &Invocation,
@@ -192,6 +193,7 @@ fn begin<'a>(
         limits::of(invocation, limits::of_project(&read.configuration)),
         ports.clock,
     )
+    .map(|run| run.with_model_wall_times(mergus_runtime::model_wall_times(read)))
 }
 
 /// The `ops.loads` rows of the loads of a run.

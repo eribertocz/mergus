@@ -34,7 +34,8 @@
         "tags": { "description": "The selection tags.", "$ref": "#/$defs/names" },
         "owner": { "description": "The responsible person or team.", "$ref": "#/$defs/text" },
         "materialize": { "description": "Whether an intermediate table is stored.", "type": "boolean" },
-        "output": { "description": "The output must match its locked contract.", "const": "locked" }
+        "output": { "description": "The output must match its locked contract.", "const": "locked" },
+        "wall_time": { "description": "The longest time the model's step may take.", "$ref": "#/$defs/wall_time" }
       }
     },
     "model": {
@@ -56,6 +57,7 @@
         "owner": { "description": "The responsible person or team.", "$ref": "#/$defs/text" },
         "materialize": { "description": "Whether an intermediate table is stored.", "type": "boolean" },
         "output": { "description": "The output must match its locked contract.", "const": "locked" },
+        "wall_time": { "description": "The longest time the model's step may take.", "$ref": "#/$defs/wall_time" },
         "inherit": { "description": "False ignores [all] of the parent folders.", "type": "boolean" },
         "pii": { "description": "The PII entries of the model's output columns, by column; never inherited (MG-REQ-1035.5).", "$ref": "#/$defs/pii" }
       }
@@ -140,6 +142,11 @@
       "description": "A positive integer followed by m, h or d, such as 6h (MG-REQ-0366.5).",
       "type": "string",
       "pattern": "^[1-9][0-9]*[mhd]$"
+    },
+    "wall_time": {
+      "description": "A positive integer of at most 15 digits and s, m or h, such as 30m (MG-REQ-0366.5, MG-REQ-0718.1).",
+      "type": "string",
+      "pattern": "^0*[1-9][0-9]{0,14}[smh]$"
     }
   }
 }
