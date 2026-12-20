@@ -66,8 +66,14 @@ jobs:
             apk add --no-cache build-base cmake rustup
             rustup-init -y --profile minimal --default-toolchain none
             . "$HOME/.cargo/env"
-            rustup toolchain install
-            rustup target add "$TARGET"
+            # #831: the rustup of Alpine 3.22 cannot install the toolchain of
+            # `rust-toolchain.toml` without its name, so the channel is read from that file.
+            channel="$(sed -n "s/^channel = \"\(.*\)\"\$/\1/p" rust-toolchain.toml)"
+            if [ -z "$channel" ]; then
+              echo "rust-toolchain.toml names no channel" >&2
+              exit 1
+            fi
+            rustup toolchain install "$channel" --profile minimal --target "$TARGET"
             cargo build --release --locked --target "$TARGET" -p mergus-cli
             if readelf -l "target/$TARGET/release/mergus" | grep -q INTERP; then
               echo "target/$TARGET/release/mergus is not statically linked" >&2
