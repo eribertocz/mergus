@@ -133,6 +133,8 @@ fn once(
         stdout,
         stderr,
     );
+    // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
+    let failure = failure.or_else(|| crate::migrate::refused(ports, arguments));
     let failed = failure.is_some();
     let ended = status::alone(ports, arguments, failed, &mut output)
         .and_then(|alone| match alone {
@@ -225,6 +227,7 @@ fn dispatch(
         Command::RunStatus => run_status::command(ports, invocation, output),
         command if command.schedules() => schedule::command(ports, invocation, output),
         Command::Why => crate::why::command(ports, invocation, output),
+        Command::Migrate => crate::migrate::command(ports, invocation, output),
         _ => execute(ports, invocation, output).map(|found| (exit::SUCCESS, found)),
     }
 }

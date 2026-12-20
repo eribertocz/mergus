@@ -27,6 +27,7 @@ fn mg_req_0734_run_stops_on_a_live_lease() {
         expires_at: Timestamp::from_unix_nanos(START + 120_000_000_000),
     };
     let catalog = CatalogStore::local(&files, &gold);
+    catalog.mark_state().unwrap();
     let version = catalog
         .write_lease(&clock, "prod", None, &other)
         .unwrap()

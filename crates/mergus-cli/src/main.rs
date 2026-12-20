@@ -60,6 +60,7 @@ mod inputs;
 mod layout;
 mod limits;
 mod lineage;
+mod migrate;
 mod mode;
 mod models;
 mod name;

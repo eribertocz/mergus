@@ -21,6 +21,8 @@ const GOLD: &str = "/gold";
 /// The manifests of `prod` in [`GOLD`]: a chain of `count`, published through the pointer.
 fn publish_chain(files: &SimFileSystem, count: u8) -> Vec<(ManifestId, Vec<u8>)> {
     let store = CatalogStore::local(files, Path::new(GOLD));
+    // A catalog written by this binary carries its state version (MG-REQ-1541.1).
+    store.mark_state().unwrap();
     let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
     let mut previous: Option<(ManifestId, String)> = None;
     let mut published = Vec::new();

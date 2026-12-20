@@ -1,0 +1,224 @@
+//! The backup of a migration, `.mergus/backup/state-<from>/` (MG-REQ-1553.2), and its
+//! restore by `migrate --rollback` (MG-REQ-1553.3).
+//!
+//! The backup holds a copy of each file the migration rewrites, under `files/`, a copy of
+//! the ops database, `ops.duckdb`, and `index.json`, which names the path of each file, its
+//! copy, or `null` for a file the migration creates. A migration run again after an
+//! interruption adds to the backup the files not yet in it, and keeps the copies it holds.
+
+use std::path::{Path, PathBuf};
+
+use mergus_catalog::STATE_VERSION;
+use mergus_ports::{FileSystem, PortError};
+use serde_json::{Value, json};
+
+use super::state::{State, shown, unreadable, unwritable};
+use super::{Change, Outcome};
+use crate::error::CliError;
+use crate::run::Ports;
+
+/// The directory of the backups in `.mergus/`.
+const BACKUPS: &str = "backup";
+
+/// The prefix of the directory of one backup: `state-<from>`.
+const PREFIX: &str = "state-";
+
+/// The index of a backup.
+const INDEX: &str = "index.json";
+
+/// The copy of the ops database in a backup.
+const OPS: &str = "ops.duckdb";
+
+/// The directory of the copies of the files.
+const FILES: &str = "files";
+
+/// One file of a backup: its path, and its copy, `None` when the migration created it.
+type Entry = (String, Option<String>);
+
+/// Saves the backup of a migration from the state version `from` that makes `changes`,
+/// with a copy of the ops database, and returns its directory.
+///
+/// # Errors
+///
+/// Fails with [`CliError::Unwritable`] when the backup cannot be written, and with
+/// [`CliError::Unreadable`] when the ops database or the backup there cannot be read.
+pub(super) fn save(
+    ports: &Ports<'_>,
+    state: &State<'_>,
+    from: u32,
+    changes: &[Change<'_, '_>],
+) -> Result<PathBuf, CliError> {
+    let files = ports.files;
+    let dir = state.dir.join(BACKUPS).join(format!("{PREFIX}{from}"));
+    let (mut entries, mut ops) = read_index(files, &dir)?.unwrap_or_default();
+    create(files, &dir.join(FILES))?;
+    for change in changes {
+        let rewrite = &change.rewrite;
+        if entries.iter().any(|(key, _)| *key == rewrite.key) {
+            continue;
+        }
+        let copy = match &rewrite.before {
+            Some(bytes) => {
+                let name = format!("{FILES}/{}", entries.len());
+                put(files, &dir.join(&name), bytes)?;
+                Some(name)
+            }
+            None => None,
+        };
+        entries.push((rewrite.key.clone(), copy));
+    }
+    let database = state.ops.database();
+    if !ops
+        && files
+            .exists(&database)
+            .map_err(|e| unreadable(&database, &e))?
+    {
+        let bytes = files
+            .read(&database)
+            .map_err(|e| unreadable(&database, &e))?;
+        put(files, &dir.join(OPS), &bytes)?;
+        ops = true;
+    }
+    let index = json!({
+        "from": from,
+        "files": entries
+            .iter()
+            .map(|(key, copy)| json!({"path": key, "copy": copy}))
+            .collect::<Vec<_>>(),
+        "ops": ops.then_some(OPS),
+    });
+    put(files, &dir.join(INDEX), index.to_string().as_bytes())?;
+    Ok(dir)
+}
+
+/// Restores the newest backup, removes the files its migration created, then removes the
+/// backup, which leaves the state at the version it was taken from (MG-REQ-1553.3). With
+/// `dry_run`, only lists the files it would change. Nothing to restore changes nothing.
+///
+/// # Errors
+///
+/// Fails with [`CliError::Unreadable`] when the backup cannot be read, and with
+/// [`CliError::Unwritable`] when a file cannot be restored or removed.
+pub(super) fn restore(
+    ports: &Ports<'_>,
+    state: &State<'_>,
+    dry_run: bool,
+) -> Result<Outcome, CliError> {
+    let files = ports.files;
+    let Some((from, dir)) = newest(files, &state.dir.join(BACKUPS))? else {
+        return Ok(Outcome::new(STATE_VERSION, None, Vec::new()));
+    };
+    let (entries, ops) = read_index(files, &dir)?.unwrap_or_default();
+    let database = state.ops.database();
+    let mut changed: Vec<String> = entries.iter().map(|(key, _)| key.clone()).collect();
+    if ops {
+        changed.push(shown(&database));
+    }
+    changed.sort();
+    let outcome = Outcome {
+        from: STATE_VERSION,
+        to: from,
+        backup: Some(dir.clone()),
+        changed,
+    };
+    if dry_run {
+        return Ok(Outcome {
+            backup: None,
+            ..outcome
+        });
+    }
+    for (key, copy) in &entries {
+        let path = Path::new(key);
+        match copy {
+            Some(copy) => {
+                let source = dir.join(copy);
+                let bytes = files.read(&source).map_err(|e| unreadable(&source, &e))?;
+                put(files, path, &bytes)?;
+            }
+            None => match files.remove_file(path) {
+                Ok(()) | Err(PortError::NotFound(_)) => {}
+                Err(error) => return Err(unwritable(path, &error)),
+            },
+        }
+    }
+    if ops {
+        let source = dir.join(OPS);
+        let bytes = files.read(&source).map_err(|e| unreadable(&source, &e))?;
+        put(files, &database, &bytes)?;
+    }
+    files
+        .remove_dir_all(&dir)
+        .map_err(|error| unwritable(&dir, &error))?;
+    Ok(outcome)
+}
+
+/// The backup of the highest state version in `backups`, with its directory.
+fn newest(files: &dyn FileSystem, backups: &Path) -> Result<Option<(u32, PathBuf)>, CliError> {
+    let paths = match files.list_dir(backups) {
+        Ok(paths) => paths,
+        Err(PortError::NotFound(_)) => return Ok(None),
+        Err(error) => return Err(unreadable(backups, &error)),
+    };
+    let mut found = None;
+    for path in paths {
+        let version = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix(PREFIX))
+            .and_then(|version| version.parse::<u32>().ok());
+        let indexed = files
+            .exists(&path.join(INDEX))
+            .map_err(|error| unreadable(&path, &error))?;
+        if let Some(version) = version.filter(|_| indexed)
+            && found.as_ref().is_none_or(|(newest, _)| version > *newest)
+        {
+            found = Some((version, path));
+        }
+    }
+    Ok(found)
+}
+
+/// The files and whether the ops database was copied, from the index of the backup `dir`;
+/// `None` when it has none.
+fn read_index(files: &dyn FileSystem, dir: &Path) -> Result<Option<(Vec<Entry>, bool)>, CliError> {
+    let path = dir.join(INDEX);
+    let bytes = match files.read(&path) {
+        Ok(bytes) => bytes,
+        Err(PortError::NotFound(_)) => return Ok(None),
+        Err(error) => return Err(unreadable(&path, &error)),
+    };
+    let malformed = || unreadable(&path, &"the backup index is malformed");
+    let index: Value = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
+    let entries = index["files"]
+        .as_array()
+        .ok_or_else(malformed)?
+        .iter()
+        .map(|entry| {
+            let key = entry["path"].as_str().ok_or_else(malformed)?;
+            Ok((key.to_owned(), entry["copy"].as_str().map(str::to_owned)))
+        })
+        .collect::<Result<Vec<_>, CliError>>()?;
+    Ok(Some((entries, index["ops"].is_string())))
+}
+
+/// Creates the directory `path`.
+fn create(files: &dyn FileSystem, path: &Path) -> Result<(), CliError> {
+    files
+        .create_dir_all(path)
+        .map_err(|error| unwritable(path, &error))
+}
+
+/// Writes `bytes` at `path` with a temporary file of its own renamed onto it.
+fn put(files: &dyn FileSystem, path: &Path, bytes: &[u8]) -> Result<(), CliError> {
+    let directory = path.parent().unwrap_or(Path::new(""));
+    create(files, directory)?;
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temporary = directory.join(format!(".{name}.tmp"));
+    files
+        .write(&temporary, bytes)
+        .and_then(|()| files.rename(&temporary, path))
+        .map_err(|error| unwritable(path, &error))
+}
