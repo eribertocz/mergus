@@ -84,6 +84,9 @@ Phase 0.8, Run unattended. Commits merged after the 0.7.0 release commit are lis
 - fix(cli): the finalizer removes lease, scratch and run lock after the journal (#589)
 - fix(cli): --retries-left takes any integer from 0 as a u64 (#590)
 - fix: changed raw inputs count loads of the environment only, names in one case (#590)
+- fix(xtask): let release branches change the root README.md (#828)
+- fix(ci): key the build cache by profile and cache each Linux part group (#831)
+- fix(release): install the toolchain of rust-toolchain.toml by name in Alpine (#831)
 
 ### Refactoring
 
