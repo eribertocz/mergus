@@ -63,10 +63,12 @@ impl Ops<'_> {
         self.alerts.keep(plan, read);
     }
 
-    /// Keeps the retries that follow the run, from `--retries-left`, for the check of alerts
-    /// (MG-REQ-0736.2).
-    pub(crate) fn keep_retries_left(&mut self, retries_left: u32) {
+    /// The ops of a run followed by `retries_left` retries, from `--retries-left`, for the
+    /// check of alerts (MG-REQ-0736.2).
+    #[must_use]
+    pub(crate) fn with_retries_left(mut self, retries_left: u32) -> Self {
         self.alerts.retries_left = retries_left;
+        self
     }
 
     /// The check of alerts at the end of a `run` or `backfill` on `environment`, which ends

@@ -210,6 +210,18 @@ impl ScheduleOutput for Printing<'_, '_> {
     }
 }
 
+/// The signals of the scheduler: the first and second Ctrl-C of `ports`, and a termination
+/// request (MG-REQ-0748.6).
+fn signals(ports: &Ports<'_>) -> Signals {
+    let signals = Signals {
+        interrupt: ports.cancel.clone(),
+        interrupt_again: ports.cancel_again.clone(),
+        terminate: mergus_runtime::CancelToken::new(),
+    };
+    ports.spawner.on_termination(signals.terminate.clone());
+    signals
+}
+
 /// `schedule`: runs the scheduler until it is stopped (MG-REQ-0748).
 fn run(
     ports: &Ports<'_>,
@@ -217,12 +229,7 @@ fn run(
     files: ScheduleFiles,
     output: &mut Output<'_>,
 ) -> Result<Ended, CliError> {
-    let signals = Signals {
-        interrupt: ports.cancel.clone(),
-        interrupt_again: ports.cancel_again.clone(),
-        terminate: mergus_runtime::CancelToken::new(),
-    };
-    ports.spawner.on_termination(signals.terminate.clone());
+    let signals = signals(ports);
     let scheduler = Scheduler {
         ports: SchedulerPorts {
             files: ports.files,
@@ -237,7 +244,7 @@ fn run(
         json: output.json(),
         run_options: Vec::new(),
     };
-    let json = output.json();
+    let json = scheduler.json;
     let mut printing = Printing {
         output: &mut *output,
         failed: None,

@@ -10,6 +10,7 @@ use super::ops::{FileOps, run_full};
 use super::run::{orders, run_on_duckdb};
 use super::{ROOT, project};
 
+// size: one option: accepted, refused values, and its place outside the argument hash
 #[test]
 fn mg_req_0736_retries_left_option() {
     let files = orders();

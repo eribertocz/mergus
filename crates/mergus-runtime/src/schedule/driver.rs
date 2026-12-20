@@ -10,7 +10,6 @@ use std::time::Duration;
 use mergus_ports::{
     CancelToken, Child, Clock, FileLock, FileSystem, ProcessCommand, Random, Spawner, Timestamp,
 };
-use mergus_project::Schedule;
 use serde_json::Value;
 
 use super::child::{next_minute, start_error, stream};
@@ -188,7 +187,7 @@ impl Scheduler<'_> {
         Ok(alive)
     }
 
-    fn update<R>(
+    pub(super) fn update<R>(
         &self,
         change: impl FnOnce(&mut ScheduleState) -> R,
     ) -> Result<(R, Option<String>), ScheduleError> {
@@ -211,12 +210,7 @@ impl Scheduler<'_> {
                 return Ok(None);
             }
         };
-        let fresh = self.world.freshness(now).unwrap_or_else(|message| {
-            out.decision(&format!(
-                "the freshness of the gold tables cannot be read: {message}"
-            ));
-            Vec::new()
-        });
+        let fresh = self.fresh(now, out);
         self.breaches(&fresh, out);
         self.brake(&schedule, out)?;
         if foreign
@@ -250,55 +244,6 @@ impl Scheduler<'_> {
         };
         self.start(now, (reasons, selection, decision.retries_left), out)
             .map(Some)
-    }
-
-    /// Pauses the schedule once its consecutive failed runs reach `pause_after`, and records
-    /// the brake's incident, tried again at each tick until it is (MG-REQ-0737,
-    /// MG-REQ-0748.7).
-    fn brake(
-        &self,
-        schedule: &Schedule,
-        out: &mut dyn ScheduleOutput,
-    ) -> Result<(), ScheduleError> {
-        let ((line, unrecorded, run_id), _) = self.update(|state| {
-            let line = outcome::brake(state, schedule.pause_after);
-            (line, state.brake_unrecorded, state.last_run_id.clone())
-        })?;
-        if let Some(line) = line {
-            out.decision(&line);
-        }
-        if !unrecorded {
-            return Ok(());
-        }
-        match self.world.record_brake(run_id.as_deref()) {
-            Ok(()) => {
-                self.update(|state| state.brake_unrecorded = false)?;
-            }
-            Err(message) => out.decision(&format!(
-                "the incident of the emergency brake is recorded at the next tick: {message}"
-            )),
-        }
-        Ok(())
-    }
-
-    /// Opens a `freshness_breach` incident for each table of `fresh` in breach and resolves
-    /// those out of it (MG-REQ-0732.1); a failure is a line, and the next tick tries again.
-    fn breaches(&self, fresh: &[(crate::FreshTable, crate::Judged)], out: &mut dyn ScheduleOutput) {
-        let breached: Vec<_> = fresh
-            .iter()
-            .filter(|(_, judged)| judged.breach)
-            .map(|(table, _)| table)
-            .collect();
-        let fresh_again: Vec<_> = fresh
-            .iter()
-            .filter(|(_, judged)| judged.age.is_some() && !judged.breach)
-            .map(|(table, _)| table)
-            .collect();
-        if let Err(message) = self.world.record_breaches(&breached, &fresh_again) {
-            out.decision(&format!(
-                "the breaches are checked again at the next tick: {message}"
-            ));
-        }
     }
 
     /// Starts `mergus run --env <environment> --json --retries-left <n>`, then the run

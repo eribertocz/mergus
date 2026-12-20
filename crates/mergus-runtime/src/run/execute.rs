@@ -18,6 +18,7 @@ use super::candidate::Candidates;
 use super::copy::{Copied, copy_result};
 use super::events::{StepEnd, StepEvents};
 use super::limits::Meter;
+use super::work::step_scratch;
 use super::{CancelToken, ModelWork, RunError, StepContext, Work};
 
 /// How stage 5 ended.
@@ -257,10 +258,7 @@ impl Stage<'_> {
         self.meter.check_time().map_err(RunError::Limit)?;
         let limit = self.model_wall_times.get(&step.model).copied();
         let watch = self.meter.step_watch(&step.model, limit);
-        let scratch = self.scratch.join("steps").join(&step.model);
-        self.files
-            .create_dir_all(&scratch)
-            .map_err(|error| RunError::scratch(self.root, &scratch, &error))?;
+        let scratch = step_scratch(self.files, (self.root, self.scratch), &step.model)?;
         let output = scratch.join(super::candidate::RESULT);
         let context = StepContext {
             model: &step.model,

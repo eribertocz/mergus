@@ -6,6 +6,7 @@
 //! it (MG-REQ-0750). A run that ends with a transient error is retried (MG-REQ-0736), and
 //! repeated failed runs pause the schedule (MG-REQ-0737).
 
+mod checks;
 mod child;
 mod codec;
 mod driver;

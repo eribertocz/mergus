@@ -147,23 +147,7 @@ impl Facts<'_> {
             model_inputs,
         });
         let mut decided = decide(model, state.decisions.get(model), run_facts.as_ref());
-        let mut document = MergusWhy {
-            contract: MergusWhy::NAME.to_owned(),
-            contract_version: i64::from(MergusWhy::VERSION),
-            environment: ports.env.to_owned(),
-            model: model.to_owned(),
-            decision: None,
-            run_id: None,
-            reasons: None,
-            changed_inputs: None,
-            error_code: None,
-            held_by: None,
-            due_at: None,
-            fresh: None,
-            age_seconds: None,
-            data_as_of: None,
-            sources: Vec::new(),
-        };
+        let mut document = empty(ports.env, model);
         self.freshness(ports, model, &mut document, &mut decided)?;
         document.decision = decided.decision;
         document.run_id = decided.run_id;
@@ -289,6 +273,27 @@ fn action(report: &Value, model: &str) -> Option<String> {
         .find_map(|step| step["action"].as_str().map(str::to_owned))
 }
 
+/// The `mergus_why` document of `model` in `environment` with no fact yet.
+fn empty(environment: &str, model: &str) -> MergusWhy {
+    MergusWhy {
+        contract: MergusWhy::NAME.to_owned(),
+        contract_version: i64::from(MergusWhy::VERSION),
+        environment: environment.to_owned(),
+        model: model.to_owned(),
+        decision: None,
+        run_id: None,
+        reasons: None,
+        changed_inputs: None,
+        error_code: None,
+        held_by: None,
+        due_at: None,
+        fresh: None,
+        age_seconds: None,
+        data_as_of: None,
+        sources: Vec::new(),
+    }
+}
+
 /// The human output of the document `value`: one line per fact it has.
 fn lines(value: &Value) -> String {
     let text = |key: &str| value.get(key).and_then(Value::as_str);
@@ -327,17 +332,25 @@ fn lines(value: &Value) -> String {
             .map(|age| format!("{age}s")),
     );
     push("data as of", text("data_as_of").map(str::to_owned));
-    for source in value["sources"].as_array().into_iter().flatten() {
-        let field = |key: &str| source[key].as_str().unwrap_or("never");
-        lines.push(format!(
-            "source {}.{}: loaded at {}, watermark after {}",
-            field("source"),
-            field("table"),
-            field("loaded_at"),
-            source["watermark_after"].as_str().unwrap_or("none"),
-        ));
-    }
+    lines.extend(source_lines(value));
     let mut text = lines.join("\n");
     text.push('\n');
     text
+}
+
+/// One line per raw table of the document `value`.
+fn source_lines(value: &Value) -> Vec<String> {
+    let sources = value["sources"].as_array().into_iter().flatten();
+    sources
+        .map(|source| {
+            let field = |key: &str| source[key].as_str().unwrap_or("never");
+            format!(
+                "source {}.{}: loaded at {}, watermark after {}",
+                field("source"),
+                field("table"),
+                field("loaded_at"),
+                source["watermark_after"].as_str().unwrap_or("none"),
+            )
+        })
+        .collect()
 }

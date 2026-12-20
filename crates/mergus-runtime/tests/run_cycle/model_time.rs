@@ -85,6 +85,7 @@ impl ModelWork for Slow<'_> {
     }
 }
 
+// size: one rule: the model limit, measured per step, and the run limit
 #[test]
 fn mg_req_0739_time_limit_stops_run() {
     let files = limited_project();

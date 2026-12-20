@@ -180,6 +180,7 @@ fn mg_req_0736_only_transient_errors_retried() {
     assert_eq!((state.failed_runs, state.retry), (1, None));
 }
 
+// size: one rule: the brake, the count, a crash loop and a manual pause
 #[test]
 fn mg_req_0737_schedule_pauses_after_failures() {
     let fs = SimFileSystem::new();

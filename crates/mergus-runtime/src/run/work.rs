@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::{CancelToken, StepFailure};
+use mergus_ports::FileSystem;
+
+use super::{CancelToken, RunError, StepFailure};
 
 /// What one model's work sees when it runs.
 #[derive(Debug)]
@@ -64,4 +66,18 @@ pub struct Work<'a> {
     /// reads at the snapshot of raw, checked against `bytes_scanned` once, after the
     /// extractions and before the first segment (MG-REQ-0718.2); `None` reads no file.
     pub bytes_scanned: Option<BytesScanned<'a>>,
+}
+
+/// The scratch directory of the step of `model` under the run's scratch directory `scratch`
+/// of the project at `root`, created.
+pub(super) fn step_scratch(
+    files: &dyn FileSystem,
+    (root, scratch): (&Path, &Path),
+    model: &str,
+) -> Result<PathBuf, RunError> {
+    let step = scratch.join("steps").join(model);
+    files
+        .create_dir_all(&step)
+        .map_err(|error| RunError::scratch(root, &step, &error))?;
+    Ok(step)
 }
