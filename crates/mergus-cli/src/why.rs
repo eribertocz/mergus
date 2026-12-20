@@ -58,12 +58,6 @@ pub(crate) fn command(
         closest: closest_name(name, project.models.iter().map(ProjectModel::name))
             .map(str::to_owned),
     })?;
-    let model_inputs: Vec<String> = model
-        .inputs
-        .iter()
-        .filter(|input| project.model(input).is_some())
-        .cloned()
-        .collect();
     let root = project.root.clone();
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -82,7 +76,7 @@ pub(crate) fn command(
         settings: &settings,
         read: read.as_ref(),
     };
-    let document = facts.document(ports, model.name(), &model_inputs)?;
+    let document = facts.document(ports, model.name(), &model.inputs)?;
     if output.json() {
         output.hold_document(&document);
     } else {
@@ -128,13 +122,12 @@ struct Facts<'f> {
 }
 
 impl Facts<'_> {
-    /// The `mergus_why` document of `model`, whose inputs that are models are
-    /// `model_inputs`: the facts read here, decided and assembled by `mergus-runtime`.
+    /// The `mergus_why` document of `model`, whose inputs are `inputs`: the facts read here, decided and assembled by `mergus-runtime`.
     fn document(
         &self,
         ports: &Ports<'_>,
         model: &str,
-        model_inputs: &[String],
+        inputs: &[String],
     ) -> Result<ValidDocument, CliError> {
         let unreadable = |error: String| CliError::Unreadable(error);
         let files = ScheduleFiles::new(&self.settings.dir, ports.env);
@@ -142,7 +135,7 @@ impl Facts<'_> {
             .read(ports.files)
             .map_err(|error| unreadable(error.to_string()))?;
         let run = match ports.ops_database {
-            Some(database) => newest_run(database, ports.files, self.settings, ports.env)
+            Some(database) => newest_run(database, ports.files, self.settings, ports.env, model)
                 .map_err(|error| unreadable(error.to_string()))?,
             None => None,
         };
@@ -151,7 +144,7 @@ impl Facts<'_> {
         let facts = WhyFacts {
             environment: ports.env,
             model,
-            model_inputs,
+            inputs,
             state: state.decisions.get(model),
             run: run.as_ref().map(|run| WhyRun {
                 run,

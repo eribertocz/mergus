@@ -2,8 +2,6 @@
 //! state's and of the model's step in the newest run, and the `mergus_why` document of it
 //! with the facts behind it. The caller reads the facts; this decides and assembles.
 
-use std::collections::BTreeMap;
-
 use mergus_catalog::rfc3339;
 use mergus_contracts::generated::mergus_why_v1::{
     MergusWhy, MergusWhyDecision, MergusWhyHeldBy, Source,
@@ -34,8 +32,8 @@ pub struct WhyFacts<'a> {
     pub environment: &'a str,
     /// The model.
     pub model: &'a str,
-    /// The inputs of the model that are models.
-    pub model_inputs: &'a [String],
+    /// The inputs of the model: a model bare, a raw table as `raw.<table>`.
+    pub inputs: &'a [String],
     /// The schedule state's last decision about the model.
     pub state: Option<&'a TableDecision>,
     /// The newest run of the environment.
@@ -174,7 +172,7 @@ fn of_run(facts: &WhyFacts<'_>, run: &WhyRun<'_>) -> Option<Decided> {
     } else if succeeded || newest.status == "succeeded" {
         decided.decision = Some(MergusWhyDecision::Ran);
         decided.reasons = Some(vec![MANUAL.to_owned()]);
-        decided.changed_inputs = Some(changed_inputs(newest, facts.model_inputs));
+        decided.changed_inputs = Some(changed_inputs(newest, facts.inputs));
     } else {
         decided.decision = Some(MergusWhyDecision::Failed);
         decided.error_code = report["error_code"].as_str().map(str::to_owned);
@@ -182,16 +180,26 @@ fn of_run(facts: &WhyFacts<'_>, run: &WhyRun<'_>) -> Option<Decided> {
     Some(decided)
 }
 
-/// The inputs of `model_inputs` that `run` computed with another fingerprint than the one
-/// they had in the runs before it, sorted.
-fn changed_inputs(run: &NewestRun, model_inputs: &[String]) -> Vec<String> {
-    let earlier: &BTreeMap<String, String> = &run.earlier;
-    let mut changed: Vec<String> = model_inputs
+/// The inputs of `inputs` that changed since the newest earlier run that computed the model
+/// (MG-REQ-0740.1): a model input whose `step_id` in `run` differs from the one it had in that
+/// run, a raw input `raw.<source>__<table>` loaded with rows between that run's start and this one's; every input when
+/// there is no such run. Sorted.
+fn changed_inputs(run: &NewestRun, inputs: &[String]) -> Vec<String> {
+    let mut changed: Vec<String> = inputs
         .iter()
         .filter(|input| {
-            run.steps.get(*input).is_some_and(|step| {
-                step.status == "succeeded" && earlier.get(*input) != Some(&step.step_id)
-            })
+            let Some(earlier) = &run.earlier else {
+                return true;
+            };
+            match input.strip_prefix("raw.") {
+                Some(name) => run
+                    .loaded
+                    .iter()
+                    .any(|(source, table)| name == format!("{source}__{table}")),
+                None => run.steps.get(*input).is_some_and(|step| {
+                    step.status == "succeeded" && earlier.steps.get(*input) != Some(&step.step_id)
+                }),
+            }
         })
         .cloned()
         .collect();

@@ -1,0 +1,89 @@
+//! MG-REQ-0740.1: what `why` reads of the ops tables to tell the changed inputs of a run: the
+//! newest earlier run that computed the model, and the raw loads with rows since it.
+
+#[cfg(test)]
+mod common;
+
+use std::collections::BTreeSet;
+
+use common::{FILES, database, reopen, settings, temp_root};
+use mergus_ops::{OpsStore, newest_run};
+use mergus_ports::SqlValue;
+
+#[cfg(test)]
+fn text(value: &str) -> SqlValue {
+    SqlValue::Text(value.to_owned())
+}
+
+#[cfg(test)]
+/// Runs `sql` with `params` on `store`.
+fn insert(store: &mut OpsStore, sql: &str, params: &[SqlValue]) {
+    store
+        .execute(sql, params)
+        .map(drop)
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[cfg(test)]
+/// The `ops.runs` row of the run `run` of `prod`, started at `at`, and its succeeded step of
+/// `model` with `step_id`.
+fn run_with_step(store: &mut OpsStore, (run, at): (&str, &str), (model, step_id): (&str, &str)) {
+    insert(
+        store,
+        "INSERT INTO runs (run_id, command, environment, started_at, status) \
+         VALUES (?, 'run', 'prod', CAST(? AS TIMESTAMP), 'succeeded')",
+        &[text(run), text(at)],
+    );
+    insert(
+        store,
+        "INSERT INTO steps (run_id, step_id, model, engine, status, started_at) \
+         VALUES (?, ?, ?, 'duckdb', 'succeeded', CAST(? AS TIMESTAMP))",
+        &[text(run), text(step_id), text(model), text(at)],
+    );
+}
+
+#[cfg(test)]
+/// A succeeded load of `erp.<table>` of `rows` rows that finished at `at`.
+fn load(store: &mut OpsStore, (table, rows, at): (&str, i64, &str)) {
+    insert(
+        store,
+        "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
+         finished_at) VALUES ('l', 'erp', ?, 'incremental', ?, 'succeeded', \
+         CAST(? AS TIMESTAMP), CAST(? AS TIMESTAMP))",
+        &[text(table), SqlValue::Integer(rows), text(at), text(at)],
+    );
+}
+
+#[test]
+fn mg_req_0740_changed_inputs_since_the_earlier_run() {
+    let root = temp_root("why");
+    let mut store = reopen(&root);
+    run_with_step(&mut store, ("r1", "2026-11-22T08:00:00Z"), ("kpi", "f1"));
+    drop(store);
+    // No earlier run computed `kpi`: the caller lists every input.
+    let first = newest_run(&database(&root), &FILES, &settings(&root), "prod", "kpi")
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.run_id, "r1");
+    assert_eq!(first.earlier, None);
+    assert!(first.loaded.is_empty());
+    let mut store = reopen(&root);
+    // Between r1 and r2: a load of `orders` with rows, a load of `items` with none, and a
+    // load of `refunds` with rows that finished after r2 started.
+    load(&mut store, ("orders", 4, "2026-11-22T08:30:00Z"));
+    load(&mut store, ("items", 0, "2026-11-22T08:40:00Z"));
+    load(&mut store, ("refunds", 2, "2026-11-22T09:30:00Z"));
+    run_with_step(&mut store, ("r2", "2026-11-22T09:00:00Z"), ("kpi", "f2"));
+    drop(store);
+    let second = newest_run(&database(&root), &FILES, &settings(&root), "prod", "kpi")
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.run_id, "r2");
+    let earlier = second.earlier.unwrap();
+    assert_eq!(earlier.run_id, "r1");
+    assert_eq!(earlier.steps.get("kpi").map(String::as_str), Some("f1"));
+    assert_eq!(
+        second.loaded,
+        BTreeSet::from([("erp".to_owned(), "orders".to_owned())])
+    );
+}

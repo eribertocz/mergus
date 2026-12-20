@@ -3,9 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use mergus_ops::{EarlierRun, NewestRun, RunStep};
 use mergus_ports::Timestamp;
 use mergus_project::Schedule;
-use mergus_runtime::{HeldBy, ScheduleState, ScheduledTable, TableDecision, Tick, tick};
+use mergus_runtime::{
+    HeldBy, ScheduleState, ScheduledTable, TableDecision, Tick, WhyFacts, WhyRun, tick,
+    why_document,
+};
 use mergus_sim::SimFileSystem;
 
 use super::driver::files;
@@ -94,4 +98,64 @@ fn mg_req_0740_waiting_tables_name_their_next_time_and_what_holds_them() {
         held_by: Some(HeldBy::Pause),
     };
     assert_eq!(state.decisions.get("kpi"), Some(&held));
+}
+
+#[cfg(test)]
+/// The changed inputs `why` shows for `kpi`, ran by `run`.
+fn changed(run: &NewestRun) -> serde_json::Value {
+    let inputs = ["stg_orders", "raw.erp__orders", "raw.erp__items"].map(str::to_owned);
+    let report = serde_json::json!({"models": [{"model": "kpi", "action": "full"}]});
+    let facts = WhyFacts {
+        environment: "prod",
+        model: "kpi",
+        inputs: &inputs,
+        state: None,
+        run: Some(WhyRun {
+            run,
+            report: Some(&report),
+        }),
+        fresh: None,
+        sources: Vec::new(),
+        data_as_of: None,
+    };
+    why_document(&facts).unwrap().value()["changed_inputs"].clone()
+}
+
+#[test]
+fn mg_req_0740_changed_inputs_of_a_ran_model() {
+    let step = |step_id: &str| RunStep {
+        step_id: step_id.to_owned(),
+        status: "succeeded".to_owned(),
+    };
+    let mut run = NewestRun {
+        run_id: "r2".to_owned(),
+        command: "run".to_owned(),
+        status: "succeeded".to_owned(),
+        started_at: Timestamp::from_unix_nanos(FIRST_TICK),
+        steps: BTreeMap::from([
+            ("kpi".to_owned(), step("k2")),
+            ("stg_orders".to_owned(), step("s1")),
+        ]),
+        earlier: None,
+        loaded: BTreeSet::new(),
+    };
+    // No earlier run computed the model: every input.
+    assert_eq!(
+        changed(&run),
+        serde_json::json!(["raw.erp__items", "raw.erp__orders", "stg_orders"])
+    );
+    // Since the earlier run: `orders` was loaded with rows (the ops tables leave out loads of
+    // 0 rows), `stg_orders` kept its fingerprint.
+    run.earlier = Some(EarlierRun {
+        run_id: "r1".to_owned(),
+        steps: BTreeMap::from([("stg_orders".to_owned(), "s1".to_owned())]),
+    });
+    run.loaded = BTreeSet::from([("erp".to_owned(), "orders".to_owned())]);
+    assert_eq!(changed(&run), serde_json::json!(["raw.erp__orders"]));
+    // A new fingerprint of a model input is a change.
+    run.steps.insert("stg_orders".to_owned(), step("s2"));
+    assert_eq!(
+        changed(&run),
+        serde_json::json!(["raw.erp__orders", "stg_orders"])
+    );
 }

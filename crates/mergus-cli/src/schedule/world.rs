@@ -160,7 +160,7 @@ impl ScheduleWorld for World<'_, '_> {
             duration_ms: None,
         };
         let alerts = Alerts::of_project(self.ports, Some(&every.project.value));
-        // MG-REQ-0737.2: the last scheduled run's; a brake tripped by crashed runs whose
+        // MG-REQ-0737.2 (#816): the last scheduled run's; a brake tripped by crashed runs whose
         // `run_id` was never seen carries the scheduler's own.
         let run_id = run_id.unwrap_or(&self.run_id);
         alerts

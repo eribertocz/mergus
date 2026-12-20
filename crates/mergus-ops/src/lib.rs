@@ -75,4 +75,4 @@ pub use settings::{
 pub use status::{Checked, status};
 pub use store::OpsStore;
 pub use time::{day, rfc3339};
-pub use why::{NewestRun, RunStep, newest_run};
+pub use why::{EarlierRun, NewestRun, RunStep, newest_run};

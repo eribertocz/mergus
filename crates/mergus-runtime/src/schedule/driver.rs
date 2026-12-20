@@ -177,6 +177,10 @@ impl Scheduler<'_> {
                     alive
                 }
                 _ => {
+                    // MG-REQ-0737.2: a crashed run whose `run_id` was seen is the last run.
+                    if run.run_id.is_some() {
+                        state.last_run_id.clone_from(&run.run_id);
+                    }
                     state.failed_runs = state.failed_runs.saturating_add(1);
                     None
                 }

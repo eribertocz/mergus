@@ -107,7 +107,10 @@ fn mg_req_0749_schedule_state_survives_restart() {
         })
         .unwrap();
     restart(&fs, &world);
-    assert_eq!(files().read(&fs).unwrap().failed_runs, 3);
+    let crashed = files().read(&fs).unwrap();
+    assert_eq!(crashed.failed_runs, 3);
+    // Its `run_id` is the last run's, which the brake's incident carries (MG-REQ-0737.2).
+    assert_eq!(crashed.last_run_id.as_deref(), Some("dead"));
     // One still alive is the run in progress, and its result is not counted.
     files()
         .update(&fs, &clock, |stored| {
