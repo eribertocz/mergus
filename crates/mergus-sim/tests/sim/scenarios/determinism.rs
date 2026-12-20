@@ -2,11 +2,11 @@
 //! same tokens, hashes, manifests and catalog documents, on every platform. A fixed project
 //! of three gold models is planned and published twice, its models and its rows given in an
 //! order a seed shuffles; what it outputs is compared byte for byte with the outputs of Linux
-//! x86_64, committed in `tests/fixtures/determinism/linux-x86_64.txt`. CI runs this test on
+//! x86_64, committed in
+//! `crates/mergus-runtime/tests/fixtures/determinism/linux-x86_64.txt`. CI runs this test on
 //! every platform of MG-REQ-1606.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 use std::time::Duration;
 
 use mergus_adapter::{VersionRef, WriteMode};
@@ -19,15 +19,17 @@ use mergus_runtime::{
     CancelToken, Documents, Integrity, Previous, PublicationChecks, Stage6, StepFailure, Verified,
     publish,
 };
-use mergus_sim::{SimCrash, SimRandom};
+use mergus_sim::{Scenario, SimRandom, Violation};
 use serde_json::Value;
 
-use crate::invariants::lake::{SimGold, stream};
-use crate::invariants::world::{ENVIRONMENT, World, catalog, entry};
+use crate::scenarios::lake::stream;
+use crate::scenarios::world::{ENVIRONMENT, World, catalog, entry};
+use crate::scenarios::{Campaign, ensure, guarded, simulate};
 use mergus_catalog::CatalogStore;
 
 /// The outputs of Linux x86_64, the reference of every platform (MG-REQ-0149).
-const LINUX_X86_64: &[u8] = include_bytes!("../../fixtures/determinism/linux-x86_64.txt");
+const LINUX_X86_64: &[u8] =
+    include_bytes!("../../../../mergus-runtime/tests/fixtures/determinism/linux-x86_64.txt");
 
 /// The models of the project: name, level and the tables it reads.
 const PROJECT: [(&str, TableLevel, &[&str]); 3] = [
@@ -148,7 +150,7 @@ impl Run<'_> {
             Previous::read(&catalog, ENVIRONMENT).unwrap(),
         );
         let stage = stage6(world, &catalog, &manifest_random, previous.as_ref());
-        let mut gold = SimGold::new(&world.lake, &Arc::new(SimCrash::never()), None);
+        let mut gold = world.lake.reader();
         publish(&stage, &mut gold, tables, documents)
             .unwrap()
             .unwrap()
@@ -171,7 +173,7 @@ fn stage6<'a>(
         run_id: "0af7651916cd43dd8448eb211c80319c",
         mergus_version: VERSION,
         rollback_window: Duration::from_secs(7 * 86_400),
-        clock: &world.clock,
+        clock: &*world.clock,
         random,
         strict_integrity: false,
         lineage: Box::leak(Box::new(BTreeMap::new())),
@@ -281,18 +283,46 @@ impl PublicationChecks for Recorded {
     }
 }
 
+/// The scenario of INV-10.
+const CAMPAIGN: Campaign = Campaign {
+    name: "determinism",
+    points: &[],
+    invariants: &["MG-REQ-0149"],
+};
+
+/// INV-10 over the orders of the inputs the seeds draw: each gives the outputs of Linux
+/// x86_64.
+pub struct SameOutputs;
+
+impl Scenario for SameOutputs {
+    type Step = ();
+    type State = u64;
+
+    fn generate(&self, _random: &dyn Random) -> Vec<()> {
+        vec![()]
+    }
+
+    fn start(&self, seed: u64) -> u64 {
+        seed
+    }
+
+    fn apply(&self, seed: &mut u64, (): &()) -> Result<(), Violation> {
+        let seed = *seed;
+        guarded(|| {
+            ensure(outputs(seed) == LINUX_X86_64, || {
+                format!("the inputs in the order of seed {seed} change the outputs")
+            })
+        })
+    }
+}
+
 #[test]
 fn mg_req_0149_identical_outputs_for_identical_inputs() {
     let reference = outputs(0);
-    for seed in 1..8 {
-        assert!(
-            outputs(seed) == reference,
-            "the inputs in the order of seed {seed} change the outputs"
-        );
-    }
     assert!(
         reference == LINUX_X86_64,
         "the outputs differ from those of Linux x86_64:\n{}",
         String::from_utf8_lossy(&reference)
     );
+    simulate(&CAMPAIGN, SameOutputs);
 }

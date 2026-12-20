@@ -1,9 +1,14 @@
+// size: one scenario: its draws, the two worlds it runs and the comparison of what they show
 //! MG-REQ-0198 and MG-REQ-0143: INV-04 under `mergus-sim`.
 //!
-//! Each seed draws the loads of `sales`, read by chunks, and the commit after which the
-//! process of each load crashes, if it does. After every load, the world that crashed and
-//! resumed must show what an uninterrupted world shows: every row of `__changes`, finished or
-//! not, the rows readers see, the current table and `ops.loads`.
+//! Each seed draws the loads of `sales`, read by chunks, the commit after which the process
+//! of each load crashes, if it does, and what its source does mid-extraction
+//! ([`faulty`], MG-REQ-0127): it fails at a read of the interrupted world, or, in a load
+//! that does not crash, returns partial data or changed rows in both worlds alike. After every load, the world that crashed or
+//! failed and resumed must show what an uninterrupted world shows: every row of `__changes`,
+//! finished or not, the rows readers see, the current table and `ops.loads`. The crash falls
+//! after a commit of raw or ops, stores in memory: no port call writes, so the scenario lists
+//! no crash point (MG-REQ-0119).
 //!
 //! `cargo xtask simulation` chooses the seeds through the environment:
 //! `MERGUS_SIMULATION_FIRST_SEED` and `MERGUS_SIMULATION_SEEDS` (by default 16 seeds from 0),
@@ -11,19 +16,25 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use mergus_ports::Random;
+use mergus_ports::{Clock, Random};
 use mergus_project::Source;
-use mergus_sim::{Outcome, Scenario, Simulator, Violation};
+use mergus_sim::{FaultClass, Outcome, Reached, Scenario, Simulator, Violation};
 use mergus_source::{DEFAULT_OVERLAP, DeclaredTable};
 use serde_json::{Value, json};
 
 use crate::incremental::ALL;
+use crate::incremental::faulty::{SourceFault, comparable, faulty};
 use crate::incremental::fixture::{Row, attach, attach_after, declared, source};
 use crate::incremental::resume::{Snapshot, snapshot};
 use crate::incremental::world::{World, texts, versions};
+use crate::simulation::{Campaign, replay_command, simulate};
 
-/// The seeds of a plain `cargo test`.
-const DEFAULT_SEEDS: u64 = 16;
+/// The scenario of INV-04.
+const CAMPAIGN: Campaign = Campaign {
+    name: "exactly-once",
+    points: &[],
+    invariants: &["MG-REQ-0143"],
+};
 /// The keys a load can hold.
 const KEYS: i64 = 8;
 /// Seeds that broke INV-04 once, run before the others: 4608102607500001924 drew a first load
@@ -40,6 +51,7 @@ struct Load {
     rows: Vec<Row>,
     chunk: u32,
     crash: Option<u64>,
+    source: SourceFault,
 }
 
 /// The same loads applied to two worlds: one never crashes, the other crashes and resumes.
@@ -51,6 +63,7 @@ struct Worlds {
     crashed: World,
     /// The `updated_at` hours of the rows earlier loads read, which give the watermarks.
     earlier: Vec<i64>,
+    reached: Reached,
 }
 
 #[cfg(test)]
@@ -79,12 +92,30 @@ impl Scenario for ExactlyOnce {
             whole: World::seeded(seed, seed.wrapping_add(1)),
             crashed: World::seeded(seed, seed.wrapping_add(1)),
             earlier: Vec::new(),
+            reached: Reached::default(),
         }
     }
 
     fn apply(&self, worlds: &mut Worlds, load: &Load) -> Result<(), Violation> {
+        let mut met = Vec::new();
+        if load.crash.is_some() {
+            met.push(FaultClass::Crash);
+        }
+        met.extend(match load.source {
+            SourceFault::None => None,
+            SourceFault::Fails(_) => Some(FaultClass::SourceFailure),
+            SourceFault::Partial(_) => Some(FaultClass::SourcePartialData),
+            SourceFault::Changes(_) => Some(FaultClass::SourceChange),
+        });
+        worlds.reached.step(None, met);
         catch_unwind(AssertUnwindSafe(|| apply(worlds, load)))
             .unwrap_or_else(|panic| Err(Violation::new(format!("panicked: {}", message(&*panic)))))
+    }
+
+    fn reached(&self, worlds: &Worlds) -> Reached {
+        let mut reached = worlds.reached.clone();
+        reached.simulated = worlds.whole.clock.monotonic().elapsed();
+        reached
     }
 }
 
@@ -124,16 +155,33 @@ fn draw(random: &dyn Random, index: u64) -> Load {
         .collect();
     let chunk = 1 + u32::try_from(random.next_u64() % 3).unwrap();
     let crash = random.next_u64();
+    let source = random.next_u64();
+    let source = match source % 8 {
+        0 => SourceFault::Fails(source / 8 % 4),
+        1 => SourceFault::Partial(source / 8),
+        2 => SourceFault::Changes(source / 8),
+        _ => SourceFault::None,
+    };
+    // A source that served partial data or changed rows answers a resumed load's reads with
+    // other rows than it gave the uninterrupted one: only a load that does not crash meets it.
+    let crashes =
+        !crash.is_multiple_of(4) && matches!(source, SourceFault::None | SourceFault::Fails(_));
     Load {
         rows,
         chunk,
-        crash: (!crash.is_multiple_of(4)).then_some(crash / 4),
+        crash: crashes.then_some(crash / 4),
+        source,
     }
 }
 
 #[cfg(test)]
 /// Runs `load` on both worlds and compares what they show.
 fn apply(worlds: &mut Worlds, load: &Load) -> Result<(), Violation> {
+    // Partial data and changes reach both worlds alike; a failure, the interrupted one only.
+    let shared = match load.source {
+        SourceFault::Fails(_) => SourceFault::None,
+        fault => fault,
+    };
     let Worlds {
         options,
         source,
@@ -141,35 +189,86 @@ fn apply(worlds: &mut Worlds, load: &Load) -> Result<(), Violation> {
         whole,
         crashed,
         earlier,
+        ..
     } = worlds;
-    let source_of = || attached(load, earlier);
+    let source_of = |fault| faulty(attached(load, earlier), fault);
     let before = commits(whole);
-    let mut attached = source_of();
-    in_world(UNINTERRUPTED, || {
+    let mut attached = source_of(shared);
+    let uninterrupted = in_world(UNINTERRUPTED, || {
         whole.load(&mut attached, source, table, Some(load.chunk), None)
-    })?
-    .map_err(|error| Violation::new(format!("the uninterrupted load failed: {error}")))?;
+    })?;
+    if let Err(error) = &uninterrupted
+        && shared == SourceFault::None
+    {
+        let message = format!("the uninterrupted load failed: {error}");
+        return Err(Violation::new(message));
+    }
     let made = commits(whole) - before;
-    if let Some(crash) = load.crash {
+    let load_in = |fault, crash| {
+        let mut attached = source_of(fault);
+        in_world(CRASHED, || {
+            crashed.load(&mut attached, source, table, Some(load.chunk), crash)
+        })
+    };
+    let resumed = interrupted(load, shared, made, load_in)?;
+    if resumed.is_ok() != uninterrupted.is_ok() {
+        return Err(Violation::new(format!(
+            "the resumed load ended with {resumed:?}, the uninterrupted one with {uninterrupted:?}"
+        )));
+    }
+    earlier.extend(load.rows.iter().filter_map(|row| row.hour));
+    compare(options, whole, crashed, shared)
+}
+
+#[cfg(test)]
+/// The interrupted world's load: it crashes where the load says, fails where its source
+/// does, then resumes. `load_in` runs one attempt on a source with a fault, crashing after a
+/// number of commits when given.
+fn interrupted(
+    load: &Load,
+    shared: SourceFault,
+    made: usize,
+    mut load_in: impl FnMut(SourceFault, Option<usize>) -> Result<Loaded, Violation>,
+) -> Result<Loaded, Violation> {
+    if let Some(crash) = load.crash
+        && made > 0
+    {
         let after = usize::try_from(crash % u64::try_from(made).unwrap()).unwrap();
-        let mut attached = source_of();
-        let crashed_load = in_world(CRASHED, || {
-            crashed.load(&mut attached, source, table, Some(load.chunk), Some(after))
-        })?;
-        if crashed_load.is_ok() {
+        if load_in(shared, Some(after))?.is_ok() {
             return Err(Violation::new(format!(
                 "the load did not crash after {after} of its {made} commits"
             )));
         }
     }
-    let mut attached = source_of();
-    in_world(CRASHED, || {
-        crashed.load(&mut attached, source, table, Some(load.chunk), None)
-    })?
-    .map_err(|error| Violation::new(format!("the resumed load failed: {error}")))?;
-    earlier.extend(load.rows.iter().filter_map(|row| row.hour));
-    let expected = in_world(UNINTERRUPTED, || shown(whole))?;
-    let seen = in_world(CRASHED, || shown(crashed))?;
+    if let SourceFault::Fails(at) = load.source {
+        // The attempt fails mid-extraction, or ends before the read that would fail, and
+        // then needs no other.
+        let attempt = load_in(SourceFault::Fails(at), None)?;
+        if attempt.is_ok() {
+            return Ok(attempt);
+        }
+    }
+    load_in(shared, None)
+}
+
+#[cfg(test)]
+/// What a load returns.
+type Loaded = Result<mergus_runtime::LoadOutcome, mergus_runtime::LoadError>;
+
+#[cfg(test)]
+/// Compares what the two worlds show, as INV-04 sees it: the rows, whatever loads failed on
+/// the way, and whatever count of rows a load read from a faulty source.
+fn compare(
+    options: &Value,
+    whole: &World,
+    crashed: &World,
+    shared: SourceFault,
+) -> Result<(), Violation> {
+    let mut expected = in_world(UNINTERRUPTED, || shown(whole))?;
+    let mut seen = in_world(CRASHED, || shown(crashed))?;
+    let uncounted = shared != SourceFault::None;
+    comparable(&mut expected.0, &mut expected.2, uncounted);
+    comparable(&mut seen.0, &mut seen.2, uncounted);
     if seen == expected {
         Ok(())
     } else {
@@ -220,67 +319,9 @@ fn commits(world: &World) -> usize {
     world.raw.commits() + world.ops.commits()
 }
 
-#[cfg(test)]
-/// Reads the environment variable `name` as a number, or `default` when it is not set.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "MG-REQ-0198: `cargo xtask simulation` chooses the seeds of the test through the \
-              environment, the only input a test binary takes besides its filters"
-)]
-fn number(name: &str, default: u64) -> u64 {
-    std::env::var(name).map_or(default, |value| {
-        value
-            .parse()
-            .unwrap_or_else(|_| panic!("{name} is not a number: {value}"))
-    })
-}
-
-#[cfg(test)]
-/// The commit named in the replay command, when `cargo xtask simulation` gives it.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "MG-REQ-0198: `cargo xtask simulation` names the commit under test through the \
-              environment"
-)]
-fn commit() -> Option<String> {
-    std::env::var("MERGUS_SIMULATION_COMMIT").ok()
-}
-
-#[cfg(test)]
-/// The command that replays `seed` (MG-REQ-0162).
-fn replay_command(seed: u64) -> String {
-    let commit = commit().map_or_else(String::new, |sha| format!(" --commit {sha}"));
-    format!("cargo xtask simulation --seed {seed}{commit}")
-}
-
 #[test]
 fn mg_req_0143_resume_is_exactly_once_under_the_simulator() {
-    let first = number("MERGUS_SIMULATION_FIRST_SEED", 0);
-    let seeds = number("MERGUS_SIMULATION_SEEDS", DEFAULT_SEEDS);
-    let simulator = Simulator::new(ExactlyOnce);
-    if seeds == 1 {
-        // A replay shows every step and its result.
-        for record in simulator.replay(first, simulator.steps(first)) {
-            println!(
-                "step {}: {:?} -> {:?}",
-                record.index, record.step, record.result
-            );
-        }
-    }
-    let regressions = REGRESSION_SEEDS.into_iter().filter(|_| seeds != 1);
-    for seed in regressions.chain(first..first.checked_add(seeds).unwrap()) {
-        if let Outcome::Failed(failure) = simulator.run(seed) {
-            let minimal = simulator.shrink(&failure);
-            panic!(
-                "seed {seed} breaks INV-04 at step {}: {}\nminimal case: {:?}\nreplay: {}",
-                failure.steps.len() - 1,
-                failure.violation,
-                minimal.steps,
-                replay_command(seed)
-            );
-        }
-    }
-    println!("simulation: seeds {first}..{} passed", first + seeds);
+    simulate(&CAMPAIGN, ExactlyOnce, &REGRESSION_SEEDS);
 }
 
 #[test]
@@ -340,6 +381,7 @@ fn mg_req_0143_resume_is_exactly_once_after_a_load_of_no_rows() {
         rows: Vec::new(),
         chunk: 2,
         crash: Some(998_423_305_015_648_030),
+        source: SourceFault::None,
     };
     for seed in [0, 1] {
         let mut worlds = ExactlyOnce.start(seed);

@@ -12,16 +12,30 @@ use mergus_adapter::StorageAdapter;
 use mergus_catalog::ReadError;
 use mergus_ports::{Clock, Random};
 use mergus_runtime::expire_gold;
-use mergus_sim::{Scenario, SimCrash, Violation};
+use mergus_sim::{ClockFaults, FaultClass, Rate, Reached, Scenario, SimCrash, Violation};
 
-use crate::invariants::files::RunFiles;
-use crate::invariants::lake::{SimGold, rows};
-use crate::invariants::pointer::draw_writes;
-use crate::invariants::turns::{Seat, Turns};
-use crate::invariants::world::{
+use crate::scenarios::files::RunFiles;
+use crate::scenarios::lake::{Gold, GoldFaults, rows};
+use crate::scenarios::pointer::draw_writes;
+use crate::scenarios::turns::{Seat, Turns};
+use crate::scenarios::world::{
     Checks, ENVIRONMENT, LEVELS, World, Write, catalog, first, pinned, visible,
 };
-use crate::invariants::{guarded, simulate};
+use crate::scenarios::{Campaign, guarded, simulate};
+
+/// The scenario of INV-05: its runs do not crash.
+const PINNED: Campaign = Campaign {
+    name: "readers",
+    points: &[],
+    invariants: &["MG-REQ-0144"],
+};
+
+/// The scenario of MG-REQ-0525.
+const LEVELS_CAMPAIGN: Campaign = Campaign {
+    name: "mixed-versions",
+    points: &[],
+    invariants: &[],
+};
 
 /// How many tables a world has: one per level for MG-REQ-0525.
 const TABLES: usize = 6;
@@ -54,6 +68,7 @@ pub struct Read {
     world: World,
     seed: u64,
     sessions: u64,
+    reached: Reached,
 }
 
 impl Scenario for Readers {
@@ -83,11 +98,42 @@ impl Scenario for Readers {
         } else {
             World::draw_levels(&random, TABLES)
         };
+        // One seed in two, the wall clock jumps by a day, forwards or back, and runs skewed
+        // from the monotonic clock (MG-REQ-0127).
+        let faults = if random.next_u64().is_multiple_of(2) {
+            ClockFaults {
+                jump: Rate::per_million(200_000),
+                jump_size: Duration::from_secs(86_400),
+                skew_per_million: 2_000 - i64::try_from(random.next_u64() % 4_001).unwrap(),
+            }
+        } else {
+            ClockFaults::default()
+        };
+        let names: Vec<String> = (0..levels.len()).map(|index| format!("t{index}")).collect();
+        let mut world = World::timed(&names, &levels, seed, faults);
+        // The writer expires versions that the checks read afterwards.
+        world.lake.record_commits();
         Read {
-            world: World::new(&levels),
+            world,
             seed,
             sessions: 0,
+            reached: Reached::default(),
         }
+    }
+
+    fn reached(&self, state: &Read) -> Reached {
+        let mut reached = state.reached.clone();
+        reached.simulated = state.world.simulated();
+        let clock = &state.world.clock;
+        let mut met = Vec::new();
+        if clock.jumps() > 0 {
+            met.push(FaultClass::ClockJump);
+        }
+        if clock.skewed() && reached.simulated > Duration::ZERO {
+            met.push(FaultClass::ClockSkew);
+        }
+        reached.step(None, met);
+        reached
     }
 
     fn apply(&self, state: &mut Read, session: &Session) -> Result<(), Violation> {
@@ -101,7 +147,11 @@ fn write(state: &Read, seat: Seat, session: &Session) -> Result<(), String> {
     let world = &state.world;
     let crash = Arc::new(SimCrash::never());
     let files = RunFiles::new(&world.files, &crash, Some(seat.clone()));
-    let mut gold = SimGold::new(&world.lake, &crash, Some(seat));
+    let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.sessions);
+    let mut gold = world
+        .lake
+        .open(&crash, Some(seat), GoldFaults::default(), seed)
+        .map_err(|error| error.to_string())?;
     for (index, (writes, expire)) in session.publications.iter().enumerate() {
         let published = visible(&files)?.is_some();
         let seed = state
@@ -125,7 +175,7 @@ fn write(state: &Read, seat: Seat, session: &Session) -> Result<(), String> {
 }
 
 /// One read through the pointer: the manifest it names, then every table, pinned or live.
-fn read(state: &Read, files: &RunFiles, gold: &SimGold) -> Result<Option<Seen>, String> {
+fn read(files: &RunFiles, gold: &Gold) -> Result<Option<Seen>, String> {
     let Some(view) = visible(files)? else {
         return Ok(None);
     };
@@ -139,7 +189,7 @@ fn read(state: &Read, files: &RunFiles, gold: &SimGold) -> Result<Option<Seen>, 
                 .map_err(|error| expired(&error))
                 .and_then(rows),
             None => {
-                let last = state.world.lake.committed().to_string();
+                let last = gold.latest().to_string();
                 gold.read_at(&table.physical, &mergus_adapter::VersionRef::new(last))
                     .map_err(|error| error.to_string())
                     .and_then(rows)
@@ -199,24 +249,34 @@ fn check(state: &Read, seen: &Seen) -> Result<(), String> {
 fn apply(state: &mut Read, session: &Session) -> Result<(), String> {
     state.sessions += 1;
     let turns = Turns::new(session.order, 2);
-    let state = &*state;
-    let (written, reads) = thread::scope(|scope| {
-        let writer = scope.spawn(|| {
-            let (seat, _presence) = turns.enter(0);
-            write(state, seat, session)
-        });
-        let reader = scope.spawn(|| {
-            let (seat, _presence) = turns.enter(1);
-            let crash = Arc::new(SimCrash::never());
-            let files = RunFiles::new(&state.world.files, &crash, Some(seat.clone()));
-            let gold = SimGold::new(&state.world.lake, &crash, Some(seat));
-            (0..session.reads)
-                .map(|_| read(state, &files, &gold))
-                .collect::<Result<Vec<_>, String>>()
-        });
-        (writer.join().unwrap(), reader.join().unwrap())
-    });
+    let (written, reads) = {
+        let state = &*state;
+        thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                let (seat, _presence) = turns.enter(0);
+                write(state, seat, session)
+            });
+            let reader = scope.spawn(|| {
+                let (seat, _presence) = turns.enter(1);
+                let crash = Arc::new(SimCrash::never());
+                let files = RunFiles::new(&state.world.files, &crash, Some(seat.clone()));
+                let faults = GoldFaults::default();
+                let gold = state
+                    .world
+                    .lake
+                    .open(&crash, Some(seat), faults, 0)
+                    .map_err(|error| error.to_string())?;
+                (0..session.reads)
+                    .map(|_| read(&files, &gold))
+                    .collect::<Result<Vec<_>, String>>()
+            });
+            (writer.join().unwrap(), reader.join().unwrap())
+        })
+    };
     written?;
+    state
+        .reached
+        .step(None, [FaultClass::ConcurrentWritersAndReaders]);
     for seen in reads?.iter().flatten() {
         check(state, seen)?;
     }
@@ -226,7 +286,7 @@ fn apply(state: &mut Read, session: &Session) -> Result<(), String> {
 #[test]
 fn mg_req_0144_pinned_reader_sees_one_version() {
     simulate(
-        "INV-05",
+        &PINNED,
         Readers {
             rule: "MG-REQ-0144",
             every_level: false,
@@ -240,5 +300,5 @@ fn mg_req_0525_no_mixed_versions_at_any_level() {
         rule: "MG-REQ-0525",
         every_level: true,
     };
-    simulate("MG-REQ-0525", readers);
+    simulate(&LEVELS_CAMPAIGN, readers);
 }

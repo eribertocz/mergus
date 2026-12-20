@@ -1,4 +1,4 @@
-//! The stages of one run of the project of [`crate::invariants::failures`], each of which can be made
+//! The stages of one run of the project of [`crate::scenarios::failures`], each of which can be made
 //! to fail: stage 1 reads it, stages 2 and 3 plan it, stage 4 clears it, stage 5 computes
 //! the candidates with works that write their rows, and the rows of each candidate.
 
@@ -19,7 +19,7 @@ use mergus_runtime::{
 };
 use mergus_sim::SimFileSystem;
 
-use crate::invariants::world::World;
+use crate::scenarios::world::World;
 
 /// The project root.
 pub const ROOT: &str = "/p";

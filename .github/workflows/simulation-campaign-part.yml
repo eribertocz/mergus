@@ -1,6 +1,7 @@
 # One job of the simulation campaign (MG-REQ-0198.2, decision 0077), on the head of the release
-# branch `release/<version>`: new seeds from `first` for 288 minutes of simulation, the build
-# not counted, then the next seed for the following job.
+# branch `release/<version>`: new seeds from `first`, on a release build, until the scenarios
+# simulated 288 minutes, then the next seed for the following job. Simulated time and wall
+# time are reported apart (MG-REQ-0129.2).
 name: simulation-campaign-part
 
 on:
@@ -17,8 +18,11 @@ on:
         description: The first seed this job did not run.
         value: ${{ jobs.simulate.outputs.next }}
       seconds:
-        description: The seconds this job simulated, its build not counted.
+        description: The seconds the scenarios of this job simulated.
         value: ${{ jobs.simulate.outputs.seconds }}
+      wall:
+        description: The wall-clock seconds this job's seeds took, its build not counted.
+        value: ${{ jobs.simulate.outputs.wall }}
 
 permissions:
   contents: read
@@ -31,11 +35,12 @@ jobs:
   simulate:
     name: simulate (part ${{ inputs.part }} of 5)
     runs-on: ubuntu-latest
-    # The longest job GitHub runs: the build, 288 minutes of seeds and the last batch fit.
+    # The longest job GitHub runs.
     timeout-minutes: 360
     outputs:
       next: ${{ steps.simulate.outputs.next }}
       seconds: ${{ steps.simulate.outputs.seconds }}
+      wall: ${{ steps.simulate.outputs.wall }}
     steps:
       - name: Start on a release branch only
         run: |
@@ -57,22 +62,30 @@ jobs:
         with:
           shared-key: simulation-campaign
       - name: Build the scenarios
-        run: cargo test --locked --package mergus-runtime --test runtime --no-run
-      - name: Run new seeds for 288 minutes
+        # MG-REQ-0129.2: the release build that `cargo xtask simulation --minutes` runs.
+        run: |
+          cargo test --locked --release --package mergus-sim --test sim --no-run
+          cargo test --locked --release --package mergus-runtime --test runtime --no-run
+      - name: Run new seeds until 288 minutes are simulated
         id: simulate
         shell: bash
         run: |
           cargo xtask simulation --first "$FIRST" --minutes 288 | tee simulation.log
           next="$(sed -n 's/^next seed: //p' simulation.log)"
           seconds="$(sed -n 's/^simulated seconds: //p' simulation.log)"
-          echo "next=$next" >> "$GITHUB_OUTPUT"
-          echo "seconds=$seconds" >> "$GITHUB_OUTPUT"
+          wall="$(sed -n 's/^wall seconds: //p' simulation.log)"
+          {
+            echo "next=$next"
+            echo "seconds=$seconds"
+            echo "wall=$wall"
+          } >> "$GITHUB_OUTPUT"
           {
             echo "## Simulation campaign, part $PART of 5"
             echo
             echo "- Commit: \`$COMMIT\`"
             echo "- Seeds: $FIRST..$next, all passed"
             echo "- Time simulated: $seconds seconds"
+            echo "- Wall time: $wall seconds, the build not counted"
           } >> "$GITHUB_STEP_SUMMARY"
         env:
           COMMIT: ${{ github.sha }}

@@ -82,6 +82,10 @@ jobs:
     needs: ubuntu-tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # MG-REQ-0129.1: the seeds start at the number of the head commit of the pull request,
+      # not of the merge commit checked out.
+      MERGUS_SIMULATION_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     strategy:
       fail-fast: false
       matrix:

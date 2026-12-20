@@ -114,8 +114,12 @@ impl FileSystem for RealFileSystem {
         directory::rename(from, to)
     }
 
+    /// Creates the missing directories, then on Unix flushes the parent of each it created,
+    /// so that they are on the disk (MG-REQ-0118).
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        fs::create_dir_all(path).map_err(|error| port_error(&shown(path), &error))
+        let missing: Vec<&Path> = path.ancestors().take_while(|dir| !dir.exists()).collect();
+        fs::create_dir_all(path).map_err(|error| port_error(&shown(path), &error))?;
+        missing.iter().rev().try_for_each(|dir| sync_directory(dir))
     }
 
     fn create_private_dir(&self, path: &Path) -> Result<(), PortError> {
