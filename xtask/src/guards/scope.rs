@@ -22,7 +22,7 @@ const SPECIFICATION_SCOPE: [&str; 7] = [
 
 /// The owner's files of MG-REQ-1723, except `CODEOWNERS`, which [`is_owner_file`] finds in
 /// any directory.
-const OWNER_FILES: [&str; 2] = [".github/workflows/", "deny.toml"];
+const OWNER_FILES: [&str; 3] = [".github/workflows/", ".github/actions/", "deny.toml"];
 
 /// The label that authorizes an issue to change owner files (MG-REQ-1731).
 const OWNER_AUTHORIZED: &str = "owner-authorized";
@@ -327,4 +327,25 @@ fn hunk_start(header: &str) -> usize {
         .and_then(|range| range.split(',').next())
         .and_then(|start| start.parse().ok())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_owner_file;
+
+    #[test]
+    fn mg_req_1723_the_actions_of_the_workflows_are_owner_files() {
+        for path in [
+            ".github/actions/ci-part/action.yml",
+            ".github/actions/menura/action.yml",
+            ".github/workflows/ci.yml",
+            "deny.toml",
+            ".github/CODEOWNERS",
+        ] {
+            assert!(is_owner_file(path), "`{path}` is not an owner file");
+        }
+        for path in [".github/PULL_REQUEST_TEMPLATE.md", "xtask/src/ci.rs"] {
+            assert!(!is_owner_file(path), "`{path}` is an owner file");
+        }
+    }
 }

@@ -76,8 +76,8 @@ fn mg_req_0166_the_test_parts_select_every_target_once() {
     let root = workspace::root().unwrap();
     let tests = integration_tests(&root).unwrap();
     let (binaries, others) = split(&tests);
-    assert!(binaries.contains(&"demo_run".to_owned()));
-    assert!(others.contains(&"invariants".to_owned()));
+    assert!(binaries.contains(&"cli".to_owned()));
+    assert!(others.contains(&"runtime".to_owned()));
     let mut selected: Vec<String> = binaries.iter().chain(&others).cloned().collect();
     selected.sort();
     let all: Vec<String> = tests
@@ -225,7 +225,7 @@ fn mg_req_0136_macos_and_windows_run_every_step_in_one_job() {
         "    runs-on: ${{ matrix.os }}",
         "        os: [macos-latest, windows-latest]",
         "        uses: ./.github/actions/ci-part",
-        "          part: all",
+        "          part: ${{ github.event_name == 'pull_request' && 'all-but-simulation' || 'all' }}",
     ] {
         assert!(
             lines.contains(&line.to_owned()),

@@ -12,6 +12,10 @@
 //! - `simulation-1` to `simulation-3`: the `simulation` step split by scenario, each with the
 //!   seeds of a pull request. CI starts them only once every `test-*` part has passed, so the simulation still runs after the tests (MG-REQ-0198);
 //! - `traceability`: the `traceability` step.
+//!
+//! Outside the parts, `all-but-simulation` runs every step of [`STEPS`] but `simulation`, in
+//! order: on a pull request macOS and Windows run it, since the simulation runs on Linux only
+//! (MG-REQ-0136.9).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -34,6 +38,9 @@ pub(crate) const PARTS: [&str; 8] = [
     "simulation-3",
     "traceability",
 ];
+
+/// The run of macOS and Windows on a pull request: every step but `simulation` (MG-REQ-0136.9).
+pub(crate) const ALL_BUT_SIMULATION: &str = "all-but-simulation";
 
 /// The steps that a part of their own runs instead of `checks`.
 const SPLIT_STEPS: [&str; 3] = ["test", "simulation", "traceability"];
@@ -69,16 +76,8 @@ pub(crate) fn run(root: &Path, part: &str) -> Result<ExitCode, Failure> {
         return simulation::run_pull_request(&scenarios(indexes)?).map(|()| ExitCode::SUCCESS);
     }
     match part {
-        "checks" => {
-            for step in checks() {
-                announce(step);
-                let status = run_step(root, step)?;
-                if status != ExitCode::SUCCESS {
-                    return Ok(status);
-                }
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        "checks" => run_steps(root, checks()),
+        ALL_BUT_SIMULATION => run_steps(root, all_but_simulation()),
         "traceability" => {
             announce(part);
             run_step(root, part)
@@ -88,10 +87,31 @@ pub(crate) fn run(root: &Path, part: &str) -> Result<ExitCode, Failure> {
             test_part(root, part)
         }
         _ => Err(Failure::new(format!(
-            "unknown part `{part}`; usage: cargo xtask ci [--part <{}>]",
+            "unknown part `{part}`; usage: cargo xtask ci [--part <{}|{ALL_BUT_SIMULATION}>]",
             PARTS.join("|")
         ))),
     }
+}
+
+/// Runs `steps` in order and stops at the first that fails.
+///
+/// # Errors
+///
+/// Fails with the failure of the first step that fails or cannot run.
+fn run_steps(root: &Path, steps: impl Iterator<Item = &'static str>) -> Result<ExitCode, Failure> {
+    for step in steps {
+        announce(step);
+        let status = run_step(root, step)?;
+        if status != ExitCode::SUCCESS {
+            return Ok(status);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The steps of [`ALL_BUT_SIMULATION`], in the order of [`STEPS`].
+pub(crate) fn all_but_simulation() -> impl Iterator<Item = &'static str> {
+    STEPS.into_iter().filter(|step| *step != "simulation")
 }
 
 /// Runs the test part `part`; `test-units` also runs the doctests.
@@ -226,3 +246,5 @@ pub(crate) fn parse_tests(text: &str) -> Result<Vec<IntegrationTest>, Failure> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_runners;

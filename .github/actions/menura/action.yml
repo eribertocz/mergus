@@ -1,0 +1,39 @@
+# Puts the Menura CLI of one version on `PATH` for the jobs of `ci.yml` (MG-REQ-0136.9). The
+# program is restored from a cache keyed by the system and the version; only on a miss is it
+# built, from the version's tag, and only runs on `main` save it (#778).
+name: menura
+description: Restores the Menura CLI of a version from the cache, or builds it on a miss.
+
+inputs:
+  version:
+    description: The Menura version, without its `v`, such as the pin `MENURA_VERSION`.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Restore Menura
+      id: menura-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/menura
+        key: menura-${{ runner.os }}-${{ inputs.version }}
+    - name: Build Menura
+      # MG-REQ-0299.3: Menura has no prebuilt binaries; the version is installed from its tag.
+      # Nothing is downloaded by URL.
+      if: steps.menura-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        cargo install --locked --git https://github.com/eribertocz/menura --tag "v$VERSION" menura-cli \
+          --root "$RUNNER_TEMP/menura"
+    - name: Save Menura
+      if: steps.menura-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/menura
+        key: ${{ steps.menura-cache.outputs.cache-primary-key }}
+    - name: Put Menura on PATH
+      shell: bash
+      run: echo "$RUNNER_TEMP/menura/bin" >> "$GITHUB_PATH"
