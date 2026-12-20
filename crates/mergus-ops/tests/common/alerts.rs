@@ -136,11 +136,23 @@ pub fn failed_run() -> JournalLines {
 
 /// The findings of the run of `lines`, which exits with `exit_code` after `duration_ms`.
 pub fn findings(lines: &JournalLines, exit_code: u8, duration_ms: i64) -> Findings {
+    findings_retried(lines, exit_code, 0, duration_ms)
+}
+
+/// The findings of the run of `lines`, which exits with `exit_code` after `duration_ms`, with
+/// `retries_left` retries after it (MG-REQ-0736.2).
+pub fn findings_retried(
+    lines: &JournalLines,
+    exit_code: u8,
+    retries_left: u32,
+    duration_ms: i64,
+) -> Findings {
     let inputs = graph();
     let owners = [("silver.orders".to_owned(), "sales-data".to_owned())].into();
     let title = |code: &str| (code == "MG-0701").then(|| "A secret is missing".to_owned());
     let facts = RunFacts {
         exit_code,
+        retries_left,
         duration_ms,
         inputs: &inputs,
         owners: &owners,

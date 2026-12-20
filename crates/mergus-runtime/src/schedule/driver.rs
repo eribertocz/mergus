@@ -8,11 +8,13 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use mergus_ports::{
-    CancelToken, Child, Clock, FileLock, FileSystem, ProcessCommand, Spawner, Timestamp,
+    CancelToken, Child, Clock, FileLock, FileSystem, ProcessCommand, Random, Spawner, Timestamp,
 };
+use mergus_project::Schedule;
 use serde_json::Value;
 
 use super::child::{next_minute, start_error, stream};
+use super::outcome;
 use super::state::{InProgress, ScheduleFiles, ScheduleState};
 use super::tick::{Tick, due_checks, tick};
 use super::{ScheduleError, ScheduleWorld, SourceCheck};
@@ -31,6 +33,8 @@ pub struct SchedulerPorts<'a> {
     pub clock: &'a dyn Clock,
     /// Starts the runs.
     pub spawner: &'a dyn Spawner,
+    /// Draws the factor of the wait before a retry (MG-REQ-0736.1).
+    pub random: &'a dyn Random,
 }
 
 /// The signals the scheduler obeys (MG-REQ-0748.6).
@@ -214,6 +218,7 @@ impl Scheduler<'_> {
             Vec::new()
         });
         self.breaches(&fresh, out);
+        self.brake(&schedule, out)?;
         if foreign
             .as_deref()
             .is_some_and(|run_id| !self.world.run_alive(run_id))
@@ -221,7 +226,8 @@ impl Scheduler<'_> {
             *foreign = None;
             self.update(|state| state.run_in_progress = None)?;
         }
-        let busy = child || foreign.is_some() || self.world.live_lease(now).is_some();
+        let leased = !child && foreign.is_none() && self.world.live_lease(now).is_some();
+        let busy = child || foreign.is_some() || leased;
         // MG-REQ-0750.2: the sources are checked without the state lock.
         let read = self.files.read(self.ports.files)?;
         let checks: BTreeMap<String, SourceCheck> = due_checks(&read, &schedule, now)
@@ -233,6 +239,7 @@ impl Scheduler<'_> {
             schedule: &schedule,
             fresh: &fresh,
             busy,
+            leased,
         };
         let (decision, _) = self.update(|state| tick(state, &input, &checks))?;
         for line in &decision.lines {
@@ -241,7 +248,37 @@ impl Scheduler<'_> {
         let Some((reasons, selection)) = decision.start else {
             return Ok(None);
         };
-        self.start(now, reasons, &selection, out).map(Some)
+        self.start(now, (reasons, selection, decision.retries_left), out)
+            .map(Some)
+    }
+
+    /// Pauses the schedule once its consecutive failed runs reach `pause_after`, and records
+    /// the brake's incident, tried again at each tick until it is (MG-REQ-0737,
+    /// MG-REQ-0748.7).
+    fn brake(
+        &self,
+        schedule: &Schedule,
+        out: &mut dyn ScheduleOutput,
+    ) -> Result<(), ScheduleError> {
+        let ((line, unrecorded, run_id), _) = self.update(|state| {
+            let line = outcome::brake(state, schedule.pause_after);
+            (line, state.brake_unrecorded, state.last_run_id.clone())
+        })?;
+        if let Some(line) = line {
+            out.decision(&line);
+        }
+        if !unrecorded {
+            return Ok(());
+        }
+        match self.world.record_brake(run_id.as_deref()) {
+            Ok(()) => {
+                self.update(|state| state.brake_unrecorded = false)?;
+            }
+            Err(message) => out.decision(&format!(
+                "the incident of the emergency brake is recorded at the next tick: {message}"
+            )),
+        }
+        Ok(())
     }
 
     /// Opens a `freshness_breach` incident for each table of `fresh` in breach and resolves
@@ -264,13 +301,12 @@ impl Scheduler<'_> {
         }
     }
 
-    /// Starts `mergus run --env <environment> --json`, then the run options and
-    /// `selection`, with the scheduler's own executable (MG-REQ-0748.4).
+    /// Starts `mergus run --env <environment> --json --retries-left <n>`, then the run
+    /// options and the selection, with the scheduler's own executable (MG-REQ-0748.4).
     fn start(
         &self,
         now: Timestamp,
-        reasons: Vec<String>,
-        selection: &[String],
+        (reasons, selection, retries_left): (Vec<String>, Vec<String>, u32),
         out: &mut dyn ScheduleOutput,
     ) -> Result<Running, ScheduleError> {
         let exe = self.ports.spawner.current_exe().map_err(start_error)?;
@@ -279,6 +315,8 @@ impl Scheduler<'_> {
             "--env".to_owned(),
             self.files.environment.clone(),
             "--json".to_owned(),
+            "--retries-left".to_owned(),
+            retries_left.to_string(),
         ];
         args.extend(self.run_options.iter().cloned());
         args.extend(selection.iter().cloned());
@@ -297,6 +335,8 @@ impl Scheduler<'_> {
                 started_at: now,
                 run_id: None,
                 reasons,
+                selection: selection.clone(),
+                retries_left,
             });
         })?;
         let lines = stream(child.as_mut());
@@ -346,8 +386,16 @@ impl Scheduler<'_> {
             .and_then(|event| event["run_id"].as_str().map(str::to_owned));
         if let Some(run_id) = started {
             self.update(|state| {
-                if let Some(run) = state.run_in_progress.as_mut() {
-                    run.run_id = Some(run_id);
+                let Some(run) = state.run_in_progress.as_mut() else {
+                    return;
+                };
+                run.run_id = Some(run_id.clone());
+                // The tables the run was started for carry its `run_id` (MG-REQ-0740.1).
+                let at = Value::from(mergus_catalog::rfc3339(run.started_at));
+                for decision in state.decisions.values_mut() {
+                    if decision["decision"] == "ran" && decision["at"] == at {
+                        decision["run_id"] = Value::from(run_id.as_str());
+                    }
                 }
             })?;
         }
@@ -357,21 +405,15 @@ impl Scheduler<'_> {
         Ok(())
     }
 
-    /// Records the end of the child with `code`: a failure counts one more failed run, a
-    /// success none (MG-REQ-0749.1).
+    /// Records the end of the child with `code`: a retry planned, or the count of failed runs
+    /// (MG-REQ-0736, MG-REQ-0737.1).
     fn ended(&self, code: Option<i32>, out: &mut dyn ScheduleOutput) -> Result<(), ScheduleError> {
-        self.update(|state| {
-            state.run_in_progress = None;
-            state.failed_runs = match code {
-                Some(0) => 0,
-                _ => state.failed_runs.saturating_add(1),
-            };
-        })?;
-        let shown = code.map_or_else(
-            || "none: a signal ended it".to_owned(),
-            |code| code.to_string(),
-        );
-        out.decision(&format!("run ended with exit code {shown}"));
+        let now = self.ports.clock.now();
+        let random = self.ports.random;
+        let (lines, _) = self.update(|state| outcome::ended(state, code, now, random))?;
+        for line in &lines {
+            out.decision(line);
+        }
         Ok(())
     }
 }

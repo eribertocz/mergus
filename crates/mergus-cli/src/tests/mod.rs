@@ -24,6 +24,7 @@ mod plan;
 mod project;
 mod publish;
 mod quality_ops;
+mod retries;
 mod run;
 mod scaffold;
 mod schedule;

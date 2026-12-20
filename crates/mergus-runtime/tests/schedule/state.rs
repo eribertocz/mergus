@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use mergus_ports::FileSystem;
 use mergus_runtime::{
-    InProgress, ListedFile, ScheduleState, Scheduler, SchedulerPorts, Signals, TriggerState,
+    InProgress, ListedFile, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, TriggerState,
 };
-use mergus_sim::{SimFileSystem, SimSpawner};
+use mergus_sim::{SimFileSystem, SimRandom, SimSpawner};
 
 use super::driver::{Printed, clock, files};
 use super::world::World;
@@ -21,6 +21,7 @@ fn restart(fs: &SimFileSystem, world: &World) -> Printed {
             files: fs,
             clock: &clock,
             spawner: &spawner,
+            random: &SimRandom::new(1),
         },
         world,
         files: files(),
@@ -43,6 +44,8 @@ fn in_progress(run_id: Option<&str>) -> InProgress {
         started_at: mergus_ports::Timestamp::from_unix_nanos(5_000_000),
         run_id: run_id.map(str::to_owned),
         reasons: vec!["`orders` is due: fresh `6h`".to_owned()],
+        selection: vec!["+orders".to_owned()],
+        retries_left: 2,
     }
 }
 
@@ -56,6 +59,14 @@ fn mg_req_0749_schedule_state_survives_restart() {
         paused_reason: Some("maintenance".to_owned()),
         failed_runs: 1,
         run_in_progress: Some(in_progress(None)),
+        retry: Some(Retry {
+            at: mergus_ports::Timestamp::from_unix_nanos(3_000_000),
+            retries_left: 1,
+            reasons: vec!["r".to_owned()],
+            selection: vec!["+orders".to_owned()],
+        }),
+        last_run_id: Some("before".to_owned()),
+        brake_unrecorded: true,
         ..ScheduleState::default()
     };
     state.triggers.insert(

@@ -42,6 +42,8 @@ pub(crate) struct Alerts<'a> {
     /// The project the run read, whose gold tables with `fresh` are checked for a breach at
     /// the end of the run (MG-REQ-0732.1).
     read: Option<ReadProject>,
+    /// The retries that follow the run, from `--retries-left` (MG-REQ-0736.2).
+    retries_left: u32,
 }
 
 /// Where a check reads and writes.
@@ -59,6 +61,12 @@ impl Ops<'_> {
     /// of alerts.
     pub(crate) fn keep_models(&mut self, plan: &Plan, read: &ReadProject) {
         self.alerts.keep(plan, read);
+    }
+
+    /// Keeps the retries that follow the run, from `--retries-left`, for the check of alerts
+    /// (MG-REQ-0736.2).
+    pub(crate) fn keep_retries_left(&mut self, retries_left: u32) {
+        self.alerts.retries_left = retries_left;
     }
 
     /// The check of alerts at the end of a `run` or `backfill` on `environment`, which ends
@@ -116,6 +124,7 @@ impl<'a> Alerts<'a> {
             inputs: BTreeMap::new(),
             owners: BTreeMap::new(),
             read: None,
+            retries_left: 0,
         }
     }
 
@@ -157,6 +166,7 @@ impl<'a> Alerts<'a> {
         let title = |code: &str| catalog::title(code);
         let facts = RunFacts {
             exit_code: code,
+            retries_left: self.retries_left,
             duration_ms,
             inputs: &self.inputs,
             owners: &self.owners,

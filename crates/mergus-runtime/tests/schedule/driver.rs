@@ -8,7 +8,7 @@ use mergus_runtime::{
     SCHEDULER_RUNNING, ScheduleError, ScheduleFiles, ScheduleOutput, Scheduler, SchedulerPorts,
     Signals,
 };
-use mergus_sim::{ClockFaults, SimChildScript, SimClock, SimFileSystem, SimSpawner};
+use mergus_sim::{ClockFaults, SimChildScript, SimClock, SimFileSystem, SimRandom, SimSpawner};
 
 use super::world::{World, cron, source};
 
@@ -86,6 +86,7 @@ fn mg_req_0748_schedule_ticks_and_starts_one_run() {
         files: &fs,
         clock: &clock,
         spawner: &*spawner,
+        random: &SimRandom::new(1),
     };
     let mut printed = Printed::default();
     let code = scheduler(ports, &world, true)
@@ -96,7 +97,10 @@ fn mg_req_0748_schedule_ticks_and_starts_one_run() {
     let spawned = spawner.spawned();
     assert_eq!(spawned.len(), 1);
     assert_eq!(spawned[0].program, "/usr/bin/mergus");
-    assert_eq!(spawned[0].args, ["run", "--env", "prod", "--json"]);
+    assert_eq!(
+        spawned[0].args,
+        ["run", "--env", "prod", "--json", "--retries-left", "3"]
+    );
     assert_eq!(spawned[0].current_dir.as_deref(), Some(Path::new("/p")));
     // With `--json`, the run's own event stream, and no event of the scheduler.
     assert_eq!(
@@ -157,6 +161,7 @@ fn mg_req_0750_pause_while_a_source_is_checked() {
         files: &*fs,
         clock: &clock,
         spawner: &spawner,
+        random: &SimRandom::new(1),
     };
     let code = scheduler(ports, &world, false)
         .run(&signals, &mut Printed::default())
@@ -180,6 +185,7 @@ fn mg_req_0748_one_scheduler_per_environment() {
         files: &fs,
         clock: &clock,
         spawner: &spawner,
+        random: &SimRandom::new(1),
     };
     let error = scheduler(ports, &world, false)
         .run(&Signals::default(), &mut Printed::default())
@@ -232,15 +238,17 @@ fn mg_req_0748_signals_stop_the_scheduler() {
             files: &fs,
             clock: &clock,
             spawner: &*spawner,
+            random: &SimRandom::new(1),
         };
         let code = scheduler(ports, &world, false)
             .run(&signals, &mut Printed::default())
             .unwrap();
         assert_eq!(code, 7);
-        // The child was interrupted once, never killed, and its end recorded.
+        // The child was interrupted once, never killed, and its end recorded; a cancelled
+        // run is not a failed one (MG-REQ-0737.1).
         assert_eq!(spawner.signals(0), (1, false));
         let state = files().read(&fs).unwrap();
         assert_eq!(state.run_in_progress, None);
-        assert_eq!(state.failed_runs, 1);
+        assert_eq!(state.failed_runs, 0);
     }
 }

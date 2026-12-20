@@ -3,10 +3,13 @@
 //! triggers (MG-REQ-0733), and starts at most one run at a time as a child process; triggers
 //! that fire while it cannot start one coalesce into one pending run (MG-REQ-0735). Its state
 //! survives a restart (MG-REQ-0749); `schedule status`, `pause` and `resume` read and change
-//! it (MG-REQ-0750).
+//! it (MG-REQ-0750). A run that ends with a transient error is retried (MG-REQ-0736), and
+//! repeated failed runs pause the schedule (MG-REQ-0737).
 
 mod child;
+mod codec;
 mod driver;
+mod outcome;
 mod sources;
 mod state;
 mod status;
@@ -22,7 +25,7 @@ pub use state::{
     InProgress, ListedFile, Pending, Retry, ScheduleFiles, ScheduleState, TriggerState,
 };
 pub use status::{StatusFacts, schedule_status};
-pub use tick::{Decision, DueCheck, Tick, due_checks, tick};
+pub use tick::{Decision, DueCheck, RETRIES, Tick, due_checks, tick};
 
 use crate::{FreshTable, Judged};
 
@@ -105,6 +108,16 @@ pub trait ScheduleWorld {
         breached: &[&FreshTable],
         fresh: &[&FreshTable],
     ) -> Result<(), String>;
+
+    /// Opens the `emergency_brake` incident of the environment, with `run_id` the last
+    /// scheduled run's when one is known, in one transaction of the ops database
+    /// (MG-REQ-0737.2, MG-REQ-0748.7).
+    ///
+    /// # Errors
+    ///
+    /// Fails with what is wrong when the ops database is busy or cannot be written; the
+    /// brake's incident is tried again at the next tick.
+    fn record_brake(&self, run_id: Option<&str>) -> Result<(), String>;
 
     /// Checks the source `source`, whose previous firing listed `previous`
     /// (MG-REQ-0733.4).

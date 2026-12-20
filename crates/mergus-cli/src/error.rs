@@ -324,7 +324,9 @@ fn missing_hint(command: &str, argument: &str) -> String {
 
 /// What to give the limit option `option` (MG-REQ-0718.1).
 fn limit_hint(option: &str) -> &'static str {
-    if option == crate::commands::LIMITS[0] {
+    if option == crate::commands::RETRIES_LEFT {
+        "Give an integer from 0, such as `3`."
+    } else if option == crate::commands::LIMITS[0] {
         "Give a positive integer and `s`, `m` or `h`, such as `30m`."
     } else if option == crate::audit_at::AT {
         "Give an RFC 3339 time with an offset, such as `2026-11-22T10:00:00Z`."

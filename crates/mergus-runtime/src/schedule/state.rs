@@ -6,9 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use mergus_catalog::{parse_rfc3339, rfc3339};
 use mergus_ports::{Clock, FileSystem, PortError, Timestamp};
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use super::ScheduleError;
 
@@ -28,6 +27,10 @@ pub struct InProgress {
     pub run_id: Option<String>,
     /// Why it started.
     pub reasons: Vec<String>,
+    /// Its selection, empty for the whole environment.
+    pub selection: Vec<String>,
+    /// The retries that follow it, its `--retries-left` (MG-REQ-0736.2).
+    pub retries_left: u32,
 }
 
 /// One file of the listing of a files source (MG-REQ-0733.4).
@@ -63,13 +66,17 @@ pub struct Pending {
     pub selections: Option<BTreeSet<String>>,
 }
 
-/// The retry planned (MG-REQ-0736), which #590 fills.
+/// The retry planned (MG-REQ-0736.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Retry {
     /// When it is due.
     pub at: Timestamp,
-    /// The retries left.
+    /// The retries left after it: its `--retries-left`.
     pub retries_left: u32,
+    /// The reasons of the run it retries.
+    pub reasons: Vec<String>,
+    /// The selection of the run it retries, empty for the whole environment.
+    pub selection: Vec<String>,
 }
 
 /// The schedule state (MG-REQ-0749.1).
@@ -91,6 +98,12 @@ pub struct ScheduleState {
     pub pending: Option<Pending>,
     /// The retry planned.
     pub retry: Option<Retry>,
+    /// The `run_id` of the last scheduled run whose `run_started` was seen, which the brake's
+    /// incident carries (MG-REQ-0737.2).
+    pub last_run_id: Option<String>,
+    /// Whether the brake paused the schedule and its incident is not recorded yet; it is
+    /// tried again at the next tick (MG-REQ-0748.7).
+    pub brake_unrecorded: bool,
     /// The last decision about each gold table with `fresh` or reached by a trigger
     /// (MG-REQ-0740.1), by model.
     pub decisions: BTreeMap<String, Value>,
@@ -216,168 +229,7 @@ impl ScheduleFiles {
     }
 }
 
-fn time(value: &Value) -> Option<Timestamp> {
-    value.as_str().and_then(parse_rfc3339)
-}
-
-fn times(value: Option<Timestamp>) -> Value {
-    value.map_or(Value::Null, |at| Value::from(rfc3339(at)))
-}
-
-fn text(value: &Value) -> Option<String> {
-    value.as_str().map(str::to_owned)
-}
-
-fn texts(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .map(|items| items.iter().filter_map(text).collect())
-        .unwrap_or_default()
-}
-
-fn number(value: &Value) -> Option<u32> {
-    value.as_u64().and_then(|value| u32::try_from(value).ok())
-}
-
-/// `value` read by `read`: `Some(None)` when it is absent or null, `None` when it is not one.
-fn optional<T>(value: Option<&Value>, read: fn(&Value) -> Option<T>) -> Option<Option<T>> {
-    match value {
-        None | Some(Value::Null) => Some(None),
-        Some(value) => read(value).map(Some),
-    }
-}
-
-fn in_progress(run: &Value) -> Option<InProgress> {
-    Some(InProgress {
-        pid: number(run.get("pid")?)?,
-        started_at: time(run.get("started_at")?)?,
-        run_id: run.get("run_id").and_then(text),
-        reasons: run.get("reasons").map(texts).unwrap_or_default(),
-    })
-}
-
-fn listed(file: &Value) -> Option<ListedFile> {
-    Some(ListedFile {
-        path: text(file.get("path")?)?,
-        size: file.get("size")?.as_u64()?,
-        modified: text(file.get("modified")?)?,
-    })
-}
-
-fn triggers(value: &Value) -> Option<BTreeMap<String, TriggerState>> {
-    let mut triggers = BTreeMap::new();
-    for (name, trigger) in value.as_object()? {
-        let files = trigger
-            .get("files")
-            .and_then(Value::as_array)
-            .map(|files| files.iter().filter_map(listed).collect())
-            .unwrap_or_default();
-        triggers.insert(
-            name.clone(),
-            TriggerState {
-                last_fired_at: trigger.get("last_fired_at").and_then(time),
-                last_checked_at: trigger.get("last_checked_at").and_then(time),
-                files,
-            },
-        );
-    }
-    Some(triggers)
-}
-
-fn pending(pending: &Value) -> Option<Pending> {
-    Some(Pending {
-        since: time(pending.get("since")?)?,
-        reasons: pending.get("reasons").map(texts).unwrap_or_default(),
-        selections: optional(pending.get("selections"), |found| {
-            Some(texts(found).into_iter().collect())
-        })?,
-    })
-}
-
-fn retry(retry: &Value) -> Option<Retry> {
-    Some(Retry {
-        at: time(retry.get("at")?)?,
-        retries_left: number(retry.get("retries_left")?)?,
-    })
-}
-
 impl ScheduleState {
-    /// The JSON of the state.
-    #[must_use]
-    pub fn to_json(&self) -> Value {
-        let triggers: Map<String, Value> = self
-            .triggers
-            .iter()
-            .map(|(name, trigger)| {
-                let files: Vec<Value> = trigger
-                    .files
-                    .iter()
-                    .map(|file| json!({"path": file.path, "size": file.size, "modified": file.modified}))
-                    .collect();
-                let entry = json!({
-                    "last_fired_at": times(trigger.last_fired_at),
-                    "last_checked_at": times(trigger.last_checked_at),
-                    "files": files,
-                });
-                (name.clone(), entry)
-            })
-            .collect();
-        json!({
-            "paused": self.paused,
-            "paused_reason": self.paused_reason,
-            "failed_runs": self.failed_runs,
-            "last_tick": times(self.last_tick),
-            "run_in_progress": self.run_in_progress.as_ref().map(|run| json!({
-                "pid": run.pid,
-                "started_at": rfc3339(run.started_at),
-                "run_id": run.run_id,
-                "reasons": run.reasons,
-            })),
-            "triggers": triggers,
-            "pending": self.pending.as_ref().map(|pending| json!({
-                "since": rfc3339(pending.since),
-                "reasons": pending.reasons,
-                "selections": pending.selections,
-            })),
-            "retry": self.retry.as_ref().map(|retry| json!({
-                "at": rfc3339(retry.at),
-                "retries_left": retry.retries_left,
-            })),
-            "decisions": self.decisions,
-        })
-    }
-
-    /// The state of `bytes`; `None` when they are not one.
-    #[must_use]
-    pub fn parse(bytes: &[u8]) -> Option<Self> {
-        let value: Value = serde_json::from_slice(bytes).ok()?;
-        let object = value.as_object()?;
-        let run_in_progress = optional(object.get("run_in_progress"), in_progress)?;
-        let triggers = triggers(object.get("triggers")?)?;
-        let pending = optional(object.get("pending"), pending)?;
-        let retry = optional(object.get("retry"), retry)?;
-        Some(Self {
-            paused: object.get("paused")?.as_bool()?,
-            paused_reason: object.get("paused_reason").and_then(text),
-            failed_runs: number(object.get("failed_runs")?)?,
-            last_tick: object.get("last_tick").and_then(time),
-            run_in_progress,
-            triggers,
-            pending,
-            retry,
-            decisions: object
-                .get("decisions")
-                .and_then(Value::as_object)
-                .map(|decisions| {
-                    decisions
-                        .iter()
-                        .map(|(model, decision)| (model.clone(), decision.clone()))
-                        .collect()
-                })
-                .unwrap_or_default(),
-        })
-    }
-
     /// Adds `reason`, with its `selection`, `None` for the whole environment, to the one
     /// pending run, created at `now` when there is none (MG-REQ-0735.1).
     pub fn add_pending(&mut self, now: Timestamp, reason: &str, selection: Option<&str>) {

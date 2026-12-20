@@ -67,6 +67,9 @@ pub(crate) fn run(
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
     let mut request = request::request(ports, invocation, &project)?;
+    if let Some(ops) = output.ops() {
+        ops.keep_retries_left(limits::retries_of(invocation));
+    }
     let database = ports.database.ok_or(CliError::NoDatabase)?;
     let python = match interpreter(ports, &project, output.run_id())? {
         Ok(python) => python,

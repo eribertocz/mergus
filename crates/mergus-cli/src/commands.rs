@@ -43,6 +43,10 @@ pub(crate) const LIMITS: [&str; 3] = [
     "--max-bytes-scanned",
 ];
 
+/// The option of `run` and `backfill` that tells how many retries follow the run
+/// (MG-REQ-0736.2): an integer from 0.
+pub(crate) const RETRIES_LEFT: &str = "--retries-left";
+
 /// The model a backfill recomputes, and its first and last dates (MG-REQ-0657).
 pub(crate) const MODEL: &str = "model";
 /// The first date of a backfill.
@@ -392,10 +396,13 @@ const PLAN: [Argument; 7] = [
 const WALL_TIME: Argument = option(LIMITS[0], None);
 const ROWS_WRITTEN: Argument = integer(option(LIMITS[1], None));
 const BYTES_SCANNED: Argument = integer(option(LIMITS[2], None));
+/// The retries that follow a run (MG-REQ-0736.2).
+const RETRIES: Argument = integer(option(RETRIES_LEFT, None));
 
 /// What `run` and `backfill` share with `plan`, then the limits and the key (MG-REQ-0710.1),
-/// then what only `run` takes: forcing the schema gate (MG-REQ-0233.1).
-const RUN: [Argument; 13] = [
+/// then the retries that follow it (MG-REQ-0736.2), then what only `run` takes: forcing the
+/// schema gate (MG-REQ-0233.1).
+const RUN: [Argument; 14] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
@@ -404,6 +411,7 @@ const RUN: [Argument; 13] = [
     BYTES_SCANNED,
     ENVIRONMENT,
     KEY,
+    RETRIES,
     flag(FORCE_SCHEMA),
     option(REASON, None),
     GLOBAL[0],
@@ -411,7 +419,7 @@ const RUN: [Argument; 13] = [
     GLOBAL[2],
 ];
 
-const BACKFILL: [Argument; 12] = [
+const BACKFILL: [Argument; 13] = [
     positional(MODEL, true),
     Argument {
         required: true,
@@ -424,6 +432,7 @@ const BACKFILL: [Argument; 12] = [
     BYTES_SCANNED,
     ENVIRONMENT,
     KEY,
+    RETRIES,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],

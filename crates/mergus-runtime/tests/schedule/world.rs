@@ -24,6 +24,10 @@ pub struct World {
     pub on_check: Option<Box<dyn Fn()>>,
     pub ticks: RefCell<usize>,
     pub breaches: RefCell<Vec<(Vec<String>, Vec<String>)>>,
+    /// `[schedule] pause_after`; 3 when `None`.
+    pub pause_after: Option<u32>,
+    /// The `run_id` of each brake recorded.
+    pub brakes: RefCell<Vec<Option<String>>>,
 }
 
 #[cfg(test)]
@@ -61,7 +65,7 @@ impl ScheduleWorld for World {
         Ok(Schedule {
             time_zone: jiff::tz::TimeZone::UTC,
             time_zone_name: "UTC".to_owned(),
-            pause_after: 3,
+            pause_after: self.pause_after.unwrap_or(3),
             triggers: self.triggers.clone(),
         })
     }
@@ -80,6 +84,11 @@ impl ScheduleWorld for World {
         self.breaches
             .borrow_mut()
             .push((names(breached), names(fresh)));
+        Ok(())
+    }
+
+    fn record_brake(&self, run_id: Option<&str>) -> Result<(), String> {
+        self.brakes.borrow_mut().push(run_id.map(str::to_owned));
         Ok(())
     }
 
