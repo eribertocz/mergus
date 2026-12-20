@@ -69,6 +69,7 @@ A phase is released only when every gate passes in CI on `main`.
 | 1.3 | CDC sources; cloud secret managers; Airbyte declarative manifests; Python escape for REST |
 | 1.4 | Editor extension; HTTP API for server mode |
 | 1.5 | ClickHouse adapter; triggers on other projects' publications; shared packages; languages other than English and Spanish |
+| 1.6 | Machine learning support (owner, 2026-12-20): feature tables built by SQL or Polars models and published in gold with manifest and lineage; batch scoring as a step that applies an already trained model in the confined Polars child, reproducibly. Training, model registry, experiments and serving stay outside Mergus; no AI inside (MG-REQ-0190) |
 | later | LTS channel; WinGet, Scoop, apt/rpm, conda-forge, Nix, Helm; browser playground |
 
 Post-MVP items become rules with `Phase: 1.x` when the specifier details them.
