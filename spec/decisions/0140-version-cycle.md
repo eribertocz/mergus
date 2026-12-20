@@ -26,8 +26,9 @@ request made the same day of five days of work and three of freeze.
 - Each later version gets its date when the one before it ships: five days after its release.
 
 ## Consequences
-- The roadmap's phases are larger than five days of work: each ships what is complete on its
-  date and moves the rest to the next (MG-REQ-1790). Issues are cut by area (MG-REQ-1705) so
-  that each fits one session.
+- The scope of a version is not cut to fit five days (owner, 2026-12-20): its work is grouped
+  into few, large issues, one area each, or two small areas together (MG-REQ-1705), so that
+  fewer sessions, reviews and CI runs are needed. What is still not complete on the date moves
+  to the next version (MG-REQ-1790).
 - The issues of a version are filed the day after the previous release, at the latest.
 - Every new date is said on the request issue the same day (MG-REQ-1754).

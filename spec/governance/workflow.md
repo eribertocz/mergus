@@ -86,14 +86,18 @@ release files, error codes), neither tiny nor huge (platform rule, owner 2026-12
 FLU-4.3 and FLU-4.4).
 
 1. One issue is one session, one pull request and one CI run, so rules of one area that fit
-   in one review MUST share one issue, and an issue MUST NOT mix areas.
-2. An area is split into several issues only when it would not fit in one review.
-3. Before filing an issue, the specifier MUST check every file the work will touch and list
+   in one review MUST share one issue.
+2. Two small areas that together fit in one review SHOULD share one issue, preferably areas
+   that touch the same crates (owner, 2026-12-20). An area is split into several issues only
+   when it would not fit in one review.
+3. A version's scope is not cut to fit its date: its work is grouped into fewer, larger issues
+   (owner, 2026-12-20). What is still not complete on the date moves on (MG-REQ-1790).
+4. Before filing an issue, the specifier MUST check every file the work will touch and list
    them under "Files" (MG-REQ-1704), so the session is never blocked by a missing file.
 
 - Kind: process
 - Verify: review `issue-size`
-- Decision: 0139
+- Decision: 0139, 0140
 
 ### MG-REQ-1706 · Pull request contents
 
