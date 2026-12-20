@@ -107,13 +107,7 @@ impl FileSystem for RealFileSystem {
         let source = fs::OpenOptions::new().read(true).write(true).open(from);
         source.and_then(|file| file.sync_all()).map_err(failed)?;
         fs::rename(from, to).map_err(failed)?;
-        #[cfg(unix)]
-        if let Some(parent) = to.parent().filter(|parent| !parent.as_os_str().is_empty()) {
-            File::open(parent)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|error| port_error(&shown(parent), &error))?;
-        }
-        Ok(())
+        sync_directory(to)
     }
 
     fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
