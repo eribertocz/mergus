@@ -14,10 +14,20 @@ depends_on: [ops-recovery]
 The state format MUST have its own version, separate from the version of Mergus:
 
 1. MG-REQ-1541.1: the state is the manifests, the pending records, the files under
-   `.mergus/` and the ops database; each written file and the ops database carry the state
-   version that wrote them;
-2. MG-REQ-1541.2: a binary that finds state of an older version MUST require
-   `mergus migrate`, which backs up first and supports `rollback`;
+   `.mergus/` and the ops database. The state version that wrote them is carried by: a file
+   `state_version` holding `{"state_version": <positive integer>}` at the catalog root and
+   in `.mergus/`; the ops database's `ops.contract` (MG-REQ-1547); and a member
+   `state_version` of each pending record. The ops database is versioned by the
+   `mergus_ops` version in its `ops.contract` row (MG-REQ-1547). Contract documents
+   (manifests, the `latest` pointer, run reports, journal lines) carry no state version:
+   their `contract_version` versions them. The state version written by 0.9 is `1`;
+   state written by 0.8 is version `0`;
+2. MG-REQ-1541.2: a command that finds an older `state_version` file or pending record
+   MUST write nothing and fail with `MG-1504`,
+   exit code 1, naming both versions and the command `mergus migrate` (MG-REQ-1553);
+   commands that need no state (`schema`, `validate`, `explain`, `version`, `migrate`) do
+   not check it; an older ops database is migrated when opened (MG-REQ-1547.1); a root that
+   holds no state gets the marker of the binary's version at its first write;
 3. MG-REQ-1541.3: a binary older than the state MUST refuse to run with the error `MG-1501`,
    exit with code 1 and name both versions.
 
@@ -116,7 +126,9 @@ major (MG-REQ-1796).
 `mergus migrate` (MG-REQ-1541.2) MUST migrate the state of the previous minor version and of
 its own minor version, so that an installer can run it after each upgrade (C6 DLV-11):
 
-1. MG-REQ-1552.1: state with no state version was written by 0.8; 0.9 migrates it;
+1. MG-REQ-1552.1: state with no `state_version` file was written by 0.8; 0.9 migrates it
+   by writing the files, the `ops.contract` row and the pending record members of
+   MG-REQ-1541.1, and never rewrites a manifest (MG-REQ-0245);
 2. MG-REQ-1552.2: run again after an interruption, it completes the migration; run on state
    already migrated, it changes nothing and ends with 0;
 3. MG-REQ-1552.3: the fixtures of MG-REQ-1548 start with one written by 0.8.0, and the tests
@@ -127,3 +139,28 @@ its own minor version, so that an installer can run it after each upgrade (C6 DL
 - Phase: 0.9
 - Depends: MG-REQ-1541, MG-REQ-1547, MG-REQ-1548
 - Decision: 0138
+
+### MG-REQ-1553 · The migrate command
+
+`mergus migrate [--rollback] [--dry-run] [--yes] [--json]` MUST bring the state to the
+binary's state version:
+
+1. MG-REQ-1553.1: it acts on `.mergus/`, the ops database and the catalog root of every
+   environment of `project.toml`; it applies the ops migrations of MG-REQ-1547.1 and writes
+   the markers of MG-REQ-1541.1; a `--project` flag, if any, belongs to the installer
+   commands (C6 DLV-11);
+2. MG-REQ-1553.2: before it changes anything it copies every file it will rewrite, and the
+   ops database, under `.mergus/backup/state-<from>/`, where `<from>` is the state version
+   found; `--dry-run` lists the files it would change and writes nothing;
+3. MG-REQ-1553.3: `--rollback` restores the newest backup, removes the files the migration
+   created, and leaves the state at version `<from>`; `mergus rollback` keeps its meaning
+   (MG-REQ-1226);
+4. MG-REQ-1553.4: its exit codes are 0 (migrated, or nothing to migrate), 1 and 10; with
+   `--json` it prints one object with `from`, `to`, `backup` (a path, or `null` when nothing
+   changed) and `changed` (the paths, sorted); it emits no new `mergus_events` event.
+
+- Kind: behavior
+- Phase: 0.9
+- Verify: test `mg_req_1553_migrate_command`
+- Depends: MG-REQ-1541, MG-REQ-1547
+- Decision: 0119
