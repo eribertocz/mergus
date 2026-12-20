@@ -51,6 +51,22 @@ pub fn ops_version(
     store.version(&catalog, &present)
 }
 
+/// Copies the ops database of `settings`, of the version `found`, to
+/// [`OpsSettings::database_backup`] before its migrations (MG-REQ-1547.1).
+fn copy(files: &dyn FileSystem, settings: &OpsSettings, found: &str) -> Result<(), OpsError> {
+    let source = settings.database();
+    let backup = settings.database_backup(found);
+    let failed = |path: &std::path::Path| {
+        let path = path.display().to_string();
+        move |source| OpsError::File { path, source }
+    };
+    let bytes = files.read(&source).map_err(failed(&source))?;
+    if let Some(parent) = backup.parent() {
+        files.create_dir_all(parent).map_err(failed(parent))?;
+    }
+    files.write(&backup, &bytes).map_err(failed(&backup))
+}
+
 impl OpsStore {
     /// Opens `ops.duckdb` in the ops directory of `settings` through `database`, creating the
     /// directory, the file, the schema `ops`, every table and the one row of `ops.contract`
@@ -78,7 +94,22 @@ impl OpsStore {
                 source,
             })?;
         let mut store = Self::connect(database, settings)?;
-        store.create(files, settings)?;
+        let catalog = store.catalog()?;
+        let present = store.columns()?;
+        if let Some(found) = store.version(&catalog, &present)? {
+            let chain = missing(&store.path, &found)?;
+            if !chain.is_empty() {
+                // The checkpoint writes every committed change into the file and empties
+                // its write-ahead log, and the file is copied with no connection open: some
+                // systems refuse to read a file a connection holds.
+                store.execute("CHECKPOINT", &[])?;
+                drop(store);
+                copy(files, settings, &found)?;
+                store = Self::connect(database, settings)?;
+                store.migrate(&chain)?;
+            }
+        }
+        store.create()?;
         Ok(store)
     }
 
@@ -95,23 +126,14 @@ impl OpsStore {
         Ok(Self { path, connection })
     }
 
-    /// Migrates a database of an older version, checks the shape of every table it has, then
-    /// creates the schema, the missing tables and the contract row. The catalog of
-    /// `ops.duckdb` is also named `ops`, so the connection then uses the schema `ops` of its
-    /// own catalog, and names the tables without a schema.
-    fn create(&mut self, files: &dyn FileSystem, settings: &OpsSettings) -> Result<(), OpsError> {
+    /// Checks the shape of every table the database has, then creates the schema, the missing
+    /// tables and the contract row. The catalog of `ops.duckdb` is also named `ops`, so the
+    /// connection then uses the schema `ops` of its own catalog, and names the tables without
+    /// a schema.
+    fn create(&mut self) -> Result<(), OpsError> {
         let catalog = self.catalog()?;
         let schema = quote_identifier(SCHEMA);
-        let mut present = self.columns()?;
-        if let Some(found) = self.version(&catalog, &present)? {
-            let chain = missing(&self.path, &found)?;
-            if !chain.is_empty() {
-                // sql: identifiers quoted by quote_identifier
-                self.execute(&format!("USE {catalog}.{schema}"), &[])?;
-                self.migrate(files, settings, &found, &chain)?;
-                present = self.columns()?;
-            }
-        }
+        let present = self.columns()?;
         self.check_shapes(&present)?;
         let name = format!("{catalog}.{schema}");
         // sql: identifiers quoted by quote_identifier
@@ -133,30 +155,13 @@ impl OpsStore {
         self.execute(&sql, &params).map(|_| ())
     }
 
-    /// Copies the database of the version `found`, then applies `chain` and names
-    /// [`CONTRACT_VERSION`] in `ops.contract`, in one transaction rolled back when a
-    /// statement fails (MG-REQ-1547.1).
-    fn migrate(
-        &mut self,
-        files: &dyn FileSystem,
-        settings: &OpsSettings,
-        found: &str,
-        chain: &[Migration],
-    ) -> Result<(), OpsError> {
-        // The checkpoint writes every committed change into the file and empties its
-        // write-ahead log, so the copy of the file alone holds them all.
-        self.execute("CHECKPOINT", &[])?;
-        let source = settings.database();
-        let backup = settings.database_backup(found);
-        let failed = |path: &std::path::Path| {
-            let path = path.display().to_string();
-            move |source| OpsError::File { path, source }
-        };
-        let bytes = files.read(&source).map_err(failed(&source))?;
-        if let Some(parent) = backup.parent() {
-            files.create_dir_all(parent).map_err(failed(parent))?;
-        }
-        files.write(&backup, &bytes).map_err(failed(&backup))?;
+    /// Applies `chain` and names [`CONTRACT_VERSION`] in `ops.contract`, in one transaction
+    /// rolled back when a statement fails (MG-REQ-1547.1).
+    fn migrate(&mut self, chain: &[Migration]) -> Result<(), OpsError> {
+        let catalog = self.catalog()?;
+        let schema = quote_identifier(SCHEMA);
+        // sql: identifiers quoted by quote_identifier
+        self.execute(&format!("USE {catalog}.{schema}"), &[])?;
         self.execute("BEGIN TRANSACTION", &[])?;
         match self.apply(chain) {
             Ok(()) => self.execute("COMMIT", &[]).map(|_| ()),
