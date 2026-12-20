@@ -144,7 +144,7 @@ pub fn findings(lines: &JournalLines, exit_code: u8, duration_ms: i64) -> Findin
 pub fn findings_retried(
     lines: &JournalLines,
     exit_code: u8,
-    retries_left: u32,
+    retries_left: u64,
     duration_ms: i64,
 ) -> Findings {
     let inputs = graph();

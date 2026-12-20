@@ -64,7 +64,7 @@ pub(crate) fn of_project(configuration: &Configuration) -> Limits {
 }
 
 /// The value of `--retries-left`: an integer from 0, in decimal digits (MG-REQ-0736.2).
-pub(crate) fn retries_left(value: &str) -> Option<u32> {
+pub(crate) fn retries_left(value: &str) -> Option<u64> {
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
@@ -73,7 +73,7 @@ pub(crate) fn retries_left(value: &str) -> Option<u32> {
 
 /// The retries that follow the run of `invocation`: `--retries-left`, 0 when not given
 /// (MG-REQ-0736.2).
-pub(crate) fn retries_of(invocation: &Invocation) -> u32 {
+pub(crate) fn retries_of(invocation: &Invocation) -> u64 {
     invocation
         .value(RETRIES_LEFT)
         .and_then(retries_left)

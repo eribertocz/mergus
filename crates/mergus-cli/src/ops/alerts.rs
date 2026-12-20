@@ -43,7 +43,7 @@ pub(crate) struct Alerts<'a> {
     /// the end of the run (MG-REQ-0732.1).
     read: Option<ReadProject>,
     /// The retries that follow the run, from `--retries-left` (MG-REQ-0736.2).
-    retries_left: u32,
+    retries_left: u64,
 }
 
 /// Where a check reads and writes.
@@ -66,7 +66,7 @@ impl Ops<'_> {
     /// The ops of a run followed by `retries_left` retries, from `--retries-left`, for the
     /// check of alerts (MG-REQ-0736.2).
     #[must_use]
-    pub(crate) fn with_retries_left(mut self, retries_left: u32) -> Self {
+    pub(crate) fn with_retries_left(mut self, retries_left: u64) -> Self {
         self.alerts.retries_left = retries_left;
         self
     }

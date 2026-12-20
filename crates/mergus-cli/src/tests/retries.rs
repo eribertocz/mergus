@@ -14,8 +14,10 @@ use super::{ROOT, project};
 #[test]
 fn mg_req_0736_retries_left_option() {
     let files = orders();
-    let run = run_on_duckdb(&files, &["run", "--json", "--retries-left", "2"]);
-    assert_eq!(run.exit, 0, "{run:?}");
+    for value in ["2", "99999999999"] {
+        let run = run_on_duckdb(&files, &["run", "--json", "--retries-left", value]);
+        assert_eq!(run.exit, 0, "{run:?}");
+    }
     let backfill = run_on_duckdb(
         &files,
         &[
@@ -36,7 +38,7 @@ fn mg_req_0736_retries_left_option() {
         "{backfill:?}"
     );
     // An integer from 0; any other value is an invalid command line (MG-REQ-0297).
-    for value in ["-1", "x", "1.5", "", "+2", "99999999999"] {
+    for value in ["-1", "x", "1.5", "", "+2"] {
         let outcome = run_on_duckdb(&files, &["run", "--json", "--retries-left", value]);
         assert_eq!(outcome.exit, 1, "{value}: {outcome:?}");
         assert!(outcome.of("run_started").is_empty(), "{outcome:?}");

@@ -14,7 +14,7 @@ pub struct RunFacts<'a> {
     /// The run's exit code.
     pub exit_code: u8,
     /// The retries that follow the run, from `--retries-left` (MG-REQ-0736.2).
-    pub retries_left: u32,
+    pub retries_left: u64,
     /// How long the run lasted, in milliseconds.
     pub duration_ms: i64,
     /// The input tables of each model of the plan, by model.
@@ -27,7 +27,7 @@ pub struct RunFacts<'a> {
 
 /// Whether exit `code`, followed by `retries_left` retries, opens `run_failed`: 1, 3, 5, 6
 /// or 10 to 19, except 3 when a retry follows (MG-REQ-1124.2, MG-REQ-0736.2).
-fn fails(code: u8, retries_left: u32) -> bool {
+fn fails(code: u8, retries_left: u64) -> bool {
     match code {
         3 => retries_left == 0,
         1 | 5 | 6 | 10..=19 => true,
