@@ -27,7 +27,7 @@ row in "What others need from `mergus`". Ornis is public: its tags are read with
 - DEP-3: Mergus 0.9.0 needs Ornis 0.1.0 (`ornis-delivery`), promised for 2026-12-23, not
   released.
 
-## Neighbors (read on 2026-12-19)
+## Neighbors (read on 2026-12-20)
 
 | Neighbor | Last release | What the next version of Mergus needs from it |
 |---|---|---|
@@ -52,7 +52,7 @@ First issues once 0.8 is tagged, to free the shared runners (MG-REQ-0136):
 
 ## Next phase
 
-Phase 0.8 (Run unattended), target 2026-12-22, freeze on 2026-12-22 (decision 0140) (`spec/roadmap.md`,
+Phase 0.8 (Run unattended), target 2026-12-22, freeze on 2026-12-22 (decision 0140). #790 (CI speed, MG-REQ-0136.9 of phase 0.8) belongs to 0.8 and merges before the release branch, because the `ci-duration` gate fails without it (`spec/roadmap.md`,
 `Current phase: 0.8`). Its issues are filed (milestone 0.8); no implementer session is
 running. Launch them in this order, one session per issue, a crate's issues one after the
 other:
