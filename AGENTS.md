@@ -11,6 +11,12 @@ one CI run. Never cut a version's scope to fit its date: group its work into few
 issues. List every file the work touches under "Files" before filing, so that no issue is closed
 and opened again.
 
+**Days move up (MG-REQ-1790).** A version lasts at most five days: four of implementation, one
+of freeze. When implementation ends early, the freeze is the next day and the version ships at
+its end; the next version starts the day after, and later dates move earlier by the days saved,
+never before the day after a neighbor version they need. Say the new dates on the request
+issue the same day.
+
 ## 1. Find your role
 
 Your role comes from the label of the issue or pull request you were given:

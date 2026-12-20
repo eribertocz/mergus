@@ -46,3 +46,7 @@ request made the same day of five days of work and three of freeze.
   it, or as soon as every issue of the current version is closed, and their pull requests are
   merged after the tag (MG-REQ-1793). The fixes of the frozen version come first in the CI
   queue of MG-REQ-0136.7.
+- Days move up (owner, 2026-12-20; Ornis RDM-4.12): five days is a maximum. A version whose
+  implementation ends early freezes the next day and ships at its end; the later dates move
+  earlier by the days saved, never before the day after a neighbor version they need
+  (MG-REQ-1790).

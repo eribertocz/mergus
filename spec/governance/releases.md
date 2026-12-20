@@ -35,6 +35,12 @@ a target date, five days after the one before it and at least one day after the 
 versions it needs. When a date moves, the later dates move with it, and the new dates are said
 on the request issue the same day (MG-REQ-1754).
 
+Five days is a maximum, and days saved are not lost (platform rule, owner 2026-12-20, Ornis
+RDM-4.12). When a version's implementation ends before its fourth day, its day of freeze is the
+next day and it ships at the end of that day. The next version starts the day after. The target
+dates of the later versions move earlier by the days saved, but never before the day after a
+neighbor version they need. The new dates are said on the request issue the same day.
+
 - Kind: process
 - Verify: review `release-policy`
 - Decision: 0101, 0140
