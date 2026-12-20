@@ -81,11 +81,19 @@ and stop.
 
 ### MG-REQ-1705 · Issue size
 
-An issue SHOULD cover between one and eight rules of one crate and be completable in one
-session. Larger work is split into several issues.
+An implementation issue is cut by type of work: one area per issue (for example scheduling,
+release files, error codes), neither tiny nor huge (platform rule, owner 2026-12-20; Ornis
+FLU-4.3 and FLU-4.4).
+
+1. One issue is one session, one pull request and one CI run, so rules of one area that fit
+   in one review MUST share one issue, and an issue MUST NOT mix areas.
+2. An area is split into several issues only when it would not fit in one review.
+3. Before filing an issue, the specifier MUST check every file the work will touch and list
+   them under "Files" (MG-REQ-1704), so the session is never blocked by a missing file.
 
 - Kind: process
 - Verify: review `issue-size`
+- Decision: 0139
 
 ### MG-REQ-1706 · Pull request contents
 

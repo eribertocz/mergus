@@ -12,13 +12,16 @@ use duckdb::Connection;
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SqlValue, verified_catalog,
+    Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SessionLock, SqlValue,
+    verified_catalog,
 };
+use locked::checked;
 use protection::not_loaded;
 
 #[cfg(test)]
 mod describe_tests;
 mod files;
+mod locked;
 mod protection;
 mod sandbox;
 #[cfg(test)]
@@ -99,6 +102,8 @@ impl Database for RealDatabase {
             host: self.host().to_owned(),
             loaded: Vec::new(),
             cancel: None,
+            spill: self.temp_directory.clone(),
+            locked: false,
         }))
     }
 
@@ -110,6 +115,8 @@ impl Database for RealDatabase {
             host: self.host().to_owned(),
             loaded: Vec::new(),
             cancel: None,
+            spill: self.temp_directory.clone(),
+            locked: false,
         }))
     }
 
@@ -134,6 +141,10 @@ struct RealConnection {
     loaded: Vec<LoadedExtension>,
     /// The token every statement watches, once [`DatabaseConnection::interrupt_on`] set it.
     cancel: Option<CancelToken>,
+    /// The database's spill directory, inside which a locked session spills (MG-REQ-0134.3).
+    spill: Option<PathBuf>,
+    /// Whether [`DatabaseConnection::lock`] locked the session.
+    locked: bool,
 }
 
 impl RealConnection {
@@ -156,8 +167,12 @@ impl DatabaseConnection for RealConnection {
         self.cancel = Some(cancel.clone());
     }
 
+    fn lock(&mut self, lock: &SessionLock) -> Result<(), PortError> {
+        locked::lock(&self.connection, self.spill.as_deref(), lock).map(|()| self.locked = true)
+    }
+
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        let connection = &self.connection;
+        let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
             connection
                 .execute(sql, duckdb::params_from_iter(params.iter().map(value)))
@@ -170,9 +185,9 @@ impl DatabaseConnection for RealConnection {
         sql: &str,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        let connection = &self.connection;
+        let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
-            let mut statement = connection.prepare(sql).map_err(failed)?;
+            let mut statement = connection.prepare(sql).map_err(&failed)?;
             let batches = statement
                 .query_arrow(duckdb::params_from_iter(params.iter().map(value)))
                 .map_err(failed)?
@@ -190,14 +205,14 @@ impl DatabaseConnection for RealConnection {
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
-        let connection = &self.connection;
+        let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
-            let mut statement = connection.prepare(sql).map_err(failed)?;
+            let mut statement = connection.prepare(sql).map_err(&failed)?;
             let batches = statement
                 .stream_arrow(duckdb::params_from_iter(params.iter().map(value)))
-                .map_err(failed)?;
+                .map_err(&failed)?;
             for batch in batches {
-                each(batch.map_err(failed)?)?;
+                each(batch.map_err(&failed)?)?;
             }
             Ok(())
         })
@@ -208,7 +223,8 @@ impl DatabaseConnection for RealConnection {
     fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
         // The text is a query, never a value: values are only ever bound (MG-REQ-0007).
         let describe = format!("DESCRIBE {sql}");
-        let mut statement = self.connection.prepare(&describe).map_err(refused)?;
+        let refused = checked(self.locked, refused);
+        let mut statement = self.connection.prepare(&describe).map_err(&refused)?;
         statement
             .query_map(duckdb::params_from_iter(params.iter().map(value)), |row| {
                 Ok(ResultColumn {

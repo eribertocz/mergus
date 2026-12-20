@@ -203,8 +203,9 @@ advances when it files the issues of the next phase; rules of a later phase are 
 
 ### MG-REQ-0166 · Pull request CI under ten minutes
 
-The blocking checks of a pull request MUST finish in under ten minutes on Linux, macOS and
-Windows when the build cache is warm. A run on a cold cache (after a `Cargo.lock` change that
+The blocking checks of a pull request MUST finish, when the build cache is warm, in under ten
+minutes on Linux and in under forty minutes on macOS and Windows, which run them as one job
+each (MG-REQ-0136.3). A run on a cold cache (after a `Cargo.lock` change that
 adds native code, such as bundled DuckDB) MAY take up to sixty minutes, which is the jobs' time limit
 on Linux, macOS and Windows. `cargo xtask ci` MUST run locally exactly what CI runs.
 
@@ -212,6 +213,42 @@ on Linux, macOS and Windows. `cargo xtask ci` MUST run locally exactly what CI r
 - Verify: review `ci-duration`
 - Phase: 0.1
 - Decision: 0029, 0030, 0069, 0085
+
+### MG-REQ-0136 · CI shares the platform's runners
+
+Every repository of the platform draws on one pool of hosted runners, of which few run macOS.
+CI MUST spend that pool sparingly:
+
+1. MG-REQ-0136.1: a new push to a pull request cancels the CI run of its older commit, which
+   is still running; runs on `main` and on tags are never cancelled;
+2. MG-REQ-0136.2: on a `spec/` branch, whose changes the `scope` check holds to the
+   specification scope (MG-REQ-1723), the build, test and simulation jobs report success
+   without building, and the specification check and the guards run. The job decides it from
+   the branch name, never through a `paths` filter, so every required check still reports;
+3. MG-REQ-0136.3: on Linux the blocking checks run as parallel jobs. On macOS and Windows they
+   run as one job each, because every pull request that changes code is still checked on all
+   three systems (MG-REQ-0189);
+4. MG-REQ-0136.4: an implementation session pushes once per round of work or of review, never
+   once per commit, and every job has a time limit;
+5. MG-REQ-0136.5: the specifier cancels every waiting or running run that can no longer be
+   merged, such as that of a superseded commit or of a closed pull request. When Mergus has
+   more than 20 runs waiting, it cleans its queue at once (Ornis DEP-4);
+6. MG-REQ-0136.6: at most two implementation sessions work at a time (owner, 2026-12-19); the
+   next one starts when one of them has its pull request merged or closed;
+7. MG-REQ-0136.7: while the platform's queue is not empty, the CI of one pull request runs at
+   a time in Mergus (owner and maintainer, 2026-12-19 and 2026-12-20). The specifier cancels
+   the runs of the other pull requests and reruns them in turn, and runs on `main` are never
+   cancelled. It is done by hand, not with one `concurrency` group for the repository, because
+   such a group cancels the waiting runs of every other pull request, whose required checks
+   then end cancelled;
+8. MG-REQ-0136.8: a scheduled workflow, if Mergus adds one, starts at an hour no other module
+   uses for its heaviest runs, read from the board (MG-REQ-1754), and waits while the
+   repository's queue is not empty.
+
+- Kind: process
+- Verify: review `ci-duration`
+- Phase: 0.8
+- Decision: 0139
 
 ### MG-REQ-0168 · External agent compatibility
 

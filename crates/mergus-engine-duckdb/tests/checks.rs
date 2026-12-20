@@ -28,7 +28,7 @@ fn run_segment(
 
 const SQL: &str = "SELECT id FROM orders";
 const LOADED_ICU: &str =
-    "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?";
+    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?";
 const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
 
 #[cfg(test)]
@@ -82,10 +82,14 @@ fn arrow_output() -> Table {
 fn database(icu: bool, described: &str) -> SimDatabase {
     let database = SimDatabase::new(7, DatabaseFaults::default());
     database.record_execute(AS_OF, vec![], 0);
-    let name: ArrayRef = Arc::new(StringArray::from(vec!["icu"]));
+    let name: ArrayRef = Arc::new(StringArray::from(vec!["icu_sort_key"]));
     let loaded = RecordBatch::try_from_iter([("extension_name", name)]).unwrap();
     let answer = if icu { vec![loaded] } else { vec![] };
-    database.record_query(LOADED_ICU, vec![SqlValue::Text("icu".to_owned())], answer);
+    database.record_query(
+        LOADED_ICU,
+        vec![SqlValue::Text("icu_sort_key".to_owned())],
+        answer,
+    );
     database.record_execute(MACRO, vec![], 0);
     let names: ArrayRef = Arc::new(StringArray::from(vec!["id"]));
     let types: ArrayRef = Arc::new(StringArray::from(vec![described]));
@@ -241,7 +245,7 @@ impl DatabaseConnection for Loading {
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         if sql == LOADED_ICU && self.icu.load(Ordering::SeqCst) {
-            let name: ArrayRef = Arc::new(StringArray::from(vec!["icu"]));
+            let name: ArrayRef = Arc::new(StringArray::from(vec!["icu_sort_key"]));
             let loaded = RecordBatch::try_from_iter([("extension_name", name)])
                 .map_err(|error| PortError::Failed(error.to_string()))?;
             return Ok(vec![loaded]);

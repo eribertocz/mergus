@@ -201,7 +201,11 @@ the run report and send notifications:
    never deletes a complete candidate nor anything of another run.
 2. MG-REQ-0709.2: the run report is the `run_finished` event, with the exit code and, when the
    run failed, its error code. A failure of the finalizer itself never hides the run's own
-   error. It is reported as a warning after it.
+   error. It is reported as a warning after it. A step that fails after the journal is loaded
+   with `run_finished` (MG-REQ-1102.6: removing the lease, the scratch directory or the run
+   lock) is not journaled and is no event, because the stream ends with `run_finished`
+   (MG-REQ-0260): its warning is printed for a person on standard error, after `run_finished`
+   in human mode, and with `--json` too.
 3. MG-REQ-0709.3: notifications are a no-op until a phase adds them.
 
 - Kind: behavior
