@@ -13,6 +13,8 @@ use crate::load::JournalLines;
 pub struct RunFacts<'a> {
     /// The run's exit code.
     pub exit_code: u8,
+    /// The retries that follow the run, from `--retries-left` (MG-REQ-0736.2).
+    pub retries_left: u64,
     /// How long the run lasted, in milliseconds.
     pub duration_ms: i64,
     /// The input tables of each model of the plan, by model.
@@ -23,15 +25,20 @@ pub struct RunFacts<'a> {
     pub title: &'a dyn Fn(&str) -> Option<String>,
 }
 
-/// Whether exit `code` opens `run_failed` (MG-REQ-1124.2).
-fn fails(code: u8) -> bool {
-    matches!(code, 1 | 3 | 5 | 6 | 10..=19)
+/// Whether exit `code`, followed by `retries_left` retries, opens `run_failed`: 1, 3, 5, 6
+/// or 10 to 19, except 3 when a retry follows (MG-REQ-1124.2, MG-REQ-0736.2).
+fn fails(code: u8, retries_left: u64) -> bool {
+    match code {
+        3 => retries_left == 0,
+        1 | 5 | 6 | 10..=19 => true,
+        _ => false,
+    }
 }
 
 /// The findings of the run of `lines`, whose journal does not hold `run_finished` yet, and
 /// of `facts`:
 ///
-/// - `run_failed` when it exits with 1, 3, 5, 6 or 10 to 19, and `quality_blocked` when it
+/// - `run_failed` when it exits with 1, 3 with no retry left, 5, 6 or 10 to 19, and `quality_blocked` when it
 ///   exits with 2, rooted at each model that failed, or whose blocking test failed, with no
 ///   upstream model that did; the code is the run's error code, the cause its catalog title,
 ///   or `test <test> failed` for a blocking test;
@@ -68,7 +75,11 @@ pub fn run_findings(lines: &JournalLines, facts: &RunFacts<'_>) -> Findings {
 /// The `run_failed` incidents of a run that exits with a code that opens it: one per model
 /// that failed with no upstream model that did.
 fn failed_roots(run: &Run, facts: &RunFacts<'_>) -> Vec<Incident> {
-    let Some(code) = run.error.clone().filter(|_| fails(facts.exit_code)) else {
+    let Some(code) = run
+        .error
+        .clone()
+        .filter(|_| fails(facts.exit_code, facts.retries_left))
+    else {
         return Vec::new();
     };
     let cause = (facts.title)(&code).unwrap_or_else(|| code.clone());

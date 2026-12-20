@@ -69,6 +69,7 @@ pub(crate) fn command(
         root: root.clone(),
         python: python(ports, &root, output)?,
         host: ports.environment.host_name().unwrap_or_default(),
+        run_id: output.run_id().to_owned(),
     };
     match invocation.command {
         Command::ScheduleStatus => status(ports, &world, &files, output),
@@ -143,6 +144,7 @@ fn change(
         } else {
             state.paused_reason = None;
             state.failed_runs = 0;
+            state.brake_unrecorded = false;
         }
     });
     let ((), warning) = changed.map_err(|error| CliError::Unreadable(error.to_string()))?;
@@ -208,6 +210,18 @@ impl ScheduleOutput for Printing<'_, '_> {
     }
 }
 
+/// The signals of the scheduler: the first and second Ctrl-C of `ports`, and a termination
+/// request (MG-REQ-0748.6).
+fn signals(ports: &Ports<'_>) -> Signals {
+    let signals = Signals {
+        interrupt: ports.cancel.clone(),
+        interrupt_again: ports.cancel_again.clone(),
+        terminate: mergus_runtime::CancelToken::new(),
+    };
+    ports.spawner.on_termination(signals.terminate.clone());
+    signals
+}
+
 /// `schedule`: runs the scheduler until it is stopped (MG-REQ-0748).
 fn run(
     ports: &Ports<'_>,
@@ -215,17 +229,13 @@ fn run(
     files: ScheduleFiles,
     output: &mut Output<'_>,
 ) -> Result<Ended, CliError> {
-    let signals = Signals {
-        interrupt: ports.cancel.clone(),
-        interrupt_again: ports.cancel_again.clone(),
-        terminate: mergus_runtime::CancelToken::new(),
-    };
-    ports.spawner.on_termination(signals.terminate.clone());
+    let signals = signals(ports);
     let scheduler = Scheduler {
         ports: SchedulerPorts {
             files: ports.files,
             clock: ports.clock,
             spawner: ports.spawner,
+            random: ports.random,
         },
         world: &world,
         files,
@@ -234,7 +244,7 @@ fn run(
         json: output.json(),
         run_options: Vec::new(),
     };
-    let json = output.json();
+    let json = scheduler.json;
     let mut printing = Printing {
         output: &mut *output,
         failed: None,

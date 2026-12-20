@@ -183,7 +183,10 @@ fn drive<'a>(
             // MG-REQ-1102.4: the journals other runs left are loaded before anything else.
             // MG-REQ-1108.1: who started them is the account of the process.
             if invocation.command.journals() {
-                output.attach(Ops::open(ports, output.run_id()), actor(ports)?);
+                let retries_left = crate::limits::retries_of(&invocation);
+                let ops = Ops::open(ports, output.run_id())
+                    .map(|ops| ops.with_retries_left(retries_left));
+                output.attach(ops, actor(ports)?);
             }
             let ports = &ports.on_environment(env);
             output.set_environment(env);
@@ -221,6 +224,7 @@ fn dispatch(
         Command::Rollback => rollback::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
         command if command.schedules() => schedule::command(ports, invocation, output),
+        Command::Why => crate::why::command(ports, invocation, output),
         _ => execute(ports, invocation, output).map(|found| (exit::SUCCESS, found)),
     }
 }

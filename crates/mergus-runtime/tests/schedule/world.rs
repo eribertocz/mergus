@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use mergus_catalog::Lease;
 use mergus_ports::Timestamp;
 use mergus_project::{Cron, Schedule, Trigger, TriggerKind};
-use mergus_runtime::{FreshTable, Judged, ListedFile, ScheduleWorld, SourceCheck};
+use mergus_runtime::{FreshTable, Judged, ListedFile, ScheduleWorld, ScheduledTable, SourceCheck};
 
 /// What one tick of the world sees and records.
 #[derive(Default)]
@@ -24,6 +24,12 @@ pub struct World {
     pub on_check: Option<Box<dyn Fn()>>,
     pub ticks: RefCell<usize>,
     pub breaches: RefCell<Vec<(Vec<String>, Vec<String>)>>,
+    /// `[schedule] pause_after`; 3 when `None`.
+    pub pause_after: Option<u32>,
+    /// The gold tables of the project.
+    pub gold: Vec<ScheduledTable>,
+    /// The `run_id` of each brake recorded.
+    pub brakes: RefCell<Vec<Option<String>>>,
 }
 
 #[cfg(test)]
@@ -61,7 +67,7 @@ impl ScheduleWorld for World {
         Ok(Schedule {
             time_zone: jiff::tz::TimeZone::UTC,
             time_zone_name: "UTC".to_owned(),
-            pause_after: 3,
+            pause_after: self.pause_after.unwrap_or(3),
             triggers: self.triggers.clone(),
         })
     }
@@ -83,6 +89,11 @@ impl ScheduleWorld for World {
         Ok(())
     }
 
+    fn record_brake(&self, run_id: Option<&str>) -> Result<(), String> {
+        self.brakes.borrow_mut().push(run_id.map(str::to_owned));
+        Ok(())
+    }
+
     fn check_source(&self, _source: &str, _previous: &[ListedFile]) -> SourceCheck {
         if let Some(on_check) = &self.on_check {
             on_check();
@@ -97,6 +108,10 @@ impl ScheduleWorld for World {
 
     fn live_lease(&self, _now: Timestamp) -> Option<Lease> {
         self.lease.clone()
+    }
+
+    fn gold_tables(&self) -> Result<Vec<ScheduledTable>, String> {
+        Ok(self.gold.clone())
     }
 
     fn run_alive(&self, run_id: &str) -> bool {

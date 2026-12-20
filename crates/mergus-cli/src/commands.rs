@@ -43,6 +43,10 @@ pub(crate) const LIMITS: [&str; 3] = [
     "--max-bytes-scanned",
 ];
 
+/// The option of `run` and `backfill` that tells how many retries follow the run
+/// (MG-REQ-0736.2): an integer from 0.
+pub(crate) const RETRIES_LEFT: &str = "--retries-left";
+
 /// The model a backfill recomputes, and its first and last dates (MG-REQ-0657).
 pub(crate) const MODEL: &str = "model";
 /// The first date of a backfill.
@@ -149,10 +153,12 @@ pub(crate) enum Command {
     Status,
     /// `mergus validate` (MG-REQ-1345).
     Validate,
+    /// `mergus why` (MG-REQ-0740).
+    Why,
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 24] = [
+pub(crate) const ALL: [Command; 25] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -177,10 +183,11 @@ pub(crate) const ALL: [Command; 24] = [
     Command::SecretSet,
     Command::Status,
     Command::Validate,
+    Command::Why,
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 24] = [
+pub(crate) const NAMES: [&str; 25] = [
     "add source",
     "audit",
     "audit verify",
@@ -205,6 +212,7 @@ pub(crate) const NAMES: [&str; 24] = [
     "secret set",
     "status",
     "validate",
+    "why",
 ];
 
 /// How an argument is given.
@@ -392,10 +400,13 @@ const PLAN: [Argument; 7] = [
 const WALL_TIME: Argument = option(LIMITS[0], None);
 const ROWS_WRITTEN: Argument = integer(option(LIMITS[1], None));
 const BYTES_SCANNED: Argument = integer(option(LIMITS[2], None));
+/// The retries that follow a run (MG-REQ-0736.2).
+const RETRIES: Argument = integer(option(RETRIES_LEFT, None));
 
 /// What `run` and `backfill` share with `plan`, then the limits and the key (MG-REQ-0710.1),
-/// then what only `run` takes: forcing the schema gate (MG-REQ-0233.1).
-const RUN: [Argument; 13] = [
+/// then the retries that follow it (MG-REQ-0736.2), then what only `run` takes: forcing the
+/// schema gate (MG-REQ-0233.1).
+const RUN: [Argument; 14] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
@@ -404,6 +415,7 @@ const RUN: [Argument; 13] = [
     BYTES_SCANNED,
     ENVIRONMENT,
     KEY,
+    RETRIES,
     flag(FORCE_SCHEMA),
     option(REASON, None),
     GLOBAL[0],
@@ -411,7 +423,7 @@ const RUN: [Argument; 13] = [
     GLOBAL[2],
 ];
 
-const BACKFILL: [Argument; 12] = [
+const BACKFILL: [Argument; 13] = [
     positional(MODEL, true),
     Argument {
         required: true,
@@ -424,6 +436,7 @@ const BACKFILL: [Argument; 12] = [
     BYTES_SCANNED,
     ENVIRONMENT,
     KEY,
+    RETRIES,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -505,6 +518,15 @@ const SCHEDULE: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
 /// `schedule pause` and `schedule resume` change the state, once per key (MG-REQ-0750.2).
 const SCHEDULE_CHANGE: [Argument; 5] = [ENVIRONMENT, KEY, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+
+/// The model `why` explains, and its environment (MG-REQ-0740).
+const WHY: [Argument; 5] = [
+    positional(crate::why::MODEL, true),
+    ENVIRONMENT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
 
 /// The environment whose current manifest `status` reads (MG-REQ-1121.1).
 const STATUS: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
@@ -597,6 +619,9 @@ impl Command {
                 "Show each table of the current manifest as healthy, warning or failing, with why."
             }
             Self::Validate => "Check the layout and the configuration of the project.",
+            Self::Why => {
+                "Explain the last decision about a model: ran, skipped, failed or waiting, and why."
+            }
         }
     }
 
@@ -625,6 +650,7 @@ impl Command {
             Self::SecretSet => &SECRET_SET,
             Self::Status => &STATUS,
             Self::Validate => &VALIDATE,
+            Self::Why => &WHY,
         }
     }
 
@@ -662,7 +688,7 @@ impl Command {
     pub(crate) fn holds_events(self) -> bool {
         matches!(
             self,
-            Self::Rollback | Self::RunStatus | Self::Schedule | Self::ScheduleStatus
+            Self::Rollback | Self::RunStatus | Self::Schedule | Self::ScheduleStatus | Self::Why
         )
     }
 

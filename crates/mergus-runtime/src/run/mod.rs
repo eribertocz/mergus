@@ -29,7 +29,7 @@ pub use error::{RunError, StepFailure};
 pub use events::{StepEnd, StepEvents};
 pub use execute::Executed;
 pub use handover::WorkZone;
-pub use limits::{Limit, LimitStop, Limits};
+pub use limits::{Limit, LimitStop, Limits, ModelTimeStop, model_wall_times};
 pub use plan::{plan_models, plan_project};
 pub use polars_work::{PolarsInput, PolarsSource, PolarsStep, PolarsWork, stored_schema};
 pub use read::{ReadError, ReadModel, ReadPorts, ReadProject, read_project};

@@ -18,6 +18,7 @@ use super::candidate::Candidates;
 use super::copy::{Copied, copy_result};
 use super::events::{StepEnd, StepEvents};
 use super::limits::Meter;
+use super::work::step_scratch;
 use super::{CancelToken, ModelWork, RunError, StepContext, Work};
 
 /// How stage 5 ended.
@@ -57,6 +58,8 @@ pub(crate) struct Stage<'a> {
     /// The token the engines watch: the run's, or one also set at the wall-time deadline.
     pub(crate) engines: &'a CancelToken,
     pub(crate) meter: &'a Meter<'a>,
+    /// The `wall_time` of each model that declares one (MG-REQ-0739.2).
+    pub(crate) model_wall_times: &'a BTreeMap<String, std::time::Duration>,
     /// The result file of each skipped model read pinned, used when it has no complete
     /// candidate (MG-REQ-1203.2).
     pub(crate) pinned: &'a BTreeMap<String, PathBuf>,
@@ -253,10 +256,9 @@ impl Stage<'_> {
             return Ok(None);
         }
         self.meter.check_time().map_err(RunError::Limit)?;
-        let scratch = self.scratch.join("steps").join(&step.model);
-        self.files
-            .create_dir_all(&scratch)
-            .map_err(|error| RunError::scratch(self.root, &scratch, &error))?;
+        let limit = self.model_wall_times.get(&step.model).copied();
+        let watch = self.meter.step_watch(&step.model, limit);
+        let scratch = step_scratch(self.files, (self.root, self.scratch), &step.model)?;
         let output = scratch.join(super::candidate::RESULT);
         let context = StepContext {
             model: &step.model,
@@ -282,7 +284,7 @@ impl Stage<'_> {
             &output,
             &target,
             self.engines,
-            self.meter,
+            (self.meter, &watch),
             failed,
         )?;
         let Some(copied) = copied else {

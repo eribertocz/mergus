@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::common::RUN;
 use crate::common::alerts::{
-    Bench, KEY, URL, failed_run, findings, journal, kinds, of_kind, pair, webhook,
+    Bench, KEY, URL, failed_run, findings, findings_retried, journal, kinds, of_kind, pair, webhook,
 };
 use mergus_contracts::generated::mergus_alert_v1::MergusAlert;
 use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
@@ -213,6 +213,13 @@ fn mg_req_1124_exit_codes_0_4_and_7_never_alert() {
     for code in [1, 3, 5, 6, 10, 19] {
         let found = findings(&failed_run(), code, 1_000);
         assert_eq!(found.opened.len(), 1, "exit {code}");
+    }
+    // MG-REQ-0736.2: an exit code 3 that a retry follows opens nothing; other codes still do.
+    for retries_left in [1, 3] {
+        let found = findings_retried(&failed_run(), 3, retries_left, 1_000);
+        assert!(found.opened.is_empty(), "{retries_left} retries left");
+        let found = findings_retried(&failed_run(), 1, retries_left, 1_000);
+        assert_eq!(found.opened.len(), 1, "{retries_left} retries left");
     }
 }
 

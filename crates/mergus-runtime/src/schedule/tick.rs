@@ -1,6 +1,6 @@
 //! One tick of the scheduler (MG-REQ-0748.3): in order, the pause, the breaches, the `cron`
 //! times since the previous tick, the `source` triggers whose `every` passed, the due gold
-//! tables, then the pending run (MG-REQ-0735.2).
+//! tables, then the retry planned (MG-REQ-0736.1) or the pending run (MG-REQ-0735.2).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -8,6 +8,7 @@ use std::time::Duration;
 use mergus_ports::Timestamp;
 use mergus_project::{Schedule, TriggerKind};
 
+use super::decision::{ScheduledTable, decide};
 use super::state::ScheduleState;
 use super::{ListedFile, SourceCheck};
 use crate::{FreshTable, Judged, add};
@@ -26,15 +27,27 @@ pub struct Tick<'a> {
     /// Whether a run of the environment is in progress or its lease is live
     /// (MG-REQ-0735.1).
     pub busy: bool,
+    /// Whether it is busy because of a live lease of a run it did not start.
+    pub leased: bool,
+    /// The gold tables of the project, which the triggers reach (MG-REQ-0749.1).
+    pub gold: &'a [ScheduledTable],
 }
+
+/// The retries of a run the scheduler starts (MG-REQ-0736.1).
+pub const RETRIES: u32 = 3;
 
 /// What a tick decided.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Decision {
     /// The run to start: its reasons and its selection, empty for the whole environment.
     pub start: Option<(Vec<String>, Vec<String>)>,
+    /// The `--retries-left` of the run to start (MG-REQ-0736.2).
+    pub retries_left: u32,
     /// One line per check that failed.
     pub lines: Vec<String>,
+    /// The gold tables the run to start reaches, whose decision is `ran` once it started
+    /// (MG-REQ-0749.1).
+    pub reached: Vec<String>,
 }
 
 /// One reason a run is wanted, and its selection; `None` for the whole environment.
@@ -85,24 +98,37 @@ pub fn tick(
         let reason = format!("`{}` is due: fresh `{}`", table.model, table.fresh_text);
         reasons.push((reason, Some(format!("+{}", table.model))));
     }
-    if tick.busy || state.paused {
-        for (reason, selection) in &reasons {
-            state.add_pending(tick.now, reason, selection.as_deref());
-        }
-    } else {
-        for (reason, selection) in &reasons {
-            state.add_pending(tick.now, reason, selection.as_deref());
-        }
-        if let Some(pending) = state.pending.take() {
-            let selection = pending
-                .selections
-                .map(|selections| selections.into_iter().collect())
-                .unwrap_or_default();
-            decision.start = Some((pending.reasons, selection));
-        }
+    for (reason, selection) in &reasons {
+        state.add_pending(tick.now, reason, selection.as_deref());
     }
+    if !tick.busy && !state.paused {
+        start(state, tick.now, &mut decision);
+    }
+    decide(state, tick, &mut decision);
     state.last_tick = Some(tick.now);
     decision
+}
+
+/// Fills `decision` with the retry planned once its time is reached, else with the pending
+/// run; a retry not yet due holds the pending run (MG-REQ-0748.3).
+fn start(state: &mut ScheduleState, now: Timestamp, decision: &mut Decision) {
+    match state.retry.take() {
+        Some(retry) if retry.at <= now => {
+            decision.start = Some((retry.reasons, retry.selection));
+            decision.retries_left = retry.retries_left;
+        }
+        Some(retry) => state.retry = Some(retry),
+        None => {
+            if let Some(pending) = state.pending.take() {
+                let selection = pending
+                    .selections
+                    .map(|selections| selections.into_iter().collect())
+                    .unwrap_or_default();
+                decision.start = Some((pending.reasons, selection));
+                decision.retries_left = RETRIES;
+            }
+        }
+    }
 }
 
 /// The reasons of the triggers that fire at `tick`, the `cron` times since the previous tick

@@ -6,7 +6,7 @@ use mergus_project::{Configuration, parse_positive as positive, parse_wall_time 
 use mergus_runtime::Limits;
 
 use crate::args::Invocation;
-use crate::commands::LIMITS;
+use crate::commands::{LIMITS, RETRIES_LEFT};
 use crate::error::CliError;
 
 /// Fails when `value`, given to the limit option `name`, is not in its format.
@@ -15,7 +15,9 @@ use crate::error::CliError;
 ///
 /// Fails with [`CliError::InvalidLimit`], an invalid command line (MG-REQ-0297).
 pub(crate) fn check(name: &'static str, value: &str) -> Result<(), CliError> {
-    let valid = if name == LIMITS[0] {
+    let valid = if name == RETRIES_LEFT {
+        retries_left(value).is_some()
+    } else if name == LIMITS[0] {
         wall_time(value).is_some()
     } else if LIMITS.contains(&name) {
         positive(value).is_some()
@@ -59,6 +61,23 @@ pub(crate) fn of_project(configuration: &Configuration) -> Limits {
         rows_written: limits.rows_written,
         bytes_scanned: limits.bytes_scanned,
     }
+}
+
+/// The value of `--retries-left`: an integer from 0, in decimal digits (MG-REQ-0736.2).
+pub(crate) fn retries_left(value: &str) -> Option<u64> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
+/// The retries that follow the run of `invocation`: `--retries-left`, 0 when not given
+/// (MG-REQ-0736.2).
+pub(crate) fn retries_of(invocation: &Invocation) -> u64 {
+    invocation
+        .value(RETRIES_LEFT)
+        .and_then(retries_left)
+        .unwrap_or_default()
 }
 
 fn smaller<T: Ord>(flag: Option<T>, file: Option<T>) -> Option<T> {

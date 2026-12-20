@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use mergus_plan::{Cleared, Plan};
 use mergus_ports::{Clock, FileLock, FileSystem};
@@ -53,6 +54,7 @@ pub struct Run<'a> {
     scratch: PathBuf,
     lock: Option<FileLock>,
     available: BTreeSet<String>,
+    model_wall_times: BTreeMap<String, Duration>,
 }
 
 impl<'a> Run<'a> {
@@ -122,7 +124,17 @@ impl<'a> Run<'a> {
             scratch,
             lock: Some(lock),
             available,
+            model_wall_times: BTreeMap::new(),
         })
+    }
+
+    /// The run with `limits`, the `wall_time` of each model that declares one, by model,
+    /// measured on the run's clock from the start of the model's step and checked between
+    /// its batches (MG-REQ-0739.2); a run begun without a clock measures none.
+    #[must_use]
+    pub fn with_model_wall_times(mut self, limits: BTreeMap<String, Duration>) -> Self {
+        self.model_wall_times = limits;
+        self
     }
 
     /// The fingerprints of the complete candidates, for the plan's available results
@@ -204,6 +216,7 @@ impl<'a> Run<'a> {
                 cancel: &self.cancel,
                 engines,
                 meter: &self.meter,
+                model_wall_times: &self.model_wall_times,
                 pinned: &adopted.pinned,
             };
             stage.execute(plan, work, events)
