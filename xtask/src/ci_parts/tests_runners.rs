@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{ALL_BUT_SIMULATION, all_but_simulation, integration_tests};
+use super::{ALL_BUT_SIMULATION, PARTS, all_but_simulation, integration_tests};
 use crate::ci::STEPS;
 use crate::workspace;
 
@@ -109,8 +109,8 @@ fn mg_req_0136_simulation_runs_on_linux_only_for_pull_requests() {
     let action = ci_part();
     assert!(action.contains("          cargo xtask ci --part \"$PART\"\n"));
     assert!(action.contains(
-        "save-if: ${{ github.ref == 'refs/heads/main' && (inputs.part == 'traceability' || \
-         inputs.part == 'all') }}"
+        "save-if: ${{ github.ref == 'refs/heads/main' && contains(fromJSON('[\"checks\", \
+         \"traceability\", \"simulation-1\", \"all\"]'), inputs.part) }}"
     ));
 }
 
@@ -256,19 +256,82 @@ fn mg_req_0136_caches_are_saved_on_main_only() {
     }
 }
 
+/// The steps of `ci.yml` and of the action `ci-part` that use rust-cache.
+fn build_caches() -> Vec<String> {
+    [ci(), ci_part()]
+        .iter()
+        .flat_map(|text| steps(text))
+        .filter(|step| step.contains("uses: Swatinem/rust-cache@"))
+        .collect()
+}
+
 #[test]
 fn mg_req_0136_every_build_cache_is_shared() {
-    let mut caches = 0;
-    for text in [ci(), ci_part()] {
-        for step in steps(&text) {
-            if step.contains("uses: Swatinem/rust-cache@") {
-                caches += 1;
-                assert!(
-                    step.contains("shared-key: ci\n"),
-                    "a cache is not shared: {step}"
-                );
-            }
-        }
+    let caches = build_caches();
+    for step in &caches {
+        let shared = [
+            "ci-tests",
+            "ci-simulation",
+            "${{ steps.mode.outputs.cache }}",
+        ]
+        .iter()
+        .any(|key| step.contains(&format!("shared-key: {key}\n")));
+        assert!(shared, "a cache is not shared: {step}");
     }
-    assert_eq!(caches, 3);
+    assert_eq!(caches.len(), 3);
+}
+
+#[test]
+fn mg_req_0166_build_cache_key_follows_the_profile() {
+    for step in build_caches() {
+        assert!(
+            step.contains("key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}\n"),
+            "a build cache ignores the build profile: {step}"
+        );
+    }
+}
+
+#[test]
+fn mg_req_0166_each_linux_part_restores_what_it_builds() {
+    let action = ci_part();
+    let groups = [
+        ("checks", "ci-checks"),
+        ("test-units", "ci-tests"),
+        ("test-binaries", "ci-tests"),
+        ("test-others", "ci-tests"),
+        ("traceability", "ci-tests"),
+        ("simulation-1", "ci-simulation"),
+        ("simulation-2", "ci-simulation"),
+        ("simulation-3", "ci-simulation"),
+    ];
+    assert_eq!(
+        groups.map(|(part, _)| part).iter().collect::<BTreeSet<_>>(),
+        PARTS.iter().collect::<BTreeSet<_>>()
+    );
+    let patterns = [
+        ("checks)", "ci-checks"),
+        ("test-*|traceability)", "ci-tests"),
+        ("simulation-*)", "ci-simulation"),
+        ("*)", "ci"),
+    ];
+    for (pattern, cache) in patterns {
+        let line = format!("{pattern} echo \"cache={cache}\" >> \"$GITHUB_OUTPUT\" ;;");
+        assert!(action.contains(&line), "no line `{line}`");
+    }
+    for (part, cache) in groups {
+        let (_, matched) = patterns
+            .iter()
+            .find(|(pattern, _)| glob(pattern.trim_end_matches(')'), part))
+            .unwrap();
+        assert_eq!(*matched, cache, "the part `{part}` restores `{matched}`");
+    }
+}
+
+/// Whether `part` matches the `case` pattern `pattern`, whose alternatives are separated by
+/// `|` and may end with `*`.
+fn glob(pattern: &str, part: &str) -> bool {
+    pattern.split('|').any(|one| match one.strip_suffix('*') {
+        Some(prefix) => part.starts_with(prefix),
+        None => one == part,
+    })
 }
