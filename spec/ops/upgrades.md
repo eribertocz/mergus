@@ -18,8 +18,8 @@ The state format MUST have its own version, separate from the version of Mergus:
    version that wrote them;
 2. MG-REQ-1541.2: a binary that finds state of an older version MUST require
    `mergus migrate`, which backs up first and supports `rollback`;
-3. MG-REQ-1541.3: a binary older than the state MUST refuse to run, exit with code 1 and name
-   both versions.
+3. MG-REQ-1541.3: a binary older than the state MUST refuse to run with the error `MG-1501`,
+   exit with code 1 and name both versions.
 
 - Kind: behavior
 - Phase: 0.9
