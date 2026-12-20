@@ -2,7 +2,8 @@
 //! restore by `migrate --rollback` (MG-REQ-1553.3).
 //!
 //! The backup holds a copy of each file the migration rewrites, under `files/`, a copy of
-//! the ops database, `ops.duckdb`, and `index.json`, which names the path of each file, its
+//! the ops database, `ops.duckdb`, with its write-ahead log `ops.duckdb.wal` when it has one,
+//! and `index.json`, which names the path of each file, its
 //! copy, or `null` for a file the migration creates. A migration run again after an
 //! interruption adds to the backup the files not yet in it, and keeps the copies it holds.
 
@@ -28,6 +29,10 @@ const INDEX: &str = "index.json";
 
 /// The copy of the ops database in a backup.
 const OPS: &str = "ops.duckdb";
+
+/// The suffix of the write-ahead log DuckDB keeps beside a database file: committed changes
+/// not yet in the file, which belong to the database.
+const WAL: &str = ".wal";
 
 /// The directory of the copies of the files.
 const FILES: &str = "files";
@@ -73,10 +78,7 @@ pub(super) fn save(
             .exists(&database)
             .map_err(|e| unreadable(&database, &e))?
     {
-        let bytes = files
-            .read(&database)
-            .map_err(|e| unreadable(&database, &e))?;
-        put(files, &dir.join(OPS), &bytes)?;
+        copy_ops(files, &database, &dir.join(OPS))?;
         ops = true;
     }
     let index = json!({
@@ -129,14 +131,36 @@ pub(super) fn restore(
     }
     put_back(files, &dir, &entries)?;
     if ops {
-        let source = dir.join(OPS);
-        let bytes = files.read(&source).map_err(|e| unreadable(&source, &e))?;
-        put(files, &database, &bytes)?;
+        copy_ops(files, &dir.join(OPS), &database)?;
     }
     files
         .remove_dir_all(&dir)
         .map_err(|error| unwritable(&dir, &error))?;
     Ok(outcome)
+}
+
+/// Copies the ops database at `from` to `to` with its write-ahead log: the log when `from` has
+/// one, and no stale log at `to` when it has none, so that the copy holds every committed
+/// change.
+fn copy_ops(files: &dyn FileSystem, from: &Path, to: &Path) -> Result<(), CliError> {
+    let bytes = files.read(from).map_err(|e| unreadable(from, &e))?;
+    put(files, to, &bytes)?;
+    let (log, copy) = (with_wal(from), with_wal(to));
+    match files.read(&log) {
+        Ok(bytes) => put(files, &copy, &bytes),
+        Err(PortError::NotFound(_)) => match files.remove_file(&copy) {
+            Ok(()) | Err(PortError::NotFound(_)) => Ok(()),
+            Err(error) => Err(unwritable(&copy, &error)),
+        },
+        Err(error) => Err(unreadable(&log, &error)),
+    }
+}
+
+/// The write-ahead log beside the database file `path`: `<path>.wal`.
+fn with_wal(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(WAL);
+    PathBuf::from(name)
 }
 
 /// Puts back each file of `entries` from its copy in the backup `dir`, and removes each file

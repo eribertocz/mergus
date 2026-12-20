@@ -250,3 +250,35 @@ fn mg_req_1552_migrate_resumes_and_is_idempotent() {
     assert_eq!(again["changed"], serde_json::json!([]));
     assert_eq!(snapshot(&root, &[]), state);
 }
+
+#[test]
+fn mg_req_1553_backup_keeps_the_ops_write_ahead_log() {
+    // MG-REQ-1553.2, .3: the ops database is copied with the write-ahead log DuckDB keeps
+    // beside it, and restored with it; a log written since is not left beside the restored
+    // database.
+    let root = project_0_8("migrate-wal");
+    let database = root.join(".mergus/ops/ops.duckdb");
+    let log = root.join(".mergus/ops/ops.duckdb.wal");
+    write(&database, b"database");
+    write(&log, b"committed");
+    let done = migrate(&root, &[]);
+    let backup = PathBuf::from(done["backup"].as_str().unwrap());
+    assert_eq!(
+        RealFileSystem.read(&backup.join("ops.duckdb.wal")).unwrap(),
+        b"committed"
+    );
+    write(&log, b"later");
+    migrate(&root, &["--rollback"]);
+    assert_eq!(RealFileSystem.read(&database).unwrap(), b"database");
+    assert_eq!(RealFileSystem.read(&log).unwrap(), b"committed");
+
+    // A backup taken without a log leaves none beside the restored database.
+    let root = project_0_8("migrate-no-wal");
+    let database = root.join(".mergus/ops/ops.duckdb");
+    let log = root.join(".mergus/ops/ops.duckdb.wal");
+    write(&database, b"database");
+    migrate(&root, &[]);
+    write(&log, b"later");
+    migrate(&root, &["--rollback"]);
+    assert!(!RealFileSystem.exists(&log).unwrap());
+}

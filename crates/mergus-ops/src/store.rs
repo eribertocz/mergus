@@ -143,6 +143,8 @@ impl OpsStore {
         found: &str,
         chain: &[Migration],
     ) -> Result<(), OpsError> {
+        // The checkpoint writes every committed change into the file and empties its
+        // write-ahead log, so the copy of the file alone holds them all.
         self.execute("CHECKPOINT", &[])?;
         let source = settings.database();
         let backup = settings.database_backup(found);
