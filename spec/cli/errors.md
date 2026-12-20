@@ -44,7 +44,7 @@ A retired code adds the line `- Status: retired` to the list.
 | MG-08xx | quality | MG-14xx | ui |
 | | | MG-17xx | governance |
 
-Reserved by name: `MG-0712` to `MG-0718` (scheduling, decision 0131), `MG-1316` to `MG-1319`
+Reserved by name: `MG-0712` to `MG-0719` (scheduling, decisions 0131 and 0139), `MG-1316` to `MG-1319`
 (confirmation and run status, decision 0133). A rule that takes "the
 next free" code of an area skips the codes reserved here.
 

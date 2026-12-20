@@ -29,7 +29,7 @@ link to what you posted and nothing else. The specifier session is this session'
 7. Write the smallest code that makes the tests pass, inside the issue's crate only.
 8. Run `just check`. Fix everything; never weaken a check.
 9. Review your diff: scope, no `unwrap`, no commented-out code, public items documented.
-10. Commit (Conventional Commits, issue number, trailers `Co-Authored-By` and `Claude-Session`). Push.
+10. Commit (Conventional Commits, issue number, trailers `Co-Authored-By` and `Claude-Session`). Push once per round of work or of review, after `cargo xtask ci` passes locally, never once per commit: every push starts CI on runners every module shares (MG-REQ-0136.4).
 11. Open the pull request (`gh api repos/eribertocz/mergus/pulls --input <json>`) with the
     template filled, then add the label `impl` (`gh api repos/eribertocz/mergus/issues/<pr>/labels`).
 12. Send the specifier the pull request's link (see above), then stop. Do not review, merge or tag.
