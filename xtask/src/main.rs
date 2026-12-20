@@ -41,7 +41,8 @@
 //! - `simulation`: runs the invariants under `mergus-sim` over the seeds it is given: 1,000
 //!   per pull request, one to replay a failure, or batches for a set time in the release
 //!   campaign (MG-REQ-0198).
-//! - `ci`: runs, in order, every blocking check that needs no GitHub API (MG-REQ-0166).
+//! - `ci`: runs, in order, every blocking check that needs no GitHub API; with
+//!   `--part <part>`, one of the parts that CI runs as parallel jobs (MG-REQ-0166).
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -54,6 +55,7 @@
 mod boundaries;
 mod cargo;
 mod ci;
+mod ci_parts;
 mod content;
 mod contracts;
 mod crate_docs;

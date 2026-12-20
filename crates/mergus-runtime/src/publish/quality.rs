@@ -35,7 +35,9 @@ pub struct TableTests<'a> {
 ///
 /// # Errors
 ///
-/// Fails when a query cannot be compiled or run; the failure names the model.
+/// Fails when a query cannot be compiled or run; the failure names the model. A query the
+/// locked session refuses fails with `MG-0103`, naming the model and the kind of access
+/// (MG-REQ-0134.1), never as a failed test.
 pub fn test_candidates(
     connection: &mut dyn DatabaseConnection,
     tables: &[TableTests<'_>],
@@ -47,7 +49,7 @@ pub fn test_candidates(
         let failed = |error: QueryError| StepFailure {
             name: table.model.to_owned(),
             code: Some(error.code()),
-            message: error.to_string(),
+            message: error.message(table.model),
         };
         let tests: Vec<Test> = table
             .checks
@@ -95,15 +97,32 @@ enum QueryError {
 }
 
 impl QueryError {
-    /// Its code: the DuckDB session of the tests failing is a failure of stage 6's storage
+    /// Its message for the tests of `model`: for a query the locked session refused, the
+    /// model and the kind of access, never DuckDB's text (MG-REQ-0134.1).
+    fn message(&self, model: &str) -> String {
+        match self {
+            Self::Port(PortError::LockRefused { access }) => format!(
+                "the tests of model `{model}`: a project text was refused by the locked run \
+                 session: {access}"
+            ),
+            _ => self.to_string(),
+        }
+    }
+
+    /// Its code: the locked session refusing a query is `MG-0103` (MG-REQ-0134.1); the
+    /// DuckDB session of the tests failing otherwise is a failure of stage 6's storage
     /// (MG-REQ-0905.1); a query Mergus built wrong is a defect of Mergus.
     fn code(&self) -> &'static str {
         match self {
+            Self::Port(PortError::LockRefused { .. }) => LOCK_REFUSED,
             Self::Port(_) => GOLD_STORAGE,
             Self::Compile(_) | Self::Shape(_) => INTERNAL,
         }
     }
 }
+
+/// The code of a project text the locked run session refused (MG-REQ-0134.1).
+const LOCK_REFUSED: &str = "MG-0103";
 
 /// The code of a defect of Mergus (MG-1304).
 const INTERNAL: &str = "MG-1304";

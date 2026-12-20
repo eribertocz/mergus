@@ -17,6 +17,12 @@ permissions:
   issues: read
   pull-requests: read
 
+# MG-REQ-0136: a new push cancels the guards of the pull request's older commit; comments never
+# cancel a guard run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
 env:
   CARGO_TERM_COLOR: never
 

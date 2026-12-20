@@ -10,13 +10,18 @@ on:
 permissions:
   contents: read
 
+# MG-REQ-0136: a new push cancels the run of the older commit of a pull request; `main` and
+# tags are never cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: 0
+  # #778: CI builds without debug info, which shortens linking the test binaries; `libduckdb-sys`
+  # already has none.
+  CARGO_PROFILE_DEV_DEBUG: 0
   # MG-REQ-0217.2, .3: the newest published Menura release of the pin's major version, when it
   # is newer than the pin. It is a fixed version, never looked up on the network, and changes
   # only by a specification change that names it, followed by an owner pull request. Empty
@@ -24,112 +29,106 @@ env:
   MENURA_NEXT_VERSION: ""
 
 jobs:
-  ci:
-    name: ci (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    # MG-REQ-0166, decisions 0029, 0030, 0069 and 0085: under ten minutes on a warm cache; a cold
-    # cache may take up to sixty on Ubuntu, macOS and Windows, which is the limit.
+  # MG-REQ-0166, MG-REQ-0136: `cargo xtask ci` runs every blocking check in order. On Linux, CI
+  # runs the same steps as the parts of `cargo xtask ci --part`, in parallel jobs, so that the
+  # slowest job, not the sum of the steps, sets the time: the checks and traceability, the
+  # tests, and the simulation, which starts only once every test part has passed (MG-REQ-0198).
+  # `ci (ubuntu-latest)` passes only when every part passed: branch protection requires it.
+  # macOS and Windows run `cargo xtask ci` in one job each, `ci (<system>)`. Every job that
+  # builds checks out the repository and runs the action `.github/actions/ci-part`.
+  # Timeouts, decisions 0029, 0030, 0069 and 0085: on a warm cache under ten minutes on Linux
+  # and forty on macOS and Windows (#789); a cold cache may take up to sixty, which is the limit.
+  ubuntu-checks:
+    name: ci part (ubuntu-latest, ${{ matrix.part }})
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        part: [checks, traceability]
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the toolchain
-        run: rustup toolchain install
-      - name: Cache the build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      - name: Run the part
+        uses: ./.github/actions/ci-part
         with:
-          tool: cargo-deny
-      - name: Install polars for the Python tests
-        # The Polars engine tests run a real Python child with `polars` and do not skip in CI.
-        # `polars` goes into a virtual environment whose interpreter comes first on `PATH`, so
-        # `RealPython` finds it there; the child runs with `-I`, which hides the user site.
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            python=python; bin="$RUNNER_TEMP/mergus-py/Scripts"
-          else
-            python=python3; bin="$RUNNER_TEMP/mergus-py/bin"
-          fi
-          "$python" -m venv "$RUNNER_TEMP/mergus-py"
-          if [ "$RUNNER_OS" = Windows ]; then
-            # `RealPython` looks for `python3` first: the venv's interpreter answers to it too.
-            cp "$bin/python.exe" "$bin/python3.exe"
-          fi
-          "$bin/python" -m pip install --require-hashes -r .github/python-requirements.txt
-          echo "$bin" >> "$GITHUB_PATH"
-      - name: Locate the DuckDB extension cache
-        # MG-REQ-0194.2: extensions go into `mergus/duckdb/extensions/` under the user cache
-        # directory of `RealEnvironment::cache_dir`. The key holds the `duckdb` crate version
-        # of `Cargo.lock`, so a DuckDB upgrade fetches fresh extensions.
-        id: duckdb-extensions
-        shell: bash
-        run: |
-          case "$RUNNER_OS" in
-            Windows) cache="$LOCALAPPDATA" ;;
-            macOS) cache="$HOME/Library/Caches" ;;
-            *) cache="${XDG_CACHE_HOME:-$HOME/.cache}" ;;
-          esac
-          version="$(awk '$0 == "name = \"duckdb\"" { getline; gsub(/version = |"/, ""); print }' \
-            Cargo.lock)"
-          if [ -z "$version" ]; then
-            echo "::error::No duckdb crate in Cargo.lock."
-            exit 1
-          fi
-          echo "dir=$cache/mergus/duckdb/extensions" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Restore the DuckDB extensions
-        # A key can be saved only once, so each run saves under its own key and restores the
-        # newest entry of this OS and DuckDB version by prefix. Each run starts from the most
-        # recent cache and adds what it downloaded; GitHub evicts old entries.
-        id: duckdb-extensions-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          part: ${{ matrix.part }}
+
+  ubuntu-tests:
+    name: ci part (ubuntu-latest, ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test-units, test-binaries, test-others]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ${{ steps.duckdb-extensions.outputs.dir }}
-          key: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb-extensions.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb-extensions.outputs.version }}-
-      - name: List the restored DuckDB extensions
-        id: duckdb-extensions-before
-        shell: bash
+          persist-credentials: false
+      - name: Run the part
+        uses: ./.github/actions/ci-part
+        with:
+          part: ${{ matrix.part }}
+
+  ubuntu-simulation:
+    name: ci part (ubuntu-latest, ${{ matrix.part }})
+    needs: ubuntu-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [simulation-1, simulation-2, simulation-3]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the part
+        uses: ./.github/actions/ci-part
+        with:
+          part: ${{ matrix.part }}
+
+  ci-ubuntu:
+    name: ci (ubuntu-latest)
+    if: always()
+    needs: [ubuntu-checks, ubuntu-tests, ubuntu-simulation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pass only when every part passed
         env:
-          DIR: ${{ steps.duckdb-extensions.outputs.dir }}
-        run: echo "files=$(find "$DIR" -type f 2>/dev/null | sort | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
-      - name: Install the pinned Menura
-        # MG-REQ-0299.3: Menura has no prebuilt binaries; the pin, `MENURA_VERSION` of
-        # `mergus-contracts`, is installed from its tag. Nothing is downloaded by URL.
-        run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli
-      - name: Run every blocking check
-        run: cargo xtask ci
-      - name: List the downloaded DuckDB extensions
-        # Runs even when the checks fail, so a job keeps the extensions it downloaded.
-        id: duckdb-extensions-after
-        if: always() && steps.duckdb-extensions.outputs.dir != ''
-        shell: bash
-        env:
-          DIR: ${{ steps.duckdb-extensions.outputs.dir }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          count="$(find "$DIR" -type f 2>/dev/null | wc -l | tr -d ' ')"
-          echo "count=$count" >> "$GITHUB_OUTPUT"
-          echo "files=$(find "$DIR" -type f 2>/dev/null | sort | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
-      - name: Save the DuckDB extensions
-        # Skipped when the directory has no files, and when it holds exactly the files that
-        # were restored, so an unchanged cache is not uploaded again.
-        if: >-
-          always()
-          && steps.duckdb-extensions-after.outputs.count != ''
-          && steps.duckdb-extensions-after.outputs.count != '0'
-          && steps.duckdb-extensions-after.outputs.files != steps.duckdb-extensions-before.outputs.files
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::Every part must pass; their results: $RESULTS."
+              exit 1
+            fi
+          done
+
+  ci-single:
+    # MG-REQ-0136: macOS and Windows run every step in one job, in order, as `just check` does.
+    name: ci (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ${{ steps.duckdb-extensions.outputs.dir }}
-          key: ${{ steps.duckdb-extensions-cache.outputs.cache-primary-key }}
+          persist-credentials: false
+      - name: Run every step
+        uses: ./.github/actions/ci-part
+        with:
+          part: all
 
   menura-releases:
     # MG-REQ-0217.2: the Menura releases the contract tests run against: the pin, and the next
@@ -163,24 +162,43 @@ jobs:
       matrix:
         menura: ${{ fromJSON(needs.menura-releases.outputs.releases) }}
     steps:
+      - name: Decide whether the job builds
+        # MG-REQ-0136: on a `spec/` branch the job reports success without building; decided
+        # here, never with a `paths` filter.
+        id: mode
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          case "$HEAD_REF" in
+            spec/*) echo "build=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "build=true" >> "$GITHUB_OUTPUT" ;;
+          esac
       - name: Check out
+        if: steps.mode.outputs.build == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the toolchain
+        if: steps.mode.outputs.build == 'true'
         run: rustup toolchain install
       - name: Cache the build
+        # The system's shared cache, which only runs on `main` save (#778).
+        if: steps.mode.outputs.build == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci
+          save-if: false
       - name: Install the pinned Menura
         # MG-REQ-0299.3: Menura has no prebuilt binaries; the pin, `MENURA_VERSION` of
         # `mergus-contracts`, is installed from its tag. Nothing is downloaded by URL.
-        if: matrix.menura == 'pin'
+        if: steps.mode.outputs.build == 'true' && matrix.menura == 'pin'
         run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli
       - name: Install the next Menura release
         # MG-REQ-0217.3: installed the same way as the pin, with its own tag.
-        if: matrix.menura == 'next'
+        if: steps.mode.outputs.build == 'true' && matrix.menura == 'next'
         run: cargo install --locked --git https://github.com/eribertocz/menura --tag "v$MENURA_NEXT_VERSION" menura-cli
       - name: Run the contract tests
+        if: steps.mode.outputs.build == 'true'
         run: |
           cargo test --locked -p mergus-runtime --test menura_contract --test schema_gate
           cargo test --locked -p mergus-catalog --test menura_contract
@@ -218,8 +236,12 @@ jobs:
         if: steps.rules.outputs.rules != ''
         run: rustup toolchain install
       - name: Cache the build
+        # The system's shared cache, which only runs on `main` save (#778).
         if: steps.rules.outputs.rules != ''
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci
+          save-if: false
       - name: Install polars for the Python tests
         # The Polars engine tests run a real Python child with `polars` and do not skip in CI.
         # `polars` goes into a virtual environment whose interpreter comes first on `PATH`, so

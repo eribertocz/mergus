@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_ports::{CancelToken, Database, DatabaseLocation, PortError, SqlParser};
+use mergus_ports::{CancelToken, Database, DatabaseLocation, PortError, SessionLock, SqlParser};
 use mergus_project::{Effective, ModelOptions};
 use mergus_quality::{Action, CheckContext, CheckEntry, Gate, ReadError, Relation, Scope, Test};
 use serde_json::Value;
@@ -16,7 +16,8 @@ use super::{INTERNAL, failure};
 use crate::{GOLD_STORAGE, ReadProject, StepFailure, TableTests};
 
 /// Runs the tests of every candidate of `tables` that the run writes, on a session that
-/// `cancel` interrupts, and reports each result to `outputs` as it ends, then the samples of
+/// `cancel` interrupts and that is locked, with nothing allowed, once the candidates are
+/// loaded and before the first test query (MG-REQ-0134), and reports each result to `outputs` as it ends, then the samples of
 /// the failing rows and the profile of every candidate. When no test blocks, the monitors of
 /// every gold table of the plan run last (MG-REQ-0813, MG-REQ-0815, MG-REQ-0817,
 /// MG-REQ-0818).
@@ -52,6 +53,9 @@ pub(super) fn run_tests(
             .map_err(|error| failed(&table.model, error))?;
         references.insert(table.model.clone(), vec![table.model.clone()]);
     }
+    connection
+        .lock(&SessionLock::default())
+        .map_err(|error| failed("tests", error))?;
     let prepared = prepare(parser, read, &written)?;
     let tests: Vec<TableTests<'_>> = prepared
         .iter()
