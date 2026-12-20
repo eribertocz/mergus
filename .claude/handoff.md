@@ -1,7 +1,7 @@
 # Specifier hand-off
 
 Written by the `close-phase` skill at the end of phase 0.7. Read it with
-`.claude/specifier.md` before anything else.
+`.claude/lessons.md` before anything else.
 
 ## How a session starts
 
@@ -111,41 +111,3 @@ other:
   (`RuntimeError: unknown feature flag: 'sse3'`, `polars/_cpu_check.py`), seen on #695 and
   #704; each went green on a rerun.
 
-## Lessons
-
-- macOS jobs are cancelled after 15 minutes with no runner assigned (#703, #706, `main` runs
-  49327848404 and 49328115228); a rerun does not help. It is GitHub runner availability or
-  the minutes quota, not the change: say so to the owner and give the link of a
-  specification pull request that is otherwise green.
-- Every merge of a specification pull request makes the others conflict in `spec/roadmap.md`
-  and `spec/RULES.md`. Merge `main` into each open spec branch at once: take `main`'s
-  generated files, add this branch's text to `main`'s roadmap row, run `spec_tool.py index`,
-  `lint` and `check`.
-- A retired rule keeps its `Kind` and `Verify` lines with `- Status: retired`; `Verify` takes
-  one check only; each area has its ID range (architecture 0100 to 0199).
-- Two pull requests that each pass CI can break `main` when merged together. After merging
-  pull requests in parallel, check `main` CI and fix it at once.
-- Before giving a release merge link, merge `main` into the release branch, regenerate
-  `Cargo.lock` and check `cargo metadata --locked`.
-- The auto-mode classifier can deny an implementer's commit or push. Never route around it
-  (MG-REQ-0015): ask the owner.
-- Windows fails tests that compare paths as strings or join `/`-separated paths.
-- A spec change an implementer needs must merge before the implementer is told to go on.
-- Decision 0128 (2026-12-16, #733) changes phase 0.9 and 0.10 before their issues exist: one
-  language per model, Polars models as Python functions, streamed handoff, confined child,
-  stored intermediates in the raw store, quick actions, preset functions, secrets from the UI.
-  The 0.9 `create-issues` reads `model/steps.md`, `model/python.md` and `model/engines.md` as
-  they are now. Decision 0129 (#735) adds typed parameters (`model/parameters.md`, 0.9)
-  and preset functions in DuckDB and Polars (`model/presets.md`, 0.10). Open finding, not filed: sums of floating-point columns differ in their last
-  digits between runs in DuckDB and Polars (against MG-REQ-0149); ask the owner before filing.
-- Decision 0131 (2026-12-16) specifies scheduling in full (`run/scheduling.md`,
-  `run/scheduler.md`); #589 and #590 start only after its pull request merges, and #589 also
-  covers MG-REQ-0748 to MG-REQ-0750. Decision 0132: English and Spanish for people from phase
-  0.10 (`cli/languages.md`), documentation in both languages in 0.12 (MG-REQ-1716); each
-  module answers in the language the caller asks, English by default, and the host translates
-  nothing; the owner wants the same in Ceyx, Menura and Accipiter.
-- Phase 0.12, spatial: decide on GeoPolars (announced 2026-12-15, pola.rs/posts/announcing-geopolars;
-  first release, package `geopolars`, next Polars as the extra `polars[geo]`). Geometries are
-  GeoArrow, so they could cross the DuckDB–Polars stream of MG-REQ-0679 unchanged; GeoParquet
-  I/O; needs GEOS and PROJ in the confined child (MG-REQ-0688) and `polars[geo]` among the
-  imports of MG-REQ-0687. Spatial joins were still upcoming: check them before specifying.

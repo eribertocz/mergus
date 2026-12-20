@@ -17,6 +17,11 @@ its end; the next version starts the day after, and later dates move earlier by 
 never before the day after a neighbor version they need. Say the new dates on the request
 issue the same day.
 
+**Version hand-over (MG-REQ-1755).** When a version is released, its specifier leaves the next
+version ready (rules written, issues by area), rewrites `.claude/handoff.md` in at most one
+page, adds its lessons to `.claude/lessons.md`, and closes every session, pull request and
+scheduled task. The next specifier reads both files and never redoes what is done.
+
 ## 1. Find your role
 
 Your role comes from the label of the issue or pull request you were given:
@@ -38,8 +43,8 @@ implementation pull requests, never one it wrote code in (MG-REQ-1703).
 1. `spec/kernel.md`, always. It holds the rules every session follows.
 2. **Implementer:** run `just spec-context <issue-number>` and read its output.
    It contains every rule you need. Do not open other files under `spec/`.
-3. **Specifier:** `.claude/specifier.md` and `.claude/handoff.md` first: how the specifier
-   works, and where the previous specifier session stopped. Then `spec/README.md`, `spec/MAP.md`, then only the area you change. When
+3. **Specifier:** `.claude/handoff.md` and `.claude/lessons.md` first: where the previous
+   specifier stopped, and the recipe of how to work. Then `spec/README.md`, `spec/MAP.md`, then only the area you change. When
    reviewing a pull request, start from `just spec-context <issue-number>`.
 4. You may read any code and test in the repository, and other modules' public contracts.
 5. Never read `spec/decisions/`, `spec/roadmap.md` or the output of `just spec-status` unless you are the

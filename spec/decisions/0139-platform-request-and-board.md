@@ -75,3 +75,8 @@ only takes space; the warning names it.
 ## Consequences
 - The hand-off's "How a session starts" adds the request issue and the board.
 - A change to the 0.8 or 0.9 date is said on #783 the same day.
+- The version hand-over (maintainer, 2026-12-20, Ornis FLU-14) is MG-REQ-1755. The playbook
+  `.claude/specifier.md` and the `Lessons` section of the hand-off move into
+  `.claude/lessons.md`, which grows; the hand-off is rewritten whole at each release. The
+  playbook's rule that the specifier of a phase files nothing for the next one is replaced:
+  the next version is left ready.

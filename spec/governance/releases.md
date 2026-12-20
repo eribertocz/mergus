@@ -210,3 +210,32 @@ reading of MG-REQ-1751.1, the specifier MUST:
 - Verify: review `neighbors`
 - Phase: 0.8
 - Decision: 0139
+
+### MG-REQ-1755 · The version hand-over
+
+When a version is released, its specifier MUST, before leaving (platform rule, maintainer
+2026-12-20, Ornis FLU-14):
+
+1. MG-REQ-1755.1: leave the next version ready: its rules written and its issues filed by area,
+   medium or large, every file checked (MG-REQ-1705), so it has few pull requests and few CI
+   waits;
+2. MG-REQ-1755.2: rewrite `.claude/handoff.md` completely, in at most one page: what was
+   released, with its tag and date; the next version with its dates of implementation, freeze
+   and tag, and its issues in order; the neighbors read that day and the link of the dependency
+   board (MG-REQ-1754); open items; requests to other modules and their answers; the
+   maintainer's decisions since the last hand-over; decisions pending; points to verify;
+3. MG-REQ-1755.3: add to `.claude/lessons.md`, one rule per lesson and never rewriting it
+   whole: what made the work faster, every mistake with how to avoid it, how to work with
+   implementer sessions and with the owner, the economy of tokens, and what is particular to
+   this repository;
+4. MG-REQ-1755.4: close everything: no session working, no pull request open without a written
+   reason, no scheduled task left.
+
+The hand-over lives only in `.claude/handoff.md` and the recipe only in `.claude/lessons.md`.
+The next specifier reads `AGENTS.md`, the hand-over and the recipe, reviews the version already
+specified, fixes its gaps and starts; it never redoes what is done.
+
+- Kind: process
+- Verify: review `release-policy`
+- Phase: 0.8
+- Decision: 0139
