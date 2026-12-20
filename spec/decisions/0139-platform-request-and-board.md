@@ -46,6 +46,12 @@ The platform then made shared runners a rule, DEP-4 (eribertocz/ornis#35), propo
 Mergus adds two items of it: one push per round of work, and cleaning the queue. Mergus has no
 scheduled workflow, so the staggered nightly hours of DEP-4.3 do not apply to it.
 
+On 2026-12-20 the maintainer gave the platform a rule on issue size (eribertocz/ornis#41,
+Ornis FLU-4.3 and FLU-4.4): issues are cut by area of work, neither tiny nor huge, and their
+"Files" are checked before filing. MG-REQ-1705 now says so in place of "one to eight rules of
+one crate": that count split one area across sessions and CI runs. The open 0.8 issues were
+grouped by it: #660 (dev environments are not scheduled) joins #590, the rest of the scheduler.
+
 ## Consequences
 - The hand-off's "How a session starts" adds the request issue and the board.
 - A change to the 0.8 or 0.9 date is said on #783 the same day.
