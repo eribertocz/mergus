@@ -1,10 +1,6 @@
-# Specifier playbook
+# Lessons
 
-How the specifier session works. It holds what a specifier session learned in the chat and
-must not lose when it is cleared. Read it with `.claude/handoff.md` before anything else,
-then read the neighbors as its section "How a session starts" says (MG-REQ-1751). Keep
-it current. A rule the owner gives in the chat goes here in the same session, in a
-specification pull request.
+The recipe of the specifier and the other sessions of Mergus. It grows: add one rule per lesson, never rewrite it whole (MG-REQ-1755). Read it with `AGENTS.md` and `.claude/handoff.md` before anything else, then read the neighbors (MG-REQ-1751) and the request issue (MG-REQ-1754). A rule the owner gives in the chat goes here in the same session, in a specification pull request.
 
 ## The owner
 
@@ -101,6 +97,59 @@ specification pull request.
 
 ## End of a phase
 
-Run the `close-phase` skill after the tag. The owner merges its pull request, then clears
-the session. The next phase starts only in the session after the clear: the specifier of a
-phase never files issues, specification changes or sessions for the next one.
+Run the `close-phase` skill after the tag (MG-REQ-1755): the next version is left ready, the
+hand-off is rewritten, this file grows, and nothing is left running.
+
+## From earlier hand-offs
+
+- macOS jobs are cancelled after 15 minutes with no runner assigned (#703, #706, `main` runs
+  49327848404 and 49328115228); a rerun does not help. It is GitHub runner availability or
+  the minutes quota, not the change: say so to the owner and give the link of a
+  specification pull request that is otherwise green.
+- Every merge of a specification pull request makes the others conflict in `spec/roadmap.md`
+  and `spec/RULES.md`. Merge `main` into each open spec branch at once: take `main`'s
+  generated files, add this branch's text to `main`'s roadmap row, run `spec_tool.py index`,
+  `lint` and `check`.
+- A retired rule keeps its `Kind` and `Verify` lines with `- Status: retired`; `Verify` takes
+  one check only; each area has its ID range (architecture 0100 to 0199).
+- Two pull requests that each pass CI can break `main` when merged together. After merging
+  pull requests in parallel, check `main` CI and fix it at once.
+- Before giving a release merge link, merge `main` into the release branch, regenerate
+  `Cargo.lock` and check `cargo metadata --locked`.
+- The auto-mode classifier can deny an implementer's commit or push. Never route around it
+  (MG-REQ-0015): ask the owner.
+- Windows fails tests that compare paths as strings or join `/`-separated paths.
+- A spec change an implementer needs must merge before the implementer is told to go on.
+- Decision 0128 (2026-12-16, #733) changes phase 0.9 and 0.10 before their issues exist: one
+  language per model, Polars models as Python functions, streamed handoff, confined child,
+  stored intermediates in the raw store, quick actions, preset functions, secrets from the UI.
+  The 0.9 `create-issues` reads `model/steps.md`, `model/python.md` and `model/engines.md` as
+  they are now. Decision 0129 (#735) adds typed parameters (`model/parameters.md`, 0.9)
+  and preset functions in DuckDB and Polars (`model/presets.md`, 0.10). Open finding, not filed: sums of floating-point columns differ in their last
+  digits between runs in DuckDB and Polars (against MG-REQ-0149); ask the owner before filing.
+- Decision 0131 (2026-12-16) specifies scheduling in full (`run/scheduling.md`,
+  `run/scheduler.md`); #589 and #590 start only after its pull request merges, and #589 also
+  covers MG-REQ-0748 to MG-REQ-0750. Decision 0132: English and Spanish for people from phase
+  0.10 (`cli/languages.md`), documentation in both languages in 0.12 (MG-REQ-1716); each
+  module answers in the language the caller asks, English by default, and the host translates
+  nothing; the owner wants the same in Ceyx, Menura and Accipiter.
+- Phase 0.12, spatial: decide on GeoPolars (announced 2026-12-15, pola.rs/posts/announcing-geopolars;
+  first release, package `geopolars`, next Polars as the extra `polars[geo]`). Geometries are
+  GeoArrow, so they could cross the DuckDB–Polars stream of MG-REQ-0679 unchanged; GeoParquet
+  I/O; needs GEOS and PROJ in the confined child (MG-REQ-0688) and `polars[geo]` among the
+  imports of MG-REQ-0687. Spatial joins were still upcoming: check them before specifying.
+
+## Learned in phase 0.8 (2026-12-20)
+
+- Measure the release gates (`ci-duration` above all) before you announce a phase complete or move a date: 0.8 was announced a day early while its CI rule (#790) was open, and the dates had to be withdrawn.
+- Every rule of a phase needs its issue in that phase's milestone; a phase-N rule implemented by a phase-N+1 issue blocks the release.
+- The 24-hour simulation campaign takes more than 24 hours of wall time and only the owner can dispatch it: branch the release a day before its date.
+- Cut issues by area, medium or large, from the start (MG-REQ-1705): the many small 0.8 issues cost one session, one review and one CI run each.
+- Same-crate issues run in parallel when they change different files (MG-REQ-1714); add every pair to both issues' "Parallel with" before launching, or the second session blocks.
+- A Windows CI round costs about 40 minutes: before an implementer pushes, have it check every test that asserts on paths compares `Path` components, never strings with `/`.
+- Cancel other pull requests' `ci` runs while one runs (MG-REQ-0136.7) and rerun them in turn; spec-only pull requests skip the build and may run in parallel.
+- A note in an issue's Rules list (such as "grouped by area: MG-REQ-1705") is read as a rule by `pr-format`: keep the list to the issue's rules.
+- Delete `target/` before a local build in the specifier session: it reached 41 GB and filled the disk.
+- An implementer whose turn ends with unpushed work needs one short message to push and open its pull request.
+- Answer a spec-defect the same hour, in one specification pull request with the rule and the decision, and tell the implementer to go on before the merge.
+
