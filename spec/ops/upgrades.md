@@ -110,3 +110,20 @@ major (MG-REQ-1796).
 - Phase: 0.9
 - Verify: check `semver-checks`
 - Decision: 0119
+
+### MG-REQ-1552 · migrate can be run again
+
+`mergus migrate` (MG-REQ-1541.2) MUST migrate the state of the previous minor version and of
+its own minor version, so that an installer can run it after each upgrade (C6 DLV-11):
+
+1. MG-REQ-1552.1: state with no state version was written by 0.8; 0.9 migrates it;
+2. MG-REQ-1552.2: run again after an interruption, it completes the migration; run on state
+   already migrated, it changes nothing and ends with 0;
+3. MG-REQ-1552.3: the fixtures of MG-REQ-1548 start with one written by 0.8.0, and the tests
+   also run `migrate` twice on each fixture and compare the state.
+
+- Kind: behavior
+- Verify: test `mg_req_1552_migrate_resumes_and_is_idempotent`
+- Phase: 0.9
+- Depends: MG-REQ-1541, MG-REQ-1547, MG-REQ-1548
+- Decision: 0138

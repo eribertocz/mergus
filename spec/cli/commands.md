@@ -266,3 +266,23 @@ MG-REQ-1309 apply when a setting has a key there.
 - Verify: test `mg_req_1352_changed_and_explain`
 - Phase: 0.2
 - Decision: 0027
+
+### MG-REQ-1354 · What an installer runs
+
+From phase 0.9, the commands of the release sheet (MG-REQ-1629.3) MUST work as C6 asks:
+
+1. MG-REQ-1354.1: `mergus --version` prints `mergus <version>` and a line feed on standard
+   output and ends with 0. It reads no project, no configuration and no secret;
+2. MG-REQ-1354.2: every command that reads a project accepts `--project-file <path>`: the
+   project is the directory of that file, and MG-REQ-1344 does not walk. A path that is not an
+   existing file named `project.toml` is an error with the next free `MG-13xx` code and exit
+   code 1;
+3. MG-REQ-1354.3: `validate` (MG-REQ-1345) also checks that each secret file the project names
+   can be read and is not empty, and never shows its content. It creates no place of
+   MG-REQ-1550 and changes none.
+
+- Kind: behavior
+- Verify: test `mg_req_1354_installer_commands`
+- Phase: 0.9
+- Depends: MG-REQ-1344, MG-REQ-1345
+- Decision: 0138

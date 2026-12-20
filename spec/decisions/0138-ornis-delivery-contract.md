@@ -57,3 +57,25 @@ MG-REQ-1103 do, once they gain `message` and C6's level words.
 ## Consequences
 - The README's verification steps change with the file names.
 - Moving the release workflow to another path must be told to Ornis first (its DLV-4.3).
+
+## Rules of 0.9 (2026-12-20)
+- MG-REQ-1629: the release sheet. Kind `tool`; commands `version`, `check_configuration`
+  (`validate`), `verify_backup` and `migrate`; no `serve`.
+- MG-REQ-1630: `ornis-delivery check` in the release workflow, with a pinned and verified Ornis
+  release; a finding blocks publication.
+- MG-REQ-1550: the declared state places, and the new key `cache.location`.
+- MG-REQ-1551: `mergus backup verify <directory>` checks a stopped copy.
+- MG-REQ-1552: `mergus migrate` migrates 0.8 state, resumes and is idempotent.
+- MG-REQ-1354: `--version`, `--project-file`, and `validate` reading secret files.
+- MG-REQ-1128, with MG-REQ-1103.1 and MG-REQ-1007.2 changed: with `--json`, standard error
+  holds only log lines, with `message` and the level `warn`.
+
+Changed from the decision above: 0.9 declares no `serve`, because `mergus ui` and a
+long-running mode come later. C6 then asks for no image file, so 0.9 attaches none. The image
+of MG-REQ-1608 stays, and the image file comes with the version that declares `serve`
+(Ornis OPEN-13).
+
+Open with Ornis: the configuration key of the place that is the directory of the configuration
+file (MG-REQ-1550.4); the layout of a stopped copy given as `{source}` (MG-REQ-1551.1 takes one
+directory per place, named as in `state`); the name of the `ornis-delivery` archive and of its
+bundle (MG-REQ-1630.1).

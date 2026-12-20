@@ -12,8 +12,8 @@ depends_on: [contracts-overview]
 ## 1. Event stream
 
 With `--json`, every command prints NDJSON events to standard output, one JSON object per
-line, valid against the `mergus_events` contract (MG-REQ-0295). Human diagnostics go to standard
-error.
+line, valid against the `mergus_events` contract (MG-REQ-0295). Standard error then holds only
+log lines (MG-REQ-1128); without `--json`, human diagnostics go there.
 
 | Event `type` | Emitted when | Required fields besides the common ones |
 |---|---|---|

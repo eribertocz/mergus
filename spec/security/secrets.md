@@ -104,8 +104,9 @@ The value MUST NOT be accepted as an argument. It prints no value and exits 0 on
 
 1. MG-REQ-1007.1: the value is all of standard input with one trailing line ending (`\n` or
    `\r\n`) removed, so a value of several lines, such as a PEM key, is kept whole;
-2. MG-REQ-1007.2: when standard input is a terminal, the prompt `Value of secret <name>: ` is
-   written once to standard error, and the value ends at the first line ending;
+2. MG-REQ-1007.2: when standard input is a terminal, the value ends at the first line ending,
+   and, unless `--json` is given (MG-REQ-1128), the prompt `Value of secret <name>: ` is
+   written once to standard error;
 3. MG-REQ-1007.3: an empty value is refused with `MG-1001` (exit code 1) and nothing is
    stored;
 4. MG-REQ-1007.4: a keychain that cannot be written fails with `MG-1002` (exit code 1), whose

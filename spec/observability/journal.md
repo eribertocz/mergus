@@ -86,9 +86,10 @@ The internal logging API MUST accept only metadata (names, counts, durations, co
 row values. The only exception is the failing-row sample of MG-REQ-0815:
 
 1. MG-REQ-1103.1: a log line is one JSON object in `logs/<run_id>.jsonl` in the ops directory,
-   with `run_id`, `timestamp` (MG-REQ-0296.3), `level` (`error`, `warning`, `info` or
-   `debug`), `event` (a name) and `fields`, an object whose values are names, counts
-   (integers from 0), durations (integer milliseconds) or codes (`MG-####`);
+   with `run_id`, `timestamp` (MG-REQ-0296.3), `level` (`error`, `warn`, `info` or `debug`;
+   before phase 0.9, `warning` for `warn`), `event` (a name), from phase 0.9 `message` (the
+   same name as `event`, never free text), and `fields`, an object whose values are names,
+   counts (integers from 0), durations (integer milliseconds) or codes (`MG-####`);
 2. MG-REQ-1103.2: a name is 1 to 200 characters of ASCII letters, digits and `_ . : / -`. The
    API takes typed values only, and returns an error and writes nothing when a name or a code
    does not match its form; it has no way to take free text or a value read from a row;
@@ -97,6 +98,30 @@ row values. The only exception is the failing-row sample of MG-REQ-0815:
 - Kind: behavior
 - Verify: test `mg_req_1103_log_api_rejects_row_values`
 - Decision: 0091
+
+### MG-REQ-1128 · With --json, standard error holds only log lines
+
+From phase 0.9, with `--json`, every line Mergus writes to standard error MUST be one log
+line of MG-REQ-1103.1, which meets the logs of C6 DLV-7.4 (`timestamp`, `level`, `message`):
+
+1. MG-REQ-1128.1: each log line a command writes to its log file is also written to standard
+   error, when it is written to the file, as the same object on one line;
+2. MG-REQ-1128.2: a warning or an error that another rule prints for a person on standard
+   error (such as MG-REQ-0709.2, MG-REQ-0731.5 and MG-REQ-1124.6) is written instead as a log
+   line with `level` `warn` or `error`, `event` and `message` `diagnostic`, and `fields`
+   `{"code": "<MG-####>"}`, with the `run_id` of the command;
+3. MG-REQ-1128.3: an internal error (exit codes 10–19) writes one log line with `level`
+   `error` and `message` `internal_error` before the command ends, and no other text;
+4. MG-REQ-1128.4: nothing else is written there: no usage or help text (MG-REQ-0297 puts
+   its diagnostic on standard output), no prompt (MG-REQ-1007.2 asks only without `--json`),
+   no text of a library, and never the standard error of a child process;
+5. MG-REQ-1128.5: without `--json`, standard error is unchanged: it is for a person.
+
+- Kind: behavior
+- Verify: test `mg_req_1128_json_stderr_holds_only_log_lines`
+- Phase: 0.9
+- Depends: MG-REQ-1103, MG-REQ-0260, MG-REQ-0261
+- Decision: 0138
 
 ### MG-REQ-1104 · Two-tier retention
 
