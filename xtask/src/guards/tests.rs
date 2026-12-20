@@ -47,6 +47,10 @@ pub(super) fn run(guard: Guard, case: &str) -> Vec<String> {
 const NO_REASON: &str = "adds an allow or expect attribute without a `reason = \"<text>\"` \
                          argument or a `// reason: <text>` comment";
 
+/// The end of the MG-REQ-1731.4 finding on a file a release branch may not change.
+const NOT_RELEASE_FILE: &str = "is not a Cargo.toml, a pyproject.toml, the root Cargo.lock, \
+                                CHANGELOG.md or the root README.md";
+
 pub(super) fn lines(prefix: &str, messages: &[&str]) -> Vec<String> {
     messages
         .iter()
@@ -188,7 +192,7 @@ fn mg_req_1731_3_spec_branch_outside_the_specification_scope() {
 
 #[test]
 fn mg_req_1731_4_release_branch_outside_its_files() {
-    let message = "is not a Cargo.toml, a pyproject.toml, the root Cargo.lock or CHANGELOG.md";
+    let message = NOT_RELEASE_FILE;
     assert_eq!(
         run(SCOPE, "release-outside"),
         lines(
@@ -199,6 +203,21 @@ fn mg_req_1731_4_release_branch_outside_its_files() {
             ]
         )
     );
+}
+
+#[test]
+fn mg_req_1731_4_release_branch_may_change_the_readme() {
+    let event = Event::read(&case_dir(SCOPE, "release-outside").join("event.json")).unwrap();
+    let files = "README.md docs/README.md Cargo.toml a/Cargo.toml a/pyproject.toml Cargo.lock"
+        .split(' ')
+        .chain(["CHANGELOG.md"])
+        .map(|path| format!(r#"{{"filename": "{path}", "status": "modified"}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let api = format!(r#"{{"/repos/owner/repo/pulls/5/files": [{files}]}}"#);
+    let found = findings(SCOPE, &event, &Fixture(Json::parse(&api).unwrap())).unwrap();
+    let readme = format!("MG-REQ-1731.4: `docs/README.md` {NOT_RELEASE_FILE}");
+    assert_eq!(found, lines("scope", &[&readme]));
 }
 
 #[test]

@@ -137,7 +137,7 @@ impl Allowed {
             Self::Release => (!is_release_file(path)).then(|| {
                 format!(
                     "MG-REQ-1731.4: `{path}` is not a Cargo.toml, a pyproject.toml, the root \
-                     Cargo.lock or CHANGELOG.md"
+                     Cargo.lock, CHANGELOG.md or the root README.md"
                 )
             }),
             Self::Any => None,
@@ -172,10 +172,12 @@ fn is_owner_file(path: &str) -> bool {
 }
 
 /// Whether a release branch may change `path`: any `Cargo.toml` or `pyproject.toml`, and the
-/// root `Cargo.lock` and `CHANGELOG.md` only.
+/// root `Cargo.lock`, `CHANGELOG.md` and `README.md` only (a `README.md` in a subdirectory is
+/// refused), since the release pull request updates the README's status and version
+/// (MG-REQ-1609).
 fn is_release_file(path: &str) -> bool {
     matches!(file_name(path), "Cargo.toml" | "pyproject.toml")
-        || matches!(path, "Cargo.lock" | "CHANGELOG.md")
+        || matches!(path, "Cargo.lock" | "CHANGELOG.md" | "README.md")
 }
 
 fn file_name(path: &str) -> &str {
