@@ -51,14 +51,14 @@ runs:
       # runs on `main` save it, so pull requests do not evict one another from the cache limit;
       # of those, the part that builds all of its cache saves it: `checks`, `traceability` and
       # `simulation-1` on Linux, `all` on macOS and Windows. #831: rust-cache's own key leaves
-      # out the profiles of `Cargo.toml` and the Cargo configuration, so `key` holds their hash:
-      # a change of the build profile saves a new cache. Flags in `CARGO_*` and `RUST*`
-      # variables, such as `RUSTFLAGS`, are already in rust-cache's key.
+      # out the profiles of `Cargo.toml` and the Cargo configuration, so `shared-key` ends with
+      # their hash (#837: rust-cache ignores `key` when `shared-key` is set): a change of the
+      # build profile restores nothing older and saves a new cache. Flags in `CARGO_*` and
+      # `RUST*` variables, such as `RUSTFLAGS`, are already in rust-cache's key.
       if: steps.mode.outputs.build == 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        shared-key: ${{ steps.mode.outputs.cache }}
-        key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+        shared-key: ${{ steps.mode.outputs.cache }}-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
         save-if: ${{ github.ref == 'refs/heads/main' && contains(fromJSON('["checks", "traceability", "simulation-1", "all"]'), inputs.part) }}
     - name: Install cargo-deny and cargo-nextest
       if: steps.mode.outputs.build == 'true'
