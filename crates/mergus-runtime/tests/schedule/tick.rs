@@ -83,7 +83,7 @@ fn mg_req_0735_triggers_coalesce() {
     let fresh = vec![table("orders", true), table("items", false)];
     let mut state = ScheduleState::default();
     let fired = SourceCheck::Fired(Vec::new());
-    // A busy tick at 08:00: the cron and the source join one pending run.
+    // A busy tick at 08:00: the cron, the source and the due table join one pending run.
     let busy = Tick {
         now: minute(0),
         schedule: &schedule,
@@ -98,6 +98,7 @@ fn mg_req_0735_triggers_coalesce() {
         [
             "trigger `hourly` fired at its time",
             "trigger `new_orders` found new data in source `orders`",
+            "`orders` is due: fresh `6h`",
         ]
     );
     // A cron reason has no selection: the run is the whole environment.
@@ -108,9 +109,8 @@ fn mg_req_0735_triggers_coalesce() {
         ..busy
     };
     assert_eq!(run(&mut state, &later, &fired).start, None);
-    assert_eq!(state.pending.as_ref().unwrap().reasons.len(), 2);
-    // The first tick with nothing in the way starts the pending run once, with the table
-    // due at that tick (MG-REQ-0748.3).
+    assert_eq!(state.pending.as_ref().unwrap().reasons.len(), 3);
+    // The first tick with nothing in the way starts the pending run once.
     let free = Tick {
         now: minute(2),
         busy: false,
@@ -121,15 +121,17 @@ fn mg_req_0735_triggers_coalesce() {
     assert_eq!(reasons[2], "`orders` is due: fresh `6h`");
     assert!(selection.is_empty());
     assert_eq!(state.pending, None);
-    // While that run is in progress, the table that stays due waits.
+    // While that run is in progress, the table that stays due joins a new pending run.
     let running = Tick {
         now: minute(3),
         busy: true,
         ..free
     };
     assert_eq!(run(&mut state, &running, &fired).start, None);
-    assert_eq!(state.pending, None);
-    // A table still due once the run ended starts another run (its run may have failed).
+    let pending = state.pending.clone().unwrap();
+    assert_eq!(pending.reasons, ["`orders` is due: fresh `6h`"]);
+    assert_eq!(pending.selections, Some(["+orders".to_owned()].into()));
+    // The pending run starts once the run ended (the table's run may have failed).
     let after = Tick {
         now: minute(4),
         busy: false,

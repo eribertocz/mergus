@@ -72,8 +72,8 @@ pub fn due_checks(state: &ScheduleState, schedule: &Schedule, now: Timestamp) ->
 }
 
 /// Runs one tick on `state`, with `checks` the result of each `source` trigger checked for it,
-/// by trigger name. Due gold tables are evaluated at every tick no run is in progress
-/// (MG-REQ-0748.3); while one is, their reasons wait for the next tick that is free.
+/// by trigger name. Due gold tables are evaluated at every tick (MG-REQ-0748.3); while a run
+/// is in progress, their reasons join the one pending run (MG-REQ-0735.1).
 pub fn tick(
     state: &mut ScheduleState,
     tick: &Tick<'_>,
@@ -81,11 +81,9 @@ pub fn tick(
 ) -> Decision {
     let mut decision = Decision::default();
     let mut reasons = fired(state, tick, checks, &mut decision.lines);
-    if !tick.busy {
-        for (table, _) in tick.fresh.iter().filter(|(_, judged)| judged.due) {
-            let reason = format!("`{}` is due: fresh `{}`", table.model, table.fresh_text);
-            reasons.push((reason, Some(format!("+{}", table.model))));
-        }
+    for (table, _) in tick.fresh.iter().filter(|(_, judged)| judged.due) {
+        let reason = format!("`{}` is due: fresh `{}`", table.model, table.fresh_text);
+        reasons.push((reason, Some(format!("+{}", table.model))));
     }
     if tick.busy || state.paused {
         for (reason, selection) in &reasons {
