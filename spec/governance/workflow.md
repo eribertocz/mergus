@@ -128,16 +128,23 @@ Commits MUST follow Conventional Commits with the issue number, and carry the
 
 Each issue MUST be implemented by a new session. Two issues MAY be implemented in parallel
 only when they change no file in common, so that their pull requests cannot conflict; the
-specifier lists them in each other's "Parallel with". Issues that change the same crate or the
-same file MUST NOT be parallel: the later one names the earlier one in "Depends on". The root
-`Cargo.lock` does not count as a file in common: Cargo generates it, so a pull request that
-conflicts only there merges `main`, regenerates it with Cargo and passes CI again before it
-is merged. An implementer session MUST NOT start an issue while an open implementation pull
+specifier lists them in each other's "Parallel with". Issues that change the same file MUST
+NOT be parallel: the later one names the earlier one in "Depends on". Two issues of one crate
+that change different files MAY be parallel. These do not count as files in common, and a pull
+request that conflicts only there merges `main`, keeps both sides and passes CI again before it
+is merged (owner, 2026-12-20):
+
+1. the root `Cargo.lock`, which Cargo regenerates;
+2. the lists that each issue only extends with entries of its own: the error catalog
+   (`crates/mergus-cli/errors/` and the code list of `crates/mergus-cli/src/catalog.rs`), the
+   command table of the CLI and the list of modules of a crate. The specifier reserves each
+   parallel issue's new error codes by number in its body, so that two never take the same
+   code. An implementer session MUST NOT start an issue while an open implementation pull
 request belongs to an issue that is not listed in its "Parallel with".
 
 - Kind: process
 - Verify: review `parallel-without-conflicts`
-- Decision: 0035
+- Decision: 0035, 0140
 
 ## 3. Doubts and escalation
 
