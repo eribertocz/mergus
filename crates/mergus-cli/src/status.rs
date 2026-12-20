@@ -39,7 +39,7 @@ const GAP: &str = "  ";
 pub(crate) fn document(
     ports: &Ports<'_>,
     run_id: &str,
-    notes: &mut Vec<String>,
+    warnings: &mut Vec<Diagnostic>,
 ) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CliError> {
     let environment = ports.env;
     let root = project::find(ports.environment, ports.files)?;
@@ -75,7 +75,7 @@ pub(crate) fn document(
         .ops_database
         .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let now = ports.clock.now();
-    let breaches = breaches(ports, (&root, run_id), &seen, &settings, notes);
+    let breaches = breaches(ports, (&root, run_id), &seen, &settings, warnings);
     let checked = Checked {
         manifest: &manifest,
         models: &models,
@@ -89,16 +89,17 @@ pub(crate) fn document(
 
 /// The reason of each table in breach now (MG-REQ-1121.2, MG-REQ-0732.1): a table is then
 /// `warning`. A project stage 1 cannot read has none. The project's Python reads its `.py`
-/// models; when it is not found, the line in `notes` says their tables are not judged.
+/// models; when it cannot be started, the warning `MG-0719` in `warnings` says the tables
+/// whose lineage passes through one are not judged (MG-REQ-0731.5).
 fn breaches(
     ports: &Ports<'_>,
     (root, run_id): (&std::path::Path, &str),
     seen: &mergus_project::Configuration,
     settings: &OpsSettings,
-    notes: &mut Vec<String>,
+    warnings: &mut Vec<Diagnostic>,
 ) -> BTreeMap<String, String> {
     let python = crate::freshness::project_python(ports, root, run_id)
-        .map_err(|note| notes.push(note))
+        .map_err(|warning| warnings.push(*warning))
         .ok()
         .flatten();
     let read_ports = ReadPorts {
@@ -163,7 +164,7 @@ pub(crate) fn report(
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
     let run_id = output.run_id().to_owned();
-    let mut notes = Vec::new();
+    let mut warnings = Vec::new();
     let (document, text): (_, fn(&ValidDocument) -> String) = match invocation.command {
         Command::Lineage => (
             crate::lineage::document(ports, invocation)?,
@@ -173,10 +174,11 @@ pub(crate) fn report(
             crate::audit_at::document(ports, invocation)?,
             crate::audit_at::lines,
         ),
-        _ => (document(ports, &run_id, &mut notes)?, lines),
+        _ => (document(ports, &run_id, &mut warnings)?, lines),
     };
-    for note in &notes {
-        output.note(note)?;
+    // MG-REQ-0731.5: beside the document, the warning is printed for a person.
+    for warning in &warnings {
+        output.aside(warning)?;
     }
     match document {
         Ok(document) => output.report(&text(&document)).map(|()| Vec::new()),
@@ -209,18 +211,18 @@ pub(crate) fn alone(
         return Ok(None);
     }
     let run_id = output.run_id().to_owned();
-    let mut notes = Vec::new();
+    let mut warnings = Vec::new();
     let document = match invocation.command {
         Command::Lineage => crate::lineage::document(ports, &invocation),
         Command::Audit => crate::audit_at::document(ports, &invocation),
-        _ => document(ports, &run_id, &mut notes),
+        _ => document(ports, &run_id, &mut warnings),
     };
     match document {
         Ok(Ok(document)) => {
             output.document(&document)?;
-            // Standard output holds the document alone: a note goes to standard error.
-            for note in &notes {
-                output.note(note)?;
+            // Standard output holds the document alone: the warning goes to standard error.
+            for warning in &warnings {
+                output.aside(warning)?;
             }
             Ok(Some(exit::SUCCESS))
         }

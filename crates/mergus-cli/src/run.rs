@@ -313,7 +313,7 @@ fn validate_command(
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
     let begin = ports.clock.monotonic().elapsed();
-    let (mut diagnostics, guarantees) = validate(ports, output)
+    let (mut diagnostics, guarantees) = validate(ports, output.run_id())
         .unwrap_or_else(|error| (vec![Diagnostic::of_cli(&error)], Vec::new()));
     let end = ports.clock.monotonic().elapsed();
     output.stage(1, end.saturating_sub(begin))?;

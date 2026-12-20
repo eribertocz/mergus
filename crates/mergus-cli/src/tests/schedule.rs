@@ -176,8 +176,12 @@ fn mg_req_0731_fresh_without_python_says_so() {
     let files = project(&[
         ("project.toml", "name = \"sales\"\n"),
         (
-            "models/gold/sales/forecast.py",
+            "models/stg_forecast.py",
             "def model(ctx):\n    return ctx.ref(\"stg\")\n",
+        ),
+        (
+            "models/gold/sales/forecast.sql",
+            "SELECT * FROM stg_forecast",
         ),
         (
             "models/gold/sales/mergus.toml",
@@ -186,20 +190,32 @@ fn mg_req_0731_fresh_without_python_says_so() {
     ]);
     let outcome = mergus(&files, &["validate", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let codes: Vec<String> = outcome
-        .of("diagnostic")
+    let diagnostics = outcome.of("diagnostic");
+    let codes: Vec<&str> = diagnostics
         .iter()
-        .filter_map(|found| found["code"].as_str().map(str::to_owned))
+        .filter_map(|found| found["code"].as_str())
         .collect();
-    // Without the project's Python, `.py` models are not read: the check is not made, and
-    // the output says so rather than finding nothing.
-    assert!(codes.is_empty(), "{outcome:?}");
+    // Without the project's Python, a table whose lineage passes through a `.py` model is
+    // not judged: the warning says so, and `MG-0718` is not given for it (MG-REQ-0731.5).
+    assert!(codes.contains(&"MG-0719"), "{outcome:?}");
+    assert!(!codes.contains(&"MG-0718"), "{outcome:?}");
+    let warning = diagnostics
+        .iter()
+        .find(|found| found["code"] == "MG-0719")
+        .unwrap();
+    assert_eq!(warning["severity"], "warning");
     assert!(
-        outcome
-            .stderr
-            .contains("note: the project's Python is not found"),
-        "{outcome:?}"
+        warning["message"]
+            .as_str()
+            .unwrap()
+            .contains("/work/sales/.venv/bin/python"),
+        "{warning}"
     );
+    // `schedule status` prints its document alone, and the warning for a person.
+    let status = mergus(&files, &["schedule", "status", "--json"]);
+    assert_eq!(status.exit, 0, "{status:?}");
+    assert_eq!(status.stdout.lines().count(), 1, "{status:?}");
+    assert!(status.stderr.contains("MG-0719"), "{status:?}");
 }
 
 #[test]

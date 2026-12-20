@@ -14,16 +14,21 @@ use mergus_runtime::{
 };
 use serde_json::{Map, Value};
 
+use crate::diagnostic::Diagnostic;
 use crate::run::Ports;
 
+/// The code of a project's Python that cannot be started (MG-REQ-0731.5).
+const NO_PYTHON: &str = "MG-0719";
+
 /// The project's Python, which reads its `.py` models into the lineage that freshness
-/// follows; `Ok(None)` when it has no `.py` model. When it has one and no Python is found,
-/// the line that says their tables are not judged.
+/// follows; `Ok(None)` when it has no `.py` model. When it has one and its Python cannot be
+/// started, the warning `MG-0719`, naming the interpreter tried: the tables whose lineage
+/// passes through a `.py` model are then not judged (MG-REQ-0731.5).
 pub(crate) fn project_python(
     ports: &Ports<'_>,
     root: &Path,
     run_id: &str,
-) -> Result<Option<Box<dyn Python>>, String> {
+) -> Result<Option<Box<dyn Python>>, Box<Diagnostic>> {
     let python_models = read_layout(ports.files, root).is_ok_and(|layout| {
         layout
             .models
@@ -36,10 +41,13 @@ pub(crate) fn project_python(
     let scratch = scratch_dir(root, run_id);
     let env = child_environment(&scratch.display().to_string(), ports.environment);
     ports.python.locate(root, env).map(Some).map_err(|error| {
-        format!(
-            "note: the project's Python is not found ({error}): the `.py` models and the \
-             tables that read them are not judged for freshness\n"
-        )
+        Box::new(Diagnostic::warning_of_code(
+            NO_PYTHON,
+            format!(
+                "the project's Python cannot be started ({error}): the tables whose lineage \
+                 passes through a `.py` model are not judged for freshness"
+            ),
+        ))
     })
 }
 

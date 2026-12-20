@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use mergus_ops::{FreshnessFacts, RawTable};
 use mergus_ports::Timestamp;
-use mergus_project::{Effective, Publication};
+use mergus_project::{Effective, ModelLanguage, Publication};
 use serde_json::Value;
 
 use crate::ReadProject;
@@ -69,7 +69,9 @@ pub fn fresh_duration(text: &str) -> Option<Duration> {
         .map(Duration::from_secs)
 }
 
-/// The gold tables of `read` with `fresh`, sorted by model.
+/// The gold tables of `read` with `fresh`, sorted by model. A table whose lineage passes
+/// through a `.py` model whose lineage `read` holds not, because the project's Python could
+/// not be started, is not judged (MG-REQ-0731.5).
 #[must_use]
 pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
     let inputs: BTreeMap<&str, &[String]> = read
@@ -77,17 +79,9 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
         .iter()
         .map(|model| (model.options.name.as_str(), model.inputs.as_slice()))
         .collect();
-    let published: BTreeMap<&str, String> = read
-        .layout
-        .models
-        .iter()
-        .filter_map(|model| {
-            model
-                .published_name()
-                .map(|name| (model.name.as_str(), name))
-        })
-        .collect();
+    let published = published_names(read);
     let copied = copied_sources(read);
+    let unread = unread_python(read);
     let mut tables = Vec::new();
     for model in &read.models {
         let name = model.options.name.as_str();
@@ -107,6 +101,9 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
             published: &published,
             copied: &copied,
         };
+        if unread.contains(name) || graph.upstream(name).iter().any(|up| unread.contains(up)) {
+            continue;
+        }
         let (raw, downstream) = (graph.raw(name), graph.downstream(name));
         tables.push(FreshTable {
             model: name.to_owned(),
@@ -122,6 +119,19 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
     tables
 }
 
+/// The published name of each gold model of `read`, by model.
+fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
+    read.layout
+        .models
+        .iter()
+        .filter_map(|model| {
+            model
+                .published_name()
+                .map(|name| (model.name.as_str(), name))
+        })
+        .collect()
+}
+
 /// The model graph of a project, which the lineage of a gold table is walked through.
 struct Graph<'g> {
     /// The tables each model reads, by model.
@@ -133,9 +143,9 @@ struct Graph<'g> {
 }
 
 impl Graph<'_> {
-    /// The raw tables `model` reads through its lineage.
-    fn raw(&self, model: &str) -> BTreeSet<RawTable> {
-        let upstream = walk(model, |name| {
+    /// The models `model` reads through its lineage, read or not.
+    fn upstream(&self, model: &str) -> BTreeSet<String> {
+        walk(model, |name| {
             self.inputs
                 .get(name)
                 .map(|inputs| {
@@ -146,7 +156,12 @@ impl Graph<'_> {
                         .collect()
                 })
                 .unwrap_or_default()
-        });
+        })
+    }
+
+    /// The raw tables `model` reads through its lineage.
+    fn raw(&self, model: &str) -> BTreeSet<RawTable> {
+        let upstream = self.upstream(model);
         upstream
             .iter()
             .map(String::as_str)
@@ -170,6 +185,19 @@ impl Graph<'_> {
         .filter_map(|name| self.published.get(name.as_str()).cloned())
         .collect()
     }
+}
+
+/// The `.py` models of `read` whose lineage it did not read, without the project's Python.
+fn unread_python(read: &ReadProject) -> BTreeSet<String> {
+    if read.python_read {
+        return BTreeSet::new();
+    }
+    read.layout
+        .models
+        .iter()
+        .filter(|model| model.language == ModelLanguage::Python)
+        .map(|model| model.name.clone())
+        .collect()
 }
 
 /// Whether `input` names a model rather than a raw table.

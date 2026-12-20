@@ -287,11 +287,6 @@ impl<'a> Output<'a> {
         Ok(resolved.exit_code)
     }
 
-    /// Prints `line` for a person on standard error, whatever the mode.
-    pub(crate) fn note(&mut self, line: &str) -> Result<(), CliError> {
-        write(self.stderr, line)
-    }
-
     /// Prints `diagnostic` for a person on standard error alone, without an event: beside a
     /// document that standard output holds alone (MG-REQ-1348).
     pub(crate) fn aside(&mut self, diagnostic: &Diagnostic) -> Result<(), CliError> {

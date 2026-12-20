@@ -81,7 +81,8 @@ pub(crate) fn command(
 }
 
 /// The Python of the project's `.py` models, located once; `None` when there is none,
-/// and then a line says so.
+/// and then the warning `MG-0719` is printed for a person, as the scheduler prints only the
+/// streams of its runs (MG-REQ-0731.5, MG-REQ-0748.5).
 fn python(
     ports: &Ports<'_>,
     root: &std::path::Path,
@@ -89,7 +90,7 @@ fn python(
 ) -> Result<Option<Box<dyn mergus_ports::Python>>, CliError> {
     match crate::freshness::project_python(ports, root, output.run_id()) {
         Ok(python) => Ok(python),
-        Err(note) => output.note(&note).map(|()| None),
+        Err(warning) => output.aside(&warning).map(|()| None),
     }
 }
 
