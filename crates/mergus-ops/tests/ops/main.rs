@@ -1,0 +1,19 @@
+//! The integration tests of `mergus-ops`, in one test binary so that each system links
+//! one program for the crate (MG-REQ-0136.9). Each module was a test binary of its own.
+
+mod alerts;
+mod audit;
+mod audit_at;
+mod common;
+mod freshness;
+mod journal;
+mod journal_durable;
+mod journal_lock;
+mod lineage;
+mod log;
+mod report;
+mod retention;
+mod run_state;
+mod status;
+mod store;
+mod why;

@@ -26,44 +26,45 @@ use crate::{cargo, workspace};
 pub(crate) const PULL_REQUEST_SEEDS: u64 = 1_000;
 /// The seeds of one batch of a campaign.
 const BATCH: u64 = 2_000;
-/// One scenario, as `(package, test target, test)`.
+/// One scenario, as `(package, test target, test)`. Each crate has one integration test
+/// binary, so the test names the module of the binary it was in (MG-REQ-0136.9).
 pub(crate) type Scenario = (&'static str, &'static str, &'static str);
 /// The scenarios.
 pub(crate) const SCENARIOS: [Scenario; 7] = [
     (
         "mergus-runtime",
-        "incremental",
-        "simulation::mg_req_0143_resume_is_exactly_once_under_the_simulator",
+        "runtime",
+        "incremental::simulation::mg_req_0143_resume_is_exactly_once_under_the_simulator",
     ),
     (
         "mergus-runtime",
-        "invariants",
-        "pointer::mg_req_0140_pointer_advances_only_to_complete_manifest",
+        "runtime",
+        "invariants::pointer::mg_req_0140_pointer_advances_only_to_complete_manifest",
     ),
     (
         "mergus-runtime",
-        "invariants",
-        "failures::mg_req_0706_failure_at_each_stage",
+        "runtime",
+        "invariants::failures::mg_req_0706_failure_at_each_stage",
     ),
     (
         "mergus-runtime",
-        "invariants",
-        "writers::mg_req_0147_one_concurrent_writer_publishes",
+        "runtime",
+        "invariants::writers::mg_req_0147_one_concurrent_writer_publishes",
     ),
     (
         "mergus-runtime",
-        "invariants",
-        "readers::mg_req_0144_pinned_reader_sees_one_version",
+        "runtime",
+        "invariants::readers::mg_req_0144_pinned_reader_sees_one_version",
     ),
     (
         "mergus-runtime",
-        "invariants",
-        "readers::mg_req_0525_no_mixed_versions_at_any_level",
+        "runtime",
+        "invariants::readers::mg_req_0525_no_mixed_versions_at_any_level",
     ),
     (
         "mergus-runtime",
-        "invariants",
-        "tokens::mg_req_0142_tokens_change_only_with_data",
+        "runtime",
+        "invariants::tokens::mg_req_0142_tokens_change_only_with_data",
     ),
 ];
 

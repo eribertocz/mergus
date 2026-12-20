@@ -54,3 +54,9 @@ overflow-checks = true
 # and its `debug_assertions`.
 [profile.dev.package.libduckdb-sys]
 debug = false
+
+# MG-REQ-0136.9: the tests compile the dependencies, never the workspace's own crates, with
+# optimizations, so the simulation and the tests that run DuckDB and Polars run fast. A
+# dependency changes rarely, so the build cache keeps its optimized build.
+[profile.dev.package."*"]
+opt-level = 2

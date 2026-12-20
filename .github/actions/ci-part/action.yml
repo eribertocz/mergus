@@ -6,7 +6,9 @@ description: Sets up a job of `ci.yml` and runs one part of `cargo xtask ci`.
 
 inputs:
   part:
-    description: The part, as `cargo xtask ci --part` takes it, or `all` for every step.
+    description: >-
+      The part, as `cargo xtask ci --part` takes it, such as `all-but-simulation`, or `all`
+      for every step.
     required: true
 
 runs:
@@ -89,9 +91,9 @@ runs:
         echo "dir=$cache/mergus/duckdb/extensions" >> "$GITHUB_OUTPUT"
         echo "version=$version" >> "$GITHUB_OUTPUT"
     - name: Restore the DuckDB extensions
-      # A key can be saved only once, so each job of a run saves under its own key and restores
-      # the newest entry of this OS and DuckDB version by prefix. Each run starts from the most
-      # recent cache and adds what it downloaded; GitHub evicts old entries.
+      # A key can be saved only once, so each job of a run on `main` saves under its own key,
+      # and every job restores the newest entry of this OS and DuckDB version by prefix. Each
+      # run starts from the most recent cache; GitHub evicts old entries.
       if: steps.mode.outputs.build == 'true'
       id: duckdb-extensions-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -107,11 +109,11 @@ runs:
         DIR: ${{ steps.duckdb-extensions.outputs.dir }}
       run: echo "files=$(find "$DIR" -type f 2>/dev/null | sort | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
     - name: Install the pinned Menura
-      # MG-REQ-0299.3: Menura has no prebuilt binaries; the pin, `MENURA_VERSION` of
-      # `mergus-contracts`, is installed from its tag. Nothing is downloaded by URL.
+      # MG-REQ-0136.9: the pin, `MENURA_VERSION` of `ci.yml`, restored from the cache.
       if: steps.mode.outputs.build == 'true'
-      shell: bash
-      run: cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli
+      uses: ./.github/actions/menura
+      with:
+        version: ${{ env.MENURA_VERSION }}
     - name: Run the part
       if: steps.mode.outputs.build == 'true'
       shell: bash
@@ -135,10 +137,12 @@ runs:
         echo "count=$count" >> "$GITHUB_OUTPUT"
         echo "files=$(find "$DIR" -type f 2>/dev/null | sort | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
     - name: Save the DuckDB extensions
-      # Skipped when the directory has no files, and when it holds exactly the files that
-      # were restored, so an unchanged cache is not uploaded again.
+      # Only runs on `main` save, as for the build cache (#778). Skipped when the directory has
+      # no files, and when it holds exactly the files that were restored, so an unchanged cache
+      # is not uploaded again.
       if: >-
         always()
+        && github.ref == 'refs/heads/main'
         && steps.duckdb-extensions-after.outputs.count != ''
         && steps.duckdb-extensions-after.outputs.count != '0'
         && steps.duckdb-extensions-after.outputs.files != steps.duckdb-extensions-before.outputs.files

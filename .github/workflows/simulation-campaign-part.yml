@@ -57,7 +57,7 @@ jobs:
         with:
           shared-key: simulation-campaign
       - name: Build the scenarios
-        run: cargo test --locked --package mergus-runtime --test incremental --no-run
+        run: cargo test --locked --package mergus-runtime --test runtime --no-run
       - name: Run new seeds for 288 minutes
         id: simulate
         shell: bash
