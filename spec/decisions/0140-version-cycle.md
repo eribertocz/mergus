@@ -42,3 +42,7 @@ request made the same day of five days of work and three of freeze.
   both sides. The specifier reserves the error codes of parallel issues by number. The
   specification tool's `issue` command also accepts rules of several crates, since an issue is
   cut by area (MG-REQ-1705).
+- The day of freeze is not idle (owner, 2026-12-20): the next version's sessions MAY start on
+  it, or as soon as every issue of the current version is closed, and their pull requests are
+  merged after the tag (MG-REQ-1793). The fixes of the frozen version come first in the CI
+  queue of MG-REQ-0136.7.
