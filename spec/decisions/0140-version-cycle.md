@@ -23,7 +23,10 @@ request made the same day of five days of work and three of freeze.
   is not complete on 2026-12-27 moves to 0.10, on 2027-01-01, which still leaves Ornis 0.3.0
   its 2027-02-12. Ornis 0.1.0, which the 0.9 release workflow needs, is promised for
   2026-12-23.
-- Each later version gets its date when the one before it ships: five days after its release.
+- Every later version has a date too (Ornis decision 49): 0.11 on 2027-01-06, 0.12 on
+  2027-01-11 and 1.0 on 2027-01-16. None waits for a neighbor version not yet released: 0.10
+  and 1.0 need Menura 1.3.0 or a 1.x release, and 0.9 needs Ornis 0.1.0 (2026-12-23). When a
+  date moves, the later ones move with it.
 
 ## Consequences
 - The scope of a version is not cut to fit five days (owner, 2026-12-20): its work is grouped

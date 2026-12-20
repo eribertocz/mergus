@@ -30,8 +30,10 @@ version is complete and tested before the date, the version MAY ship early.
 
 A version lasts at most five days, weekends included: four days of implementation from the day
 after the previous release, then one day of freeze (MG-REQ-1793), which is its target date
-(platform rule, owner 2026-12-20, Ornis decision 48). The target date of a version is set five
-days after the previous release and said on the request issue the same day (MG-REQ-1754).
+(platform rule, owner 2026-12-20, Ornis decisions 48 and 49). Every version of the roadmap has
+a target date, five days after the one before it and at least one day after the neighbor
+versions it needs. When a date moves, the later dates move with it, and the new dates are said
+on the request issue the same day (MG-REQ-1754).
 
 - Kind: process
 - Verify: review `release-policy`
