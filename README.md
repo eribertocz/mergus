@@ -9,7 +9,7 @@ before it executes, journaled, and recorded in a hash-chained audit log.
 ## Status
 
 Mergus is in early development and not ready for production data. The released version is
-**0.7.0**. With it, you can:
+**0.8.0**. With it, you can:
 
 - create a project, or a demo project with `mergus init --demo`, and check it with
   `mergus validate`, `mergus plan` and `mergus ls`;
@@ -17,7 +17,11 @@ Mergus is in early development and not ready for production data. The released v
 - run SQL and Python models, tests and quality gates, and publish gold with its manifest and
   catalog;
 - handle personal data, read the run journal, the run report and the `ops` tables, and
-  verify the audit log with `mergus audit verify`.
+  verify the audit log with `mergus audit verify`;
+- run unattended with `mergus schedule`, triggers, freshness, retries and time limits, and see
+  why a model ran or waited with `mergus why`;
+- compare, promote and roll back environments with `mergus diff`, `promote` and `rollback`;
+- follow a project with `mergus status`, `lineage`, `audit --at`, `run status` and alerts.
 
 The [changelog](CHANGELOG.md) lists what each release added.
 
