@@ -2,6 +2,135 @@
 
 All notable changes to Mergus. Generated from the commit messages of `main`.
 
+## 0.8.0 - 2026-12-22
+
+Phase 0.8, Run unattended. Commits merged after the 0.7.0 release commit are listed here.
+
+- Added: `mergus schedule`, `schedule status`, `pause` and `resume`, with `[schedule]` and
+  `[[triggers]]` in `project.toml`, source triggers, the freshness of gold tables, retries of
+  transient errors, the emergency brake and the `wall_time` limit of a model; `mergus why`;
+  change classification, `mergus diff`, `promote` and `rollback`; `mergus status`, `lineage`,
+  `audit --at`, alerts by webhook, `run status` and confirmations of irreversible actions;
+  release binaries with checksums, signatures, SBOMs and SLSA provenance under the file names
+  of the Ornis delivery contract C6 1.0, and the README.
+- Changed: `mergus_manifest` 1.4.0 adds `base_manifest_id` and `source_commit`; the
+  environment pointer `latest` has its schema; promote and rollback move the pointer by
+  compare-and-swap under a publisher lease.
+- Fixed: the run, catalog, journal and lock fixes listed below.
+- Deprecated: nothing.
+- Contracts produced: `mergus_manifest` 1.4.0, and the new `mergus_alert`, `mergus_audit_at`,
+  `mergus_diff`, `mergus_lineage`, `mergus_rollback`, `mergus_run_status`, `mergus_schedule`,
+  `mergus_status` and `mergus_why` 1.0.0; `mergus_run_report` 1.0.0 unchanged. Accepted: the
+  Menura 1.3.0 catalog and inputs, pinned.
+
+### Features
+
+- feat(runtime): classify model changes (#656)
+- feat(ops): mergus status and the health of each table at publication (#661)
+- feat(runtime): mergus diff compares two environments in six sections (#657)
+- feat(ops): mergus lineage with the version of each node (#662)
+- feat(ops): audit a table at a time (#663)
+- feat(runtime): mergus promote by compare-and-swap, mixed manifests in the prod store (#658)
+- feat(catalog): list the manifests of an environment for audit --at (#663)
+- feat(runtime): mergus rollback moves the pointer back to the previous manifest (#659)
+- feat(ops): alerts by webhook, grouped by root cause (#664)
+- feat(cli): confirm irreversible actions, add run status (#665)
+- feat(quality): check expressions read only the model's row (#707)
+- feat(project): [schedule] and [[triggers]] of project.toml (#589)
+- feat(ports): the Spawner port, real and simulated (#589)
+- feat: the publisher lease of run and backfill (#589)
+- feat: the lease of promote and rollback, and the codes MG-0712 to MG-0718 (#589)
+- feat(runtime): freshness of gold tables (#589)
+- feat(runtime): the scheduler, its state and its status document (#589)
+- feat: journal one load line per committed registry row (#589)
+- feat(cli): schedule, schedule status, pause and resume (#589)
+- feat: the checks of source triggers (#589)
+- feat: freshness breaches at publication, in status and at the end of a run (#589)
+- feat(ports): lock the run session's configuration (#708)
+- feat(cli): warn MG-0719 and judge no table through an unread .py model (#589)
+- feat(runtime): retries of transient errors and the emergency brake (#590)
+- feat: the wall_time of a model stops its step and the run (#590)
+- feat(cli): mergus why explains the last decision about a model (#590)
+- feat: typed scheduler decisions for every scheduled table; why decided in mergus-runtime (#590)
+- feat: changed inputs since the newest earlier run, raw loads with rows included (#590)
+
+### Fixes
+
+- fix(spec): resolve the roadmap rows after the merge (#654)
+- fix(ops): lineage of publishing runs, columns from catalog_schema (#662)
+- fix(runtime): verify a candidate's checksum before reusing it (#690)
+- fix(runtime): per-run locks so cleanup spares live runs (#709)
+- fix(runtime): never delete another run's candidate when moving ours (#709)
+- fix(ops): address the review of #754 (#664)
+- fix(ports): import File only where Unix uses it (#709)
+- fix(cli): address review of run status and journal recovery (#665)
+- fix(catalog): validate the pointer against its schema (#700)
+- fix(source): stop a load on NULL keys before the first chunk (#710)
+- fix(engine-duckdb): name the repeated key column, never its value (#693)
+- fix(engine-duckdb): MG-0608 catalog shows no key value, singular count (#693)
+- fix(ops): load a journal with a torn last line, fsync at stage boundaries (#692)
+- fix(cli): claim an idempotency key by creating its record exclusively (#687)
+- fix(catalog): a held pointer lock is a conflict, a swap that moved is a success (#689)
+- fix(runtime): stop the work in flight at the wall-time deadline (#688)
+- fix(runtime): resolve symbolic links before refusing a raw catalog inside the project (#691)
+- fix(runtime): resolve symbolic links in raw_catalog too (#691)
+- fix(cli): size the error catalog array to its 160 entries (#771)
+- fix(build): build dev and test profiles with line-table debug info (#771)
+- fix: read committed registry rows back instead of wrapping the ops adapter (#589)
+- fix(xtask): count codes reserved by name as present in the error catalog (#589)
+- fix(runtime): box the lease error of a publication (#589)
+- fix(runtime): address the review of the scheduler and the lease (#589)
+- fix(runtime): due tables join the pending run, lease race tests (#589)
+- fix(cli): the finalizer removes lease, scratch and run lock after the journal (#589)
+- fix(cli): --retries-left takes any integer from 0 as a u64 (#590)
+- fix: changed raw inputs count loads of the environment only, names in one case (#590)
+
+### Refactoring
+
+- refactor: judge freshness with mergus_catalog only (#661)
+- refactor: split the long diff functions and bind the test's SQL values (#657)
+- refactor(runtime): split the long promotion functions and bind the test's SQL text (#658)
+- refactor(catalog): move the pointer history of audit --at into mergus-catalog (#663)
+- refactor(cli): rollback held events through started and finished, shorter test (#659)
+- refactor(cli): move the empty machine test doubles out of tests/mod.rs (#664)
+- refactor(ports): move the extension types to their own module (#708)
+- refactor: split the long functions of the scheduler (#589)
+- refactor(cli): split the run, report MG-0719 with errors, finalizer tests (#589)
+- refactor: keep the functions and files of #590 within the size limits (#590)
+
+### Tests
+
+- test(runtime): split the MG-REQ-1204 test into helpers (#656)
+- test(runtime): record the NULL-key count in source fixtures (#710)
+- test(ops): run the alert tests as one binary (#664)
+- test(cli): show a model's owner on its incident (#594)
+- test: the commands of schedule in schema, and status from phase 0.8 (#589)
+- test(ports): split the lock tests and bind their paths (#708)
+- test(cli): match removed paths by components, for Windows (#589)
+- test(cli): check the interpreter tried without its separators, for Windows (#589)
+- test(runtime): helpers of the scheduler safety tests are test-only (#590)
+- test: one integration test binary per crate, cached Menura, simulation on Linux for pull requests (#790)
+- test: share the helper modules once per test binary (#790)
+- test: the Menura tests read the cached install of the action (#790)
+
+### Continuous integration
+
+- ci(release): attach verified binaries to a release; add the README (#666)
+- ci(release): smoke test checks the version given by mergus schema (#666)
+- ci: run the blocking checks as parallel jobs on each system (#778)
+- ci: run each part through one composite action, in bash (#778)
+- ci: parallel parts on Linux only, skip builds on spec branches (#778)
+- ci: nextest, no debug info and one cache per system saved on main (#778)
+- ci(guards): cancel the guards of an older push (#778)
+- ci(release): release files under the C6 1.0 names with SLSA provenance (#786)
+- ci(release): address review of the C6 release files (#786)
+
+### Chores
+
+- chore(spec): merge spec/model-steps into spec/extensions-spatial (#652)
+- chore(spec): merge main into spec/early-release
+- chore: lints of the scheduler (#589)
+
 ## 0.7.0 - 2026-12-13
 
 Phase 0.7, Operate: the run journal and the `ops` tables, the run report, quality metrics and
