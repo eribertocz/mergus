@@ -26,8 +26,10 @@ use crate::{cargo, workspace};
 pub(crate) const PULL_REQUEST_SEEDS: u64 = 1_000;
 /// The seeds of one batch of a campaign.
 const BATCH: u64 = 2_000;
-/// The scenarios, as `(package, test target, test)`.
-const SCENARIOS: [(&str, &str, &str); 7] = [
+/// One scenario, as `(package, test target, test)`.
+pub(crate) type Scenario = (&'static str, &'static str, &'static str);
+/// The scenarios.
+pub(crate) const SCENARIOS: [Scenario; 7] = [
     (
         "mergus-runtime",
         "incremental",
@@ -140,7 +142,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
     let root = workspace::root()?;
     let head = head(&root)?;
     match seeds {
-        Seeds::Range { first, count } => run_seeds(&root, &head, first, count),
+        Seeds::Range { first, count } => run_seeds(&root, &head, &SCENARIOS, first, count),
         Seeds::Replay { seed, commit } => {
             if let Some(commit) = commit.filter(|commit| !head.starts_with(commit.as_str())) {
                 return Err(Failure::new(format!(
@@ -148,7 +150,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
                      `git checkout {commit}` first"
                 )));
             }
-            run_seeds(&root, &head, seed, 1)
+            run_seeds(&root, &head, &SCENARIOS, seed, 1)
         }
         Seeds::Campaign { first, minutes } => campaign(&root, &head, first, minutes),
     }
@@ -160,7 +162,7 @@ fn campaign(root: &Path, head: &str, first: u64, minutes: u64) -> Result<(), Fai
     let budget = Duration::from_secs(minutes.saturating_mul(60));
     let mut next = first;
     while started.elapsed() < budget {
-        run_seeds(root, head, next, BATCH)?;
+        run_seeds(root, head, &SCENARIOS, next, BATCH)?;
         next = next
             .checked_add(BATCH)
             .ok_or_else(|| Failure::new("the seeds ran past the largest number"))?;
@@ -174,8 +176,26 @@ fn campaign(root: &Path, head: &str, first: u64, minutes: u64) -> Result<(), Fai
     Ok(())
 }
 
-/// Runs `count` seeds from `first` of every scenario, at commit `head`.
-fn run_seeds(root: &Path, head: &str, first: u64, count: u64) -> Result<(), Failure> {
+/// Runs the seeds of a pull request, 0 to [`PULL_REQUEST_SEEDS`], of the given scenarios
+/// only: `cargo xtask ci --part` splits the scenarios between parallel jobs (MG-REQ-0166).
+///
+/// # Errors
+///
+/// Fails when the commit cannot be read or a seed breaks an invariant.
+pub(crate) fn run_pull_request(scenarios: &[Scenario]) -> Result<(), Failure> {
+    let root = workspace::root()?;
+    let head = head(&root)?;
+    run_seeds(&root, &head, scenarios, 0, PULL_REQUEST_SEEDS)
+}
+
+/// Runs `count` seeds from `first` of each scenario, at commit `head`.
+fn run_seeds(
+    root: &Path,
+    head: &str,
+    scenarios: &[Scenario],
+    first: u64,
+    count: u64,
+) -> Result<(), Failure> {
     let last = first
         .checked_add(count)
         .ok_or_else(|| Failure::new("the seeds run past the largest number"))?;
@@ -189,7 +209,7 @@ fn run_seeds(root: &Path, head: &str, first: u64, count: u64) -> Result<(), Fail
         ("MERGUS_SIMULATION_SEEDS", &count_text),
         ("MERGUS_SIMULATION_COMMIT", &commit),
     ];
-    for (package, target, test) in SCENARIOS {
+    for &(package, target, test) in scenarios {
         let args = test_args(package, target, test, count == 1);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         cargo::run(root, &args, &envs).map_err(|_| {
