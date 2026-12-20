@@ -81,9 +81,9 @@ phase 0.11:
 
 1. MG-REQ-1607.1: one archive per platform, `mergus-<version>-<platform>.tar.gz` (`.zip` on
    Windows), holding at its root, with no enclosing directory, the binary, `LICENSE` and
-   `NOTICE` (`NOTICES` from 0.9.0, MG-REQ-1631). `<version>` has no leading `v`; `<platform>` is `linux-x86-64`, `linux-arm64`,
-   `macos-x86-64`, `macos-arm64` or `windows-x86-64`, the names of the Ornis delivery
-   contract C6 1.0;
+   `NOTICE` (`NOTICES` from 0.9.0, MG-REQ-1631). `<version>` has no leading `v`; `<platform>` is
+   `linux-x86-64`, `linux-arm64`, `macos-x86-64`, `macos-arm64` or `windows-x86-64`, the names
+   of the Ornis delivery contract C6 1.0;
 2. MG-REQ-1607.2: `mergus-<version>-<platform>.cdx.json`, the CycloneDX SBOM (1.5 or later) of
    each archive; `mergus-<version>-sha256sums.txt`, the output of `sha256sum` over every other
    file of .1 and .2 except the signatures, sorted by name; and for each of these files
