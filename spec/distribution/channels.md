@@ -81,7 +81,7 @@ phase 0.11:
 
 1. MG-REQ-1607.1: one archive per platform, `mergus-<version>-<platform>.tar.gz` (`.zip` on
    Windows), holding at its root, with no enclosing directory, the binary, `LICENSE` and
-   `NOTICE`. `<version>` has no leading `v`; `<platform>` is `linux-x86-64`, `linux-arm64`,
+   `NOTICE` (`NOTICES` from 0.9.0, MG-REQ-1631). `<version>` has no leading `v`; `<platform>` is `linux-x86-64`, `linux-arm64`,
    `macos-x86-64`, `macos-arm64` or `windows-x86-64`, the names of the Ornis delivery
    contract C6 1.0;
 2. MG-REQ-1607.2: `mergus-<version>-<platform>.cdx.json`, the CycloneDX SBOM (1.5 or later) of
@@ -214,4 +214,25 @@ The release workflow MUST run the delivery check of the Ornis delivery contract,
 - Verify: check `release-artifacts`
 - Phase: 0.9
 - Depends: MG-REQ-1607
+- Decision: 0138
+
+### MG-REQ-1631 · Notices and licenses in release files
+
+From 0.9.0, every release file MUST name its licenses as C6 1.0 requires (Ornis C6 DLV-3.5 and
+DLV-4.5), or `ornis-delivery check` reports `ORN_DLV_ARCHIVE_LAYOUT` (MG-REQ-1630):
+
+1. MG-REQ-1631.1: every archive of MG-REQ-1607.1 holds at its root the regular files `LICENSE`
+   and `NOTICES`, with exactly these names, and no `NOTICE`. `NOTICES` is the repository's
+   `NOTICE`, then, for each third-party crate linked into that platform's binary, sorted by
+   name and version, its name, version, SPDX license expression, copyright lines and the full
+   text of each license it names. The release workflow writes it from the locked dependency
+   graph of that target, never by hand;
+2. MG-REQ-1631.2: every component of every SBOM of MG-REQ-1607.2 carries its license as an SPDX
+   `expression` or a `license.id`; a component with only `license.name`, or with no license,
+   fails the workflow before anything is signed or attached.
+
+- Kind: process
+- Verify: check `release-artifacts`
+- Phase: 0.9
+- Depends: MG-REQ-1607, MG-REQ-1630
 - Decision: 0138
