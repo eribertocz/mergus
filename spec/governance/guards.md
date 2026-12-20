@@ -39,7 +39,8 @@ The `scope` guard MUST fail when:
    `owner-authorized`;
 3. MG-REQ-1731.3: on a `spec/` branch, a changed file is outside the specification scope;
 4. MG-REQ-1731.4: on a `release/` branch, a changed file is not a `Cargo.toml`, a
-   `pyproject.toml`, the root `Cargo.lock` or `CHANGELOG.md`;
+   `pyproject.toml`, the root `Cargo.lock`, `CHANGELOG.md` or the root `README.md`, whose
+   status and version the release pull request updates (MG-REQ-1609);
 5. MG-REQ-1731.5: in a Rust file (`*.rs`), an added `allow` or `expect` attribute, at item or
    crate level, has no written reason: neither a `reason = "<text>"` argument inside the
    attribute, which may span several lines, nor a `// reason: <text>` comment on the line
