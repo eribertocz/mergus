@@ -45,8 +45,14 @@ A retired code adds the line `- Status: retired` to the list.
 | | | MG-17xx | governance |
 
 Reserved by name: `MG-0712` to `MG-0719` (scheduling, decisions 0131 and 0139), `MG-1316` to `MG-1319`
-(confirmation and run status, decision 0133). A rule that takes "the
-next free" code of an area skips the codes reserved here.
+(confirmation and run status, decision 0133), and the codes of the phase 0.9 issues, so that they
+merge in any order: `MG-0316` (deprecated duration, window and delete-column forms), `MG-0631` to
+`MG-0641` (model steps and `partition_by`), `MG-0642` and `MG-0643` (managed Python environment),
+`MG-0644` to `MG-0646` (Polars-only `.py` models), `MG-0647` to `MG-0649` (the Polars child),
+`MG-0650` to `MG-0656` (parameters), `MG-0807` (deprecated list form of checks), `MG-1017` and
+`MG-1018` (secret references), `MG-1320` (`--project-file`), `MG-1501` (state newer than the binary)
+and `MG-1502` and `MG-1503` (backup verify). A rule that takes "the next free" code of an area
+skips the codes reserved here.
 
 ### MG-REQ-1331 · Every code is documented
 
