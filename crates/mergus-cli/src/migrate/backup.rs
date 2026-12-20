@@ -127,7 +127,22 @@ pub(super) fn restore(
             ..outcome
         });
     }
-    for (key, copy) in &entries {
+    put_back(files, &dir, &entries)?;
+    if ops {
+        let source = dir.join(OPS);
+        let bytes = files.read(&source).map_err(|e| unreadable(&source, &e))?;
+        put(files, &database, &bytes)?;
+    }
+    files
+        .remove_dir_all(&dir)
+        .map_err(|error| unwritable(&dir, &error))?;
+    Ok(outcome)
+}
+
+/// Puts back each file of `entries` from its copy in the backup `dir`, and removes each file
+/// the migration created.
+fn put_back(files: &dyn FileSystem, dir: &Path, entries: &[Entry]) -> Result<(), CliError> {
+    for (key, copy) in entries {
         let path = Path::new(key);
         match copy {
             Some(copy) => {
@@ -141,15 +156,7 @@ pub(super) fn restore(
             },
         }
     }
-    if ops {
-        let source = dir.join(OPS);
-        let bytes = files.read(&source).map_err(|e| unreadable(&source, &e))?;
-        put(files, &database, &bytes)?;
-    }
-    files
-        .remove_dir_all(&dir)
-        .map_err(|error| unwritable(&dir, &error))?;
-    Ok(outcome)
+    Ok(())
 }
 
 /// The backup of the highest state version in `backups`, with its directory.

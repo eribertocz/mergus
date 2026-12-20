@@ -21,7 +21,7 @@ fn alter(root: &std::path::Path, settings: &OpsSettings, sql: &[&str]) {
 }
 
 #[test]
-fn mg_req_1547_ops_schema_migrates_in_order() {
+fn mg_req_1547_migrations_are_numbered_and_chained() {
     // The migrations are numbered from 1 and chain to the version of the contract.
     let mut version = MIGRATIONS[0].from;
     for (index, migration) in MIGRATIONS.iter().enumerate() {
@@ -36,7 +36,10 @@ fn mg_req_1547_ops_schema_migrates_in_order() {
     assert_eq!(version, CONTRACT_VERSION);
     assert_eq!(missing("db", "1.0.0").unwrap(), MIGRATIONS.to_vec());
     assert_eq!(missing("db", CONTRACT_VERSION).unwrap(), []);
+}
 
+#[test]
+fn mg_req_1547_ops_schema_migrates_in_order() {
     // A database of 1.0.0 is copied, then migrated: its version and columns are 1.1.0.
     let root = temp_root("migrate");
     let settings = settings(&root);

@@ -203,20 +203,23 @@ fn mg_req_1553_migrate_command() {
     let ran = mergus(&root, &["status"]);
     assert!(!ran.stderr.contains("MG-1504"), "{}", ran.stderr);
 
-    // MG-REQ-1553.3: `--rollback` restores the backup and removes the files the migration
-    // created: the state is at version 0 again.
-    let restored = migrate(&root, &["--rollback"]);
+    check_rollback(&root, before, &backup);
+}
+
+/// MG-REQ-1553.3: `--rollback` restores the backup and removes the files the migration
+/// created: the state of `root` is `before` again, at version 0.
+fn check_rollback(root: &Path, before: BTreeMap<String, Vec<u8>>, backup: &Path) {
+    let restored = migrate(root, &["--rollback"]);
     assert_eq!(restored["from"], 1);
     assert_eq!(restored["to"], 0);
     assert_eq!(restored["backup"], backup.display().to_string());
-    let after = snapshot(&root, &[".mergus/backup", ".mergus/ops"]);
-    let before_kept: BTreeMap<_, _> = before.into_iter().collect();
-    for (path, bytes) in &before_kept {
+    let after = snapshot(root, &[".mergus/backup", ".mergus/ops"]);
+    for (path, bytes) in &before {
         assert_eq!(after.get(path), Some(bytes), "{path}");
     }
     assert!(!after.contains_key(".mergus/state_version"));
     assert!(!after.contains_key("gold/catalog/state_version"));
-    let ran = mergus(&root, &["status"]);
+    let ran = mergus(root, &["status"]);
     assert!(ran.stderr.contains("MG-1504"), "{}", ran.stderr);
 }
 
