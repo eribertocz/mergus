@@ -30,7 +30,8 @@ token does not prove a change. A lookback period is a written period (MG-REQ-065
 
 ## Amendment (2026-12-20, #797)
 
-An append of no row is not a write for MG-REQ-0142.1: the table or period keeps its token. On
+A write that changes no row (an append of no row, or a replace by no row of a table or period
+that holds none) is not a write for MG-REQ-0142.1: the table or period keeps its token. On
 the real DuckLake adapter a transaction that changes nothing makes no snapshot, so the run has
 no version of its own for that table; the data are equal, so the kept token still means equal
 data. This narrows MG-REQ-0142.1 as the consequences above allow. Rejected: a commit-log row
