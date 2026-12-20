@@ -28,9 +28,14 @@ with what is complete, and any unfinished item moves to the next version. The da
 only for a defect that would make the release unsafe. When everything planned for the
 version is complete and tested before the date, the version MAY ship early.
 
+From 0.10, every version has five days of implementation, from the day after the previous
+release, then three days of freeze (MG-REQ-1793): its target date is eight days after the
+previous release (platform rule, owner 2026-12-20, Ornis RDM-4.5). The new date is said on the
+request issue the day it is planned (MG-REQ-1754).
+
 - Kind: process
 - Verify: review `release-policy`
-- Decision: 0101
+- Decision: 0101, 0140
 
 ### MG-REQ-1791 · Release only complete items
 
@@ -52,12 +57,13 @@ shipped half-done.
 
 ### MG-REQ-1793 · Freeze
 
-From one week before the target date, only fixes MAY be merged: no new feature, contract
-field or rule.
+From three days before the target date, only fixes MAY be merged: no new feature, contract
+field or rule. Up to 0.9, whose dates were promised before, the freeze is the one written in
+`roadmap.md`.
 
 - Kind: process
 - Verify: review `release-policy`
-- Decision: 0101
+- Decision: 0101, 0140
 
 ### MG-REQ-1794 · Patches are for fixes only
 
