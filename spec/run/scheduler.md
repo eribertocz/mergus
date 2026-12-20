@@ -65,7 +65,8 @@ at a time, for one environment.
    their `ops.incidents` and `ops.alerts` rows directly (MG-REQ-1102.1), opening the ops
    database only for one transaction, in which an incident is opened only when no open one
    has the same key (MG-REQ-1125.2). Their `run_id` is the current manifest's for a breach,
-   and the last scheduled run's for the brake and its resolution. A busy ops database is
+   and the last scheduled run's for the brake and its resolution, with the fallback of
+   MG-REQ-0737.2. A busy ops database is
    tried again at the next tick.
 
 - Kind: behavior
@@ -156,7 +157,9 @@ schedule, raise an incident with the reason, and resume only with `mergus schedu
 2. MG-REQ-0737.2: a paused schedule starts no run and keeps checking breaches
    (MG-REQ-0732.1); what fires meanwhile joins the pending run (MG-REQ-0735.1). The brake
    opens the `emergency_brake` incident with `MG-1108` (MG-REQ-1125.1); its `run_id` is the
-   last run's.
+   last run's, or, when the state has seen no `run_id` of a run of the environment (every
+   counted run died before its `run_started`, MG-REQ-0749.3), the `run_id` of the scheduler's
+   own invocation (MG-REQ-0748.5).
 3. MG-REQ-0737.3: a pause by `schedule pause` opens no incident.
 
 - Kind: behavior
