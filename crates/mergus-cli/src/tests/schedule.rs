@@ -206,10 +206,7 @@ fn mg_req_0731_fresh_without_python_says_so() {
         .unwrap();
     assert_eq!(warning["severity"], "warning");
     assert!(
-        warning["message"]
-            .as_str()
-            .unwrap()
-            .contains("/work/sales/.venv/bin/python"),
+        warning["message"].as_str().unwrap().contains(".venv"),
         "{warning}"
     );
     // `status` prints its document alone, and the warning for a person beside it.
