@@ -71,3 +71,15 @@ documented well enough to generate a complete manual.
 - The text was reviewed adversarially before merging; the fixes of that review are in it.
 - `every` and `wall_time` use the duration form of MG-REQ-0384 one phase before the older
   keys move to it.
+- The brake's `run_id` when no run was ever seen (spec-defect #816, 2026-12-20): the scheduler's
+  own invocation `run_id`. It always exists, it is in the scheduler's own `run_started` and log
+  lines, so an operator can find it, and it keeps `run_id` required in `mergus_alert` 1.0.0
+  (no breaking change). Delaying the alert (no alert in a crash loop, the case the brake
+  exists for), an optional `run_id` (breaking) and a fresh random one (names nothing) were
+  refused.
+- The changed inputs of `why` (spec-defect #818, 2026-12-20) are derived from what the ops
+  tables keep: a model input by its fingerprint in `ops.steps`, a raw input by a committed load
+  with rows since the model was last computed. No plan or input version of an earlier run is
+  kept anywhere `why` can read, and keeping one would change a contract for an explanation
+  only. A load that rewrote the same rows still counts, which is the honest answer to "what
+  may have changed".
