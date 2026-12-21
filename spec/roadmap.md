@@ -106,5 +106,5 @@ the release tag (MG-REQ-0299.3).
 | ClickHouse dialect | Menura | 1.2.0 (since 1.1.0) | Level C |
 | UI manifest, message protocol, W3C tokens, search index, stable references | Host / distribution | needed by phase 0.10 | `ui/integration.md` |
 | Logical type for geometry columns | Menura | to be requested, wanted by phase 0.12 | MG-REQ-0381.2 |
-| `ornis-delivery check`, the C6 1.0 delivery check (decision 0138) | Ornis | 0.1.0, promised for 2026-12-23; needed by the 0.9 freeze, 2026-12-26 | Release workflow of 0.9 |
+| `ornis-delivery check`, the C6 1.0 delivery check (decision 0138) | Ornis | 0.1.1, pinned (MG-REQ-1630.1); its release files are needed by the 0.9 freeze, 2026-12-26 | Release workflow of 0.9 |
 | Host and executor specifications | Ecosystem | not scheduled | `contracts/consumers.md` |
