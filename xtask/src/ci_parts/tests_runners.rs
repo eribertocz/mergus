@@ -275,18 +275,31 @@ fn mg_req_0136_every_build_cache_is_shared() {
             "${{ steps.mode.outputs.cache }}",
         ]
         .iter()
-        .any(|key| step.contains(&format!("shared-key: {key}\n")));
+        .any(|key| step.contains(&format!("shared-key: {key}-{PROFILE_HASH}\n")));
         assert!(shared, "a cache is not shared: {step}");
     }
     assert_eq!(caches.len(), 3);
 }
 
+/// The hash of the build profiles: those of the root `Cargo.toml` and the Cargo configuration.
+const PROFILE_HASH: &str = "${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}";
+
+/// #837: rust-cache v2.9.3 ignores `key` when `shared-key` is set, so the hash of the build
+/// profiles goes into `shared-key`, and no step sets the ignored `key`.
 #[test]
 fn mg_req_0166_build_cache_key_follows_the_profile() {
     for step in build_caches() {
+        let shared = step
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("shared-key: "))
+            .unwrap_or_default();
         assert!(
-            step.contains("key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}\n"),
+            shared.ends_with(&format!("-{PROFILE_HASH}")),
             "a build cache ignores the build profile: {step}"
+        );
+        assert!(
+            !step.lines().any(|line| line.trim().starts_with("key: ")),
+            "a build cache sets `key`, which rust-cache ignores: {step}"
         );
     }
 }

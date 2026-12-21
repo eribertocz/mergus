@@ -191,13 +191,13 @@ jobs:
         if: steps.mode.outputs.build == 'true'
         run: rustup toolchain install
       - name: Cache the build
-        # The cache of the simulation part, which builds the same package tests (#831), keyed
-        # by the build profile; only runs on `main` save it (#778).
+        # The cache of the simulation part, which builds the same package tests (#831); its
+        # shared key ends with the hash of the build profiles (#837), and only runs on `main`
+        # save it (#778).
         if: steps.mode.outputs.build == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-simulation
-          key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          shared-key: ci-simulation-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
           save-if: false
       - name: Install the Menura release
         # MG-REQ-0136.9: the pin or, MG-REQ-0217.3, the next release, each restored from the
@@ -247,13 +247,13 @@ jobs:
         if: steps.rules.outputs.rules != ''
         run: rustup toolchain install
       - name: Cache the build
-        # The cache of the test parts, which build every test target as this job does (#831),
-        # keyed by the build profile; only runs on `main` save it (#778).
+        # The cache of the test parts, which build every test target as this job does (#831);
+        # its shared key ends with the hash of the build profiles (#837), and only runs on
+        # `main` save it (#778).
         if: steps.rules.outputs.rules != ''
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-tests
-          key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          shared-key: ci-tests-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
           save-if: false
       - name: Install polars for the Python tests
         # The Polars engine tests run a real Python child with `polars` and do not skip in CI.
