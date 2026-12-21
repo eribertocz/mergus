@@ -89,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [simulation-1, simulation-2, simulation-3]
+        part: [simulation-1, simulation-2, simulation-3, simulation-4, simulation-5]
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

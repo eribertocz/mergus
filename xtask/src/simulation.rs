@@ -39,8 +39,9 @@ const BATCH: u64 = 2_000;
 /// A group of scenarios run by one test process, as `(package, test target, tests)`. Each
 /// crate has one integration test binary, so a test names its module (MG-REQ-0136.9).
 pub(crate) type Scenario = (&'static str, &'static str, &'static [&'static str]);
-/// The scenarios, in groups of about the same time.
-pub(crate) const SCENARIOS: [Scenario; 7] = [
+/// The scenarios, each run by a test process of its own; those of `mergus-runtime` share one.
+/// `cargo xtask ci --part` gives them to its simulation parts by index.
+pub(crate) const SCENARIOS: [Scenario; 11] = [
     (
         "mergus-runtime",
         "runtime",
@@ -53,10 +54,12 @@ pub(crate) const SCENARIOS: [Scenario; 7] = [
     (
         "mergus-sim",
         "sim",
-        &[
-            "scenarios::pointer::mg_req_0140_pointer_advances_only_to_complete_manifest",
-            "scenarios::objects::mg_req_0127_object_store_faults_keep_the_pointer_complete",
-        ],
+        &["scenarios::pointer::mg_req_0140_pointer_advances_only_to_complete_manifest"],
+    ),
+    (
+        "mergus-sim",
+        "sim",
+        &["scenarios::objects::mg_req_0127_object_store_faults_keep_the_pointer_complete"],
     ),
     (
         "mergus-sim",
@@ -66,10 +69,12 @@ pub(crate) const SCENARIOS: [Scenario; 7] = [
     (
         "mergus-sim",
         "sim",
-        &[
-            "scenarios::writers::mg_req_0147_one_concurrent_writer_publishes",
-            "scenarios::secrets::mg_req_0145_no_secret_in_any_output_under_the_simulator",
-        ],
+        &["scenarios::writers::mg_req_0147_one_concurrent_writer_publishes"],
+    ),
+    (
+        "mergus-sim",
+        "sim",
+        &["scenarios::secrets::mg_req_0145_no_secret_in_any_output_under_the_simulator"],
     ),
     (
         "mergus-sim",
@@ -79,18 +84,22 @@ pub(crate) const SCENARIOS: [Scenario; 7] = [
     (
         "mergus-sim",
         "sim",
-        &[
-            "scenarios::readers::mg_req_0525_no_mixed_versions_at_any_level",
-            "scenarios::determinism::mg_req_0149_identical_outputs_for_identical_inputs",
-        ],
+        &["scenarios::readers::mg_req_0525_no_mixed_versions_at_any_level"],
     ),
     (
         "mergus-sim",
         "sim",
-        &[
-            "scenarios::tokens::mg_req_0142_tokens_change_only_with_data",
-            "scenarios::chains::mg_req_0148_hash_chains_verify",
-        ],
+        &["scenarios::determinism::mg_req_0149_identical_outputs_for_identical_inputs"],
+    ),
+    (
+        "mergus-sim",
+        "sim",
+        &["scenarios::tokens::mg_req_0142_tokens_change_only_with_data"],
+    ),
+    (
+        "mergus-sim",
+        "sim",
+        &["scenarios::chains::mg_req_0148_hash_chains_verify"],
     ),
 ];
 
