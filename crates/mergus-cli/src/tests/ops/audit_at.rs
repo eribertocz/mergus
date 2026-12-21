@@ -61,6 +61,8 @@ fn files() -> SimFileSystem {
         ClockFaults::default(),
     );
     let catalog = CatalogStore::local(&files, Path::new(GOLD));
+    // A catalog written by this binary carries its state version (MG-REQ-1541.1).
+    catalog.mark_state().unwrap();
     let first = manifest(FIRST, "2026-11-22T10:00:00.000Z", None, "1");
     let second = manifest(SECOND, "2026-11-22T12:00:00.000Z", Some(&first), "2");
     for (sealed, at) in [

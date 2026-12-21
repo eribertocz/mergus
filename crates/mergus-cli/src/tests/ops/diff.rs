@@ -77,9 +77,10 @@ fn publish(files: &SimFileSystem, environment: &str, id: &str, tables: Value, re
         moved_at: Timestamp::from_unix_nanos(START),
         clock: &clock,
     };
-    CatalogStore::local(files, Path::new(GOLD))
-        .publish(&publication)
-        .unwrap();
+    // A catalog written by this binary carries its state version (MG-REQ-1541.1).
+    let catalog = CatalogStore::local(files, Path::new(GOLD));
+    catalog.mark_state().unwrap();
+    catalog.publish(&publication).unwrap();
 }
 
 /// Publishes `prod` with `orders`, then `staging`, where `orders` lost its column `amount`.

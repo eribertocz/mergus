@@ -41,6 +41,9 @@ thiserror = "2.0.21"
 workspace = true
 
 [dev-dependencies]
+# MG-REQ-1548: the fixtures of released state are `.tar.gz` archives the tests unpack.
+flate2 = "1.1.11"
 # MG-REQ-1302: the demo test validates the published catalog with the Menura on `PATH`.
 mergus-menura = { path = "../mergus-menura" }
 mergus-sim = { path = "../mergus-sim" }
+tar = "0.4.46"

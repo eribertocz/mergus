@@ -8,6 +8,12 @@ const LOST_RACE: &str = "MG-0201";
 /// The code of a pointer that is not a pointer document (MG-REQ-0253.4).
 const MALFORMED_POINTER: &str = "MG-0203";
 
+/// The code of state newer than the binary (MG-REQ-1541.3).
+const NEWER_STATE: &str = "MG-1501";
+
+/// The code of state older than the binary (MG-REQ-1541.2).
+const OLDER_STATE: &str = "MG-1504";
+
 /// Why the catalog store could not read or write a document or the pointer.
 /// [`CatalogError::code`] gives the code of a lost race and of a malformed pointer; the
 /// publication that reports the others gives theirs.
@@ -57,6 +63,24 @@ pub enum CatalogError {
         /// Its path or key.
         key: String,
     },
+    /// State written by another state version: older state needs `mergus migrate`
+    /// (MG-REQ-1541.2), newer state a newer binary (MG-REQ-1541.3).
+    #[error("`{key}` holds state version {found}, and this binary uses state version {binary}")]
+    StateVersion {
+        /// The path or key of the state.
+        key: String,
+        /// The state version found.
+        found: u32,
+        /// The state version of the binary.
+        binary: u32,
+    },
+    /// A `state_version` file is not a JSON object with exactly a positive integer
+    /// `state_version` (MG-REQ-1541.1).
+    #[error("the state version file `{key}` is malformed")]
+    MalformedStateVersion {
+        /// Its path or key.
+        key: String,
+    },
     /// The file system or the object store failed.
     #[error("the catalog document `{key}` cannot be read or written: {source}")]
     Port {
@@ -69,15 +93,19 @@ pub enum CatalogError {
 
 impl CatalogError {
     /// Returns the `MG-####` code of the error: `MG-0201` for a lost race, `MG-0203` for a
-    /// malformed pointer, `None` for the others, which the caller reports with its own code.
+    /// malformed pointer, `MG-1501` for state newer than the binary and `MG-1504` for state
+    /// older than it, `None` for the others, which the caller reports with its own code.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::Conflict { .. } => Some(LOST_RACE),
             Self::MalformedPointer { .. } => Some(MALFORMED_POINTER),
+            Self::StateVersion { found, binary, .. } if found > binary => Some(NEWER_STATE),
+            Self::StateVersion { .. } => Some(OLDER_STATE),
             Self::AlreadyExists { .. }
             | Self::MalformedPending { .. }
             | Self::MalformedWithdrawal { .. }
+            | Self::MalformedStateVersion { .. }
             | Self::NotFound { .. }
             | Self::Port { .. } => None,
         }

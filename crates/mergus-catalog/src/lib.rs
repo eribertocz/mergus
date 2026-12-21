@@ -42,6 +42,11 @@
 //! of the pinned Menura release that its `contract` and `contract_version` select
 //! (MG-REQ-0210.1); [`check_state_rules`] checks the CAT-8 rules of a `catalog_state` against the
 //! `catalog_schema` it names (MG-REQ-0210.3).
+//!
+//! The state version, [`STATE_VERSION`], is carried by a file [`STATE_FILE`] at the catalog
+//! root and in `.mergus/`, and by each pending record (MG-REQ-1541.1);
+//! [`CatalogStore::check_state`] checks the catalog root and [`CatalogStore::migration`]
+//! gives the files that bring it to this version (MG-REQ-1552).
 
 #![forbid(unsafe_code)]
 
@@ -59,6 +64,7 @@ mod pending;
 mod pin;
 mod pointer;
 mod read;
+mod state_version;
 mod store;
 mod time;
 mod token;
@@ -87,6 +93,10 @@ pub use pending::Pending;
 pub use pin::{PinError, PinnedTable, check_catalogs, ducklake_catalogs, pin, pinned_tables};
 pub use pointer::Publication;
 pub use read::ReadError;
+pub use state_version::{
+    Rewrite, STATE_FILE, STATE_VERSION, StateFound, check_version, marker, parse_marker,
+    read_marker, write_marker,
+};
 pub use store::CatalogStore;
 pub use time::{DEFAULT_ROLLBACK_WINDOW, parse_rfc3339, readable_until, rfc3339};
 pub use token::{TableData, TokenError, data_token};
