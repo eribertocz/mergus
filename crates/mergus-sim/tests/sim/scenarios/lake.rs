@@ -2,9 +2,9 @@
 //! extension, in a scratch directory of the world.
 //!
 //! One connection holds the catalog attached, under a name of the world's own: DuckDB does
-//! not share a catalog file between two databases of one process. The worlds of a thread take
-//! the same connection one after the other, so DuckDB and its extension load once per thread,
-//! not once per seed. Each run reaches it through a `Database` of its
+//! not share a catalog file between two databases of one process. Worlds take their
+//! connection from a pool, so DuckDB and its extension load once per connection, not once per
+//! seed. Each run reaches it through a `Database` of its
 //! own, wrapped in the faults of the run at the port: its crash ([`CrashingDatabase`]) and
 //! the DuckLake catalog errors its seed draws ([`SimDuckLake`]). A run's staging tables are
 //! its own, as on a connection of its own, and when the run's connection is dropped, as by a
@@ -35,14 +35,14 @@ use crate::scenarios::turns::{Seat, Turn};
 /// The rows of every table at one version.
 pub type Contents = BTreeMap<String, Vec<i64>>;
 
-/// The number of the next lake, which names its catalog on the connection of its thread.
+/// The number of the next lake, which names its catalog on the connection it takes.
 static LAKES: AtomicU64 = AtomicU64::new(0);
 
-thread_local! {
-    /// The connection the worlds of a thread attach their catalogs to, one after the other:
-    /// opening DuckDB and loading its DuckLake extension once per thread, not once per seed.
-    static CONNECTION: std::sync::OnceLock<Shared> = const { std::sync::OnceLock::new() };
-}
+/// The connections no world holds: a world takes one, attaches its catalog and gives it back
+/// when dropped, so DuckDB and its DuckLake extension load once per connection, not once per
+/// seed. They are never closed: a static is not dropped, and closing DuckDB as a thread ends
+/// can hang on Windows.
+static CONNECTIONS: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
 
 /// What every commit of the world's runs held, by snapshot, read as it committed, before
 /// any expiry; and the tables they wrote.
@@ -123,9 +123,10 @@ impl Inner {
 }
 
 impl Drop for Lake {
-    /// Detaches the catalog from the connection of the thread, before its directory goes.
+    /// Detaches the catalog, before its directory goes, and gives the connection back.
     fn drop(&mut self) {
         let _ = locked(&self.inner.shared).detach(&self.inner.catalog.alias);
+        locked_map(&CONNECTIONS).push(Arc::clone(&self.inner.shared));
     }
 }
 
@@ -143,12 +144,11 @@ impl Lake {
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
         };
-        let shared = CONNECTION.with(|connection| {
-            Arc::clone(connection.get_or_init(|| {
-                let real = Real::find().expect("the scenarios publish gold on the real DuckDB");
-                let connection = real.database.connect(&DatabaseLocation::InMemory).unwrap();
-                Arc::new(Mutex::new(connection))
-            }))
+        let pooled = locked_map(&CONNECTIONS).pop();
+        let shared = pooled.unwrap_or_else(|| {
+            let real = Real::find().expect("the scenarios publish gold on the real DuckDB");
+            let connection = real.database.connect(&DatabaseLocation::InMemory).unwrap();
+            Arc::new(Mutex::new(connection))
         });
         locked(&shared).attach_ducklake(&catalog).unwrap();
         let inner = Inner {
