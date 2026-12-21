@@ -143,7 +143,9 @@ fn written_at(error: &CatalogError) -> PublicationStep {
         CatalogError::Conflict { .. }
         | CatalogError::MalformedPointer { .. }
         | CatalogError::MalformedPending { .. }
-        | CatalogError::MalformedWithdrawal { .. } => PublicationStep::Pointer,
+        | CatalogError::MalformedWithdrawal { .. }
+        | CatalogError::StateVersion { .. }
+        | CatalogError::MalformedStateVersion { .. } => PublicationStep::Pointer,
         CatalogError::AlreadyExists { key }
         | CatalogError::NotFound { key }
         | CatalogError::Port { key, .. } => {

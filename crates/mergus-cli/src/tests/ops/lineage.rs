@@ -66,9 +66,10 @@ fn files() -> SimFileSystem {
         moved_at: Timestamp::from_unix_nanos(START),
         clock: &clock,
     };
-    CatalogStore::local(&files, Path::new(GOLD))
-        .publish(&publication)
-        .unwrap();
+    // A catalog written by this binary carries its state version (MG-REQ-1541.1).
+    let catalog = CatalogStore::local(&files, Path::new(GOLD));
+    catalog.mark_state().unwrap();
+    catalog.publish(&publication).unwrap();
     files
 }
 

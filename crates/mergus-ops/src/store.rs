@@ -1,5 +1,5 @@
-//! The ops database `ops.duckdb`: opened, and its schema, tables and contract row created
-//! when missing (MG-REQ-0278).
+//! The ops database `ops.duckdb`: opened, migrated from an older `mergus_ops` version, and
+//! its schema, tables and contract row created when missing (MG-REQ-0278, MG-REQ-1547).
 
 use arrow::array::{Array, StringArray};
 use mergus_ports::{
@@ -8,10 +8,15 @@ use mergus_ports::{
 };
 
 use crate::error::OpsError;
+use crate::migrations::{Migration, missing};
 use crate::settings::OpsSettings;
 use crate::tables::{
     CONTRACT, CONTRACT_TABLE, CONTRACT_VERSION, SCHEMA, TABLES, create_statement, qualified,
 };
+
+/// One column of the schema `ops` as the database has it: its table, name, type and
+/// whether it may be null.
+type Present = (String, String, String, bool);
 
 /// An open connection to the ops database. Only `mergus-ops` writes it (MG-REQ-0278.3).
 pub struct OpsStore {
@@ -19,16 +24,64 @@ pub struct OpsStore {
     connection: Box<dyn DatabaseConnection>,
 }
 
+/// The `mergus_ops` version of the ops database of `settings`, read without writing to it;
+/// `None` when it does not exist or has no `ops.contract` row (MG-REQ-1547).
+///
+/// # Errors
+///
+/// Fails with [`OpsError::File`] when the file cannot be looked for, and with
+/// [`OpsError::Database`] when it cannot be opened or read.
+pub fn ops_version(
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    settings: &OpsSettings,
+) -> Result<Option<String>, OpsError> {
+    let location = settings.database();
+    let path = location.display().to_string();
+    let exists = files.exists(&location).map_err(|source| OpsError::File {
+        path: path.clone(),
+        source,
+    })?;
+    if !exists {
+        return Ok(None);
+    }
+    let mut store = OpsStore::connect(database, settings)?;
+    let catalog = store.catalog()?;
+    let present = store.columns()?;
+    store.version(&catalog, &present)
+}
+
+/// Copies the ops database of `settings`, of the version `found`, to
+/// [`OpsSettings::database_backup`] before its migrations (MG-REQ-1547.1).
+fn copy(files: &dyn FileSystem, settings: &OpsSettings, found: &str) -> Result<(), OpsError> {
+    let source = settings.database();
+    let backup = settings.database_backup(found);
+    let failed = |path: &std::path::Path| {
+        let path = path.display().to_string();
+        move |source| OpsError::File { path, source }
+    };
+    let bytes = files.read(&source).map_err(failed(&source))?;
+    if let Some(parent) = backup.parent() {
+        files.create_dir_all(parent).map_err(failed(parent))?;
+    }
+    files.write(&backup, &bytes).map_err(failed(&backup))
+}
+
 impl OpsStore {
     /// Opens `ops.duckdb` in the ops directory of `settings` through `database`, creating the
     /// directory, the file, the schema `ops`, every table and the one row of `ops.contract`
-    /// when they are missing (MG-REQ-0278.2).
+    /// when they are missing (MG-REQ-0278.2). A database of an older `mergus_ops` version is
+    /// copied to [`OpsSettings::database_backup`], then migrated in one transaction
+    /// (MG-REQ-1547.1).
     ///
     /// # Errors
     ///
-    /// Fails with [`OpsError::File`] when the directory cannot be created, and with
-    /// [`OpsError::Database`] when the database cannot be opened or written, such as when
-    /// another process holds it.
+    /// Fails with [`OpsError::File`] when the directory cannot be created or the copy cannot
+    /// be made, with [`OpsError::NewerDatabase`] when the database is newer than the binary,
+    /// which then writes nothing to it (MG-REQ-1547.3), with [`OpsError::UnknownVersion`]
+    /// when no migration reads its version, with [`OpsError::Shape`] when a table has another
+    /// shape than its version defines (MG-REQ-1547.2), and with [`OpsError::Database`] when
+    /// the database cannot be opened or written, such as when another process holds it.
     pub fn open(
         database: &dyn Database,
         files: &dyn FileSystem,
@@ -40,6 +93,28 @@ impl OpsStore {
                 path: settings.dir.display().to_string(),
                 source,
             })?;
+        let mut store = Self::connect(database, settings)?;
+        let catalog = store.catalog()?;
+        let present = store.columns()?;
+        if let Some(found) = store.version(&catalog, &present)? {
+            let chain = missing(&store.path, &found)?;
+            if !chain.is_empty() {
+                // The checkpoint writes every committed change into the file and empties
+                // its write-ahead log, and the file is copied with no connection open: some
+                // systems refuse to read a file a connection holds.
+                store.execute("CHECKPOINT", &[])?;
+                drop(store);
+                copy(files, settings, &found)?;
+                store = Self::connect(database, settings)?;
+                store.migrate(&chain)?;
+            }
+        }
+        store.create()?;
+        Ok(store)
+    }
+
+    /// Connects to `ops.duckdb` in the ops directory of `settings`.
+    fn connect(database: &dyn Database, settings: &OpsSettings) -> Result<Self, OpsError> {
         let location = settings.database();
         let path = location.display().to_string();
         let connection = database
@@ -48,17 +123,18 @@ impl OpsStore {
                 path: path.clone(),
                 source,
             })?;
-        let mut store = Self { path, connection };
-        store.create()?;
-        Ok(store)
+        Ok(Self { path, connection })
     }
 
-    /// Creates the schema, the tables and the contract row when they are missing. The
-    /// catalog of `ops.duckdb` is also named `ops`, so the connection then uses the schema
-    /// `ops` of its own catalog, and names the tables without a schema.
+    /// Checks the shape of every table the database has, then creates the schema, the missing
+    /// tables and the contract row. The catalog of `ops.duckdb` is also named `ops`, so the
+    /// connection then uses the schema `ops` of its own catalog, and names the tables without
+    /// a schema.
     fn create(&mut self) -> Result<(), OpsError> {
         let catalog = self.catalog()?;
         let schema = quote_identifier(SCHEMA);
+        let present = self.columns()?;
+        self.check_shapes(&present)?;
         let name = format!("{catalog}.{schema}");
         // sql: identifiers quoted by quote_identifier
         self.execute(&format!("CREATE SCHEMA IF NOT EXISTS {name}"), &[])?;
@@ -67,7 +143,6 @@ impl OpsStore {
         for table in &TABLES {
             self.execute(&create_statement(table), &[])?;
         }
-        self.upgrade()?;
         let contract = qualified(&CONTRACT_TABLE);
         let params = [
             SqlValue::Text(CONTRACT.to_owned()),
@@ -80,45 +155,98 @@ impl OpsStore {
         self.execute(&sql, &params).map(|_| ())
     }
 
-    /// Adds to a database of an earlier minor version of the contract the nullable columns it
-    /// lacks, appended last as each minor version appends them, and names the version in
-    /// `ops.contract` (MG-REQ-0275).
-    fn upgrade(&mut self) -> Result<(), OpsError> {
-        let present = self.columns()?;
-        for table in &TABLES {
-            for column in table.columns.iter().filter(|column| column.nullable) {
-                if !present.contains(&(table.name.to_owned(), column.name.to_owned())) {
-                    let sql = format!(
-                        // sql: identifiers quoted by quote_identifier
-                        "ALTER TABLE {} ADD COLUMN {} {}",
-                        qualified(table),
-                        quote_identifier(column.name),
-                        column.sql_type()
-                    );
-                    self.execute(&sql, &[])?;
-                }
+    /// Applies `chain` and names [`CONTRACT_VERSION`] in `ops.contract`, in one transaction
+    /// rolled back when a statement fails (MG-REQ-1547.1).
+    fn migrate(&mut self, chain: &[Migration]) -> Result<(), OpsError> {
+        let catalog = self.catalog()?;
+        let schema = quote_identifier(SCHEMA);
+        // sql: identifiers quoted by quote_identifier
+        self.execute(&format!("USE {catalog}.{schema}"), &[])?;
+        self.execute("BEGIN TRANSACTION", &[])?;
+        match self.apply(chain) {
+            Ok(()) => self.execute("COMMIT", &[]).map(|_| ()),
+            Err(error) => {
+                let _ = self.execute("ROLLBACK", &[]);
+                Err(error)
+            }
+        }
+    }
+
+    /// Runs the statements of `chain` in order, then names [`CONTRACT_VERSION`].
+    fn apply(&mut self, chain: &[Migration]) -> Result<(), OpsError> {
+        for migration in chain {
+            for statement in migration.statements {
+                self.execute(statement, &[])?;
             }
         }
         let contract = qualified(&CONTRACT_TABLE);
-        let sql = format!(
-            // sql: identifiers quoted by quote_identifier
-            "UPDATE {contract} SET version = ? WHERE contract = ? AND version <> ?"
-        );
+        // sql: identifiers quoted by quote_identifier
+        let sql = format!("UPDATE {contract} SET version = ? WHERE contract = ?");
         let params = [
             SqlValue::Text(CONTRACT_VERSION.to_owned()),
             SqlValue::Text(CONTRACT.to_owned()),
-            SqlValue::Text(CONTRACT_VERSION.to_owned()),
         ];
         self.execute(&sql, &params).map(|_| ())
     }
 
-    /// Every table and column of the schema `ops` of the database the connection opened.
-    fn columns(&mut self) -> Result<Vec<(String, String)>, OpsError> {
+    /// Refuses a table of the contract that exists with other columns, types or nullability
+    /// than the contract defines, in order (MG-REQ-1547.2).
+    fn check_shapes(&self, present: &[Present]) -> Result<(), OpsError> {
+        for table in &TABLES {
+            let found: Vec<(&str, &str, bool)> = present
+                .iter()
+                .filter(|(name, ..)| name == table.name)
+                .map(|(_, column, kind, nullable)| (column.as_str(), kind.as_str(), *nullable))
+                .collect();
+            let expected: Vec<(&str, &str, bool)> = table
+                .columns
+                .iter()
+                .map(|column| (column.name, column.sql_type(), column.nullable))
+                .collect();
+            if !found.is_empty() && found != expected {
+                return Err(OpsError::Shape {
+                    path: self.path.clone(),
+                    table: table.name.to_owned(),
+                    version: CONTRACT_VERSION.to_owned(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The version of the row of `ops.contract`, `None` when the table or the row is missing.
+    fn version(&mut self, catalog: &str, present: &[Present]) -> Result<Option<String>, OpsError> {
+        if !present
+            .iter()
+            .any(|(table, ..)| table == CONTRACT_TABLE.name)
+        {
+            return Ok(None);
+        }
+        let schema = quote_identifier(SCHEMA);
+        let contract = qualified(&CONTRACT_TABLE);
+        // sql: identifiers quoted by quote_identifier
+        let sql = format!("SELECT version FROM {catalog}.{schema}.{contract} WHERE contract = ?");
+        let batches = self
+            .connection
+            .query_arrow(&sql, &[SqlValue::Text(CONTRACT.to_owned())])
+            .map_err(|source| self.failed(source))?;
+        Ok(batches
+            .first()
+            .and_then(|batch| batch.column(0).as_any().downcast_ref::<StringArray>())
+            .filter(|column| !column.is_empty() && column.is_valid(0))
+            .map(|column| column.value(0).to_owned()))
+    }
+
+    /// Every column of the schema `ops` of the database the connection opened, by table and
+    /// position.
+    fn columns(&mut self) -> Result<Vec<Present>, OpsError> {
         let batches = self
             .connection
             .query_arrow(
-                "SELECT table_name, column_name FROM information_schema.columns \
-                 WHERE table_catalog = current_database() AND table_schema = ?",
+                "SELECT table_name, column_name, data_type, is_nullable \
+                 FROM information_schema.columns \
+                 WHERE table_catalog = current_database() AND table_schema = ? \
+                 ORDER BY table_name, ordinal_position",
                 &[SqlValue::Text(SCHEMA.to_owned())],
             )
             .map_err(|source| self.failed(source))?;
@@ -130,11 +258,17 @@ impl OpsStore {
                     .get(index)
                     .and_then(|column| column.as_any().downcast_ref::<StringArray>())
             };
-            if let (Some(tables), Some(names)) = (text(0), text(1)) {
-                columns.extend(
-                    (0..batch.num_rows())
-                        .map(|row| (tables.value(row).to_owned(), names.value(row).to_owned())),
-                );
+            if let (Some(tables), Some(names), Some(kinds), Some(nulls)) =
+                (text(0), text(1), text(2), text(3))
+            {
+                columns.extend((0..batch.num_rows()).map(|row| {
+                    (
+                        tables.value(row).to_owned(),
+                        names.value(row).to_owned(),
+                        kinds.value(row).to_owned(),
+                        nulls.value(row) == "YES",
+                    )
+                }));
             }
         }
         Ok(columns)

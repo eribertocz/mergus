@@ -208,6 +208,31 @@ pub(crate) enum CliError {
     /// extensions (MG-REQ-0710).
     #[error("no DuckDB is available: there is no user cache directory for its extensions")]
     NoDatabase,
+    /// State of an older state version than the binary: the command wrote nothing
+    /// (MG-REQ-1541.2).
+    #[error(
+        "`{path}` holds state of {found}, older than {binary} of this binary; run `mergus migrate` first"
+    )]
+    OlderState {
+        /// The state found.
+        path: String,
+        /// Its version, such as `state version 0`.
+        found: String,
+        /// The version of the binary.
+        binary: String,
+    },
+    /// State of a newer state version than the binary (MG-REQ-1541.3).
+    #[error(
+        "`{path}` holds state of {found}, newer than {binary} of this binary; use a newer binary"
+    )]
+    NewerState {
+        /// The state found.
+        path: String,
+        /// Its version, such as `state version 2`.
+        found: String,
+        /// The version of the binary.
+        binary: String,
+    },
     /// A file or directory of the project cannot be read.
     #[error("the project cannot be read: {0}")]
     Unreadable(String),
@@ -248,6 +273,8 @@ impl CliError {
             Self::IdempotencyClaimed { .. } => "MG-1315",
             Self::InvalidDate { .. } | Self::InvertedBackfill { .. } => "MG-0706",
             Self::NoDatabase => "MG-0707",
+            Self::NewerState { .. } => "MG-1501",
+            Self::OlderState { .. } => "MG-1504",
         }
     }
 
@@ -297,7 +324,9 @@ impl CliError {
             | Self::IdempotencyClaimed { .. }
             | Self::InvalidDate { .. }
             | Self::InvertedBackfill { .. }
-            | Self::NoDatabase => None,
+            | Self::NoDatabase
+            | Self::NewerState { .. }
+            | Self::OlderState { .. } => None,
         }
     }
 
@@ -306,6 +335,9 @@ impl CliError {
         match self {
             Self::ProjectNotFound { .. } => {
                 vec![vec![crate::name::PRODUCT.to_owned(), "init".to_owned()]]
+            }
+            Self::OlderState { .. } => {
+                vec![vec![crate::name::PRODUCT.to_owned(), "migrate".to_owned()]]
             }
             _ => Vec::new(),
         }

@@ -74,6 +74,9 @@ pub(crate) const WAIT: &str = "--wait";
 /// How long `run status --wait` waits (MG-REQ-1316.6).
 pub(crate) const TIMEOUT: &str = "--timeout";
 
+/// The flag of `migrate` that restores the newest backup of the state (MG-REQ-1553.3).
+pub(crate) const RESTORE: &str = "--rollback";
+
 /// The positional words of a selection (MG-REQ-1305).
 pub(crate) const SELECTION: &str = "selection";
 
@@ -125,6 +128,8 @@ pub(crate) enum Command {
     Lineage,
     /// `mergus ls` (MG-REQ-1305).
     Ls,
+    /// `mergus migrate` (MG-REQ-1553).
+    Migrate,
     /// `mergus new model` (MG-REQ-1304).
     NewModel,
     /// `mergus plan` (MG-REQ-0746).
@@ -158,7 +163,7 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 25] = [
+pub(crate) const ALL: [Command; 26] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -169,6 +174,7 @@ pub(crate) const ALL: [Command; 25] = [
     Command::Init,
     Command::Lineage,
     Command::Ls,
+    Command::Migrate,
     Command::NewModel,
     Command::Plan,
     Command::Promote,
@@ -187,7 +193,7 @@ pub(crate) const ALL: [Command; 25] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 25] = [
+pub(crate) const NAMES: [&str; 26] = [
     "add source",
     "audit",
     "audit verify",
@@ -198,6 +204,7 @@ pub(crate) const NAMES: [&str; 25] = [
     "init",
     "lineage",
     "ls",
+    "migrate",
     "new model",
     "plan",
     "promote",
@@ -371,6 +378,16 @@ const LS: [Argument; 6] = [
     SELECTED,
     EXCLUDED,
     ENVIRONMENT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
+/// `--rollback`, `--dry-run`, which writes nothing, and `--yes` (MG-REQ-1553).
+const MIGRATE: [Argument; 6] = [
+    flag(RESTORE),
+    flag(DRY_RUN),
+    flag(YES),
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -597,6 +614,7 @@ impl Command {
                 "Show the lineage of a model or a column, with the version each node came from."
             }
             Self::Ls => "List the selected models and why each one is selected.",
+            Self::Migrate => "Migrate the state to this binary's version, or roll it back.",
             Self::NewModel => "Create a model file with a minimal example.",
             Self::Plan => "Write the plan of the selected models; execute nothing.",
             Self::Promote => {
@@ -638,6 +656,7 @@ impl Command {
             Self::Init => &INIT,
             Self::Lineage => &LINEAGE,
             Self::Ls => &LS,
+            Self::Migrate => &MIGRATE,
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,
             Self::Promote => &PROMOTE,
@@ -688,8 +707,44 @@ impl Command {
     pub(crate) fn holds_events(self) -> bool {
         matches!(
             self,
-            Self::Rollback | Self::RunStatus | Self::Schedule | Self::ScheduleStatus | Self::Why
+            Self::Migrate
+                | Self::Rollback
+                | Self::RunStatus
+                | Self::Schedule
+                | Self::ScheduleStatus
+                | Self::Why
         )
+    }
+
+    /// Whether the command opens the ops database, a pending record or a catalog store, so
+    /// that the state version is checked before it runs (MG-REQ-1541.2); `schema`,
+    /// `validate`, `explain`, `migrate` and the commands that only read or write project
+    /// files do not check it.
+    pub(crate) fn needs_state(self) -> bool {
+        matches!(
+            self,
+            Self::Audit
+                | Self::AuditVerify
+                | Self::Backfill
+                | Self::Diff
+                | Self::Lineage
+                | Self::Plan
+                | Self::Promote
+                | Self::Rollback
+                | Self::Run
+                | Self::RunStatus
+                | Self::Status
+                | Self::Why
+        ) || self.schedules()
+    }
+
+    /// Whether the command may write to `.mergus/work/` or a catalog root, which it marks
+    /// with the state version when they hold no state yet (MG-REQ-1541.1).
+    pub(crate) fn writes_catalog(self) -> bool {
+        matches!(
+            self,
+            Self::Backfill | Self::Promote | Self::Rollback | Self::Run
+        ) || self.schedules()
     }
 
     /// Whether the command is `schedule` or one of its subcommands (MG-REQ-0748.1).

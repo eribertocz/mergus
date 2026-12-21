@@ -17,6 +17,7 @@ mod publish;
 mod schema_document;
 mod state_document;
 mod state_rules;
+mod state_version;
 mod store;
 mod withdrawn;
 mod writers;

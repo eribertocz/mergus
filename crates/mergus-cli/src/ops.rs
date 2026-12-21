@@ -67,9 +67,13 @@ impl<'a> Ops<'a> {
     /// creates its journal; `None` outside a project, which has no ops directory
     /// (MG-REQ-0278.1). A lock that cannot be taken is a journal that cannot be created
     /// (MG-REQ-1102.5). A project whose configuration is not valid gets no retention
-    /// (MG-REQ-1104.1).
+    /// (MG-REQ-1104.1). State of another state version gets no ops: the command writes
+    /// nothing (MG-REQ-1541.2).
     pub(crate) fn open(ports: &Ports<'a>, run_id: &str) -> Option<Self> {
         let root = project::find(ports.environment, ports.files).ok()?;
+        if !crate::migrate::current(ports, &root) {
+            return None;
+        }
         let settings = settings(ports, &root);
         let mut warnings = Vec::new();
         let lock = take_lock(ports.files, &settings, run_id, &mut warnings);
