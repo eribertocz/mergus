@@ -12,7 +12,7 @@ description = "Read and validate the project: files, `project.toml`, folder `mer
 # a time alike (MG-REQ-0005); no system database and no environment variable is read.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 jsonschema = { version = "0.63.0", default-features = false }
-mergus-contracts = { version = "0.7.0", path = "../mergus-contracts" }
+mergus-contracts = { version = "0.8.0", path = "../mergus-contracts" }
 mergus-ports = { path = "../mergus-ports" }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
