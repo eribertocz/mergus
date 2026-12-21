@@ -1,8 +1,10 @@
 //! Gold on the real database (MG-REQ-0128): the DuckLake adapter on DuckDB and its DuckLake
 //! extension, in a scratch directory of the world.
 //!
-//! One connection of the world holds the catalog attached: DuckDB does not share a catalog
-//! file between two databases of one process. Each run reaches it through a `Database` of its
+//! One connection holds the catalog attached, under a name of the world's own: DuckDB does
+//! not share a catalog file between two databases of one process. The worlds of a thread take
+//! the same connection one after the other, so DuckDB and its extension load once per thread,
+//! not once per seed. Each run reaches it through a `Database` of its
 //! own, wrapped in the faults of the run at the port: its crash ([`CrashingDatabase`]) and
 //! the DuckLake catalog errors its seed draws ([`SimDuckLake`]). A run's staging tables are
 //! its own, as on a connection of its own, and when the run's connection is dropped, as by a
@@ -27,11 +29,20 @@ use mergus_sim::{CrashingDatabase, DuckLakeFaults, Rate, SimCrash, SimDuckLake};
 use serde_json::json;
 
 use crate::differential::real::{Real, Scratch, scratch};
-use crate::scenarios::connection::{RunDatabase, STAGE, Shared, locked};
+use crate::scenarios::connection::{RunDatabase, STAGE, Shared, locked, read_tables};
 use crate::scenarios::turns::{Seat, Turn};
 
 /// The rows of every table at one version.
 pub type Contents = BTreeMap<String, Vec<i64>>;
+
+/// The number of the next lake, which names its catalog on the connection of its thread.
+static LAKES: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// The connection the worlds of a thread attach their catalogs to, one after the other:
+    /// opening DuckDB and loading its DuckLake extension once per thread, not once per seed.
+    static CONNECTION: std::sync::OnceLock<Shared> = const { std::sync::OnceLock::new() };
+}
 
 /// What every commit of the world's runs held, by snapshot, read as it committed, before
 /// any expiry; and the tables they wrote.
@@ -69,23 +80,31 @@ impl Inner {
         RunDatabase {
             shared: Arc::clone(&self.shared),
             alias: self.catalog.alias.clone(),
-            stage: format!("{STAGE}r{run}_"),
+            stage: format!("{STAGE}{}_r{run}_", self.catalog.alias),
         }
     }
 
     /// The rows each table written so far holds at `version`, read without fault.
     fn contents(&self, version: &VersionRef) -> Contents {
-        let reader =
-            DuckLakeAdapter::open(&self.database(), &self.catalog, Arc::clone(&self.clock))
-                .expect("the catalog of the world is attached");
-        let tables = locked_map(&self.history.tables).clone();
-        tables
-            .into_iter()
-            .filter_map(|table| {
-                let stream = reader.read_at(&table, version).ok()?;
-                Some((table, rows(stream).ok()?))
-            })
-            .collect()
+        let tables: Vec<String> = locked_map(&self.history.tables).iter().cloned().collect();
+        let Ok(at) = version.as_str().parse::<i64>() else {
+            return Contents::new();
+        };
+        // One query for every table, or one per table when some did not exist at `version`.
+        read_tables(&self.shared, &self.catalog.alias, &tables, at).unwrap_or_else(|| {
+            tables
+                .iter()
+                .filter_map(|table| {
+                    read_tables(
+                        &self.shared,
+                        &self.catalog.alias,
+                        std::slice::from_ref(table),
+                        at,
+                    )
+                })
+                .flatten()
+                .collect()
+        })
     }
 
     /// Records what the snapshot `version` holds, read as it committed.
@@ -103,6 +122,13 @@ impl Inner {
     }
 }
 
+impl Drop for Lake {
+    /// Detaches the catalog from the connection of the thread, before its directory goes.
+    fn drop(&mut self) {
+        let _ = locked(&self.inner.shared).detach(&self.inner.catalog.alias);
+    }
+}
+
 impl Lake {
     /// A new, empty catalog, whose snapshots `clock` dates.
     ///
@@ -110,17 +136,23 @@ impl Lake {
     ///
     /// Panics when DuckDB or its DuckLake extension cannot be had.
     pub fn new(clock: Arc<dyn Clock>) -> Self {
-        let real = Real::find().expect("the scenarios publish gold on the real DuckDB");
         let dir = scratch("gold");
+        let number = LAKES.fetch_add(1, Ordering::SeqCst);
         let catalog = DuckLakeCatalog {
-            alias: "gold_lake".to_owned(),
+            alias: format!("gold_lake_{number}"),
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
         };
-        let mut connection = real.database.connect(&DatabaseLocation::InMemory).unwrap();
-        connection.attach_ducklake(&catalog).unwrap();
+        let shared = CONNECTION.with(|connection| {
+            Arc::clone(connection.get_or_init(|| {
+                let real = Real::find().expect("the scenarios publish gold on the real DuckDB");
+                let connection = real.database.connect(&DatabaseLocation::InMemory).unwrap();
+                Arc::new(Mutex::new(connection))
+            }))
+        });
+        locked(&shared).attach_ducklake(&catalog).unwrap();
         let inner = Inner {
-            shared: Arc::new(Mutex::new(connection)),
+            shared,
             catalog,
             clock,
             runs: AtomicU64::new(0),

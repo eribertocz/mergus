@@ -2,9 +2,10 @@
 //! catalog is attached, with staging tables of the run's own, as on a connection of its own
 //! (MG-REQ-0128).
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use arrow::array::RecordBatch;
+use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
     LoadedExtension, PortError, ResultColumn, SqlValue, quote_identifier,
@@ -148,4 +149,48 @@ impl Drop for RunConnection {
             }
         }
     }
+}
+
+/// The rows of each of `tables` at the snapshot `at`, read in one query; `None` when one
+/// of them cannot be read there.
+pub fn read_tables(
+    shared: &Shared,
+    alias: &str,
+    tables: &[String],
+    at: i64,
+) -> Option<BTreeMap<String, Vec<i64>>> {
+    let mut params = Vec::new();
+    let selects: Vec<String> = tables
+        .iter()
+        .map(|table| {
+            params.push(SqlValue::Text(table.clone()));
+            params.push(SqlValue::Integer(at));
+            let target = format!("{}.{}", quote_identifier(alias), quote_identifier(table));
+            // sql: identifiers quoted by quote_identifier
+            format!("SELECT ? AS t, n FROM {target} AT (VERSION => ?)")
+        })
+        .collect();
+    if selects.is_empty() {
+        return Some(BTreeMap::new());
+    }
+    let batches = locked(shared)
+        .query_arrow(&selects.join(" UNION ALL "), &params)
+        .ok()?;
+    let mut contents: BTreeMap<String, Vec<i64>> = tables
+        .iter()
+        .map(|table| (table.clone(), Vec::new()))
+        .collect();
+    for batch in batches {
+        let names = batch.column(0).as_any().downcast_ref::<StringArray>()?;
+        let values = batch.column(1).as_any().downcast_ref::<Int64Array>()?;
+        for (name, value) in names.iter().zip(values.iter()) {
+            if let (Some(name), Some(value)) = (name, value) {
+                contents.entry(name.to_owned()).or_default().push(value);
+            }
+        }
+    }
+    for rows in contents.values_mut() {
+        rows.sort_unstable();
+    }
+    Some(contents)
 }
