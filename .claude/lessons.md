@@ -168,3 +168,14 @@ hand-off is rewritten, this file grows, and nothing is left running.
 - An implementer whose turn ends with unpushed work needs one short message to push and open its pull request.
 - Answer a spec-defect the same hour, in one specification pull request with the rule and the decision, and tell the implementer to go on before the merge.
 
+
+## Learned in phase 0.8, at its release (2026-12-21)
+
+- Give a merge link only when CI is green and `mergeable_state` is `clean`; an early link costs the owner's trust.
+- Before asking the owner anything, read the session's events and the pull request's state, and keep a background watch on open pull requests so merges are seen at once.
+- Never improvise process steps (such as a "test tag"): plan from the rules. Reproduce `release.yml` locally (Docker, Alpine through mirror.gcr.io, the proxy CA) before the campaign, since the workflow runs only on the tag.
+- When reviewing a CI change, check in the action's source at the pinned sha that it reads its inputs as assumed: rust-cache ignores `key` when `shared-key` is set, and #833 passed review without that check (fixed by #837).
+- To measure a CI change, run it on a commit that contains it: a rerun of an old run uses the old merge ref and the old workflow.
+- The verdict line is exactly `Verdict: ready`, with nothing after it (MG-REQ-1734), and a new one is needed after every new commit.
+- A change that adds real-adapter tests can slow CI past the gate: compare each platform's time against main before `Verdict: ready`.
+- The owner creates the tag and the release together from a `releases/new?tag=…&target=<full sha>` link with a ready description; the release workflow only attaches files. Tag the release branch head that passed the campaign, never the merge commit.
