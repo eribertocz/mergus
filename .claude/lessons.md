@@ -168,3 +168,18 @@ hand-off is rewritten, this file grows, and nothing is left running.
 - An implementer whose turn ends with unpushed work needs one short message to push and open its pull request.
 - Answer a spec-defect the same hour, in one specification pull request with the rule and the decision, and tell the implementer to go on before the merge.
 
+
+## Learned in phase 0.8, at its release (2026-12-21)
+
+- Give a merge link only when CI is green and `mergeable_state` is `clean`; an early link costs the owner's trust.
+- Before asking the owner anything, read the session's events and the pull request's state, and keep a background watch on open pull requests so merges are seen at once.
+- Never improvise process steps (such as a "test tag"): plan from the rules. Reproduce `release.yml` locally (Docker, Alpine through mirror.gcr.io, the proxy CA) before the campaign, since the workflow runs only on the tag.
+- When reviewing a CI change, check in the action's source at the pinned sha that it reads its inputs as assumed: rust-cache ignores `key` when `shared-key` is set, and #833 passed review without that check (fixed by #837).
+- To measure a CI change, run it on a commit that contains it: a rerun of an old run uses the old merge ref and the old workflow.
+- The verdict line is exactly `Verdict: ready`, with nothing after it (MG-REQ-1734), and a new one is needed after every new commit.
+- A change that adds real-adapter tests can slow CI past the gate: compare each platform's time against main before `Verdict: ready`.
+- The owner creates the tag and the release together from a `releases/new?tag=…&target=<full sha>` link with a ready description; the release workflow only attaches files. Tag the release branch head that passed the campaign, never the merge commit.
+- Reproduce `release.yml` locally for every target, aarch64 included, before the tag: the `v0.8.0` run failed to link `aarch64-unknown-linux-musl` (GCC outline atomics in vendored C need `libgcc`), and 0.8.0 shipped without binaries.
+- Before giving the merge link of a next-version pull request after a tag, check that the release run is green: once `main` holds a next-version feature, a patch release is no longer possible (MG-REQ-1794).
+- Owner rules given in the chat of 0.8, all still in force: never cancel a run on `main`; file no issue, open no pull request and start no process change the owner did not authorize (answering spec-defects and widening an issue's Files are within the mandate); `.github/workflows/` and `.github/actions/` change only through an `impl` issue the owner labels `owner-authorized`; never put the word "merge" in a `gh api` command or a body file name; campaign dispatch, tags and releases are the owner's; a published tag is never deleted or reused.
+- Issues are medium or large, one area each: CI time hardly depends on an issue's size (a full run costs Linux 6, macOS 7, Windows 13 minutes), but every extra review round reruns it, so aim for one round.
