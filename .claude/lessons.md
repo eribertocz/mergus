@@ -179,3 +179,5 @@ hand-off is rewritten, this file grows, and nothing is left running.
 - The verdict line is exactly `Verdict: ready`, with nothing after it (MG-REQ-1734), and a new one is needed after every new commit.
 - A change that adds real-adapter tests can slow CI past the gate: compare each platform's time against main before `Verdict: ready`.
 - The owner creates the tag and the release together from a `releases/new?tag=…&target=<full sha>` link with a ready description; the release workflow only attaches files. Tag the release branch head that passed the campaign, never the merge commit.
+- Reproduce `release.yml` locally for every target, aarch64 included, before the tag: the `v0.8.0` run failed to link `aarch64-unknown-linux-musl` (GCC outline atomics in vendored C need `libgcc`), and 0.8.0 shipped without binaries.
+- Before giving the merge link of a next-version pull request after a tag, check that the release run is green: once `main` holds a next-version feature, a patch release is no longer possible (MG-REQ-1794).

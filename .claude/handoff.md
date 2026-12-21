@@ -7,7 +7,10 @@ release of 0.8.0.
 ## Released
 
 - 0.8.0 (Run unattended): tag `v0.8.0` on `9989f39`, 2026-12-21, release pull request #823
-  (merged as `bcc1b3b`). Campaign run 50675611418 green. Release workflow run 50913821234.
+  (merged as `bcc1b3b`). Campaign run 50675611418 green. Release workflow run 50913821234
+  failed to link `aarch64-unknown-linux-musl` (outline atomics in `libdbus-sys`): 0.8.0 has
+  no binaries. No 0.8.1: `main` holds 0.9 features (MG-REQ-1794). The fix is in #794;
+  binaries ship with 0.9.0.
 - Known issue: restoring an empty gold table fails (`read_at` returns an empty schema); fixed
   in 0.9 by #797.
 
@@ -16,10 +19,9 @@ release of 0.8.0.
 - 0.9: implementation 2026-12-22 to 12-25, freeze and tag 2026-12-26 (0.8 shipped a day
   early; dates moved up by one day, MG-REQ-1790, said on #783). 17 issues, milestone 0.9,
   two sessions at a time.
-- Done in review, merge after the tag (MG-REQ-1793): #832 (#795) and #839 (#797), both
-  `Verdict: ready`. Each is updated from main, goes green and clean, and gets a new bare
-  `Verdict: ready` before its merge link.
-- First step: #794 (Ornis delivery; Ornis 0.1.1 is tagged). Then, in pairs: #796 ‖ #798;
+- #832 (#795) merged on 2026-12-21. #839 (#797) is `Verdict: ready`: update it from main,
+  green and clean, a new bare `Verdict: ready`, then its merge link.
+- First step: #794 (Ornis delivery, and the aarch64 link fix; Ornis 0.1.1 is tagged). Then, in pairs: #796 ‖ #798;
   #799 ‖ #802; #800 ‖ #803; #801 ‖ #804; #805 ‖ #806; #807. #808, #809, #810 likely move to
   0.10: decide on 12-23 with the owner.
 - Risk: 15 issues in four days. Group, never cut (MG-REQ-1705).
@@ -38,7 +40,7 @@ release of 0.8.0.
   (`--no-extract`), #496 (maintenance), #453 (suite run twice). None blocks 0.9.
 - Needs-owner: #136, #140 (CI time for bundled DuckDB), #123 (`deny.toml` for duckdb), #773,
   #774 (not planned).
-- Pull requests: #832 and #839, waiting for the tag (above).
+- Pull requests: #839, waiting for its update from main (above).
 - Spec questions with no issue: a load whose source returns partial data or changes
   mid-extraction (#797 took option 2 for the simulation only); projects cannot be moved
   (absolute DuckLake `DATA_PATH`), for 0.11.
@@ -70,6 +72,6 @@ release of 0.8.0.
 
 ## To verify
 
-- The release workflow run 50913821234 attached every file to the v0.8.0 release.
+- The 0.9 release run builds every platform; release.yml is tested locally for each target first.
 - The Windows Polars `sse3` CI failure; file an issue if it comes back.
 - Rules `- Until: 0.9` in `model/python.md` and `model/engines.md` retire at the 0.9 close.
