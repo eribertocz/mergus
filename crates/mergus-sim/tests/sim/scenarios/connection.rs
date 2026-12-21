@@ -2,6 +2,7 @@
 //! catalog is attached, with staging tables of the run's own, as on a connection of its own
 //! (MG-REQ-0128).
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -26,6 +27,12 @@ pub type Shared = Arc<Mutex<Box<dyn DatabaseConnection>>>;
 /// can hang on Windows.
 static CONNECTIONS: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
 
+thread_local! {
+    /// Whether the last connection this thread gave back was clean: once in the pool, another
+    /// thread may take it at once, so only this tells what the giving world left on it.
+    static GIVEN_BACK_CLEAN: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
 /// A connection no world holds, new or given back clean.
 ///
 /// # Panics
@@ -48,7 +55,9 @@ pub fn take() -> Shared {
 /// replays exactly (MG-REQ-0198.3). The runs set no option and never `USE` another database;
 /// the extension loaded is all a connection keeps.
 pub fn give_back(shared: &Shared) {
-    if clean(shared) {
+    let clean = clean(shared);
+    GIVEN_BACK_CLEAN.set(Some(clean));
+    if clean {
         CONNECTIONS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -275,6 +284,7 @@ fn mg_req_0198_a_world_gives_back_its_connection_clean() {
     drop(gold);
     let shared = world.lake.connection();
     assert!(!clean(&shared));
+    drop(shared);
     drop(world);
-    assert!(clean(&shared));
+    assert_eq!(GIVEN_BACK_CLEAN.take(), Some(true));
 }
