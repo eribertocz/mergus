@@ -3,6 +3,7 @@
 //! (MG-REQ-0128).
 
 use std::collections::BTreeMap;
+
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
@@ -11,11 +12,69 @@ use mergus_ports::{
     LoadedExtension, PortError, ResultColumn, SqlValue, quote_identifier,
 };
 
+use crate::differential::real::Real;
+
 /// The prefix of the adapter's staging tables.
 pub const STAGE: &str = "mergus_stage_";
 
 /// The connection of a world, where the catalog is attached.
 pub type Shared = Arc<Mutex<Box<dyn DatabaseConnection>>>;
+
+/// The connections no world holds: a world takes one, attaches its catalog and gives it back
+/// when dropped, so DuckDB and its DuckLake extension load once per connection, not once per
+/// seed. They are never closed: a static is not dropped, and closing DuckDB as a thread ends
+/// can hang on Windows.
+static CONNECTIONS: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
+
+/// A connection no world holds, new or given back clean.
+///
+/// # Panics
+///
+/// Panics when DuckDB cannot be had.
+pub fn take() -> Shared {
+    let pooled = CONNECTIONS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .pop();
+    pooled.unwrap_or_else(|| {
+        let real = Real::find().expect("the scenarios publish gold on the real DuckDB");
+        let connection = real.database.connect(&DatabaseLocation::InMemory).unwrap();
+        Arc::new(Mutex::new(connection))
+    })
+}
+
+/// Gives `shared` back for another world only when it carries nothing of the last: no
+/// database attached but its own and no table, as a new connection, so that the next seed
+/// replays exactly (MG-REQ-0198.3). The runs set no option and never `USE` another database;
+/// the extension loaded is all a connection keeps.
+pub fn give_back(shared: &Shared) {
+    if clean(shared) {
+        CONNECTIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::clone(shared));
+    }
+}
+
+/// Whether `shared` has no database attached but its own and no table.
+pub fn clean(shared: &Shared) -> bool {
+    let count = |sql: &str| {
+        let batches = locked(shared).query_arrow(sql, &[]).ok()?;
+        let batch = batches.first()?;
+        batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()?
+            .iter()
+            .next()?
+    };
+    let attached = count(
+        "SELECT count(*)::BIGINT FROM duckdb_databases() \
+         WHERE NOT internal AND database_name <> 'memory'",
+    );
+    let tables = count("SELECT count(*)::BIGINT FROM duckdb_tables()");
+    attached == Some(0) && tables == Some(0)
+}
 
 /// The connection of a world, borrowed until the guard is dropped.
 pub fn locked(shared: &Shared) -> MutexGuard<'_, Box<dyn DatabaseConnection>> {
@@ -193,4 +252,29 @@ pub fn read_tables(
         rows.sort_unstable();
     }
     Some(contents)
+}
+
+#[test]
+fn mg_req_0198_a_world_gives_back_its_connection_clean() {
+    use mergus_adapter::WriteMode;
+    use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
+
+    use crate::scenarios::world::{Checks, World};
+
+    // A world that published gives back its connection with no catalog attached and no
+    // table, as a new one: the next seed starts from nothing of it.
+    let world = World::new(&[TableLevel::A]);
+    let crash = Arc::new(mergus_sim::SimCrash::never());
+    let files = crate::scenarios::files::RunFiles::new(&world.files, &crash, None);
+    let faults = crate::scenarios::lake::GoldFaults::default();
+    let mut gold = world.lake.open(&crash, None, faults, 1).unwrap();
+    let writes = vec![Some((WriteMode::Replace, vec![1]))];
+    world
+        .publish(&files, &mut gold, 1, &writes, &mut Checks::default())
+        .unwrap();
+    drop(gold);
+    let shared = world.lake.connection();
+    assert!(!clean(&shared));
+    drop(world);
+    assert!(clean(&shared));
 }

@@ -24,12 +24,14 @@ use mergus_adapter::{
 };
 use mergus_adapter_ducklake::{DuckLakeAdapter, latest_snapshot};
 use mergus_contracts::canonical_json;
-use mergus_ports::{Clock, Database, DatabaseLocation, DuckLakeCatalog};
+use mergus_ports::{Clock, DuckLakeCatalog};
 use mergus_sim::{CrashingDatabase, DuckLakeFaults, Rate, SimCrash, SimDuckLake};
 use serde_json::json;
 
-use crate::differential::real::{Real, Scratch, scratch};
-use crate::scenarios::connection::{RunDatabase, STAGE, Shared, locked, read_tables};
+use crate::differential::real::{Scratch, scratch};
+use crate::scenarios::connection::{
+    RunDatabase, STAGE, Shared, give_back, locked, read_tables, take,
+};
 use crate::scenarios::turns::{Seat, Turn};
 
 /// The rows of every table at one version.
@@ -37,12 +39,6 @@ pub type Contents = BTreeMap<String, Vec<i64>>;
 
 /// The number of the next lake, which names its catalog on the connection it takes.
 static LAKES: AtomicU64 = AtomicU64::new(0);
-
-/// The connections no world holds: a world takes one, attaches its catalog and gives it back
-/// when dropped, so DuckDB and its DuckLake extension load once per connection, not once per
-/// seed. They are never closed: a static is not dropped, and closing DuckDB as a thread ends
-/// can hang on Windows.
-static CONNECTIONS: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
 
 /// What every commit of the world's runs held, by snapshot, read as it committed, before
 /// any expiry; and the tables they wrote.
@@ -123,10 +119,14 @@ impl Inner {
 }
 
 impl Drop for Lake {
-    /// Detaches the catalog, before its directory goes, and gives the connection back.
+    /// Detaches the catalog, before its directory goes, and gives the connection back only
+    /// when it carries nothing of this world: no catalog attached and no table, so that the
+    /// next seed starts as on a new connection and replays exactly (MG-REQ-0198.3). The runs
+    /// set no option and never `USE` another database; the loaded extension is all it keeps.
     fn drop(&mut self) {
-        let _ = locked(&self.inner.shared).detach(&self.inner.catalog.alias);
-        locked_map(&CONNECTIONS).push(Arc::clone(&self.inner.shared));
+        let shared = &self.inner.shared;
+        let _ = locked(shared).detach(&self.inner.catalog.alias);
+        give_back(shared);
     }
 }
 
@@ -144,12 +144,7 @@ impl Lake {
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
         };
-        let pooled = locked_map(&CONNECTIONS).pop();
-        let shared = pooled.unwrap_or_else(|| {
-            let real = Real::find().expect("the scenarios publish gold on the real DuckDB");
-            let connection = real.database.connect(&DatabaseLocation::InMemory).unwrap();
-            Arc::new(Mutex::new(connection))
-        });
+        let shared = take();
         locked(&shared).attach_ducklake(&catalog).unwrap();
         let inner = Inner {
             shared,
@@ -221,6 +216,11 @@ impl Lake {
     /// The newest snapshot the catalog committed, 0 before the first.
     pub fn committed(&self) -> usize {
         self.inner.committed()
+    }
+
+    /// The connection the catalog is attached to.
+    pub fn connection(&self) -> Shared {
+        Arc::clone(&self.inner.shared)
     }
 
     /// The file of the catalog's metadata, on the real disk.
