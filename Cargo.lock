@@ -2006,6 +2006,7 @@ name = "mergus-source"
 version = "0.8.0"
 dependencies = [
  "arrow",
+ "mergus-contracts",
  "mergus-ports",
  "mergus-project",
  "mergus-sim",

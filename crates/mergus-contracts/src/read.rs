@@ -10,8 +10,8 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::emit::Contract;
-use crate::schema::{Schema, SchemaError};
-use crate::validate::Violation;
+use crate::schema::SchemaError;
+use crate::validate::{Violation, check_against};
 
 /// Why a document cannot be read as a contract.
 #[derive(Debug, Error)]
@@ -61,9 +61,8 @@ fn list(violations: &[Violation]) -> String {
 /// [`ReadError::Deserialize`] if it cannot be turned into `T`.
 pub fn read<T: Contract + DeserializeOwned>(document: &Value) -> Result<T, ReadError> {
     let contract = T::NAME;
-    let schema =
-        Schema::parse(T::SCHEMA).map_err(|source| ReadError::Schema { contract, source })?;
-    let violations = schema.validate(document);
+    let violations = check_against(T::SCHEMA, document)
+        .map_err(|source| ReadError::Schema { contract, source })?;
     if !violations.is_empty() {
         return Err(ReadError::Invalid {
             contract,

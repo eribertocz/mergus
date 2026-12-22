@@ -4,9 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use mergus_contracts::names::catalog::{
-    GRAIN, PARTITIONS, PERIOD, RELATIONS, SOURCE, VERSIONS, grain,
-};
+use mergus_contracts::names::catalog::{GRAIN, PARTITIONS, PERIOD, RELATIONS, SOURCE, VERSIONS};
+use mergus_contracts::time::Grain;
 use serde_json::Value;
 
 use super::error::DocumentError;
@@ -95,45 +94,9 @@ fn partitions(name: &str, relation: &Value) -> Result<(), DocumentError> {
     Ok(())
 }
 
-/// The grain of a period.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Grain {
-    Day,
-    Week,
-    Month,
-    Quarter,
-    Year,
-}
-
-impl Grain {
-    fn named(name: &str) -> Option<Self> {
-        match name {
-            grain::DAY => Some(Self::Day),
-            grain::WEEK => Some(Self::Week),
-            grain::MONTH => Some(Self::Month),
-            grain::QUARTER => Some(Self::Quarter),
-            grain::YEAR => Some(Self::Year),
-            _ => None,
-        }
-    }
-
-    /// The grain the shape of `period` denotes: `YYYY`, `YYYY-Qn`, `YYYY-MM`, `YYYY-Www` or
-    /// `YYYY-MM-DD`.
-    fn of_shape(period: &str) -> Option<Self> {
-        match (period.len(), period.as_bytes().get(5)) {
-            (4, _) => Some(Self::Year),
-            (7, Some(b'Q')) => Some(Self::Quarter),
-            (8, Some(b'W')) => Some(Self::Week),
-            (7, _) => Some(Self::Month),
-            (10, _) => Some(Self::Day),
-            _ => None,
-        }
-    }
-}
-
 /// CAT-8.6: `period` is in the canonical form of `expected` and names a real date or week.
 fn canonical(name: &str, period: &str, expected: Option<Grain>) -> Result<(), DocumentError> {
-    if expected.is_some() && valid(period, expected) {
+    if expected.is_some_and(|grain| grain.parse(period).is_some()) {
         Ok(())
     } else {
         Err(broken(
@@ -143,70 +106,6 @@ fn canonical(name: &str, period: &str, expected: Option<Grain>) -> Result<(), Do
                 "the period `{period}` is not a real period in the canonical form of its grain"
             ),
         ))
-    }
-}
-
-fn valid(period: &str, expected: Option<Grain>) -> bool {
-    let parts: Vec<&str> = period.split('-').collect();
-    let number = |text: &str, len: usize| {
-        (text.len() == len && text.bytes().all(|byte| byte.is_ascii_digit()))
-            .then(|| text.parse::<u32>().ok())
-            .flatten()
-    };
-    let Some(year) = parts.first().and_then(|text| number(text, 4)) else {
-        return false;
-    };
-    match (expected, parts.as_slice()) {
-        (Some(Grain::Year), [_]) => true,
-        (Some(Grain::Quarter), [_, quarter]) => {
-            matches!(quarter.strip_prefix('Q'), Some("1" | "2" | "3" | "4"))
-        }
-        (Some(Grain::Week), [_, week]) => week
-            .strip_prefix('W')
-            .and_then(|week| number(week, 2))
-            .is_some_and(|week| week >= 1 && week <= weeks_in(year)),
-        (Some(Grain::Month), [_, month]) => {
-            number(month, 2).is_some_and(|month| (1..=12).contains(&month))
-        }
-        (Some(Grain::Day), [_, month, day]) => match (number(month, 2), number(day, 2)) {
-            (Some(month), Some(day)) => {
-                (1..=12).contains(&month) && day >= 1 && day <= days_in(year, month)
-            }
-            _ => false,
-        },
-        _ => false,
-    }
-}
-
-fn leap(year: u32) -> bool {
-    (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400)
-}
-
-fn days_in(year: u32, month: u32) -> u32 {
-    match month {
-        2 if leap(year) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
-/// The weekday of January 1 of `year`, 0 for Sunday (Sakamoto's method).
-fn new_year_weekday(year: u32) -> u32 {
-    let y = year - 1;
-    (y + y / 4 - y / 100 + y / 400 + 1) % 7
-}
-
-/// The number of ISO weeks of `year`: 53 when it starts on a Thursday, or on a Wednesday in a
-/// leap year; otherwise 52.
-fn weeks_in(year: u32) -> u32 {
-    if year == 0 {
-        return 52;
-    }
-    match new_year_weekday(year) {
-        4 => 53,
-        3 if leap(year) => 53,
-        _ => 52,
     }
 }
 
