@@ -267,7 +267,7 @@ fn mg_req_0107_nightly_workflow() {
             "cargo mutants",
             "the full mutation set",
         ),
-        ("shard: [0, 1, ", "shard: [1, ", "63 shards"),
+        ("shard: [0, 1, ", "shard: [1, ", "run the 63 shards"),
         ("selectors, ", "", "fuzz target `selectors`"),
         ("total_time=600", "total_time=60", "600 seconds"),
         ("-- differential::", "", "every differential pair"),

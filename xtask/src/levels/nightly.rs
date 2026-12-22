@@ -79,7 +79,7 @@ fn shards(root: &Node, commands: &[&str]) -> Vec<String> {
     let count = matrix(root, "mutation", "shard").len();
     let mut problems = Vec::new();
     let shard = format!("--shard \"$SHARD/{count}\"");
-    if count > 0 && !commands.iter().any(|line| line.contains(&shard)) {
+    if !commands.iter().any(|line| line.contains(&shard)) {
         problems.push(format!("does not run the {count} shards of the mutants"));
     }
     let score = "cargo xtask mutation --score target/mutation --shards ";

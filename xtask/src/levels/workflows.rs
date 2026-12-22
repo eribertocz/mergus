@@ -25,7 +25,8 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<String> {
         };
         let value = value.trim_start();
         if value.starts_with(['|', '>']) {
-            block = Some(indent);
+            // The other keys of an entry of a list are as deep as its first key.
+            block = Some(line.len() - entry.len());
         } else if breaks_yaml(value) {
             let number = index + 1;
             problems.push(format!(
@@ -78,6 +79,14 @@ mod tests {
             found[0].starts_with("nightly.yml is not YAML: line 2"),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn mg_req_0107_the_key_after_a_block_is_read() {
+        let step = "steps:\n  - run: |\n      a: b: c\n    name: d: e, longer than the block\n";
+        let found = problems("ci.yml", step);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("ci.yml:4 is not YAML"), "{found:?}");
     }
 
     #[test]

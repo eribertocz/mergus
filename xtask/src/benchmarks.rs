@@ -410,6 +410,8 @@ performance             fastest       │ slowest       │ median        │ me
     fn mg_req_0109_a_benchmark_over_its_budget_fails() {
         let before = figures(100.0, 100.0);
         assert!(problems(&figures(109.9, 110.0), &before).is_empty());
+        let limit = 100.0 * (1.0 + 10.0 / 100.0);
+        assert!(problems(&figures(limit, limit), &before).is_empty());
         let found = problems(&figures(100.0, 111.0), &before);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].starts_with("`validate_200_models` is 11.0 % slower"));
