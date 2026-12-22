@@ -52,6 +52,13 @@ pub fn found(events: &[Value]) -> Vec<(String, String, u64, String)> {
     found
 }
 
+/// How many of `events` have a hint with `text`.
+#[cfg(test)]
+pub fn hinted(events: &[Value], text: &str) -> usize {
+    let hints = events.iter().filter_map(|event| event["hint"].as_str());
+    hints.filter(|hint| hint.contains(text)).count()
+}
+
 /// The code and the line of each diagnostic of `mergus validate --json` in `root`, and its
 /// exit code.
 #[cfg(test)]
@@ -143,6 +150,7 @@ fn mg_req_0384_standard_values() {
             ("MG-0316", "sources/shop.toml", 9),
         ]
     );
+    assert_eq!(hinted(&events, "Write `"), 5, "{events:?}");
     assert!(
         warned[0].3.contains("write `\"36 hours\"`"),
         "{}",

@@ -3,7 +3,7 @@
 
 use crate::new_rows_run::{can_publish, in_shop};
 use crate::standard_values::{
-    fingerprints, folder, found, manifest, mergus, project, published, read, validated,
+    fingerprints, folder, found, hinted, manifest, mergus, project, published, read, validated,
 };
 use crate::support::run;
 
@@ -53,11 +53,10 @@ fn mg_req_0806_checks_as_tables() {
     let warned = found(&events);
     assert_eq!(warned.len(), 2, "{warned:?}");
     assert_eq!((warned[0].0.as_str(), warned[0].2), ("MG-0807", 3));
-    let hint = |event: &serde_json::Value| event["hint"].as_str().unwrap_or_default().to_owned();
-    let hints: Vec<String> = events.iter().map(hint).collect();
-    assert!(
-        hints.iter().any(|hint| hint.contains("migrate --project")),
-        "{hints:?}"
+    assert_eq!(
+        hinted(&events, "leaves this list as it is"),
+        1,
+        "{events:?}"
     );
     assert!(
         warned[0]
