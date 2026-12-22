@@ -43,8 +43,9 @@ Every text Mergus shows to a person MUST come from a message file in Project Flu
 (`.ftl`) or from the error catalog, never from a string in the code.
 
 1. MG-REQ-1318.1: the files are `locales/<language>/<crate>.ftl`, with `<language>` `en` or
-   `es` and `<crate>` the crate's name without `mergus-`, plus `ui.ftl` for the UI,
-   `terms.ftl` and `schema.ftl`. English is the source: every key exists in `en`, and `es`
+   `es` and `<crate>` the crate's name without `mergus-`, plus `terms.ftl`, `schema.ftl`
+   and, for the UI, `ui/<part>.ftl`: one file for its components, one for its frame and one
+   per section. English is the source: every key exists in `en`, and `es`
    holds the same keys with the same variables. `en/schema.ftl` is generated from the
    `description` of the schemas (MG-REQ-0385) and is never edited by hand. The key of a schema
    property is `schema-`, the schema's file name without extension, `-`, and the property's
@@ -72,7 +73,7 @@ Every text Mergus shows to a person MUST come from a message file in Project Flu
 
 - Kind: process
 - Verify: check `messages`
-- Decision: 0132
+- Decision: 0132, 0146
 
 ### MG-REQ-1319 · Choosing the language
 
