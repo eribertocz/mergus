@@ -1,0 +1,74 @@
+---
+source: crates/mergus-cli/tests/cli/snapshots.rs
+expression: "events(&root, &[\"validate\", \"--json\"])"
+---
+{
+  "arguments": [
+    "validate",
+    "--json"
+  ],
+  "command": "validate",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "environment": "prod",
+  "run_id": "<run_id>",
+  "sequence": 1,
+  "timestamp": "<timestamp>",
+  "type": "run_started"
+}
+{
+  "code": "MG-0302",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "hint": "Rename it to the valid name the message suggests.",
+  "message": "model name `2orders` of `models/2orders.sql` is not a lowercase identifier; use `n_2orders`",
+  "run_id": "<run_id>",
+  "sequence": 2,
+  "severity": "error",
+  "timestamp": "<timestamp>",
+  "type": "diagnostic"
+}
+{
+  "code": "MG-0304",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "hint": "Rename the key to the suggested one, or remove it.",
+  "location": {
+    "file": "project.toml",
+    "line": 2
+  },
+  "message": "`project.toml` line 2: unknown key `nmae`; did you mean `name`?",
+  "run_id": "<run_id>",
+  "sequence": 3,
+  "severity": "error",
+  "timestamp": "<timestamp>",
+  "type": "diagnostic"
+}
+{
+  "code": "MG-0305",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "hint": "Write a value of the expected type and form, or add the missing key.",
+  "location": {
+    "file": "project.toml",
+    "line": 5
+  },
+  "message": "`project.toml` line 5: key `limits.wall_time`: \"soon\" does not match \"^0*[1-9][0-9]{0,14}[smh]$\"",
+  "run_id": "<run_id>",
+  "sequence": 4,
+  "severity": "error",
+  "timestamp": "<timestamp>",
+  "type": "diagnostic"
+}
+{
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "duration_ms": "<duration_ms>",
+  "exit_code": 1,
+  "retryable": false,
+  "run_id": "<run_id>",
+  "sequence": 5,
+  "status": "failed",
+  "timestamp": "<timestamp>",
+  "type": "run_finished"
+}

@@ -12,3 +12,4 @@ mod names;
 mod plan;
 mod refresh;
 mod segments;
+mod snapshots;

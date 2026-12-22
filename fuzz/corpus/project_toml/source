@@ -1,0 +1,9 @@
+kind = "database"
+engine = "postgresql"
+connection = { secret = "erp" }
+window = "22:00-05:00"
+
+[tables.orders]
+key = ["order_id"]
+incremental = "updated_at"
+deletes = "none"

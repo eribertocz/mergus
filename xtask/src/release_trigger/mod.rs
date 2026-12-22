@@ -8,7 +8,7 @@
 //! and optionally `paths` or `paths-ignore`, and whose every tag pattern that is not a
 //! negation (`!`) starts with `v`, so that it matches only tags that `v*` matches.
 
-mod yaml;
+pub(crate) mod yaml;
 
 #[cfg(test)]
 mod tests;

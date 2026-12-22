@@ -27,5 +27,9 @@ workspace = true
 [dev-dependencies]
 # The test adapter of the pinned read returns Arrow batches.
 arrow = { version = "60.2.0", default-features = false }
+# MG-REQ-0105: the snapshots.
+insta = { version = "1.49.0", default-features = false }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }
+# MG-REQ-0157: the round-trip tests of the parsers and serializers.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

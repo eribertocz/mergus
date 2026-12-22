@@ -1,0 +1,12 @@
+name = "seeds"
+
+[raw]
+profile = "local"
+location = "../raw"
+
+[ops]
+profile = "local"
+location = "../ops"
+
+[seeds.rates]
+columns = { currency = "VARCHAR", rate = "DOUBLE" }

@@ -1,0 +1,7 @@
+# A seed loaded into raw and read by a model: the sale without a rate has no row.
+
+query IR
+SELECT * FROM converted ORDER BY id
+----
+1 15.0
+2 3.0

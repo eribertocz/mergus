@@ -1,0 +1,108 @@
+---
+source: crates/mergus-cli/tests/cli/snapshots.rs
+expression: "events(&root, &[\"run\", \"--json\"])"
+---
+{
+  "actor": "<actor>",
+  "arguments": [
+    "run",
+    "--json"
+  ],
+  "command": "run",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "environment": "prod",
+  "run_id": "<run_id>",
+  "sequence": 1,
+  "timestamp": "<timestamp>",
+  "type": "run_started"
+}
+{
+  "actor": "<actor>",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "environment": "prod",
+  "run_id": "<run_id>",
+  "sequence": 2,
+  "steps": [
+    {
+      "action": "compute",
+      "model": "orders",
+      "reason": "no_result"
+    },
+    {
+      "action": "compute",
+      "model": "totals",
+      "reason": "no_result"
+    }
+  ],
+  "timestamp": "<timestamp>",
+  "type": "plan_ready"
+}
+{
+  "actor": "<actor>",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "engine": "duckdb",
+  "model": "orders",
+  "run_id": "<run_id>",
+  "sequence": 3,
+  "step_id": "<hash>",
+  "timestamp": "<timestamp>",
+  "type": "step_started"
+}
+{
+  "actor": "<actor>",
+  "bytes": "<bytes>",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "duration_ms": "<duration_ms>",
+  "model": "orders",
+  "rows": 1,
+  "run_id": "<run_id>",
+  "sequence": 4,
+  "status": "succeeded",
+  "step_id": "<hash>",
+  "timestamp": "<timestamp>",
+  "type": "step_finished"
+}
+{
+  "actor": "<actor>",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "engine": "duckdb",
+  "model": "totals",
+  "run_id": "<run_id>",
+  "sequence": 5,
+  "step_id": "<hash>",
+  "timestamp": "<timestamp>",
+  "type": "step_started"
+}
+{
+  "actor": "<actor>",
+  "bytes": "<bytes>",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "duration_ms": "<duration_ms>",
+  "model": "totals",
+  "rows": 1,
+  "run_id": "<run_id>",
+  "sequence": 6,
+  "status": "succeeded",
+  "step_id": "<hash>",
+  "timestamp": "<timestamp>",
+  "type": "step_finished"
+}
+{
+  "actor": "<actor>",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "duration_ms": "<duration_ms>",
+  "exit_code": 0,
+  "retryable": false,
+  "run_id": "<run_id>",
+  "sequence": 7,
+  "status": "succeeded",
+  "timestamp": "<timestamp>",
+  "type": "run_finished"
+}

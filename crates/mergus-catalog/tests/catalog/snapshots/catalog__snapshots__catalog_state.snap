@@ -1,0 +1,50 @@
+---
+source: crates/mergus-catalog/tests/catalog/snapshots.rs
+expression: shown(&state)
+---
+{
+  "contract": "menura.catalog_state",
+  "contract_version": "1.2.0",
+  "document_id": {
+    "origin": "ducklake:prod",
+    "snapshot": "9"
+  },
+  "relations": [
+    {
+      "row_count_estimate": 10,
+      "source": "orders",
+      "version": {
+        "origin": "ducklake:prod",
+        "snapshot": "7"
+      }
+    },
+    {
+      "partitions": {
+        "column": "sold_at",
+        "grain": "month",
+        "versions": [
+          {
+            "period": "2026-01",
+            "version": {
+              "origin": "ducklake:prod",
+              "snapshot": "p1"
+            }
+          },
+          {
+            "period": "2026-02",
+            "version": {
+              "origin": "ducklake:prod",
+              "snapshot": "p2"
+            }
+          }
+        ]
+      },
+      "row_count_estimate": 10,
+      "source": "sales"
+    }
+  ],
+  "schema_document_id": {
+    "origin": "ducklake:prod",
+    "snapshot": "8"
+  }
+}

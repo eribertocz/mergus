@@ -1,0 +1,213 @@
+# The nightly verification of MG-REQ-0107: every day on `main`, and by hand on a release
+# branch, it runs what is too slow for a pull request. The `nightly` check of `cargo xtask`
+# fails when this file leaves out one of its parts. A release is not prepared while the last
+# run of its branch is red.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  # As in `ci.yml`: line tables would not fit the disk of a runner.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  MENURA_VERSION: 1.3.0
+
+jobs:
+  mutation:
+    # The whole mutation set, in shards. The score and its floor are those of the
+    # `mutation-score` level; here a mutant no test catches is reported, not a failure.
+    # A shard takes consecutive mutants, so those of one or two crates: each crate tested alone
+    # builds DuckDB once more. A mutant of `mergus-cli` takes about 50 seconds, so with 64
+    # shards the slowest needs about three of the six hours a job may take.
+    name: mutation (${{ matrix.shard }} of 64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      # The account runs about 20 jobs at a time: the rest stay for the CI of pull requests.
+      max-parallel: 8
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Cache the build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-tests-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: false
+      - name: Install polars for the Python tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mergus-py"
+          "$RUNNER_TEMP/mergus-py/bin/python" -m pip install --require-hashes -r .github/python-requirements.txt
+          echo "$RUNNER_TEMP/mergus-py/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned Menura
+        uses: ./.github/actions/menura
+        with:
+          version: ${{ env.MENURA_VERSION }}
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-mutants
+      - name: Run the mutants of the shard
+        run: |
+          status=0
+          cargo mutants --workspace --in-place --sharding slice --shard "$SHARD/64" || status=$?
+          # 2: some mutants were not caught. 3: some tests timed out on a mutant.
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ] && [ "$status" -ne 3 ]; then
+            exit "$status"
+          fi
+        env:
+          SHARD: ${{ matrix.shard }}
+      - name: Keep the outcomes
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mutants-${{ matrix.shard }}
+          path: mutants.out/outcomes.json
+
+  fuzz:
+    # Every fuzz target, 10 minutes each (MG-REQ-0158).
+    name: fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [menura_documents, polars_arrow, project_toml, selectors, user_toml]
+    env:
+      # `cargo fuzz` needs a nightly compiler. The date fixes it, as `rust-toolchain.toml`
+      # fixes the compiler of everything else.
+      FUZZ_TOOLCHAIN: nightly-2026-12-21
+      # A file may declare a block of many gigabytes: `arrow` asks for the memory and returns
+      # an error when it gets none. As the allocator of the system does, the sanitizer refuses
+      # it instead of ending the process; `-malloc_limit_mb=0` below leaves it the decision.
+      # The memory really used keeps the limit of `libfuzzer`.
+      ASAN_OPTIONS: allocator_may_return_null=1
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the nightly toolchain
+        run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-fuzz
+      - name: Build the target
+        run: cargo "+$FUZZ_TOOLCHAIN" fuzz build "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
+      - name: Fuzz for 10 minutes
+        run: cargo "+$FUZZ_TOOLCHAIN" fuzz run "$TARGET" -- -max_total_time=600 -malloc_limit_mb=0
+        env:
+          TARGET: ${{ matrix.target }}
+      - name: Keep the input that crashed
+        # It joins `fuzz/corpus/<target>/` with a regression test that fails before its fix.
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: crash-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore
+
+  tests:
+    # The levels that are tests of the workspace: every differential pair, the tests end to
+    # end with containers and the property tests with 10,000 cases.
+    name: ${{ matrix.level }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        level: [differential-pairs, containers, property-tests]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Cache the build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-tests-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: false
+      - name: Install polars for the Python tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mergus-py"
+          "$RUNNER_TEMP/mergus-py/bin/python" -m pip install --require-hashes -r .github/python-requirements.txt
+          echo "$RUNNER_TEMP/mergus-py/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned Menura
+        uses: ./.github/actions/menura
+        with:
+          version: ${{ env.MENURA_VERSION }}
+      - name: Compare every differential pair
+        if: matrix.level == 'differential-pairs'
+        run: cargo test --locked --package mergus-sim --test sim -- differential::
+      - name: Run the tests with containers
+        if: matrix.level == 'containers'
+        run: cargo test --locked --package mergus-cli --test cli -- containers::
+        env:
+          MERGUS_E2E_POSTGRES: host=localhost port=5432 user=postgres dbname=postgres sslmode=disable
+      - name: Run 10,000 cases of every property test
+        if: matrix.level == 'property-tests'
+        run: cargo test --locked --workspace --tests -- mg_req_0157
+        env:
+          PROPTEST_CASES: 10000
+
+  simulation:
+    # 20 jobs of 5,000 seeds: 100,000. Seeds start at `run_id × 10⁸`, as those of the release
+    # campaign do, so no night repeats another's.
+    name: simulation (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      # The account runs about 20 jobs at a time: the rest stay for the CI of pull requests.
+      max-parallel: 5
+      matrix:
+        part: ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Cache the build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-simulation-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: false
+      - name: Simulate 5,000 new seeds
+        run: cargo xtask simulation --seeds 5000 --first "$FIRST"
+        env:
+          FIRST: ${{ format('{0}{1}000000', github.run_id, matrix.part) }}

@@ -3,6 +3,7 @@
 //! is unset; in CI they fail instead.
 
 mod contract;
+mod damaged;
 mod isolation;
 mod loading;
 mod plain;

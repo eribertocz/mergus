@@ -17,5 +17,7 @@ thiserror = "2.0.21"
 workspace = true
 
 [dev-dependencies]
+# MG-REQ-0105: the snapshots.
+insta = { version = "1.49.0", default-features = false }
 mergus-ports = { path = "../mergus-ports" }
 mergus-sim = { path = "../mergus-sim" }

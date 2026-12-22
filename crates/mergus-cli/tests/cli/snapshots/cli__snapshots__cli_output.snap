@@ -1,0 +1,82 @@
+---
+source: crates/mergus-cli/tests/cli/snapshots.rs
+expression: "printed(&root, &commands)"
+---
+$ mergus validate
+exit code 0
+
+$ mergus ls +totals
+exit code 0
+orders: upstream of `totals`
+totals: named
+
+$ mergus explain totals
+exit code 0
+model: totals
+identifier: mdl_yrp7fvpr6y64pj2e
+file: models/totals.sql
+inputs: orders
+read by: none
+options:
+  by = null (default)
+  checks = [] (default)
+  deletes = "ignore" (default)
+  fresh = null (default)
+  inherit = true (default)
+  key = null (default)
+  lookback = 0 (default)
+  materialize = false (default)
+  nondeterministic = [] (default)
+  output = null (default)
+  owner = null (default)
+  partition_by = null (default)
+  pii = null (default)
+  publish = false (convention)
+  refresh = "full" (default)
+  tags = [] (default)
+  wall_time = null (default)
+
+$ mergus plan
+exit code 0
+plan <hash>: .mergus/plans/<hash>.json
+compute orders (no_result)
+compute totals (no_result)
+
+$ mergus run
+exit code 0
+run: 2 computed, 0 skipped; nothing was published, the results stay as candidates in work
+
+$ mergus explain MG-0304
+exit code 0
+# MG-0304 · Unknown configuration key
+
+- Exit code: 1
+- Retryable: no
+- Rules: MG-REQ-0316, MG-REQ-0306, MG-REQ-0362, MG-REQ-0364, MG-REQ-0359, MG-REQ-0366
+
+## Cause
+A configuration file holds a key its schema does not allow at that place. Sources are not
+declared in `project.toml`, and `include` is not a key. The error names the file, the line
+and the closest allowed key, when one is close enough.
+
+## Example
+`project.toml` line 2: unknown key `mergos`; did you mean `mergus`?
+
+## Fix
+Rename the key to the suggested one, or remove it. Declare each source in its own
+`sources/<source>.toml` file.
+
+$ mergus status
+exit code 1
+error[MG-1206]: the environment `prod` never published: it has no current manifest
+   = why: The command reads the current manifest of an environment, the one its pointer `envs/<name>/latest` names, and that pointer does not exist: no run has published in that environment yet. The message names the environment. Nothing was changed.
+   = fix: Publish in the environment first, with `mergus run --env staging`, or name an environment that has published.
+   = more: mergus explain MG-1206
+
+
+$ mergus valdate
+exit code 1
+error[MG-1301]: unknown command `valdate`; did you mean `validate`?
+   = why: The command line names an unknown command or option, gives an argument the command does not take, or names no command. The error names the closest valid word.
+   = fix: Use `validate`.
+   = more: mergus explain MG-1301

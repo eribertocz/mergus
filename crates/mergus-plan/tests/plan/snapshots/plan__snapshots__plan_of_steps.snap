@@ -1,0 +1,70 @@
+---
+source: crates/mergus-plan/tests/plan/snapshots.rs
+expression: shown(&plan)
+---
+{
+  "contract": "mergus_plan",
+  "contract_version": 1,
+  "environment": "dev",
+  "max_parallel": 4,
+  "mergus_version": "0.1.0",
+  "plan_id": "a8f76ad1436bbc167686a6e978842aec6102fd09e6fc75686b5409b7b7547edc",
+  "selected": [
+    "rated",
+    "totals"
+  ],
+  "stale_upstream": [],
+  "steps": [
+    {
+      "action": "compute",
+      "boundaries": [
+        {
+          "columns": [
+            "id",
+            "eur"
+          ],
+          "from": 0,
+          "to": 1,
+          "transport": "parquet"
+        }
+      ],
+      "fingerprint": "e51f727399ad5e87ee9816532a60a6a67c5d5eb53c9806305955d4bdb3c2fcf4",
+      "inputs": [],
+      "model": "rated",
+      "model_id": "mdl_ratedaaaaaaaaaaa",
+      "parallel_group": 1,
+      "reason": "no_result",
+      "refresh": "full",
+      "segments": [
+        {
+          "engine": "duckdb",
+          "index": 0,
+          "steps": [
+            "orders"
+          ]
+        },
+        {
+          "engine": "polars",
+          "index": 1,
+          "polars_level": "subprocess",
+          "polars_reason": "not_available",
+          "steps": [
+            "rated"
+          ]
+        }
+      ]
+    },
+    {
+      "action": "compute",
+      "fingerprint": "75f266fede49808247e97993bb81093c1da3dcca0a241751541987520ccee9bb",
+      "inputs": [
+        "rated"
+      ],
+      "model": "totals",
+      "model_id": "mdl_totalsaaaaaaaaaa",
+      "parallel_group": 2,
+      "reason": "no_result",
+      "refresh": "full"
+    }
+  ]
+}
