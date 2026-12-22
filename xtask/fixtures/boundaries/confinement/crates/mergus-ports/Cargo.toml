@@ -1,0 +1,13 @@
+[package]
+name = "mergus-ports"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+default = []
+real = ["dep:mergus-confinement"]
+other = ["dep:mergus-confinement"]
+
+[dependencies]
+mergus-confinement = { path = "../mergus-confinement", optional = true }

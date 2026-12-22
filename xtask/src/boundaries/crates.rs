@@ -42,7 +42,7 @@ const fn row(name: &'static str, layer: u8, core: bool, responsibility: &'static
 }
 
 /// Every crate of `architecture/crates.md`, in the order of the table.
-const CRATES: [Crate; 22] = [
+const CRATES: [Crate; 23] = [
     row(
         "mergus-contracts",
         0,
@@ -54,6 +54,12 @@ const CRATES: [Crate; 22] = [
         0,
         false,
         "I/O traits and their real implementations",
+    ),
+    row(
+        "mergus-confinement",
+        0,
+        false,
+        "Start a child process confined by the operating system",
     ),
     row(
         "mergus-project",

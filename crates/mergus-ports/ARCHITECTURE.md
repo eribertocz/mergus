@@ -14,7 +14,7 @@
 | `Environment` | Command-line arguments, current directory, environment variables, the user configuration and cache directories, and the host name |
 | `PortError` | `NotFound`, `Failed`, `ExtensionUnavailable` (extension, host, cache directory), `PythonNotFound` (what was tried), `PythonSyntax` (message, line, column) or `TimedOut` (program, limit), among others, returned by every fallible call |
 | `SqlParser` | Returns the tree DuckDB's `json_serialize_sql` gives for a SQL text, without executing it |
-| `Python`, `PythonTree` | Returns the tree of a Python file without importing it: `PythonFunction`s with `PythonParameter`s and `PythonReturn`s, `PythonImport`s and `PythonCall`s with their receiver `PythonSegment`s; `PythonTree::from_json` reads the document the interpreter prints. `run` runs a Python program with arguments in a working directory and returns a `ProcessOutput` |
+| `Python`, `PythonTree` | Returns the tree of a Python file without importing it: `PythonFunction`s with `PythonParameter`s and `PythonReturn`s, `PythonImport`s and `PythonCall`s with their receiver `PythonSegment`s; `PythonTree::from_json` reads the document the interpreter prints. `run` runs a Python program with arguments in a working directory and returns a `ProcessOutput`; `converse` starts the program of a `Conversation` confined and lets a `Talk` speak with it over its pipes |
 | `PythonInstaller`, `PythonVersions`, `PythonInstallError` | Creates a virtual environment with the recorded versions, asks an interpreter its versions, and opens it as a `Python`; the error names the host or the file that failed |
 | `Database`, `DatabaseConnection` | Connects to a `DatabaseLocation`; runs SQL with bound `SqlValue`s, returns, streams (`query_arrow_each`, DuckDB's streaming execution in the real port) and appends Arrow `RecordBatch`es, attaches a `DuckLakeCatalog`, a DuckDB file or a `PostgresSource` read-only, detaches them, loads an `Extension` and lists each `LoadedExtension` with its version; `connect_files` opens an in-memory connection whose `allowed_directories` is one location, with external access off and the configuration locked (MG-REQ-0454) |
 | `Keychain` | Get, set and delete operating system keychain entries by service and account |
@@ -39,6 +39,14 @@ Every trait is `Send + Sync` and takes `&self`, so one value can be shared behin
    `-B -I -S -c <script> <args>`, the given working directory, the same environment and an
    empty standard input, reads both outputs on their own threads and waits for the child
    with no time limit.
+   `converse` (`src/real/confinement/`) first runs `python_paths.py` with `run`: it prints the
+   program that is Python itself, the directories of its packages and what it reads to run.
+   `mergus_confinement::spawn` starts that program with these paths and the working directory
+   alone. One thread keeps the last 64 KiB of the child's standard error, one looks at the
+   cancel token, and the caller's thread runs the `Talk`. When it returns, the pipes close and
+   the child is waited for; when it fails or the token is set, the child is killed. The
+   environment that `RealPythonInstaller` made is the only one whose permissions change
+   (MG-REQ-0688.7).
 5. `RealPythonInstaller::install` downloads the `uv` archive of the platform with
    `RealNetwork`, following HTTPS redirects, compares its SHA-256 with the one of
    `python_pins`, and unpacks the program. It then runs `uv` with a cleared environment to
@@ -59,6 +67,8 @@ Every trait is `Send + Sync` and takes `&self`, so one value can be shared behin
   and the DuckDB of `RealDatabase` (MG-REQ-0194), whose cache is `mergus/` under the user
   cache directory or the one `caching_in` is given. Bundles DuckDB v2.0.1, which supports
   DuckLake, with Parquet linked in so DuckLake can write its data files.
+- `mergus-confinement` (feature `real` only): starts the child of a Polars model confined by
+  the operating system. Its `unsafe` stays there: this crate needs none.
 - `keyring` 3 (feature `real` only; default features off): `RealKeychain` on Keychain
   Services, Credential Manager and the Secret Service through `dbus`, with libdbus built from
   source (`vendored`) and pure-Rust cryptography, so no system library is needed to build.

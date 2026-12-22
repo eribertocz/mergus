@@ -3,4 +3,5 @@
 
 mod account;
 mod python;
+mod python_child;
 mod sql_parser;

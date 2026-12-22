@@ -1,220 +1,155 @@
-//! MG-REQ-0617 and MG-REQ-0636.1: what the engine does with a child's report, and the names
-//! that cannot leave the run's work directory. No real interpreter runs here.
+//! MG-REQ-0679 and MG-REQ-0708: what the engine does with a child that breaks the exchange, and
+//! the names that cannot leave the run's work directory. No real interpreter runs here.
 
 use std::path::{Path, PathBuf};
 
-use mergus_engine_polars::{Parameter, PolarsError, Step, execute_step, plan_step, step_dir};
+use mergus_engine_polars::{Model, PolarsError, model_dir};
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{CancelToken, FileSystem, PortError, ProcessOutput, Python, PythonTree};
-use mergus_sim::SimPython;
+use mergus_ports::{CancelToken, FileSystem, PortError, ProcessOutput};
+use mergus_sim::{SimFileSystem, SimPython};
 
-use super::{floats, scratch};
+use super::damaged::frame;
+use super::{Table, execute, floats, plan, reads, scratch};
+use mergus_engine_polars::{Source, plan_model};
 
-/// A child that leaves `files` in its working directory and exits with `code`.
-struct FakeChild {
-    files: Vec<(&'static str, Vec<u8>)>,
-    code: i32,
-}
-
-impl Python for FakeChild {
-    fn parse(&self, source: &str) -> Result<PythonTree, PortError> {
-        SimPython::new().parse(source)
-    }
-
-    fn run_cancellable(
-        &self,
-        _: &str,
-        _: &[String],
-        dir: &Path,
-        _: &CancelToken,
-    ) -> Result<ProcessOutput, PortError> {
-        for (name, bytes) in &self.files {
-            RealFileSystem.write(&dir.join(name), bytes)?;
-        }
-        Ok(ProcessOutput {
-            code: Some(self.code),
-            stdout: Vec::new(),
-            stderr: b"Segmentation fault".to_vec(),
-        })
-    }
-}
-
+/// The model `name`, of one step, in a simulated file system.
 #[cfg(test)]
-fn named(model: &str, step: &str) -> Step {
-    Step {
-        model: model.to_owned(),
-        step: step.to_owned(),
-        module: PathBuf::from("/project/models/model.py"),
+pub fn simulated(name: &str) -> (SimFileSystem, Model) {
+    let files = SimFileSystem::new();
+    let module = PathBuf::from("/project/models/model.py");
+    files.create_dir_all(Path::new("/project/models")).unwrap();
+    files.write(&module, b"").unwrap();
+    let model = Model {
+        name: name.to_owned(),
+        module,
         lib: PathBuf::from("/project/lib"),
+        steps: vec![reads(
+            "in_usd",
+            "joined",
+            Source::Input("joined".to_owned()),
+        )],
+    };
+    (files, model)
+}
+
+/// A child that says `stdout`, then ends with `code`.
+#[cfg(test)]
+pub fn child(stdout: Vec<u8>, code: i32) -> SimPython {
+    let python = SimPython::new();
+    let output = ProcessOutput {
+        code: Some(code),
+        stdout,
+        stderr: b"Segmentation fault".to_vec(),
+    };
+    python.record_conversation("/work/polars/sales", output);
+    python
+}
+
+#[test]
+fn mg_req_0679_a_child_without_a_valid_report_is_a_child_error() {
+    let (files, model) = simulated("sales");
+    let work = Path::new("/work");
+    let ok = br#"{"status": "ok"}"#;
+    let cases = [
+        (child(Vec::new(), -11), "Segmentation fault"),
+        (child(frame(b'S', ok)[..12].to_vec(), 0), "exit code 0"),
+        (child(frame(b'S', ok), 1), "exit code 1"),
+        (
+            child(frame(b'S', b"{\"status\": "), 0),
+            "its exchange failed",
+        ),
+        (child(frame(b'S', b"{\"status\": \"sound\"}"), 0), "sound"),
+        (child(frame(b'X', b""), 0), "unknown frame"),
+        (child(frame(b'S', ok), 0), "it gave no schema"),
+    ];
+    for (python, expected) in cases {
+        let error = plan(&python, &files, &model, work).unwrap_err();
+        assert!(
+            matches!(&error, PolarsError::Child { reason, .. } if reason.contains(expected)),
+            "{expected}: {error:?}"
+        );
+        assert_eq!(error.code(), None);
+        assert!(!files.exists(Path::new("/work/polars/sales")).unwrap());
     }
 }
 
-#[cfg(test)]
-fn parameters() -> Vec<Parameter> {
-    vec![Parameter {
-        name: "joined".to_owned(),
-        schema: floats(&["amount"]),
-    }]
+/// A child asks only for what its model reads.
+#[test]
+fn mg_req_0679_a_child_that_asks_for_another_input_is_a_child_error() {
+    let (files, model) = simulated("sales");
+    let joined = Table::joined();
+    for (question, expected) in [
+        (
+            r#"{"reading": 1, "input": "salaries", "columns": []}"#,
+            "no input `salaries`",
+        ),
+        (
+            r#"{"reading": 1, "input": "joined", "columns": ["iban"]}"#,
+            "iban",
+        ),
+    ] {
+        let python = child(frame(b'N', question.as_bytes()), 0);
+        let inputs = [("joined", &joined)];
+        let error = execute(&python, &files, &model, &inputs, Path::new("/work")).unwrap_err();
+        assert!(
+            matches!(&error, PolarsError::Child { reason, .. } if reason.contains(expected)),
+            "{error:?}"
+        );
+    }
+    assert!(joined.readings().is_empty());
 }
 
 #[test]
-fn mg_req_0617_child_without_a_valid_report_is_a_child_error() {
-    let work = scratch("contract-report");
-    let step = named("sales", "in_usd");
-    let missing = FakeChild {
-        files: Vec::new(),
-        code: -11,
-    };
-    let error = plan_step(
-        &missing,
-        &RealFileSystem,
-        &step,
-        &parameters(),
-        &work,
-        &CancelToken::new(),
-    )
-    .unwrap_err();
-    assert!(
-        matches!(&error, PolarsError::Child { reason, .. } if reason.contains("Segmentation fault")),
-        "{error:?}"
-    );
-    assert_eq!(error.code(), None);
-    let corrupt = FakeChild {
-        files: vec![("status.json", b"{\"status\": ".to_vec())],
-        code: 0,
-    };
-    let error = plan_step(
-        &corrupt,
-        &RealFileSystem,
-        &step,
-        &parameters(),
-        &work,
-        &CancelToken::new(),
-    )
-    .unwrap_err();
-    assert!(matches!(&error, PolarsError::Child { .. }), "{error:?}");
+fn mg_req_0688_a_machine_that_cannot_confine_is_mg_0649() {
+    let error = PolarsError::from(PortError::Unconfined("no Landlock".to_owned()));
+    assert_eq!(error.code(), Some("MG-0649"));
+    assert_eq!(error.to_string(), "no Landlock");
 }
 
 #[test]
-fn mg_req_0617_truncated_output_is_a_boundary_error() {
-    let work = scratch("contract-output");
-    let step = named("sales", "in_usd");
-    let truncated = FakeChild {
-        files: vec![
-            ("status.json", b"{\"status\": \"ok\"}".to_vec()),
-            ("output.arrow", b"ARROW1\0\0truncated".to_vec()),
-        ],
-        code: 0,
-    };
-    let error = execute_step(
-        &truncated,
-        &RealFileSystem,
-        &step,
-        &[],
-        &work,
-        &CancelToken::new(),
-    )
-    .unwrap_err();
-    assert!(matches!(&error, PolarsError::Boundary { .. }), "{error:?}");
-    assert_eq!(error.code(), None);
-}
-
-#[test]
-fn mg_req_0636_names_never_leave_the_work_directory() {
+fn mg_req_0679_names_never_leave_the_work_directory() {
     let work = scratch("contract-names");
     let outside = work.join("outside");
     RealFileSystem.create_dir_all(&outside).unwrap();
     let absolute = outside.display().to_string();
-    for (model, step) in [
-        ("..", "x"),
-        (".", "x"),
-        ("", "x"),
-        ("a/b", "x"),
-        ("sales", ".."),
-        ("sales", absolute.as_str()),
-        ("sales", "a\\b"),
-        ("C:", "x"),
-    ] {
-        if cfg!(not(windows)) && (model == "C:" || step == "a\\b") {
+    for name in ["..", ".", "", "a/b", absolute.as_str(), "a\\b", "C:"] {
+        if cfg!(not(windows)) && (name == "C:" || name == "a\\b") {
             // `\` and `C:` are plain characters of a name outside Windows.
             continue;
         }
-        let step = named(model, step);
         assert!(
-            matches!(step_dir(&work, &step), Err(PolarsError::InvalidName { .. })),
-            "{model:?} / {:?}",
-            step.step
+            matches!(model_dir(&work, name), Err(PolarsError::InvalidName { .. })),
+            "{name:?}"
         );
-        let error = plan_step(
-            &FakeChild {
-                files: Vec::new(),
-                code: 0,
-            },
-            &RealFileSystem,
-            &step,
-            &parameters(),
-            &work,
-            &CancelToken::new(),
-        );
+        let (_, model) = simulated(name);
+        let error = plan(&child(Vec::new(), 0), &RealFileSystem, &model, &work);
         assert!(matches!(error, Err(PolarsError::InvalidName { .. })));
     }
-    // Nothing outside the step's directory was removed.
+    // Nothing outside the model's directory was removed.
     assert!(RealFileSystem.exists(&outside).unwrap());
-    let good = step_dir(&work, &named("sales", "in_usd")).unwrap();
-    assert_eq!(good, work.join("polars").join("sales").join("in_usd"));
-}
-
-/// A child that leaves a partial output, then runs until the run's token is set, when the
-/// port kills it, as Ctrl-C does.
-struct HungChild;
-
-impl Python for HungChild {
-    fn parse(&self, source: &str) -> Result<PythonTree, PortError> {
-        SimPython::new().parse(source)
-    }
-
-    fn run_cancellable(
-        &self,
-        _: &str,
-        _: &[String],
-        dir: &Path,
-        cancel: &CancelToken,
-    ) -> Result<ProcessOutput, PortError> {
-        RealFileSystem.write(&dir.join("output.arrow"), b"ARROW1")?;
-        // Ctrl-C arrives from another thread while the child runs.
-        let setter = cancel.clone();
-        let ctrl_c = std::thread::spawn(move || setter.cancel());
-        ctrl_c
-            .join()
-            .map_err(|_| PortError::Failed("Ctrl-C".to_owned()))?;
-        assert!(cancel.is_cancelled());
-        Err(PortError::Cancelled)
-    }
+    let good = model_dir(&work, "sales").unwrap();
+    assert_eq!(good, work.join("polars").join("sales"));
 }
 
 #[test]
 fn mg_req_0708_cancel_cleans_and_exits_7() {
-    // The engine's part of a cancelled run: the running child is stopped, the step's
-    // directory with its inputs and partial output is deleted, and the error is the typed
-    // cancellation, with no code, that the run maps to exit code 7.
-    let work = scratch("contract-cancel");
-    let step = named("sales", "in_usd");
-    let dir = step_dir(&work, &step).unwrap();
+    // The engine's part of a cancelled run: the running child is stopped, the model's directory
+    // is deleted, and the error is the typed cancellation, with no code, that the run maps to
+    // exit code 7.
+    let (files, model) = simulated("sales");
+    let work = Path::new("/work");
+    let python = SimPython::new();
+    python.record_cancelled_conversation("/work/polars/sales");
+    let schemas = [("joined".to_owned(), floats(&["amount"]))].into();
     let cancel = CancelToken::new();
-    let error = plan_step(
-        &HungChild,
-        &RealFileSystem,
-        &step,
-        &parameters(),
-        &work,
-        &cancel,
-    )
-    .unwrap_err();
+    let error = plan_model(&python, &files, &model, &schemas, work, &cancel).unwrap_err();
     assert!(matches!(error, PolarsError::Cancelled), "{error:?}");
     assert_eq!(error.code(), None);
-    assert!(!RealFileSystem.exists(&dir).unwrap());
-    // With the token set, a step starts no child and writes nothing.
-    let error = execute_step(&HungChild, &RealFileSystem, &step, &[], &work, &cancel).unwrap_err();
+    assert!(cancel.is_cancelled());
+    assert!(!files.exists(Path::new("/work/polars/sales")).unwrap());
+    // With the token set, a model starts no child and writes nothing.
+    let error = plan_model(&python, &files, &model, &schemas, work, &cancel).unwrap_err();
     assert!(matches!(error, PolarsError::Cancelled), "{error:?}");
-    assert!(!RealFileSystem.exists(&dir).unwrap());
+    assert_eq!(python.runs().len(), 1);
+    assert!(!files.exists(Path::new("/work/polars/sales")).unwrap());
 }

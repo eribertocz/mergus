@@ -54,8 +54,9 @@ pub use network::{Connection, HttpRequest, HttpResponse, Network};
 pub use object_store::ObjectStore;
 pub use process::{Process, ProcessCommand, ProcessOutput};
 pub use python::{
-    PYTHON_TREE_VERSION, Python, PythonCall, PythonFunction, PythonImport, PythonParameter,
-    PythonParameterKind, PythonReturn, PythonReturned, PythonSegment, PythonTree,
+    Conversation, PYTHON_TREE_VERSION, Python, PythonCall, PythonFunction, PythonImport,
+    PythonParameter, PythonParameterKind, PythonReturn, PythonReturned, PythonSegment, PythonTree,
+    Talk,
 };
 pub use python_installer::{PythonInstallError, PythonInstaller, PythonVersions};
 pub use quote::quote_identifier;

@@ -3,11 +3,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use arrow::array::RecordBatch;
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use mergus_engine_duckdb::{Boundary, Segment, Table, Transport, run_segment};
-use mergus_engine_polars::{Frame, Step, execute_step};
+use mergus_engine_polars::{
+    Input, Model, Output, Parameter, Rows as ReadRows, Source, Step, execute_model,
+};
 use mergus_ports::real::{RealFileSystem, RealPython};
-use mergus_ports::{CancelToken, SqlValue};
+use mergus_ports::{CancelToken, PortError, SqlValue};
 
 use crate::differential::draw::{Draw, orders, orders_schema};
 use crate::differential::real::{Real, read_ipc, scratch, write, write_ipc};
@@ -76,7 +79,6 @@ pub fn agree(real: &Real, seed: u64) {
     let batches = orders(&Draw::new(seed, 1));
     write_ipc(&input, &orders_schema(), &batches);
     let frame = Frame {
-        name: "orders".to_owned(),
         schema: orders_schema(),
         batches,
     };
@@ -87,7 +89,7 @@ pub fn agree(real: &Real, seed: u64) {
             &input,
             &root.join(format!("{}.arrow", step.name)),
         );
-        let polars = in_polars(&python, &root, &work, step.name, &frame);
+        let polars = in_polars(&python, &root, ("orders", step.name, "orders"), &frame);
         let pair = format!("step `{}` in DuckDB / in Polars", step.name);
         same_result(&pair, seed, step.ordered, duckdb, polars);
     }
@@ -118,25 +120,78 @@ fn in_duckdb(real: &Real, step: &Sql, input: &Path, output: &Path) -> Rows {
     Rows::of(&schema, &batches)
 }
 
-/// The result of the Polars step `name` of the model, on `frame`.
-fn in_polars(python: &RealPython, root: &Path, work: &Path, name: &str, frame: &Frame) -> Rows {
-    let step = Step {
-        model: "orders".to_owned(),
-        step: name.to_owned(),
-        module: root.join("models").join("orders.py"),
+/// The result of the Polars step `name` of the file `models/<file>.py` of `root`, whose
+/// parameter `reads` reads `frame`. Both cross between the processes as streams.
+pub fn in_polars(
+    python: &RealPython,
+    root: &Path,
+    (file, name, reads): (&str, &str, &str),
+    frame: &Frame,
+) -> Rows {
+    mergus_sim::allow_confined(python, root).unwrap();
+    let model = Model {
+        name: file.to_owned(),
+        module: root.join("models").join(format!("{file}.py")),
         lib: root.join("lib"),
+        steps: vec![Step {
+            name: name.to_owned(),
+            parameters: vec![Parameter {
+                name: reads.to_owned(),
+                source: Source::Input(reads.to_owned()),
+            }],
+        }],
     };
-    let inputs = [frame.clone()];
-    let output = execute_step(
+    let input: Box<dyn Input> = Box::new(frame.clone());
+    let inputs = [(reads.to_owned(), input)].into();
+    let mut output = Frame {
+        schema: Arc::new(Schema::empty()),
+        batches: Vec::new(),
+    };
+    execute_model(
         python,
         &RealFileSystem,
-        &step,
+        &model,
         &inputs,
-        work,
+        &mut output,
+        &root.join("work"),
         &CancelToken::new(),
     )
     .unwrap();
     Rows::of(&output.schema, &output.batches)
+}
+
+/// A table in memory: an input, or the result, of a Polars model.
+#[derive(Clone)]
+pub struct Frame {
+    pub schema: SchemaRef,
+    pub batches: Vec<RecordBatch>,
+}
+
+impl Input for Frame {
+    fn schema(&self) -> SchemaRef {
+        self.schema.clone()
+    }
+
+    fn read(&self, columns: &[usize]) -> Result<ReadRows<'_>, PortError> {
+        let columns = columns.to_vec();
+        Ok(Box::new(self.batches.iter().map(move |batch| {
+            batch
+                .project(&columns)
+                .map_err(|error| PortError::Failed(error.to_string()))
+        })))
+    }
+}
+
+impl Output for Frame {
+    fn start(&mut self, schema: &SchemaRef) -> Result<(), PortError> {
+        self.schema = schema.clone();
+        Ok(())
+    }
+
+    fn write(&mut self, batch: &RecordBatch) -> Result<(), PortError> {
+        self.batches.push(batch.clone());
+        Ok(())
+    }
 }
 
 /// A table at a shared-memory boundary.

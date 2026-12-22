@@ -1,11 +1,11 @@
 //! MG-REQ-0619: a step is a plain function. A Python test imports it without Mergus, calls it
 //! with a LazyFrame built by hand, and gets what Mergus gets on the same data.
 
-use mergus_engine_polars::{Frame, execute_step};
-use mergus_ports::CancelToken;
 use mergus_ports::real::RealFileSystem;
 
-use super::{batch, column, floats, python, read_ipc, run_script, scratch, step, write};
+use super::{
+    Table, batch, column, execute, floats, model, python, read_ipc, run_script, scratch, write,
+};
 
 const MODEL: &str = r#"import polars as pl
 
@@ -50,22 +50,13 @@ fn mg_req_0619_step_callable_in_pytest() {
     run_script(&python, TEST, &tests);
     let by_hand = read_ipc(&tests.join("by_hand.arrow"));
 
-    let joined = floats(&["amount", "rate"]);
-    let inputs = [Frame {
-        name: "joined".to_owned(),
-        schema: joined.clone(),
-        batches: vec![batch(&joined, &[&[10.0, 2.0, 7.0], &[2.0, 0.5, 1.0]])],
-    }];
-    let output = execute_step(
-        &python,
-        &RealFileSystem,
-        &step(&root, "sales", "in_usd"),
-        &inputs,
-        &work,
-        &CancelToken::new(),
-    )
-    .unwrap();
-    assert_eq!(*output.schema, *by_hand[0].schema());
+    let schema = floats(&["amount", "rate"]);
+    let rows = batch(&schema, &[&[10.0, 2.0, 7.0], &[2.0, 0.5, 1.0]]);
+    let joined = Table::new(schema, vec![rows]);
+    let in_usd = model(&root, "sales", "model", "in_usd");
+    let inputs = [("joined", &joined)];
+    let output = execute(&python, &RealFileSystem, &in_usd, &inputs, &work).unwrap();
+    assert_eq!(*output.schema.unwrap(), *by_hand[0].schema());
     for name in ["amount", "rate", "amount_usd"] {
         assert_eq!(
             column(&output.batches, name),

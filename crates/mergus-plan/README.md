@@ -61,10 +61,8 @@ Resolve, order and fingerprint the work; produce the plan.
   Python model gets its steps from the caller.
 - Writes, for each pair of segments, a boundary with the columns the later one reads from the
   earlier one, and only those, in their output order (MG-REQ-0632). Columns are told apart
-  by step and name, so the passport and the transport width count each one. It crosses as `arrow` when
-  the estimated rows the caller gives times the width of its columns is at most 1 GiB, as
-  `parquet` above that or with no estimate; `VARCHAR`, `BLOB`, nested, `ENUM` and unknown
-  types count 64 bytes (MG-REQ-0633).
+  by step and name, so the passport checks each one. It always crosses as
+  `arrow`: what a Polars child reads and returns is streamed (MG-REQ-0679.6).
 - Runs every Polars segment at `subprocess` with reason `not_available`: `native` and
   `in_process` are not in this build (MG-REQ-0635).
 - Refuses, as an internal error, a step whose non-Polars segment has a Polars level or whose

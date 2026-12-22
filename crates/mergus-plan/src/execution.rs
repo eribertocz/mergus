@@ -1,5 +1,5 @@
 //! The execution fields of a step (MG-REQ-0747.1, MG-REQ-0747.4): its segments with their
-//! Polars levels (MG-REQ-0635) and its boundaries with their transport (MG-REQ-0633), and the
+//! Polars levels (MG-REQ-0635) and its boundaries with their transport (MG-REQ-0679.6), and the
 //! conditions on them that the schema cannot express.
 
 use mergus_contracts::generated::mergus_plan_v1::{
@@ -7,11 +7,7 @@ use mergus_contracts::generated::mergus_plan_v1::{
     Step,
 };
 
-use crate::types::width;
 use crate::{Crossing, Engine, PlanError, PlanModel, segment};
-
-/// The largest boundary, in bytes, that crosses as Arrow (MG-REQ-0633).
-const ARROW_LIMIT: u128 = 1 << 30;
 
 /// The Polars levels, from highest to lowest (MG-REQ-0635.1).
 const LEVELS: [SegmentPolarsLevel; 3] = [
@@ -24,12 +20,10 @@ const LEVELS: [SegmentPolarsLevel; 3] = [
 /// (MG-REQ-0635.3).
 const AVAILABLE: [SegmentPolarsLevel; 1] = [SegmentPolarsLevel::Subprocess];
 
-/// The `segments` and `boundaries` of the step of `model`, whose boundaries carry about
-/// `rows` rows when the caller estimates them; both `None` when the model has no steps.
-pub(crate) fn fields(
-    model: &PlanModel,
-    rows: Option<u64>,
-) -> (Option<Vec<Segment>>, Option<Vec<Boundary>>) {
+/// The `segments` and `boundaries` of the step of `model`; both `None` when the model has no
+/// steps. Every boundary crosses as Arrow batches: what a Polars child reads and returns is
+/// streamed (MG-REQ-0679.6).
+pub(crate) fn fields(model: &PlanModel) -> (Option<Vec<Segment>>, Option<Vec<Boundary>>) {
     if model.steps.is_empty() {
         return (None, None);
     }
@@ -58,7 +52,7 @@ pub(crate) fn fields(
             from: index(crossing.from),
             to: index(crossing.to),
             columns: names(crossing),
-            transport: transport(crossing, rows),
+            transport: BoundaryTransport::Arrow,
         })
         .collect();
     (Some(segments), Some(boundaries))
@@ -80,24 +74,6 @@ fn polars_level() -> (SegmentPolarsLevel, SegmentPolarsReason) {
         SegmentPolarsReason::NotAvailable
     };
     (level, reason)
-}
-
-/// The transport of `crossing` (MG-REQ-0633): `arrow` when the estimated rows times the
-/// widths of its columns is at most 1 GiB, `parquet` above that or with no estimate.
-fn transport(crossing: &Crossing, rows: Option<u64>) -> BoundaryTransport {
-    let Some(rows) = rows else {
-        return BoundaryTransport::Parquet;
-    };
-    let row_width: u128 = crossing
-        .columns
-        .iter()
-        .map(|column| u128::from(width(&column.data_type)))
-        .sum();
-    if u128::from(rows).saturating_mul(row_width) <= ARROW_LIMIT {
-        BoundaryTransport::Arrow
-    } else {
-        BoundaryTransport::Parquet
-    }
 }
 
 /// The names of the columns of `crossing`, each once, in their output order: two steps may
