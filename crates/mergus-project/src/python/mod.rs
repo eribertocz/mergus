@@ -1,26 +1,32 @@
 //! `.py` models read through the tree of the [`Python`] port, never imported (MG-REQ-0611):
-//! public functions are steps (MG-REQ-0612), the return decides the engine (MG-REQ-0613),
+//! public functions are steps (MG-REQ-0612), each returns a Polars LazyFrame (MG-REQ-0687.1),
 //! parameter names wire the steps (MG-REQ-0614, MG-REQ-0695), the function named like the file is the
 //! result (MG-REQ-0615), steps never make data eager (MG-REQ-0616), and the `lib` modules a
-//! model imports are fingerprint inputs (MG-REQ-0618).
+//! model imports are fingerprint inputs (MG-REQ-0618), the only other imports are `polars` and
+//! the standard library (MG-REQ-0687.2), and Python functions applied to rows are warned of
+//! (MG-REQ-0689).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_ports::{PortError, Python, PythonFunction, PythonTree};
 
-use crate::{KnownTables, LayoutError, ProjectError, PythonModelError, StepError};
+use crate::{KnownTables, LayoutError, ProjectError, ProjectWarning, PythonModelError, StepError};
 
 mod annotation;
 mod eager;
+mod imports;
 mod lib_modules;
 mod listing;
 mod returns;
+mod row_functions;
+mod stdlib;
 mod wiring;
 
 pub use lib_modules::{PythonLib, PythonLibModule, read_python_lib};
 pub use listing::read_python_steps;
 
-/// A `.py` model whose steps passed the checks of MG-REQ-0612 to MG-REQ-0616.
+/// A `.py` model whose steps passed the checks of MG-REQ-0612 to MG-REQ-0616
+/// and MG-REQ-0687.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PythonModel {
     /// The path of the model, relative to the project root.
@@ -32,6 +38,8 @@ pub struct PythonModel {
     /// Its fingerprint inputs from `lib`: `lib:<module>` to `sha256:<hex>` of each module it
     /// imports, directly or through other `lib` modules (MG-REQ-0618.2).
     pub lib_inputs: BTreeMap<String, String>,
+    /// The Python functions it and those `lib` modules apply to rows (MG-REQ-0689).
+    pub warnings: Vec<ProjectWarning>,
 }
 
 impl PythonModel {
@@ -49,22 +57,8 @@ pub struct PythonStep {
     pub name: String,
     /// The line of its `def`.
     pub line: usize,
-    /// The engine its returns select (MG-REQ-0613).
-    pub engine: StepEngine,
     /// What each parameter reads, in the order of the parameters (MG-REQ-0614).
     pub inputs: Vec<StepInput>,
-}
-
-/// The engine of a step (MG-REQ-0613).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StepEngine {
-    /// Every return is a string literal: DuckDB runs it.
-    DuckDb {
-        /// The text of each literal returned, in the order of the returns.
-        sql: Vec<String>,
-    },
-    /// Every return is another expression, a `LazyFrame` confirmed when the step runs.
-    Polars,
 }
 
 /// What a parameter of a step reads (MG-REQ-0614).
@@ -95,15 +89,16 @@ pub enum InputSource {
 
 /// Reads the `.py` model at `path` holding `bytes` through `python`, which parses it without
 /// importing it (MG-REQ-0611). Its parameters resolve against its own steps and `known`;
-/// `lib` gives the fingerprints of the `lib` modules it imports.
+/// `lib` gives the `lib` modules it may import, their fingerprints and their warnings.
 ///
 /// # Errors
 ///
 /// Fails with [`LayoutError::Invalid`] carrying the syntax error of a file that is not valid
 /// Python, the [`StepError::None`] of one without a public function (MG-REQ-0671.4), or else
 /// every [`PythonModelError`] and [`crate::ParameterError`] of the file: async steps, invalid
-/// returns, parameters, cycles, the missing result, then eager calls, each group in the order of the
-/// file. An async step is reported once: neither its readers nor a missing result repeat it.
+/// returns, parameters, cycles, the missing result, eager calls, then imports, each group in the
+/// order of the file. An async step is reported once: neither its readers nor a missing result
+/// repeat it.
 /// Fails with [`LayoutError::Port`] when `python` fails otherwise.
 pub fn read_python_model(
     path: &str,
@@ -112,24 +107,21 @@ pub fn read_python_model(
     lib: &PythonLib,
     python: &dyn Python,
 ) -> Result<PythonModel, LayoutError> {
-    let tree = parse(path, bytes, python)?;
-    let name = stem(path);
-    let mut problems = Vec::new();
+    let (name, tree) = (stem(path), parse(path, bytes, python)?);
+    let (mut problems, rejected) = (Vec::new(), rejected(&tree));
     let functions = steps_of(path, &tree, &mut problems);
-    let rejected = rejected(&tree);
     if functions.is_empty() && rejected.is_empty() {
         return Err(no_step(path));
     }
-    let mut steps = Vec::new();
     for function in &functions {
-        let engine = returns::engine(path, function, &tree, &mut problems);
-        steps.push(PythonStep {
-            name: function.name.clone(),
-            line: to_usize(function.line),
-            engine: engine.unwrap_or(StepEngine::Polars),
-            inputs: Vec::new(),
-        });
+        returns::check(path, function, &tree, &mut problems);
     }
+    let unwired = functions.iter().map(|function| PythonStep {
+        name: function.name.clone(),
+        line: to_usize(function.line),
+        inputs: Vec::new(),
+    });
+    let mut steps: Vec<PythonStep> = unwired.collect();
     let names = wiring::Names {
         model: name,
         rejected: &rejected,
@@ -141,17 +133,21 @@ pub fn read_python_model(
         let (path, stem) = (path.to_owned(), name.to_owned());
         problems.push(PythonModelError::MissingResult { path, stem }.into());
     }
-    let mut eager = Vec::new();
-    eager::check(path, &tree, &mut eager);
-    problems.extend(eager.into_iter().map(ProjectError::Python));
+    let mut last = Vec::new();
+    eager::check(path, &tree, &mut last);
+    lib.check_imports(path, &tree.imports, &mut last);
+    problems.extend(last.into_iter().map(ProjectError::Python));
     if !problems.is_empty() {
         return Err(LayoutError::Invalid(problems));
     }
+    let lib_inputs = lib.fingerprint_inputs(&tree.imports);
+    let own = row_functions::warnings(path, &tree);
     Ok(PythonModel {
         path: path.to_owned(),
         name: name.to_owned(),
         steps,
-        lib_inputs: lib.fingerprint_inputs(&tree.imports),
+        warnings: own.into_iter().chain(lib.warnings(&lib_inputs)).collect(),
+        lib_inputs,
     })
 }
 

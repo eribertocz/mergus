@@ -31,4 +31,5 @@ pub use history::{
 };
 pub use history_apply::apply_history;
 pub use segment::{Segment, Table, run_segment};
+pub use stored::column_type;
 pub use transport::{Boundary, MEMORY_BUDGET, Transport};

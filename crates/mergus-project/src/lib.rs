@@ -54,11 +54,12 @@
 //!
 //! [`read_python_model`] reads one `.py` model through the [`Python`](mergus_ports::Python)
 //! port, which parses it without importing it (MG-REQ-0611): its public top-level functions
-//! are its [`PythonStep`]s (MG-REQ-0612), each run by the [`StepEngine`] its returns select
-//! (MG-REQ-0613), each parameter an [`InputSource`] (MG-REQ-0614); the step named like the file
+//! are its [`PythonStep`]s (MG-REQ-0612), each returns a Polars LazyFrame
+//! (MG-REQ-0687), each parameter is an [`InputSource`] (MG-REQ-0614); the step named like the file
 //! is the result (MG-REQ-0615), and no call makes data eager (MG-REQ-0616).
 //! [`read_python_lib`] reads `lib/*.py` the same way, and [`PythonLib::fingerprint_inputs`]
-//! gives the `lib` modules a model imports, directly or through each other (MG-REQ-0618).
+//! gives the `lib` modules a model imports, directly or through each other (MG-REQ-0618);
+//! nothing else but `polars` and the standard library is imported (MG-REQ-0687.2).
 
 #![forbid(unsafe_code)]
 
@@ -90,8 +91,8 @@ pub use layout::{Layout, Model, ModelLanguage, Publication, read_layout};
 pub use names::{closest_name, is_valid_name, suggest_valid_name};
 pub use objects::parameter_name_problems;
 pub use python::{
-    InputSource, PythonLib, PythonLibModule, PythonModel, PythonStep, StepEngine, StepInput,
-    read_python_lib, read_python_model, read_python_steps,
+    InputSource, PythonLib, PythonLibModule, PythonModel, PythonStep, StepInput, read_python_lib,
+    read_python_model, read_python_steps,
 };
 pub use reuse::{LARGE_SEED_BYTES, Macro, Macros, Seed, Seeds, read_macros, read_seeds, sql_calls};
 pub use sql::{

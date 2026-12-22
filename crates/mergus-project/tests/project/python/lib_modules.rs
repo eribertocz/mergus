@@ -14,10 +14,12 @@ use super::{MODELS, fixture, known, python};
 const ROOT: &str = "/project";
 
 /// Every `lib` fixture.
-const LIB: &[(&str, &str, &str)] = &[
+pub(super) const LIB: &[(&str, &str, &str)] = &[
+    fixture!("lib/foreign"),
     fixture!("lib/helpers"),
     fixture!("lib/rates"),
     fixture!("lib/rates_changed"),
+    fixture!("lib/slow"),
     fixture!("lib/unused"),
 ];
 
@@ -29,7 +31,7 @@ fn text(name: &str) -> &'static str {
 
 /// Reads the model fixture `name` in a project whose `lib/` holds `modules`, each a module
 /// name and the `lib` fixture it holds.
-fn read(name: &str, modules: &[(&str, &str)]) -> Result<PythonModel, LayoutError> {
+pub(super) fn read(name: &str, modules: &[(&str, &str)]) -> Result<PythonModel, LayoutError> {
     let fs = SimFileSystem::new();
     fs.create_dir_all(&Path::new(ROOT).join("lib/cache.py"))?;
     for (module, fixture) in modules {
@@ -64,7 +66,7 @@ fn mg_req_0618_lib_changes_refingerprint_importers() {
         ("unused", "lib/unused"),
     ];
     // `uses_lib` imports `helpers`, which imports `rates`; `os` and `polars` are not in
-    // `lib`, `from . import` is relative, and `unused` is imported by no model.
+    // `lib`, and `unused` is imported by no model.
     let model = read("uses_lib", &modules).unwrap();
     let expected = BTreeMap::from([
         ("lib:helpers".to_owned(), hash("lib/helpers")),

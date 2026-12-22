@@ -3,6 +3,7 @@
 
 mod ducklake;
 mod file_sizes;
+mod intermediate;
 mod latest;
 mod real;
 mod restore;

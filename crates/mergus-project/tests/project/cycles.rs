@@ -9,8 +9,7 @@ use std::collections::BTreeMap;
 
 use mergus_project::{
     ConfigFile, Configuration, InputSource, KnownTables, Layout, LayoutError, Model, ModelLanguage,
-    Parameters, ProjectError, Publication, PythonModel, PythonStep, StepEngine, StepInput,
-    read_model_reads,
+    Parameters, ProjectError, Publication, PythonModel, PythonStep, StepInput, read_model_reads,
 };
 use mergus_sim::{SimFileSystem, SimSqlParser};
 use serde_json::{Value, json};
@@ -30,7 +29,6 @@ fn python(name: &str, inputs: &[(&str, usize)]) -> PythonModel {
         steps: vec![PythonStep {
             name: name.to_owned(),
             line: 1,
-            engine: StepEngine::Polars,
             inputs: inputs
                 .iter()
                 .map(|(model, line)| StepInput {
@@ -41,6 +39,7 @@ fn python(name: &str, inputs: &[(&str, usize)]) -> PythonModel {
                 .collect(),
         }],
         lib_inputs: BTreeMap::new(),
+        warnings: Vec::new(),
     }
 }
 

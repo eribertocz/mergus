@@ -36,11 +36,18 @@ Every adapter MUST implement exactly the six operations of this table through th
    nullable column, NULL in the rows written before, inside the same commit; nothing of it is
    visible before `commit` (MG-REQ-0286). A column the stream lacks stays, NULL in the new rows.
    This is how a raw table gains a source column (MG-REQ-0407.3); it needs no capability.
+2. MG-REQ-0285.2: from phase 0.9, `read_at` and `write` each have a narrower form, which is the
+   same operation on some rows, not a seventh one: `read_at` of the rows of one `load_id` or of
+   given keys, and `write` that replaces the rows of given keys and takes the key columns. In the
+   trait each is a method with a default body over the six operations that gives the same rows,
+   so an adapter written before still compiles and passes (MG-REQ-1549). DuckLake implements
+   them in SQL, with values bound (MG-REQ-0007). The kit (MG-REQ-0289) checks that each form
+   gives the rows of the whole operation.
 
 - Kind: behavior
 - Verify: test `mg_req_0285_adapter_trait_has_six_operations`
 - Verify: test `mg_req_0285_1_write_adds_missing_columns`
-- Decision: 0087
+- Decision: 0087, 0157
 
 ### MG-REQ-0286 · Nothing visible before commit
 

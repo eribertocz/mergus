@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 use arrow::datatypes::SchemaRef;
 use mergus_ports::{Python, ResultColumn};
 use mergus_project::{
-    InputSource, LayoutError, PythonModel, PythonStep, StepEngine, read_python_lib,
-    read_python_model,
+    InputSource, LayoutError, PythonModel, PythonStep, read_python_lib, read_python_model,
 };
 use mergus_runtime::{
     PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadModel, ReadProject,
@@ -23,19 +22,19 @@ use crate::work::{Context, UNREPRESENTABLE};
 /// The folder of the project's own Python modules.
 const LIB: &str = "lib";
 
-/// The Polars work of the `.py` `model` and the schema of its result, planned in a fresh
+/// The Polars work of the `.py` `model` up to its step `step`, its result when `None`, and the
+/// schema of what that step returns, planned in a fresh
 /// directory under the run's scratch directory. `columns` are the described `.sql` steps and
 /// `schemas` the planned `.py` ones, which its inputs are.
 ///
 /// # Errors
 ///
 /// Fails with [`CliError::Internal`], naming what is missing, for a model the run cannot
-/// execute yet: one that reads `raw.<table>` (#316) or has a step that returns SQL; and when
-/// a port fails.
+/// execute yet: one that reads `raw.<table>` (#316); and when a port fails.
 pub(crate) fn polars_work<'a>(
     context: &Context<'a>,
     project: &ReadProject,
-    model: &ReadModel,
+    (model, step): (&ReadModel, Option<&str>),
     columns: &BTreeMap<String, Vec<ResultColumn>>,
     schemas: &BTreeMap<String, SchemaRef>,
 ) -> Result<Result<(PolarsWork<'a>, SchemaRef), Vec<Diagnostic>>, CliError> {
@@ -49,7 +48,7 @@ pub(crate) fn polars_work<'a>(
         Ok(read) => read,
         Err(error) => return layout(error),
     };
-    let steps = steps(&read)?;
+    let steps = steps(&read, step)?;
     let mut inputs = BTreeMap::new();
     for step in &steps {
         for input in &step.parameters {
@@ -82,7 +81,7 @@ pub(crate) fn polars_work<'a>(
 }
 
 /// Reads `model` again as a `.py` model, with the project's `lib`.
-fn python_model(
+pub(crate) fn python_model(
     context: &Context<'_>,
     project: &ReadProject,
     python: &dyn Python,
@@ -95,11 +94,17 @@ fn python_model(
     read_python_model(path, model.code.as_bytes(), &known, &lib, python)
 }
 
-/// The steps the result of `model` reads, directly or through other steps, each after the
-/// steps it reads, in the order of their parameters; the result is the last.
-fn steps(model: &PythonModel) -> Result<Vec<PolarsStep>, CliError> {
-    let result = model.result().ok_or_else(|| {
-        CliError::Internal(format!("`{}` has no step `{}`", model.path, model.name))
+/// The steps the step `name` of `model`, its result when `None`, reads, directly or through
+/// other steps, each after the steps it reads, in the order of their parameters; that step is
+/// the last.
+fn steps(model: &PythonModel, name: Option<&str>) -> Result<Vec<PolarsStep>, CliError> {
+    let found = match name {
+        Some(name) => model.steps.iter().find(|step| step.name == name),
+        None => model.result(),
+    };
+    let result = found.ok_or_else(|| {
+        let name = name.unwrap_or(&model.name);
+        CliError::Internal(format!("`{}` has no step `{name}`", model.path))
     })?;
     let mut ordered = Vec::new();
     let mut seen = BTreeSet::new();
@@ -118,10 +123,6 @@ fn visit(
         return Ok(());
     }
     let refused = |why: String| CliError::Internal(format!("`{}`: {why}", model.path));
-    if let StepEngine::DuckDb { .. } = step.engine {
-        let returns = "returns SQL, which a run does not execute in a `.py` model yet";
-        return Err(refused(format!("step `{}` {returns}", step.name)));
-    }
     let mut parameters = Vec::with_capacity(step.inputs.len());
     for input in &step.inputs {
         let source = match &input.source {

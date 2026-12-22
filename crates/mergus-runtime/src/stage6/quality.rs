@@ -189,3 +189,37 @@ pub(super) fn not_null(entries: &[CheckEntry], columns: &[String]) -> BTreeSet<S
         .cloned()
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_project::Origin;
+    use mergus_quality::{Action, Check, CheckEntry, Test};
+
+    use super::not_null;
+
+    /// A `not_null` test of `pattern` with `action`.
+    fn entry(action: Action, pattern: &str) -> CheckEntry {
+        CheckEntry {
+            text: format!("not_null = \"{pattern}\""),
+            check: Check {
+                action,
+                test: Test::NotNull {
+                    columns: vec![pattern.to_owned()],
+                },
+            },
+            origin: Origin::Default,
+        }
+    }
+
+    #[test]
+    fn mg_req_0806_2_blocking_patterns_name_the_columns_never_null() {
+        let entries = [
+            entry(Action::Block, "day"),
+            entry(Action::Block, "*_ID"),
+            entry(Action::Warn, "note"),
+        ];
+        let columns = ["day", "order_id", "note", "amount"].map(str::to_owned);
+        let found: Vec<String> = not_null(&entries, &columns).into_iter().collect();
+        assert_eq!(found, ["day", "order_id"]);
+    }
+}

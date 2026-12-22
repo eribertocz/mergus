@@ -7,8 +7,8 @@ use std::path::Path;
 use mergus_ports::{FileSystem, SqlValue};
 use mergus_project::{
     Configuration, InputSource, Layout, LayoutError, Macro, Macros, Model, ModelLanguage,
-    ParameterValueError, Parameters, ProjectError, Publication, PythonModel, PythonStep,
-    StepEngine, StepInput, parameter_name_problems, read_configuration,
+    ParameterValueError, Parameters, ProjectError, Publication, PythonModel, PythonStep, StepInput,
+    parameter_name_problems, read_configuration,
 };
 use mergus_sim::SimFileSystem;
 use serde_json::json;
@@ -287,7 +287,6 @@ fn mg_req_0693_nothing_is_named_like_a_parameter() {
     };
     let step = |name: &str, line: usize| PythonStep {
         name: name.to_owned(),
-        engine: StepEngine::Polars,
         line,
         inputs: vec![StepInput {
             parameter: "net".to_owned(),
@@ -298,6 +297,7 @@ fn mg_req_0693_nothing_is_named_like_a_parameter() {
     let python = [PythonModel {
         name: "sales".to_owned(),
         path: "models/sales.py".to_owned(),
+        warnings: Vec::new(),
         steps: vec![step("helper", 7), step("sales", 11)],
         lib_inputs: BTreeMap::new(),
     }];

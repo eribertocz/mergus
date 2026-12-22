@@ -218,7 +218,7 @@ fn zone(
 
 /// Whether the catalog `catalog` of the project at `root` can hold a load: a file one that
 /// does not exist was never written. One that cannot be looked at is opened, which says why.
-fn written(files: &dyn FileSystem, root: &Path, catalog: &Catalog) -> bool {
+pub(crate) fn written(files: &dyn FileSystem, root: &Path, catalog: &Catalog) -> bool {
     match catalog {
         Catalog::DuckDb { file } | Catalog::Sqlite { file } => {
             files.exists(&root.join(file)).unwrap_or(true)

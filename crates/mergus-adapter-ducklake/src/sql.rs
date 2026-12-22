@@ -185,3 +185,95 @@ pub(crate) fn read_at(target: &str) -> String {
     // sql: identifiers quoted by quote_identifier
     format!("SELECT * FROM {target} AT (VERSION => ?)")
 }
+
+/// The schema of the raw catalog that holds the stored intermediates (MG-REQ-0526).
+pub(crate) const INTERMEDIATE_SCHEMA: &str = "intermediate";
+/// The table of that schema with one row per stored intermediate (MG-REQ-0526.2).
+pub(crate) const STORED_TABLE: &str = "mergus_stored";
+/// Whether the catalog bound first holds, in the schema bound second, the table bound third.
+pub(crate) const HAS_TABLE: &str = "SELECT count(*) AS found FROM duckdb_tables() \
+                                    WHERE database_name = ? AND schema_name = ? AND table_name = ?";
+
+/// `table` of the schema `intermediate` of the catalog `alias`, quoted.
+pub(crate) fn intermediate(alias: &str, table: &str) -> String {
+    let schema = quote_identifier(INTERMEDIATE_SCHEMA);
+    let (alias, table) = (quote_identifier(alias), quote_identifier(table));
+    format!("{alias}.{schema}.{table}")
+}
+
+/// The statements that create the schema `intermediate` of the catalog `alias` and its table
+/// `mergus_stored` when they do not exist.
+pub(crate) fn create_stored(alias: &str) -> [String; 2] {
+    let schema = quote_identifier(INTERMEDIATE_SCHEMA);
+    let stored = intermediate(alias, STORED_TABLE);
+    let alias = quote_identifier(alias);
+    [
+        // sql: identifiers quoted by quote_identifier
+        format!("CREATE SCHEMA IF NOT EXISTS {alias}.{schema}"),
+        format!(
+            // sql: identifiers quoted by quote_identifier
+            "CREATE TABLE IF NOT EXISTS {stored} (physical VARCHAR, model VARCHAR, \
+             fingerprint VARCHAR, environment VARCHAR, written_at TIMESTAMPTZ, \
+             used_at TIMESTAMPTZ)"
+        ),
+    ]
+}
+
+/// The query of the rows of `mergus_stored`, its times in microseconds since the epoch.
+pub(crate) fn stored_rows(alias: &str) -> String {
+    let stored = intermediate(alias, STORED_TABLE);
+    format!(
+        // sql: identifiers quoted by quote_identifier
+        "SELECT physical, model, fingerprint, environment, epoch_us(written_at) AS written, \
+         epoch_us(used_at) AS used FROM {stored} ORDER BY physical"
+    )
+}
+
+/// The query of the environment in the row of the table bound first.
+pub(crate) fn stored_environment(alias: &str) -> String {
+    let stored = intermediate(alias, STORED_TABLE);
+    // sql: identifiers quoted by quote_identifier
+    format!("SELECT environment FROM {stored} WHERE physical = ?")
+}
+
+/// The statement that deletes the row of the table bound first.
+pub(crate) fn delete_stored(alias: &str) -> String {
+    let stored = intermediate(alias, STORED_TABLE);
+    // sql: identifiers quoted by quote_identifier
+    format!("DELETE FROM {stored} WHERE physical = ?")
+}
+
+/// The statement that inserts a row of `mergus_stored`, its columns bound in order.
+pub(crate) fn insert_stored(alias: &str) -> String {
+    let stored = intermediate(alias, STORED_TABLE);
+    format!(
+        // sql: identifiers quoted by quote_identifier
+        "INSERT INTO {stored} VALUES (?, ?, ?, ?, CAST(? AS TIMESTAMPTZ), CAST(? AS TIMESTAMPTZ))"
+    )
+}
+
+/// The statement that sets `used_at` to the time bound first in the row of the table bound
+/// second.
+pub(crate) fn use_stored(alias: &str) -> String {
+    let stored = intermediate(alias, STORED_TABLE);
+    // sql: identifiers quoted by quote_identifier
+    format!("UPDATE {stored} SET used_at = CAST(? AS TIMESTAMPTZ) WHERE physical = ?")
+}
+
+/// The statement that drops `target` when it exists.
+pub(crate) fn drop_table(target: &str) -> String {
+    // sql: identifiers quoted by quote_identifier
+    format!("DROP TABLE IF EXISTS {target}")
+}
+
+/// The statement that creates `target` with the columns and the rows of `stage`.
+pub(crate) fn create_filled(target: &str, stage: &str) -> String {
+    // sql: identifiers quoted by quote_identifier
+    format!("CREATE TABLE {target} AS SELECT * FROM {stage}")
+}
+
+/// The query of every row of `target`.
+pub(crate) fn read_all(target: &str) -> String {
+    // sql: identifiers quoted by quote_identifier
+    format!("SELECT * FROM {target}")
+}

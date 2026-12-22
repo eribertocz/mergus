@@ -9,12 +9,12 @@ use std::time::Duration;
 use mergus_plan::{Cleared, Plan};
 use mergus_ports::{Clock, FileLock, FileSystem};
 
-use super::candidate::Candidates;
+use super::candidate::{CANDIDATES, Candidates, PREVIEWS};
 use super::deadline::watched;
 use super::events::{NoEvents, StepEvents};
 use super::execute::{Stage, extract};
 use super::limits::Meter;
-use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch};
+use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch, under};
 use super::{CancelToken, Executed, Extraction, Limits, RunError, RunReport, Work, WorkZone};
 
 /// A plan whose unnamed candidates [`Run::adopt`] deleted: the only way to stage 5.
@@ -31,12 +31,13 @@ impl Adopted<'_> {
         self.plan
     }
 
-    /// The plan with `pinned`, the result file of each skipped model read pinned from
-    /// another environment's manifest, by model: a skipped step without a complete candidate
-    /// gives its readers that file (MG-REQ-1203.2).
+    /// The plan with `pinned` too, the result file of each skipped model read pinned from
+    /// another environment's manifest (MG-REQ-1203.2) or from the raw store (MG-REQ-0526.3), by
+    /// model: a skipped step without a complete candidate gives its readers that file.
     #[must_use]
-    pub fn with_pinned(self, pinned: BTreeMap<String, PathBuf>) -> Self {
-        Self { pinned, ..self }
+    pub fn with_pinned(mut self, pinned: BTreeMap<String, PathBuf>) -> Self {
+        self.pinned.extend(pinned);
+        self
     }
 }
 
@@ -52,6 +53,8 @@ pub struct Run<'a> {
     cancel: CancelToken,
     meter: Meter<'a>,
     scratch: PathBuf,
+    /// Where the results are kept: the candidates, or those of the previews of one model.
+    results: PathBuf,
     lock: Option<FileLock>,
     available: BTreeSet<String>,
     model_wall_times: BTreeMap<String, Duration>,
@@ -76,8 +79,27 @@ impl<'a> Run<'a> {
             root,
             run_id,
             cancel,
-            Meter::new(Limits::default(), None),
+            (Meter::new(Limits::default(), None), under(root, CANDIDATES)),
         )
+    }
+
+    /// Starts a preview of `model` (MG-REQ-0680): a run cycle whose results are kept apart, in
+    /// the model's own folder of [`PREVIEWS`], so that no run deletes them and none of them is
+    /// ever published.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when the work zone cannot be read or written.
+    pub fn begin_preview(
+        files: &'a dyn FileSystem,
+        root: &'a Path,
+        run_id: &str,
+        cancel: CancelToken,
+        model: &str,
+    ) -> Result<Self, RunError> {
+        let meter = Meter::new(Limits::default(), None);
+        let results = under(root, PREVIEWS).join(model);
+        Self::start(files, root, run_id, cancel, (meter, results))
     }
 
     /// [`Run::begin`] with `limits`, its wall time measured on `clock` from now
@@ -94,7 +116,8 @@ impl<'a> Run<'a> {
         limits: Limits,
         clock: &'a dyn Clock,
     ) -> Result<Self, RunError> {
-        Self::start(files, root, run_id, cancel, Meter::new(limits, Some(clock)))
+        let results = (Meter::new(limits, Some(clock)), under(root, CANDIDATES));
+        Self::start(files, root, run_id, cancel, results)
     }
 
     fn start(
@@ -102,10 +125,11 @@ impl<'a> Run<'a> {
         root: &'a Path,
         run_id: &str,
         cancel: CancelToken,
-        meter: Meter<'a>,
+        (meter, results): (Meter<'a>, PathBuf),
     ) -> Result<Self, RunError> {
         let (scratch, lock) = open_scratch(files, root, run_id)?;
-        let available = match Candidates::new(files, root, &scratch).prune_unverified() {
+        let kept = Candidates::at((files, root), &scratch, results.clone());
+        let available = match kept.prune_unverified() {
             Ok(available) => available,
             Err(error) => {
                 // No run exists to finalize: remove the scratch directory and release the
@@ -122,6 +146,7 @@ impl<'a> Run<'a> {
             cancel,
             meter,
             scratch,
+            results,
             lock: Some(lock),
             available,
             model_wall_times: BTreeMap::new(),
@@ -166,12 +191,69 @@ impl<'a> Run<'a> {
     /// [`RunError::Scratch`] when the locks of the other runs cannot be read.
     pub fn adopt<'p>(&self, plan: &'p Plan) -> Result<Adopted<'p>, RunError> {
         if !other_run_alive(self.files, self.root, &self.run_id)? {
-            Candidates::new(self.files, self.root, &self.scratch).prune_unnamed(plan)?;
+            self.candidates().prune_unnamed(plan)?;
         }
-        Ok(Adopted {
+        Ok(Self::keeping(plan))
+    }
+
+    /// Takes `plan` as the plan of a preview, deleting nothing: it names a part of the steps of
+    /// the model only.
+    #[must_use]
+    pub fn keeping(plan: &Plan) -> Adopted<'_> {
+        Adopted {
             plan,
             pinned: BTreeMap::new(),
-        })
+        }
+    }
+
+    /// The results this run keeps.
+    fn candidates(&self) -> Candidates<'_> {
+        Candidates::at((self.files, self.root), &self.scratch, self.results.clone())
+    }
+
+    /// The file of the result this run keeps for `fingerprint`, whether it exists or not.
+    #[must_use]
+    pub fn result(&self, fingerprint: &str) -> PathBuf {
+        self.candidates().result(fingerprint)
+    }
+
+    /// The file of the complete candidate a run left for `fingerprint`, when it has one: a
+    /// preview reads it, and never deletes it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when it cannot be read.
+    pub fn candidate(&self, fingerprint: &str) -> Result<Option<PathBuf>, RunError> {
+        let runs = Candidates::new(self.files, self.root, &self.scratch);
+        let verified = runs.is_verified(fingerprint)?;
+        Ok(verified.then(|| runs.result(fingerprint)))
+    }
+
+    /// Records `results`, the fingerprint of each step this preview kept, by name, and deletes
+    /// the results it made obsolete when no other run of the project is alive: those of an
+    /// earlier text of a step, and those of the names `current` refuses, which the model no
+    /// longer has. The results of its other steps stay (MG-REQ-0680.3).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when the work zone cannot be read or written, and with
+    /// [`RunError::Scratch`] when the locks of the other runs cannot be read.
+    pub fn keep_previews(
+        &self,
+        results: &BTreeMap<String, String>,
+        current: &dyn Fn(&str) -> bool,
+    ) -> Result<(), RunError> {
+        let alone = !other_run_alive(self.files, self.root, &self.run_id)?;
+        self.candidates().keep_named(results, current, alone)
+    }
+
+    /// Deletes the result this run keeps for `fingerprint`, which no later one may reuse.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when it cannot be deleted.
+    pub fn forget(&self, fingerprint: &str) -> Result<(), RunError> {
+        self.candidates().remove(fingerprint)
     }
 
     /// The first part of stage 5: runs `extractions` in order, once stage 4 cleared the plan,
@@ -224,8 +306,32 @@ impl<'a> Run<'a> {
         work: &mut Work<'_>,
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
+        self.steps(adopted, work, events)
+    }
+
+    /// Computes the steps of `adopted`, the plan of a preview (MG-REQ-0680). No gate cleared
+    /// it: a preview publishes nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Run::execute`].
+    pub fn preview(
+        &self,
+        adopted: &Adopted<'_>,
+        work: &mut Work<'_>,
+    ) -> Result<Executed, RunError> {
+        self.steps(adopted, work, &mut NoEvents)
+    }
+
+    /// Runs the steps of `adopted` with `work`, reporting to `events`.
+    fn steps(
+        &self,
+        adopted: &Adopted<'_>,
+        work: &mut Work<'_>,
+        events: &mut dyn StepEvents,
+    ) -> Result<Executed, RunError> {
         let plan = adopted.plan;
-        let candidates = Candidates::new(self.files, self.root, &self.scratch);
+        let candidates = self.candidates();
         watched(&self.cancel, &self.meter, |engines| {
             let stage = Stage {
                 candidates: &candidates,
