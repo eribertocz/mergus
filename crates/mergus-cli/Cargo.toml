@@ -45,7 +45,7 @@ workspace = true
 flate2 = "1.1.11"
 # MG-REQ-0105: the snapshots.
 insta = { version = "1.49.0", default-features = false }
-# MG-REQ-0158: the corpus of the target `polars_arrow` replays through `execute_step`.
+# MG-REQ-0158: the corpus of the target `polars_arrow` replays through `execute_model`.
 mergus-engine-polars = { path = "../mergus-engine-polars" }
 # MG-REQ-1302: the demo test validates the published catalog with the Menura on `PATH`.
 mergus-menura = { path = "../mergus-menura" }

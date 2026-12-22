@@ -181,7 +181,7 @@ pub use manifest_chain::{
     BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
     stale_tables,
 };
-/// The allowlisted environment of the Python child of a run (MG-REQ-0617.1), which the
+/// The allowlisted environment of the Python child of a run (MG-REQ-0688.4), which the
 /// caller locates the interpreter with.
 pub use mergus_engine_polars::child_environment;
 pub use pii_labels::{PiiModel, ProjectPii};
@@ -228,11 +228,11 @@ pub use rollback::{
 pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,
     Extraction, FileErrors, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Limit, LimitStop,
-    Limits, ModelTimeStop, ModelWork, PolarsInput, PolarsSource, PolarsStep, PolarsWork, RESULT,
-    RUNS, RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError, RunLock,
-    RunReport, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure, Work,
-    WorkZone, model_wall_times, plan_models, plan_project, read_project, scratch_dir,
-    stored_schema,
+    Limits, ModelTimeStop, ModelWork, PolarsModel, PolarsParameter, PolarsSource, PolarsStep,
+    PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run,
+    RunError, RunLock, RunReport, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents,
+    StepFailure, Work, WorkZone, model_wall_times, plan_models, plan_project, read_project,
+    scratch_dir, stored_schema,
 };
 pub use schedule::{
     AttachSource, Decision, DueCheck, HeldBy, InProgress, ListedFile, NOT_SCHEDULED, Pending,

@@ -1,6 +1,6 @@
 //! A `.py` model of the read project mapped onto the runtime's [`PolarsWork`]: the Polars
-//! steps its result reads, run in a Python child each, with each output schema as the step
-//! plans it against empty inputs (MG-REQ-0617.2).
+//! steps its result reads, run in one Python child, with the schema of the result as the child
+//! plans it against empty inputs (MG-REQ-0679.2).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -11,7 +11,9 @@ use mergus_project::{
     InputSource, KnownTables, LayoutError, PythonModel, PythonStep, StepEngine, read_python_lib,
     read_python_model,
 };
-use mergus_runtime::{PolarsInput, PolarsSource, PolarsStep, PolarsWork, ReadModel, ReadProject};
+use mergus_runtime::{
+    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadModel, ReadProject,
+};
 
 use crate::arrow_types::schema;
 use crate::diagnostic::Diagnostic;
@@ -50,8 +52,8 @@ pub(crate) fn polars_work<'a>(
     let steps = steps(&read)?;
     let mut inputs = BTreeMap::new();
     for step in &steps {
-        for input in &step.inputs {
-            if let PolarsSource::Model(name) = &input.source {
+        for input in &step.parameters {
+            if let PolarsSource::Input(name) = &input.source {
                 match input_schema(name, columns, schemas) {
                     Ok(found) => inputs.insert(name.clone(), found),
                     Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
@@ -62,10 +64,12 @@ pub(crate) fn polars_work<'a>(
     let work = PolarsWork {
         python,
         files: context.ports.files,
-        model: model.options.name.clone(),
-        module: under(&project.root, path),
-        lib: project.root.join(LIB),
-        steps,
+        model: PolarsModel {
+            name: model.options.name.clone(),
+            module: under(&project.root, path),
+            lib: project.root.join(LIB),
+            steps,
+        },
         schemas: inputs,
     };
     match work.describe(&context.scratch.join("plan")) {
@@ -119,7 +123,7 @@ fn visit(
             model.path, step.name
         )));
     }
-    let mut inputs = Vec::with_capacity(step.inputs.len());
+    let mut parameters = Vec::with_capacity(step.inputs.len());
     for input in &step.inputs {
         let source = match &input.source {
             InputSource::Step(name) => {
@@ -130,7 +134,7 @@ fn visit(
                 visit(model, read, seen, ordered)?;
                 PolarsSource::Step(name.clone())
             }
-            InputSource::Model(name) => PolarsSource::Model(name.clone()),
+            InputSource::Model(name) => PolarsSource::Input(name.clone()),
             InputSource::Raw(table) => {
                 return Err(CliError::Internal(format!(
                     "`{}` reads the raw input `raw.{table}`, which a Polars step does not read yet (#316)",
@@ -138,14 +142,14 @@ fn visit(
                 )));
             }
         };
-        inputs.push(PolarsInput {
-            parameter: input.parameter.clone(),
+        parameters.push(PolarsParameter {
+            name: input.parameter.clone(),
             source,
         });
     }
     ordered.push(PolarsStep {
         name: step.name.clone(),
-        inputs,
+        parameters,
     });
     Ok(())
 }

@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-use super::port_error;
+use super::{confinement, port_error};
 use crate::{PortError, Process, ProcessCommand, ProcessOutput};
 
 /// Runs child processes of the operating system.
@@ -28,6 +28,10 @@ impl Process for RealProcess {
             stdout: output.stdout,
             stderr: output.stderr,
         })
+    }
+
+    fn confinement(&self) -> Result<(), PortError> {
+        confinement::check()
     }
 }
 

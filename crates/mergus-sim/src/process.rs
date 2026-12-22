@@ -12,6 +12,7 @@ use crate::rng::lock;
 pub struct SimProcess {
     programs: Mutex<BTreeMap<String, ProcessOutput>>,
     runs: Mutex<Vec<ProcessCommand>>,
+    unconfined: Mutex<Option<String>>,
 }
 
 impl SimProcess {
@@ -24,6 +25,12 @@ impl SimProcess {
     /// Makes every later run of `program` return `output`.
     pub fn register(&self, program: &str, output: ProcessOutput) {
         lock(&self.programs).insert(program.to_owned(), output);
+    }
+
+    /// Makes the machine unable to confine a child, for the reason `detail`; it is able until
+    /// then.
+    pub fn cannot_confine(&self, detail: &str) {
+        *lock(&self.unconfined) = Some(detail.to_owned());
     }
 
     /// Returns every command run so far, in order, whether its program was known or not: what
@@ -41,5 +48,12 @@ impl Process for SimProcess {
             .get(&command.program)
             .cloned()
             .ok_or_else(|| PortError::NotFound(command.program.clone()))
+    }
+
+    fn confinement(&self) -> Result<(), PortError> {
+        match lock(&self.unconfined).clone() {
+            Some(detail) => Err(PortError::Unconfined(detail)),
+            None => Ok(()),
+        }
     }
 }

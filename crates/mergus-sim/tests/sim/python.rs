@@ -1,11 +1,12 @@
 //! MG-REQ-0611: the simulated `Python` port replays the trees recorded from the real one in
 //! `crates/mergus-ports/tests/fixtures/python/`, and runs nothing.
-//! MG-REQ-0617: it replays the recorded output of each program it is asked to run.
-//! MG-REQ-0708: it replays a run cancelled while its child ran.
+//! MG-REQ-0679: it replays the recorded output of each program it is asked to run, and what the
+//! child of each conversation says.
+//! MG-REQ-0708: it replays a conversation cancelled while its child ran.
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{CancelToken, PortError, ProcessOutput, Python, PythonTree};
+use mergus_ports::{CancelToken, Conversation, PortError, ProcessOutput, Python, PythonTree};
 use mergus_sim::SimPython;
 
 const MODEL: &str = include_str!("../../../mergus-ports/tests/fixtures/python/model.py");
@@ -54,7 +55,7 @@ fn mg_req_0611_sim_replays_recorded_syntax_errors() {
 }
 
 #[test]
-fn mg_req_0617_sim_replays_recorded_runs() {
+fn mg_req_0679_sim_replays_recorded_runs() {
     let python = SimPython::new();
     let args = vec!["plan".to_owned()];
     let output = ProcessOutput {
@@ -85,25 +86,72 @@ fn mg_req_0617_sim_replays_recorded_runs() {
     );
 }
 
+/// The conversation of the program `print(1)` in `/work/step`.
+#[cfg(test)]
+fn conversation(cancel: &CancelToken) -> Conversation<'_> {
+    Conversation {
+        script: "print(1)\n",
+        current_dir: Path::new("/work/step"),
+        cancel,
+    }
+}
+
 #[test]
-fn mg_req_0708_sim_replays_a_cancelled_run() {
+fn mg_req_0679_sim_replays_recorded_conversations() {
     let python = SimPython::new();
-    let args = vec!["execute".to_owned()];
-    python.record_cancelled_run("print(1)\n", &args, "/work/step");
-    // Ctrl-C arrives while the child runs: the token is set and the run is cancelled.
     let cancel = CancelToken::new();
+    // Nothing is recorded yet.
+    assert!(matches!(
+        python.converse(&conversation(&cancel), &mut |_, _| Ok(())),
+        Err(PortError::NotFound(_))
+    ));
+    let output = ProcessOutput {
+        code: Some(3),
+        stdout: b"hello".to_vec(),
+        stderr: b"done".to_vec(),
+    };
+    python.record_conversation("/work/step", output);
+    let mut heard = String::new();
+    let ended = python.converse(&conversation(&cancel), &mut |from, to| {
+        from.read_to_string(&mut heard)
+            .and_then(|_| to.write_all(b"an answer"))
+            .map_err(|error| PortError::Failed(error.to_string()))
+    });
+    assert_eq!(heard, "hello");
+    let expected = ProcessOutput {
+        code: Some(3),
+        stdout: Vec::new(),
+        stderr: b"done".to_vec(),
+    };
+    assert_eq!(ended, Ok(expected));
+    // The caller's error ends it.
+    let failed = PortError::Failed("enough".to_owned());
     assert_eq!(
-        python.run_cancellable("print(1)\n", &args, Path::new("/work/step"), &cancel),
-        Err(PortError::Cancelled)
+        python.converse(&conversation(&cancel), &mut |_, _| Err(failed.clone())),
+        Err(failed)
     );
-    assert!(cancel.is_cancelled());
-    // With the token already set, no child starts, recorded or not.
-    assert_eq!(
-        python.run_cancellable("print(2)\n", &args, Path::new("/work/step"), &cancel),
-        Err(PortError::Cancelled)
-    );
+}
+
+#[test]
+fn mg_req_0708_sim_replays_a_cancelled_conversation() {
+    let python = SimPython::new();
+    python.record_cancelled_conversation("/work/step");
+    // Ctrl-C arrives while the child runs: the token is set and the conversation is cancelled.
+    let cancel = CancelToken::new();
+    for _ in 0..2 {
+        // The second time the token is already set, and no child starts.
+        assert_eq!(
+            python.converse(&conversation(&cancel), &mut |_, _| Ok(())),
+            Err(PortError::Cancelled)
+        );
+        assert!(cancel.is_cancelled());
+    }
     assert_eq!(
         python.runs(),
-        [("print(1)\n".to_owned(), args, PathBuf::from("/work/step"))]
+        [(
+            "print(1)\n".to_owned(),
+            Vec::new(),
+            PathBuf::from("/work/step")
+        )]
     );
 }

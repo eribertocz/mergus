@@ -1,1 +1,1 @@
-{"status":"exception","type":"ValueError","message":"bad"}
+{"status": "exception", "step": "sales", "type": "ValueError", "message": "no rate"}

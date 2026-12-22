@@ -75,7 +75,10 @@ pub(crate) fn polars_python(root: &Path) -> Option<String> {
         )
         .unwrap();
     match check.code {
-        Some(0) => Some(String::from_utf8(check.stdout).unwrap().trim().to_owned()),
+        Some(0) => {
+            mergus_sim::allow_confined(&python, root).unwrap();
+            Some(String::from_utf8(check.stdout).unwrap().trim().to_owned())
+        }
         _ if !ci => None,
         _ => panic!(
             "the Python of CI cannot import polars: {}",

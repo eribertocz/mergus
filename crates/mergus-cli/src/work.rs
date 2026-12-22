@@ -80,7 +80,7 @@ pub(crate) fn work<'w, 'a: 'w>(
                 Ok(planned) => planned,
                 Err(diagnostics) => return Ok(Err(diagnostics)),
             };
-            let result = work.steps.last().map_or(&step.model, |last| &last.name);
+            let result = work.result();
             let schema = stored_result(&step.model, result, &schema, &mut numbered);
             if step.action == StepAction::Compute {
                 models.insert(step.model.clone(), Box::new(work));

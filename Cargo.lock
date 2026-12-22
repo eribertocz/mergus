@@ -2172,6 +2172,7 @@ dependencies = [
  "duckdb",
  "flate2",
  "keyring",
+ "mergus-confinement",
  "mergus-ports",
  "nix 0.29.0",
  "reqwest",
