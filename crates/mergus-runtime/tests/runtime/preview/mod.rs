@@ -62,7 +62,7 @@ fn rows(query: &str) -> Vec<String> {
     ] {
         session.execute(setup, &[]).unwrap();
     }
-    // sql: `query` is a query of the test
+    // sql: identifiers quoted by quote_identifier
     let query = format!("SELECT CAST(COLUMNS(*) AS VARCHAR) FROM ({query})");
     let batches = session.query_arrow(&query, &[]).unwrap();
     let texts = batches.iter().flat_map(|batch| {

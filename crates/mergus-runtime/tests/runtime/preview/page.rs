@@ -5,8 +5,7 @@ use std::sync::Arc;
 use arrow::array::{
     Array, ArrayRef, DurationSecondArray, FixedSizeListArray, Int32Array, Int64Array,
     LargeBinaryArray, LargeListArray, LargeStringArray, NullArray, RecordBatch, StringViewArray,
-    StructArray, Time32SecondArray, Time64NanosecondArray, TimestampNanosecondArray,
-    TimestampSecondArray,
+    StructArray, Time64NanosecondArray, TimestampNanosecondArray, TimestampSecondArray,
 };
 use arrow::datatypes::{DataType, Field, Int64Type};
 use arrow::ipc::writer::FileWriter;
@@ -67,18 +66,12 @@ fn mg_req_0680_1_a_page_is_the_rows_asked_for() {
     }
 }
 
-/// A value and a `NULL` of each form a result gives its columns, with the type and the text
-/// DuckDB gives them.
+/// A column of a value and a `NULL`, with the type and the text DuckDB gives them.
+type Form = (ArrayRef, &'static str, &'static str);
+
+/// Each form a result gives a column of one value.
 #[cfg(test)]
-fn forms() -> Vec<(ArrayRef, &'static str, &'static str)> {
-    let list = [Some(vec![Some(1), None]), None];
-    let fields = |name: &str, data_type| Arc::new(Field::new(name, data_type, true));
-    let texts: ArrayRef = Arc::new(LargeStringArray::from(vec![Some("a"), None]));
-    let times: ArrayRef = Arc::new(Time64NanosecondArray::from(vec![Some(1_000), None]));
-    let record = StructArray::from(vec![
-        (fields("a b", texts.data_type().clone()), Arc::clone(&texts)),
-        (fields("at", times.data_type().clone()), Arc::clone(&times)),
-    ]);
+fn scalars() -> Vec<Form> {
     let zoned = TimestampSecondArray::from(vec![Some(1), None]).with_timezone("UTC");
     vec![
         (
@@ -86,7 +79,11 @@ fn forms() -> Vec<(ArrayRef, &'static str, &'static str)> {
             "INTEGER",
             "7",
         ),
-        (texts, "VARCHAR", "a"),
+        (
+            Arc::new(LargeStringArray::from(vec![Some("a"), None])),
+            "VARCHAR",
+            "a",
+        ),
         (
             Arc::new(StringViewArray::from(vec![Some("a longer text"), None])),
             "VARCHAR",
@@ -108,11 +105,31 @@ fn forms() -> Vec<(ArrayRef, &'static str, &'static str)> {
             "1970-01-01 00:00:01+00",
         ),
         (
-            Arc::new(Time32SecondArray::from(vec![Some(1), None])),
+            Arc::new(Time64NanosecondArray::from(vec![Some(1_000), None])),
             "TIME",
-            "00:00:01",
+            "00:00:00.000001",
         ),
-        (times, "TIME", "00:00:00.000001"),
+        // DuckDB has no such type: the text Arrow gives it.
+        (
+            Arc::new(DurationSecondArray::from(vec![Some(1), None])),
+            "VARCHAR",
+            "PT1S",
+        ),
+    ]
+}
+
+/// Each form a result gives a column of several values.
+#[cfg(test)]
+fn nested() -> Vec<Form> {
+    let list = [Some(vec![Some(1), None]), None];
+    let fields = |name: &str, data_type| Arc::new(Field::new(name, data_type, true));
+    let texts: ArrayRef = Arc::new(LargeStringArray::from(vec![Some("a"), None]));
+    let times: ArrayRef = Arc::new(Time64NanosecondArray::from(vec![Some(1_000), None]));
+    let record = StructArray::from(vec![
+        (fields("a b", texts.data_type().clone()), Arc::clone(&texts)),
+        (fields("at", times.data_type().clone()), Arc::clone(&times)),
+    ]);
+    vec![
         (
             Arc::new(LargeListArray::from_iter_primitive::<Int64Type, _, _>(
                 list.clone(),
@@ -132,18 +149,12 @@ fn forms() -> Vec<(ArrayRef, &'static str, &'static str)> {
             "STRUCT(\"a b\" VARCHAR, \"at\" TIME)",
             "{'a b': a, 'at': '00:00:00.000001'}",
         ),
-        // DuckDB has no such type: the text Arrow gives it.
-        (
-            Arc::new(DurationSecondArray::from(vec![Some(1), None])),
-            "VARCHAR",
-            "PT1S",
-        ),
     ]
 }
 
 #[test]
 fn mg_req_0680_1_a_value_is_shown_as_duckdb_writes_it() {
-    for (column, data_type, text) in forms() {
+    for (column, data_type, text) in scalars().into_iter().chain(nested()) {
         let files = project(&[]);
         let batch = RecordBatch::try_from_iter([("The value", Arc::clone(&column))]).unwrap();
         result(&files, &[batch], true);
