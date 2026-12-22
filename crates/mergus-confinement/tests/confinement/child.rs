@@ -29,6 +29,9 @@ impl Setting {
         if let Ok(root) = std::env::var("SYSTEMROOT") {
             env.push(("SYSTEMROOT".to_owned(), root));
         }
+        for name in ["TEMP", "TMP"] {
+            env.push((name.to_owned(), self.dir.display().to_string()));
+        }
         Command {
             program: self.program.clone(),
             args: ["--exact", "probe::probe", "--nocapture", "--test-threads=1"]

@@ -56,6 +56,15 @@ fn attempt(name: &str, target: &str) -> io::Result<String> {
             let names: Vec<String> = std::env::vars().map(|(name, _)| name + "=").collect();
             return Ok(names.join(" "));
         }
+        "places" => {
+            let mut places = Vec::new();
+            for name in ["LOCALAPPDATA", "TEMP", "TMP"] {
+                let place = std::env::var(name).map_err(io::Error::other)?;
+                fs::write(std::path::Path::new(&place).join("probe.txt"), name)?;
+                places.push(place);
+            }
+            return Ok(places.join("|"));
+        }
         "wait" => drop(io::stdin().read(&mut [0])?),
         other => return Err(io::Error::other(format!("no probe `{other}`"))),
     }

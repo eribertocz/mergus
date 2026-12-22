@@ -11,8 +11,13 @@ use crate::{Command, ConfinementError};
 /// The name errors give the mechanism.
 const MECHANISM: &str = "AppContainer";
 
+/// The variable Windows points at the folder of the AppContainer when it starts the process. It
+/// replaces a value, and starts nothing when there is none.
+const LOCAL: &str = "LOCALAPPDATA";
+
 /// Checks that Windows creates AppContainers for this user.
 pub(crate) fn check() -> Result<(), ConfinementError> {
+    local()?;
     container::Container::create().map(drop)
 }
 
@@ -24,10 +29,15 @@ pub(crate) fn spawn(command: &Command) -> Result<ConfinedChild, ConfinementError
         permissions::let_read(read)?;
     }
     permissions::let_write(&command.dir, container.sid())?;
-    process::start(command, container).map_err(|error| ConfinementError::Start {
+    process::start(command, &local()?, container).map_err(|error| ConfinementError::Start {
         program: command.program.clone(),
         error,
     })
+}
+
+/// The value of [`LOCAL`] in this process.
+fn local() -> Result<String, ConfinementError> {
+    std::env::var(LOCAL).map_err(|error| missing(&format!("the variable `{LOCAL}`: {error}")))
 }
 
 /// `text` as Windows takes it: UTF-16 that ends with a zero.

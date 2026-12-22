@@ -18,7 +18,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::container::Container;
-use super::wide;
+use super::{LOCAL, wide};
 use crate::Command;
 use crate::child::{ConfinedChild, Pipes, Process};
 
@@ -73,8 +73,12 @@ impl Process for Contained {
     }
 }
 
-/// Starts `command` in `container`.
-pub(super) fn start(command: &Command, container: Container) -> io::Result<ConfinedChild> {
+/// Starts `command` in `container`; `local` is the value Windows replaces of [`LOCAL`].
+pub(super) fn start(
+    command: &Command,
+    local: &str,
+    container: Container,
+) -> io::Result<ConfinedChild> {
     let (child_stdin, stdin) = pipe(End::Read)?;
     let (stdout, child_stdout) = pipe(End::Write)?;
     let (stderr, child_stderr) = pipe(End::Write)?;
@@ -103,7 +107,7 @@ pub(super) fn start(command: &Command, container: Container) -> io::Result<Confi
         },
         lpAttributeList: attributes.pointer(),
     };
-    let process = create(command, &startup)?;
+    let process = create(command, local, &startup)?;
     // The process has its own copies of the three ends given to it; these close here, so that a
     // pipe ends when the child does.
     drop((child_stdin, child_stdout, child_stderr));
@@ -120,10 +124,10 @@ pub(super) fn start(command: &Command, container: Container) -> io::Result<Confi
 }
 
 /// Calls `CreateProcessW` for `command` with `startup`.
-fn create(command: &Command, startup: &STARTUPINFOEXW) -> io::Result<OwnedHandle> {
+fn create(command: &Command, local: &str, startup: &STARTUPINFOEXW) -> io::Result<OwnedHandle> {
     let program = wide(&command.program);
     let mut line = wide(command_line(command)?);
-    let environment = environment(command)?;
+    let environment = environment(command, local)?;
     let dir = wide(&command.dir);
     let mut created = PROCESS_INFORMATION::default();
     // SAFETY: every text ends with a zero, the environment with two; they, `startup` and what
@@ -294,19 +298,15 @@ fn command_line(command: &Command) -> io::Result<String> {
     Ok(line)
 }
 
-/// The variable Windows points at the folder of the AppContainer when it starts the process. It
-/// replaces a value, and fails when there is none.
-const LOCAL: &str = "LOCALAPPDATA";
-
 /// The environment of `command`: `NAME=value` texts, sorted by name, then an empty one. It has
-/// [`LOCAL`], with the directory of the child until Windows replaces it.
-fn environment(command: &Command) -> io::Result<Vec<u16>> {
+/// [`LOCAL`], with the value `local` when `command` gives none.
+fn environment(command: &Command, local: &str) -> io::Result<Vec<u16>> {
     let mut variables = command.env.clone();
     if !variables
         .iter()
         .any(|(name, _)| name.eq_ignore_ascii_case(LOCAL))
     {
-        variables.push((LOCAL.to_owned(), command.dir.display().to_string()));
+        variables.push((LOCAL.to_owned(), local.to_owned()));
     }
     variables.sort_by_key(|(name, _)| name.to_uppercase());
     let mut block = Vec::new();
@@ -346,16 +346,15 @@ mod tests {
     fn mg_req_0688_the_environment_is_sorted_and_ends() {
         let command = Command {
             env: vec![("m".into(), "2".into()), ("A".into(), "1".into())],
-            dir: "C:\\d".into(),
             ..Command::default()
         };
-        let text = String::from_utf16(&environment(&command).unwrap()).unwrap();
+        let text = String::from_utf16(&environment(&command, "C:\\d").unwrap()).unwrap();
         assert_eq!(text, "A=1\0LOCALAPPDATA=C:\\d\0m=2\0\0");
         let own = Command {
             env: vec![("LocalAppData".into(), "x".into())],
             ..Command::default()
         };
-        let text = String::from_utf16(&environment(&own).unwrap()).unwrap();
+        let text = String::from_utf16(&environment(&own, "C:\\d").unwrap()).unwrap();
         assert_eq!(text, "LocalAppData=x\0\0");
     }
 }

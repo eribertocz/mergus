@@ -105,16 +105,20 @@ fn mg_req_0688_no_datagram_arrives() {
     let wait = Duration::from_secs(2);
     server.set_read_timeout(Some(wait)).unwrap();
     let address = server.local_addr().unwrap();
-    // The server does hear a program that is not confined.
-    let free = UdpSocket::bind("127.0.0.1:0").unwrap();
-    free.send_to(b"free", address).unwrap();
+    // The server does hear the same probe when nothing confines it.
+    let probe = setting.command("datagram", &address.to_string());
+    let free = std::process::Command::new(&probe.program)
+        .args(&probe.args)
+        .envs(probe.env)
+        .output()
+        .unwrap();
     let mut heard = [0; 8];
-    assert_eq!(server.recv(&mut heard).unwrap(), 4);
+    assert_eq!(server.recv(&mut heard).unwrap(), 5, "{free:?}");
 
     let seen = outcome(&setting, "datagram", &address.to_string());
     let arrived = server.recv(&mut heard);
     assert!(arrived.is_err(), "a datagram arrived: {arrived:?}, {seen}");
-    // Windows drops the datagram and does not tell the program that sent it.
+    // Windows drops a filtered datagram after `send_to` returned, so its answer says nothing.
     if !cfg!(windows) {
         assert_ne!(seen, "ok");
     }
@@ -155,6 +159,26 @@ fn mg_req_0688_the_environment_is_the_one_given() {
     let seen = outcome(&setting, "environment", "");
     assert!(seen.contains("MERGUS_PROBE="), "{seen}");
     assert!(!seen.contains("CARGO"), "{seen}");
+}
+
+/// Windows gives the child the folder of its AppContainer for its own data and its temporary
+/// files, whatever its environment says, and the folder ends with the child (MG-REQ-0688.8).
+#[cfg(windows)]
+#[test]
+fn mg_req_0688_the_folder_of_the_container_ends_with_the_child() {
+    let setting = setting("places");
+    let seen = outcome(&setting, "places", "");
+    let packages = Path::new(&std::env::var("LOCALAPPDATA").unwrap()).join("Packages");
+    let places: Vec<&Path> = seen.split('|').map(Path::new).collect();
+    assert_eq!(places.len(), 3, "{seen}");
+    let start = format!("mergus.child.{}.", std::process::id());
+    for place in places {
+        let inside = place.strip_prefix(&packages);
+        let own = inside.ok().and_then(|inside| inside.iter().next());
+        let own = own.unwrap_or_else(|| panic!("outside {}: {seen}", packages.display()));
+        assert!(own.to_string_lossy().starts_with(&start), "{seen}");
+        assert!(!packages.join(own).exists(), "{seen}");
+    }
 }
 
 #[test]
