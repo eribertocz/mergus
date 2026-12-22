@@ -118,7 +118,8 @@ operating system, in every mode, before it loads any user code:
    only that directory, the Python environment it runs in (MG-REQ-0681, MG-REQ-0682) and what
    the operating system gives every program to start: its own libraries and data. It cannot
    read the project, the rest of `.mergus/`, the stores, the keychain or any other file of
-   the user's home.
+   the user's home. On Windows it also writes in the folder the system creates for its
+   AppContainer, which it shares with no other child and which ends with it (MG-REQ-0688.8).
 3. MG-REQ-0688.3: it can start no other process.
 4. MG-REQ-0688.4: its environment is the allowlist of MG-REQ-1003, and no secret value is
    in its arguments, its pipes or its working directory.
@@ -129,7 +130,8 @@ operating system, in every mode, before it loads any user code:
    the same finding before any run. Mergus never runs user Python unconfined and never says
    a child is confined when it is not.
 6. MG-REQ-0688.6: a denied action reaches the user code as the operating system's error,
-   and so as the step's error of MG-REQ-0679.5.
+   and so as the step's error of MG-REQ-0679.5. A datagram that the system drops without an
+   error on the sender, as Windows does, gives none: what counts is that it never arrives.
 7. MG-REQ-0688.7: Mergus changes the permissions only of directories it creates itself, in its
    cache and in the run's work directory. When the operating system would need them changed on
    an interpreter the user configured (MG-REQ-0682), the model does not run: the error of
@@ -140,7 +142,7 @@ operating system, in every mode, before it loads any user code:
 - Kind: behavior
 - Verify: test `mg_req_0688_python_child_confined`
 - Phase: 0.9
-- Decision: 0128, 0153
+- Decision: 0128, 0153, 0155
 - Depends: MG-REQ-0006, MG-REQ-1003
 
 ### MG-REQ-0637 · Non-determinism detector

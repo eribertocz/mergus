@@ -153,7 +153,7 @@ freshness = { sale_date = "6 hours" }
 row_count_change = 20
 
 [fact_sales.warnings]        # a failure publishes with a warning
-expect = ["amount >= 0", "sale_date <= current_date"]
+expect = ["amount >= 0", "sale_date <= $run_date"]
 ```
 
 1. MG-REQ-0806.1: `checks` holds the tests whose failure blocks (`block`), `warnings` those
@@ -163,26 +163,39 @@ expect = ["amount >= 0", "sale_date <= current_date"]
    pattern, matched as `SELECT * GLOB '<pattern>'` matches, without case. `unique`: a list
    whose items are a column, checked alone, or a list of columns, checked together.
 3. MG-REQ-0806.3: `accepted_values`: a table from a column to a list of TOML strings, numbers
-   or booleans. `relationship`: a table from a column to `"<model>.<column>"`, the model one the
-   project defines. `freshness`: a table from a column to a duration (MG-REQ-0384).
+   or booleans. `relationship`: a table from a column to `"<model>.<column>"`, or to a list of
+   them, each one test, the model one the project defines. `freshness`: a table from a column to a duration (MG-REQ-0384).
    `row_count_change`: the largest change from the previous publication, in percent, a number
    from 0.
 4. MG-REQ-0806.4: `expect`: a list of DuckDB SQL boolean expressions, each true for every row,
-   each parsed by the `SqlParser` port as `SELECT <text>` without error (MG-REQ-0193). It
-   replaces `range` and `expr`: `range(amount, min=0, max=10)` is
-   `"amount BETWEEN 0 AND 10"`.
+   each parsed by the `SqlParser` port as `SELECT <text>` without error (MG-REQ-0193), under
+   MG-REQ-0804 and MG-REQ-0807 as an `expr`. It replaces `range` and `expr`. A NULL passes a
+   `range` and fails an expression, so `range(amount, min=0, max=10)` is
+   `"amount IS NULL OR amount BETWEEN 0 AND 10"`, and with one bound
+   `"amount IS NULL OR amount >= 0"`.
 5. MG-REQ-0806.5: each item is one test, with the semantics of the test of the same name in
-   the table above, and is reported under the item's key and its text.
+   the table above, at each level of the folder that writes it. It is reported as the TOML
+   of the item alone, such as `not_null = "*_id"`, `unique = ["country", "day"]`,
+   `freshness.sale_date = "6 hours"` or `expect = "amount >= 0"`. An entry of the list form
+   keeps the text and the number of tests it has until it is migrated.
 6. MG-REQ-0806.6: `checks` written as a list of strings (MG-REQ-0801) is deprecated: it keeps
    working with a warning, with the next free `MG-08xx` code, that shows the table form, and
-   `mergus migrate --project` rewrites it (MG-REQ-1546). Both forms give the same results and
-   the same fingerprint. `mergus fmt`, `mergus suggest` and the UI write only the table form.
+   `mergus migrate --project` rewrites it (MG-REQ-1546). Both forms block and publish the same
+   data. Two entries of one action on one column that the tables cannot hold, two
+   `accepted_values`, `freshness` or `row_count_change`, leave the list of that model as it is:
+   `migrate` names them and the warning stays. `mergus fmt`, `mergus suggest` and the UI write only the table form.
+7. MG-REQ-0806.7: the errors of both forms are raised when the project is validated, as
+   MG-REQ-0801.7 says: `mergus validate` and every command that reads the project report them
+   before any stage runs.
+8. MG-REQ-0806.8: the fingerprint of a model takes its tests as a sorted list of one text per
+   item, with its action, the same for both forms. A model without tests keeps the fingerprint
+   it had before this rule.
 
 - Kind: behavior
 - Verify: test `mg_req_0806_checks_as_tables`
 - Phase: 0.9
-- Depends: MG-REQ-0193, MG-REQ-0359, MG-REQ-0383, MG-REQ-0384, MG-REQ-1546
-- Decision: 0110
+- Depends: MG-REQ-0193, MG-REQ-0359, MG-REQ-0383, MG-REQ-0384, MG-REQ-0801, MG-REQ-0804, MG-REQ-1546
+- Decision: 0110, 0155
 
 ### MG-REQ-0807 · Check expressions read only the model's row
 
