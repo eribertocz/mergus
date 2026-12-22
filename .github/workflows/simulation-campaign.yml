@@ -1,9 +1,10 @@
 # The release campaign of the invariants under `mergus-sim` (MG-REQ-0198.2, decisions 0050
 # and 0077): started by hand on the head of the release branch `release/<version>`, the
-# commit the tag will name, it chains five jobs of at most six hours. Each simulates for
-# 288 minutes, its build not counted, so the campaign simulates at least 24 hours, each job
-# running new seeds from where the last one stopped. Its successful run is the evidence of
-# the Invariants gate; its summary records the seeds run, the time simulated and the commit.
+# commit the tag will name, it chains five jobs of at most six hours. Each runs a release
+# build until its scenarios simulated 288 minutes, so the campaign simulates at least 24 hours
+# of simulated time (MG-REQ-0129.2), each job running new seeds from where the last one
+# stopped. Its successful run is the evidence of the Invariants gate; its summary records the
+# seeds run, the time simulated, the wall time and the commit.
 name: simulation-campaign
 
 on:
@@ -53,6 +54,7 @@ jobs:
       - name: Record the seeds run, the time simulated and the commit
         run: |
           seconds=$(( S1 + S2 + S3 + S4 + S5 ))
+          wall=$(( W1 + W2 + W3 + W4 + W5 ))
           if [ "$seconds" -lt 86400 ]; then
             echo "::error::The campaign simulated $seconds seconds, less than 24 hours (MG-REQ-0198.2)."
             exit 1
@@ -62,7 +64,8 @@ jobs:
             echo
             echo "- Commit: \`$COMMIT\`"
             echo "- Seeds: $FIRST..$NEXT, all passed"
-            echo "- Time simulated: $seconds seconds ($(( seconds / 3600 )) h $(( seconds % 3600 / 60 )) min), builds not counted"
+            echo "- Time simulated: $seconds seconds ($(( seconds / 3600 )) h $(( seconds % 3600 / 60 )) min)"
+            echo "- Wall time: $wall seconds ($(( wall / 3600 )) h $(( wall % 3600 / 60 )) min), builds not counted"
           } >> "$GITHUB_STEP_SUMMARY"
         env:
           COMMIT: ${{ github.sha }}
@@ -73,3 +76,8 @@ jobs:
           S3: ${{ needs.part-3.outputs.seconds }}
           S4: ${{ needs.part-4.outputs.seconds }}
           S5: ${{ needs.part-5.outputs.seconds }}
+          W1: ${{ needs.part-1.outputs.wall }}
+          W2: ${{ needs.part-2.outputs.wall }}
+          W3: ${{ needs.part-3.outputs.wall }}
+          W4: ${{ needs.part-4.outputs.wall }}
+          W5: ${{ needs.part-5.outputs.wall }}

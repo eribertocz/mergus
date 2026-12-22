@@ -7,6 +7,7 @@ use crate::raw::memory;
 mod added_column;
 mod case_names;
 mod deletes;
+mod faulty;
 pub(crate) mod fixture;
 mod names;
 mod resume;

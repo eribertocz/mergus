@@ -1,27 +1,64 @@
 //! Process crashes at a chosen step: every port call wrapped by a [`SimCrash`] is one step,
-//! so a crash can fall between any two writes.
+//! so a crash can fall between any two writes. A crash can also be planned at a crash point,
+//! a port call that writes, which a scenario chooses from the list of its points
+//! (MG-REQ-0119).
 
-use std::io::Write;
-use std::path::{Path, PathBuf};
+mod database;
+mod file_system;
+
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use mergus_ports::{Entry, FileLock, FileSystem, ObjectStore, PortError, SeekRead};
+use mergus_ports::{ObjectStore, PortError};
 
+use crate::fault::CrashPoint;
 use crate::rng::{SimRng, lock};
+
+pub use database::CrashingDatabase;
+pub use file_system::CrashingFileSystem;
+
+/// When a crash planned at a crash point happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CrashTiming {
+    /// The process dies just before the call, which does nothing.
+    Before,
+    /// The process dies just after the call, which takes effect, but whose caller sees a
+    /// failure.
+    After,
+}
+
+/// Where a [`SimCrash`] happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Plan {
+    Never,
+    /// At this step, counted over every wrapped call.
+    Step(u64),
+    /// At this occurrence, from 0, of the calls of this point.
+    Point {
+        point: CrashPoint,
+        occurrence: u64,
+        timing: CrashTiming,
+    },
+}
 
 #[derive(Debug)]
 struct State {
     taken: u64,
     crashed: bool,
+    /// How many calls of each point were made.
+    calls: BTreeMap<CrashPoint, u64>,
+    /// The point of the call the process died at, if it was a write.
+    reached: Option<CrashPoint>,
 }
 
 /// Where the process dies. Each call of a port it wraps takes one step, counted from 0
 /// across every wrapped port. The call of the crash step fails before it does anything, as
 /// if the process died just before it, and so does every later call: the process is gone.
-/// What the calls before it wrote stays in the wrapped ports.
+/// What the calls before it wrote stays in the wrapped ports; a [`crate::SimFileSystem`]
+/// drops what was not on the disk when the scenario calls [`crate::SimFileSystem::crash`].
 #[derive(Debug)]
 pub struct SimCrash {
-    at: Option<u64>,
+    plan: Plan,
     state: Mutex<State>,
 }
 
@@ -29,13 +66,13 @@ impl SimCrash {
     /// Returns a crash at step `step`.
     #[must_use]
     pub const fn at(step: u64) -> Self {
-        Self::new(Some(step))
+        Self::new(Plan::Step(step))
     }
 
     /// Returns a crash that never happens.
     #[must_use]
     pub const fn never() -> Self {
-        Self::new(None)
+        Self::new(Plan::Never)
     }
 
     /// Returns a crash at a step below `steps` drawn from `seed`, or one that never happens
@@ -43,23 +80,69 @@ impl SimCrash {
     #[must_use]
     pub fn drawn(seed: u64, steps: u64) -> Self {
         let step = SimRng::new(seed).below(steps);
-        Self::new((steps > 0).then_some(step))
+        Self::new(if steps > 0 {
+            Plan::Step(step)
+        } else {
+            Plan::Never
+        })
     }
 
-    const fn new(at: Option<u64>) -> Self {
+    /// Returns a crash at the call `occurrence`, from 0, of `point`, with `timing`.
+    #[must_use]
+    pub const fn at_point(point: CrashPoint, occurrence: u64, timing: CrashTiming) -> Self {
+        Self::new(Plan::Point {
+            point,
+            occurrence,
+            timing,
+        })
+    }
+
+    /// Returns a crash at a point of `points`, at its first or second call, before or after
+    /// it, all drawn from `seed`; one that never happens when `points` is empty.
+    #[must_use]
+    pub fn drawn_point(seed: u64, points: &[CrashPoint]) -> Self {
+        let mut rng = SimRng::new(seed);
+        let count = u64::try_from(points.len()).unwrap_or(u64::MAX);
+        let index = usize::try_from(rng.below(count)).unwrap_or(0);
+        let occurrence = rng.below(2);
+        let timing = if rng.below(2) == 0 {
+            CrashTiming::Before
+        } else {
+            CrashTiming::After
+        };
+        points.get(index).map_or_else(Self::never, |&point| {
+            Self::at_point(point, occurrence, timing)
+        })
+    }
+
+    const fn new(plan: Plan) -> Self {
         Self {
-            at,
+            plan,
             state: Mutex::new(State {
                 taken: 0,
                 crashed: false,
+                calls: BTreeMap::new(),
+                reached: None,
             }),
         }
     }
 
-    /// Returns the step the process dies at, if it does.
+    /// Returns the step the process dies at, if it dies at a step.
     #[must_use]
     pub const fn step(&self) -> Option<u64> {
-        self.at
+        match self.plan {
+            Plan::Step(step) => Some(step),
+            Plan::Never | Plan::Point { .. } => None,
+        }
+    }
+
+    /// Returns the point the process is planned to die at, if it is.
+    #[must_use]
+    pub const fn point(&self) -> Option<CrashPoint> {
+        match self.plan {
+            Plan::Point { point, .. } => Some(point),
+            Plan::Never | Plan::Step(_) => None,
+        }
     }
 
     /// Returns whether the process has died.
@@ -68,7 +151,13 @@ impl SimCrash {
         lock(&self.state).crashed
     }
 
-    /// Takes one step for a call of `what`.
+    /// Returns the crash point of the call the process died at, when it died at a write.
+    #[must_use]
+    pub fn reached(&self) -> Option<CrashPoint> {
+        lock(&self.state).reached
+    }
+
+    /// Takes one step for a call of `what` that writes nothing.
     ///
     /// # Errors
     ///
@@ -77,17 +166,74 @@ impl SimCrash {
         let mut state = lock(&self.state);
         let step = state.taken;
         state.taken = state.taken.saturating_add(1);
-        state.crashed |= self.at == Some(step);
-        match self.at {
-            Some(at) if state.crashed => Err(PortError::Failed(format!(
-                "simulated crash: the process died before step {at}; refused {what}"
-            ))),
-            _ => Ok(()),
+        state.crashed |= self.plan == Plan::Step(step);
+        if state.crashed {
+            return Err(dead(what));
         }
+        Ok(())
+    }
+
+    /// Takes one step for `call`, a call of `what` at `point`, and runs it unless the process
+    /// dies before it.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Failed`] when the process dies before or just after the call,
+    /// or is already dead; otherwise with the error of `call`.
+    pub fn write<T>(
+        &self,
+        point: CrashPoint,
+        what: &str,
+        call: impl FnOnce() -> Result<T, PortError>,
+    ) -> Result<T, PortError> {
+        let timing = {
+            let mut state = lock(&self.state);
+            let step = state.taken;
+            state.taken = state.taken.saturating_add(1);
+            if state.crashed {
+                return Err(dead(what));
+            }
+            let calls = state.calls.entry(point).or_insert(0);
+            let occurrence = *calls;
+            *calls = calls.saturating_add(1);
+            let timing = match self.plan {
+                Plan::Step(at) if at == step => Some(CrashTiming::Before),
+                Plan::Point {
+                    point: planned,
+                    occurrence: at,
+                    timing,
+                } if planned == point && at == occurrence => Some(timing),
+                Plan::Never | Plan::Step(_) | Plan::Point { .. } => None,
+            };
+            if timing == Some(CrashTiming::Before) {
+                state.crashed = true;
+                state.reached = Some(point);
+                return Err(dead(what));
+            }
+            timing
+        };
+        let result = call();
+        if timing == Some(CrashTiming::After) {
+            let mut state = lock(&self.state);
+            state.crashed = true;
+            state.reached = Some(point);
+            return Err(PortError::Failed(format!(
+                "simulated crash: the process died just after {what}"
+            )));
+        }
+        result
     }
 }
 
-/// An object store whose calls take the steps of a [`SimCrash`].
+/// The failure of a call the dead process makes.
+fn dead(what: &str) -> PortError {
+    PortError::Failed(format!(
+        "simulated crash: the process is dead; refused {what}"
+    ))
+}
+
+/// An object store whose calls take the steps of a [`SimCrash`]; `put`, `put_if` and
+/// `delete` are its crash points.
 pub struct CrashingObjectStore {
     inner: Arc<dyn ObjectStore>,
     crash: Arc<SimCrash>,
@@ -108,114 +254,28 @@ impl ObjectStore for CrashingObjectStore {
     }
 
     fn put(&self, key: &str, bytes: &[u8]) -> Result<(), PortError> {
-        self.crash.enter(&format!("put `{key}`"))?;
-        self.inner.put(key, bytes)
+        self.crash
+            .write(CrashPoint::ObjectPut, &format!("put `{key}`"), || {
+                self.inner.put(key, bytes)
+            })
     }
 
     fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
-        self.crash.enter(&format!("put `{key}`"))?;
-        self.inner.put_if(key, bytes, expected)
+        self.crash
+            .write(CrashPoint::ObjectPutIf, &format!("put `{key}`"), || {
+                self.inner.put_if(key, bytes, expected)
+            })
     }
 
     fn delete(&self, key: &str) -> Result<(), PortError> {
-        self.crash.enter(&format!("remove `{key}`"))?;
-        self.inner.delete(key)
+        self.crash
+            .write(CrashPoint::ObjectDelete, &format!("remove `{key}`"), || {
+                self.inner.delete(key)
+            })
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<String>, PortError> {
         self.crash.enter(&format!("list `{prefix}`"))?;
         self.inner.list(prefix)
-    }
-}
-
-/// A file system whose calls take the steps of a [`SimCrash`]. A stream from
-/// [`FileSystem::create`] takes one step when it is created.
-pub struct CrashingFileSystem {
-    inner: Arc<dyn FileSystem>,
-    crash: Arc<SimCrash>,
-}
-
-impl CrashingFileSystem {
-    /// Returns `inner`, whose calls take the steps of `crash`.
-    #[must_use]
-    pub fn new(inner: Arc<dyn FileSystem>, crash: Arc<SimCrash>) -> Self {
-        Self { inner, crash }
-    }
-
-    fn enter(&self, operation: &str, path: &Path) -> Result<(), PortError> {
-        self.crash
-            .enter(&format!("{operation} `{}`", path.display()))
-    }
-}
-
-impl FileSystem for CrashingFileSystem {
-    fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
-        self.enter("read", path)?;
-        self.inner.read(path)
-    }
-
-    fn open(&self, path: &Path) -> Result<Box<dyn SeekRead>, PortError> {
-        self.enter("open", path)?;
-        self.inner.open(path)
-    }
-
-    fn create(&self, path: &Path) -> Result<Box<dyn Write + Send>, PortError> {
-        self.enter("create", path)?;
-        self.inner.create(path)
-    }
-
-    fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
-        self.enter("write", path)?;
-        self.inner.write(path, contents)
-    }
-
-    fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
-        self.enter("write", path)?;
-        self.inner.write_new(path, contents)
-    }
-
-    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
-        self.enter("lock", path)?;
-        self.inner.lock(path)
-    }
-
-    fn remove_file(&self, path: &Path) -> Result<(), PortError> {
-        self.enter("remove", path)?;
-        self.inner.remove_file(path)
-    }
-
-    fn remove_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        self.enter("remove", path)?;
-        self.inner.remove_dir_all(path)
-    }
-
-    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
-        self.enter("rename", from)?;
-        self.inner.rename(from, to)
-    }
-
-    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
-        self.enter("rename", from)?;
-        self.inner.rename_dir(from, to)
-    }
-
-    fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        self.enter("create", path)?;
-        self.inner.create_dir_all(path)
-    }
-
-    fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
-        self.enter("list", path)?;
-        self.inner.list_dir(path)
-    }
-
-    fn exists(&self, path: &Path) -> Result<bool, PortError> {
-        self.enter("check", path)?;
-        self.inner.exists(path)
-    }
-
-    fn entry(&self, path: &Path) -> Result<Entry, PortError> {
-        self.enter("check", path)?;
-        self.inner.entry(path)
     }
 }

@@ -101,8 +101,9 @@ pub trait FileSystem: Send + Sync {
     /// power loss or a crash of the system. Bytes written through a stream of
     /// [`FileSystem::create`] are flushed once the stream itself has been flushed.
     ///
-    /// The default does nothing: a file system with no disk, such as the simulator, holds
-    /// nothing to flush.
+    /// It flushes the directory of `path` too, so a new file's entry is on the disk. The
+    /// default does nothing, for a file system with no disk; the simulator keeps the bytes
+    /// volatile until this call (MG-REQ-0118).
     ///
     /// # Errors
     ///
@@ -113,7 +114,8 @@ pub trait FileSystem: Send + Sync {
         Ok(())
     }
 
-    /// Creates or replaces the file at `path` with `contents`. Its parent must exist.
+    /// Creates or replaces the file at `path` with `contents`. Its parent must exist. The
+    /// bytes and a new entry reach the disk only with [`FileSystem::sync_file`].
     ///
     /// # Errors
     ///
@@ -176,7 +178,7 @@ pub trait FileSystem: Send + Sync {
         self.lock(path)
     }
 
-    /// Removes the file at `path`.
+    /// Removes the file at `path`. The removal reaches the disk when its directory is flushed.
     ///
     /// # Errors
     ///
@@ -201,7 +203,8 @@ pub trait FileSystem: Send + Sync {
 
     /// Moves the file at `from` to `to` in one step, replacing the file at `to` if there is
     /// one, so a reader sees either the old entry or the new one, never a part of it. Both
-    /// paths must be on the same file system.
+    /// paths must be on the same file system. The file is flushed first, then the directory
+    /// of `to`, so after a crash `to` holds the old entry or every byte of the new one.
     ///
     /// The default fails: a file system that does not implement it cannot rename files.
     ///
@@ -236,7 +239,8 @@ pub trait FileSystem: Send + Sync {
         )))
     }
 
-    /// Creates the directory at `path` and every missing parent.
+    /// Creates the directory at `path` and every missing parent, and flushes the parent of
+    /// each it creates, so that the new directories survive a crash.
     ///
     /// # Errors
     ///

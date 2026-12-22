@@ -1,4 +1,5 @@
-//! A simulated DuckLake: the simulated database, with catalog errors.
+//! A DuckLake with catalog errors: a database, simulated or real, whose DuckLake catalogs
+//! fail where a seed says.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -10,7 +11,6 @@ use mergus_ports::{
     LoadedExtension, MacroRun, PortError, PostgresSource, ResultColumn, SqlValue,
 };
 
-use crate::SimDatabase;
 use crate::rng::{Rate, SimRng, lock};
 
 /// The DuckLake faults to inject.
@@ -21,26 +21,55 @@ pub struct DuckLakeFaults {
     pub catalog_error: Rate,
 }
 
-/// A [`SimDatabase`] whose DuckLake catalogs fail. Each statement, query, description,
+/// A database whose DuckLake catalogs fail: a [`crate::SimDatabase`], or the real database
+/// that simulation scenarios publish gold through (MG-REQ-0128). Each statement, query, description,
 /// table call and DuckLake attach of a connection draws one number, whatever the rate and
 /// whether a catalog is attached, so the sequence depends only on the seed and the calls.
 /// A failed attach attaches nothing. Every connection shares one generator.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct SimDuckLake {
     faults: DuckLakeFaults,
     rng: Arc<Mutex<SimRng>>,
-    database: SimDatabase,
+    injected: Arc<Mutex<u64>>,
+    database: Arc<dyn Database>,
+}
+
+impl std::fmt::Debug for SimDuckLake {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SimDuckLake")
+            .field("faults", &self.faults)
+            .field("injected", &self.injected())
+            .finish_non_exhaustive()
+    }
 }
 
 impl SimDuckLake {
     /// Returns `database` with the catalog errors of `faults`, drawn from `seed`.
     #[must_use]
-    pub fn new(seed: u64, faults: DuckLakeFaults, database: SimDatabase) -> Self {
+    pub fn new(seed: u64, faults: DuckLakeFaults, database: impl Database + 'static) -> Self {
         Self {
             faults,
             rng: Arc::new(Mutex::new(SimRng::new(seed))),
-            database,
+            injected: Arc::default(),
+            database: Arc::new(database),
         }
+    }
+
+    /// Returns how many catalog errors were injected so far.
+    #[must_use]
+    pub fn injected(&self) -> u64 {
+        *lock(&self.injected)
+    }
+
+    fn connection(&self, inner: Box<dyn DatabaseConnection>) -> Box<dyn DatabaseConnection> {
+        Box::new(DuckLakeConnection {
+            inner,
+            faults: self.faults,
+            rng: Arc::clone(&self.rng),
+            injected: Arc::clone(&self.injected),
+            attached: BTreeSet::new(),
+        })
     }
 }
 
@@ -49,12 +78,11 @@ impl Database for SimDuckLake {
         &self,
         location: &DatabaseLocation,
     ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Ok(Box::new(DuckLakeConnection {
-            inner: self.database.connect(location)?,
-            faults: self.faults,
-            rng: Arc::clone(&self.rng),
-            attached: BTreeSet::new(),
-        }))
+        Ok(self.connection(self.database.connect(location)?))
+    }
+
+    fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(self.connection(self.database.connect_files(location)?))
     }
 
     fn run_macros(&self, script: &str) -> Result<MacroRun, PortError> {
@@ -67,6 +95,7 @@ struct DuckLakeConnection {
     inner: Box<dyn DatabaseConnection>,
     faults: DuckLakeFaults,
     rng: Arc<Mutex<SimRng>>,
+    injected: Arc<Mutex<u64>>,
     /// The aliases of the DuckLake catalogs attached to this connection.
     attached: BTreeSet<String>,
 }
@@ -77,6 +106,8 @@ impl DuckLakeConnection {
     fn catalog(&self, what: &str, attaching: bool) -> Result<(), PortError> {
         let hits = lock(&self.rng).hits(self.faults.catalog_error);
         if hits && (attaching || !self.attached.is_empty()) {
+            let mut injected = lock(&self.injected);
+            *injected = injected.saturating_add(1);
             return Err(PortError::Failed(format!(
                 "simulated DuckLake catalog error on {what}"
             )));

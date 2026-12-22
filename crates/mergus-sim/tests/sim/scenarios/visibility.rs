@@ -1,7 +1,8 @@
 //! MG-REQ-0102 under the simulator: a reader polls the pointer while a publication runs,
 //! their calls interleaved in an order the seed draws. The publication meets a failure at
-//! each step of stage 6 in turn: each step the caller gives, each gold call, a stale pin, a
-//! crash before every port call, and a crash just before or just after the pointer moves.
+//! each step of stage 6 in turn: each step the caller gives, DuckLake catalog errors, a stale
+//! pin, a crash at every call of each crash point, and a crash just before or just after the
+//! pointer moves.
 //! Every read gives one complete manifest, the previous one or the new one, never a mixture.
 
 use std::sync::Arc;
@@ -13,25 +14,28 @@ use mergus_catalog::{ManifestId, verify_chain};
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_contracts::validate_manifest;
 use mergus_runtime::PublicationStep;
-use mergus_sim::SimCrash;
+use mergus_sim::{CrashPoint, CrashTiming, SimCrash};
 
-use crate::invariants::files::{AroundPointer, RunFiles};
-use crate::invariants::lake::SimGold;
-use crate::invariants::pointer::{Fault, gold_faults};
-use crate::invariants::turns::Turns;
-use crate::invariants::world::{Checks, View, World, Write, catalog, visible};
+use crate::scenarios::PUBLICATION;
+use crate::scenarios::files::{AroundPointer, RunFiles};
+use crate::scenarios::lake::GoldFaults;
+use crate::scenarios::pointer::{Fault, gold_faults};
+use crate::scenarios::turns::{Seat, Turns};
+use crate::scenarios::world::{Checks, View, World, Write, catalog, visible};
 
 /// How many reader orders each failure is tried with.
 const ORDERS: u64 = 4;
 
-/// The most port calls one publication takes, a bound on the crash sweep.
-const MOST_CALLS: u64 = 200;
+/// The most calls of one crash point a publication takes, a bound on the crash sweep.
+const MOST_CALLS: u64 = 40;
 
 /// One failure of a publication.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Failure {
     /// A fault of the pointer scenario.
     Fault(Fault),
+    /// The process dies just before the call of this number, from 0, of the crash point.
+    Crash(CrashPoint, u64),
     /// The process dies just before or just after the pointer moves.
     Around(AroundPointer),
 }
@@ -48,7 +52,10 @@ fn published_world() -> World {
     let world = World::new(&[TableLevel::A, TableLevel::C, TableLevel::CPlus]);
     let crash = Arc::new(SimCrash::never());
     let files = RunFiles::new(&world.files, &crash, None);
-    let mut gold = SimGold::new(&world.lake, &crash, None);
+    let mut gold = world
+        .lake
+        .open(&crash, None, GoldFaults::default(), 1)
+        .unwrap();
     world
         .publish(&files, &mut gold, 1, &writes(1), &mut Checks::default())
         .unwrap();
@@ -69,24 +76,9 @@ fn run(world: &World, failure: &Failure, order: u64) -> Outcome {
     thread::scope(|scope| {
         let writer = scope.spawn(|| {
             let (seat, _presence) = turns.enter(0);
-            let crash = Arc::new(match failure {
-                Failure::Fault(Fault::Crash(at)) => SimCrash::at(*at),
-                _ => SimCrash::never(),
-            });
-            let mut files = RunFiles::new(&world.files, &crash, Some(seat.clone()));
-            let mut gold = SimGold::new(&world.lake, &crash, Some(seat));
-            let mut checks = Checks::default();
-            match failure {
-                Failure::Fault(Fault::Check(step)) => checks.fail = Some(*step),
-                Failure::Fault(fault) => gold = gold.with_faults(gold_faults(fault)),
-                Failure::Around(at) => files = files.around_pointer(*at),
-            }
-            let published = world
-                .publish(&files, &mut gold, 2, &writes(2), &mut checks)
-                .map(|published| published.manifest_id)
-                .map_err(|error| error.to_string());
+            let published = publish(world, failure, &seat);
             done.store(true, Ordering::SeqCst);
-            (published, crash.crashed())
+            published
         });
         let reader = scope.spawn(|| {
             let (seat, _presence) = turns.enter(1);
@@ -108,6 +100,37 @@ fn run(world: &World, failure: &Failure, order: u64) -> Outcome {
             seen: reader.join().unwrap(),
         }
     })
+}
+
+/// Publishes a second time under `failure` from `seat`; the manifest it published, and
+/// whether its process died.
+fn publish(world: &World, failure: &Failure, seat: &Seat) -> (Result<ManifestId, String>, bool) {
+    let crash = Arc::new(match failure {
+        Failure::Crash(point, at) => SimCrash::at_point(*point, *at, CrashTiming::Before),
+        _ => SimCrash::never(),
+    });
+    let mut files = RunFiles::new(&world.files, &crash, Some(seat.clone()));
+    let mut checks = Checks::default();
+    let mut faults = GoldFaults::default();
+    match failure {
+        Failure::Fault(Fault::Check(step)) => checks.fail = Some(*step),
+        Failure::Fault(fault) => faults = gold_faults(fault),
+        Failure::Around(at) => files = files.around_pointer(*at),
+        Failure::Crash(..) => {}
+    }
+    let published = world
+        .lake
+        .open(&crash, Some(seat.clone()), faults, 2)
+        .map_err(|error| error.to_string())
+        .and_then(|mut gold| {
+            world
+                .publish(&files, &mut gold, 2, &writes(2), &mut checks)
+                .map(|published| published.manifest_id)
+                .map_err(|error| error.to_string())
+        });
+    drop(files);
+    world.restart(&crash, 2);
+    (published, crash.reached().is_some())
 }
 
 fn nothing() -> String {
@@ -168,7 +191,7 @@ fn step_failures() -> Vec<Failure> {
     ];
     let mut failures = vec![Failure::Fault(Fault::None)];
     failures.extend(checks.map(|step| Failure::Fault(Fault::Check(step))));
-    failures.extend(["write", "commit", "pin"].map(|call| Failure::Fault(Fault::Gold(call))));
+    failures.push(Failure::Fault(Fault::Gold));
     failures.push(Failure::Fault(Fault::StalePin));
     failures.extend([AroundPointer::Before, AroundPointer::After].map(Failure::Around));
     failures
@@ -180,10 +203,16 @@ fn mg_req_0102_reader_never_sees_partial_publication() {
         for failure in step_failures() {
             check(&failure, order);
         }
-        // A crash before each port call in turn, until the publication takes no more calls.
-        let swept = (0..MOST_CALLS)
-            .take_while(|at| check(&Failure::Fault(Fault::Crash(*at)), order))
-            .count();
+        // A crash before each call of each crash point in turn, until the publication
+        // makes no more calls of it.
+        let swept: usize = PUBLICATION
+            .iter()
+            .map(|point| {
+                (0..MOST_CALLS)
+                    .take_while(|at| check(&Failure::Crash(*point, *at), order))
+                    .count()
+            })
+            .sum();
         assert!(swept > 10, "the crash sweep stopped after {swept} calls");
     }
 }

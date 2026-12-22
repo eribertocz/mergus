@@ -19,12 +19,14 @@ use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{Stores, TableLoad, load_table};
 use mergus_security::{PII_KEY, PiiKey, SecretRef, pii_key};
 use mergus_sim::{
-    ClockFaults, Scenario, SimClock, SimEnvironment, SimKeychain, SimRandom, Simulator, Violation,
+    ClockFaults, Scenario, SimClock, SimEnvironment, SimKeychain, SimRandom, Violation,
 };
 use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity, declared_tables};
 use serde_json::{Map, Value, json};
 
 use memory::Memory;
+
+use crate::simulation::{Campaign, simulate};
 
 /// The columns a table may gain, each with what makes it personal, and its values by row.
 const COLUMNS: [(&str, Looks); 6] = [
@@ -36,8 +38,12 @@ const COLUMNS: [(&str, Looks); 6] = [
     ("status", Looks::Not),
 ];
 
-/// The seeds of a plain `cargo test`.
-const SEEDS: u64 = 16;
+/// The scenario of INV-07.
+const CAMPAIGN: Campaign = Campaign {
+    name: "unclassified-pii",
+    points: &[],
+    invariants: &["MG-REQ-0146"],
+};
 
 /// What makes a column personal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -272,14 +278,5 @@ impl World {
 
 #[test]
 fn mg_req_0146_unclassified_pii_blocked() {
-    let simulator = Simulator::new(UnclassifiedPii);
-    for seed in 0..SEEDS {
-        if let mergus_sim::Outcome::Failed(failure) = simulator.run(seed) {
-            let minimal = simulator.shrink(&failure);
-            panic!(
-                "seed {seed} breaks INV-07: {}\nminimal case: {:?}",
-                failure.violation, minimal.steps
-            );
-        }
-    }
+    simulate(&CAMPAIGN, UnclassifiedPii, &[]);
 }

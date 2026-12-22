@@ -1,12 +1,13 @@
 //! A simulated object store: errors, latency, partial responses and lost writes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mergus_ports::{Clock, ObjectStore, PortError};
 
 use crate::SimClock;
+use crate::fault::FaultClass;
 use crate::rng::{Rate, SimRng, lock};
 
 /// The object-store faults to inject.
@@ -27,13 +28,19 @@ pub struct ObjectStoreFaults {
 #[derive(Debug)]
 struct State {
     rng: SimRng,
+    faults: ObjectStoreFaults,
     objects: BTreeMap<String, Vec<u8>>,
+    /// The fault classes injected so far.
+    injected: BTreeSet<FaultClass>,
 }
 
 /// Objects in memory, with injected faults. Latency advances the shared [`SimClock`].
+///
+/// A completed `put`, `put_if` or `delete` is durable, as an object store's is
+/// (MG-REQ-0118.1): a crash, which ends the calls of a process, keeps every object it
+/// completed, and nothing of a call it did not reach.
 #[derive(Debug)]
 pub struct SimObjectStore {
-    faults: ObjectStoreFaults,
     clock: Arc<SimClock>,
     state: Mutex<State>,
 }
@@ -43,21 +50,37 @@ impl SimObjectStore {
     #[must_use]
     pub const fn new(seed: u64, faults: ObjectStoreFaults, clock: Arc<SimClock>) -> Self {
         Self {
-            faults,
             clock,
             state: Mutex::new(State {
                 rng: SimRng::new(seed),
+                faults,
                 objects: BTreeMap::new(),
+                injected: BTreeSet::new(),
             }),
         }
     }
 
+    /// Replaces the faults to inject from the next call on, as when a check reads the store
+    /// without faults.
+    pub fn set_faults(&self, faults: ObjectStoreFaults) {
+        lock(&self.state).faults = faults;
+    }
+
+    /// Returns the fault classes injected so far.
+    #[must_use]
+    pub fn injected(&self) -> BTreeSet<FaultClass> {
+        lock(&self.state).injected.clone()
+    }
+
     /// Draws the latency and error faults of one call of `operation` on `key`.
     fn enter(&self, state: &mut State, operation: &str, key: &str) -> Result<(), PortError> {
-        if state.rng.hits(self.faults.latency) {
-            self.clock.sleep(self.faults.latency_duration);
+        let faults = state.faults;
+        if state.rng.hits(faults.latency) {
+            self.clock.sleep(faults.latency_duration);
+            state.injected.insert(FaultClass::ObjectStoreLatency);
         }
-        if state.rng.hits(self.faults.error) {
+        if state.rng.hits(faults.error) {
+            state.injected.insert(FaultClass::ObjectStoreError);
             return Err(PortError::Failed(format!(
                 "simulated object-store error on {operation} `{key}`"
             )));
@@ -70,13 +93,17 @@ impl ObjectStore for SimObjectStore {
     fn get(&self, key: &str) -> Result<Vec<u8>, PortError> {
         let mut state = lock(&self.state);
         self.enter(&mut state, "get", key)?;
-        let partial = state.rng.hits(self.faults.partial);
+        let faults = state.faults;
+        let partial = state.rng.hits(faults.partial);
         let mut bytes = state
             .objects
             .get(key)
             .cloned()
             .ok_or_else(|| PortError::NotFound(key.to_owned()))?;
         if partial && !bytes.is_empty() {
+            state
+                .injected
+                .insert(FaultClass::ObjectStorePartialResponse);
             let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             let kept = usize::try_from(state.rng.below(length)).unwrap_or(0);
             bytes.truncate(kept);
@@ -87,7 +114,10 @@ impl ObjectStore for SimObjectStore {
     fn put(&self, key: &str, bytes: &[u8]) -> Result<(), PortError> {
         let mut state = lock(&self.state);
         self.enter(&mut state, "put", key)?;
-        if !state.rng.hits(self.faults.lost_write) {
+        let faults = state.faults;
+        if state.rng.hits(faults.lost_write) {
+            state.injected.insert(FaultClass::ObjectStoreLostWrite);
+        } else {
             state.objects.insert(key.to_owned(), bytes.to_vec());
         }
         Ok(())

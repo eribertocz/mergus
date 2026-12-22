@@ -352,3 +352,32 @@ fn mg_req_0161_simulator_injects_every_fault() {
     concurrent_writers_and_readers();
     simultaneous_triggers();
 }
+
+#[test]
+fn mg_req_0127_fault_classes_are_those_of_mg_req_0161() {
+    // The classes of MG-REQ-0161, in its order: a process crash, the four faults of the
+    // object store, DuckLake catalog errors, the three faults of a source mid-extraction,
+    // clock jumps and skew, concurrent writers and readers, and simultaneous triggers.
+    let names: Vec<&str> = mergus_sim::FaultClass::ALL
+        .iter()
+        .map(|class| class.name())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "crash",
+            "object-store-error",
+            "object-store-latency",
+            "object-store-partial-response",
+            "object-store-lost-write",
+            "ducklake-catalog-error",
+            "source-change",
+            "source-failure",
+            "source-partial-data",
+            "clock-jump",
+            "clock-skew",
+            "concurrent-writers-and-readers",
+            "simultaneous-triggers",
+        ]
+    );
+}

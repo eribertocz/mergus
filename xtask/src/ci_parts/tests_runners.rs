@@ -316,6 +316,8 @@ fn mg_req_0166_each_linux_part_restores_what_it_builds() {
         ("simulation-1", "ci-simulation"),
         ("simulation-2", "ci-simulation"),
         ("simulation-3", "ci-simulation"),
+        ("simulation-4", "ci-simulation"),
+        ("simulation-5", "ci-simulation"),
     ];
     assert_eq!(
         groups.map(|(part, _)| part).iter().collect::<BTreeSet<_>>(),

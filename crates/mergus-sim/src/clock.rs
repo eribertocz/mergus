@@ -24,6 +24,7 @@ struct State {
     rng: SimRng,
     wall_nanos: i128,
     elapsed: Duration,
+    jumps: u64,
 }
 
 /// A clock whose time only moves when it sleeps or is advanced. Sleeping returns at once.
@@ -43,8 +44,21 @@ impl SimClock {
                 rng: SimRng::new(seed),
                 wall_nanos: start.unix_nanos(),
                 elapsed: Duration::ZERO,
+                jumps: 0,
             }),
         }
+    }
+
+    /// Returns how many times the wall clock jumped so far.
+    #[must_use]
+    pub fn jumps(&self) -> u64 {
+        lock(&self.state).jumps
+    }
+
+    /// Returns whether the wall clock runs skewed from the monotonic clock.
+    #[must_use]
+    pub const fn skewed(&self) -> bool {
+        self.faults.skew_per_million != 0
     }
 
     /// Moves both clocks forward by `duration`, the wall clock with its skew.
@@ -68,6 +82,7 @@ impl Clock for SimClock {
             let size = i128::try_from(self.faults.jump_size.as_nanos()).unwrap_or(i128::MAX);
             let delta = if forwards { size } else { -size };
             state.wall_nanos = state.wall_nanos.saturating_add(delta);
+            state.jumps = state.jumps.saturating_add(1);
         }
         Timestamp::from_unix_nanos(state.wall_nanos)
     }

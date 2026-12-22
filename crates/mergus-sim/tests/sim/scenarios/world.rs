@@ -1,5 +1,5 @@
 //! A gold world shared by its runs: the simulated file system that holds the catalog, the
-//! lake and the clock; the publication of one run; and what the pointer shows a reader.
+//! lake (real gold, MG-REQ-0128) and the clock; the publication of one run; and what the pointer shows a reader.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -13,15 +13,16 @@ use mergus_contracts::generated::mergus_manifest_v1::{
     TableLevel,
 };
 use mergus_contracts::validate_manifest;
+use mergus_ports::Clock;
 use mergus_ports::{FileSystem, Random, Timestamp};
 use mergus_quality::Gate;
 use mergus_runtime::{
     CancelToken, Documents, GoldTable, Integrity, Previous, PublicationChecks, PublicationStep,
     PublishError, Published, Stage6, StepFailure, Verified, publish,
 };
-use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom, Violation};
+use mergus_sim::{ClockFaults, SimClock, SimCrash, SimFileSystem, SimRandom, Violation};
 
-use crate::invariants::lake::{SharedLake, stream};
+use crate::scenarios::lake::{Lake, stream};
 
 /// The gold location; the catalog is under it.
 pub const GOLD: &str = "/gold";
@@ -45,10 +46,12 @@ pub type Write = Option<(WriteMode, Vec<i64>)>;
 /// The shared state of a world.
 pub struct World {
     pub files: Arc<SimFileSystem>,
-    pub lake: SharedLake,
-    pub clock: SimClock,
+    pub lake: Lake,
+    pub clock: Arc<SimClock>,
     /// The level of each gold table, by model name.
     pub levels: BTreeMap<String, TableLevel>,
+    /// The witness of the secret values the next run read, if any (MG-REQ-0145).
+    pub witness: Option<mergus_security::Witness>,
 }
 
 impl World {
@@ -60,12 +63,46 @@ impl World {
 
     /// A world of the tables `names` at `levels`.
     pub fn named(names: &[String], levels: &[TableLevel]) -> Self {
+        Self::timed(names, levels, 1, ClockFaults::default())
+    }
+
+    /// A world of the tables `names` at `levels`, whose clock meets `faults` drawn from
+    /// `seed`.
+    pub fn timed(names: &[String], levels: &[TableLevel], seed: u64, faults: ClockFaults) -> Self {
+        let clock = Arc::new(SimClock::new(
+            seed,
+            Timestamp::from_unix_nanos(START),
+            faults,
+        ));
         Self {
             files: Arc::new(SimFileSystem::new()),
-            lake: SharedLake::default(),
-            clock: SimClock::new(1, Timestamp::from_unix_nanos(START), ClockFaults::default()),
+            lake: Lake::new(Arc::clone(&clock) as Arc<dyn mergus_ports::Clock>),
+            clock,
             levels: names.iter().cloned().zip(levels.iter().copied()).collect(),
+            witness: None,
         }
+    }
+
+    /// After a run: when its process died, what the file system holds is what was on the
+    /// disk, a torn last write drawn from `seed` included (MG-REQ-0118). The next run comes
+    /// an hour later, as scheduled runs do.
+    pub fn restart(&self, crash: &SimCrash, seed: u64) {
+        if crash.crashed() {
+            self.files.crash(seed);
+        }
+        self.clock.advance(Duration::from_secs(3_600));
+    }
+
+    /// Writes `contents` at `path` and syncs it, as a file of the project saved before the
+    /// runs: it is on the disk.
+    pub fn save(&self, path: &Path, contents: &[u8]) -> Result<(), mergus_ports::PortError> {
+        self.files.write(path, contents)?;
+        self.files.sync_file(path)
+    }
+
+    /// The simulated time the world spent.
+    pub fn simulated(&self) -> Duration {
+        self.clock.monotonic().elapsed()
     }
 
     /// Levels for `count` tables drawn from `random`.
@@ -85,26 +122,37 @@ impl World {
         writes: &[Write],
         checks: &mut Checks,
     ) -> Result<Published, PublishError> {
-        let catalog = catalog(files);
+        self.publish_to(&catalog(files), gold, manifest_seed, writes, checks)
+    }
+
+    /// Publishes `writes`, as [`World::publish`] does, into `catalog`.
+    pub fn publish_to(
+        &self,
+        catalog: &CatalogStore<'_>,
+        gold: &mut dyn mergus_adapter::StorageAdapter,
+        manifest_seed: u64,
+        writes: &[Write],
+        checks: &mut Checks,
+    ) -> Result<Published, PublishError> {
         let random = SimRandom::new(manifest_seed);
         // Each run has an identifier of its own (MG-REQ-0902.2).
         let run_id = format!("{manifest_seed:032x}");
-        let previous = Previous::read(&catalog, ENVIRONMENT)?;
+        let previous = Previous::read(catalog, ENVIRONMENT)?;
         let stage = Stage6 {
-            catalog: &catalog,
+            catalog,
             environment: ENVIRONMENT,
             levels: &self.levels,
             run_id: &run_id,
             mergus_version: "0.5.0",
             rollback_window: Duration::from_secs(7 * 86_400),
-            clock: &self.clock,
+            clock: &*self.clock,
             random: &random,
             strict_integrity: false,
             lineage: &BTreeMap::new(),
             location: GOLD,
             previous: previous.as_ref(),
             cancel: &CancelToken::new(),
-            witness: None,
+            witness: self.witness.as_ref(),
             copied: std::collections::BTreeSet::new(),
             data_paths: std::collections::BTreeMap::new(),
             reused: std::collections::BTreeSet::new(),
@@ -131,12 +179,17 @@ impl World {
     /// verifies, valid against its schema, with every table of the world, each read at a
     /// version the lake committed.
     pub fn check_pointer(&self) -> Result<Option<View>, Violation> {
-        let files: &dyn FileSystem = &*self.files;
+        self.check_in(&catalog(&*self.files))
+    }
+
+    /// Checks INV-01 on what the pointer of `catalog` names, as [`World::check_pointer`]
+    /// does.
+    pub fn check_in(&self, catalog: &CatalogStore<'_>) -> Result<Option<View>, Violation> {
         let broken = |what: String| Violation::new(format!("INV-01: {what}"));
-        let Some(view) = visible(files).map_err(broken)? else {
+        let Some(view) = visible_in(catalog).map_err(broken)? else {
             return Ok(None);
         };
-        verify_chain(&catalog(files), &view.id).map_err(|error| broken(error.to_string()))?;
+        verify_chain(catalog, &view.id).map_err(|error| broken(error.to_string()))?;
         validate_manifest(&view.manifest).map_err(|error| broken(error.to_string()))?;
         let names: Vec<&String> = view.manifest.tables.iter().map(|t| &t.name).collect();
         if !names.iter().copied().eq(self.levels.keys()) {
@@ -182,7 +235,11 @@ pub struct View {
 
 /// What the pointer names in `files`, `None` when there is no pointer.
 pub fn visible(files: &dyn FileSystem) -> Result<Option<View>, String> {
-    let catalog = catalog(files);
+    visible_in(&catalog(files))
+}
+
+/// What the pointer of `catalog` names, `None` when there is no pointer.
+pub fn visible_in(catalog: &CatalogStore<'_>) -> Result<Option<View>, String> {
     let Some(id) = catalog.latest(ENVIRONMENT).map_err(|e| e.to_string())? else {
         return Ok(None);
     };

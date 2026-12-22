@@ -12,13 +12,21 @@ use mergus_ports::{Clock, FileSystem, PortError};
 use mergus_project::{Configuration, read_configuration};
 use mergus_runtime::manifest_chain;
 use mergus_security::verify_audit;
-use mergus_sim::{Scenario, SimCrash, Violation};
+use mergus_sim::{FaultClass, Reached, Scenario, Violation};
 
-use crate::invariants::files::RunFiles;
-use crate::invariants::lake::SimGold;
-use crate::invariants::pointer::{Fault, Publication, draw_fault, draw_writes, gold_faults};
-use crate::invariants::world::{Checks, ENVIRONMENT, GOLD, World, first};
-use crate::invariants::{ensure, guarded, simulate};
+use crate::scenarios::files::RunFiles;
+use crate::scenarios::pointer::{
+    Fault, Publication, crash_of, draw_fault, draw_writes, gold_faults,
+};
+use crate::scenarios::world::{Checks, ENVIRONMENT, GOLD, World, first};
+use crate::scenarios::{Campaign, PUBLICATION, ensure, guarded, simulate};
+
+/// The scenario of INV-09.
+const CAMPAIGN: Campaign = Campaign {
+    name: "chains",
+    points: &PUBLICATION,
+    invariants: &["MG-REQ-0148"],
+};
 
 /// How many tables a world has.
 const TABLES: usize = 3;
@@ -40,6 +48,7 @@ pub struct Chained {
     configuration: Configuration,
     seed: u64,
     runs: u64,
+    reached: Reached,
 }
 
 impl Chained {
@@ -47,8 +56,7 @@ impl Chained {
         let root = Path::new(ROOT);
         world.files.create_dir_all(root).unwrap();
         world
-            .files
-            .write(&root.join("project.toml"), project_toml().as_bytes())
+            .save(&root.join("project.toml"), project_toml().as_bytes())
             .unwrap();
         let configuration = read_configuration(&*world.files, root).unwrap();
         Self {
@@ -56,6 +64,7 @@ impl Chained {
             configuration,
             seed,
             runs: 0,
+            reached: Reached::default(),
         }
     }
 
@@ -107,6 +116,12 @@ impl Scenario for ChainsVerify {
     fn apply(&self, state: &mut Chained, step: &Publication) -> Result<(), Violation> {
         guarded(|| apply(state, step))
     }
+
+    fn reached(&self, state: &Chained) -> Reached {
+        let mut reached = state.reached.clone();
+        reached.simulated = state.world.simulated();
+        reached
+    }
 }
 
 /// Runs the publication of `step`, then appends its audit line through the same process,
@@ -115,12 +130,8 @@ fn apply(state: &mut Chained, step: &Publication) -> Result<(), Violation> {
     state.runs += 1;
     let world = &state.world;
     let before = world.check_pointer()?;
-    let crash = Arc::new(match step.fault {
-        Fault::Crash(at) => SimCrash::at(at),
-        _ => SimCrash::never(),
-    });
+    let crash = Arc::new(crash_of(&step.fault));
     let files = RunFiles::new(&world.files, &crash, None);
-    let mut gold = SimGold::new(&world.lake, &crash, None).with_faults(gold_faults(&step.fault));
     let mut checks = Checks {
         fail: match step.fault {
             Fault::Check(failing) => Some(failing),
@@ -129,7 +140,16 @@ fn apply(state: &mut Chained, step: &Publication) -> Result<(), Violation> {
     };
     let writes = first(&step.writes, before.is_some());
     let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.runs);
-    let result = world.publish(&files, &mut gold, seed, &writes, &mut checks);
+    let opened = world
+        .lake
+        .open(&crash, None, gold_faults(&step.fault), seed);
+    let (result, catalog_error) = match opened {
+        Ok(mut gold) => {
+            let result = world.publish(&files, &mut gold, seed, &writes, &mut checks);
+            (result.is_err(), gold.catalog_error())
+        }
+        Err(_) => (true, true),
+    };
     let run_id = format!("{seed:032x}");
     let entry = AuditEntry {
         time: world.clock.now(),
@@ -138,10 +158,14 @@ fn apply(state: &mut Chained, step: &Publication) -> Result<(), Violation> {
         environment: ENVIRONMENT,
         actor: None,
         host: None,
-        exit_code: u8::from(result.is_err()),
+        exit_code: u8::from(result),
     };
     let settings = OpsSettings::of_project(Path::new(ROOT), None);
-    let appended = append_audit(&files, &settings, &entry, None, &world.clock);
+    let appended = append_audit(&files, &settings, &entry, None, &*world.clock);
+    let met =
+        (catalog_error && step.fault == Fault::Gold).then_some(FaultClass::DuckLakeCatalogError);
+    state.reached.step(crash.reached(), met);
+    world.restart(&crash, seed);
     ensure(appended.is_ok() || crash.crashed(), || {
         format!("the audit line was not appended: {appended:?}")
     })?;
@@ -150,7 +174,7 @@ fn apply(state: &mut Chained, step: &Publication) -> Result<(), Violation> {
 
 #[test]
 fn mg_req_0148_hash_chains_verify() {
-    simulate("INV-09", ChainsVerify);
+    simulate(&CAMPAIGN, ChainsVerify);
 }
 
 #[test]
@@ -179,7 +203,7 @@ fn mg_req_0148_an_edited_chain_is_a_violation() {
 
     let state = fresh();
     let files: &dyn FileSystem = &*state.world.files;
-    let catalog = crate::invariants::world::catalog(files);
+    let catalog = crate::scenarios::world::catalog(files);
     let head = catalog.latest(ENVIRONMENT).unwrap().unwrap();
     let bytes = catalog.read_manifest(&head).unwrap();
     let previous =

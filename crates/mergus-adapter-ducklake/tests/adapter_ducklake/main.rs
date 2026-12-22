@@ -5,3 +5,4 @@ mod ducklake;
 mod file_sizes;
 mod latest;
 mod real;
+mod restore;

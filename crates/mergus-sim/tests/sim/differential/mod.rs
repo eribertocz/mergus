@@ -26,7 +26,7 @@ mod incremental;
 #[cfg(test)]
 mod pinned;
 #[cfg(test)]
-mod real;
+pub mod real;
 #[cfg(test)]
 mod rows;
 

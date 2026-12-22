@@ -92,8 +92,12 @@ From phase 0.9, Mergus MUST write only in these places, each set by one key of
    directory. When it is set, it replaces `mergus/` under the user cache directory in
    MG-REQ-0194.2, MG-REQ-0195 and MG-REQ-0681.1 and .2; when it is absent, nothing changes.
    Emptying it while Mergus is stopped loses nothing: what is missing is fetched again;
-3. MG-REQ-1550.3: a `cloud` profile (MG-REQ-0521) is outside these places; the sheet declares
-   only `directory`, because one machine is enough (C6 DLV-9.4);
+3. MG-REQ-1550.3: a `cloud` profile (MG-REQ-0521), and a `catalog` or `data_path` that names a
+   path outside the `location` of its zone (MG-REQ-0521.2), are outside these places. They stay
+   valid, and `backup verify` reports them (MG-REQ-1551.6). The sheet declares only
+   `directory`, because one machine is enough (C6 DLV-9.4). `init --demo` sets neither key: its
+   raw and ops zones have only a `location`, `../<name>-raw` and `../<name>-ops`, outside the
+   project folder because the raw catalog holds keys (MG-REQ-0515);
 4. MG-REQ-1550.4: the `configuration_key` of `project` is `null`, which C6 reads as the
    directory that holds `{configuration}` (Ornis's answer of 2026-12-20 on #783). Only that
    place has `null`, and Mergus writes nothing in it that an installer must write.
@@ -129,7 +133,14 @@ nothing:
    errors. With `--json` the stream is `run_started`, a `diagnostic` per finding and
    `run_finished`;
 5. MG-REQ-1551.5: from phase 0.11, a `<directory>` that holds the backup manifest of
-   MG-REQ-1521 is verified as MG-REQ-1523 says instead.
+   MG-REQ-1521 is verified as MG-REQ-1523 says instead;
+6. MG-REQ-1551.6: a `catalog` or `data_path` of the copy's `project.toml` that names a path
+   outside its zone's `location` is not in the copy: it is the error of a missing place, and
+   names the key;
+7. MG-REQ-1551.7: the DuckDB extension that reads a pinned table is loaded only from the cache
+   directory (MG-REQ-0194.2, MG-REQ-1550.2), never downloaded. When it is not there, each
+   pinned table is the error of an unreadable table version, whose message says that the
+   extension is not in the cache.
 
 - Kind: behavior
 - Verify: test `mg_req_1551_backup_verify_checks_a_stopped_copy`

@@ -163,8 +163,9 @@ auth = { bearer = { secret = "stripe_key" } }
    name, is a validation error with exit code 6 that names the file, the line and the key.
 2. MG-REQ-1008.2: the string `secret:<name>` is deprecated: it keeps working with a warning,
    with the next free `MG-10xx` code, that shows the table form, and
-   `mergus migrate --project` rewrites it (MG-REQ-1546).
-3. MG-REQ-1008.3: every hint, template and file Mergus writes uses the table form, among them
+   `mergus migrate --project` rewrites it (MG-REQ-1554). `validate`, `plan`, `run` and
+   `backfill` give the warning, once per occurrence, located at its line.
+3. MG-REQ-1008.3: every hint, message, template and file Mergus writes uses the table form, among them
    `mergus add source` (MG-REQ-1350.2) and the hint of MG-REQ-0320.
 4. MG-REQ-1008.4: a secret reference MAY instead be the inline table `{ file = "<path>" }`
    (Ornis C6 DLV-6.4, `secret_reference: "file_table"`). The path is absolute, or relative to

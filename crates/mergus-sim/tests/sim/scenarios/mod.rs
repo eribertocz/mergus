@@ -1,20 +1,27 @@
-//! The invariants of publication under `mergus-sim` (MG-REQ-0198): INV-01 (MG-REQ-0140), the
-//! failure semantics of every stage (MG-REQ-0706), INV-08 (MG-REQ-0147), INV-05
-//! (MG-REQ-0144), no mixed versions at any level (MG-REQ-0525) and INV-03 (MG-REQ-0142);
-//! and INV-10 (MG-REQ-0149), the outputs of a fixed project compared with those of Linux
-//! x86_64; and MG-REQ-0102, a reader polling the pointer during a publication that fails at
-//! each step of stage 6.
+//! The simulation scenarios of the campaign (MG-REQ-0198, MG-REQ-0119, MG-REQ-0127,
+//! MG-REQ-0135): INV-01 (MG-REQ-0140), the failure semantics of every stage (MG-REQ-0706),
+//! INV-08 (MG-REQ-0147), INV-05 (MG-REQ-0144), no mixed versions at any level (MG-REQ-0525),
+//! INV-03 (MG-REQ-0142), INV-09 (MG-REQ-0148) and INV-10 (MG-REQ-0149); and MG-REQ-0102, a
+//! reader polling the pointer during a publication that fails at each step of stage 6.
 //!
 //! Each is a seeded scenario: the seed draws its runs and the faults of MG-REQ-0161 they meet
-//! (a crash between any two writes, a DuckLake catalog error, a failed step, concurrent
-//! writers and readers interleaved call by call). Gold is a simulated lake ([`lake`]).
+//! (a crash at a crash point the scenario lists, a DuckLake catalog error, a failed step,
+//! concurrent writers and readers interleaved call by call). Gold is published through the
+//! DuckLake adapter on the real database ([`lake`], MG-REQ-0128); the catalog is on the
+//! simulated file system, which drops what was not on the disk when a run crashes
+//! (MG-REQ-0118).
 //!
 //! `cargo xtask simulation` chooses the seeds through the environment:
 //! `MERGUS_SIMULATION_FIRST_SEED` and `MERGUS_SIMULATION_SEEDS` (by default 16 seeds from 0),
-//! and `MERGUS_SIMULATION_COMMIT`, the commit named in the replay command of a failure.
+//! and `MERGUS_SIMULATION_COMMIT`, the commit named in the replay command of a failure. Each
+//! scenario prints the lines of its coverage (MG-REQ-0129.3).
 
 #[cfg(test)]
+mod adapter;
+#[cfg(test)]
 mod chains;
+#[cfg(test)]
+mod connection;
 #[cfg(test)]
 mod determinism;
 #[cfg(test)]
@@ -24,9 +31,13 @@ mod files;
 #[cfg(test)]
 mod lake;
 #[cfg(test)]
+mod objects;
+#[cfg(test)]
 mod pointer;
 #[cfg(test)]
 mod readers;
+#[cfg(test)]
+mod secrets;
 #[cfg(test)]
 mod stages;
 #[cfg(test)]
@@ -42,19 +53,43 @@ mod writers;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use mergus_sim::{Outcome, Scenario, Simulator, Violation};
+use mergus_sim::{Coverage, CrashPoint, Scenario, Simulator, Violation, run_seeds};
 
 /// The seeds of a plain `cargo test`.
 const DEFAULT_SEEDS: u64 = 16;
 
-/// Runs the seeds `cargo xtask simulation` chooses of `scenario`, which checks `invariant`,
-/// and fails on the first seed that breaks it, with its minimal case and its replay command.
+/// What a scenario declares: its name in the report, its crash points and the invariants it
+/// checks.
+pub struct Campaign {
+    pub name: &'static str,
+    pub points: &'static [CrashPoint],
+    pub invariants: &'static [&'static str],
+}
+
+/// The crash points of a publication: the writes of the catalog on the file system and the
+/// statements of gold.
+pub const PUBLICATION: [CrashPoint; 6] = [
+    CrashPoint::FileWrite,
+    CrashPoint::FileRename,
+    CrashPoint::FileCreateDirectory,
+    CrashPoint::FileRemove,
+    CrashPoint::DatabaseExecute,
+    CrashPoint::DatabaseCommit,
+];
+
+/// Runs the seeds `cargo xtask simulation` chooses of `scenario`, then prints the lines of
+/// its coverage; fails on the first seed that breaks an invariant, with its minimal case and
+/// its replay command.
 ///
 /// # Panics
 ///
-/// Panics on the first seed that breaks the invariant, or when the seeds overflow.
+/// Panics on the first seed that breaks an invariant, or when the seeds overflow.
 #[cfg(test)]
-pub fn simulate<S: Scenario>(invariant: &str, scenario: S) {
+pub fn simulate<S>(campaign: &Campaign, scenario: S)
+where
+    S: Scenario + Sync,
+    S::Step: Send,
+{
     let first = number("MERGUS_SIMULATION_FIRST_SEED", 0);
     let seeds = number("MERGUS_SIMULATION_SEEDS", DEFAULT_SEEDS);
     let simulator = Simulator::new(scenario);
@@ -67,20 +102,20 @@ pub fn simulate<S: Scenario>(invariant: &str, scenario: S) {
             );
         }
     }
-    for seed in first..first.checked_add(seeds).unwrap() {
-        if let Outcome::Failed(failure) = simulator.run(seed) {
-            let minimal = simulator.shrink(&failure);
-            panic!(
-                "seed {seed} breaks {invariant} at step {}: {}\nminimal case: {:?}\nreplay: {}",
-                failure.steps.len() - 1,
-                failure.violation,
-                minimal.steps,
-                replay_command(seed)
-            );
-        }
+    let mut coverage = Coverage::new(campaign.name, campaign.points, campaign.invariants);
+    if let Err(failure) = run_seeds(&simulator, &mut coverage, first, seeds) {
+        panic!(
+            "{}\nreplay: {}",
+            failure.message,
+            replay_command(failure.seed)
+        );
+    }
+    for line in coverage.lines() {
+        println!("{line}");
     }
     println!(
-        "simulation: {invariant}: seeds {first}..{} passed",
+        "simulation: {}: seeds {first}..{} passed",
+        campaign.name,
         first + seeds
     );
 }
