@@ -22,14 +22,14 @@ another module's code or read its internal data, and never show what the user ca
 
 | | Standalone (`mergus ui`) | Integrated (inside the host) |
 |---|---|---|
-| Frame | Mergus mini-host | The host's |
+| Frame | Mergus mini-host | Ceyx's, from its version 0.17.0 |
 | Style | Mergus tokens | Host tokens |
 | Sign-in | Local token link; OIDC in server mode | The host's; Mergus never authenticates |
 
 ### MG-REQ-1401 · Contracts only
 
 The UI MUST consume only public contracts: the Mergus HTTP API (OpenAPI), the event stream
-(Server-Sent Events) and Arrow IPC for data. It MUST contain no business logic and keep no
+(Server-Sent Events) and rows as typed JSON (MG-REQ-1433.2). It MUST contain no business logic and keep no
 state of its own; views read the ops tables.
 
 - Kind: behavior
@@ -40,18 +40,19 @@ state of its own; views read the ops tables.
 The mini-host MUST implement the same UI manifest and message protocol as the ecosystem
 host, so that every piece works unchanged in both modes. Pieces MUST use only semantic
 design tokens, never fixed colors, fonts or sizes. In phase 0.10 the host that proves it is a
-reference host of the repository, built only from the documents of `ui/host.md`, with another
-frame, theme and origin than the mini-host.
+reference host of the repository, built only from the contracts and the test kit of Ceyx, with
+another frame, theme and origin than the mini-host. Mounting in a running Ceyx also needs its
+version 0.17.0 and the check of its signed statement, which come with server mode.
 
 - Kind: behavior
 - Verify: test `mg_req_1402_pieces_mount_in_reference_host`
 - Depends: MG-REQ-1439, MG-REQ-1440, MG-REQ-1441
-- Decision: 0144
+- Decision: 0144, 0147
 
 ### MG-REQ-1403 · Isolated, validated, lazy pieces
 
-Each piece MUST run isolated (Web Component with Shadow DOM or iframe), validate every
-message against its schema and origin (MG-REQ-1441), load lazily, declare its required
+Each piece MUST run isolated in a sandboxed frame (MG-REQ-1456), validate every message against
+its schema (MG-REQ-1441), load lazily, declare its required
 permissions and the minimum host version (MG-REQ-1440), and meet the budgets of MG-REQ-1438.4.
 
 - Kind: behavior

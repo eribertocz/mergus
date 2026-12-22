@@ -1,81 +1,152 @@
 ---
 id: ui-host
-title: Design tokens, the manifest of a piece and its messages
+title: Pieces, the contract of their host, design tokens and references
 crate: none
 phase: "0.10"
 status: draft
-depends_on: [ui-integration]
+depends_on: [ui-integration, ui-api]
 ---
 
 # Pieces and their host
 
-A piece is one Web Component that a host mounts. The Mergus mini-host mounts the same pieces a
-host of the ecosystem would. Ceyx is the first host outside Mergus, from its 0.16.0; until it
-publishes the contract of its pieces, the documents of this file are Mergus's side of it, at
-version 0.x, and mounting in Ceyx is not promised by phase 0.10.
+A piece is one HTML document with its files, which a host shows inside a sandboxed frame. It has no
+network, no storage and no access to the page around it: it asks its host for everything by
+messages. The contract of the host is Ceyx's, published in `eribertocz/ceyx` with schemas, examples
+and a test kit (its `spec/contracts/host.md`, CON-20 to CON-25). Mergus follows it as it is and adds
+nothing of its own, so the pieces the mini-host shows are, byte for byte, those Ceyx mounts.
 
-| Piece | Shows |
-|---|---|
-| `mergus-home`, `mergus-map`, `mergus-runs`, `mergus-environments`, `mergus-incidents`, `mergus-settings` | One section each |
-| `mergus-model-editor` | One model, step by step |
-| `mergus-table` | One table: rows, contract, quality, versions |
-| `mergus-trust` | The trust page of one area |
+```
+ host page (mini-host, or Ceyx) ── MessageChannel ──▶ piece in a sandboxed frame
+        │  start, route, theme, answer, part           │  ready, request, route, open, confirm
+        ▼
+ Mergus API (the mini-host calls it itself; Ceyx, from its server, with a signed statement)
+```
+
+| Piece | Kind | Shows |
+|---|---|---|
+| `home`, `map`, `runs`, `incidents`, `settings` | `section` | One section each |
+| `add_data` | `section` | From a file to a table (MG-REQ-1451) |
+| `table_detail` | `side_panel` | One table: rows, contract, quality, versions |
+| `environments`, `model_editor`, `trust` (phase 0.11) | `section` | Environments; one model, step by step; the trust page |
 
 ### MG-REQ-1439 · One vocabulary of design tokens
 
-A piece MUST ask only for the token names of the Ceyx design tokens document
-(`ceyx.design_tokens.json`, W3C format), as CSS custom properties:
+A piece MUST ask only for the token names of `ceyx.design_tokens`, which the host sends in the
+messages `start` and `theme` and the piece sets as CSS custom properties:
 
-1. MG-REQ-1439.1: standalone, the mini-host serves `mergus.design_tokens.json`, with the same
-   names and structure and the four themes `light`, `dark`, `high-contrast-light` and
+1. MG-REQ-1439.1: standalone, the mini-host sends the values of `mergus.design_tokens.json`, with
+   the same names and structure and the four themes `light`, `dark`, `high-contrast-light` and
    `high-contrast-dark`. Its brand values (logo, `action`, typefaces of MG-REQ-1427) are
    Mergus's; its state colors (`positive`, `negative`, `warning`, `highlight`) and chart
    palettes are Ceyx's, so that a state looks the same alone and in the host.
-2. MG-REQ-1439.2: the Ceyx document is copied in the repository with its version and hash. A
-   check fails when a name used by a piece is missing in either document, or when a state or
-   chart value differs.
+2. MG-REQ-1439.2: the tokens document, the schemas `ceyx.ui_manifest`, `ceyx.ui_message`,
+   `ceyx.search_entry` and `ceyx.error`, and their examples and test kit are copied, unchanged, in
+   `ui/contracts/ceyx/`, with the commit of Ceyx they come from and the hash of each file. A
+   check fails when a file differs from its hash, when a name used by a piece is missing in
+   either tokens document, or when a state or chart value differs.
 3. MG-REQ-1439.3: a check fails when the source of a piece has a color, a font family or a size
    in pixels outside the tokens file.
-4. MG-REQ-1439.4: the user picks the theme in Settings; the default follows the system.
+4. MG-REQ-1439.4: standalone, the user picks theme, density and language in the frame, which
+   keeps them in the browser; the default follows the system. Inside another host they are the
+   host's, and no piece offers them.
+5. MG-REQ-1439.5: a piece links the style sheet `_host/fonts.css` of its host and uses the
+   families that `start` names. The mini-host serves there the typefaces of MG-REQ-1427.
 
 - Kind: behavior
 - Verify: test `mg_req_1439_pieces_use_shared_token_names`
 - Depends: MG-REQ-1402, MG-REQ-1427
-- Decision: 0144
+- Decision: 0144, 0147
 
 ### MG-REQ-1440 · The manifest of the pieces
 
-`mergus ui --manifest` MUST print the document `mergus_ui_manifest`
-(`schemas/mergus_ui_manifest/v0/`) with, for each piece: its element name, the file that defines
-it with its `sha384` integrity hash and size, the oldest host contract it works with, the
-permissions it needs, the attributes it takes and the messages it sends and accepts. The
-mini-host mounts its own pieces from this document only, and any other piece as MG-REQ-1407
-says.
+The build of `ui/` MUST write one `ceyx.ui_manifest` document of module `mergus`, and
+`mergus ui --manifest --base <https address>` prints it with that address as `backend.base`:
+
+1. MG-REQ-1440.1: it names, for each piece, its files with their SHA-256, its routes, its
+   permission and its budgets, and the paths of the API it may ask for. A path of the API that no
+   piece uses is not in it.
+2. MG-REQ-1440.2: the permissions are three: `view` (everything that only reads), `operate`
+   (run, backfill, stop, retry, publish a file) and `change` (edit models, promote, roll back,
+   store a secret, decide on PII). Each has its title and description in every language. A piece
+   declares `view`; it shows an action only when `start` names its permission, and the server
+   checks it again (MG-REQ-1410.1).
+3. MG-REQ-1440.3: a piece weighs at most 300 KB compressed with all its files and draws first
+   within 1 second, the limits of Ceyx.
+4. MG-REQ-1440.4: the mini-host mounts its own pieces from this document only, and any other piece
+   as MG-REQ-1407 says. The document passes the schema and the test kit of Ceyx.
 
 - Kind: behavior
 - Verify: test `mg_req_1440_pieces_described_by_manifest`
 - Depends: MG-REQ-1407
-- Decision: 0144
+- Decision: 0144, 0147
 
 ### MG-REQ-1441 · Messages between a piece and its host
 
-A piece and its host MUST talk only with the messages of `schemas/mergus_ui_message/v0/`, as
-DOM events for a Web Component and `postMessage` for an iframe:
+A piece and its host MUST talk only with the messages of `ceyx.ui_message`, over the one
+`MessageChannel` that the host opens after the frame loads:
 
-1. MG-REQ-1441.1: the host gives `context`: language, theme, environment, time shown
-   (MG-REQ-1422), user, permissions, and the address of the API. It sends it again when any of
-   them changes, and the piece follows without being mounted again;
-2. MG-REQ-1441.2: the piece sends `ready`, `navigate` (a stable reference and a section),
-   `title`, `notify` and `error`. It never changes the address of the page or opens a window;
-3. MG-REQ-1441.3: a message that fails its schema, or whose origin is not the declared one, is
-   dropped and counted, never half applied;
-4. MG-REQ-1441.4: a stable reference is `<kind>:<name>`, with the kinds `source`, `raw`,
-   `model`, `gold`, `column`, `run`, `incident` and `environment`; a name is the one the
-   project uses. It is the same in links, messages, badges and the API;
-5. MG-REQ-1441.5: a piece that fails shows its error in its own place, with a button to load it
-   again, and leaves the rest of the page working.
+1. MG-REQ-1441.1: the mini-host sends and accepts every kind of the closed list of CON-22.7, with
+   the same limits and times, and passes the test kit of Ceyx on both sides.
+2. MG-REQ-1441.2: when `theme` or `route` arrives, the piece follows without being mounted again.
+3. MG-REQ-1441.3: a message that fails its schema is refused with `failed` and counted, never half
+   applied. After 10 refusals in 60 seconds the piece is stopped.
+4. MG-REQ-1441.4: a stable reference is a `ceyx.reference` of module `mergus`:
+   `ornis:mergus/<kind>/<id>`, with the kinds `source`, `raw`, `model`, `gold`, `column`, `run`,
+   `incident` and `environment`. The `id` is the stable identifier where Mergus has one
+   (`mdl_…`, a run, an incident) and otherwise the name, in which every byte outside
+   `A-Za-z0-9._-` is written `~` and two uppercase hexadecimal digits. It is the same in links,
+   messages, badges and the API. A name that would pass 128 characters has no reference, and the
+   place that would link it says so.
+5. MG-REQ-1441.5: a piece that fails or is not `ready` within 5 seconds shows its error in its own
+   place, with a button to load it again, and leaves the rest of the page working.
 
 - Kind: behavior
 - Verify: test `mg_req_1441_piece_messages_validated`
 - Depends: MG-REQ-1403
-- Decision: 0144
+- Decision: 0144, 0147
+
+### MG-REQ-1456 · The mini-host isolates as Ceyx does
+
+`mergus ui` MUST serve and show every piece, its own too, under the restrictions of CON-20.9 and
+CON-20.10, so that what works alone works inside Ceyx:
+
+1. MG-REQ-1456.1: the files of a piece are under `/pieces/<module>/<piece>/`, with exactly the
+   headers of CON-20.9, that path as the mount address. The frame has the attribute
+   `sandbox="allow-scripts"` and no `allow` permission.
+2. MG-REQ-1456.2: these files hold no data and need no session. They are the only answers with
+   `Access-Control-Allow-Origin: null`, and the only requests that the server takes with the
+   origin `null`; under `/api` that origin gets 403 as any foreign one (MG-REQ-1431.3).
+3. MG-REQ-1456.3: only the page of the mini-host holds the session. It makes each `request` of a
+   piece, after checking it against `backend.paths` as CON-22.8 says, and adds the header of
+   MG-REQ-1431.4.
+4. MG-REQ-1456.4: a stream is relayed in parts of at most 256 KB, and stops when the piece is
+   hidden or closed.
+
+- Kind: behavior
+- Verify: test `mg_req_1456_pieces_served_under_the_restrictions_of_ceyx`
+- Depends: MG-REQ-1431, MG-REQ-1441
+- Decision: 0147
+
+### MG-REQ-1457 · A piece works with what a sandbox allows
+
+A piece MUST do its work with the messages of its host alone:
+
+1. MG-REQ-1457.1: the environment and the time shown are part of its `route` and are drawn and
+   changed inside the piece, because `start` does not carry them. The mini-host keeps them when
+   the person goes to another section.
+2. MG-REQ-1457.2: it keeps nothing in the browser. What a person has not saved is lost only after
+   the answer `leaving` with `unsaved` true and the question of the host.
+3. MG-REQ-1457.3: "copy" selects the text and copies it with the person's own gesture; when the
+   browser refuses, the text stays selected and the piece says which keys copy it.
+4. MG-REQ-1457.4: a confirmation is a `confirm` of the host. Where MG-REQ-1307 asks for a typed
+   word, the piece has the field, the `confirm` follows, and the server checks the word.
+5. MG-REQ-1457.5: choosing or dropping a file, saving a file and printing belong to the frame of the
+   mini-host. Inside a host without them the piece says where to do it: a file is placed in
+   `data/<source>/`, or added with `mergus add source`.
+6. MG-REQ-1457.6: it uses no worker. A calculation over 50 ms is cut in parts, so that the page
+   answers while it goes on.
+
+- Kind: behavior
+- Verify: test `mg_req_1457_pieces_work_inside_the_sandbox`
+- Depends: MG-REQ-1441, MG-REQ-1456
+- Decision: 0147

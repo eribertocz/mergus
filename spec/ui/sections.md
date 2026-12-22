@@ -143,7 +143,8 @@ names:
    the network.
 4. MG-REQ-1447.4: schedules with their next run, pause and resume; the alert channel, whether it
    is set, without its address.
-5. MG-REQ-1447.5: theme and language, kept in the browser.
+5. MG-REQ-1447.5: standalone, where the frame changes theme, density and language
+   (MG-REQ-1439.4).
 6. MG-REQ-1447.6: standalone, one sentence says that whoever signs in may do everything
    (MG-REQ-1410.3).
 

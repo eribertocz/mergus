@@ -11,15 +11,25 @@ depends_on: [ui-integration, architecture-dependencies]
 
 | Need | Library | Why |
 |---|---|---|
-| Components | Lit | Web Components are the browser's own standard (MG-REQ-1403); small; used in any host |
-| Code editor | Monaco | DuckDB SQL and Python, keyboard and screen reader; loaded only when a model opens |
-| Rows | apache-arrow | Reads the Arrow IPC of the API |
+| Components | Lit | Small (6 KB), on the browser's own components, works under the policy of the frame |
+| Code editor | CodeMirror 6, with its SQL and Python languages | 168 KB; works under the policy of the frame |
+| Long lists | @tanstack/virtual-core | The one Ceyx uses |
 | Text | @fluent/bundle | The message files of MG-REQ-1318 |
+| Icons | Lucide, copied as SVG files at build time | The names of Ceyx's icons, with no package at run time |
+| Typefaces | Fontsource: Space Grotesk, Inter, JetBrains Mono | In the binary, so it works with no internet |
+| API types | openapi-typescript | Written from the OpenAPI document |
+| Message checks | Ajv, compiled at build time | No `eval`, which the policy forbids |
 | Build | TypeScript, Vite | |
+| Code checks | ESLint with typescript-eslint and eslint-plugin-lit; Prettier | |
 | Tests | Vitest, Playwright, axe-core | Units, browser, accessibility |
 
-The map's layout, the charts and the design components are Mergus's own code: they are small,
-and no library with the criteria of MG-REQ-0185 covers them within the size budget.
+The map's layout, the charts, the design components, the navigation between screens and the state
+of a page are Mergus's own code: they are small, and no library with the criteria of MG-REQ-0185
+covers them within the size budget. Numbers, dates and plurals use the browser's own `Intl`.
+
+Monaco was rejected: its core alone is 724 KB compressed against the 300 KB a piece may weigh, and
+it needs workers and style elements, which the frame forbids. apache-arrow was rejected: the host
+relays text, and rows come as typed JSON.
 
 ### MG-REQ-1435 · Where the UI code lives
 
@@ -54,15 +64,16 @@ internet and no other program installed:
 ### MG-REQ-1437 · Libraries of the UI
 
 The versions MUST be exact, with a committed lock file, installed with `npm ci` and with
-install scripts off. The check `ui` fails on a license outside the list of MG-REQ-1746.1, on a
+install scripts off, and Node.js is the version of `ui/.node-version`, a long-term one. The check `ui` fails on a license outside the list of MG-REQ-1746.1, on a
 known vulnerability of high severity or worse in what ships, and on a package downloaded from
 anywhere but the npm registry. The libraries that ship are in `NOTICES` and in the SBOM
-(MG-REQ-1631). Libraries that only build or test may also use MPL-2.0.
+(MG-REQ-1631). Libraries that only build or test may also use MPL-2.0,
+and typefaces, and nothing else, may use OFL-1.1, with their license text in `NOTICES`.
 
 - Kind: process
 - Verify: check `ui`
 - Depends: MG-REQ-1631
-- Decision: 0144
+- Decision: 0144, 0147
 
 ### MG-REQ-1438 · The UI is tested in browsers
 
@@ -77,7 +88,9 @@ document:
 4. MG-REQ-1438.4: the budgets: at most 200 KB compressed for the first screen, first content
    under 1 second and interaction under 200 ms (MG-REQ-1426), measured on the CI machine with
    the project of 10,000 models that the simulator generates. A regression over 10 % against
-   the last release fails.
+   the last release fails;
+5. MG-REQ-1438.5: the browsers supported are the last two versions of Chrome, Edge, Firefox and
+   Safari. An older one shows a page that says so, never a blank one.
 
 - Kind: process
 - Verify: check `ui`
