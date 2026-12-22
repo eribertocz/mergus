@@ -460,9 +460,9 @@ fn all() {
 }
 
 #[cfg(not(unix))]
-#[expect(
-    dead_code,
-    reason = \"another system\",
+#[doc(
+    hidden,
+    alias = \"another\",
 )]
 fn other() -> String {
     if quiet() {
