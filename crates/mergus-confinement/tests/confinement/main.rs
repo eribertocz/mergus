@@ -13,8 +13,9 @@ mod child;
 mod probe;
 
 use std::io::Read;
-use std::net::TcpListener;
+use std::net::{TcpListener, UdpSocket};
 use std::path::Path;
+use std::time::Duration;
 
 use mergus_confinement::{Command, ConfinementError, check, spawn};
 
@@ -89,13 +90,34 @@ fn mg_req_0688_no_connection_is_opened() {
     for (name, target) in [
         ("connect", format!("127.0.0.1:{port}")),
         ("connect", "192.0.2.1:443".to_owned()),
-        ("datagram", format!("127.0.0.1:{port}")),
     ] {
         let seen = outcome(&setting, name, &target);
         assert_ne!(seen, "ok", "{name} {target}");
     }
     let accepted = server.accept();
     assert!(accepted.is_err(), "a connection arrived: {accepted:?}");
+}
+
+#[test]
+fn mg_req_0688_no_datagram_arrives() {
+    let setting = setting("datagram");
+    let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let wait = Duration::from_secs(2);
+    server.set_read_timeout(Some(wait)).unwrap();
+    let address = server.local_addr().unwrap();
+    // The server does hear a program that is not confined.
+    let free = UdpSocket::bind("127.0.0.1:0").unwrap();
+    free.send_to(b"free", address).unwrap();
+    let mut heard = [0; 8];
+    assert_eq!(server.recv(&mut heard).unwrap(), 4);
+
+    let seen = outcome(&setting, "datagram", &address.to_string());
+    let arrived = server.recv(&mut heard);
+    assert!(arrived.is_err(), "a datagram arrived: {arrived:?}, {seen}");
+    // Windows drops the datagram and does not tell the program that sent it.
+    if !cfg!(windows) {
+        assert_ne!(seen, "ok");
+    }
 }
 
 #[test]
