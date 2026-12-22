@@ -2,8 +2,8 @@
 //! `cargo xtask benchmarks --base <revision>`: the `divan` benchmarks of the targets of
 //! `cli/performance.md`, compared with the base in the same run (MG-REQ-0109, MG-REQ-0181).
 //!
-//! Both are built once, then measured in turns, so that a runner that slows down slows both. The figure of a benchmark is the least median of its turns: other programs only add
-//! time.
+//! Both are built once, then measured in turns, so that a runner that slows down slows both.
+//! The figure of a benchmark is the least median of its turns: other programs only add time.
 
 use std::collections::BTreeMap;
 use std::fs;

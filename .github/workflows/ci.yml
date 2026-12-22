@@ -154,7 +154,7 @@ jobs:
   mutation:
     # MG-REQ-0159: a test catches every mutant of the diff, or the pull request explains it. The
     # shards share the mutants, so that the time follows the largest one.
-    name: mutation (${{ matrix.shard }} of 4)
+    name: mutation (${{ matrix.shard }} of 8)
     runs-on: ubuntu-latest
     # A mutant of `mergus-cli` takes about 50 seconds: 300 of them are half an hour a shard.
     timeout-minutes: 120
