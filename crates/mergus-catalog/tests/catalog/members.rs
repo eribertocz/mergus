@@ -108,6 +108,29 @@ fn mg_req_0255_readable_until_is_kept() {
     assert_eq!(stored["readable_until"], "2026-11-30T13:00:00.000Z");
 }
 
+/// MG-REQ-0384 and MG-REQ-0259.2: a target written as an interval is `<n>m|h|d` in the entry,
+/// and judges the age as its short form does.
+#[test]
+fn mg_req_0384_fresh_in_the_manifest_keeps_its_form() {
+    let extracted = noon(-36 * HOUR);
+    for (declared, written) in [
+        ("1 day 12 hours", "36h"),
+        ("6 hours", "6h"),
+        ("90 minutes", "90m"),
+        ("2 days", "2d"),
+    ] {
+        let judged = freshness(Some(extracted), Some(declared), noon(0)).unwrap();
+        assert_eq!(judged.freshness.fresh.as_deref(), Some(written));
+        let short = freshness(Some(extracted), Some(written), noon(0)).unwrap();
+        assert_eq!(judged, short, "{declared}");
+    }
+    let refused = freshness(Some(extracted), Some("6 seconds"), noon(0));
+    assert_eq!(
+        refused,
+        Err(FreshnessError::Duration("6 seconds".to_owned()))
+    );
+}
+
 #[test]
 fn mg_req_0259_freshness_in_manifest() {
     let extracted = noon(-6 * HOUR + 999_999);

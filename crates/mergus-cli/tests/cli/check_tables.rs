@@ -1,11 +1,19 @@
 //! MG-REQ-0806 through the real binary: the tests of a model as TOML tables, the errors and the
-//! warning of the deprecated list, and `migrate --project`, which rewrites it.
+//! warning of the deprecated list, and `migrate --project`, which rewrites it. The test
+//! that publishes skips when Menura or the DuckDB extensions are not available and `CI` is
+//! unset; in CI it fails instead.
 
-use crate::new_rows_run::{can_publish, in_shop};
+use std::path::{Path, PathBuf};
+
+use mergus_catalog::CatalogStore;
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_ports::real::RealFileSystem;
+
+use crate::new_rows_run::{can_publish, in_shop, orders_project, shop_source};
 use crate::standard_values::{
-    fingerprints, folder, found, hinted, manifest, mergus, project, published, read, validated,
+    fingerprints, folder, found, hinted, mergus, project, read, validated,
 };
-use crate::support::run;
+use crate::support::{run, write};
 
 const LIST: &str = "[orders] # sales
 owner = \"team\"
@@ -190,6 +198,36 @@ fn errors_are_reported_when_the_project_is_validated() {
             assert_eq!(places, errors, "{command}");
         }
     }
+}
+
+/// The published manifest of `root`.
+#[cfg(test)]
+fn manifest(root: &Path) -> MergusManifest {
+    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let id = catalog.latest("prod").unwrap().expect("a manifest");
+    serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap()
+}
+
+/// A project that publishes `gold.sales.orders`, from the source rows `insert` adds, and `text`
+/// in the folder file of the model.
+#[cfg(test)]
+fn published(name: &str, insert: &str, text: &str) -> PathBuf {
+    let root = orders_project(name);
+    shop_source(&root, "key = \"order_id\"\n");
+    in_shop(
+        &root,
+        &[
+            "CREATE TABLE orders (order_id BIGINT, amount BIGINT)",
+            insert,
+        ],
+    );
+    let file = root
+        .join("models")
+        .join("gold")
+        .join("sales")
+        .join("mergus.toml");
+    write(&file, text);
+    root
 }
 
 /// MG-REQ-0806.6: both forms block and publish the same data.
