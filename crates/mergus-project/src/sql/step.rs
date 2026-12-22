@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use mergus_ports::{Database, DatabaseLocation, PortError, ResultColumn, SqlParser, SqlValue};
 
+use super::tree::Rewrite;
 use super::{KnownTables, walk_sql};
 use crate::{LayoutError, ProjectError};
 
@@ -17,7 +18,8 @@ pub struct SqlStep {
     pub text: String,
     /// The statement Mergus sends: [`SqlStep::text`] with each `$period_start` and
     /// `$period_end` read as `CAST($period_start AS TIMESTAMPTZ)`, so that DuckDB types them
-    /// `TIMESTAMPTZ` from the bound instant (see [`SqlValue::TimestampTz`]). Values are never
+    /// `TIMESTAMPTZ` from the bound instant (see [`SqlValue::TimestampTz`]), and each raw table
+    /// or seed named without its schema as `raw.<table>` (MG-REQ-0676.1). Values are never
     /// written into it.
     pub sql: String,
     /// The run parameters the query names (`$run_date` is `run_date`), in the order DuckDB
@@ -78,7 +80,7 @@ pub fn read_sql_step(
         return Err(LayoutError::Invalid(checked.problems));
     }
     let text = String::from_utf8_lossy(bytes).into_owned();
-    let sql = typed(&text, &checked.instants);
+    let sql = rewritten(&text, checked.rewrites);
     Ok(SqlStep {
         path: path.to_owned(),
         text,
@@ -87,20 +89,16 @@ pub fn read_sql_step(
     })
 }
 
-/// Returns `text` with the parameter at each byte range of `instants` wrapped in
-/// `CAST(… AS TIMESTAMPTZ)`.
-fn typed(text: &str, instants: &[(usize, usize)]) -> String {
-    let mut ranges = instants.to_vec();
-    ranges.sort_unstable();
-    ranges.dedup();
-    let mut sql = String::with_capacity(text.len() + ranges.len() * 21);
+/// Returns `text` with each of `rewrites` in its place.
+fn rewritten(text: &str, mut rewrites: Vec<Rewrite>) -> String {
+    rewrites.sort_unstable();
+    rewrites.dedup();
+    let mut sql = String::with_capacity(text.len());
     let mut copied = 0;
-    for (start, end) in ranges {
-        if let (Some(before), Some(parameter)) = (text.get(copied..start), text.get(start..end)) {
+    for (start, end, replacement) in rewrites {
+        if let Some(before) = text.get(copied..start) {
             sql.push_str(before);
-            sql.push_str("CAST(");
-            sql.push_str(parameter);
-            sql.push_str(" AS TIMESTAMPTZ)");
+            sql.push_str(&replacement);
             copied = end;
         }
     }

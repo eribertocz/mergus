@@ -14,6 +14,9 @@ pub(crate) const VERBOSE: &str = "--verbose";
 /// The option that lists the files a command would write and writes none (MG-REQ-1350.3).
 pub(crate) const DRY_RUN: &str = "--dry-run";
 
+/// The flag of `fmt` that fails when a file would change, and writes none (MG-REQ-0699.3).
+pub(crate) const CHECK: &str = "--check";
+
 /// The option that removes models from a selection (MG-REQ-1305).
 pub(crate) const EXCLUDE: &str = "--exclude";
 
@@ -135,6 +138,8 @@ pub(crate) enum Command {
     Doctor,
     /// `mergus explain` (MG-REQ-1310).
     Explain,
+    /// `mergus fmt` (MG-REQ-0699).
+    Fmt,
     /// `mergus init` (MG-REQ-1301).
     Init,
     /// `mergus lineage` (MG-REQ-1122).
@@ -176,7 +181,7 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 27] = [
+pub(crate) const ALL: [Command; 28] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -185,6 +190,7 @@ pub(crate) const ALL: [Command; 27] = [
     Command::Diff,
     Command::Doctor,
     Command::Explain,
+    Command::Fmt,
     Command::Init,
     Command::Lineage,
     Command::Ls,
@@ -207,7 +213,7 @@ pub(crate) const ALL: [Command; 27] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 27] = [
+pub(crate) const NAMES: [&str; 28] = [
     "add source",
     "audit",
     "audit verify",
@@ -216,6 +222,7 @@ pub(crate) const NAMES: [&str; 27] = [
     "diff",
     "doctor",
     "explain",
+    "fmt",
     "init",
     "lineage",
     "ls",
@@ -378,6 +385,17 @@ const DOCTOR: [Argument; 6] = [
 const EXPLAIN: [Argument; 6] = [
     positional("argument", true),
     ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
+/// `--check`, which fails when a file would change, and `--dry-run`; neither writes
+/// (MG-REQ-0699.3).
+const FMT: [Argument; 6] = [
+    flag(CHECK),
+    flag(DRY_RUN),
     PROJECT,
     GLOBAL[0],
     GLOBAL[1],
@@ -650,6 +668,7 @@ impl Command {
                 "Show where each secret reference resolves, never its value; with `--source`, check the indexes of that source."
             }
             Self::Explain => "Explain an error code, or a model and its effective options.",
+            Self::Fmt => "Write every SQL model of the project in its one canonical form.",
             Self::Init => "Create a project in the current folder.",
             Self::Lineage => {
                 "Show the lineage of a model or a column, with the version each node came from."
@@ -696,6 +715,7 @@ impl Command {
             Self::Diff => &DIFF,
             Self::Doctor => &DOCTOR,
             Self::Explain => &EXPLAIN,
+            Self::Fmt => &FMT,
             Self::Init => &INIT,
             Self::Lineage => &LINEAGE,
             Self::Ls => &LS,
@@ -751,7 +771,8 @@ impl Command {
     pub(crate) fn holds_events(self) -> bool {
         matches!(
             self,
-            Self::Migrate
+            Self::Fmt
+                | Self::Migrate
                 | Self::Rollback
                 | Self::RunStatus
                 | Self::Schedule

@@ -85,7 +85,8 @@ pub enum RefreshError {
     /// An `incremental` model has neither `partition_by` nor `key` (MG-REQ-0654).
     #[error(
         "model `{model}` has `refresh = \"incremental\"` but neither `partition_by` nor `key`; \
-         set `partition_by = \"<column>:<grain>\"` to recompute periods, or `key` to merge by key"
+         set `partition_by = \"date_trunc('<grain>', <column>)\"` to recompute periods, or `key` \
+         to merge by key"
     )]
     IncrementalWithoutPeriodOrKey {
         /// The model.
@@ -106,7 +107,7 @@ pub enum RefreshError {
     /// A backfilled model has no `partition_by` (MG-REQ-0657.2).
     #[error(
         "model `{model}` cannot be backfilled: it has no `partition_by`; give it \
-         `partition_by = \"<column>:<grain>\"`"
+         `partition_by = \"date_trunc('<grain>', <column>)\"`"
     )]
     BackfillWithoutPartition {
         /// The model.

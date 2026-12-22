@@ -96,7 +96,7 @@ fn mg_req_0657_model_without_partition_rejected() {
     assert_eq!(
         errors[0].to_string(),
         "model `fact_sales` cannot be backfilled: it has no `partition_by`; give it \
-         `partition_by = \"<column>:<grain>\"`"
+         `partition_by = \"date_trunc('<grain>', <column>)\"`"
     );
 }
 

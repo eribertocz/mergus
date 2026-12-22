@@ -8,14 +8,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_ports::{PortError, Python, PythonFunction, PythonTree};
 
-use crate::{KnownTables, LayoutError, ProjectError, PythonModelError};
+use crate::{KnownTables, LayoutError, ProjectError, PythonModelError, StepError};
 
 mod eager;
 mod lib_modules;
+mod listing;
 mod returns;
 mod wiring;
 
 pub use lib_modules::{PythonLib, PythonLibModule, read_python_lib};
+pub use listing::read_python_steps;
 
 /// A `.py` model whose steps passed the checks of MG-REQ-0612 to MG-REQ-0616.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,7 +96,8 @@ pub enum InputSource {
 /// # Errors
 ///
 /// Fails with [`LayoutError::Invalid`] carrying the syntax error of a file that is not valid
-/// Python, or else every [`PythonModelError`] of the file: async steps, invalid returns,
+/// Python, the [`StepError::None`] of one without a public function (MG-REQ-0671.4), or else
+/// every [`PythonModelError`] of the file: async steps, invalid returns,
 /// parameters, cycles, the missing result, then eager calls, each group in the order of the
 /// file. An async step is reported once: neither its readers nor a missing result repeat it.
 /// Fails with [`LayoutError::Port`] when `python` fails otherwise.
@@ -110,6 +113,9 @@ pub fn read_python_model(
     let mut problems = Vec::new();
     let functions = steps_of(path, &tree, &mut problems);
     let rejected = rejected(&tree);
+    if functions.is_empty() && rejected.is_empty() {
+        return Err(no_step(path));
+    }
     let mut steps = Vec::new();
     for function in &functions {
         let engine = returns::engine(path, function, &tree, &mut problems);
@@ -144,6 +150,12 @@ pub fn read_python_model(
         steps,
         lib_inputs: lib.fingerprint_inputs(&tree.imports),
     })
+}
+
+/// The error of the `.py` model at `path` without a public function (MG-REQ-0671.4).
+fn no_step(path: &str) -> LayoutError {
+    let path = path.to_owned();
+    LayoutError::Invalid(vec![StepError::None { path }.into()])
 }
 
 /// The tree of the file at `path` holding `bytes`. A syntax error is a problem of the file

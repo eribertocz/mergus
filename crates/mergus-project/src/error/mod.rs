@@ -7,10 +7,14 @@ use std::fmt;
 use mergus_ports::PortError;
 
 mod access;
+mod edit;
 mod python;
+mod steps;
 mod warning;
 
+pub use edit::{StepEditError, StepEditRefusal};
 pub use python::PythonModelError;
+pub use steps::StepError;
 pub use warning::ProjectWarning;
 mod format;
 
@@ -49,6 +53,16 @@ pub enum ProjectError {
     /// Two model files have the same stem (MG-REQ-0303).
     #[error("model `{name}` is defined twice: `{first}` and `{second}`")]
     DuplicateModel {
+        /// The model name.
+        name: String,
+        /// The path of the first file, in walking order.
+        first: String,
+        /// The path of the later file.
+        second: String,
+    },
+    /// A model has a `.sql` and a `.py` file (MG-REQ-0677.4).
+    #[error("model `{name}` has two files, `{first}` and `{second}`; keep one of them")]
+    TwoLanguages {
         /// The model name.
         name: String,
         /// The path of the first file, in walking order.
@@ -103,6 +117,19 @@ pub enum ProjectError {
         message: String,
         /// The closest allowed value (MG-REQ-0359).
         suggestion: Option<String>,
+    },
+    /// The value of `partition_by` is not a period of a column (MG-REQ-0658.1).
+    #[error(
+        "`{path}` line {line}: key `{key}` is not a period; write \
+         `date_trunc('<grain>', <column>)`, the grain `day`, `week`, `month`, `quarter` or `year`"
+    )]
+    InvalidPartition {
+        /// The path of the file.
+        path: String,
+        /// The line of the value, from 1.
+        line: usize,
+        /// The key, dotted from the root of the file.
+        key: String,
     },
     /// A string value contains `${`, `{{` or `{%` (MG-REQ-0364).
     #[error(
@@ -389,6 +416,12 @@ pub enum ProjectError {
         /// The type given.
         type_name: String,
     },
+    /// A problem of the steps of a model (MG-REQ-0671, MG-REQ-0672, MG-REQ-0676).
+    #[error(transparent)]
+    Step(#[from] StepError),
+    /// A step operation that cannot be done (MG-REQ-0377.8).
+    #[error(transparent)]
+    StepEdit(#[from] StepEditError),
     /// A problem of a `.py` model (MG-REQ-0612 to MG-REQ-0616).
     #[error(transparent)]
     Python(#[from] PythonModelError),

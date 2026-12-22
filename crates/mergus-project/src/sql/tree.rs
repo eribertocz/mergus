@@ -1,14 +1,14 @@
 //! A walk of the tree of `json_serialize_sql` (MG-REQ-0193): its statements (MG-REQ-0374.1),
 //! table functions (MG-REQ-0374.2), base tables (MG-REQ-0374.3, MG-REQ-0373) and functions
-//! (MG-REQ-0374.4).
+//! (MG-REQ-0374.4), and the order of its steps (MG-REQ-0676).
 
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use super::{KnownTables, Position, forbidden};
-use crate::ProjectError;
-use crate::names::{closest_name, is_valid_name};
+use super::steps::Located;
+use super::{KnownTables, Position, forbidden, is_error};
+use crate::{ProjectError, StepError};
 
 /// The only table functions a model may call (MG-REQ-0374.2).
 const TABLE_FUNCTIONS: [&str; 3] = ["range", "generate_series", "unnest"];
@@ -22,6 +22,10 @@ const INSTANTS: [&str; 2] = ["period_start", "period_end"];
 /// The functions a model may not call (MG-REQ-0374.4).
 const FUNCTIONS: [&str; 4] = ["getenv", "nextval", "currval", "setseed"];
 
+/// The bytes of a text from the first offset to the second, and what the statement Mergus
+/// sends has in their place.
+pub(crate) type Rewrite = (usize, usize, String);
+
 /// What a walk finds in a model: its problems, and the references that resolve.
 pub(crate) struct Checked {
     /// The problems, in walking order.
@@ -32,24 +36,45 @@ pub(crate) struct Checked {
     /// The named parameters of its statements, in the order DuckDB numbers them
     /// (MG-REQ-0603).
     pub(crate) parameters: Vec<String>,
-    /// The byte range in the text of each occurrence of a `TIMESTAMPTZ` run parameter, in
-    /// walking order.
-    pub(crate) instants: Vec<(usize, usize)>,
+    /// What the statement Mergus sends has in place of the text: a cast of each occurrence of
+    /// a `TIMESTAMPTZ` run parameter, and the schema of each raw table named without it.
+    pub(crate) rewrites: Vec<Rewrite>,
+}
+
+impl Checked {
+    /// A model with `problems` whose tree was not walked.
+    pub(crate) fn refused(problems: Vec<ProjectError>) -> Self {
+        Self {
+            problems,
+            references: BTreeMap::new(),
+            parameters: Vec::new(),
+            rewrites: Vec::new(),
+        }
+    }
 }
 
 /// Returns the problems and the resolved references of the tree `tree` of the text `text` of
-/// the model at `path`.
-pub(crate) fn check(path: &str, text: &str, tree: &Value, known: &KnownTables) -> Checked {
+/// the model at `path`, whose steps are `steps`; `None` when they cannot be read.
+pub(crate) fn check(
+    path: &str,
+    text: &str,
+    tree: &Value,
+    known: &KnownTables,
+    steps: Option<&[Located]>,
+) -> Checked {
     let mut walk = Walk {
         path,
         text,
         known,
+        steps: steps.unwrap_or_default(),
+        current: 0,
+        reads_previous: false,
         ctes: Vec::new(),
         problems: Vec::new(),
         references: BTreeMap::new(),
-        instants: Vec::new(),
+        rewrites: Vec::new(),
     };
-    if tree.get("error").and_then(Value::as_bool) != Some(false) {
+    if is_error(tree) {
         walk.parse_error(tree);
         return walk.finish();
     }
@@ -59,18 +84,27 @@ pub(crate) fn check(path: &str, text: &str, tree: &Value, known: &KnownTables) -
         .map_or(&[][..], Vec::as_slice);
     match statements {
         [] => walk.problem(None, "no statement".to_owned()),
-        [_] => {}
+        [statement] => walk.steps(statement, steps.is_some()),
         [_, second, ..] => {
             let at = walk.first_location(second);
             walk.problem(at, format!("{} statements", statements.len()));
+            for statement in statements {
+                walk.value(statement, None);
+            }
         }
-    }
-    for statement in statements {
-        walk.value(statement, None);
     }
     let mut checked = walk.finish();
     checked.parameters = parameters(statements);
     checked
+}
+
+/// The error of `text`, whose tree is `tree`, when it is not exactly one query
+/// (MG-REQ-0374.1).
+pub(super) fn one_query(path: &str, text: &str, tree: &Value) -> Option<ProjectError> {
+    let checked = check(path, text, tree, &KnownTables::default(), None);
+    let statements = tree.get("statements").and_then(Value::as_array);
+    let one = statements.is_some_and(|statements| statements.len() == 1);
+    checked.problems.into_iter().next().filter(|_| !one)
 }
 
 /// The named parameters of `statements`, from DuckDB's `named_param_map`, ordered by the
@@ -92,15 +126,31 @@ fn parameters(statements: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// The state of one walk: the CTEs visible at the current node, lowercase.
-struct Walk<'a> {
-    path: &'a str,
-    text: &'a str,
-    known: &'a KnownTables,
-    ctes: Vec<String>,
-    problems: Vec<ProjectError>,
-    references: BTreeMap<String, Position>,
-    instants: Vec<(usize, usize)>,
+/// The end of the type of every node of a statement that writes inside a query.
+const WRITES: &str = "_QUERY_NODE";
+
+/// A common table expression visible at the current node.
+pub(super) struct Cte {
+    /// Its name, lowercase.
+    pub(super) name: String,
+    /// The index of the step it is, unless it belongs to one (MG-REQ-0671.1).
+    pub(super) step: Option<usize>,
+}
+
+/// The state of one walk: the step it is in, and the CTEs visible at the current node.
+pub(super) struct Walk<'a> {
+    pub(super) path: &'a str,
+    pub(super) text: &'a str,
+    pub(super) known: &'a KnownTables,
+    pub(super) steps: &'a [Located],
+    /// The index in `steps` of the step the walk is in.
+    pub(super) current: usize,
+    /// Whether that step was seen to read the step before it.
+    pub(super) reads_previous: bool,
+    pub(super) ctes: Vec<Cte>,
+    pub(super) problems: Vec<ProjectError>,
+    pub(super) references: BTreeMap<String, Position>,
+    pub(super) rewrites: Vec<Rewrite>,
 }
 
 impl Walk<'_> {
@@ -110,7 +160,7 @@ impl Walk<'_> {
             problems: self.problems,
             references: self.references,
             parameters: Vec::new(),
-            instants: self.instants,
+            rewrites: self.rewrites,
         }
     }
 
@@ -131,6 +181,55 @@ impl Walk<'_> {
         );
     }
 
+    /// Walks the only statement of the model step by step (MG-REQ-0671.1): each top-level CTE,
+    /// then the query that uses them. `read` says whether the text gave the steps.
+    fn steps(&mut self, statement: &Value, read: bool) {
+        let node = statement.get("node").and_then(Value::as_object);
+        let ctes = node.map(common_tables).unwrap_or_default();
+        let Some(node) = node.filter(|_| ctes.len() + 1 == self.steps.len()) else {
+            if read {
+                self.problem(None, "steps that cannot be read".to_owned());
+            }
+            return self.value(statement, None);
+        };
+        for (index, (name, query)) in ctes.into_iter().enumerate() {
+            self.step(index, |walk, at| walk.value(query, at));
+            self.ctes.push(Cte {
+                name: name.to_lowercase(),
+                step: Some(index),
+            });
+        }
+        self.step(self.steps.len() - 1, |walk, at| {
+            walk.body(node, walk.location(node).or(at));
+        });
+    }
+
+    /// Walks the step at `index` with `walk`, then checks that it reads the step before it
+    /// (MG-REQ-0676.3).
+    fn step(&mut self, index: usize, walk: impl FnOnce(&mut Self, Option<usize>)) {
+        let Some(located) = self.steps.get(index) else {
+            return;
+        };
+        self.current = index;
+        self.reads_previous = false;
+        walk(self, Some(located.at));
+        if let Some(previous) = index
+            .checked_sub(1)
+            .and_then(|before| self.steps.get(before))
+            && !self.reads_previous
+        {
+            let at = self.position(Some(located.at));
+            self.problems
+                .push(ProjectError::Step(StepError::SkipsPrevious {
+                    path: self.path.to_owned(),
+                    step: located.step.name.clone(),
+                    line: at.line,
+                    column: at.column,
+                    expected: previous.step.name.clone(),
+                }));
+        }
+    }
+
     /// Walks `value`, whose nearest enclosing location is `at`.
     fn value(&mut self, value: &Value, at: Option<usize>) {
         match value {
@@ -146,26 +245,34 @@ impl Walk<'_> {
         let at = self.location(node).or(at);
         let outer = self.ctes.len();
         if text(node, "type") == "RECURSIVE_CTE_NODE" {
-            self.ctes.push(text(node, "cte_name").to_lowercase());
+            self.ctes.push(Cte {
+                name: text(node, "cte_name").to_lowercase(),
+                step: None,
+            });
         }
-        let ctes = node
-            .get("cte_map")
-            .and_then(|ctes| ctes.get("map"))
-            .and_then(Value::as_array);
-        for cte in ctes.into_iter().flatten() {
-            if let Some(query) = cte.get("value") {
-                self.value(query, at);
-            }
-            if let Some(name) = cte.get("key").and_then(Value::as_str) {
-                self.ctes.push(name.to_lowercase());
-            }
+        for (name, query) in common_tables(node) {
+            self.value(query, at);
+            self.ctes.push(Cte {
+                name: name.to_lowercase(),
+                step: None,
+            });
         }
+        self.body(node, at);
+        self.ctes.truncate(outer);
+    }
+
+    /// Walks `node` without its CTEs.
+    fn body(&mut self, node: &Map<String, Value>, at: Option<usize>) {
         let mut skipped = "cte_map";
         match text(node, "type") {
             "BASE_TABLE" => self.base_table(node, at),
             "TABLE_FUNCTION" => {
                 self.table_function(node, at);
                 skipped = "function";
+            }
+            // A CTE that writes: `INSERT_QUERY_NODE`, `UPDATE_QUERY_NODE`, … (MG-REQ-0308).
+            kind if kind.ends_with(WRITES) => {
+                self.problem(at, format!("`{}`", kind.trim_end_matches(WRITES)));
             }
             _ if text(node, "class") == "FUNCTION" => self.function(node, at),
             _ if text(node, "class") == "PARAMETER" => self.parameter(node, at),
@@ -175,51 +282,6 @@ impl Walk<'_> {
             if key != skipped && key != "cte_map" {
                 self.value(child, at);
             }
-        }
-        self.ctes.truncate(outer);
-    }
-
-    /// Checks a base-table reference (MG-REQ-0374.3, MG-REQ-0373).
-    fn base_table(&mut self, node: &Map<String, Value>, at: Option<usize>) {
-        let (catalog, schema, table) = (
-            text(node, "catalog_name"),
-            text(node, "schema_name"),
-            text(node, "table_name"),
-        );
-        let lowered = table.to_lowercase();
-        if catalog.is_empty() && schema.is_empty() && self.ctes.contains(&lowered) {
-            return;
-        }
-        if !is_valid_name(&lowered) {
-            self.problem(at, format!("table name `{table}`"));
-        } else if self.known.resolves(catalog, schema, table) {
-            let name = if schema.is_empty() {
-                lowered
-            } else {
-                format!("{}.{lowered}", schema.to_lowercase())
-            };
-            let at = self.position(at);
-            self.references
-                .entry(name)
-                .and_modify(|first| *first = (*first).min(at))
-                .or_insert(at);
-        } else {
-            let name: Vec<&str> = [catalog, schema, table]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect();
-            let name = name.join(".");
-            let names: Vec<String> = self.known.names().collect();
-            let suggestion = closest_name(&name.to_lowercase(), names.iter().map(String::as_str))
-                .map(str::to_owned);
-            let at = self.position(at);
-            self.problems.push(ProjectError::UnknownReference {
-                path: self.path.to_owned(),
-                line: at.line,
-                column: at.column,
-                name,
-                suggestion,
-            });
         }
     }
 
@@ -258,8 +320,9 @@ impl Walk<'_> {
             .and_then(|length| start.checked_add(length));
         let written = end.and_then(|end| self.text.get(start..end));
         if INSTANTS.contains(&name) {
-            if let (Some(end), Some(_)) = (end, written) {
-                self.instants.push((start, end));
+            if let (Some(end), Some(written)) = (end, written) {
+                let cast = format!("CAST({written} AS TIMESTAMPTZ)");
+                self.rewrites.push((start, end, cast));
             }
         } else if !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()) {
             let written = written.unwrap_or("?");
@@ -293,7 +356,7 @@ impl Walk<'_> {
     }
 
     /// The byte offset of `node` in the text, when the tree gives one inside the text.
-    fn location(&self, node: &Map<String, Value>) -> Option<usize> {
+    pub(super) fn location(&self, node: &Map<String, Value>) -> Option<usize> {
         let offset = node.get("query_location").and_then(Value::as_u64)?;
         usize::try_from(offset)
             .ok()
@@ -301,7 +364,7 @@ impl Walk<'_> {
     }
 
     /// The position of the byte offset `at`, or the start of the text.
-    fn position(&self, at: Option<usize>) -> Position {
+    pub(super) fn position(&self, at: Option<usize>) -> Position {
         Position::of(self.text, at.unwrap_or(0))
     }
 
@@ -312,7 +375,18 @@ impl Walk<'_> {
     }
 }
 
+/// The CTEs of the query node `node`, in order: the name and the query of each.
+pub(super) fn common_tables(node: &Map<String, Value>) -> Vec<(&str, &Value)> {
+    node.get("cte_map")
+        .and_then(|ctes| ctes.get("map"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|cte| Some((cte.get("key")?.as_str()?, cte.get("value")?)))
+        .collect()
+}
+
 /// The text of the key `key` of `node`, empty when it has none.
-fn text<'a>(node: &'a Map<String, Value>, key: &str) -> &'a str {
+pub(super) fn text<'a>(node: &'a Map<String, Value>, key: &str) -> &'a str {
     node.get(key).and_then(Value::as_str).unwrap_or("")
 }

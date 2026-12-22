@@ -8,7 +8,7 @@ use arrow::datatypes::Int64Type;
 use mergus_adapter::VersionRef;
 use mergus_catalog::{Grain, Partitioning, PeriodRows, PeriodVersion, period_tokens};
 use mergus_ports::{DatabaseConnection, SqlValue, quote_identifier};
-use mergus_project::Effective;
+use mergus_project::{Effective, PartitionBy};
 use serde_json::Value;
 
 use super::documents;
@@ -28,8 +28,9 @@ pub(super) fn partition_by(read: &ReadProject, model: &str) -> Option<(String, G
     let Value::String(text) = &setting.value else {
         return None;
     };
-    let (column, grain) = text.split_once(':')?;
-    Some((column.to_owned(), Grain::named(grain)?))
+    let by = PartitionBy::parse(text)?;
+    let grain = Grain::named(&by.grain)?;
+    Some((by.column, grain))
 }
 
 /// One gold table, partitioned by `column` at `grain`.

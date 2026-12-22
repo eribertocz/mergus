@@ -297,7 +297,6 @@ fn mg_req_0366_option_values_validated() {
         "refresh = \"partial\"",
         "key = []",
         "key = \"Id\"",
-        "partition_by = \"day:hour\"",
         "lookback = -1",
         "fresh = \"0h\"",
         "fresh = \"6s\"",

@@ -6,6 +6,8 @@ use mergus_contracts::canonical_json;
 use mergus_contracts::hash::sha256_hex;
 use serde_json::{Map, Value};
 
+use crate::period::hashed;
+
 /// Everything a model's fingerprint is made of, and nothing else (MG-REQ-0743).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FingerprintInputs<'a> {
@@ -30,26 +32,30 @@ pub fn fingerprint(of: &FingerprintInputs<'_>) -> String {
     let optional = |text: Option<&str>| text.map_or(Value::Null, Value::from);
     let mut object = Map::new();
     object.insert("code".to_owned(), Value::from(of.code));
-    object.insert("config".to_owned(), map(of.config, Value::clone));
+    object.insert("config".to_owned(), map(of.config, hashed));
     object.insert(
         "inputs".to_owned(),
-        map(of.inputs, |version| optional(version.as_deref())),
+        map(of.inputs, |_, version| optional(version.as_deref())),
     );
-    object.insert("parameters".to_owned(), map(of.parameters, Value::clone));
+    object.insert(
+        "parameters".to_owned(),
+        map(of.parameters, |_, value| value.clone()),
+    );
     object.insert(
         "engines".to_owned(),
-        map(of.engines, |version| Value::from(version.as_str())),
+        map(of.engines, |_, version| Value::from(version.as_str())),
     );
     object.insert("output_contract".to_owned(), optional(of.output_contract));
     sha256_hex(canonical_json(&Value::Object(object)).as_bytes())
 }
 
-/// A JSON object with the entries of `entries`, each value converted by `convert`.
-fn map<T>(entries: &BTreeMap<String, T>, convert: impl Fn(&T) -> Value) -> Value {
+/// A JSON object with the entries of `entries`, each value converted by `convert`,
+/// which gets its key too.
+fn map<T>(entries: &BTreeMap<String, T>, convert: impl Fn(&str, &T) -> Value) -> Value {
     Value::Object(
         entries
             .iter()
-            .map(|(key, value)| (key.clone(), convert(value)))
+            .map(|(key, value)| (key.clone(), convert(key, value)))
             .collect(),
     )
 }

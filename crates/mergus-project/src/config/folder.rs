@@ -7,6 +7,7 @@ use mergus_ports::FileSystem;
 
 use super::convert::{self, Converted, Segment};
 use super::{ConfigKind, schema, sort_problems, utf8};
+use crate::sql::PARTITION_BY;
 use crate::{Layout, LayoutError, ProjectError, closest_name};
 
 /// The name of a folder configuration file.
@@ -97,6 +98,7 @@ impl Walk<'_> {
             let models = self.models_of(folder);
             check_sections(&path, &mut converted, &models, &mut found);
             schema::validate(ConfigKind::Folder, &path, &converted, &mut found)?;
+            found.iter_mut().for_each(partitioned);
             if found.is_empty() {
                 self.read.push(FolderFile {
                     folder: folder.to_owned(),
@@ -118,6 +120,22 @@ impl Walk<'_> {
             .filter(|model| parent(&model.path) == folder)
             .map(|model| model.name.as_str())
             .collect()
+    }
+}
+
+/// Reports a wrong value of `partition_by` with its own code, which shows the accepted form
+/// (MG-REQ-0658.1).
+fn partitioned(problem: &mut ProjectError) {
+    if let ProjectError::InvalidValue {
+        path, line, key, ..
+    } = problem
+        && key.ends_with(&format!(".{PARTITION_BY}"))
+    {
+        *problem = ProjectError::InvalidPartition {
+            path: std::mem::take(path),
+            line: *line,
+            key: std::mem::take(key),
+        };
     }
 }
 

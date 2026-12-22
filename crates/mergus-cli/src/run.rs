@@ -1,4 +1,5 @@
 //! One run of the binary: arguments in, output and exit code out.
+// size: every command is dispatched here, one arm each, with the start and the end of its run
 
 use std::io::Write;
 
@@ -294,6 +295,7 @@ fn dispatch(
         Command::RunStatus => run_status::command(ports, invocation, output),
         command if command.schedules() => schedule::command(ports, invocation, output),
         Command::Why => crate::why::command(ports, invocation, output),
+        Command::Fmt => crate::fmt::command(ports, invocation, output),
         Command::Migrate => crate::migrate::command(ports, invocation, output),
         _ => execute(ports, invocation, output).map(|found| (exit::SUCCESS, found)),
     }

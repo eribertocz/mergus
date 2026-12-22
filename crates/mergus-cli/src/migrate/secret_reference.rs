@@ -1,6 +1,6 @@
 //! The secret references of a project: the warning of each one written in the deprecated form
 //! `secret:<name>` (MG-REQ-1008.2), and `mergus migrate --project`, which rewrites them as
-//! inline tables and keeps every other byte (MG-REQ-1554).
+//! inline tables, and every other deprecated form, and keeps every other byte (MG-REQ-1554).
 
 use std::path::Path;
 
@@ -8,6 +8,7 @@ use mergus_ports::FileSystem;
 use mergus_project::{ConfigKind, SecretForm, SecretUse, secret_references};
 use serde_json::json;
 
+use super::partition_by;
 use super::state::{unreadable, unwritable};
 use crate::args::Invocation;
 use crate::commands::{Command, DRY_RUN};
@@ -40,9 +41,10 @@ pub(crate) fn references(files: &dyn FileSystem, root: &Path) -> Result<Vec<Secr
     Ok(files.into_iter().flat_map(|file| file.references).collect())
 }
 
-/// The warning `MG-1017` of each deprecated reference of the project of `command`, located at
-/// its line; none for a command that does not give them, or when the project cannot be read,
-/// which the command itself reports.
+/// The warning of each deprecated form of the project of `command`, located at its line:
+/// `MG-1017` of a secret reference, then `MG-0641` of a `partition_by` (MG-REQ-0658.2). None
+/// for a command that does not give them, or when the project cannot be read, which the
+/// command itself reports.
 pub(crate) fn deprecated(ports: &Ports<'_>, command: Command) -> Vec<Diagnostic> {
     if !matches!(
         command,
@@ -53,39 +55,45 @@ pub(crate) fn deprecated(ports: &Ports<'_>, command: Command) -> Vec<Diagnostic>
     let Ok(root) = project::find(ports.environment, ports.files) else {
         return Vec::new();
     };
-    references(ports.files, &root)
+    let mut warnings: Vec<Diagnostic> = references(ports.files, &root)
         .unwrap_or_default()
         .iter()
         .filter(|used| is_deprecated(used))
-        .map(|used| {
-            let mut warning = Diagnostic {
-                location: Some(Location {
-                    file: used.path.clone(),
-                    line: Some(used.line),
-                    column: None,
-                }),
-                hint: Some(format!(
-                    "Write `{}`, or run `{} migrate {}`.",
-                    used.form.text(),
-                    crate::name::PRODUCT,
-                    crate::commands::FILES
-                )),
-                ..Diagnostic::warning_of_code(
-                    DEPRECATED,
-                    format!(
-                        "`{}` line {}: key `{}` holds a secret reference in the deprecated \
-                         string form; write `{}`",
-                        used.path,
-                        used.line,
-                        used.key,
-                        used.form.text()
-                    ),
-                )
-            };
-            warning.source = source_line(ports.files, &root, &warning);
-            warning
-        })
-        .collect()
+        .map(warning)
+        .chain(partition_by::warnings(ports.files, &root))
+        .collect();
+    for warning in &mut warnings {
+        warning.source = source_line(ports.files, &root, warning);
+    }
+    warnings
+}
+
+/// The warning `MG-1017` of the deprecated reference `used`.
+fn warning(used: &SecretUse) -> Diagnostic {
+    Diagnostic {
+        location: Some(Location {
+            file: used.path.clone(),
+            line: Some(used.line),
+            column: None,
+        }),
+        hint: Some(format!(
+            "Write `{}`, or run `{} migrate {}`.",
+            used.form.text(),
+            crate::name::PRODUCT,
+            crate::commands::FILES
+        )),
+        ..Diagnostic::warning_of_code(
+            DEPRECATED,
+            format!(
+                "`{}` line {}: key `{}` holds a secret reference in the deprecated \
+                 string form; write `{}`",
+                used.path,
+                used.line,
+                used.key,
+                used.form.text()
+            ),
+        )
+    }
 }
 
 /// Runs `migrate --project`: rewrites each file that holds a deprecated form, without asking,
@@ -100,21 +108,22 @@ pub(super) fn rewrite(
     output: &mut Output<'_>,
 ) -> Result<(), CliError> {
     let root = project::find(ports.environment, ports.files)?;
-    let mut changed = Vec::new();
+    let mut texts = partition_by::rewritten(ports.files, &root)?;
     for file in project_files(ports.files, &root)? {
-        let Some(text) = rewritten(&file) else {
-            continue;
-        };
+        if let Some(text) = rewritten(&file) {
+            texts.insert(file.path, text);
+        }
+    }
+    for (path, text) in &texts {
         if !invocation.flag(DRY_RUN) {
-            let path = root.join(&file.path);
+            let path = root.join(path);
             ports
                 .files
                 .write(&path, text.as_bytes())
                 .map_err(|error| unwritable(&path, &error))?;
         }
-        changed.push(file.path);
     }
-    changed.sort();
+    let changed: Vec<&String> = texts.keys().collect();
     if output.json() {
         output.discard_held();
         return output.passthrough(&json!({ "changed": changed }).to_string());
