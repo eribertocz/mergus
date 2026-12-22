@@ -16,7 +16,7 @@ mod schema;
 mod secret;
 
 pub use cron::Cron;
-pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment};
+pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment, is_dev};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
 pub use options::{Effective, ModelOptions, Origin, Setting, read_model_options};
 pub use reference::{SecretForm, SecretUse, secret_references};

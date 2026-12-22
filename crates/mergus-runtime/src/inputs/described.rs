@@ -6,6 +6,7 @@ use std::path::Path;
 
 use mergus_ports::ResultColumn;
 use mergus_project::Source;
+use mergus_security::PiiKey;
 use mergus_source::{AttachedSource, DeclaredTable, RawNames, source_columns};
 
 use super::planned::{Item, file_location};
@@ -28,11 +29,13 @@ const METADATA_TYPES: [&str; 4] = [
 /// its source columns (MG-REQ-0457).
 const FILE_TYPES: [&str; 2] = ["VARCHAR", "BIGINT"];
 
-/// The columns of the table of `item` in `attached`, with the metadata columns when `raw`.
+/// The columns of the table of `item` in `attached`, with the metadata columns when `raw`,
+/// which a run writes with the pseudonym key `key`.
 pub(super) fn described(
     attached: &mut AttachedSource,
     item: &Item<'_>,
     raw: bool,
+    key: Option<&PiiKey>,
 ) -> Result<Vec<ResultColumn>, InputError> {
     let Item::Table { source, table, .. } = item else {
         return Ok(Vec::new());
@@ -53,7 +56,7 @@ pub(super) fn described(
         .collect();
     if raw {
         // MG-REQ-1031.3: raw holds no blocked column, and pseudonyms as `VARCHAR`.
-        columns = numbered(crate::pii::raw_columns(source, &table.name, columns));
+        columns = numbered(crate::pii::raw_columns(source, &table.name, columns, key));
         columns.extend(typed(&METADATA, &METADATA_TYPES));
     }
     Ok(columns)

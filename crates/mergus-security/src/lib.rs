@@ -68,7 +68,9 @@ pub use detect::{PiiKind, detect, detect_name, detect_sample};
 pub use error::SecretError;
 pub use labels::{GOLD_PII, LabelModel, TableLabels, gold_gate, project_labels};
 pub use model_pii::{ModelPii, PiiEntry, PiiOptionError};
-pub use pseudonym::{NormalForm, PII_KEY, PII_KEY_MIN_BYTES, PiiKey, PiiKeyError, pii_key};
+pub use pseudonym::{
+    NormalForm, PII_KEY, PII_KEY_DEV, PII_KEY_MIN_BYTES, PiiKey, PiiKeyError, pii_key, pii_key_name,
+};
 pub use python::python_command;
 pub use reference::{Reference, SecretRef};
 pub use resolve::{KEYCHAIN_SERVICE, SecretOrigin, SecretPlaces, origin, resolve};

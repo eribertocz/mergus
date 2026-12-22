@@ -7,7 +7,8 @@ use mergus_adapter_ducklake::DuckLakeSession;
 use mergus_ports::DuckLakeCatalog;
 
 use super::{PublishTarget, RunPublication, resolve};
-use crate::raw_open::{Encrypted, is_unencrypted};
+use crate::encrypted::Encrypted;
+use crate::raw_open::is_unencrypted;
 use crate::{Catalog, PublicationStep, PublishError, RawError, Zone, ZoneStorage};
 
 /// The name the gold catalog is attached as.

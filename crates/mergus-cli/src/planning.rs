@@ -22,6 +22,7 @@ use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
+use crate::execution::reuse::keep_own;
 use crate::inputs::{extracted_first, last_tokens, raw_summary};
 use crate::models::{self, Project};
 use crate::output::{Output, no_result};
@@ -106,7 +107,12 @@ pub(crate) fn make(
     };
     let mut request = plan_request(ports, invocation, &project)?;
     match reuse(ports, &project.root, &configuration)? {
-        Ok(reuse) => request.reuse = reuse,
+        Ok(reuse) => {
+            request.reuse = reuse;
+            let models = project.models.iter();
+            let models = models.map(|model| (model.name(), model.inputs.as_slice()));
+            keep_own(ports, models, &configuration.sources, &mut request.reuse);
+        }
         Err(diagnostics) => return Ok(Err(diagnostics)),
     }
     // MG-REQ-0711.2: nothing is extracted; the raw tokens are those of the last loads.
@@ -290,7 +296,7 @@ fn impacts(
         return (Vec::new(), None);
     }
     let care = SourceCare::of(source, ports.env);
-    let (mut attached, mut reason) = match attach(ports, root, source, &care) {
+    let (mut attached, mut reason) = match attach(ports, ports.database, (root, source, &care)) {
         Ok(attached) => (attached, None),
         Err(diagnostic) => (
             None,

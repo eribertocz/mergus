@@ -11,7 +11,7 @@ use mergus_ports::Timestamp;
 use mergus_project::{Effective, ModelLanguage, Publication};
 use serde_json::Value;
 
-use crate::ReadProject;
+use crate::{ReadModel, ReadProject};
 
 /// The warning of a `fresh` target on a table that reads no raw table (MG-REQ-0731.3).
 pub const FRESH_WITHOUT_RAW: &str = "MG-0718";
@@ -90,7 +90,7 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
         else {
             continue;
         };
-        let Some(fresh_text) = text_option(&model.options.options, "fresh") else {
+        let Some(fresh_text) = fresh_text(model) else {
             continue;
         };
         let Some(fresh) = fresh_duration(&fresh_text) else {
@@ -140,7 +140,7 @@ pub fn raw_tables(read: &ReadProject, model: &str) -> BTreeSet<RawTable> {
 }
 
 /// The published name of each gold model of `read`, by model.
-fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
+pub(crate) fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
     read.layout
         .models
         .iter()
@@ -261,6 +261,11 @@ fn raw_table(input: &str, copied: &BTreeSet<String>) -> Option<RawTable> {
             .filter(|table| !table.is_empty())
             .map(|table| (source.clone(), table.to_owned()))
     })
+}
+
+/// The `fresh` target of `model`, as declared.
+pub(crate) fn fresh_text(model: &ReadModel) -> Option<String> {
+    text_option(&model.options.options, "fresh")
 }
 
 /// The text of the option `key`, when it is set.

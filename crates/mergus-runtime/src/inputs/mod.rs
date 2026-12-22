@@ -156,7 +156,7 @@ impl<'a> RunInputs<'a> {
                             entry.insert(attach(source, &care).map_err(InputError::Source)?)
                         }
                     };
-                    let found = described(connected, item, *raw)?;
+                    let found = described(connected, item, *raw, stores.pii_key.as_ref())?;
                     if !raw {
                         raw_off.push(RawOffTable {
                             table: item.table(),

@@ -18,6 +18,7 @@ use mergus_source::SourceCare;
 
 use crate::care::attach;
 use crate::diagnostic::Diagnostic;
+use crate::environment;
 use crate::error::CliError;
 use crate::models::Project;
 use crate::run::Ports;
@@ -45,7 +46,13 @@ pub(crate) fn run_inputs<'a>(
     };
     let secrets = secrets(ports);
     let root = project.root.as_path();
-    let mut attach = |source: &Source, care: &SourceCare| match attach(ports, root, source, care) {
+    // What a load compares with raw spills into the run's scratch directory (MG-REQ-0460.1).
+    let database = Some(context.database);
+    let mut attach = |source: &Source, care: &SourceCare| match attach(
+        ports,
+        database,
+        (root, source, care),
+    ) {
         Ok(Some(attached)) => Ok(attached),
         Ok(None) => Err(StepFailure {
             name: source.name.clone(),
@@ -61,6 +68,7 @@ pub(crate) fn run_inputs<'a>(
             message: diagnostic.message,
         }),
     };
+    environment::prepare_own_raw(ports, root)?;
     match RunInputs::open(&input_ports, &secrets, project, plan, &mut attach) {
         Ok(inputs) => Ok(Ok(inputs)),
         Err(error) => Ok(Err(vec![of_input(&error)?])),
@@ -124,8 +132,7 @@ pub(crate) fn last_tokens(
     project: &Project,
     configuration: &Configuration,
 ) -> Result<Result<Tokens, Vec<Diagnostic>>, CliError> {
-    let seen = configuration
-        .for_environment(ports.env)
+    let seen = environment::seen(ports, &project.root, configuration)
         .map_err(|error| CliError::Internal(error.to_string()))?;
     let mut problems = Vec::new();
     let read = read_seeds(ports.files, &project.root, &seen);

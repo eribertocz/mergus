@@ -1,7 +1,7 @@
 //! Stage 4 of `mergus run` and `mergus backfill`: the gates this phase checks (MG-REQ-0720).
 
 use mergus_plan::{
-    Cleared, Gate, GateCheck, GateInput, GateReport, determinism, evaluate, type_passport,
+    Blocked, Cleared, Gate, GateCheck, GateInput, GateReport, determinism, evaluate, type_passport,
 };
 use mergus_runtime::{ProjectPii, ReadProject, plan_models};
 
@@ -52,11 +52,14 @@ pub(super) fn gates(
 ) -> Result<Result<Cleared, Vec<Diagnostic>>, CliError> {
     let report = stage4(read, pii)?;
     output.planned(|planned| planned.gates = run_report::gates(&report));
-    Ok(report.clear().map_err(|blocked| {
-        blocked
-            .errors()
-            .iter()
-            .map(|error| Diagnostic::of_code(error.code, error.to_string()))
-            .collect()
-    }))
+    Ok(report.clear().map_err(|found| blocked(&found)))
+}
+
+/// One diagnostic per blocking error of `found`.
+pub(super) fn blocked(found: &Blocked) -> Vec<Diagnostic> {
+    found
+        .errors()
+        .iter()
+        .map(|error| Diagnostic::of_code(error.code, error.to_string()))
+        .collect()
 }

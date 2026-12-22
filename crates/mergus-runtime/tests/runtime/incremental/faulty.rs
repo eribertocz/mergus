@@ -116,6 +116,19 @@ fn changed(batch: RecordBatch) -> RecordBatch {
 }
 
 impl DatabaseConnection for Faulty {
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.inner.connect_again()
+    }
+
+    fn create_empty_table(
+        &mut self,
+        schema: Option<&str>,
+        table: &str,
+        columns: &[mergus_ports::ResultColumn],
+    ) -> Result<(), PortError> {
+        self.inner.create_empty_table(schema, table, columns)
+    }
+
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
         self.inner.execute(sql, params)
     }

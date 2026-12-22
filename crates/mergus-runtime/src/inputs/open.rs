@@ -72,6 +72,7 @@ impl<'a> RunInputs<'a> {
             return Err(InputError::Pii(Box::new(problem)));
         }
         let pii_key = run_pii_key(
+            ports.environment,
             &project.configuration.sources,
             secrets.environment,
             secrets.keychain,

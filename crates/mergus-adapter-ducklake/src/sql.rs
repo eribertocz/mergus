@@ -45,6 +45,14 @@ pub fn storage_type(data_type: &DataType) -> Option<&'static str> {
         .map(|(_, duckdb_type)| duckdb_type.as_str())
 }
 
+/// The name [`TYPES`] gives the DuckDB type `described`, which a description spells out.
+pub(crate) fn stored_name(described: &str) -> &str {
+    match described {
+        "TIMESTAMP WITH TIME ZONE" => "TIMESTAMPTZ",
+        name => name,
+    }
+}
+
 /// The Arrow types with one DuckDB type each.
 const FIXED: [(DataType, &str); 14] = [
     (DataType::Boolean, "BOOLEAN"),
@@ -178,6 +186,52 @@ pub(crate) fn insert(target: &str, stage: &str) -> String {
 pub(crate) fn drop_stage(stage: &str) -> String {
     // sql: identifiers quoted by quote_identifier
     format!("DROP TABLE {stage}")
+}
+
+/// [`drop_stage`] of a staging table that may not have been created.
+pub(crate) fn drop_stage_if_exists(stage: &str) -> String {
+    // sql: identifiers quoted by quote_identifier
+    format!("DROP TABLE IF EXISTS {stage}")
+}
+
+/// The statement that deletes the rows of `target` whose key, its columns `key`, is one of
+/// the rows of the staging table `keys`; NULL equals NULL.
+pub(crate) fn delete_keys(target: &str, keys: &str, key: &[String]) -> String {
+    let on = same_key("t", key);
+    // sql: identifiers quoted by quote_identifier
+    format!("DELETE FROM {target} AS t WHERE EXISTS (SELECT 1 FROM {keys} AS k WHERE {on})")
+}
+
+/// The query that reads, at the snapshot bound first, the rows of `target` whose key is one
+/// of the rows of the staging table `keys`, whose columns are `key`; NULL equals NULL.
+pub(crate) fn read_keys(target: &str, keys: &str, key: &[String]) -> String {
+    let on = same_key("t", key);
+    format!(
+        // sql: identifiers quoted by quote_identifier
+        "SELECT t.* FROM (SELECT * FROM {target} AT (VERSION => ?)) AS t \
+         SEMI JOIN {keys} AS k ON {on}"
+    )
+}
+
+/// The condition that the row of `rows` has the key, its columns `key`, of the row `k`.
+fn same_key(rows: &str, key: &[String]) -> String {
+    key.iter()
+        .map(|column| {
+            let column = quote_identifier(column);
+            // sql: identifiers quoted by quote_identifier
+            format!("{rows}.{column} IS NOT DISTINCT FROM k.{column}")
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+/// The query that reads, at the snapshot bound first, the rows of `target` whose text column
+/// `column` is the value bound second, or greater than it when `after` is set.
+pub(crate) fn read_loads(target: &str, column: &str, after: bool) -> String {
+    let column = quote_identifier(column);
+    let is = if after { ">" } else { "=" };
+    // sql: identifiers quoted by quote_identifier
+    format!("SELECT * FROM {target} AT (VERSION => ?) WHERE {column} {is} ?")
 }
 
 /// The query that reads `target` at the snapshot bound first.

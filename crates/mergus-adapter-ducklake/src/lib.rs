@@ -14,9 +14,11 @@
 mod adapter;
 mod error;
 mod files;
+mod read;
 mod session;
 mod snapshots;
 mod sql;
+mod stream;
 
 pub use adapter::{DuckLakeAdapter, latest_snapshot};
 pub use error::DuckLakeError;

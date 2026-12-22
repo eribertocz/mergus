@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use mergus_ports::FileSystem;
-use mergus_project::{Configuration, LayoutError, ProjectError, read_configuration};
+use mergus_project::{Configuration, LayoutError, ProjectError, is_dev, read_configuration};
 use mergus_sim::SimFileSystem;
 use serde_json::json;
 
@@ -59,4 +59,36 @@ fn mg_req_1225_promotion_branch_in_project_toml() {
     };
     let keys: Vec<Option<&str>> = problems.iter().map(ProjectError::key).collect();
     assert_eq!(keys, [Some("promotion.remote")]);
+}
+
+/// MG-REQ-1205.1: raw and ops of a `dev-*` environment are local and its own, whatever
+/// `project.toml` declares, and the rest stays.
+#[test]
+fn mg_req_1205_1_dev_has_its_own_raw_and_ops() {
+    for (name, dev) in [
+        ("dev", true),
+        ("dev-ana", true),
+        ("devel", false),
+        ("prod", false),
+    ] {
+        assert_eq!(is_dev(name), dev, "{name}");
+    }
+    let toml = "name = \"sales\"\n[raw]\nprofile = \"cloud\"\nlocation = \"s3://b/raw\"\n\
+                catalog = \"secret:raw_catalog\"\n[gold]\nprofile = \"local\"\nlocation = \"/g\"\n";
+    let configuration = read(toml).unwrap();
+    let own = configuration
+        .clone()
+        .with_own_raw(Some(Path::new("/cache/dev-ana")));
+    let zone = |name: &str| own.project.value[name].clone();
+    assert_eq!(
+        zone("raw"),
+        json!({"profile": "local", "location": "/cache/dev-ana/raw"})
+    );
+    assert_eq!(
+        zone("ops"),
+        json!({"profile": "local", "location": "/cache/dev-ana/ops"})
+    );
+    assert_eq!(zone("gold"), configuration.project.value["gold"]);
+    let none = configuration.with_own_raw(None);
+    assert!(none.project.value.get("raw").is_none());
 }

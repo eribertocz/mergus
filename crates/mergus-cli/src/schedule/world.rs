@@ -15,6 +15,7 @@ use mergus_runtime::{
     read_project, scratch_dir, zone_storage,
 };
 
+use crate::environment;
 use crate::ops::alerts::Alerts;
 use crate::run::Ports;
 
@@ -35,9 +36,8 @@ impl World<'_, '_> {
     fn configuration(&self) -> Result<(Configuration, Configuration), String> {
         let every =
             read_configuration(self.ports.files, &self.root).map_err(|error| error.to_string())?;
-        let seen = every
-            .for_environment(self.ports.env)
-            .map_err(|error| error.to_string())?;
+        let seen =
+            environment::seen(self.ports, &self.root, &every).map_err(|error| error.to_string())?;
         Ok((every, seen))
     }
 

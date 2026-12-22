@@ -156,25 +156,32 @@ fn events_of_a_read_command() {
 /// Runs `mergus doctor` on a project whose source `erp` pseudonymizes a column, with
 /// `pii_key` in the keychain when `key` is true.
 fn doctor_pii(key: bool) -> Outcome {
-    let files = project(&[
-        ("project.toml", PROJECT),
-        (
-            "sources/erp.toml",
-            "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"data/erp.duckdb\"\n\n\
-             [tables.customers]\nkey = \"id\"\n\n[pii]\n\"customers.email\" = \"pseudonymize\"\n",
-        ),
-    ]);
-    let entries: Vec<(&str, &str, &str)> = if key {
-        vec![("mergus", "pii_key", "0123456789abcdef0123456789abcdef")]
+    let entries: &[_] = if key {
+        &[("mergus", "pii_key", "0123456789abcdef0123456789abcdef")]
     } else {
-        Vec::new()
+        &[]
     };
-    let keychain = SimKeychain::with_entries(entries);
+    doctor_decided("\"pseudonymize\"", &["doctor"], entries)
+}
+
+/// Runs `args` on a project whose source `erp` decides `decision` for a column, and which
+/// declares the environment `dev-ana`, with `entries` in the keychain.
+fn doctor_decided(decision: &str, args: &[&str], entries: &[(&str, &str, &str)]) -> Outcome {
+    let configuration = format!("{PROJECT}\n[environments.dev-ana]\n");
+    let source = format!(
+        "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"data/erp.duckdb\"\n\n\
+         [tables.customers]\nkey = \"id\"\n\n[pii]\n\"customers.email\" = {decision}\n",
+    );
+    let files = project(&[
+        ("project.toml", configuration.as_str()),
+        ("sources/erp.toml", source.as_str()),
+    ]);
+    let keychain = SimKeychain::with_entries(entries.to_vec());
     let random = SimRandom::new(7);
     Setup {
         files: &files,
         cwd: ROOT,
-        args: &["doctor"],
+        args,
         vars: &[],
         random: &random,
         seed: 7,
@@ -182,6 +189,34 @@ fn doctor_pii(key: bool) -> Outcome {
         input: None,
     }
     .run_on(&keychain, &NoInput)
+}
+
+/// MG-REQ-1033.4: a `dev-*` environment lists `pii_key_dev`, which `allow` needs too, and
+/// never `pii_key`.
+#[test]
+fn mg_req_1033_4_doctor_lists_the_dev_key() {
+    let allow = "{ allow = true, reason = \"needed\" }";
+    let dev = ["doctor", "--env", "dev-ana"];
+    let both = [
+        ("mergus", "pii_key", "0123456789abcdef0123456789abcdef"),
+        ("mergus", "pii_key_dev", "fedcba9876543210fedcba9876543210"),
+    ];
+    for decision in [allow, "\"pseudonymize\""] {
+        let found = doctor_decided(decision, &dev, &both);
+        assert_eq!(found.exit, 0, "{found:?}");
+        assert_eq!(found.stdout, "pii_key_dev: keychain mergus/pii_key_dev\n");
+        let missing = doctor_decided(decision, &dev, &both[..1]);
+        assert_eq!(missing.exit, 1, "{missing:?}");
+        assert_eq!(missing.stdout, "pii_key_dev: missing\n");
+        assert!(
+            missing.stderr.starts_with("error[MG-1003]")
+                && missing.stderr.contains("mergus secret set pii_key_dev"),
+            "{}",
+            missing.stderr
+        );
+    }
+    let prod = doctor_decided(allow, &["doctor"], &both);
+    assert!(!prod.stdout.contains("pii_key"), "{prod:?}");
 }
 
 #[test]

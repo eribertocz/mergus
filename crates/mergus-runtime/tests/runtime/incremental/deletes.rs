@@ -7,7 +7,7 @@ use mergus_source::{DEFAULT_OVERLAP, ExtractError};
 use serde_json::json;
 
 use crate::incremental::ALL;
-use crate::incremental::fixture::{DAY_ONE, HOUR, Row, attach, declared, row, source};
+use crate::incremental::fixture::{Row, attach, declared, row, source};
 use crate::incremental::world::{World, texts, versions};
 
 #[cfg(test)]
@@ -17,7 +17,7 @@ fn twice(options: serde_json::Value, first: &[Row], second: &[Row]) -> World {
     let table = declared(&source);
     let mut world = World::new();
     for rows in [first, second] {
-        let mut attached = attach(rows, None, DEFAULT_OVERLAP, None, &ALL);
+        let mut attached = attach(rows, None, DEFAULT_OVERLAP, &ALL);
         world
             .load(&mut attached, &source, &table, None, None)
             .unwrap();
@@ -101,12 +101,12 @@ fn mg_req_0415_compare_follows_delete_check() {
     let mut world = World::new();
     let first = [row(1, 10, Some(10)), row(2, 20, Some(10))];
     let second = [row(1, 10, Some(10))];
-    let mut attached = attach(&first, None, DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&first, None, DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, None, None)
         .unwrap();
     // One minute later the daily compare is not due: row 2 stays current.
-    let mut attached = attach(&second, None, DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&second, None, DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, None, None)
         .unwrap();
@@ -118,7 +118,7 @@ fn mg_req_0415_compare_follows_delete_check() {
     assert_eq!(checked[1], None);
     // 24 hours after the first compare, it is due.
     world.clock.advance(Duration::from_secs(24 * 3_600));
-    let mut attached = attach(&second, None, DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&second, None, DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, None, None)
         .unwrap();
@@ -138,15 +138,11 @@ fn mg_req_0415_compare_within_delete_window() {
         row(3, 30, Some(11)),
     ];
     let second = [row(3, 30, Some(11))];
-    let now = DAY_ONE + 12 * HOUR;
-    let window = Some((Duration::from_secs(6 * 3_600), now));
-    let mut attached = attach(&first, None, DEFAULT_OVERLAP, window, &ALL);
+    let mut attached = attach(&first, None, DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, None, None)
         .unwrap();
-    let second_now = now + 60_000_000;
-    let window = Some((Duration::from_secs(6 * 3_600), second_now));
-    let mut attached = attach(&second, None, DEFAULT_OVERLAP, window, &ALL);
+    let mut attached = attach(&second, None, DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, None, None)
         .unwrap();
@@ -159,7 +155,7 @@ fn mg_req_0415_missing_delete_column_fails() {
     let table = declared(&source);
     let mut world = World::new();
     let rows = [row(1, 10, Some(10))];
-    let mut attached = attach(&rows, None, DEFAULT_OVERLAP, None, &ALL[..3]);
+    let mut attached = attach(&rows, None, DEFAULT_OVERLAP, &ALL[..3]);
     let error = world
         .load(&mut attached, &source, &table, None, None)
         .unwrap_err();

@@ -3,11 +3,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, RecordBatchIterator};
+use arrow::array::{
+    Array, ArrayRef, AsArray, Int64Array, RecordBatch, RecordBatchIterator, StringArray,
+};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use mergus_adapter::{
-    AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
-    Versioning, WriteMode,
+    AdapterError, BatchStream, Capabilities, PinRecipe, Retention, RowFilter, StorageAdapter,
+    VersionRef, Versioning, WriteMode,
 };
 use mergus_certify::{Faults, Harness, Status, certify};
 
@@ -22,12 +24,22 @@ enum Flaw {
     PartialCommit,
     /// `expire` deletes every version but the newest.
     ExpireLive,
+    /// `read_at` collects the version before it returns.
+    CollectedRead,
+    /// `read_rows_at` gives every row.
+    UnfilteredRows,
+    /// `write_rows` replaces the whole table.
+    ReplacedAll,
 }
+
+/// One row: its `id` and its `load_id`.
+#[cfg(test)]
+type Row = (i64, Option<String>);
 
 /// One version: its rows, `None` once expired. Versions take no time: every one is inside
 /// any rollback window longer than zero.
 #[cfg(test)]
-type Version = Option<Vec<i64>>;
+type Version = Option<Vec<Row>>;
 
 /// The versions of one store, shared by its clients.
 #[cfg(test)]
@@ -38,7 +50,7 @@ struct Memory {
     lake: Lake,
     faults: Arc<Faults>,
     flaw: Flaw,
-    staged: Vec<(WriteMode, Vec<i64>)>,
+    staged: Vec<(WriteMode, Vec<Row>)>,
 }
 
 #[cfg(test)]
@@ -57,7 +69,7 @@ impl Memory {
 }
 
 #[cfg(test)]
-fn apply(mode: WriteMode, before: &mut Vec<i64>, rows: &[i64]) {
+fn apply(mode: WriteMode, before: &mut Vec<Row>, rows: &[Row]) {
     if mode == WriteMode::Replace {
         before.clear();
     }
@@ -65,12 +77,21 @@ fn apply(mode: WriteMode, before: &mut Vec<i64>, rows: &[i64]) {
 }
 
 #[cfg(test)]
-fn ids(data: BatchStream) -> Result<Vec<i64>, AdapterError> {
-    let mut ids = Vec::new();
+fn rows(data: BatchStream) -> Result<Vec<Row>, AdapterError> {
+    let mut rows = Vec::new();
     for batch in data {
-        ids.extend(batch?.column(0).as_primitive::<Int64Type>().values().iter());
+        let batch = batch?;
+        let loads = batch
+            .column_by_name("load_id")
+            .map(|loads| loads.as_string::<i32>().clone());
+        let ids = batch.column_by_name("id").unwrap();
+        let ids = ids.as_primitive::<Int64Type>().values().iter();
+        rows.extend(ids.enumerate().map(|(row, id)| {
+            let load = loads.as_ref().filter(|loads| loads.is_valid(row));
+            (*id, load.map(|loads| loads.value(row).to_owned()))
+        }));
     }
-    Ok(ids)
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -80,14 +101,14 @@ impl StorageAdapter for Memory {
             versioning: Versioning::Native,
             multi_table_transactions: false,
             concurrent_clients: true,
-            exact_types: vec![DataType::Int64],
+            exact_types: vec![DataType::Int64, DataType::Utf8],
             write_modes: vec![WriteMode::Append, WriteMode::Replace],
         }
     }
 
     fn write(&mut self, _: &str, mode: WriteMode, data: BatchStream) -> Result<(), AdapterError> {
         self.call()?;
-        let rows = ids(data)?;
+        let rows = rows(data)?;
         if self.flaw == Flaw::VisibleWrite {
             let mut lake = self.lake.lock().unwrap();
             if let Some(Some(newest)) = lake.last_mut() {
@@ -155,10 +176,26 @@ impl StorageAdapter for Memory {
                 table: table.to_owned(),
                 version: version.clone(),
             })?;
-        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
-        let column: ArrayRef = Arc::new(Int64Array::from(rows));
-        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![column])?;
-        Ok(Box::new(RecordBatchIterator::new([Ok(batch)], schema)))
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int64, true),
+            Field::new("load_id", DataType::Utf8, true),
+        ]));
+        let faults = Arc::clone(&self.faults);
+        let of = Arc::clone(&schema);
+        // The storage gives 1 000 rows at a time.
+        let batches = (0..rows.len()).step_by(1_000).map(move |start| {
+            let end = rows.len().min(start + 1_000);
+            faults.given((end - start) as u64);
+            let rows = &rows[start..end];
+            let ids: ArrayRef = Arc::new(Int64Array::from_iter_values(rows.iter().map(|r| r.0)));
+            let loads: StringArray = rows.iter().map(|row| row.1.clone()).collect();
+            RecordBatch::try_new(Arc::clone(&of), vec![ids, Arc::new(loads)])
+        });
+        if self.flaw == Flaw::CollectedRead {
+            let batches: Vec<_> = batches.collect();
+            return Ok(Box::new(RecordBatchIterator::new(batches, schema)));
+        }
+        Ok(Box::new(RecordBatchIterator::new(batches, schema)))
     }
 
     fn expire(&mut self, retention: &Retention) -> Result<(), AdapterError> {
@@ -181,6 +218,64 @@ impl StorageAdapter for Memory {
     }
 }
 
+/// A [`Memory`] whose forms on some rows give every row or replace the whole table.
+#[cfg(test)]
+struct OtherRows(Memory);
+
+#[cfg(test)]
+impl StorageAdapter for OtherRows {
+    fn capabilities(&self) -> Capabilities {
+        self.0.capabilities()
+    }
+
+    fn write(&mut self, to: &str, mode: WriteMode, data: BatchStream) -> Result<(), AdapterError> {
+        self.0.write(to, mode, data)
+    }
+
+    fn commit(&mut self) -> Result<VersionRef, AdapterError> {
+        self.0.commit()
+    }
+
+    fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
+        self.0.pin_recipe(table, version)
+    }
+
+    fn read_at(&self, table: &str, version: &VersionRef) -> Result<BatchStream, AdapterError> {
+        self.0.read_at(table, version)
+    }
+
+    fn expire(&mut self, retention: &Retention) -> Result<(), AdapterError> {
+        self.0.expire(retention)
+    }
+
+    fn read_rows_at(
+        &self,
+        table: &str,
+        version: &VersionRef,
+        rows: &RowFilter,
+    ) -> Result<BatchStream, AdapterError> {
+        let stream = self.0.read_at(table, version)?;
+        if self.0.flaw == Flaw::UnfilteredRows {
+            return Ok(stream);
+        }
+        rows.select(stream)
+    }
+
+    fn write_rows(
+        &mut self,
+        table: &str,
+        version: Option<&VersionRef>,
+        key: &[String],
+        replaced: BatchStream,
+        data: BatchStream,
+    ) -> Result<(), AdapterError> {
+        if self.0.flaw == Flaw::ReplacedAll {
+            return self.0.write(table, WriteMode::Replace, data);
+        }
+        self.0.write_rows(table, version, key, replaced, data)
+    }
+}
+
 #[cfg(test)]
 struct MemoryHarness(Flaw);
 
@@ -197,12 +292,17 @@ impl Harness for MemoryHarness {
         lake: &Lake,
         faults: Arc<Faults>,
     ) -> Result<Box<dyn StorageAdapter>, AdapterError> {
-        Ok(Box::new(Memory {
+        let memory = Memory {
             lake: Arc::clone(lake),
             faults,
             flaw: self.0,
             staged: Vec::new(),
-        }))
+        };
+        Ok(match self.0 {
+            Flaw::UnfilteredRows | Flaw::ReplacedAll => Box::new(OtherRows(memory)),
+            // The contract's own forms, as in an adapter written before them.
+            _ => Box::new(memory),
+        })
     }
 }
 
@@ -259,4 +359,18 @@ fn mg_req_0289_kit_fails_an_expire_of_live_versions() {
         failed.contains(&"expire keeps the rollback window"),
         "{failed:?}"
     );
+}
+
+#[test]
+fn mg_req_0279_kit_fails_a_read_that_collects_the_version() {
+    let failed = failed(Flaw::CollectedRead);
+    assert_eq!(failed, ["read_at streams"], "{failed:?}");
+}
+
+#[test]
+fn mg_req_0285_2_kit_fails_a_form_that_gives_other_rows() {
+    let failed_reads = failed(Flaw::UnfilteredRows);
+    assert_eq!(failed_reads, ["read_at of a load", "read_at of keys"]);
+    let failed_writes = failed(Flaw::ReplacedAll);
+    assert_eq!(failed_writes, ["write of keys"]);
 }

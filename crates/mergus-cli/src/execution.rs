@@ -6,20 +6,21 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ops::OpsSettings;
+use mergus_ops::{FreshnessFacts, OpsSettings};
 use mergus_plan::{Instant, PlanRequest};
 use mergus_ports::{Database, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
     Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, child_environment,
-    read_project, scratch_dir,
+    read_project, scratch_dir, with_loads,
 };
 
+pub(crate) mod check;
 mod finish;
 pub(crate) mod gates;
 pub(crate) mod lease;
 mod request;
-mod reuse;
+pub(crate) mod reuse;
 mod stages;
 
 use finish::ended;
@@ -28,6 +29,7 @@ use stages::{Staged, stages};
 
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
+use crate::environment;
 use crate::error::CliError;
 use crate::exit;
 use crate::freshness;
@@ -151,6 +153,7 @@ fn execute<'s>(
         let settings = OpsSettings::of_project(&read.root, Some(&read.configuration.project.value));
         let breaches = freshness::breaches(ports, read, &settings, &loads);
         run.breaches = Some(&breaches);
+        run.extracted = with_loads(FreshnessFacts::default(), &loads).last_checked;
         let stage6 =
             publication::after_stage5(ports, &run, read, &plan, begun.target, &outcome, output);
         Ok::<_, CliError>(Ok((plan, outcome, stage6, warned)))
@@ -241,8 +244,7 @@ fn read_stage(
     match read_project(&read_ports, root) {
         Ok(mut read) => {
             let original = read.configuration.clone();
-            read.configuration = original
-                .for_environment(ports.env)
+            read.configuration = environment::seen(ports, root, &original)
                 .map_err(|error| CliError::Internal(error.to_string()))?;
             let target = match publication::target(ports, &read)? {
                 Ok(target) => target,

@@ -6,3 +6,4 @@ mod file_sizes;
 mod latest;
 mod real;
 mod restore;
+mod streaming;

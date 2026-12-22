@@ -12,6 +12,7 @@ mod lease;
 mod lease_races;
 mod menura_contract;
 mod pii;
+mod pii_dev;
 mod pii_labels;
 mod profiles;
 mod publish;

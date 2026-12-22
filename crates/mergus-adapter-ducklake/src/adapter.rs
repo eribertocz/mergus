@@ -1,12 +1,13 @@
 //! The `DuckLakeAdapter`.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, MutexGuard};
 
 use arrow::array::{AsArray, RecordBatch, RecordBatchIterator};
-use arrow::datatypes::{Field, Schema, SchemaRef};
+use arrow::datatypes::{Schema, SchemaRef};
 use mergus_adapter::{
-    AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
-    Versioning, WriteMode,
+    AdapterError, BatchStream, Capabilities, PinRecipe, Retention, RowFilter, StorageAdapter,
+    VersionRef, Versioning, WriteMode,
 };
 use mergus_contracts::canonical_json;
 use mergus_ports::{
@@ -29,6 +30,9 @@ struct Staged {
     mode: WriteMode,
     stage: String,
     schema: SchemaRef,
+    /// The staging table of the keys its rows replace, with the key columns; `None` for a
+    /// write of the whole `mode`.
+    keys: Option<(String, Vec<String>)>,
 }
 
 /// A storage adapter over one DuckLake catalog, reached through the `Database` port.
@@ -41,7 +45,7 @@ pub struct DuckLakeAdapter {
     session: DuckLakeSession,
     clock: Arc<dyn Clock>,
     staged: Vec<Staged>,
-    next_stage: u64,
+    next_stage: AtomicU64,
 }
 
 impl DuckLakeAdapter {
@@ -68,7 +72,7 @@ impl DuckLakeAdapter {
             session,
             clock,
             staged: Vec::new(),
-            next_stage: 0,
+            next_stage: AtomicU64::new(0),
         }
     }
 
@@ -97,7 +101,7 @@ impl DuckLakeAdapter {
     }
 
     /// Runs the statement `sql` without parameters.
-    fn execute(&self, sql: &str) -> Result<(), AdapterError> {
+    pub(crate) fn execute(&self, sql: &str) -> Result<(), AdapterError> {
         self.connection()
             .execute(sql, &[])
             .map(|_| ())
@@ -141,8 +145,21 @@ impl DuckLakeAdapter {
         newest(self.connection().as_mut(), self.alias_name())
     }
 
+    /// The name of a new staging table.
+    pub(crate) fn next_stage(&self) -> String {
+        format!(
+            "mergus_stage_{}",
+            self.next_stage.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
     /// Creates the staging table `stage` with `schema` and appends `data` to it.
-    fn stage(&self, stage: &str, schema: &Schema, data: BatchStream) -> Result<(), AdapterError> {
+    pub(crate) fn stage(
+        &self,
+        stage: &str,
+        schema: &Schema,
+        data: BatchStream,
+    ) -> Result<(), AdapterError> {
         let create = sql::create_stage(stage, schema)?;
         self.execute(&create)?;
         for batch in data {
@@ -160,7 +177,9 @@ impl DuckLakeAdapter {
             let stage = quote_identifier(&staged.stage);
             self.execute(&sql::create_target(&target, &stage))?;
             self.add_missing_columns(&target, &staged.schema)?;
-            if staged.mode == WriteMode::Replace {
+            if let Some((keys, key)) = &staged.keys {
+                self.execute(&sql::delete_keys(&target, &quote_identifier(keys), key))?;
+            } else if staged.mode == WriteMode::Replace {
                 self.execute(&sql::delete_all(&target))?;
             }
             self.execute(&sql::insert(&target, &stage))?;
@@ -188,29 +207,13 @@ impl DuckLakeAdapter {
         Ok(())
     }
 
-    /// The schema of the result of `query`, from its description: DuckDB returns no batch for
-    /// a result of no row, and a table restored from such a read keeps its columns
-    /// (MG-REQ-0902.3).
-    fn described(&self, query: &str, params: &[SqlValue]) -> Result<SchemaRef, AdapterError> {
-        let columns = self.connection().describe(query, params).map_err(port)?;
-        let fields = columns
-            .iter()
-            .map(|column| {
-                sql::TYPES
-                    .iter()
-                    .find(|(_, stored)| stored.eq_ignore_ascii_case(&column.data_type))
-                    .map(|(data_type, _)| Field::new(&column.name, data_type.clone(), true))
-                    .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_owned()))
-            })
-            .collect::<Result<Vec<Field>, DuckLakeError>>()?;
-        Ok(Arc::new(Schema::new(fields)))
-    }
-
     /// Drops every staging table and forgets the staged writes.
     fn drop_stages(&mut self) -> Result<(), AdapterError> {
         let staged = std::mem::take(&mut self.staged);
-        for staged in &staged {
-            self.execute(&sql::drop_stage(&quote_identifier(&staged.stage)))?;
+        let keys = staged.iter().filter_map(|staged| staged.keys.as_ref());
+        let stages = staged.iter().map(|staged| &staged.stage);
+        for stage in stages.chain(keys.map(|(stage, _)| stage)) {
+            self.execute(&sql::drop_stage(&quote_identifier(stage)))?;
         }
         Ok(())
     }
@@ -263,8 +266,7 @@ impl StorageAdapter for DuckLakeAdapter {
         if !WRITE_MODES.contains(&mode) {
             return Err(DuckLakeError::UnsupportedMode(mode).into());
         }
-        let stage = format!("mergus_stage_{}", self.next_stage);
-        self.next_stage += 1;
+        let stage = self.next_stage();
         let schema = data.schema();
         self.stage(&stage, &schema, data)?;
         self.staged.push(Staged {
@@ -272,7 +274,34 @@ impl StorageAdapter for DuckLakeAdapter {
             mode,
             stage,
             schema,
+            keys: None,
         });
+        Ok(())
+    }
+
+    /// Stages `data` and the keys of `replaced`: `commit` deletes the rows of the keys, in
+    /// SQL, and inserts `data`, so it changes no other row (MG-REQ-0285.2).
+    fn write_rows(
+        &mut self,
+        table: &str,
+        _version: Option<&VersionRef>,
+        key: &[String],
+        replaced: BatchStream,
+        data: BatchStream,
+    ) -> Result<(), AdapterError> {
+        let keys = self.next_stage();
+        let columns = key
+            .iter()
+            .map(|column| replaced.schema().index_of(column))
+            .collect::<Result<Vec<_>, _>>()?;
+        let projected = Arc::new(replaced.schema().project(&columns)?);
+        let batches = replaced.map(move |batch| batch?.project(&columns));
+        let batches = Box::new(RecordBatchIterator::new(batches, projected.clone()));
+        self.stage(&keys, &projected, batches)?;
+        self.write(table, WriteMode::Replace, data)?;
+        if let Some(staged) = self.staged.last_mut() {
+            staged.keys = Some((keys, key.to_vec()));
+        }
         Ok(())
     }
 
@@ -303,27 +332,17 @@ impl StorageAdapter for DuckLakeAdapter {
     }
 
     fn read_at(&self, table: &str, version: &VersionRef) -> Result<BatchStream, AdapterError> {
-        let unavailable = || AdapterError::VersionUnavailable {
-            table: table.to_owned(),
-            version: version.clone(),
-        };
-        let Some(id) = snapshot_id(version) else {
-            return Err(unavailable());
-        };
-        if !self.exists(version)? {
-            return Err(unavailable());
-        }
         let query = sql::read_at(&sql::qualified(self.alias_name(), table));
-        let params = [SqlValue::Integer(id)];
-        let batches = self.query(&query, &params)?;
-        let schema = match batches.first() {
-            Some(batch) => batch.schema(),
-            None => self.described(&query, &params)?,
-        };
-        Ok(Box::new(RecordBatchIterator::new(
-            batches.into_iter().map(Ok),
-            schema,
-        )))
+        self.read(table, version, (query, None), None)
+    }
+
+    fn read_rows_at(
+        &self,
+        table: &str,
+        version: &VersionRef,
+        rows: &RowFilter,
+    ) -> Result<BatchStream, AdapterError> {
+        self.read_rows(table, version, rows)
     }
 
     fn expire(&mut self, retention: &Retention) -> Result<(), AdapterError> {

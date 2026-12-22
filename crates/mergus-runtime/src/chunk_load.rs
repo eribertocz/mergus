@@ -1,5 +1,5 @@
 //! An incremental load of one table by chunks: each chunk is a commit to `__changes`, the
-//! last commit rewrites the current table, and only then is the load recorded
+//! last commit changes the current rows of its keys, and only then is the load recorded
 //! (MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0418, MG-REQ-0420).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,12 +18,14 @@ use mergus_source::{
 };
 
 use crate::chunk_names::{Named, name_columns};
-use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, rows_of, unfinished};
+use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, unfinished};
 use crate::chunk_step::{Step, finish, record_failed, record_only};
 use crate::file_names::recorded_names;
 use crate::held::{Detector, HeldColumn, PassedColumn, required};
 use crate::load_error::LoadError;
+use crate::mask::read_whole;
 use crate::pii::TablePii;
+use crate::raw_reads::{after_load, columns_at, rows_at};
 use crate::raw_rows::METADATA;
 use crate::registry_read::{TableLoads, table_loads};
 use crate::{CancelToken, RAW_ALIAS, RawError};
@@ -108,6 +110,8 @@ pub struct LoadOutcome {
 /// - The `[pii]` decisions of the table apply from the first load (MG-REQ-1031): a blocked
 ///   column is not read, a pseudonymized one is read as DuckDB's `VARCHAR` and its values
 ///   replaced by their pseudonyms with `load.pii_key` (MG-REQ-1033) before raw is written.
+///   With the key of a `dev-*` environment its `allow` columns are masked too, and a table
+///   that compares one of them with its source is read whole (MG-REQ-1205).
 ///   A decided column the source lacks stops the table: `MG-1005`, or `MG-0405` for a
 ///   column of the last load.
 /// - A column raw does not have, with no decision, passes through the PII detector
@@ -130,50 +134,59 @@ pub fn load_table(
     attached: &mut AttachedSource,
     load: &TableLoad<'_>,
 ) -> Result<LoadOutcome, LoadError> {
-    let names = load.table.raw(&load.source.name);
-    let changes = in_catalog(&names.changes);
-    let current = in_catalog(&names.current);
-    let (mut step, resume) = prepare(stores, load, &changes)?;
-    let current_rows = read_or_none(stores.raw, &current, load.raw_version.as_ref())?;
-    let prior = resume.as_ref().map(|resume| resume.rows.clone());
-    let done = match &prior {
-        Some(prior) => finalized(current_rows.as_ref(), prior, &step.load_id, &load.table.key)
-            .map_err(|error| rows_error(load, error))?,
-        None => false,
+    let whole = read_whole(load.source, load.table, load.pii_key);
+    let load = &TableLoad {
+        table: whole.as_ref().unwrap_or(load.table),
+        ..load.clone()
     };
+    let names = load.table.raw(&load.source.name);
+    let (changes, current) = (in_catalog(&names.changes), in_catalog(&names.current));
+    let (mut step, resume) = prepare(stores, load, &changes)?;
+    let raw_version = load.raw_version.as_ref();
+    // Its columns only: the rows are read by the keys of each chunk (MG-REQ-0460).
+    let columns = columns_at(stores.raw, &current, raw_version)?;
+    let done = resume.as_ref().map_or(Ok(false), |resume| {
+        finalized(stores.raw, &current, raw_version, resume, &load.table.key)
+    })?;
+    let last = resume.map(|resume| resume.last);
     let start = Start {
         chunk_rows: load.chunk_rows,
         watermark: step.before.clone(),
-        resume_after: resume.as_ref().map(|resume| resume.last.clone()),
+        resume_after: last.clone(),
+        whole: whole.is_some(),
     };
     let held = step.held.clone();
-    let current_ref = (current_rows.as_ref(), &held);
-    let (mut reader, pii, mut detector) = open_reader(attached, load, start, current_ref)
+    let of_raw = (columns.as_ref(), &held);
+    let (mut reader, mut pii, mut detector) = open_reader(attached, load, start, of_raw)
         .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
     let skipped = [pii.blocked(), detector.named()].concat();
-    step.named = name_columns(&mut reader, &load.table.name, current_ref, &skipped);
-    if let (true, Some(prior)) = (done, &prior) {
-        // The last commit was made before the crash: only the registry row is missing
-        // (MG-REQ-0418.2).
-        let outcome = record_only(stores, &mut reader, &step, prior)?;
+    step.named = name_columns(&mut reader, &load.table.name, of_raw, &skipped);
+    pii.rename(step.named.renamed.clone());
+    if done {
+        // The last commit was made before the crash (MG-REQ-0418.2).
+        let outcome = record_only(stores, &mut reader, &step, &changes)?;
         return Ok(reported(outcome, detector));
     }
-    // The rows a resumed load read before it was interrupted (MG-REQ-0514).
-    let last = resume.as_ref().map(|resume| &resume.last);
-    let already = match last.map(|last| reader.rows_through(Some(last))).transpose() {
-        Ok(already) => already.unwrap_or(0),
-        Err(error) => return Err(record_failed(stores, &step, true, error.into())),
-    };
+    let already = read_before(&mut reader, last.as_ref())
+        .map_err(|error| record_failed(stores, &step, true, error))?;
     let progress = crate::chunk_read::read_chunks(
         stores,
         (&mut reader, &pii, &mut detector),
         &step,
-        current_rows.as_ref(),
-        &changes,
-        (prior, already),
+        (columns.as_ref(), &changes, &current),
+        (last, already),
     )?;
-    let outcome = finish(stores, &mut reader, &step, progress, &changes, &current)?;
-    Ok(reported(outcome, detector))
+    finish(stores, &mut reader, &step, progress, (&changes, &current))
+        .map(|outcome| reported(outcome, detector))
+}
+
+/// The rows a resumed load read, up to the key `last`, before it was interrupted
+/// (MG-REQ-0514).
+fn read_before(
+    reader: &mut IncrementalReader<'_>,
+    last: Option<&RecordBatch>,
+) -> Result<i64, LoadError> {
+    last.map_or(Ok(0), |last| Ok(reader.rows_through(Some(last))?))
 }
 
 /// `outcome` with what `detector` reports (MG-REQ-0406.2, MG-REQ-0406.3).
@@ -194,9 +207,10 @@ fn open_reader<'r, 'k>(
     start: Start,
     (current_rows, held): (Option<&RecordBatch>, &BTreeMap<String, String>),
 ) -> Result<(IncrementalReader<'r>, TablePii<'k>, Detector), LoadError> {
-    let pii = TablePii::of(load.source, &load.table.name, load.pii_key)?;
+    let mut pii = TablePii::of(load.source, &load.table.name, load.pii_key)?;
     let mut reader = IncrementalReader::open(attached, load.source, load.table, start)?;
     pii.check(reader.columns(), current_rows)?;
+    pii.mask(reader.columns());
     let existing = current_rows.map(|rows| {
         rows.schema()
             .fields()
@@ -217,7 +231,7 @@ fn open_reader<'r, 'k>(
         return Err(error.into());
     }
     let skipped = [pii.blocked(), detector.named()].concat();
-    reader.project(&skipped, &pii.pseudonymized());
+    reader.project(&skipped, &pii.as_text());
     Ok((reader, pii, detector))
 }
 
@@ -232,16 +246,23 @@ fn prepare<'a>(
         Some(version) => registry(stores.ops, version, load)?,
         None => TableLoads::default(),
     };
-    let history = read_or_none(stores.raw, changes, load.raw_version.as_ref())?;
-    let resume = match (&history, load.table.key.is_empty()) {
-        (Some(history), false) => unfinished(history, &loads.recorded, &load.table.key)
-            .map_err(|error| rows_error(load, error))?,
-        _ => None,
+    let last = loads.recorded.last().cloned().unwrap_or_default();
+    let resume = if load.table.key.is_empty() {
+        None
+    } else {
+        // A load is recorded before the next one starts, so an unfinished one comes after
+        // every recorded load.
+        let after = after_load(&last);
+        let version = load.raw_version.as_ref();
+        match rows_at(stores.raw, changes, version, Some(&after))? {
+            Some(rows) => unfinished(rows, &loads.recorded, &load.table.key)?,
+            None => None,
+        }
     };
     let (load_id, extracted_at) = match &resume {
         Some(resume) => (resume.load_id.clone(), resume.extracted_at),
         None => (
-            crate::new_load_id(stores.clock, stores.random),
+            crate::registry::load_id_after(stores.clock, stores.random, &last),
             stores.clock.now(),
         ),
     };
@@ -316,23 +337,6 @@ pub(crate) fn append(
         Box::new(RecordBatchIterator::new([Ok(rows)], schema)),
     )?;
     Ok(raw.commit()?)
-}
-
-/// The rows of the load `load_id` in `__changes` at `version`.
-pub(crate) fn load_rows(
-    raw: &dyn StorageAdapter,
-    changes: &str,
-    version: Option<&VersionRef>,
-    load_id: &str,
-) -> Result<Option<RecordBatch>, RawError> {
-    let Some(history) = read_or_none(raw, changes, version)? else {
-        return Ok(None);
-    };
-    let rows = rows_of(&history, load_id).map_err(|error| RawError::Rows {
-        table: changes.to_owned(),
-        error,
-    })?;
-    Ok(Some(rows))
 }
 
 /// An Arrow failure on the rows of `load`.

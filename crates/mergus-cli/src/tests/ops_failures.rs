@@ -31,6 +31,10 @@ impl Database for NoCommit {
 }
 
 impl DatabaseConnection for NoCommitConnection {
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self(self.0.connect_again()?)))
+    }
+
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
         if sql == "COMMIT" {
             return Err(PortError::Failed("No space left on device".to_owned()));

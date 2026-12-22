@@ -5,6 +5,7 @@ use std::fmt;
 
 use hmac::{Hmac, Mac};
 use mergus_ports::{Environment, Keychain};
+use mergus_project::is_dev;
 use secrecy::{ExposeSecret, SecretString};
 use sha2::Sha256;
 
@@ -12,6 +13,19 @@ use crate::{SecretError, SecretRef, resolve};
 
 /// The name of the secret that holds the pseudonym key (MG-REQ-1033.1).
 pub const PII_KEY: &str = "pii_key";
+
+/// The name of the secret that holds the key of every `dev-*` environment (MG-REQ-1033.4).
+pub const PII_KEY_DEV: &str = "pii_key_dev";
+
+/// The name of the secret that holds the key of `environment` (MG-REQ-1033.1, MG-REQ-1033.4).
+#[must_use]
+pub fn pii_key_name(environment: &str) -> &'static str {
+    if is_dev(environment) {
+        PII_KEY_DEV
+    } else {
+        PII_KEY
+    }
+}
 
 /// The shortest key accepted, in bytes (MG-REQ-1033.1).
 pub const PII_KEY_MIN_BYTES: usize = 32;
@@ -40,18 +54,23 @@ impl NormalForm {
 }
 
 /// Why the pseudonym key cannot be used. It names the secret, never a value. Both cases
-/// are `MG-1003`, fixed by `mergus secret set pii_key` (MG-REQ-1033.1).
+/// are `MG-1003`, fixed by `mergus secret set` with that name (MG-REQ-1033.1).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PiiKeyError {
-    /// The secret `pii_key` does not resolve.
-    #[error("{0}; run `mergus secret set pii_key`")]
-    Missing(SecretError),
-    /// The secret `pii_key` is shorter than [`PII_KEY_MIN_BYTES`] bytes.
+    /// The secret of the name does not resolve.
+    #[error("{error}; run `mergus secret set {name}`")]
+    Missing {
+        /// The name of the secret.
+        name: &'static str,
+        /// Why it does not resolve.
+        error: SecretError,
+    },
+    /// The secret of the name is shorter than [`PII_KEY_MIN_BYTES`] bytes.
     #[error(
-        "secret `{{ secret = \"pii_key\" }}` is shorter than {PII_KEY_MIN_BYTES} bytes; run \
-         `mergus secret set pii_key`"
+        "secret `{{ secret = \"{0}\" }}` is shorter than {PII_KEY_MIN_BYTES} bytes; run \
+         `mergus secret set {0}`"
     )]
-    TooShort,
+    TooShort(&'static str),
 }
 
 impl PiiKeyError {
@@ -63,15 +82,19 @@ impl PiiKeyError {
 
     /// Returns the command that fixes the error.
     #[must_use]
-    pub fn fix(&self) -> &'static str {
-        "mergus secret set pii_key"
+    pub fn fix(&self) -> String {
+        let (Self::Missing { name, .. } | Self::TooShort(name)) = self;
+        format!("mergus secret set {name}")
     }
 }
 
 /// The per-environment key of pseudonyms, held as the keyed HMAC-SHA256 state, computed
 /// once. Its bytes are never printed (MG-REQ-1002).
 #[derive(Clone)]
-pub struct PiiKey(Hmac<Sha256>);
+pub struct PiiKey {
+    hmac: Hmac<Sha256>,
+    masks: bool,
+}
 
 /// Shows no key material.
 impl fmt::Debug for PiiKey {
@@ -87,15 +110,61 @@ impl PiiKey {
     ///
     /// Fails with [`PiiKeyError::TooShort`] when it is shorter than [`PII_KEY_MIN_BYTES`].
     pub fn new(key: SecretString) -> Result<Self, PiiKeyError> {
+        Self::named(PII_KEY, key)
+    }
+
+    /// Wraps the resolved key of a `dev-*` environment, which also masks the columns decided
+    /// `allow` (MG-REQ-1033.4, MG-REQ-1205.3).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PiiKeyError::TooShort`] when it is shorter than [`PII_KEY_MIN_BYTES`].
+    pub fn dev(key: SecretString) -> Result<Self, PiiKeyError> {
+        Self::named(PII_KEY_DEV, key)
+    }
+
+    /// Wraps the resolved key of the secret `name`.
+    fn named(name: &'static str, key: SecretString) -> Result<Self, PiiKeyError> {
         let bytes = key.expose_secret().as_bytes();
         if bytes.len() < PII_KEY_MIN_BYTES {
-            return Err(PiiKeyError::TooShort);
+            return Err(PiiKeyError::TooShort(name));
         }
         // HMAC accepts a key of any length, so this never fails for a key that passed the
         // check above; an error is still reported, never turned into a value.
         Hmac::<Sha256>::new_from_slice(bytes)
-            .map(Self)
-            .map_err(|_| PiiKeyError::TooShort)
+            .map(|hmac| Self {
+                hmac,
+                masks: name == PII_KEY_DEV,
+            })
+            .map_err(|_| PiiKeyError::TooShort(name))
+    }
+
+    /// Whether raw written with the key masks the columns decided `allow`: it is the key of a
+    /// `dev-*` environment (MG-REQ-1205.3).
+    #[must_use]
+    pub fn masks(&self) -> bool {
+        self.masks
+    }
+
+    /// The number that masks an integer whose text is `value`: the first 8 bytes of the
+    /// HMAC-SHA256 of the text, big-endian, modulo 10^15 (MG-REQ-1205.3).
+    #[must_use]
+    pub fn masked_integer(&self, value: &str) -> i64 {
+        const LIMIT: u64 = 1_000_000_000_000_000;
+        let digest = self.digest(value);
+        let first = digest
+            .iter()
+            .take(8)
+            .fold(0_u64, |number, byte| (number << 8) | u64::from(*byte));
+        // Below 10^15, so it always fits.
+        i64::try_from(first % LIMIT).unwrap_or_default()
+    }
+
+    /// The HMAC-SHA256 of the UTF-8 bytes of `text`.
+    fn digest(&self, text: &str) -> [u8; 32] {
+        let mut mac = self.hmac.clone();
+        mac.update(text.as_bytes());
+        mac.finalize().into_bytes().into()
     }
 
     /// The pseudonym of `value`: the lowercase hex of HMAC-SHA256 over the UTF-8 bytes of
@@ -108,9 +177,7 @@ impl PiiKey {
             Some(form) => form.normalize(value),
             None => value.to_owned(),
         };
-        let mut mac = self.0.clone();
-        mac.update(normalized.as_bytes());
-        let digest = mac.finalize().into_bytes();
+        let digest = self.digest(&normalized);
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut hex = String::with_capacity(64);
         for byte in digest {
@@ -121,18 +188,21 @@ impl PiiKey {
     }
 }
 
-/// Resolves the secret `pii_key` through the chain of MG-REQ-1001, once per run, and checks
-/// its length (MG-REQ-1033.1).
+/// Resolves the pseudonym key of the environment `name` through the chain of MG-REQ-1001, once
+/// per run, and checks its length: the secret [`pii_key_name`], never the other one
+/// (MG-REQ-1033.1, MG-REQ-1033.4).
 ///
 /// # Errors
 ///
 /// Fails with [`PiiKeyError::Missing`] when the secret does not resolve, and with
 /// [`PiiKeyError::TooShort`] when it is shorter than [`PII_KEY_MIN_BYTES`].
 pub fn pii_key(
+    name: &str,
     environment: &dyn Environment,
     keychain: &dyn Keychain,
 ) -> Result<PiiKey, PiiKeyError> {
-    let key =
-        resolve(&SecretRef::known(PII_KEY), environment, keychain).map_err(PiiKeyError::Missing)?;
-    PiiKey::new(key)
+    let name = pii_key_name(name);
+    let key = resolve(&SecretRef::known(name), environment, keychain)
+        .map_err(|error| PiiKeyError::Missing { name, error })?;
+    PiiKey::named(name, key)
 }

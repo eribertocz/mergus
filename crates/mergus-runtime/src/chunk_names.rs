@@ -18,6 +18,8 @@ pub(crate) struct Named {
     pub(crate) given: Vec<RawColumn>,
     /// The names stored under another raw name.
     pub(crate) renumbered: Vec<Renumbered>,
+    /// Each raw name that is not the source's, with the source's.
+    pub(crate) renamed: BTreeMap<String, String>,
 }
 
 /// Gives each column `reader` reads, but those `skipped`, its raw name: the raw columns of
@@ -61,6 +63,11 @@ pub(crate) fn name_columns(
     }
     reader.name_columns(&pairs);
     Named {
+        renamed: pairs
+            .into_iter()
+            .filter(|(name, raw)| name != raw)
+            .map(|(name, raw)| (raw, name))
+            .collect(),
         given: names.given().to_vec(),
         renumbered: names.renumbered().to_vec(),
     }

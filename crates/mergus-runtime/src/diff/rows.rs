@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use super::{Compared, DiffError, unreadable};
 use crate::change::columns;
-use crate::raw_open::Encrypted;
+use crate::encrypted::Encrypted;
 use crate::stage6::gold_catalog;
 
 /// The kinds of logical type whose columns are summed.

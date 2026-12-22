@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use mergus_ports::{Environment, Keychain};
-use mergus_project::Source;
+use mergus_project::{Source, is_dev};
 use serde_json::Value;
 
 use crate::{NormalForm, PiiKey, PiiKeyError, pii_key};
@@ -136,25 +136,40 @@ impl PiiDecisions {
             .flat_map(BTreeMap::values)
             .any(|decision| matches!(decision, PiiDecision::Pseudonymize(_)))
     }
+
+    /// Whether raw of `environment` needs the pseudonym key: a decision is `pseudonymize` or,
+    /// in a `dev-*` environment, `allow` (MG-REQ-1033.1, MG-REQ-1033.4).
+    #[must_use]
+    pub fn needs_key(&self, environment: &str) -> bool {
+        self.pseudonymizes()
+            || (is_dev(environment)
+                && self
+                    .tables
+                    .values()
+                    .flat_map(BTreeMap::values)
+                    .any(|decision| *decision == PiiDecision::Allow))
+    }
 }
 
-/// Resolves `pii_key` once for a run of the project whose sources are `sources`, before any
-/// source is read: `None` when no decision pseudonymizes (MG-REQ-1033.1).
+/// Resolves the pseudonym key of the environment `name` once for a run of the project whose
+/// sources are `sources`, before any source is read: `None` when no decision needs it
+/// (MG-REQ-1033.1, MG-REQ-1033.4).
 ///
 /// # Errors
 ///
-/// Fails with [`PiiKeyError`], `MG-1003`, when a decision pseudonymizes and the key is
+/// Fails with [`PiiKeyError`], `MG-1003`, when a decision needs the key and it is
 /// missing or shorter than 32 bytes.
 pub fn run_pii_key(
+    name: &str,
     sources: &[Source],
     environment: &dyn Environment,
     keychain: &dyn Keychain,
 ) -> Result<Option<PiiKey>, PiiKeyError> {
     if !sources
         .iter()
-        .any(|source| PiiDecisions::of(source).pseudonymizes())
+        .any(|source| PiiDecisions::of(source).needs_key(name))
     {
         return Ok(None);
     }
-    pii_key(environment, keychain).map(Some)
+    pii_key(name, environment, keychain).map(Some)
 }

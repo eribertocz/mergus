@@ -30,6 +30,10 @@ impl Database for Encrypted<'_> {
 struct Connection(Box<dyn DatabaseConnection>);
 
 impl DatabaseConnection for Connection {
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self(self.0.connect_again()?)))
+    }
+
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
         self.0.execute(sql, params)
     }

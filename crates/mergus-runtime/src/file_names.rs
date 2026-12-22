@@ -16,6 +16,7 @@ use mergus_security::Witness;
 
 use crate::RawError;
 use crate::leak::check_ops_rows;
+use crate::raw_reads::of_table;
 
 /// The table of the names of raw columns inside the ops catalog: `ops.raw_columns`.
 pub const RAW_COLUMNS: &str = "raw_columns";
@@ -84,7 +85,8 @@ pub(crate) fn recorded_names(
     let Some(version) = version else {
         return Ok(BTreeMap::new());
     };
-    let stream = match ops.read_at(RAW_COLUMNS, version) {
+    let of_table = of_table(load[0], load[1]).map_err(unreadable)?;
+    let stream = match ops.read_rows_at(RAW_COLUMNS, version, &of_table) {
         Ok(stream) => stream,
         Err(AdapterError::VersionUnavailable { .. }) => return Ok(BTreeMap::new()),
         Err(error) => return Err(RawError::Registry(error)),
@@ -92,14 +94,10 @@ pub(crate) fn recorded_names(
     let mut names = BTreeMap::new();
     for batch in stream {
         let batch = batch.map_err(unreadable)?;
-        let [ids, sources, tables, raws, files] = NAMES.map(|name| text(&batch, name));
-        let (ids, sources, tables) = (ids?, sources?, tables?);
-        let (raws, files) = (raws?, files?);
+        let [ids, _, _, raws, files] = NAMES.map(|name| text(&batch, name));
+        let (ids, raws, files) = (ids?, raws?, files?);
         for index in 0..batch.num_rows() {
-            if sources.value(index) == load[0]
-                && tables.value(index) == load[1]
-                && ok.contains(ids.value(index))
-            {
+            if ok.contains(ids.value(index)) {
                 names
                     .entry(raws.value(index).to_owned())
                     .or_insert_with(|| files.value(index).to_owned());

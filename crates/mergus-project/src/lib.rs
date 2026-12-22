@@ -72,7 +72,7 @@ pub use config::{
     ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
     DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, ModelOptions, Origin, PROD,
     ProjectLimits, Schedule, SecretForm, SecretUse, Setting, Source, Trigger, TriggerKind,
-    UndeclaredEnvironment, key_line, parse_positive, parse_wall_time, read_configuration,
+    UndeclaredEnvironment, is_dev, key_line, parse_positive, parse_wall_time, read_configuration,
     read_model_options, secret_references, toml_to_json,
 };
 pub use error::{

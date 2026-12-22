@@ -5,6 +5,7 @@ mod brake;
 mod care;
 mod changes;
 mod checks;
+mod compare;
 mod engine;
 mod extract;
 mod files;

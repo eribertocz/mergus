@@ -30,6 +30,9 @@ pub struct Start {
     /// The key of the last row an unfinished load committed, as a batch whose last row holds
     /// the key columns: the read resumes after it (MG-REQ-0418.2).
     pub resume_after: Option<RecordBatch>,
+    /// Whether the table is read whole and compared with nothing, although its options say
+    /// otherwise (MG-REQ-1205.4): the rows its delete column marks are left out.
+    pub whole: bool,
 }
 
 /// The rows of one chunk.
@@ -58,9 +61,13 @@ pub struct IncrementalReader<'a> {
     pub(crate) options: LoadOptions,
     pub(crate) columns: Vec<SourceColumn>,
     pub(crate) read: ReadOptions,
+    /// The key the read starts after, that of the last row a resumed load committed.
+    start: Option<Vec<SqlValue>>,
     after: Option<Vec<SqlValue>>,
     pending: Option<Pending>,
     done: bool,
+    /// Whether the rows the delete column marks are left out.
+    whole: bool,
 }
 
 impl std::fmt::Debug for IncrementalReader<'_> {
@@ -97,17 +104,9 @@ impl<'a> IncrementalReader<'a> {
         table: &DeclaredTable,
         start: Start,
     ) -> Result<Self, ExtractError> {
-        let options = load_options(source, table);
+        let options = options_of(source, table, start.whole);
         let columns = source_columns(attached, table)?;
-        if let DeletePolicy::Column(column) = &options.deletes
-            && !columns.iter().any(|known| &known.name == column)
-        {
-            return Err(ExtractError::MissingDeleteColumn {
-                source_name: source.name.clone(),
-                table: table.name.clone(),
-                column: column.clone(),
-            });
-        }
+        refuse_no_delete_column(source, table, &options, &columns)?;
         refuse_unrunnable(source, table, &options, &columns)?;
         refuse_null_keys(attached, &source.name, table)?;
         let since = match (&table.incremental, &start.watermark) {
@@ -133,9 +132,11 @@ impl<'a> IncrementalReader<'a> {
                 since: since.map(SqlValue::Text),
                 chunk_rows: start.chunk_rows,
             },
+            start: after.clone(),
             after,
             pending: None,
             done: false,
+            whole: start.whole,
         })
     }
 
@@ -241,7 +242,10 @@ impl<'a> IncrementalReader<'a> {
             Some(last_key(&batches, &self.table.key)?)
         };
         self.pending = Some(Pending { after, last });
-        let (rows, deleted) = self.split(batches)?;
+        let (rows, mut deleted) = self.split(batches)?;
+        if self.whole {
+            deleted.clear();
+        }
         Ok(Some(Chunk {
             rows,
             deleted,
@@ -258,6 +262,14 @@ impl<'a> IncrementalReader<'a> {
                 self.after = pending.after;
             }
         }
+    }
+
+    /// Moves the read back to its first chunk, as when it was opened: the chunks read ahead
+    /// of a decision are read again, not held (MG-REQ-0460.1).
+    pub fn restart(&mut self) {
+        self.after.clone_from(&self.start);
+        self.pending = None;
+        self.done = false;
     }
 
     /// The rows of `batches` the delete column keeps and those it marks deleted: `true`, or
@@ -310,6 +322,38 @@ fn read_since(
                 "the watermark `{watermark}` is not a value of the column `{column}`"
             ))
         }),
+    }
+}
+
+/// The load options of `table`; a table read `whole` has no key to compare or to window
+/// (MG-REQ-1205.4).
+fn options_of(source: &Source, table: &DeclaredTable, whole: bool) -> LoadOptions {
+    let mut options = load_options(source, table);
+    if whole {
+        options.delete_window = None;
+        if options.deletes == DeletePolicy::Compare {
+            options.deletes = DeletePolicy::None;
+        }
+    }
+    options
+}
+
+/// Refuses a delete column that is not one of `columns`, those of the source.
+fn refuse_no_delete_column(
+    source: &Source,
+    table: &DeclaredTable,
+    options: &LoadOptions,
+    columns: &[SourceColumn],
+) -> Result<(), ExtractError> {
+    match &options.deletes {
+        DeletePolicy::Column(column) if !columns.iter().any(|known| &known.name == column) => {
+            Err(ExtractError::MissingDeleteColumn {
+                source_name: source.name.clone(),
+                table: table.name.clone(),
+                column: column.clone(),
+            })
+        }
+        _ => Ok(()),
     }
 }
 
