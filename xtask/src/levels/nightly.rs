@@ -1,0 +1,123 @@
+//! What `.github/workflows/nightly.yml` must run (MG-REQ-0107).
+
+use std::collections::BTreeSet;
+
+use crate::release_trigger::yaml::{self, Node};
+
+/// The seconds each fuzz target runs (MG-REQ-0158).
+const FUZZ_SECONDS: u64 = 600;
+
+/// The cases of each property test (MG-REQ-0157).
+const PROPERTY_CASES: u64 = 10_000;
+
+/// The seeds of the simulation campaign.
+const SEEDS: u64 = 100_000;
+
+/// The command of each part, as one line of a `run` holds it.
+const COMMANDS: [(&str, &str); 5] = [
+    ("the full mutation set", "cargo mutants --workspace"),
+    (
+        "every differential pair",
+        "cargo test --locked --package mergus-sim --test sim -- differential::",
+    ),
+    (
+        "the end-to-end tests with containers",
+        "cargo test --locked --package mergus-cli --test cli -- containers::",
+    ),
+    // Without it, the tests with containers are skipped.
+    ("the database of those tests", "MERGUS_E2E_POSTGRES: "),
+    (
+        "every property test",
+        "cargo test --locked --workspace --tests -- mg_req_0157",
+    ),
+];
+
+/// The problems of the workflow `text`, the fuzz targets being `targets`.
+pub(crate) fn problems(text: &str, targets: &BTreeSet<String>) -> Vec<String> {
+    let root = match yaml::parse(text) {
+        Ok(root) => root,
+        Err(error) => return vec![format!("nightly.yml cannot be read as YAML: {error}")],
+    };
+    let mut problems = Vec::new();
+    let mut fail = |what: String| problems.push(format!("MG-REQ-0107: nightly.yml {what}"));
+    if !daily(&root) {
+        fail("has no `schedule` with a cron that fires every day".to_owned());
+    }
+    if text.contains("continue-on-error: true") {
+        fail("lets a job fail with `continue-on-error`".to_owned());
+    }
+    let commands: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    let runs = |command: &str| commands.iter().any(|line| line.contains(command));
+    for (part, command) in COMMANDS {
+        if !runs(command) {
+            fail(format!("does not run {part}: `{command}`"));
+        }
+    }
+    let shards = matrix(&root, "mutation", "shard");
+    if !shards.is_empty() && !runs(&format!("--shard \"$SHARD/{}\"", shards.len())) {
+        fail(format!(
+            "does not run the {} shards of the mutants",
+            shards.len()
+        ));
+    }
+    let fuzzed: BTreeSet<String> = matrix(&root, "fuzz", "target").into_iter().collect();
+    for target in targets.symmetric_difference(&fuzzed) {
+        fail(format!(
+            "and fuzz/Cargo.toml do not both have the fuzz target `{target}`"
+        ));
+    }
+    if number_after(&commands, "-max_total_time=") != Some(FUZZ_SECONDS) {
+        fail(format!("does not fuzz each target {FUZZ_SECONDS} seconds"));
+    }
+    if number_after(&commands, "PROPTEST_CASES: ") != Some(PROPERTY_CASES) {
+        fail(format!(
+            "does not run {PROPERTY_CASES} cases per property test"
+        ));
+    }
+    let parts = matrix(&root, "simulation", "part");
+    let distinct = parts.iter().collect::<BTreeSet<_>>().len();
+    let each = number_after(&commands, "cargo xtask simulation --seeds ").unwrap_or_default();
+    let seeds = each * u64::try_from(distinct).unwrap_or_default();
+    if seeds < SEEDS {
+        fail(format!("simulates {seeds} seeds, not {SEEDS}"));
+    }
+    problems
+}
+
+/// Whether a cron of `on.schedule` fires every day: its last three fields are `*`.
+fn daily(root: &Node) -> bool {
+    let schedule = root.get("on").and_then(|on| on.get("schedule"));
+    let Some(Node::List(entries)) = schedule else {
+        return false;
+    };
+    entries
+        .iter()
+        .filter_map(|entry| entry.get("cron").and_then(Node::as_str))
+        .any(|cron| cron.split(' ').skip(2).eq(["*", "*", "*"]))
+}
+
+/// The values of `key` in the matrix of the job `job`.
+fn matrix(root: &Node, job: &str, key: &str) -> Vec<String> {
+    let values = root
+        .get("jobs")
+        .and_then(|jobs| jobs.get(job)?.get("strategy")?.get("matrix")?.get(key));
+    match values {
+        Some(Node::List(values)) => values
+            .iter()
+            .filter_map(Node::as_str)
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The number that follows `prefix` in the first line that has it.
+fn number_after(lines: &[&str], prefix: &str) -> Option<u64> {
+    let line = lines.iter().find_map(|line| line.split_once(prefix))?;
+    let digits = line.1.split(|c: char| !c.is_ascii_digit()).next()?;
+    digits.parse().ok()
+}
