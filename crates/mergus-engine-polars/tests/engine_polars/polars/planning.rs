@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use mergus_engine_polars::{Model, PolarsError, StepFailure};
-use mergus_ports::FileSystem;
-use mergus_ports::real::{RealFileSystem, RealPython};
+use mergus_engine_polars::{Model, PolarsError, StepFailure, child_environment};
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealPython};
+use mergus_ports::{FileSystem, Python};
 
 use super::{Table, column, execute, floats, model, plan, python, scratch, write};
 
@@ -188,17 +188,34 @@ fn failures_of_the_file(python: &RealPython, root: &Path, work: &Path) {
 }
 
 /// A child that cannot import `polars` is `MG-0629`, with its fix. Any exception the import
-/// raises counts, with its own type.
+/// raises counts, with its own type. The interpreter is one of an environment of its own,
+/// whose `polars` is a file that raises.
 #[cfg(test)]
 fn missing_polars(python: &RealPython, root: &Path, work: &Path) {
+    const CREATE: &str = "import os, sysconfig, venv\nvenv.create('empty', with_pip=False)\n\
+        home = os.path.abspath('empty')\n\
+        names = {'base': home, 'platbase': home}\n\
+        print(sysconfig.get_path('purelib', 'venv', names), end='')\n";
+    let created = python.run(CREATE, &[], root).unwrap();
+    assert_eq!(created.code, Some(0), "{created:?}");
+    let polars = Path::new(&String::from_utf8(created.stdout).unwrap()).join("polars.py");
+    let interpreter = if cfg!(windows) {
+        "empty/Scripts/python.exe"
+    } else {
+        "empty/bin/python"
+    };
+    let env = child_environment(&work.display().to_string(), &RealEnvironment);
+    let empty = RealPython::locate(Some(&root.join(interpreter)), root, env).unwrap();
+    mergus_sim::allow_confined(&empty, root).unwrap();
     let in_usd = model(root, "sales", "model", "in_usd");
-    let polars = root.join("lib").join("polars.py");
+    // A file of `lib` named like it does not stand in for the one of the interpreter.
+    write(&root.join("lib").join("polars.py"), "");
     for (kind, message) in [
         ("ImportError", "no polars here"),
         ("RuntimeError", "broken"),
     ] {
         write(&polars, &format!("raise {kind}('{message}')\n"));
-        let error = plan(python, &RealFileSystem, &in_usd, work).unwrap_err();
+        let error = plan(&empty, &RealFileSystem, &in_usd, work).unwrap_err();
         assert_eq!(error.code(), Some("MG-0629"));
         assert!(
             matches!(&error, PolarsError::PolarsMissing { kind: found, message: text, .. }

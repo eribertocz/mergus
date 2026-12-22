@@ -1,6 +1,6 @@
-//! MG-REQ-0688: the operating system confines the child of a model before it loads its code, and
-//! no secret value is in its environment, its arguments or its directory, which is fresh for
-//! each model and each run.
+//! MG-REQ-0636, MG-REQ-0688: the operating system confines the child of a model before it loads
+//! its code, and no secret value is in its environment, its arguments or its directory, which is
+//! fresh for each model and each run.
 
 use std::path::Path;
 use std::thread;
@@ -146,7 +146,7 @@ fn with_secrets() -> SimEnvironment {
 }
 
 #[test]
-fn mg_req_0688_each_child_has_a_fresh_directory_and_no_secret() {
+fn mg_req_0636_server_mode_isolates_python() {
     let root = scratch("isolation");
     write(&root.join("models").join("model.py"), MODEL);
     let environment = with_secrets();
