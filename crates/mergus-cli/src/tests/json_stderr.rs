@@ -8,6 +8,7 @@ use mergus_sim::{SimKeychain, SimRandom};
 use serde_json::{Value, json};
 
 use super::ops::{FileOps, run_full};
+use super::ops_failures::Failing;
 use super::{Outcome, PROJECT, ROOT, Setup, mergus, mergus_in, project, shop};
 use crate::run::SecretInput;
 
@@ -42,17 +43,13 @@ fn log_lines(outcome: &Outcome) -> Vec<Value> {
 #[test]
 fn mg_req_1128_json_stderr_holds_only_log_lines() {
     let ops = FileOps::new();
-    let database = RealDatabase::new(Path::new("/nonexistent"));
     let files = project(&[
         ("project.toml", PROJECT),
         ("models/stg_orders.sql", "SELECT 1 AS id"),
-        (
-            "models/orders_bad.sql",
-            "SELECT CAST('x' AS INTEGER) AS n FROM stg_orders",
-        ),
     ]);
+    // A statement of Mergus itself fails in the step's session: exit code 10 (MG-REQ-0153.3).
+    let database = Failing(RealDatabase::new(Path::new("/nonexistent")), "MACRO as_of");
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
-    // The step's DuckDB error is internal: exit code 10.
     assert_eq!(outcome.exit, 10, "{outcome:?}");
     let run_id = outcome.events()[0]["run_id"].as_str().unwrap().to_owned();
     let lines = log_lines(&outcome);

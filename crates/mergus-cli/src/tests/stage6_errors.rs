@@ -98,6 +98,30 @@ fn mg_req_0905_2_unreadable_menura_output_is_mg_0207() {
     assert!(published(&files, &gold).is_none());
 }
 
+/// MG-REQ-0806.9: a test DuckDB cannot compute, blocking or `warn`, ends the run with
+/// `MG-0808`, exit code 1, and nothing is published.
+#[test]
+fn mg_req_0806_a_test_that_cannot_be_computed_is_mg_0808() {
+    for (name, action) in [("computed", ""), ("computed-warn", "warn ")] {
+        let Some((gold, database)) = lake(name) else {
+            return;
+        };
+        let files = publishing(&gold);
+        // An id and a letter are no number: `chr(120)` is `x`, with no quote to escape.
+        let entry = format!("{action}expr('CAST(concat(id, chr(120)) AS BIGINT) > 0')");
+        let checks = format!("[orders]\nchecks = [\"{entry}\"]\n");
+        let path = std::path::Path::new(ROOT).join("models/gold/sales/mergus.toml");
+        files.write(&path, checks.as_bytes()).unwrap();
+        let outcome = run_on(&files, &database, 7, &["run", "--json"]);
+        let (code, message) = diagnostic(&outcome);
+        assert_eq!(code, "MG-0808", "{outcome:?}");
+        assert!(message.contains("model `orders`"), "{message}");
+        assert_eq!(outcome.exit, 1, "{outcome:?}");
+        assert!(outcome.of("published").is_empty(), "{outcome:?}");
+        assert!(published(&files, &gold).is_none());
+    }
+}
+
 /// MG-REQ-0905.4: Ctrl-C during stage 6 publishes nothing and exits with code 7.
 #[test]
 fn mg_req_0905_4_cancelled_publication_exits_7() {
