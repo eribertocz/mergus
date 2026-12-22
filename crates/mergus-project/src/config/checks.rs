@@ -81,7 +81,7 @@ fn list(
     }
     let header = file.lines.get(&at(CHECKS)[..1])?.span.clone();
     let section = match text.get(header.start..)?.chars().next() {
-        Some('[') => Section::Header(end(text, file, model, written.span.end)),
+        Some('[') => Section::Header(end(text, file, written.span.end)),
         Some('{') => Section::Inline,
         _ => Section::Dotted,
     };
@@ -97,9 +97,9 @@ fn list(
     })
 }
 
-/// The end of the last value written under the header of `model`, from `least`: a table with
-/// a header of its own, such as `[<model>.pii]`, starts another part.
-fn end(text: &str, file: &Converted, model: &str, least: usize) -> usize {
+/// The end of the last value in the part of `text` that holds the value ending at `least`: a
+/// table with a header of its own, such as `[<model>.pii]`, starts another part.
+fn end(text: &str, file: &Converted, least: usize) -> usize {
     let next = file
         .lines
         .iter()
@@ -110,7 +110,7 @@ fn end(text: &str, file: &Converted, model: &str, least: usize) -> usize {
         .unwrap_or(text.len());
     file.lines
         .iter()
-        .filter(|(at, _)| at.len() > 1 && at.first() == Some(&Segment::Key(model.to_owned())))
+        .filter(|(at, _)| !at.is_empty())
         .map(|(_, lines)| lines.span.end)
         .filter(|end| *end <= next)
         .fold(least, usize::max)

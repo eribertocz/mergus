@@ -167,10 +167,9 @@ fn sql_name(name: &str, parser: &dyn SqlParser) -> Result<String, PortError> {
     let tree = parser.parse_select_list(name)?;
     let tree: Value = serde_json::from_str(&tree).unwrap_or_default();
     let column = tree.pointer("/statements/0/node/select_list/0");
-    let bare = column.is_some_and(|column| {
-        column.get("class").and_then(Value::as_str) == Some("COLUMN_REF")
-            && column.pointer("/column_names/0").and_then(Value::as_str) == Some(name)
-    });
+    // Only a reference to a column has `column_names`.
+    let read = column.and_then(|column| column.pointer("/column_names/0"));
+    let bare = read.and_then(Value::as_str) == Some(name);
     Ok(if bare { name.to_owned() } else { quote(name) })
 }
 

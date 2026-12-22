@@ -1,6 +1,7 @@
 //! The time window of a source: full loads and backfills start only inside it, incremental
 //! loads at any time (MG-REQ-0430).
 
+use std::cmp::Ordering;
 use std::fmt;
 use std::time::Duration;
 
@@ -66,13 +67,10 @@ impl Window {
     #[must_use]
     pub fn contains(&self, now: Timestamp) -> bool {
         let second = second_of_day(now);
-        if self.start == self.end {
-            return true;
-        }
-        if self.start < self.end {
-            (self.start..self.end).contains(&second)
-        } else {
-            second >= self.start || second < self.end
+        match self.start.cmp(&self.end) {
+            Ordering::Less => (self.start..self.end).contains(&second),
+            Ordering::Equal => true,
+            Ordering::Greater => second >= self.start || second < self.end,
         }
     }
 
