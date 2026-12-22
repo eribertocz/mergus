@@ -23,7 +23,8 @@ drop a file → what Mergus read: sheet, columns, types, PII → confirm → loa
 "Add data" MUST take one or many CSV, TSV, Parquet, JSON or Excel files, or a folder, dropped or
 chosen, and lead to their published tables (MG-REQ-0464):
 
-1. MG-REQ-1451.1: the file is streamed to the local server, never held whole in the browser or
+1. MG-REQ-1451.1: the frame of the mini-host takes the file (MG-REQ-1457.5) and streams it to the
+   local server, never held whole in the browser or
    in memory, and copied to `data/<source>/` of the project under its own name. An existing file
    with other content is never replaced without asking. A file over 5 GB is refused with the
    way to place it by hand.

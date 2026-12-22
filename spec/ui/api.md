@@ -16,7 +16,7 @@ from other machines, with OIDC, is server mode (phase 1.4).
 
 ```
 browser ──HTTP, token──▶ mergus-http ──typed request──▶ command API of mergus-runtime
-        ◀──JSON, Arrow IPC, Server-Sent Events── result, rows, events
+        ◀──JSON, Server-Sent Events── result, rows, events
 ```
 
 | Path under `/api/v1` | Gives |
@@ -24,9 +24,11 @@ browser ──HTTP, token──▶ mergus-http ──typed request──▶ comm
 | `GET /project` | Name, version, environments, language, capabilities of this server |
 | `GET /graph` | The nodes and edges of the map (MG-REQ-1448) |
 | `GET /status`, `/incidents`, `/runs`, `/runs/{run_id}` | The documents of the commands `status`, `run status` and of the ops tables |
-| `GET /tables/{ref}`, `/tables/{ref}/rows` | One table: contract, quality, versions; its rows as Arrow IPC |
-| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The steps of a model and the operations on them (MG-REQ-0377) |
-| `POST /models/{name}/steps/{step}/result` | The result of a step (MG-REQ-0680) |
+| `GET /tables/{ref}`, `/tables/{ref}/rows` | One table: contract, quality, versions; its rows as typed JSON |
+| `GET /search` | Models, tables, columns, sources, runs and incidents by name, as `ceyx.search_entry` |
+| `POST /uploads` | A file the person chose, streamed to disk (MG-REQ-1451.1); only for the mini-host |
+| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The steps of a model; the operations on them (MG-REQ-0377) from phase 0.11 |
+| `POST /models/{name}/steps/{step}/result` | The result of a step (MG-REQ-0680), from phase 0.11 |
 | `POST /actions/{command}` | One command that changes something (MG-REQ-1433) |
 | `GET /events` | The live event stream (MG-REQ-1432) |
 
@@ -69,7 +71,8 @@ the person who started it:
    themselves need no session and hold no data.
 3. MG-REQ-1431.3: a request whose `Host` is not the address served, or that has an `Origin`
    other than it, gets 403, so that a web page open in the same browser cannot call the server
-   (DNS rebinding and cross-site requests). There is no CORS header.
+   (DNS rebinding and cross-site requests). There is no CORS header, except on the files of a
+   piece (MG-REQ-1456.2).
 4. MG-REQ-1431.4: a request that changes something also carries the header `X-Mergus-Request`
    and a body of type `application/json`; otherwise it gets 403.
 5. MG-REQ-1431.5: the content security policy of MG-REQ-1406 is `default-src 'none'` and opens
@@ -95,7 +98,8 @@ whoever changed it: the UI, a terminal, the scheduler or an editor:
 2. MG-REQ-1432.2: an event reaches the page within one second of being written.
 3. MG-REQ-1432.3: each event has an `id`. A page that reconnects with `Last-Event-ID` gets what
    it missed, up to the last 10,000 events; when that is not enough it gets `resync` and reads
-   everything again.
+   everything again. The parameter `after` does the same as the header, which a relay does not
+   carry.
 4. MG-REQ-1432.4: a page that reads slowly never slows a run or another page: past 1,000
    events waiting, its stream is closed and it reconnects.
 
@@ -112,8 +116,10 @@ types of the server and of the UI are generated (MG-REQ-0188):
 1. MG-REQ-1433.1: where a command has a contract document (`mergus_status`, `mergus_lineage`,
    `mergus_diff`), the response is that document, unchanged. Lists are paged with `limit` (100
    by default, 1,000 at most) and an opaque `cursor`.
-2. MG-REQ-1433.2: rows are an Arrow IPC stream of at most 10,000 rows per request, with
-   `offset` and `limit`. Values of `pii` columns are masked as MG-REQ-1404 says before they
+2. MG-REQ-1433.2: rows are JSON: the columns with name and DuckDB type, and the rows as lists of
+   values, each the text DuckDB gives for it, or `null`, so that no number loses a digit. A
+   request gives at most 1,000 rows, with `offset` and `limit`, and says when more follow. A value
+   over 16 KB is cut, with its length, and is read whole on its own request. Values of `pii` columns are masked as MG-REQ-1404 says before they
    leave the server.
 3. MG-REQ-1433.3: an error is `application/problem+json` with `type`, `title`, `status`,
    `code` (the `MG-` code), `message`, `hint` and, when known, `location`: the content of the
@@ -126,11 +132,13 @@ types of the server and of the UI are generated (MG-REQ-0188):
 5. MG-REQ-1433.5: every response that shows an environment names the manifest it was read from,
    and a page asks for its other parts at the same manifest, so that one screen never mixes two
    publications.
+6. MG-REQ-1433.6: no answer that is not a stream passes 1 MB: rows stop before it, and `/graph`
+   and the lists give pages. That is what the host of a piece carries.
 
 - Kind: behavior
 - Verify: test `mg_req_1433_api_follows_its_openapi_document`
 - Depends: MG-REQ-0188, MG-REQ-1313, MG-REQ-1307
-- Decision: 0144
+- Decision: 0144, 0147
 
 ### MG-REQ-1434 · A save never loses another change
 
@@ -138,7 +146,7 @@ Every request that changes a project file MUST carry the hash of the file as the
 The runtime compares it with the file on disk and, when they differ, writes nothing and answers
 409 with its own next free `MG-14xx` code. The page then shows both texts side by side and lets
 the user keep one or edit the result. Files are written whole or not at all (a temporary file
-and a rename). Undo in the editor (MG-REQ-1408.7) is a new save and follows this rule.
+and a rename). Undo in the editor (MG-REQ-1408.7, phase 0.11) is a new save and follows this rule.
 
 - Kind: behavior
 - Verify: test `mg_req_1434_concurrent_edit_is_refused`
