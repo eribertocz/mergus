@@ -8,8 +8,8 @@ use serde::Serialize;
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::schema::{Schema, SchemaError};
-use crate::validate::Violation;
+use crate::schema::SchemaError;
+use crate::validate::{Violation, check_against};
 
 /// A contract type generated from its schema in `schemas/` (MG-REQ-0202).
 pub trait Contract: Serialize {
@@ -126,9 +126,8 @@ pub fn validate<T: Contract>(document: &T) -> Result<ValidDocument, EmitError> {
         contract,
         message: error.to_string(),
     })?;
-    let schema =
-        Schema::parse(T::SCHEMA).map_err(|source| EmitError::Schema { contract, source })?;
-    let violations = schema.validate(&value);
+    let violations = check_against(T::SCHEMA, &value)
+        .map_err(|source| EmitError::Schema { contract, source })?;
     if violations.is_empty() {
         Ok(ValidDocument { contract, value })
     } else {

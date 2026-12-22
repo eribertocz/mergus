@@ -9,6 +9,8 @@ description = "Extract from databases (ADBC) and files."
 
 [dependencies]
 arrow = { version = "60.2.0", default-features = false }
+# MG-REQ-0154: the one module that computes civil time.
+mergus-contracts = { path = "../mergus-contracts" }
 mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

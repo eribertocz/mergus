@@ -12,6 +12,7 @@ use mergus_contracts::generated::{
     mergus_run_status_v1::MergusRunStatus, mergus_schedule_v1::MergusSchedule,
     mergus_status_v1::MergusStatus, mergus_why_v1::MergusWhy,
 };
+use mergus_contracts::time::{Grain, days_of_date, parse_rfc3339, rfc3339};
 use mergus_contracts::{Contract, Schema, canonical_json, generated::CONTRACTS, read, validate};
 use proptest::prelude::*;
 use serde::de::DeserializeOwned;
@@ -219,7 +220,36 @@ fn mg_req_0157_every_contract_is_tested() {
     assert_eq!(tested, all, "a contract has no round-trip test");
 }
 
+/// The days of the years 0001 to 9998, whose every period has a year of four digits.
+fn days() -> impl Strategy<Value = i64> {
+    days_of_date(1, 1, 1).unwrap()..days_of_date(9999, 1, 1).unwrap()
+}
+
+/// Every grain of a period.
+fn grains() -> impl Strategy<Value = Grain> {
+    proptest::sample::select(vec![
+        Grain::Day,
+        Grain::Week,
+        Grain::Month,
+        Grain::Quarter,
+        Grain::Year,
+    ])
+}
+
 proptest! {
+    #[test]
+    fn mg_req_0157_civil_times_round_trip(day in days(), milli in 0..86_400_000_i64) {
+        let nanos = i128::from(day * 86_400_000 + milli) * 1_000_000;
+        prop_assert_eq!(parse_rfc3339(&rfc3339(nanos)), Some(nanos));
+    }
+
+    #[test]
+    fn mg_req_0157_periods_round_trip(grain in grains(), day in days()) {
+        let first = grain.bounds(day).0;
+        prop_assert_eq!(grain.parse(&grain.format(day)), Some(first));
+        prop_assert_eq!(grain.format(first), grain.format(day));
+    }
+
     #[test]
     fn mg_req_0157_every_contract_document_round_trips(documents in one_of_each()) {
         for ((name, _, read_and_write), document) in TESTED.iter().zip(documents) {
