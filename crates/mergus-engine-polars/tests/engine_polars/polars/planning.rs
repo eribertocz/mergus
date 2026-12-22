@@ -4,6 +4,7 @@
 use mergus_engine_polars::{Frame, Parameter, PolarsError, Step, StepFailure, step_dir};
 use std::path::Path;
 
+use mergus_ports::FileSystem;
 use mergus_ports::real::{RealFileSystem, RealPython};
 
 use super::{batch, column, execute_step, floats, plan_step, python, read, scratch, step, write};
@@ -190,4 +191,32 @@ fn missing_polars_is_typed(
         matches!(&error, PolarsError::PolarsMissing { kind, .. } if kind == "RuntimeError"),
         "{error:?}"
     );
+}
+
+/// A folder `__pycache__` under `models` would be refused by the next command as a folder of
+/// models with a wrong name (MG-0302).
+#[test]
+fn mg_req_0617_reading_a_model_writes_nothing_in_the_project() {
+    let root = scratch("bytecode");
+    write(&root.join("models").join("model.py"), MODEL);
+    write(
+        &root.join("lib").join("helpers.py"),
+        "def usd(a, r):\n    return a * r\n",
+    );
+    write(&root.join("lib").join("this.py"), "SOURCE = 'lib'\n");
+    let work = root.join("work");
+    let Some(python) = python(&root, &work) else {
+        return;
+    };
+    let joined = floats(&["amount", "rate"]);
+    let parameters = [Parameter {
+        name: "joined".to_owned(),
+        schema: joined,
+    }];
+    let in_usd = step(&root, "sales", "in_usd");
+    plan_step(&python, &RealFileSystem, &in_usd, &parameters, &work).unwrap();
+    for folder in ["models", "lib"] {
+        let cache = root.join(folder).join("__pycache__");
+        assert!(!RealFileSystem.exists(&cache).unwrap(), "{folder}");
+    }
 }

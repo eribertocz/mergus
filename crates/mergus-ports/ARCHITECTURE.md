@@ -31,12 +31,12 @@ Every trait is `Send + Sync` and takes `&self`, so one value can be shared behin
 4. `RealPython::locate` takes the `[python] interpreter` setting, else `<root>/.venv`, else
    `python3` on the given search path (`python` too on Windows), skipping empty files such as
    the Store's alias. `parse` runs it with
-   `-I -S -c` and the script `src/real/python_tree.py` (`include_str!`), writes the source to
+   `-B -I -S -c` and the script `src/real/python_tree.py` (`include_str!`), writes the source to
    its standard input, clears the inherited environment and sets only the one given. A
    call that runs longer than `PYTHON_TIMEOUT` (60 s) kills the child and fails with
    `TimedOut`. The script walks the tree without recursion, parses with `ast` and prints the
    JSON tree, which `PythonTree::from_json` reads. `run` starts the same interpreter with
-   `-I -S -c <script> <args>`, the given working directory, the same environment and an
+   `-B -I -S -c <script> <args>`, the given working directory, the same environment and an
    empty standard input, reads both outputs on their own threads and waits for the child
    with no time limit.
 5. `RealPythonInstaller::install` downloads the `uv` archive of the platform with

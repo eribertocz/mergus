@@ -31,7 +31,7 @@ plan_step / execute_step
   ─► status.json ─► PolarsError, or FileSystem::open ─► schema.arrow / output.arrow
 ```
 
-The child runs with `-I -S`, so it starts without `site`; it calls `site.main()` itself
+The child runs with `-B -I -S`, so it starts without `site`; it calls `site.main()` itself
 before anything else, so the interpreter's own packages, where `polars` is installed, are
 importable. Its report goes to `status.json`, not to standard output, so what the step
 prints cannot be taken for it. A child that stops without a report is `PolarsError::Child`,

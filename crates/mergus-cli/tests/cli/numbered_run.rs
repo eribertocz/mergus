@@ -205,16 +205,6 @@ fn mg_req_0639_clashing_names_publish_numbered_in_gold() {
     }
     assert_eq!(published(&root), expected());
 
-    // Python leaves `__pycache__` next to the model, which a second run refuses as a folder
-    // of models (MG-0302) whatever the model's columns.
-    let cache = root
-        .join("models")
-        .join("gold")
-        .join("hr")
-        .join("__pycache__");
-    if RealFileSystem.exists(&cache).unwrap() {
-        RealFileSystem.remove_dir_all(&cache).unwrap();
-    }
     let (code, stdout, stderr) = run(&root);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     assert_eq!(published(&root), expected());

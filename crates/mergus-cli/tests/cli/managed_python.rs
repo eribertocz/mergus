@@ -83,17 +83,6 @@ fn mergus(root: &Path, args: &[&str], variables: &[(&str, &str)]) -> (Vec<Value>
     (events, output.code)
 }
 
-/// As [`mergus`] for `run`. Python leaves `__pycache__` next to the model, which every later
-/// command would refuse as a folder of models (MG-0302), so it is removed.
-fn run(root: &Path, variables: &[(&str, &str)]) -> (Vec<Value>, Option<i32>) {
-    let ended = mergus(root, &["run"], variables);
-    let bytecode = root.join("models").join("__pycache__");
-    if RealFileSystem.exists(&bytecode).unwrap() {
-        RealFileSystem.remove_dir_all(&bytecode).unwrap();
-    }
-    ended
-}
-
 /// The event of type `kind` of `events`.
 fn event<'a>(events: &'a [Value], kind: &str) -> &'a Value {
     events
@@ -120,7 +109,7 @@ fn offline(events: &[Value]) -> bool {
 #[test]
 fn mg_req_0681_polars_runs_in_managed_environment() {
     let root = project();
-    let (events, code) = run(&root, &[]);
+    let (events, code) = mergus(&root, &["run"], &[]);
     if offline(&events) {
         return;
     }
@@ -147,7 +136,7 @@ fn mg_req_0681_polars_runs_in_managed_environment() {
         &root.join("models").join("orders.py"),
         &MODEL.replace("[1, 2]", "[1, 2, 3]"),
     );
-    let (events, code) = run(&root, &proxies);
+    let (events, code) = mergus(&root, &["run"], &proxies);
     assert_eq!(code, Some(0), "{events:?}");
     assert_eq!(event(&events, "step_finished")["rows"], 3, "{events:?}");
 

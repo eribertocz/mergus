@@ -14,7 +14,7 @@ I/O traits and their real implementations.
   operating system: `RealClock`, `RealEnvironment`, `RealFileSystem`, `RealKeychain`, `RealNetwork`, `RealProcess`
   and `RealRandom`, and `RealSqlParser`, DuckDB's parser in an in-memory DuckDB without external
   access that never executes the text (MG-REQ-0193), and `RealPython`, which runs a Python
-  interpreter as a child process with `-I -S` and exactly the environment its caller gives,
+  interpreter as a child process with `-B -I -S` and exactly the environment its caller gives,
   and reads a file's tree with a bundled `ast` script, never importing it (MG-REQ-0611). Its
   `run` runs a Python program with arguments in a given working directory, with the same
   options and environment and no time limit, and returns its exit code and outputs
