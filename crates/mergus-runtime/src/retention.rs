@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use mergus_adapter::{Retention, StorageAdapter, VersionRef};
+use mergus_adapter_ducklake::IntermediateTables;
 use mergus_contracts::time::Interval;
+use mergus_ports::{Clock, Timestamp};
 use mergus_project::{Configuration, Source};
 use serde_json::Value;
 
@@ -78,6 +80,25 @@ pub fn expire_raw(
         rollback_window: raw_retention(configuration).unwrap_or(DEFAULT_RETENTION),
     };
     Ok(raw.expire(&retention)?)
+}
+
+/// How long a stored intermediate is kept after its last use: 30 days (MG-REQ-0526.5).
+const UNUSED: Duration = Duration::from_secs(30 * DAY);
+
+/// Drops each stored intermediate of `tables` that no run used in the last 30 days, with its row,
+/// and returns their names: maintenance work of the raw catalog beside [`expire_raw`], whose
+/// retention does not apply to them (MG-REQ-0526.5, MG-REQ-0526.6).
+///
+/// # Errors
+///
+/// Returns [`RawError::Storage`] when the catalog cannot be read or written.
+pub fn expire_intermediates(
+    tables: &IntermediateTables,
+    clock: &dyn Clock,
+) -> Result<Vec<String>, RawError> {
+    let nanos = i128::try_from(UNUSED.as_nanos()).unwrap_or(i128::MAX);
+    let oldest = clock.now().unix_nanos().saturating_sub(nanos);
+    Ok(tables.drop_unused(Timestamp::from_unix_nanos(oldest))?)
 }
 
 /// `retention` as `project.toml` writes it: whole days as `<n>d`, else whole hours as

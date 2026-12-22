@@ -221,8 +221,8 @@ pub use registry::{
 };
 pub use registry_read::{LastLoad, TableLoads, table_loads};
 pub use retention::{
-    DEFAULT_RETENTION, expire_raw, keeps_raw, raw_off_sources, raw_retention, show_retention,
-    source_retention,
+    DEFAULT_RETENTION, expire_intermediates, expire_raw, keeps_raw, raw_off_sources, raw_retention,
+    show_retention, source_retention,
 };
 pub use reuse::{
     MIXED_RUN, MixedRun, PROD_UNREADABLE, ProdProject, ReuseError, ReusePorts, SHARED_TABLE,
