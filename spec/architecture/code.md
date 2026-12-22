@@ -15,8 +15,8 @@ functions. This file adds the rules specific to how crates are written.
 ### MG-REQ-0170 · Unsafe only in FFI crates
 
 `#![forbid(unsafe_code)]` MUST be set in every crate except those binding foreign code
-(DuckDB, Polars, Python). There, each `unsafe` block MUST carry a `// SAFETY:` comment and a
-test.
+(DuckDB, Polars, Python) and `mergus-confinement`, which calls the operating system. There,
+each `unsafe` block MUST carry a `// SAFETY:` comment and a test.
 
 - Kind: process
 - Verify: check `unsafe`

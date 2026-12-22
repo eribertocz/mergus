@@ -35,6 +35,7 @@ mergus/
 |---|---|---|---|
 | `mergus-contracts` | 0 | yes | Rust types generated from `schemas/` |
 | `mergus-ports` | 0 | no | I/O traits and their real implementations |
+| `mergus-confinement` | 0 | no | Start a child process confined by the operating system |
 | `mergus-project` | 1 | yes | Read and validate the project: files, `project.toml`, folder `mergus.toml` |
 | `mergus-plan` | 2 | yes | Resolve, order and fingerprint the work; produce the plan |
 | `mergus-engine-duckdb` | 3 | no | Execute DuckDB steps |

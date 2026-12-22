@@ -115,9 +115,10 @@ operating system, in every mode, before it loads any user code:
 
 1. MG-REQ-0688.1: it can open no network connection of any kind.
 2. MG-REQ-0688.2: it can write only inside its working directory (MG-REQ-0679.4), and read
-   only that directory, the managed environment (MG-REQ-0681), the model file and the
-   project's `lib` directory. It cannot read the rest of the project, `.mergus/`, the stores,
-   the user's home or the keychain.
+   only that directory, the Python environment it runs in (MG-REQ-0681, MG-REQ-0682) and what
+   the operating system gives every program to start: its own libraries and data. It cannot
+   read the project, the rest of `.mergus/`, the stores, the keychain or any other file of
+   the user's home.
 3. MG-REQ-0688.3: it can start no other process.
 4. MG-REQ-0688.4: its environment is the allowlist of MG-REQ-1003, and no secret value is
    in its arguments, its pipes or its working directory.
@@ -129,11 +130,17 @@ operating system, in every mode, before it loads any user code:
    a child is confined when it is not.
 6. MG-REQ-0688.6: a denied action reaches the user code as the operating system's error,
    and so as the step's error of MG-REQ-0679.5.
+7. MG-REQ-0688.7: Mergus changes the permissions only of directories it creates itself, in its
+   cache and in the run's work directory. When the operating system would need them changed on
+   an interpreter the user configured (MG-REQ-0682), the model does not run: the error of
+   MG-REQ-0688.5 names the directory and gives the command that lets the child read it.
+8. MG-REQ-0688.8: what confining one child leaves in the operating system is removed when the
+   child ends, and what a crash left is removed by the next run.
 
 - Kind: behavior
 - Verify: test `mg_req_0688_python_child_confined`
 - Phase: 0.9
-- Decision: 0128
+- Decision: 0128, 0153
 - Depends: MG-REQ-0006, MG-REQ-1003
 
 ### MG-REQ-0637 · Non-determinism detector

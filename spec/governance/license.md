@@ -70,14 +70,32 @@ The repository MUST contain `LICENSE`, `NOTICE`, `CONTRIBUTING.md`, `CODE_OF_CON
 | Advisory `RUSTSEC-2026-0543` | `chrono` | Unmaintained notice, no vulnerability; reached through `arrow` of `duckdb` | `duckdb` no longer pulls it |
 | Advisory `RUSTSEC-2026-0542` | `humantime` | Unmaintained notice, no vulnerability; dev-dependency only, reached through `sqllogictest` | `sqllogictest` no longer pulls it |
 
-Duplicate versions of one crate are reported as warnings until phase 0.9, then refused
-(MG-REQ-0156). Adding a license or an exception
-needs a specification change and the owner's approval of `deny.toml` (MG-REQ-1723).
+6. MG-REQ-1746.6: the checks read the graph of the platforms of MG-REQ-1601 and of
+   `x86_64-unknown-linux-gnu`, where CI runs: a crate that only another platform would use is
+   in nothing Mergus ships.
+
+Two versions of one crate are refused (MG-REQ-0156), except these. Each is the older line that
+one dependency still pulls, and goes when that dependency no longer does. The `skip` entry
+names the line, not the exact version, so that a patch update needs no change here:
+
+| Crate and line | Pulled by |
+|---|---|
+| `base64` 0.22 | `reqwest` 0.12 |
+| `sha2` 0.10, `digest` 0.10, `block-buffer` 0.10, `crypto-common` 0.1, `cpufeatures` 0.2 | `dbus-secret-service` of `keyring` |
+| `foldhash` 0.1, `hashbrown` 0.15 | `hashlink` of `duckdb` |
+| `getrandom` 0.2 | `ring` of `rustls` |
+| `getrandom` 0.3 | `ahash` of `arrow` |
+| `num-bigint` 0.4 | `num` of `dbus-secret-service`, `fraction` of `jsonschema` |
+| `strum` 0.27, `strum_macros` 0.27 | `duckdb` |
+| `syn` 2 | `strum_macros`, `tracing-attributes` and other macros |
+| `windows-sys` 0.60 | `keyring` |
+
+Adding a license, an exception or a second version needs a specification change and the owner's approval of `deny.toml` (MG-REQ-1723).
 
 - Kind: process
 - Verify: check `cargo-deny`
 - Depends: MG-REQ-0125, MG-REQ-1745
-- Decision: 0003, 0021, 0028, 0145
+- Decision: 0003, 0021, 0028, 0145, 0154
 
 ### MG-REQ-1747 · License check
 
