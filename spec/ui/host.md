@@ -24,10 +24,13 @@ nothing of its own, so the pieces the mini-host shows are, byte for byte, those 
 
 | Piece | Kind | Shows |
 |---|---|---|
-| `home`, `map`, `runs`, `incidents`, `settings` | `section` | One section each |
-| `add_data` | `section` | From a file to a table (MG-REQ-1451) |
+| `home` (`heart-pulse`), `runs` (`play`), `incidents` (`triangle-exclamation-point`), `settings` (`settings`) | `section` | One section each |
+| `map` (`map`) | `section` | The map and, in phase 0.11, a second route: one model, step by step |
+| `add_data` (`file-up`) | `section` | From a file to a table (MG-REQ-1451) |
 | `table_detail` | `side_panel` | One table: rows, contract, quality, versions |
-| `environments`, `model_editor`, `trust` (phase 0.11) | `section` | Environments; one model, step by step; the trust page |
+| `environments` (`layers`), `trust` (`badge-check`) (phase 0.11) | `section` | Environments; the trust page |
+
+The name in brackets is the Lucide icon of the section. Ceyx keeps `house` for its own Home.
 
 ### MG-REQ-1439 · One vocabulary of design tokens
 
@@ -65,20 +68,22 @@ The build of `ui/` MUST write one `ceyx.ui_manifest` document of module `mergus`
 1. MG-REQ-1440.1: it names, for each piece, its files with their SHA-256, its routes, its
    permission and its budgets, and the paths of the API it may ask for. A path of the API that no
    piece uses is not in it.
-2. MG-REQ-1440.2: the permissions are three: `view` (everything that only reads), `operate`
-   (run, backfill, stop, retry, publish a file) and `change` (edit models, promote, roll back,
-   store a secret, decide on PII). Each has its title and description in every language. A piece
-   declares `view`; it shows an action only when `start` names its permission, and the server
+2. MG-REQ-1440.2: the permissions are four: `view` (everything that only reads), `operate`
+   (run, backfill, stop, retry, publish a file), `change` (edit models, store a secret, decide on
+   PII) and `promote` (promote and roll back). None includes another. Each has its title and
+   description in every language. A piece declares `view`; it shows an action only when `start` names its permission, and the server
    checks it again (MG-REQ-1410.1).
 3. MG-REQ-1440.3: a piece weighs at most 300 KB compressed with all its files and draws first
-   within 1 second, the limits of Ceyx.
+   within 1 second, the limits of Ceyx. The editor of a model is a route of `map`, to which the
+   `references` of a model lead. Its size with the map is measured in the build and written in the
+   pull request that adds it.
 4. MG-REQ-1440.4: the mini-host mounts its own pieces from this document only, and any other piece
    as MG-REQ-1407 says. The document passes the schema and the test kit of Ceyx.
 
 - Kind: behavior
 - Verify: test `mg_req_1440_pieces_described_by_manifest`
 - Depends: MG-REQ-1407
-- Decision: 0144, 0147
+- Decision: 0144, 0147, 0150
 
 ### MG-REQ-1441 · Messages between a piece and its host
 
@@ -93,17 +98,19 @@ A piece and its host MUST talk only with the messages of `ceyx.ui_message`, over
 4. MG-REQ-1441.4: a stable reference is a `ceyx.reference` of module `mergus`:
    `ornis:mergus/<kind>/<id>`, with the kinds `source`, `raw`, `model`, `gold`, `column`, `run`,
    `incident` and `environment`. The `id` is the stable identifier where Mergus has one
-   (`mdl_…`, a run, an incident) and otherwise the name, in which every byte outside
-   `A-Za-z0-9._-` is written `~` and two uppercase hexadecimal digits. It is the same in links,
-   messages, badges and the API. A name that would pass 128 characters has no reference, and the
-   place that would link it says so.
+   (`mdl_…`, a run, an incident). Only where the name is the identity it is the name in UTF-8,
+   in which every byte outside `A-Za-z0-9._-` is written `~` and two uppercase hexadecimal digits,
+   so `~` is `~7E`; the dots of a name that is only `.` or `..` are written `~2E`. When that passes
+   128 characters the `id` is `~sha256-` and the SHA-256 of the name in lowercase hexadecimal, which
+   the server resolves among the objects the user may see. A reference is the same in links,
+   messages, badges and the API.
 5. MG-REQ-1441.5: a piece that fails or is not `ready` within 5 seconds shows its error in its own
    place, with a button to load it again, and leaves the rest of the page working.
 
 - Kind: behavior
 - Verify: test `mg_req_1441_piece_messages_validated`
 - Depends: MG-REQ-1403
-- Decision: 0144, 0147
+- Decision: 0144, 0147, 0150
 
 ### MG-REQ-1456 · The mini-host isolates as Ceyx does
 
@@ -119,34 +126,39 @@ CON-20.10, so that what works alone works inside Ceyx:
 3. MG-REQ-1456.3: only the page of the mini-host holds the session. It makes each `request` of a
    piece, after checking it against `backend.paths` as CON-22.8 says, and adds the header of
    MG-REQ-1431.4.
-4. MG-REQ-1456.4: a stream is relayed in parts of at most 256 KB, and stops when the piece is
-   hidden or closed.
+4. MG-REQ-1456.4: a message is at most 256 KiB, counted as its JSON text. A stream is relayed in
+   such parts and stops when the piece is hidden or closed. A piece has at most 8 requests open,
+   its stream counted.
 
 - Kind: behavior
 - Verify: test `mg_req_1456_pieces_served_under_the_restrictions_of_ceyx`
 - Depends: MG-REQ-1431, MG-REQ-1441
-- Decision: 0147
+- Decision: 0147, 0150
 
 ### MG-REQ-1457 · A piece works with what a sandbox allows
 
 A piece MUST do its work with the messages of its host alone:
 
 1. MG-REQ-1457.1: the environment and the time shown are part of its `route` and are drawn and
-   changed inside the piece, because `start` does not carry them. The mini-host keeps them when
+   changed inside the piece, because `start` does not carry them. A route has at most 512
+   characters and never a value of the data, a token or a secret. The mini-host keeps both when
    the person goes to another section.
 2. MG-REQ-1457.2: it keeps nothing in the browser. What a person has not saved is lost only after
    the answer `leaving` with `unsaved` true and the question of the host.
 3. MG-REQ-1457.3: "copy" selects the text and copies it with the person's own gesture; when the
    browser refuses, the text stays selected and the piece says which keys copy it.
 4. MG-REQ-1457.4: a confirmation is a `confirm` of the host. Where MG-REQ-1307 asks for a typed
-   word, the piece has the field, the `confirm` follows, and the server checks the word.
+   word, the piece has the field, a `confirm` with `destructive` true follows, and the server checks
+   the word, sent in the body and never in the address. The `confirm` proves nothing to the server.
 5. MG-REQ-1457.5: choosing or dropping a file, saving a file and printing belong to the frame of the
    mini-host. Inside a host without them the piece says where to do it: a file is placed in
-   `data/<source>/`, or added with `mergus add source`.
+   `data/<source>/`, or added with `mergus add source`. It says it as text, without a link.
 6. MG-REQ-1457.6: it uses no worker. A calculation over 50 ms is cut in parts, so that the page
    answers while it goes on.
+7. MG-REQ-1457.7: a piece has one stream at most. It may end at any time: the piece opens it again
+   with `after` (MG-REQ-1432.3) and loses no event, waiting 1 second at first and 30 at most.
 
 - Kind: behavior
 - Verify: test `mg_req_1457_pieces_work_inside_the_sandbox`
-- Depends: MG-REQ-1441, MG-REQ-1456
-- Decision: 0147
+- Depends: MG-REQ-1432, MG-REQ-1441, MG-REQ-1456
+- Decision: 0147, 0150

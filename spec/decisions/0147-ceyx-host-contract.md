@@ -34,4 +34,4 @@ person's gesture worked. The nightly run repeats it in Firefox and WebKit (MG-RE
 - Mergus checks the signed statement of Ceyx (CON-22.11) from phase 1.1, moved forward from 1.4 by
   the owner on 2026-12-22 so that it is ready before Ceyx 0.17.0; until then its
   pieces are proven with the test kit and a reference host.
-- A new major version of Ceyx's contracts needs a decision here.
+- A new major version of Ceyx's contracts needs a decision here (0150 amends this).
