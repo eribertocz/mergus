@@ -9,7 +9,7 @@ use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SourceImpact, Step as EventStep,
 };
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, RefreshError, StoredTable};
+use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{Configuration, PROD, Source, read_configuration, read_layout};
 use mergus_runtime::{
@@ -99,11 +99,8 @@ pub(crate) fn make(
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     let mut diagnostics = Vec::new();
-    let Some(configuration) = collect(
-        read_configuration(ports.files, &project.root),
-        &mut diagnostics,
-    )?
-    else {
+    let read = read_configuration(ports.files, &project.root);
+    let Some(configuration) = collect(read, &mut diagnostics)? else {
         return Ok(Err(diagnostics));
     };
     let mut request = plan_request(ports, invocation, &project)?;
@@ -121,18 +118,16 @@ pub(crate) fn make(
         Ok(tokens) => request.versions = tokens,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     }
-    match stored_tables(ports, &project, &configuration)? {
+    match stored::tables(ports, &project, &configuration)? {
         Ok(stored) => request.stored = stored,
         Err(diagnostic) => return Ok(Err(vec![diagnostic])),
     }
-    let planned = planned_models(&project);
-    let plan = match mergus_plan::plan(&planned, &request) {
+    let plan = match mergus_plan::plan(&planned_models(&project), &request) {
         Ok(plan) => plan,
         Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(&project, &errors))),
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
-    let sources = &configuration.sources;
-    if let Err(found) = pii::of_project(ports.sql_parser, &project, sources)? {
+    if let Err(found) = pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
         return Ok(Err(found));
     }
     Ok(Ok(Made {
@@ -173,34 +168,6 @@ fn reuse(
             None => Err(diagnostics),
         },
     )
-}
-
-/// The intermediates of `project` its raw store holds, by table (MG-REQ-0526.3): only read, so
-/// none is marked as used.
-///
-/// # Errors
-///
-/// Fails when the environment is not declared.
-fn stored_tables(
-    ports: &Ports<'_>,
-    project: &Project,
-    configuration: &Configuration,
-) -> Result<Result<BTreeMap<String, StoredTable>, Diagnostic>, CliError> {
-    let Some(database) = ports.database else {
-        return Ok(Ok(BTreeMap::new()));
-    };
-    let seen = configuration
-        .for_environment(ports.env)
-        .map_err(|error| CliError::Internal(error.to_string()))?;
-    let options = project.models.iter().map(|model| &model.options);
-    let store = match stored::open((ports, database), (&project.root, &seen), options)? {
-        Ok(store) => store,
-        Err(diagnostic) => return Ok(Err(diagnostic)),
-    };
-    match store.map(|store| store.stored()).transpose() {
-        Ok(found) => Ok(Ok(found.unwrap_or_default())),
-        Err(failure) => stored::of_failure(failure).map(Err),
-    }
 }
 
 /// The plan request of `invocation` for `project`: its selection, `max_parallel` and the

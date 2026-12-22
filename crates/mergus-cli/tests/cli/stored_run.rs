@@ -14,7 +14,7 @@ use mergus_runtime::{Zone, raw_catalog, zone_storage};
 use serde_json::Value;
 
 use crate::new_rows_run::{actions, succeeded};
-use crate::support::{has_extensions, new_project, run, write};
+use crate::support::{has_extensions, mergus, new_project, run, write};
 
 /// Every value of `query`, as text, on the raw catalog of `root` attached as `raw`: it is
 /// attached encrypted, so an unencrypted one fails.
@@ -120,10 +120,13 @@ fn mg_req_0526_stored_intermediates_in_raw_store() {
         .remove_dir_all(&work.join("candidates"))
         .unwrap();
     write(&doubled, "SELECT id * 3 AS id FROM codes");
-    assert_eq!(
-        actions(&succeeded(&root)),
-        [step("codes", "skip"), step("doubled", "compute")]
-    );
+    // A plan reads the raw store too, and uses nothing.
+    let (planned, code, stderr) = mergus(&root, &["plan", "--json"]);
+    assert_eq!(code, Some(0), "{planned:?}\n{stderr}");
+    let expected = [step("codes", "skip"), step("doubled", "compute")];
+    assert_eq!(actions(&planned), expected);
+    assert_eq!(row(&root)[4], used);
+    assert_eq!(actions(&succeeded(&root)), expected);
     let [same, _, _, still, later] = row(&root);
     assert_eq!((&same, &still), (&table, &fingerprint));
     assert!(later > used, "{later} {used}");

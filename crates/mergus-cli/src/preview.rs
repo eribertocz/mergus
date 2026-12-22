@@ -541,11 +541,7 @@ impl<'p> Preview<'p> {
 
     /// Computes what `steps` lacks and reads the `rows` of the one shown (MG-REQ-0680.3).
     fn rows(&mut self, steps: Steps<'p>, rows: (u64, u64)) -> Result<Page, Stop> {
-        let store = stored::open(
-            (self.context.ports, self.context.database),
-            (&self.read.root, &self.read.configuration),
-            self.read.models.iter().map(|model| &model.options),
-        )??;
+        let store = stored::of_project(&self.context, self.read)??;
         if let Some(store) = &store {
             self.request.stored = store.stored().map_err(of_failure)?;
         }
