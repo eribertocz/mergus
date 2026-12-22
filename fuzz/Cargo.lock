@@ -1917,7 +1917,7 @@ dependencies = [
  "flate2",
  "keyring",
  "mergus-confinement",
- "nix 0.29.0",
+ "nix 0.32.0",
  "reqwest",
  "serde",
  "serde_json",
