@@ -19,6 +19,7 @@ description: Open the release pull request of a roadmap phase when its gates pas
    - `readme-current` (MG-REQ-1609): the root README matches the release.
    - `ci-duration` (MG-REQ-0166): the median of the last ten pull-request CI runs on a warm
      cache is under ten minutes on each operating system (`gh api .../actions/runs`).
+   - `nightly` (MG-REQ-0107): the last nightly run of `main` is green and less than a day old.
    - `flaky-quarantine` (MG-REQ-0160): every intermittent failure seen since the last release
      has its quarantine issue.
    - `watched-dependencies` (MG-REQ-0187): each watched dependency was reviewed in the quarter.

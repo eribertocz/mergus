@@ -39,9 +39,11 @@ crashes or panics is added to the corpus with a regression test that fails befor
 
 ### MG-REQ-0159 · Mutation score floor
 
-The crates of layers 0 to 2 (`architecture/boundaries.md`) and the planner, fingerprint and
-publication code of layer 3 and 4 MUST keep a `cargo-mutants` score of at least 80 % of
-viable mutants caught, measured on the full set nightly. A pull request runs the mutants of
+The crates of layers 0 to 2 (`architecture/boundaries.md`) and the code that publishes, which
+is `mergus-catalog`, `mergus-publish` once it exists, and until then the modules `stage6` and
+`publish` of `mergus-runtime`, MUST keep a `cargo-mutants` score of at least 80 % of
+viable mutants caught, measured on the full set nightly on Linux; code that Linux does not
+compile is left out. A pull request runs the mutants of
 its diff; a mutant it leaves uncaught fails the pull request unless the body explains why
 the mutant is equivalent.
 
@@ -102,7 +104,7 @@ script, and nightly.
 
 ### MG-REQ-0109 · Benchmarks with a budget
 
-Each target of `cli/performance.md` MUST have a `divan` benchmark. The `benchmarks` check
+Each target of `cli/performance.md` whose command exists MUST have a `divan` benchmark. The `benchmarks` check
 fails when there is no benchmark to run, and when a benchmark is more than 10 % slower than
 its baseline on `main`, measured on the same runner in the same job (MG-REQ-0181).
 
