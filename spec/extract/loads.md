@@ -124,8 +124,8 @@ An interrupted extraction MUST resume from the last committed chunk, producing e
 rows of an uninterrupted extraction (INV-04).
 
 1. MG-REQ-0418.1: each chunk of a load is a commit that appends to `__changes` with the load's
-   `load_id` and `_extracted_at`; the load's last commit rewrites the current table from its
-   rows (MG-REQ-0518.1), and only then is its `ops.loads` row written;
+   `load_id` and `_extracted_at`; the load's last commit brings the current table up to date
+   with its rows (MG-REQ-0518.1), and only then is its `ops.loads` row written;
 2. MG-REQ-0418.2: a `load_id` found in `__changes` with no `ops.loads` row is unfinished; the
    next extraction of that table resumes it with the same `load_id`, after the largest key
    it holds; it is not recorded as failed; when its last commit was already made, the next
@@ -184,9 +184,15 @@ ranges, the last committed key), never by reading a whole table and filtering it
 2. MG-REQ-0460.2: the work of one load grows with the rows it reads from the source and the
    rows it matches, not with the number of earlier loads; a test runs 50 incremental loads of
    one chunk each and fails when the last load reads more than twice the rows of the first.
+   Loads that reach a due `compare` are outside this point: it reads every key by definition;
+3. MG-REQ-0460.3: a due `compare` (MG-REQ-0415.3) writes the source's keys to work as it reads
+   them, and DuckDB finds there the deleted keys and the very late ones (MG-REQ-0420) against the
+   current table, within the memory limit. No key set is held in Mergus's memory;
+4. MG-REQ-0460.4: the last commit of a load changes only the current rows whose keys the load
+   touched, with the forms of MG-REQ-0285.2. A table without `key` is replaced whole.
 
 - Kind: behavior
 - Verify: test `mg_req_0460_loads_filter_in_sql`
 - Phase: 0.9
-- Depends: MG-REQ-0417, MG-REQ-0418
+- Depends: MG-REQ-0417, MG-REQ-0418, MG-REQ-0285
 - Decision: 0118
