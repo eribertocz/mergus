@@ -19,32 +19,22 @@ use mergus_sim::SimFileSystem;
 /// The root of the project of every input.
 const ROOT: &str = "/project";
 
-/// The files of a project that hold TOML.
-const TOML_FILES: [&str; 4] = [
-    "project.toml",
-    "sources/erp.toml",
-    "models/mergus.toml",
-    "ids.toml",
-];
-
 /// Reads `bytes` as each TOML file of a project, the others being valid.
 pub fn project_toml(bytes: &[u8]) {
-    for target in TOML_FILES {
+    let root = Path::new(ROOT);
+    let project = |path: &str| {
         let files = SimFileSystem::new();
-        let root = Path::new(ROOT);
-        let written = [
-            ("project.toml", &b"name = \"shop\"\n"[..]),
-            ("models/orders.sql", b"SELECT 1 AS id\n"),
-            (target, bytes),
-        ];
-        for (path, text) in written {
-            write(&files, &root.join(path), text);
-        }
-        read_configuration(&files, root).ok();
-        read_renames(&files, root).ok();
-        if let Ok(layout) = read_layout(&files, root) {
-            read_model_options(&files, root, &layout).ok();
-        }
+        write(&files, &root.join("project.toml"), b"name = \"shop\"\n");
+        write(&files, &root.join("models/orders.sql"), b"SELECT 1 AS id\n");
+        write(&files, &root.join(path), bytes);
+        files
+    };
+    read_configuration(&project("project.toml"), root).ok();
+    read_configuration(&project("sources/erp.toml"), root).ok();
+    read_renames(&project("ids.toml"), root).ok();
+    let files = project("models/mergus.toml");
+    if let Ok(layout) = read_layout(&files, root) {
+        read_model_options(&files, root, &layout).ok();
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
         let _ = parse_wall_time(text);

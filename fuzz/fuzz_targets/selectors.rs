@@ -20,7 +20,7 @@ static PROJECT: LazyLock<models::Project> = LazyLock::new(|| {
         files.write(&path, text.as_bytes()).unwrap();
     };
     write("project.toml", "name = \"shop\"\n");
-    write("models/marts/mergus.toml", "tags = [\"daily\"]\n");
+    write("models/marts/mergus.toml", "[all]\ntags = [\"daily\"]\n");
     let names = [
         "models/stg_orders.sql",
         "models/marts/orders.sql",

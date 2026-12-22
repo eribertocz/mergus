@@ -79,7 +79,7 @@ jobs:
     # Every fuzz target, 10 minutes each (MG-REQ-0158).
     name: fuzz (${{ matrix.target }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +88,11 @@ jobs:
       # `cargo fuzz` needs a nightly compiler. The date fixes it, as `rust-toolchain.toml`
       # fixes the compiler of everything else.
       FUZZ_TOOLCHAIN: nightly-2026-12-21
+      # A file may declare a block of many gigabytes: `arrow` asks for the memory and returns
+      # an error when it gets none. As the allocator of the system does, the sanitizer refuses
+      # it instead of ending the process; `-malloc_limit_mb=0` below leaves it the decision.
+      # The memory really used keeps the limit of `libfuzzer`.
+      ASAN_OPTIONS: allocator_may_return_null=1
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,7 +109,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
       - name: Fuzz for 10 minutes
-        run: cargo "+$FUZZ_TOOLCHAIN" fuzz run "$TARGET" -- -max_total_time=600
+        run: cargo "+$FUZZ_TOOLCHAIN" fuzz run "$TARGET" -- -max_total_time=600 -malloc_limit_mb=0
         env:
           TARGET: ${{ matrix.target }}
       - name: Keep the input that crashed

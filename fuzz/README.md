@@ -14,8 +14,12 @@ input to its target, and the check `cargo xtask fuzz-targets` fails when one is 
 Run one from the root of the repository, with `cargo-fuzz` and a nightly compiler:
 
 ```sh
-cargo +nightly fuzz run project_toml -- -max_total_time=600
+export ASAN_OPTIONS=allocator_may_return_null=1
+cargo +nightly fuzz run project_toml -- -max_total_time=600 -malloc_limit_mb=0
 ```
+
+The two settings let `polars_arrow` refuse a file that declares a huge block, as the allocator
+of the system does, instead of counting it as a crash.
 
 The nightly workflow runs each target 10 minutes. When an input crashes, add it to
 `corpus/<target>/` with a name that says what it is, and fix the crash: the test
