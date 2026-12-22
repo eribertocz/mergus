@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use mergus_ports::{Database, FileSystem, Python, SqlParser};
 use mergus_project::{
     Configuration, Identifier, Identifiers, KnownTables, Layout, LayoutError, Macros,
-    ModelLanguage, ModelOptions, ProjectError, PythonModel, Renames, Seeds, read_configuration,
-    read_layout, read_macros, read_model_options, read_model_references, read_python_lib,
-    read_renames, read_seeds,
+    ModelLanguage, ModelOptions, ProjectError, ProjectWarning, PythonModel, Renames, Seeds,
+    read_configuration, read_layout, read_macros, read_model_options, read_model_references,
+    read_python_lib, read_renames, read_seeds,
 };
 
 use super::read_errors::{FileErrors, group};
@@ -64,6 +64,9 @@ pub struct ReadProject {
     /// Whether its `.py` models were read with the project's Python; without, what they
     /// read is unknown.
     pub python_read: bool,
+    /// The Python functions its `.py` models and the `lib` modules they import apply to rows,
+    /// each once (MG-REQ-0689).
+    pub warnings: Vec<ProjectWarning>,
 }
 
 /// Why stage 1 failed.
@@ -106,7 +109,6 @@ impl Passes {
 /// (MG-REQ-0702.1), and with [`ReadError::Unreadable`] when a port fails.
 pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, ReadError> {
     let mut passes = Passes { errors: Vec::new() };
-    let found = find(ports, root, &mut passes)?;
     let Found {
         layout: Some(layout),
         configuration: Some(configuration),
@@ -115,8 +117,8 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
         references: Some(references),
         seeds: Some(seeds),
         macros: Some(macros),
-        ..
-    } = found
+        warnings,
+    } = find(ports, root, &mut passes)?
     else {
         return Err(invalid(passes.errors));
     };
@@ -145,6 +147,7 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
         macros,
         seeds,
         python_read: ports.python.is_some(),
+        warnings,
     })
 }
 
@@ -158,6 +161,7 @@ struct Found {
     references: Option<BTreeMap<String, Vec<String>>>,
     seeds: Option<Seeds>,
     macros: Option<Macros>,
+    warnings: Vec<ProjectWarning>,
 }
 
 /// Runs every pass of stage 1 whose inputs are valid, collecting their errors in `passes`.
@@ -180,6 +184,11 @@ fn find(ports: &ReadPorts<'_>, root: &Path, passes: &mut Passes) -> Result<Found
         let references =
             read_model_references(files, root, layout, configuration, ports.parser, &python);
         found.references = passes.take(references)?;
+        for warning in python.into_iter().flat_map(|model| model.warnings) {
+            if !found.warnings.contains(&warning) {
+                found.warnings.push(warning);
+            }
+        }
         if let Some(seeds) = passes.take(read_seeds(files, root, configuration))? {
             passes.errors.extend(seeds.problems.iter().cloned());
             found.seeds = Some(seeds);

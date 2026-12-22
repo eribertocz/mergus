@@ -217,8 +217,8 @@ fn mg_req_0703_cycle_reported_in_order() {
 }
 
 /// The text and the tree the real `Python` port gives of `models/b.py`, which reads `a`.
-const B_PY: &str = "def b(a):\n    return \"SELECT * FROM a\"\n";
-const B_TREE: &str = r#"{"calls":[],"functions":[{"async":false,"column":1,"line":1,"name":"b","parameters":[{"column":7,"kind":"positional","line":1,"name":"a"}],"returns":[{"column":5,"kind":"string","line":2,"value":"SELECT * FROM a"}]}],"imports":[],"version":1}"#;
+const B_PY: &str = "def b(a):\n    return a.lazy()\n";
+const B_TREE: &str = r#"{"calls":[{"column":12,"keywords":[],"line":2,"name":"lazy","receiver":[{"kind":"name","name":"a"}]}],"functions":[{"async":false,"column":1,"line":1,"name":"b","parameters":[{"column":7,"kind":"positional","line":1,"name":"a"}],"returns":[{"column":5,"kind":"expression","line":2,"node":"Call"}]}],"imports":[],"version":1}"#;
 
 #[test]
 fn mg_req_0703_cycle_through_python_reported_in_order() {
@@ -252,8 +252,8 @@ fn mg_req_0703_cycle_through_python_reported_in_order() {
 
 /// The text and the tree the real `Python` port gives of `models/b.py`, whose parameter `a`
 /// sits on line 3, below its `def`.
-const B_PY_LONG: &str = "def b(\n    *,\n    a,\n):\n    return \"SELECT * FROM a\"\n";
-const B_TREE_LONG: &str = r#"{"calls":[],"functions":[{"async":false,"column":1,"line":1,"name":"b","parameters":[{"column":5,"kind":"keyword_only","line":3,"name":"a"}],"returns":[{"column":5,"kind":"string","line":5,"value":"SELECT * FROM a"}]}],"imports":[],"version":1}"#;
+const B_PY_LONG: &str = "def b(\n    *,\n    a,\n):\n    return a.lazy()\n";
+const B_TREE_LONG: &str = r#"{"calls":[{"column":12,"keywords":[],"line":5,"name":"lazy","receiver":[{"kind":"name","name":"a"}]}],"functions":[{"async":false,"column":1,"line":1,"name":"b","parameters":[{"column":5,"kind":"keyword_only","line":3,"name":"a"}],"returns":[{"column":5,"kind":"expression","line":5,"node":"Call"}]}],"imports":[],"version":1}"#;
 
 #[test]
 fn mg_req_0375_cycle_lines_exact_when_read() {

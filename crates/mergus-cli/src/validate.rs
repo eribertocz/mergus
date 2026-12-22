@@ -10,7 +10,8 @@ use mergus_project::{
     read_layout, read_model_options,
 };
 use mergus_runtime::{
-    Guarantee, TableMode, check_storage, gold_capabilities, guarantee, table_level,
+    Guarantee, ReadError, ReadProject, TableMode, check_storage, gold_capabilities, guarantee,
+    table_level,
 };
 use mergus_security::Reference;
 use mergus_source::check_sources;
@@ -26,7 +27,8 @@ use crate::run::Ports;
 /// then of the storage of the zones by `mergus-runtime` (MG-REQ-0501), then of the sources by
 /// `mergus-source` (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416), then of the
 /// `.sql` models, parsed by DuckDB through `ports.sql_parser` (MG-REQ-0193), then of the secret
-/// files (MG-REQ-1354.3). The folder options
+/// files (MG-REQ-1354.3), then those of the project read as a run reads it, its `.py` models
+/// included. The folder options
 /// are checked only when the layout is valid, since they name its models; the storage and the
 /// sources only when the configuration is valid; the `.sql` models only when both are, since the
 /// configuration declares the tables they may read.
@@ -46,9 +48,7 @@ pub(crate) fn validate(
     let (layout, configuration) = stage_1(ports, &root, &mut diagnostics)?;
     if configuration.is_some() {
         diagnostics.extend(secret_files(ports, &root)?);
-        // MG-REQ-1323: `MG-0719` comes with the errors too; `MG-0718` needs a clean project.
-        let clean = diagnostics.iter().all(|found| found.warning);
-        diagnostics.extend(fresh_without_raw(ports, &root, (run_id, clean)));
+        whole_project(ports, &root, run_id, &mut diagnostics);
     }
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);
@@ -119,52 +119,63 @@ pub(crate) fn stage_1(
     Ok((layout, configuration))
 }
 
-/// The warning `MG-0718` of each gold model with `fresh` that reads no raw table, located at
-/// its file (MG-REQ-0731.3); none when the project is not `clean` or stage 1 does not read it. The project's
-/// Python reads its `.py` models; when it cannot be started, the warning `MG-0719` comes
-/// first, and no table whose lineage passes through a `.py` model is checked
-/// (MG-REQ-0731.5).
-fn fresh_without_raw(
-    ports: &Ports<'_>,
-    root: &std::path::Path,
-    (run_id, clean): (&str, bool),
-) -> Vec<Diagnostic> {
-    let mut found = Vec::new();
+/// Reads the whole project at `root`, its `.py` models with the project's Python, and adds
+/// to `diagnostics` each problem they do not have yet: those of the `.py` models and of
+/// `lib/` among them (MG-REQ-0687). When it reads, adds the Python functions its models apply
+/// to rows (MG-REQ-0689) and [`fresh_without_raw`]. When the Python cannot be started, the
+/// warning `MG-0719` comes first, and the `.py` models are not read (MG-REQ-0731.5).
+fn whole_project(ports: &Ports<'_>, root: &Path, run_id: &str, diagnostics: &mut Vec<Diagnostic>) {
     let python = crate::freshness::project_python(ports, root, run_id)
-        .map_err(|warning| found.push(*warning))
+        .map_err(|warning| diagnostics.push(*warning))
         .ok()
         .flatten();
-    if !clean {
-        return found;
-    }
     let read_ports = mergus_runtime::ReadPorts {
         files: ports.files,
         parser: ports.sql_parser,
         python: python.as_deref(),
         database: ports.database,
     };
-    let Ok(read) = mergus_runtime::read_project(&read_ports, root) else {
-        return found;
-    };
-    found.extend(
-        mergus_runtime::fresh_without_raw(&read)
-            .into_iter()
-            .map(|(model, path)| Diagnostic {
-                location: Some(crate::diagnostic::Location {
-                    file: path,
-                    line: Some(1),
-                    column: None,
-                }),
-                ..Diagnostic::warning_of_code(
-                    mergus_runtime::FRESH_WITHOUT_RAW,
-                    format!(
-                        "model `{model}` has `fresh` and reads no raw table, so the target has no \
-                     effect: it is never due and never in breach"
-                    ),
-                )
+    match mergus_runtime::read_project(&read_ports, root) {
+        Ok(read) => {
+            diagnostics.extend(read.warnings.iter().map(Diagnostic::of_warning));
+            // MG-REQ-1323: `MG-0718` needs a clean project.
+            if diagnostics.iter().all(|found| found.warning) {
+                diagnostics.extend(fresh_without_raw(&read));
+            }
+        }
+        Err(ReadError::Invalid(files)) => {
+            for error in files.iter().flat_map(|file| &file.errors) {
+                let problem = Diagnostic::of_project(error);
+                if !diagnostics.contains(&problem) {
+                    diagnostics.push(problem);
+                }
+            }
+        }
+        // What cannot be read is reported by the checks before this one, or by the command
+        // that needs it.
+        Err(ReadError::Unreadable(_)) => {}
+    }
+}
+
+/// The warning `MG-0718` of each gold model of `read` with `fresh` that reads no raw table,
+/// located at its file (MG-REQ-0731.3).
+fn fresh_without_raw(read: &ReadProject) -> impl Iterator<Item = Diagnostic> {
+    mergus_runtime::fresh_without_raw(read)
+        .into_iter()
+        .map(|(model, path)| Diagnostic {
+            location: Some(Location {
+                file: path,
+                line: Some(1),
+                column: None,
             }),
-    );
-    found
+            ..Diagnostic::warning_of_code(
+                mergus_runtime::FRESH_WITHOUT_RAW,
+                format!(
+                    "model `{model}` has `fresh` and reads no raw table, so the target has no \
+                     effect: it is never due and never in breach"
+                ),
+            )
+        })
 }
 
 /// `mergus validate`: the diagnostics of stage 1, then the guarantee of each gold table, as

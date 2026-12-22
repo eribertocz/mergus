@@ -1,7 +1,7 @@
 //! Public functions are steps (MG-REQ-0612); the one named like the file is the result
 //! (MG-REQ-0615).
 
-use mergus_project::{InputSource, ProjectError, PythonModelError, StepEngine};
+use mergus_project::{InputSource, ProjectError, PythonModelError};
 
 use super::{problems, read, summary};
 
@@ -56,7 +56,6 @@ fn mg_req_0615_result_function_required() {
         result.inputs[0].source,
         InputSource::Step("in_usd".to_owned())
     );
-    assert!(matches!(result.engine, StepEngine::DuckDb { .. }));
 
     // A private `_nameless` is not the result.
     let found = problems("nameless");
