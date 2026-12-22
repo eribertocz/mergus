@@ -60,9 +60,10 @@ fn mg_req_0679_a_child_speaks_over_its_pipes() {
         return;
     };
     let cancel = CancelToken::new();
-    // More than a pipe holds goes each way, in turns.
+    // More than a pipe holds goes each way, in turns. Bytes: Windows changes the end of a line
+    // of text.
     let script = "import os, sys\n\
-        for line in sys.stdin:\n    sys.stdout.write(line.upper())\n    sys.stdout.flush()\n\
+        for line in sys.stdin.buffer:\n    sys.stdout.buffer.write(line.upper())\n    sys.stdout.buffer.flush()\n\
         sys.stderr.write('e' * 200000 + ' ' + os.environ['TMPDIR'])\n\
         sys.exit(3)\n";
     let sent = format!("{}\n", "a".repeat(300_000));
@@ -79,7 +80,7 @@ fn mg_req_0679_a_child_speaks_over_its_pipes() {
             Ok(())
         })
         .unwrap();
-    assert_eq!(heard, vec![sent.to_uppercase().into_bytes(); 3]);
+    assert!(heard == vec![sent.to_uppercase().into_bytes(); 3]);
     assert_eq!(output.code, Some(3));
     assert!(output.stdout.is_empty());
     // The end of its standard error is kept, and its temporary files are its own.
