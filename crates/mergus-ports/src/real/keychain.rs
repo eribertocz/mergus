@@ -61,8 +61,29 @@ fn failed(operation: &'static str, service: &str, account: &str, error: &Error) 
 
 #[cfg(test)]
 mod tests {
-    use super::RealKeychain;
+    use keyring::Error;
+
+    use super::{RealKeychain, failed};
     use crate::{Keychain, PortError};
+
+    #[test]
+    fn mg_req_0153_a_keychain_failure_has_the_kind_of_its_error() {
+        let failure = |error: &Error| failed("read", "mergus", "warehouse", error);
+        for error in [
+            Error::NoStorageAccess("locked".into()),
+            Error::PlatformFailure("no service".into()),
+        ] {
+            assert_eq!(failure(&error).code(), Some("MG-0104"));
+        }
+        // The bytes of the entry are never shown (MG-REQ-1002).
+        let undecodable = failure(&Error::BadEncoding(b"hunter2\xff".to_vec()));
+        assert_eq!(undecodable.code(), Some("MG-0109"));
+        assert!(!format!("{undecodable:?} {undecodable}").contains("hunter2"));
+        let other = failure(&Error::Invalid("account".into(), "empty".into()));
+        assert_eq!(other.code(), None);
+        let place = "the keychain entry of service `mergus` and account `warehouse`";
+        assert!(other.to_string().contains(place), "{other}");
+    }
 
     /// A machine without a keychain fails with `Unreachable`; one with a keychain has no entry for
     /// this account. Either way nothing is written.

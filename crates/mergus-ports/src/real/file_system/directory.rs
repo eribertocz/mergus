@@ -60,6 +60,17 @@ mod tests {
     use crate::real::RealFileSystem;
     use crate::{FileSystem, PortError};
 
+    /// The directory of a new entry is flushed: one that does not exist cannot be.
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_that_does_not_exist_is_not_flushed() {
+        let path = std::env::temp_dir()
+            .join("mergus-ports-tests-missing")
+            .join("file");
+        let error = super::sync_directory(&path).unwrap_err();
+        assert!(matches!(error, PortError::NotFound(_)), "{error:?}");
+    }
+
     #[test]
     fn real_file_system_renames_a_directory_once() {
         let dir = std::env::temp_dir()

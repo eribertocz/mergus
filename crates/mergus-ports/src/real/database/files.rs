@@ -108,3 +108,58 @@ fn creatable(path: &Path) -> io::Result<()> {
     let _ = std::fs::remove_file(&probe);
     written
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::path::PathBuf;
+
+    use duckdb::Config;
+
+    use super::{MAGIC, header, read_only, read_write};
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join("mergus-ports-tests")
+            .join(format!("{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn mg_req_0153_the_header_tells_a_missing_file_from_one_to_create() {
+        let dir = scratch("database-header");
+        let missing = dir.join("missing.duckdb");
+        assert_eq!(header(&missing, true).unwrap(), None);
+        let kind = |path: &PathBuf, writable| header(path, writable).unwrap_err().kind();
+        assert_eq!(kind(&missing, false), ErrorKind::NotFound);
+        let orphan = dir.join("no").join("file.duckdb");
+        assert_eq!(kind(&orphan, true), ErrorKind::NotFound);
+        #[cfg(unix)]
+        assert_eq!(kind(&dir, true), ErrorKind::IsADirectory);
+        // Looking creates nothing.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        let long = dir.join("long");
+        fs::write(&long, b"checksumDUCK and more").unwrap();
+        assert_eq!(header(&long, false).unwrap().unwrap(), b"checksumDUCK");
+    }
+
+    /// A DuckDB file that DuckDB refuses for another reason keeps DuckDB's words.
+    #[test]
+    fn mg_req_0153_a_damaged_database_has_no_kind() {
+        let path = scratch("database-damaged").join("damaged.duckdb");
+        let mut contents = [&[0_u8; 8], MAGIC].concat();
+        contents.resize(16 * 1024, 7);
+        fs::write(&path, contents).unwrap();
+        for opened in [
+            read_write(Config::default(), &path),
+            read_only(Config::default(), &path),
+        ] {
+            let error = opened.unwrap_err();
+            assert_eq!(error.code(), None, "{error}");
+            assert!(error.to_string().contains("DuckDB failed: "), "{error}");
+        }
+    }
+}

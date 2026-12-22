@@ -185,6 +185,13 @@ mod tests {
     }
 
     #[test]
+    fn real_spawner_stops_a_child() {
+        let mut child = RealSpawner.spawn(&shell("exec sleep 600")).unwrap();
+        child.kill().unwrap();
+        assert_eq!(wait(child.as_mut()), None);
+    }
+
+    #[test]
     fn real_spawner_knows_its_own_process() {
         assert!(RealSpawner.own_id() > 0);
         assert!(RealSpawner.current_exe().unwrap().is_absolute());

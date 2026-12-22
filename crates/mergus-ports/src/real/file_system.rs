@@ -319,6 +319,14 @@ mod tests {
         let dir = scratch("rename-new");
         let fs = RealFileSystem;
         let path = dir.join("document.json");
+        // A temporary file that is gone fails before the lock, whose file is not left.
+        let gone = super::link_new(&dir.join("gone.tmp"), &path);
+        assert!(matches!(gone, Err(PortError::NotFound(_))));
+        assert!(fs.list_dir(&dir).unwrap().is_empty());
+        // No system links a directory: it is renamed.
+        fs.create_dir_all(&dir.join("linked")).unwrap();
+        super::link_new(&dir.join("linked"), &dir.join("moved")).unwrap();
+        assert!(dir.join("moved").is_dir());
         fs.write(&dir.join("first.tmp"), b"first").unwrap();
         super::rename_new(&dir.join("first.tmp"), &path).unwrap();
         fs.write(&dir.join("second.tmp"), b"second").unwrap();

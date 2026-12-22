@@ -148,7 +148,36 @@ impl Connection for RealConnection {
 
 #[cfg(test)]
 mod tests {
-    use super::host;
+    use std::io::{Error, ErrorKind, Read, Write};
+    use std::net::TcpListener;
+
+    use super::{RealNetwork, host, lost};
+    use crate::Network;
+
+    #[test]
+    fn mg_req_0153_a_lost_connection_timed_out_or_is_unreachable() {
+        let code = |kind| lost("send to", "db:5432", &Error::from(kind)).code();
+        assert_eq!(code(ErrorKind::TimedOut), Some("MG-0105"));
+        assert_eq!(code(ErrorKind::BrokenPipe), Some("MG-0104"));
+        assert_eq!(code(ErrorKind::PermissionDenied), Some("MG-0104"));
+    }
+
+    #[test]
+    fn a_tcp_connection_sends_and_receives() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let peer = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut asked = [0; 4];
+            stream.read_exact(&mut asked).unwrap();
+            stream.write_all(b"pong").unwrap();
+            asked
+        });
+        let mut connection = RealNetwork::new().tcp_connect("127.0.0.1", port).unwrap();
+        connection.send(b"ping").unwrap();
+        assert_eq!(connection.receive(4).unwrap(), b"pong");
+        assert_eq!(&peer.join().unwrap(), b"ping");
+    }
 
     #[test]
     fn a_url_is_never_named() {

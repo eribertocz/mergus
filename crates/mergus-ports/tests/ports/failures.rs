@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use arrow::error::ArrowError;
 use mergus_ports::real::{
-    RealDatabase, RealFileSystem, RealNetwork, RealProcess, RealPython, RealPythonInstaller,
-    RealRandom,
+    RealDatabase, RealEnvironment, RealFileSystem, RealNetwork, RealProcess, RealPython,
+    RealPythonInstaller, RealRandom,
 };
 use mergus_ports::{
-    Cause, Database, DatabaseLocation, FileSystem, HttpRequest, Network, Place, PortError,
-    PortName, Process, ProcessCommand, PythonInstaller, Random,
+    Cause, Database, DatabaseLocation, Environment, FileSystem, HttpRequest, Network, Place,
+    PortError, PortName, Process, ProcessCommand, PythonInstaller, Random,
 };
 
 /// A new, empty directory for the test `name`, under the target directory of the tests.
@@ -184,6 +184,42 @@ fn mg_req_0153_real_file_system_names_the_operation_and_the_path() {
         "MG-0108",
         &[&named("rename"), &shown],
     );
+    let failures = [
+        ("flush", files.sync_file(&missing).unwrap_err()),
+        ("resolve", files.canonicalize(&missing).unwrap_err()),
+        ("describe", files.entry(&missing).unwrap_err()),
+        ("lock", files.lock_existing(&missing).unwrap_err()),
+    ];
+    for (operation, failure) in failures {
+        check(&failure, "MG-0108", &[&named(operation), &shown]);
+    }
+}
+
+#[test]
+fn mg_req_0153_real_file_system_creates_directories_or_says_why() {
+    let dir = scratch("directories");
+    let private = dir.join("private");
+    RealFileSystem.create_private_dir(&private).unwrap();
+    assert!(RealFileSystem.exists(&private).unwrap());
+    let file = dir.join("file");
+    RealFileSystem.write(&file, b"x").unwrap();
+    let below = file.join("below");
+    let error = RealFileSystem.create_dir_all(&below).unwrap_err();
+    let shown = below.display().to_string();
+    assert!(error.to_string().contains(&shown), "{error}");
+}
+
+/// A root that does not exist is not entered: the directory of the process stays.
+#[test]
+fn mg_req_0153_a_root_that_cannot_be_entered_is_missing() {
+    let environment = RealEnvironment;
+    let before = environment.current_dir().unwrap();
+    assert!(before.is_absolute());
+    let missing = scratch("root").join("missing");
+    let error = RealDatabase::resolve_from(&missing).unwrap_err();
+    let shown = missing.display().to_string();
+    check(&error, "MG-0108", &["the database cannot enter", &shown]);
+    assert_eq!(environment.current_dir().unwrap(), before);
 }
 
 /// `/dev/full` answers every write with "no space left on device".
