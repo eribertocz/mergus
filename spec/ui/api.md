@@ -132,8 +132,8 @@ types of the server and of the UI are generated (MG-REQ-0188):
 5. MG-REQ-1433.5: every response that shows an environment names the manifest it was read from,
    and a page asks for its other parts at the same manifest, so that one screen never mixes two
    publications.
-6. MG-REQ-1433.6: no answer that is not a stream passes 1 MB: rows stop before it, and `/graph`
-   and the lists give pages. That is what the host of a piece carries.
+6. MG-REQ-1433.6: an answer to a piece that is not a stream fits in one message of its host
+   (MG-REQ-1456.4): rows stop before it, and `/graph` and the lists give pages.
 
 - Kind: behavior
 - Verify: test `mg_req_1433_api_follows_its_openapi_document`
