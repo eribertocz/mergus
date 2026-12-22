@@ -3,6 +3,7 @@
 
 mod database;
 mod differential;
+mod durability;
 mod every_fault;
 mod faults;
 mod file_system;
@@ -10,5 +11,6 @@ mod macros;
 mod ports;
 mod python;
 mod query_each;
+mod scenarios;
 mod simulation;
 mod streams;

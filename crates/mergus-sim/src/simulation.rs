@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::SimRandom;
 use crate::rng::SimRng;
+use crate::scenarios::Reached;
 
 /// A broken invariant: the reason a step failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +54,14 @@ pub trait Scenario {
     ///
     /// Returns the violation when an invariant no longer holds after the step.
     fn apply(&self, state: &mut Self::State, step: &Self::Step) -> Result<(), Violation>;
+
+    /// What a run reached on `state`, after its last step: its crash point, the fault
+    /// classes it met and the simulated time it spent (MG-REQ-0129.3). The default reached
+    /// nothing.
+    fn reached(&self, state: &Self::State) -> Reached {
+        let _ = state;
+        Reached::default()
+    }
 }
 
 /// One step of a replay and its result.
@@ -114,6 +123,30 @@ impl<S: Scenario> Simulator<S> {
     #[must_use]
     pub fn run(&self, seed: u64) -> Outcome<S::Step> {
         self.run_steps(seed, self.steps(seed))
+    }
+
+    /// Runs the steps that `seed` draws on the world of `seed`, and returns what the run
+    /// reached with its outcome.
+    #[must_use]
+    pub fn run_reached(&self, seed: u64) -> (Outcome<S::Step>, Reached) {
+        let mut replay = self.replay(seed, self.steps(seed));
+        let mut applied = Vec::new();
+        let mut outcome = None;
+        for record in replay.by_ref() {
+            applied.push(record.step);
+            if let Err(violation) = record.result {
+                outcome = Some(Outcome::Failed(Failure {
+                    seed,
+                    steps: std::mem::take(&mut applied),
+                    violation,
+                }));
+            }
+        }
+        let reached = replay.scenario.reached(&replay.state);
+        let outcome = outcome.unwrap_or(Outcome::Passed {
+            steps: applied.len(),
+        });
+        (outcome, reached)
     }
 
     /// Runs `steps` on the world of `seed` and stops at the first violation.

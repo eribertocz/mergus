@@ -107,21 +107,19 @@ impl FileSystem for RealFileSystem {
         let source = fs::OpenOptions::new().read(true).write(true).open(from);
         source.and_then(|file| file.sync_all()).map_err(failed)?;
         fs::rename(from, to).map_err(failed)?;
-        #[cfg(unix)]
-        if let Some(parent) = to.parent().filter(|parent| !parent.as_os_str().is_empty()) {
-            File::open(parent)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|error| port_error(&shown(parent), &error))?;
-        }
-        Ok(())
+        sync_directory(to)
     }
 
     fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
         directory::rename(from, to)
     }
 
+    /// Creates the missing directories, then on Unix flushes the parent of each it created,
+    /// so that they are on the disk (MG-REQ-0118).
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        fs::create_dir_all(path).map_err(|error| port_error(&shown(path), &error))
+        let missing: Vec<&Path> = path.ancestors().take_while(|dir| !dir.exists()).collect();
+        fs::create_dir_all(path).map_err(|error| port_error(&shown(path), &error))?;
+        missing.iter().rev().try_for_each(|dir| sync_directory(dir))
     }
 
     fn create_private_dir(&self, path: &Path) -> Result<(), PortError> {

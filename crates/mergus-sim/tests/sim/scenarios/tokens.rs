@@ -9,18 +9,22 @@
 //! data, so the rows of a failed run never reach it (MG-REQ-0902.1).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use mergus_adapter::WriteMode;
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_ports::Random;
-use mergus_sim::{Scenario, SimCrash, Simulator, Violation};
+use mergus_sim::{Reached, Scenario, Simulator, Violation};
 
-use crate::invariants::files::RunFiles;
-use crate::invariants::lake::SimGold;
-use crate::invariants::pointer::{Fault, Publication, draw_fault, gold_faults};
-use crate::invariants::world::{Checks, ENVIRONMENT, View, World, Write, catalog, first, pinned};
-use crate::invariants::{ensure, guarded, simulate};
+use crate::scenarios::pointer::{Fault, Publication, checks_of, draw_fault, moved_on, run};
+use crate::scenarios::world::{ENVIRONMENT, View, World, Write, catalog, first, pinned};
+use crate::scenarios::{Campaign, PUBLICATION, ensure, guarded, simulate};
+
+/// The scenario of INV-03.
+const CAMPAIGN: Campaign = Campaign {
+    name: "tokens",
+    points: &PUBLICATION,
+    invariants: &["MG-REQ-0142"],
+};
 
 /// How many tables a world has.
 const TABLES: usize = 4;
@@ -34,6 +38,7 @@ pub struct Tokened {
     seed: u64,
     runs: u64,
     seen: BTreeMap<String, BTreeSet<String>>,
+    reached: Reached,
 }
 
 impl Scenario for TokensFollowChanges {
@@ -57,11 +62,18 @@ impl Scenario for TokensFollowChanges {
             seed,
             runs: 0,
             seen: BTreeMap::new(),
+            reached: Reached::default(),
         }
     }
 
     fn apply(&self, state: &mut Tokened, step: &Publication) -> Result<(), Violation> {
         guarded(|| apply(state, step))
+    }
+
+    fn reached(&self, state: &Tokened) -> Reached {
+        let mut reached = state.reached.clone();
+        reached.simulated = state.world.simulated();
+        reached
     }
 }
 
@@ -89,24 +101,28 @@ fn apply(state: &mut Tokened, step: &Publication) -> Result<(), Violation> {
     state.runs += 1;
     let world = &state.world;
     let before = world.check_pointer()?;
-    let crash = Arc::new(match step.fault {
-        Fault::Crash(at) => SimCrash::at(at),
-        _ => SimCrash::never(),
-    });
-    let files = RunFiles::new(&world.files, &crash, None);
-    let mut gold = SimGold::new(&world.lake, &crash, None).with_faults(gold_faults(&step.fault));
-    let mut checks = Checks {
-        fail: match step.fault {
-            Fault::Check(failing) => Some(failing),
-            _ => None,
-        },
-    };
+    let mut checks = checks_of(&step.fault);
     let writes = first(&step.writes, before.is_some());
     let restoring = restoring(world, before.as_ref());
+    let empty = emptiness(world);
     let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.runs);
-    let result = world.publish(&files, &mut gold, seed, &writes, &mut checks);
+    let (result, crash) = run(
+        world,
+        &mut state.reached,
+        &step.fault,
+        seed,
+        &writes,
+        &mut checks,
+    );
     let after = world.check_pointer()?;
-    if let Err(error) = &result {
+    let Some(result) = result else {
+        return ensure(tokens(after.as_ref()) == tokens(before.as_ref()), || {
+            "INV-03: a run that could not open gold changed the visible tokens".to_owned()
+        });
+    };
+    if let Err(error) = &result
+        && !moved_on(&crash, &before, &after)
+    {
         return ensure(tokens(after.as_ref()) == tokens(before.as_ref()), || {
             format!("INV-03: a failed publication changed the visible tokens: {error}")
         });
@@ -116,14 +132,61 @@ fn apply(state: &mut Tokened, step: &Publication) -> Result<(), Violation> {
             "INV-03: nothing is visible after a publication",
         ));
     };
-    let written: Vec<bool> = writes
-        .iter()
-        .zip(world.levels.keys())
-        .map(|(write, name)| write.is_some() || restoring.contains(&format!("gold.{name}")))
-        .collect();
+    let written = written(world, &writes, &restoring, &empty);
     check_tokens(before.as_ref(), &after, &written, &mut state.seen)?;
     let kept: Vec<bool> = writes.iter().map(Option::is_none).collect();
     check_kept_rows(world, before.as_ref(), &after, &kept)
+}
+
+/// For each table of `writes`, whether the run wrote it, restores included, and `None` when
+/// its write changes no row: a write that changes no row is no write (MG-REQ-0142.1, #836),
+/// and the table keeps its token, or gets the run's when other tables change.
+fn written(
+    world: &World,
+    writes: &[Write],
+    restoring: &BTreeSet<String>,
+    empty: &[bool],
+) -> Vec<Option<bool>> {
+    let unchanged = changing_nothing(world, writes, empty);
+    writes
+        .iter()
+        .zip(world.levels.keys())
+        .zip(&unchanged)
+        .map(|((write, name), unchanged)| {
+            let written = write.is_some() || restoring.contains(&format!("gold.{name}"));
+            (!(written && *unchanged)).then_some(written)
+        })
+        .collect()
+}
+
+/// For each table of `writes`, whether the run's write of it changes no row of gold, given
+/// whether the table held no row before the run (`empty`): an append of no row, or any
+/// write, a restore included, of a table that held no row and holds none after. DuckLake
+/// commits no snapshot for them.
+fn changing_nothing(world: &World, writes: &[Write], empty: &[bool]) -> Vec<bool> {
+    let now = emptiness(world);
+    writes
+        .iter()
+        .zip(empty.iter().zip(now))
+        .map(|(write, (was, is))| {
+            matches!(write, Some((WriteMode::Append, rows)) if rows.is_empty()) || (*was && is)
+        })
+        .collect()
+}
+
+/// For each table of `world`, whether it exists and holds no row at the newest snapshot.
+fn emptiness(world: &World) -> Vec<bool> {
+    let committed = world.lake.committed().to_string();
+    world
+        .levels
+        .keys()
+        .map(|name| {
+            world
+                .lake
+                .rows_at(&format!("gold.{name}"), &committed)
+                .is_some_and(|held| held.is_empty())
+        })
+        .collect()
 }
 
 /// The tables the pending records of `world` list that `before` pins at a version, which
@@ -164,9 +227,7 @@ fn check_kept_rows(
         }
         let old = before.manifest.tables.iter().find(|t| t.name == table.name);
         let rows = |pinned: Option<mergus_adapter::VersionRef>| {
-            pinned
-                .and_then(|version| world.lake.at(version.as_str()))
-                .and_then(|contents| contents.get(&table.physical).cloned())
+            pinned.and_then(|version| world.lake.rows_at(&table.physical, version.as_str()))
         };
         let (was, is) = (rows(old.and_then(pinned)), rows(pinned(table)));
         ensure(was == is, || {
@@ -192,12 +253,13 @@ fn tokens(view: Option<&View>) -> Vec<(String, Option<String>)> {
 }
 
 /// Checks INV-03 between the manifest `before` and the published `after`, whose tables,
-/// in order, the publication wrote where `written` says; `seen` holds every token each
-/// table has had.
+/// in order, the publication wrote where `written` says, and appended no row to where it is
+/// `None`: such a table keeps its token or gets one it never had, so equal tokens still mean
+/// equal data. `seen` holds every token each table has had.
 fn check_tokens(
     before: Option<&View>,
     after: &View,
-    written: &[bool],
+    written: &[Option<bool>],
     seen: &mut BTreeMap<String, BTreeSet<String>>,
 ) -> Result<(), Violation> {
     let old: BTreeMap<String, Option<String>> = tokens(before).into_iter().collect();
@@ -213,14 +275,17 @@ fn check_tokens(
         let token =
             token.ok_or_else(|| Violation::new(format!("INV-03: `{name}` has no token")))?;
         let had = seen.entry(name.clone()).or_default();
-        if *written {
-            ensure(!had.contains(token), || {
+        let kept = old.get(name) == Some(&Some(token.clone()));
+        match written {
+            Some(true) => ensure(!had.contains(token), || {
                 format!("INV-03: `{name}` was written but got the old token {token}")
-            })?;
-        } else {
-            ensure(old.get(name) == Some(&Some(token.clone())), || {
+            })?,
+            Some(false) => ensure(kept, || {
                 format!("INV-03: `{name}` was not written but its token became {token}")
-            })?;
+            })?,
+            None => ensure(kept || !had.contains(token), || {
+                format!("INV-03: `{name}` appended no row and got the old token {token}")
+            })?,
         }
         had.insert(token.clone());
     }
@@ -229,7 +294,7 @@ fn check_tokens(
 
 #[test]
 fn mg_req_0142_tokens_change_only_with_data() {
-    simulate("INV-03", TokensFollowChanges);
+    simulate(&CAMPAIGN, TokensFollowChanges);
 }
 
 #[test]
@@ -251,7 +316,7 @@ fn mg_req_0142_seeds_keep_write_and_rewrite_tables_at_every_level() {
     let levels: Vec<TableLevel> = (0..100)
         .flat_map(|seed| TokensFollowChanges.start(seed).world.levels.into_values())
         .collect();
-    for level in crate::invariants::world::LEVELS {
+    for level in crate::scenarios::world::LEVELS {
         assert!(levels.contains(&level), "{level:?}");
     }
 }
@@ -270,6 +335,7 @@ fn mg_req_0142_identical_rows_written_get_a_new_token() {
         seed: 5,
         runs: 0,
         seen: BTreeMap::new(),
+        reached: Reached::default(),
     };
     let same = Publication {
         writes: vec![Some((WriteMode::Replace, vec![1, 2])); TABLES],
@@ -288,7 +354,8 @@ fn mg_req_0142_identical_rows_written_get_a_new_token() {
     );
     after.manifest.tables[0].data_token = old[0].1.clone();
     let mut seen = state.seen.clone();
-    let violation = check_tokens(before.as_ref(), &after, &[true; TABLES], &mut seen).unwrap_err();
+    let violation =
+        check_tokens(before.as_ref(), &after, &[Some(true); TABLES], &mut seen).unwrap_err();
     assert!(violation.message().contains("was written"), "{violation:?}");
 }
 
@@ -304,6 +371,7 @@ fn mg_req_0142_a_new_token_for_a_kept_table_is_a_violation() {
         seed: 5,
         runs: 0,
         seen: BTreeMap::new(),
+        reached: Reached::default(),
     };
     let publish = |writes: Vec<Write>| Publication {
         writes,
@@ -320,7 +388,7 @@ fn mg_req_0142_a_new_token_for_a_kept_table_is_a_violation() {
     let mut after = state.world.check_pointer().unwrap().unwrap();
     assert_eq!(tokens(Some(&after))[..3], tokens(before.as_ref())[..3]);
     after.manifest.tables[0].data_token = Some("other".to_owned());
-    let written = [false, false, false, true];
+    let written = [Some(false), Some(false), Some(false), Some(true)];
     let violation = check_tokens(before.as_ref(), &after, &written, &mut state.seen).unwrap_err();
     assert!(
         violation.message().contains("was not written"),

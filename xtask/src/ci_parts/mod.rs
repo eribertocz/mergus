@@ -9,7 +9,7 @@
 //!   unit tests of every library and binary with the doctests, the integration tests of the packages that have a
 //!   binary, and the other integration tests. Each part keeps `--workspace`, so Cargo resolves
 //!   the same features as the whole step, and together they select exactly `--all-targets`;
-//! - `simulation-1` to `simulation-3`: the `simulation` step split by scenario, each with the
+//! - `simulation-1` to `simulation-5`: the `simulation` step split by scenario, each with the
 //!   seeds of a pull request. CI starts them only once every `test-*` part has passed, so the simulation still runs after the tests (MG-REQ-0198);
 //! - `traceability`: the `traceability` step.
 //!
@@ -28,7 +28,7 @@ use crate::simulation::{SCENARIOS, Scenario};
 use crate::{cargo, simulation};
 
 /// The parts, as CI's jobs name them.
-pub(crate) const PARTS: [&str; 8] = [
+pub(crate) const PARTS: [&str; 10] = [
     "checks",
     "test-units",
     "test-binaries",
@@ -36,6 +36,8 @@ pub(crate) const PARTS: [&str; 8] = [
     "simulation-1",
     "simulation-2",
     "simulation-3",
+    "simulation-4",
+    "simulation-5",
     "traceability",
 ];
 
@@ -45,12 +47,15 @@ pub(crate) const ALL_BUT_SIMULATION: &str = "all-but-simulation";
 /// The steps that a part of their own runs instead of `checks`.
 const SPLIT_STEPS: [&str; 3] = ["test", "simulation", "traceability"];
 
-/// The scenarios of each simulation part, as indexes into [`SCENARIOS`]. The failure stages
-/// take as long as the other scenarios together, so they have a part of their own.
-const SIMULATION_PARTS: [(&str, &[usize]); 3] = [
-    ("simulation-1", &[2]),
-    ("simulation-2", &[0, 3, 4]),
-    ("simulation-3", &[1, 5, 6]),
+/// The scenarios of each simulation part, as indexes into [`SCENARIOS`], balanced by the
+/// time of their 1,000 seeds on the real DuckDB (MG-REQ-0128): the two scenarios of readers
+/// have a part each.
+const SIMULATION_PARTS: [(&str, &[usize]); 5] = [
+    ("simulation-1", &[7]),
+    ("simulation-2", &[6]),
+    ("simulation-3", &[9, 4, 0]),
+    ("simulation-4", &[3, 1, 5]),
+    ("simulation-5", &[10, 8, 2]),
 ];
 
 /// The targets the unit-test part selects: every target but the integration tests.

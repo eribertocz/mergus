@@ -2,21 +2,29 @@
 //! their calls interleaved in an order the seed draws. When each read the pointer before the
 //! other moved it, exactly one publishes; the other ends with `MG-0201`, whose exit code is
 //! 4, and has no visible effect: the pointer names the winner's manifest, which follows the
-//! one both started from.
+//! one both started from. In some races the first run dies at a crash point the seed draws
+//! (MG-REQ-0127): then at most one publishes, and the pointer names a complete manifest.
 
 use std::sync::Arc;
 use std::thread;
 
 use mergus_ports::Random;
 use mergus_runtime::{PublishError, Published};
-use mergus_sim::{Scenario, SimCrash, Simulator, Violation};
+use mergus_sim::{FaultClass, Reached, Scenario, SimCrash, Simulator, Violation};
 
-use crate::invariants::files::RunFiles;
-use crate::invariants::lake::SimGold;
-use crate::invariants::pointer::draw_writes;
-use crate::invariants::turns::Turns;
-use crate::invariants::world::{Checks, World, Write, first};
-use crate::invariants::{ensure, guarded, simulate};
+use crate::scenarios::files::RunFiles;
+use crate::scenarios::lake::GoldFaults;
+use crate::scenarios::pointer::draw_writes;
+use crate::scenarios::turns::Turns;
+use crate::scenarios::world::{Checks, World, Write, first};
+use crate::scenarios::{Campaign, PUBLICATION, ensure, guarded, simulate};
+
+/// The scenario of INV-08, which combines crashes with concurrent writers.
+const CAMPAIGN: Campaign = Campaign {
+    name: "writers",
+    points: &PUBLICATION,
+    invariants: &["MG-REQ-0147"],
+};
 
 /// How many tables a world has.
 const TABLES: usize = 2;
@@ -32,6 +40,8 @@ const LOST_RACE_EXIT: &str = "- Exit code: 4";
 pub struct Race {
     writes: [Vec<Write>; 2],
     order: u64,
+    /// The seed of the crash of the first run, when it dies.
+    crash: Option<u64>,
 }
 
 /// INV-08 over races of two writers.
@@ -44,6 +54,7 @@ pub struct Raced {
     races: u64,
     /// How many races overlapped.
     overlapped: u64,
+    reached: Reached,
 }
 
 impl Scenario for OneWriterPublishes {
@@ -59,6 +70,10 @@ impl Scenario for OneWriterPublishes {
                     draw_writes(random, 2 * index + 1, TABLES),
                 ],
                 order: random.next_u64(),
+                crash: {
+                    let draw = random.next_u64();
+                    draw.is_multiple_of(3).then_some(draw / 3)
+                },
             })
             .collect()
     }
@@ -70,40 +85,66 @@ impl Scenario for OneWriterPublishes {
             seed,
             races: 0,
             overlapped: 0,
+            reached: Reached::default(),
         }
     }
 
     fn apply(&self, state: &mut Raced, race: &Race) -> Result<(), Violation> {
         guarded(|| apply(state, race))
     }
+
+    fn reached(&self, state: &Raced) -> Reached {
+        let mut reached = state.reached.clone();
+        reached.simulated = state.world.simulated();
+        reached
+    }
 }
 
-/// What each run of a race returned, and every call taken, by its run, in order.
-type Outcome = (Vec<Result<Published, PublishError>>, Vec<(usize, String)>);
+/// What each run of a race returned, every call taken, by its run, in order, and the crash
+/// of the first run.
+type Outcome = (
+    Vec<Result<Published, PublishError>>,
+    Vec<(usize, String)>,
+    Arc<SimCrash>,
+);
 
 /// Runs both publications of `race` on threads whose calls take turns.
 fn run_race(state: &Raced, race: &Race, published: bool) -> Outcome {
     let world = &state.world;
     let turns = Turns::new(race.order, 2);
+    let first_crash = Arc::new(match race.crash {
+        Some(seed) => SimCrash::drawn_point(seed, &PUBLICATION),
+        None => SimCrash::never(),
+    });
     let results = thread::scope(|scope| {
         let runs: Vec<_> = (0..2)
             .map(|actor| {
                 let turns = &turns;
+                let crash = if actor == 0 {
+                    Arc::clone(&first_crash)
+                } else {
+                    Arc::new(SimCrash::never())
+                };
                 scope.spawn(move || {
                     let (seat, _presence) = turns.enter(actor);
-                    let crash = Arc::new(SimCrash::never());
                     let files = RunFiles::new(&world.files, &crash, Some(seat.clone()));
-                    let mut gold = SimGold::new(&world.lake, &crash, Some(seat));
                     let writes = first(&race.writes[actor], published);
                     let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.races * 2);
                     let seed = seed.wrapping_add(u64::try_from(actor).unwrap());
-                    world.publish(&files, &mut gold, seed, &writes, &mut Checks::default())
+                    let faults = GoldFaults::default();
+                    let mut gold = world.lake.open(&crash, Some(seat), faults, seed).ok()?;
+                    let result =
+                        world.publish(&files, &mut gold, seed, &writes, &mut Checks::default());
+                    Some(result)
                 })
             })
             .collect();
-        runs.into_iter().map(|run| run.join().unwrap()).collect()
+        runs.into_iter()
+            .map(|run| run.join().unwrap())
+            .collect::<Vec<_>>()
     });
-    (results, turns.log())
+    let results = results.into_iter().flatten().collect();
+    (results, turns.log(), first_crash)
 }
 
 /// Whether each run read the pointer before the other moved it.
@@ -124,9 +165,22 @@ fn overlapped(log: &[(usize, String)]) -> bool {
 fn apply(state: &mut Raced, race: &Race) -> Result<(), Violation> {
     state.races += 1;
     let before = state.world.check_pointer()?;
-    let (results, log) = run_race(state, race, before.is_some());
+    let (results, log, crash) = run_race(state, race, before.is_some());
+    state
+        .reached
+        .step(crash.reached(), [FaultClass::ConcurrentWritersAndReaders]);
+    let seed = state.seed.wrapping_add(state.races);
+    state.world.restart(&crash, seed);
     let after = state.world.check_pointer()?;
     let started = before.as_ref().map(|view| view.id.as_str().to_owned());
+    if crash.crashed() || results.len() < 2 {
+        // A run died: at most one of two overlapping runs publishes, and what the pointer
+        // names is complete, as `check_pointer` checked.
+        let winners = results.iter().filter(|result| result.is_ok()).count();
+        return ensure(winners <= 1 || !overlapped(&log), || {
+            format!("INV-08: {winners} concurrent runs published: {results:?}")
+        });
+    }
     if !overlapped(&log) {
         // One ran after the other: both publish, in turn.
         return ensure(results.iter().all(Result::is_ok), || {
@@ -157,7 +211,7 @@ fn apply(state: &mut Raced, race: &Race) -> Result<(), Violation> {
 #[test]
 fn mg_req_0147_one_concurrent_writer_publishes() {
     assert!(include_str!("../../../../mergus-cli/errors/MG-0201.md").contains(LOST_RACE_EXIT));
-    simulate("INV-08", OneWriterPublishes);
+    simulate(&CAMPAIGN, OneWriterPublishes);
 }
 
 #[test]

@@ -3,20 +3,32 @@
 //! schema, whose data the lake committed. A gold that pins a version it did not commit is
 //! stopped by the runtime check of INV-01, as an internal error, with nothing published.
 //! A crash after the pointer moved, while the pending record is deleted, leaves the
-//! publication done and the record in place (MG-REQ-0902.2).
+//! publication done and the record in place (MG-REQ-0902.2). Gold is the real DuckLake
+//! (MG-REQ-0128); a crash falls at a crash point of [`PUBLICATION`], and the catalog keeps
+//! only what was on the disk (MG-REQ-0118).
 
 use std::sync::Arc;
 
 use mergus_adapter::WriteMode;
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_ports::Random;
-use mergus_runtime::PublicationStep;
-use mergus_sim::{Scenario, SimCrash, Violation};
+use mergus_runtime::{PublicationStep, PublishError, Published};
+use mergus_sim::{FaultClass, Rate, Reached, Scenario, SimCrash, Violation};
 
-use crate::invariants::files::RunFiles;
-use crate::invariants::lake::{GoldFaults, SimGold};
-use crate::invariants::world::{Checks, ENVIRONMENT, World, Write, catalog, first};
-use crate::invariants::{ensure, guarded, simulate};
+use crate::scenarios::files::RunFiles;
+use crate::scenarios::lake::GoldFaults;
+use crate::scenarios::world::{Checks, ENVIRONMENT, View, World, Write, catalog, first};
+use crate::scenarios::{Campaign, PUBLICATION, ensure, guarded, simulate};
+
+/// The scenario of INV-01.
+const CAMPAIGN: Campaign = Campaign {
+    name: "pointer",
+    points: &PUBLICATION,
+    invariants: &["MG-REQ-0140"],
+};
+
+/// How often a statement of gold fails with a DuckLake catalog error under [`Fault::Gold`].
+pub const CATALOG_ERRORS: Rate = Rate::per_million(150_000);
 
 /// How many tables a world has.
 const TABLES: usize = 3;
@@ -25,12 +37,12 @@ const TABLES: usize = 3;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
     None,
-    /// The process dies before the port call of this number, gold and catalog together.
+    /// The process dies at a crash point drawn from this seed, gold and catalog together.
     Crash(u64),
     /// A step the caller gives fails.
     Check(PublicationStep),
-    /// The DuckLake catalog fails on the gold call of this name.
-    Gold(&'static str),
+    /// The DuckLake catalog fails on statements of gold.
+    Gold,
     /// The gold pins the tables at a version it did not commit.
     StalePin,
 }
@@ -67,7 +79,7 @@ pub fn draw_fault(random: &dyn Random) -> Fault {
     let pick = draw / 8;
     match draw % 8 {
         0..=2 => Fault::None,
-        3 | 4 => Fault::Crash(pick % 40),
+        3 | 4 => Fault::Crash(pick),
         5 => Fault::Check(
             [
                 PublicationStep::Tests,
@@ -76,7 +88,7 @@ pub fn draw_fault(random: &dyn Random) -> Fault {
                 PublicationStep::Documents,
             ][usize::try_from(pick % 4).unwrap()],
         ),
-        6 => Fault::Gold(["write", "commit", "pin"][usize::try_from(pick % 3).unwrap()]),
+        6 => Fault::Gold,
         _ => Fault::StalePin,
     }
 }
@@ -89,6 +101,7 @@ pub struct Pointed {
     world: World,
     seed: u64,
     runs: u64,
+    reached: Reached,
 }
 
 impl Scenario for PointerAdvances {
@@ -111,22 +124,85 @@ impl Scenario for PointerAdvances {
             world: World::new(&World::draw_levels(&random, TABLES)),
             seed,
             runs: 0,
+            reached: Reached::default(),
         }
     }
 
     fn apply(&self, state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
         guarded(|| apply(state, step))
     }
+
+    fn reached(&self, state: &Pointed) -> Reached {
+        let mut reached = state.reached.clone();
+        reached.simulated = state.world.simulated();
+        reached
+    }
 }
 
 /// The faults of the gold under `fault`.
 pub fn gold_faults(fault: &Fault) -> GoldFaults {
     GoldFaults {
-        call: match fault {
-            Fault::Gold(call) => Some((*call).to_owned()),
-            _ => None,
+        catalog_errors: if *fault == Fault::Gold {
+            CATALOG_ERRORS
+        } else {
+            Rate::NEVER
         },
         stale_pin: *fault == Fault::StalePin,
+    }
+}
+
+/// Publishes `writes` in one run under `fault`, drawing its manifest and its catalog errors
+/// from `seed`, records what it met in `reached`, and restarts the world after a crash. The
+/// result is `None` when gold could not be opened, and nothing was published.
+pub fn run(
+    world: &World,
+    reached: &mut Reached,
+    fault: &Fault,
+    seed: u64,
+    writes: &[Write],
+    checks: &mut Checks,
+) -> (Option<Result<Published, PublishError>>, Arc<SimCrash>) {
+    let crash = Arc::new(crash_of(fault));
+    let files = RunFiles::new(&world.files, &crash, None);
+    let (result, catalog_error) = match world.lake.open(&crash, None, gold_faults(fault), seed) {
+        Ok(mut gold) => {
+            let result = world.publish(&files, &mut gold, seed, writes, checks);
+            (Some(result), gold.catalog_error())
+        }
+        Err(_) => (None, true),
+    };
+    let met = (catalog_error && *fault == Fault::Gold).then_some(FaultClass::DuckLakeCatalogError);
+    reached.step(crash.reached(), met);
+    world.restart(&crash, seed);
+    (result, crash)
+}
+
+/// Whether a run that failed died just after it moved the pointer: what the pointer names
+/// then is its manifest, which follows `before` (MG-REQ-0706).
+pub fn moved_on(crash: &SimCrash, before: &Option<View>, after: &Option<View>) -> bool {
+    let previous = before.as_ref().map(|view| view.id.as_str().to_owned());
+    crash.crashed()
+        && after.as_ref().is_some_and(|view| {
+            Some(&view.id) != before.as_ref().map(|view| &view.id)
+                && view.manifest.previous_manifest_id == previous
+        })
+}
+
+/// The steps of stage 6 the caller gives under `fault`: the one it names fails.
+pub fn checks_of(fault: &Fault) -> Checks {
+    Checks {
+        fail: match fault {
+            Fault::Check(failing) => Some(*failing),
+            _ => None,
+        },
+    }
+}
+
+/// The crash of a run under `fault`.
+pub fn crash_of(fault: &Fault) -> SimCrash {
+    match fault {
+        Fault::Crash(seed) => SimCrash::drawn_point(*seed, &PUBLICATION),
+        _ => SimCrash::never(),
     }
 }
 
@@ -134,24 +210,20 @@ fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
     state.runs += 1;
     let world = &state.world;
     let before = world.check_pointer()?;
-    let crash = Arc::new(match step.fault {
-        Fault::Crash(at) => SimCrash::at(at),
-        _ => SimCrash::never(),
-    });
-    let files = RunFiles::new(&world.files, &crash, None);
-    let mut gold = SimGold::new(&world.lake, &crash, None).with_faults(gold_faults(&step.fault));
-    let mut checks = Checks {
-        fail: match step.fault {
-            Fault::Check(failing) => Some(failing),
-            _ => None,
-        },
-    };
+    let mut checks = checks_of(&step.fault);
     let writes = first(&step.writes, before.is_some());
     let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.runs);
-    let result = world.publish(&files, &mut gold, seed, &writes, &mut checks);
+    let reached = &mut state.reached;
+    let (result, crash) = run(world, reached, &step.fault, seed, &writes, &mut checks);
     let after = world.check_pointer()?;
+    let Some(result) = result else {
+        // Gold could not be opened: nothing was published.
+        return ensure(after == before, || {
+            format!("a run that could not open gold moved the pointer: {before:?} -> {after:?}")
+        });
+    };
     let names =
-        |view: &Option<crate::invariants::world::View>| view.as_ref().map(|view| view.id.clone());
+        |view: &Option<crate::scenarios::world::View>| view.as_ref().map(|view| view.id.clone());
     match &result {
         Ok(published) => {
             let files: &dyn mergus_ports::FileSystem = &*world.files;
@@ -165,9 +237,10 @@ fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
             })
         }
         Err(error) => {
-            ensure(names(&after) == names(&before), || {
-                format!("a failed publication moved the pointer: {error}")
-            })?;
+            ensure(
+                names(&after) == names(&before) || moved_on(&crash, &before, &after),
+                || format!("a failed publication moved the pointer: {error}"),
+            )?;
             // A stale pin is refused where a check meets it first: the snapshot of the
             // catalog at the tokens, or else the runtime check of INV-01.
             let refused =
@@ -181,7 +254,7 @@ fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
 
 #[test]
 fn mg_req_0140_pointer_advances_only_to_complete_manifest() {
-    simulate("INV-01", PointerAdvances);
+    simulate(&CAMPAIGN, PointerAdvances);
 }
 
 #[test]
@@ -193,6 +266,7 @@ fn mg_req_0140_manifest_of_uncommitted_data_is_not_published() {
         world: World::new(&[TableLevel::C, TableLevel::CPlus, TableLevel::C]),
         seed: 3,
         runs: 0,
+        reached: Reached::default(),
     };
     let writes = vec![Some((WriteMode::Replace, vec![1, 2])); TABLES];
     let clean = Publication {
@@ -204,10 +278,10 @@ fn mg_req_0140_manifest_of_uncommitted_data_is_not_published() {
     let crash = Arc::new(SimCrash::never());
     let files = RunFiles::new(&state.world.files, &crash, None);
     let stale = GoldFaults {
-        call: None,
+        catalog_errors: Rate::NEVER,
         stale_pin: true,
     };
-    let mut gold = SimGold::new(&state.world.lake, &crash, None).with_faults(stale);
+    let mut gold = state.world.lake.open(&crash, None, stale, 99).unwrap();
     let error = state
         .world
         .publish(&files, &mut gold, 99, &writes, &mut Checks::default())
@@ -232,5 +306,5 @@ fn mg_req_0140_seeds_draw_every_fault() {
     }
     assert!(faults.iter().any(|fault| matches!(fault, Fault::Crash(_))));
     assert!(faults.iter().any(|fault| matches!(fault, Fault::Check(_))));
-    assert!(faults.iter().any(|fault| matches!(fault, Fault::Gold(_))));
+    assert!(faults.contains(&Fault::Gold));
 }

@@ -5,6 +5,7 @@
 //! manifest current; the move itself is atomic, so a crash just after it leaves the new
 //! complete manifest current.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,15 +13,22 @@ use std::sync::Arc;
 use mergus_adapter::WriteMode;
 use mergus_catalog::ManifestId;
 use mergus_ports::{FileSystem, Random};
-use mergus_sim::{Scenario, SimCrash, SimRandom, Violation};
+use mergus_sim::{Reached, Scenario, SimCrash, SimRandom, Violation};
 
-use crate::invariants::files::{AroundPointer, RunFiles};
-use crate::invariants::lake::SimGold;
-use crate::invariants::stages::{
+use crate::scenarios::files::{AroundPointer, RunFiles};
+use crate::scenarios::lake::GoldFaults;
+use crate::scenarios::stages::{
     MODELS, at, candidate_rows, candidates, execute, gate, plan, read, tree,
 };
-use crate::invariants::world::{Checks, GOLD, World, Write};
-use crate::invariants::{ensure, guarded, simulate};
+use crate::scenarios::world::{Checks, GOLD, World, Write};
+use crate::scenarios::{Campaign, PUBLICATION, ensure, guarded, simulate};
+
+/// The scenario of MG-REQ-0706.
+const CAMPAIGN: Campaign = Campaign {
+    name: "failures",
+    points: &PUBLICATION,
+    invariants: &[],
+};
 
 /// Where a run fails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +42,7 @@ pub enum Fault {
     Gate,
     /// Stage 5: the model of this index in [`MODELS`] fails.
     Execute(usize),
-    /// Stage 6: the process dies before the port call of this number.
+    /// Stage 6: the process dies at a crash point drawn from this seed.
     Publish(u64),
     /// Stage 6: the process dies just before or just after the pointer moves.
     Pointer(AroundPointer),
@@ -63,6 +71,7 @@ pub struct FailureAtEachStage;
 pub struct Project {
     world: World,
     runs: u64,
+    reached: RefCell<Reached>,
 }
 
 impl Scenario for FailureAtEachStage {
@@ -80,7 +89,7 @@ impl Scenario for FailureAtEachStage {
                     5 => Fault::Plan,
                     6 => Fault::Gate,
                     7..=9 => Fault::Execute(usize::try_from(pick % 3).unwrap()),
-                    10..=12 => Fault::Publish(pick % 24),
+                    10..=12 => Fault::Publish(pick),
                     13 | 14 => Fault::Pointer(AroundPointer::Before),
                     _ => Fault::Pointer(AroundPointer::After),
                 };
@@ -96,21 +105,30 @@ impl Scenario for FailureAtEachStage {
         let world = World::named(&names, &World::draw_levels(&random, MODELS.len()));
         world.files.create_dir_all(&at("models")).unwrap();
         world
-            .files
-            .write(&at("project.toml"), b"name = \"sales\"\n")
+            .save(&at("project.toml"), b"name = \"sales\"\n")
             .unwrap();
         for (model, sql) in [
             ("orders_big", "SELECT id FROM stg_orders WHERE id > 1"),
             ("orders_count", "SELECT count(*) AS n FROM stg_orders"),
         ] {
             let path = at(&format!("models/{model}.sql"));
-            world.files.write(&path, sql.as_bytes()).unwrap();
+            world.save(&path, sql.as_bytes()).unwrap();
         }
-        Project { world, runs: 0 }
+        Project {
+            world,
+            runs: 0,
+            reached: RefCell::new(Reached::default()),
+        }
     }
 
     fn apply(&self, state: &mut Project, attempt: &Attempt) -> Result<(), Violation> {
         guarded(|| apply(state, attempt))
+    }
+
+    fn reached(&self, state: &Project) -> Reached {
+        let mut reached = state.reached.borrow().clone();
+        reached.simulated = state.world.simulated();
+        reached
     }
 }
 
@@ -131,8 +149,7 @@ fn apply(state: &mut Project, attempt: &Attempt) -> Result<(), Violation> {
     let sql = ["SELECT 0 AS id", "SELECT 1 AS id", "SELECT 2 AS id"];
     let sql = sql[usize::try_from(attempt.value).unwrap()];
     world
-        .files
-        .write(&at("models/stg_orders.sql"), sql.as_bytes())
+        .save(&at("models/stg_orders.sql"), sql.as_bytes())
         .map_err(|error| Violation::new(error.to_string()))?;
     let before = snapshot(world)?;
     let unchanged = |stage: &str, expected: Fault| {
@@ -227,17 +244,8 @@ fn stage_six(
         })
         .collect::<Result<Vec<Write>, String>>()
         .map_err(Violation::new)?;
-    let crash = Arc::new(match fault {
-        Fault::Publish(at) => SimCrash::at(at),
-        _ => SimCrash::never(),
-    });
-    let mut files = RunFiles::new(&world.files, &crash, None);
-    if let Fault::Pointer(around) = fault {
-        files = files.around_pointer(around);
-    }
-    let mut gold = SimGold::new(&world.lake, &crash, None);
-    let mut checks = Checks::default();
-    let result = world.publish(&files, &mut gold, state.runs, &writes, &mut checks);
+    let previous_view = world.check_pointer()?;
+    let (result, crash) = publish_six(state, fault, &writes);
     let after = world.check_pointer()?;
     let current = after.as_ref().map(|view| view.id.clone());
     match result {
@@ -255,15 +263,49 @@ fn stage_six(
                 },
             )
         }
-        Err(error) => ensure(current == before.pointer, || {
-            format!("a failure in stage 6 before the pointer moved changed it: {error}")
-        }),
+        Err(error) => ensure(
+            current == before.pointer
+                || crate::scenarios::pointer::moved_on(&crash, &previous_view, &after),
+            || format!("a failure in stage 6 before the pointer moved changed it: {error}"),
+        ),
     }
+}
+
+/// Publishes `writes` in stage 6 under `fault`, and restarts the world after a crash.
+fn publish_six(
+    state: &Project,
+    fault: Fault,
+    writes: &[Write],
+) -> (Result<mergus_runtime::Published, String>, Arc<SimCrash>) {
+    let world = &state.world;
+    let crash = Arc::new(match fault {
+        Fault::Publish(seed) => SimCrash::drawn_point(seed, &PUBLICATION),
+        _ => SimCrash::never(),
+    });
+    let mut files = RunFiles::new(&world.files, &crash, None);
+    if let Fault::Pointer(around) = fault {
+        files = files.around_pointer(around);
+    }
+    let mut checks = Checks::default();
+    let opened = world
+        .lake
+        .open(&crash, None, GoldFaults::default(), state.runs);
+    let result = opened
+        .map_err(|error| error.to_string())
+        .and_then(|mut gold| {
+            world
+                .publish(&files, &mut gold, state.runs, writes, &mut checks)
+                .map_err(|error| error.to_string())
+        });
+    drop(files);
+    state.reached.borrow_mut().step(crash.reached(), []);
+    world.restart(&crash, state.runs);
+    (result, crash)
 }
 
 #[test]
 fn mg_req_0706_failure_at_each_stage() {
-    simulate("MG-REQ-0706", FailureAtEachStage);
+    simulate(&CAMPAIGN, FailureAtEachStage);
 }
 
 #[test]
