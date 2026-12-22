@@ -127,6 +127,5 @@ pub fn check() -> Result<(), ConfinementError> {
 /// on a directory Mergus did not create, and with [`ConfinementError::Start`] when the program
 /// cannot be started.
 pub fn spawn(command: &Command) -> Result<ConfinedChild, ConfinementError> {
-    system::check()?;
     system::spawn(command)
 }

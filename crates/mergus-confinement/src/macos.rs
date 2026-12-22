@@ -30,6 +30,7 @@ pub(crate) fn check() -> Result<(), ConfinementError> {
 
 /// Starts `command` under the profile.
 pub(crate) fn spawn(command: &Command) -> Result<ConfinedChild, ConfinementError> {
+    check()?;
     let failed = |error| ConfinementError::Start {
         program: command.program.clone(),
         error,

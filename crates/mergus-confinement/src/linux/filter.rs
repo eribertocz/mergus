@@ -7,7 +7,7 @@ use std::io;
 use libc::sock_filter;
 
 /// The calls refused with "permission denied", on every architecture.
-const REFUSED: [i64; 28] = [
+const REFUSED: [i64; 31] = [
     // The network, and local sockets with it: the keychain answers on one.
     libc::SYS_socket,
     libc::SYS_socketpair,
@@ -42,15 +42,35 @@ const REFUSED: [i64; 28] = [
     libc::SYS_utimensat,
     libc::SYS_setxattr,
     libc::SYS_lsetxattr,
+    libc::SYS_fsetxattr,
     libc::SYS_removexattr,
     libc::SYS_lremovexattr,
+    libc::SYS_fremovexattr,
     SETXATTRAT,
+    FILE_SETATTR,
 ];
 
-/// `fchmodat2`, `setxattrat` and `removexattrat`: newer than some versions of the C library.
+/// `fchmodat2`, `setxattrat`, `file_setattr` and `removexattrat`: newer than some versions of the
+/// C library.
 const FCHMODAT2: i64 = 452;
 const SETXATTRAT: i64 = 463;
 const REMOVEXATTRAT: i64 = 466;
+const FILE_SETATTR: i64 = 469;
+
+/// The calls that signal another process, refused when Landlock does not: before its version 6
+/// it has no scope for signals.
+const SIGNALS: [i64; 6] = [
+    libc::SYS_kill,
+    libc::SYS_tkill,
+    libc::SYS_tgkill,
+    libc::SYS_rt_sigqueueinfo,
+    libc::SYS_rt_tgsigqueueinfo,
+    libc::SYS_pidfd_send_signal,
+];
+
+/// The requests of `ioctl` that change the attributes of a file opened to read:
+/// `FS_IOC_SETFLAGS`, its form of 32 bits, and `FS_IOC_FSSETXATTR`.
+const CHANGES: [u32; 3] = [0x4008_6602, 0x4004_6602, 0x401C_5820];
 
 /// The older forms of the calls above, which only this architecture has.
 #[cfg(target_arch = "x86_64")]
@@ -110,8 +130,8 @@ const fn op(code: u16, k: u32, yes: u8, no: u8) -> sock_filter {
     }
 }
 
-/// The filter.
-pub(super) fn program() -> Vec<sock_filter> {
+/// The filter; `signals` is whether it refuses every signal.
+pub(super) fn program(signals: bool) -> Vec<sock_filter> {
     let mut program = vec![
         op(LOAD, ARCH, 0, 0),
         op(EQUAL, ARCHITECTURE, 1, 0),
@@ -122,7 +142,8 @@ pub(super) fn program() -> Vec<sock_filter> {
         program.push(op(AT_LEAST, X32, 0, 1));
         program.push(op(RETURN, REFUSE, 0, 0));
     }
-    for number in REFUSED.into_iter().chain(OLDER) {
+    let signals = SIGNALS.into_iter().filter(|_| signals);
+    for number in REFUSED.into_iter().chain(OLDER).chain(signals) {
         program.push(op(EQUAL, word(number), 0, 1));
         program.push(op(RETURN, REFUSE, 0, 0));
     }
@@ -135,6 +156,15 @@ pub(super) fn program() -> Vec<sock_filter> {
         op(EQUAL, word(libc::SYS_clone), 0, 4),
         op(LOAD, argument(0), 0, 0),
         op(ANY_BIT, libc::CLONE_THREAD.cast_unsigned(), 1, 0),
+        op(RETURN, REFUSE, 0, 0),
+        op(RETURN, libc::SECCOMP_RET_ALLOW, 0, 0),
+    ]);
+    program.extend([
+        op(EQUAL, word(libc::SYS_ioctl), 0, 6),
+        op(LOAD, argument(1), 0, 0),
+        op(EQUAL, CHANGES[0], 2, 0),
+        op(EQUAL, CHANGES[1], 1, 0),
+        op(EQUAL, CHANGES[2], 0, 1),
         op(RETURN, REFUSE, 0, 0),
         op(RETURN, libc::SECCOMP_RET_ALLOW, 0, 0),
     ]);
@@ -196,4 +226,51 @@ pub(super) fn install(program: &[sock_filter]) -> io::Result<()> {
         )
     };
     super::result(done.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ANY_BIT, AT_LEAST, EQUAL, LOAD, argument};
+    use super::{ARCH, ARCHITECTURE, NUMBER, REFUSE, RETURN, SIGNALS, program, word};
+
+    /// What the filter answers to the call `number` with `second` as its second argument.
+    fn answer(signals: bool, number: i64, second: u32) -> u32 {
+        let program = program(signals);
+        let (mut place, mut loaded) = (0, 0);
+        loop {
+            let step = program[place];
+            let jump = |holds: bool| usize::from(if holds { step.jt } else { step.jf });
+            place += 1;
+            match step.code {
+                LOAD if step.k == ARCH => loaded = ARCHITECTURE,
+                LOAD if step.k == NUMBER => loaded = word(number),
+                LOAD if step.k == argument(1) => loaded = second,
+                LOAD => loaded = 0,
+                EQUAL => place += jump(loaded == step.k),
+                AT_LEAST => place += jump(loaded >= step.k),
+                ANY_BIT => place += jump(loaded & step.k != 0),
+                RETURN => return step.k,
+                other => panic!("operation {other}"),
+            }
+        }
+    }
+
+    #[test]
+    fn mg_req_0688_signals_are_refused_where_landlock_lets_them() {
+        for number in SIGNALS {
+            assert_eq!(answer(true, number, 0), REFUSE, "{number}");
+            assert_eq!(answer(false, number, 0), libc::SECCOMP_RET_ALLOW);
+        }
+        assert_eq!(answer(true, libc::SYS_read, 0), libc::SECCOMP_RET_ALLOW);
+    }
+
+    #[test]
+    fn mg_req_0688_only_the_requests_that_change_a_file_are_refused() {
+        for request in super::CHANGES {
+            assert_eq!(answer(false, libc::SYS_ioctl, request), REFUSE);
+        }
+        // `FIONREAD`, which reading a pipe uses.
+        let allowed = answer(false, libc::SYS_ioctl, 0x541B);
+        assert_eq!(allowed, libc::SECCOMP_RET_ALLOW);
+    }
 }

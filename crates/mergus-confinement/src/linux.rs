@@ -17,8 +17,12 @@ use crate::child::ConfinedChild;
 use crate::{Command, ConfinementError, unix};
 
 /// The newest Landlock this crate knows; what an older kernel lacks is left out, and the
-/// seccomp filter refuses the one part that matters: truncating a file (Landlock 3).
+/// seccomp filter refuses the parts that matter: truncating a file (Landlock 3), and signals to
+/// other processes ([`SIGNALS`]).
 const NEWEST: ABI = ABI::V6;
+
+/// The first version of Landlock that keeps signals inside the child.
+const SIGNALS: libc::c_long = 6;
 
 /// The libraries of the system, which it needs to start any program, and its data.
 const SYSTEM: [&str; 13] = [
@@ -53,6 +57,11 @@ const DEVICES: [&str; 4] = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urand
 
 /// Checks that the kernel has Landlock and seccomp filters.
 pub(crate) fn check() -> Result<(), ConfinementError> {
+    version().map(drop)
+}
+
+/// The version of Landlock of a kernel that has both.
+fn version() -> Result<libc::c_long, ConfinementError> {
     // SAFETY: with a null attribute, a size of 0 and the version flag (1), the call reads no
     // memory and only returns the version of Landlock.
     let version = unsafe {
@@ -66,7 +75,8 @@ pub(crate) fn check() -> Result<(), ConfinementError> {
     if version < 1 {
         return Err(missing("Landlock", &io::Error::last_os_error()));
     }
-    filter::check().map_err(|error| missing("seccomp", &error))
+    filter::check().map_err(|error| missing("seccomp", &error))?;
+    Ok(version)
 }
 
 /// The error of a kernel without `mechanism`, or whose administrator turned it off.
@@ -80,8 +90,9 @@ fn missing(mechanism: &'static str, error: &dyn std::fmt::Display) -> Confinemen
 /// Starts `command`. The rules are prepared here; the child applies them to itself after the
 /// fork and before it runs the program, so no instruction of the program runs without them.
 pub(crate) fn spawn(command: &Command) -> Result<ConfinedChild, ConfinementError> {
+    let version = version()?;
     let rules = rules(command)?;
-    let program = filter::program();
+    let program = filter::program(version < SIGNALS);
     let mut child = StdCommand::new(&command.program);
     child.args(&command.args);
     // SAFETY: between the fork and the exec the closure only makes system calls with values

@@ -65,10 +65,35 @@ fn attempt(name: &str, target: &str) -> io::Result<String> {
             }
             return Ok(places.join("|"));
         }
+        #[cfg(target_os = "linux")]
+        "attribute" => attribute(target)?,
         "wait" => drop(io::stdin().read(&mut [0])?),
         other => return Err(io::Error::other(format!("no probe `{other}`"))),
     }
     Ok("ok".to_owned())
+}
+
+/// Sets, or else removes, an attribute of the file at `target`, opened to read only: enough for
+/// both calls.
+#[cfg(target_os = "linux")]
+#[allow(
+    unsafe_code,
+    reason = "MG-REQ-0170: the standard library has no call for it"
+)]
+fn attribute(target: &str) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let file = fs::File::open(target)?;
+    let name = c"user.mergus".as_ptr();
+    // SAFETY: the descriptor is open, the name ends with a zero, and the value has 1 byte.
+    let set = unsafe { libc::fsetxattr(file.as_raw_fd(), name, name.cast(), 1, 0) };
+    let refused = io::Error::last_os_error();
+    // SAFETY: the descriptor is open and the name ends with a zero.
+    let removed = unsafe { libc::fremovexattr(file.as_raw_fd(), name) };
+    let removing = io::Error::last_os_error();
+    if set == 0 || refused.kind() != io::ErrorKind::PermissionDenied {
+        return Err(io::Error::other(format!("set: {set}, {refused}")));
+    }
+    if removed == 0 { Ok(()) } else { Err(removing) }
 }
 
 /// Cuts the file at `target`, opened to read only: a way around a rule that sees no write.

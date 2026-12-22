@@ -62,7 +62,6 @@ pub(super) fn converse(
     if conversation.cancel.is_cancelled() {
         return Err(PortError::Cancelled);
     }
-    check()?;
     let command = command(python, conversation)?;
     let mut child = mergus_confinement::spawn(&command)
         .map_err(|error| refused(&error, &python.interpreter))?;

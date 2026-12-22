@@ -144,6 +144,14 @@ fn mg_req_0688_no_process_is_started() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn mg_req_0688_no_attribute_of_an_open_file_is_changed() {
+    let setting = setting("attribute");
+    let given = shown(&setting.given.join("data.txt"));
+    assert_eq!(outcome(&setting, "attribute", &given), "PermissionDenied");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn mg_req_0688_no_other_process_is_read() {
     // The environment of Mergus holds the secrets; `/proc` shows it to programs of the user.
     let setting = setting("proc");
