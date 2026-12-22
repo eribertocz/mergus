@@ -125,7 +125,7 @@ fn mg_req_0517_plan_shows_raw_off_sources() {
     files
         .write(
             &crm,
-            b"kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:crm\"\nraw = false\nretention = \"90d\"\n[tables.customers]\n",
+            b"kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\nraw = false\nretention = \"90d\"\n[tables.customers]\n",
         )
         .unwrap();
     let outcome = mergus(&files, &["plan"]);

@@ -69,7 +69,10 @@ fn mg_req_1305_ls_prints_why() {
     let json = mergus(&shop(), &["ls", "source:crm", "--json"]);
     assert_eq!(json.exit, 0);
     assert!(json.of("run_finished").len() == 1);
-    assert_eq!(json.stderr, "stg_customers: reads source `crm`\n");
+    // MG-REQ-1128.4: with `--json` the answer for a person is not written.
+    assert_eq!(json.stderr, "");
+    let human = mergus(&shop(), &["ls", "source:crm"]);
+    assert_eq!(human.stdout, "stg_customers: reads source `crm`\n");
 }
 
 #[test]

@@ -19,7 +19,7 @@ fn scheduled() -> SimFileSystem {
         ("project.toml", SCHEDULED),
         (
             "sources/orders.toml",
-            "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.orders]\nincremental = \"at\"\n",
+            "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n",
         ),
         ("models/stg_orders.sql", "SELECT 1 AS id"),
     ])

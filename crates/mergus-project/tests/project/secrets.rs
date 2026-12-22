@@ -75,7 +75,7 @@ fn mg_req_0320_literal_secret_rejected() {
     assert_eq!(error.code(), "MG-0309");
     let message = error.to_string();
     assert!(!message.contains("hunter2"), "{message}");
-    assert!(message.contains("secret:<name>"), "{message}");
+    assert!(message.contains("{ secret = \"<name>\" }"), "{message}");
     assert!(message.contains("project.toml") && message.contains("line 4"));
     assert!(message.contains("gold.location"), "{message}");
 }
@@ -136,7 +136,8 @@ fn secret_keys() {
     assert_eq!(in_source("token = 12\npassword = true\n"), []);
 }
 
-/// Arrays and inline tables are checked, and a `secret:` reference passes, with case.
+/// Arrays and inline tables are checked, and a reference passes, in both its forms, with case
+/// (MG-REQ-1008).
 fn arrays_and_references() {
     // The key of an array item is the key of its array.
     assert_eq!(
@@ -149,6 +150,19 @@ fn arrays_and_references() {
     assert_eq!(
         in_source("password = \"secret:crm_password\"\nurl = \"secret:crm_url\"\n"),
         []
+    );
+    assert_eq!(in_source("password = { secret = \"crm_password\" }\n"), []);
+    // Only a table that is exactly a reference is one.
+    assert_eq!(
+        in_source("auth = { secret = \"Hunter2\" }\nbox = { secret = \"crm\", x = 1 }\n"),
+        [
+            literal("sources/crm.toml", 1, "auth.secret"),
+            literal("sources/crm.toml", 2, "box.secret"),
+        ]
+    );
+    assert_eq!(
+        in_source("[auth]\nsecret = \"hunter\"\n"),
+        [literal("sources/crm.toml", 2, "auth.secret")]
     );
     assert_eq!(
         in_source("password = \"Secret:crm\"\n"),

@@ -4,9 +4,14 @@ Secret resolution, PII handling, hash chains.
 
 ## What it does
 
-- Reads a secret reference `secret:<name>`, `<name>` being a valid name (MG-REQ-0305), as a
-  `SecretRef`.
-- Resolves it by the first place that answers (MG-REQ-1001): the environment variable
+- Reads a secret reference, `{ secret = "<name>" }` or `{ file = "<path>" }`, as a
+  `Reference` (MG-REQ-1008). `<name>` is a valid name (MG-REQ-0305), and `SecretRef` holds it;
+  the deprecated string `secret:<name>` still reads as the same name.
+- Resolves a file, with `SecretPlaces`, only from its content without the last line ending: a
+  relative path starts at the project. One that does not exist, cannot be read, is not UTF-8
+  or is empty fails with `SecretError::File` (`MG-1018`), which names the key and the path,
+  never the content.
+- Resolves a name by the first place that answers (MG-REQ-1001): the environment variable
   `MERGUS_SECRET_<NAME>`, even when set to an empty value, then the operating system keychain
   under the service `mergus` and the account `<name>`, through the `Environment` and
   `Keychain` ports given by the caller.
@@ -16,7 +21,7 @@ Secret resolution, PII handling, hash chains.
   `mergus` and account `<name>`, created or replaced. An empty value fails with
   `StoreError::Empty` (`MG-1001`) and a keychain that cannot be written with
   `StoreError::Unwritable` (`MG-1002`); nothing is stored then, and the error never holds
-  the value (MG-REQ-1007). `check` makes the same check without writing, for `--dry-run`. `check` makes the same check without writing, for `--dry-run`.
+  the value (MG-REQ-1007). `check` makes the same check without writing, for `--dry-run`.
 - Builds the command that starts the Python process with `python_command`. Its environment
   is an allowlist:
   `PATH`, `LANG`, `LC_ALL`, `TZ`, `SYSTEMROOT` and `VIRTUAL_ENV` from the current environment,

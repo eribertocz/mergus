@@ -1,18 +1,20 @@
 //! Opening raw and ops for the inputs of a run, with the secrets of `cloud` catalogs.
 
+use std::path::Path;
 use std::sync::Arc;
 
+use mergus_adapter_ducklake::DuckLakeError;
 use mergus_plan::Plan;
-use mergus_ports::{Clock, Environment, Keychain};
+use mergus_ports::{Clock, Environment, FileSystem, Keychain};
 use mergus_security::{
-    ExposeSecret, PiiKey, SecretRef, SecretString, Witness, resolve, run_pii_key,
+    ExposeSecret, PiiKey, Reference, SecretPlaces, SecretString, Witness, run_pii_key,
 };
 use mergus_source::check_pii;
 
 use super::{Attach, InputError, InputPorts, InputStores, RunInputs, planned};
 use crate::{
     Catalog, RawError, ReadProject, StepFailure, Zone, ZoneStorage, open_ops, open_raw,
-    zone_storage,
+    raw_catalog, zone_storage,
 };
 
 /// What opening the catalogs needs besides [`InputPorts`].
@@ -98,7 +100,9 @@ fn stores<'a>(
     let database = ports.database;
     let root = project.root.as_path();
     let clock = || Arc::clone(&secrets.clock);
-    let value = connection(raw_zone, secrets)?;
+    create_directory(raw_zone, ports.files, root)?;
+    create_directory(ops_zone, ports.files, root)?;
+    let value = connection(raw_zone, secrets, ports.files, root)?;
     let raw = open_raw(
         database,
         ports.files,
@@ -108,7 +112,7 @@ fn stores<'a>(
         clock(),
     )
     .map_err(InputError::Raw)?;
-    let value = connection(ops_zone, secrets)?;
+    let value = connection(ops_zone, secrets, ports.files, root)?;
     let ops = open_ops(
         database,
         ports.files,
@@ -119,33 +123,64 @@ fn stores<'a>(
     )
     .map_err(InputError::Raw)?;
     let latest = |error| InputError::Raw(RawError::Storage(error));
-    let stores = InputStores {
+    Ok(InputStores {
         raw_version: raw.latest().map_err(latest)?,
         ops_version: ops.latest().map_err(latest)?,
         raw: Box::new(raw),
         ops: Box::new(ops),
         pii_key,
         witness: secrets.witness,
+    })
+}
+
+/// Creates the directory of the catalog of `storage` when it is a local file, which DuckDB
+/// does not create: with only `location` set, the first run finds none (MG-REQ-1550). A
+/// catalog that opening refuses, inside `root`, creates nothing (MG-REQ-0515.2).
+fn create_directory(
+    storage: &ZoneStorage,
+    files: &dyn FileSystem,
+    root: &Path,
+) -> Result<(), InputError> {
+    let (Catalog::DuckDb { file } | Catalog::Sqlite { file }) = &storage.catalog else {
+        return Ok(());
     };
-    Ok(stores)
+    let path = root.join(file);
+    match path.parent() {
+        Some(directory) if raw_catalog(files, storage, root, None).is_ok() => files
+            .create_dir_all(directory)
+            .map_err(|error| InputError::Raw(RawError::Storage(DuckLakeError::Port(error).into()))),
+        _ => Ok(()),
+    }
 }
 
 /// The value of the secret of the catalog of `storage` when it is a `cloud` one, kept in a
-/// [`SecretString`], which is zeroized when dropped (MG-REQ-1002).
+/// [`SecretString`], which is zeroized when dropped (MG-REQ-1002). A secret file is one of
+/// `files`, a relative path starting at `root`, the project root (MG-REQ-1008.4).
 pub(crate) fn connection(
     storage: &ZoneStorage,
     secrets: &CatalogSecrets<'_>,
+    files: &dyn FileSystem,
+    root: &Path,
 ) -> Result<Option<SecretString>, InputError> {
     let Catalog::Postgres { secret } = &storage.catalog else {
         return Ok(None);
     };
-    let reference = SecretRef::parse(secret).ok_or_else(|| {
+    let reference = Reference::parse(secret).ok_or_else(|| {
         InputError::Raw(RawError::MissingConnection {
             zone: storage.zone,
             secret: secret.clone(),
         })
     })?;
-    let value =
-        resolve(&reference, secrets.environment, secrets.keychain).map_err(InputError::Secret)?;
+    let places = SecretPlaces {
+        environment: secrets.environment,
+        keychain: secrets.keychain,
+        files,
+        root,
+        witness: secrets.witness,
+    };
+    let key = format!("{}.catalog", storage.zone.name());
+    let value = places
+        .resolve(&reference, &key)
+        .map_err(InputError::Secret)?;
     Ok(Some(value))
 }

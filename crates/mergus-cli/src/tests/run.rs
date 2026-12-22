@@ -67,14 +67,9 @@ fn mg_req_0710_run_executes_into_candidates() {
     assert_eq!(finished.len(), 1);
     assert_eq!(finished[0]["exit_code"], 0);
     assert!(outcome.of("published").is_empty());
-    assert!(
-        outcome.stderr.contains("3 computed, 0 skipped"),
-        "{outcome:?}"
-    );
-    assert!(
-        outcome.stderr.contains("nothing was published"),
-        "{outcome:?}"
-    );
+    let human = run_on_duckdb(&orders(), &["run"]);
+    assert!(human.stdout.contains("3 computed, 0 skipped"), "{human:?}");
+    assert!(human.stdout.contains("nothing was published"), "{human:?}");
 
     step_events(&files, &outcome);
 
@@ -88,18 +83,17 @@ fn mg_req_0710_run_executes_into_candidates() {
         .unwrap();
     let skipped = run_on_duckdb(&declared, &["run", "--json"]);
     assert_eq!(skipped.exit, 0, "{skipped:?}");
-    assert!(
-        skipped.stderr.contains("nothing was published"),
-        "{skipped:?}"
-    );
+    assert!(skipped.of("published").is_empty(), "{skipped:?}");
 
     // A second run reuses every candidate, and a `skip` step has no step events.
     let again = run_on_duckdb(&files, &["run", "--json"]);
     assert_eq!(again.exit, 0, "{again:?}");
-    assert!(again.stderr.contains("0 computed, 3 skipped"), "{again:?}");
-    assert!(again.stderr.contains("nothing was published"), "{again:?}");
+    assert!(again.of("published").is_empty(), "{again:?}");
     assert!(again.of("step_started").is_empty(), "{again:?}");
     assert!(again.of("step_finished").is_empty(), "{again:?}");
+    let human = run_on_duckdb(&files, &["run"]);
+    let summary = "0 computed, 3 skipped; nothing was published";
+    assert!(human.stdout.contains(summary), "{human:?}");
 }
 
 /// Each computed step of `outcome` has `step_started` then `step_finished`, with its
@@ -164,8 +158,7 @@ fn mg_req_0710_failing_step_exits_with_its_code() {
 }
 
 /// A source of `erp` with one copied table.
-const ERP: &str =
-    "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:erp\"\n[tables.orders]\n";
+const ERP: &str = "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n";
 
 #[test]
 fn mg_req_0704_raw_without_a_zone_is_a_validation_error() {

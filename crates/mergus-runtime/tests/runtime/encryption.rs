@@ -116,7 +116,7 @@ fn unencrypted_is_refused(root: &Path, storage: &ZoneStorage) {
     let cloud = raw(
         Profile::Cloud,
         Catalog::Postgres {
-            secret: "secret:raw_catalog".to_owned(),
+            secret: "{ secret = \"raw_catalog\" }".to_owned(),
         },
         "s3://raw/",
     );
@@ -130,7 +130,10 @@ fn unencrypted_is_refused(root: &Path, storage: &ZoneStorage) {
     )
     .err()
     .unwrap();
-    assert!(error.to_string().contains("secret:raw_catalog"), "{error}");
+    assert!(
+        error.to_string().contains("{ secret = \"raw_catalog\" }"),
+        "{error}"
+    );
     assert!(!error.to_string().contains("hunter2"), "{error}");
 }
 

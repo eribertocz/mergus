@@ -125,10 +125,13 @@ impl Diagnostic {
         }
     }
 
-    /// The diagnostic of a secret reference that does not resolve, for `doctor`: its fix is
-    /// `mergus secret set <name>` (MG-REQ-1004.3).
+    /// The diagnostic of a secret reference that does not resolve: the fix of a name is
+    /// `mergus secret set <name>` (MG-REQ-1004.3), the fix of a file that of the catalog.
     pub(crate) fn of_secret(error: &SecretError) -> Self {
-        let name = error.reference().name();
+        let Some(reference) = error.reference() else {
+            return Self::of_code(error.code(), error.to_string());
+        };
+        let name = reference.name();
         let command = vec![
             crate::name::PRODUCT.to_owned(),
             "secret".to_owned(),
@@ -253,9 +256,10 @@ fn project_hint(code: &str) -> Option<&'static str> {
     match code {
         "MG-0301" => Some("Rename one of the two files so that every model name is unique."),
         "MG-0302" => Some("Rename it to the valid name the message suggests."),
-        "MG-0309" => {
-            Some("Store the value in a secret backend and reference it as `secret:<name>`.")
-        }
+        "MG-0309" => Some(
+            "Store the value in a secret backend and reference it as \
+                 `{ secret = \"<name>\" }`.",
+        ),
         _ => None,
     }
 }

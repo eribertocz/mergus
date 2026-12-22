@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use mergus_project::Source;
-use mergus_security::{ExposeSecret, SecretRef, resolve};
+use mergus_security::{ExposeSecret, Reference};
 use mergus_source::{
     AttachedSource, ConnectError, InspectError, SourceCare, attach_duckdb_file, attach_postgres,
 };
@@ -59,10 +59,12 @@ pub(crate) fn attach(
         };
         attach_duckdb_file(database, &source.name, &root.join(location))
     } else {
-        let Some(reference) = care.extraction_reference().and_then(SecretRef::parse) else {
+        let Some(reference) = care.extraction_reference().and_then(Reference::parse) else {
             return Ok(None);
         };
-        let value = resolve(&reference, ports.environment, ports.keychain)
+        let value = ports
+            .secrets(root)
+            .resolve(&reference, extraction_key(care))
             .map_err(|error| Box::new(Diagnostic::of_secret(&error)))?;
         let postgres = care.postgres_source(&source.name, value.expose_secret().to_owned());
         attach_postgres(database, &source.name, &postgres)
@@ -70,6 +72,15 @@ pub(crate) fn attach(
     attached
         .map(Some)
         .map_err(|error| Box::new(of_connect(&source.name, &error)))
+}
+
+/// The key that holds [`SourceCare::extraction_reference`] of `care`.
+pub(crate) fn extraction_key(care: &SourceCare) -> &'static str {
+    if care.replica.is_some() {
+        "replica"
+    } else {
+        "connection"
+    }
 }
 
 /// The diagnostic of a source that could not be attached: `MG-0404` for another engine, the

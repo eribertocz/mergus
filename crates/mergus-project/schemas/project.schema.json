@@ -28,6 +28,18 @@
       "description": "The storage of the ops zone and the retention of ops (MG-REQ-1104.1).",
       "$ref": "#/$defs/ops_zone"
     },
+    "cache": {
+      "description": "Where Mergus keeps what it can fetch again (MG-REQ-1550.2).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "location": {
+          "description": "A local directory, absolute or relative to the project root, which replaces mergus/ under the user cache directory (MG-REQ-1550.2).",
+          "type": "string",
+          "pattern": "^([^:]|:[^/]|:/[^/])+$"
+        }
+      }
+    },
     "alerts": {
       "description": "Where alerts are sent: an outgoing webhook (MG-REQ-1124.1). Without it, alerts are recorded in ops and sent nowhere.",
       "$ref": "#/$defs/alerts"
@@ -182,7 +194,7 @@
         },
         "catalog": {
           "description": "Overrides the catalog: a path for local and shared, the secret reference of the PostgreSQL catalog for cloud, where it is required (MG-REQ-0521.1, MG-REQ-0521.2).",
-          "type": "string"
+          "type": ["string", "object"]
         },
         "data_path": {
           "description": "Overrides the directory or object-store prefix of the data files (MG-REQ-0521.2).",
@@ -193,12 +205,18 @@
         {
           "description": "A local zone: a DuckDB catalog in its location (MG-REQ-0521).",
           "required": ["profile"],
-          "properties": { "profile": { "description": "The profile of this branch.", "const": "local" } }
+          "properties": {
+            "profile": { "description": "The profile of this branch.", "const": "local" },
+            "catalog": { "description": "The path of the catalog.", "type": "string" }
+          }
         },
         {
           "description": "A shared zone: a SQLite catalog in its location (MG-REQ-0521).",
           "required": ["profile"],
-          "properties": { "profile": { "description": "The profile of this branch.", "const": "shared" } }
+          "properties": {
+            "profile": { "description": "The profile of this branch.", "const": "shared" },
+            "catalog": { "description": "The path of the catalog.", "type": "string" }
+          }
         },
         {
           "description": "A cloud zone: a PostgreSQL catalog from a secret reference, which it cannot default (MG-REQ-0521.1).",
@@ -227,7 +245,7 @@
         },
         "catalog": {
           "description": "Overrides the catalog: a path for local and shared, the secret reference of the PostgreSQL catalog for cloud, where it is required (MG-REQ-0521.1, MG-REQ-0521.2).",
-          "type": "string"
+          "type": ["string", "object"]
         },
         "data_path": {
           "description": "Overrides the directory or object-store prefix of the data files (MG-REQ-0521.2).",
@@ -242,12 +260,18 @@
         {
           "description": "A local zone: a DuckDB catalog in its location (MG-REQ-0521).",
           "required": ["profile"],
-          "properties": { "profile": { "description": "The profile of this branch.", "const": "local" } }
+          "properties": {
+            "profile": { "description": "The profile of this branch.", "const": "local" },
+            "catalog": { "description": "The path of the catalog.", "type": "string" }
+          }
         },
         {
           "description": "A shared zone: a SQLite catalog in its location (MG-REQ-0521).",
           "required": ["profile"],
-          "properties": { "profile": { "description": "The profile of this branch.", "const": "shared" } }
+          "properties": {
+            "profile": { "description": "The profile of this branch.", "const": "shared" },
+            "catalog": { "description": "The path of the catalog.", "type": "string" }
+          }
         },
         {
           "description": "A cloud zone: a PostgreSQL catalog from a secret reference, which it cannot default (MG-REQ-0521.1).",
@@ -276,7 +300,7 @@
         },
         "catalog": {
           "description": "Overrides the catalog: a path for local and shared, the secret reference of the PostgreSQL catalog for cloud, where it is required (MG-REQ-0521.1, MG-REQ-0521.2).",
-          "type": "string"
+          "type": ["string", "object"]
         },
         "data_path": {
           "description": "Overrides the directory or object-store prefix of the data files (MG-REQ-0521.2).",
@@ -305,12 +329,18 @@
         {
           "description": "A local zone: a DuckDB catalog in its location (MG-REQ-0521).",
           "required": ["profile"],
-          "properties": { "profile": { "description": "The profile of this branch.", "const": "local" } }
+          "properties": {
+            "profile": { "description": "The profile of this branch.", "const": "local" },
+            "catalog": { "description": "The path of the catalog.", "type": "string" }
+          }
         },
         {
           "description": "A shared zone: a SQLite catalog in its location (MG-REQ-0521).",
           "required": ["profile"],
-          "properties": { "profile": { "description": "The profile of this branch.", "const": "shared" } }
+          "properties": {
+            "profile": { "description": "The profile of this branch.", "const": "shared" },
+            "catalog": { "description": "The path of the catalog.", "type": "string" }
+          }
         },
         {
           "description": "A cloud zone: a PostgreSQL catalog from a secret reference, which it cannot default (MG-REQ-0521.1).",
@@ -369,9 +399,32 @@
       }
     },
     "secret": {
-      "description": "A secret reference secret:<name>, the name of MG-REQ-0305 (MG-REQ-1001).",
-      "type": "string",
-      "pattern": "^secret:[a-z][a-z0-9_]{0,62}$"
+      "description": "A secret reference (MG-REQ-1001, MG-REQ-1008).",
+      "oneOf": [
+        {
+          "description": "The name of a secret, of MG-REQ-0305.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["secret"],
+          "properties": {
+            "secret": { "description": "The name of the secret.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+          }
+        },
+        {
+          "description": "The file that holds the value (MG-REQ-1008.4).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file"],
+          "properties": {
+            "file": { "description": "The path of the file, absolute or relative to the project root.", "type": "string", "pattern": "^.+$" }
+          }
+        },
+        {
+          "description": "The string secret:<name>, deprecated (MG-REQ-1008.2).",
+          "type": "string",
+          "pattern": "^secret:[a-z][a-z0-9_]{0,62}$"
+        }
+      ]
     }
   }
 }

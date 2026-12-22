@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use mergus_ops::OpsSettings;
-use mergus_ports::PortError;
-use mergus_project::read_configuration;
+use mergus_ports::{FileSystem, PortError};
+use mergus_project::{Configuration, read_configuration};
 use mergus_runtime::manifest_chain;
 use mergus_security::verify_audit;
 
@@ -46,9 +46,33 @@ pub(crate) fn audit_verify(
     let Ok(seen) = configuration.for_environment(environment) else {
         return Ok(diagnostics);
     };
-    let chain = manifest_chain(ports.files, &root, &seen, environment)
+    let (length, broken) = manifest_findings(ports.files, &root, &seen, environment)?;
+    diagnostics.extend(broken);
+    if diagnostics.is_empty() {
+        output.report(&format!(
+            "audit: {}\nmanifests {environment}: {}\n",
+            counted(entries, "entry", "entries"),
+            counted(length, MANIFEST, &format!("{MANIFEST}s")),
+        ))?;
+    }
+    Ok(diagnostics)
+}
+
+/// Walks the manifest chain of `environment`, which sees `seen`, and returns its length and a
+/// diagnostic `MG-1016` for each manifest that breaks it.
+///
+/// # Errors
+///
+/// Fails with [`CliError::Unreadable`] when the manifests cannot be read.
+pub(crate) fn manifest_findings(
+    files: &dyn FileSystem,
+    root: &Path,
+    seen: &Configuration,
+    environment: &str,
+) -> Result<(usize, Vec<Diagnostic>), CliError> {
+    let chain = manifest_chain(files, root, seen, environment)
         .map_err(|error| CliError::Unreadable(error.to_string()))?;
-    diagnostics.extend(chain.broken.iter().map(|broken| {
+    let broken = chain.broken.iter().map(|broken| {
         Diagnostic::of_code(
             MANIFEST_BROKEN,
             format!(
@@ -56,20 +80,13 @@ pub(crate) fn audit_verify(
                 broken.manifest_id, broken.reason
             ),
         )
-    }));
-    if diagnostics.is_empty() {
-        output.report(&format!(
-            "audit: {}\nmanifests {environment}: {}\n",
-            counted(entries, "entry", "entries"),
-            counted(chain.length, MANIFEST, &format!("{MANIFEST}s")),
-        ))?;
-    }
-    Ok(diagnostics)
+    });
+    Ok((chain.length, broken.collect()))
 }
 
 /// Walks the audit log at `path` and adds a diagnostic `MG-1015` for each line that breaks
 /// its chain; returns how many lines it holds. A missing log is an empty chain.
-fn audit_findings(
+pub(crate) fn audit_findings(
     ports: &Ports<'_>,
     root: &Path,
     path: &Path,

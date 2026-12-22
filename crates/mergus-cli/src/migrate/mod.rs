@@ -1,13 +1,15 @@
 //! The state version of a project (MG-REQ-1541): the check before a command that needs state,
 //! and `mergus migrate [--rollback] [--dry-run] [--yes]`, which brings the state to the
 //! binary's state version after a backup, or restores the newest backup (MG-REQ-1552,
-//! MG-REQ-1553).
+//! MG-REQ-1553). `mergus migrate --project` rewrites the project's files instead
+//! (MG-REQ-1554).
 //!
 //! The state roots are `.mergus/`, the ops database and the catalog root of every
 //! environment of `project.toml` (MG-REQ-1553.1). Only a local catalog root is read: a
 //! `cloud` gold cannot be read by this release.
 
 mod backup;
+mod secret_reference;
 mod state;
 
 use std::cmp::Ordering;
@@ -20,7 +22,7 @@ use mergus_ops::tables::CONTRACT_VERSION;
 use serde_json::json;
 
 use crate::args::Invocation;
-use crate::commands::{DRY_RUN, RESTORE};
+use crate::commands::{DRY_RUN, FILES, RESTORE};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::exit;
@@ -29,6 +31,7 @@ use crate::project;
 use crate::run::Ports;
 use state::{State, older_only, refusal, shown, unwritable};
 
+pub(crate) use secret_reference::{deprecated, references};
 pub(crate) use state::{current, refused};
 
 /// One planned change of a migration: the store it is in, `None` for `.mergus/`, and the
@@ -74,6 +77,10 @@ pub(crate) fn command(
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
+    if invocation.flag(FILES) {
+        secret_reference::rewrite(ports, invocation, output)?;
+        return Ok((exit::SUCCESS, Vec::new()));
+    }
     let root = project::find(ports.environment, ports.files)?;
     let state = State::of(ports, &root);
     if invocation.flag(RESTORE) {

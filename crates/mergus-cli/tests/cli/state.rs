@@ -27,11 +27,16 @@ pub struct Ran {
 
 /// Runs the real binary with `args` in `root`.
 pub fn mergus(root: &Path, args: &[&str]) -> Ran {
+    mergus_with(root, args, Vec::new())
+}
+
+/// [`mergus`] with the environment variables `env` besides those of the tests.
+pub fn mergus_with(root: &Path, args: &[&str], env: Vec<(String, String)>) -> Ran {
     let command = ProcessCommand {
         program: env!("CARGO_BIN_EXE_mergus").to_owned(),
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         current_dir: Some(root.to_path_buf()),
-        env: Vec::new(),
+        env,
         clear_env: false,
     };
     let output = RealProcess.run(&command).unwrap();
@@ -98,7 +103,7 @@ pub fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn write(path: &Path, bytes: &[u8]) {
+pub fn write(path: &Path, bytes: &[u8]) {
     RealFileSystem
         .create_dir_all(path.parent().unwrap())
         .unwrap();

@@ -1,6 +1,7 @@
 //! What a command prints: events on standard output with `--json` (MG-REQ-0260, MG-REQ-0261),
 //! otherwise errors in the layout of MG-REQ-1322 and, with `--verbose`, stage lines on
-//! standard error (MG-REQ-1347).
+//! standard error (MG-REQ-1347). With `--json`, standard error holds only log lines
+//! (MG-REQ-1128).
 
 use std::io::Write;
 use std::time::Duration;
@@ -25,6 +26,9 @@ use crate::time::rfc3339;
 mod finish;
 mod handover;
 mod held;
+mod log_lines;
+
+pub(crate) use log_lines::{diagnostic_line, log_internal};
 
 /// The output of one command run.
 pub(crate) struct Output<'a> {
@@ -148,21 +152,23 @@ impl<'a> Output<'a> {
         )
     }
 
-    /// Prints `text`, the result of a command for a person: on standard output, or on
-    /// standard error with `--json` so that standard output holds only events; nothing with
-    /// `--quiet` (MG-REQ-1347.3).
+    /// Prints `text`, the result of a command for a person, on standard output; nothing with
+    /// `--quiet` (MG-REQ-1347.3), and nothing with `--json`, whose standard output holds only
+    /// events (MG-REQ-0261) and whose standard error holds only log lines (MG-REQ-1128.4).
     pub(crate) fn report(&mut self, text: &str) -> Result<(), CliError> {
-        if self.verbosity == Verbosity::Quiet {
+        if self.json || self.verbosity == Verbosity::Quiet {
             Ok(())
-        } else if self.json {
-            write(self.stderr, text)
         } else {
             write(self.stdout, text)
         }
     }
 
-    /// Asks `question` on standard error.
+    /// Asks `question` on standard error; nothing with `--json`, which has no prompt
+    /// (MG-REQ-1128.4).
     pub(crate) fn ask(&mut self, question: &str) -> Result<(), CliError> {
+        if self.json {
+            return Ok(());
+        }
         write(self.stderr, question)
     }
 
@@ -287,13 +293,6 @@ impl<'a> Output<'a> {
         Ok(resolved.exit_code)
     }
 
-    /// Prints `diagnostic` for a person on standard error alone, without an event: beside a
-    /// document that standard output holds alone (MG-REQ-1348).
-    pub(crate) fn aside(&mut self, diagnostic: &Diagnostic) -> Result<(), CliError> {
-        let resolved = diagnostic.resolve()?;
-        write(self.stderr, &render(&resolved, self.color))
-    }
-
     /// Reports the warnings `MG-1101` of opening the ops of the run: journals kept again,
     /// or a journal the ops directory cannot hold (MG-REQ-0277.1, MG-REQ-1102.5).
     pub(crate) fn ops_warnings(&mut self) -> Result<(), CliError> {
@@ -308,8 +307,12 @@ impl<'a> Output<'a> {
         Ok(())
     }
 
-    /// Reports an internal error that the output itself cannot carry.
+    /// Reports an internal error that the output itself cannot carry; nothing with `--json`,
+    /// where the log line of [`Output::log_internal`] reports it (MG-REQ-1128.3).
     pub(crate) fn internal(&mut self, error: &CliError) {
+        if self.json {
+            return;
+        }
         let diagnostic = Diagnostic::of_cli(error);
         let text = match diagnostic.resolve() {
             Ok(resolved) => render(&resolved, self.color),
@@ -362,6 +365,7 @@ impl<'a> Output<'a> {
         if let Some(ops) = self.ops.as_mut() {
             ops.event(valid.value())?;
         }
+        self.echo_log()?;
         self.print(valid.value())
     }
 

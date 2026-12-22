@@ -4,11 +4,11 @@
 //! also warns for each key or incremental column of that source without an index
 //! (MG-REQ-0431).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_project::{Configuration, closest_name, read_configuration};
-use mergus_security::{PII_KEY, PiiDecisions, SecretRef, origin};
+use mergus_security::{PII_KEY, PiiDecisions, Reference, SecretRef};
 use mergus_source::{InspectError, SourceCare, check_indexes};
 
 use crate::args::Invocation;
@@ -26,7 +26,8 @@ const SECRET_KEYS: [&str; 2] = ["connection", "replica"];
 
 /// Prints one line per secret reference the sources use, sorted by name: `<name>: <origin>`,
 /// the origin being `environment <variable>`, `keychain mergus/<name>` or `missing`
-/// (MG-REQ-1004.1). Each missing reference is returned as an `MG-1003` diagnostic, every one
+/// (MG-REQ-1004.1). A file has no name: its line is `<source>.<key>: file <path>`
+/// (MG-REQ-1008.4). Each missing reference is returned as its diagnostic, every one
 /// in the same pass (MG-REQ-1004.3). With `--source`, the index warnings of that source
 /// follow (MG-REQ-0431). It reads the project, the keychain and the source, and writes
 /// nothing.
@@ -47,15 +48,16 @@ pub(crate) fn doctor(
         return Ok(diagnostics);
     };
     let mut report = String::new();
-    for reference in references(&configuration) {
-        let shown = match origin(&reference, ports.environment, ports.keychain) {
+    let places = ports.secrets(&root);
+    for (name, (reference, key)) in references(&configuration) {
+        let shown = match places.origin(&reference, key) {
             Ok(origin) => origin.to_string(),
             Err(error) => {
                 diagnostics.push(Diagnostic::of_secret(&error));
                 "missing".to_owned()
             }
         };
-        report.push_str(&format!("{}: {shown}\n", reference.name()));
+        report.push_str(&format!("{name}: {shown}\n"));
     }
     output.report(&report)?;
     if let Some(name) = invocation.value(SOURCE) {
@@ -112,26 +114,30 @@ fn indexes(
     }
 }
 
-/// Every secret reference the sources of `configuration` use, once each, sorted by name,
-/// with `pii_key` when a `[pii]` decision pseudonymizes (MG-REQ-1033.1).
-fn references(configuration: &Configuration) -> BTreeSet<SecretRef> {
+/// Every secret reference the sources of `configuration` use, once each, by what names it, and
+/// the key that holds it, with `pii_key` when a `[pii]` decision pseudonymizes
+/// (MG-REQ-1033.1).
+fn references(configuration: &Configuration) -> BTreeMap<String, (Reference, &'static str)> {
+    let mut found = BTreeMap::new();
+    for source in &configuration.sources {
+        for key in SECRET_KEYS {
+            let text = source.file.value.get(key).and_then(|value| value.as_str());
+            let Some(reference) = text.and_then(Reference::parse) else {
+                continue;
+            };
+            let name = match &reference {
+                Reference::Name(secret) => secret.name().to_owned(),
+                Reference::File(_) => format!("{}.{key}", source.name),
+            };
+            found.insert(name, (reference, key));
+        }
+    }
     let pseudonymizes = configuration
         .sources
         .iter()
         .any(|source| PiiDecisions::of(source).pseudonymizes());
-    configuration
-        .sources
-        .iter()
-        .flat_map(|source| {
-            SECRET_KEYS
-                .iter()
-                .filter_map(|key| source.file.value.get(*key)?.as_str())
-        })
-        .filter_map(SecretRef::parse)
-        .chain(
-            pseudonymizes
-                .then(|| SecretRef::from_name(PII_KEY))
-                .flatten(),
-        )
-        .collect()
+    if pseudonymizes && let Some(secret) = SecretRef::from_name(PII_KEY) {
+        found.insert(PII_KEY.to_owned(), (Reference::Name(secret), PII_KEY));
+    }
+    found
 }

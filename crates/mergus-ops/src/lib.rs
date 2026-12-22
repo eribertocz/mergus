@@ -71,7 +71,7 @@ pub use journal::{Journal, LOAD_FAILED, LineKind, load_incident};
 pub use lineage::{Direction, Traced, lineage};
 pub use load::JournalLines;
 pub use lock::{JournalLock, journal_locked};
-pub use log::{Code, Field, Level, Log, Name};
+pub use log::{Code, Field, Level, Log, Name, log_line};
 pub use report::{CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH, Planned, run_report, write_report};
 pub use run_state::{CurrentStep, RunState, run_state};
 pub use settings::{

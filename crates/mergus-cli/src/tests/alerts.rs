@@ -13,7 +13,7 @@ const BAD: &str = "SELECT CAST('x' AS INTEGER) AS n FROM stg_orders";
 
 #[test]
 fn mg_req_1124_alert_check_ends_the_run_before_run_finished() {
-    let project_toml = "name = \"sales\"\n[alerts]\nwebhook = \"secret:hook\"\n";
+    let project_toml = "name = \"sales\"\n[alerts]\nwebhook = { secret = \"hook\" }\n";
     let files = project(&[
         ("project.toml", project_toml),
         ("models/stg_orders.sql", STG),
@@ -49,7 +49,7 @@ fn mg_req_1124_alert_check_ends_the_run_before_run_finished() {
 #[test]
 fn mg_req_1124_alerts_table_is_validated_without_printing_its_value() {
     let cases = [
-        ("[alerts]\nsigning_key = \"secret:key\"\n", "MG-0305"),
+        ("[alerts]\nsigning_key = { secret = \"key\" }\n", "MG-0305"),
         (
             "[alerts]\nwebhook = \"https://hooks.example.com/x\"\n",
             "MG-0305",
@@ -57,7 +57,7 @@ fn mg_req_1124_alerts_table_is_validated_without_printing_its_value() {
         // `[alerts]` that is not a table.
         ("alerts = \"https://hooks.example.com/x\"\n", "MG-0305"),
         (
-            "[alerts]\nwebhook = \"secret:hook\"\nurl = \"secret:x\"\n",
+            "[alerts]\nwebhook = { secret = \"hook\" }\nurl = { secret = \"x\" }\n",
             "MG-0304",
         ),
     ];
@@ -83,7 +83,7 @@ fn mg_req_1124_alerts_table_is_validated_without_printing_its_value() {
 
 #[test]
 fn mg_req_0183_owner_shown_on_incident() {
-    let project_toml = "name = \"sales\"\n[alerts]\nwebhook = \"secret:hook\"\n";
+    let project_toml = "name = \"sales\"\n[alerts]\nwebhook = { secret = \"hook\" }\n";
     let files = project(&[
         ("project.toml", project_toml),
         ("models/stg_orders.sql", STG),
@@ -104,7 +104,7 @@ fn mg_req_0183_owner_shown_on_incident() {
 
 #[test]
 fn mg_req_0183_no_owner_when_none_declared() {
-    let project_toml = "name = \"sales\"\n[alerts]\nwebhook = \"secret:hook\"\n";
+    let project_toml = "name = \"sales\"\n[alerts]\nwebhook = { secret = \"hook\" }\n";
     let files = project(&[
         ("project.toml", project_toml),
         ("models/stg_orders.sql", STG),

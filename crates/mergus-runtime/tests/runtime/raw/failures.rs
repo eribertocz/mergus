@@ -107,7 +107,7 @@ fn mg_req_0514_every_failed_load_has_a_code() {
         profile: Profile::Cloud,
         location: "s3://lake/raw/".to_owned(),
         catalog: Catalog::Postgres {
-            secret: "secret:raw_catalog".to_owned(),
+            secret: "{ secret = \"raw_catalog\" }".to_owned(),
         },
         data_path: "s3://lake/raw/".to_owned(),
         clients: Clients::Remote,

@@ -33,7 +33,7 @@ fn state_version(version: &str) -> u64 {
 }
 
 /// Unpacks the fixture of `version` into `into`, and returns its project folder.
-fn unpack(version: &str, into: &Path) -> PathBuf {
+pub fn unpack(version: &str, into: &Path) -> PathBuf {
     let archive = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("fixtures")

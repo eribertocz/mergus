@@ -26,6 +26,9 @@
 | `arrow_types::schema` | The Arrow schema of the columns DuckDB describes |
 | `force_schema` | `--force-schema` and `--reason` of `run`: their check, and the warnings of a forced schema gate |
 | `idempotency` | The records of `--idempotency-key` under `.mergus/idempotency/`, for 24 hours |
+| `backup::verify` | `mergus backup verify`: the checks of a stopped copy; `backup::copy` replaces each location by its directory in the copy, `backup::tables` reads the pinned tables |
+| `migrate::secret_reference` | The `MG-1017` warnings, and `mergus migrate --project` |
+| `project::ProjectEnvironment` | The environment whose current directory is the one of `--project-file` |
 | `doctor::doctor` | `mergus doctor`: the origin of each secret reference, from `mergus-security` |
 | `explain::explain` | `mergus explain`: a code's catalog file, or a model and its options |
 | `validate::validate` | Stage 1: layout, configuration and folder options of `mergus-project`, source checks of `mergus-source` |
@@ -67,8 +70,8 @@
    other than the name gives an `MG-1301` that does not show the word, which may be the
    value.
 8. `doctor` reads the configuration with `mergus_project::read_configuration`, collects the
-   `secret:<name>` strings of `connection` and `replica` of every source into a sorted set,
-   and asks `mergus_security::origin` for each. `origin` drops the value inside
+   references of `connection` and `replica` of every source into a sorted map, and asks
+   `mergus_security::SecretPlaces::origin` for each. `origin` drops the value inside
    `mergus-security`; the binary only ever holds the `SecretOrigin`. A reference that does not
    resolve prints `missing` and becomes an `MG-1003` diagnostic with `secret set` as `next`.
 9. `run` and `backfill` read the project as `plan` does, then through
@@ -82,6 +85,12 @@
    nothing; other arguments give `MG-1314`.
 11. Every event goes through `mergus_contracts::validate_event` before it is printed. An event
    that fails is an internal error, `MG-1304`, printed on standard error, exit code 10.
+12. With `--json`, `output::log_lines` writes standard error: the lines of the command's log
+   file, one line per diagnostic printed beside a document, and one for an internal error.
+13. `main` finds the project of the command first, and DuckDB resolves relative paths from its
+   directory (`RealDatabase::resolve_from`); every other path starts where the command ran.
+14. `backup verify` copies the ops database and the gold catalog to a private directory under
+   the system's temporary directory, opens them there, and removes it before it ends.
 
 The `[[bin]] name` in `Cargo.toml` is the only other place that spells the product name:
 Cargo cannot read a Rust constant. A unit test checks that it equals `name::PRODUCT`.

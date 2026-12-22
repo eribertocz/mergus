@@ -94,7 +94,7 @@ fn validation(args: &[String]) -> Value {
 const MODELS: [(&str, &str); 6] = [
     (
         "sources/shop.toml",
-        "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:shop\"\n[tables.orders]\n",
+        "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"shop\" }\n[tables.orders]\n",
     ),
     (
         "models/stg_orders.sql",
@@ -225,10 +225,9 @@ fn mg_req_0719_run_publishes_gold() {
     let outcome = run_on(&files, &database, 7, &["run", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     let manifest = published(&files, &gold).expect("a manifest is published");
-    assert!(
-        outcome
-            .stderr
-            .contains(&format!("published the manifest {}", manifest.manifest_id)),
+    assert_eq!(
+        outcome.of("published")[0]["manifest_id"],
+        manifest.manifest_id.as_str(),
         "{outcome:?}"
     );
     let tables: BTreeSet<String> = manifest.tables.iter().map(|t| t.name.clone()).collect();
@@ -243,7 +242,7 @@ fn mg_req_0719_run_publishes_gold() {
     // A second run computes nothing and publishes again, keeping every gold table.
     let again = run_on(&files, &database, 8, &["run", "--json"]);
     assert_eq!(again.exit, 0, "{again:?}");
-    assert!(again.stderr.contains("0 computed"), "{again:?}");
+    assert!(again.of("step_started").is_empty(), "{again:?}");
     let second = published(&files, &gold).unwrap();
     assert_ne!(second.manifest_id, manifest.manifest_id);
     let kept: BTreeSet<String> = second.tables.iter().map(|t| t.name.clone()).collect();
@@ -298,7 +297,7 @@ fn mg_req_0719_run_that_cannot_publish_executes_nothing() {
         .unwrap();
     let cloud = publishing(gold);
     let toml = "name = \"sales\"\n[gold]\nprofile = \"cloud\"\nlocation = \"s3://lake/gold\"\n\
-                catalog = \"secret:gold\"\n";
+                catalog = { secret = \"gold\" }\n";
     cloud
         .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
         .unwrap();
@@ -355,12 +354,12 @@ fn mg_req_0719_no_gold_zone_skips_stage6() {
         .write(&Path::new(ROOT).join("project.toml"), b"name = \"sales\"\n")
         .unwrap();
     let database = RealDatabase::new(Path::new("/nonexistent"));
-    let outcome = run_on(&files, &database, 7, &["run", "--json"]);
+    let outcome = run_on(&files, &database, 7, &["run"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    assert!(outcome.of("diagnostic").is_empty(), "{outcome:?}");
-    assert!(outcome.stderr.contains("4 computed"), "{outcome:?}");
+    assert_eq!(outcome.stderr, "", "{outcome:?}");
+    assert!(outcome.stdout.contains("4 computed"), "{outcome:?}");
     assert!(
-        outcome.stderr.contains("nothing was published"),
+        outcome.stdout.contains("nothing was published"),
         "{outcome:?}"
     );
 }

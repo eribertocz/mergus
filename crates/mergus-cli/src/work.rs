@@ -20,7 +20,7 @@ use mergus_runtime::{
     SqlCatalog, SqlInput, SqlWork, Work, Zone, measure_raw, raw_catalog, take_raw_snapshot,
     zone_storage,
 };
-use mergus_security::{ExposeSecret, SecretRef, resolve};
+use mergus_security::{ExposeSecret, Reference};
 
 use crate::arrow_types::schema;
 use crate::diagnostic::Diagnostic;
@@ -219,11 +219,11 @@ fn raw_input(
         .ok_or_else(|| CliError::Internal("the project has no raw zone".to_owned()))?;
     let connection = match &storage.catalog {
         Catalog::Postgres { secret } => {
-            let reference = SecretRef::parse(secret).ok_or_else(|| {
+            let reference = Reference::parse(secret).ok_or_else(|| {
                 CliError::Internal(format!("`{secret}` is not a secret reference"))
             })?;
-            let ports = context.ports;
-            match resolve(&reference, ports.environment, ports.keychain) {
+            let places = context.ports.secrets(&project.root);
+            match places.resolve(&reference, "raw.catalog") {
                 Ok(value) => Some(value),
                 Err(error) => return Ok(Err(Diagnostic::of_secret(&error))),
             }

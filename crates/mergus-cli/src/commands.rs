@@ -27,6 +27,16 @@ pub(crate) const SOURCE: &str = "--source";
 /// (MG-REQ-1206.3).
 pub(crate) const ENV: &str = "--env";
 
+/// The option that names the `project.toml` of the project a command reads (MG-REQ-1354.2).
+pub(crate) const PROJECT_FILE: &str = "--project-file";
+
+/// The flag of `migrate` that rewrites the project's files instead of its state
+/// (MG-REQ-1554).
+pub(crate) const FILES: &str = "--project";
+
+/// The copy `backup verify` checks (MG-REQ-1551).
+pub(crate) const DIRECTORY: &str = "directory";
+
 /// The option that makes a command that changes state idempotent (MG-REQ-1313).
 pub(crate) const IDEMPOTENCY_KEY: &str = "--idempotency-key";
 
@@ -102,7 +112,8 @@ const RUN_STATUS_EXIT_CODES: [u8; 5] = [0, 1, 3, 7, 10];
 /// (MG-REQ-0748.6).
 const SCHEDULE_EXIT_CODES: [u8; 4] = [0, 1, 7, 10];
 
-/// The exit codes of `audit verify`: 6 when a chain breaks (MG-REQ-1054.4).
+/// The exit codes of `audit verify` and `backup verify`: 6 when a chain breaks
+/// (MG-REQ-1054.4) or the copied project is not valid (MG-REQ-1551.4).
 const AUDIT_EXIT_CODES: [u8; 4] = [0, 1, 6, 10];
 
 /// A command the binary runs.
@@ -116,6 +127,8 @@ pub(crate) enum Command {
     AuditVerify,
     /// `mergus backfill` (MG-REQ-0710, MG-REQ-0657).
     Backfill,
+    /// `mergus backup verify` (MG-REQ-1551).
+    BackupVerify,
     /// `mergus diff` (MG-REQ-1221).
     Diff,
     /// `mergus doctor` (MG-REQ-1004).
@@ -163,11 +176,12 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 26] = [
+pub(crate) const ALL: [Command; 27] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
     Command::Backfill,
+    Command::BackupVerify,
     Command::Diff,
     Command::Doctor,
     Command::Explain,
@@ -193,11 +207,12 @@ pub(crate) const ALL: [Command; 26] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 26] = [
+pub(crate) const NAMES: [&str; 27] = [
     "add source",
     "audit",
     "audit verify",
     "backfill",
+    "backup verify",
     "diff",
     "doctor",
     "explain",
@@ -304,16 +319,20 @@ const GLOBAL: [Argument; 3] = [flag(JSON), flag(QUIET), flag(VERBOSE)];
 /// The environment, `prod` by default (MG-REQ-1206.3).
 const ENVIRONMENT: Argument = option(ENV, Some(mergus_project::PROD));
 
+/// The `project.toml` to read instead of finding one (MG-REQ-1354.2).
+const PROJECT: Argument = option(PROJECT_FILE, None);
+
 /// The profiles `init` offers in phase 0.2 (MG-REQ-1349.1).
 pub(crate) const PROFILES: [&str; 1] = ["local"];
 
 /// The idempotency key of a command that changes state (MG-REQ-1313).
 const KEY: Argument = option(IDEMPOTENCY_KEY, None);
 
-const ADD_SOURCE: [Argument; 6] = [
+const ADD_SOURCE: [Argument; 7] = [
     positional("name", true),
     flag(DRY_RUN),
     KEY,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -321,41 +340,45 @@ const ADD_SOURCE: [Argument; 6] = [
 
 /// The table audited, the time, required, and the environment whose pointer is read
 /// (MG-REQ-1123.1).
-const AUDIT: [Argument; 6] = [
+const AUDIT: [Argument; 7] = [
     positional(crate::audit_at::TABLE, true),
     Argument {
         required: true,
         ..option(crate::audit_at::AT, None)
     },
     ENVIRONMENT,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
 
 /// The environment whose manifest chain `audit verify` walks (MG-REQ-1054.3).
-const AUDIT_VERIFY: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const AUDIT_VERIFY: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
 /// The two environments whose current manifests `diff` compares (MG-REQ-1221.1).
-const DIFF: [Argument; 5] = [
+const DIFF: [Argument; 6] = [
     positional(FROM_ENV, true),
     positional(TO_ENV, true),
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
 
-const DOCTOR: [Argument; 5] = [
+const DOCTOR: [Argument; 6] = [
     option(SOURCE, None),
     ENVIRONMENT,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
 
-const EXPLAIN: [Argument; 5] = [
+const EXPLAIN: [Argument; 6] = [
     positional("argument", true),
     ENVIRONMENT,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -374,24 +397,29 @@ const EXCLUDED: Argument = Argument {
     ..option(EXCLUDE, None)
 };
 
-const LS: [Argument; 6] = [
+const LS: [Argument; 7] = [
     SELECTED,
     EXCLUDED,
     ENVIRONMENT,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
 
 /// `--rollback`, `--dry-run`, which writes nothing, and `--yes` (MG-REQ-1553).
-const MIGRATE: [Argument; 6] = [
+const MIGRATE: [Argument; 8] = [
+    flag(FILES),
     flag(RESTORE),
     flag(DRY_RUN),
     flag(YES),
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
+
+const BACKUP_VERIFY: [Argument; 4] = [positional(DIRECTORY, true), GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
 /// `argument`, with integer values.
 const fn integer(argument: Argument) -> Argument {
@@ -403,11 +431,12 @@ const fn integer(argument: Argument) -> Argument {
 
 const PARALLEL: Argument = integer(option(MAX_PARALLEL, Some("4")));
 
-const PLAN: [Argument; 7] = [
+const PLAN: [Argument; 8] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
     ENVIRONMENT,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -423,7 +452,7 @@ const RETRIES: Argument = integer(option(RETRIES_LEFT, None));
 /// What `run` and `backfill` share with `plan`, then the limits and the key (MG-REQ-0710.1),
 /// then the retries that follow it (MG-REQ-0736.2), then what only `run` takes: forcing the
 /// schema gate (MG-REQ-0233.1).
-const RUN: [Argument; 14] = [
+const RUN: [Argument; 15] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
@@ -435,12 +464,13 @@ const RUN: [Argument; 14] = [
     RETRIES,
     flag(FORCE_SCHEMA),
     option(REASON, None),
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
 
-const BACKFILL: [Argument; 13] = [
+const BACKFILL: [Argument; 14] = [
     positional(MODEL, true),
     Argument {
         required: true,
@@ -454,6 +484,7 @@ const BACKFILL: [Argument; 13] = [
     ENVIRONMENT,
     KEY,
     RETRIES,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -461,7 +492,7 @@ const BACKFILL: [Argument; 13] = [
 
 /// The environment promoted, the one it is promoted to, `--dry-run`, which changes
 /// nothing (MG-REQ-1222), and `--yes`, which does not ask (MG-REQ-1307.5).
-const PROMOTE: [Argument; 8] = [
+const PROMOTE: [Argument; 9] = [
     positional(SOURCE_ENV, true),
     Argument {
         required: true,
@@ -470,6 +501,7 @@ const PROMOTE: [Argument; 8] = [
     flag(DRY_RUN),
     flag(YES),
     KEY,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -477,11 +509,12 @@ const PROMOTE: [Argument; 8] = [
 
 /// The environment rolled back, `--dry-run`, which changes nothing (MG-REQ-1226.5,
 /// MG-REQ-1226.6), and `--yes`, which does not ask (MG-REQ-1307.5).
-const ROLLBACK: [Argument; 7] = [
+const ROLLBACK: [Argument; 8] = [
     positional(SOURCE_ENV, true),
     flag(DRY_RUN),
     flag(YES),
     KEY,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -489,11 +522,12 @@ const ROLLBACK: [Argument; 7] = [
 
 /// The run whose status is shown, whether to wait for its end and for how long, and the
 /// environment, which is validated and filters nothing (MG-REQ-1316.1, MG-REQ-1316.2).
-const RUN_STATUS: [Argument; 7] = [
+const RUN_STATUS: [Argument; 8] = [
     positional(RUN_ID, true),
     flag(WAIT),
     option(TIMEOUT, Some("10m")),
     ENVIRONMENT,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -515,46 +549,49 @@ const INIT: [Argument; 10] = [
     GLOBAL[2],
 ];
 
-const NEW_MODEL: [Argument; 9] = [
+const NEW_MODEL: [Argument; 10] = [
     positional("name", true),
     flag("--sql"),
     flag("--py"),
     option("--gold", None),
     flag(DRY_RUN),
     KEY,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
 
-const VALIDATE: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const VALIDATE: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
 /// The environment scheduled, `prod` by default (MG-REQ-0748.1): `schedule` and
 /// `schedule status`.
-const SCHEDULE: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const SCHEDULE: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
 /// `schedule pause` and `schedule resume` change the state, once per key (MG-REQ-0750.2).
-const SCHEDULE_CHANGE: [Argument; 5] = [ENVIRONMENT, KEY, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const SCHEDULE_CHANGE: [Argument; 6] = [ENVIRONMENT, KEY, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
 /// The model `why` explains, and its environment (MG-REQ-0740).
-const WHY: [Argument; 5] = [
+const WHY: [Argument; 6] = [
     positional(crate::why::MODEL, true),
     ENVIRONMENT,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
 ];
 
 /// The environment whose current manifest `status` reads (MG-REQ-1121.1).
-const STATUS: [Argument; 4] = [ENVIRONMENT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const STATUS: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
 /// The model or column whose lineage is walked, exactly one direction, and the environment
 /// whose current manifest is read (MG-REQ-1122.1).
-const LINEAGE: [Argument; 7] = [
+const LINEAGE: [Argument; 8] = [
     positional(crate::lineage::TARGET, true),
     flag(crate::lineage::UPSTREAM),
     flag(crate::lineage::DOWNSTREAM),
     ENVIRONMENT,
+    PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
@@ -592,6 +629,7 @@ impl Command {
     }
 
     /// What the command does, in one sentence.
+    // size: one sentence per command, in one table
     pub(crate) fn summary(self) -> &'static str {
         match self {
             Self::AddSource => "Create a source file that references its connection as a secret.",
@@ -602,6 +640,9 @@ impl Command {
                 "Verify the hash chains of the audit log and of the manifests of an environment."
             }
             Self::Backfill => "Recompute the periods of a model in a date range into work.",
+            Self::BackupVerify => {
+                "Check a copy of the project and its stores made while nothing was running."
+            }
             Self::Diff => {
                 "Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost."
             }
@@ -614,7 +655,9 @@ impl Command {
                 "Show the lineage of a model or a column, with the version each node came from."
             }
             Self::Ls => "List the selected models and why each one is selected.",
-            Self::Migrate => "Migrate the state to this binary's version, or roll it back.",
+            Self::Migrate => {
+                "Migrate the state to this binary's version, or roll it back; with `--project`, rewrite deprecated forms in the project's files."
+            }
             Self::NewModel => "Create a model file with a minimal example.",
             Self::Plan => "Write the plan of the selected models; execute nothing.",
             Self::Promote => {
@@ -656,6 +699,7 @@ impl Command {
             Self::Init => &INIT,
             Self::Lineage => &LINEAGE,
             Self::Ls => &LS,
+            Self::BackupVerify => &BACKUP_VERIFY,
             Self::Migrate => &MIGRATE,
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,
@@ -677,7 +721,7 @@ impl Command {
     pub(crate) fn exit_codes(self) -> &'static [u8] {
         match self {
             Self::Run | Self::Backfill => &RUN_EXIT_CODES,
-            Self::AuditVerify => &AUDIT_EXIT_CODES,
+            Self::AuditVerify | Self::BackupVerify => &AUDIT_EXIT_CODES,
             Self::Promote => &PROMOTE_EXIT_CODES,
             Self::Rollback => &ROLLBACK_EXIT_CODES,
             Self::RunStatus => &RUN_STATUS_EXIT_CODES,

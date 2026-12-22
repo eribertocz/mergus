@@ -10,7 +10,7 @@ use mergus_ports::{
     Random, Spawner, SqlParser,
 };
 use mergus_runtime::CancelToken;
-use mergus_security::Witness;
+use mergus_security::{SecretPlaces, Witness};
 
 use crate::confirm::Confirmations;
 
@@ -132,6 +132,32 @@ impl<'a> Ports<'a> {
             ops_database: self.ops_database,
             network: self.network,
             env,
+        }
+    }
+
+    /// Where the secret references of the project at `root` are resolved (MG-REQ-1001,
+    /// MG-REQ-1008.4).
+    pub(crate) fn secrets<'b>(&self, root: &'b Path) -> SecretPlaces<'b>
+    where
+        'a: 'b,
+    {
+        SecretPlaces {
+            environment: self.environment,
+            keychain: self.keychain,
+            files: self.files,
+            root,
+            witness: self.witness,
+        }
+    }
+
+    /// These ports, with the environment `environment`.
+    pub(crate) fn with_environment<'b>(&self, environment: &'b dyn Environment) -> Ports<'b>
+    where
+        'a: 'b,
+    {
+        Ports {
+            environment,
+            ..self.on_environment(self.env)
         }
     }
 }

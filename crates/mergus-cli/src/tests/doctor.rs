@@ -25,15 +25,15 @@ fn doctor(args: &[&str], replica: bool) -> Outcome {
         ("project.toml", PROJECT),
         (
             "sources/erp.toml",
-            "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:erp\"\nreplica = \"secret:erp_replica\"\n",
+            "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\nreplica = { secret = \"erp_replica\" }\n",
         ),
         (
             "sources/crm.toml",
-            "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:crm\"\n",
+            "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n",
         ),
         (
             "sources/billing.toml",
-            "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:crm\"\n",
+            "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n",
         ),
         (
             "sources/local.toml",
@@ -132,7 +132,7 @@ fn events_of_a_read_command() {
     assert_eq!(diagnostic["severity"], "error");
     let message = diagnostic["message"].as_str().unwrap();
     assert!(
-        message.contains("secret:erp_replica")
+        message.contains("{ secret = \"erp_replica\" }")
             && message.contains(&variable("erp_replica"))
             && message.contains("service `mergus`"),
         "{message}"

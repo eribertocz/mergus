@@ -4,11 +4,11 @@
 use std::path::Path;
 
 use mergus_ports::FileSystem;
-use mergus_project::{ConfigKind, is_valid_name, suggest_valid_name};
+use mergus_project::{ConfigKind, SecretForm, is_valid_name, suggest_valid_name};
 
 use crate::args::Invocation;
 use crate::error::CliError;
-use crate::files::{Entry, Plan, toml_string};
+use crate::files::{Entry, Plan};
 use crate::project;
 use crate::run::Ports;
 
@@ -60,7 +60,7 @@ pub(crate) fn add_source(ports: &Ports<'_>, invocation: &Invocation) -> Result<P
     let text = format!(
         "#:schema {}\nkind = \"database\"\nengine = \"postgresql\"\nconnection = {}\n",
         ConfigKind::Source.schema_id(),
-        toml_string(&format!("secret:{name}"))
+        SecretForm::Name(name.to_owned()).text()
     );
     let plan = Plan {
         entries: vec![Entry::File(format!("sources/{name}.toml"), text)],

@@ -40,7 +40,8 @@ pub(crate) fn secret_set(
     })
 }
 
-/// The value: on a terminal, the line typed after the prompt (MG-REQ-1007.2); otherwise all
+/// The value: on a terminal, the line typed after the prompt, which `--json` does not write
+/// (MG-REQ-1007.2, MG-REQ-1128.4); otherwise all
 /// of standard input without one trailing line ending (MG-REQ-1007.1). Input that cannot be
 /// read gives an empty value, which is refused.
 fn read(input: &dyn SecretInput, name: &str, output: &mut Output<'_>) -> Result<String, CliError> {

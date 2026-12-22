@@ -18,6 +18,7 @@ use mergus_ports::{Clock, Database, FileSystem};
 use mergus_security::Witness;
 use serde_json::{Map, Value, json};
 
+mod log_lines;
 mod recovery;
 
 use recovery::recovered;

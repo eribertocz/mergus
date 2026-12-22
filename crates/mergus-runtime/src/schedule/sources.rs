@@ -66,7 +66,8 @@ fn checked(
         .into_iter()
         .find(|storage| storage.zone == Zone::Ops)
         .ok_or_else(|| "the project has no ops zone".to_owned())?;
-    let secret = connection(&zone, check.secrets).map_err(|error| error.to_string())?;
+    let secret = connection(&zone, check.secrets, check.files, check.root)
+        .map_err(|error| error.to_string())?;
     let value = secret
         .as_ref()
         .map(mergus_security::ExposeSecret::expose_secret);

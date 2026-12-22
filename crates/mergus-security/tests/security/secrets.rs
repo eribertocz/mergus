@@ -5,7 +5,10 @@ use std::fmt::Display;
 use std::path::Path;
 
 use mergus_ports::{FileSystem, Keychain};
-use mergus_security::{ExposeSecret, KEYCHAIN_SERVICE, SecretRef, SecretString, resolve};
+use mergus_security::{
+    ExposeSecret, KEYCHAIN_SERVICE, Reference, SecretPlaces, SecretRef, SecretString, Witness,
+    resolve,
+};
 use mergus_sim::{SimEnvironment, SimFileSystem, SimKeychain};
 
 /// Resolves the reference written `text`, or returns `None` when it is not a reference or
@@ -65,10 +68,10 @@ fn mg_req_1001_unresolved_reference_names_both_places() {
     // places, and never a value.
     let environment = SimEnvironment::new([("MERGUS_SECRET_TOKEN", "from-env")], None);
     let error = resolve(&reference("secret:api_key"), &environment, &keychain).unwrap_err();
-    assert_eq!(error.reference(), &reference("secret:api_key"));
+    assert_eq!(error.reference(), Some(&reference("secret:api_key")));
     let message = error.to_string();
     for expected in [
-        "secret:api_key",
+        "{ secret = \"api_key\" }",
         "MERGUS_SECRET_API_KEY",
         "`mergus`",
         "`api_key`",
@@ -90,7 +93,16 @@ fn mg_req_1001_unresolved_reference_names_both_places() {
 fn mg_req_1001_references_are_secret_and_a_valid_name() {
     let reference = |text: &str| SecretRef::parse(text).unwrap();
     assert_eq!(reference("secret:token").name(), "token");
-    assert_eq!(reference("secret:token").to_string(), "secret:token");
+    assert_eq!(
+        reference("{ secret = \"token\" }"),
+        reference("secret:token")
+    );
+    assert_eq!(
+        reference("secret:token").to_string(),
+        "{ secret = \"token\" }"
+    );
+    // A file is a reference, but not the name of a secret.
+    assert_eq!(SecretRef::parse("{ file = \"token\" }"), None);
     for invalid in [
         "token",
         "secret:",
@@ -105,6 +117,62 @@ fn mg_req_1001_references_are_secret_and_a_valid_name() {
         SecretRef::parse(&format!("secret:{}", "a".repeat(64))),
         None
     );
+}
+
+// size: one reference from every kind of file: with a value, and with none
+/// MG-REQ-1008.4 and MG-REQ-1008.5: a file reference is read only from its file, relative to
+/// the project, and a file that gives no value is `MG-1018`, which shows none of it.
+#[test]
+fn mg_req_1008_4_value_in_a_file() {
+    let files = SimFileSystem::new();
+    let root = Path::new("/project");
+    files.create_dir_all(Path::new("/project/keys")).unwrap();
+    files.create_dir_all(Path::new("/run")).unwrap();
+    for (path, bytes) in [
+        ("/project/keys/crm", &b"hunter2\n"[..]),
+        ("/run/crm", b"hunter2\r\n"),
+        ("/run/lines", b"a\n\n"),
+        ("/run/empty", b"\n"),
+        ("/run/binary", b"hunter2\xff"),
+    ] {
+        files.write(Path::new(path), bytes).unwrap();
+    }
+    // The chain of names would answer for `crm`, and is never asked.
+    let environment = SimEnvironment::new([("MERGUS_SECRET_CRM", "from-env")], None);
+    let keychain = SimKeychain::with_entries([("mergus", "crm", "from-keychain")]);
+    let witness = Witness::new();
+    let places = SecretPlaces {
+        environment: &environment,
+        keychain: &keychain,
+        files: &files,
+        root,
+        witness: Some(&witness),
+    };
+    let file = |path: &str| Reference::parse(&format!("{{ file = \"{path}\" }}")).unwrap();
+    for (path, value) in [
+        ("keys/crm", "hunter2"),
+        ("/run/crm", "hunter2"),
+        ("/run/lines", "a\n"),
+    ] {
+        let read = places.resolve(&file(path), "connection").unwrap();
+        assert_eq!(read.expose_secret(), value, "{path}");
+        let origin = places.origin(&file(path), "connection").unwrap();
+        assert_eq!(origin.to_string(), format!("file {path}"));
+    }
+    assert!(witness.holds(b"the value hunter2 leaks"));
+    for path in ["keys/none", "/run/empty", "/run/binary", "/run"] {
+        let error = places.resolve(&file(path), "connection").unwrap_err();
+        assert_eq!(error.code(), "MG-1018", "{path}");
+        let message = error.to_string();
+        assert!(
+            message.contains(path) && message.contains("`connection`"),
+            "{message}"
+        );
+        assert!(!format!("{message} {error:?}").contains("hunter2"));
+    }
+    let name = Reference::parse("{ secret = \"crm\" }").unwrap();
+    let value = places.resolve(&name, "connection").unwrap();
+    assert_eq!(value.expose_secret(), "from-env");
 }
 
 /// Compiles only when `T` does not implement `Display`: with an implementation, the call

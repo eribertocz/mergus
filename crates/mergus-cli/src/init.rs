@@ -25,7 +25,8 @@ const GITIGNORE: &str = ".mergus/\n";
 /// The plan of `mergus init` in the current folder: `project.toml`, `models/`, `sources/`
 /// and `.gitignore`, and with `--demo` the sample project of [`DEMO_FILES`] and its DuckDB
 /// source. Each question whose option is not given is asked when standard input is
-/// a terminal and `--yes` is not given; otherwise its default answers it.
+/// a terminal and neither `--yes` nor `--json` is given (MG-REQ-1128.4); otherwise its
+/// default answers it.
 ///
 /// # Errors
 ///
@@ -44,7 +45,8 @@ pub(crate) fn init(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let input = ports.input.filter(|_| !invocation.flag("--yes"));
+    let asks = !invocation.flag("--yes") && !output.json();
+    let input = ports.input.filter(|_| asks);
     let mut answer = |option: &str, question: &str, default: &str| -> Result<String, CliError> {
         if let Some(given) = invocation.value(option) {
             return Ok(given.to_owned());
@@ -141,14 +143,13 @@ fn demo_entries() -> Vec<Entry> {
         .collect()
 }
 
-/// The raw and ops zones of the demo's `project.toml`: local, their data in the project and
-/// their catalogs, which hold the encryption keys, next to it, outside the project folder.
+/// The raw and ops zones of the demo's `project.toml`: local, next to the project folder and
+/// not in it, because the raw catalog holds the encryption keys (MG-REQ-1550.3).
 fn demo_zones(name: &str) -> String {
     ["raw", "ops"].iter().fold(String::new(), |text, zone| {
         format!(
-            "{text}\n[{zone}]\nprofile = \"local\"\nlocation = {}\ncatalog = {}\n",
-            toml_string(&format!("lake/{zone}")),
-            toml_string(&format!("../{name}-{zone}.ducklake")),
+            "{text}\n[{zone}]\nprofile = \"local\"\nlocation = {}\n",
+            toml_string(&format!("../{name}-{zone}")),
         )
     })
 }

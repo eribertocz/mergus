@@ -14,7 +14,7 @@ use mergus_ports::{PortError, Random};
 use serde_json::{Value, json};
 
 use crate::args::Invocation;
-use crate::commands::{IDEMPOTENCY_KEY, RETRIES_LEFT, YES};
+use crate::commands::{IDEMPOTENCY_KEY, PROJECT_FILE, RETRIES_LEFT, YES};
 use crate::error::CliError;
 use crate::exit;
 use crate::project;
@@ -294,13 +294,14 @@ fn folder(ports: &Ports<'_>) -> Result<PathBuf, CliError> {
 }
 
 /// The hash of the canonical arguments: the command and every argument given but the key,
-/// `--yes` (MG-REQ-1307.5) and `--retries-left` (MG-REQ-0736.2), sorted, so that their order and the `--name=value` spelling do
-/// not count.
+/// `--yes` (MG-REQ-1307.5), `--retries-left` (MG-REQ-0736.2) and `--project-file`, whose
+/// project holds the record (MG-REQ-1354.2), sorted, so that their order and the
+/// `--name=value` spelling do not count.
 fn arguments_hash(invocation: &Invocation) -> String {
     let mut given: Vec<(&str, &str)> = invocation
         .given()
         .iter()
-        .filter(|(name, _)| !matches!(*name, IDEMPOTENCY_KEY | YES | RETRIES_LEFT))
+        .filter(|(name, _)| !matches!(*name, IDEMPOTENCY_KEY | YES | RETRIES_LEFT | PROJECT_FILE))
         .map(|(name, value)| (*name, value.as_str()))
         .collect();
     given.sort_unstable();

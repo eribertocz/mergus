@@ -109,9 +109,6 @@ fn mg_req_0905_4_cancelled_publication_exits_7() {
     let outcome = run_with(&files, &database, &CtrlCMenura(cancel.clone()), cancel);
     assert_eq!(outcome.exit, 7, "{outcome:?}");
     assert!(outcome.of("diagnostic").is_empty(), "{outcome:?}");
-    assert!(
-        outcome.stderr.contains("nothing was published"),
-        "{outcome:?}"
-    );
+    assert!(outcome.of("published").is_empty(), "{outcome:?}");
     assert!(published(&files, &gold).is_none());
 }

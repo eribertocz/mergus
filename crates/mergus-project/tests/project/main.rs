@@ -14,6 +14,7 @@ mod names;
 mod ops_retention;
 mod ops_sample;
 mod python;
+mod references;
 mod reuse;
 mod schedule;
 mod secrets;

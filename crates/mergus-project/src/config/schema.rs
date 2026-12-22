@@ -134,7 +134,7 @@ impl Report<'_> {
                 message: if at.len() == 1 {
                     "is not a table of `webhook` and `signing_key`"
                 } else {
-                    "is not a secret reference `secret:<name>`"
+                    "is not a secret reference"
                 }
                 .to_owned(),
                 suggestion: None,
