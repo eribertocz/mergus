@@ -3,7 +3,7 @@
 use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use crate::{PortError, Timestamp};
+use crate::{Place, PortError, PortName, Timestamp};
 
 /// A file opened for streaming reads: [`Read`] and [`Seek`], sendable to another thread.
 pub trait SeekRead: Read + Seek + Send {}
@@ -173,7 +173,8 @@ pub trait FileSystem: Send + Sync {
     /// [`PortError::Failed`] when it cannot be opened or locked.
     fn lock_existing(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
         if !self.exists(path)? {
-            return Err(PortError::NotFound(path.display().to_string()));
+            let place = Place::new(PortName::FileSystem, "lock", path.display().to_string());
+            return Err(PortError::NotFound(place));
         }
         self.lock(path)
     }

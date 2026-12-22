@@ -62,7 +62,7 @@ fn failed(operation: &'static str, service: &str, account: &str, error: &Error) 
 #[cfg(test)]
 mod tests {
     use super::RealKeychain;
-    use crate::{Keychain, Place, PortError, PortName};
+    use crate::{Keychain, PortError};
 
     /// A machine without a keychain fails with `Unreachable`; one with a keychain has no entry for
     /// this account. Either way nothing is written.
