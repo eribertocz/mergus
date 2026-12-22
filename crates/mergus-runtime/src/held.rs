@@ -13,6 +13,8 @@ use arrow::error::ArrowError;
 use mergus_security::{PiiDecision, PiiKind, detect_name, detect_sample};
 use mergus_source::{DeclaredTable, DeletePolicy};
 
+use crate::raw_rows::offset_zone;
+
 /// The values of a column the detector samples (MG-REQ-0406.1).
 pub(crate) const SAMPLE: usize = 100;
 
@@ -249,7 +251,7 @@ impl Detector {
                 else {
                     continue;
                 };
-                let text = cast(values, &DataType::Utf8)?;
+                let text = cast(&offset_zone(values)?, &DataType::Utf8)?;
                 let text = text.as_string::<i32>();
                 let left = SAMPLE.saturating_sub(sample.len());
                 sample.extend(

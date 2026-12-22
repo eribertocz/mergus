@@ -53,12 +53,10 @@ fn found(outcome: &Outcome, code: &str) -> Vec<(String, u64, String)> {
 
 #[test]
 fn mg_req_0658_partition_by_in_duckdb_syntax() {
-    // MG-REQ-0658.3: both forms give the same plan, periods and fingerprint.
+    // MG-REQ-0658.3: both forms give the same plan and fingerprint. It names no period until
+    // the affected ones are known (MG-REQ-0652.2).
     let deprecated = plan(&orders("\"sold_at:month\""));
-    assert_eq!(
-        deprecated["steps"][0]["periods"],
-        json!([{"start": "2026-11-01T00:00:00Z", "end": "2026-12-01T00:00:00Z"}])
-    );
+    assert_eq!(deprecated["steps"][0].get("periods"), None);
     for value in [
         "\"date_trunc('month', sold_at)\"",
         "\" DATE_Trunc ( 'month' ,sold_at ) \"",

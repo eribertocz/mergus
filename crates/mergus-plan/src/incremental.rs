@@ -123,8 +123,9 @@ fn backfill_error(
 
 /// The refresh fields of the step of `name`, refreshed as `refresh` with `lookback`, for
 /// `request`. A model incremental by period adds its last `lookback` periods to the affected
-/// ones (MG-REQ-0655.2). A backfilled `full` or `history` model is computed whole, with no
-/// periods (MG-REQ-0657.4).
+/// ones (MG-REQ-0655.2); one with neither affected periods given nor a backfill is computed
+/// whole, as a `full` model, and names no period (MG-REQ-0652.2). A backfilled `full` or
+/// `history` model is computed whole, with no periods (MG-REQ-0657.4).
 pub(crate) fn fields(
     name: &str,
     refresh: Option<&Refresh>,
@@ -133,7 +134,9 @@ pub(crate) fn fields(
 ) -> Fields {
     let backfilled = request.backfill.contains_key(name);
     match refresh {
-        Some(Refresh::Period { grain, .. }) => {
+        Some(Refresh::Period { grain, .. })
+            if backfilled || request.affected.contains_key(name) =>
+        {
             let mut ranges: Vec<Range> = request.affected.get(name).cloned().unwrap_or_default();
             ranges.extend(
                 request
@@ -164,7 +167,7 @@ pub(crate) fn fields(
             periods: None,
             backfilled,
         },
-        Some(Refresh::Full | Refresh::History { .. }) | None => Fields {
+        Some(Refresh::Full | Refresh::Period { .. } | Refresh::History { .. }) | None => Fields {
             incremental: None,
             periods: None,
             backfilled,

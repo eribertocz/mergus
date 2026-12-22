@@ -5,7 +5,8 @@ use mergus_ops::{CANCELLED, NO_GOLD};
 use mergus_plan::Plan;
 use mergus_runtime::{Executed, RunInputs, RunReport};
 
-use super::{Loads, of_run};
+use super::of_run;
+use super::stages::Loads;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::exit;

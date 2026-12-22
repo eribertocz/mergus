@@ -45,6 +45,15 @@ pub enum PlanError {
     /// A gate other than the schema gate is said to be checked in stage 6 (MG-REQ-0720.2).
     #[error("internal error: the gate `{0}` is checked in stage 4, not in stage 6")]
     NotInStage6(Gate),
+    /// A model reads a table that is not a model and has no version in the request
+    /// (MG-REQ-0711.3).
+    #[error("internal error: model `{model}` reads `{input}`, which has no raw token")]
+    NoToken {
+        /// The model.
+        model: String,
+        /// The input.
+        input: String,
+    },
     /// The execution fields of a step break a condition of MG-REQ-0747.4 that the schema
     /// cannot express.
     #[error("internal error: the step of `{model}` breaks MG-REQ-0747.4: {broken}")]

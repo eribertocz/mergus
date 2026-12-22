@@ -1,5 +1,5 @@
 //! The read project mapped onto the runtime's [`Work`]: one [`SqlWork`] per `.sql` model the
-//! plan computes, through `mergus-engine-duckdb`, with each output schema as DuckDB
+//! plan can compute, through `mergus-engine-duckdb`, with each output schema as DuckDB
 //! describes it against empty inputs (MG-REQ-0604), and one Polars work per `.py` model
 //! ([`crate::polars`]). A model that reads `raw.<table>` gets the raw catalog, attached
 //! encrypted and read-only at the snapshot of raw the run takes once after its extractions
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
 
-use mergus_contracts::generated::mergus_plan_v1::{Step as PlanStep, StepAction};
+use mergus_contracts::generated::mergus_plan_v1::Step as PlanStep;
 use mergus_plan::{Numbered, Plan};
 use mergus_ports::{Database, Python, ResultColumn};
 use mergus_project::{KnownTables, LayoutError, Macros, RunParameters, read_sql_step, sql_schema};
@@ -45,15 +45,23 @@ pub(crate) struct Context<'a> {
     pub(crate) parameters: RunParameters,
 }
 
-/// The work of a run, and the columns of its models' results stored under a numbered name.
-pub(crate) type Planned<'w> = (Work<'w>, Vec<Numbered>);
+/// The works of the models of a run, described once, before anything is extracted.
+pub(crate) struct Described<'w> {
+    /// The work of each model the run can compute.
+    models: BTreeMap<String, Box<dyn ModelWork + 'w>>,
+    /// The raw catalog the models read, when one does.
+    raw: Option<SqlCatalog>,
+    /// The columns of the models' results stored under a numbered name.
+    pub(crate) numbered: Vec<Numbered>,
+}
 
-/// The work of every step `plan` computes, whose raw tables and seeds `inputs` extracts
-/// first, and the columns of the models' results stored under a numbered name, in the order
-/// of the plan (MG-REQ-0639). Every model is described before anything executes, a raw input
-/// with the columns `inputs` gives it, and its result is stored, carried to the models that
-/// read it and published under its stored names. Returns the diagnostics of a model whose
-/// schema cannot be described or carried.
+/// The work of every step of `plan` that is not reused from another environment, whose raw
+/// tables and seeds `inputs` extracts first, and the columns of the models' results stored
+/// under a numbered name, in the order of the plan (MG-REQ-0639). A step `plan` skips has its
+/// work too: the plan made after the extractions can compute it (MG-REQ-0704.3). Every model
+/// is described before anything executes, a raw input with the columns `inputs` gives it, and
+/// its result is stored, carried to the models that read it and published under its stored
+/// names. Returns the diagnostics of a model whose schema cannot be described or carried.
 ///
 /// # Errors
 ///
@@ -65,7 +73,7 @@ pub(crate) fn work<'w, 'a: 'w>(
     project: &ReadProject,
     plan: &Plan,
     inputs: &RunInputs<'w>,
-) -> Result<Result<Planned<'w>, Vec<Diagnostic>>, CliError> {
+) -> Result<Result<Described<'w>, Vec<Diagnostic>>, CliError> {
     let known = KnownTables::new(&project.layout, &project.configuration);
     let macros = macro_texts(context.ports, project)?;
     let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
@@ -82,7 +90,7 @@ pub(crate) fn work<'w, 'a: 'w>(
             };
             let result = work.steps.last().map_or(&step.model, |last| &last.name);
             let schema = stored_result(&step.model, result, &schema, &mut numbered);
-            if step.action == StepAction::Compute {
+            if !plan.reused(&step.model) {
                 models.insert(step.model.clone(), Box::new(work));
             }
             schemas.insert(step.model.clone(), schema);
@@ -94,7 +102,7 @@ pub(crate) fn work<'w, 'a: 'w>(
         };
         // The one step of a `.sql` model is named like the model (MG-REQ-0631.2).
         sql.columns = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
-        if step.action == StepAction::Compute {
+        if !plan.reused(&step.model) {
             let found = (&sql, &columns, macros.clone());
             let work = match computed(context, project, model, inputs, found, &mut raw)? {
                 Ok(work) => work,
@@ -104,33 +112,36 @@ pub(crate) fn work<'w, 'a: 'w>(
         }
         columns.insert(step.model.clone(), sql.columns);
     }
-    Ok(Ok((
-        assembled(context, plan, inputs, raw, models),
+    Ok(Ok(Described {
+        models,
+        raw,
         numbered,
-    )))
+    }))
 }
 
-/// The work of `plan` with its `models`: the extractions of `inputs`, and, when a model reads
-/// the raw catalog `raw`, the bytes its computed steps scan and the snapshot of raw they
-/// read.
-fn assembled<'w, 'a: 'w>(
-    context: &Context<'a>,
-    plan: &Plan,
-    inputs: &RunInputs<'w>,
-    raw: Option<SqlCatalog>,
-    models: BTreeMap<String, Box<dyn ModelWork + 'w>>,
-) -> Work<'w> {
-    Work {
-        extractions: inputs.extractions(),
-        bytes_scanned: raw
-            .clone()
-            .map(|raw| measure_raw(context.database, raw, inputs.scanned(plan))),
-        raw_snapshot: raw.map(|raw| take_raw_snapshot(context.database, raw)),
-        models,
+impl<'w> Described<'w> {
+    /// The work of `plan`, once `inputs` are extracted: the models, and, when a step it
+    /// computes reads raw, the bytes these steps scan and the snapshot of raw they read.
+    pub(crate) fn of_plan<'a: 'w>(
+        self,
+        context: &Context<'a>,
+        plan: &Plan,
+        inputs: &RunInputs<'w>,
+    ) -> Work<'w> {
+        let scanned = inputs.scanned(plan);
+        let raw = self.raw.filter(|_| !scanned.is_empty());
+        Work {
+            extractions: Vec::new(),
+            bytes_scanned: raw
+                .clone()
+                .map(|raw| measure_raw(context.database, raw, scanned)),
+            raw_snapshot: raw.map(|raw| take_raw_snapshot(context.database, raw)),
+            models: self.models,
+        }
     }
 }
 
-/// The DuckDB work of the computed `.sql` model `model`, described as `sql` against
+/// The DuckDB work of the `.sql` model `model`, described as `sql` against
 /// `columns`, with `macros`: the raw catalog it reads, resolved once into `raw`, and the
 /// sources it reads in place.
 fn computed<'a>(
@@ -138,11 +149,7 @@ fn computed<'a>(
     project: &ReadProject,
     model: &ReadModel,
     inputs: &RunInputs<'_>,
-    (sql, columns, macros): (
-        &Described,
-        &BTreeMap<String, Vec<ResultColumn>>,
-        Vec<String>,
-    ),
+    (sql, columns, macros): (&SqlModel, &BTreeMap<String, Vec<ResultColumn>>, Vec<String>),
     raw: &mut Option<SqlCatalog>,
 ) -> Result<Result<SqlWork<'a>, Diagnostic>, CliError> {
     let off = read_in_place(model, inputs.raw_off());
@@ -244,7 +251,7 @@ fn raw_input(
 }
 
 /// A `.sql` model read as a step, with the columns of its result.
-struct Described {
+struct SqlModel {
     sql: String,
     params: Vec<mergus_ports::SqlValue>,
     columns: Vec<ResultColumn>,
@@ -259,7 +266,7 @@ fn described(
     model: &ReadModel,
     columns: &BTreeMap<String, Vec<ResultColumn>>,
     schemas: &BTreeMap<String, SchemaRef>,
-) -> Result<Result<Described, Vec<Diagnostic>>, CliError> {
+) -> Result<Result<SqlModel, Vec<Diagnostic>>, CliError> {
     let path = &model.options.path;
     let mut inputs = BTreeMap::new();
     for input in &model.inputs {
@@ -292,7 +299,7 @@ fn described(
         Ok(described) => described,
         Err(error) => return layout(error),
     };
-    Ok(Ok(Described {
+    Ok(Ok(SqlModel {
         params: step.bind(&context.parameters),
         sql: step.sql,
         columns: described,
@@ -313,7 +320,7 @@ fn layout<T>(error: LayoutError) -> Result<Result<T, Vec<Diagnostic>>, CliError>
 fn sql_work<'a>(
     context: &Context<'a>,
     model: &ReadModel,
-    sql: &Described,
+    sql: &SqlModel,
     columns: &BTreeMap<String, Vec<ResultColumn>>,
     macros: Vec<String>,
 ) -> Result<SqlWork<'a>, Box<Diagnostic>> {
