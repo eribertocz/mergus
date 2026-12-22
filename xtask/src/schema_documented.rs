@@ -197,7 +197,8 @@ mod tests {
             );
             assert!(problems[0].contains(lack), "{problems:?}");
         }
-        super::check(&root()).unwrap();
+        // By its name, as `cargo xtask schema-documented` runs it.
+        crate::check("schema-documented").unwrap();
     }
 
     /// A key of a file that lacks its documentation fails the check, with the name of the file.
