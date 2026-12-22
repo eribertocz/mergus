@@ -11,6 +11,7 @@ mod nightly;
 mod scan;
 #[cfg(test)]
 mod tests;
+mod workflows;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -226,11 +227,18 @@ fn absence_problems(root: &Path, input: &Input, absence: &Absence) -> Result<Vec
 ///
 /// # Errors
 ///
-/// Fails when `.github/workflows/nightly.yml` leaves out something MG-REQ-0107 asks for, or
-/// if a file cannot be read.
+/// Fails when `.github/workflows/nightly.yml` leaves out something MG-REQ-0107 asks for, when
+/// a workflow is not valid YAML, or if a file cannot be read.
 pub(crate) fn nightly(root: &Path) -> Result<(), Failure> {
-    let path = root.join(".github").join("workflows").join("nightly.yml");
-    let problems = nightly::problems(&workspace::read(&path)?, &document::fuzz_bins(root)?);
+    let dir = root.join(".github").join("workflows");
+    let text = workspace::read(&dir.join("nightly.yml"))?;
+    let mut problems = nightly::problems(&text, &document::fuzz_bins(root)?);
+    for path in workspace::sorted_entries(&dir)? {
+        problems.extend(workflows::problems(
+            &workspace::show(root, &path),
+            &workspace::read(&path)?,
+        ));
+    }
     Failure::from_problems("nightly", &problems)
 }
 

@@ -65,15 +65,15 @@ fn name(model: usize) -> String {
 /// The SQL of a model.
 fn sql(model: usize) -> String {
     let Some(first) = model.checked_sub(LAYER) else {
-        return format!(
-            "SELECT id::BIGINT AS id, amount, ordered_on\nFROM (\n    VALUES\n        \
-             ({model}, 10.50::DECIMAL(9, 2), DATE '2026-01-05')\n) AS orders \
-             (id, amount, ordered_on)\n"
-        );
+        return "SELECT id::BIGINT AS id, amount, ordered_on\nFROM (\n    VALUES\n        \
+                (1, 10.50::DECIMAL(9, 2), DATE '2026-01-05')\n) AS orders \
+                (id, amount, ordered_on)\n"
+            .to_owned();
     };
     let second = first / LAYER * LAYER + (first + 1) % LAYER;
     let [first, second] = [first, second].map(name);
     format!(
+        // sql: identifiers quoted by name, whose names need no quotes: letters, digits and `_`
         "WITH recent AS (\n    SELECT *\n    FROM {second}\n    WHERE ordered_on >= DATE \
          '2026-01-01'\n)\n\nSELECT\n    {first}.id,\n    max({first}.ordered_on) AS \
          ordered_on,\n    sum(coalesce({first}.amount, 0) + recent.amount)::DECIMAL(18, 2) AS \

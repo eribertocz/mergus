@@ -48,10 +48,6 @@ pub(crate) fn problems(text: &str, targets: &BTreeSet<String>) -> Vec<String> {
     if text.contains("continue-on-error: true") {
         fail("lets a job fail with `continue-on-error`".to_owned());
     }
-    if let Some(line) = text.lines().find(|line| breaks_yaml(line)) {
-        // GitHub then refuses the whole file, and no night runs.
-        fail(format!("is not YAML: quote the value of `{}`", line.trim()));
-    }
     let commands: Vec<&str> = text
         .lines()
         .map(str::trim)
@@ -93,16 +89,6 @@ fn shards(root: &Node, commands: &[&str]) -> Vec<String> {
         ));
     }
     problems
-}
-
-/// Whether the value of a `run` in one line, without quotes, holds a `:` that YAML reads as a
-/// key: at its end or before a space.
-fn breaks_yaml(line: &str) -> bool {
-    let command = line.trim_start().trim_start_matches("- ");
-    command.strip_prefix("run: ").is_some_and(|value| {
-        let quoted = value.starts_with(['"', '\'', '|', '>']);
-        !quoted && (value.trim_end().ends_with(':') || value.contains(": "))
-    })
 }
 
 /// What the workflow runs less of than its rules ask for: seconds, cases or seeds.
