@@ -15,7 +15,8 @@ before this file's phase (0.12).
 ### MG-REQ-1341 · CLI responsiveness
 
 `mergus --help` MUST start in under 50 ms; `validate` of a 200-model project without querying
-sources MUST finish in under 1 s; completions MUST answer in under 100 ms.
+sources MUST finish in under 1 s; completions, once they exist
+(MG-REQ-1311), MUST answer in under 100 ms.
 
 - Kind: behavior
 - Verify: test `mg_req_1341_cli_latency_targets`

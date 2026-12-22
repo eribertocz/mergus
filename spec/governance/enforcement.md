@@ -90,7 +90,9 @@ never a guard (MG-REQ-0166). Checks of the tree alone, such as `spec-check` and 
 
 The ruleset on `main` MUST require, from GitHub Actions only: every guard of MG-REQ-1724 that
 has a job in the guard workflow, `ci` on Linux, macOS and Windows, `traceability` and
-`benchmarks`. A guard is added to the required checks in the same change that adds its job.
+`benchmarks`. The jobs of the checks `mutation`, `coverage`, `reproducible-build` and
+`semver-checks` block through `ci` on Linux, which fails unless each of them passed or had
+nothing to check. A guard is added to the required checks in the same change that adds its job.
 
 - Kind: process
 - Verify: check `repository-settings`

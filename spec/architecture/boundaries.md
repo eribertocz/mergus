@@ -29,6 +29,8 @@ MG-REQ-0126. What metadata cannot show is verified elsewhere: direct I/O outside
 
 A crate MUST depend only on crates of a strictly lower layer, except that layer-3 crates MAY
 depend on the shared layer-3 crates `mergus-security`, `mergus-ops` and `mergus-adapter`.
+`mergus-ports` MAY depend on `mergus-confinement`, only under its feature `real`; no other
+crate does.
 Cycles MUST NOT exist.
 
 - Kind: process
