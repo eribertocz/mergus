@@ -137,10 +137,13 @@ fn mg_req_1302_demo_runs_end_to_end() {
     assert_eq!(steps(&stdout), [step("stg_orders"), step("orders")]);
 
     let (manifest, schema) = published(&root);
-    assert!(
-        stderr.contains(&format!("published the manifest {}", manifest.manifest_id)),
-        "{stderr}"
-    );
+    let told: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|event| event["type"] == "published")
+        .map(|event| event["manifest_id"].clone())
+        .collect();
+    assert_eq!(told, [Value::from(manifest.manifest_id.to_string())]);
     let orders = manifest
         .tables
         .iter()

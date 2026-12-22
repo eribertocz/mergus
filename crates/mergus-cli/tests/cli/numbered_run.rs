@@ -102,11 +102,11 @@ fn has_ducklake() -> bool {
     }
 }
 
-/// The exit code and the standard error of `mergus run --json` in `root`.
-fn run(root: &Path) -> (Option<i32>, String) {
+/// The exit code, the standard output and the standard error of `mergus run` in `root`.
+fn run(root: &Path) -> (Option<i32>, String, String) {
     let command = ProcessCommand {
         program: env!("CARGO_BIN_EXE_mergus").to_owned(),
-        args: vec!["run".to_owned(), "--json".to_owned()],
+        args: vec!["run".to_owned()],
         current_dir: Some(root.to_path_buf()),
         env: Vec::new(),
         clear_env: false,
@@ -114,6 +114,7 @@ fn run(root: &Path) -> (Option<i32>, String) {
     let output = RealProcess.run(&command).unwrap();
     (
         output.code,
+        String::from_utf8_lossy(&output.stdout).into_owned(),
         String::from_utf8_lossy(&output.stderr).into_owned(),
     )
 }
@@ -200,10 +201,10 @@ fn mg_req_0639_clashing_names_publish_numbered_in_gold() {
     if !has_ducklake() || !ready(&root) {
         return;
     }
-    let (code, stderr) = run(&root);
-    assert_eq!(code, Some(0), "{stderr}");
+    let (code, stdout, stderr) = run(&root);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     for line in LINES {
-        assert!(stderr.contains(line), "{stderr}");
+        assert!(stdout.contains(line), "{stdout}");
     }
     assert_eq!(published(&root), expected());
 
@@ -217,7 +218,7 @@ fn mg_req_0639_clashing_names_publish_numbered_in_gold() {
     if RealFileSystem.exists(&cache).unwrap() {
         RealFileSystem.remove_dir_all(&cache).unwrap();
     }
-    let (code, stderr) = run(&root);
-    assert_eq!(code, Some(0), "{stderr}");
+    let (code, stdout, stderr) = run(&root);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     assert_eq!(published(&root), expected());
 }
