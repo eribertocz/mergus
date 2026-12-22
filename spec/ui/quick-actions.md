@@ -88,3 +88,25 @@ The editor MUST show what a step can use besides its inputs:
 - Verify: test `mg_req_1429_presets_and_parameters_in_the_editor`
 - Decision: 0128, 0129
 - Depends: MG-REQ-0690, MG-REQ-0697, MG-REQ-0698
+
+### MG-REQ-1454 · Each step shows what it did, over all the rows
+
+The step editor MUST show, for the step chosen, its effect and the profile of its columns, both
+computed by DuckDB over all the rows of the step and never over a sample:
+
+1. MG-REQ-1454.1: each step of the list carries what it changed against the step before: rows added
+   or removed, columns added or removed, or "no change".
+2. MG-REQ-1454.2: the header of each column shows its name, its type, a small histogram of nine
+   bars, the number of empty values, and one line: the range of a number or date, the number of
+   distinct values of a text, or "no repeats".
+3. MG-REQ-1454.3: a column added or changed by the step is marked with a color and a word.
+4. MG-REQ-1454.4: the first rows appear first and the profile fills in after. When the profile takes
+   over 2 seconds it goes on in the background and can be stopped; what is not computed is shown as
+   "calculating", never as zero.
+5. MG-REQ-1454.5: a column labelled `pii` shows only its type and its number of empty values
+   (MG-REQ-1404).
+
+- Kind: behavior
+- Verify: test `mg_req_1454_steps_profiled_over_all_rows`
+- Depends: MG-REQ-1428, MG-REQ-1404
+- Decision: 0144

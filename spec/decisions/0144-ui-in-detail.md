@@ -29,7 +29,8 @@ tokens (#721) and the path from a file to a table, Excel included (#773, owner, 
 - **Impact without Menura's contract.** Mergus shows what it knows and says that metrics are not
   known. It never waits for a neighbor nor hides the gap.
 - **Excel moves from 0.12 to 0.10**, read with `calamine` and not with DuckDB's extension, which
-  loses values in silence (see `extract/excel.md`).
+  loses values in silence (see `extract/excel.md`). A folder of files is grouped into tables by
+  its columns, by a fixed rule that the person confirms, never from one sample file.
 - **A file becomes a table by confirmed choices**, written in ordinary project files; no hidden
   default model and no dashboard (#773).
 
