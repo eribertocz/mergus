@@ -1,9 +1,9 @@
 // size: the two uses of the results of `cargo mutants`, the change and the score, and their tests, in one command
 //! `cargo xtask mutation`: what `cargo-mutants` finds that no test catches (MG-REQ-0159).
 //!
-//! - `--base <revision> --explained <file> --shard <k>/<n>` runs the mutants of the changes since the base
-//!   and fails when a mutant is left uncaught, unless the text of the file, the body of the
-//!   pull request, explains it. The last two arguments may be left out.
+//! - `--base <revision> --explained <file> --shard <k>/<n>` runs the mutants of the changes
+//!   since the base and fails when a mutant is left uncaught, unless the text of the file, the
+//!   body of the pull request, explains it. The last two arguments may be left out.
 //! - `--score <directory> --shards <count>` reads the results of the shards of the full set
 //!   and fails when the score of the scored crates is under the floor.
 

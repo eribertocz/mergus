@@ -156,7 +156,8 @@ jobs:
     # shards share the mutants, so that the time follows the largest one.
     name: mutation (${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # A mutant of `mergus-cli` takes about 50 seconds: 300 of them are half an hour a shard.
+    timeout-minutes: 120
     permissions:
       contents: read
       pull-requests: read
@@ -167,7 +168,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - name: Check out
         # With its parent: `HEAD^1` is the base, that of the pull request's merge commit too.
@@ -210,7 +211,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
       - name: Run the mutants of the diff
         if: env.BUILD == 'true'
-        run: cargo xtask mutation --base HEAD^1 --explained "$RUNNER_TEMP/body.md" --shard "$SHARD/4"
+        run: cargo xtask mutation --base HEAD^1 --explained "$RUNNER_TEMP/body.md" --shard "$SHARD/8"
         env:
           SHARD: ${{ matrix.shard }}
 
@@ -219,7 +220,7 @@ jobs:
     # the lock file, the toolchain or a build script changes, and then without a cache.
     name: reproducible-build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       # Only a pull request has something to check here, and not one of a `spec/` branch
       # (MG-REQ-0136): the job then reports success without building.
