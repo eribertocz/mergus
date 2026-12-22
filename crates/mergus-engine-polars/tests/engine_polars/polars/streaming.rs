@@ -50,6 +50,33 @@ def exits(joined):
     import sys
     sys.exit(3)
 
+def counts(orders):
+    return orders.select(pl.len().cast(pl.Float64).alias("n"))
+
+def counts_some(orders):
+    return orders.filter(pl.col("amount") >= 10.0).select(pl.len().cast(pl.Float64).alias("n"))
+
+def ones(orders):
+    return orders.with_columns(pl.lit(1.0).alias("n")).select("n")
+
+def one(orders):
+    return orders.select(pl.lit(1.0).alias("n"))
+
+def collects_nothing(orders):
+    rows = orders.select([]).collect().height
+    return orders.select(pl.len().cast(pl.Float64).alias("n") + rows * 0.0)
+
+def numbered(orders):
+    # Polars asks the source of the input for no column.
+    return orders.with_row_index("i").select(pl.col("i").cast(pl.Float64).alias("n"))
+
+def asks_for_none(orders):
+    # What Polars would do if it asked the source of the input for no column.
+    import __main__
+    read = __main__.sources(orders)[0][0]
+    rows = sum(frame.height for frame in read([], None, None, None))
+    return pl.LazyFrame({"n": [float(rows)]})
+
 def wanders(joined):
     os.mkdir("inner")
     os.chdir("inner")
@@ -270,4 +297,48 @@ fn mg_req_0679_what_a_step_does_to_its_process_keeps_the_report() {
     let wrong = model(&root, "restless", "model", "wrong");
     let error = execute(&python, &RealFileSystem, &wrong, &inputs, &work).unwrap_err();
     assert_eq!(error.code(), Some("MG-0627"), "{error:?}");
+}
+
+/// A plan that needs no column of an input still sees each of its rows: a batch with no column
+/// could lose their number on the way.
+#[test]
+fn mg_req_0679_a_plan_that_reads_no_column_counts_every_row() {
+    let root = scratch("counting");
+    write(&root.join("models").join("model.py"), MODEL);
+    let work = root.join("work");
+    let Some(python) = python(&root, &work) else {
+        return;
+    };
+    let rows = BATCHES * ROWS;
+    for (step, expected) in [
+        ("counts", vec![f64::from(rows)]),
+        ("counts_some", vec![f64::from(rows - 10)]),
+        ("ones", vec![1.0; rows as usize]),
+        ("one", vec![1.0]),
+        ("collects_nothing", vec![f64::from(rows)]),
+        ("asks_for_none", vec![f64::from(rows)]),
+        ("numbered", (0..rows).map(f64::from).collect()),
+    ] {
+        let orders = orders();
+        let mut counting = model(&root, "counting", "model", step);
+        counting.steps = vec![reads(step, "orders", Source::Input("orders".to_owned()))];
+        let inputs = [("orders", &orders)];
+        let output = execute(&python, &RealFileSystem, &counting, &inputs, &work).unwrap();
+        let seen = column(&output.batches, "n");
+        assert_eq!(seen, expected, "{step}");
+    }
+
+    // One batch longer than a frame, sent in parts.
+    let all: Vec<f64> = (0..rows).map(f64::from).collect();
+    let schema = floats(&["id", "amount"]);
+    let long = Table::new(schema.clone(), vec![batch(&schema, &[&all, &all])]);
+    let mut numbered = model(&root, "counting", "model", "numbered");
+    numbered.steps = vec![reads(
+        "numbered",
+        "orders",
+        Source::Input("orders".to_owned()),
+    )];
+    let inputs = [("orders", &long)];
+    let output = execute(&python, &RealFileSystem, &numbered, &inputs, &work).unwrap();
+    assert!(column(&output.batches, "n") == all, "a row is lost");
 }

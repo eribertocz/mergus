@@ -96,6 +96,10 @@ class Input:
 
     def read(self, columns, predicate, rows, _size):
         names = list(self.schema) if columns is None else list(columns)
+        # Rows of no column would lose their number on the way: the first one carries it.
+        counting = not names
+        if counting:
+            names = list(self.schema)[:1]
         self.asked.update(names)
         if self.empty:
             return
@@ -113,7 +117,12 @@ class Input:
                 if rows is not None:
                     frame = frame.head(rows)
                     rows -= frame.height
-                yield frame if predicate is None else frame.filter(predicate)
+                if predicate is not None:
+                    frame = frame.filter(predicate)
+                if counting:
+                    bare = frame.select([])
+                    frame = bare if bare.height == frame.height else frame
+                yield frame
         finally:
             if not ended:
                 self.pipes.tell(b"C", json.dumps({"reading": question["reading"]}).encode())
