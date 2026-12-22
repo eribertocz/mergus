@@ -1,0 +1,154 @@
+---
+id: ui-sections
+title: The frame of the UI and what each section shows
+crate: none
+phase: "0.10"
+status: draft
+depends_on: [ui-experience, ui-api]
+---
+
+# Frame and sections
+
+The six sections of `ui/experience.md` share one frame: the project's name, the environment, the
+time shown, the search and the state of the connection. The Map has its own file (`ui/map.md`),
+and so has the editor (`ui/integration.md`, `ui/quick-actions.md`).
+
+| Section | First thing the user reads | Its actions |
+|---|---|---|
+| Home | "Everything is OK" or what is not, worst first | Open the incident, run |
+| Runs | The run in progress, then the past ones | Run, backfill, stop, retry |
+| Environments | Which one is ahead, and by what | Compare, promote, roll back |
+| Incidents | What broke, since when, what to do | Open the cause, retry |
+| Settings | What has access to what | Store a secret, check a connection |
+
+### MG-REQ-1442 · One frame for every section
+
+Every screen MUST have the same frame and the same behavior:
+
+1. MG-REQ-1442.1: the environment is always visible, `prod` marked with a color, an icon and its
+   name; changing it changes every part of the screen at once.
+2. MG-REQ-1442.2: the address of the page holds the section, the object, the environment, the
+   time shown and the filters, by stable reference (MG-REQ-1441.4), so that a link opens the
+   same screen for another person; back and forward work.
+3. MG-REQ-1442.3: Ctrl+K (Cmd+K) opens a search over models, tables, columns, sources, runs,
+   incidents and actions. It answers in under 100 ms with 10,000 models, tolerates one typing
+   error in words of five letters or more, and an action it finds opens its confirmation, never
+   runs at once.
+4. MG-REQ-1442.4: each part of a screen has five states: loading (its shape, after 200 ms),
+   empty (what it is for and the first step), error (the three parts of MG-REQ-1433.3 and a
+   retry), stale (the connection was lost, since when) and ready. A value not known is written
+   "not known" with its reason, never 0 or blank.
+5. MG-REQ-1442.5: times are shown in the project's time zone with the relative form beside
+   them, and the UTC value on demand.
+
+- Kind: behavior
+- Verify: test `mg_req_1442_frame_links_search_and_states`
+- Decision: 0144
+
+### MG-REQ-1443 · Home
+
+Home MUST answer "are my data OK?" with one sentence and its evidence:
+
+1. MG-REQ-1443.1: the sentence comes from `mergus status` and the open incidents: OK when every
+   published table is healthy and no incident is open; otherwise how many tables fail or warn.
+2. MG-REQ-1443.2: under it, one card per problem, failing before warning, then by the number of
+   tables downstream, with the cause in words (MG-REQ-1425), since when, its owner, what it
+   affects, and one action.
+3. MG-REQ-1443.3: then the last publication and the next scheduled run, or that nothing is
+   scheduled. Healthy tables are one line with their number, not a list.
+4. MG-REQ-1443.4: a project that never published shows the way to the first table
+   (MG-REQ-1451) in place of all this.
+
+- Kind: behavior
+- Verify: test `mg_req_1443_home_shows_only_problems`
+- Depends: MG-REQ-1121, MG-REQ-1125
+- Decision: 0144
+
+### MG-REQ-1444 · Runs
+
+Runs MUST show every run of the environment, whoever started it:
+
+1. MG-REQ-1444.1: a run in progress is a timeline of stages and steps that moves with the live
+   events (MG-REQ-1432): waiting, running, reused, done, failed, with rows and time each. The
+   remaining time is shown only from three earlier runs on, as a range.
+2. MG-REQ-1444.2: a past run gives its actor, plan, exit code, durations against the median of
+   the last ten, tests, rows per table and its publication; for each model, why it ran or was
+   reused (`mergus why`).
+3. MG-REQ-1444.3: a failed run opens at its first error: message, cause, fix, the step's text
+   with the line marked, and the failing rows that MG-REQ-1106 keeps.
+4. MG-REQ-1444.4: "Run" shows the plan first: what runs, what is reused and why. "Backfill" asks
+   for the period and shows what it recomputes.
+5. MG-REQ-1444.5: "Stop" ends a run as an interruption of the terminal does: nothing half
+   published, and the next run goes on from what is done.
+6. MG-REQ-1444.6: two runs can be compared: duration, rows and models that differ.
+
+- Kind: behavior
+- Verify: test `mg_req_1444_runs_followed_and_explained`
+- Depends: MG-REQ-1432, MG-REQ-1316, MG-REQ-1106
+- Decision: 0144
+
+### MG-REQ-1445 · Environments
+
+Environments MUST show what differs between two environments and move a publication with full
+knowledge:
+
+1. MG-REQ-1445.1: each environment has its current manifest, when and by whom it was published,
+   and how many models differ from prod.
+2. MG-REQ-1445.2: comparing shows the document of `mergus diff` in three views: models with the
+   text of each version side by side, columns, and data: rows, sums and tests. A model computed
+   in both environments also shows the rows that differ by key, at most 1,000, read on demand.
+3. MG-REQ-1445.3: promote and roll back show the dry run of the command, the impact of
+   MG-REQ-1423 and the confirmation of MG-REQ-1307, in that order. The user types the name of
+   the environment, as in the terminal.
+4. MG-REQ-1445.4: the history lists the manifests of the rollback window; one that can no
+   longer be restored says why.
+
+- Kind: behavior
+- Verify: test `mg_req_1445_environments_compared_and_promoted`
+- Phase: 0.11
+- Depends: MG-REQ-1221, MG-REQ-1222, MG-REQ-1226, MG-REQ-1307
+- Decision: 0144
+
+### MG-REQ-1446 · Incidents
+
+Each incident of `ops.incidents` MUST have one page that a person who does not know the project
+can act on:
+
+1. MG-REQ-1446.1: what happened, since when, the cause and the root (MG-REQ-1125.1), what it
+   affects downstream, its owner, and the steps to solve it, from the error's fix.
+2. MG-REQ-1446.2: the page links to the run, the step and the rows of the failure, and shows
+   what changed since the last good run: the project's files, the schema of the sources and the
+   volumes.
+3. MG-REQ-1446.3: it closes itself when Mergus resolves the incident, and says what solved it.
+   Nobody closes an incident by hand.
+4. MG-REQ-1446.4: the list holds the open ones first and the resolved ones as long as `ops`
+   keeps them.
+
+- Kind: behavior
+- Verify: test `mg_req_1446_incident_page_leads_to_the_fix`
+- Depends: MG-REQ-1124, MG-REQ-1125
+- Decision: 0144
+
+### MG-REQ-1447 · Settings
+
+Settings MUST show what the project may reach and protect, and change only what this rule
+names:
+
+1. MG-REQ-1447.1: sources with their kind, mode and last load, a connection check, and the
+   field that stores a secret (MG-REQ-1009). Each secret has its origin and whether it
+   resolves, never its value.
+2. MG-REQ-1447.2: PII: every labelled column with its action and the columns that wait for a
+   decision. Deciding writes the project file that holds it (MG-REQ-1434).
+3. MG-REQ-1447.3: the findings of `mergus doctor`, each with its fix, and the destinations of
+   the network.
+4. MG-REQ-1447.4: schedules with their next run, pause and resume; the alert channel, whether it
+   is set, without its address.
+5. MG-REQ-1447.5: standalone, where the frame changes theme, density and language
+   (MG-REQ-1439.4).
+6. MG-REQ-1447.6: standalone, one sentence says that whoever signs in may do everything
+   (MG-REQ-1410.3).
+
+- Kind: behavior
+- Verify: test `mg_req_1447_settings_show_access_without_values`
+- Depends: MG-REQ-1009, MG-REQ-1004, MG-REQ-1410
+- Decision: 0144

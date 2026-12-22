@@ -110,7 +110,7 @@ identity:
    `run`), `run_id`, `environment`, `actor` (who, MG-REQ-1108), `host` (from where: the host
    name the operating system reports, through the `Environment` port; absent when it reports
    none or an empty name), `exit_code`, and
-   `identity` (which identity, MG-REQ-1011) from phase 0.11, absent before. It holds no secret
+   `identity` (which identity, MG-REQ-1011) from phase 0.12, absent before. It holds no secret
    and no row value;
 2. MG-REQ-1055.2: in this phase the audited actions are `run` and `backfill`; each other
    action listed is audited by the issue that adds it. A command whose ops directory cannot be
@@ -139,7 +139,7 @@ SBOM attached. `cargo-deny` and `cargo-audit` MUST pass on every pull request.
 
 - Kind: process
 - Verify: check `release-signing`
-- Phase: 0.11
+- Phase: 0.12
 
 ### MG-REQ-1058 · Verified extensions
 

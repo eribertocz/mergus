@@ -39,6 +39,9 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
    holds the disk or a backup of it.
 5. The edges (CLI, Python, MCP, HTTP): each request passes the same checks as the command it
    names (MG-REQ-0116).
+6. The local server of `mergus ui` (phase 0.10): any page of the user's browser and any process
+   of the machine can reach its port; only the session of the person who started it is served
+   (MG-REQ-1431). A dropped file is data, never code (MG-REQ-1451).
 
 ## 3. Attackers
 
@@ -48,6 +51,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 | Another local user | Read files left readable to all | Read files of mode `0600` |
 | A holder of the disk or a backup | Read every file Mergus wrote | Read encrypted raw without its catalog credentials |
 | A compromised source | Send any value | Run code or change a query (bound parameters) |
+| A web page open in the same browser | Send requests to the port of `mergus ui` | Get an answer or change anything (MG-REQ-1431) |
 | A network observer | See traffic | Read it, or pose as a server (MG-REQ-1052) |
 
 ## 4. Known gaps
@@ -77,7 +81,7 @@ The keys that open encrypted raw and gold MUST NOT be readable from the catalog 
    the data files.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1062_catalog_alone_opens_no_data`
 - Decision: 0120
 
@@ -89,7 +93,7 @@ catalog MUST be readable and writable only by the running user: mode `0600` for 
 one of them readable by others fixes its mode and writes a warning.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1063_local_files_are_private`
 - Decision: 0120
 
@@ -100,7 +104,7 @@ MG-REQ-1053), and removed once it is published or its run is abandoned. The fail
 samples of the ops tables MUST be encrypted when raw is, or not written.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1064_candidates_and_samples_encrypted`
 - Decision: 0120
 
@@ -118,7 +122,7 @@ rewritten:
    and reports a mismatch as `MG-1015`.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1065_audit_log_append_only_keyed`
 - Decision: 0120
 
@@ -130,6 +134,6 @@ When it ends, fails or exceeds a limit, the whole group is stopped, grandchildre
 Output past the cap is dropped and named in a warning.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1066_python_child_bounded`
 - Decision: 0120

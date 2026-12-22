@@ -73,7 +73,7 @@ network storage, and MUST respect `temp_max`.
 
 - Kind: behavior
 - Verify: test `mg_req_0504_spill_local_and_bounded`
-- Phase: 0.11
+- Phase: 0.12
 - Decision: 0042
 
 ### MG-REQ-0526 · Stored intermediates live in the raw store

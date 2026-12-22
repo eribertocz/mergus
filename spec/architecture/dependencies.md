@@ -17,11 +17,12 @@ depends_on: [architecture-boundaries]
 | Python environments | uv | Hashes | sha2 + own RFC 8785 |
 | CLI | clap, clap_complete | Errors in terminal | annotate-snippets |
 | Progress | indicatif | Logs and telemetry | tracing, opentelemetry |
-| HTTP server (server mode) | axum | TLS | rustls |
+| HTTP server (`mergus ui`) | axum | TLS | rustls |
 | Secrets in memory | secrecy | OS keychain | keyring (watched) |
 | Tests | insta, proptest (watched), nextest | SQL tests | sqllogictest-rs |
 | Embedded UI assets | rust-embed (watched) | Permissions (server mode) | Cedar |
 | HTTP client (alerts, then REST sources) | reqwest 0.12 | HMAC | hmac (RustCrypto) |
+| Excel files (phase 0.10) | calamine (watched) | Libraries of the UI | `ui/build.md` |
 
 Rejected: miette (low maintenance), ureq (one main maintainer), any YAML crate (configuration is
 TOML), utoipa (contract first instead), third-party RFC 8785 crates (own certified
@@ -55,12 +56,13 @@ recorded in a decision record when their health degrades.
 
 ### MG-REQ-0188 · Contract-first HTTP API
 
-The server-mode HTTP API MUST be defined in OpenAPI and JSON Schema first; Rust and
+The Mergus HTTP API (MG-REQ-1433) MUST be defined in OpenAPI and JSON Schema first; Rust and
 TypeScript types are generated from it.
 
 - Kind: process
 - Verify: review `api-contract-first`
-- Phase: 1.1
+- Phase: 0.10
+- Decision: 0144
 
 ### MG-REQ-0156 · One version of each crate
 

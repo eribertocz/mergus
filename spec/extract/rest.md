@@ -2,7 +2,7 @@
 id: extract-rest
 title: Declarative REST API sources
 crate: mergus-source-rest
-phase: "0.12"
+phase: "0.13"
 status: draft
 depends_on: [extract-sources, extract-loads]
 ---

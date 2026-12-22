@@ -2,7 +2,7 @@
 id: model-layout
 title: How a published table is laid out in files
 crate: mergus-adapter-ducklake
-phase: "0.11"
+phase: "0.12"
 status: draft
 depends_on: [model-refresh, project-folder-config]
 ---
@@ -36,7 +36,7 @@ given:
 
 1. MG-REQ-0684.1: each entry is a column of the model's output, or one of the partition
    functions DuckLake accepts at the pinned version, applied to such a column, written as
-   DuckLake writes it. At the version pinned by phase 0.11 these are the entries of the table
+   DuckLake writes it. At the version pinned by phase 0.12 these are the entries of the table
    above. The date functions need a `DATE` or `TIMESTAMP` column, and `n` is a positive
    integer.
 2. MG-REQ-0684.2: any other entry, a column that is not in the output, a type the function

@@ -15,10 +15,24 @@ A model's fingerprint MUST be the SHA-256 of the canonical JSON of: its code and
 configuration; the versions of all its inputs (raw tokens, fingerprints of upstream models,
 versions of connected sources, seed hashes, used macros and `lib` modules); the run
 parameters it uses; the versions of DuckDB, Polars and pinned Python packages; and the
-version of its output contract.
+version of its output contract:
+
+1. MG-REQ-0711.1: the raw token of a table is the `load_id` of its last `ok` load that added,
+   changed or deleted a row in raw, `null` before the first. A load that changes nothing keeps the
+   token. A `full` load that cannot tell, for lack of a key, gives a new one, and so does every load
+   of a table with `raw = false`.
+2. MG-REQ-0711.2: `run`, `backfill` and every command that executes use the tokens as they are after
+   the extractions of the run (MG-REQ-0704.3), so that a new row in a source always recomputes the
+   models that read it, directly or through others. `plan` and `--dry-run` extract nothing: they use
+   the tokens of the last loads, and say for each step that a run extracts its sources first and may
+   compute it.
+3. MG-REQ-0711.3: a table read without a token is an internal error, never a `null` accepted in
+   silence.
 
 - Kind: behavior
 - Verify: test `mg_req_0711_fingerprint_changes_with_each_input`
+- Verify: test `mg_req_0711_new_source_rows_reach_gold`
+- Decision: 0148
 
 ### MG-REQ-0712 · Skip unchanged work
 
