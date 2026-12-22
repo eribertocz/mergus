@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 28] = [
+const COMMANDS: [&str; 31] = [
     "add source",
     "audit",
     "audit verify",
@@ -24,6 +24,9 @@ const COMMANDS: [&str; 28] = [
     "new model",
     "plan",
     "promote",
+    "python install",
+    "python remove",
+    "python status",
     "rollback",
     "run",
     "run status",
@@ -95,7 +98,7 @@ fn mg_req_0263_schema_describes_every_command() {
     );
     assert_eq!(argument(init, "--profile")["default"], "local");
     assert_eq!(argument(init, "--location")["default"], "gold");
-    let schema = &all["commands"][23];
+    let schema = &all["commands"][26];
     assert_eq!(
         argument(schema, "command")["values"],
         serde_json::json!(COMMANDS)
@@ -128,7 +131,7 @@ fn mg_req_0263_schema_describes_selections_and_settings() {
 #[test]
 fn mg_req_0710_schema_describes_run_and_backfill() {
     let all = document(&["schema", "--all"]);
-    let run = &all["commands"][17];
+    let run = &all["commands"][20];
     let backfill = &all["commands"][3];
     for command in [run, backfill] {
         for option in [
@@ -148,7 +151,7 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
     assert_eq!(argument(backfill, "--from")["required"], true);
     assert_eq!(argument(backfill, "--to")["required"], false);
     // MG-REQ-1316.1: `run status` is a command of its own.
-    let status = &all["commands"][18];
+    let status = &all["commands"][21];
     assert_eq!(
         status["summary"],
         "Show how a run goes, or wait for its end."
@@ -162,7 +165,7 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
     assert_eq!(argument(status, "--wait")["kind"], "flag");
     assert_eq!(argument(status, "--timeout")["default"], "10m");
     assert_eq!(argument(status, "--env")["kind"], "option");
-    for keyed in [0, 9, 13, 15, 16, 20] {
+    for keyed in [0, 9, 13, 15, 19, 23] {
         let command = &all["commands"][keyed];
         assert_eq!(argument(command, "--idempotency-key")["kind"], "option");
     }

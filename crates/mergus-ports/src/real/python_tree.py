@@ -1,6 +1,6 @@
 """Print, as JSON, the Mergus tree of the Python file read from standard input (MG-REQ-0611).
 
-`RealPython` runs this script with `python -I -S -c`. The file is only parsed with `ast`: it is
+`RealPython` runs this script with `python -B -I -S -c`. The file is only parsed with `ast`: it is
 never compiled to bytecode, imported or executed, so nothing it imports runs. The shape of
 the output is documented on `PythonTree` in `mergus-ports`.
 """

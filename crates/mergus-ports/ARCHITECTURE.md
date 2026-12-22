@@ -15,9 +15,10 @@
 | `PortError` | `NotFound`, `Failed`, `ExtensionUnavailable` (extension, host, cache directory), `PythonNotFound` (what was tried), `PythonSyntax` (message, line, column) or `TimedOut` (program, limit), among others, returned by every fallible call |
 | `SqlParser` | Returns the tree DuckDB's `json_serialize_sql` gives for a SQL text, without executing it |
 | `Python`, `PythonTree` | Returns the tree of a Python file without importing it: `PythonFunction`s with `PythonParameter`s and `PythonReturn`s, `PythonImport`s and `PythonCall`s with their receiver `PythonSegment`s; `PythonTree::from_json` reads the document the interpreter prints. `run` runs a Python program with arguments in a working directory and returns a `ProcessOutput` |
+| `PythonInstaller`, `PythonVersions`, `PythonInstallError` | Creates a virtual environment with the recorded versions, asks an interpreter its versions, and opens it as a `Python`; the error names the host or the file that failed |
 | `Database`, `DatabaseConnection` | Connects to a `DatabaseLocation`; runs SQL with bound `SqlValue`s, returns, streams (`query_arrow_each`, DuckDB's streaming execution in the real port) and appends Arrow `RecordBatch`es, attaches a `DuckLakeCatalog`, a DuckDB file or a `PostgresSource` read-only, detaches them, loads an `Extension` and lists each `LoadedExtension` with its version; `connect_files` opens an in-memory connection whose `allowed_directories` is one location, with external access off and the configuration locked (MG-REQ-0454) |
 | `Keychain` | Get, set and delete operating system keychain entries by service and account |
-| `real::*` | `RealClock`, `RealDatabase`, `RealEnvironment`, `RealFileSystem`, `RealKeychain`, `RealNetwork`, `RealProcess`, `RealPython`, `RealRandom`, `RealSqlParser` (feature `real`) |
+| `real::*` | `RealClock`, `RealDatabase`, `RealEnvironment`, `RealFileSystem`, `RealKeychain`, `RealNetwork`, `RealProcess`, `RealPython`, `RealPythonInstaller`, `RealRandom`, `RealSqlParser` (feature `real`) |
 
 Every trait is `Send + Sync` and takes `&self`, so one value can be shared behind an `Arc`.
 
@@ -30,14 +31,21 @@ Every trait is `Send + Sync` and takes `&self`, so one value can be shared behin
 4. `RealPython::locate` takes the `[python] interpreter` setting, else `<root>/.venv`, else
    `python3` on the given search path (`python` too on Windows), skipping empty files such as
    the Store's alias. `parse` runs it with
-   `-I -S -c` and the script `src/real/python_tree.py` (`include_str!`), writes the source to
+   `-B -I -S -c` and the script `src/real/python_tree.py` (`include_str!`), writes the source to
    its standard input, clears the inherited environment and sets only the one given. A
    call that runs longer than `PYTHON_TIMEOUT` (60 s) kills the child and fails with
    `TimedOut`. The script walks the tree without recursion, parses with `ast` and prints the
    JSON tree, which `PythonTree::from_json` reads. `run` starts the same interpreter with
-   `-I -S -c <script> <args>`, the given working directory, the same environment and an
+   `-B -I -S -c <script> <args>`, the given working directory, the same environment and an
    empty standard input, reads both outputs on their own threads and waits for the child
    with no time limit.
+5. `RealPythonInstaller::install` downloads the `uv` archive of the platform with
+   `RealNetwork`, following HTTPS redirects, compares its SHA-256 with the one of
+   `python_pins`, and unpacks the program. It then runs `uv` with a cleared environment to
+   install Python under the environment's `base/`, create the virtual environment, and install
+   `polars` with `--require-hashes`, wheels only. `versions` runs an interpreter with the same
+   options as `RealPython`. The caller of `mergus-cli` never uses the search of
+   `RealPython::locate`: it names the interpreter.
 
 ## Dependencies
 
@@ -59,6 +67,9 @@ Every trait is `Send + Sync` and takes `&self`, so one value can be shared behin
   `rustls-tls-native-roots`): `RealNetwork`, HTTPS through rustls with ring and the system's
   root certificates, a timeout per request and no redirect followed (MG-REQ-1124.4). It is the
   only crate allowed to depend on `reqwest` (MG-REQ-0126.7).
+- `sha2` (feature `real` only): the SHA-256 of the downloaded `uv` archive.
+- `flate2` and `tar` (feature `real` only; `tar` with default features off): unpack `uv` from
+  its `.tar.gz`, or from the `.zip` of Windows (MG-REQ-0681.2).
 - `gethostname` (feature `real` only): the host name of `RealEnvironment::host_name`, through
   `rustix` on Unix and the Windows API, so this crate needs no `unsafe` (MG-REQ-1055.1).
 - The standard library, used directly only in `src/real/`, which allows Clippy's

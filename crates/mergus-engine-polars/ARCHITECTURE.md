@@ -31,7 +31,7 @@ plan_step / execute_step
   ─► status.json ─► PolarsError, or FileSystem::open ─► schema.arrow / output.arrow
 ```
 
-The child runs with `-I -S`, so it starts without `site`; it calls `site.main()` itself
+The child runs with `-B -I -S`, so it starts without `site`; it calls `site.main()` itself
 before anything else, so the interpreter's own packages, where `polars` is installed, are
 importable. Its report goes to `status.json`, not to standard output, so what the step
 prints cannot be taken for it. A child that stops without a report is `PolarsError::Child`,
@@ -48,7 +48,7 @@ and `fresh_dir` removes only a directory under the run's work directory.
 
 ## Limits and caller duties
 
-- `RealPython` carries the child's environment from `RealPython::locate`, including `TMP`,
+- `RealPython` carries the child's environment from `PythonInstaller::open`, including `TMP`,
   `TEMP` and `TMPDIR` set to the run's work directory. The caller builds one `RealPython`
   per run, with `child_environment` for that run's work directory.
 - Until #265 adds limits, nothing bounds the child: `Python::run` has no time limit, stdout

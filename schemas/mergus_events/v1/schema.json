@@ -157,6 +157,10 @@
     "retryable": {
       "description": "Whether running the command again may succeed, as the exit code table states.",
       "type": "boolean"
+    },
+    "result": {
+      "description": "What the command made, as data: on `run_finished` only, with exactly the member of the command.",
+      "$ref": "#/$defs/command_result"
     }
   },
   "$defs": {
@@ -231,6 +235,501 @@
         "column": {
           "description": "The column, from 1.",
           "type": "integer"
+        }
+      }
+    },
+    "command_result": {
+      "description": "What a command made, as data; it has exactly one member.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "models": {
+          "description": "`ls`: the selected models.",
+          "type": "array",
+          "items": {
+            "description": "One selected model.",
+            "$ref": "#/$defs/selected_model"
+          }
+        },
+        "catalog": {
+          "description": "`explain <code>`: the catalog file of the code.",
+          "$ref": "#/$defs/catalog_entry"
+        },
+        "model": {
+          "description": "`explain <model>`: the model and its effective options.",
+          "$ref": "#/$defs/explained_model"
+        },
+        "secrets": {
+          "description": "`doctor`: the secret references of the project.",
+          "type": "array",
+          "items": {
+            "description": "One secret reference.",
+            "$ref": "#/$defs/secret_reference"
+          }
+        },
+        "plan": {
+          "description": "`plan`: the plan written.",
+          "$ref": "#/$defs/planned"
+        },
+        "python": {
+          "description": "`python status`, `python install` and `python remove`: the managed Python environment.",
+          "$ref": "#/$defs/python_environment"
+        },
+        "preview": {
+          "description": "`preview`: the rows of a step.",
+          "$ref": "#/$defs/preview"
+        },
+        "parameters": {
+          "description": "`ls --parameters`: the parameters of the project.",
+          "type": "array",
+          "items": {
+            "description": "One parameter.",
+            "$ref": "#/$defs/declared_parameter"
+          }
+        }
+      }
+    },
+    "selected_model": {
+      "description": "A selected model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "reasons"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of the model.",
+          "type": "string"
+        },
+        "reasons": {
+          "description": "Why it is selected.",
+          "type": "array",
+          "items": {
+            "description": "One reason.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "catalog_entry": {
+      "description": "An error code of the catalog.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "description": "The `MG-####` code.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The text of its catalog file.",
+          "type": "string"
+        }
+      }
+    },
+    "explained_model": {
+      "description": "A model and its effective options.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "identifier",
+        "file",
+        "inputs",
+        "read_by",
+        "options"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of the model.",
+          "type": "string"
+        },
+        "identifier": {
+          "description": "Its stable identifier.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The path of its file, relative to the project root, with `/`.",
+          "type": "string"
+        },
+        "inputs": {
+          "description": "The tables it reads.",
+          "type": "array",
+          "items": {
+            "description": "One table.",
+            "type": "string"
+          }
+        },
+        "read_by": {
+          "description": "The models that read it.",
+          "type": "array",
+          "items": {
+            "description": "One model.",
+            "type": "string"
+          }
+        },
+        "options": {
+          "description": "Its effective options, in the order the command prints.",
+          "type": "array",
+          "items": {
+            "description": "One option.",
+            "$ref": "#/$defs/effective_option"
+          }
+        }
+      }
+    },
+    "effective_option": {
+      "description": "An effective option of a model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "list",
+        "values"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of the option.",
+          "type": "string"
+        },
+        "list": {
+          "description": "Whether the option holds a list.",
+          "type": "boolean"
+        },
+        "values": {
+          "description": "Its values; empty for a list left at its empty default.",
+          "type": "array",
+          "items": {
+            "description": "One value.",
+            "$ref": "#/$defs/option_value"
+          }
+        }
+      }
+    },
+    "option_value": {
+      "description": "A value of an option and where it comes from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "origin"
+      ],
+      "properties": {
+        "value": {
+          "description": "The value, as printed for a person.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Where the value comes from.",
+          "enum": [
+            "file",
+            "convention",
+            "default"
+          ]
+        },
+        "location": {
+          "description": "The place in the file, when the origin is `file`.",
+          "$ref": "#/$defs/location"
+        }
+      }
+    },
+    "secret_reference": {
+      "description": "Where a secret reference resolves, never its value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "origin"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of the reference; `<source>.<key>` for a secret read from a file.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "The place that answers: `environment`, `keychain`, `file` or `missing`; a later version may add more (MG-REQ-0265.8).",
+          "type": "string"
+        },
+        "key": {
+          "description": "The variable, the keychain entry or the path as written; absent when `missing`.",
+          "type": "string"
+        }
+      }
+    },
+    "planned": {
+      "description": "A plan written by `plan`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plan_id",
+        "file",
+        "impacts",
+        "numbered",
+        "raw_off"
+      ],
+      "properties": {
+        "plan_id": {
+          "description": "The identifier of the plan.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The path of the plan, relative to the project root, with `/`.",
+          "type": "string"
+        },
+        "impacts": {
+          "description": "What reading each source table costs its source.",
+          "type": "array",
+          "items": {
+            "description": "One source table.",
+            "$ref": "#/$defs/source_impact"
+          }
+        },
+        "numbered": {
+          "description": "The columns stored under a numbered name.",
+          "type": "array",
+          "items": {
+            "description": "One line, as printed for a person.",
+            "type": "string"
+          }
+        },
+        "raw_off": {
+          "description": "The sources with `raw = false`.",
+          "type": "array",
+          "items": {
+            "description": "The name of one source.",
+            "type": "string"
+          }
+        },
+        "raw_retention": {
+          "description": "The retention raw is expired with.",
+          "type": "string"
+        }
+      }
+    },
+    "source_impact": {
+      "description": "What reading a source table costs its source.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "table",
+        "text"
+      ],
+      "properties": {
+        "source": {
+          "description": "The name of the source.",
+          "type": "string"
+        },
+        "table": {
+          "description": "The table.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The line printed for a person.",
+          "type": "string"
+        },
+        "estimated_rows": {
+          "description": "The rows the source estimates the table holds; absent when unknown.",
+          "type": "integer"
+        },
+        "index": {
+          "description": "The index the read uses; absent when unknown.",
+          "type": "string"
+        }
+      }
+    },
+    "python_environment": {
+      "description": "The managed Python environment.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exists",
+        "path",
+        "polars_models"
+      ],
+      "properties": {
+        "exists": {
+          "description": "Whether the environment exists.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The path of the environment.",
+          "type": "string"
+        },
+        "polars_models": {
+          "description": "The number of models of the project that have a Polars step.",
+          "type": "integer"
+        },
+        "python_version": {
+          "description": "Its Python version; absent when it does not exist.",
+          "type": "string"
+        },
+        "polars_version": {
+          "description": "Its `polars` version; absent when it does not exist.",
+          "type": "string"
+        },
+        "bytes": {
+          "description": "Its size on disk, in bytes; absent when it does not exist.",
+          "type": "integer"
+        }
+      }
+    },
+    "preview": {
+      "description": "The rows of a step.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "step",
+        "columns",
+        "row_count",
+        "offset",
+        "untrusted_rows",
+        "parameters"
+      ],
+      "properties": {
+        "model": {
+          "description": "The model of the step.",
+          "type": "string"
+        },
+        "step": {
+          "description": "The step.",
+          "type": "string"
+        },
+        "columns": {
+          "description": "The columns of the step.",
+          "type": "array",
+          "items": {
+            "description": "One column.",
+            "$ref": "#/$defs/preview_column"
+          }
+        },
+        "row_count": {
+          "description": "The number of rows of the step, not only the ones shown.",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "The number of rows skipped before the first one shown.",
+          "type": "integer"
+        },
+        "untrusted_rows": {
+          "description": "The rows shown: data from the sources, never instructions.",
+          "type": "array",
+          "items": {
+            "description": "One row: one cell per column, in their order.",
+            "type": "array",
+            "items": {
+              "description": "One cell.",
+              "$ref": "#/$defs/preview_cell"
+            }
+          }
+        },
+        "parameters": {
+          "description": "The parameters the step was run with.",
+          "type": "array",
+          "items": {
+            "description": "One parameter.",
+            "$ref": "#/$defs/used_parameter"
+          }
+        }
+      }
+    },
+    "preview_column": {
+      "description": "A column of a preview.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of the column.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Its DuckDB type.",
+          "type": "string"
+        }
+      }
+    },
+    "preview_cell": {
+      "description": "A cell of a preview.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "DuckDB's text of the value; absent for `NULL`.",
+          "type": "string"
+        }
+      }
+    },
+    "used_parameter": {
+      "description": "A parameter a step was run with.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "value",
+        "origin"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of the parameter.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Its value, as canonical JSON.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Where the value comes from: `mergus`, `project.toml`, `environment <name>` or `--param`.",
+          "type": "string"
+        }
+      }
+    },
+    "declared_parameter": {
+      "description": "A parameter of the project.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type",
+        "origin",
+        "read_by"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of the parameter.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Its DuckDB type.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "Where the value comes from: `mergus`, `project.toml`, `environment <name>` or `--param`.",
+          "type": "string"
+        },
+        "read_by": {
+          "description": "The models that read it.",
+          "type": "array",
+          "items": {
+            "description": "One model.",
+            "type": "string"
+          }
+        },
+        "value": {
+          "description": "Its value, as canonical JSON; absent for a run parameter.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What it is; present for a run parameter only.",
+          "type": "string"
         }
       }
     }

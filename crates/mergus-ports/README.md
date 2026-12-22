@@ -5,8 +5,8 @@ I/O traits and their real implementations.
 ## What it does
 
 - Defines one trait per port: `Clock`, `FileSystem`, `ObjectStore`, `Network`,
-  `SourceConnector`, `Random`, `Process`, `Environment`, `SqlParser`, `Python`, `Database` and
-  `Keychain`, and the `PortError` they return.
+  `SourceConnector`, `Random`, `Process`, `Environment`, `SqlParser`, `Python`, `PythonInstaller`,
+  `Database` and `Keychain`, and the `PortError` they return.
 - Defines `PythonTree`, the tree of a Python file the `Python` port returns: top-level
   functions with their parameters and returns, imports and calls, each with line and column
   (MG-REQ-0611).
@@ -14,11 +14,16 @@ I/O traits and their real implementations.
   operating system: `RealClock`, `RealEnvironment`, `RealFileSystem`, `RealKeychain`, `RealNetwork`, `RealProcess`
   and `RealRandom`, and `RealSqlParser`, DuckDB's parser in an in-memory DuckDB without external
   access that never executes the text (MG-REQ-0193), and `RealPython`, which runs a Python
-  interpreter as a child process with `-I -S` and exactly the environment its caller gives,
+  interpreter as a child process with `-B -I -S` and exactly the environment its caller gives,
   and reads a file's tree with a bundled `ast` script, never importing it (MG-REQ-0611). Its
   `run` runs a Python program with arguments in a given working directory, with the same
   options and environment and no time limit, and returns its exit code and outputs
   (MG-REQ-0617.1).
+- Holds `RealPythonInstaller`, which creates the managed Python environment (MG-REQ-0681): it
+  downloads `uv` over HTTPS, checks its SHA-256, and runs it to install the recorded Python and
+  `polars`, with their hashes. The versions and hashes are in one table,
+  `src/real/python_pins.rs`. It also opens an interpreter and asks its versions
+  (MG-REQ-0682).
 - Holds `RealDatabase`, in-process DuckDB that runs SQL with bound parameters, reads and
   writes Arrow, attaches DuckLake catalogs, and attaches database sources read-only: DuckDB
   files with no extension, and PostgreSQL with the `postgres` extension, its pool and
@@ -44,8 +49,10 @@ I/O traits and their real implementations.
 - It has no real `ObjectStore` or `SourceConnector` yet; they come with the crates
   that need them.
 - `RealRandom` is fit for identifiers, not for secrets.
-- It never embeds Python, and does not build the Python environment: the caller builds it
-  with `mergus_security::python_command`. Its port errors carry no `MG-####` code; the
+- It never embeds Python, and does not build the environment variables of a Python child: the
+  caller builds them with `mergus_security::python_command`. Its port errors carry no `MG-####` code; the
   caller maps them.
+- It does not decide when the managed environment is created again or removed: `mergus-cli`
+  does.
 - Its errors never carry a keychain value: `RealKeychain` keeps only the kind of a `keyring`
   error (MG-REQ-1002).

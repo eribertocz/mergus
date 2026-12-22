@@ -4,7 +4,16 @@ use mergus_ports::{Environment, ProcessCommand};
 
 /// The variables of the current environment that reach the Python process, when set and
 /// valid Unicode. No other variable does.
-const PASSED: [&str; 6] = ["PATH", "LANG", "LC_ALL", "TZ", "SYSTEMROOT", "VIRTUAL_ENV"];
+const PASSED: [&str; 8] = [
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "SYSTEMROOT",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_ARCHITEW6432",
+    "VIRTUAL_ENV",
+];
 
 /// The variables Mergus sets itself, whatever the current environment holds.
 const SET: [(&str, &str); 2] = [("PYTHONHASHSEED", "0"), ("PYTHONNOUSERSITE", "1")];
@@ -16,8 +25,9 @@ const TEMPORARY: [&str; 3] = ["TMP", "TEMP", "TMPDIR"];
 /// allowlisted environment (`clear_env` is `true`), so nothing is inherited around it and no
 /// secret reaches Python (MG-REQ-0006).
 ///
-/// The environment is sorted by name: `PATH`, `LANG`, `LC_ALL`, `TZ`, `SYSTEMROOT` and
-/// `VIRTUAL_ENV`, read from `environment` when set, then `PYTHONHASHSEED=0`,
+/// The environment is sorted by name: `PATH`, `LANG`, `LC_ALL`, `TZ`, `SYSTEMROOT`,
+/// `PROCESSOR_ARCHITECTURE`, `PROCESSOR_ARCHITEW6432` (the kind of the processor on Windows,
+/// which `polars` asks for) and `VIRTUAL_ENV`, read from `environment` when set, then `PYTHONHASHSEED=0`,
 /// `PYTHONNOUSERSITE=1`, and `TMP`, `TEMP` and `TMPDIR` set to `work_dir`, the run's work
 /// directory. No `MERGUS_SECRET_*` variable and no cloud SDK credential is in it
 /// (MG-REQ-1003).

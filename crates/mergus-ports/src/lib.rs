@@ -22,6 +22,7 @@ mod network;
 mod object_store;
 mod process;
 mod python;
+mod python_installer;
 mod quote;
 mod random;
 mod session;
@@ -56,6 +57,7 @@ pub use python::{
     PYTHON_TREE_VERSION, Python, PythonCall, PythonFunction, PythonImport, PythonParameter,
     PythonParameterKind, PythonReturn, PythonReturned, PythonSegment, PythonTree,
 };
+pub use python_installer::{PythonInstallError, PythonInstaller, PythonVersions};
 pub use quote::quote_identifier;
 pub use random::Random;
 pub use session::PostgresSource;

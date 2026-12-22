@@ -7,7 +7,7 @@ use std::io::Write;
 use std::time::Duration;
 
 use mergus_contracts::generated::mergus_events_v1::{
-    Actor, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
+    Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
 };
 use mergus_contracts::{Contract, ValidDocument, validate_event};
 use mergus_ops::Planned;
@@ -27,8 +27,10 @@ mod finish;
 mod handover;
 mod held;
 mod log_lines;
+mod result;
 
 pub(crate) use log_lines::{diagnostic_line, log_internal};
+pub(crate) use result::no_result;
 
 /// The output of one command run.
 pub(crate) struct Output<'a> {
@@ -59,6 +61,8 @@ pub(crate) struct Output<'a> {
     files: &'a dyn FileSystem,
     /// What the finalizer removes after the report (MG-REQ-1102.6).
     handed: handover::Handed,
+    /// What the command made, for `run_finished` (MG-REQ-0265).
+    result: Option<CommandResult>,
 }
 
 impl<'a> Output<'a> {
@@ -90,6 +94,7 @@ impl<'a> Output<'a> {
             refused: false,
             files,
             handed: handover::Handed::default(),
+            result: None,
         }
     }
 
@@ -355,6 +360,7 @@ impl<'a> Output<'a> {
             manifest_id: None,
             exit_code: None,
             retryable: None,
+            result: None,
         }
     }
 

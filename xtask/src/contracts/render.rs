@@ -45,6 +45,16 @@ impl Module {
     }
 }
 
+/// The most lines a file may have without a waiver (MG-REQ-0178.1).
+const MAX_FILE_LINES: usize = 400;
+
+/// The end of the header of every generated file.
+const HEADER_END: &str = "//! Do not edit.\n";
+
+/// The waiver of a generated file over [`MAX_FILE_LINES`].
+const WAIVER: &str =
+    "// size: generated from its schema, whose size decides the length of this file";
+
 /// Renders the file of one contract version.
 pub(crate) fn module(module: &Module) -> String {
     let mut out = format!(
@@ -202,5 +212,35 @@ pub(crate) fn format(root: &Path, source: &str) -> Result<String, Failure> {
             String::from_utf8_lossy(&output.stderr)
         )));
     }
-    String::from_utf8(output.stdout).map_err(|_| Failure::new("rustfmt printed non-UTF-8"))
+    String::from_utf8(output.stdout)
+        .map(waived)
+        .map_err(|_| Failure::new("rustfmt printed non-UTF-8"))
+}
+
+/// Adds the size waiver of MG-REQ-0178 to the formatted file `text` when it is over the limit:
+/// its length comes from its schema, and nobody edits it.
+fn waived(text: String) -> String {
+    if text.lines().count() <= MAX_FILE_LINES {
+        return text;
+    }
+    text.replacen(HEADER_END, &format!("{HEADER_END}\n{WAIVER}\n"), 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HEADER_END, MAX_FILE_LINES, WAIVER, waived};
+
+    /// A generated file of `lines` lines.
+    fn file(lines: usize) -> String {
+        let header = format!("//! A contract.\n{HEADER_END}");
+        format!("{header}{}", "// a line\n".repeat(lines - 2))
+    }
+
+    #[test]
+    fn mg_req_0178_only_a_generated_file_over_the_limit_has_a_waiver() {
+        assert_eq!(waived(file(MAX_FILE_LINES)), file(MAX_FILE_LINES));
+        let long = waived(file(MAX_FILE_LINES + 1));
+        assert!(long.lines().take(5).any(|line| line == WAIVER), "{long}");
+        assert_eq!(long.matches(WAIVER).count(), 1);
+    }
 }

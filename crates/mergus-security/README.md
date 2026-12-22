@@ -24,7 +24,8 @@ Secret resolution, PII handling, hash chains.
   the value (MG-REQ-1007). `check` makes the same check without writing, for `--dry-run`.
 - Builds the command that starts the Python process with `python_command`. Its environment
   is an allowlist:
-  `PATH`, `LANG`, `LC_ALL`, `TZ`, `SYSTEMROOT` and `VIRTUAL_ENV` from the current environment,
+  `PATH`, `LANG`, `LC_ALL`, `TZ`, `SYSTEMROOT`, `PROCESSOR_ARCHITECTURE`,
+  `PROCESSOR_ARCHITEW6432` and `VIRTUAL_ENV` from the current environment,
   read through the `Environment` port, then `PYTHONHASHSEED=0`, `PYTHONNOUSERSITE=1` and
   `TMP`, `TEMP` and `TMPDIR` set to the run's work directory. No `MERGUS_SECRET_*` variable
   and no cloud SDK credential is in it (MG-REQ-1003). The command sets

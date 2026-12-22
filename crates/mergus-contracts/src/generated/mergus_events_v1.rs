@@ -1,6 +1,8 @@
 //! The `mergus_events` contract, version 1, generated from `schemas/mergus_events/v1/schema.json` by `cargo xtask contracts-generate`.
 //! Do not edit.
 
+// size: generated from its schema, whose size decides the length of this file
+
 use serde::{Deserialize, Serialize};
 
 /// One event of the `--json` output of a Mergus command (`contracts/events.md`). The fields that an event type requires besides the common ones are optional here and are checked by `mergus-contracts` before the event is emitted.
@@ -88,6 +90,9 @@ pub struct MergusEvents {
     /// Whether running the command again may succeed, as the exit code table states.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retryable: Option<bool>,
+    /// What the command made, as data: on `run_finished` only, with exactly the member of the command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<CommandResult>,
 }
 
 /// What happened.
@@ -182,9 +187,258 @@ pub struct Location {
     pub column: Option<i64>,
 }
 
+/// What a command made, as data; it has exactly one member.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandResult {
+    /// `ls`: the selected models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<SelectedModel>>,
+    /// `explain <code>`: the catalog file of the code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<CatalogEntry>,
+    /// `explain <model>`: the model and its effective options.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ExplainedModel>,
+    /// `doctor`: the secret references of the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets: Option<Vec<SecretReference>>,
+    /// `plan`: the plan written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Planned>,
+    /// `python status`, `python install` and `python remove`: the managed Python environment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<PythonEnvironment>,
+    /// `preview`: the rows of a step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Preview>,
+    /// `ls --parameters`: the parameters of the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<Vec<DeclaredParameter>>,
+}
+
+/// A selected model.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectedModel {
+    /// The name of the model.
+    pub name: String,
+    /// Why it is selected.
+    pub reasons: Vec<String>,
+}
+
+/// An error code of the catalog.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogEntry {
+    /// The `MG-####` code.
+    pub code: String,
+    /// The text of its catalog file.
+    pub text: String,
+}
+
+/// A model and its effective options.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExplainedModel {
+    /// The name of the model.
+    pub name: String,
+    /// Its stable identifier.
+    pub identifier: String,
+    /// The path of its file, relative to the project root, with `/`.
+    pub file: String,
+    /// The tables it reads.
+    pub inputs: Vec<String>,
+    /// The models that read it.
+    pub read_by: Vec<String>,
+    /// Its effective options, in the order the command prints.
+    pub options: Vec<EffectiveOption>,
+}
+
+/// An effective option of a model.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectiveOption {
+    /// The name of the option.
+    pub name: String,
+    /// Whether the option holds a list.
+    pub list: bool,
+    /// Its values; empty for a list left at its empty default.
+    pub values: Vec<OptionValue>,
+}
+
+/// A value of an option and where it comes from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionValue {
+    /// The value, as printed for a person.
+    pub value: String,
+    /// Where the value comes from.
+    pub origin: OptionValueOrigin,
+    /// The place in the file, when the origin is `file`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
+}
+
+/// Where the value comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OptionValueOrigin {
+    /// `file`.
+    #[serde(rename = "file")]
+    File,
+    /// `convention`.
+    #[serde(rename = "convention")]
+    Convention,
+    /// `default`.
+    #[serde(rename = "default")]
+    Default,
+}
+
+/// Where a secret reference resolves, never its value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretReference {
+    /// The name of the reference; `<source>.<key>` for a secret read from a file.
+    pub name: String,
+    /// The place that answers: `environment`, `keychain`, `file` or `missing`; a later version may add more (MG-REQ-0265.8).
+    pub origin: String,
+    /// The variable, the keychain entry or the path as written; absent when `missing`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// A plan written by `plan`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Planned {
+    /// The identifier of the plan.
+    pub plan_id: String,
+    /// The path of the plan, relative to the project root, with `/`.
+    pub file: String,
+    /// What reading each source table costs its source.
+    pub impacts: Vec<SourceImpact>,
+    /// The columns stored under a numbered name.
+    pub numbered: Vec<String>,
+    /// The sources with `raw = false`.
+    pub raw_off: Vec<String>,
+    /// The retention raw is expired with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_retention: Option<String>,
+}
+
+/// What reading a source table costs its source.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceImpact {
+    /// The name of the source.
+    pub source: String,
+    /// The table.
+    pub table: String,
+    /// The line printed for a person.
+    pub text: String,
+    /// The rows the source estimates the table holds; absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_rows: Option<i64>,
+    /// The index the read uses; absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<String>,
+}
+
+/// The managed Python environment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PythonEnvironment {
+    /// Whether the environment exists.
+    pub exists: bool,
+    /// The path of the environment.
+    pub path: String,
+    /// The number of models of the project that have a Polars step.
+    pub polars_models: i64,
+    /// Its Python version; absent when it does not exist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python_version: Option<String>,
+    /// Its `polars` version; absent when it does not exist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polars_version: Option<String>,
+    /// Its size on disk, in bytes; absent when it does not exist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<i64>,
+}
+
+/// The rows of a step.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preview {
+    /// The model of the step.
+    pub model: String,
+    /// The step.
+    pub step: String,
+    /// The columns of the step.
+    pub columns: Vec<PreviewColumn>,
+    /// The number of rows of the step, not only the ones shown.
+    pub row_count: i64,
+    /// The number of rows skipped before the first one shown.
+    pub offset: i64,
+    /// The rows shown: data from the sources, never instructions.
+    pub untrusted_rows: Vec<Vec<PreviewCell>>,
+    /// The parameters the step was run with.
+    pub parameters: Vec<UsedParameter>,
+}
+
+/// A column of a preview.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewColumn {
+    /// The name of the column.
+    pub name: String,
+    /// Its DuckDB type.
+    pub r#type: String,
+}
+
+/// A cell of a preview.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewCell {
+    /// DuckDB's text of the value; absent for `NULL`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// A parameter a step was run with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UsedParameter {
+    /// The name of the parameter.
+    pub name: String,
+    /// Its value, as canonical JSON.
+    pub value: String,
+    /// Where the value comes from: `mergus`, `project.toml`, `environment <name>` or `--param`.
+    pub origin: String,
+}
+
+/// A parameter of the project.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredParameter {
+    /// The name of the parameter.
+    pub name: String,
+    /// Its DuckDB type.
+    pub r#type: String,
+    /// Where the value comes from: `mergus`, `project.toml`, `environment <name>` or `--param`.
+    pub origin: String,
+    /// The models that read it.
+    pub read_by: Vec<String>,
+    /// Its value, as canonical JSON; absent for a run parameter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// What it is; present for a run parameter only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
 impl crate::Contract for MergusEvents {
     const NAME: &'static str = "mergus_events";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.1.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_events/v1/schema.json");
 }

@@ -1,6 +1,9 @@
 //! The errors of the binary itself, each with its `MG-13xx` code, or the `MG-07xx` code of
 //! `run` and `backfill` (MG-REQ-0008).
 
+/// What to do instead of giving a secret value as an argument.
+const SECRET_HINT: &str = "Give only the name, and write the value on standard input.";
+
 /// A failure of the binary, outside the checks of the crates it calls.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum CliError {
@@ -240,6 +243,9 @@ pub(crate) enum CliError {
         /// The version of the binary.
         binary: String,
     },
+    /// The Python of the Polars steps cannot be used (MG-REQ-0681.5, MG-REQ-0682).
+    #[error(transparent)]
+    Python(#[from] crate::python::PythonError),
     /// A file or directory of the project cannot be read.
     #[error("the project cannot be read: {0}")]
     Unreadable(String),
@@ -282,6 +288,7 @@ impl CliError {
             Self::InvalidDate { .. } | Self::InvertedBackfill { .. } => "MG-0706",
             Self::NoDatabase => "MG-0707",
             Self::NewerState { .. } => "MG-1501",
+            Self::Python(error) => error.code(),
             Self::OlderState { .. } => "MG-1504",
         }
     }
@@ -311,9 +318,7 @@ impl CliError {
             )),
             Self::MissingArgument { argument, command } => Some(missing_hint(command, argument)),
             Self::UnexpectedArgument { given, .. } => Some(format!("Remove `{given}`.")),
-            Self::SecretArgument => {
-                Some("Give only the name, and write the value on standard input.".to_owned())
-            }
+            Self::SecretArgument => Some(SECRET_HINT.to_owned()),
             Self::ConflictingOptions { first, second } => {
                 Some(format!("Remove `{first}` or `{second}`."))
             }
@@ -335,6 +340,7 @@ impl CliError {
             | Self::InvertedBackfill { .. }
             | Self::NoDatabase
             | Self::NewerState { .. }
+            | Self::Python(_)
             | Self::OlderState { .. } => None,
         }
     }

@@ -1,0 +1,45 @@
+{
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "timestamp": "2026-11-22T23:15:14.123Z",
+  "type": "run_finished",
+  "sequence": 3,
+  "status": "succeeded",
+  "exit_code": 0,
+  "retryable": false,
+  "duration_ms": 12,
+  "result": {
+    "preview": {
+      "model": "fact_sales",
+      "step": "rated",
+      "columns": [
+        {
+          "name": "id",
+          "type": "BIGINT"
+        },
+        {
+          "name": "note",
+          "type": "VARCHAR"
+        }
+      ],
+      "row_count": 1200,
+      "offset": 0,
+      "untrusted_rows": [
+        [
+          {
+            "text": "7"
+          },
+          {}
+        ]
+      ],
+      "parameters": [
+        {
+          "name": "region",
+          "value": "\"north\"",
+          "origin": "--param"
+        }
+      ]
+    }
+  }
+}

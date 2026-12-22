@@ -17,9 +17,10 @@ use crate::{CancelToken, PortError, ProcessOutput, Python, PythonTree};
 /// `ast`, `json` and `sys`.
 const SCRIPT: &str = include_str!("python_tree.py");
 
-/// The interpreter's options: `-I` ignores the `PYTHON*` variables, the user's site
-/// directory and the current directory; `-S` does not import `site`.
-const OPTIONS: [&str; 3] = ["-I", "-S", "-c"];
+/// The interpreter's options: `-B` writes no `__pycache__` in the project; `-I` ignores the
+/// `PYTHON*` variables, the user's site directory and the current directory; `-S` does not
+/// import `site`.
+const OPTIONS: [&str; 4] = ["-B", "-I", "-S", "-c"];
 
 /// How long one call may run before its child is killed, unless
 /// [`RealPython::with_timeout`] sets another limit.
@@ -423,7 +424,7 @@ mod tests {
             &format!(
                 "#!{}\nimport json, os, sys\n\
                  env = {{k: v for k, v in os.environ.items() if k != 'LC_CTYPE'}}\n\
-                 json.dump([sys.argv[1:4], env], open({:?}, 'w'))\n\
+                 json.dump([sys.argv[1:5], env], open({:?}, 'w'))\n\
                  print('{{\"version\":1}}')\n",
                 found.interpreter().display(),
                 seen.display().to_string()
@@ -444,7 +445,7 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("__CF_USER_TEXT_ENCODING");
-        assert_eq!(seen[0], serde_json::json!(["-I", "-S", "-c"]));
+        assert_eq!(seen[0], serde_json::json!(["-B", "-I", "-S", "-c"]));
         assert_eq!(seen[1], serde_json::json!({"MERGUS_GIVEN": "1"}));
     }
 

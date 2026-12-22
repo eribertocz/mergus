@@ -106,6 +106,19 @@ pub struct Configuration {
     pub sources: Vec<Source>,
 }
 
+impl Configuration {
+    /// The `interpreter` of `[python]` of `project.toml`, as written: the Python used instead
+    /// of the managed environment (MG-REQ-0682); `None` when unset.
+    #[must_use]
+    pub fn python_interpreter(&self) -> Option<&str> {
+        self.project
+            .value
+            .get("python")
+            .and_then(|python| python.get("interpreter"))
+            .and_then(Value::as_str)
+    }
+}
+
 /// Reads and validates `project.toml` and every `sources/*.toml` of the project at `root`.
 ///
 /// # Errors

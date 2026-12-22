@@ -32,8 +32,9 @@ pub enum PolarsError {
     },
     /// The Python child cannot import `polars` (MG-REQ-0617.4).
     #[error(
-        "model `{model}`, step `{step}`: the project's Python cannot import `polars` \
-         ({kind}: {message}); install polars in the project's Python"
+        "model `{model}`, step `{step}`: the Python of the Polars steps cannot import `polars` \
+         ({kind}: {message}); run `mergus python install`, or install polars in the interpreter \
+         of `[python] interpreter` when it is set"
     )]
     PolarsMissing {
         /// The model.

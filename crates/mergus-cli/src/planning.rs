@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
-use mergus_contracts::generated::mergus_events_v1::Step as EventStep;
+use mergus_contracts::generated::mergus_events_v1::{
+    CommandResult, Planned, SourceImpact, Step as EventStep,
+};
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
 use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
@@ -17,11 +19,11 @@ use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, sou
 
 use crate::args::Invocation;
 use crate::care::attach;
-use crate::commands::{EXCLUDE, MAX_PARALLEL, SELECTION};
+use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
 use crate::models::{self, Project};
-use crate::output::Output;
+use crate::output::{Output, no_result};
 use crate::pii;
 use crate::run::Ports;
 use crate::selection::select;
@@ -67,12 +69,13 @@ pub(crate) fn plan(
     output.plan_ready(steps(&plan))?;
     let mut text = summary(&plan, &relative);
     text.push_str(&raw_summary(&configuration));
-    diagnostics.extend(impact_lines(
-        ports,
-        &project.root,
-        &configuration,
-        &mut text,
-    ));
+    let (impacts, warnings) = all_impacts(ports, &project.root, &configuration);
+    text.extend(impacts.iter().map(|impact| format!("{impact}\n")));
+    diagnostics.extend(warnings);
+    // `promote --dry-run` plans too, and has no result of its own (MG-REQ-0265.1).
+    if invocation.command == Command::Plan {
+        output.set_result(planned(&plan, relative, &configuration, &impacts));
+    }
     output.report(&text)?;
     Ok(diagnostics)
 }
@@ -219,25 +222,51 @@ fn planned_models(project: &Project) -> Vec<PlanModel> {
         .collect()
 }
 
-/// Appends to `text` one line per table of each source of `configuration`, with what reading
-/// it costs the source (MG-REQ-0432), and returns the warnings of the sources that could not
-/// be reached or read (MG-REQ-0432.2).
-fn impact_lines(
+/// What reading each table of each source of `configuration` costs the source (MG-REQ-0432),
+/// and the warnings of the sources that could not be reached or read (MG-REQ-0432.2).
+fn all_impacts(
     ports: &Ports<'_>,
     root: &Path,
     configuration: &Configuration,
-    text: &mut String,
-) -> Vec<Diagnostic> {
-    let mut warnings = Vec::new();
+) -> (Vec<TableImpact>, Vec<Diagnostic>) {
+    let (mut found, mut warnings) = (Vec::new(), Vec::new());
     for source in &configuration.sources {
         let (impacts, warning) = impacts(ports, root, source);
-        for impact in impacts {
-            // Writing to a `String` cannot fail.
-            let _ = writeln!(text, "{impact}");
-        }
+        found.extend(impacts);
         warnings.extend(warning);
     }
-    warnings
+    (found, warnings)
+}
+
+/// What `mergus plan` prints about `plan`, written at `file`, as data (MG-REQ-0265.3).
+fn planned(
+    plan: &Plan,
+    file: String,
+    configuration: &Configuration,
+    impacts: &[TableImpact],
+) -> CommandResult {
+    let impacts = impacts.iter().map(|impact| SourceImpact {
+        source: impact.source_name.clone(),
+        table: impact.table.clone(),
+        text: impact.to_string(),
+        estimated_rows: impact
+            .estimated_rows
+            .map(|rows| i64::try_from(rows).unwrap_or(i64::MAX)),
+        index: impact.index.clone(),
+    });
+    let raw_off = raw_off_sources(configuration);
+    let planned = Planned {
+        plan_id: plan.plan_id().to_string(),
+        file,
+        impacts: impacts.collect(),
+        numbered: plan.numbered().iter().map(ToString::to_string).collect(),
+        raw_off: raw_off.into_iter().map(str::to_owned).collect(),
+        raw_retention: raw_retention(configuration).map(show_retention),
+    };
+    CommandResult {
+        plan: Some(planned),
+        ..no_result()
+    }
 }
 
 /// What reading each table of `source` costs it (MG-REQ-0432). A source that cannot be

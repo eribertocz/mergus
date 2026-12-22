@@ -28,6 +28,8 @@
 //! of two environments ([`diff`]). `promote` moves `prod` to the manifest of another
 //! environment ([`promote`]); `rollback` moves an environment back to its previous manifest
 //! ([`rollback`]). Both ask the user to confirm before they change anything ([`confirm`]).
+//! `python status`, `python install` and `python remove` show, create and delete the managed
+//! environment the Polars steps run in ([`python`]).
 //! `run status` shows how a run goes, or waits for its end ([`run_status`]).
 
 #![forbid(unsafe_code)]
@@ -76,6 +78,7 @@ mod ports;
 mod project;
 mod promote;
 mod publication;
+mod python;
 mod quality;
 mod rollback;
 mod run;
@@ -102,9 +105,9 @@ use std::time::Duration;
 
 use mergus_ports::real::{
     RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealNetwork,
-    RealProcess, RealPython, RealRandom, RealSpawner, RealSqlParser,
+    RealProcess, RealPythonInstaller, RealRandom, RealSpawner, RealSqlParser,
 };
-use mergus_ports::{Database, Environment, PortError, Python};
+use mergus_ports::{Database, Environment};
 use mergus_runtime::CancelToken;
 use mergus_security::Witness;
 
@@ -161,20 +164,6 @@ impl run::SecretInput for Stdin {
         let mut value = String::new();
         std::io::stdin().lock().read_to_string(&mut value).ok()?;
         Some(value)
-    }
-}
-
-/// The interpreter of a project, found as [`RealPython::locate`] does.
-struct ProjectPython;
-
-impl run::Interpreters for ProjectPython {
-    fn locate(
-        &self,
-        root: &Path,
-        env: Vec<(String, String)>,
-    ) -> Result<Box<dyn Python>, PortError> {
-        let python = RealPython::locate(None, root, env)?;
-        Ok(Box::new(python))
     }
 }
 
@@ -253,7 +242,7 @@ fn main() -> ExitCode {
         cancel,
         cancel_again,
         spawner: &RealSpawner,
-        python: &ProjectPython,
+        python: &RealPythonInstaller,
         process: &RealProcess,
         witness: Some(&witness),
         ops_database: Some(&ops_database),

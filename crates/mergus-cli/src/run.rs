@@ -24,14 +24,14 @@ use crate::planning::plan;
 use crate::project::{self, ProjectEnvironment};
 use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
-use crate::selection::{listing, select};
+use crate::selection::{listed, listing, select};
 use crate::validate::validate_command;
 use crate::{
-    backup, cli_schema, diff, execution, exit, models, promote, rollback, run_id, run_status,
-    schedule, status,
+    backup, cli_schema, diff, execution, exit, models, promote, python, rollback, run_id,
+    run_status, schedule, status,
 };
 
-pub(crate) use crate::ports::{Answers, Interpreters, Ports, SecretInput};
+pub(crate) use crate::ports::{Answers, Ports, SecretInput};
 
 /// The last exit code of an internal error (MG-REQ-1128.3).
 const INTERNAL_LAST: u8 = 19;
@@ -341,6 +341,9 @@ fn execute(
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
     let plan = match invocation.command {
+        Command::PythonInstall | Command::PythonRemove | Command::PythonStatus => {
+            return python::command(ports, invocation.command, output);
+        }
         Command::Validate => return validate_command(ports, output),
         Command::AuditVerify => return audit_verify(ports, output),
         Command::BackupVerify => return backup::verify(ports, invocation, output),
@@ -354,10 +357,7 @@ fn execute(
         Command::Diff => return diff::command(ports, invocation, output),
         Command::Explain => {
             let argument = invocation.value("argument").unwrap_or_default();
-            return match explain(ports, argument)? {
-                Ok(text) => output.report(&text).map(|()| Vec::new()),
-                Err(diagnostics) => Ok(diagnostics),
-            };
+            return explain(ports, argument, output);
         }
         Command::Init => init(ports, invocation, output)?,
         Command::NewModel => new_model(ports, invocation)?,
@@ -397,6 +397,6 @@ fn ls(
         &invocation.values(SELECTION),
         invocation.value(EXCLUDE),
     )?;
-    output.report(&listing(&selected))?;
-    Ok(Vec::new())
+    output.set_result(listed(&selected));
+    output.report(&listing(&selected)).map(|()| Vec::new())
 }

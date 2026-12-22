@@ -19,6 +19,7 @@
 | `SimScheduler`, `Turn` | Concurrent actors, such as writers and readers, interleaved in a seeded order that keeps each actor's own order |
 | `SimTriggers` | Triggers at instants of a `SimClock`; those due at the same instant fire together, in a seeded order |
 | `SimPython` | Python trees recorded with the real `Python` port, by source text, read with `PythonTree::from_json` |
+| `SimPythonInstaller` | Python environments as files of a simulated file system: `place` writes an interpreter with its versions, `fail` queues a failed creation, `installs` and `checks` return what was called |
 | `SimKeychain` | Keychain entries in memory, by service and account, set by the test |
 | `Scenario` | What a caller simulates: how a seed draws steps, the world, one step |
 | `Simulator` | Runs, replays and shrinks a scenario from a seed |

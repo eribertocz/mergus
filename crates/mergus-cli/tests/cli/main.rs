@@ -6,6 +6,7 @@ mod held_run;
 mod installer;
 mod limits_run;
 mod load_report_run;
+mod managed_python;
 mod numbered_run;
 mod pii_gate_run;
 mod polars_run;

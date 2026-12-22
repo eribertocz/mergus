@@ -7,8 +7,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use mergus_contracts::generated::mergus_events_v1::{CommandResult, SecretReference};
 use mergus_project::{Configuration, closest_name, read_configuration};
-use mergus_security::{PII_KEY, PiiDecisions, Reference, SecretRef};
+use mergus_security::{
+    KEYCHAIN_SERVICE, PII_KEY, PiiDecisions, Reference, SecretOrigin, SecretRef,
+};
 use mergus_source::{InspectError, SourceCare, check_indexes};
 
 use crate::args::Invocation;
@@ -16,7 +19,7 @@ use crate::care::attach;
 use crate::commands::SOURCE;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::output::Output;
+use crate::output::{Output, no_result};
 use crate::project;
 use crate::run::Ports;
 use crate::validate::collect;
@@ -48,22 +51,48 @@ pub(crate) fn doctor(
         return Ok(diagnostics);
     };
     let mut report = String::new();
+    let mut secrets = Vec::new();
     let places = ports.secrets(&root);
     for (name, (reference, key)) in references(&configuration) {
-        let shown = match places.origin(&reference, key) {
-            Ok(origin) => origin.to_string(),
+        let origin = match places.origin(&reference, key) {
+            Ok(origin) => Some(origin),
             Err(error) => {
                 diagnostics.push(Diagnostic::of_secret(&error));
-                "missing".to_owned()
+                None
             }
         };
+        let shown = origin
+            .as_ref()
+            .map_or_else(|| "missing".to_owned(), ToString::to_string);
         report.push_str(&format!("{name}: {shown}\n"));
+        secrets.push(secret(name, origin));
     }
+    output.set_result(CommandResult {
+        secrets: Some(secrets),
+        ..no_result()
+    });
     output.report(&report)?;
     if let Some(name) = invocation.value(SOURCE) {
         diagnostics.extend(indexes(ports, &root, &configuration, name)?);
     }
     Ok(diagnostics)
+}
+
+/// Where the secret `name` resolves, as data, never its value (MG-REQ-0265).
+fn secret(name: String, origin: Option<SecretOrigin>) -> SecretReference {
+    let (origin, key) = match origin {
+        Some(SecretOrigin::Environment { variable }) => ("environment", Some(variable)),
+        Some(SecretOrigin::Keychain { account }) => {
+            ("keychain", Some(format!("{KEYCHAIN_SERVICE}/{account}")))
+        }
+        Some(SecretOrigin::File { path }) => ("file", Some(path)),
+        None => ("missing", None),
+    };
+    SecretReference {
+        name,
+        origin: origin.to_owned(),
+        key,
+    }
 }
 
 /// The index warnings of the source `name` of `configuration` (MG-REQ-0431), or the

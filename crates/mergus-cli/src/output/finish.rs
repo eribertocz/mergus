@@ -121,6 +121,7 @@ impl Output<'_> {
         event.exit_code = Some(i64::from(code));
         event.retryable = Some(retryable);
         event.duration_ms = Some(duration_ms);
+        event.result = self.result.take();
         Ok(event)
     }
 
