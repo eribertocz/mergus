@@ -1,0 +1,10 @@
+# Ornis files vendored by Mergus, copied byte for byte from the tag below (MG-REQ-1630.1).
+# Each file line gives the SHA-256 of the copied bytes, the copied file and its path in the tag.
+# The archive line gives the SHA-256 and the name of the release archive with `ornis-delivery`,
+# which the release workflow downloads and runs (MG-REQ-1630.2).
+repository https://github.com/eribertocz/ornis
+tag v0.1.1
+commit 53f215e3dd5d7d094581763c4ea37539cc3382fc
+file e4e6935756b24b04e43c720343709337cc71a8379d197317e2737d308856af21 release-sheet-1.schema.json spec/contracts/schemas/release-sheet-1.schema.json
+file cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 LICENSE LICENSE
+archive a439db2ae5880a16550d3aa91e88a7d369a253f3a7d832c43dccfc6c6b5d4b9a ornis-0.1.1-linux-x86-64.tar.gz

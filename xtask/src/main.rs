@@ -28,6 +28,8 @@
 //! - `release-notices`: writes the `NOTICES` of the release archive of one target, and
 //!   `release-licenses` fails when a component of a release SBOM names no SPDX license
 //!   (MG-REQ-1631).
+//! - `release-sheet`: writes the release sheet of the Ornis delivery contract C6 1.0 from the
+//!   release files and the repository (MG-REQ-1629).
 //! - `contracts-generate`: writes the Rust types of every contract from its schema;
 //!   `contracts-generated` fails when they are out of date (MG-REQ-0202).
 //! - `scope`, `commit-format`, `session-identity`, `independent-review`, `issue-format`,
@@ -71,6 +73,7 @@ mod license;
 mod lints;
 mod metadata;
 mod release_notices;
+mod release_sheet;
 mod release_trigger;
 mod reproducible;
 #[cfg(test)]
@@ -91,7 +94,7 @@ use failure::Failure;
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
      check-boundaries|language|size|secrets|sql-concatenation|crate-docs|error-catalog|\
      license-headers|governance-files|release-trigger|release-notices|\
-     release-licenses|contracts-generate|\
+     release-licenses|release-sheet|contracts-generate|\
      contracts-generated|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
      traceability|owner-queue|simulation|ci>";
@@ -115,6 +118,7 @@ fn main() -> Result<ExitCode, Failure> {
         "traceability" => traceability::run(rest),
         "release-notices" => release_notices::run(rest).map(|()| ExitCode::SUCCESS),
         "release-licenses" => release_notices::check_sboms(rest).map(|()| ExitCode::SUCCESS),
+        "release-sheet" => release_sheet::run(rest).map(|()| ExitCode::SUCCESS),
         "simulation" => simulation::run(rest).map(|()| ExitCode::SUCCESS),
         "ci" => ci::run(rest),
         _ => check(command).map(|()| ExitCode::SUCCESS),

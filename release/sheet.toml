@@ -1,0 +1,10 @@
+# What the release sheet (MG-REQ-1629.8) says that no other file of the repository holds. The
+# release pull request updates it; `cargo xtask release-sheet` reads it.
+
+# The advisories this release fixes, by identifier, such as "GHSA-xxxx-xxxx-xxxx".
+fixes_advisories = []
+
+# What one installation needs, in MiB.
+[resources]
+memory_mib = 512
+disk_mib = 2048

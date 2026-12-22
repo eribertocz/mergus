@@ -9,3 +9,17 @@ description = "Repository automation for Mergus, run as `cargo xtask <command>`.
 
 [lints]
 workspace = true
+
+[dependencies]
+# SHA-256 of the release files (MG-REQ-1629.2).
+sha2 = { version = "0.11.1", default-features = false }
+# Reads `release/sheet.toml` (MG-REQ-1629.8).
+toml = { version = "=0.9.8", default-features = false, features = ["std", "parse", "serde"] }
+
+# The tests validate the release sheet against the vendored Ornis schema and compare its
+# canonical JSON with the certified implementation. They stay out of `cargo xtask` itself, so
+# that it builds fast and can still regenerate `mergus-contracts` when that crate is broken.
+[dev-dependencies]
+jsonschema = { version = "0.63.0", default-features = false }
+mergus-contracts = { path = "../crates/mergus-contracts" }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
