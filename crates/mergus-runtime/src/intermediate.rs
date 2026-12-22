@@ -369,7 +369,7 @@ pub fn first_stored(plan: &Plan) -> Option<String> {
         .map(|(step, _)| step.model.clone())
 }
 
-/// The models the computed steps of `plan` read, whose results are needed.
+/// The models and raw tables the computed steps of `plan` read, whose rows are needed.
 #[must_use]
 pub fn needed_results(plan: &Plan) -> BTreeSet<String> {
     plan.document()

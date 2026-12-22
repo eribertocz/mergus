@@ -28,7 +28,7 @@ fn mg_req_0526_a_computed_intermediate_is_stored_then_read() {
 
     let plan = store.plan("prod", &none);
     assert_eq!(first_stored(&plan), Some("codes".to_owned()));
-    let read = ["base", "codes"].map(str::to_owned);
+    let read = ["base", "codes", "raw.erp__sales"].map(str::to_owned);
     assert_eq!(needed_results(&plan), BTreeSet::from(read));
     let all = works(&[("base", &[1]), ("codes", &[1, 2]), ("doubled", &[2])]);
     store.run("prod", &plan, all).unwrap();
