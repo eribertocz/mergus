@@ -79,6 +79,9 @@ create and delete the managed environment:
    idempotent.
 4. MG-REQ-0683.4: with `--json` each command emits the same content in its
    `run_finished` (MG-REQ-0265).
+5. MG-REQ-0683.5: the three commands work without a project too: they use the user cache
+   directory, and count 0 models. In a project, `[cache] location` sets the place
+   (MG-REQ-1550.2).
 
 - Kind: behavior
 - Verify: test `mg_req_0683_python_status_install_remove`
