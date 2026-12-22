@@ -30,11 +30,16 @@ pub enum SqlValue {
     Text(String),
     /// A `DATE`: days since 1970-01-01.
     Date(i32),
+    /// A `TIMESTAMP`: microseconds since 1970-01-01 00:00:00, without a time zone.
+    Timestamp(i64),
     /// A `TIMESTAMPTZ`: microseconds since 1970-01-01 00:00:00 UTC. The `duckdb` crate binds
     /// no `TIMESTAMPTZ`, so it is bound as the `TIMESTAMP` of that UTC instant, which the SQL
     /// reads with `CAST(<parameter> AS TIMESTAMPTZ)`. Without the `icu` extension, which
     /// MG-REQ-0194 does not load, DuckDB casts it as UTC: the instant is kept.
     TimestampTz(i64),
+    /// A list of values of one type. One of `TIMESTAMPTZ` is bound as one of `TIMESTAMP`,
+    /// which the SQL reads with `CAST(<parameter> AS TIMESTAMPTZ[])`.
+    List(Vec<SqlValue>),
 }
 
 /// Where a connection keeps its database.

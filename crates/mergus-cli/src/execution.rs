@@ -268,14 +268,13 @@ pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
         .ok_or_else(|| CliError::Internal(error.to_string()))
 }
 
-/// The run parameters: `$run_date` is the day the run of `request` starts.
+/// The run parameters: `run_time` is the instant the run of `request` starts and `run_date`
+/// its day, both in UTC (MG-REQ-0603).
 fn parameters(request: &PlanRequest) -> RunParameters {
-    let days = request
-        .run_start
-        .map_or(0, Instant::unix_seconds)
-        .div_euclid(SECONDS_PER_DAY);
+    let seconds = request.run_start.map_or(0, Instant::unix_seconds);
     RunParameters {
-        run_date: i32::try_from(days).unwrap_or_default(),
+        run_date: i32::try_from(seconds.div_euclid(SECONDS_PER_DAY)).unwrap_or_default(),
+        run_time: seconds.saturating_mul(1_000_000),
         ..RunParameters::default()
     }
 }

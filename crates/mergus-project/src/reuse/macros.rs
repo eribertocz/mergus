@@ -23,6 +23,8 @@ pub struct Macro {
     pub name: String,
     /// The path of its file, relative to the project root.
     pub path: String,
+    /// The text of that file, which a session runs to have the macro (MG-REQ-0643).
+    pub text: String,
     /// Whether one of its overloads is a table macro.
     pub table: bool,
     /// Its `macro_definition`; the definitions of its overloads one per line, in the order of
@@ -44,6 +46,18 @@ pub struct Macros {
 }
 
 impl Macros {
+    /// The text of each file of macros, in the order of their paths, which a session runs to
+    /// have every macro of the project (MG-REQ-0643). Each file runs alone in the session that
+    /// reads it, so none needs another before it (MG-REQ-0641.1).
+    #[must_use]
+    pub fn texts(&self) -> Vec<String> {
+        let files = self.macros.values();
+        let files: BTreeMap<&str, &str> = files
+            .map(|found| (found.path.as_str(), found.text.as_str()))
+            .collect();
+        files.into_values().map(str::to_owned).collect()
+    }
+
     /// Returns the fingerprint inputs of a model whose query calls the functions `calls`
     /// (lowercase): `macro:<name>` to the hash of each macro reachable from them, directly or
     /// through another macro (MG-REQ-0644.2).
@@ -110,7 +124,7 @@ fn overload_calls(
 }
 
 /// Adds every `function_name` under `value` to `found`, lowercase.
-fn function_names(value: &Value, found: &mut BTreeSet<String>) {
+pub(crate) fn function_names(value: &Value, found: &mut BTreeSet<String>) {
     match value {
         Value::Array(items) => items.iter().for_each(|item| function_names(item, found)),
         Value::Object(node) => {
@@ -208,13 +222,13 @@ impl Read {
             )));
             return Ok(());
         }
-        self.record(path, &run);
+        self.record((path, text), &run);
         Ok(())
     }
 
-    /// Records the macros of the file at `path`, which ran as `run`: a name of a built-in or
+    /// Records the macros of the file at `path`, holding `text`, which ran as `run`: a name of a built-in or
     /// of Mergus, or one an earlier file has, is a clash (MG-REQ-0642).
-    fn record(&mut self, path: &str, run: &MacroRun) {
+    fn record(&mut self, (path, text): (&str, &str), run: &MacroRun) {
         let builtins: BTreeMap<String, &str> = run
             .builtins
             .iter()
@@ -222,7 +236,7 @@ impl Read {
             .chain(RESERVED)
             .map(|name| (name.to_lowercase(), name))
             .collect();
-        for found in grouped(path, &run.macros) {
+        for found in grouped((path, text), &run.macros) {
             if let Some(builtin) = builtins.get(&found.name) {
                 self.problems.push(ProjectError::MacroShadowsBuiltin {
                     name: found.name.clone(),
@@ -257,7 +271,7 @@ fn changed_functions(run: &MacroRun) -> String {
 }
 
 /// The macros of one file, the overloads of each lowercase name together, in name order.
-fn grouped(path: &str, macros: &[CatalogMacro]) -> Vec<Macro> {
+fn grouped((path, text): (&str, &str), macros: &[CatalogMacro]) -> Vec<Macro> {
     let mut by_name: BTreeMap<String, Vec<&CatalogMacro>> = BTreeMap::new();
     for found in macros {
         by_name
@@ -276,6 +290,7 @@ fn grouped(path: &str, macros: &[CatalogMacro]) -> Vec<Macro> {
             Macro {
                 name,
                 path: path.to_owned(),
+                text: text.to_owned(),
                 table: overloads.iter().any(|found| found.table),
                 hash: format!("sha256:{}", sha256_hex(definition.as_bytes())),
                 definition,

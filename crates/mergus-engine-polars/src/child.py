@@ -6,7 +6,12 @@
 #
 #   {"mode": "plan" or "execute", "file": the model file as errors name it,
 #    "lib": the project's `lib` as errors name it, "inputs": [the name of each input],
-#    "steps": [{"name": ..., "inputs": [{"parameter": ..., "step": ... or "input": ...}]}]}
+#    "steps": [{"name": ..., "inputs": [{"parameter": ..., "step": ..., "input": ... or
+#    "value": ...}]}]}
+#
+# A "value" is that of a parameter of the project or of the run: JSON, with a date as
+# {"date": days} and a date-time as {"timestamp": microseconds} or, in UTC,
+# {"timestamptz": microseconds}, all from 1970-01-01.
 #
 # then one `I` per input, in that order: the Arrow stream of its schema. The child sends:
 #
@@ -17,6 +22,7 @@
 #   S  the report, last: {"status": "ok", "columns": {input: [name, ...]}}, or how it failed
 #
 # The working directory holds the copy of the model file, `model.py`, and that of `lib`.
+import datetime
 import io
 import json
 import os
@@ -232,17 +238,33 @@ def load(job, names):
         raise Failure("load_failed", job["steps"][-1]["name"], error) from None
 
 
+def argument(value):
+    """The value of a parameter, of its Python type (MG-REQ-0695)."""
+    if isinstance(value, list):
+        return [argument(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    ((kind, number),) = value.items()
+    if kind == "date":
+        return datetime.date(1970, 1, 1) + datetime.timedelta(days=number)
+    zone = datetime.timezone.utc if kind == "timestamptz" else None
+    start = datetime.datetime(1970, 1, 1, tzinfo=zone)
+    return start + datetime.timedelta(microseconds=number)
+
+
 def call(pl, job, functions, inputs):
     """The LazyFrame of the last step, after calling each step once, in order."""
     results = {}
     for step in job["steps"]:
         name = step["name"]
-        given = {
-            read["parameter"]: results[read["step"]]
-            if "step" in read
-            else inputs[read["input"]].frame()
-            for read in step["inputs"]
-        }
+        given = {}
+        for read in step["inputs"]:
+            if "value" in read:
+                given[read["parameter"]] = argument(read["value"])
+            elif "step" in read:
+                given[read["parameter"]] = results[read["step"]]
+            else:
+                given[read["parameter"]] = inputs[read["input"]].frame()
         try:
             result = functions[name](**given)
         except BaseException as error:

@@ -6,8 +6,9 @@ use std::path::Path;
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_ports::FileSystem;
 use mergus_project::{
-    Configuration, Layout, LayoutError, SecretForm, check_sql_models, read_configuration,
-    read_layout, read_model_options,
+    Configuration, KnownTables, Layout, LayoutError, Macros, ModelOptions, SecretForm,
+    check_sql_models, parameter_name_problems, read_configuration, read_layout, read_macros,
+    read_model_options,
 };
 use mergus_runtime::{
     Guarantee, TableMode, check_storage, gold_capabilities, guarantee, model_tests, table_level,
@@ -100,10 +101,12 @@ pub(crate) fn stage_1(
 ) -> Result<(Option<Layout>, Option<Configuration>), CliError> {
     let layout = collect(read_layout(ports.files, root), diagnostics)?;
     let configuration = collect(read_configuration(ports.files, root), diagnostics)?;
-    if let Some(layout) = &layout
-        && let Some(options) = collect(read_model_options(ports.files, root, layout), diagnostics)?
-    {
-        collect(model_tests(&options, ports.sql_parser), diagnostics)?;
+    let mut options = None;
+    if let Some(layout) = &layout {
+        options = collect(read_model_options(ports.files, root, layout), diagnostics)?;
+        if let Some(options) = &options {
+            collect(model_tests(options, ports.sql_parser), diagnostics)?;
+        }
     }
     if let Some(configuration) = &configuration {
         let problems = check_storage(ports.files, root, configuration)
@@ -114,12 +117,42 @@ pub(crate) fn stage_1(
         diagnostics.extend(problems.iter().map(Diagnostic::of_source));
     }
     if let (Some(layout), Some(configuration)) = (&layout, &configuration) {
-        collect(
-            check_sql_models(ports.files, root, layout, configuration, ports.sql_parser),
-            diagnostics,
-        )?;
+        let project = (layout, configuration, options.as_deref());
+        let known = known_names(ports, root, project, diagnostics)?;
+        let checked = check_sql_models(ports.files, root, layout, &known, ports.sql_parser);
+        collect(checked, diagnostics)?;
     }
     Ok((layout, configuration))
+}
+
+/// What the models of the project at `root`, with its layout, its configuration and the
+/// options of its models when they are valid, may name. Adds to `diagnostics` the problems of
+/// its macros, read in an in-memory session that holds no data (MG-REQ-0641), and of what is
+/// named like a parameter (MG-REQ-0693.3): without the project's Python, no `.py` step.
+///
+/// # Errors
+///
+/// Fails when a file of the project cannot be read or the session does not start.
+pub(crate) fn known_names(
+    ports: &Ports<'_>,
+    root: &Path,
+    (layout, configuration, options): (&Layout, &Configuration, Option<&[ModelOptions]>),
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<KnownTables, CliError> {
+    let macros = match ports.database {
+        Some(database) => {
+            let read = read_macros(ports.files, root, database, ports.sql_parser);
+            collect(read, diagnostics)?.unwrap_or_default()
+        }
+        None => Macros::default(),
+    };
+    let named = parameter_name_problems(layout, configuration, &[], &macros);
+    diagnostics.extend(named.iter().map(Diagnostic::of_project));
+    let known = KnownTables::new(layout, configuration).with_macros(&macros);
+    Ok(match options {
+        Some(options) => known.with_options(options),
+        None => known,
+    })
 }
 
 /// The warning `MG-0718` of each gold model with `fresh` that reads no raw table, located at

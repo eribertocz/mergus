@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use mergus_ports::{Database, FileSystem, Python, SqlParser};
 use mergus_project::{
     Configuration, Identifier, Identifiers, KnownTables, Layout, LayoutError, Macros,
-    ModelLanguage, ModelOptions, ProjectError, PythonModel, Renames, Seeds, read_configuration,
-    read_layout, read_macros, read_model_options, read_model_references, read_python_lib,
-    read_renames, read_seeds,
+    ModelLanguage, ModelOptions, ModelReads, ProjectError, PythonModel, Renames, Seeds,
+    parameter_name_problems, read_configuration, read_layout, read_macros, read_model_options,
+    read_model_reads, read_python_lib, read_renames, read_seeds,
 };
 
 use super::read_errors::{FileErrors, group};
@@ -46,6 +46,11 @@ pub struct ReadModel {
     pub tests: Vec<String>,
     /// The tables it reads: a model bare, a raw table as `raw.<table>`.
     pub inputs: Vec<String>,
+    /// The parameters it reads, of the project and of the run (MG-REQ-0696).
+    pub parameters: Vec<String>,
+    /// `macro:<name>` to the hash of each macro of the project it calls, directly or through
+    /// other macros (MG-REQ-0644.1).
+    pub macros: BTreeMap<String, String>,
 }
 
 /// The output of stage 1: the project in canonical form.
@@ -66,6 +71,17 @@ pub struct ReadProject {
     /// Whether its `.py` models were read with the project's Python; without, what they
     /// read is unknown.
     pub python_read: bool,
+}
+
+impl ReadProject {
+    /// What the steps of its models may name, with the values of its configuration.
+    #[must_use]
+    pub fn known(&self) -> KnownTables {
+        let options: Vec<ModelOptions> = self.models.iter().map(|m| m.options.clone()).collect();
+        KnownTables::new(&self.layout, &self.configuration)
+            .with_options(&options)
+            .with_macros(&self.macros)
+    }
 }
 
 /// Why stage 1 failed.
@@ -115,7 +131,7 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
         options: Some(options),
         tests: Some(tests),
         identifiers: Some(identifiers),
-        references: Some(references),
+        reads: Some(mut reads),
         seeds: Some(seeds),
         macros: Some(macros),
         ..
@@ -131,14 +147,16 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
         let code = read_text(ports.files, root, &options.path)?;
         let definition_code = model_code(ports.parser, &options.path, &code)
             .map_err(|error| ReadError::Unreadable(LayoutError::Port(error)))?;
-        let inputs = references.get(&options.name).cloned().unwrap_or_default();
+        let read = reads.remove(&options.name).unwrap_or_default();
         models.push(ReadModel {
             options,
             identifier,
             code,
             definition_code,
             tests,
-            inputs,
+            inputs: read.tables,
+            parameters: read.parameters,
+            macros: macros.fingerprint_inputs(&read.calls),
         });
     }
     Ok(ReadProject {
@@ -160,7 +178,7 @@ struct Found {
     options: Option<Vec<ModelOptions>>,
     tests: Option<Vec<Vec<String>>>,
     identifiers: Option<Vec<Identifier>>,
-    references: Option<BTreeMap<String, Vec<String>>>,
+    reads: Option<BTreeMap<String, ModelReads>>,
     seeds: Option<Seeds>,
     macros: Option<Macros>,
 }
@@ -183,20 +201,27 @@ fn find(ports: &ReadPorts<'_>, root: &Path, passes: &mut Passes) -> Result<Found
     if let (Some(renames), Some(options)) = (&renames, &found.options) {
         found.identifiers = Some(identifiers(renames, options, passes));
     }
+    found.macros = match ports.database {
+        Some(database) => passes.take(read_macros(files, root, database, ports.parser))?,
+        None => Some(Macros::default()),
+    };
     if let (Some(layout), Some(configuration)) = (&found.layout, &found.configuration) {
-        let python = read_python(ports, root, layout, configuration, passes)?;
-        let references =
-            read_model_references(files, root, layout, configuration, ports.parser, &python);
-        found.references = passes.take(references)?;
+        let none = Macros::default();
+        let macros = found.macros.as_ref().unwrap_or(&none);
+        let mut known = KnownTables::new(layout, configuration).with_macros(macros);
+        if let Some(options) = &found.options {
+            known = known.with_options(options);
+        }
+        let python = read_python(ports, root, layout, &known, passes)?;
+        let reads = read_model_reads(files, root, layout, &known, ports.parser, &python);
+        found.reads = passes.take(reads)?;
+        let named = parameter_name_problems(layout, configuration, &python, macros);
+        passes.errors.extend(named);
         if let Some(seeds) = passes.take(read_seeds(files, root, configuration))? {
             passes.errors.extend(seeds.problems.iter().cloned());
             found.seeds = Some(seeds);
         }
     }
-    found.macros = match ports.database {
-        Some(database) => passes.take(read_macros(files, root, database, ports.parser))?,
-        None => Some(Macros::default()),
-    };
     Ok(found)
 }
 
@@ -224,7 +249,7 @@ fn read_python(
     ports: &ReadPorts<'_>,
     root: &Path,
     layout: &Layout,
-    configuration: &Configuration,
+    known: &KnownTables,
     passes: &mut Passes,
 ) -> Result<Vec<PythonModel>, ReadError> {
     let Some(python) = ports.python else {
@@ -233,7 +258,6 @@ fn read_python(
     let Some(lib) = passes.take(read_python_lib(ports.files, root, python))? else {
         return Ok(Vec::new());
     };
-    let known = KnownTables::new(layout, configuration);
     let mut models = Vec::new();
     for model in &layout.models {
         if model.language != ModelLanguage::Python {
@@ -243,7 +267,7 @@ fn read_python(
             .files
             .read(&root.join(&model.path))
             .map_err(|error| ReadError::Unreadable(LayoutError::Port(error)))?;
-        let read = mergus_project::read_python_model(&model.path, &bytes, &known, &lib, python);
+        let read = mergus_project::read_python_model(&model.path, &bytes, known, &lib, python);
         if let Some(read) = passes.take(read)? {
             models.push(read);
         }

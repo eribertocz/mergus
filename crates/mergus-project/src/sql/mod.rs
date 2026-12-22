@@ -11,6 +11,7 @@ mod edit;
 mod known;
 mod lex;
 mod name;
+mod parameter;
 mod partition_by;
 mod refs;
 mod resolve;
@@ -29,17 +30,30 @@ use steps::Unread;
 
 pub use edit::{StepEdit, StepPlace, canonical_sql, edit_sql_steps, read_sql_steps};
 pub use known::KnownTables;
+pub(crate) use known::ParameterPlace;
 pub use partition_by::{DeprecatedPartition, PARTITION_BY, PartitionBy, deprecated_partitions};
 pub use step::{RunParameters, SqlStep, read_sql_step, sql_schema};
 pub use steps::{StepHeader, WrittenStep};
 
 use crate::{
-    Configuration, InputSource, Layout, LayoutError, ModelLanguage, ProjectError, PythonModel,
-    StepError,
+    InputSource, Layout, LayoutError, ModelLanguage, ProjectError, PythonModel, StepError,
 };
 
-/// Checks every `.sql` model of `layout`, parsed by `parser`, against the tables that
-/// `configuration` declares.
+/// What the steps of a model name, resolved.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelReads {
+    /// The tables it reads (MG-REQ-0373): lowercase, a model bare and a raw table or a seed as
+    /// `raw.<table>`, sorted, each once. CTEs and its own steps are not tables.
+    pub tables: Vec<String>,
+    /// The parameters it reads, of the project and of the run, sorted, each once.
+    pub parameters: Vec<String>,
+    /// The functions its query calls, lowercase, whose macros enter its fingerprint
+    /// (MG-REQ-0644.1); none for a `.py` model.
+    pub calls: BTreeSet<String>,
+}
+
+/// Checks every `.sql` model of `layout`, parsed by `parser`, against what `known` says its
+/// steps may name.
 ///
 /// # Errors
 ///
@@ -50,15 +64,14 @@ pub fn check_sql_models(
     files: &dyn FileSystem,
     root: &Path,
     layout: &Layout,
-    configuration: &Configuration,
+    known: &KnownTables,
     parser: &dyn SqlParser,
 ) -> Result<(), LayoutError> {
-    let known = KnownTables::new(layout, configuration);
     let mut problems = Vec::new();
     for model in &layout.models {
         if model.language == ModelLanguage::Sql {
             let bytes = files.read(&root.join(&model.path))?;
-            problems.extend(check_sql(&model.path, &bytes, &known, parser)?);
+            problems.extend(check_sql(&model.path, &bytes, known, parser)?);
         }
     }
     if problems.is_empty() {
@@ -83,49 +96,38 @@ pub fn check_sql(
     walk_sql(path, bytes, known, parser).map(|checked| checked.problems)
 }
 
-/// Returns the resolved references of every `.sql` model of `layout`, parsed by `parser`,
-/// by model name (MG-REQ-0373): lowercase, one per table read, a model bare and a raw table
-/// as `raw.<table>`, sorted. CTEs are not references. Python models are not listed.
-///
-/// # Errors
-///
-/// As [`read_model_references`] without `.py` models.
-pub fn read_sql_references(
-    files: &dyn FileSystem,
-    root: &Path,
-    layout: &Layout,
-    configuration: &Configuration,
-    parser: &dyn SqlParser,
-) -> Result<BTreeMap<String, Vec<String>>, LayoutError> {
-    read_model_references(files, root, layout, configuration, parser, &[])
-}
-
-/// Returns the references of every `.sql` model of `layout`, as [`read_sql_references`]
-/// does, and of every `.py` model of `python`, already read: the models and raw tables its
-/// parameters read, named the same way. Cycles are found over both in one pass
-/// (MG-REQ-0375.1).
+/// Returns what each model of `layout` names, by model name: every `.sql` one, parsed by
+/// `parser` and checked against `known`, and every `.py` one of `python`, already read. Cycles
+/// are found over both in one pass (MG-REQ-0375.1).
 ///
 /// # Errors
 ///
 /// Fails as [`check_sql_models`] does, with every problem of every `.sql` model when one has
 /// any, followed by one [`ProjectError::ModelCycle`] for each group of models, `.sql` or
 /// `.py`, that read one another in a cycle (MG-REQ-0375).
-pub fn read_model_references(
+pub fn read_model_reads(
     files: &dyn FileSystem,
     root: &Path,
     layout: &Layout,
-    configuration: &Configuration,
+    known: &KnownTables,
     parser: &dyn SqlParser,
     python: &[PythonModel],
-) -> Result<BTreeMap<String, Vec<String>>, LayoutError> {
-    let known = KnownTables::new(layout, configuration);
+) -> Result<BTreeMap<String, ModelReads>, LayoutError> {
     let mut problems = Vec::new();
     let mut found = Vec::new();
+    let mut reads = BTreeMap::new();
     for model in &layout.models {
         if model.language == ModelLanguage::Sql {
             let bytes = files.read(&root.join(&model.path))?;
-            let checked = walk_sql(&model.path, &bytes, &known, parser)?;
+            let checked = walk_sql(&model.path, &bytes, known, parser)?;
             problems.extend(checked.problems);
+            let parameters: BTreeSet<String> = checked.parameters.into_iter().collect();
+            let of_model = ModelReads {
+                tables: checked.references.keys().cloned().collect(),
+                parameters: parameters.into_iter().collect(),
+                calls: checked.calls,
+            };
+            reads.insert(model.name.clone(), of_model);
             found.push((model, checked.references));
         }
     }
@@ -133,25 +135,27 @@ pub fn read_model_references(
     if !problems.is_empty() {
         return Err(LayoutError::Invalid(problems));
     }
-    let sql = found
-        .into_iter()
-        .map(|(model, references)| (model.name.clone(), references.into_keys().collect()));
-    let python = python
-        .iter()
-        .map(|model| (model.name.clone(), python_references(model)));
-    Ok(sql.chain(python).collect())
+    let python = python.iter();
+    reads.extend(python.map(|model| (model.name.clone(), python_reads(model))));
+    Ok(reads)
 }
 
-/// The tables the parameters of `model` read: each model bare, each raw table or seed as
-/// `raw.<table>`, sorted, each once. Its own steps are not references.
-fn python_references(model: &PythonModel) -> Vec<String> {
-    let names = model.steps.iter().flat_map(|step| &step.inputs);
-    let names = names.filter_map(|input| match &input.source {
-        InputSource::Step(_) => None,
-        InputSource::Model(name) => Some(name.clone()),
-        InputSource::Raw(table) => Some(format!("raw.{table}")),
-    });
-    names.collect::<BTreeSet<_>>().into_iter().collect()
+/// What the parameters of the steps of `model` name.
+fn python_reads(model: &PythonModel) -> ModelReads {
+    let (mut tables, mut parameters) = (BTreeSet::new(), BTreeSet::new());
+    for input in model.steps.iter().flat_map(|step| &step.inputs) {
+        match &input.source {
+            InputSource::Step(_) => false,
+            InputSource::Model(name) => tables.insert(name.clone()),
+            InputSource::Raw(table) => tables.insert(format!("raw.{table}")),
+            InputSource::Parameter(name) => parameters.insert(name.clone()),
+        };
+    }
+    ModelReads {
+        tables: tables.into_iter().collect(),
+        parameters: parameters.into_iter().collect(),
+        calls: BTreeSet::new(),
+    }
 }
 
 /// Walks the `.sql` model at `path` holding `bytes`: its problems ordered by line, then

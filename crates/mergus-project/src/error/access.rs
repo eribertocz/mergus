@@ -24,7 +24,6 @@ impl ProjectError {
             Self::ForbiddenSql { .. } => "MG-0314",
             Self::ModelCycle { .. } => "MG-0315",
             Self::UnpreparableSql { .. } => "MG-0601",
-            Self::UnknownParameter { .. } => "MG-0602",
             Self::PositionalParameter { .. } => "MG-0603",
             Self::ForbiddenMacroFile { .. } => "MG-0611",
             Self::DuplicateMacro { .. } | Self::MacroShadowsBuiltin { .. } => "MG-0612",
@@ -35,6 +34,7 @@ impl ProjectError {
             Self::TwoLanguages { .. } => "MG-0639",
             Self::InvalidPartition { .. } => "MG-0640",
             Self::InvalidTest { code, .. } => code,
+            Self::Parameter(error) => error.code(),
             Self::Step(error) => error.code(),
             Self::StepEdit(error) => error.code(),
             Self::Python(error) => error.code(),
@@ -63,7 +63,6 @@ impl ProjectError {
             | Self::UnknownReference { path, .. }
             | Self::ForbiddenSql { path, .. }
             | Self::UnpreparableSql { path, .. }
-            | Self::UnknownParameter { path, .. }
             | Self::PositionalParameter { path, .. }
             | Self::ForbiddenMacroFile { path, .. }
             | Self::DuplicateMacro { path, .. }
@@ -74,6 +73,7 @@ impl ProjectError {
             | Self::InvalidSchedule { path, .. }
             | Self::UnknownSeedType { path, .. } => path,
             Self::ModelCycle { references, .. } => references.first().map_or("", |(path, _)| path),
+            Self::Parameter(error) => error.path(),
             Self::Step(error) => error.path(),
             Self::StepEdit(error) => &error.path,
             Self::Python(error) => error.path(),
@@ -108,13 +108,13 @@ impl ProjectError {
             | Self::DuplicateIdsEntry { line, .. }
             | Self::UnknownReference { line, .. }
             | Self::ForbiddenSql { line, .. }
-            | Self::UnknownParameter { line, .. }
             | Self::PositionalParameter { line, .. }
             | Self::SeedWithoutFile { line, .. }
             | Self::UnknownSeedKey { line, .. }
             | Self::InvalidSchedule { line, .. }
             | Self::UnknownSeedType { line, .. } => Some(*line),
             Self::ModelCycle { references, .. } => references.first().map(|(_, line)| *line),
+            Self::Parameter(error) => error.line(),
             Self::Step(error) => error.at().map(|(line, _)| line),
             Self::Python(error) => error.line(),
         }
@@ -126,8 +126,8 @@ impl ProjectError {
         match self {
             Self::UnknownReference { column, .. }
             | Self::ForbiddenSql { column, .. }
-            | Self::UnknownParameter { column, .. }
             | Self::PositionalParameter { column, .. } => Some(*column),
+            Self::Parameter(error) => error.column(),
             Self::Step(error) => error.at().map(|(_, column)| column),
             Self::Python(error) => error.column(),
             _ => None,
@@ -148,7 +148,6 @@ impl ProjectError {
             | Self::ForbiddenSql { .. }
             | Self::ModelCycle { .. }
             | Self::UnpreparableSql { .. }
-            | Self::UnknownParameter { .. }
             | Self::PositionalParameter { .. }
             | Self::ForbiddenMacroFile { .. }
             | Self::DuplicateMacro { .. }
@@ -158,6 +157,7 @@ impl ProjectError {
             | Self::InvalidTest { .. }
             | Self::Step(_)
             | Self::Python(_) => None,
+            Self::Parameter(error) => error.key(),
             Self::InvalidIds { key, .. } => key.as_deref(),
             Self::UnknownKey { key, .. }
             | Self::InvalidValue { key, .. }

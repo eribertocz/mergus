@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use arrow::datatypes::SchemaRef;
 use mergus_ports::{Python, ResultColumn};
 use mergus_project::{
-    InputSource, KnownTables, LayoutError, PythonModel, PythonStep, StepEngine, read_python_lib,
+    InputSource, LayoutError, PythonModel, PythonStep, StepEngine, read_python_lib,
     read_python_model,
 };
 use mergus_runtime::{
@@ -90,7 +90,7 @@ fn python_model(
 ) -> Result<PythonModel, LayoutError> {
     let files = context.ports.files;
     let lib = read_python_lib(files, &project.root, python)?;
-    let known = KnownTables::new(&project.layout, &project.configuration);
+    let known = project.known();
     let path = &model.options.path;
     read_python_model(path, model.code.as_bytes(), &known, &lib, python)
 }
@@ -117,11 +117,10 @@ fn visit(
     if !seen.insert(step.name.clone()) {
         return Ok(());
     }
+    let refused = |why: String| CliError::Internal(format!("`{}`: {why}", model.path));
     if let StepEngine::DuckDb { .. } = step.engine {
-        return Err(CliError::Internal(format!(
-            "`{}`: step `{}` returns SQL, which a run does not execute in a `.py` model yet",
-            model.path, step.name
-        )));
+        let returns = "returns SQL, which a run does not execute in a `.py` model yet";
+        return Err(refused(format!("step `{}` {returns}", step.name)));
     }
     let mut parameters = Vec::with_capacity(step.inputs.len());
     for input in &step.inputs {
@@ -135,6 +134,10 @@ fn visit(
                 PolarsSource::Step(name.clone())
             }
             InputSource::Model(name) => PolarsSource::Input(name.clone()),
+            // The values reach the child with its inputs (#806).
+            InputSource::Parameter(name) => {
+                return Err(refused(format!("no value of `{name}`")));
+            }
             InputSource::Raw(table) => {
                 return Err(CliError::Internal(format!(
                     "`{}` reads the raw input `raw.{table}`, which a Polars step does not read yet (#316)",

@@ -4,13 +4,14 @@
 
 mod eager;
 mod lib_modules;
+mod parameters;
 mod returns;
 mod steps;
 mod syntax;
 mod wiring;
 
 use mergus_project::{
-    ConfigFile, Configuration, KnownTables, Layout, LayoutError, Model, ModelLanguage,
+    ConfigFile, Configuration, KnownTables, Layout, LayoutError, Model, ModelLanguage, Parameters,
     ProjectError, Publication, PythonLib, PythonModel, PythonModelError, Source, read_python_model,
 };
 use mergus_sim::SimPython;
@@ -34,8 +35,10 @@ const MODELS: &[(&str, &str, &str)] = &[
     fixture!("async_step"),
     fixture!("broken"),
     fixture!("eager"),
+    fixture!("misfits"),
     fixture!("miswired"),
     fixture!("nameless"),
+    fixture!("parameters"),
     fixture!("plain"),
     fixture!("returns"),
     fixture!("sales_by_segment"),
@@ -62,8 +65,8 @@ fn config(path: &str, value: Value) -> ConfigFile {
 
 /// The known tables of these tests: the models `stg_orders`, `fact_sales`, `abc`, `abd`,
 /// and every fixture model; the raw tables `erp__orders` and `erp__rates`; the seed
-/// `countries`.
-fn known() -> KnownTables {
+/// `countries`, with the project's `parameters`.
+fn known(parameters: Parameters) -> KnownTables {
     let mut names = vec!["stg_orders", "fact_sales", "abc", "abd"];
     names.extend(MODELS.iter().map(|(name, _, _)| *name));
     let layout = Layout {
@@ -89,6 +92,7 @@ fn known() -> KnownTables {
                 json!({"tables": {"orders": {}, "rates": {}}}),
             ),
         }],
+        parameters,
     };
     KnownTables::new(&layout, &configuration)
 }
@@ -102,7 +106,7 @@ fn read(name: &str) -> Result<PythonModel, LayoutError> {
     read_python_model(
         &path,
         text.as_bytes(),
-        &known(),
+        &known(Parameters::default()),
         &PythonLib::default(),
         &python(MODELS),
     )

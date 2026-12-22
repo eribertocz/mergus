@@ -6,8 +6,9 @@ use std::io::{self, ErrorKind, Read, Write};
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
-use mergus_ports::PortError;
+use mergus_ports::{PortError, SqlValue};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::frames::{decode, encode, receive, send};
 use crate::{Input, Model, Output, PolarsError, Rows, Source};
@@ -43,6 +44,7 @@ struct JobParameter<'a> {
 enum JobSource<'a> {
     Step(&'a str),
     Input(&'a str),
+    Value(Value),
 }
 
 /// The child asks for the next rows of a reading.
@@ -277,6 +279,7 @@ fn job<'a>(model: &'a Model, mode: &'a str, schemas: &'a BTreeMap<String, Schema
                 source: match &parameter.source {
                     Source::Step(name) => JobSource::Step(name),
                     Source::Input(name) => JobSource::Input(name),
+                    Source::Value(value) => JobSource::Value(argument(value)),
                 },
             })
             .collect(),
@@ -287,5 +290,22 @@ fn job<'a>(model: &'a Model, mode: &'a str, schemas: &'a BTreeMap<String, Schema
         lib: model.lib.display().to_string(),
         inputs: schemas.keys().map(String::as_str).collect(),
         steps: steps.collect(),
+    }
+}
+
+/// The value of a parameter as the child reads it: JSON, with a date as `{"date": <days>}` and
+/// a date-time as `{"timestamp": <microseconds>}` or, in UTC, `{"timestamptz": <microseconds>}`,
+/// all from 1970-01-01.
+fn argument(value: &SqlValue) -> Value {
+    match value {
+        SqlValue::Null => Value::Null,
+        SqlValue::Boolean(value) => json!(value),
+        SqlValue::Integer(value) => json!(value),
+        SqlValue::Double(value) => json!(value),
+        SqlValue::Text(value) => json!(value),
+        SqlValue::Date(days) => json!({ "date": days }),
+        SqlValue::Timestamp(micros) => json!({ "timestamp": micros }),
+        SqlValue::TimestampTz(micros) => json!({ "timestamptz": micros }),
+        SqlValue::List(values) => values.iter().map(argument).collect(),
     }
 }

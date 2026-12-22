@@ -2,22 +2,18 @@
 //! table functions (MG-REQ-0374.2), base tables (MG-REQ-0374.3, MG-REQ-0373) and functions
 //! (MG-REQ-0374.4), and the order of its steps (MG-REQ-0676).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
+use super::parameter::parameters;
 use super::steps::Located;
 use super::{KnownTables, Position, forbidden, is_error};
+use crate::reuse::function_names;
 use crate::{ProjectError, StepError};
 
-/// The only table functions a model may call (MG-REQ-0374.2).
+/// The only table functions of DuckDB a model may call (MG-REQ-0374.2).
 const TABLE_FUNCTIONS: [&str; 3] = ["range", "generate_series", "unnest"];
-
-/// The run parameters, the only parameters a model may name (MG-REQ-0603).
-pub(crate) const RUN_PARAMETERS: [&str; 3] = ["run_date", "period_start", "period_end"];
-
-/// The run parameters of type `TIMESTAMPTZ`.
-const INSTANTS: [&str; 2] = ["period_start", "period_end"];
 
 /// The functions a model may not call (MG-REQ-0374.4).
 const FUNCTIONS: [&str; 4] = ["getenv", "nextval", "currval", "setseed"];
@@ -36,8 +32,10 @@ pub(crate) struct Checked {
     /// The named parameters of its statements, in the order DuckDB numbers them
     /// (MG-REQ-0603).
     pub(crate) parameters: Vec<String>,
+    /// The functions of its statements, lowercase (MG-REQ-0644.1).
+    pub(crate) calls: BTreeSet<String>,
     /// What the statement Mergus sends has in place of the text: a cast of each occurrence of
-    /// a `TIMESTAMPTZ` run parameter, and the schema of each raw table named without it.
+    /// a `TIMESTAMPTZ` parameter, and the schema of each raw table named without it.
     pub(crate) rewrites: Vec<Rewrite>,
 }
 
@@ -48,6 +46,7 @@ impl Checked {
             problems,
             references: BTreeMap::new(),
             parameters: Vec::new(),
+            calls: BTreeSet::new(),
             rewrites: Vec::new(),
         }
     }
@@ -95,6 +94,7 @@ pub(crate) fn check(
     }
     let mut checked = walk.finish();
     checked.parameters = parameters(statements);
+    function_names(tree, &mut checked.calls);
     checked
 }
 
@@ -105,25 +105,6 @@ pub(super) fn one_query(path: &str, text: &str, tree: &Value) -> Option<ProjectE
     let statements = tree.get("statements").and_then(Value::as_array);
     let one = statements.is_some_and(|statements| statements.len() == 1);
     checked.problems.into_iter().next().filter(|_| !one)
-}
-
-/// The named parameters of `statements`, from DuckDB's `named_param_map`, ordered by the
-/// number DuckDB gives each.
-fn parameters(statements: &[Value]) -> Vec<String> {
-    let mut numbered: Vec<(u64, &str)> = statements
-        .iter()
-        .filter_map(|statement| statement.get("named_param_map").and_then(Value::as_array))
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.get("key").and_then(Value::as_str)?;
-            Some((entry.get("value").and_then(Value::as_u64)?, name))
-        })
-        .collect();
-    numbered.sort_unstable();
-    numbered
-        .into_iter()
-        .map(|(_, name)| name.to_owned())
-        .collect()
 }
 
 /// The end of the type of every node of a statement that writes inside a query.
@@ -160,6 +141,7 @@ impl Walk<'_> {
             problems: self.problems,
             references: self.references,
             parameters: Vec::new(),
+            calls: BTreeSet::new(),
             rewrites: self.rewrites,
         }
     }
@@ -296,7 +278,9 @@ impl Walk<'_> {
             return;
         };
         let name = text(function, "function_name");
-        if !TABLE_FUNCTIONS.contains(&name.to_lowercase().as_str()) {
+        if !TABLE_FUNCTIONS.contains(&name.to_lowercase().as_str())
+            && !self.known.is_table_macro(name)
+        {
             self.problem(at, format!("table function `{name}`"));
         }
         for child in function.values() {
@@ -309,41 +293,6 @@ impl Walk<'_> {
         let name = text(node, "function_name");
         if FUNCTIONS.contains(&name.to_lowercase().as_str()) {
             self.problem(at, format!("function `{name}`"));
-        }
-    }
-
-    /// Checks a parameter: named, and a run parameter (MG-REQ-0603).
-    fn parameter(&mut self, node: &Map<String, Value>, at: Option<usize>) {
-        let name = text(node, "identifier");
-        let position = self.position(at);
-        let (path, line, column) = (self.path.to_owned(), position.line, position.column);
-        let start = at.unwrap_or(0);
-        let end = node
-            .get("query_location_length")
-            .and_then(Value::as_u64)
-            .and_then(|length| usize::try_from(length).ok())
-            .and_then(|length| start.checked_add(length));
-        let written = end.and_then(|end| self.text.get(start..end));
-        if INSTANTS.contains(&name) {
-            if let (Some(end), Some(written)) = (end, written) {
-                let cast = format!("CAST({written} AS TIMESTAMPTZ)");
-                self.rewrites.push((start, end, cast));
-            }
-        } else if !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()) {
-            let written = written.unwrap_or("?");
-            self.problems.push(ProjectError::PositionalParameter {
-                path,
-                line,
-                column,
-                written: written.to_owned(),
-            });
-        } else if !RUN_PARAMETERS.contains(&name) {
-            self.problems.push(ProjectError::UnknownParameter {
-                path,
-                line,
-                column,
-                name: name.to_owned(),
-            });
         }
     }
 

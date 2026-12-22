@@ -6,7 +6,7 @@ use std::path::Path;
 use mergus_ports::PortError;
 use mergus_project::{
     Layout, LayoutError, ModelLanguage, canonical_sql, check_sql_models, read_configuration,
-    read_layout, read_sql_steps,
+    read_layout, read_model_options, read_sql_steps,
 };
 use mergus_runtime::model_code;
 use serde_json::json;
@@ -19,7 +19,7 @@ use crate::exit;
 use crate::output::Output;
 use crate::project;
 use crate::run::Ports;
-use crate::validate::{collect, source_line};
+use crate::validate::{collect, known_names, source_line};
 
 /// The exit code of `--check` when a file is not in its form (MG-REQ-0699.3).
 const WOULD_CHANGE: u8 = 1;
@@ -81,8 +81,13 @@ fn valid(ports: &Ports<'_>, root: &Path) -> Result<Result<Layout, Vec<Diagnostic
     let layout = collect(read_layout(ports.files, root), &mut found)?;
     let configuration = collect(read_configuration(ports.files, root), &mut found)?;
     if let (Some(layout), Some(configuration)) = (layout, configuration) {
-        let checked =
-            check_sql_models(ports.files, root, &layout, &configuration, ports.sql_parser);
+        let options = collect(
+            read_model_options(ports.files, root, &layout),
+            &mut Vec::new(),
+        )?;
+        let project = (&layout, &configuration, options.as_deref());
+        let known = known_names(ports, root, project, &mut found)?;
+        let checked = check_sql_models(ports.files, root, &layout, &known, ports.sql_parser);
         collect(checked, &mut found)?;
         if found.is_empty() {
             return Ok(Ok(layout));

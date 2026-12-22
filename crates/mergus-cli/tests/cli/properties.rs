@@ -145,14 +145,19 @@ fn functions() -> impl Strategy<Value = PythonFunction> {
         PythonParameterKind::KeywordOnly,
         PythonParameterKind::VarKeyword,
     ]);
-    let parameter =
-        (texts(), kind, any::<u32>(), any::<u32>()).prop_map(|(name, kind, line, column)| {
-            PythonParameter {
-                name,
-                kind,
-                line,
-                column,
-            }
+    let parameter = (
+        texts(),
+        kind,
+        any::<u32>(),
+        any::<u32>(),
+        option::of(texts()),
+    )
+        .prop_map(|(name, kind, line, column, annotation)| PythonParameter {
+            name,
+            kind,
+            line,
+            column,
+            annotation,
         });
     let value = prop_oneof![
         texts().prop_map(|value| PythonReturned::String { value }),

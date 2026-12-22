@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use mergus_adapter::{Retention, VersionRef, WriteMode};
-use mergus_project::{ConfigFile, Configuration, Source};
+use mergus_project::{ConfigFile, Configuration, Parameters, Source};
 use mergus_runtime::{
     DEFAULT_RETENTION, expire_raw, load_raw, raw_retention, show_retention, source_retention,
     write_raw,
@@ -37,6 +37,7 @@ pub(super) fn configuration(sources: &[(&str, Value)]) -> Configuration {
                 file: file(&format!("sources/{name}.toml"), value.clone()),
             })
             .collect(),
+        parameters: Parameters::default(),
     }
 }
 

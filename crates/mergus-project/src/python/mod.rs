@@ -1,6 +1,6 @@
 //! `.py` models read through the tree of the [`Python`] port, never imported (MG-REQ-0611):
 //! public functions are steps (MG-REQ-0612), the return decides the engine (MG-REQ-0613),
-//! parameter names wire the steps (MG-REQ-0614), the function named like the file is the
+//! parameter names wire the steps (MG-REQ-0614, MG-REQ-0695), the function named like the file is the
 //! result (MG-REQ-0615), steps never make data eager (MG-REQ-0616), and the `lib` modules a
 //! model imports are fingerprint inputs (MG-REQ-0618).
 
@@ -10,6 +10,7 @@ use mergus_ports::{PortError, Python, PythonFunction, PythonTree};
 
 use crate::{KnownTables, LayoutError, ProjectError, PythonModelError, StepError};
 
+mod annotation;
 mod eager;
 mod lib_modules;
 mod listing;
@@ -77,7 +78,7 @@ pub struct StepInput {
     pub source: InputSource,
 }
 
-/// What a parameter name resolves to, in this order of precedence (MG-REQ-0614).
+/// What a parameter name resolves to (MG-REQ-0614).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InputSource {
     /// Another step of the same file.
@@ -87,6 +88,9 @@ pub enum InputSource {
     /// A raw table of a source or a seed, named without its schema: `erp__sales`,
     /// `seed__countries`.
     Raw(String),
+    /// A parameter of the project or of a run, resolved before every other name
+    /// (MG-REQ-0695).
+    Parameter(String),
 }
 
 /// Reads the `.py` model at `path` holding `bytes` through `python`, which parses it without
@@ -97,8 +101,8 @@ pub enum InputSource {
 ///
 /// Fails with [`LayoutError::Invalid`] carrying the syntax error of a file that is not valid
 /// Python, the [`StepError::None`] of one without a public function (MG-REQ-0671.4), or else
-/// every [`PythonModelError`] of the file: async steps, invalid returns,
-/// parameters, cycles, the missing result, then eager calls, each group in the order of the
+/// every [`PythonModelError`] and [`crate::ParameterError`] of the file: async steps, invalid
+/// returns, parameters, cycles, the missing result, then eager calls, each group in the order of the
 /// file. An async step is reported once: neither its readers nor a missing result repeat it.
 /// Fails with [`LayoutError::Port`] when `python` fails otherwise.
 pub fn read_python_model(
@@ -131,18 +135,17 @@ pub fn read_python_model(
         rejected: &rejected,
         known,
     };
+    let mut problems: Vec<ProjectError> = problems.into_iter().map(Into::into).collect();
     wiring::wire(path, &names, &functions, &mut steps, &mut problems);
     if !steps.iter().any(|step| step.name == name) && !rejected.contains(name) {
-        problems.push(PythonModelError::MissingResult {
-            path: path.to_owned(),
-            stem: name.to_owned(),
-        });
+        let (path, stem) = (path.to_owned(), name.to_owned());
+        problems.push(PythonModelError::MissingResult { path, stem }.into());
     }
-    eager::check(path, &tree, &mut problems);
+    let mut eager = Vec::new();
+    eager::check(path, &tree, &mut eager);
+    problems.extend(eager.into_iter().map(ProjectError::Python));
     if !problems.is_empty() {
-        return Err(LayoutError::Invalid(
-            problems.into_iter().map(ProjectError::Python).collect(),
-        ));
+        return Err(LayoutError::Invalid(problems));
     }
     Ok(PythonModel {
         path: path.to_owned(),

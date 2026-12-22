@@ -44,7 +44,10 @@ def parameters(arguments, positions):
         value = getattr(arguments, field)
         for argument in value if isinstance(value, list) else [value]:
             if argument is not None:
-                found.append({"name": argument.arg, "kind": kind, **positions.of(argument)})
+                entry = {"name": argument.arg, "kind": kind, **positions.of(argument)}
+                if argument.annotation is not None:
+                    entry["annotation"] = ast.unparse(argument.annotation)
+                found.append(entry)
     found.sort(key=lambda parameter: (parameter["line"], parameter["column"]))
     return found
 

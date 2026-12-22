@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use mergus_ports::FileSystem;
 use mergus_project::{
     Configuration, Effective, Identifier, Identifiers, Layout, LayoutError, ModelOptions,
-    read_configuration, read_layout, read_model_options, read_renames, read_sql_references,
+    read_configuration, read_layout, read_model_options, read_model_reads, read_renames,
 };
 use mergus_runtime::{model_code, model_tests};
 
@@ -15,7 +15,7 @@ use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::project;
 use crate::run::Ports;
-use crate::validate::collect;
+use crate::validate::{collect, known_names};
 
 /// One model of the project.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,17 +107,15 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
         return Ok(Err(diagnostics));
     };
     let options = collect(read_options(ports, &root, &layout), &mut diagnostics)?;
-    let references = collect(
-        read_sql_references(
-            ports.files,
-            &root,
-            &layout,
-            &configuration,
-            ports.sql_parser,
-        ),
-        &mut diagnostics,
-    )?;
-    let (Some((options, tests)), Some(references)) = (options, references) else {
+    let found = options.as_ref().map(|(options, _)| options.as_slice());
+    let project = (&layout, &configuration, found);
+    let known = known_names(ports, &root, project, &mut diagnostics)?;
+    let reads = read_model_reads(ports.files, &root, &layout, &known, ports.sql_parser, &[]);
+    let reads = collect(reads, &mut diagnostics)?;
+    if !diagnostics.is_empty() {
+        return Ok(Err(diagnostics));
+    }
+    let (Some((options, tests)), Some(mut reads)) = (options, reads) else {
         return Ok(Err(diagnostics));
     };
     let mut identifiers = Identifiers::new(&renames);
@@ -125,14 +123,14 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
     for (options, tests) in options.into_iter().zip(tests) {
         let identifier = identifiers.model(&options.name, &options.path);
         let (code, definition_code) = read_code(ports, &root, &options.path)?;
-        let inputs = references.get(&options.name).cloned().unwrap_or_default();
+        let read = reads.remove(&options.name).unwrap_or_default();
         models.push(ProjectModel {
             options,
             identifier,
             code,
             definition_code,
             tests,
-            inputs,
+            inputs: read.tables,
         });
     }
     if let Err(problems) = identifiers.finish() {
