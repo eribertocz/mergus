@@ -132,6 +132,7 @@ fn watch_termination(_token: &CancelToken) {}
 #[cfg(all(test, unix))]
 mod tests {
     use std::io::Read;
+    use std::time::{Duration, Instant};
 
     use super::RealSpawner;
     use crate::{ProcessCommand, Spawner};
@@ -144,14 +145,17 @@ mod tests {
         }
     }
 
-    /// Waits for the child to end and returns its exit code.
+    /// Waits for the child to end, at most 20 seconds, and returns its exit code.
+    #[cfg(test)]
     fn wait(child: &mut dyn crate::Child) -> Option<i32> {
-        loop {
-            if let Ok(Some(code)) = child.try_wait() {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            if let Some(code) = child.try_wait().unwrap() {
                 return code;
             }
             std::thread::yield_now();
         }
+        panic!("the child did not end");
     }
 
     #[test]
@@ -172,7 +176,9 @@ mod tests {
 
     #[test]
     fn real_spawner_interrupts_the_group_of_the_child() {
-        let script = "trap 'echo stopped; exit 7' INT; echo ready; while true; do sleep 0.05; done";
+        // It ends by itself, after 5 seconds or more, when no signal comes.
+        let script = "trap 'echo stopped; exit 7' INT; echo ready; \
+                      for i in $(seq 100); do sleep 0.05; done";
         let mut child = RealSpawner.spawn(&shell(script)).unwrap();
         let mut stdout = child.take_stdout().unwrap();
         let mut ready = [0_u8; 6];
@@ -186,7 +192,7 @@ mod tests {
 
     #[test]
     fn real_spawner_stops_a_child() {
-        let mut child = RealSpawner.spawn(&shell("exec sleep 600")).unwrap();
+        let mut child = RealSpawner.spawn(&shell("exec sleep 5")).unwrap();
         child.kill().unwrap();
         assert_eq!(wait(child.as_mut()), None);
     }

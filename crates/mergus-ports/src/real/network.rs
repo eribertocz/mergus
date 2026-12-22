@@ -150,6 +150,7 @@ impl Connection for RealConnection {
 mod tests {
     use std::io::{Error, ErrorKind, Read, Write};
     use std::net::TcpListener;
+    use std::time::Duration;
 
     use super::{RealNetwork, host, lost};
     use crate::Network;
@@ -168,6 +169,9 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let peer = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             let mut asked = [0; 4];
             stream.read_exact(&mut asked).unwrap();
             stream.write_all(b"pong").unwrap();

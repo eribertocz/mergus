@@ -222,6 +222,45 @@ fn mg_req_0153_a_root_that_cannot_be_entered_is_missing() {
     assert_eq!(environment.current_dir().unwrap(), before);
 }
 
+/// A file system with only what the trait requires: the rest is the trait's default.
+struct Required;
+
+impl FileSystem for Required {
+    fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
+        RealFileSystem.read(path)
+    }
+
+    fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        RealFileSystem.write(path, contents)
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<(), PortError> {
+        RealFileSystem.remove_file(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
+        RealFileSystem.create_dir_all(path)
+    }
+
+    fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
+        RealFileSystem.list_dir(path)
+    }
+
+    fn exists(&self, path: &Path) -> Result<bool, PortError> {
+        RealFileSystem.exists(path)
+    }
+}
+
+#[test]
+fn mg_req_0153_the_default_lock_needs_an_existing_file() {
+    let path = scratch("default-lock").join("run.lock");
+    let error = Required.lock_existing(&path).err().unwrap();
+    let shown = path.display().to_string();
+    check(&error, "MG-0108", &["the file system cannot lock", &shown]);
+    Required.write(&path, b"").unwrap();
+    assert!(Required.lock_existing(&path).unwrap().is_some());
+}
+
 /// `/dev/full` answers every write with "no space left on device".
 #[cfg(target_os = "linux")]
 #[test]
