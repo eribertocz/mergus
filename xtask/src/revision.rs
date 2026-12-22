@@ -104,10 +104,10 @@ pub(crate) fn export(root: &Path, revision: &str, target: &Path) -> Result<(), F
     let archive = target.with_extension("tar");
     let output = format!("--output={}", archive.display());
     let fixtures = ":(exclude)xtask/fixtures";
-    text(
-        root,
-        &["archive", "--format=tar", &output, revision, ".", fixtures],
-    )?;
+    // The bytes of the commit: Git for Windows changes the line ends of what it writes.
+    let bytes = ["-c", "core.autocrlf=false", "-c", "core.eol=lf"];
+    let archive_args = ["archive", "--format=tar", &output, revision, ".", fixtures];
+    text(root, &[&bytes[..], &archive_args].concat())?;
     let status = Command::new("tar")
         .arg("-xf")
         .arg(&archive)
@@ -281,6 +281,8 @@ pub(crate) mod tests {
     fn mg_req_1549_a_commit_is_exported_without_the_fixtures() {
         let files = [("a.txt", "1\n"), ("xtask/fixtures/Cargo.toml", "")];
         let root = repository("revision-export", &files);
+        // As Git for Windows is set up: it writes `\r\n` in the files it checks out.
+        text(&root, &["config", "core.autocrlf", "true"]).unwrap();
         fs::write(root.join("a.txt"), "2\n").unwrap();
         let target = root.join("target").join("copy");
         fs::create_dir_all(&target).unwrap();
