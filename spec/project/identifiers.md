@@ -78,5 +78,5 @@ object had before, and remove the entry of the old name if there was one.
 
 - Kind: behavior
 - Verify: test `mg_req_0372_mv_records_rename`
-- Phase: 0.12
+- Phase: 0.13
 - Depends: MG-REQ-0354

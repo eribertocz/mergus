@@ -2,7 +2,7 @@
 id: ui-quick-actions
 title: Quick actions, preset functions and parameters in the step editor
 crate: none
-phase: "0.10"
+phase: "0.11"
 status: draft
 depends_on: [ui-integration, model-steps, model-reuse]
 ---

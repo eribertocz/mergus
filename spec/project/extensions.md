@@ -2,7 +2,7 @@
 id: project-extensions
 title: DuckDB extensions a project declares
 crate: mergus-project
-phase: "0.12"
+phase: "0.13"
 status: draft
 depends_on: [project-project-toml, MG-REQ-0194]
 ---

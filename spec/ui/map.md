@@ -54,8 +54,8 @@ they are opened:
 
 1. MG-REQ-1449.1: summary: description, owner, state with its reason, freshness, rows, columns
    with their types, tests and labels, and who reads it;
-2. MG-REQ-1449.2: code: the steps of the model, read only, with "Edit" to the editor, the path
-   of the file and the way to open it in the user's own editor;
+2. MG-REQ-1449.2: code: the steps of the model, read only, with "Edit" to the step editor
+   from phase 0.11 (MG-REQ-1408), the path of the file and the way to open it in the user's own editor;
 3. MG-REQ-1449.3: data: the rows of the table at the manifest shown, 100 at a time, with sort and
    filter done by DuckDB on all rows, never on those loaded, and personal columns masked
    (MG-REQ-1404);

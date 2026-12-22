@@ -2,7 +2,7 @@
 id: ops-recovery
 title: Recovery ladder, backups and objectives
 crate: mergus-runtime
-phase: "0.11"
+phase: "0.12"
 status: draft
 depends_on: [contracts-manifest, environments-promotion]
 ---
@@ -132,7 +132,7 @@ nothing:
    command ends with 0 when there is no finding, otherwise with the highest exit code among its
    errors. With `--json` the stream is `run_started`, a `diagnostic` per finding and
    `run_finished`;
-5. MG-REQ-1551.5: from phase 0.11, a `<directory>` that holds the backup manifest of
+5. MG-REQ-1551.5: from phase 0.12, a `<directory>` that holds the backup manifest of
    MG-REQ-1521 is verified as MG-REQ-1523 says instead;
 6. MG-REQ-1551.6: a `catalog` or `data_path` of the copy's `project.toml` that names a path
    outside its zone's `location` is not in the copy: it is the error of a missing place, and

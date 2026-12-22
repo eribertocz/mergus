@@ -116,7 +116,7 @@ only by `mergus-ops`:
 
 1. MG-REQ-0278.1: the file lies in the `location` of `[ops]` when its `profile` is `local` or
    `shared`, and in `.mergus/ops/` under the project root when `[ops]` is absent or its
-   `profile` is `cloud` (until phase 0.11 adds a remote ops store);
+   `profile` is `cloud` (until phase 0.12 adds a remote ops store);
 2. MG-REQ-0278.2: `mergus-ops` creates the file, the schema and every table of section 2 when
    they are missing, only for a command that writes a journal or `ops` rows (MG-REQ-1102.1),
    and writes the one row of `ops.contract` (`mergus_ops` and its version);

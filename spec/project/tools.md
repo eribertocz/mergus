@@ -2,7 +2,7 @@
 id: project-tools
 title: Commands that edit and explain the project for the user
 crate: mergus-cli
-phase: "0.12"
+phase: "0.13"
 status: draft
 depends_on: [project-folder-config]
 ---

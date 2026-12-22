@@ -2,7 +2,7 @@
 id: model-presets
 title: Preset functions, the same in DuckDB and Polars
 crate: mergus-project
-phase: "0.10"
+phase: "0.11"
 status: draft
 depends_on: [model-reuse, model-python]
 ---

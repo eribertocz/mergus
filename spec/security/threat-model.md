@@ -81,7 +81,7 @@ The keys that open encrypted raw and gold MUST NOT be readable from the catalog 
    the data files.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1062_catalog_alone_opens_no_data`
 - Decision: 0120
 
@@ -93,7 +93,7 @@ catalog MUST be readable and writable only by the running user: mode `0600` for 
 one of them readable by others fixes its mode and writes a warning.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1063_local_files_are_private`
 - Decision: 0120
 
@@ -104,7 +104,7 @@ MG-REQ-1053), and removed once it is published or its run is abandoned. The fail
 samples of the ops tables MUST be encrypted when raw is, or not written.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1064_candidates_and_samples_encrypted`
 - Decision: 0120
 
@@ -122,7 +122,7 @@ rewritten:
    and reports a mismatch as `MG-1015`.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1065_audit_log_append_only_keyed`
 - Decision: 0120
 
@@ -134,6 +134,6 @@ When it ends, fails or exceeds a limit, the whole group is stopped, grandchildre
 Output past the cap is dropped and named in a warning.
 
 - Kind: behavior
-- Phase: 0.11
+- Phase: 0.12
 - Verify: test `mg_req_1066_python_child_bounded`
 - Decision: 0120

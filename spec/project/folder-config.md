@@ -33,8 +33,8 @@ lookback = 3
 | `refresh` | `full` \| `incremental` \| `history` | `full` | How the table is rebuilt | `model/` |
 | `key` | string or list | none | Business key | `model/` |
 | `partition_by` | `"date_trunc('<grain>', <column>)"` (MG-REQ-0658) | none | Period column and grain | `model/` |
-| `partitioned_by` | list of strings | from `partition_by` | Partition columns of the files (phase 0.11) | `model/layout.md` |
-| `order_by` | list of strings | from `partition_by` | Order of the rows in the files (phase 0.11) | `model/layout.md` |
+| `partitioned_by` | list of strings | from `partition_by` | Partition columns of the files (phase 0.12) | `model/layout.md` |
+| `order_by` | list of strings | from `partition_by` | Order of the rows in the files (phase 0.12) | `model/layout.md` |
 | `lookback` | integer ≥ 0 | 0 | Periods recomputed each run | `model/refresh.md` |
 | `by`, `deletes` | see history | — | Change detection and deletes of `history` | `model/history.md` |
 | `fresh` | duration | none | Freshness target of a gold table | `run/scheduling.md` |

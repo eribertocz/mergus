@@ -102,7 +102,7 @@ invoked update.
 
 - Kind: behavior
 - Verify: test `mg_req_0010_no_undeclared_connection`
-- Phase: 0.11
+- Phase: 0.12
 
 ### MG-REQ-0011 · Tests first
 
@@ -152,3 +152,23 @@ fixtures, or commented-out code.
 
 - Kind: process
 - Verify: check `secrets`
+
+### MG-REQ-0017 · World-class, or not done
+
+Mergus aims to be a world reference in data engineering, where technical power, ease of use and
+sound architecture live together. Every change MUST meet this bar (owner, 2026-12-22):
+
+1. MG-REQ-0017.1: the complex becomes simple for the user without taking power away: the common
+   case needs no configuration, and the advanced one stays one step further, never missing;
+2. MG-REQ-0017.2: one way to do each thing. A new option, concept or component is refused when an
+   existing one serves, and the same thing has the same name and behavior everywhere;
+3. MG-REQ-0017.3: a technical decision rests on evidence: a primary source, or a trial or
+   measurement recorded with it. "It is usual" is not evidence;
+4. MG-REQ-0017.4: no known defect, avoidable debt or half-made part is merged. What does not meet
+   the bar is fixed in the same pull request, or its rule is changed openly by the specifier;
+5. MG-REQ-0017.5: speed never lowers the bar. When time is short, scope moves to another version
+   by the owner's word, and quality does not.
+
+- Kind: process
+- Verify: review `world-class`
+- Decision: 0144

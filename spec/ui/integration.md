@@ -12,8 +12,8 @@ depends_on: [contracts-overview]
 The UI answers "are my data OK?" in three seconds and leads to cause and action. It lets the
 user write transformations step by step (MG-REQ-1408), observes and operates. The code it
 writes lives in the project's files, so Git stays the source of truth. It is part of the MVP:
-phase 0.10 brings the host, the step editor with its quick actions, runs and the rest of the
-experience.
+phase 0.10 brings what is needed to see and trust the data, and phase 0.11 what changes them:
+the step editor with its quick actions, environments and the time machine.
 
 Ecosystem rule, agreed with Menura: **the host is the only owner of the experience. Modules
 contribute isolated pieces declared in a manifest and data through contracts, share a design
@@ -95,6 +95,7 @@ is the only exception to "no third-party scripts" of MG-REQ-1406.
 
 - Kind: behavior
 - Verify: test `mg_req_1407_only_declared_pieces_mount`
+- Phase: 0.11
 - Depends: MG-REQ-1402, MG-REQ-1406
 - Decision: 0008
 
@@ -134,6 +135,7 @@ shown as its steps and edited as its code:
 
 - Kind: behavior
 - Verify: test `mg_req_1408_steps_edited_in_the_ui`
+- Phase: 0.11
 - Decision: 0106, 0128
 
 ### MG-REQ-1409 · The signed-in user is the actor

@@ -105,6 +105,7 @@ knowledge:
 
 - Kind: behavior
 - Verify: test `mg_req_1445_environments_compared_and_promoted`
+- Phase: 0.11
 - Depends: MG-REQ-1221, MG-REQ-1222, MG-REQ-1226, MG-REQ-1307
 - Decision: 0144
 
