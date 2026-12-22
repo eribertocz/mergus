@@ -48,7 +48,8 @@ together, and update `contracts/<model>.json` if present.
 ### MG-REQ-0355 · fmt
 
 `mergus fmt` MUST rewrite every TOML file of the project in canonical order and spacing
-without changing its meaning. `mergus fmt --check` exits 1 when a file is not formatted.
+without changing its meaning. `mergus fmt --check` exits 1 when a file is not formatted. The
+command exists since phase 0.9 for `.sql` models (MG-REQ-0699).
 
 - Kind: behavior
 - Verify: test `mg_req_0355_fmt_preserves_meaning`
@@ -87,25 +88,38 @@ step, and one operation that saves the text of a `.py` model:
 1. MG-REQ-0377.1: the client gives only a step's name, title and text. Mergus writes the
    file in the form of MG-REQ-0677, with the code around each step.
 2. MG-REQ-0377.2: a new step is placed after a given step, or first. Its name is `_step<N>`
-   and its text is a template that reads the step before it: `SELECT * FROM <previous>`. A
-   new first step reads what the former first step read.
+   and its text is a template that reads the step before it: `SELECT * FROM <previous>`. The
+   step after the new one reads the new one wherever it read the step before. A new first step
+   reads the first relation the former first step read, in the order of the text, and the
+   former first step reads the new one wherever it read that relation. When the former first
+   step read none, the text is `SELECT 1 AS id`, and the former first step is left as written.
 3. MG-REQ-0377.3: after an add, a move or a delete, Mergus renames every `_step<N>` to its new
    position and rewrites the references to the renamed steps in the other steps. A name the
-   user gave is kept. Renaming a step rewrites its references the same way.
+   user gave is kept. Renaming a step rewrites its references the same way. The last
+   step is always `_step<N>` (MG-REQ-0672.2). Moving a step chains the steps around its old
+   place as a delete does, and those around its new place as an add does; the moved step reads
+   its new previous step wherever it read the old one.
 4. MG-REQ-0377.4: deleting a step makes the step after it read the step before the deleted
    one, wherever it read the deleted one. Deleting the first step makes the next step read
-   what the deleted step read. A reference to a column that no longer exists is left as
+   the first relation the deleted step read, in the order of the text; when it read none, the
+   next step is left as written. A reference to a column that no longer exists is left as
    written, and is the error of the step that has it.
 5. MG-REQ-0377.5: deleting every step leaves one step, `SELECT * FROM <relation>`, on
-   the first relation the former first step read. A model never has zero steps.
+   the first relation the former first step read, or `SELECT 1 AS id` when it read none. A
+   model never has zero steps.
 6. MG-REQ-0377.6: each operation returns the new list of steps and the validation result of
    the model, with the CLI's errors. The operations are the ones the UI (MG-REQ-1408) and
    the MCP adapter (MG-REQ-0290) use.
 7. MG-REQ-0377.7: the operation that saves a `.py` model takes the whole text of the file,
    writes it unchanged and returns its steps (MG-REQ-0612) and the validation result. The
    step operations above refuse a `.py` model with a typed error that names this operation.
+8. MG-REQ-0377.8: an operation that cannot be done writes nothing and is an error with the next
+   free `MG-06xx` code and exit code 1 that says why: a `.py` model, a step or a place that does
+   not exist, a file whose steps cannot be read. A text that is not exactly one query is the
+   error of MG-REQ-0374, and nothing is written either. Any other result is written, and its
+   errors are in the validation result: a step may name what does not exist yet.
 
 - Kind: behavior
 - Verify: test `mg_req_0377_model_steps_round_trip`
 - Phase: 0.9
-- Decision: 0078, 0106
+- Decision: 0078, 0106, 0143

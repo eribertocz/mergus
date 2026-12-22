@@ -115,9 +115,13 @@ MAY also read earlier steps, models, raw tables and seeds, and nothing else. The
 1. MG-REQ-0676.1: a name in a step resolves to an earlier step of the same model, a model, a
    raw table or a seed, in that order. Raw tables and seeds are named without the schema:
    `erp__sales` for `raw.erp__sales`, `seed__countries` for `raw.seed__countries`.
-2. MG-REQ-0676.2: the first step reads at least one model, raw table or seed.
-3. MG-REQ-0676.3: a step that does not read the step before it, a first step that reads no
-   project relation, and a step that names itself or a later step are each a validation
+   The name with its schema, `raw.erp__sales`, stays valid too (MG-REQ-0373.2) and always
+   names the raw table or the seed. Neither form is deprecated, and Mergus never rewrites one
+   into the other;
+2. MG-REQ-0676.2: the first step MAY read no project relation, as a constant or the table
+   functions of MG-REQ-0374.2 (`range`, `generate_series`, `unnest`) do.
+3. MG-REQ-0676.3: a step that does not read the step before it, and a step that names
+   itself or a later step, are each a validation
    error with its own next free `MG-06xx` code and exit code 1. Each names the file, the
    step, the line and the name the step is expected to read.
 4. MG-REQ-0676.4: an unresolved name is the error of MG-REQ-0307. The closest match is the
@@ -128,7 +132,7 @@ MAY also read earlier steps, models, raw tables and seeds, and nothing else. The
 
 - Kind: behavior
 - Verify: test `mg_req_0676_steps_chain_and_resolve`
-- Decision: 0106, 0128
+- Decision: 0106, 0128, 0143
 
 ### MG-REQ-0677 · One canonical form of a `.sql` model
 
@@ -139,15 +143,49 @@ same bytes, and reading a written file MUST give back the same names, texts and 
    Mergus never rewrites a `.py` model.
 2. MG-REQ-0677.2: a step's text is stored without its common leading indentation and without
    trailing blank lines, and is written indented by four spaces, between `<name> AS (` and
-   `)`, the first after `WITH` and the others after a comma; the last step is written bare.
+   `)`, each on its own line, the first after `WITH` and the others after a comma; the last
+   step is written bare, without a final `;`. Lines end with LF. A line that starts inside a
+   string literal, a dollar-quoted text or a quoted name is kept byte by byte and does not
+   count for the common indentation.
 3. MG-REQ-0677.3: a title is written directly before its step, each line after `-- `.
 4. MG-REQ-0677.4: validation accepts a file written by hand with any layout that gives the
    same syntax tree. Two files of one model, `.sql` and `.py`, are a validation error with
    the next free `MG-06xx` code and exit code 1.
+5. MG-REQ-0677.5: a column list and `MATERIALIZED` or `NOT MATERIALIZED` belong to their step
+   and are kept: `<name>(<columns>) AS NOT MATERIALIZED (`. The step operations keep them when
+   they edit, rename or move the step; a new step has none.
+6. MG-REQ-0677.6: no comment is lost. A comment outside every step's text joins the title of
+   the step that follows it, in the order written, one `-- ` line for each of its lines (`--`
+   alone for an empty one); a `/* */` comment there is written the same way. A comment after
+   the last step belongs to the text of the last step.
+7. MG-REQ-0677.7: before it writes, Mergus reads the new text back. When its steps differ from
+   the ones it was given, or, for `mergus fmt`, its code (MG-REQ-1204.1) differs from that of
+   the file, it writes nothing and ends with an internal error.
 
 - Kind: behavior
 - Verify: test `mg_req_0677_sql_steps_round_trip`
-- Decision: 0106, 0128
+- Decision: 0106, 0128, 0143
+
+### MG-REQ-0699 · fmt of SQL models
+
+`mergus fmt [--check] [--dry-run] [--json]` MUST rewrite every `.sql` model of the project in
+the form of MG-REQ-0677, and touch nothing else. From phase 0.12 it also formats the TOML files
+(MG-REQ-0355):
+
+1. MG-REQ-0699.1: when the `.sql` models of the project have an error that `validate` reports,
+   it reports every one, with its code and exit code, and writes no file;
+2. MG-REQ-0699.2: it writes only the files that change, prints the path of each, and ends with
+   0. It asks for no confirmation. Run again, it changes nothing;
+3. MG-REQ-0699.3: `--dry-run` lists the files it would change, writes none and ends with 0.
+   `--check` does the same and ends with 1 when there is one, with no diagnostic. Both together
+   fail with `MG-1301`;
+4. MG-REQ-0699.4: with `--json` it prints one object with `changed`, the paths relative to the
+   project root, with `/`, sorted (MG-REQ-0261.1).
+
+- Kind: behavior
+- Verify: test `mg_req_0699_fmt_writes_the_canonical_form`
+- Depends: MG-REQ-0677
+- Decision: 0143
 
 ### MG-REQ-0678 · The code of a model
 

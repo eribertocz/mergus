@@ -45,7 +45,7 @@ With `--json`, Mergus MUST NOT write anything to standard output that is not an 
 the document of a command of MG-REQ-0261.1.
 
 1. MG-REQ-0261.1: a command whose rule says that with `--json` it prints one document
-   (`schema`, `status`, `lineage`, `audit --at`, `diff`, `migrate`, `rollback`, `schedule status`, `why`, `run status`) prints, when it succeeds,
+   (`schema`, `status`, `lineage`, `audit --at`, `diff`, `fmt`, `migrate`, `rollback`, `schedule status`, `why`, `run status`) prints, when it succeeds,
    that document alone on standard output, on one line, and no event. When it stops on an
    error, it prints the events of any command instead: `run_started`, its `diagnostic` and
    `run_finished`. Its entry in `mergus_cli` (MG-REQ-1348) has `json` true, except `schema`,
