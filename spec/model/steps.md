@@ -205,8 +205,10 @@ port, in the environment of MG-REQ-0681 and confined as MG-REQ-0688 says. DuckDB
 reads and writes the stores: every input reaches the child, and the result leaves it, as
 Arrow record batches over pipes between the two processes:
 
-1. MG-REQ-0679.1: the child imports the model file by its path, with the project's `lib`
-   directory first on `sys.path`, and calls each step with one keyword argument per
+1. MG-REQ-0679.1: Mergus copies the model file and the project's `lib` directory into the
+   child's working directory (MG-REQ-0679.4). The child imports the copy of the model file,
+   with the copy of `lib` first on `sys.path`; errors and tracebacks name the project's
+   files, never the copies. The child calls each step with one keyword argument per
    parameter (MG-REQ-0614). A parameter that names a step receives that step's LazyFrame; a
    parameter that names a model, a raw table or a seed receives a LazyFrame that reads the
    input from its pipe.
@@ -216,7 +218,8 @@ Arrow record batches over pipes between the two processes:
 3. MG-REQ-0679.3: for execution, Mergus sends each input in batches, with only the columns
    of MG-REQ-0679.2 (MG-REQ-0632), and reads the result in batches. Neither process holds a
    whole input or the whole result in memory because of the transfer, and no input or
-   result is written to a file for it.
+   result is written to a file for it. The result file every model of a run has in the work
+   directory (MG-REQ-0705) stays: Mergus reads and writes it, not the child.
 4. MG-REQ-0679.4: the child's working directory is the model's own directory under the
    run's work directory (MG-REQ-0503), fresh for each model and each run. What Polars spills
    when an operation does not fit its memory share (MG-REQ-1501), and an input the plan
