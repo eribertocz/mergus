@@ -227,9 +227,81 @@ pub fn stored_schema(schema: &Schema) -> SchemaRef {
 
 #[cfg(test)]
 mod tests {
-    use arrow::datatypes::{DataType, Field, Schema};
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
-    use super::stored_schema;
+    use arrow::array::{Int64Array, RecordBatch};
+    use arrow::datatypes::{DataType, Field, Schema};
+    use mergus_engine_polars::{Input, Output};
+    use mergus_ports::{CancelToken, FileSystem, PortError};
+    use mergus_sim::{SimFileSystem, SimPython};
+
+    use super::{PolarsModel, PolarsWork, ResultFile, StepContext, StoredResult, stored_schema};
+
+    /// The result of a model is a file that the next model reads.
+    #[test]
+    fn mg_req_0679_a_polars_result_is_the_input_of_the_next_model() {
+        let files = SimFileSystem::new();
+        let path = Path::new("/result.arrow");
+        let result = || StoredResult {
+            files: &files,
+            path,
+            writer: None,
+        };
+        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
+        let ids = Arc::new(Int64Array::from(vec![1, 2]));
+        let batch = RecordBatch::try_new(schema.clone(), vec![ids]).unwrap();
+        let mut output = result();
+        output.start(&schema).unwrap();
+        output.write(&batch).unwrap();
+        output.finish().unwrap();
+        let input = ResultFile::new(&files, path).unwrap();
+        let rows: Result<Vec<_>, _> = input.read(&[0]).unwrap().collect();
+        assert_eq!(rows.unwrap(), std::slice::from_ref(&batch));
+
+        // Without its schema no rows are written, and no file ends.
+        assert!(result().write(&batch).is_err());
+        assert!(result().finish().is_err());
+    }
+
+    /// MG-REQ-0153.4: an input that cannot be read keeps its kind and names its file.
+    #[test]
+    fn mg_req_0153_an_input_that_is_missing_or_damaged_keeps_its_kind() {
+        let files = SimFileSystem::new();
+        let path = PathBuf::from("/stg.arrow");
+        let work = PolarsWork {
+            python: &SimPython::new(),
+            files: &files,
+            model: PolarsModel {
+                name: "orders".to_owned(),
+                module: PathBuf::from("/orders.py"),
+                lib: PathBuf::from("/lib"),
+                steps: Vec::new(),
+            },
+            schemas: BTreeMap::from([("stg".to_owned(), Arc::new(Schema::empty()))]),
+        };
+        let failure = |inputs: &BTreeMap<String, PathBuf>| {
+            let context = StepContext {
+                model: "orders",
+                inputs,
+                output: Path::new("/result.arrow"),
+                scratch: Path::new("/scratch"),
+                cancel: &CancelToken::new(),
+                raw_snapshot: None,
+            };
+            work.inputs(&context).err().unwrap()
+        };
+        assert_eq!(failure(&BTreeMap::new()).code, None);
+        let inputs = BTreeMap::from([("stg".to_owned(), path.clone())]);
+        let missing = failure(&inputs);
+        assert_eq!(missing.code, Some("MG-0108"));
+        assert!(missing.message.contains("/stg.arrow"), "{missing:?}");
+        files.write(&path, b"no rows").unwrap();
+        assert_eq!(failure(&inputs).code, Some("MG-0109"));
+        let opened = ResultFile::new(&files, &path).err();
+        assert!(matches!(opened, Some(PortError::Undecodable(_))));
+    }
 
     #[test]
     fn mg_req_0639_a_polars_result_is_stored_under_numbered_names() {
