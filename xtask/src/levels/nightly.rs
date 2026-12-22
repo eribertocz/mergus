@@ -70,20 +70,29 @@ pub(crate) fn problems(text: &str, targets: &BTreeSet<String>) -> Vec<String> {
             "and fuzz/Cargo.toml do not both have the fuzz target `{target}`"
         ));
     }
-    if number_after(&commands, "-max_total_time=") != Some(FUZZ_SECONDS) {
-        fail(format!("does not fuzz each target {FUZZ_SECONDS} seconds"));
+    for what in amounts(&root, &commands) {
+        fail(what);
     }
-    if number_after(&commands, "PROPTEST_CASES: ") != Some(PROPERTY_CASES) {
-        fail(format!(
+    problems
+}
+
+/// What the workflow runs less of than its rules ask for: seconds, cases or seeds.
+fn amounts(root: &Node, commands: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if number_after(commands, "-max_total_time=") != Some(FUZZ_SECONDS) {
+        problems.push(format!("does not fuzz each target {FUZZ_SECONDS} seconds"));
+    }
+    if number_after(commands, "PROPTEST_CASES: ") != Some(PROPERTY_CASES) {
+        problems.push(format!(
             "does not run {PROPERTY_CASES} cases per property test"
         ));
     }
-    let parts = matrix(&root, "simulation", "part");
+    let parts = matrix(root, "simulation", "part");
     let distinct = parts.iter().collect::<BTreeSet<_>>().len();
-    let each = number_after(&commands, "cargo xtask simulation --seeds ").unwrap_or_default();
+    let each = number_after(commands, "cargo xtask simulation --seeds ").unwrap_or_default();
     let seeds = each * u64::try_from(distinct).unwrap_or_default();
     if seeds < SEEDS {
-        fail(format!("simulates {seeds} seeds, not {SEEDS}"));
+        problems.push(format!("simulates {seeds} seeds, not {SEEDS}"));
     }
     problems
 }

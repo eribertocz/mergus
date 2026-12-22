@@ -9,9 +9,10 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use arrow::array::{Array, AsArray, RecordBatch};
+use arrow::array::RecordBatch;
 use arrow::datatypes::DataType;
 use arrow::ipc::reader::FileReader;
+use arrow::util::display::{ArrayFormatter, FormatOptions};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealPython};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Environment, FileSystem, PortError, Python,
@@ -51,23 +52,21 @@ fn storage_type(found: &DataType) -> String {
     }
 }
 
-/// The values of `batch`, whose columns are all `VARCHAR`, row by row.
+/// The values of `batch` as text, row by row.
 #[cfg(test)]
 fn texts(batch: &RecordBatch) -> Vec<Vec<String>> {
-    let text = |column: &dyn Array, row: usize| match column.as_string_opt::<i32>() {
-        _ if column.is_null(row) => "NULL".to_owned(),
-        Some(texts) if texts.value(row).is_empty() => "(empty)".to_owned(),
-        Some(texts) => texts.value(row).to_owned(),
-        None => panic!("{} is not text", column.data_type()),
+    let options = FormatOptions::new().with_null("NULL");
+    let columns: Vec<ArrayFormatter<'_>> = batch
+        .columns()
+        .iter()
+        .map(|column| ArrayFormatter::try_new(column.as_ref(), &options).unwrap())
+        .collect();
+    let text = |column: &ArrayFormatter<'_>, row| match column.value(row).to_string() {
+        empty if empty.is_empty() => "(empty)".to_owned(),
+        text => text,
     };
     (0..batch.num_rows())
-        .map(|row| {
-            batch
-                .columns()
-                .iter()
-                .map(|column| text(column, row))
-                .collect()
-        })
+        .map(|row| columns.iter().map(|column| text(column, row)).collect())
         .collect()
 }
 
@@ -77,9 +76,7 @@ impl DB for Results {
 
     fn run(&mut self, sql: &str) -> Result<DBOutput<DefaultColumnType>, PortError> {
         let columns = self.0.describe(sql, &[])?;
-        // sql: the query of a `.slt` file of this repository, read whole as a subquery
-        let shown = format!("SELECT CAST(COLUMNS(*) AS VARCHAR) FROM ({sql})");
-        let batches = self.0.query_arrow(&shown, &[])?;
+        let batches = self.0.query_arrow(sql, &[])?;
         Ok(DBOutput::Rows {
             types: columns
                 .iter()

@@ -281,7 +281,7 @@ fn mg_req_0107_nightly_workflow() {
         ("--seeds 5000", "--seeds 500", "simulates 10000 seeds"),
         ("\"18\", \"19\"", "\"18\", \"18\"", "simulates 95000 seeds"),
         (
-            "    timeout-minutes: 90",
+            "    timeout-minutes: 120",
             "    continue-on-error: true",
             "lets a job fail",
         ),
