@@ -26,9 +26,8 @@
 //!
 //! Each model with [`ModelStep`]s gets its segments: consecutive steps of one [`Engine`]
 //! fused (MG-REQ-0631); [`segment`] also finds the columns that cross between segments, and
-//! only those (MG-REQ-0632). Each boundary crosses as Arrow up to 1 GiB of estimated data,
-//! as Parquet above or without an estimate (MG-REQ-0633), and each Polars segment runs at the
-//! highest level available (MG-REQ-0635).
+//! only those (MG-REQ-0632). Each boundary crosses as Arrow batches
+//! (MG-REQ-0679.6), and each Polars segment runs at the highest level available (MG-REQ-0635).
 //!
 //! [`type_passport`] and [`determinism`] return the errors of the `Type passport` and
 //! `Determinism` gates (MG-REQ-0634, MG-REQ-0637), for the caller to give to [`evaluate`];

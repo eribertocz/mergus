@@ -22,11 +22,8 @@ const AVAILABLE: [SegmentPolarsLevel; 1] = [SegmentPolarsLevel::Subprocess];
 
 /// The `segments` and `boundaries` of the step of `model`; both `None` when the model has no
 /// steps. Every boundary crosses as Arrow batches: what a Polars child reads and returns is
-/// streamed (MG-REQ-0679.6), so the estimated rows change nothing.
-pub(crate) fn fields(
-    model: &PlanModel,
-    _rows: Option<u64>,
-) -> (Option<Vec<Segment>>, Option<Vec<Boundary>>) {
+/// streamed (MG-REQ-0679.6).
+pub(crate) fn fields(model: &PlanModel) -> (Option<Vec<Segment>>, Option<Vec<Boundary>>) {
     if model.steps.is_empty() {
         return (None, None);
     }
