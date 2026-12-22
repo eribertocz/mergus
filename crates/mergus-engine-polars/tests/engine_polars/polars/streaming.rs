@@ -51,7 +51,8 @@ def exits(joined):
     sys.exit(3)
 
 def wanders(joined):
-    os.chdir(os.path.dirname(os.getcwd()))
+    os.mkdir("inner")
+    os.chdir("inner")
     return joined
 "#;
 
