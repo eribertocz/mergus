@@ -200,7 +200,9 @@ functions:
 2. MG-REQ-0687.2: a model file and a `lib` module may import only `polars`, the modules of
    the standard library of the pinned Python (MG-REQ-0681.3) and the project's `lib` modules
    (MG-REQ-0618). Any other import is a validation error with the next free `MG-06xx` code
-   and exit code 1 that names the file, the line and the module.
+   and exit code 1 that names the file, the line and the module. A `lib` module is imported
+   by its own name (MG-REQ-0618.1), so `import lib.helpers` and a relative import are this
+   error too; when `lib` has the module, the fix is the right line, `import helpers`.
 3. MG-REQ-0687.3: Mergus never writes or reformats a `.py` model. The step operations of
    MG-REQ-0377 do not apply to it; a client saves its whole text (MG-REQ-0377.7).
 

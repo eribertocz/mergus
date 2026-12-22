@@ -1,5 +1,6 @@
 //! A confined child that runs one probe, and the directories around it.
 
+use std::fmt::Debug;
 use std::io::{ErrorKind, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -72,22 +73,36 @@ pub(crate) fn setting(name: &str) -> Setting {
     }
 }
 
-/// Starts the probe `name` on `target`, again while the program is "busy": a test running in
-/// parallel may fork while another one still writes its copy, and the forked child keeps that
-/// descriptor until it runs its own program.
+/// Starts the probe `name` on `target`, confined.
 #[cfg(test)]
 pub(crate) fn start(setting: &Setting, name: &str, target: &str) -> ConfinedChild {
+    let command = setting.command(name, target);
+    once_free(
+        || spawn(&command),
+        |error| match error {
+            ConfinementError::Start { error, .. } => Some(error.kind()),
+            _ => None,
+        },
+    )
+}
+
+/// What `start` returns, tried again while the program is "busy", which `kind` tells from its
+/// error: a test running in parallel may fork while another one still writes its copy, and the
+/// forked child keeps that descriptor until it runs its own program.
+#[cfg(test)]
+pub(crate) fn once_free<T, E: Debug>(
+    mut start: impl FnMut() -> Result<T, E>,
+    kind: impl Fn(&E) -> Option<ErrorKind>,
+) -> T {
     for _ in 0..100 {
-        match spawn(&setting.command(name, target)) {
-            Err(ConfinementError::Start { error, .. })
-                if error.kind() == ErrorKind::ExecutableFileBusy =>
-            {
+        match start() {
+            Err(error) if kind(&error) == Some(ErrorKind::ExecutableFileBusy) => {
                 std::thread::sleep(Duration::from_millis(10));
             }
             result => return result.unwrap(),
         }
     }
-    spawn(&setting.command(name, target)).unwrap()
+    start().unwrap()
 }
 
 /// What the probe `name` saw on `target`: `ok`, the kind of the error, or what it printed.

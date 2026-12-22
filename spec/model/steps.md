@@ -227,10 +227,10 @@ Arrow record batches over pipes between the two processes:
    directory when the model ends, whether it succeeds or fails; the user never deletes it,
    and nothing in it is a project file or a table.
 5. MG-REQ-0679.5: a file that cannot be loaded, because importing it raises or a step is
-   not in the module, is a typed error with the next free `MG-06xx` code and exit code 1
+   not in the module, is the error `MG-0628`, with exit code 1,
    that names the model, the file, and the exception's type and message. An exception in a
-   step or while its result is computed, and a result that is not a LazyFrame, are a
-   different typed error with its own next free `MG-06xx` code and exit code 1 that names
+   step or while its result is computed, and a result that is not a LazyFrame, are
+   the error `MG-0627`, with exit code 1, that names
    the model, the step, and the exception's type and message.
 6. MG-REQ-0679.6: a segment of a `.py` model has the transport `arrow` and the level
    `subprocess` in the plan (MG-REQ-0747).
@@ -248,7 +248,10 @@ same for a gold model and an intermediate one, in either language. It MUST never
 
 1. MG-REQ-0680.1: the output is the step's columns with their types, its row count, and its
    rows. The rows are read on demand, `--limit <n>` (default 100) from `--offset <n>`
-   (default 0), without loading the rest.
+   (default 0), without loading the rest. It loads no raw: it reads raw as the last loads
+   left it. A step before the last whose type cannot cross between models previews without
+   an error, because a run accepts it: its type is named, and its values are text, as the
+   engine writes them. Its result is not kept for reuse.
 2. MG-REQ-0680.2: a step that fails gives the error of that step: the model, the step, the
    engine's message with the value that failed when the engine gives it, and exit code 1.
    The steps after it are not computed.

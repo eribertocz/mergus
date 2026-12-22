@@ -190,12 +190,17 @@ expect = ["amount >= 0", "sale_date <= $run_date"]
 8. MG-REQ-0806.8: the fingerprint of a model takes its tests as a sorted list of one text per
    item, with its action, the same for both forms. A model without tests keeps the fingerprint
    it had before this rule.
+9. MG-REQ-0806.9: a test that DuckDB cannot compute, such as an expression that casts a text
+   that is not a number, is the error `MG-0808`, with exit code 1, not retryable. It names
+   the model and carries DuckDB's message, and nothing is published. It is not a failed test,
+   so a `warnings` item stops the publication too. A failure whose kind the port gives
+   (MG-REQ-0153) stays as MG-REQ-0905.1 says.
 
 - Kind: behavior
 - Verify: test `mg_req_0806_checks_as_tables`
 - Phase: 0.9
 - Depends: MG-REQ-0193, MG-REQ-0359, MG-REQ-0383, MG-REQ-0384, MG-REQ-0801, MG-REQ-0804, MG-REQ-1546
-- Decision: 0110, 0155
+- Decision: 0110, 0155, 0156
 
 ### MG-REQ-0807 · Check expressions read only the model's row
 
