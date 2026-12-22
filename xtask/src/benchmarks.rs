@@ -1,12 +1,13 @@
+// size: the builds of the two sides, their figures and the comparison, and their tests, in one command
 //! `cargo xtask benchmarks --base <revision>`: the `divan` benchmarks of the targets of
 //! `cli/performance.md`, compared with the base in the same run (MG-REQ-0109, MG-REQ-0181).
 //!
-//! The base and the working tree are measured in turns, so that a runner that slows down slows
-//! both. The figure of a benchmark is the least median of its turns: other programs only add
+//! Both are built once, then measured in turns, so that a runner that slows down slows both. The figure of a benchmark is the least median of its turns: other programs only add
 //! time.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::failure::Failure;
@@ -26,8 +27,21 @@ const TURNS: usize = 3;
 /// The turns added, once, when a benchmark is over its budget: a regression stays, noise goes.
 const MORE_TURNS: usize = 6;
 
+/// The benchmark target of `mergus-cli`, and the binary it starts.
+const PROGRAMS: [&str; 2] = ["performance", "mergus"];
+
 /// The nanoseconds of each benchmark, by name.
 type Figures = BTreeMap<String, f64>;
+
+/// The programs of the base or of the working tree.
+struct Side {
+    /// The benchmarks.
+    benchmarks: PathBuf,
+    /// The binary they start.
+    binary: PathBuf,
+    /// Where the benchmarks look for it, which is the same place for both sides.
+    place: PathBuf,
+}
 
 /// Runs the benchmarks here and at the base, compares them and returns the figures.
 ///
@@ -48,19 +62,26 @@ pub(crate) fn run(root: &Path, args: &[String], program: Program<'_>) -> Result<
             "check `benchmarks` failed: the workspace has no benchmark to run",
         ));
     }
+    let kept = root.join("target").join("benchmarks");
+    revision::empty_dir(&kept)?;
     let base_dir = root.join("target").join("benchmarks-base");
     revision::export(root, base, &base_dir)?;
-    let compared = has_benchmark(&base_dir, program)?;
+    let base = if has_benchmark(&base_dir, program)? {
+        Some(build(root, &base_dir, &kept.join("base"), program)?)
+    } else {
+        None
+    };
+    let change = build(root, root, &kept.join("change"), program)?;
     let mut before = Figures::new();
     let mut here = Figures::new();
     for turn in 0..TURNS + MORE_TURNS {
         if turn == TURNS && problems(&here, &before).is_empty() {
             break;
         }
-        if compared {
-            keep_least(&mut before, measure(root, &base_dir, program)?);
+        if let Some(base) = &base {
+            keep_least(&mut before, measure(base, program)?);
         }
-        keep_least(&mut here, measure(root, root, program)?);
+        keep_least(&mut here, measure(&change, program)?);
     }
     let shown = shown(&here, &before);
     let mut problems = problems(&here, &before);
@@ -87,19 +108,75 @@ fn has_benchmark(dir: &Path, program: Program<'_>) -> Result<bool, Failure> {
         .any(|kind| kind.as_str() == Some("bench")))
 }
 
-/// Runs the benchmarks of the workspace in `dir` once. Both workspaces build in the target
-/// directory of `root`, so they share their dependencies.
-fn measure(root: &Path, dir: &Path, program: Program<'_>) -> Result<Figures, Failure> {
-    let mut command = Command::new("cargo");
-    command
-        .args(["bench", "--locked", "--package", "mergus-cli"])
-        .args(["--bench", "performance"])
-        .env("CARGO_TARGET_DIR", root.join("target"))
-        .current_dir(dir);
-    output(&mut command, program).map(|text| medians(&text))
+/// Builds the benchmarks of the workspace in `dir` and keeps their programs in `kept`.
+///
+/// Both workspaces build in the target directory of `root`, so they share their dependencies.
+/// Their own crates look the same to `cargo`, which would take those of the other side for
+/// fresh: they are removed first.
+fn build(root: &Path, dir: &Path, kept: &Path, program: Program<'_>) -> Result<Side, Failure> {
+    let cargo = |args: &[&str]| {
+        let mut command = Command::new("cargo");
+        command
+            .args(args)
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .current_dir(dir);
+        output(&mut command, program)
+    };
+    cargo(&["clean", "--locked", "--release", "--workspace"])?;
+    let built = cargo(&[
+        "bench",
+        "--locked",
+        "--package",
+        "mergus-cli",
+        "--bench",
+        PROGRAMS[0],
+        "--no-run",
+        "--message-format=json-render-diagnostics",
+    ])?;
+    revision::empty_dir(kept)?;
+    let [benchmarks, place] = PROGRAMS.map(|name| executable(&built, name));
+    let (benchmarks, place) = (benchmarks?, place?);
+    let [kept_benchmarks, binary] = PROGRAMS.map(|name| kept.join(name));
+    copy(&benchmarks, &kept_benchmarks)?;
+    copy(&place, &binary)?;
+    Ok(Side {
+        benchmarks: kept_benchmarks,
+        binary,
+        place,
+    })
 }
 
-/// Runs a `cargo` command that must succeed and returns its standard output.
+/// The path of the program `name` among the messages `cargo` printed, one JSON value per line.
+fn executable(messages: &str, name: &str) -> Result<PathBuf, Failure> {
+    for line in messages.lines() {
+        let message = Json::parse(line)?;
+        let target = message.get("target").and_then(|target| target.get("name"));
+        let path = message.get("executable").and_then(Json::as_str);
+        if let Some(path) = path.filter(|_| target.and_then(Json::as_str) == Some(name)) {
+            return Ok(PathBuf::from(path));
+        }
+    }
+    Err(Failure::new(format!("`cargo bench` built no `{name}`")))
+}
+
+/// Copies a program over what `to` holds. That goes first: `cargo` links it to a file of its
+/// own, which must not change.
+fn copy(from: &Path, to: &Path) -> Result<(), Failure> {
+    if to.exists() {
+        fs::remove_file(to).map_err(|error| Failure::io(to, &error))?;
+    }
+    fs::copy(from, to)
+        .map(|_| ())
+        .map_err(|error| Failure::io(from, &error))
+}
+
+/// Runs the benchmarks of one side once, with its own binary in place.
+fn measure(side: &Side, program: Program<'_>) -> Result<Figures, Failure> {
+    copy(&side.binary, &side.place)?;
+    output(Command::new(&side.benchmarks).arg("--bench"), program).map(|text| medians(&text))
+}
+
+/// Runs a command that must succeed and returns its standard output.
 fn output(command: &mut Command, program: Program<'_>) -> Result<String, Failure> {
     let ran = program(command)?;
     if ran.code == Some(0) {
@@ -110,7 +187,8 @@ fn output(command: &mut Command, program: Program<'_>) -> Result<String, Failure
         .map(|arg| arg.to_string_lossy())
         .collect();
     Err(Failure::new(format!(
-        "`cargo {}` failed: {:?}",
+        "`{} {}` failed: {:?}",
+        command.get_program().to_string_lossy(),
         args.join(" "),
         ran.code
     )))
@@ -198,10 +276,12 @@ fn shown(here: &Figures, before: &Figures) -> String {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::fs;
     use std::process::Command;
 
     use super::{
-        Figures, MORE_TURNS, TARGETS, TURNS, keep_least, medians, nanoseconds, problems, run,
+        Figures, MORE_TURNS, Path, TARGETS, TURNS, executable, keep_least, medians, nanoseconds,
+        problems, run,
     };
     use crate::failure::Failure;
     use crate::revision::Ran;
@@ -229,21 +309,34 @@ performance             fastest       │ slowest       │ median        │ me
     fn on_change(before: Option<u32>, here: Option<u32>) -> (Result<String, Failure>, usize) {
         let root = repository("benchmarks", &[("Cargo.toml", "")]);
         let runs = Cell::new(0);
+        let place = root.join("mergus");
         let program = |command: &mut Command| {
             let at_root = command.get_current_dir() == Some(root.as_path());
             let time = if at_root { here } else { before };
-            let metadata = command.get_args().next() == Some("metadata".as_ref());
-            let stdout = match time {
-                _ if !metadata => {
+            let stdout = match command.get_args().next().and_then(|first| first.to_str()) {
+                Some("metadata") => {
+                    let kind = if time.is_some() { "bench" } else { "bin" };
+                    format!(r#"{{"packages": [{{"targets": [{{"kind": ["{kind}"]}}]}}]}}"#)
+                }
+                Some("clean") => String::new(),
+                Some("bench") => {
+                    // The binary of each side holds its time.
+                    fs::write(&place, time.unwrap().to_string()).unwrap();
+                    let place = place.to_str().unwrap().replace('\\', "/");
+                    let artifact = |name| {
+                        format!(r#"{{"target": {{"name": "{name}"}}, "executable": "{place}"}}"#)
+                    };
+                    let library = r#"{"target": {"name": "mergus"}, "executable": null}"#;
+                    [library, &artifact("mergus"), &artifact("performance")].join("\n")
+                }
+                _ => {
                     runs.set(runs.get() + 1);
-                    let time = time.unwrap();
+                    let time = fs::read_to_string(&place).unwrap();
                     format!(
                         "├─ plan  1 ms │ 1 ms │ {time} ms │ 1 ms │ 9 │ 9\n\
                          ╰─ validate_200_models 1 ms │ 1 ms │ 1 ms │ 1 ms │ 9 │ 9\n"
                     )
                 }
-                Some(_) => r#"{"packages": [{"targets": [{"kind": ["bench"]}]}]}"#.to_owned(),
-                None => r#"{"packages": [{"targets": [{"kind": ["bin"]}]}]}"#.to_owned(),
             };
             Ok(Ran {
                 code: Some(0),
@@ -291,6 +384,14 @@ performance             fastest       │ slowest       │ median        │ me
         assert!(format!("{failure:?}").contains("`cargo metadata"));
         let failure = run("".as_ref(), &args[1..], &fails).unwrap_err();
         assert!(format!("{failure:?}").starts_with("usage: cargo xtask benchmarks"));
+    }
+
+    #[test]
+    fn mg_req_0109_a_build_without_the_benchmarks_fails() {
+        let built = r#"{"target": {"name": "mergus"}, "executable": "a/mergus"}"#;
+        assert_eq!(executable(built, "mergus").unwrap(), Path::new("a/mergus"));
+        let failure = executable(built, "performance").unwrap_err();
+        assert!(format!("{failure:?}").contains("built no `performance`"));
     }
 
     #[test]
