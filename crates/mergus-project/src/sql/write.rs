@@ -1,6 +1,6 @@
 //! The one form of a `.sql` model (MG-REQ-0677): its steps as its file writes them.
 
-use super::lex::tokens;
+use super::lex::{Token, tokens};
 use super::name::identifier;
 use super::steps::{automatic, comment_lines, lines, normal, title_lines};
 use super::{StepHeader, WrittenStep};
@@ -66,7 +66,11 @@ pub(crate) fn as_last(mut step: WrittenStep, position: usize) -> WrittenStep {
         .filter(|token| token.is_comment())
         .flat_map(|token| comment_lines(token, &step.text))
         .collect();
-    let with = first.is_some_and(|token| token.is_word(&step.text, "WITH"));
+    // The first word, after a parenthesis only when a step comes before this one.
+    let inside = |token: &&Token| position > 1 && token.is_symbol('(');
+    let mut significant = found.iter().filter(|token| token.is_significant());
+    let word = significant.find(|token| !inside(token));
+    let with = word.is_some_and(|token| token.is_word(&step.text, "WITH"));
     if !comments.is_empty() {
         step.title = Some(
             step.title
@@ -79,7 +83,7 @@ pub(crate) fn as_last(mut step: WrittenStep, position: usize) -> WrittenStep {
         step.text = normal(&step.text[start..], true);
     }
     if with {
-        step.text = format!("SELECT * FROM (\n{}\n)", step.text);
+        step.text = ["SELECT * FROM (", &step.text, ")"].join("\n");
     }
     step
 }

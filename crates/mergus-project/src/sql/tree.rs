@@ -186,12 +186,17 @@ impl Walk<'_> {
     fn steps(&mut self, statement: &Value, read: bool) {
         let node = statement.get("node").and_then(Value::as_object);
         let ctes = node.map(common_tables).unwrap_or_default();
-        let Some(node) = node.filter(|_| ctes.len() + 1 == self.steps.len()) else {
+        let one = self.steps.len() == 1;
+        let Some(node) = node.filter(|_| one || ctes.len() + 1 == self.steps.len()) else {
             if read {
                 self.problem(None, "steps that cannot be read".to_owned());
             }
             return self.value(statement, None);
         };
+        if one {
+            // No top-level `WITH`: the tables of the query, if any, belong to its one step.
+            return self.step(0, |walk, at| walk.value(statement, at));
+        }
         for (index, (name, query)) in ctes.into_iter().enumerate() {
             self.step(index, |walk, at| walk.value(query, at));
             self.ctes.push(Cte {

@@ -3,12 +3,13 @@
 
 use mergus_ports::SqlParser;
 
+use super::capture::{Parts, captured, parts};
 use super::chain::is_automatic;
 use super::name::identifier;
 use super::refs::{Reference, Span, references};
 use super::steps::automatic;
 use super::{KnownTables, WrittenStep, parse};
-use crate::{LayoutError, ModelLanguage, StepHeader};
+use crate::{LayoutError, ModelLanguage, StepEditRefusal, StepHeader};
 
 /// The text of a step that has nothing to read.
 const CONSTANT: &str = "SELECT 1 AS id";
@@ -31,6 +32,8 @@ struct Relation {
     written: String,
     /// Its table, which its columns are qualified with.
     table: String,
+    /// The parts of its name.
+    parts: Parts,
     /// What it names in the project, which two ways to write it share.
     named: String,
 }
@@ -45,6 +48,7 @@ struct Link {
 /// The steps of a model while an operation changes them.
 pub(super) struct Chained<'a> {
     known: &'a KnownTables,
+    parser: &'a dyn SqlParser,
     /// Every step, by number; a new one is added at the end.
     links: Vec<Link>,
     /// The numbers of the steps of the model, in order.
@@ -57,7 +61,7 @@ impl<'a> Chained<'a> {
     pub(super) fn read(
         steps: Vec<WrittenStep>,
         known: &'a KnownTables,
-        parser: &dyn SqlParser,
+        parser: &'a dyn SqlParser,
     ) -> Result<Self, LayoutError> {
         let names: Vec<String> = steps.iter().map(|step| step.name.to_lowercase()).collect();
         let mut links = Vec::new();
@@ -76,6 +80,7 @@ impl<'a> Chained<'a> {
         }
         Ok(Self {
             known,
+            parser,
             order: (0..links.len()).collect(),
             links,
         })
@@ -251,6 +256,7 @@ impl<'a> Chained<'a> {
         Relation {
             written: written.to_owned(),
             table: table.clone(),
+            parts: parts(reference),
             named: named.unwrap_or_else(|| format!("{catalog}.{schema}.{table}").to_lowercase()),
         }
     }
@@ -286,12 +292,38 @@ impl<'a> Chained<'a> {
     }
 
     /// The steps at the end of the operation, each `_step<N>` with the name of its position and
-    /// the last one always with it (MG-REQ-0377.3).
-    pub(super) fn written(self) -> Vec<WrittenStep> {
-        let mut names: Vec<String> = Vec::new();
-        for link in &self.links {
-            names.push(link.step.name.clone());
+    /// the last one always with it (MG-REQ-0377.3), or why they cannot be written: a step
+    /// would read another table than the operation means.
+    pub(super) fn written(self) -> Result<Result<Vec<WrittenStep>, StepEditRefusal>, LayoutError> {
+        let names = self.names();
+        let mut steps = Vec::new();
+        for id in &self.order {
+            let (Some(link), Some(name)) = (self.links.get(*id), names.get(*id)) else {
+                continue;
+            };
+            let text = link.rewritten(&names);
+            if text != link.step.text {
+                let after = references(&text, &parse(&text, self.parser)?);
+                if let Some(hidden) = captured(&link.meant(&names), &after) {
+                    return Ok(Err(StepEditRefusal::Hidden {
+                        step: link.step.name.clone(),
+                        name: hidden,
+                    }));
+                }
+            }
+            steps.push(WrittenStep {
+                name: name.clone(),
+                text,
+                ..link.step.clone()
+            });
         }
+        Ok(Ok(steps))
+    }
+
+    /// The names of the steps at the end of the operation, by number.
+    fn names(&self) -> Vec<String> {
+        let steps = self.links.iter().map(|link| link.step.name.clone());
+        let mut names: Vec<String> = steps.collect();
         for (index, id) in self.order.iter().enumerate() {
             if let Some(name) = names.get_mut(*id)
                 && (is_automatic(name) || index + 1 == self.order.len())
@@ -299,19 +331,26 @@ impl<'a> Chained<'a> {
                 *name = automatic(index + 1);
             }
         }
-        self.order
-            .iter()
-            .filter_map(|id| Some((self.links.get(*id)?, names.get(*id)?)))
-            .map(|(link, name)| WrittenStep {
-                name: name.clone(),
-                text: link.rewritten(&names),
-                ..link.step.clone()
-            })
-            .collect()
+        names
     }
 }
 
 impl Link {
+    /// Each reference with the parts of the name it is meant to read by, `names` being the
+    /// names of the steps by number.
+    fn meant(&self, names: &[String]) -> Vec<(&Reference, Parts)> {
+        let meaning = |(reference, goal): &(Reference, Goal)| match goal {
+            Goal::Kept => parts(reference),
+            Goal::Relation(relation) => relation.parts.clone(),
+            Goal::Step(id) => {
+                let name = names.get(*id).unwrap_or(&reference.table);
+                [String::new(), String::new(), name.to_lowercase()]
+            }
+        };
+        let reads = self.reads.iter();
+        reads.map(|read| (&read.0, meaning(read))).collect()
+    }
+
     /// The text of the step with each reference that changes named by `names`, the names of
     /// the steps by number. A name that stays the same keeps its bytes.
     fn rewritten(&self, names: &[String]) -> String {

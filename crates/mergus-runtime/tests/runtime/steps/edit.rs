@@ -2,12 +2,11 @@
 
 use std::path::Path;
 
+use mergus_ports::FileSystem;
 use mergus_ports::real::RealSqlParser;
-use mergus_ports::{FileSystem, Python};
 use mergus_project::{LayoutError, StepEdit, StepPlace};
-use mergus_runtime::{EditedModel, ReadPorts, edit_model_steps, save_python_model};
-use mergus_sim::{SimFileSystem, SimPython};
-use serde_json::json;
+use mergus_runtime::{EditedModel, ReadPorts, edit_model_steps};
+use mergus_sim::SimFileSystem;
 
 use super::{PATH, ROOT, project};
 
@@ -28,7 +27,7 @@ fn text(files: &SimFileSystem) -> String {
 }
 
 /// The text of the model holding `before` after `edit`, and the codes of its errors.
-fn after(before: &str, edit: &StepEdit) -> (String, Vec<&'static str>) {
+pub(super) fn after(before: &str, edit: &StepEdit) -> (String, Vec<&'static str>) {
     let files = project(before);
     let edited = done(&files, edit).unwrap();
     let names: Vec<&str> = edited.steps.iter().map(|step| step.name.as_str()).collect();
@@ -38,7 +37,7 @@ fn after(before: &str, edit: &StepEdit) -> (String, Vec<&'static str>) {
 }
 
 /// Asserts that `edit` turns `before` into the valid model `expected`.
-fn assert_edit(before: &str, edit: &StepEdit, expected: &str) {
+pub(super) fn assert_edit(before: &str, edit: &StepEdit, expected: &str) {
     assert_eq!(
         after(before, edit),
         (expected.to_owned(), vec![]),
@@ -48,7 +47,7 @@ fn assert_edit(before: &str, edit: &StepEdit, expected: &str) {
 
 /// Asserts that `edit` writes nothing to the model holding `before` and fails with `code`,
 /// whose message holds `says`.
-fn assert_refused(before: &str, edit: &StepEdit, code: &str, says: &str) {
+pub(super) fn assert_refused(before: &str, edit: &StepEdit, code: &str, says: &str) {
     let files = project(before);
     let Err(LayoutError::Invalid(problems)) = done(&files, edit) else {
         panic!("{edit:?} was done");
@@ -63,7 +62,7 @@ fn assert_refused(before: &str, edit: &StepEdit, code: &str, says: &str) {
     assert_eq!(text(&files), before, "{edit:?}");
 }
 
-fn add(after: Option<&str>) -> StepEdit {
+pub(super) fn add(after: Option<&str>) -> StepEdit {
     StepEdit::Add {
         place: place(after),
     }
@@ -73,27 +72,27 @@ fn place(after: Option<&str>) -> StepPlace {
     after.map_or(StepPlace::First, |name| StepPlace::After(name.to_owned()))
 }
 
-fn delete(name: &str) -> StepEdit {
+pub(super) fn delete(name: &str) -> StepEdit {
     StepEdit::Delete {
         name: name.to_owned(),
     }
 }
 
-fn shift(name: &str, after: Option<&str>) -> StepEdit {
+pub(super) fn shift(name: &str, after: Option<&str>) -> StepEdit {
     StepEdit::Move {
         name: name.to_owned(),
         place: place(after),
     }
 }
 
-fn rename(name: &str, to: &str) -> StepEdit {
+pub(super) fn rename(name: &str, to: &str) -> StepEdit {
     StepEdit::Rename {
         name: name.to_owned(),
         to: to.to_owned(),
     }
 }
 
-fn edit(name: &str, title: Option<&str>, text: &str) -> StepEdit {
+pub(super) fn edit(name: &str, title: Option<&str>, text: &str) -> StepEdit {
     StepEdit::Edit {
         name: name.to_owned(),
         title: title.map(str::to_owned),
@@ -102,7 +101,7 @@ fn edit(name: &str, title: Option<&str>, text: &str) -> StepEdit {
 }
 
 /// A model of one step on a raw table.
-const ONE: &str = "SELECT erp__sales.id FROM erp__sales\n";
+pub(super) const ONE: &str = "SELECT erp__sales.id FROM erp__sales\n";
 
 /// A model of three steps, one of them named by the user.
 const THREE: &str = "-- Sales\n\
@@ -295,74 +294,4 @@ fn mg_req_0377_8_refused_operations_write_nothing() {
     ] {
         assert_refused(unreadable, &add(None), "MG-0637", "cannot be read");
     }
-}
-
-#[test]
-fn mg_req_0377_7_python_model_saved_whole() {
-    const PYTHON: &str = "models/marts/dim_day.py";
-    let files = project(ONE);
-    let root = Path::new(ROOT);
-    files.write(&root.join(PYTHON), b"").unwrap();
-    let text = "# Days\r\ndef dim_day():\n    return \"SELECT 1 AS day\"  \n\n\n";
-    let python = SimPython::new();
-    python.record(
-        text,
-        json!({
-            "version": 1, "imports": [], "calls": [],
-            "functions": [{
-                "name": "dim_day", "async": false, "line": 2, "column": 1, "parameters": [],
-                "returns": [{"kind": "string", "value": "SELECT 1 AS day", "line": 3, "column": 5}]
-            }]
-        })
-        .to_string(),
-    );
-    python.record(
-        "def (",
-        json!({"version": 1, "error": {"message": "invalid syntax", "line": 1, "column": 5}})
-            .to_string(),
-    );
-    let parser = RealSqlParser::new();
-    let ports = |python| ReadPorts {
-        files: &files,
-        parser: &parser,
-        python,
-        database: None,
-    };
-    let python: Option<&dyn Python> = Some(&python);
-    let saved = save_python_model(&ports(python), root, "dim_day", text).unwrap();
-    assert_eq!(files.read(&root.join(PYTHON)).unwrap(), text.as_bytes());
-    assert_eq!(saved.problems, []);
-    assert_eq!(saved.steps.len(), 1);
-    assert_eq!(saved.steps[0].title.as_deref(), Some("Days"));
-    // A text with an error is written, and the error is in the result.
-    let wrong = save_python_model(&ports(python), root, "dim_day", "def (").unwrap();
-    assert_eq!(files.read(&root.join(PYTHON)).unwrap(), b"def (");
-    assert_eq!(
-        (wrong.steps.len(), wrong.problems.len()),
-        (0, 1),
-        "{wrong:?}"
-    );
-    // The step operations refuse a `.py` model and name this one, which refuses a `.sql` one.
-    let edited = edit_model_steps(&ports(python), root, "dim_day", &add(None));
-    let message = |result: Result<EditedModel, LayoutError>| match result {
-        Err(LayoutError::Invalid(problems)) => {
-            format!("{} {}", problems[0].code(), problems[0])
-        }
-        other => format!("{other:?}"),
-    };
-    let edited = message(edited);
-    assert!(
-        edited.starts_with("MG-0637") && edited.contains("save_python_model"),
-        "{edited}"
-    );
-    let sql = message(save_python_model(&ports(python), root, "fact_sales", text));
-    assert!(
-        sql.starts_with("MG-0637") && sql.contains("step by step"),
-        "{sql}"
-    );
-    let none = message(edit_model_steps(&ports(None), root, "nothing", &add(None)));
-    assert!(
-        none.starts_with("MG-0637") && none.contains("no model `nothing`"),
-        "{none}"
-    );
 }

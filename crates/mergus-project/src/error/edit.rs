@@ -38,6 +38,18 @@ pub enum StepEditRefusal {
     /// The step to place last has a column list, which the last step cannot write.
     #[error("step `{0}` has a column list, so it cannot be the last step")]
     ColumnsLast(String),
+    /// A step has a table or an alias of its own that hides a name the operation writes in it,
+    /// so the step would read another table (MG-REQ-0377.3).
+    #[error(
+        "step `{step}` would read another table: a table or an alias inside it hides `{name}`; \
+         give one of the two another name"
+    )]
+    Hidden {
+        /// The step.
+        step: String,
+        /// The hidden name.
+        name: String,
+    },
     /// The steps of the file cannot be read.
     #[error("the steps of the file cannot be read: {0}")]
     Unreadable(String),

@@ -32,15 +32,6 @@ pub(super) fn names(
     steps: &[Located],
     known: &KnownTables,
 ) -> Vec<StepError> {
-    let taken = |index: usize, name: &str| {
-        let others = steps
-            .iter()
-            .enumerate()
-            .filter(|(other, _)| *other != index);
-        others
-            .map(|(_, located)| &located.step.name)
-            .any(|other| other.eq_ignore_ascii_case(name))
-    };
     let mut seen = BTreeSet::new();
     let mut problems = Vec::new();
     for (index, located) in steps.iter().enumerate().take(steps.len().saturating_sub(1)) {
@@ -68,19 +59,28 @@ pub(super) fn names(
         } else if name != expected
             && let Some(reason) = refused(&name, known)
         {
-            let suggested = suggest_valid_name(&name);
-            let free = refused(&suggested, known).is_none() && !taken(index, &suggested);
+            let expected = valid_name(steps, index, &name, known).unwrap_or(expected);
             problems.push(StepError::Name {
                 path,
                 line,
                 column,
                 name,
                 reason,
-                expected: if free { suggested } else { expected },
+                expected,
             });
         }
     }
     problems
+}
+
+/// The valid name closest to `name`, the one of the step at `index` of `steps`, when the project
+/// and the other steps leave it free.
+fn valid_name(steps: &[Located], index: usize, name: &str, known: &KnownTables) -> Option<String> {
+    let suggested = suggest_valid_name(name);
+    let taken = steps.iter().enumerate().any(|(other, located)| {
+        other != index && located.step.name.eq_ignore_ascii_case(&suggested)
+    });
+    (!taken && refused(&suggested, known).is_none()).then_some(suggested)
 }
 
 /// Whether `name` is `_step<M>` for a number M.

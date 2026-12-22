@@ -85,13 +85,13 @@ pub fn edit_sql_steps(
             let after = model.place(place)?;
             let mut chained = Chained::read(model.steps, known, parser)?;
             chained.add(after);
-            chained.written()
+            model_steps(path, chained)?
         }
         StepEdit::Rename { name, to } => {
             let index = model.renamed(name, to)?;
             let mut chained = Chained::read(model.steps, known, parser)?;
             chained.rename(index, to);
-            chained.written()
+            model_steps(path, chained)?
         }
         StepEdit::Move { name, place } => {
             let (index, after) = (model.at(name)?, model.place(place)?);
@@ -100,16 +100,21 @@ pub fn edit_sql_steps(
             }
             let mut chained = Chained::read(model.steps, known, parser)?;
             chained.shift(index, after);
-            chained.written()
+            model_steps(path, chained)?
         }
         StepEdit::Delete { name } => {
             let index = model.at(name)?;
             let mut chained = Chained::read(model.steps, known, parser)?;
             chained.delete(index);
-            chained.written()
+            model_steps(path, chained)?
         }
     };
     finished(path, steps)
+}
+
+/// The steps `chained` ends with, for the model at `path`.
+fn model_steps(path: &str, chained: Chained<'_>) -> Result<Vec<WrittenStep>, LayoutError> {
+    chained.written()?.map_err(|why| refused(path, why))
 }
 
 /// The model an operation is on.

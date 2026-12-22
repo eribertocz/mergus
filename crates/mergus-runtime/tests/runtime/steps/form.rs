@@ -85,6 +85,20 @@ fn mg_req_0677_sql_steps_round_trip() {
 }
 
 #[test]
+fn mg_req_0677_4_any_layout_of_a_query_is_accepted() {
+    for model in [
+        // MG-REQ-0671.1: no top-level `WITH`, so one step whose tables belong to it.
+        "(WITH a AS (SELECT 1 AS id) SELECT * FROM a)\n",
+        "(WITH a AS (SELECT 1 AS id) SELECT * FROM a) UNION ALL SELECT 2 AS id\n",
+        // A last step that is a set operation.
+        "WITH a AS (\n    SELECT 1 AS id\n)\nSELECT * FROM a UNION ALL SELECT * FROM a\n",
+    ] {
+        assert_eq!(found(model), [], "{model}");
+        assert_eq!(canonical(model), model);
+    }
+}
+
+#[test]
 fn mg_req_0677_4_two_files_of_one_model_rejected() {
     let files = project("SELECT 1 AS id\n");
     let root = Path::new(ROOT);

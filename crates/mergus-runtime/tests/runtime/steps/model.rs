@@ -106,7 +106,7 @@ fn mg_req_0671_model_is_ordered_steps() {
         1,
         "write the recursive expression inside a step",
     );
-    assert_eq!(found(&format!("SELECT * FROM ({recursive})")), []);
+    assert_eq!(found(&["SELECT * FROM (", recursive, ")"].concat()), []);
     // MG-REQ-0671.4: at least one step.
     for text in ["", "-- nothing\n", ";\n"] {
         let found = found(text);
@@ -171,10 +171,10 @@ fn mg_req_0671_2_python_steps_are_public_functions() {
 #[test]
 fn mg_req_0672_step_names_checked() {
     let model = |first: &str, second: &str| {
-        format!(
-            "WITH {first} AS (\n    SELECT 1 AS id\n),\n{second} AS (\n    SELECT * FROM {first}\n\
-             )\nSELECT * FROM {second}\n"
-        )
+        "WITH first AS (\n    SELECT 1 AS id\n),\nsecond AS (\n    SELECT * FROM first\n\
+         )\nSELECT * FROM second\n"
+            .replace("first", first)
+            .replace("second", second)
     };
     // The names Mergus gives and the names a user gives are valid, the last one unwritten.
     for (first, second) in [("_step1", "_step2"), ("sales", "_step2"), ("a", "b_2")] {
@@ -195,9 +195,13 @@ fn mg_req_0672_step_names_checked() {
     assert_error(twice, "MG-0635", 2, "name it `_step2`");
 }
 
+/// A model whose first step is `text`.
+fn step(text: &str) -> String {
+    "WITH a AS (\n    text\n)\nSELECT * FROM a\n".replace("text", text)
+}
+
 #[test]
 fn mg_req_0674_duckdb_step_is_one_checked_query() {
-    let step = |text: &str| format!("WITH a AS (\n    {text}\n)\nSELECT * FROM a\n");
     assert_eq!(found(&step("SELECT * FROM stg_orders")), []);
     // Exactly one query, with the checks of MG-REQ-0307 and MG-REQ-0374 in each step.
     for text in ["SELECT 1; SELECT 2", "INSERT INTO x VALUES (1)", ""] {
@@ -222,7 +226,10 @@ fn mg_req_0674_duckdb_step_is_one_checked_query() {
     );
     // Two statements at the top are not one model.
     assert_eq!(found("SELECT 1; SELECT 2")[0].0, "MG-0314");
+}
 
+#[test]
+fn mg_req_0674_parameters_bound_and_schema_prepared() {
     // The parameters of every step are bound, and the schema is that of the prepared query.
     let text = step("SELECT $run_date AS day, amount FROM erp__sales WHERE sold_at < $period_end");
     let (files, root) = (project(&text), Path::new(ROOT));
@@ -251,16 +258,17 @@ fn mg_req_0674_duckdb_step_is_one_checked_query() {
     );
 }
 
-#[test]
-fn mg_req_0676_steps_chain_and_resolve() {
-    // MG-REQ-0676.1: earlier steps, models, raw tables and seeds, with or without the schema.
-    let text = "WITH sales AS (\n    SELECT * FROM erp__sales JOIN raw.erp__stores USING (id)\n),\n\
+/// A model that reads earlier steps, models, raw tables and seeds, with or without the schema.
+const READS: &str = "WITH sales AS (\n    SELECT * FROM erp__sales JOIN raw.erp__stores USING (id)\n),\n\
                 totals AS (\n    SELECT * FROM sales JOIN seed__countries USING (id)\n)\n\
                 SELECT * FROM totals JOIN sales USING (id) JOIN stg_orders USING (id)\n";
-    assert_eq!(found(text), []);
+
+#[test]
+fn mg_req_0676_steps_chain_and_resolve() {
+    assert_eq!(found(READS), []);
     // MG-REQ-0676.2: the first step may read nothing.
     for first in ["SELECT 1 AS id", "SELECT * FROM range(3)", "VALUES (1)"] {
-        assert_eq!(found(&format!("WITH a AS ({first}) SELECT * FROM a")), []);
+        assert_eq!(found(&step(first)), []);
     }
     // MG-REQ-0676.3: a step that skips the one before it, at its name; the last one at its
     // first word. A CTE inside the step hides the step of the same name.
@@ -297,9 +305,13 @@ fn mg_req_0676_steps_chain_and_resolve() {
         "step `a` reads `b`, which is a later step",
     );
     assert_error("SELECT * FROM _step1", "MG-0638", 1, "the step itself");
+}
 
-    // MG-REQ-0676.4: the closest known name within 3 edits, ties by name order.
-    let last = |name: &str| format!("WITH total AS (SELECT 1 AS id)\nSELECT * FROM total, {name}");
+#[test]
+fn mg_req_0676_4_closest_known_name_suggested() {
+    // Within 3 edits, ties by name order.
+    let last =
+        |name: &str| "WITH total AS (SELECT 1 AS id)\nSELECT * FROM total, ".to_owned() + name;
     for (name, closest) in [
         ("totals", Some("total")),
         ("erp_sales", Some("erp__sales")),
@@ -318,9 +330,12 @@ fn mg_req_0676_steps_chain_and_resolve() {
             None => assert!(!found[0].2.contains("did you mean"), "{found:?}"),
         }
     }
+}
 
-    // MG-REQ-0676.5: the references are the models, with the raw tables, that the steps name.
-    let (files, root) = (project(text), Path::new(ROOT));
+#[test]
+fn mg_req_0676_5_references_of_every_step() {
+    // The references are the models, with the raw tables, that the steps name.
+    let (files, root) = (project(READS), Path::new(ROOT));
     let references = read_sql_references(
         &files,
         root,

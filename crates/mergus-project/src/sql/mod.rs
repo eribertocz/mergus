@@ -3,6 +3,7 @@
 //! (MG-REQ-0308, MG-REQ-0374), and their steps have valid names and read one another in order
 //! (MG-REQ-0671, MG-REQ-0672, MG-REQ-0676).
 
+mod capture;
 mod chain;
 mod chained;
 mod cycle;

@@ -5,7 +5,9 @@
 
 mod edit;
 mod form;
+mod hidden;
 mod model;
+mod python;
 
 use std::path::Path;
 
