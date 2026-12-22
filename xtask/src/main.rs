@@ -25,6 +25,11 @@
 //! - `governance-files`: the governance documents exist and are not empty (MG-REQ-1749).
 //! - `release-trigger`: only a workflow triggered by a push of tags matching `v*` grants
 //!   `contents`, `packages` or `id-token` write permissions (MG-REQ-1715).
+//! - `release-notices`: writes the `NOTICES` of the release archive of one target, and
+//!   `release-licenses` fails when a component of a release SBOM names no SPDX license
+//!   (MG-REQ-1631).
+//! - `release-sheet`: writes the release sheet of the Ornis delivery contract C6 1.0 from the
+//!   release files and the repository (MG-REQ-1629).
 //! - `contracts-generate`: writes the Rust types of every contract from its schema;
 //!   `contracts-generated` fails when they are out of date (MG-REQ-0202).
 //! - `scope`, `commit-format`, `session-identity`, `independent-review`, `issue-format`,
@@ -67,6 +72,8 @@ mod json;
 mod license;
 mod lints;
 mod metadata;
+mod release_notices;
+mod release_sheet;
 mod release_trigger;
 mod reproducible;
 #[cfg(test)]
@@ -86,7 +93,8 @@ use failure::Failure;
 
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
      check-boundaries|language|size|secrets|sql-concatenation|crate-docs|error-catalog|\
-     license-headers|governance-files|release-trigger|contracts-generate|\
+     license-headers|governance-files|release-trigger|release-notices|\
+     release-licenses|release-sheet|contracts-generate|\
      contracts-generated|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
      traceability|owner-queue|simulation|ci>";
@@ -108,6 +116,9 @@ fn main() -> Result<ExitCode, Failure> {
         "owner-queue" => guards::run_owner_queue(rest),
         "repository-settings" => guards::run_repository_settings(rest),
         "traceability" => traceability::run(rest),
+        "release-notices" => release_notices::run(rest).map(|()| ExitCode::SUCCESS),
+        "release-licenses" => release_notices::check_sboms(rest).map(|()| ExitCode::SUCCESS),
+        "release-sheet" => release_sheet::run(rest).map(|()| ExitCode::SUCCESS),
         "simulation" => simulation::run(rest).map(|()| ExitCode::SUCCESS),
         "ci" => ci::run(rest),
         _ => check(command).map(|()| ExitCode::SUCCESS),

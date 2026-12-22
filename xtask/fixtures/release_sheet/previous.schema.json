@@ -1,0 +1,13 @@
+{
+  "properties": {
+    "name": { "type": "string" },
+    "gold": { "$ref": "#/$defs/zone" },
+    "sources": { "type": "array", "items": { "properties": { "path": { "type": "string" } } } },
+    "limits": { "additionalProperties": { "properties": { "wall_time": { "type": "string" } } } },
+    "tree": { "$ref": "#/$defs/tree" }
+  },
+  "$defs": {
+    "zone": { "oneOf": [{ "type": "string" }, { "properties": { "location": { "type": "string" } } }] },
+    "tree": { "properties": { "leaf": { "type": "string" }, "child": { "$ref": "#/$defs/tree" } } }
+  }
+}

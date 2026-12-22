@@ -28,8 +28,9 @@ The [changelog](CHANGELOG.md) lists what each release added.
 ## Try it from a release
 
 From version 0.8.0, every [GitHub release](https://github.com/eribertocz/mergus/releases)
-carries an archive per platform, holding at its root the `mergus` binary, `LICENSE` and
-`NOTICE`:
+carries an archive per platform, holding at its root the `mergus` binary, `LICENSE` and,
+from 0.9.0, `NOTICES`, with the license of every third-party crate linked into the binary
+(0.8.0 has `NOTICE`):
 
 | Platform | Archive |
 |---|---|
@@ -40,8 +41,9 @@ carries an archive per platform, holding at its root the `mergus` binary, `LICEN
 | Windows x64 | `mergus-<version>-windows-x86-64.zip` |
 
 Each archive has a CycloneDX SBOM, `mergus-<version>-<platform>.cdx.json`. The release also
-carries `mergus-<version>-sha256sums.txt`, the checksums of every archive and SBOM, and, for
-each of these files, `<file>.sigstore.json`: a Sigstore bundle of its SLSA provenance, signed
+carries, from 0.9.0, `mergus-<version>-release.json`, the release sheet of the Ornis delivery
+contract, which describes the release to an installer; `mergus-<version>-sha256sums.txt`, the
+checksums of every other file; and, for each of these files, `<file>.sigstore.json`: a Sigstore bundle of its SLSA provenance, signed
 by the release workflow and recorded in the public transparency log.
 
 Download your archive with `mergus-<version>-sha256sums.txt` and its `.sigstore.json`, then
