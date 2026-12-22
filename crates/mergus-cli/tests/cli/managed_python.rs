@@ -14,7 +14,10 @@ use serde_json::Value;
 /// The cache is in the project, so the test leaves nothing in the user's own.
 const PROJECT: &str = "name = \"sales\"\n[cache]\nlocation = \"cache\"\n";
 
-const MODEL: &str = "import polars as pl\n\n\ndef orders():\n    \
+/// On Windows the model fails without the variable `platform.machine()` reads when the system does
+/// not answer: importing `polars` then fails now and then (MG-REQ-1003.1).
+const MODEL: &str = "import os\n\nimport polars as pl\n\n\ndef orders():\n    \
+                     assert os.name != 'nt' or os.environ['PROCESSOR_ARCHITECTURE']\n    \
                      return pl.LazyFrame({\"id\": [1, 2]})\n";
 
 fn write(path: &Path, contents: &str) {

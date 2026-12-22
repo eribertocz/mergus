@@ -28,12 +28,14 @@ def other(source):
 const SECRET: &str = "s3cr3t-value-0636";
 
 /// The variables the child may see (MG-REQ-0006).
-const ALLOWED: [&str; 11] = [
+const ALLOWED: [&str; 13] = [
     "PATH",
     "LANG",
     "LC_ALL",
     "TZ",
     "SYSTEMROOT",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_ARCHITEW6432",
     "VIRTUAL_ENV",
     "PYTHONHASHSEED",
     "PYTHONNOUSERSITE",
@@ -89,15 +91,23 @@ fn no_secret_reaches_python(first: &serde_json::Value, run: &Path, dir: &Path) {
 }
 
 /// Every variable of this process that `mergus_security::python_command` passes, as a run
-/// gives them (`SYSTEMROOT` is needed on Windows), and secret values in variables that hold
+/// gives them (`SYSTEMROOT` and the processor are needed on Windows), and secret values in variables that hold
 /// credentials.
 #[cfg(test)]
 fn with_secrets() -> SimEnvironment {
-    let mut vars: Vec<(String, String)> =
-        ["PATH", "LANG", "LC_ALL", "TZ", "SYSTEMROOT", "VIRTUAL_ENV"]
-            .iter()
-            .filter_map(|name| Some(((*name).to_owned(), RealEnvironment.var(name)?)))
-            .collect();
+    let mut vars: Vec<(String, String)> = [
+        "PATH",
+        "LANG",
+        "LC_ALL",
+        "TZ",
+        "SYSTEMROOT",
+        "PROCESSOR_ARCHITECTURE",
+        "PROCESSOR_ARCHITEW6432",
+        "VIRTUAL_ENV",
+    ]
+    .iter()
+    .filter_map(|name| Some(((*name).to_owned(), RealEnvironment.var(name)?)))
+    .collect();
     for name in ["WAREHOUSE_TOKEN", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD"] {
         vars.push((name.to_owned(), SECRET.to_owned()));
     }

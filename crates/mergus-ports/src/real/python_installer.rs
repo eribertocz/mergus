@@ -25,11 +25,13 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const REDIRECTS: usize = 5;
 
 /// The variables of this process that `uv` gets: for the network, and what Windows needs.
-const PASSED: [&str; 13] = [
+const PASSED: [&str; 15] = [
     "ALL_PROXY",
     "HTTPS_PROXY",
     "HTTP_PROXY",
     "NO_PROXY",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_ARCHITEW6432",
     "SSL_CERT_DIR",
     "SSL_CERT_FILE",
     "SYSTEMROOT",
@@ -163,7 +165,7 @@ fn uv_program(uv: &Path, pin: &Pin) -> Result<PathBuf, PythonInstallError> {
     }
     let url = format!("{UV_RELEASES}/{version}/{}", pin.uv_archive);
     let archive = download(&RealNetwork::new(), &url)?;
-    let found = hex(&Sha256::digest(&archive));
+    let found = format!("{:x}", Sha256::digest(&archive));
     if found != pin.uv_sha256 {
         return Err(PythonInstallError::Failed(format!(
             "`{}` of `{}` has the SHA-256 {found}, not the recorded {}",
@@ -282,10 +284,6 @@ fn host(url: &str) -> String {
     rest.chars()
         .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
         .collect()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn create_dir(path: &Path) -> Result<(), PythonInstallError> {

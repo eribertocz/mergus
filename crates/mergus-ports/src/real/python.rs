@@ -17,8 +17,9 @@ use crate::{CancelToken, PortError, ProcessOutput, Python, PythonTree};
 /// `ast`, `json` and `sys`.
 const SCRIPT: &str = include_str!("python_tree.py");
 
-/// The interpreter's options: `-B` writes no `__pycache__` in the project; `-I` ignores the `PYTHON*` variables, the user's site
-/// directory and the current directory; `-S` does not import `site`.
+/// The interpreter's options: `-B` writes no `__pycache__` in the project; `-I` ignores the
+/// `PYTHON*` variables, the user's site directory and the current directory; `-S` does not
+/// import `site`.
 const OPTIONS: [&str; 4] = ["-B", "-I", "-S", "-c"];
 
 /// How long one call may run before its child is killed, unless

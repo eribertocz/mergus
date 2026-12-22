@@ -44,7 +44,8 @@ answered; the value is dropped inside the crate and never returned.
 `store` refuses an empty value, then calls `Keychain::set` with the service `mergus` and the
 name. A port error becomes `StoreError::Unwritable`; nothing else is tried.
 
-`python_command` reads `PATH`, `LANG`, `LC_ALL`, `TZ`, `SYSTEMROOT` and `VIRTUAL_ENV` with
+`python_command` reads `PATH`, `LANG`, `LC_ALL`, `TZ`, `SYSTEMROOT`,
+`PROCESSOR_ARCHITECTURE`, `PROCESSOR_ARCHITEW6432` and `VIRTUAL_ENV` with
 `Environment::var`, keeps those that are set, adds `PYTHONHASHSEED=0`, `PYTHONNOUSERSITE=1`
 and `TMP`, `TEMP` and `TMPDIR` set to the work directory it is given, and returns them sorted
 by name, as the `env` of a command with `clear_env` set. No other variable is read, and the

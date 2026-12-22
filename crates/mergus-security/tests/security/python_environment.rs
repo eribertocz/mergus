@@ -32,12 +32,14 @@ const LISTED: [&str; 20] = [
 ];
 
 /// The variables of the allowlist, all set in the test environment.
-const PASSED: [(&str, &str); 6] = [
+const PASSED: [(&str, &str); 8] = [
     ("PATH", "/usr/bin"),
     ("LANG", "en_US.UTF-8"),
     ("LC_ALL", "C.UTF-8"),
     ("TZ", "UTC"),
     ("SYSTEMROOT", "C:\\Windows"),
+    ("PROCESSOR_ARCHITECTURE", "x86"),
+    ("PROCESSOR_ARCHITEW6432", "AMD64"),
     ("VIRTUAL_ENV", "/project/.venv"),
 ];
 
