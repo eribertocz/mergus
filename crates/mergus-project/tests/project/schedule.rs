@@ -326,7 +326,7 @@ fn mg_req_0733_schedule_keys_document_themselves() {
     }
     assert_eq!(schedule["properties"]["time_zone"]["default"], "UTC");
     assert_eq!(schedule["properties"]["pause_after"]["default"], 3);
-    assert_eq!(trigger["properties"]["every"]["default"], "15m");
+    assert_eq!(trigger["properties"]["every"]["default"], "15 minutes");
     // MG-REQ-0385.1: a table's first example is a whole valid table.
     let example = schedule["examples"][0].as_object().unwrap();
     assert!(example.contains_key("time_zone") && example.contains_key("pause_after"));

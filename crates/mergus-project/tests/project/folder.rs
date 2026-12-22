@@ -229,6 +229,7 @@ fn mg_req_0362_only_due_keys_are_known() {
         "refresh",
         "tags",
         "wall_time",
+        "warnings",
     ];
     let all: Vec<&String> = schema["$defs"]["all"]["properties"]
         .as_object()

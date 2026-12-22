@@ -34,6 +34,7 @@ impl ProjectError {
             Self::UnknownSeedType { .. } => "MG-0616",
             Self::TwoLanguages { .. } => "MG-0639",
             Self::InvalidPartition { .. } => "MG-0640",
+            Self::InvalidTest { code, .. } => code,
             Self::Step(error) => error.code(),
             Self::StepEdit(error) => error.code(),
             Self::Python(error) => error.code(),
@@ -50,6 +51,7 @@ impl ProjectError {
             | Self::UnknownKey { path, .. }
             | Self::InvalidValue { path, .. }
             | Self::InvalidPartition { path, .. }
+            | Self::InvalidTest { path, .. }
             | Self::Expression { path, .. }
             | Self::NonFiniteFloat { path, .. }
             | Self::UnknownSection { path, .. }
@@ -96,6 +98,7 @@ impl ProjectError {
             | Self::UnknownKey { line, .. }
             | Self::InvalidValue { line, .. }
             | Self::InvalidPartition { line, .. }
+            | Self::InvalidTest { line, .. }
             | Self::Expression { line, .. }
             | Self::NonFiniteFloat { line, .. }
             | Self::UnknownSection { line, .. }
@@ -152,6 +155,7 @@ impl ProjectError {
             | Self::MacroShadowsBuiltin { .. }
             | Self::UndeclaredSeed { .. }
             | Self::SeedWithoutFile { .. }
+            | Self::InvalidTest { .. }
             | Self::Step(_)
             | Self::Python(_) => None,
             Self::InvalidIds { key, .. } => key.as_deref(),

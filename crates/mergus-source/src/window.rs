@@ -4,23 +4,25 @@
 use std::fmt;
 use std::time::Duration;
 
+use mergus_contracts::time::clock_text;
 use mergus_ports::{Clock, Timestamp};
+use serde_json::Value;
 
-/// The minutes of a day.
-const DAY_MINUTES: u32 = 24 * 60;
+/// The seconds of a day.
+const DAY_SECONDS: i64 = 86_400;
 
-/// The nanoseconds of a minute.
-const MINUTE_NANOS: i128 = 60_000_000_000;
+/// The nanoseconds of a second.
+const SECOND_NANOS: i128 = 1_000_000_000;
 
-/// A daily window `HH:MM-HH:MM` in UTC, which spans midnight when its end is before its
-/// start (MG-REQ-0430.1). It opens at its start and closes at its end; a window whose start
-/// is its end is open all day (MG-REQ-0430.1).
+/// A daily window `{ start = HH:MM:SS, end = HH:MM:SS }` in UTC (MG-REQ-0384.2). It opens at
+/// its start and closes at its end; it spans midnight when its end is before its start, and it
+/// is open all day when they are the same (MG-REQ-0430.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Window {
-    /// The minute of the day it opens at.
-    start: u32,
-    /// The minute of the day it closes at.
-    end: u32,
+    /// The second of the day it opens at.
+    start: i64,
+    /// The second of the day it closes at.
+    end: i64,
 }
 
 /// What a load of a table reads.
@@ -35,27 +37,42 @@ pub enum LoadKind {
 }
 
 impl Window {
-    /// The window of `text`, written `HH:MM-HH:MM` in 24-hour time.
+    /// The window of `value`, the `window` of a source file: the table of its `start` and
+    /// `end`, or the deprecated text (MG-REQ-0384.4).
+    #[must_use]
+    pub fn of_value(value: &Value) -> Option<Self> {
+        if let Value::String(text) = value {
+            return Self::parse(text);
+        }
+        let time = |key: &str| second(value.get(key)?.as_str()?);
+        Some(Self {
+            start: time("start")?,
+            end: time("end")?,
+        })
+    }
+
+    /// The window of `text`, written `<start>-<end>`, each time `HH:MM` or `HH:MM:SS` in
+    /// 24-hour time.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         let (start, end) = text.split_once('-')?;
         Some(Self {
-            start: minute(start)?,
-            end: minute(end)?,
+            start: second(start)?,
+            end: second(end)?,
         })
     }
 
     /// Whether the window is open at `now`.
     #[must_use]
     pub fn contains(&self, now: Timestamp) -> bool {
-        let minute = minute_of_day(now);
+        let second = second_of_day(now);
         if self.start == self.end {
             return true;
         }
         if self.start < self.end {
-            (self.start..self.end).contains(&minute)
+            (self.start..self.end).contains(&second)
         } else {
-            minute >= self.start || minute < self.end
+            second >= self.start || second < self.end
         }
     }
 
@@ -65,25 +82,22 @@ impl Window {
         if self.contains(now) {
             return Duration::ZERO;
         }
-        let nanos = now
-            .unix_nanos()
-            .rem_euclid(MINUTE_NANOS * i128::from(DAY_MINUTES));
-        let target = i128::from(self.start) * MINUTE_NANOS;
-        let wait = (target - nanos).rem_euclid(MINUTE_NANOS * i128::from(DAY_MINUTES));
+        let day = SECOND_NANOS * i128::from(DAY_SECONDS);
+        let nanos = now.unix_nanos().rem_euclid(day);
+        let target = i128::from(self.start) * SECOND_NANOS;
+        let wait = (target - nanos).rem_euclid(day);
         Duration::from_nanos(u64::try_from(wait).unwrap_or(u64::MAX))
     }
 }
 
+/// `HH:MM-HH:MM`, with the seconds when either time has some.
 impl fmt::Display for Window {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{:02}:{:02}-{:02}:{:02}",
-            self.start / 60,
-            self.start % 60,
-            self.end / 60,
-            self.end % 60
-        )
+        let (start, end) = (clock_text(self.start), clock_text(self.end));
+        match (start.strip_suffix(":00"), end.strip_suffix(":00")) {
+            (Some(start), Some(end)) => write!(formatter, "{start}-{end}"),
+            _ => write!(formatter, "{start}-{end}"),
+        }
     }
 }
 
@@ -104,15 +118,24 @@ pub fn wait_for_window(clock: &dyn Clock, window: Option<&Window>, kind: LoadKin
     wait
 }
 
-/// The minute of the day of `HH:MM`.
-fn minute(text: &str) -> Option<u32> {
-    let (hours, minutes) = text.split_once(':')?;
-    let (hours, minutes): (u32, u32) = (hours.parse().ok()?, minutes.parse().ok()?);
-    (hours < 24 && minutes < 60).then_some(hours * 60 + minutes)
+/// The second of the day of `HH:MM` or `HH:MM:SS`.
+fn second(text: &str) -> Option<i64> {
+    let mut parts = text.split(':');
+    let mut part = |limit: i64| -> Option<i64> {
+        let value = parts.next()?.parse().ok()?;
+        (0..limit).contains(&value).then_some(value)
+    };
+    let minutes = part(24)? * 60 + part(60)?;
+    let seconds = if text.matches(':').count() == 2 {
+        part(60)?
+    } else {
+        0
+    };
+    parts.next().is_none().then_some(minutes * 60 + seconds)
 }
 
-/// The minute of the day of `now`, in UTC.
-fn minute_of_day(now: Timestamp) -> u32 {
-    let minutes = now.unix_nanos().div_euclid(MINUTE_NANOS);
-    u32::try_from(minutes.rem_euclid(i128::from(DAY_MINUTES))).unwrap_or(0)
+/// The second of the day of `now`, in UTC.
+fn second_of_day(now: Timestamp) -> i64 {
+    let seconds = now.unix_nanos().div_euclid(SECOND_NANOS);
+    i64::try_from(seconds.rem_euclid(i128::from(DAY_SECONDS))).unwrap_or(0)
 }
