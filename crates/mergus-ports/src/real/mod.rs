@@ -4,6 +4,7 @@
 //! (MG-REQ-0126.5); they create these values and pass them to the crates that need them.
 
 mod clock;
+mod confinement;
 mod database;
 mod environment;
 mod file_system;

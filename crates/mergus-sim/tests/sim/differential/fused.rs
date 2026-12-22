@@ -11,13 +11,12 @@ use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use mergus_engine_duckdb::{Segment, run_segment};
-use mergus_engine_polars::{Frame, Step, execute_step};
 use mergus_plan::{ColumnRead, Crossing, Engine, ModelStep, OutputColumn, segment};
 use mergus_ports::CancelToken;
 use mergus_ports::real::{RealFileSystem, RealPython};
 
 use crate::differential::draw::{Draw, orders, orders_schema};
-use crate::differential::engines::shared;
+use crate::differential::engines::{Frame, in_polars, shared};
 use crate::differential::real::{Real, read_ipc, scratch, write, write_ipc};
 use crate::differential::rows::{Rows, same_result};
 
@@ -245,26 +244,9 @@ fn polars(
     schema: &SchemaRef,
     batches: Vec<arrow::array::RecordBatch>,
 ) -> Rows {
-    let step = Step {
-        model: "model".to_owned(),
-        step: "score".to_owned(),
-        module: root.join("models").join("model.py"),
-        lib: root.join("lib"),
-    };
-    let inputs = [Frame {
-        name: "twice".to_owned(),
+    let twice = Frame {
         schema: Arc::clone(schema),
         batches,
-    }];
-    let work = root.join("work");
-    let output = execute_step(
-        python,
-        &RealFileSystem,
-        &step,
-        &inputs,
-        &work,
-        &CancelToken::new(),
-    )
-    .unwrap();
-    Rows::of(&output.schema, &output.batches)
+    };
+    in_polars(python, root, ("model", "score", "twice"), &twice)
 }

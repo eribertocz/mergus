@@ -6,15 +6,18 @@
 //! Every function gives its bytes to the parser as the product does and drops the result: an
 //! error is a right answer to a bad input, a panic never is.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use mergus_engine_polars::{Step, execute_step, plan_step};
+use arrow::array::RecordBatch;
+use arrow::datatypes::SchemaRef;
+use mergus_engine_polars::{Model, Output, execute_model, plan_model};
 use mergus_menura::{Document, ValidationReport, read_output};
-use mergus_ports::{CancelToken, FileSystem, PortError, ProcessOutput, Python, PythonTree};
+use mergus_ports::{CancelToken, FileSystem, PortError, ProcessOutput};
 use mergus_project::{
     parse_wall_time, read_configuration, read_layout, read_model_options, read_renames,
 };
-use mergus_sim::SimFileSystem;
+use mergus_sim::{SimFileSystem, SimPython};
 
 /// The root of the project of every input.
 const ROOT: &str = "/project";
@@ -41,27 +44,59 @@ pub fn project_toml(bytes: &[u8]) {
     }
 }
 
-/// Reads `bytes` as the files the Python child of a Polars step leaves: the schema of its
-/// plan, its result and its report.
+/// Reads `bytes` as what the Python child of a Polars model says while it plans and while it
+/// runs: as its whole output, as the Arrow stream of its result, and as its report.
 pub fn polars_arrow(bytes: &[u8]) {
     const OK: &[u8] = b"{\"status\": \"ok\"}";
-    for (arrow, status) in [(bytes, OK), (&b""[..], bytes)] {
+    let result = [frame(b'R', bytes), frame(b'S', OK)].concat();
+    let work = Path::new("/work");
+    let model = Model {
+        name: "sales".to_owned(),
+        module: Path::new(ROOT).join("models/sales.py"),
+        lib: Path::new(ROOT).join("lib"),
+        steps: Vec::new(),
+    };
+    for stdout in [bytes.to_vec(), result, frame(b'S', bytes)] {
         let files = SimFileSystem::new();
-        let child = Child {
-            files: &files,
-            arrow,
-            status,
+        write(&files, &model.module, b"");
+        let python = SimPython::new();
+        let output = ProcessOutput {
+            code: Some(0),
+            stdout,
+            stderr: Vec::new(),
         };
-        let step = Step {
-            model: "sales".to_owned(),
-            step: "sales".to_owned(),
-            module: Path::new(ROOT).join("models/sales.py"),
-            lib: Path::new(ROOT).join("lib"),
-        };
-        let work = Path::new("/work");
+        python.record_conversation(work.join("polars/sales"), output);
         let cancel = CancelToken::new();
-        plan_step(&child, &files, &step, &[], work, &cancel).ok();
-        execute_step(&child, &files, &step, &[], work, &cancel).ok();
+        plan_model(&python, &files, &model, &BTreeMap::new(), work, &cancel).ok();
+        execute_model(
+            &python,
+            &files,
+            &model,
+            &BTreeMap::new(),
+            &mut Dropped,
+            work,
+            &cancel,
+        )
+        .ok();
+    }
+}
+
+/// The frame `kind` of the child, with `body`.
+fn frame(kind: u8, body: &[u8]) -> Vec<u8> {
+    let length = u64::try_from(body.len()).unwrap_or(u64::MAX);
+    [&[kind][..], &length.to_le_bytes(), body].concat()
+}
+
+/// A result nobody keeps.
+struct Dropped;
+
+impl Output for Dropped {
+    fn start(&mut self, _schema: &SchemaRef) -> Result<(), PortError> {
+        Ok(())
+    }
+
+    fn write(&mut self, _batch: &RecordBatch) -> Result<(), PortError> {
+        Ok(())
     }
 }
 
@@ -93,38 +128,4 @@ fn write(files: &dyn FileSystem, path: &Path, bytes: &[u8]) {
         files.create_dir_all(parent).ok();
     }
     files.write(path, bytes).ok();
-}
-
-/// A Python child that leaves the bytes it is given in its working directory.
-struct Child<'a> {
-    files: &'a SimFileSystem,
-    arrow: &'a [u8],
-    status: &'a [u8],
-}
-
-impl Python for Child<'_> {
-    fn parse(&self, _source: &str) -> Result<PythonTree, PortError> {
-        Ok(PythonTree::default())
-    }
-
-    fn run_cancellable(
-        &self,
-        _script: &str,
-        _args: &[String],
-        current_dir: &Path,
-        _cancel: &CancelToken,
-    ) -> Result<ProcessOutput, PortError> {
-        for (name, bytes) in [
-            ("schema.arrow", self.arrow),
-            ("output.arrow", self.arrow),
-            ("status.json", self.status),
-        ] {
-            self.files.write(&current_dir.join(name), bytes)?;
-        }
-        Ok(ProcessOutput {
-            code: Some(0),
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-        })
-    }
 }

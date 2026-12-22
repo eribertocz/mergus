@@ -1,0 +1,33 @@
+[package]
+name = "mergus-confinement"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Start a child process confined by the operating system."
+
+[dependencies]
+thiserror = "2.0.21"
+
+# MG-REQ-0688: the rules on files of the child, through Landlock. `libc` gives the calls made
+# between `fork` and `exec`, and the numbers of the system calls the seccomp filter refuses.
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4.8"
+libc = "0.2.189"
+
+# MG-REQ-0688: the AppContainer of the child and its process, which the standard library cannot
+# create. The version is one the workspace already builds.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Isolation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true

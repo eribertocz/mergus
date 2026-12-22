@@ -8,7 +8,7 @@ expression: shown(&plan)
   "environment": "dev",
   "max_parallel": 4,
   "mergus_version": "0.1.0",
-  "plan_id": "a8f76ad1436bbc167686a6e978842aec6102fd09e6fc75686b5409b7b7547edc",
+  "plan_id": "d1012ab6a6f7dc6342e42c40a3ca48dd74fb31f2a391ad0e54155d16181b6c0c",
   "selected": [
     "rated",
     "totals"
@@ -25,7 +25,7 @@ expression: shown(&plan)
           ],
           "from": 0,
           "to": 1,
-          "transport": "parquet"
+          "transport": "arrow"
         }
       ],
       "fingerprint": "e51f727399ad5e87ee9816532a60a6a67c5d5eb53c9806305955d4bdb3c2fcf4",

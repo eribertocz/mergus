@@ -1,6 +1,7 @@
 //! `mergus doctor` (MG-REQ-1004): for each secret reference of the sources, and `pii_key` when
 //! a `[pii]` decision pseudonymizes (MG-REQ-1033.1), which link of the resolution chain
-//! answers (MG-REQ-1001), and never its value. With `--source <name>`, it
+//! answers (MG-REQ-1001), and never its value. When the project has a `.py` model, it reports
+//! a machine that cannot confine its child (MG-REQ-0688.5). With `--source <name>`, it
 //! also warns for each key or incremental column of that source without an index
 //! (MG-REQ-0431).
 
@@ -8,7 +9,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_events_v1::{CommandResult, SecretReference};
-use mergus_project::{Configuration, closest_name, read_configuration};
+use mergus_project::{
+    Configuration, Layout, ModelLanguage, closest_name, read_configuration, read_layout,
+};
 use mergus_security::{
     KEYCHAIN_SERVICE, PII_KEY, PiiDecisions, Reference, SecretOrigin, SecretRef,
 };
@@ -32,7 +35,8 @@ const SECRET_KEYS: [&str; 2] = ["connection", "replica"];
 /// (MG-REQ-1004.1). A file has no name: its line is `<source>.<key>: file <path>`
 /// (MG-REQ-1008.4). Each missing reference is returned as its diagnostic, every one
 /// in the same pass (MG-REQ-1004.3). With `--source`, the index warnings of that source
-/// follow (MG-REQ-0431). It reads the project, the keychain and the source, and writes
+/// follow (MG-REQ-0431), and before them the missing confinement of a project with a `.py` model
+/// (MG-REQ-0688.5). It reads the project, the keychain and the source, and writes
 /// nothing.
 ///
 /// # Errors
@@ -72,6 +76,9 @@ pub(crate) fn doctor(
         ..no_result()
     });
     output.report(&report)?;
+    if let Some(layout) = collect(read_layout(ports.files, &root), &mut diagnostics)? {
+        diagnostics.extend(confinement(ports, &layout)?);
+    }
     if let Some(name) = invocation.value(SOURCE) {
         diagnostics.extend(indexes(ports, &root, &configuration, name)?);
     }
@@ -92,6 +99,25 @@ fn secret(name: String, origin: Option<SecretOrigin>) -> SecretReference {
         name,
         origin: origin.to_owned(),
         key,
+    }
+}
+
+/// The diagnostic of a machine that cannot confine the child of the `.py` models of `layout`,
+/// if it has any: a run would stop with it (MG-REQ-0688.5).
+fn confinement(ports: &Ports<'_>, layout: &Layout) -> Result<Option<Diagnostic>, CliError> {
+    let has_python = layout
+        .models
+        .iter()
+        .any(|model| model.language == ModelLanguage::Python);
+    if !has_python {
+        return Ok(None);
+    }
+    match ports.process.confinement() {
+        Ok(()) => Ok(None),
+        Err(error) => match error.code() {
+            Some(code) => Ok(Some(Diagnostic::of_code(code, error.to_string()))),
+            None => Err(CliError::Unreadable(error.to_string())),
+        },
     }
 }
 

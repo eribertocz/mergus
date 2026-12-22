@@ -4,10 +4,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{CancelToken, FileSystem, PortError, ProcessOutput, Python, PythonTree};
+use mergus_ports::{
+    CancelToken, Conversation, FileSystem, PortError, ProcessOutput, Python, PythonTree, Talk,
+};
 use mergus_runtime::{
-    CANCELLED_EXIT_CODE, CANDIDATES, Executed, PolarsInput, PolarsSource, PolarsStep, PolarsWork,
-    Run,
+    CANCELLED_EXIT_CODE, CANDIDATES, Executed, PolarsModel, PolarsParameter, PolarsSource,
+    PolarsStep, PolarsWork, Run,
 };
 
 use crate::run_cycle::fixture::{
@@ -24,14 +26,16 @@ impl Python for CtrlC {
         Err(PortError::Failed("not parsed here".to_owned()))
     }
 
-    fn run_cancellable(
+    fn run(&self, _: &str, _: &[String], _: &Path) -> Result<ProcessOutput, PortError> {
+        Err(PortError::Failed("no program runs here".to_owned()))
+    }
+
+    fn converse(
         &self,
-        _: &str,
-        _: &[String],
-        _: &Path,
-        cancel: &CancelToken,
+        conversation: &Conversation<'_>,
+        _: &mut Talk<'_>,
     ) -> Result<ProcessOutput, PortError> {
-        cancel.cancel();
+        conversation.cancel.cancel();
         Err(PortError::Cancelled)
     }
 }
@@ -40,19 +44,23 @@ impl Python for CtrlC {
 /// [`CtrlC`].
 #[cfg(test)]
 fn polars_big(files: &dyn FileSystem) -> PolarsWork<'_> {
+    let module = at("models/orders_big.py");
+    files.write(&module, b"").unwrap();
     PolarsWork {
         python: &CtrlC,
         files,
-        model: "orders_big".to_owned(),
-        module: PathBuf::from("/p/models/orders_big.py"),
-        lib: PathBuf::from("/p/lib"),
-        steps: vec![PolarsStep {
-            name: "big".to_owned(),
-            inputs: vec![PolarsInput {
-                parameter: "orders".to_owned(),
-                source: PolarsSource::Model("stg_orders".to_owned()),
+        model: PolarsModel {
+            name: "orders_big".to_owned(),
+            module,
+            lib: PathBuf::from("/p/lib"),
+            steps: vec![PolarsStep {
+                name: "big".to_owned(),
+                parameters: vec![PolarsParameter {
+                    name: "orders".to_owned(),
+                    source: PolarsSource::Input("stg_orders".to_owned()),
+                }],
             }],
-        }],
+        },
         schemas: BTreeMap::new(),
     }
 }

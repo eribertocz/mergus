@@ -41,13 +41,9 @@ fn mixed() -> Vec<ModelStep> {
     ]
 }
 
-/// The plan JSON of the only step of `stg_orders` made of `steps`, whose boundaries carry
-/// about `rows` rows.
-fn planned_step(steps: Vec<ModelStep>, rows: Option<u64>) -> Value {
-    let mut request = request(&["stg_orders"]);
-    if let Some(rows) = rows {
-        request.rows.insert("stg_orders".to_owned(), rows);
-    }
+/// The plan JSON of the only step of `stg_orders` made of `steps`.
+fn planned_step(steps: Vec<ModelStep>) -> Value {
+    let request = request(&["stg_orders"]);
     let plan = planned(&[with_steps("stg_orders", steps)], &request);
     plan.valid().value()["steps"][0].clone()
 }
@@ -72,7 +68,7 @@ fn mg_req_0631_consecutive_steps_fused() {
             (2, Engine::Duckdb, owned(&["publish"])),
         ]
     );
-    let step = planned_step(mixed(), None);
+    let step = planned_step(mixed());
     assert_eq!(
         step["segments"][0],
         json!({"index": 0, "engine": "duckdb", "steps": ["load", "clean"]})
@@ -110,46 +106,29 @@ fn mg_req_0632_boundary_transfers_used_columns_only() {
             (1, 2, owned(&["id", "score"])),
         ]
     );
-    let step = planned_step(mixed(), None);
+    let step = planned_step(mixed());
     assert_eq!(
         step["boundaries"][0],
-        json!({"from": 0, "to": 1, "columns": ["id", "amount", "day"], "transport": "parquet"})
+        json!({"from": 0, "to": 1, "columns": ["id", "amount", "day"], "transport": "arrow"})
     );
 }
 
 #[test]
-fn mg_req_0747_transport_by_estimated_size() {
-    let transports = |rows| {
-        let step = planned_step(mixed(), rows);
-        step["boundaries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|boundary| boundary["transport"].as_str().unwrap().to_owned())
-            .collect::<Vec<_>>()
-    };
-    // The first boundary carries an integer, a double and a date, so 16 bytes a row; the
-    // second a date, 4 bytes; the third an integer and a double, 12 bytes.
-    assert_eq!(transports(None), owned(&["parquet", "parquet", "parquet"]));
-    assert_eq!(
-        transports(Some((1 << 30) / 16)),
-        owned(&["arrow", "arrow", "arrow"])
-    );
-    assert_eq!(
-        transports(Some((1 << 30) / 16 + 1)),
-        owned(&["parquet", "arrow", "arrow"])
-    );
-    let text = vec![
-        step("a", Engine::Duckdb, &["s VARCHAR"], &[]),
-        step("b", Engine::Polars, &["s VARCHAR"], &[("a", "s")]),
-    ];
-    let step = planned_step(text, Some((1 << 30) / 64 + 1));
-    assert_eq!(step["boundaries"][0]["transport"], json!("parquet"));
+fn mg_req_0679_every_boundary_is_streamed_as_arrow() {
+    let step = planned_step(mixed());
+    let boundaries = step["boundaries"].as_array().unwrap();
+    assert_eq!(boundaries.len(), 3);
+    for boundary in boundaries {
+        assert_eq!(boundary["transport"], json!("arrow"));
+    }
+    let polars = &step["segments"][1];
+    assert_eq!(polars["engine"], json!("polars"));
+    assert_eq!(polars["polars_level"], json!("subprocess"));
 }
 
 #[test]
 fn mg_req_0635_polars_level_fallback() {
-    let step = planned_step(mixed(), None);
+    let step = planned_step(mixed());
     assert_eq!(step["segments"][1]["polars_level"], json!("subprocess"));
     assert_eq!(step["segments"][1]["polars_reason"], json!("not_available"));
 }
@@ -174,27 +153,8 @@ fn mg_req_0631_sql_model_is_one_segment() {
 }
 
 #[test]
-fn mg_req_0747_transport_counts_same_names_from_two_steps() {
-    let steps = vec![
-        step("a", Engine::Duckdb, &["x BIGINT"], &[]),
-        step("b", Engine::Duckdb, &["x BIGINT"], &[]),
-        step(
-            "c",
-            Engine::Polars,
-            &["y DOUBLE"],
-            &[("a", "x"), ("b", "x")],
-        ),
-    ];
-    // Two columns of 8 bytes cross: 16 bytes a row.
-    let at_limit = planned_step(steps.clone(), Some((1 << 30) / 16));
-    assert_eq!(at_limit["boundaries"][0]["transport"], json!("arrow"));
-    let above = planned_step(steps, Some((1 << 30) / 16 + 1));
-    assert_eq!(above["boundaries"][0]["transport"], json!("parquet"));
-}
-
-#[test]
 fn mg_req_0747_polars_fields_only_on_polars_segments() {
-    let step = planned_step(mixed(), None);
+    let step = planned_step(mixed());
     for segment in step["segments"].as_array().into_iter().flatten() {
         let polars = segment["engine"] == json!("polars");
         assert_eq!(segment.get("polars_level").is_some(), polars);

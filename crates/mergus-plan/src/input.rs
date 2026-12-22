@@ -133,9 +133,6 @@ pub struct PlanRequest {
     pub versions: BTreeMap<String, Option<String>>,
     /// The version of each engine, by name.
     pub engines: BTreeMap<String, String>,
-    /// The estimated rows each model's boundaries carry, by model name, when the caller has
-    /// an estimate (MG-REQ-0633).
-    pub rows: BTreeMap<String, u64>,
     /// The affected periods of each model incremental by period, by model name
     /// (MG-REQ-0652.2): the periods of the partition values of the input rows read since the
     /// last run, and every period as one range for a changed input without the partition
@@ -178,7 +175,6 @@ impl PlanRequest {
             reuse: BTreeMap::new(),
             versions: BTreeMap::new(),
             engines: BTreeMap::new(),
-            rows: BTreeMap::new(),
             affected: BTreeMap::new(),
             run_start: None,
             backfill: BTreeMap::new(),

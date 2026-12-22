@@ -5,8 +5,14 @@ use std::path::{Path, PathBuf};
 use crate::failure::Failure;
 use crate::workspace::{self, Member};
 
-/// The crates that bind foreign code (DuckDB, Polars, Python) and may use `unsafe`.
-const FFI_CRATES: [&str; 3] = ["mergus-engine-duckdb", "mergus-engine-polars", "mergus-py"];
+/// The crates that may use `unsafe`: those that bind foreign code (DuckDB, Polars, Python), and
+/// `mergus-confinement`, which calls the operating system.
+const FFI_CRATES: [&str; 4] = [
+    "mergus-confinement",
+    "mergus-engine-duckdb",
+    "mergus-engine-polars",
+    "mergus-py",
+];
 
 /// The attribute every other crate root must carry.
 const FORBID: &str = "#![forbid(unsafe_code)]";

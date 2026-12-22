@@ -3,12 +3,11 @@
 //! port replays. A missing interpreter skips them, except in CI (`CI` set), where it fails.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use mergus_ports::real::{RealClock, RealEnvironment, RealFileSystem, RealPython, RealRandom};
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealPython, RealRandom};
 use mergus_ports::{
-    CancelToken, Clock, Environment, FileSystem, PortError, Python, PythonParameterKind,
-    PythonReturned, PythonSegment, PythonTree, Random,
+    Environment, FileSystem, PortError, Python, PythonParameterKind, PythonReturned, PythonSegment,
+    PythonTree, Random,
 };
 
 const MODEL: &str = include_str!("../fixtures/python/model.py");
@@ -16,7 +15,7 @@ const MODEL_TREE: &str = include_str!("../fixtures/python/model.json");
 
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
-fn scratch(name: &str) -> PathBuf {
+pub fn scratch(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "mergus-python-{name}-{:016x}",
         RealRandom::new().next_u64()
@@ -38,7 +37,7 @@ fn search_path() -> Vec<(String, String)> {
 /// The interpreter on the search path for a project at `root`, or `None` when there is none
 /// and `CI` is unset.
 #[cfg(test)]
-fn python(root: &Path) -> Option<RealPython> {
+pub fn python(root: &Path) -> Option<RealPython> {
     match RealPython::locate(None, root, search_path()) {
         Ok(python) => Some(python),
         Err(PortError::PythonNotFound { .. }) if RealEnvironment.var("CI").is_none() => None,
@@ -266,7 +265,7 @@ fn python_interpreter_not_found_lists_what_was_tried() {
 }
 
 #[test]
-fn mg_req_0617_python_runs_a_program_in_its_directory() {
+fn mg_req_0679_python_runs_a_program_in_its_directory() {
     let root = scratch("run");
     let step = root.join("step");
     RealFileSystem.create_dir_all(&step).unwrap();
@@ -301,45 +300,4 @@ fn mg_req_0617_python_runs_a_program_in_its_directory() {
         python.run(script, &args, &root.join("missing")),
         Err(PortError::NotFound(_))
     ));
-}
-
-#[test]
-fn mg_req_0708_cancel_kills_the_running_python_child() {
-    let root = scratch("cancel");
-    let step = root.join("step");
-    RealFileSystem.create_dir_all(&step).unwrap();
-    let Some(python) = python(&root) else {
-        return;
-    };
-    // A child that writes its process id, then never ends by itself: the same on Unix and
-    // on Windows.
-    let script = "import os, time\n\
-        with open('pid.tmp', 'w') as file:\n    file.write(str(os.getpid()))\n\
-        os.replace('pid.tmp', 'pid')\n\
-        time.sleep(60)\n";
-    let cancel = CancelToken::new();
-    let setter = cancel.clone();
-    let pid_file = step.join("pid");
-    let watcher = std::thread::spawn(move || {
-        while !RealFileSystem.exists(&pid_file).unwrap() {
-            RealClock::new().sleep(Duration::from_millis(5));
-        }
-        setter.cancel();
-    });
-    let clock = RealClock::new();
-    let started = clock.monotonic();
-    let run = python.run_cancellable(script, &[], &step, &cancel);
-    watcher.join().unwrap();
-    assert_eq!(run, Err(PortError::Cancelled));
-    assert!(clock.monotonic().elapsed() - started.elapsed() < Duration::from_secs(30));
-    // The child was killed and reaped: no process, not even a zombie, has its id.
-    let pid = String::from_utf8(RealFileSystem.read(&step.join("pid")).unwrap()).unwrap();
-    #[cfg(target_os = "linux")]
-    assert!(
-        !RealFileSystem
-            .exists(&Path::new("/proc").join(pid))
-            .unwrap()
-    );
-    #[cfg(not(target_os = "linux"))]
-    let _ = pid;
 }

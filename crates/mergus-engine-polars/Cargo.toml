@@ -8,11 +8,11 @@ publish.workspace = true
 description = "Execute Polars steps."
 
 [dependencies]
-# `ipc` writes the Arrow IPC files of a step's inputs and reads those of its output and of its
-# planned schema (MG-REQ-0617.2, MG-REQ-0617.3). The version is the one `mergus-ports` uses.
+# `ipc` writes the Arrow streams of a model's inputs and reads those of its result
+# (MG-REQ-0679). The version is the one `mergus-ports` uses.
 arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
 mergus-ports = { path = "../mergus-ports" }
-# The allowlisted environment of the Python child (MG-REQ-0006, MG-REQ-0617.1).
+# The allowlisted environment of the Python child (MG-REQ-0006, MG-REQ-0688.4).
 mergus-security = { path = "../mergus-security" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

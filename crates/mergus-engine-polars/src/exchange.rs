@@ -1,0 +1,291 @@
+//! What Mergus and the child of a model say to each other, frame by frame: `child.py` has the
+//! other side (MG-REQ-0679).
+
+use std::collections::BTreeMap;
+use std::io::{self, ErrorKind, Read, Write};
+
+use arrow::array::RecordBatch;
+use arrow::datatypes::SchemaRef;
+use mergus_ports::PortError;
+use serde::{Deserialize, Serialize};
+
+use crate::frames::{decode, encode, receive, send};
+use crate::{Input, Model, Output, PolarsError, Rows, Source};
+
+/// How many rows of an input one frame has, at most.
+const ROWS: usize = 65_536;
+
+/// The job, the first frame the child reads.
+#[derive(Serialize)]
+struct Job<'a> {
+    mode: &'a str,
+    file: String,
+    lib: String,
+    inputs: Vec<&'a str>,
+    steps: Vec<JobStep<'a>>,
+}
+
+#[derive(Serialize)]
+struct JobStep<'a> {
+    name: &'a str,
+    inputs: Vec<JobParameter<'a>>,
+}
+
+#[derive(Serialize)]
+struct JobParameter<'a> {
+    parameter: &'a str,
+    #[serde(flatten)]
+    source: JobSource<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum JobSource<'a> {
+    Step(&'a str),
+    Input(&'a str),
+}
+
+/// The child asks for the next rows of a reading.
+#[derive(Deserialize)]
+struct Question {
+    reading: u64,
+    input: String,
+    columns: Vec<String>,
+}
+
+/// The child ends a reading before its last row.
+#[derive(Deserialize)]
+struct Close {
+    reading: u64,
+}
+
+/// What the child reports last.
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub(crate) enum Report {
+    Ok {
+        #[serde(default)]
+        columns: BTreeMap<String, Vec<String>>,
+    },
+    NoPolars(Raised),
+    LoadFailed(Raised),
+    Exception(Raised),
+    NotLazyFrame(Raised),
+}
+
+/// The exception of a failed report. Of a result that is no LazyFrame, the message is its type.
+#[derive(Deserialize)]
+pub(crate) struct Raised {
+    pub(crate) step: String,
+    #[serde(rename = "type")]
+    pub(crate) kind: String,
+    pub(crate) message: String,
+}
+
+/// Why the exchange with the child stopped before its report.
+pub(crate) enum Stop {
+    /// The child ended, or closed its pipe.
+    Ended,
+    /// Mergus stops it.
+    Failed(PolarsError),
+}
+
+impl From<PortError> for Stop {
+    fn from(error: PortError) -> Self {
+        Self::Failed(error.into())
+    }
+}
+
+/// A pipe that breaks is a child that ended: how it ended says why.
+impl From<io::Error> for Stop {
+    fn from(error: io::Error) -> Self {
+        match error.kind() {
+            ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::UnexpectedEof => {
+                Self::Ended
+            }
+            _ => Self::Failed(
+                PortError::Failed(format!("the pipe of the Python child: {error}")).into(),
+            ),
+        }
+    }
+}
+
+/// The error of a child that did not do its part, for `reason`.
+pub(crate) fn misspoken(model: &Model, reason: &str) -> PolarsError {
+    PolarsError::Child {
+        model: model.name.clone(),
+        reason: reason.to_owned(),
+    }
+}
+
+/// The exchange with one child.
+pub(crate) struct Exchange<'a> {
+    model: &'a Model,
+    inputs: &'a BTreeMap<String, Box<dyn Input + 'a>>,
+    /// The readings the child has not ended, by its number. A batch longer than [`ROWS`] is
+    /// sent in parts: what is left of the last one comes with the reading.
+    readings: BTreeMap<u64, (Rows<'a>, Option<RecordBatch>)>,
+    /// The schema of the result, once the child gave it.
+    result: Option<SchemaRef>,
+    output: &'a mut dyn Output,
+}
+
+impl<'a> Exchange<'a> {
+    /// The exchange with the child of `model`, which reads `inputs` and fills `output`.
+    pub(crate) fn new(
+        model: &'a Model,
+        inputs: &'a BTreeMap<String, Box<dyn Input + 'a>>,
+        output: &'a mut dyn Output,
+    ) -> Self {
+        Self {
+            model,
+            inputs,
+            readings: BTreeMap::new(),
+            result: None,
+            output,
+        }
+    }
+
+    /// Gives the child its job and answers it until its report.
+    pub(crate) fn run(
+        &mut self,
+        mode: &str,
+        schemas: &BTreeMap<String, SchemaRef>,
+        from: &mut dyn Read,
+        to: &mut dyn Write,
+    ) -> Result<Report, Stop> {
+        let job = serde_json::to_vec(&job(self.model, mode, schemas))
+            .map_err(|error| self.wrong(&error))?;
+        send(to, b'J', &job)?;
+        for schema in schemas.values() {
+            let body = encode(schema, None).map_err(|error| self.wrong(&error))?;
+            send(to, b'I', &body)?;
+        }
+        to.flush()?;
+        loop {
+            let (kind, body) = receive(from)?.ok_or(Stop::Ended)?;
+            match kind {
+                b'N' => {
+                    let question = self.json(&body)?;
+                    match self.next(question)? {
+                        Some(batch) => {
+                            let body = encode(batch.schema_ref(), Some(&batch))
+                                .map_err(|error| self.wrong(&error))?;
+                            send(to, b'B', &body)?;
+                        }
+                        None => send(to, b'E', &[])?,
+                    }
+                    to.flush()?;
+                }
+                b'C' => {
+                    let close: Close = self.json(&body)?;
+                    self.readings.remove(&close.reading);
+                }
+                b'R' => self.take(body)?,
+                b'S' => return self.json(&body),
+                _ => return Err(self.wrong(&"it sent an unknown frame")),
+            }
+        }
+    }
+
+    /// The next rows of the reading of `question`; `None` at its end.
+    fn next(&mut self, question: Question) -> Result<Option<RecordBatch>, Stop> {
+        let Question {
+            reading,
+            input,
+            columns,
+        } = question;
+        let (mut rows, mut rest) = match self.readings.remove(&reading) {
+            Some(found) => found,
+            None => (self.open(&input, &columns)?, None),
+        };
+        let batch = loop {
+            match rest
+                .take()
+                .map_or_else(|| rows.next().transpose(), |batch| Ok(Some(batch)))?
+            {
+                Some(batch) if batch.num_rows() == 0 => {}
+                Some(batch) => break batch,
+                None => return Ok(None),
+            }
+        };
+        let batch = if batch.num_rows() > ROWS {
+            rest = Some(batch.slice(ROWS, batch.num_rows() - ROWS));
+            batch.slice(0, ROWS)
+        } else {
+            batch
+        };
+        self.readings.insert(reading, (rows, rest));
+        Ok(Some(batch))
+    }
+
+    /// Starts a reading of the columns `names` of the input `name`.
+    fn open(&self, name: &str, names: &[String]) -> Result<Rows<'a>, Stop> {
+        let inputs = self.inputs;
+        let input = inputs
+            .get(name)
+            .ok_or_else(|| self.wrong(&format!("no input `{name}`")))?;
+        let schema = input.schema();
+        let columns = names
+            .iter()
+            .map(|column| schema.index_of(column))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| self.wrong(&error))?;
+        Ok(input.read(&columns)?)
+    }
+
+    /// Takes a part of the result: its schema first, then its rows.
+    fn take(&mut self, body: Vec<u8>) -> Result<(), Stop> {
+        let (schema, batches) = decode(body).map_err(|error| self.wrong(&error))?;
+        match &self.result {
+            None => {
+                self.output.start(&schema)?;
+                self.result = Some(schema);
+            }
+            Some(first) if *first == schema => {}
+            Some(_) => return Err(self.wrong(&"its result changed its schema")),
+        }
+        for batch in &batches {
+            self.output.write(batch)?;
+        }
+        Ok(())
+    }
+
+    /// The document `body` of a frame.
+    fn json<T: for<'de> Deserialize<'de>>(&self, body: &[u8]) -> Result<T, Stop> {
+        serde_json::from_slice(body).map_err(|error| self.wrong(&error))
+    }
+
+    /// The end of an exchange with a child that said something wrong.
+    fn wrong(&self, reason: &dyn std::fmt::Display) -> Stop {
+        Stop::Failed(misspoken(
+            self.model,
+            &format!("its exchange failed: {reason}"),
+        ))
+    }
+}
+
+/// The job of `model`.
+fn job<'a>(model: &'a Model, mode: &'a str, schemas: &'a BTreeMap<String, SchemaRef>) -> Job<'a> {
+    let steps = model.steps.iter().map(|step| JobStep {
+        name: &step.name,
+        inputs: step
+            .parameters
+            .iter()
+            .map(|parameter| JobParameter {
+                parameter: &parameter.name,
+                source: match &parameter.source {
+                    Source::Step(name) => JobSource::Step(name),
+                    Source::Input(name) => JobSource::Input(name),
+                },
+            })
+            .collect(),
+    });
+    Job {
+        mode,
+        file: model.module.display().to_string(),
+        lib: model.lib.display().to_string(),
+        inputs: schemas.keys().map(String::as_str).collect(),
+        steps: steps.collect(),
+    }
+}
