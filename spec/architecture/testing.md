@@ -283,7 +283,7 @@ CI MUST spend that pool sparingly:
 
 - Kind: process
 - Verify: check `agent-compatibility`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-0182, MG-REQ-1312
 - Decision: 0008
 
@@ -295,6 +295,6 @@ job never blocks a release.
 
 - Kind: process
 - Verify: check `agent-benchmark`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-0168
 - Decision: 0011

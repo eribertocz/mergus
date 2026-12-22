@@ -2,7 +2,7 @@
 id: distribution-channels
 title: Platforms, channels and releases
 crate: none
-phase: "0.11"
+phase: "0.12"
 status: draft
 depends_on: [security-protection]
 ---
@@ -77,7 +77,7 @@ Mergus MUST offer `stable`, `beta` and `nightly` channels.
 
 From version 0.8.0, a tag `v<semver>` MUST attach to its GitHub release, for every platform
 of MG-REQ-1601, files that an integrator can pin and verify. The other channels wait for
-phase 0.11:
+phase 0.12:
 
 1. MG-REQ-1607.1: one archive per platform, `mergus-<version>-<platform>.tar.gz` (`.zip` on
    Windows), holding at its root, with no enclosing directory, the binary, `LICENSE` and

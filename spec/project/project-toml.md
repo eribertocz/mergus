@@ -39,7 +39,7 @@ columns = { code = "text", name = "text" }
 | `[security]` | PII keys, identities, secret backends | `security/` |
 | `[seeds.<name>]` | Seed schemas | `model/reuse.md` |
 | `[parameters]` | Typed values that models read as `$name` or as an argument (phase 0.9) | `model/parameters.md` |
-| `[extensions]` | DuckDB extensions the project declares (phase 0.12) | `project/extensions.md` |
+| `[extensions]` | DuckDB extensions the project declares (phase 0.13) | `project/extensions.md` |
 | `[python]` | `interpreter`: a Python to use instead of the managed environment | `model/python-environment.md` |
 | `[recovery]` | `rpo`, `rto`, backups | `ops/recovery.md` |
 | `[resources]` | Memory, threads, temporary disk | `ops/resources.md` |
@@ -79,7 +79,7 @@ cached version, it MUST stop with exit code 1 before doing any work.
 
 - Kind: behavior
 - Verify: test `mg_req_0319_out_of_range_binary_switches_or_stops`
-- Phase: 0.11
+- Phase: 0.12
 - Decision: 0018
 
 ### MG-REQ-0320 · Secrets only by reference
@@ -269,7 +269,7 @@ From phase 0.9, every project file MUST accept these forms, with no notation of 
 Every property of the JSON Schemas of `project.toml`, of a folder `mergus.toml` and of
 `sources/*.toml` MUST carry a `description` of one sentence or more, its `default` when it has
 one, and `examples` with at least one valid value. The reference of every TOML key
-(MG-REQ-1782) is generated from them; from phase 0.12 its Spanish text comes from the message files
+(MG-REQ-1782) is generated from them; from phase 0.13 its Spanish text comes from the message files
 (MG-REQ-1716.2).
 
 1. MG-REQ-0385.1: a table carries, as its first example, a whole valid table.

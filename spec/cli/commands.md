@@ -15,6 +15,7 @@ depends_on: [contracts-events]
 | Build | `validate`, `plan`, `explain`, `preview`, `dev`, `run`, `backfill` | `run/`, here |
 | Project | `config`, `suggest`, `mv`, `fmt`, `contract lock`, `ls`, `extension`, `python`, `preset` | `project/tools.md`, `project/extensions.md`, `model/python-environment.md`, `model/presets.md`, here |
 | Environments | `diff`, `promote`, `rollback` | `environments/` |
+| Interface | `ui` | `ui/api.md` |
 | Operate | `status`, `why`, `lineage`, `audit`, `schedule`, `source test`, `source record` | `observability/`, `run/` |
 | Recover | `backup`, `restore`, `restore-table`, `migrate`, `upgrade` | `ops/` |
 | Security | `secret`, `doctor`, `audit verify`, `forget` | `security/` |
@@ -45,7 +46,7 @@ staging model per table and PII suggestions for the user to confirm. PostgreSQL 
 
 - Kind: behavior
 - Verify: test `mg_req_1303_init_from_postgres`
-- Phase: 0.12
+- Phase: 0.13
 
 ### MG-REQ-1304 · new model and add source
 
@@ -110,7 +111,7 @@ environment, source and tag names dynamically.
 
 - Kind: behavior
 - Verify: test `mg_req_1311_dynamic_completions`
-- Phase: 0.12
+- Phase: 0.13
 
 ### MG-REQ-1312 · describe --json
 
@@ -121,7 +122,7 @@ that does not exist. The document MUST contain no data values and no secrets.
 
 - Kind: behavior
 - Verify: test `mg_req_1312_describe_shows_only_what_is_visible`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1404
 - Decision: 0008
 
@@ -134,7 +135,7 @@ reason (MG-REQ-1121), the status and identifier of its last run, and the PII lab
 
 - Kind: behavior
 - Verify: test `mg_req_1314_describe_includes_state`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1312
 - Decision: 0014, 0102
 
@@ -147,7 +148,7 @@ cannot see MUST be absent.
 
 - Kind: behavior
 - Verify: test `mg_req_1315_profile_respects_pii_and_visibility`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-0818, MG-REQ-1312
 - Decision: 0014, 0102
 
@@ -161,7 +162,7 @@ result of `validate`, the plan, the data diff of its branch environment against 
 
 - Kind: behavior
 - Verify: test `mg_req_1317_review_reports_a_branch`
-- Phase: 0.12
+- Phase: 0.13
 - Depends: MG-REQ-1208, MG-REQ-1228
 - Decision: 0015, 0102
 

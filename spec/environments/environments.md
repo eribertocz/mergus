@@ -80,7 +80,7 @@ dependents; everything else MUST be read from prod pinned to its published versi
 3. MG-REQ-1203.3: when `prod` has never published, every model is computed. When the `prod`
    gold location cannot be read, the run stops with `MG-1203`, exit code 3, retryable;
 4. MG-REQ-1203.4: until phase 0.9 every environment reads the project's `[raw]`.
-5. MG-REQ-1203.5: until phase 0.12, a run of an environment whose gold differs from `prod`'s and
+5. MG-REQ-1203.5: until phase 0.13, a run of an environment whose gold differs from `prod`'s and
    whose plan both reuses a `prod` entry and computes a gold model publishes nothing: it ends
    after stage 5 with a `diagnostic` warning `MG-1205` naming the reused and the computed
    models, keeps its candidates in work, moves no pointer and exits with 0. A run that only
@@ -197,7 +197,7 @@ their pull request closes or after a configurable idle time.
 
 - Kind: behavior
 - Verify: test `mg_req_1207_cleanup_by_reference`
-- Phase: 0.12
+- Phase: 0.13
 - Decision: 0093
 
 ### MG-REQ-1208 · Branch environments
@@ -209,5 +209,5 @@ is merged or deleted. An agent tests a proposed change there before review (MG-R
 - Kind: behavior
 - Verify: test `mg_req_1208_branch_environment_is_isolated_and_cleaned`
 - Depends: MG-REQ-1205, MG-REQ-0191
-- Phase: 0.12
+- Phase: 0.13
 - Decision: 0010, 0093

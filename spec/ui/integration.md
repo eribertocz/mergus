@@ -12,8 +12,8 @@ depends_on: [contracts-overview]
 The UI answers "are my data OK?" in three seconds and leads to cause and action. It lets the
 user write transformations step by step (MG-REQ-1408), observes and operates. The code it
 writes lives in the project's files, so Git stays the source of truth. It is part of the MVP:
-phase 0.10 brings the host, the step editor with its quick actions, runs and the rest of the
-experience.
+phase 0.10 brings what is needed to see and trust the data, and phase 0.11 what changes them:
+the step editor with its quick actions, environments and the time machine.
 
 Ecosystem rule, agreed with Menura: **the host is the only owner of the experience. Modules
 contribute isolated pieces declared in a manifest and data through contracts, share a design
@@ -39,16 +39,20 @@ state of its own; views read the ops tables.
 
 The mini-host MUST implement the same UI manifest and message protocol as the ecosystem
 host, so that every piece works unchanged in both modes. Pieces MUST use only semantic
-design tokens, never fixed colors, fonts or sizes.
+design tokens, never fixed colors, fonts or sizes. In phase 0.10 the host that proves it is a
+reference host of the repository, built only from the documents of `ui/host.md`, with another
+frame, theme and origin than the mini-host.
 
 - Kind: behavior
 - Verify: test `mg_req_1402_pieces_mount_in_reference_host`
+- Depends: MG-REQ-1439, MG-REQ-1440, MG-REQ-1441
+- Decision: 0144
 
 ### MG-REQ-1403 · Isolated, validated, lazy pieces
 
 Each piece MUST run isolated (Web Component with Shadow DOM or iframe), validate every
-message against its schema and origin, load lazily, declare its required permissions and the
-minimum host version, and meet size and first-paint budgets checked in CI.
+message against its schema and origin (MG-REQ-1441), load lazily, declare its required
+permissions and the minimum host version (MG-REQ-1440), and meet the budgets of MG-REQ-1438.4.
 
 - Kind: behavior
 - Verify: test `mg_req_1403_piece_isolation_and_budgets`
@@ -57,7 +61,10 @@ minimum host version, and meet size and first-paint budgets checked in CI.
 
 The UI MUST NOT show objects, links or counts the user is not authorized for; every link is
 re-authorized at its destination; Menura's compiled SQL is never shown to end users; `pii`
-columns are masked unless explicitly permitted.
+columns are masked unless explicitly permitted. The server decides, never the page: what the
+user may not see is in no response, and a request for it answers as for a name that does not
+exist. Standalone, where everyone may see everything (MG-REQ-1410.2), a `pii` column is shown as
+the project publishes it, and a value held in raw is masked.
 
 - Kind: behavior
 - Verify: test `mg_req_1404_unauthorized_objects_absent`
@@ -65,7 +72,8 @@ columns are masked unless explicitly permitted.
 ### MG-REQ-1405 · Actions go through the runtime
 
 Every UI action that changes something MUST go through the same runtime as the CLI, with
-confirmation, an idempotency key and audit, and MUST show its equivalent CLI command.
+confirmation, an idempotency key and audit, and MUST show its equivalent CLI command, ready to
+copy, before and after it is done. The command shown, run in a terminal, gives the same result.
 
 - Kind: behavior
 - Verify: test `mg_req_1405_ui_action_equals_cli`
@@ -87,6 +95,7 @@ is the only exception to "no third-party scripts" of MG-REQ-1406.
 
 - Kind: behavior
 - Verify: test `mg_req_1407_only_declared_pieces_mount`
+- Phase: 0.11
 - Depends: MG-REQ-1402, MG-REQ-1406
 - Decision: 0008
 
@@ -126,6 +135,7 @@ shown as its steps and edited as its code:
 
 - Kind: behavior
 - Verify: test `mg_req_1408_steps_edited_in_the_ui`
+- Phase: 0.11
 - Decision: 0106, 0128
 
 ### MG-REQ-1409 · The signed-in user is the actor
@@ -148,7 +158,7 @@ Mergus MUST keep no users, roles or permissions of its own:
    see and do; Mergus applies its answer (MG-REQ-1404) and checks it again at every action
    (MG-REQ-1405);
 2. MG-REQ-1410.2: standalone, every person who signs in to the mini-host (the local token
-   link, or OIDC in server mode) may see and do everything. Restricting who sees or does what
+   link of MG-REQ-1431, or OIDC in the server mode of phase 1.4) may see and do everything. Restricting who sees or does what
    needs the host;
 3. MG-REQ-1410.3: the UI, the CLI and the documentation say so where access is configured.
 

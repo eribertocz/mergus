@@ -26,7 +26,8 @@ release of 0.8.0.
   #799 ‖ #802; #800 ‖ #803; #801 ‖ #804; #805 ‖ #806; #807. #808, #809, #810 likely move to
   0.10: decide on 12-23 with the owner.
 - Risk: 15 issues in four days. Group, never cut (MG-REQ-1705).
-- Later: 0.10 on 2026-12-31, 0.11 on 2027-01-05, 0.12 on 01-10, 1.0 on 01-15.
+- Later: 0.10 on 2026-12-31, 0.11 (second half of the UI, decision 0144) on 2027-01-05, 1.0 on
+  2027-01-30; the roadmap has the rest.
 
 ## Neighbors (read on 2026-12-21)
 

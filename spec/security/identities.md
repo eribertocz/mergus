@@ -2,7 +2,7 @@
 id: security-identities
 title: The four identities and least privilege
 crate: mergus-security
-phase: "0.11"
+phase: "0.12"
 status: draft
 depends_on: [security-secrets, storage-zones]
 ---

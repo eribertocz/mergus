@@ -14,7 +14,7 @@ description: Review one Mergus pull request against its issue and the specificat
    - Traceability: every rule of the issue has a passing test named after it; no test claims a rule the code does not implement.
    - Scope: only the issue's crate and files changed.
    - Behavior: nothing the rules do not define; deviations raised as issues.
-   - Kernel: MG-REQ-0001 to MG-REQ-0016.
+   - Kernel: MG-REQ-0001 to MG-REQ-0017.
    - AI-native: a new command has `--json`, a `mergus schema` entry, `--dry-run` and an idempotency key when it changes state, stable identifiers and actionable diagnostics (MG-REQ-0192).
    - No AI inside: no language model, AI SDK or AI provider dependency or call (MG-REQ-0190); agent changes arrive only as reviewed branches (MG-REQ-0191).
    - Portability: paths handled as path types, printed with `/`; CI green on Linux, macOS and Windows (MG-REQ-0189).
@@ -28,6 +28,9 @@ description: Review one Mergus pull request against its issue and the specificat
        or value read from outside updates `spec/security/threat-model.md`, or the body says
        why it adds no asset, boundary or attacker.
      - `no-workaround` (MG-REQ-0015): no denied command reached by another tool or script.
+     - `world-class` (MG-REQ-0017): the common case needs no configuration; no second way to do
+       the same thing; decisions carry their evidence; no known defect or half-made part. For a
+       screen, look at its pictures against the eight points of MG-REQ-1455.
      - `naming` (MG-REQ-0173): names state intent in full English words.
      - `types` (MG-REQ-0174): enums and newtypes instead of strings and flags for states.
      - `content-check-scope` (MG-REQ-0176): content checks cover the files the rule lists.

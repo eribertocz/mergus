@@ -169,7 +169,7 @@ same bytes, and reading a written file MUST give back the same names, texts and 
 ### MG-REQ-0699 · fmt of SQL models
 
 `mergus fmt [--check] [--dry-run] [--json]` MUST rewrite every `.sql` model of the project in
-the form of MG-REQ-0677, and touch nothing else. From phase 0.12 it also formats the TOML files
+the form of MG-REQ-0677, and touch nothing else. From phase 0.13 it also formats the TOML files
 (MG-REQ-0355):
 
 1. MG-REQ-0699.1: when the `.sql` models of the project have an error that `validate` reports,
