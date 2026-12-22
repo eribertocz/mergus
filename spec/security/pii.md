@@ -90,10 +90,14 @@ environment.
 3. MG-REQ-1033.3: the pseudonym is the lowercase hex of HMAC-SHA256 over the normalized UTF-8
    bytes, a `VARCHAR` of 64 characters; NULL stays NULL. The computation is done by Mergus
    between reading and writing raw, never by sending the key to the source.
+4. MG-REQ-1033.4: from phase 0.9, the key of every `dev-*` environment is the secret
+   `pii_key_dev`, under the rules of .1 with its own name in the error and the fix. It is needed
+   by a `pseudonymize` or an `allow` decision (MG-REQ-1205.3). `pii_key` is never resolved in a
+   `dev-*` environment, nor `pii_key_dev` in another.
 
 - Kind: behavior
 - Verify: test `mg_req_1033_pseudonym_keyed_and_normalized`
-- Decision: 0080
+- Decision: 0080, 0157
 
 ### MG-REQ-1034 · Key rotation is explicit
 
