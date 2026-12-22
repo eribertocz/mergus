@@ -64,6 +64,20 @@ error-catalog:
 release-trigger:
     cargo xtask release-trigger
 
+# The test levels of `tests/levels.toml` (MG-REQ-0105, MG-REQ-0157, MG-REQ-0158) and the
+# nightly workflow (MG-REQ-0107).
+test-levels:
+    cargo xtask test-levels
+
+property-tests:
+    cargo xtask property-tests
+
+fuzz-targets:
+    cargo xtask fuzz-targets
+
+nightly:
+    cargo xtask nightly
+
 cargo-deny:
     cargo deny check
 

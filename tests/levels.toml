@@ -1,0 +1,300 @@
+# What each level of tests must cover, and the test that covers it. The checks `test-levels`,
+# `property-tests` and `fuzz-targets` of `cargo xtask` read this file and fail when an output,
+# a parser or an input has no test (MG-REQ-0105, MG-REQ-0157, MG-REQ-0158).
+
+# The outputs compared with `insta` snapshots.
+[[snapshot]]
+output = "plan"
+file = "crates/mergus-plan/tests/plan/snapshots.rs"
+test = "mg_req_0105_plan_snapshots"
+
+[[snapshot]]
+output = "manifest"
+file = "crates/mergus-catalog/tests/catalog/snapshots.rs"
+test = "mg_req_0105_manifest_snapshot"
+
+[[snapshot]]
+output = "catalog"
+file = "crates/mergus-catalog/tests/catalog/snapshots.rs"
+test = "mg_req_0105_catalog_snapshots"
+
+[[snapshot]]
+output = "diagnostics"
+file = "crates/mergus-cli/tests/cli/snapshots.rs"
+test = "mg_req_0105_diagnostics_snapshots"
+
+[[snapshot]]
+output = "cli-output"
+file = "crates/mergus-cli/tests/cli/snapshots.rs"
+test = "mg_req_0105_cli_output_snapshots"
+
+[[snapshot]]
+output = "events"
+file = "crates/mergus-cli/tests/cli/snapshots.rs"
+test = "mg_req_0105_events_snapshot"
+
+# The transformations of `tests/slt/`, run end to end.
+[slt]
+file = "crates/mergus-cli/tests/cli/slt.rs"
+test = "mg_req_0105_transformations_end_to_end"
+
+# The inputs Mergus reads from outside, each with its fuzz target, its corpus in
+# `fuzz/corpus/<target>/` and the test that replays the corpus on every pull request.
+[[input]]
+name = "project-toml"
+target = "project_toml"
+file = "crates/mergus-cli/tests/cli/corpus.rs"
+test = "mg_req_0158_corpora_replay"
+
+[[input]]
+name = "user-toml"
+target = "user_toml"
+file = "crates/mergus-cli/tests/cli/corpus.rs"
+test = "mg_req_0158_corpora_replay_through_the_binary"
+
+[[input]]
+name = "selectors"
+target = "selectors"
+file = "crates/mergus-cli/tests/cli/corpus.rs"
+test = "mg_req_0158_corpora_replay_through_the_binary"
+
+[[input]]
+name = "arrow-python"
+target = "polars_arrow"
+file = "crates/mergus-cli/tests/cli/corpus.rs"
+test = "mg_req_0158_corpora_replay"
+
+[[input]]
+name = "menura-documents"
+target = "menura_documents"
+file = "crates/mergus-cli/tests/cli/corpus.rs"
+test = "mg_req_0158_corpora_replay"
+
+# Inputs of later phases: the check fails once a crate or a line of code reads one.
+[[input]]
+name = "json-stdin"
+absent = "no command reads JSON on standard input: `secret set` reads a value, as text"
+until_code = "from_reader(std::io::stdin"
+
+[[input]]
+name = "json-mcp"
+absent = "Mergus has no MCP server"
+until_crate = "mcp"
+
+[[input]]
+name = "json-http"
+absent = "Mergus has no HTTP server"
+until_crate = "http"
+
+# The parsers and serializers of project files, contract documents and canonical forms, each
+# with its `proptest` round-trip test.
+
+[[parser]]
+function = "mergus_catalog::ManifestId::parse"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_manifest_ids_round_trip"
+
+[[parser]]
+function = "mergus_catalog::parse_marker"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_state_markers_round_trip"
+
+[[parser]]
+function = "mergus_catalog::parse_rfc3339"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_times_round_trip"
+
+[[parser]]
+function = "mergus_catalog::LogicalType::to_json"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_logical_types_round_trip"
+
+[[parser]]
+function = "mergus_catalog::encode"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_path_parts_round_trip"
+
+[[parser]]
+function = "mergus_catalog::CatalogStore::read_pending"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_pending_records_round_trip"
+
+[[parser]]
+function = "mergus_catalog::CatalogStore::read_document"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_stored_documents_round_trip"
+
+[[parser]]
+function = "mergus_catalog::CatalogStore::read_manifest"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_stored_documents_round_trip"
+
+[[parser]]
+function = "mergus_catalog::CatalogStore::read_lease"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_leases_round_trip"
+
+[[parser]]
+function = "mergus_catalog::CatalogStore::withdrawal"
+file = "crates/mergus-catalog/tests/catalog/properties.rs"
+test = "mg_req_0157_withdrawals_and_pointers_round_trip"
+
+[[parser]]
+function = "mergus_contracts::read"
+file = "crates/mergus-contracts/tests/contracts/properties.rs"
+test = "mg_req_0157_every_contract_document_round_trips"
+
+[[parser]]
+function = "mergus_contracts::canonical_json"
+file = "crates/mergus-contracts/tests/contracts/properties.rs"
+test = "mg_req_0157_canonical_json_round_trips"
+
+[[parser]]
+function = "mergus_contracts::Schema::parse"
+file = "crates/mergus-contracts/tests/contracts/properties.rs"
+test = "mg_req_0157_schemas_round_trip"
+
+[[parser]]
+function = "mergus_menura::read_output"
+file = "crates/mergus-cli/tests/cli/properties.rs"
+test = "mg_req_0157_menura_reports_round_trip"
+
+[[parser]]
+function = "mergus_menura::ValidationReport::read"
+file = "crates/mergus-cli/tests/cli/properties.rs"
+test = "mg_req_0157_menura_reports_round_trip"
+
+[[parser]]
+function = "mergus_ops::JournalLines::parse"
+file = "crates/mergus-cli/tests/cli/properties.rs"
+test = "mg_req_0157_journals_round_trip"
+
+[[parser]]
+function = "mergus_ops::LineKind::parse"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_names_round_trip"
+
+[[parser]]
+function = "mergus_ops::rfc3339"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_ops_times_round_trip"
+
+[[parser]]
+function = "mergus_ports::PythonTree::from_json"
+file = "crates/mergus-cli/tests/cli/properties.rs"
+test = "mg_req_0157_python_trees_round_trip"
+
+[[parser]]
+function = "mergus_project::toml_to_json"
+file = "crates/mergus-project/tests/project/properties.rs"
+test = "mg_req_0157_project_toml_round_trips"
+
+[[parser]]
+function = "mergus_project::Identifier::parse"
+file = "crates/mergus-project/tests/project/properties.rs"
+test = "mg_req_0157_identifiers_round_trip"
+
+[[parser]]
+function = "mergus_project::Renames::parse"
+file = "crates/mergus-project/tests/project/properties.rs"
+test = "mg_req_0157_ids_toml_round_trips"
+
+[[parser]]
+function = "mergus_project::parse_positive"
+file = "crates/mergus-project/tests/project/properties.rs"
+test = "mg_req_0157_limits_round_trip"
+
+[[parser]]
+function = "mergus_project::parse_wall_time"
+file = "crates/mergus-project/tests/project/properties.rs"
+test = "mg_req_0157_limits_round_trip"
+
+[[parser]]
+function = "mergus_project::PartitionBy::parse"
+file = "crates/mergus-project/tests/project/properties.rs"
+test = "mg_req_0157_partitions_round_trip"
+
+[[parser]]
+function = "mergus_project::Cron::parse"
+file = "crates/mergus-project/tests/project/properties.rs"
+test = "mg_req_0157_crons_round_trip"
+
+[[parser]]
+function = "mergus_project::read_sql_steps"
+file = "crates/mergus-project/tests/project/properties.rs"
+test = "mg_req_0157_sql_steps_round_trip"
+
+[[parser]]
+function = "mergus_project::canonical_sql"
+file = "crates/mergus-project/tests/project/properties.rs"
+test = "mg_req_0157_sql_steps_round_trip"
+
+[[parser]]
+function = "mergus_quality::read_checks"
+file = "crates/mergus-quality/tests/quality/properties.rs"
+test = "mg_req_0157_checks_round_trip"
+
+[[parser]]
+function = "mergus_quality::parse_check"
+file = "crates/mergus-quality/tests/quality/properties.rs"
+test = "mg_req_0157_checks_round_trip"
+
+[[parser]]
+function = "mergus_runtime::ScheduleState::parse"
+file = "crates/mergus-cli/tests/cli/properties.rs"
+test = "mg_req_0157_schedule_states_round_trip"
+
+[[parser]]
+function = "mergus_runtime::ScheduleState::to_json"
+file = "crates/mergus-cli/tests/cli/properties.rs"
+test = "mg_req_0157_schedule_states_round_trip"
+
+[[parser]]
+function = "mergus_runtime::Previous::read"
+file = "crates/mergus-cli/tests/cli/properties.rs"
+test = "mg_req_0157_previous_manifests_round_trip"
+
+[[parser]]
+function = "mergus_runtime::Profile::parse"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_names_round_trip"
+
+[[parser]]
+function = "mergus_security::Reference::parse"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_secret_references_round_trip"
+
+[[parser]]
+function = "mergus_security::SecretRef::parse"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_secret_references_round_trip"
+
+[[parser]]
+function = "mergus_source::Dialect::to_json"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_dialects_round_trip"
+
+[[parser]]
+function = "mergus_source::Load::parse"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_names_round_trip"
+
+[[parser]]
+function = "mergus_source::Mode::parse"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_names_round_trip"
+
+[[parser]]
+function = "mergus_source::SourceKind::parse"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_names_round_trip"
+
+[[parser]]
+function = "mergus_source::Temporal::parse"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_incremental_values_round_trip"
+
+[[parser]]
+function = "mergus_source::Window::parse"
+file = "crates/mergus-cli/tests/cli/properties_values.rs"
+test = "mg_req_0157_windows_round_trip"

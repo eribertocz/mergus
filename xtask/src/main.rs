@@ -25,6 +25,11 @@
 //! - `governance-files`: the governance documents exist and are not empty (MG-REQ-1749).
 //! - `release-trigger`: only a workflow triggered by a push of tags matching `v*` grants
 //!   `contents`, `packages` or `id-token` write permissions (MG-REQ-1715).
+//! - `test-levels`: every output has a snapshot, and `tests/slt/` is run end to end
+//!   (MG-REQ-0105); `property-tests`: every parser and serializer has a round-trip test
+//!   (MG-REQ-0157); `fuzz-targets`: every input from outside has a fuzz target and a corpus
+//!   the tests replay (MG-REQ-0158); `nightly`: the nightly workflow runs all of
+//!   MG-REQ-0107. `tests/levels.toml` declares them.
 //! - `release-notices`: writes the `NOTICES` of the release archive of one target, and
 //!   `release-licenses` fails when a component of a release SBOM names no SPDX license
 //!   (MG-REQ-1631).
@@ -69,6 +74,7 @@ mod failure;
 mod governance_files;
 mod guards;
 mod json;
+mod levels;
 mod license;
 mod lints;
 mod metadata;
@@ -93,8 +99,8 @@ use failure::Failure;
 
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
      check-boundaries|language|size|secrets|sql-concatenation|crate-docs|error-catalog|\
-     license-headers|governance-files|release-trigger|release-notices|\
-     release-licenses|release-sheet|contracts-generate|\
+     license-headers|governance-files|release-trigger|test-levels|property-tests|\
+     fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
      traceability|owner-queue|simulation|ci>";
@@ -143,6 +149,10 @@ fn check(command: &str) -> Result<(), Failure> {
         "license-headers" => license::check(&root),
         "governance-files" => governance_files::check(&root),
         "release-trigger" => release_trigger::check(&root),
+        "test-levels" => levels::test_levels(&root),
+        "property-tests" => levels::property_tests(&root),
+        "fuzz-targets" => levels::fuzz_targets(&root),
+        "nightly" => levels::nightly(&root),
         "contracts-generate" => contracts::generate(&root),
         "contracts-generated" => contracts::check(&root),
         _ => Err(Failure::new(USAGE)),

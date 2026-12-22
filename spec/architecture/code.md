@@ -204,13 +204,21 @@ its exit code; the internal error `MG-1304` is left for defects of Mergus itself
 | An expected file or object is missing | `MG-0108` | 1 | no |
 | A file or object cannot be decoded | `MG-0109` | 1 | no |
 
-The diagnostic names the port, the operation and the path or host, never a secret
-(MG-REQ-1002).
+1. MG-REQ-0153.1: the kind is set in the port, where the cause is known, and never guessed from
+   the text of a message. An extension whose host cannot be reached is `MG-0104`; a Python
+   interpreter that is not found is `MG-0108`.
+2. MG-REQ-0153.2: a failure that another rule gives its own code (for example `MG-0506` or
+   `MG-0902`) keeps that code, its exit code and its message, which includes the port's. The six
+   codes are for the failures that had none.
+3. MG-REQ-0153.3: a failure of none of the six kinds that no rule gives a code is `MG-1304`,
+   because Mergus did not foresee it. A cancellation is not a failure (MG-REQ-0708.1).
+4. MG-REQ-0153.4: the diagnostic of these seven codes, when it comes from a port, names the port,
+   the operation and the path or host, never a secret (MG-REQ-1002).
 
 - Kind: behavior
 - Phase: 0.9
 - Verify: test `mg_req_0153_port_failures_are_typed`
-- Decision: 0121
+- Decision: 0121, 0151
 
 ### MG-REQ-0154 · One module computes civil time
 
@@ -224,10 +232,11 @@ the lowest crate that needs them (MG-REQ-0120); every other crate calls it.
 
 ### MG-REQ-0155 · One contract validator
 
-Every document checked against a JSON Schema of `schemas/` MUST be checked by one function of
-`mergus-contracts`.
+Every document checked against a JSON Schema of the root `schemas/` MUST be checked by one
+function of `mergus-contracts`. The schemas of the project files and those of Menura are not in
+it: they use keywords that the contracts do not.
 
 - Kind: process
 - Phase: 0.9
 - Verify: review `one-validator`
-- Decision: 0121
+- Decision: 0121, 0151

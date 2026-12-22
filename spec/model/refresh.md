@@ -32,17 +32,25 @@ period:
    `partition_by` column. `week` starts on Monday (ISO 8601). A `DATE` value is read as
    midnight UTC.
 2. MG-REQ-0652.2: the plan touches no data (MG-REQ-0701). The caller gives the affected periods
-   of each such model:
-   - the periods of the partition values of the input rows read since the last run, for an
-     input that has the model's partition column;
-   - every period, for an input that does not, given as one range from the first period's
-     start to the last period's end.
+   of each such model when it knows them. A model for which it gives none is computed whole:
+   its step is written as that of a `full` model, without `incremental` and without `periods`,
+   so that the plan never names a period that was not told apart.
 3. MG-REQ-0652.3: the plan writes `step.incremental` `{mode: period}` and the periods it
    recomputes in `step.periods`. Periods that overlap or touch are merged, and the list is
    sorted by `start`. An empty list means nothing is recomputed.
+4. MG-REQ-0652.4: until phase 0.10 a run gives no affected periods, so it computes such a model
+   whole when an input changed. From phase 0.10 it gives the periods of the partition values of
+   the raw rows added, changed or deleted by the loads after those that the last available
+   result of the model was computed from, whether or not a run ended between them. The
+   partition column is followed from the model to raw through the steps that pass it unchanged,
+   which their parse tells. The model is computed whole when it has no available result, when
+   the column cannot be followed, or when an input without that column changed.
+5. MG-REQ-0652.5: from phase 0.10 a segment computes only the periods of its step and takes the
+   others from the stored result. The table is the same, row by row, as if computed whole.
 
 - Kind: behavior
 - Verify: test `mg_req_0652_only_affected_periods_recomputed`
+- Decision: 0152
 
 ### MG-REQ-0653 · Incremental by key
 

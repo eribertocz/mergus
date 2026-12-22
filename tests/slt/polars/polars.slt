@@ -1,0 +1,7 @@
+# A `.py` model of two Polars steps, the first of which reads a SQL model.
+
+query TR
+SELECT region, doubled FROM regions ORDER BY region
+----
+north 25.0
+south 2.0

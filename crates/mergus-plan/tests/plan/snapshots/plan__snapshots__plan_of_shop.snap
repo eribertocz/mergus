@@ -1,0 +1,55 @@
+---
+source: crates/mergus-plan/tests/plan/snapshots.rs
+expression: shown(&plan)
+---
+{
+  "contract": "mergus_plan",
+  "contract_version": 1,
+  "environment": "dev",
+  "max_parallel": 4,
+  "mergus_version": "0.1.0",
+  "plan_id": "c15539f5243e28d8fd3e28d73145d35db501d9ae81196de76219766a9f1238f6",
+  "selected": [
+    "dim_customer",
+    "fact_sales",
+    "stg_orders"
+  ],
+  "stale_upstream": [],
+  "steps": [
+    {
+      "action": "compute",
+      "fingerprint": "94fab635c4a6c24fec1ceebf482f36ed62a773d187a465f8118c91f7b44c7798",
+      "inputs": [],
+      "model": "dim_customer",
+      "model_id": "mdl_dimcustomeaaaaaa",
+      "parallel_group": 1,
+      "reason": "no_result",
+      "refresh": "full"
+    },
+    {
+      "action": "compute",
+      "fingerprint": "29bcc79bd89145a8e5ba5d604834ed65caea9f9549cd4c770876ace0769f70f2",
+      "inputs": [
+        "raw.erp__orders"
+      ],
+      "model": "stg_orders",
+      "model_id": "mdl_stg_ordersaaaaaa",
+      "parallel_group": 1,
+      "reason": "no_result",
+      "refresh": "full"
+    },
+    {
+      "action": "compute",
+      "fingerprint": "5af52014a923251767679a350d44e6dd3ecb3d1aa8eeb33fa7fcedb2dbe86fb3",
+      "inputs": [
+        "dim_customer",
+        "stg_orders"
+      ],
+      "model": "fact_sales",
+      "model_id": "mdl_fact_salesaaaaaa",
+      "parallel_group": 2,
+      "reason": "no_result",
+      "refresh": "full"
+    }
+  ]
+}

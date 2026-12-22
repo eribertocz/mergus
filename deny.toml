@@ -12,6 +12,9 @@ ignore = [
     # MG-REQ-1746.5: unmaintained notice for `chrono`, not a vulnerability; reached through
     # `arrow` of `duckdb`. Remove when `duckdb` no longer pulls it.
     { id = "RUSTSEC-2026-0543", reason = "Unmaintained notice for chrono, no vulnerability; reached through arrow of duckdb" },
+    # MG-REQ-1746.5: unmaintained notice for `humantime`, not a vulnerability; reached through
+    # `sqllogictest`, a dev-dependency. Remove when `sqllogictest` no longer pulls it.
+    { id = "RUSTSEC-2026-0542", reason = "Unmaintained notice for humantime, no vulnerability; dev-dependency only, reached through sqllogictest" },
 ]
 
 # MG-REQ-1745 and MG-REQ-1746.1: only these OSI-approved licenses are allowed. A crate whose
