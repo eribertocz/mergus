@@ -204,7 +204,7 @@ fn mg_req_0654_0661_plan_reports_refresh_errors() {
 }
 
 #[test]
-fn mg_req_0655_plan_recomputes_the_period_holding_the_run_start() {
+fn mg_req_0652_plan_names_no_period_until_they_are_known() {
     let files = super::project(&[
         ("project.toml", super::PROJECT),
         (
@@ -223,9 +223,10 @@ fn mg_req_0655_plan_recomputes_the_period_holding_the_run_start() {
         .unwrap();
     let path = &plans[0];
     let plan: Value = serde_json::from_slice(&files.read(path).unwrap()).unwrap();
-    // The clock reads 2026-11-22T23:15:14Z: the last two days end with that one.
-    assert_eq!(
-        plan["steps"][0]["periods"],
-        serde_json::json!([{"start": "2026-11-21T00:00:00Z", "end": "2026-11-23T00:00:00Z"}])
-    );
+    // A run gives no affected periods, so the model is computed whole, `lookback` or not
+    // (MG-REQ-0652.4).
+    let step = &plan["steps"][0];
+    assert_eq!(step["action"], "compute");
+    assert!(step.get("incremental").is_none(), "{step}");
+    assert!(step.get("periods").is_none(), "{step}");
 }

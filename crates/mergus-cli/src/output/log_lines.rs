@@ -2,7 +2,7 @@
 
 use std::io::Write;
 
-use mergus_ops::{Code, Field, Level, Name, log_line};
+use mergus_ops::{Code, Field, Level, Name, log_line, rfc3339};
 use mergus_ports::Clock;
 
 use super::{Output, write};
@@ -10,7 +10,6 @@ use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::layout::render;
 use crate::ops::Ops;
-use crate::time::rfc3339;
 
 /// The `event` and `message` of a warning or an error (MG-REQ-1128.2).
 const DIAGNOSTIC: &str = "diagnostic";

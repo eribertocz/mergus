@@ -11,7 +11,8 @@ use serde_json::Value;
 use crate::Contract;
 use crate::emit::{EmitError, ValidDocument};
 use crate::generated::mergus_manifest_v1::MergusManifest;
-use crate::schema::{Kind, Node, Schema};
+use crate::schema::{Kind, Node, Schema, SchemaError};
+use crate::time::is_rfc3339_millis;
 
 /// One way a document breaks its schema.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +27,17 @@ impl fmt::Display for Violation {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}: {}", self.pointer, self.message)
     }
+}
+
+/// Checks `document` against the JSON Schema `schema`, the text of a file of `schemas/`, and
+/// returns every violation, none when it is valid. Every document of a contract is checked
+/// here, whether it is emitted, read or the pointer of an environment (MG-REQ-0155).
+///
+/// # Errors
+///
+/// Fails if the schema cannot be used, as [`Schema::parse`] does.
+pub fn check_against(schema: &str, document: &Value) -> Result<Vec<Violation>, SchemaError> {
+    Ok(Schema::parse(schema)?.validate(document))
 }
 
 impl Schema {
@@ -345,7 +357,7 @@ fn check_format(object: &Value, at: &str, member: &str, format: Format, out: &mu
             "32 lowercase hexadecimal characters, not all zero",
         ),
         Format::Time => (
-            is_time(text),
+            is_rfc3339_millis(text),
             "an RFC 3339 UTC time with milliseconds and `Z`",
         ),
         Format::Hash => (
@@ -397,40 +409,4 @@ fn is_duration(text: &str) -> bool {
         return false;
     };
     is_digits(count) && count.bytes().any(|byte| byte != b'0')
-}
-
-/// Whether `text` is `YYYY-MM-DDTHH:MM:SS.mmmZ` with a valid month, a day of that month,
-/// hour, minute and second.
-fn is_time(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let shape = b"0000-00-00T00:00:00.000Z";
-    if bytes.len() != shape.len() {
-        return false;
-    }
-    let matches = bytes
-        .iter()
-        .zip(shape)
-        .all(|(byte, expected)| match expected {
-            b'0' => byte.is_ascii_digit(),
-            other => byte == other,
-        });
-    let number = |range: std::ops::Range<usize>| {
-        text.get(range)
-            .and_then(|part| part.parse::<u32>().ok())
-            .unwrap_or(u32::MAX)
-    };
-    let (year, month) = (number(0..4), number(5..7));
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    matches
-        && (1..=12).contains(&month)
-        && (1..=days).contains(&number(8..10))
-        && number(11..13) < 24
-        && number(14..16) < 60
-        && number(17..19) < 61
 }

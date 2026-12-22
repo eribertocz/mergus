@@ -325,10 +325,18 @@ pub(crate) fn value_at(column: &dyn Array, row: usize) -> Result<SqlValue, PortE
     Ok(value)
 }
 
-/// The value at `row` of `column` cast to text.
+/// The value at `row` of `column` cast to text. The time zone `UTC` of a `TIMESTAMPTZ`, as
+/// DuckDB names it, is written as the offset it is: arrow reads no zone name.
 fn as_text(column: &dyn Array, row: usize) -> Result<SqlValue, PortError> {
-    let text = cast(&column.slice(row, 1), &DataType::Utf8)
-        .map_err(|error| PortError::Failed(format!("cannot bind a key value: {error}")))?;
+    let failed = |error| PortError::Failed(format!("cannot bind a key value: {error}"));
+    let value = column.slice(row, 1);
+    let value = match column.data_type() {
+        DataType::Timestamp(unit, Some(zone)) if zone.as_ref() == "UTC" => {
+            cast(&value, &DataType::Timestamp(*unit, Some("+00:00".into()))).map_err(failed)?
+        }
+        _ => value,
+    };
+    let text = cast(&value, &DataType::Utf8).map_err(failed)?;
     Ok(SqlValue::Text(text.as_string::<i32>().value(0).to_owned()))
 }
 

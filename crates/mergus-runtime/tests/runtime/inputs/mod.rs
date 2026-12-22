@@ -17,8 +17,11 @@ use std::sync::{Arc, Mutex};
 
 use arrow::array::AsArray;
 use arrow::datatypes::{DataType, Int64Type};
+use mergus_plan::Plan;
 use mergus_ports::FileSystem;
-use mergus_runtime::{CancelToken, Run, RunInputs, Work, table_loads};
+use mergus_runtime::{
+    CancelToken, Executed, Extraction, Run, RunError, RunInputs, StepFailure, Work, table_loads,
+};
 
 use world::{ERP, Probe, World, column_names, texts};
 
@@ -76,6 +79,75 @@ fn mg_req_0704_extraction_runs_before_segments() {
     assert_eq!(loads.ok.len(), 1);
     let sales = world.raw.latest("erp__sales");
     assert_eq!(sales.num_rows(), 2);
+}
+
+/// The plan made after the extractions, with the token they left, is the one executed: its
+/// fingerprints differ from the first's, and nothing is extracted twice (MG-REQ-0704.3).
+#[test]
+fn mg_req_0704_execution_matches_plan_made_after_extractions() {
+    let world = World::new(&[
+        ("project.toml", "name = \"sales\"\n"),
+        ("sources/erp.toml", ERP),
+        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
+    ]);
+    let project = world.read();
+    let run = Run::begin(&world.files, world::root(), "run1", CancelToken::new()).unwrap();
+    let first = world::plan(&project, run.available());
+    let inputs = world.inputs(&project, &first);
+    let cleared = world::cleared();
+    let ended = run.extract(&cleared, inputs.extractions()).unwrap();
+    assert!(ended.is_none(), "{ended:?}");
+    assert!(world.raw.has("erp__sales"));
+    let commits = world.commits();
+
+    let ops = world.ops.version().unwrap();
+    let loads = table_loads(&world.ops, &ops, "erp", "sales").unwrap();
+    let token = loads.last.unwrap().load_id;
+    let second = world::plan_with(&project, run.available(), Some(&token));
+    let print = |plan: &Plan| plan.document().steps[0].fingerprint.clone();
+    assert_ne!(print(&first), print(&second));
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut work = Work {
+        extractions: Vec::new(),
+        raw_snapshot: None,
+        models: world.probes(&project, &seen),
+        bytes_scanned: None,
+    };
+    let adopted = run.adopt(&second).unwrap();
+    run.execute(&adopted, &cleared, &mut work).unwrap();
+    drop(work);
+    world::end(run);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert_eq!(world.commits(), commits);
+
+    // The result is available under the fingerprint of the plan executed.
+    let next = Run::begin(&world.files, world::root(), "run2", CancelToken::new()).unwrap();
+    assert!(next.available().contains(&print(&second)));
+    assert!(!next.available().contains(&print(&first)));
+    world::end(next);
+}
+
+/// An extraction that fails, or a run cancelled before it, ends stage 5 there.
+#[test]
+fn mg_req_0704_extraction_that_does_not_end_stops_the_run() {
+    let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
+    let cancel = CancelToken::new();
+    let run = Run::begin(&world.files, world::root(), "run1", cancel.clone()).unwrap();
+    let fails: Extraction<'_> = Box::new(|_cancel| {
+        Err(StepFailure {
+            name: "raw.erp__sales".to_owned(),
+            code: None,
+            message: "no network".to_owned(),
+        })
+    });
+    let error = run.extract(&world::cleared(), vec![fails]).unwrap_err();
+    assert!(matches!(error, RunError::Extraction(_)), "{error:?}");
+    cancel.cancel();
+    let never: Extraction<'_> = Box::new(|_cancel| panic!("extracted after the cancellation"));
+    let ended = run.extract(&world::cleared(), vec![never]).unwrap();
+    assert!(matches!(ended, Some(Executed::Cancelled)), "{ended:?}");
+    world::end(run);
 }
 
 /// The columns of each raw table the plan reads, before anything executes: the source's, then

@@ -155,6 +155,16 @@ file = "crates/mergus-contracts/tests/contracts/properties.rs"
 test = "mg_req_0157_schemas_round_trip"
 
 [[parser]]
+function = "mergus_contracts::parse_rfc3339"
+file = "crates/mergus-contracts/tests/contracts/properties.rs"
+test = "mg_req_0157_civil_times_round_trip"
+
+[[parser]]
+function = "mergus_contracts::Grain::parse"
+file = "crates/mergus-contracts/tests/contracts/properties.rs"
+test = "mg_req_0157_periods_round_trip"
+
+[[parser]]
 function = "mergus_menura::read_output"
 file = "crates/mergus-cli/tests/cli/properties.rs"
 test = "mg_req_0157_menura_reports_round_trip"

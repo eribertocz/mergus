@@ -4,7 +4,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use mergus_contracts::{MANIFEST_POINTER_SCHEMA, Schema, canonical_json};
+use mergus_contracts::time::is_rfc3339_millis;
+use mergus_contracts::{MANIFEST_POINTER_SCHEMA, canonical_json, check_against};
 use mergus_ports::{Clock, FileLock, FileSystem, ObjectStore, PortError, Timestamp};
 use serde_json::{Value, json};
 
@@ -274,16 +275,14 @@ fn parse(bytes: Option<&[u8]>, key: &str) -> Result<Option<ManifestId>, CatalogE
     let Some(bytes) = bytes else {
         return Ok(None);
     };
-    let schema = Schema::parse(MANIFEST_POINTER_SCHEMA).ok();
     let pointer = serde_json::from_slice::<Value>(bytes).ok();
     let valid = pointer.as_ref().filter(|pointer| {
-        schema
-            .as_ref()
-            .is_some_and(|schema| schema.validate(pointer).is_empty())
+        check_against(MANIFEST_POINTER_SCHEMA, pointer)
+            .is_ok_and(|violations| violations.is_empty())
             && pointer
                 .get("moved_at")
                 .and_then(Value::as_str)
-                .is_some_and(is_time)
+                .is_some_and(is_rfc3339_millis)
     });
     valid
         .and_then(|pointer| pointer.get("manifest_id"))
@@ -292,16 +291,6 @@ fn parse(bytes: Option<&[u8]>, key: &str) -> Result<Option<ManifestId>, CatalogE
         .map(Some)
         .ok_or_else(|| CatalogError::MalformedPointer {
             key: key.to_owned(),
-        })
-}
-
-/// Whether `text` is `YYYY-MM-DDTHH:MM:SS.mmmZ` (MG-REQ-0253.8).
-fn is_time(text: &str) -> bool {
-    const SHAPE: &[u8] = b"dddd-dd-ddTdd:dd:dd.dddZ";
-    text.len() == SHAPE.len()
-        && text.bytes().zip(SHAPE).all(|(byte, shape)| match shape {
-            b'd' => byte.is_ascii_digit(),
-            other => byte == *other,
         })
 }
 

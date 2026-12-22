@@ -32,6 +32,17 @@ fn utc() -> DataType {
     DataType::Timestamp(TimeUnit::Microsecond, Some(UTC.into()))
 }
 
+/// `values` with the time zone `UTC`, as DuckDB names it, written as the offset it is: arrow
+/// reads no zone name to turn an instant into text. Other values are left as they are.
+pub(crate) fn offset_zone(values: &ArrayRef) -> Result<ArrayRef, ArrowError> {
+    match values.data_type() {
+        DataType::Timestamp(unit, Some(zone)) if zone.as_ref() == UTC => {
+            cast(values, &DataType::Timestamp(*unit, Some("+00:00".into())))
+        }
+        _ => Ok(Arc::clone(values)),
+    }
+}
+
 /// The schema of the raw tables of a source table of schema `source`: its columns, then the
 /// metadata columns (MG-REQ-0512.1 to MG-REQ-0512.3).
 pub(crate) fn raw_schema(source: &Schema) -> SchemaRef {
@@ -198,6 +209,7 @@ impl Keys {
         let options = FormatOptions::default();
         let mut pairs = Vec::new();
         for (field, column) in self.columns.iter().zip(self.columns(batch)?) {
+            let column = offset_zone(&column)?;
             let formatter = ArrayFormatter::try_new(column.as_ref(), &options)?;
             pairs.push(format!("{} = {}", field.name(), formatter.value(row)));
         }

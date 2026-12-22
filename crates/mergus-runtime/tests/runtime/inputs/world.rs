@@ -251,12 +251,26 @@ impl ModelWork for Probe<'_> {
 /// The plan of every model of `project`.
 #[cfg(test)]
 pub fn plan(project: &ReadProject, available: &BTreeSet<String>) -> Plan {
+    plan_with(project, available, None)
+}
+
+/// The plan of every model of `project`, `token` being the raw token of each raw table
+/// (MG-REQ-0711.1): `None` before the first load.
+#[cfg(test)]
+pub fn plan_with(project: &ReadProject, available: &BTreeSet<String>, token: Option<&str>) -> Plan {
     let names = project
         .models
         .iter()
         .map(|model| model.options.name.clone())
         .collect();
-    let request = PlanRequest::new("0.4.0", "dev", names);
+    let mut request = PlanRequest::new("0.4.0", "dev", names);
+    request.versions = project
+        .models
+        .iter()
+        .flat_map(|model| &model.inputs)
+        .filter(|input| input.starts_with("raw."))
+        .map(|input| (input.clone(), token.map(str::to_owned)))
+        .collect();
     plan_project(project, &request, available).unwrap()
 }
 

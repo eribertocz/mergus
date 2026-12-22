@@ -40,7 +40,7 @@ fn mg_req_0711_fingerprint_changes_with_each_input() {
         fact_sales(&shop(), |request| {
             request
                 .versions
-                .insert("raw.erp__orders".to_owned(), "v2".to_owned());
+                .insert("raw.erp__orders".to_owned(), Some("v2".to_owned()));
         }),
         // The engine versions.
         fact_sales(&shop(), |request| {
@@ -204,4 +204,23 @@ mod cases {
         let canonical = mergus_contracts::canonical_json(&value);
         assert_eq!(dev.plan_id(), sha256_hex(canonical.as_bytes()));
     }
+}
+
+/// A raw table without a token is an internal error, never a silent `null`: a `null` is the
+/// token before the first load (MG-REQ-0711.3).
+#[test]
+fn mg_req_0711_table_without_token_is_an_error() {
+    let mut before = request(&["stg_orders"]);
+    let first = fingerprint_of(&planned(&shop(), &before), "stg_orders");
+    let token = Some("0197".to_owned());
+    before.versions.insert("raw.erp__orders".to_owned(), token);
+    let loaded = fingerprint_of(&planned(&shop(), &before), "stg_orders");
+    assert_ne!(first, loaded);
+
+    before.versions.clear();
+    let error = mergus_plan::plan(&shop(), &before).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "internal error: model `stg_orders` reads `raw.erp__orders`, which has no raw token"
+    );
 }
