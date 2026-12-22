@@ -1893,13 +1893,16 @@ version = "0.8.0"
 dependencies = [
  "arrow",
  "duckdb",
+ "flate2",
  "keyring",
- "nix 0.29.0",
+ "nix 0.32.0",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "signal-hook",
  "sysinfo",
+ "tar",
  "thiserror",
 ]
 

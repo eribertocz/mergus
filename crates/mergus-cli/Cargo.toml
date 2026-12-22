@@ -41,6 +41,8 @@ thiserror = "2.0.21"
 workspace = true
 
 [dev-dependencies]
+# MG-REQ-0109: the benchmarks of the targets of `cli/performance.md`.
+divan = "0.1.21"
 # MG-REQ-1548: the fixtures of released state are `.tar.gz` archives the tests unpack.
 flate2 = "1.1.11"
 # MG-REQ-0105: the snapshots.
@@ -55,3 +57,8 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # MG-REQ-0105: the transformations end to end of `tests/slt/`.
 sqllogictest = "0.29.1"
 tar = "0.4.46"
+
+# MG-REQ-0109: `divan` has a `main` of its own.
+[[bench]]
+name = "performance"
+harness = false
