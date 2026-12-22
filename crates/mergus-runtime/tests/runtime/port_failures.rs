@@ -3,7 +3,7 @@
 use mergus_engine_duckdb::EngineError;
 use mergus_engine_polars::PolarsError;
 use mergus_ports::{Place, PortError, PortName};
-use mergus_source::{FileReadError, ListingError};
+use mergus_source::{ExtractError, FileReadError, ListingError};
 
 #[test]
 fn mg_req_0153_port_failures_keep_their_code_in_the_errors_of_a_step() {
@@ -23,6 +23,7 @@ fn mg_req_0153_port_failures_keep_their_code_in_the_errors_of_a_step() {
     for (failure, code) in failures {
         assert_eq!(ListingError::Port(failure.clone()).code(), Some(code));
         assert_eq!(FileReadError::Port(failure.clone()).code(), Some(code));
+        assert_eq!(ExtractError::Port(failure.clone()).code(), Some(code));
         assert_eq!(PolarsError::Port(failure.clone()).code(), Some(code));
         let boundary = EngineError::Boundary {
             path: "/work/result.arrow".to_owned(),
