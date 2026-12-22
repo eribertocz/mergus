@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use mergus_confinement::{Command, ConfinementError, check, spawn};
 
-use child::{outcome, setting, start};
+use child::{once_free, outcome, setting, start};
 
 #[test]
 fn mg_req_0688_the_mechanism_of_this_system_is_there() {
@@ -107,11 +107,9 @@ fn mg_req_0688_no_datagram_arrives() {
     let address = server.local_addr().unwrap();
     // The server does hear the same probe when nothing confines it.
     let probe = setting.command("datagram", &address.to_string());
-    let free = std::process::Command::new(&probe.program)
-        .args(&probe.args)
-        .envs(probe.env)
-        .output()
-        .unwrap();
+    let mut command = std::process::Command::new(&probe.program);
+    command.args(&probe.args).envs(probe.env);
+    let free = once_free(|| command.output(), |error| Some(error.kind()));
     let mut heard = [0; 8];
     assert_eq!(server.recv(&mut heard).unwrap(), 5, "{free:?}");
 

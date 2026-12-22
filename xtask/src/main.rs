@@ -9,7 +9,9 @@
 //!   (MG-REQ-0170).
 //! - `missing-docs`: every member inherits the workspace lints, and the documentation builds
 //!   with warnings denied (MG-REQ-0175).
-//! - `reproducible-build`: two release builds produce identical binaries (MG-REQ-0113).
+//! - `reproducible-build`: two release builds, in two directories, produce the same binary;
+//!   with `--base <revision>`, only when the change can alter the build (MG-REQ-0113,
+//!   MG-REQ-0108).
 //! - `check-boundaries`: the crates respect the boundaries that `cargo metadata` shows
 //!   (MG-REQ-0126).
 //! - `language`: lists the lines with a letter outside ASCII; it only warns (MG-REQ-0177).
@@ -53,6 +55,13 @@
 //! - `simulation`: runs the invariants under `mergus-sim` over the seeds it is given: 1,000
 //!   per pull request, one to replay a failure, or batches for a set time in the release
 //!   campaign (MG-REQ-0198).
+//! - `mutation`: the mutants of a change are caught by a test or explained, and the full set
+//!   keeps its score (MG-REQ-0159).
+//! - `coverage`: line and branch coverage do not fall below `coverage.toml` (MG-REQ-0199).
+//! - `benchmarks`: every performance target has a benchmark, and none is more than 10 % slower
+//!   than at the base (MG-REQ-0109).
+//! - `semver-checks`: the public API of the adapter contract does not break that of the last
+//!   release (MG-REQ-1549).
 //! - `ci`: runs, in order, every blocking check that needs no GitHub API; with
 //!   `--part <part>`, one of the parts that CI runs as parallel jobs (MG-REQ-0166).
 
@@ -64,12 +73,14 @@
               runs `cargo` and `git` and reads its arguments directly (spec-defect #37)"
 )]
 
+mod benchmarks;
 mod boundaries;
 mod cargo;
 mod ci;
 mod ci_parts;
 mod content;
 mod contracts;
+mod coverage;
 mod crate_docs;
 mod error_catalog;
 mod failure;
@@ -80,13 +91,16 @@ mod levels;
 mod license;
 mod lints;
 mod metadata;
+mod mutation;
 mod release_notices;
 mod release_sheet;
 mod release_trigger;
 mod reproducible;
+mod revision;
 mod schema_documented;
 #[cfg(test)]
 mod secrets_door;
+mod semver;
 mod simulation;
 #[cfg(test)]
 mod single_writers;
@@ -106,13 +120,43 @@ const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible
      fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
-     traceability|owner-queue|simulation|ci>";
+     traceability|owner-queue|simulation|mutation|coverage|benchmarks|semver-checks|ci>";
 
 fn main() -> Result<ExitCode, Failure> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (command, rest) = args
         .split_first()
         .map_or(("", &[][..]), |(command, rest)| (command.as_str(), rest));
+    match slow_check(command) {
+        Some(check) => {
+            let found = check(&workspace::root()?, rest, &revision::execute)?;
+            report_warning(&found);
+            Ok(ExitCode::SUCCESS)
+        }
+        None => dispatch(command, rest),
+    }
+}
+
+/// A check too slow for `ci`, which CI runs in a job of its own: it takes the root of the
+/// workspace, its arguments and what runs a program, and returns what it found.
+type SlowCheck = fn(&Path, &[String], revision::Program<'_>) -> Result<String, Failure>;
+
+/// The slow check named `command`.
+fn slow_check(command: &str) -> Option<SlowCheck> {
+    let checks: [(&str, SlowCheck); 5] = [
+        ("reproducible-build", reproducible::run),
+        ("mutation", mutation::run),
+        ("coverage", coverage::run),
+        ("benchmarks", benchmarks::run),
+        ("semver-checks", semver::run),
+    ];
+    checks
+        .into_iter()
+        .find_map(|(name, check)| (name == command).then_some(check))
+}
+
+/// Runs any other command with its arguments.
+fn dispatch(command: &str, rest: &[String]) -> Result<ExitCode, Failure> {
     match command {
         "scope" => guards::run(guards::SCOPE, rest),
         "commit-format" => guards::run(guards::COMMIT_FORMAT, rest),
@@ -141,7 +185,7 @@ fn check(command: &str) -> Result<(), Failure> {
         "clippy" => clippy(&root),
         "unsafe" => unsafe_code::check(&root, &workspace::members(&root)?),
         "missing-docs" => missing_docs(&root),
-        "reproducible-build" => reproducible::check(&root),
+        // `reproducible-build` is one of `slow_check`.
         "check-boundaries" => boundaries::check(&root),
         "language" => language(&root),
         "size" => content::check(&root, content::SIZE),
@@ -204,4 +248,57 @@ fn language(root: &Path) -> Result<(), Failure> {
 )]
 fn report_warning(warning: &str) {
     eprintln!("{warning}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check, slow_check};
+    use crate::failure::Failure;
+    use crate::revision::Ran;
+
+    /// Each slow check is a command, a recipe of the `justfile` and a job of `ci.yml`.
+    #[test]
+    fn mg_req_1727_the_slow_checks_are_commands_and_jobs() {
+        let root = crate::workspace::root().unwrap();
+        let read = |parts: &[&str]| {
+            let path = parts
+                .iter()
+                .fold(root.clone(), |path, part| path.join(part));
+            crate::workspace::read(&path).unwrap()
+        };
+        let justfile = read(&["justfile"]);
+        let workflow = read(&[".github", "workflows", "ci.yml"]);
+        let args = ["--no-such-argument".to_owned()];
+        for name in [
+            "reproducible-build",
+            "mutation",
+            "coverage",
+            "benchmarks",
+            "semver-checks",
+        ] {
+            let failure = slow_check(name).unwrap()(&root, &args, &|_| -> Result<Ran, Failure> {
+                panic!("nothing runs")
+            });
+            let usage = format!("{:?}", failure.unwrap_err());
+            assert!(
+                usage.starts_with(&format!("usage: cargo xtask {name}")),
+                "{usage}"
+            );
+            assert!(
+                justfile.contains(&format!("\n    cargo xtask {name}")),
+                "{name}"
+            );
+            assert!(
+                workflow.contains(&format!("\n        run: cargo xtask {name}")),
+                "{name}"
+            );
+        }
+        assert!(slow_check("ci").is_none());
+    }
+
+    #[test]
+    fn mg_req_1727_an_unknown_command_fails() {
+        let failure = check("no-such-check").unwrap_err();
+        assert!(format!("{failure:?}").starts_with("usage: cargo xtask <"));
+    }
 }

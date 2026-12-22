@@ -14,8 +14,10 @@ const PROPERTY_CASES: u64 = 10_000;
 const SEEDS: u64 = 100_000;
 
 /// The command of each part, as one line of a `run` holds it.
-const COMMANDS: [(&str, &str); 5] = [
+const COMMANDS: [(&str, &str); 6] = [
     ("the full mutation set", "cargo mutants --workspace"),
+    // MG-REQ-0108.
+    ("the reproducible build", "cargo xtask reproducible-build"),
     (
         "every differential pair",
         "cargo test --locked --package mergus-sim --test sim -- differential::",
@@ -57,12 +59,8 @@ pub(crate) fn problems(text: &str, targets: &BTreeSet<String>) -> Vec<String> {
             fail(format!("does not run {part}: `{command}`"));
         }
     }
-    let shards = matrix(&root, "mutation", "shard");
-    if !shards.is_empty() && !runs(&format!("--shard \"$SHARD/{}\"", shards.len())) {
-        fail(format!(
-            "does not run the {} shards of the mutants",
-            shards.len()
-        ));
+    for what in shards(&root, &commands) {
+        fail(what);
     }
     let fuzzed: BTreeSet<String> = matrix(&root, "fuzz", "target").into_iter().collect();
     for target in targets.symmetric_difference(&fuzzed) {
@@ -72,6 +70,23 @@ pub(crate) fn problems(text: &str, targets: &BTreeSet<String>) -> Vec<String> {
     }
     for what in amounts(&root, &commands) {
         fail(what);
+    }
+    problems
+}
+
+/// The shards of the mutants that are not run, or whose score is not compared (MG-REQ-0159).
+fn shards(root: &Node, commands: &[&str]) -> Vec<String> {
+    let count = matrix(root, "mutation", "shard").len();
+    let mut problems = Vec::new();
+    let shard = format!("--shard \"$SHARD/{count}\"");
+    if !commands.iter().any(|line| line.contains(&shard)) {
+        problems.push(format!("does not run the {count} shards of the mutants"));
+    }
+    let score = "cargo xtask mutation --score target/mutation --shards ";
+    if number_after(commands, score) != u64::try_from(count).ok() {
+        problems.push(format!(
+            "does not compare the score of the {count} shards with the floor"
+        ));
     }
     problems
 }

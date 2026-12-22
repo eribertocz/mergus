@@ -267,7 +267,7 @@ fn mg_req_0107_nightly_workflow() {
             "cargo mutants",
             "the full mutation set",
         ),
-        ("shard: [0, 1, ", "shard: [1, ", "63 shards"),
+        ("shard: [0, 1, ", "shard: [1, ", "run the 63 shards"),
         ("selectors, ", "", "fuzz target `selectors`"),
         ("total_time=600", "total_time=60", "600 seconds"),
         ("-- differential::", "", "every differential pair"),
@@ -295,6 +295,47 @@ fn mg_req_0107_nightly_workflow() {
         let found = nightly::problems(&text.replace(part, without), &targets).join("\n");
         assert!(found.contains(expected), "{expected}\n{found}");
     }
+}
+
+#[test]
+fn mg_req_0108_mg_req_0159_the_night_builds_twice_and_scores_the_mutants() {
+    let (text, targets) = workflow();
+    for (part, without, expected) in [
+        ("--shards 64", "--shards 63", "the score of the 64 shards"),
+        (
+            "cargo xtask reproducible-build",
+            "true",
+            "the reproducible build",
+        ),
+    ] {
+        assert!(text.contains(part), "{part}");
+        let found = nightly::problems(&text.replace(part, without), &targets).join("\n");
+        assert!(found.contains(expected), "{expected}\n{found}");
+    }
+}
+
+/// The check reads every workflow, and finds the line that kept the night of #877 from running.
+#[test]
+fn mg_req_0107_a_workflow_that_is_not_yaml_fails() {
+    let root = scratch("levels-workflows");
+    let source = workspace::root().unwrap();
+    let nightly_file = root.join(".github").join("workflows").join("nightly.yml");
+    let other = nightly_file.with_file_name("other.yml");
+    fs::create_dir_all(nightly_file.parent().unwrap()).unwrap();
+    fs::create_dir_all(root.join("fuzz")).unwrap();
+    let manifest = source.join("fuzz").join("Cargo.toml");
+    fs::copy(manifest, root.join("fuzz").join("Cargo.toml")).unwrap();
+    let block = "run: |\n          cargo test --locked --package mergus-sim";
+    let (text, _) = workflow();
+    assert!(text.contains(block));
+    fs::write(&nightly_file, &text).unwrap();
+    assert_eq!(findings(nightly(&root)), "");
+    let plain = text.replace(block, "run: cargo test --locked --package mergus-sim");
+    fs::write(&nightly_file, plain).unwrap();
+    assert!(findings(nightly(&root)).contains("-- differential::`"));
+    fs::write(&nightly_file, &text).unwrap();
+    fs::write(&other, "name: a: b\n").unwrap();
+    assert!(findings(nightly(&root)).contains("other.yml:1 is not YAML"));
 }
 
 /// This repository passes the four checks.
