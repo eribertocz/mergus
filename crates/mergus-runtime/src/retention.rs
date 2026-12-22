@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use mergus_adapter::{Retention, StorageAdapter, VersionRef};
+use mergus_contracts::time::Interval;
 use mergus_project::{Configuration, Source};
 use serde_json::Value;
 
@@ -35,8 +36,7 @@ pub fn raw_off_sources(configuration: &Configuration) -> Vec<&str> {
         .collect()
 }
 
-/// The `retention` of `source`, a number followed by `m`, `h` or `d`, or
-/// [`DEFAULT_RETENTION`] when it sets none (MG-REQ-0516).
+/// The `retention` of `source`, or [`DEFAULT_RETENTION`] when it sets none (MG-REQ-0516).
 #[must_use]
 pub fn source_retention(source: &Source) -> Duration {
     source
@@ -44,8 +44,8 @@ pub fn source_retention(source: &Source) -> Duration {
         .value
         .get("retention")
         .and_then(Value::as_str)
-        .and_then(parse)
-        .unwrap_or(DEFAULT_RETENTION)
+        .and_then(Interval::parse)
+        .map_or(DEFAULT_RETENTION, |retention| retention.duration())
 }
 
 /// The retention the raw catalog is expired with: the longest of the sources that keep raw,
@@ -92,16 +92,4 @@ pub fn show_retention(retention: Duration) -> String {
     } else {
         format!("{}m", seconds / MINUTE)
     }
-}
-
-/// The duration `text`, such as `30d`, `12h` or `90m`.
-fn parse(text: &str) -> Option<Duration> {
-    let unit = match text.chars().last()? {
-        'd' => DAY,
-        'h' => HOUR,
-        'm' => MINUTE,
-        _ => return None,
-    };
-    let count: u64 = text.get(..text.len().saturating_sub(1))?.parse().ok()?;
-    Some(Duration::from_secs(count.saturating_mul(unit)))
 }

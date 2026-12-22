@@ -42,6 +42,8 @@ pub struct ReadModel {
     /// The code its fingerprint and definition hash take: the [`crate::model_code`] of its
     /// file (MG-REQ-1204.1, MG-REQ-1204.2).
     pub definition_code: String,
+    /// The texts of its tests its fingerprint and definition hash take (MG-REQ-0806.8).
+    pub tests: Vec<String>,
     /// The tables it reads: a model bare, a raw table as `raw.<table>`.
     pub inputs: Vec<String>,
 }
@@ -95,10 +97,10 @@ impl Passes {
     }
 }
 
-/// Reads the project at `root`: its layout, configuration, identifiers, folder options,
-/// `.sql` models with their references and cycles, seeds, `lib/` and `.py` models, and
-/// macros. Every pass whose inputs are valid runs, so every error is found at once. Reads
-/// no table data (MG-REQ-0701).
+/// Reads the project at `root`: its layout, configuration, identifiers, folder options, the
+/// tests of its models (MG-REQ-0806.7), `.sql` models with their references and cycles, seeds,
+/// `lib/` and `.py` models, and macros. Every pass whose inputs are valid runs, so every error
+/// is found at once. Reads no table data (MG-REQ-0701).
 ///
 /// # Errors
 ///
@@ -111,6 +113,7 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
         layout: Some(layout),
         configuration: Some(configuration),
         options: Some(options),
+        tests: Some(tests),
         identifiers: Some(identifiers),
         references: Some(references),
         seeds: Some(seeds),
@@ -124,7 +127,7 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
         return Err(invalid(passes.errors));
     }
     let mut models = Vec::with_capacity(options.len());
-    for (options, identifier) in options.into_iter().zip(identifiers) {
+    for ((options, identifier), tests) in options.into_iter().zip(identifiers).zip(tests) {
         let code = read_text(ports.files, root, &options.path)?;
         let definition_code = model_code(ports.parser, &options.path, &code)
             .map_err(|error| ReadError::Unreadable(LayoutError::Port(error)))?;
@@ -134,6 +137,7 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
             identifier,
             code,
             definition_code,
+            tests,
             inputs,
         });
     }
@@ -154,6 +158,7 @@ struct Found {
     layout: Option<Layout>,
     configuration: Option<Configuration>,
     options: Option<Vec<ModelOptions>>,
+    tests: Option<Vec<Vec<String>>>,
     identifiers: Option<Vec<Identifier>>,
     references: Option<BTreeMap<String, Vec<String>>>,
     seeds: Option<Seeds>,
@@ -171,6 +176,9 @@ fn find(ports: &ReadPorts<'_>, root: &Path, passes: &mut Passes) -> Result<Found
     let renames = passes.take(read_renames(files, root))?;
     if let Some(layout) = &found.layout {
         found.options = passes.take(read_model_options(files, root, layout))?;
+    }
+    if let Some(options) = &found.options {
+        found.tests = passes.take(mergus_quality::model_tests(options, ports.parser))?;
     }
     if let (Some(renames), Some(options)) = (&renames, &found.options) {
         found.identifiers = Some(identifiers(renames, options, passes));

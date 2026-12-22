@@ -6,7 +6,7 @@ use std::path::Path;
 use mergus_ports::FileSystem;
 
 use super::convert::{self, Converted, Segment};
-use super::{ConfigKind, schema, sort_problems, utf8};
+use super::{ConfigKind, duration, schema, sort_problems, utf8};
 use crate::sql::PARTITION_BY;
 use crate::{Layout, LayoutError, ProjectError, closest_name};
 
@@ -90,15 +90,17 @@ impl Walk<'_> {
         let path = format!("{folder}/{FILE}");
         let bytes = self.files.read(&self.root.join(&path))?;
         let mut found = Vec::new();
-        let converted = match utf8(&path, &bytes, &mut found) {
-            Some(text) => convert::convert(&path, text, &mut found),
-            None => None,
-        };
-        if let Some(mut converted) = converted {
+        let text = utf8(&path, &bytes, &mut found);
+        let converted = text.and_then(|text| {
+            let converted = convert::convert(&path, text, &mut found)?;
+            Some((text, converted))
+        });
+        if let Some((text, mut converted)) = converted {
             let models = self.models_of(folder);
             check_sections(&path, &mut converted, &models, &mut found);
             schema::validate(ConfigKind::Folder, &path, &converted, &mut found)?;
             found.iter_mut().for_each(partitioned);
+            duration::check(ConfigKind::Folder, &path, text, &converted, &mut found);
             if found.is_empty() {
                 self.read.push(FolderFile {
                     folder: folder.to_owned(),

@@ -224,3 +224,45 @@ fn mg_req_0711_table_without_token_is_an_error() {
         "internal error: model `stg_orders` reads `raw.erp__orders`, which has no raw token"
     );
 }
+
+/// MG-REQ-0658.3 and MG-REQ-0384.4: a value gives the same fingerprint in both its forms, and
+/// a deprecated one keeps that of the releases that had no other.
+#[test]
+fn mg_req_0384_both_forms_have_one_fingerprint() {
+    let of = |option: &str, value: &str| {
+        let mut models = shop();
+        models[2].config.insert(option.to_owned(), json!(value));
+        fact_sales(&models, |_| {})
+    };
+    for (option, standard, deprecated, other) in [
+        (
+            "partition_by",
+            "date_trunc('month', day)",
+            "day:month",
+            "day:year",
+        ),
+        ("fresh", "6 hours", "6h", "7h"),
+        ("wall_time", "45 seconds", "45s", "045s"),
+    ] {
+        assert_eq!(of(option, standard), of(option, deprecated), "{option}");
+        assert_ne!(of(option, standard), of(option, other), "{option}");
+    }
+}
+
+/// MG-REQ-0806.8: the tests of a model are part of its fingerprint; a model without tests keeps
+/// the one it had.
+#[test]
+fn mg_req_0806_8_tests_are_part_of_the_fingerprint() {
+    let of = |tests: &[&str]| {
+        let tests: Vec<String> = tests.iter().map(|test| (*test).to_owned()).collect();
+        let mut models = shop();
+        models[2] = models[2].clone().with_tests(&tests);
+        fact_sales(&models, |_| {})
+    };
+    assert_eq!(of(&[]), fact_sales(&shop(), |_| {}));
+    assert_ne!(of(&["block unique = \"id\""]), of(&[]));
+    assert_ne!(
+        of(&["block unique = \"id\""]),
+        of(&["warn unique = \"id\""])
+    );
+}

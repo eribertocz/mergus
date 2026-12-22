@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use mergus_ports::FileSystem;
 use mergus_project::{
-    Configuration, Effective, Identifier, Identifiers, ModelOptions, read_configuration,
-    read_layout, read_model_options, read_renames, read_sql_references,
+    Configuration, Effective, Identifier, Identifiers, Layout, LayoutError, ModelOptions,
+    read_configuration, read_layout, read_model_options, read_renames, read_sql_references,
 };
-use mergus_runtime::model_code;
+use mergus_runtime::{model_code, model_tests};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
@@ -29,6 +29,8 @@ pub(crate) struct ProjectModel {
     /// The code its fingerprint and definition hash take: the
     /// [`mergus_runtime::model_code`] of its file (MG-REQ-1204.1, MG-REQ-1204.2).
     pub(crate) definition_code: String,
+    /// The texts of its tests its fingerprint and definition hash take (MG-REQ-0806.8).
+    pub(crate) tests: Vec<String>,
     /// The tables it reads, resolved (MG-REQ-0373): a model bare, a raw table as
     /// `raw.<table>`.
     pub(crate) inputs: Vec<String>,
@@ -104,10 +106,7 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
     else {
         return Ok(Err(diagnostics));
     };
-    let options = collect(
-        read_model_options(ports.files, &root, &layout),
-        &mut diagnostics,
-    )?;
+    let options = collect(read_options(ports, &root, &layout), &mut diagnostics)?;
     let references = collect(
         read_sql_references(
             ports.files,
@@ -118,12 +117,12 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
         ),
         &mut diagnostics,
     )?;
-    let (Some(options), Some(references)) = (options, references) else {
+    let (Some((options, tests)), Some(references)) = (options, references) else {
         return Ok(Err(diagnostics));
     };
     let mut identifiers = Identifiers::new(&renames);
     let mut models = Vec::with_capacity(options.len());
-    for options in options {
+    for (options, tests) in options.into_iter().zip(tests) {
         let identifier = identifiers.model(&options.name, &options.path);
         let (code, definition_code) = read_code(ports, &root, &options.path)?;
         let inputs = references.get(&options.name).cloned().unwrap_or_default();
@@ -132,6 +131,7 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
             identifier,
             code,
             definition_code,
+            tests,
             inputs,
         });
     }
@@ -143,6 +143,21 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
         sources: source_names(&configuration),
         models,
     }))
+}
+
+/// The options of each model of `layout`, and the texts of its tests (MG-REQ-0806.8).
+///
+/// # Errors
+///
+/// Fails with every problem of the folder files, or with those of the tests.
+fn read_options(
+    ports: &Ports<'_>,
+    root: &std::path::Path,
+    layout: &Layout,
+) -> Result<(Vec<ModelOptions>, Vec<Vec<String>>), LayoutError> {
+    let options = read_model_options(ports.files, root, layout)?;
+    let tests = model_tests(&options, ports.sql_parser)?;
+    Ok((options, tests))
 }
 
 /// The text of the model file at `path`, relative to `root`, and the code its hashes take

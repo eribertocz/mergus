@@ -184,6 +184,7 @@ pub use manifest_chain::{
 /// The allowlisted environment of the Python child of a run (MG-REQ-0688.4), which the
 /// caller locates the interpreter with.
 pub use mergus_engine_polars::child_environment;
+pub use mergus_quality::{CheckContext, Rewritten, TestTables, model_tests, rewrite_checks};
 pub use pii_labels::{PiiModel, ProjectPii};
 pub use problem::StorageProblem;
 pub use promote::{
