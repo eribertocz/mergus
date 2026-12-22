@@ -25,8 +25,8 @@ browser ──HTTP, token──▶ mergus-http ──typed request──▶ comm
 | `GET /graph` | The nodes and edges of the map (MG-REQ-1448) |
 | `GET /status`, `/incidents`, `/runs`, `/runs/{run_id}` | The documents of the commands `status`, `run status` and of the ops tables |
 | `GET /tables/{ref}`, `/tables/{ref}/rows` | One table: contract, quality, versions; its rows as Arrow IPC |
-| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The steps of a model and the operations on them (MG-REQ-0377) |
-| `POST /models/{name}/steps/{step}/result` | The result of a step (MG-REQ-0680) |
+| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The steps of a model; the operations on them (MG-REQ-0377) from phase 0.11 |
+| `POST /models/{name}/steps/{step}/result` | The result of a step (MG-REQ-0680), from phase 0.11 |
 | `POST /actions/{command}` | One command that changes something (MG-REQ-1433) |
 | `GET /events` | The live event stream (MG-REQ-1432) |
 
@@ -138,7 +138,7 @@ Every request that changes a project file MUST carry the hash of the file as the
 The runtime compares it with the file on disk and, when they differ, writes nothing and answers
 409 with its own next free `MG-14xx` code. The page then shows both texts side by side and lets
 the user keep one or edit the result. Files are written whole or not at all (a temporary file
-and a rename). Undo in the editor (MG-REQ-1408.7) is a new save and follows this rule.
+and a rename). Undo in the editor (MG-REQ-1408.7, phase 0.11) is a new save and follows this rule.
 
 - Kind: behavior
 - Verify: test `mg_req_1434_concurrent_edit_is_refused`
