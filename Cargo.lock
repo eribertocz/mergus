@@ -1830,6 +1830,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "landlock"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03795bb5dba9d001e861618f7301289e3ad0bb146d0a8192ff5fd8b06d069087"
+dependencies = [
+ "enumflags2",
+ "libc",
+ "thiserror",
+]
+
+[[package]]
 name = "lexical-core"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2066,6 +2077,16 @@ dependencies = [
  "sqllogictest",
  "tar",
  "thiserror",
+]
+
+[[package]]
+name = "mergus-confinement"
+version = "0.8.0"
+dependencies = [
+ "landlock",
+ "libc",
+ "thiserror",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -122,6 +122,17 @@ fn mg_req_0121_plan_reaching_an_engine_or_the_runtime_fails() {
 }
 
 #[test]
+fn mg_req_0126_confinement_outside_the_real_ports_fails() {
+    assert_eq!(
+        problems_of("confinement", "MG-REQ-0126.2"),
+        [
+            "MG-REQ-0126.2: `mergus-ports` depends on `mergus-confinement` outside its feature `real`",
+            "MG-REQ-0126.2: `mergus-security` depends on `mergus-confinement`",
+        ]
+    );
+}
+
+#[test]
 fn mg_req_0126_keyring_outside_ports_fails() {
     assert_eq!(
         problems_of("keyring", "MG-REQ-0126.7"),

@@ -1,0 +1,84 @@
+//! What runs inside the child. Outside one, it does nothing.
+
+use std::fs;
+use std::io::{self, Read};
+use std::net::{TcpStream, UdpSocket};
+use std::process::Command;
+use std::time::Duration;
+
+use crate::child::MARK;
+
+/// Runs the probe the environment names and prints what it saw.
+#[test]
+fn probe() {
+    let Ok(asked) = std::env::var("MERGUS_PROBE") else {
+        return;
+    };
+    let (name, target) = asked.split_once('|').unwrap();
+    let seen = match attempt(name, target) {
+        Ok(seen) => seen,
+        Err(error) => format!("{:?}", error.kind()),
+    };
+    println!("\n{MARK}{seen}");
+}
+
+/// Tries `name` on `target`.
+#[cfg(test)]
+fn attempt(name: &str, target: &str) -> io::Result<String> {
+    match name {
+        "read" => drop(fs::read(target)?),
+        "write" => fs::write(target, "written")?,
+        "list" => drop(fs::read_dir(target)?.collect::<io::Result<Vec<_>>>()?),
+        "remove" => fs::remove_file(target)?,
+        "cut" => cut(target)?,
+        "link" => {
+            fs::hard_link(target, "linked")?;
+            drop(fs::read("linked")?);
+        }
+        "read-only" => {
+            let mut permissions = fs::metadata(target)?.permissions();
+            permissions.set_readonly(true);
+            fs::set_permissions(target, permissions)?;
+        }
+        "connect" => drop(TcpStream::connect_timeout(
+            &target.parse().map_err(io::Error::other)?,
+            Duration::from_secs(3),
+        )?),
+        "datagram" => {
+            let socket = UdpSocket::bind("127.0.0.1:0")?;
+            socket.send_to(b"hello", target)?;
+        }
+        "start" => drop(Command::new(target).arg("--version").output()?),
+        "thread" => std::thread::spawn(|| ())
+            .join()
+            .map_err(|_| io::Error::other("the thread panicked"))?,
+        "environment" => {
+            let names: Vec<String> = std::env::vars().map(|(name, _)| name + "=").collect();
+            return Ok(names.join(" "));
+        }
+        "wait" => drop(io::stdin().read(&mut [0])?),
+        other => return Err(io::Error::other(format!("no probe `{other}`"))),
+    }
+    Ok("ok".to_owned())
+}
+
+/// Cuts the file at `target`, opened to read only: a way around a rule that sees no write.
+#[cfg(target_os = "linux")]
+fn cut(target: &str) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0o1000)
+        .open(target)
+        .map(drop)
+}
+
+/// Cuts the file at `target`.
+#[cfg(not(target_os = "linux"))]
+fn cut(target: &str) -> io::Result<()> {
+    fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(target)
+        .map(drop)
+}
