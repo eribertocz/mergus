@@ -215,7 +215,8 @@ same for a gold model and an intermediate one, in either language. It MUST never
    to it and of their inputs. A later preview reuses it when that fingerprint is unchanged,
    so a change to a step recomputes only that step and the ones after it. In a `.py` model
    that fingerprint is the model's own, so any change of the file recomputes its steps.
-4. MG-REQ-0680.4: with `--json` the command emits the same content as events (MG-REQ-0010).
+4. MG-REQ-0680.4: with `--json` the command emits the same content in its `run_finished`
+   (MG-REQ-0010, MG-REQ-0265).
 
 - Kind: behavior
 - Verify: test `mg_req_0680_preview_step_on_all_rows`

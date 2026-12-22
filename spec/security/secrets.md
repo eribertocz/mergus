@@ -72,8 +72,9 @@ never its value:
    fix is `mergus secret set <name>`. Every reference is reported in one pass. With no
    missing reference the command exits 0;
 4. MG-REQ-1004.4: with `--json` it emits the events of the other read commands (`explain`,
-   `ls`), and each missing reference as a `diagnostic` event. It reads the project and the
-   keychain and changes nothing, so it takes no `--dry-run`.
+   `ls`), and each missing reference as a `diagnostic` event, with the origins in `run_finished`
+   (MG-REQ-0265). It reads the project and the keychain and changes nothing, so it takes no
+   `--dry-run`.
 
 - Kind: behavior
 - Verify: test `mg_req_1004_doctor_shows_secret_origin`
