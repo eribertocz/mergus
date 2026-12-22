@@ -59,7 +59,11 @@ pub(super) fn stages(
 ) -> Result<Staged, CliError> {
     let context = stage.0;
     let mut request = request.clone();
-    let store = match stored::open(context, read)? {
+    let store = match stored::open(
+        (context.ports, context.database),
+        (&read.root, &read.configuration),
+        read.models.iter().map(|model| &model.options),
+    )? {
         Ok(store) => store,
         Err(diagnostic) => return Ok(Staged::Refused(vec![diagnostic])),
     };

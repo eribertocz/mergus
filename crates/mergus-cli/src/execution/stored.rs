@@ -4,41 +4,43 @@
 use std::path::Path;
 
 use mergus_plan::{Plan, PlanRequest};
+use mergus_ports::Database;
+use mergus_project::{Configuration, ModelOptions};
 use mergus_runtime::{
-    Adopted, InputError, IntermediatePorts, Intermediates, ReadProject, RunError, StepFailure,
-    first_stored, needed_results,
+    Adopted, InputError, IntermediatePorts, Intermediates, RunError, StepFailure, first_stored,
+    needed_results,
 };
 
 use super::of_run;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::inputs::{of_input, secrets};
-use crate::work::Context;
+use crate::run::Ports;
 
-/// The raw store of `read`, for a run or a preview in the environment of `context`; `None` when
-/// the project declares none, or no model asks to be stored, so that nothing is attached.
+/// The raw store of the project at `place`, its root and its configuration, for a command in the
+/// environment of `ports`; `None` when the project declares none, or none of `models` asks to be
+/// stored, so that nothing is attached.
 ///
 /// # Errors
 ///
 /// Fails with [`CliError::Internal`] for a failure without a code.
-pub(crate) fn open<'a>(
-    context: &Context<'a>,
-    read: &ReadProject,
+pub(crate) fn open<'a, 'm>(
+    (ports, database): (&'a Ports<'_>, &'a dyn Database),
+    place: (&Path, &Configuration),
+    models: impl IntoIterator<Item = &'m ModelOptions>,
 ) -> Result<Result<Option<Intermediates<'a>>, Diagnostic>, CliError> {
-    let asks = |options: &mergus_project::ModelOptions| {
+    let asks = |options: &ModelOptions| {
         mergus_plan::effective_config(options).get("materialize")
             == Some(&serde_json::Value::Bool(true))
     };
-    if !read.models.iter().any(|model| asks(&model.options)) {
+    if !models.into_iter().any(asks) {
         return Ok(Ok(None));
     }
-    let ports = context.ports;
     let intermediate = IntermediatePorts {
-        database: context.database,
+        database,
         files: ports.files,
         clock: ports.clock,
     };
-    let place = (read.root.as_path(), &read.configuration);
     match Intermediates::open(intermediate, &secrets(ports), place, ports.env) {
         Ok(store) => Ok(Ok(store)),
         Err(error) => of_input(&error).map(Err),

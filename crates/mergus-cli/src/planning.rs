@@ -9,7 +9,7 @@ use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SourceImpact, Step as EventStep,
 };
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, RefreshError};
+use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, RefreshError, StoredTable};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{Configuration, PROD, Source, read_configuration, read_layout};
 use mergus_runtime::{
@@ -22,6 +22,7 @@ use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
+use crate::execution::stored;
 use crate::inputs::{extracted_first, last_tokens, raw_summary};
 use crate::models::{self, Project};
 use crate::output::{Output, no_result};
@@ -30,7 +31,7 @@ use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
 use crate::time::run_start;
-use crate::validate::collect;
+use crate::validate::{collect, whole_project};
 
 /// The folder of the plans, relative to the project root.
 const PLANS: &str = ".mergus/plans";
@@ -62,7 +63,7 @@ pub(crate) fn plan(
         project,
         configuration,
         mut diagnostics,
-    } = match make(ports, invocation)? {
+    } = match make(ports, invocation, output.run_id())? {
         Ok(made) => made,
         Err(diagnostics) => return Ok(diagnostics),
     };
@@ -91,6 +92,7 @@ pub(crate) fn plan(
 pub(crate) fn make(
     ports: &Ports<'_>,
     invocation: &Invocation,
+    run_id: &str,
 ) -> Result<Result<Made, Vec<Diagnostic>>, CliError> {
     let project = match models::read(ports)? {
         Ok(project) => project,
@@ -105,6 +107,11 @@ pub(crate) fn make(
         return Ok(Err(diagnostics));
     };
     let mut request = plan_request(ports, invocation, &project)?;
+    // MG-REQ-0687, MG-REQ-0689: the `.py` models, read as `validate` does.
+    whole_project(ports, &project.root, run_id, &mut diagnostics);
+    if diagnostics.iter().any(|found| !found.warning) {
+        return Ok(Err(diagnostics));
+    }
     match reuse(ports, &project.root, &configuration)? {
         Ok(reuse) => request.reuse = reuse,
         Err(diagnostics) => return Ok(Err(diagnostics)),
@@ -113,6 +120,10 @@ pub(crate) fn make(
     match last_tokens(ports, &project, &configuration)? {
         Ok(tokens) => request.versions = tokens,
         Err(diagnostics) => return Ok(Err(diagnostics)),
+    }
+    match stored_tables(ports, &project, &configuration)? {
+        Ok(stored) => request.stored = stored,
+        Err(diagnostic) => return Ok(Err(vec![diagnostic])),
     }
     let planned = planned_models(&project);
     let plan = match mergus_plan::plan(&planned, &request) {
@@ -162,6 +173,34 @@ fn reuse(
             None => Err(diagnostics),
         },
     )
+}
+
+/// The intermediates of `project` its raw store holds, by table (MG-REQ-0526.3): only read, so
+/// none is marked as used.
+///
+/// # Errors
+///
+/// Fails when the environment is not declared.
+fn stored_tables(
+    ports: &Ports<'_>,
+    project: &Project,
+    configuration: &Configuration,
+) -> Result<Result<BTreeMap<String, StoredTable>, Diagnostic>, CliError> {
+    let Some(database) = ports.database else {
+        return Ok(Ok(BTreeMap::new()));
+    };
+    let seen = configuration
+        .for_environment(ports.env)
+        .map_err(|error| CliError::Internal(error.to_string()))?;
+    let options = project.models.iter().map(|model| &model.options);
+    let store = match stored::open((ports, database), (&project.root, &seen), options)? {
+        Ok(store) => store,
+        Err(diagnostic) => return Ok(Err(diagnostic)),
+    };
+    match store.map(|store| store.stored()).transpose() {
+        Ok(found) => Ok(Ok(found.unwrap_or_default())),
+        Err(failure) => stored::of_failure(failure).map(Err),
+    }
 }
 
 /// The plan request of `invocation` for `project`: its selection, `max_parallel` and the
