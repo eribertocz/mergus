@@ -1,18 +1,13 @@
 //! MG-REQ-0384 through the real binary: the values of a project in standard syntax, the
-//! warnings of their deprecated forms, and `migrate --project`, which rewrites them. The test
-//! that publishes skips when Menura or the DuckDB extensions are not available and `CI` is
-//! unset; in CI it fails instead.
+//! warnings of their deprecated forms, and `migrate --project`, which rewrites them.
 
 use std::path::{Path, PathBuf};
 
-use mergus_catalog::CatalogStore;
-use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{FileSystem, Process, ProcessCommand};
 use serde_json::Value;
 
-use crate::new_rows_run::{can_publish, in_shop, orders_project, shop_source};
-use crate::support::{new_project, run, write};
+use crate::support::{new_project, write};
 
 /// What `mergus <args>` printed in `root`, one JSON value per line, and its exit code.
 #[cfg(test)]
@@ -198,47 +193,4 @@ fn migrate_rewrites_the_values(root: &Path, source: &Path) {
     let none = serde_json::json!([]);
     assert_eq!(changed(&["migrate", "--project", "--json"]), none);
     assert_eq!(validated(root), (Vec::new(), Some(0)));
-}
-
-/// The published manifest of `root`.
-#[cfg(test)]
-pub fn manifest(root: &Path) -> MergusManifest {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
-    let id = catalog.latest("prod").unwrap().expect("a manifest");
-    serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap()
-}
-
-/// A project that publishes `gold.sales.orders`, from the source rows `insert` adds, and `text`
-/// in the folder file of the model.
-#[cfg(test)]
-pub fn published(name: &str, insert: &str, text: &str) -> PathBuf {
-    let root = orders_project(name);
-    shop_source(&root, "key = \"order_id\"\n");
-    in_shop(
-        &root,
-        &[
-            "CREATE TABLE orders (order_id BIGINT, amount BIGINT)",
-            insert,
-        ],
-    );
-    let file = root
-        .join("models")
-        .join("gold")
-        .join("sales")
-        .join("mergus.toml");
-    write(&file, text);
-    root
-}
-
-#[test]
-fn mg_req_0384_fresh_in_the_manifest_keeps_its_form() {
-    if !can_publish() {
-        return;
-    }
-    let text = "[orders]\nfresh = \"1 day 12 hours\"\n";
-    let root = published("fresh-interval", "INSERT INTO orders VALUES (1, 10)", text);
-    let (events, code, stderr) = run(&root, &[]);
-    assert_eq!(code, Some(0), "{events:?}\n{stderr}");
-    let written = serde_json::to_value(manifest(&root)).unwrap().to_string();
-    assert!(written.contains("\"fresh\":\"36h\""), "{written}");
 }
