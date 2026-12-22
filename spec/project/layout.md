@@ -109,7 +109,8 @@ the error of MG-REQ-0307 with the file, line and column of the reference.
 
 1. MG-REQ-0373.1: without schema: a model of the project;
 2. MG-REQ-0373.2: in schema `raw`: `<source>__<table>` for a `[tables.<table>]` of
-   `sources/<source>.toml`, or `seed__<name>` for a `[seeds.<name>]` of `project.toml`.
+   `sources/<source>.toml`, or `seed__<name>` for a `[seeds.<name>]` of `project.toml`. From
+   phase 0.9 the same names resolve without schema too, after the models (MG-REQ-0676.1).
 
 A reference with a catalog, or with a schema other than `raw`, never resolves.
 

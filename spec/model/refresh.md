@@ -126,12 +126,15 @@ is the start of the period, with the grain one of `day`, `week`, `month`, `quart
 and the column a name of MG-REQ-0305. It means the same period as `<column>:<grain>`:
 
 1. MG-REQ-0658.1: any other expression in `partition_by` is a validation error with the next
-   free `MG-06xx` code and exit code 1 that shows the accepted form.
+   free `MG-06xx` code and exit code 1 that shows the accepted form. The case of `date_trunc` and
+   the spaces around its parts do not matter; the grain is in lower case;
 2. MG-REQ-0658.2: the form `<column>:<grain>` (MG-REQ-0366.4) is deprecated: it keeps working
    with a warning, with the next free `MG-06xx` code, that shows the new form, and
-   `mergus migrate --project` rewrites it (MG-REQ-1546).
+   `mergus migrate --project` rewrites it (MG-REQ-1546). `validate`, `plan`, `run` and
+   `backfill` give the warning, once per occurrence, located at its line;
 3. MG-REQ-0658.3: both forms give the same plan, the same periods and the same fingerprint.
-   `mergus fmt` and every option Mergus writes use the new form.
+   Every option, message and hint Mergus writes uses the new form, spelled
+   `date_trunc('<grain>', <column>)`.
 
 - Kind: behavior
 - Verify: test `mg_req_0658_partition_by_in_duckdb_syntax`

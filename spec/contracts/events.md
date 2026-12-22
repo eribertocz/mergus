@@ -45,7 +45,7 @@ With `--json`, Mergus MUST NOT write anything to standard output that is not an 
 the document of a command of MG-REQ-0261.1.
 
 1. MG-REQ-0261.1: a command whose rule says that with `--json` it prints one document
-   (`schema`, `status`, `lineage`, `audit --at`, `diff`, `migrate`, `rollback`, `schedule status`, `why`, `run status`) prints, when it succeeds,
+   (`schema`, `status`, `lineage`, `audit --at`, `diff`, `fmt`, `migrate`, `rollback`, `schedule status`, `why`, `run status`) prints, when it succeeds,
    that document alone on standard output, on one line, and no event. When it stops on an
    error, it prints the events of any command instead: `run_started`, its `diagnostic` and
    `run_finished`. Its entry in `mergus_cli` (MG-REQ-1348) has `json` true, except `schema`,
@@ -135,7 +135,7 @@ It holds what the command prints for a person, as data:
 | `ls` | `models` | list of `name` and `reasons`, a list of texts (MG-REQ-1305) |
 | `explain <code>` | `catalog` | `code` and `text`, the code's catalog file (MG-REQ-1352.3) |
 | `explain <model>` | `model` | `name`, `identifier`, `file`, `inputs`, `read_by` and `options` (MG-REQ-1352.2) |
-| `doctor` | `secrets` | list of `name` and `origin`: `environment`, `keychain` or `missing`; and `key`, the variable or the keychain entry, absent when `missing` (MG-REQ-1004.1) |
+| `doctor` | `secrets` | list of `name` and `origin`: `environment`, `keychain`, `file` or `missing`; and `key`, the variable, the keychain entry or the path as written, absent when `missing` (MG-REQ-1004.1, MG-REQ-1008.4) |
 | `plan` | `plan` | `plan_id`, `file`, `impacts`, `numbered`, `raw_off` and optional `raw_retention` |
 | `python status`, `install`, `remove` | `python` | `exists`, `path`, `polars_models`, and, when the environment exists, `python_version`, `polars_version` and `bytes` (MG-REQ-0683) |
 | `preview` | `preview` | `model`, `step`, `columns`, `row_count`, `offset`, `untrusted_rows` and `parameters` (MG-REQ-0680, MG-REQ-0697.3) |
@@ -171,6 +171,9 @@ It holds what the command prints for a person, as data:
 7. MG-REQ-0265.7: the schema defines every member of the table at 1.1.0, with examples of
    each. A later command whose rule says that with `--json` it emits its content as events
    adds its member to this table and to the schema, as a minor version (MG-REQ-0204).
+8. MG-REQ-0265.8: in `secrets`, the `name` of a secret read from a file is `<source>.<key>`, as
+   printed. The schema has `origin` as a text whose description lists the values, not as an
+   `enum`, because a later version MAY read secrets from more places.
 
 - Kind: behavior
 - Verify: test `mg_req_0265_result_in_run_finished`
