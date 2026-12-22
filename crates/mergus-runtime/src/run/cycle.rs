@@ -12,10 +12,10 @@ use mergus_ports::{Clock, FileLock, FileSystem};
 use super::candidate::Candidates;
 use super::deadline::watched;
 use super::events::{NoEvents, StepEvents};
-use super::execute::Stage;
+use super::execute::{Stage, extract};
 use super::limits::Meter;
 use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch};
-use super::{CancelToken, Executed, Limits, RunError, RunReport, Work, WorkZone};
+use super::{CancelToken, Executed, Extraction, Limits, RunError, RunReport, Work, WorkZone};
 
 /// A plan whose unnamed candidates [`Run::adopt`] deleted: the only way to stage 5.
 #[derive(Debug)]
@@ -174,9 +174,29 @@ impl<'a> Run<'a> {
         })
     }
 
+    /// The first part of stage 5: runs `extractions` in order, once stage 4 cleared the plan,
+    /// within the run's limits. The plan is then made once more with the raw tokens they
+    /// leave, before [`Run::execute`] runs its steps (MG-REQ-0704.3). Returns
+    /// [`Executed::Cancelled`] when the run was cancelled, `None` when every one ran.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Extraction`] for the first extraction that failed, or with
+    /// [`RunError::Limit`] when a limit stopped the run.
+    pub fn extract(
+        &self,
+        _cleared: &Cleared,
+        mut extractions: Vec<Extraction<'_>>,
+    ) -> Result<Option<Executed>, RunError> {
+        watched(&self.cancel, &self.meter, |engines| {
+            extract(&mut extractions, (&self.cancel, engines), &self.meter)
+        })
+    }
+
     /// Stage 5: executes the adopted plan, which stage 4 cleared, with `work`
-    /// (MG-REQ-0704), within the run's limits (MG-REQ-0718.2): the engines see a token that
-    /// is set at the wall-time deadline, so the work in flight stops there.
+    /// (MG-REQ-0704), any extraction of `work` first, within the run's limits
+    /// (MG-REQ-0718.2): the engines see a token that is set at the wall-time deadline, so the
+    /// work in flight stops there.
     ///
     /// # Errors
     ///

@@ -80,6 +80,14 @@ pub fn plan(project: &ReadProject, available: &BTreeSet<String>, max_parallel: u
         .collect();
     let mut request = PlanRequest::new("0.4.0", "dev", names);
     request.max_parallel = max_parallel.try_into().unwrap();
+    // Before the first load of each raw table (MG-REQ-0711.1).
+    request.versions = project
+        .models
+        .iter()
+        .flat_map(|model| &model.inputs)
+        .filter(|input| input.starts_with("raw."))
+        .map(|input| (input.clone(), None))
+        .collect();
     plan_project(project, &request, available).unwrap()
 }
 

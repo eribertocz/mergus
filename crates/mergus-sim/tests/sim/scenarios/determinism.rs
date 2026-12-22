@@ -60,7 +60,9 @@ fn outputs(seed: u64) -> Vec<u8> {
     let mut models: Vec<PlanModel> = PROJECT.iter().map(model).collect();
     shuffle(&random, &mut models);
     let selected: BTreeSet<String> = models.iter().map(|model| model.name.clone()).collect();
-    let planned = plan(&models, &PlanRequest::new(VERSION, ENVIRONMENT, selected)).unwrap();
+    let mut request = PlanRequest::new(VERSION, ENVIRONMENT, selected);
+    request.versions.insert("raw.erp__orders".to_owned(), None);
+    let planned = plan(&models, &request).unwrap();
     let mut out = Vec::new();
     section(&mut out, "plan", &planned.bytes());
     let names: Vec<String> = PROJECT

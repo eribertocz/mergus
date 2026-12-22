@@ -34,7 +34,7 @@ struct Base<'a> {
     /// Its partition column.
     column: &'a str,
     /// The grain of its periods.
-    grain: mergus_catalog::Grain,
+    grain: Grain,
     /// Whether this publication wrote it.
     written: bool,
 }
@@ -109,7 +109,7 @@ impl ProjectChecks<'_> {
             let partitions =
                 self.base_partitions(connection.as_mut(), &base, version, &previous)?;
             let range = summary_range(
-                menura_grain(grain),
+                grain,
                 summary.coverage_grain,
                 partitions
                     .versions
@@ -168,7 +168,7 @@ impl ProjectChecks<'_> {
         check: &Check,
         base: &str,
         coverage: Grain,
-    ) -> Result<(String, mergus_catalog::Grain), StepFailure> {
+    ) -> Result<(String, Grain), StepFailure> {
         let model = self
             .tables
             .planned
@@ -190,7 +190,7 @@ impl ProjectChecks<'_> {
                 coverage.name()
             )));
         };
-        if !menura_grain(grain).groups_into(coverage) {
+        if !grain.groups_into(coverage) {
             return Err(fail(format!(
                 "the grain `{}` of its base `{base}` does not group exactly into its coverage \
                  grain `{}`",
@@ -274,17 +274,6 @@ impl ProjectChecks<'_> {
             Err(Ended::Omitted(cause)) => Ok(Err(cause)),
             Err(Ended::Cancelled) => Err(failure(name, INTERNAL, PortError::Cancelled.to_string())),
         }
-    }
-}
-
-/// The grain of `mergus-menura` named as `grain`.
-fn menura_grain(grain: mergus_catalog::Grain) -> Grain {
-    match grain {
-        mergus_catalog::Grain::Day => Grain::Day,
-        mergus_catalog::Grain::Week => Grain::Week,
-        mergus_catalog::Grain::Month => Grain::Month,
-        mergus_catalog::Grain::Quarter => Grain::Quarter,
-        mergus_catalog::Grain::Year => Grain::Year,
     }
 }
 

@@ -6,57 +6,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use mergus_contracts::generated::mergus_manifest_v1::Table;
 use mergus_contracts::names::catalog::{
     COLUMN, CONTRACT, CONTRACT_VERSION, DOCUMENT_ID, GRAIN, PARTITIONS, PERIOD, RELATIONS,
-    ROW_COUNT_ESTIMATE, SCHEMA_DOCUMENT_ID, SOURCE, VERSION, VERSIONS, grain,
+    ROW_COUNT_ESTIMATE, SCHEMA_DOCUMENT_ID, SOURCE, VERSION, VERSIONS,
 };
 use mergus_contracts::names::{MENURA_CATALOG_STATE, MENURA_CATALOG_STATE_VERSION};
+pub use mergus_contracts::time::Grain;
 use serde_json::{Value, json};
 
 use super::error::DocumentError;
 use super::schema::token;
 use crate::layout::DocumentId;
-
-/// The grain of the periods of a partitioned relation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Grain {
-    /// `day`.
-    Day,
-    /// `week`.
-    Week,
-    /// `month`.
-    Month,
-    /// `quarter`.
-    Quarter,
-    /// `year`.
-    Year,
-}
-
-impl Grain {
-    /// The grain named `name`, as `catalog_state` spells it.
-    #[must_use]
-    pub fn named(name: &str) -> Option<Self> {
-        [
-            Self::Day,
-            Self::Week,
-            Self::Month,
-            Self::Quarter,
-            Self::Year,
-        ]
-        .into_iter()
-        .find(|grain| grain.name() == name)
-    }
-
-    /// Its name, as `catalog_state` spells it.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Day => grain::DAY,
-            Self::Week => grain::WEEK,
-            Self::Month => grain::MONTH,
-            Self::Quarter => grain::QUARTER,
-            Self::Year => grain::YEAR,
-        }
-    }
-}
 
 /// The token of one period of a partitioned relation.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

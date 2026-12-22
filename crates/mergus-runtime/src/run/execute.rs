@@ -19,7 +19,7 @@ use super::copy::{Copied, copy_result};
 use super::events::{StepEnd, StepEvents};
 use super::limits::Meter;
 use super::work::step_scratch;
-use super::{CancelToken, ModelWork, RunError, StepContext, Work};
+use super::{CancelToken, Extraction, ModelWork, RunError, StepContext, Work};
 
 /// How stage 5 ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,7 +90,8 @@ impl Stage<'_> {
         work: &mut Work<'_>,
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
-        if let Some(cancelled) = self.extract(work)? {
+        let tokens = (self.cancel, self.engines);
+        if let Some(cancelled) = extract(&mut work.extractions, tokens, self.meter)? {
             return Ok(cancelled);
         }
         // One snapshot of raw for the whole run, taken once every extraction is done.
@@ -116,34 +117,6 @@ impl Stage<'_> {
             .unwrap_or(1)
             .max(1);
         self.schedule(steps, &work.models, limit, snapshot, events)
-    }
-
-    /// Runs the extractions of `work` in order; `Some` when the token cancelled them. A
-    /// failure that stops one table only lets the other extractions run, then fails the run
-    /// (MG-REQ-1031.1, MG-REQ-0407).
-    fn extract(&self, work: &mut Work<'_>) -> Result<Option<Executed>, RunError> {
-        let mut stopped = None;
-        for extraction in &mut work.extractions {
-            if self.cancel.is_cancelled() {
-                return Ok(Some(Executed::Cancelled));
-            }
-            if let Err(failure) = extraction(self.engines) {
-                // An extraction stopped by the token ends the run cancelled (MG-REQ-0708),
-                // or stopped at its wall time (MG-REQ-0718).
-                if self.halted()? {
-                    return Ok(Some(Executed::Cancelled));
-                }
-                if failure.code.is_some_and(|code| TABLE_ONLY.contains(&code)) {
-                    stopped.get_or_insert(failure);
-                    continue;
-                }
-                return Err(RunError::Extraction(failure));
-            }
-        }
-        match stopped {
-            Some(failure) => Err(RunError::Extraction(failure)),
-            None => Ok(None),
-        }
     }
 
     /// Runs the computed steps in dependency order, at most `limit` at once, each reading
@@ -271,7 +244,7 @@ impl Stage<'_> {
         if let Err(failure) = work.run(&context) {
             // A step stopped by the token (a Polars child killed, a DuckDB statement
             // interrupted) ends the run cancelled (MG-REQ-0708) or at its wall time (0718).
-            if self.halted()? {
+            if halted((self.cancel, self.engines), self.meter)? {
                 return Ok(None);
             }
             return Err(RunError::Step(failure));
@@ -288,7 +261,7 @@ impl Stage<'_> {
             failed,
         )?;
         let Some(copied) = copied else {
-            return self.halted().map(|_| None);
+            return halted((self.cancel, self.engines), self.meter).map(|_| None);
         };
         self.candidates
             .complete(&step.fingerprint, self.run_id, &copied)?;
@@ -296,19 +269,52 @@ impl Stage<'_> {
     }
 }
 
-impl Stage<'_> {
-    /// Why the engines' token is set: `true` when the run was cancelled, the wall-time limit
-    /// stop when the deadline set it, and `false` when it is not set.
-    fn halted(&self) -> Result<bool, RunError> {
-        if self.cancel.is_cancelled() {
-            return Ok(true);
+/// Runs `extractions` in order; `Some` when the run's token cancelled them. `cancel` is that
+/// token, and `engines` the one the extractions see. A failure that stops one table only lets
+/// the other extractions run, then fails the run (MG-REQ-1031.1, MG-REQ-0407).
+pub(crate) fn extract(
+    extractions: &mut [Extraction<'_>],
+    (cancel, engines): (&CancelToken, &CancelToken),
+    meter: &Meter<'_>,
+) -> Result<Option<Executed>, RunError> {
+    let mut stopped = None;
+    for extraction in extractions {
+        if cancel.is_cancelled() {
+            return Ok(Some(Executed::Cancelled));
         }
-        if self.engines.is_cancelled() {
-            self.meter.check_time().map_err(RunError::Limit)?;
-            return Ok(true);
+        if let Err(failure) = extraction(engines) {
+            // An extraction stopped by the token ends the run cancelled (MG-REQ-0708),
+            // or stopped at its wall time (MG-REQ-0718).
+            if halted((cancel, engines), meter)? {
+                return Ok(Some(Executed::Cancelled));
+            }
+            if failure.code.is_some_and(|code| TABLE_ONLY.contains(&code)) {
+                stopped.get_or_insert(failure);
+                continue;
+            }
+            return Err(RunError::Extraction(failure));
         }
-        Ok(false)
     }
+    match stopped {
+        Some(failure) => Err(RunError::Extraction(failure)),
+        None => Ok(None),
+    }
+}
+
+/// Why the token `engines` is set: `true` when the run was cancelled by `cancel`, the
+/// wall-time limit stop when the deadline set it, and `false` when it is not set.
+fn halted(
+    (cancel, engines): (&CancelToken, &CancelToken),
+    meter: &Meter<'_>,
+) -> Result<bool, RunError> {
+    if cancel.is_cancelled() {
+        return Ok(true);
+    }
+    if engines.is_cancelled() {
+        meter.check_time().map_err(RunError::Limit)?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 impl<'p> Progress<'p> {

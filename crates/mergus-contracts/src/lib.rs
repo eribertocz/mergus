@@ -20,6 +20,9 @@
 //! A document is hashed or signed only as its canonical JSON (RFC 8785):
 //! [`ValidDocument::hash_input`] and [`canonical_json`] give it (MG-REQ-0208).
 //!
+//! [`check_against`] is the only check of a document against a schema of `schemas/`
+//! (MG-REQ-0155), and [`time`] the only place that computes civil time (MG-REQ-0154).
+//!
 //! [`hash`] holds SHA-256, the only hash Mergus uses (MG-REQ-0186).
 //!
 //! The crate is pure: it performs no I/O (MG-REQ-0004).
@@ -35,6 +38,7 @@ mod manifest_pii;
 pub mod names;
 mod read;
 mod schema;
+pub mod time;
 mod validate;
 
 pub use canonical::canonical_json;
@@ -42,7 +46,7 @@ pub use emit::{Contract, ContractSchema, EmitError, ValidDocument, validate};
 pub use events::{required_fields, validate_event};
 pub use read::{ReadError, read};
 pub use schema::{KEYWORDS, Schema, SchemaError};
-pub use validate::{Violation, validate_manifest};
+pub use validate::{Violation, check_against, validate_manifest};
 
 /// The JSON Schema of the pointer `envs/<environment>/latest`, a document
 /// {`manifest_id`, `moved_at`} that names the manifest an environment publishes

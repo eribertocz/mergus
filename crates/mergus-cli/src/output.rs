@@ -10,7 +10,7 @@ use mergus_contracts::generated::mergus_events_v1::{
     Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
 };
 use mergus_contracts::{Contract, ValidDocument, validate_event};
-use mergus_ops::Planned;
+use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 use mergus_runtime::StepEnd;
 
@@ -21,7 +21,6 @@ use crate::layout::render;
 use crate::mode::{Mode, Verbosity};
 use crate::ops::Ops;
 use crate::run_id;
-use crate::time::rfc3339;
 
 mod finish;
 mod handover;
