@@ -302,9 +302,10 @@ fn text_column(
 ) -> Result<Vec<String>, DuckLakeError> {
     let mut values = Vec::new();
     for batch in batches {
-        let column = (index < batch.num_columns())
-            .then(|| batch.column(index).as_string_opt::<i32>())
-            .flatten()
+        let column = batch
+            .columns()
+            .get(index)
+            .and_then(|column| column.as_string_opt::<i32>())
             .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_owned()))?;
         values.extend(column.iter().flatten().map(str::to_owned));
     }
