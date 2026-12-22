@@ -124,7 +124,8 @@ jobs:
         run: rustup toolchain install
       - name: Install the toolchain that measures branches
         if: env.BUILD == 'true'
-        run: rustup toolchain install "$COVERAGE_TOOLCHAIN" --profile minimal --component llvm-tools
+        # The tests of the generated contracts run `rustfmt`.
+        run: rustup toolchain install "$COVERAGE_TOOLCHAIN" --profile minimal --component llvm-tools,rustfmt
       - name: Cache the build
         if: env.BUILD == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
