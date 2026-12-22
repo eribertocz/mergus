@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use mergus_ports::real::RealSqlParser;
 use mergus_ports::{FileSystem, PortError, SeekRead};
-use mergus_project::ProjectError;
+use mergus_project::{ProjectError, ProjectWarning};
 use mergus_runtime::{ReadError, ReadPorts, read_project};
 use mergus_sim::SimPython;
 
@@ -284,4 +284,30 @@ fn mg_req_0375_cycle_lines_exact_when_read() {
         ],
     };
     assert_eq!(errors, [&expected]);
+}
+
+#[test]
+fn mg_req_0689_a_row_function_is_a_warning_of_the_project() {
+    let text = B_PY.replace("lazy()", "map_rows(max)");
+    let files = project(&[
+        ("project.toml", "name = \"sales\"\n"),
+        ("models/a.sql", "SELECT 1 AS id"),
+        ("models/b.py", &text),
+    ]);
+    let python = SimPython::new();
+    python.record(text, B_TREE.replace("lazy", "map_rows"));
+    let parser = RealSqlParser::new();
+    let ports = ReadPorts {
+        files: &files,
+        parser: &parser,
+        python: Some(&python),
+        database: None,
+    };
+    let expected = ProjectWarning::RowFunction {
+        path: "models/b.py".to_owned(),
+        line: 2,
+        column: 12,
+        method: "map_rows".to_owned(),
+    };
+    assert_eq!(read_project(&ports, root()).unwrap().warnings, [expected]);
 }

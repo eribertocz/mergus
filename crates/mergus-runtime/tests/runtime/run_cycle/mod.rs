@@ -7,7 +7,7 @@ mod cancel;
 mod events;
 mod execute;
 mod finalizer;
-mod fixture;
+pub(crate) mod fixture;
 mod limits;
 mod live;
 mod model_time;
