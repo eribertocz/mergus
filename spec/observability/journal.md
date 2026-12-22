@@ -114,7 +114,9 @@ line of MG-REQ-1103.1, which meets the logs of C6 DLV-7.4 (`timestamp`, `level`,
    `error` and `message` `internal_error` before the command ends, and no other text;
 4. MG-REQ-1128.4: nothing else is written there: no usage or help text (MG-REQ-0297 puts
    its diagnostic on standard output), no prompt (MG-REQ-1007.2 asks only without `--json`),
-   no text of a library, and never the standard error of a child process;
+   no text of a library, no result of a command (one that has neither an event nor a document
+   of MG-REQ-0261.1 is not written), and never the standard error of a child process, except
+   the runs of `mergus schedule` (MG-REQ-0748.4), which meet this rule themselves;
 5. MG-REQ-1128.5: without `--json`, standard error is unchanged: it is for a person.
 
 - Kind: behavior

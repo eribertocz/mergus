@@ -147,8 +147,7 @@ binary's state version:
 
 1. MG-REQ-1553.1: it acts on `.mergus/`, the ops database and the catalog root of every
    environment of `project.toml`; it applies the ops migrations of MG-REQ-1547.1 and writes
-   the markers of MG-REQ-1541.1; a `--project` flag, if any, belongs to the installer
-   commands (C6 DLV-11);
+   the markers of MG-REQ-1541.1; with `--project` it does what MG-REQ-1554 says instead;
 2. MG-REQ-1553.2: before it changes anything it copies every file it will rewrite, and the
    ops database, under `.mergus/backup/state-<from>/`, where `<from>` is the state version
    found; `--dry-run` lists the files it would change and writes nothing;
@@ -163,4 +162,26 @@ binary's state version:
 - Phase: 0.9
 - Verify: test `mg_req_1553_migrate_command`
 - Depends: MG-REQ-1541, MG-REQ-1547
+- Decision: 0119
+
+### MG-REQ-1554 · migrate --project
+
+`mergus migrate --project [--dry-run] [--json]` MUST rewrite the deprecated forms of the
+project's files to their replacements (MG-REQ-1546), and touch no state:
+
+1. MG-REQ-1554.1: it rewrites every form that a rule names as rewritten by it, in the files
+   where that form may appear, and keeps every other byte of each file, comments and line
+   endings included. Each such rule adds its own form; the first is MG-REQ-1008.2, in
+   `project.toml` and the source files;
+2. MG-REQ-1554.2: it asks for no confirmation. `--dry-run` lists the files it would change and
+   writes none. Run again, it changes nothing and ends with 0;
+3. MG-REQ-1554.3: with `--rollback` it fails with `MG-1301`, because the project's own version
+   control restores its files;
+4. MG-REQ-1554.4: with `--json` it prints one object with `changed`, the paths relative to the
+   project root, with `/`, sorted; with `--dry-run`, the paths it would change.
+
+- Kind: behavior
+- Phase: 0.9
+- Verify: test `mg_req_1554_migrate_project_rewrites_deprecated_forms`
+- Depends: MG-REQ-1546, MG-REQ-1553
 - Decision: 0119
