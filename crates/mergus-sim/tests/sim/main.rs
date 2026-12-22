@@ -5,6 +5,7 @@ mod database;
 mod differential;
 mod durability;
 mod every_fault;
+mod failures;
 mod faults;
 mod file_system;
 mod macros;

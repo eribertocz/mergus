@@ -20,7 +20,7 @@ pub trait Child: Send {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the system cannot say.
+    /// Fails with a [`PortError`] of its kind when the system cannot say.
     fn try_wait(&mut self) -> Result<Option<Option<i32>>, PortError>;
 
     /// Asks it to stop as Ctrl-C would: SIGINT to its process group, or the Ctrl-Break event
@@ -28,14 +28,14 @@ pub trait Child: Send {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the request cannot be sent.
+    /// Fails with a [`PortError`] of its kind when the request cannot be sent.
     fn interrupt(&mut self) -> Result<(), PortError>;
 
     /// Ends it at once.
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when it cannot be ended.
+    /// Fails with a [`PortError`] of its kind when it cannot be ended.
     fn kill(&mut self) -> Result<(), PortError>;
 }
 
@@ -47,7 +47,7 @@ pub trait Spawner: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the program does not exist, and with
-    /// [`PortError::Failed`] when it cannot be started.
+    /// a [`PortError`] of its kind when it cannot be started.
     fn spawn(&self, command: &ProcessCommand) -> Result<Box<dyn Child>, PortError>;
 
     /// Returns the process id of this process.
@@ -57,7 +57,7 @@ pub trait Spawner: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the system cannot say.
+    /// Fails with a [`PortError`] of its kind when the system cannot say.
     fn current_exe(&self) -> Result<PathBuf, PortError>;
 
     /// Cancels `token` when this process is asked to terminate: SIGTERM, or the console's

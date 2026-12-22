@@ -60,13 +60,13 @@ pub enum ListingError {
 }
 
 impl ListingError {
-    /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a port failure,
-    /// which the caller reports with the code of its port error.
+    /// Returns the `MG-####` code of the error (MG-REQ-0008); that of its port
+    /// error for a port failure, `None` when it has none (MG-REQ-0153).
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::NotADirectory { .. } => Some("MG-0414"),
-            Self::Port(_) => None,
+            Self::Port(error) => error.code(),
         }
     }
 }

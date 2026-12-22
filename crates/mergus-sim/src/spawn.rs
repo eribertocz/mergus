@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use mergus_ports::{CancelToken, Child, PortError, ProcessCommand, Spawner};
+use mergus_ports::{CancelToken, Child, Place, PortError, PortName, ProcessCommand, Spawner};
 
 use crate::rng::lock;
 
@@ -108,9 +108,9 @@ impl SimSpawner {
 impl Spawner for SimSpawner {
     fn spawn(&self, command: &ProcessCommand) -> Result<Box<dyn Child>, PortError> {
         lock(&self.spawned).push(command.clone());
-        let script = lock(&self.queue)
-            .pop_front()
-            .ok_or_else(|| PortError::NotFound(command.program.clone()))?;
+        let script = lock(&self.queue).pop_front().ok_or_else(|| {
+            PortError::NotFound(Place::new(PortName::Process, "start", &command.program))
+        })?;
         let state = Arc::new(Mutex::new(Started {
             ended: (!script.hold).then_some(script.code),
             ..Started::default()

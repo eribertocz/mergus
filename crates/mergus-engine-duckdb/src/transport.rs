@@ -8,7 +8,7 @@ use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{FileSystem, SeekRead};
+use mergus_ports::{FileSystem, Place, PortError, PortName, SeekRead};
 
 use crate::EngineError;
 
@@ -63,7 +63,8 @@ impl ArrowSink {
         schema: &SchemaRef,
     ) -> Result<Self, EngineError> {
         let stream = files.create(path)?;
-        let writer = FileWriter::try_new(stream, schema).map_err(|error| boundary(path, &error))?;
+        let writer =
+            FileWriter::try_new(stream, schema).map_err(|error| unwritten(path, &error))?;
         Ok(Self {
             path: path.to_path_buf(),
             writer,
@@ -75,16 +76,18 @@ impl ArrowSink {
         let path = &self.path;
         self.writer
             .write(batch)
-            .map_err(|error| boundary(path, &error))
+            .map_err(|error| unwritten(path, &error))
     }
 
     /// Ends the file and flushes it.
     pub(crate) fn finish(mut self) -> Result<(), EngineError> {
         let path = self.path.clone();
-        let fail = |error: ArrowError| boundary(&path, &error);
+        let fail = |error: ArrowError| unwritten(&path, &error);
         self.writer.finish().map_err(fail)?;
         let mut stream = self.writer.into_inner().map_err(fail)?;
-        stream.flush().map_err(|error| boundary(&path, &error))
+        stream
+            .flush()
+            .map_err(|error| failed(&path, place("write", &path).io(&error)))
     }
 }
 
@@ -95,13 +98,28 @@ pub(crate) fn open_arrow(
     path: &Path,
 ) -> Result<FileReader<Box<dyn SeekRead>>, EngineError> {
     let stream = files.open(path)?;
-    FileReader::try_new(stream, None).map_err(|error| boundary(path, &error))
+    FileReader::try_new(stream, None).map_err(|error| unreadable(path, &error))
 }
 
-/// Returns the error of the boundary file at `path`.
-pub(crate) fn boundary(path: &Path, error: &dyn std::error::Error) -> EngineError {
+/// The place of `operation` on the boundary file at `path`.
+pub(crate) fn place(operation: &'static str, path: &Path) -> Place {
+    Place::new(PortName::FileSystem, operation, path.display().to_string())
+}
+
+/// The error of the boundary file at `path`, which cannot be read.
+pub(crate) fn unreadable(path: &Path, error: &ArrowError) -> EngineError {
+    failed(path, place("read", path).decoding(error))
+}
+
+/// The error of the boundary file at `path`, which cannot be written.
+fn unwritten(path: &Path, error: &ArrowError) -> EngineError {
+    failed(path, place("write", path).encoding(error))
+}
+
+/// The error of the boundary file at `path`, whose port error is `source`.
+fn failed(path: &Path, source: PortError) -> EngineError {
     EngineError::Boundary {
         path: path.display().to_string(),
-        reason: error.to_string(),
+        source,
     }
 }

@@ -11,7 +11,7 @@ use mergus_project::Origin;
 use mergus_quality::{
     CheckContext, CheckEntry, Examples, Gate, Relation, Scope, TestResult, parse_check,
 };
-use mergus_runtime::{PublishError, TableTests, test_candidates};
+use mergus_runtime::{PublishError, StepFailure, TableTests, test_candidates};
 
 use super::World;
 use super::fixture::written;
@@ -65,6 +65,16 @@ fn gate(checks: &[&str]) -> (Gate, Vec<TestResult>) {
 /// Runs `checks` on the candidate of `a` with the `key` option `key` and the published row
 /// count `published_rows`, and reports each result.
 fn gate_of(checks: &[&str], key: &[&str], published_rows: Option<i64>) -> (Gate, Vec<TestResult>) {
+    let (gate, reported) = tested(checks, key, published_rows);
+    (gate.unwrap(), reported)
+}
+
+/// As [`gate_of`], with the failure of the tests that cannot run.
+fn tested(
+    checks: &[&str],
+    key: &[&str],
+    published_rows: Option<i64>,
+) -> (Result<Gate, StepFailure>, Vec<TestResult>) {
     let checks = entries(checks);
     let name = ["candidate_a".to_owned()];
     let columns = ["id", "status", "amount"].map(str::to_owned);
@@ -86,8 +96,7 @@ fn gate_of(checks: &[&str], key: &[&str], published_rows: Option<i64>) -> (Gate,
     let mut connection = connection();
     let gate = test_candidates(connection.as_mut(), &[table], RUN_TIME, &mut |result| {
         reported.push(result.clone());
-    })
-    .unwrap();
+    });
     (gate, reported)
 }
 
@@ -141,6 +150,26 @@ fn mg_req_0803_block_default_warn_publishes() {
     assert_eq!(a.status, QualityStatus::Warned);
     assert_eq!((a.passed, a.warned, a.failed), (1, 1, 0));
     assert_eq!(quality("b").status, QualityStatus::Passed);
+}
+
+/// A test DuckDB cannot compute is the error `MG-0808`, never a failed test: it names the
+/// model and carries DuckDB's message, whether the test blocks or warns (MG-REQ-0806.9). The
+/// tests end in step 1, before the commit, so nothing is published.
+#[test]
+fn mg_req_0806_a_test_that_cannot_be_computed_is_mg_0808() {
+    for check in [
+        "expr('CAST(status AS BIGINT) > 0')",
+        "warn expr('CAST(status AS BIGINT) > 0')",
+    ] {
+        let (gate, reported) = tested(&[check], &["id"], None);
+        let failure = gate.unwrap_err();
+        assert!(reported.is_empty(), "not a failed test: {reported:?}");
+        assert_eq!(failure.code, Some("MG-0808"), "{check}: {failure:?}");
+        assert_eq!(failure.name, "a");
+        for part in ["model `a`", "Conversion Error: ", "'open'"] {
+            assert!(failure.message.contains(part), "{}", failure.message);
+        }
+    }
 }
 
 /// The message names the test, the model, the failing and total row counts, up to three

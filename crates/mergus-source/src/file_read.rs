@@ -124,13 +124,14 @@ pub enum FileReadError {
 }
 
 impl FileReadError {
-    /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a port failure.
+    /// Returns the `MG-####` code of the error (MG-REQ-0008), that of its port
+    /// error for a port failure, `None` when it has none (MG-REQ-0153).
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::Malformed { .. } => Some("MG-0417"),
             Self::Encrypted { .. } => Some("MG-0418"),
-            Self::Port(_) => None,
+            Self::Port(error) => error.code(),
         }
     }
 }

@@ -191,15 +191,20 @@ pub(crate) fn existing(
     open(ports, &ports.python.interpreter(&place.directory), env)
 }
 
+/// The error of a port failure: with no code, a defect of Mergus (MG-REQ-0153.3).
+pub(crate) fn failed(error: PortError) -> CliError {
+    match error.code() {
+        Some(_) => CliError::Port(error),
+        None => CliError::Internal(error.to_string()),
+    }
+}
+
 fn open(
     ports: &Ports<'_>,
     interpreter: &Path,
     env: Variables,
 ) -> Result<Box<dyn Python>, CliError> {
-    ports
-        .python
-        .open(interpreter, env)
-        .map_err(|error| CliError::Internal(error.to_string()))
+    ports.python.open(interpreter, env).map_err(failed)
 }
 
 /// The interpreter `project.toml` sets, once it is known to have the recorded `polars`

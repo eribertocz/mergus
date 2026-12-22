@@ -34,14 +34,14 @@ pub trait Connection: Send {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the connection fails.
+    /// Fails with a [`PortError`] of its kind when the connection fails.
     fn send(&mut self, bytes: &[u8]) -> Result<(), PortError>;
 
     /// Receives at most `max` bytes; an empty result means the peer closed the connection.
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the connection fails.
+    /// Fails with a [`PortError`] of its kind when the connection fails.
     fn receive(&mut self, max: usize) -> Result<Vec<u8>, PortError>;
 }
 
@@ -52,7 +52,7 @@ pub trait Network: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the host does not exist, and with
-    /// [`PortError::Failed`] when the request fails.
+    /// a [`PortError`] of its kind when the request fails.
     fn http(&self, request: &HttpRequest) -> Result<HttpResponse, PortError>;
 
     /// Sends an HTTP request as [`Network::http`] does, waiting at most `timeout` for the whole
@@ -77,6 +77,6 @@ pub trait Network: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the host does not exist, and with
-    /// [`PortError::Failed`] when the connection cannot be opened.
+    /// a [`PortError`] of its kind when the connection cannot be opened.
     fn tcp_connect(&self, host: &str, port: u16) -> Result<Box<dyn Connection>, PortError>;
 }
