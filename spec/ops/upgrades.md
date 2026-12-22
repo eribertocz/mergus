@@ -112,9 +112,10 @@ the specifier files the issue that adds the fixture of the released version.
 
 ### MG-REQ-1549 · The public Rust API is checked against the last release
 
-The public API of `mergus-adapter` and of every crate that publishes a contract trait MUST be
-compared with the last release tag in CI; a breaking change fails unless the release is a
-major (MG-REQ-1796).
+The public API of the crates written for third parties, `mergus-adapter` and
+`mergus-certify`, MUST be compared with the last release tag in CI; a breaking change fails
+unless the release is a major (MG-REQ-1796). The other crates are internal: their Rust API is
+free, and the schemas they carry are checked by MG-REQ-0205.
 
 - Kind: process
 - Phase: 0.9

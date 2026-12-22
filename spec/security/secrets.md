@@ -44,7 +44,7 @@ has been removed. Python steps receive only Arrow batches.
 1. MG-REQ-1003.1: the environment is an allowlist: `PATH`, `LANG`, `LC_ALL`, `TZ`,
    `SYSTEMROOT`, `PROCESSOR_ARCHITECTURE`, `PROCESSOR_ARCHITEW6432`, `VIRTUAL_ENV`, and the
    variables Mergus sets: `PYTHONHASHSEED=0`, `PYTHONNOUSERSITE=1`, and `TMP`, `TEMP` and
-   `TMPDIR` set to the run's work directory;
+   `TMPDIR` set to the child's working directory (MG-REQ-0679.4);
 2. MG-REQ-1003.2: the cloud SDK credential variables it is tested against are: `AWS_ACCESS_KEY_ID`,
    `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_SECURITY_TOKEN`,
    `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`,
