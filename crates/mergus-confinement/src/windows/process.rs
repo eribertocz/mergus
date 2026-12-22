@@ -294,9 +294,20 @@ fn command_line(command: &Command) -> io::Result<String> {
     Ok(line)
 }
 
-/// The environment of `command`: `NAME=value` texts, sorted by name, then an empty one.
+/// The variable Windows points at the folder of the AppContainer when it starts the process. It
+/// replaces a value, and fails when there is none.
+const LOCAL: &str = "LOCALAPPDATA";
+
+/// The environment of `command`: `NAME=value` texts, sorted by name, then an empty one. It has
+/// [`LOCAL`], with the directory of the child until Windows replaces it.
 fn environment(command: &Command) -> io::Result<Vec<u16>> {
     let mut variables = command.env.clone();
+    if !variables
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case(LOCAL))
+    {
+        variables.push((LOCAL.to_owned(), command.dir.display().to_string()));
+    }
     variables.sort_by_key(|(name, _)| name.to_uppercase());
     let mut block = Vec::new();
     for (name, value) in &variables {
@@ -306,9 +317,6 @@ fn environment(command: &Command) -> io::Result<Vec<u16>> {
             )));
         }
         block.extend(wide(format!("{name}={value}")));
-    }
-    if block.is_empty() {
-        block.push(0);
     }
     block.push(0);
     Ok(block)
@@ -337,12 +345,17 @@ mod tests {
     #[test]
     fn mg_req_0688_the_environment_is_sorted_and_ends() {
         let command = Command {
-            env: vec![("b".into(), "2".into()), ("A".into(), "1".into())],
+            env: vec![("m".into(), "2".into()), ("A".into(), "1".into())],
+            dir: "C:\\d".into(),
             ..Command::default()
         };
         let text = String::from_utf16(&environment(&command).unwrap()).unwrap();
-        assert_eq!(text, "A=1\0b=2\0\0");
-        let empty = environment(&Command::default()).unwrap();
-        assert_eq!(empty, [0, 0]);
+        assert_eq!(text, "A=1\0LOCALAPPDATA=C:\\d\0m=2\0\0");
+        let own = Command {
+            env: vec![("LocalAppData".into(), "x".into())],
+            ..Command::default()
+        };
+        let text = String::from_utf16(&environment(&own).unwrap()).unwrap();
+        assert_eq!(text, "LocalAppData=x\0\0");
     }
 }
