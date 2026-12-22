@@ -181,7 +181,7 @@ fn functions() -> impl Strategy<Value = PythonFunction> {
 fn trees() -> impl Strategy<Value = PythonTree> {
     let place = (any::<u32>(), any::<u32>());
     let name = || option::of(texts());
-    let import = (name(), name(), name(), any::<u32>(), place.clone()).prop_map(
+    let import = (name(), name(), name(), any::<u32>(), place).prop_map(
         |(module, name, alias, level, (line, column))| PythonImport {
             module,
             name,

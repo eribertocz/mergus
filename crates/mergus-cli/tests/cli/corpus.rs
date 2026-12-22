@@ -13,6 +13,9 @@ use crate::support::{new_project, write};
 #[path = "../../../../fuzz/src/inputs.rs"]
 mod inputs;
 
+/// What a fuzz target does with an input.
+type Target = fn(&[u8]);
+
 /// The inputs of the corpus of `target`, each with its path.
 #[cfg(test)]
 fn corpus(target: &str) -> Vec<(PathBuf, Vec<u8>)> {
@@ -56,16 +59,15 @@ fn refuses_or_accepts(root: &Path, home: &Path, args: &[&str], input: &Path) {
 
 #[test]
 fn mg_req_0158_corpora_replay() {
-    let targets: [(&str, fn(&[u8])); 3] = [
+    let targets: [(&str, Target); 3] = [
         ("menura_documents", inputs::menura_documents),
         ("polars_arrow", inputs::polars_arrow),
         ("project_toml", inputs::project_toml),
     ];
     for (target, read) in targets {
         for (path, bytes) in corpus(target) {
-            // The name of an input that panics is the last one shown.
-            assert!(path.is_file(), "{}", path.display());
-            read(&bytes);
+            let outcome = std::panic::catch_unwind(|| read(&bytes));
+            assert!(outcome.is_ok(), "`{target}` panics on {}", path.display());
         }
     }
 }
