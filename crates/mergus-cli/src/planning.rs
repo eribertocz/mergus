@@ -22,6 +22,7 @@ use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
+use crate::inputs::raw_summary;
 use crate::models::{self, Project};
 use crate::output::{Output, no_result};
 use crate::pii;
@@ -365,21 +366,6 @@ fn summary(plan: &Plan, relative: &str) -> String {
     }
     for numbered in plan.numbered() {
         let _ = writeln!(text, "{numbered}");
-    }
-    text
-}
-
-/// What `mergus plan` prints about raw for a person: one line per source with
-/// `raw = false` (MG-REQ-0517.2), then the retention raw is expired with, when a source keeps
-/// raw (MG-REQ-0516.2).
-fn raw_summary(configuration: &Configuration) -> String {
-    let mut text = String::new();
-    for source in raw_off_sources(configuration) {
-        // Writing to a `String` cannot fail.
-        let _ = writeln!(text, "source {source}: raw = false");
-    }
-    if let Some(retention) = raw_retention(configuration) {
-        let _ = writeln!(text, "raw retention: {}", show_retention(retention));
     }
     text
 }

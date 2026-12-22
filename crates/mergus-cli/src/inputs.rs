@@ -2,12 +2,16 @@
 //! reads attached through their care (MG-REQ-0426), and the extractions stage 5 runs before
 //! any segment (MG-REQ-0704).
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
-use mergus_project::Source;
-use mergus_runtime::{CatalogSecrets, InputError, InputPorts, ReadProject, RunInputs, StepFailure};
+use mergus_project::{Configuration, Source};
+use mergus_runtime::{
+    CatalogSecrets, InputError, InputPorts, ReadProject, RunInputs, StepFailure, raw_off_sources,
+    raw_retention, show_retention,
+};
 use mergus_source::SourceCare;
 
 use crate::care::attach;
@@ -71,4 +75,19 @@ fn of_input(error: &InputError) -> Result<Diagnostic, CliError> {
         .code()
         .map(|code| Diagnostic::of_code(code, error.to_string()))
         .ok_or_else(|| CliError::Internal(error.to_string()))
+}
+
+/// What `mergus plan` prints about raw for a person: one line per source with
+/// `raw = false` (MG-REQ-0517.2), then the retention raw is expired with, when a source keeps
+/// raw (MG-REQ-0516.2).
+pub(crate) fn raw_summary(configuration: &Configuration) -> String {
+    let mut text = String::new();
+    for source in raw_off_sources(configuration) {
+        // Writing to a `String` cannot fail.
+        let _ = writeln!(text, "source {source}: raw = false");
+    }
+    if let Some(retention) = raw_retention(configuration) {
+        let _ = writeln!(text, "raw retention: {}", show_retention(retention));
+    }
+    text
 }
