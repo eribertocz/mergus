@@ -61,7 +61,7 @@ fn mg_req_0259_a_publication_writes_the_freshness() {
     );
     let models = root.join("models");
     let sales = models.join("gold").join("sales").join("mergus.toml");
-    write(&sales, "[orders]\nfresh = \"36h\"\n");
+    write(&sales, "[orders]\nfresh = \"1 day 12 hours\"\n");
     write(&models.join("marks.sql"), "SELECT 1 AS mark");
     succeeded(&root);
     let (first, table) = orders(&root);

@@ -54,6 +54,11 @@ fn with_source(root: &Path) {
         &root.join("models").join("masked.sql"),
         "SELECT id FROM raw.erp__customers WHERE length(email) = 64 AND email NOT LIKE '%@%'",
     );
+    // Its result is kept in the same raw store (MG-REQ-0526).
+    write(
+        &root.join("models").join("mergus.toml"),
+        "[masked]\nmaterialize = true\n",
+    );
     write(
         &root.join("project.toml"),
         "name = \"sales\"\n\n[raw]\nprofile = \"local\"\nlocation = \"lake/raw\"\n\
@@ -106,10 +111,12 @@ fn mg_req_1205_1_dev_raw_is_its_own_and_masked() {
         );
     }
     assert!(!RealFileSystem.exists(&root.join("lake")).unwrap());
-    // Without one of the two, every table loads again from the start.
+    // Without one of the two, every table loads again from the start, and nothing kept in
+    // raw is read.
     RealFileSystem.remove_dir_all(&own.join("ops")).unwrap();
     let (code, text) = mergus(&root, &run);
     assert_eq!(code, Some(0), "{text}");
+    assert_eq!(masked_rows(&text), 2);
     for catalog in &catalogs {
         assert!(
             RealFileSystem.exists(catalog).unwrap(),
