@@ -62,6 +62,13 @@ pub(crate) const RETRIES_LEFT: &str = "--retries-left";
 
 /// The model a backfill recomputes, and its first and last dates (MG-REQ-0657).
 pub(crate) const MODEL: &str = "model";
+/// The step `preview` shows, how many of its rows, and how many it skips before them
+/// (MG-REQ-0680).
+pub(crate) const STEP: &str = "--step";
+/// The most rows `preview` shows: an integer from 0.
+pub(crate) const LIMIT: &str = "--limit";
+/// The rows `preview` skips before the first one it shows: an integer from 0.
+pub(crate) const OFFSET: &str = "--offset";
 /// The first date of a backfill.
 pub(crate) const FROM: &str = "--from";
 /// The last date of a backfill.
@@ -152,6 +159,8 @@ pub(crate) enum Command {
     NewModel,
     /// `mergus plan` (MG-REQ-0746).
     Plan,
+    /// `mergus preview` (MG-REQ-0680).
+    Preview,
     /// `mergus promote` (MG-REQ-1222).
     Promote,
     /// `mergus python install` (MG-REQ-0683).
@@ -187,7 +196,7 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 31] = [
+pub(crate) const ALL: [Command; 32] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -203,6 +212,7 @@ pub(crate) const ALL: [Command; 31] = [
     Command::Migrate,
     Command::NewModel,
     Command::Plan,
+    Command::Preview,
     Command::Promote,
     Command::PythonInstall,
     Command::PythonRemove,
@@ -222,7 +232,7 @@ pub(crate) const ALL: [Command; 31] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 31] = [
+pub(crate) const NAMES: [&str; 32] = [
     "add source",
     "audit",
     "audit verify",
@@ -238,6 +248,7 @@ pub(crate) const NAMES: [&str; 31] = [
     "migrate",
     "new model",
     "plan",
+    "preview",
     "promote",
     "python install",
     "python remove",
@@ -472,6 +483,18 @@ const PLAN: [Argument; 8] = [
     GLOBAL[2],
 ];
 
+const PREVIEW: [Argument; 9] = [
+    positional(MODEL, true),
+    option(STEP, None),
+    integer(option(LIMIT, Some("100"))),
+    integer(option(OFFSET, Some("0"))),
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
 /// The run limits (MG-REQ-0718.1): a wall time is a string, rows and bytes are integers.
 const WALL_TIME: Argument = option(LIMITS[0], None);
 const ROWS_WRITTEN: Argument = integer(option(LIMITS[1], None));
@@ -694,6 +717,9 @@ impl Command {
             }
             Self::NewModel => "Create a model file with a minimal example.",
             Self::Plan => "Write the plan of the selected models; execute nothing.",
+            Self::Preview => {
+                "Show the rows of a step of a model, computed in work on all the rows of its inputs; publish nothing."
+            }
             Self::Promote => {
                 "Point `prod` to the current manifest of an environment that writes to the `prod` store."
             }
@@ -745,6 +771,7 @@ impl Command {
             Self::Migrate => &MIGRATE,
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,
+            Self::Preview => &PREVIEW,
             Self::Promote => &PROMOTE,
             Self::PythonInstall | Self::PythonRemove | Self::PythonStatus => &PYTHON,
             Self::Rollback => &ROLLBACK,
@@ -817,6 +844,7 @@ impl Command {
                 | Self::Diff
                 | Self::Lineage
                 | Self::Plan
+                | Self::Preview
                 | Self::Promote
                 | Self::Rollback
                 | Self::Run
@@ -831,7 +859,7 @@ impl Command {
     pub(crate) fn writes_catalog(self) -> bool {
         matches!(
             self,
-            Self::Backfill | Self::Promote | Self::Rollback | Self::Run
+            Self::Backfill | Self::Preview | Self::Promote | Self::Rollback | Self::Run
         ) || self.schedules()
     }
 

@@ -13,7 +13,9 @@ mod new_rows_kinds;
 mod new_rows_run;
 mod numbered_run;
 mod pii_gate_run;
+mod polars_only_run;
 mod polars_run;
+mod preview_run;
 mod properties;
 mod properties_values;
 mod raw_off_run;
@@ -22,5 +24,6 @@ mod secret_run;
 mod slt;
 mod snapshots;
 mod state;
+mod stored_run;
 #[cfg(test)]
 mod support;

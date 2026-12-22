@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 31] = [
+const COMMANDS: [&str; 32] = [
     "add source",
     "audit",
     "audit verify",
@@ -23,6 +23,7 @@ const COMMANDS: [&str; 31] = [
     "migrate",
     "new model",
     "plan",
+    "preview",
     "promote",
     "python install",
     "python remove",
@@ -98,7 +99,7 @@ fn mg_req_0263_schema_describes_every_command() {
     );
     assert_eq!(argument(init, "--profile")["default"], "local");
     assert_eq!(argument(init, "--location")["default"], "gold");
-    let schema = &all["commands"][26];
+    let schema = &all["commands"][27];
     assert_eq!(
         argument(schema, "command")["values"],
         serde_json::json!(COMMANDS)
@@ -124,6 +125,13 @@ fn mg_req_0263_schema_describes_selections_and_settings() {
     assert_eq!(argument(plan, "--exclude")["type"], "selection");
     assert_eq!(argument(plan, "--max-parallel")["type"], "integer");
     assert_eq!(argument(plan, "--max-parallel")["default"], "4");
+    // MG-REQ-0680: the step is optional, and the rows shown have a default.
+    let preview = &all["commands"][15];
+    assert_eq!(argument(preview, "model")["required"], true);
+    assert_eq!(argument(preview, "--step")["required"], false);
+    assert_eq!(argument(preview, "--limit")["type"], "integer");
+    assert_eq!(argument(preview, "--limit")["default"], "100");
+    assert_eq!(argument(preview, "--offset")["default"], "0");
     let explain = &all["commands"][7];
     assert_eq!(argument(explain, "argument")["required"], true);
 }
@@ -131,7 +139,7 @@ fn mg_req_0263_schema_describes_selections_and_settings() {
 #[test]
 fn mg_req_0710_schema_describes_run_and_backfill() {
     let all = document(&["schema", "--all"]);
-    let run = &all["commands"][20];
+    let run = &all["commands"][21];
     let backfill = &all["commands"][3];
     for command in [run, backfill] {
         for option in [
@@ -151,7 +159,7 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
     assert_eq!(argument(backfill, "--from")["required"], true);
     assert_eq!(argument(backfill, "--to")["required"], false);
     // MG-REQ-1316.1: `run status` is a command of its own.
-    let status = &all["commands"][21];
+    let status = &all["commands"][22];
     assert_eq!(
         status["summary"],
         "Show how a run goes, or wait for its end."
@@ -165,7 +173,7 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
     assert_eq!(argument(status, "--wait")["kind"], "flag");
     assert_eq!(argument(status, "--timeout")["default"], "10m");
     assert_eq!(argument(status, "--env")["kind"], "option");
-    for keyed in [0, 9, 13, 15, 19, 23] {
+    for keyed in [0, 9, 13, 16, 20, 24] {
         let command = &all["commands"][keyed];
         assert_eq!(argument(command, "--idempotency-key")["kind"], "option");
     }
