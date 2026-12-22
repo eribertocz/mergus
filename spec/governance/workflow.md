@@ -139,7 +139,8 @@ is merged (owner, 2026-12-20):
 1. the root `Cargo.lock`, which Cargo regenerates;
 2. the lists that each issue only extends with entries of its own: the error catalog
    (`crates/mergus-cli/errors/` and the code list of `crates/mergus-cli/src/catalog.rs`), the
-   command table of the CLI and the list of modules of a crate. The specifier reserves each
+   command table of the CLI, the list of modules of a crate, and the dependencies in a
+   crate's `Cargo.toml` when each issue adds or moves a different one. The specifier reserves each
    parallel issue's new error codes by number in its body, so that two never take the same
    code. An implementer session MUST NOT start an issue while an open implementation pull
 request belongs to an issue that is not listed in its "Parallel with".
