@@ -338,7 +338,6 @@ impl FileSystem for SimFileSystem {
                 .into_iter()
                 .map(|name| path.join(name))
                 .collect()),
-            _ if path.parent().is_none() => Ok(Vec::new()),
             _ => Err(missing("list", path)),
         }
     }
@@ -354,7 +353,6 @@ impl FileSystem for SimFileSystem {
             Some(Name::File(id)) => (EntryKind::File, state.disk.read(id).len()),
             Some(Name::Link(target)) => (EntryKind::SymbolicLink, target.as_os_str().len()),
             Some(Name::Directory(_)) => (EntryKind::Directory, 0),
-            None if path.parent().is_none() => (EntryKind::Directory, 0),
             None => return Err(missing("describe", path)),
         };
         drop(state);

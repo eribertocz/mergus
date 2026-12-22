@@ -130,11 +130,17 @@ impl Place {
         }
     }
 
-    /// Returns the failure `error` of decoding the Arrow data at this place.
+    /// Returns the failure `error` of decoding the Arrow data at this place. A file that is cut
+    /// ends too early, or is sought before its start: it cannot be decoded.
     #[must_use]
     pub fn decoding(self, error: &ArrowError) -> PortError {
         match error {
-            ArrowError::IoError(_, cause) if cause.kind() != ErrorKind::UnexpectedEof => {
+            ArrowError::IoError(_, cause)
+                if !matches!(
+                    cause.kind(),
+                    ErrorKind::UnexpectedEof | ErrorKind::InvalidInput
+                ) =>
+            {
                 self.io(cause)
             }
             _ => PortError::Undecodable(self.because(error)),

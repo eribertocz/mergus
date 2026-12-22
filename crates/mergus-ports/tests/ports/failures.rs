@@ -145,8 +145,11 @@ fn mg_req_0153_arrow_files_are_decoded_or_fail_with_their_kind() {
         "MG-0109",
         &["/data/orders.arrow", "no footer"],
     );
-    let cut = ArrowError::IoError("cut".to_owned(), Error::from(ErrorKind::UnexpectedEof));
-    check(&place().decoding(&cut), "MG-0109", &["/data/orders.arrow"]);
+    // A file shorter than its footer ends early, or is sought before its start.
+    for kind in [ErrorKind::UnexpectedEof, ErrorKind::InvalidInput] {
+        let cut = ArrowError::IoError("cut".to_owned(), Error::from(kind));
+        check(&place().decoding(&cut), "MG-0109", &["/data/orders.arrow"]);
+    }
     let written = ArrowError::IoError("full".to_owned(), full());
     check(&place().encoding(&written), "MG-0106", &[]);
     check(&place().decoding(&written), "MG-0106", &[]);
