@@ -10,7 +10,7 @@ description = "I/O traits and their real implementations."
 [features]
 default = []
 # MG-REQ-0133: the real implementations compile only with this feature.
-real = ["dep:duckdb", "dep:flate2", "dep:keyring", "dep:nix", "dep:reqwest", "dep:sha2", "dep:signal-hook", "dep:sysinfo", "dep:tar"]
+real = ["dep:duckdb", "dep:flate2", "dep:keyring", "dep:mergus-confinement", "dep:nix", "dep:reqwest", "dep:sha2", "dep:signal-hook", "dep:sysinfo", "dep:tar"]
 
 [dependencies]
 # MG-REQ-0194: the `Database` port reads and writes Arrow record batches. Only the array and
@@ -35,6 +35,9 @@ tar = { version = "0.4.46", default-features = false, optional = true }
 # Version 3: the Secret Service of version 4 goes through `zbus` 5, whose `zvariant` and
 # `zbus_names` are unmaintained (RUSTSEC-2026-0370 to 0372).
 keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"], optional = true }
+# MG-REQ-0688: starts the Python child of a Polars model confined. Only under the feature `real`
+# (MG-REQ-0133); only this crate may depend on it (MG-REQ-0126.2).
+mergus-confinement = { path = "../mergus-confinement", optional = true }
 # MG-REQ-0130, MG-REQ-1124.4: the real `Network`, an HTTPS client with rustls (ring) and the
 # system's root certificates, blocking, with a per-request timeout and no redirects. Only under
 # the feature `real` (MG-REQ-0133); only this crate may depend on it (MG-REQ-0126.7).

@@ -47,8 +47,7 @@ Functions: `plan`, `refresh`, `storage`, `segment`, `type_passport`, `detect_sql
    engine. A crossing from segment `a` to a later segment `b` holds the columns that steps of
    `b` read from steps of `a`, each once, in the output order of the steps of `a`. The
    builder then checks the conditions of MG-REQ-0747.4 that the schema cannot express.
-   Each boundary's transport is `arrow` when `PlanRequest::rows` of the model times the
-   widths of its columns is at most 1 GiB, `parquet` otherwise or without an estimate. Each
+   Each boundary's transport is `arrow` (MG-REQ-0679.6). Each
    Polars segment takes the highest level of this build, `subprocess`.
 7. Each step gets its refresh fields. A model incremental by period gets `{mode: period}` and
    its periods: the caller's `PlanRequest::affected` ranges, plus a backfill's range from the

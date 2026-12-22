@@ -17,8 +17,12 @@ I/O traits and their real implementations.
   interpreter as a child process with `-B -I -S` and exactly the environment its caller gives,
   and reads a file's tree with a bundled `ast` script, never importing it (MG-REQ-0611). Its
   `run` runs a Python program with arguments in a given working directory, with the same
-  options and environment and no time limit, and returns its exit code and outputs
-  (MG-REQ-0617.1).
+  options and environment and no time limit, and returns its exit code and outputs. Its
+  `converse` starts the child of a Polars model, which loads the user's code: the crate
+  `mergus-confinement` confines it before it runs, it speaks with the caller over its pipes,
+  and the run's cancel token or a failed caller kills it (MG-REQ-0679, MG-REQ-0688,
+  MG-REQ-0708). A machine that cannot confine a child gets `MG-0649` and no child; the
+  `confinement` of `RealProcess` says so before any run.
 - Holds `RealPythonInstaller`, which creates the managed Python environment (MG-REQ-0681): it
   downloads `uv` over HTTPS, checks its SHA-256, and runs it to install the recorded Python and
   `polars`, with their hashes. The versions and hashes are in one table,
@@ -35,7 +39,8 @@ I/O traits and their real implementations.
   for each loaded extension (MG-REQ-0194). `RealDatabase::caching_in` takes the directory of
   `[cache]` instead of `mergus/` (MG-REQ-1550.2), and `RealDatabase::resolve_from` makes
   relative paths start at the project.
-- Is the only crate allowed to depend on `duckdb` (MG-REQ-0194).
+- Is the only crate allowed to depend on `duckdb` (MG-REQ-0194), and on `mergus-confinement`
+  (MG-REQ-0126).
 - Is the only crate allowed to call the standard library's clock, file, environment, network
   and process functions (MG-REQ-0130); Clippy forbids them everywhere else.
 
@@ -50,7 +55,8 @@ I/O traits and their real implementations.
   that need them.
 - `RealRandom` is fit for identifiers, not for secrets.
 - It never embeds Python, and does not build the environment variables of a Python child: the
-  caller builds them with `mergus_security::python_command`. Its port errors carry no `MG-####` code; the
+  caller builds them with `mergus_security::python_command`. It only points the three variables of temporary
+  files of a confined child at its own directory. Most of its port errors carry no `MG-####` code; the
   caller maps them.
 - It does not decide when the managed environment is created again or removed: `mergus-cli`
   does.

@@ -263,13 +263,12 @@ fn steps(
             for name in chunk {
                 if let Some(model) = graph.models.get(name) {
                     let print = fingerprints.get(name).cloned().unwrap_or_default();
-                    let rows = request.rows.get(*name).copied();
                     let lookback = refreshes.lookback.get(name).copied().unwrap_or(0);
                     let refresh = refreshes.refresh.get(name);
                     let fields = incremental::fields(name, refresh, lookback, request);
                     let available =
                         request.available.contains(&print) || is_reused(request, definitions, name);
-                    steps.push(step(model, print, group, available, rows, fields));
+                    steps.push(step(model, print, group, available, fields));
                 }
             }
         }
@@ -278,17 +277,10 @@ fn steps(
 }
 
 /// The step of `model`, whose fingerprint is `print`, in the parallel group `group`, whose
-/// result is `available` or not, whose boundaries carry about `rows` rows, with the refresh
-/// fields `fields`. A backfilled step is computed whatever the changes (MG-REQ-0657.2).
-fn step(
-    model: &PlanModel,
-    print: String,
-    group: i64,
-    available: bool,
-    rows: Option<u64>,
-    fields: Fields,
-) -> Step {
-    let (segments, boundaries) = execution::fields(model, rows);
+/// result is `available` or not, with the refresh fields `fields`. A backfilled step is computed
+/// whatever the changes (MG-REQ-0657.2).
+fn step(model: &PlanModel, print: String, group: i64, available: bool, fields: Fields) -> Step {
+    let (segments, boundaries) = execution::fields(model);
     let (action, reason) = if available && !fields.backfilled {
         (StepAction::Skip, StepReason::ResultAvailable)
     } else {

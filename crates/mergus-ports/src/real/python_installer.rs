@@ -7,7 +7,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use super::python_pins::{self, Pin};
-use super::{RealNetwork, RealPython, uv_archive};
+use super::{RealNetwork, RealPython, confinement, uv_archive};
 use crate::{
     HttpRequest, Network, PortError, Python, PythonInstallError, PythonInstaller, PythonVersions,
 };
@@ -146,7 +146,8 @@ impl PythonInstaller for RealPythonInstaller {
         interpreter: &Path,
         env: Vec<(String, String)>,
     ) -> Result<Box<dyn Python>, PortError> {
-        Ok(Box::new(at(interpreter, env)?))
+        let managed = confinement::managed(interpreter);
+        Ok(Box::new(at(interpreter, env)?.managed_in(managed)))
     }
 }
 
@@ -240,7 +241,7 @@ fn run_uv(
         .env("UV_MANAGED_PYTHON", "1")
         .env("UV_SYSTEM_CERTS", "1")
         .env("UV_CACHE_DIR", cache)
-        .env("UV_PYTHON_INSTALL_DIR", directory.join("base"))
+        .env("UV_PYTHON_INSTALL_DIR", directory.join(confinement::BASE))
         .output()
         .map_err(|error| PythonInstallError::Failed(format!("`uv` cannot be run: {error}")))?;
     if output.status.success() {

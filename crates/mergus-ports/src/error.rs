@@ -112,6 +112,10 @@ pub enum PortError {
         /// The column of the error, when the interpreter gives one.
         column: Option<u32>,
     },
+    /// This machine cannot confine the Python child of a Polars model, so none was started
+    /// (MG-REQ-0688.5).
+    #[error("{0}")]
+    Unconfined(String),
     /// The run's cancel token was set while the operation ran: DuckDB interrupted the
     /// statement, which wrote nothing more (MG-REQ-0708.1). It is not a failure.
     #[error("the operation was cancelled")]
@@ -136,6 +140,7 @@ impl PortError {
             Self::UnverifiedTls { .. } => Some("MG-1013"),
             Self::ExtensionRejected { .. } => Some("MG-1014"),
             Self::LockRefused { .. } => Some("MG-0103"),
+            Self::Unconfined(_) => Some("MG-0649"),
             Self::NotFound(_)
             | Self::Failed(_)
             | Self::Conflict(_)

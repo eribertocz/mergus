@@ -1,7 +1,8 @@
 //! MG-REQ-1004: `mergus doctor` shows where each secret reference resolves, never its value.
 
+use mergus_runtime::CancelToken;
 use mergus_security::SecretRef;
-use mergus_sim::{SimKeychain, SimRandom};
+use mergus_sim::{DatabaseFaults, SimDatabase, SimKeychain, SimProcess, SimRandom};
 
 use super::{NoInput, Outcome, PROJECT, ROOT, Setup, project};
 
@@ -199,4 +200,50 @@ fn mg_req_1033_doctor_lists_pii_key() {
         "{}",
         missing.stderr
     );
+}
+
+/// A project with a `.py` model on a machine that cannot confine its child: `doctor` reports
+/// what a run would stop with (MG-REQ-0688.5).
+#[test]
+fn mg_req_0688_doctor_reports_a_machine_that_cannot_confine() {
+    let outcome = |models: &[(&str, &str)], able: bool| {
+        let mut entries = vec![("project.toml", PROJECT)];
+        entries.extend(models);
+        let files = project(&entries);
+        let random = SimRandom::new(7);
+        let process = SimProcess::new();
+        if !able {
+            process.cannot_confine("Landlock is not available");
+        }
+        Setup {
+            files: &files,
+            cwd: ROOT,
+            args: &["doctor"],
+            vars: &[],
+            random: &random,
+            seed: 7,
+            terminal: false,
+            input: None,
+        }
+        .run_with_process(
+            &SimDatabase::new(7, DatabaseFaults::default()),
+            &process,
+            CancelToken::new(),
+        )
+    };
+    let sql = ("models/orders.sql", "SELECT 1 AS id\n");
+    let python = (
+        "models/totals.py",
+        "def totals(orders):\n    return orders\n",
+    );
+    let found = outcome(&[sql, python], false);
+    assert_eq!(found.exit, 1, "{found:?}");
+    assert!(found.stderr.starts_with("error[MG-0649]"), "{found:?}");
+    assert!(
+        found.stderr.contains("Landlock is not available"),
+        "{found:?}"
+    );
+    assert_eq!(outcome(&[sql, python], true).exit, 0);
+    // A project without Python needs no confinement.
+    assert_eq!(outcome(&[sql], false).exit, 0);
 }

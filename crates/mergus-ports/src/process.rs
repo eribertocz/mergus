@@ -42,4 +42,16 @@ pub trait Process: Send + Sync {
     /// Fails with [`PortError::NotFound`] when the program does not exist, and with
     /// [`PortError::Failed`] when it cannot be started.
     fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError>;
+
+    /// Checks that this machine can confine the child of a Polars model, without starting it
+    /// (MG-REQ-0688.5). The default cannot: an implementation says so only when it knows.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Unconfined`], naming the mechanism the machine lacks.
+    fn confinement(&self) -> Result<(), PortError> {
+        Err(PortError::Unconfined(
+            "these processes cannot be confined".to_owned(),
+        ))
+    }
 }

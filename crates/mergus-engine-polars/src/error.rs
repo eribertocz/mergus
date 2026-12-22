@@ -1,13 +1,13 @@
-//! The failures of a Polars step.
+//! The failures of a Polars model.
 
 use mergus_ports::PortError;
 
-/// Why a Polars step did not plan or run to its end.
+/// Why a Polars model did not plan or run to its end.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum PolarsError {
     /// The step raised an exception, returned something that is not a LazyFrame, or raised
-    /// an exception while its result was collected (MG-REQ-0617.4, MG-REQ-0617.5).
+    /// an exception while its result was collected (MG-REQ-0679.5).
     #[error("model `{model}`, step `{step}`: {failure}")]
     StepFailed {
         /// The model.
@@ -18,7 +18,7 @@ pub enum PolarsError {
         failure: StepFailure,
     },
     /// The model file did not load: importing it raised an exception, or it has no function
-    /// named after the step (MG-REQ-0617.5).
+    /// named after a step (MG-REQ-0679.5).
     #[error("model `{model}`, file `{file}` did not load: {kind}: {message}; fix the file")]
     LoadFailed {
         /// The model.
@@ -30,7 +30,7 @@ pub enum PolarsError {
         /// The exception's message.
         message: String,
     },
-    /// The Python child cannot import `polars` (MG-REQ-0617.4).
+    /// The Python child cannot import `polars` (MG-REQ-0681).
     #[error(
         "model `{model}`, step `{step}`: the Python of the Polars steps cannot import `polars` \
          ({kind}: {message}); run `mergus python install`, or install polars in the interpreter \
@@ -46,42 +46,32 @@ pub enum PolarsError {
         /// Its message.
         message: String,
     },
-    /// A model or step name is not one plain path component, so the step's directory would
+    /// A model name is not one plain path component, so the model's directory would
     /// not be inside the run's work directory. The plan never gives such a name.
     #[error("`{name}` cannot name a directory inside the run's work directory")]
     InvalidName {
-        /// The model or step name.
+        /// The model name.
         name: String,
     },
-    /// The Python child stopped without saying how its step went, for example because the
-    /// interpreter crashed.
-    #[error("model `{model}`, step `{step}`: the Python child failed: {reason}")]
+    /// The Python child stopped without saying how its model went, for example because the
+    /// interpreter crashed, or said something Mergus does not understand.
+    #[error("model `{model}`: the Python child failed: {reason}")]
     Child {
         /// The model.
         model: String,
-        /// The step.
-        step: String,
-        /// Its exit code and what it wrote to standard error.
+        /// Its exit code and what it wrote to standard error, or what it said wrong.
         reason: String,
     },
-    /// A file of the step's working directory cannot be encoded or decoded as Arrow IPC.
-    #[error("`{path}` is not a readable Arrow IPC file: {reason}")]
-    Boundary {
-        /// The file, in the step's working directory.
-        path: String,
-        /// What went wrong.
-        reason: String,
-    },
-    /// The run's cancel token was set: the step's child was killed, or never started, and
-    /// the step's directory was deleted (MG-REQ-0708). The run ends with exit code 7.
-    #[error("the step was cancelled")]
+    /// The run's cancel token was set: the model's child was killed, or never started, and
+    /// its directory was deleted (MG-REQ-0708). The run ends with exit code 7.
+    #[error("the model was cancelled")]
     Cancelled,
     /// The interpreter or the file system failed.
     #[error(transparent)]
     Port(#[from] PortError),
 }
 
-/// How a step failed (MG-REQ-0617.4).
+/// How a step failed (MG-REQ-0679.5).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum StepFailure {
     /// It raised an exception in the call or while its result was collected, of the type `kind` with the message `message`.
@@ -101,21 +91,17 @@ pub enum StepFailure {
 }
 
 impl PolarsError {
-    /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a port failure,
-    /// which the caller reports with the code of its port error, for a child that stopped
-    /// without a report, for a name the plan never gives, for a file the run itself wrote or
-    /// read, and for a cancellation, which is not a failure.
+    /// Returns the `MG-####` code of the error (MG-REQ-0008); that of a port failure is
+    /// the one of its port error. `None` for a child that stopped
+    /// without a report, for a name the plan never gives, and for a cancellation, which is not a failure.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::StepFailed { .. } => Some("MG-0627"),
             Self::LoadFailed { .. } => Some("MG-0628"),
             Self::PolarsMissing { .. } => Some("MG-0629"),
-            Self::Child { .. }
-            | Self::InvalidName { .. }
-            | Self::Boundary { .. }
-            | Self::Cancelled
-            | Self::Port(_) => None,
+            Self::Port(error) => error.code(),
+            Self::Child { .. } | Self::InvalidName { .. } | Self::Cancelled => None,
         }
     }
 }

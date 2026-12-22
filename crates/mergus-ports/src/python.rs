@@ -19,11 +19,13 @@
 //! "column": …}}`, where line and column may be `null`. [`PythonTree`] and the types it holds
 //! document each field.
 //!
-//! [`Python::run`] runs a Python program in a child process, with arguments and a working
-//! directory, and returns its [`ProcessOutput`], the output type of the `Process` port.
-//! [`Python::run_cancellable`] does the same, and fails with [`PortError::Cancelled`] when the
-//! run's [`CancelToken`] is set before the child exits (MG-REQ-0708.1).
+//! [`Python::run`] runs a Python program of Mergus in a child process, with arguments and a
+//! working directory, and returns its [`ProcessOutput`], the output type of the `Process` port.
+//! [`Python::converse`] runs a program that loads the user's code: the operating system confines
+//! its child (MG-REQ-0688), which speaks with its caller over pipes while it runs
+//! (MG-REQ-0679), and the run's [`CancelToken`] stops it (MG-REQ-0708.1).
 
+use std::io::{Read, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -47,13 +49,10 @@ pub trait Python: Send + Sync {
     /// too large, or answers with something that is not a tree.
     fn parse(&self, source: &str) -> Result<PythonTree, PortError>;
 
-    /// Runs the Python program `script` with the arguments `args`, in the directory
-    /// `current_dir`, and returns what it printed and how it exited. The child gets the
-    /// environment the interpreter was built with and nothing else. Its standard input is
-    /// empty. There is no time limit.
-    ///
-    /// It is [`Python::run_cancellable`] with a token that is never set, so it never fails
-    /// with [`PortError::Cancelled`].
+    /// Runs the Python program `script`, which loads no code of the user, with the arguments
+    /// `args`, in the directory `current_dir`, and returns what it printed and how it exited.
+    /// The child gets the environment the interpreter was built with and nothing else. Its
+    /// standard input is empty. There is no time limit.
     ///
     /// # Errors
     ///
@@ -66,26 +65,47 @@ pub trait Python: Send + Sync {
         script: &str,
         args: &[String],
         current_dir: &Path,
-    ) -> Result<ProcessOutput, PortError> {
-        self.run_cancellable(script, args, current_dir, &CancelToken::new())
-    }
+    ) -> Result<ProcessOutput, PortError>;
 
-    /// Runs the Python program `script` as [`Python::run`] does, polling `cancel` while the
-    /// child runs. When it is set, the child is killed and reaped; when it is set before the
-    /// call, no child is started (MG-REQ-0708.1).
+    /// Runs the program of `conversation` in a child the operating system confines before any
+    /// of its code runs: it opens no connection, starts no process, writes only in its working
+    /// directory, and reads only that directory, the environment of the interpreter and the
+    /// libraries of the system (MG-REQ-0688). Its environment is that of [`Python::run`], with
+    /// `TMP`, `TEMP` and `TMPDIR` set to its working directory.
+    ///
+    /// `talk` gets the child's standard output and input, and the child ends once it returns:
+    /// its input is closed, and it is waited for; when `talk` fails, it is killed. The output
+    /// returned has an empty `stdout`, and the end of what the child wrote to its standard
+    /// error. The program gets as arguments the directories where the interpreter keeps its
+    /// packages, which it adds to its search path itself.
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Cancelled`] when `cancel` is set before the child exits, and
-    /// otherwise as [`Python::run`] does.
-    fn run_cancellable(
+    /// Fails, with no child started, with [`PortError::Unconfined`] when this machine cannot
+    /// confine it (MG-REQ-0688.5); with [`PortError::Cancelled`] when the token of
+    /// `conversation` is set before the child ends, which kills it; with the error of `talk`;
+    /// and otherwise as [`Python::run`] does.
+    fn converse(
         &self,
-        script: &str,
-        args: &[String],
-        current_dir: &Path,
-        cancel: &CancelToken,
+        conversation: &Conversation<'_>,
+        talk: &mut Talk<'_>,
     ) -> Result<ProcessOutput, PortError>;
 }
+
+/// A program that speaks with its caller while it runs.
+#[derive(Clone, Copy, Debug)]
+pub struct Conversation<'a> {
+    /// The text of the program.
+    pub script: &'a str,
+    /// Its working directory, an absolute path: a directory made for this child alone.
+    pub current_dir: &'a Path,
+    /// The run's token, which kills the child.
+    pub cancel: &'a CancelToken,
+}
+
+/// What the caller does while the child runs: it reads what the child says from the first
+/// argument and answers in the second.
+pub type Talk<'a> = dyn FnMut(&mut dyn Read, &mut dyn Write) -> Result<(), PortError> + 'a;
 
 /// The tree of a Python file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]

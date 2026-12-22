@@ -34,6 +34,7 @@ pub(crate) fn problems(workspace: &Workspace) -> Vec<String> {
     real_ports(workspace, &mut problems);
     graph::planning(workspace, &mut problems);
     keyring(workspace, &mut problems);
+    confinement(workspace, &mut problems);
     test_crates(workspace, &mut problems);
     problems
 }
@@ -93,7 +94,8 @@ fn layers(workspace: &Workspace, problems: &mut Vec<String>) {
             let Some(to) = crates::find(&target.name) else {
                 continue;
             };
-            if to.layer != Layer::Test && !layer_allows(from, to) {
+            // `confinement` judges the one dependency inside layer 0.
+            if to.layer != Layer::Test && to.name != CONFINEMENT && !layer_allows(from, to) {
                 problems.push(format!(
                     "MG-REQ-0126.2: `{}` (layer {}) depends on `{}` (layer {})",
                     from.name, from.layer, to.name, to.layer
@@ -182,6 +184,33 @@ fn real_ports(workspace: &Workspace, problems: &mut Vec<String>) {
         if enabled {
             problems.push(format!(
                 "MG-REQ-0126.5: `{}` enables feature `real` of `mergus-ports`",
+                member.name
+            ));
+        }
+    }
+}
+
+/// The crate that starts a confined child.
+const CONFINEMENT: &str = "mergus-confinement";
+
+/// MG-REQ-0126.2: only `mergus-ports` depends on `mergus-confinement`, and only under its
+/// feature `real`.
+fn confinement(workspace: &Workspace, problems: &mut Vec<String>) {
+    for member in &workspace.members {
+        let mut dependencies = member
+            .dependencies
+            .iter()
+            .filter(|dependency| dependency.name == CONFINEMENT);
+        if member.name != "mergus-ports" {
+            if dependencies.next().is_some() {
+                problems.push(format!(
+                    "MG-REQ-0126.2: `{}` depends on `{CONFINEMENT}`",
+                    member.name
+                ));
+            }
+        } else if dependencies.any(|dependency| outside_real(member, dependency)) {
+            problems.push(format!(
+                "MG-REQ-0126.2: `{}` depends on `{CONFINEMENT}` outside its feature `real`",
                 member.name
             ));
         }

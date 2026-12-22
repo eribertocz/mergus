@@ -43,7 +43,7 @@ pub use keychain::SimKeychain;
 pub use network::{NetworkFaults, SimNetwork, TcpHandler};
 pub use object_store::{ObjectStoreFaults, SimObjectStore};
 pub use process::SimProcess;
-pub use python::SimPython;
+pub use python::{SimPython, allow_confined};
 pub use python_installer::SimPythonInstaller;
 pub use random::SimRandom;
 pub use rng::Rate;

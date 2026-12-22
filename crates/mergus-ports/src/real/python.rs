@@ -1,5 +1,5 @@
 //! A Python interpreter run as a child process, which parses files without importing them
-//! (MG-REQ-0611) and runs programs (MG-REQ-0617.1). Python is never embedded.
+//! (MG-REQ-0611) and runs programs (MG-REQ-0679). Python is never embedded.
 // size: the Unix unit tests of the interpreter search and its environment need `chmod`, which
 // integration tests may not call, so they live in this file with the port they test.
 
@@ -10,8 +10,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::port_error;
-use crate::{CancelToken, PortError, ProcessOutput, Python, PythonTree};
+use super::{confinement, port_error};
+use crate::{Conversation, PortError, ProcessOutput, Python, PythonTree, Talk};
 
 /// The script that prints the tree of the file read from standard input. It imports only
 /// `ast`, `json` and `sys`.
@@ -27,14 +27,16 @@ const OPTIONS: [&str; 4] = ["-B", "-I", "-S", "-c"];
 pub const PYTHON_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How often a running child is checked.
-const POLL: Duration = Duration::from_millis(5);
+pub(super) const POLL: Duration = Duration::from_millis(5);
 
 /// A Python interpreter found on this machine, run with exactly the environment it was given.
 #[derive(Clone, Debug)]
 pub struct RealPython {
-    interpreter: PathBuf,
-    env: Vec<(String, String)>,
+    pub(super) interpreter: PathBuf,
+    pub(super) env: Vec<(String, String)>,
     timeout: Duration,
+    /// The environment directory Mergus created, when the interpreter is its own.
+    pub(super) managed: Option<PathBuf>,
 }
 
 impl RealPython {
@@ -71,6 +73,7 @@ impl RealPython {
                 interpreter: interpreter.clone(),
                 env,
                 timeout: PYTHON_TIMEOUT,
+                managed: None,
             }),
             None => Err(PortError::PythonNotFound {
                 searched: candidates
@@ -86,6 +89,13 @@ impl RealPython {
     #[must_use]
     pub fn with_timeout(self, timeout: Duration) -> Self {
         Self { timeout, ..self }
+    }
+
+    /// Returns this interpreter as that of the environment Mergus created at `managed`, if it
+    /// did, whose permissions it may therefore change (MG-REQ-0688.7).
+    #[must_use]
+    pub(super) fn managed_in(self, managed: Option<PathBuf>) -> Self {
+        Self { managed, ..self }
     }
 
     /// Returns the interpreter found.
@@ -136,19 +146,15 @@ impl Python for RealPython {
         PythonTree::from_json(&json)
     }
 
-    fn run_cancellable(
+    fn run(
         &self,
         script: &str,
         args: &[String],
         current_dir: &Path,
-        cancel: &CancelToken,
     ) -> Result<ProcessOutput, PortError> {
         let shown = self.interpreter.display().to_string();
         if !current_dir.is_dir() {
             return Err(PortError::NotFound(current_dir.display().to_string()));
-        }
-        if cancel.is_cancelled() {
-            return Err(PortError::Cancelled);
         }
         let mut child = Command::new(&self.interpreter)
             .args(OPTIONS)
@@ -166,16 +172,20 @@ impl Python for RealPython {
         // this process reads the other cannot block.
         let stdout = drain(child.stdout.take());
         let stderr = drain(child.stderr.take());
-        let Some(status) = wait_unless(&mut child, cancel, &shown)? else {
-            // The reading threads are not joined: a grandchild the program started can keep
-            // its pipes open after the kill. They end when the pipes close.
-            return Err(PortError::Cancelled);
-        };
+        let status = child.wait().map_err(|error| port_error(&shown, &error))?;
         Ok(ProcessOutput {
             code: status.code(),
             stdout: joined(stdout, &shown)?,
             stderr: joined(stderr, &shown)?,
         })
+    }
+
+    fn converse(
+        &self,
+        conversation: &Conversation<'_>,
+        talk: &mut Talk<'_>,
+    ) -> Result<ProcessOutput, PortError> {
+        confinement::converse(self, conversation, talk)
     }
 }
 
@@ -197,30 +207,6 @@ fn wait(child: &mut Child, timeout: Duration, shown: &str) -> Result<ExitStatus,
                 program: shown.to_owned(),
                 after: timeout,
             });
-        }
-        thread::sleep(POLL);
-    }
-}
-
-/// Waits for `child` until it exits, or kills and reaps it once `cancel` is set and returns
-/// `None` (MG-REQ-0708.1).
-fn wait_unless(
-    child: &mut Child,
-    cancel: &CancelToken,
-    shown: &str,
-) -> Result<Option<ExitStatus>, PortError> {
-    loop {
-        if let Some(status) = child
-            .try_wait()
-            .map_err(|error| port_error(shown, &error))?
-        {
-            return Ok(Some(status));
-        }
-        if cancel.is_cancelled() {
-            // Killing a child that has just exited fails harmlessly; `wait` reaps it.
-            let _ignored = child.kill();
-            child.wait().map_err(|error| port_error(shown, &error))?;
-            return Ok(None);
         }
         thread::sleep(POLL);
     }
@@ -315,7 +301,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::RealPython;
-    use crate::{CancelToken, PortError, ProcessOutput, Python, PythonTree};
+    use crate::{PortError, Python, PythonTree};
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir()
@@ -447,65 +433,5 @@ mod tests {
             .remove("__CF_USER_TEXT_ENCODING");
         assert_eq!(seen[0], serde_json::json!(["-B", "-I", "-S", "-c"]));
         assert_eq!(seen[1], serde_json::json!({"MERGUS_GIVEN": "1"}));
-    }
-
-    /// Runs `python` in `dir`, retrying while the program is "Text file busy", as [`parse`]
-    /// does.
-    fn run(
-        python: &RealPython,
-        dir: &Path,
-        cancel: &CancelToken,
-    ) -> Result<ProcessOutput, PortError> {
-        for _ in 0..100 {
-            match python.run_cancellable("", &[], dir, cancel) {
-                Err(PortError::Failed(message)) if message.contains("os error 26") => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                result => return result,
-            }
-        }
-        python.run_cancellable("", &[], dir, cancel)
-    }
-
-    #[test]
-    fn mg_req_0708_cancel_kills_and_reaps_the_running_child() {
-        let root = scratch("cancel");
-        let step = root.join("step");
-        std::fs::create_dir_all(&step).unwrap();
-        // A child that writes its process id, then never ends by itself.
-        let hung = root.join("hung-python");
-        program(&hung, "#!/bin/sh\necho $$ > pid\nexec sleep 30\n");
-        let python = RealPython::locate(Some(&hung), &root, Vec::new()).unwrap();
-        let cancel = CancelToken::new();
-        let setter = cancel.clone();
-        let pid_file = step.join("pid");
-        let watcher = std::thread::spawn(move || {
-            while !pid_file.exists() {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            setter.cancel();
-        });
-        let started = Instant::now();
-        assert_eq!(run(&python, &step, &cancel), Err(PortError::Cancelled));
-        assert!(started.elapsed() < Duration::from_secs(10));
-        watcher.join().unwrap();
-        // The child was killed and reaped: no process, not even a zombie, has its id.
-        let pid = std::fs::read_to_string(step.join("pid")).unwrap();
-        #[cfg(target_os = "linux")]
-        assert!(!Path::new("/proc").join(pid.trim()).exists());
-        #[cfg(not(target_os = "linux"))]
-        let _ = pid;
-    }
-
-    #[test]
-    fn mg_req_0708_cancelled_run_starts_no_child() {
-        let root = scratch("cancelled");
-        let marker = root.join("marker-python");
-        program(&marker, "#!/bin/sh\ntouch started\n");
-        let python = RealPython::locate(Some(&marker), &root, Vec::new()).unwrap();
-        let cancel = CancelToken::new();
-        cancel.cancel();
-        assert_eq!(run(&python, &root, &cancel), Err(PortError::Cancelled));
-        assert!(!root.join("started").exists());
     }
 }

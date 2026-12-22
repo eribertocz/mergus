@@ -75,7 +75,10 @@ pub(crate) fn polars_python(root: &Path) -> Option<String> {
         )
         .unwrap();
     match check.code {
-        Some(0) => Some(String::from_utf8(check.stdout).unwrap().trim().to_owned()),
+        Some(0) => {
+            mergus_sim::allow_confined(&python, root).unwrap();
+            Some(String::from_utf8(check.stdout).unwrap().trim().to_owned())
+        }
         _ if !ci => None,
         _ => panic!(
             "the Python of CI cannot import polars: {}",
@@ -152,6 +155,48 @@ fn mg_req_0704_polars_step_executes_in_run() {
     assert_eq!(finished["bytes"], size, "{finished}");
 
     work_zone(&root);
+}
+
+/// `numbered` needs no column of `stg_sales`, only its rows; the result has a row only when none
+/// of them was lost, repeated or moved.
+const COUNTING: &str = r#"import polars as pl
+
+
+def numbered(stg_sales):
+    return stg_sales.with_row_index("i").select(pl.col("i").cast(pl.Int64))
+
+
+def counted(numbered):
+    seen = numbered.select(pl.len().alias("n"), pl.col("i").sum().alias("sum"),
+                           pl.col("i").n_unique().alias("distinct"))
+    return seen.filter(pl.col("n") == 200_000, pl.col("sum") == 19_999_900_000,
+                       pl.col("distinct") == 200_000)
+"#;
+
+#[test]
+fn mg_req_0679_a_run_counts_rows_no_column_of_which_is_read() {
+    let root = scratch("polars-counting");
+    write(&root.join("project.toml"), PROJECT);
+    write(
+        &root.join("models").join("stg_sales.sql"),
+        "SELECT range AS id, range * 2 AS amount FROM range(200000)",
+    );
+    write(&root.join("models").join("counted.py"), COUNTING);
+    let Some(interpreter) = polars_python(&root) else {
+        return;
+    };
+    write(
+        &root.join("project.toml"),
+        &format!("{PROJECT}[python]\ninterpreter = '{interpreter}'\n"),
+    );
+    let (events, code, stderr) = run(&root);
+    assert_eq!(code, Some(0), "{events:?}\n{stderr}");
+    let rows: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["type"] == "step_finished" && event["model"] == "counted")
+        .map(|event| &event["rows"])
+        .collect();
+    assert_eq!(rows, [1], "{events:?}");
 }
 
 /// The candidate of every step of the run in `root` is complete; nothing is left in scratch.
