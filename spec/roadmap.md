@@ -68,10 +68,10 @@ A phase is released only when every gate passes in CI on `main`.
 
 | Phase | Content |
 |---|---|
-| 1.1 | Server-mode sandbox (MG-REQ-1051), `forget` (MG-REQ-1056) |
+| 1.1 | Mergus inside Ceyx (owner, 2026-12-22): the API of its pieces reached over `https` from the server of Ceyx alone, which proves each request with its signed statement (CON-22.3, CON-22.11), before Ceyx 0.17.0 (2027-03-04, an estimate); server-mode sandbox (MG-REQ-1051), `forget` (MG-REQ-1056) |
 | 1.2 | Iceberg and Delta adapters; levels B, C, C+; quarantine action; quality score |
 | 1.3 | CDC sources; cloud secret managers; Airbyte declarative manifests; Python escape for REST |
-| 1.4 | Editor extension; server mode: the HTTP API of phase 0.10 reached from other machines, with OIDC |
+| 1.4 | Editor extension; the rest of server mode: the UI and the HTTP API reached by people from other machines, with OIDC |
 | 1.5 | ClickHouse adapter; triggers on other projects' publications; shared packages; languages other than English and Spanish |
 | 1.6 | Machine learning support (owner, 2026-12-20): feature tables built by SQL or Polars models and published in gold with manifest and lineage; batch scoring as a step that applies an already trained model in the confined Polars child, reproducibly. Training, model registry, experiments and serving stay outside Mergus; no AI inside (MG-REQ-0190) |
 | later | LTS channel; WinGet, Scoop, apt/rpm, conda-forge, Nix, Helm; browser playground |

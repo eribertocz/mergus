@@ -63,9 +63,15 @@ first, then segments in topological order with independent branches in parallel:
    a raw table or a seed in a project that declares no `[raw]` zone, or no `[ops]` zone, is a
    validation error with the next free `MG-07xx` code and exit code 1, naming the missing
    zone, before anything is extracted.
+3. MG-REQ-0704.3: after the extraction and before any segment, stage 3 is done once more on the
+   same project with the new raw tokens (MG-REQ-0711.1) and the periods their rows touch
+   (MG-REQ-0652.2). That plan is the one executed, kept and written in `plan_ready`. It has the
+   models, steps, storage and gates of the first; only fingerprints, `action`, `reason` and
+   periods may differ. Stage 4 is not repeated.
 
 - Kind: behavior
 - Verify: test `mg_req_0704_execution_matches_plan`
+- Decision: 0148
 
 ### MG-REQ-0705 · Candidates are invisible
 

@@ -42,7 +42,7 @@ host, so that every piece works unchanged in both modes. Pieces MUST use only se
 design tokens, never fixed colors, fonts or sizes. In phase 0.10 the host that proves it is a
 reference host of the repository, built only from the contracts and the test kit of Ceyx, with
 another frame, theme and origin than the mini-host. Mounting in a running Ceyx also needs its
-version 0.17.0 and the check of its signed statement, which come with server mode.
+version 0.17.0 and the check of its signed statement, planned for phase 1.1.
 
 - Kind: behavior
 - Verify: test `mg_req_1402_pieces_mount_in_reference_host`
