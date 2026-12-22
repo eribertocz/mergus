@@ -1,40 +1,36 @@
-//! DuckDB type names, as `DESCRIBE` writes them: their width at a boundary (MG-REQ-0633) and
-//! whether they lose information from DuckDB to Polars (MG-REQ-0634.2).
-
-/// The width counted for a type that has no fixed width: `VARCHAR`, `BLOB` and nested types
-/// (MG-REQ-0633).
-const VARIABLE_WIDTH: u64 = 64;
+//! DuckDB type names, as `DESCRIBE` writes them: whether they lose information from DuckDB to
+//! Polars (MG-REQ-0634.2).
 
 /// The widest precision of a `DECIMAL` that crosses without loss (MG-REQ-0634.2).
 const MAX_DECIMAL_DIGITS: u32 = 38;
 
-/// The scalar types the planner knows, with their fixed width in bytes, or `None` for a
-/// type of variable width. `HUGEINT`, `UHUGEINT`, `BIT` and `INTERVAL` are known, and lossy.
-const SCALARS: [(&str, Option<u64>); 24] = [
-    ("BOOLEAN", Some(1)),
-    ("TINYINT", Some(1)),
-    ("UTINYINT", Some(1)),
-    ("SMALLINT", Some(2)),
-    ("USMALLINT", Some(2)),
-    ("INTEGER", Some(4)),
-    ("UINTEGER", Some(4)),
-    ("BIGINT", Some(8)),
-    ("UBIGINT", Some(8)),
-    ("HUGEINT", Some(16)),
-    ("UHUGEINT", Some(16)),
-    ("FLOAT", Some(4)),
-    ("DOUBLE", Some(8)),
-    ("DATE", Some(4)),
-    ("TIME", Some(8)),
-    ("TIMESTAMP", Some(8)),
-    ("TIMESTAMP_S", Some(8)),
-    ("TIMESTAMP_MS", Some(8)),
-    ("TIMESTAMP_NS", Some(8)),
-    ("TIMESTAMP WITH TIME ZONE", Some(8)),
-    ("INTERVAL", Some(16)),
-    ("UUID", Some(16)),
-    ("VARCHAR", None),
-    ("BLOB", None),
+/// The scalar types the planner knows. `HUGEINT`, `UHUGEINT`, `BIT` and `INTERVAL` are known,
+/// and lossy.
+const SCALARS: [&str; 24] = [
+    "BOOLEAN",
+    "TINYINT",
+    "UTINYINT",
+    "SMALLINT",
+    "USMALLINT",
+    "INTEGER",
+    "UINTEGER",
+    "BIGINT",
+    "UBIGINT",
+    "HUGEINT",
+    "UHUGEINT",
+    "FLOAT",
+    "DOUBLE",
+    "DATE",
+    "TIME",
+    "TIMESTAMP",
+    "TIMESTAMP_S",
+    "TIMESTAMP_MS",
+    "TIMESTAMP_NS",
+    "TIMESTAMP WITH TIME ZONE",
+    "INTERVAL",
+    "UUID",
+    "VARCHAR",
+    "BLOB",
 ];
 
 /// The scalar types that lose information from DuckDB to Polars (MG-REQ-0634.2).
@@ -56,22 +52,6 @@ enum Parsed<'a> {
     Enum,
     /// A name the planner does not know.
     Unknown,
-}
-
-/// Returns the width in bytes counted for one value of `data_type` (MG-REQ-0633): its fixed
-/// width, or 64 for `VARCHAR`, `BLOB`, nested, `ENUM` and unknown types.
-pub(crate) fn width(data_type: &str) -> u64 {
-    match parse(data_type) {
-        Parsed::Scalar(name) => SCALARS
-            .iter()
-            .find(|(known, _)| *known == name)
-            .and_then(|(_, width)| *width)
-            .unwrap_or(VARIABLE_WIDTH),
-        Parsed::Decimal(_) => 16,
-        Parsed::List(_) | Parsed::Nested(_) | Parsed::Union | Parsed::Enum | Parsed::Unknown => {
-            VARIABLE_WIDTH
-        }
-    }
 }
 
 /// Whether `data_type` loses information from DuckDB to Polars (MG-REQ-0634.2): `HUGEINT`,
@@ -99,7 +79,7 @@ fn parse(data_type: &str) -> Parsed<'_> {
         if name == "DECIMAL" {
             return Parsed::Decimal(None);
         }
-        return if SCALARS.iter().any(|(known, _)| *known == name) || name == "BIT" {
+        return if SCALARS.contains(&name.as_str()) || name == "BIT" {
             Parsed::Scalar(name)
         } else {
             Parsed::Unknown
