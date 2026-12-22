@@ -127,7 +127,7 @@ fn main() -> Result<ExitCode, Failure> {
     match slow_check(command) {
         Some(check) => {
             let found = check(&workspace::root()?, rest, &revision::execute)?;
-            report(&found);
+            report_warning(&found);
             Ok(ExitCode::SUCCESS)
         }
         None => dispatch(command, rest),
@@ -182,6 +182,7 @@ fn check(command: &str) -> Result<(), Failure> {
         "clippy" => clippy(&root),
         "unsafe" => unsafe_code::check(&root, &workspace::members(&root)?),
         "missing-docs" => missing_docs(&root),
+        // `reproducible-build` is one of `slow_check`.
         "check-boundaries" => boundaries::check(&root),
         "language" => language(&root),
         "size" => content::check(&root, content::SIZE),
@@ -229,25 +230,25 @@ fn language(root: &Path) -> Result<(), Failure> {
     match content::warnings(root, content::LANGUAGE) {
         Ok(findings) => findings
             .iter()
-            .for_each(|finding| report(&finding.to_string())),
-        Err(failure) => report(&format!("{failure:?}")),
+            .for_each(|finding| report_warning(&finding.to_string())),
+        Err(failure) => report_warning(&format!("{failure:?}")),
     }
     Ok(())
 }
 
-/// Prints a warning, or what a slow check found, on standard error.
+/// Prints one warning on standard error.
 #[expect(
     clippy::print_stderr,
     reason = "MG-REQ-0177: the `language` check reports warnings without failing, so it \
-              prints them itself, and a slow check its figures; xtask is a developer tool, not a crate that logs"
+              prints them itself; xtask is a developer tool, not a crate that logs"
 )]
-fn report(text: &str) {
-    eprintln!("{text}");
+fn report_warning(warning: &str) {
+    eprintln!("{warning}");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::slow_check;
+    use super::{check, slow_check};
     use crate::failure::Failure;
     use crate::revision::Ran;
 
@@ -289,5 +290,11 @@ mod tests {
             );
         }
         assert!(slow_check("ci").is_none());
+    }
+
+    #[test]
+    fn mg_req_1727_an_unknown_command_fails() {
+        let failure = check("no-such-check").unwrap_err();
+        assert!(format!("{failure:?}").starts_with("usage: cargo xtask <"));
     }
 }

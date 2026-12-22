@@ -382,8 +382,11 @@ performance             fastest       │ slowest       │ median        │ me
         let args = ["--base".to_owned(), "HEAD".to_owned()];
         let failure = run("".as_ref(), &args, &fails).unwrap_err();
         assert!(format!("{failure:?}").contains("`cargo metadata"));
-        let failure = run("".as_ref(), &args[1..], &fails).unwrap_err();
-        assert!(format!("{failure:?}").starts_with("usage: cargo xtask benchmarks"));
+        let other = ["--other".to_owned(), "HEAD".to_owned()];
+        for args in [&args[1..], &other] {
+            let failure = run("".as_ref(), args, &fails).unwrap_err();
+            assert!(format!("{failure:?}").starts_with("usage: cargo xtask benchmarks"));
+        }
     }
 
     #[test]

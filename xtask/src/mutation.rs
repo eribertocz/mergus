@@ -224,7 +224,7 @@ fn runs_on_linux(root: &Path, mutant: &str) -> bool {
 }
 
 /// The lines, from 1, of the items and statements of `source` under one of [`NOT_ON_LINUX`]:
-/// from the attribute to the line that closes its braces, or that ends it when it has none.
+/// from the attribute to the line that closes its braces and brackets and ends it.
 fn other_systems(source: &str) -> Vec<RangeInclusive<usize>> {
     let lines: Vec<&str> = source.lines().collect();
     let mut found = Vec::new();
@@ -234,11 +234,9 @@ fn other_systems(source: &str) -> Vec<RangeInclusive<usize>> {
         }
         let mut depth = 0;
         let end = lines.iter().skip(start + 1).position(|line| {
-            let opened = line.matches('{').count();
-            depth += opened;
-            depth = depth.saturating_sub(line.matches('}').count());
-            let ends = line.trim_end().ends_with([';', '}', ',']);
-            depth == 0 && ends && (opened > 0 || !line.trim_start().starts_with("#["))
+            depth += line.matches(['{', '(', '[']).count();
+            depth = depth.saturating_sub(line.matches(['}', ')', ']']).count());
+            depth == 0 && line.trim_end().ends_with([';', '}', ','])
         });
         let end = end.map_or(lines.len(), |after| start + 2 + after);
         found.push(start + 1..=end);
@@ -462,7 +460,10 @@ fn all() {
 }
 
 #[cfg(not(unix))]
-#[must_use]
+#[expect(
+    dead_code,
+    reason = \"another system\",
+)]
 fn other() -> String {
     if quiet() {
         format!(\"{}\", 1)
@@ -474,7 +475,7 @@ fn other() -> String {
 fn last() {}
 #[cfg(windows)]
 fn cut(";
-        assert_eq!(other_systems(source), [4..=5, 9..=17, 20..=21]);
+        assert_eq!(other_systems(source), [4..=5, 9..=20, 23..=24]);
         assert!(other_systems("fn all() {}\n").is_empty());
 
         let root = scratch("mutation-systems");
