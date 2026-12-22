@@ -15,7 +15,7 @@ use crate::{PublicationStep, PublishError};
 /// (MG-REQ-1201.4).
 pub(super) const DEFINITION_CONFLICT: &str = "MG-1204";
 
-/// The code of a defect of Mergus, here a manifest of the chain that cannot be read.
+/// The code of a defect of Mergus, here a manifest of the chain that is not one.
 const INTERNAL: &str = "MG-1304";
 
 /// Checks the tables written by `tables` against every manifest of `environment` in
@@ -24,8 +24,9 @@ const INTERNAL: &str = "MG-1304";
 /// # Errors
 ///
 /// Fails with an `MG-1204` failure of step 1, naming the model, the physical table and both
-/// definitions, for the first conflict found; with an `MG-1304` failure when a manifest of
-/// the chain cannot be read.
+/// definitions, for the first conflict found; with the code of the catalog store, `MG-0902`
+/// for a file, when a manifest of the chain cannot be read; and with an `MG-1304` failure
+/// when it is not a manifest.
 pub(super) fn check_definitions(
     catalog: &CatalogStore<'_>,
     environment: &str,
@@ -48,14 +49,14 @@ pub(super) fn check_definitions(
     let mut seen = BTreeSet::new();
     let mut next = catalog
         .latest(environment)
-        .map_err(|error| unreadable(error.to_string()))?;
+        .map_err(PublishError::catalog(PublicationStep::Tests))?;
     while let Some(id) = next {
         if !seen.insert(id.clone()) {
             break;
         }
         let bytes = catalog
             .read_manifest(&id)
-            .map_err(|error| unreadable(error.to_string()))?;
+            .map_err(PublishError::catalog(PublicationStep::Tests))?;
         let manifest: MergusManifest = serde_json::from_slice(&bytes)
             .map_err(|error| unreadable(format!("the manifest `{id}`: {error}")))?;
         conflict(&manifest, &written)?;

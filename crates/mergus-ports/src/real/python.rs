@@ -10,8 +10,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::{confinement, port_error};
-use crate::{Conversation, PortError, ProcessOutput, Python, PythonTree, Talk};
+use super::confinement;
+use crate::{Conversation, Place, PortError, PortName, ProcessOutput, Python, PythonTree, Talk};
 
 /// The script that prints the tree of the file read from standard input. It imports only
 /// `ast`, `json` and `sys`.
@@ -105,6 +105,11 @@ impl RealPython {
     }
 }
 
+/// The place of a failure to run `interpreter`.
+pub(super) fn running(interpreter: &str) -> Place {
+    Place::new(PortName::Python, "run", interpreter)
+}
+
 impl Python for RealPython {
     fn parse(&self, source: &str) -> Result<PythonTree, PortError> {
         let shown = self.interpreter.display().to_string();
@@ -117,7 +122,7 @@ impl Python for RealPython {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|error| port_error(&shown, &error))?;
+            .map_err(|error| running(&shown).io(&error))?;
         // Standard input is written, and the outputs read, on their own threads, so a child
         // that never reads or fills a pipe cannot block the wait for its deadline.
         let input = source.as_bytes().to_vec();
@@ -135,14 +140,11 @@ impl Python for RealPython {
         let stdout = joined(stdout, &shown)?;
         let stderr = joined(stderr, &shown)?;
         if !status.success() {
-            return Err(PortError::Failed(format!(
-                "the Python interpreter `{shown}` failed: {}",
-                String::from_utf8_lossy(&stderr).trim()
-            )));
+            let stderr = String::from_utf8_lossy(&stderr);
+            return Err(running(&shown).failed(format!("it failed: {}", stderr.trim())));
         }
-        let json = String::from_utf8(stdout).map_err(|error| {
-            PortError::Failed(format!("the Python interpreter `{shown}` printed {error}"))
-        })?;
+        let json = String::from_utf8(stdout)
+            .map_err(|error| running(&shown).failed(format!("it printed {error}")))?;
         PythonTree::from_json(&json)
     }
 
@@ -154,7 +156,12 @@ impl Python for RealPython {
     ) -> Result<ProcessOutput, PortError> {
         let shown = self.interpreter.display().to_string();
         if !current_dir.is_dir() {
-            return Err(PortError::NotFound(current_dir.display().to_string()));
+            let dir = current_dir.display().to_string();
+            return Err(PortError::NotFound(Place::new(
+                PortName::Python,
+                "enter",
+                dir,
+            )));
         }
         let mut child = Command::new(&self.interpreter)
             .args(OPTIONS)
@@ -167,12 +174,12 @@ impl Python for RealPython {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|error| port_error(&shown, &error))?;
+            .map_err(|error| running(&shown).io(&error))?;
         // The outputs are read on their own threads, so a child that fills one pipe while
         // this process reads the other cannot block.
         let stdout = drain(child.stdout.take());
         let stderr = drain(child.stderr.take());
-        let status = child.wait().map_err(|error| port_error(&shown, &error))?;
+        let status = child.wait().map_err(|error| running(&shown).io(&error))?;
         Ok(ProcessOutput {
             code: status.code(),
             stdout: joined(stdout, &shown)?,
@@ -195,7 +202,7 @@ fn wait(child: &mut Child, timeout: Duration, shown: &str) -> Result<ExitStatus,
     loop {
         if let Some(status) = child
             .try_wait()
-            .map_err(|error| port_error(shown, &error))?
+            .map_err(|error| running(shown).io(&error))?
         {
             return Ok(status);
         }
@@ -204,8 +211,8 @@ fn wait(child: &mut Child, timeout: Duration, shown: &str) -> Result<ExitStatus,
             let _ignored = child.kill();
             let _ignored = child.wait();
             return Err(PortError::TimedOut {
-                program: shown.to_owned(),
-                after: timeout,
+                place: running(shown),
+                after: Some(timeout),
             });
         }
         thread::sleep(POLL);
@@ -227,10 +234,8 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<std::io::Result
 fn joined(thread: JoinHandle<std::io::Result<Vec<u8>>>, shown: &str) -> Result<Vec<u8>, PortError> {
     match thread.join() {
         Ok(Ok(bytes)) => Ok(bytes),
-        Ok(Err(error)) => Err(port_error(shown, &error)),
-        Err(_) => Err(PortError::Failed(format!(
-            "reading the output of `{shown}` failed"
-        ))),
+        Ok(Err(error)) => Err(running(shown).io(&error)),
+        Err(_) => Err(running(shown).failed("its output cannot be read")),
     }
 }
 
@@ -386,8 +391,8 @@ mod tests {
         assert_eq!(
             parse(&python, "x = 1\n"),
             Err(PortError::TimedOut {
-                program: hung.display().to_string(),
-                after: Duration::from_millis(200),
+                place: super::running(&hung.display().to_string()),
+                after: Some(Duration::from_millis(200)),
             })
         );
         assert!(started.elapsed() < Duration::from_secs(10));

@@ -1,14 +1,14 @@
 //! The real network: HTTPS through `reqwest` with rustls and the system's root certificates
 //! (MG-REQ-0130), and TCP through the standard library.
 
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
 use reqwest::blocking::Client;
 use reqwest::redirect::Policy;
 
-use crate::{Connection, HttpRequest, HttpResponse, Network, PortError};
+use crate::{Connection, HttpRequest, HttpResponse, Network, Place, PortError, PortName};
 
 /// How long [`Network::http`] waits for one exchange.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -43,7 +43,7 @@ impl Network for RealNetwork {
             .build()
             .map_err(|error| failed(&error))?;
         let method = reqwest::Method::from_bytes(request.method.as_bytes()).map_err(|_| {
-            PortError::Failed(format!("`{}` is not an HTTP method", request.method))
+            request_to(&host).failed(format!("`{}` is not an HTTP method", request.method))
         })?;
         let mut builder = client
             .request(method, request.url.as_str())
@@ -72,10 +72,10 @@ impl Network for RealNetwork {
     }
 
     fn tcp_connect(&self, host: &str, port: u16) -> Result<Box<dyn Connection>, PortError> {
-        let stream = TcpStream::connect((host, port)).map_err(|error| {
-            PortError::Failed(format!("`{host}:{port}` cannot be reached: {error}"))
-        })?;
-        Ok(Box::new(RealConnection { stream }))
+        let address = format!("{host}:{port}");
+        let stream = TcpStream::connect((host, port))
+            .map_err(|error| lost("connect to", &address, &error))?;
+        Ok(Box::new(RealConnection { stream, address }))
     }
 }
 
@@ -88,29 +88,51 @@ fn host(url: &str) -> String {
         .unwrap_or_else(|| "the server".to_owned())
 }
 
-/// The port error of `error` on `host`: [`PortError::TimedOut`] when `timeout` passed, and
-/// [`PortError::Failed`] otherwise, naming only the host.
+/// The place of an HTTP request to `host`.
+fn request_to(host: &str) -> Place {
+    Place::new(PortName::Network, "send a request to", host)
+}
+
+/// The port error of `error` on `host`: [`PortError::TimedOut`] when `timeout` passed,
+/// [`PortError::Failed`] when the request itself is not valid, and [`PortError::Unreachable`]
+/// otherwise. It names only the host: the text of `error` can hold the URL.
 fn failure(host: &str, timeout: Duration, error: &reqwest::Error) -> PortError {
     if error.is_timeout() {
         PortError::TimedOut {
-            program: host.to_owned(),
-            after: timeout,
+            place: request_to(host),
+            after: Some(timeout),
         }
+    } else if error.is_builder() {
+        request_to(host).failed("the request is not valid")
     } else {
-        PortError::Failed(format!("`{host}` cannot be reached"))
+        PortError::Unreachable(request_to(host).because(""))
+    }
+}
+
+/// The port error of `error`, a failure of `operation` on the TCP connection to `address`:
+/// [`PortError::TimedOut`] when the operating system gave up waiting, and
+/// [`PortError::Unreachable`] otherwise.
+fn lost(operation: &'static str, address: &str, error: &io::Error) -> PortError {
+    let place = Place::new(PortName::Network, operation, address);
+    if error.kind() == io::ErrorKind::TimedOut {
+        place.io(error)
+    } else {
+        PortError::Unreachable(place.because(error))
     }
 }
 
 /// An open TCP connection.
 struct RealConnection {
     stream: TcpStream,
+    /// The host and the port it is open to.
+    address: String,
 }
 
 impl Connection for RealConnection {
     fn send(&mut self, bytes: &[u8]) -> Result<(), PortError> {
         self.stream
             .write_all(bytes)
-            .map_err(|error| PortError::Failed(format!("the connection failed: {error}")))
+            .map_err(|error| lost("send to", &self.address, &error))
     }
 
     fn receive(&mut self, max: usize) -> Result<Vec<u8>, PortError> {
@@ -118,7 +140,7 @@ impl Connection for RealConnection {
         let read = self
             .stream
             .read(&mut buffer)
-            .map_err(|error| PortError::Failed(format!("the connection failed: {error}")))?;
+            .map_err(|error| lost("receive from", &self.address, &error))?;
         buffer.truncate(read);
         Ok(buffer)
     }

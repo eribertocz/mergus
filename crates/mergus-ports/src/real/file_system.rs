@@ -10,9 +10,8 @@ mod entry;
 mod lock;
 mod private;
 
-use super::port_error;
 use crate::file_system::SeekRead;
-use crate::{Entry, FileLock, FileSystem, PortError};
+use crate::{Entry, FileLock, FileSystem, Place, PortError, PortName};
 use directory::sync_directory;
 
 /// The number of temporary files [`FileSystem::write_new`] has named in this process, so
@@ -28,18 +27,28 @@ fn shown(path: &Path) -> String {
     path.display().to_string()
 }
 
+/// The place of `operation` on `path`.
+fn place(operation: &'static str, path: &Path) -> Place {
+    Place::new(PortName::FileSystem, operation, shown(path))
+}
+
+/// Gives the port error of an I/O error of `operation` on `path`.
+fn at(operation: &'static str, path: &Path) -> impl Fn(io::Error) -> PortError {
+    move |error| place(operation, path).io(&error)
+}
+
 impl FileSystem for RealFileSystem {
     fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
-        fs::read(path).map_err(|error| port_error(&shown(path), &error))
+        fs::read(path).map_err(at("read", path))
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn SeekRead>, PortError> {
-        let file = File::open(path).map_err(|error| port_error(&shown(path), &error))?;
+        let file = File::open(path).map_err(at("open", path))?;
         Ok(Box::new(BufReader::new(file)))
     }
 
     fn create(&self, path: &Path) -> Result<Box<dyn Write + Send>, PortError> {
-        let file = File::create(path).map_err(|error| port_error(&shown(path), &error))?;
+        let file = File::create(path).map_err(at("create", path))?;
         Ok(Box::new(BufWriter::new(file)))
     }
 
@@ -51,12 +60,12 @@ impl FileSystem for RealFileSystem {
             .write(true)
             .open(path)
             .and_then(|file| file.sync_all())
-            .map_err(|error| port_error(&shown(path), &error))?;
+            .map_err(at("flush", path))?;
         sync_directory(path)
     }
 
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
-        fs::write(path, contents).map_err(|error| port_error(&shown(path), &error))
+        fs::write(path, contents).map_err(at("write", path))
     }
 
     /// Writes a temporary file of its own next to `path` and flushes it to the disk, then
@@ -69,7 +78,7 @@ impl FileSystem for RealFileSystem {
     fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         let temporary = temporary(path)?;
         let created = write_synced(&temporary, contents)
-            .map_err(|error| port_error(&shown(path), &error))
+            .map_err(at("write", path))
             .and_then(|()| link_new(&temporary, path));
         // Whatever happened, the temporary name goes: a failure to remove it leaves a hidden
         // file next to `path`, never a part of `path`, and the next write of the same
@@ -91,21 +100,21 @@ impl FileSystem for RealFileSystem {
     }
 
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
-        fs::remove_file(path).map_err(|error| port_error(&shown(path), &error))
+        fs::remove_file(path).map_err(at("remove", path))
     }
 
     fn remove_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        fs::remove_dir_all(path).map_err(|error| port_error(&shown(path), &error))
+        fs::remove_dir_all(path).map_err(at("remove", path))
     }
 
     /// Flushes the file at `from` to the disk first, so that after a power loss `to` holds
     /// either the old entry or every byte of the new one; on Unix it then flushes the
     /// directory of `to`, so the rename itself is on the disk.
     fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
-        let failed = |error: std::io::Error| port_error(&shown(from), &error);
+        let failed = at("rename", from);
         // Windows flushes only a file opened for writing; nothing is written or truncated.
         let source = fs::OpenOptions::new().read(true).write(true).open(from);
-        source.and_then(|file| file.sync_all()).map_err(failed)?;
+        source.and_then(|file| file.sync_all()).map_err(&failed)?;
         fs::rename(from, to).map_err(failed)?;
         sync_directory(to)
     }
@@ -118,35 +127,34 @@ impl FileSystem for RealFileSystem {
     /// so that they are on the disk (MG-REQ-0118).
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
         let missing: Vec<&Path> = path.ancestors().take_while(|dir| !dir.exists()).collect();
-        fs::create_dir_all(path).map_err(|error| port_error(&shown(path), &error))?;
+        fs::create_dir_all(path).map_err(at("create", path))?;
         missing.iter().rev().try_for_each(|dir| sync_directory(dir))
     }
 
     fn create_private_dir(&self, path: &Path) -> Result<(), PortError> {
-        private::create(path).map_err(|error| port_error(&shown(path), &error))
+        private::create(path).map_err(at("create", path))
     }
 
     fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
-        let error = |error: std::io::Error| port_error(&shown(path), &error);
+        let error = at("list", path);
         let mut entries = Vec::new();
-        for entry in fs::read_dir(path).map_err(error)? {
-            entries.push(entry.map_err(error)?.path());
+        for entry in fs::read_dir(path).map_err(&error)? {
+            entries.push(entry.map_err(&error)?.path());
         }
         entries.sort();
         Ok(entries)
     }
 
     fn exists(&self, path: &Path) -> Result<bool, PortError> {
-        path.try_exists()
-            .map_err(|error| port_error(&shown(path), &error))
+        path.try_exists().map_err(at("describe", path))
     }
 
     fn canonicalize(&self, path: &Path) -> Result<PathBuf, PortError> {
-        fs::canonicalize(path).map_err(|error| port_error(&shown(path), &error))
+        fs::canonicalize(path).map_err(at("resolve", path))
     }
 
     fn entry(&self, path: &Path) -> Result<Entry, PortError> {
-        entry::of(path).map_err(|error| port_error(&shown(path), &error))
+        entry::of(path).map_err(at("describe", path))
     }
 }
 
@@ -155,7 +163,7 @@ impl FileSystem for RealFileSystem {
 fn temporary(path: &Path) -> Result<PathBuf, PortError> {
     let name = path
         .file_name()
-        .ok_or_else(|| PortError::Failed(format!("`{}` has no file name", shown(path))))?;
+        .ok_or_else(|| place("write", path).failed("it has no file name"))?;
     let count = TEMPORARIES.fetch_add(1, Ordering::Relaxed);
     let process = std::process::id();
     Ok(path.with_file_name(format!(".{}.{process}.{count}.new", name.to_string_lossy())))
@@ -169,9 +177,7 @@ fn link_new(temporary: &Path, path: &Path) -> Result<(), PortError> {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
             Err(PortError::Conflict(shown(path)))
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            Err(port_error(&shown(path), &error))
-        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(at("write", path)(error)),
         Err(_) => rename_new(temporary, path),
     }
 }
@@ -182,18 +188,18 @@ fn link_new(temporary: &Path, path: &Path) -> Result<(), PortError> {
 fn rename_new(temporary: &Path, path: &Path) -> Result<(), PortError> {
     let name = path
         .file_name()
-        .ok_or_else(|| PortError::Failed(format!("`{}` has no file name", shown(path))))?;
+        .ok_or_else(|| place("write", path).failed("it has no file name"))?;
     let lock = path.with_file_name(format!(".{}.lock", name.to_string_lossy()));
-    let failed = |error: io::Error| port_error(&shown(path), &error);
+    let failed = at("write", path);
     let held = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(&lock)
-        .map_err(failed)?;
-    held.lock().map_err(failed)?;
-    if path.try_exists().map_err(failed)? {
+        .map_err(&failed)?;
+    held.lock().map_err(&failed)?;
+    if path.try_exists().map_err(&failed)? {
         return Err(PortError::Conflict(shown(path)));
     }
     fs::rename(temporary, path).map_err(failed)

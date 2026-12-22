@@ -14,6 +14,7 @@ mod new_rows_run;
 mod numbered_run;
 mod pii_gate_run;
 mod polars_run;
+mod port_failures;
 mod properties;
 mod properties_values;
 mod raw_off_run;

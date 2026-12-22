@@ -103,7 +103,7 @@ fn writes_fail_with_a_full_disk() {
         },
     );
     full.create_dir_all(path("/d")).unwrap();
-    let full_disk = |result: Result<(), PortError>| matches!(result, Err(PortError::Failed(message)) if message.contains("no space left"));
+    let full_disk = |result: Result<(), PortError>| matches!(result, Err(PortError::StorageFull(cause)) if cause.detail.contains("no space left"));
     assert!(full_disk(full.write(path("/d/a"), b"x")));
     assert!(full_disk(full.write_new(path("/d/b"), b"x")));
     assert!(!full.exists(path("/d/a")).unwrap());

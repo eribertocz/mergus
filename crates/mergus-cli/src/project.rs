@@ -5,7 +5,7 @@
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
-use mergus_ports::{Environment, FileSystem, PortError};
+use mergus_ports::{Environment, FileSystem, Place, PortError, PortName};
 
 use crate::args;
 use crate::backup;
@@ -102,9 +102,9 @@ impl Environment for ProjectEnvironment<'_> {
     }
 
     fn current_dir(&self) -> Result<PathBuf, PortError> {
-        self.root
-            .clone()
-            .ok_or_else(|| PortError::NotFound(PROJECT_TOML.to_owned()))
+        self.root.clone().ok_or_else(|| {
+            PortError::NotFound(Place::new(PortName::Environment, "find", PROJECT_TOML))
+        })
     }
 
     fn var(&self, name: &str) -> Option<String> {

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mergus_catalog::CatalogStore;
-use mergus_ports::{FileLock, FileSystem, PortError, SeekRead, Timestamp};
+use mergus_ports::{FileLock, FileSystem, Place, PortError, PortName, SeekRead, Timestamp};
 use mergus_runtime::{LEASE_HELD, LeaseError, Taker, acquire};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
@@ -31,7 +31,11 @@ impl FileSystem for Racing<'_> {
         }
         match self.reads.fetch_add(1, Ordering::SeqCst) % 3 {
             1 => Ok(b"{}".to_vec()),
-            _ => Err(PortError::NotFound(path.display().to_string())),
+            _ => Err(PortError::NotFound(Place::new(
+                PortName::FileSystem,
+                "read",
+                path.display().to_string(),
+            ))),
         }
     }
 

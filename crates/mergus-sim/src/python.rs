@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mergus_ports::{CancelToken, Conversation, PortError, ProcessOutput, Python, PythonTree, Talk};
+use mergus_ports::{
+    CancelToken, Conversation, Place, PortError, PortName, ProcessOutput, Python, PythonTree, Talk,
+};
 
 use crate::rng::lock;
 
@@ -77,7 +79,7 @@ impl Python for SimPython {
         let tree = lock(&self.trees)
             .get(source)
             .cloned()
-            .ok_or_else(|| PortError::NotFound(missing(source)))?;
+            .ok_or_else(|| unrecorded(missing(source)))?;
         PythonTree::from_json(&tree)
     }
 
@@ -92,7 +94,7 @@ impl Python for SimPython {
         let reply = lock(&self.runs).get(&run).cloned();
         reply.ok_or_else(|| {
             let first = script.lines().next().unwrap_or_default();
-            PortError::NotFound(format!(
+            unrecorded(format!(
                 "a recorded Python run of the program whose first line is `{first}`, with {} \
                  arguments, in `{}`",
                 args.len(),
@@ -114,7 +116,7 @@ impl Python for SimPython {
         lock(&self.calls).push((script, Vec::new(), current_dir.clone()));
         let reply = lock(&self.conversations).get(&current_dir).cloned();
         let reply = reply.unwrap_or_else(|| {
-            Err(PortError::NotFound(format!(
+            Err(unrecorded(format!(
                 "a recorded Python conversation in `{}`",
                 current_dir.display()
             )))
@@ -173,4 +175,9 @@ pub fn allow_confined(python: &dyn Python, dir: &Path) -> Result<(), PortError> 
         }
     }
     Ok(())
+}
+
+/// The failure of a call the test did not record.
+fn unrecorded(what: String) -> PortError {
+    PortError::NotFound(Place::new(PortName::Python, "answer from", what))
 }

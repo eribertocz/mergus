@@ -10,9 +10,9 @@ use std::thread;
 use mergus_confinement::{Command, ConfinedChild, ConfinementError, Pipes, ReadPath};
 use serde::Deserialize;
 
-use super::python::POLL;
-use super::{RealPython, port_error};
-use crate::{CancelToken, Conversation, PortError, ProcessOutput, Python, Talk};
+use super::RealPython;
+use super::python::{POLL, running};
+use crate::{CancelToken, Conversation, Place, PortError, PortName, ProcessOutput, Python, Talk};
 
 /// The program that prints [`Paths`].
 const PATHS: &str = include_str!("python_paths.py");
@@ -57,7 +57,11 @@ pub(super) fn converse(
 ) -> Result<ProcessOutput, PortError> {
     if !conversation.current_dir.is_dir() {
         let missing = conversation.current_dir.display().to_string();
-        return Err(PortError::NotFound(missing));
+        return Err(PortError::NotFound(Place::new(
+            PortName::Python,
+            "enter",
+            missing,
+        )));
     }
     if conversation.cancel.is_cancelled() {
         return Err(PortError::Cancelled);
@@ -67,7 +71,7 @@ pub(super) fn converse(
         .map_err(|error| refused(&error, &python.interpreter))?;
     let shown = python.interpreter.display().to_string();
     let Some(pipes) = child.take_pipes() else {
-        return Err(PortError::Failed(format!("`{shown}` has no pipes")));
+        return Err(running(&shown).failed("it has no pipes"));
     };
     speak(child, pipes, conversation, talk, &shown)
 }
@@ -122,20 +126,15 @@ pub(super) fn managed(interpreter: &Path) -> Option<PathBuf> {
 
 /// Asks `python` for its [`Paths`]. No code of the user runs, so the child is not confined.
 fn paths(python: &RealPython) -> Result<Paths, PortError> {
-    let shown = python.interpreter.display();
+    let place = running(&python.interpreter.display().to_string());
     let current = python.interpreter.parent().unwrap_or(Path::new("."));
     let output = python.run(PATHS, &[], current)?;
     if output.code != Some(0) {
-        return Err(PortError::Failed(format!(
-            "the Python interpreter `{shown}` failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(place.failed(format!("it failed: {}", stderr.trim())));
     }
-    serde_json::from_slice(&output.stdout).map_err(|error| {
-        PortError::Failed(format!(
-            "the Python interpreter `{shown}` does not say where its files are: {error}"
-        ))
-    })
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| place.failed(format!("it does not say where its files are: {error}")))
 }
 
 /// Lets `talk` speak with `child`, stops the child when the token of `conversation` is set or
@@ -177,7 +176,7 @@ fn speak(
         }
         said?;
         Ok(ProcessOutput {
-            code: code.map_err(|error| port_error(shown, &error))?,
+            code: code.map_err(|error| running(shown).io(&error))?,
             stdout: Vec::new(),
             stderr,
         })
@@ -236,7 +235,7 @@ fn refused(error: &ConfinementError, interpreter: &Path) -> PortError {
             ))
         }
         ConfinementError::Start { error, .. } => {
-            port_error(&interpreter.display().to_string(), error)
+            running(&interpreter.display().to_string()).io(error)
         }
     }
 }

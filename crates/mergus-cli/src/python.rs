@@ -199,7 +199,7 @@ fn open(
     ports
         .python
         .open(interpreter, env)
-        .map_err(|error| CliError::Internal(error.to_string()))
+        .map_err(|error| CliError::of_port(&error))
 }
 
 /// The interpreter `project.toml` sets, once it is known to have the recorded `polars`

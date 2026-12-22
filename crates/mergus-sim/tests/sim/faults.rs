@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mergus_ports::{
-    Clock, HttpRequest, HttpResponse, Network, ObjectStore, PortError, SourceConnector, Timestamp,
+    Clock, HttpRequest, HttpResponse, Network, ObjectStore, Place, PortError, PortName,
+    SourceConnector, Timestamp,
 };
 use mergus_sim::{
     ClockFaults, NetworkFaults, ObjectStoreFaults, Rate, SimClock, SimNetwork, SimObjectStore,
@@ -18,7 +19,7 @@ fn clock() -> Arc<SimClock> {
 }
 
 fn is_injected(result: Result<impl std::fmt::Debug, PortError>) -> bool {
-    matches!(result, Err(PortError::Failed(message)) if message.starts_with("simulated"))
+    matches!(result, Err(PortError::Unreachable(cause)) if cause.detail.starts_with("simulated"))
 }
 
 #[test]
@@ -56,7 +57,14 @@ fn mg_req_0131_object_store_injects_errors_latency_partial_responses_and_lost_wr
         ..ObjectStoreFaults::default()
     });
     lossy.put("a", b"x").unwrap();
-    assert_eq!(lossy.get("a"), Err(PortError::NotFound("a".to_owned())));
+    assert_eq!(
+        lossy.get("a"),
+        Err(PortError::NotFound(Place::new(
+            PortName::ObjectStore,
+            "get",
+            "a"
+        )))
+    );
 }
 
 #[test]

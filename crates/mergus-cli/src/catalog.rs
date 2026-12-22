@@ -2,10 +2,16 @@
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 195] = [
+const FILES: [(&str, &str); 201] = [
     ("MG-0101", include_str!("../errors/MG-0101.md")),
     ("MG-0102", include_str!("../errors/MG-0102.md")),
     ("MG-0103", include_str!("../errors/MG-0103.md")),
+    ("MG-0104", include_str!("../errors/MG-0104.md")),
+    ("MG-0105", include_str!("../errors/MG-0105.md")),
+    ("MG-0106", include_str!("../errors/MG-0106.md")),
+    ("MG-0107", include_str!("../errors/MG-0107.md")),
+    ("MG-0108", include_str!("../errors/MG-0108.md")),
+    ("MG-0109", include_str!("../errors/MG-0109.md")),
     ("MG-0201", include_str!("../errors/MG-0201.md")),
     ("MG-0202", include_str!("../errors/MG-0202.md")),
     ("MG-0203", include_str!("../errors/MG-0203.md")),

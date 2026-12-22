@@ -154,9 +154,9 @@ fn remove(files: &dyn FileSystem, path: &Path) -> Result<(), EngineError> {
         name.push(suffix);
         PathBuf::from(name)
     };
-    let fail = |file: &Path, error: PortError| EngineError::Scratch {
+    let fail = |file: &Path, source: PortError| EngineError::Scratch {
         path: file.display().to_string(),
-        reason: error.to_string(),
+        source,
     };
     for file in [path.to_path_buf(), with(".wal")] {
         if files.exists(&file).map_err(|error| fail(&file, error))? {

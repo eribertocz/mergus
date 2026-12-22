@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use mergus_ports::{PortError, SqlParser};
+use mergus_ports::{Place, PortError, PortName, SqlParser};
 
 use crate::rng::lock;
 
@@ -39,15 +39,18 @@ impl SqlParser for SimSqlParser {
         lock(&self.trees)
             .get(sql)
             .cloned()
-            .ok_or_else(|| PortError::NotFound(format!("a recorded tree for `{sql}`")))
+            .ok_or_else(|| unrecorded(format!("a recorded tree for `{sql}`")))
     }
 
     fn parse_select_list(&self, expression: &str) -> Result<String, PortError> {
         lock(&self.select_lists)
             .get(expression)
             .cloned()
-            .ok_or_else(|| {
-                PortError::NotFound(format!("a recorded select-list tree for `{expression}`"))
-            })
+            .ok_or_else(|| unrecorded(format!("a recorded select-list tree for `{expression}`")))
     }
+}
+
+/// The failure of a text the test did not record.
+fn unrecorded(what: String) -> PortError {
+    PortError::NotFound(Place::new(PortName::SqlParser, "answer from", what))
 }

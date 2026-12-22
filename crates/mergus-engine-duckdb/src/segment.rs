@@ -13,7 +13,7 @@ use crate::checks::{declared, described, without_icu};
 use crate::exact::{Zones, conform, duckdb_type, unrepresentable};
 use crate::history::AS_OF;
 use crate::output::{write_parquet, write_shared};
-use crate::transport::{boundary, open_arrow};
+use crate::transport::{open_arrow, place, unreadable};
 use crate::{Boundary, EngineError, Transport};
 
 /// What a segment runs: the input of this crate, onto which the runtime maps the plan.
@@ -263,6 +263,7 @@ fn attach_file(
 fn reason(error: &PortError) -> &'static str {
     match error {
         PortError::NotFound(_) => "it was not found",
+        PortError::AccessDenied(_) => "access to it was denied",
         PortError::ExtensionUnavailable { .. } => "its DuckDB extension is unavailable",
         PortError::UnencryptedCatalog { .. } => "it is not encrypted",
         _ => "the connection failed",
@@ -274,10 +275,11 @@ fn not_attached(what: &str, error: &PortError) -> EngineError {
     if let PortError::SessionParameterSet { .. } | PortError::Cancelled = error {
         return error.clone().into();
     }
-    EngineError::Port(PortError::Failed(format!(
-        "{what} cannot be attached read-only: {}",
-        reason(error)
-    )))
+    EngineError::CatalogNotAttached {
+        name: what.to_owned(),
+        reason: reason(error).to_owned(),
+        code: error.kind_code(),
+    }
 }
 
 /// `error`, or [`EngineError::Sql`] for `model` when it is DuckDB's rejection of the step's
@@ -319,7 +321,7 @@ fn open_input(
             create_table(session, &input.name, &input.name, &input.schema)?;
             for batch in reader {
                 unless_cancelled(cancel)?;
-                let batch = batch.map_err(|error| boundary(path, &error))?;
+                let batch = batch.map_err(|error| unreadable(path, &error))?;
                 let batch = conform(&input.name, &batch, &input.schema, Zones::Keep)?;
                 session.append_arrow(&input.name, &batch)?;
             }
@@ -377,7 +379,7 @@ pub(crate) fn path_value(boundary: &Boundary) -> Result<SqlValue, EngineError> {
         .map(|path| SqlValue::Text(path.to_owned()))
         .ok_or_else(|| EngineError::Boundary {
             path: boundary.path.display().to_string(),
-            reason: "the path is not valid Unicode".to_owned(),
+            source: place("read", &boundary.path).failed("the path is not valid Unicode"),
         })
 }
 

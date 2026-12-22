@@ -249,12 +249,32 @@ pub(crate) enum CliError {
     /// A file or directory of the project cannot be read.
     #[error("the project cannot be read: {0}")]
     Unreadable(String),
+    /// A port failed with a failure of a known kind, whose code it has (MG-REQ-0153).
+    #[error("{message}")]
+    Port {
+        /// The code of the kind.
+        code: &'static str,
+        /// The port, its operation, the path or host, and the cause.
+        message: String,
+    },
     /// A defect of Mergus itself.
     #[error("internal error: {0}")]
     Internal(String),
 }
 
 impl CliError {
+    /// The error of a port failure no rule gives a code: that of its kind, else a defect of
+    /// Mergus (MG-REQ-0153.3).
+    pub(crate) fn of_port(error: &mergus_ports::PortError) -> Self {
+        match error.code() {
+            Some(code) => Self::Port {
+                code,
+                message: error.to_string(),
+            },
+            None => Self::Internal(error.to_string()),
+        }
+    }
+
     /// Returns the `MG-####` code of the error.
     pub(crate) fn code(&self) -> &'static str {
         match self {
@@ -272,6 +292,7 @@ impl CliError {
             | Self::MissingArgument { .. } => "MG-1301",
             Self::ProjectNotFound { .. } => "MG-1302",
             Self::Unreadable(_) => "MG-1303",
+            Self::Port { code, .. } => code,
             Self::Internal(_) => "MG-1304",
             Self::InvalidName { .. } => "MG-1305",
             Self::NameTaken { .. } => "MG-1306",
@@ -325,6 +346,7 @@ impl CliError {
             Self::ProjectNotFound { .. }
             | Self::NotAProjectFile { .. }
             | Self::Unreadable(_)
+            | Self::Port { .. }
             | Self::Internal(_)
             | Self::NameTaken { .. }
             | Self::FileExists { .. }

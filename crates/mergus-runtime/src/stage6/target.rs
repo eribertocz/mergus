@@ -54,13 +54,14 @@ pub enum TargetError {
 }
 
 impl TargetError {
-    /// The `MG-####` code of the error; `None` when a port failed.
+    /// The `MG-####` code of the error, that of its port error when a port failed, `None` when
+    /// it has none (MG-REQ-0153).
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::NoOssieModel { .. } => Some(NO_OSSIE_MODEL),
             Self::CloudGold => Some(CLOUD_GOLD),
-            Self::Port(_) => None,
+            Self::Port(error) => error.code(),
         }
     }
 }
