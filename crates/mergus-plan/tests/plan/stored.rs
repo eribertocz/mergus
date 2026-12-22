@@ -88,3 +88,22 @@ fn mg_req_0526_3_a_stored_intermediate_left_out_is_not_stale() {
     let stored = with_row(&plain, &base, &print, false);
     assert_eq!(stale(&stored), ["dim_customer"]);
 }
+
+#[test]
+fn mg_req_1203_2_a_model_is_skipped_for_its_own_definition_only() {
+    let shop = shop();
+    let plain = request(&["stg_orders", "fact_sales"]);
+    let base = planned(&shop, &plain);
+    let reusing = |definition: &str| {
+        let mut request = plain.clone();
+        let of = ("stg_orders".to_owned(), definition.to_owned());
+        request.reuse.extend([of]);
+        planned(&shop, &request)
+    };
+    let own = reusing(base.definition("stg_orders").unwrap());
+    assert_eq!(step(&own), (StepAction::Skip, StepReason::ResultAvailable));
+    assert!(own.reused("stg_orders") && !own.reused("fact_sales"));
+    let other = reusing("other");
+    assert_eq!(step(&other), (StepAction::Compute, StepReason::NoResult));
+    assert!(!other.reused("stg_orders"));
+}

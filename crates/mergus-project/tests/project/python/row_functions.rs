@@ -22,7 +22,7 @@ fn mg_req_0689_row_functions_warned() {
     let path = "models/row_functions.py";
     let mut found = model.warnings.clone();
     found.sort_by_key(|warning| (warning.path() != path, warning.line(), warning.column()));
-    // `slow.apply`, a function named `apply` and `functools.map_batches` are no Polars methods.
+    // `slow.apply`, the `apply` of `slow` and `functools.map_batches` are no Polars methods.
     // Two calls of one chain start at the same place: the outer comes first.
     assert_eq!(
         found,
@@ -39,7 +39,7 @@ fn mg_req_0689_row_functions_warned() {
         ]
     );
     assert_eq!(found[0].code(), "MG-0646");
-    assert_eq!(found[0].line(), Some(11));
+    assert_eq!((found[0].line(), found[0].column()), (Some(11), Some(13)));
     assert_eq!(
         found[0].to_string(),
         "`models/row_functions.py` line 11 column 13: `.map_elements()` runs a Python function \

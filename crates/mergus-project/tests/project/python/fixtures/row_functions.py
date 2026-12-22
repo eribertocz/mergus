@@ -1,7 +1,7 @@
 import polars as pl
 import slow
 from polars import map_groups as grouped, map_batches
-
+from slow import apply
 import functools
 
 
