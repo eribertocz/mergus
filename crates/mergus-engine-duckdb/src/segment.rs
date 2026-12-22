@@ -384,3 +384,16 @@ pub(crate) fn path_value(boundary: &Boundary) -> Result<SqlValue, EngineError> {
 
 /// The one quoting function of DuckDB identifiers, from the ports.
 pub(crate) use mergus_ports::quote_identifier;
+
+#[cfg(test)]
+mod tests {
+    use mergus_ports::{Place, PortError, PortName};
+
+    #[test]
+    fn mg_req_0153_a_catalog_that_refuses_access_says_so() {
+        let place = Place::new(PortName::FileSystem, "open", "/gold.db");
+        let error = super::not_attached("gold", &PortError::AccessDenied(place.because("")));
+        assert!(error.to_string().contains("access to it was denied"));
+        assert_eq!(error.code(), Some("MG-0107"));
+    }
+}
