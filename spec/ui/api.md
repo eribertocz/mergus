@@ -102,6 +102,9 @@ whoever changed it: the UI, a terminal, the scheduler or an editor:
    carry.
 4. MG-REQ-1432.4: a page that reads slowly never slows a run or another page: past 1,000
    events waiting, its stream is closed and it reconnects.
+5. MG-REQ-1432.5: the stream answers its first byte within 2 seconds and sends at least a comment
+   every 15 seconds, so that a relay that closes a silent stream keeps it. A relay may still close it
+   at any time, and `after` loses nothing.
 
 - Kind: behavior
 - Verify: test `mg_req_1432_live_events_from_any_origin`
