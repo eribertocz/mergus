@@ -108,10 +108,29 @@ fn mg_req_0652_changed_dimension_recomputes_every_period() {
     );
 
     // Nothing changed: an empty list.
-    request.affected.clear();
+    request.affected.insert("fact_sales".to_owned(), Vec::new());
     let none = planned(&models, &request);
     assert_eq!(periods(step_of(&none, "fact_sales")), Vec::new());
     assert_eq!(none.valid().value()["steps"][0]["periods"], json!([]));
+}
+
+/// A model whose affected periods are not given is computed whole: its step is that of a
+/// `full` model, whatever its `lookback` (MG-REQ-0652.2).
+#[test]
+fn mg_req_0652_unknown_periods_compute_the_model_whole() {
+    let mut fact = daily();
+    fact.config.insert("lookback".to_owned(), json!(3));
+    let models = [model("dim_customer", &[]), model("stg_orders", &[]), fact];
+    let mut request = request(&["fact_sales"]);
+    request.run_start = Some(day(2026, 3, 10));
+    let whole = planned(&models, &request);
+    let step = step_of(&whole, "fact_sales");
+    assert_eq!(step.action, StepAction::Compute);
+    assert_eq!(step.incremental, None);
+    assert_eq!(step.periods, None);
+    let written = &whole.valid().value()["steps"][0];
+    assert!(written.get("incremental").is_none(), "{written}");
+    assert!(written.get("periods").is_none(), "{written}");
 }
 
 #[test]

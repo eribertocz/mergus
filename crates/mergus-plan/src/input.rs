@@ -116,8 +116,10 @@ pub struct PlanRequest {
     /// The definition hash of each model whose result the environment reads from `prod`, by
     /// model name: a model whose own definition equals it is skipped (MG-REQ-1203.2).
     pub reuse: BTreeMap<String, String>,
-    /// The version of each raw input the caller knows, by input name (`raw.<table>`).
-    pub versions: BTreeMap<String, String>,
+    /// The version of each input that is not a model, by input name: the raw token of a raw
+    /// table (`raw.<table>`), `None` before its first load, the hash of a seed or of a macro
+    /// (MG-REQ-0711.1). An input with no entry stops the plan (MG-REQ-0711.3).
+    pub versions: BTreeMap<String, Option<String>>,
     /// The version of each engine, by name.
     pub engines: BTreeMap<String, String>,
     /// The estimated rows each model's boundaries carry, by model name, when the caller has
@@ -126,7 +128,8 @@ pub struct PlanRequest {
     /// The affected periods of each model incremental by period, by model name
     /// (MG-REQ-0652.2): the periods of the partition values of the input rows read since the
     /// last run, and every period as one range for a changed input without the partition
-    /// column. A model with none recomputes no period.
+    /// column. An empty list recomputes no period. A model with no entry is computed whole,
+    /// and its step names no period.
     pub affected: BTreeMap<String, Vec<Range>>,
     /// The instant the run starts, which the plan reads no clock for (MG-REQ-0004): the last
     /// `lookback` periods of a model incremental by period end with the period holding it

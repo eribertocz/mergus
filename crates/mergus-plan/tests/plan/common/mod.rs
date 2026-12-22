@@ -32,9 +32,12 @@ pub fn names(names: &[&str]) -> BTreeSet<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
 
-/// A request for `selected` in the environment `dev`.
+/// A request for `selected` in the environment `dev`, before the first load of the raw table
+/// of [`shop`].
 pub fn request(selected: &[&str]) -> PlanRequest {
-    PlanRequest::new("0.1.0", "dev", names(selected))
+    let mut request = PlanRequest::new("0.1.0", "dev", names(selected));
+    request.versions.insert("raw.erp__orders".to_owned(), None);
+    request
 }
 
 /// `request` with `max_parallel` set to `max`.

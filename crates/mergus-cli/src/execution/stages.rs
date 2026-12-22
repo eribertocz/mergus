@@ -1,30 +1,32 @@
 //! Stages 2 to 5 of a run inside its run cycle: the plan, the gates, the inputs, the work and
 //! its execution (MG-REQ-0710.1, MG-REQ-0704).
 
-use mergus_plan::{Plan, PlanError, PlanRequest};
-use mergus_runtime::{Executed, ReadProject, Run, RunError, plan_project};
+use mergus_plan::{Cleared, Plan, PlanError, PlanRequest};
+use mergus_runtime::{Executed, ReadProject, Run, RunError, RunInputs, plan_project};
 
 use super::reuse::{Reuse, adopt};
 use super::{finish, gates};
 use crate::detector;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::inputs::run_inputs;
+use crate::inputs::{Tokens, raw_tokens, run_inputs};
 use crate::models::Project;
 use crate::numbering::lines;
 use crate::output::Output;
 use crate::pii;
 use crate::planning::{refresh_diagnostics, steps};
+use crate::run::Ports;
 use crate::run_report;
 use crate::step_events::{Events, engines};
-use crate::work::{Context, work};
+use crate::work::{Context, Described, is_raw, work};
 
 /// The `ops.loads` rows of the loads of a run.
 pub(super) type Loads = Vec<serde_json::Map<String, serde_json::Value>>;
 
 /// How stages 2 to 5 ended.
 pub(super) enum Staged {
-    /// Stages 2 to 4 refused the run, with these diagnostics; nothing was executed.
+    /// The run was refused, with these diagnostics: by stages 2 to 4, when nothing was
+    /// executed, or once its sources were extracted, before any segment.
     Refused(Vec<Diagnostic>),
     /// Stage 5 ran the plan, with this outcome, the warnings of the columns the PII detector
     /// held (MG-REQ-0406.2) and of very late rows (MG-REQ-0420.2), and the `ops.loads` rows of
@@ -41,57 +43,164 @@ pub(super) enum Staged {
 /// finishes, and what it reuses from `prod`.
 pub(super) type StageContext<'s, 'a> = (&'s Context<'a>, &'s Run<'a>, Option<&'s Reuse<'s>>);
 
-/// Stages 2 to 5 inside the run cycle of `stage`, which the caller finishes. In an
-/// environment other than `prod`, a plan that would write a table of the current `prod`
-/// manifest stops before stage 5 (MG-REQ-1202.2), and each reused model that a computed
-/// step reads is read pinned from `prod` (MG-REQ-1203.2).
+/// Stages 2 to 5 inside the run cycle of `stage`, which the caller finishes. The first plan,
+/// made with the raw tokens of the last loads, says what to check and to extract; the one
+/// executed is made after the extractions (MG-REQ-0704.3). In an environment other than
+/// `prod`, a plan that would write a table of the current `prod` manifest stops before stage 5
+/// (MG-REQ-1202.2).
 pub(super) fn stages(
-    (context, cycle, reuse): StageContext<'_, '_>,
+    stage: StageContext<'_, '_>,
     project: &Project,
     read: &ReadProject,
     request: &PlanRequest,
     output: &mut Output<'_>,
 ) -> Result<Staged, CliError> {
-    let plan = match plan(project, read, request, cycle, output)? {
-        Ok(plan) => plan,
-        Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
-    };
-    if let Some(diagnostic) = reuse.and_then(|reuse| reuse.shared_write(&plan)) {
-        return Ok(Staged::Refused(vec![diagnostic]));
-    }
-    let pii = match pii::of_read(context.ports.sql_parser, read)? {
-        Ok(pii) => pii,
-        Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
-    };
-    let cleared = match gates::gates(read, &pii, output)? {
-        Ok(cleared) => cleared,
+    let context = stage.0;
+    let mut request = request.clone();
+    let (plan, cleared) = match checked(stage, project, read, &mut request, output)? {
+        Ok(checked) => checked,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
     let inputs = match run_inputs(context, read, &plan)? {
         Ok(inputs) => inputs,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let (mut work, numbered) = match work(context, read, &plan, &inputs)? {
-        Ok(work) => work,
+    let described = match work(context, read, &plan, &inputs)? {
+        Ok(described) => described,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let adopted = match adopt(context, cycle, reuse, &plan)? {
-        Ok(adopted) => adopted,
-        Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
-    };
-    output.plan_ready(steps(&plan))?;
-    output.report(&lines(&numbered))?;
-    let engines = engines(read);
-    let mut events = Events::new(output, &engines);
-    let outcome = cycle.execute_with_events(&adopted, &cleared, &mut work, &mut events);
-    events.end()?;
+    let ready = (plan, &cleared, &inputs, described);
+    let ended = stage5(stage, (project, read), request, ready, output)?;
     let loads = finish::journal_loads(output, &inputs)?;
     let (lines, late) = detector::loads(&inputs.reported());
     output.report(&lines)?;
     let (passed, mut held) = detector::report(&inputs.detected());
     output.report(&passed)?;
     held.extend(late);
-    Ok(Staged::Ran(Box::new(plan), outcome, held, loads))
+    Ok(match ended {
+        Ok((plan, outcome)) => Staged::Ran(Box::new(plan), outcome, held, loads),
+        Err(mut diagnostics) => {
+            diagnostics.extend(held);
+            Staged::Refused(diagnostics)
+        }
+    })
+}
+
+/// Stages 3 and 4: the first plan of `request`, given the raw tokens of the last loads, and
+/// the proof that it passed the gates; or the diagnostics that refuse it.
+fn checked(
+    (context, cycle, reuse): StageContext<'_, '_>,
+    project: &Project,
+    read: &ReadProject,
+    request: &mut PlanRequest,
+    output: &mut Output<'_>,
+) -> Result<Result<(Plan, Cleared), Vec<Diagnostic>>, CliError> {
+    // Why the tokens of the last loads cannot be read is said once the gates passed: a gate
+    // can name the cause.
+    let unread = match tokens(context.ports, read)? {
+        Ok(last) => {
+            request.versions = last;
+            None
+        }
+        Err(diagnostic) => {
+            request.versions = unknown(read);
+            Some(diagnostic)
+        }
+    };
+    let plan = match plan(project, read, request, cycle, output)? {
+        Ok(plan) => plan,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    if let Some(diagnostic) = reuse.and_then(|reuse| reuse.shared_write(&plan)) {
+        return Ok(Err(vec![diagnostic]));
+    }
+    let pii = match pii::of_read(context.ports.sql_parser, read)? {
+        Ok(pii) => pii,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    let cleared = match gates::gates(read, &pii, output)? {
+        Ok(cleared) => cleared,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    if let Some(diagnostic) = unread {
+        return Ok(Err(vec![diagnostic]));
+    }
+    Ok(Ok((plan, cleared)))
+}
+
+/// What stage 5 starts from: the first plan, which stage 4 cleared, its inputs and the works
+/// of its models.
+type Ready<'r, 'w> = (Plan, &'r Cleared, &'r RunInputs<'w>, Described<'w>);
+
+/// The plan a run ended with, and how; or the diagnostics that stopped it once its extractions
+/// were done.
+type Ended = Result<(Plan, Result<Executed, RunError>), Vec<Diagnostic>>;
+
+/// Stage 5: runs the extractions, makes the plan once more with the raw tokens they left, and
+/// executes that plan (MG-REQ-0704.3), each reused model that a computed step reads read
+/// pinned from `prod` (MG-REQ-1203.2). A run whose extractions did not all end has the first
+/// plan, and executes nothing of it.
+fn stage5<'w, 'a: 'w>(
+    (context, cycle, reuse): StageContext<'_, 'a>,
+    (project, read): (&Project, &ReadProject),
+    mut request: PlanRequest,
+    (first, cleared, inputs, described): Ready<'_, 'w>,
+    output: &mut Output<'_>,
+) -> Result<Ended, CliError> {
+    let extractions = inputs.extractions();
+    let extracts = !extractions.is_empty();
+    match cycle.extract(cleared, extractions) {
+        Ok(None) => {}
+        Ok(Some(ended)) => return Ok(Ok((first, Ok(ended)))),
+        Err(error) => return Ok(Ok((first, Err(error)))),
+    }
+    let plan = if extracts {
+        request.versions = match tokens(context.ports, read)? {
+            Ok(tokens) => tokens,
+            Err(diagnostic) => return Ok(Err(vec![diagnostic])),
+        };
+        match plan(project, read, &request, cycle, output)? {
+            Ok(plan) => plan,
+            Err(diagnostics) => return Ok(Err(diagnostics)),
+        }
+    } else {
+        first
+    };
+    let adopted = match adopt(context, cycle, reuse, &plan)? {
+        Ok(adopted) => adopted,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    output.plan_ready(steps(&plan))?;
+    output.report(&lines(&described.numbered))?;
+    let mut work = described.of_plan(context, &plan, inputs);
+    let engines = engines(read);
+    let mut events = Events::new(output, &engines);
+    let outcome = cycle.execute_with_events(&adopted, cleared, &mut work, &mut events);
+    events.end()?;
+    drop(work);
+    Ok(Ok((plan, outcome)))
+}
+
+/// The tables the models of `read` read, a table once per model that reads it.
+fn inputs(read: &ReadProject) -> impl Iterator<Item = &String> {
+    read.models.iter().flat_map(|model| &model.inputs)
+}
+
+/// The version of each raw table and seed the models of `read` read, selected or not, as the
+/// loads recorded so far leave them (MG-REQ-0711.1), or the diagnostic of why they cannot be
+/// read.
+fn tokens(ports: &Ports<'_>, read: &ReadProject) -> Result<Result<Tokens, Diagnostic>, CliError> {
+    let place = (read.root.as_path(), &read.configuration);
+    raw_tokens(ports, place, &read.seeds.seeds, inputs(read))
+}
+
+/// No version of any raw table of `read`, for the plan of a run that stops at stage 4 because
+/// they cannot be read; it executes nothing.
+fn unknown(read: &ReadProject) -> Tokens {
+    inputs(read)
+        .filter(|input| is_raw(input))
+        .map(|input| (input.clone(), None))
+        .collect()
 }
 
 /// Stage 3: the plan of `request`, kept for the run report (MG-REQ-1106.3), or the

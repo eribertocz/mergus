@@ -22,6 +22,7 @@ mod planned;
 mod recording;
 mod seed;
 mod seed_csv;
+mod tokens;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

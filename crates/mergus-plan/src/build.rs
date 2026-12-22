@@ -103,7 +103,8 @@ impl Plan {
 /// # Errors
 ///
 /// Fails with [`PlanError::UnknownSelected`] when a selected name is not a model of `models`,
-/// with [`PlanError::Cycle`] when models read one another in a cycle, with
+/// with [`PlanError::NoToken`] when the request gives no version of a table a model reads
+/// (MG-REQ-0711.3), with [`PlanError::Cycle`] when models read one another in a cycle, with
 /// [`PlanError::Refresh`] holding every refresh error of the models (MG-REQ-0654,
 /// MG-REQ-0657.2, MG-REQ-0661), with [`PlanError::BadOption`],
 /// [`PlanError::UnknownBackfill`] and [`PlanError::InvertedBackfill`] for a request the CLI
@@ -120,7 +121,7 @@ pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanErr
         return Err(PlanError::UnknownSelected(unknown.clone()));
     }
     let refreshes = incremental::resolve(&graph, request)?;
-    let fingerprints = fingerprints(&graph, request);
+    let fingerprints = fingerprints(&graph, request)?;
     let definitions = definitions(&graph);
     let steps = steps(&graph, request, (&fingerprints, &definitions), &refreshes);
     execution::check(&steps)?;
@@ -157,24 +158,34 @@ pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanErr
 }
 
 /// The fingerprint of every model, upstream models first (MG-REQ-0711, MG-REQ-0743).
-fn fingerprints<'a>(graph: &Graph<'a>, request: &PlanRequest) -> BTreeMap<&'a str, String> {
+///
+/// # Errors
+///
+/// Fails with [`PlanError::NoToken`] for an input that is not a model and has no version.
+fn fingerprints<'a>(
+    graph: &Graph<'a>,
+    request: &PlanRequest,
+) -> Result<BTreeMap<&'a str, String>, PlanError> {
     let parameters = BTreeMap::new();
     let mut found: BTreeMap<&str, String> = BTreeMap::new();
     for name in &graph.order {
         let Some(model) = graph.models.get(name) else {
             continue;
         };
-        let inputs: BTreeMap<String, Option<String>> = model
-            .inputs
-            .iter()
-            .map(|input| {
-                let version = found
-                    .get(input.as_str())
-                    .or_else(|| request.versions.get(input))
-                    .cloned();
-                (input.clone(), version)
-            })
-            .collect();
+        let mut inputs: BTreeMap<String, Option<String>> = BTreeMap::new();
+        for input in &model.inputs {
+            let version = match (found.get(input.as_str()), request.versions.get(input)) {
+                (Some(upstream), _) => Some(upstream.clone()),
+                (None, Some(version)) => version.clone(),
+                (None, None) => {
+                    return Err(PlanError::NoToken {
+                        model: model.name.clone(),
+                        input: input.clone(),
+                    });
+                }
+            };
+            inputs.insert(input.clone(), version);
+        }
         let of = FingerprintInputs {
             code: &model.code,
             config: &model.config,
@@ -185,7 +196,7 @@ fn fingerprints<'a>(graph: &Graph<'a>, request: &PlanRequest) -> BTreeMap<&'a st
         };
         found.insert(name, fingerprint(&of));
     }
-    found
+    Ok(found)
 }
 
 /// Where the result of each step is stored (MG-REQ-0656).
@@ -366,10 +377,10 @@ mod tests {
         let mut request = PlanRequest::new("0.4.0", "dev", selected);
         request
             .versions
-            .insert("macro:safe_div".to_owned(), hash.to_owned());
+            .insert("macro:safe_div".to_owned(), Some(hash.to_owned()));
         request
             .versions
-            .insert("raw.seed__countries".to_owned(), seed.to_owned());
+            .insert("raw.seed__countries".to_owned(), Some(seed.to_owned()));
         let planned = plan(&[model], &request).unwrap();
         let step = &planned.document().steps[0];
         (step.fingerprint.clone(), step.inputs.clone())

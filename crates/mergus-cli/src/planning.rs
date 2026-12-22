@@ -22,7 +22,7 @@ use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
-use crate::inputs::raw_summary;
+use crate::inputs::{extracted_first, last_tokens, raw_summary};
 use crate::models::{self, Project};
 use crate::output::{Output, no_result};
 use crate::pii;
@@ -107,6 +107,11 @@ pub(crate) fn make(
     let mut request = plan_request(ports, invocation, &project)?;
     match reuse(ports, &project.root, &configuration)? {
         Ok(reuse) => request.reuse = reuse,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    }
+    // MG-REQ-0711.2: nothing is extracted; the raw tokens are those of the last loads.
+    match last_tokens(ports, &project, &configuration)? {
+        Ok(tokens) => request.versions = tokens,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     }
     let planned = planned_models(&project);
@@ -342,9 +347,10 @@ pub(crate) fn steps(plan: &Plan) -> Vec<EventStep> {
         .collect()
 }
 
-/// What `mergus plan` prints for a person: the file written, one line per step, then each
-/// stale model left out with the selector that includes it (MG-REQ-0717), then each column
-/// stored under a numbered name (MG-REQ-0639.4).
+/// What `mergus plan` prints for a person: the file written, one line per step, one per step
+/// whose sources a run extracts first (MG-REQ-0711.2), then each stale model left out with the
+/// selector that includes it (MG-REQ-0717), then each column stored under a numbered name
+/// (MG-REQ-0639.4).
 fn summary(plan: &Plan, relative: &str) -> String {
     let mut text = format!("plan {}: {relative}\n", plan.plan_id());
     for step in &plan.document().steps {
@@ -357,6 +363,7 @@ fn summary(plan: &Plan, relative: &str) -> String {
             reason(step.reason)
         );
     }
+    text.push_str(&extracted_first(plan));
     for stale in &plan.document().stale_upstream {
         let _ = writeln!(
             text,
