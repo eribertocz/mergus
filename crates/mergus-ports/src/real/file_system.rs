@@ -7,12 +7,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 mod directory;
 mod entry;
+mod failure;
 mod lock;
 mod private;
 
 use crate::file_system::SeekRead;
-use crate::{Entry, FileLock, FileSystem, Place, PortError, PortName};
+use crate::{Entry, FileLock, FileSystem, PortError};
 use directory::sync_directory;
+use failure::{at, place, shown};
 
 /// The number of temporary files [`FileSystem::write_new`] has named in this process, so
 /// that two writers never share one.
@@ -21,21 +23,6 @@ static TEMPORARIES: AtomicU64 = AtomicU64::new(0);
 /// The operating system's file system.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RealFileSystem;
-
-/// Returns the path as text for an error message.
-fn shown(path: &Path) -> String {
-    path.display().to_string()
-}
-
-/// The place of `operation` on `path`.
-fn place(operation: &'static str, path: &Path) -> Place {
-    Place::new(PortName::FileSystem, operation, shown(path))
-}
-
-/// Gives the port error of an I/O error of `operation` on `path`.
-fn at(operation: &'static str, path: &Path) -> impl Fn(io::Error) -> PortError {
-    move |error| place(operation, path).io(&error)
-}
 
 impl FileSystem for RealFileSystem {
     fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {

@@ -321,25 +321,17 @@ mod tests {
     use std::path::Path;
 
     use super::{download, host, uv_failure};
-    use crate::{
-        Connection, HttpRequest, HttpResponse, Network, Place, PortError, PortName,
-        PythonInstallError,
-    };
+    use crate::{Connection, HttpRequest, HttpResponse, Network, PortError, PythonInstallError};
 
     /// A network that answers each address with a status, a `Location` and a body.
     struct Answers(BTreeMap<&'static str, (u16, &'static str, &'static str)>);
-
-    fn unknown(host: &str) -> PortError {
-        let place = Place::new(PortName::Network, "connect to", host);
-        PortError::Unreachable(place.because("no such host"))
-    }
 
     impl Network for Answers {
         fn http(&self, request: &HttpRequest) -> Result<HttpResponse, PortError> {
             let (status, location, body) = self
                 .0
                 .get(request.url.as_str())
-                .ok_or_else(|| unknown(&host(&request.url)))?;
+                .ok_or_else(|| PortError::Failed(request.url.clone()))?;
             Ok(HttpResponse {
                 status: *status,
                 headers: vec![("location".to_owned(), (*location).to_owned())],
@@ -348,7 +340,7 @@ mod tests {
         }
 
         fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
-            Err(unknown(host))
+            Err(PortError::Failed(host.to_owned()))
         }
     }
 

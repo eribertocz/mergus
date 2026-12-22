@@ -9,7 +9,7 @@ use crate::{Cause, Place, RefusedAccess};
 /// [`PortError::code`] gives the code of that kind.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PortError {
-    /// The file, object, source, host or program does not exist.
+    /// The file, object, directory or program does not exist.
     #[error("`{}` was not found: {}", .0.target, .0.cannot())]
     NotFound(Place),
     /// A source or a storage cannot be reached.

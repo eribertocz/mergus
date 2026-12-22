@@ -4,7 +4,7 @@
 use mergus_ports::{Place, PortError, PortName};
 
 use crate::catalog;
-use crate::error::CliError;
+use crate::python::failed;
 
 fn place() -> Place {
     Place::new(PortName::FileSystem, "read", "/data/orders.arrow")
@@ -44,7 +44,7 @@ fn mg_req_0153_a_command_ends_with_the_code_of_the_kind() {
         ),
     ];
     for (error, code, exit) in errors {
-        let shown = CliError::of_port(&error);
+        let shown = failed(error.clone());
         assert_eq!(shown.code(), code);
         assert_eq!(catalog::entry(code).unwrap().exit_code, exit);
         assert_eq!(shown.to_string(), error.to_string());
@@ -52,7 +52,7 @@ fn mg_req_0153_a_command_ends_with_the_code_of_the_kind() {
             assert!(shown.to_string().contains(part), "{shown}");
         }
     }
-    let other = CliError::of_port(&place().failed("it is a directory"));
+    let other = failed(place().failed("it is a directory"));
     assert_eq!(other.code(), "MG-1304");
     assert!(other.to_string().contains("/data/orders.arrow"), "{other}");
 }
