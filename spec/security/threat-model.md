@@ -39,6 +39,9 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
    holds the disk or a backup of it.
 5. The edges (CLI, Python, MCP, HTTP): each request passes the same checks as the command it
    names (MG-REQ-0116).
+6. The local server of `mergus ui` (phase 0.10): any page of the user's browser and any process
+   of the machine can reach its port; only the session of the person who started it is served
+   (MG-REQ-1431). A dropped file is data, never code (MG-REQ-1451).
 
 ## 3. Attackers
 
@@ -48,6 +51,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 | Another local user | Read files left readable to all | Read files of mode `0600` |
 | A holder of the disk or a backup | Read every file Mergus wrote | Read encrypted raw without its catalog credentials |
 | A compromised source | Send any value | Run code or change a query (bound parameters) |
+| A web page open in the same browser | Send requests to the port of `mergus ui` | Get an answer or change anything (MG-REQ-1431) |
 | A network observer | See traffic | Read it, or pose as a server (MG-REQ-1052) |
 
 ## 4. Known gaps

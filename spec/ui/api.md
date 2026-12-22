@@ -1,0 +1,146 @@
+---
+id: ui-api
+title: mergus ui, its local server, the HTTP API and live events
+crate: mergus-http
+phase: "0.10"
+status: draft
+depends_on: [ui-integration, contracts-events, architecture-crates]
+---
+
+# Local server and HTTP API
+
+`mergus ui` starts a server on the user's own machine that serves the UI files and the Mergus
+HTTP API of one project. The server is an edge (MG-REQ-0114): every request becomes one request
+of the command API (MG-REQ-0116). Phase 0.10 serves only the local machine; a server reached
+from other machines, with OIDC, is server mode (phase 1.4).
+
+```
+browser ──HTTP, token──▶ mergus-http ──typed request──▶ command API of mergus-runtime
+        ◀──JSON, Arrow IPC, Server-Sent Events── result, rows, events
+```
+
+| Path under `/api/v1` | Gives |
+|---|---|
+| `GET /project` | Name, version, environments, language, capabilities of this server |
+| `GET /graph` | The nodes and edges of the map (MG-REQ-1448) |
+| `GET /status`, `/incidents`, `/runs`, `/runs/{run_id}` | The documents of the commands `status`, `run status` and of the ops tables |
+| `GET /tables/{ref}`, `/tables/{ref}/rows` | One table: contract, quality, versions; its rows as Arrow IPC |
+| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The steps of a model and the operations on them (MG-REQ-0377) |
+| `POST /models/{name}/steps/{step}/result` | The result of a step (MG-REQ-0680) |
+| `POST /actions/{command}` | One command that changes something (MG-REQ-1433) |
+| `GET /events` | The live event stream (MG-REQ-1432) |
+
+### MG-REQ-1430 · mergus ui
+
+`mergus ui [--port <n>] [--no-open] [--lang <language>] [--env <name>]` MUST serve the UI of the
+project in the current directory until it is stopped:
+
+1. MG-REQ-1430.1: it listens on `127.0.0.1` only, on the given port or on a free one that the
+   system chooses, writes the address with its token (MG-REQ-1431.1) on standard output and
+   opens it in the user's browser, unless `--no-open` is given or there is no browser. A port in
+   use stops it with its own next free `MG-14xx` code and exit code 1.
+2. MG-REQ-1430.2: it starts even when the project has errors, and the UI shows them where they
+   are. Outside a project it stops as every command does.
+3. MG-REQ-1430.3: it holds no lock while idle: every command works in a terminal at the same
+   time, and two servers may serve one project.
+4. MG-REQ-1430.4: Ctrl+C stops accepting requests, waits up to 10 seconds for the requests that
+   write, and exits 0. A run started from the UI is a process of its own that goes on: stopping
+   the server never stops or damages a run.
+5. MG-REQ-1430.5: `--env` picks the environment shown first, by default the one MG-REQ-1206.3
+   gives. With `--json` it emits its address in one `ui_started` event, whose schema version
+   follows MG-REQ-0205.
+
+- Kind: behavior
+- Verify: test `mg_req_1430_ui_command_serves_the_project`
+- Depends: MG-REQ-0116, MG-REQ-1206
+- Decision: 0144
+
+### MG-REQ-1431 · Only the person who started the server reaches it
+
+The server MUST refuse every request that does not prove it comes from the browser session of
+the person who started it:
+
+1. MG-REQ-1431.1: each start creates a random token of 256 bits. The first address carries it
+   after `#`, so it is in no request line and no log; the page exchanges it once, within 60
+   seconds, for a session cookie `HttpOnly`, `SameSite=Strict`, with path `/` and no expiry
+   date. The token is used once; a new address is printed when the user presses Enter in the
+   terminal.
+2. MG-REQ-1431.2: a request without a valid session gets 401 with no detail. The UI files
+   themselves need no session and hold no data.
+3. MG-REQ-1431.3: a request whose `Host` is not the address served, or that has an `Origin`
+   other than it, gets 403, so that a web page open in the same browser cannot call the server
+   (DNS rebinding and cross-site requests). There is no CORS header.
+4. MG-REQ-1431.4: a request that changes something also carries the header `X-Mergus-Request`
+   and a body of type `application/json`; otherwise it gets 403.
+5. MG-REQ-1431.5: the content security policy of MG-REQ-1406 is `default-src 'none'` and opens
+   only what the UI uses, from its own origin, with no `unsafe-inline` and no `unsafe-eval`.
+   Every response has `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and,
+   under `/api`, `Cache-Control: no-store`.
+6. MG-REQ-1431.6: the token, the cookie and the values of a request body are never logged.
+
+- Kind: behavior
+- Verify: test `mg_req_1431_server_refuses_foreign_requests`
+- Depends: MG-REQ-1406
+- Decision: 0144
+
+### MG-REQ-1432 · Live events
+
+`GET /api/v1/events` MUST be a Server-Sent Events stream with what changes in the project,
+whoever changed it: the UI, a terminal, the scheduler or an editor:
+
+1. MG-REQ-1432.1: its events are those of `contracts/events.md` of every run in progress, read
+   from the journals, and four of the server: `project_changed` with the paths of the files
+   changed, `published` with the environment and the new manifest, `incident` with its
+   identifier and state, and `resync`.
+2. MG-REQ-1432.2: an event reaches the page within one second of being written.
+3. MG-REQ-1432.3: each event has an `id`. A page that reconnects with `Last-Event-ID` gets what
+   it missed, up to the last 10,000 events; when that is not enough it gets `resync` and reads
+   everything again.
+4. MG-REQ-1432.4: a page that reads slowly never slows a run or another page: past 1,000
+   events waiting, its stream is closed and it reconnects.
+
+- Kind: behavior
+- Verify: test `mg_req_1432_live_events_from_any_origin`
+- Depends: MG-REQ-0260, MG-REQ-1102
+- Decision: 0144
+
+### MG-REQ-1433 · Requests, results and errors of the API
+
+The API MUST be the OpenAPI 3.1 document `schemas/mergus_http/v1/openapi.json`, from which the
+types of the server and of the UI are generated (MG-REQ-0188):
+
+1. MG-REQ-1433.1: where a command has a contract document (`mergus_status`, `mergus_lineage`,
+   `mergus_diff`), the response is that document, unchanged. Lists are paged with `limit` (100
+   by default, 1,000 at most) and an opaque `cursor`.
+2. MG-REQ-1433.2: rows are an Arrow IPC stream of at most 10,000 rows per request, with
+   `offset` and `limit`. Values of `pii` columns are masked as MG-REQ-1404 says before they
+   leave the server.
+3. MG-REQ-1433.3: an error is `application/problem+json` with `type`, `title`, `status`,
+   `code` (the `MG-` code), `message`, `hint` and, when known, `location`: the content of the
+   `diagnostic` the CLI gives for the same request. An unexpected failure has the code of an
+   internal error and no internal detail.
+4. MG-REQ-1433.4: `POST /actions/{command}` takes the options of the command, an idempotency
+   key (MG-REQ-1313) that the page creates once per intent, and, for a command of MG-REQ-1307,
+   the word the user typed. With `dry_run` it returns what would change. It answers 202 with a
+   `run_id` for a command that runs, whose progress is in the events, and never blocks on it.
+5. MG-REQ-1433.5: every response that shows an environment names the manifest it was read from,
+   and a page asks for its other parts at the same manifest, so that one screen never mixes two
+   publications.
+
+- Kind: behavior
+- Verify: test `mg_req_1433_api_follows_its_openapi_document`
+- Depends: MG-REQ-0188, MG-REQ-1313, MG-REQ-1307
+- Decision: 0144
+
+### MG-REQ-1434 · A save never loses another change
+
+Every request that changes a project file MUST carry the hash of the file as the page read it.
+The runtime compares it with the file on disk and, when they differ, writes nothing and answers
+409 with its own next free `MG-14xx` code. The page then shows both texts side by side and lets
+the user keep one or edit the result. Files are written whole or not at all (a temporary file
+and a rename). Undo in the editor (MG-REQ-1408.7) is a new save and follows this rule.
+
+- Kind: behavior
+- Verify: test `mg_req_1434_concurrent_edit_is_refused`
+- Depends: MG-REQ-0377
+- Decision: 0144

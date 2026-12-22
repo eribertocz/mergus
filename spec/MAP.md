@@ -45,6 +45,7 @@ Implementers never use this map: they use `just spec-context`.
 | explain, config, suggest, mv, fmt, contract lock | project | [tools](project/tools.md) |
 | `sources/*.toml`, modes, raw names, source schema changes | extract | [sources](extract/sources.md) |
 | File sources: Parquet, CSV, JSON; new and changed files; file registry | extract | [files](extract/files.md) |
+| Excel files (phase 0.10) | extract | [excel](extract/excel.md) |
 | Full and incremental loads, overlap, deletes, resume, snapshots | extract | [loads](extract/loads.md) |
 | Replica, load budget, brake, window, index check | extract | [source-care](extract/source-care.md) |
 | REST APIs | extract | [rest](extract/rest.md) |
@@ -91,6 +92,12 @@ Implementers never use this map: they use `just spec-context`.
 | UI architecture, ecosystem rule, step editor (phase 0.10) | ui | [integration](ui/integration.md) |
 | UI sections, capabilities, identity (phase 0.10) | ui | [experience](ui/experience.md) |
 | Quick actions of the step editor, presets and parameters in the UI (phase 0.10) | ui | [quick-actions](ui/quick-actions.md) |
+| `mergus ui`, local server, HTTP API, live events, saves (phase 0.10) | ui | [api](ui/api.md) |
+| Frame, Home, Runs, Environments, Incidents, Settings (phase 0.10) | ui | [sections](ui/sections.md) |
+| Map, side panel, column lineage (phase 0.10) | ui | [map](ui/map.md) |
+| Design tokens, manifest and messages of the pieces (phase 0.10) | ui | [host](ui/host.md) |
+| Code, build, libraries and tests of the UI (phase 0.10) | ui | [build](ui/build.md) |
+| From a CSV or Excel file to a published table (phase 0.10) | ui | [first-table](ui/first-table.md) |
 | Resource governor | ops | [resources](ops/resources.md) |
 | Backups and recovery | ops | [recovery](ops/recovery.md) |
 | Migrations and upgrades | ops | [upgrades](ops/upgrades.md) |

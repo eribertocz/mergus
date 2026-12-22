@@ -15,6 +15,7 @@ depends_on: [contracts-events]
 | Build | `validate`, `plan`, `explain`, `preview`, `dev`, `run`, `backfill` | `run/`, here |
 | Project | `config`, `suggest`, `mv`, `fmt`, `contract lock`, `ls`, `extension`, `python`, `preset` | `project/tools.md`, `project/extensions.md`, `model/python-environment.md`, `model/presets.md`, here |
 | Environments | `diff`, `promote`, `rollback` | `environments/` |
+| Interface | `ui` | `ui/api.md` |
 | Operate | `status`, `why`, `lineage`, `audit`, `schedule`, `source test`, `source record` | `observability/`, `run/` |
 | Recover | `backup`, `restore`, `restore-table`, `migrate`, `upgrade` | `ops/` |
 | Security | `secret`, `doctor`, `audit verify`, `forget` | `security/` |
