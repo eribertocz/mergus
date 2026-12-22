@@ -17,6 +17,18 @@ pub enum ModelLanguage {
     Python,
 }
 
+impl ModelLanguage {
+    /// The engine of every step of a model in this language (MG-REQ-0671): `duckdb` or
+    /// `polars`.
+    #[must_use]
+    pub fn engine(self) -> &'static str {
+        match self {
+            Self::Sql => "duckdb",
+            Self::Python => "polars",
+        }
+    }
+}
+
 /// Whether a model is published (MG-REQ-0304).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Publication {
@@ -177,15 +189,32 @@ impl Walk<'_> {
         }
     }
 
-    /// Records an error for every model whose name an earlier model has (MG-REQ-0303).
+    /// Records an error for every model whose name an earlier model has: the two files of one
+    /// model when they differ only in their extension (MG-REQ-0677.4), two models otherwise
+    /// (MG-REQ-0303).
     fn duplicates(&mut self) {
         let mut first: BTreeMap<&str, &str> = BTreeMap::new();
         for model in &self.models {
             if let Some(earlier) = first.get(model.name.as_str()) {
-                self.problems.push(ProjectError::DuplicateModel {
-                    name: model.name.clone(),
-                    first: (*earlier).to_owned(),
-                    second: model.path.clone(),
+                let (name, first, second) = (
+                    model.name.clone(),
+                    (*earlier).to_owned(),
+                    model.path.clone(),
+                );
+                let same = Path::new(earlier).with_extension("")
+                    == Path::new(&model.path).with_extension("");
+                self.problems.push(if same {
+                    ProjectError::TwoLanguages {
+                        name,
+                        first,
+                        second,
+                    }
+                } else {
+                    ProjectError::DuplicateModel {
+                        name,
+                        first,
+                        second,
+                    }
                 });
             } else {
                 first.insert(&model.name, &model.path);

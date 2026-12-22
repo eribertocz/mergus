@@ -160,3 +160,29 @@ fn mg_req_1037_labels_in_manifest() {
         ])
     );
 }
+
+#[test]
+fn mg_req_0676_1_a_raw_table_named_without_its_schema_keeps_its_labels() {
+    let customers = options("customers", "models/gold/crm/customers.sql", Value::Null);
+    let inputs = vec!["raw.erp__customers".to_owned()];
+    let bare = SQL.replace("raw.", "");
+    let star = "WITH _step1 AS (SELECT * FROM erp__customers) SELECT * FROM _step1".to_owned();
+    let columns = ["id", "tax_id", "contact", "email"].map(str::to_owned);
+    let member = |code: &str| {
+        let model = PiiModel {
+            options: &customers,
+            code,
+            inputs: &inputs,
+        };
+        let parser = RealSqlParser::new();
+        let labels = ProjectPii::of(&[model], &[source()], &parser, &BTreeMap::new()).unwrap();
+        labels.unwrap().member("customers", &columns)
+    };
+    for (code, labelled) in [(bare, "contact"), (star, "email")] {
+        let found = member(&code).unwrap();
+        assert_eq!(found[0].column, labelled, "{code}: {found:?}");
+        assert_eq!(found[0].labels, [PiiColumnLabelsItem::Pii]);
+        let same = code.replace("erp__customers", "raw.erp__customers");
+        assert_eq!(member(&same).unwrap(), found, "{code}");
+    }
+}

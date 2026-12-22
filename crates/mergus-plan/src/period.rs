@@ -2,6 +2,9 @@
 
 use std::fmt;
 
+use mergus_project::{PARTITION_BY, PartitionBy};
+use serde_json::Value;
+
 /// Seconds in a day.
 const DAY: i64 = 86_400;
 
@@ -83,6 +86,27 @@ impl Range {
     pub fn end(self) -> Instant {
         self.end
     }
+}
+
+/// The period column and the grain of `partition`, a value of `partition_by` in either of its
+/// forms (MG-REQ-0658); `None` for any other text.
+pub(crate) fn period_of(partition: &str) -> Option<(String, Grain)> {
+    let by = PartitionBy::parse(partition)?;
+    let grain = Grain::named(&by.grain)?;
+    Some((by.column, grain))
+}
+
+/// The value of the option `name` as the hashes of a model take it: `value`, or for
+/// `partition_by` its text `<column>:<grain>`, whatever its form. Both forms therefore give
+/// the same fingerprint (MG-REQ-0658.3), which is that of the releases that had only one.
+pub(crate) fn hashed(name: &str, value: &Value) -> Value {
+    let by = (name == PARTITION_BY)
+        .then(|| value.as_str().and_then(PartitionBy::parse))
+        .flatten();
+    by.map_or_else(
+        || value.clone(),
+        |by| Value::from(format!("{}:{}", by.column, by.grain)),
+    )
 }
 
 /// The grain of a `partition_by` column (MG-REQ-0366.4).

@@ -7,6 +7,7 @@ use mergus_contracts::hash::sha256_hex;
 use serde_json::{Map, Value};
 
 use crate::graph::Graph;
+use crate::period::hashed;
 
 /// The number of characters of the definition hash a physical table name ends with
 /// (MG-REQ-1201.2).
@@ -43,7 +44,7 @@ pub(crate) fn definitions<'a>(graph: &Graph<'a>) -> BTreeMap<&'a str, String> {
         let config: Map<String, Value> = model
             .config
             .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
+            .map(|(key, value)| (key.clone(), hashed(key, value)))
             .collect();
         let mut object = Map::new();
         object.insert("code".to_owned(), Value::from(model.code.as_str()));

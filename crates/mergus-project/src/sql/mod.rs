@@ -1,23 +1,41 @@
 //! The checks of `.sql` models on DuckDB's tree (MG-REQ-0193): every table they read is
 //! known to the project (MG-REQ-0307, MG-REQ-0373), and they are one read-only `SELECT`
-//! (MG-REQ-0308, MG-REQ-0374).
+//! (MG-REQ-0308, MG-REQ-0374), and their steps have valid names and read one another in order
+//! (MG-REQ-0671, MG-REQ-0672, MG-REQ-0676).
 
+mod capture;
+mod chain;
+mod chained;
 mod cycle;
+mod edit;
 mod known;
+mod lex;
+mod name;
+mod partition_by;
+mod refs;
+mod resolve;
 mod step;
+mod steps;
 mod tree;
+mod write;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use mergus_ports::{FileSystem, SqlParser};
+use mergus_ports::{FileSystem, PortError, SqlParser};
 use serde_json::Value;
 
+use steps::Unread;
+
+pub use edit::{StepEdit, StepPlace, canonical_sql, edit_sql_steps, read_sql_steps};
 pub use known::KnownTables;
+pub use partition_by::{DeprecatedPartition, PARTITION_BY, PartitionBy, deprecated_partitions};
 pub use step::{RunParameters, SqlStep, read_sql_step, sql_schema};
+pub use steps::{StepHeader, WrittenStep};
 
 use crate::{
     Configuration, InputSource, Layout, LayoutError, ModelLanguage, ProjectError, PythonModel,
+    StepError,
 };
 
 /// Checks every `.sql` model of `layout`, parsed by `parser`, against the tables that
@@ -146,26 +164,51 @@ fn walk_sql(
 ) -> Result<tree::Checked, LayoutError> {
     let Ok(text) = std::str::from_utf8(bytes) else {
         let at = Position { line: 1, column: 1 };
-        return Ok(tree::Checked {
-            problems: vec![forbidden(path, at, "text that is not UTF-8".to_owned())],
-            references: std::collections::BTreeMap::new(),
-            parameters: Vec::new(),
-            instants: Vec::new(),
-        });
+        let problem = forbidden(path, at, "text that is not UTF-8".to_owned());
+        return Ok(tree::Checked::refused(vec![problem]));
     };
-    let tree = parser.parse(text)?;
-    let mut checked = match serde_json::from_str::<Value>(&tree) {
-        Ok(tree) => tree::check(path, text, &tree, known),
-        Err(error) => {
-            return Err(LayoutError::Port(mergus_ports::PortError::Failed(format!(
-                "the SQL parser returned a tree that is not JSON: {error}"
-            ))));
-        }
+    let located = steps::locate(text);
+    if located == Err(Unread::Empty) {
+        let problem = StepError::None {
+            path: path.to_owned(),
+        };
+        return Ok(tree::Checked::refused(vec![problem.into()]));
+    }
+    let tree = parse(text, parser)?;
+    let (steps, problems) = match &located {
+        Ok(steps) => (Some(&**steps), chain::names(path, text, steps, known)),
+        Err(why) => (None, chain::unread(path, text, *why).into_iter().collect()),
+    };
+    let repeated = problems
+        .iter()
+        .any(|problem| matches!(problem, StepError::Repeated { .. }));
+    let problems = problems.into_iter().map(ProjectError::Step).collect();
+    let mut checked = if repeated && is_error(&tree) {
+        // DuckDB gives no tree for a name used twice, only a message without a place.
+        tree::Checked::refused(problems)
+    } else {
+        let mut checked = tree::check(path, text, &tree, known, steps);
+        checked.problems.extend::<Vec<_>>(problems);
+        checked
     };
     checked.problems.sort_by(|left, right| {
         (left.line(), left.column(), left.code()).cmp(&(right.line(), right.column(), right.code()))
     });
     Ok(checked)
+}
+
+/// The tree of `text` that `parser` gives.
+fn parse(text: &str, parser: &dyn SqlParser) -> Result<Value, LayoutError> {
+    serde_json::from_str(&parser.parse(text)?).map_err(|error| {
+        LayoutError::Port(PortError::Failed(format!(
+            "the SQL parser returned a tree that is not JSON: {error}"
+        )))
+    })
+}
+
+/// Whether `tree` is the error of a text DuckDB does not parse.
+fn is_error(tree: &Value) -> bool {
+    tree.get("error").and_then(Value::as_bool) != Some(false)
 }
 
 /// A line and a column of a text, both from 1, the column counted in Unicode scalar values.

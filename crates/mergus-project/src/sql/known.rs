@@ -52,12 +52,25 @@ impl KnownTables {
     /// none) resolves, compared without case. A reference with a catalog never resolves.
     #[must_use]
     pub fn resolves(&self, catalog: &str, schema: &str, table: &str) -> bool {
+        self.resolve(catalog, schema, table).is_some()
+    }
+
+    /// Returns the table that the reference `schema.table` names, lowercase: a model bare, a
+    /// raw table or a seed as `raw.<table>`. Without a schema a model comes before a raw table
+    /// or a seed (MG-REQ-0676.1).
+    #[must_use]
+    pub fn resolve(&self, catalog: &str, schema: &str, table: &str) -> Option<String> {
         let table = table.to_lowercase();
         match (catalog.is_empty(), schema.to_lowercase().as_str()) {
-            (true, "") => self.models.contains(&table),
-            (true, RAW) => self.raw.contains(&table),
-            _ => false,
+            (true, "") if self.models.contains(&table) => Some(table),
+            (true, "" | RAW) if self.raw.contains(&table) => Some(format!("{RAW}.{table}")),
+            _ => None,
         }
+    }
+
+    /// Whether a model, a raw table or a seed is named `name`, lowercase (MG-REQ-0672.1).
+    pub(crate) fn names_a_table(&self, name: &str) -> bool {
+        self.models.contains(name) || self.raw.contains(name)
     }
 
     /// The models, lowercase, sorted.
@@ -70,12 +83,15 @@ impl KnownTables {
         &self.raw
     }
 
-    /// Every known table as a reference names it: `<model>` or `raw.<table>`, sorted.
-    pub(crate) fn names(&self) -> impl Iterator<Item = String> + '_ {
+    /// Every known table as code names it without a schema, and with `qualified` the raw
+    /// tables and the seeds as `raw.<table>` too (MG-REQ-0676.1).
+    pub(crate) fn names(&self, qualified: bool) -> impl Iterator<Item = String> + '_ {
+        let raw = self.raw.iter().filter(move |_| qualified);
         self.models
             .iter()
+            .chain(&self.raw)
             .cloned()
-            .chain(self.raw.iter().map(|table| format!("{RAW}.{table}")))
+            .chain(raw.map(|table| format!("{RAW}.{table}")))
     }
 }
 
@@ -120,5 +136,10 @@ mod tests {
         assert!(known.resolves("", "RAW", "ERP__SALES__CHANGES"));
         assert!(known.resolves("", "raw", "crm__leads"));
         assert!(!known.resolves("", "raw", "crm__leads__changes"));
+        assert_eq!(
+            known.resolve("", "", "ERP__sales"),
+            Some("raw.erp__sales".to_owned())
+        );
+        assert_eq!(known.resolve("raw", "", "erp__sales"), None);
     }
 }

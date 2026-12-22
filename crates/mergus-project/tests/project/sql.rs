@@ -199,9 +199,10 @@ fn mg_req_0373_references_resolved() {
     // MG-REQ-0373.2: a source table or a seed in schema `raw`, compared without case.
     assert_eq!(found("source_table"), []);
     assert_eq!(found("seed"), []);
+    // MG-REQ-0676.1: the schema may be left out.
+    assert_eq!(found("source_without_schema"), []);
     // Any other reference is the error of MG-REQ-0307, at the reference.
     assert_eq!(found("model_in_raw"), [("MG-0313", 1, 15)]);
-    assert_eq!(found("source_without_schema"), [("MG-0313", 1, 15)]);
     assert_eq!(found("other_schema"), [("MG-0313", 1, 15)]);
     assert_eq!(found("with_catalog"), [("MG-0313", 1, 15)]);
     // A visible CTE is not a reference, even when it shadows a model; a CTE is visible in its
@@ -209,7 +210,11 @@ fn mg_req_0373_references_resolved() {
     assert_eq!(found("shadowing_cte"), []);
     assert_eq!(found("recursive_cte"), []);
     assert_eq!(found("cte_out_of_scope"), [("MG-0313", 2, 72)]);
-    assert_eq!(found("cte_used_before_defined"), [("MG-0313", 1, 34)]);
+    // A top-level CTE is a step, which reads the one before it (MG-REQ-0676.3).
+    assert_eq!(
+        found("cte_used_before_defined"),
+        [("MG-0638", 1, 34), ("MG-0636", 1, 47), ("MG-0636", 2, 1)]
+    );
 }
 
 #[test]
@@ -217,7 +222,8 @@ fn mg_req_0374_side_effects_rejected() {
     // MG-REQ-0374.1: a parser error, or other than exactly one statement.
     assert_rejected("syntax_error", 2, 17, "syntax error at or near \"WHERE\"");
     assert_rejected("two_statements", 2, 8, "2 statements");
-    assert_rejected("empty", 1, 1, "no statement");
+    // MG-REQ-0671.4: no statement is no step.
+    assert_eq!(found("empty"), [("MG-0632", 0, 0)]);
     for name in [
         "attach", "copy", "insert", "create", "install", "load", "set", "pragma",
     ] {

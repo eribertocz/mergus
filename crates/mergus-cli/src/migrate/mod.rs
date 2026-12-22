@@ -9,6 +9,7 @@
 //! `cloud` gold cannot be read by this release.
 
 mod backup;
+mod partition_by;
 mod secret_reference;
 mod state;
 

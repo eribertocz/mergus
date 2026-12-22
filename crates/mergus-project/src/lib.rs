@@ -33,6 +33,14 @@
 //! [`Database`](mergus_ports::Database) port, with typed placeholders against empty input
 //! tables, so no data is read (MG-REQ-0604).
 //!
+//! [`read_sql_steps`] gives the steps of a `.sql` model, its top-level common table expressions
+//! and its final query (MG-REQ-0671), and [`read_python_steps`] those of a `.py` model;
+//! [`canonical_sql`] writes them in their one form (MG-REQ-0677), and [`edit_sql_steps`] does
+//! one [`StepEdit`] on them, with the references between them rewritten (MG-REQ-0377).
+//!
+//! [`PartitionBy`] reads `partition_by`, `date_trunc('<grain>', <column>)` or its deprecated
+//! form, which [`deprecated_partitions`] finds (MG-REQ-0658).
+//!
 //! [`read_macros`] runs each `macros/*.sql` through the
 //! [`Database`](mergus_ports::Database) port in a sandboxed session, which must show only new
 //! macros (MG-REQ-0641), with unique names that shadow no built-in (MG-REQ-0642); and
@@ -67,16 +75,21 @@ pub use config::{
     UndeclaredEnvironment, key_line, parse_positive, parse_wall_time, read_configuration,
     read_model_options, secret_references, toml_to_json,
 };
-pub use error::{LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError};
+pub use error::{
+    LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError, StepEditError,
+    StepEditRefusal, StepError,
+};
 pub use ids::{IdKind, Identifier, Identifiers, Renames, derive_identifier, read_renames};
 pub use layout::{Layout, Model, ModelLanguage, Publication, read_layout};
 pub use names::{closest_name, is_valid_name, suggest_valid_name};
 pub use python::{
     InputSource, PythonLib, PythonLibModule, PythonModel, PythonStep, StepEngine, StepInput,
-    read_python_lib, read_python_model,
+    read_python_lib, read_python_model, read_python_steps,
 };
 pub use reuse::{LARGE_SEED_BYTES, Macro, Macros, Seed, Seeds, read_macros, read_seeds, sql_calls};
 pub use sql::{
-    KnownTables, RunParameters, SqlStep, check_sql, check_sql_models, read_model_references,
-    read_sql_references, read_sql_step, sql_schema,
+    DeprecatedPartition, KnownTables, PARTITION_BY, PartitionBy, RunParameters, SqlStep, StepEdit,
+    StepHeader, StepPlace, WrittenStep, canonical_sql, check_sql, check_sql_models,
+    deprecated_partitions, edit_sql_steps, read_model_references, read_sql_references,
+    read_sql_step, read_sql_steps, sql_schema,
 };

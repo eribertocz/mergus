@@ -55,7 +55,7 @@ fn with_staging(gold: &Path, staging_gold: &Path) -> SimFileSystem {
     write(
         &files,
         "models/gold/sales/mergus.toml",
-        "[daily]\npartition_by = \"sold_at:day\"\n",
+        "[daily]\npartition_by = \"date_trunc('day', sold_at)\"\n",
     );
     files
 }

@@ -9,7 +9,8 @@ use serde_json::{Map, Value};
 
 use super::convert::Segment;
 use super::folder::{ALL, FolderFile, parent, read_folders};
-use crate::{Layout, LayoutError, Model, Publication};
+use crate::sql::PARTITION_BY;
+use crate::{Layout, LayoutError, Model, PartitionBy, Publication};
 
 /// Where the effective value of an option comes from (MG-REQ-0367).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -82,7 +83,7 @@ const OPTIONS: [(&str, Rule); 17] = [
     ("nondeterministic", Rule::First(|| Value::Array(Vec::new()))),
     ("output", Rule::First(|| Value::Null)),
     ("owner", Rule::First(|| Value::Null)),
-    ("partition_by", Rule::First(|| Value::Null)),
+    (PARTITION_BY, Rule::First(|| Value::Null)),
     // Only a model's own section may set `pii`, so no `[all]` level is ever read for it
     // (MG-REQ-1035.5).
     ("pii", Rule::First(|| Value::Null)),
@@ -150,7 +151,7 @@ impl Level<'_> {
 /// The effective options of `model`.
 fn resolve(model: &Model, folders: &BTreeMap<&str, &FolderFile>) -> ModelOptions {
     let levels = levels(model, folders);
-    let options: BTreeMap<String, Effective> = OPTIONS
+    let mut options: BTreeMap<String, Effective> = OPTIONS
         .iter()
         .map(|(option, rule)| {
             (
@@ -159,6 +160,12 @@ fn resolve(model: &Model, folders: &BTreeMap<&str, &FolderFile>) -> ModelOptions
             )
         })
         .collect();
+    if let Some(Effective::Single(setting)) = options.get_mut(PARTITION_BY)
+        && let Some(by) = setting.value.as_str().and_then(PartitionBy::parse)
+    {
+        // MG-REQ-0658.3: both forms are one value, shown in the new form.
+        setting.value = Value::from(by.to_string());
+    }
     let publication = match &options.get("publish") {
         Some(Effective::Single(setting)) => publication(&setting.value),
         _ => model.publication.clone(),

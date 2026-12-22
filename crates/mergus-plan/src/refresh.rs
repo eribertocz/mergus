@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use crate::period::Grain;
+use crate::period::{Grain, period_of};
 use crate::{PlanError, PlanModel, RefreshError};
 
 /// How a model is refreshed.
@@ -105,14 +105,8 @@ pub fn storage(model: &PlanModel) -> Result<Storage, PlanError> {
 /// The refresh of an `incremental` model (MG-REQ-0652 to MG-REQ-0654).
 fn incremental(model: &PlanModel) -> Result<Refresh, PlanError> {
     if let Some(partition) = text(model, "partition_by")? {
-        let (column, grain) = partition
-            .split_once(':')
-            .and_then(|(column, grain)| Some((column, Grain::named(grain)?)))
-            .ok_or_else(|| bad(model, "partition_by"))?;
-        return Ok(Refresh::Period {
-            column: column.to_owned(),
-            grain,
-        });
+        let (column, grain) = period_of(partition).ok_or_else(|| bad(model, "partition_by"))?;
+        return Ok(Refresh::Period { column, grain });
     }
     if names(model, "key")?.is_some() {
         return Ok(Refresh::Key);

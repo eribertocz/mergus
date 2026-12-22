@@ -32,6 +32,10 @@ impl ProjectError {
             Self::SeedWithoutFile { .. } => "MG-0614",
             Self::UnknownSeedKey { .. } => "MG-0615",
             Self::UnknownSeedType { .. } => "MG-0616",
+            Self::TwoLanguages { .. } => "MG-0639",
+            Self::InvalidPartition { .. } => "MG-0640",
+            Self::Step(error) => error.code(),
+            Self::StepEdit(error) => error.code(),
             Self::Python(error) => error.code(),
         }
     }
@@ -40,11 +44,12 @@ impl ProjectError {
     #[must_use]
     pub fn path(&self) -> &str {
         match self {
-            Self::DuplicateModel { second, .. } => second,
+            Self::DuplicateModel { second, .. } | Self::TwoLanguages { second, .. } => second,
             Self::InvalidName { path, .. }
             | Self::InvalidToml { path, .. }
             | Self::UnknownKey { path, .. }
             | Self::InvalidValue { path, .. }
+            | Self::InvalidPartition { path, .. }
             | Self::Expression { path, .. }
             | Self::NonFiniteFloat { path, .. }
             | Self::UnknownSection { path, .. }
@@ -67,6 +72,8 @@ impl ProjectError {
             | Self::InvalidSchedule { path, .. }
             | Self::UnknownSeedType { path, .. } => path,
             Self::ModelCycle { references, .. } => references.first().map_or("", |(path, _)| path),
+            Self::Step(error) => error.path(),
+            Self::StepEdit(error) => &error.path,
             Self::Python(error) => error.path(),
         }
     }
@@ -76,6 +83,8 @@ impl ProjectError {
     pub fn line(&self) -> Option<usize> {
         match self {
             Self::DuplicateModel { .. }
+            | Self::TwoLanguages { .. }
+            | Self::StepEdit(_)
             | Self::InvalidName { .. }
             | Self::DuplicateIdentifier { .. }
             | Self::UnpreparableSql { .. }
@@ -86,6 +95,7 @@ impl ProjectError {
             Self::InvalidToml { line, .. }
             | Self::UnknownKey { line, .. }
             | Self::InvalidValue { line, .. }
+            | Self::InvalidPartition { line, .. }
             | Self::Expression { line, .. }
             | Self::NonFiniteFloat { line, .. }
             | Self::UnknownSection { line, .. }
@@ -102,6 +112,7 @@ impl ProjectError {
             | Self::InvalidSchedule { line, .. }
             | Self::UnknownSeedType { line, .. } => Some(*line),
             Self::ModelCycle { references, .. } => references.first().map(|(_, line)| *line),
+            Self::Step(error) => error.at().map(|(line, _)| line),
             Self::Python(error) => error.line(),
         }
     }
@@ -114,6 +125,7 @@ impl ProjectError {
             | Self::ForbiddenSql { column, .. }
             | Self::UnknownParameter { column, .. }
             | Self::PositionalParameter { column, .. } => Some(*column),
+            Self::Step(error) => error.at().map(|(_, column)| column),
             Self::Python(error) => error.column(),
             _ => None,
         }
@@ -124,6 +136,8 @@ impl ProjectError {
     pub fn key(&self) -> Option<&str> {
         match self {
             Self::DuplicateModel { .. }
+            | Self::TwoLanguages { .. }
+            | Self::StepEdit(_)
             | Self::InvalidName { .. }
             | Self::InvalidToml { .. }
             | Self::DuplicateIdentifier { .. }
@@ -138,10 +152,12 @@ impl ProjectError {
             | Self::MacroShadowsBuiltin { .. }
             | Self::UndeclaredSeed { .. }
             | Self::SeedWithoutFile { .. }
+            | Self::Step(_)
             | Self::Python(_) => None,
             Self::InvalidIds { key, .. } => key.as_deref(),
             Self::UnknownKey { key, .. }
             | Self::InvalidValue { key, .. }
+            | Self::InvalidPartition { key, .. }
             | Self::Expression { key, .. }
             | Self::NonFiniteFloat { key, .. }
             | Self::UnknownSection { section: key, .. }

@@ -48,6 +48,10 @@
 //! [`CancelToken`] (MG-REQ-0708). The caller gives the work of each model: a [`SqlWork`] for
 //! DuckDB, a [`PolarsWork`] for the Polars steps of a `.py` model.
 //!
+//! [`edit_model_steps`] adds, edits, renames, moves or deletes a step of a `.sql` model and
+//! [`save_python_model`] saves the text of a `.py` one (MG-REQ-0377); each writes the file of
+//! the model and gives its [`EditedModel`]: its steps and its errors.
+//!
 //! Each model enters its fingerprint and definition hash with its [`model_code`]: a `.sql`
 //! model its parsed tree without locations, so a change of form only rebuilds nothing
 //! (MG-REQ-1204.1), a `.py` model its text (MG-REQ-1204.2). [`change_classes`] gives the
@@ -148,6 +152,7 @@ mod schedule;
 mod schema_gate;
 mod separate;
 mod stage6;
+mod steps;
 mod unclassified;
 mod watermarks;
 mod zone;
@@ -245,6 +250,7 @@ pub use stage6::{
     CLOUD_GOLD, ColumnProfile, MonitorHistory, NO_OSSIE_MODEL, NoRecorder, PublishTarget,
     QualityRecord, QualityRecorder, RunPublication, TargetError, publication_target, publish_run,
 };
+pub use steps::{EditedModel, edit_model_steps, save_python_model};
 pub use unclassified::UnclassifiedPii;
 pub use watermarks::last_watermarks;
 pub use zone::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};

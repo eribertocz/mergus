@@ -186,7 +186,7 @@ fn mg_req_0654_incremental_needs_partition_or_key() {
     assert_eq!(
         error.to_string(),
         "model `fact_sales` has `refresh = \"incremental\"` but neither `partition_by` nor \
-         `key`; set `partition_by = \"<column>:<grain>\"` to recompute periods, or `key` to \
+         `key`; set `partition_by = \"date_trunc('<grain>', <column>)\"` to recompute periods, or `key` to \
          merge by key"
     );
     let errors = refresh_errors(plan(&[neither], &request(&["fact_sales"])).unwrap_err());
