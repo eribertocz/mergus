@@ -188,24 +188,6 @@ impl DuckLakeAdapter {
         Ok(())
     }
 
-    /// The schema of the result of `query`, from its description: DuckDB returns no batch for
-    /// a result of no row, and a table restored from such a read keeps its columns
-    /// (MG-REQ-0902.3).
-    fn described(&self, query: &str, params: &[SqlValue]) -> Result<SchemaRef, AdapterError> {
-        let columns = self.connection().describe(query, params).map_err(port)?;
-        let fields = columns
-            .iter()
-            .map(|column| {
-                sql::TYPES
-                    .iter()
-                    .find(|(_, stored)| stored.eq_ignore_ascii_case(&column.data_type))
-                    .map(|(data_type, _)| Field::new(&column.name, data_type.clone(), true))
-                    .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_owned()))
-            })
-            .collect::<Result<Vec<Field>, DuckLakeError>>()?;
-        Ok(Arc::new(Schema::new(fields)))
-    }
-
     /// Drops every staging table and forgets the staged writes.
     fn drop_stages(&mut self) -> Result<(), AdapterError> {
         let staged = std::mem::take(&mut self.staged);
@@ -214,6 +196,28 @@ impl DuckLakeAdapter {
         }
         Ok(())
     }
+}
+
+/// The schema of the result of `query` on `connection`, from its description: DuckDB returns no
+/// batch for a result of no row, and a table restored from such a read keeps its columns
+/// (MG-REQ-0902.3).
+pub(crate) fn described(
+    connection: &mut dyn DatabaseConnection,
+    query: &str,
+    params: &[SqlValue],
+) -> Result<SchemaRef, AdapterError> {
+    let columns = connection.describe(query, params).map_err(port)?;
+    let fields = columns
+        .iter()
+        .map(|column| {
+            sql::TYPES
+                .iter()
+                .find(|(_, stored)| stored.eq_ignore_ascii_case(&column.data_type))
+                .map(|(data_type, _)| Field::new(&column.name, data_type.clone(), true))
+                .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_owned()))
+        })
+        .collect::<Result<Vec<Field>, DuckLakeError>>()?;
+    Ok(Arc::new(Schema::new(fields)))
 }
 
 /// Returns the id of the latest snapshot of the DuckLake catalog attached to `connection` as
@@ -318,7 +322,7 @@ impl StorageAdapter for DuckLakeAdapter {
         let batches = self.query(&query, &params)?;
         let schema = match batches.first() {
             Some(batch) => batch.schema(),
-            None => self.described(&query, &params)?,
+            None => described(self.connection().as_mut(), &query, &params)?,
         };
         Ok(Box::new(RecordBatchIterator::new(
             batches.into_iter().map(Ok),

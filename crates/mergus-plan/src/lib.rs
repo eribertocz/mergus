@@ -42,7 +42,9 @@
 //! (MG-REQ-0652), with the last `lookback` periods up to the run start the caller gives
 //! (MG-REQ-0655), or by key (MG-REQ-0653); `history` with its `key`, `by` and `deletes`
 //! (MG-REQ-0661). A [`Backfill`] adds its range, widened to whole periods (MG-REQ-0657).
-//! [`Plan::storage`] says whether each result is stored (MG-REQ-0656).
+//! [`Plan::storage`] says whether each result is stored (MG-REQ-0656). A stored intermediate is
+//! skipped when the row of its table has its fingerprint, whatever the other available results
+//! ([`StoredTable`], MG-REQ-0526.3).
 //!
 //! [`column_lineage`] gives the [`ColumnLineage`] of a SQL model from its parsed tree: the
 //! input columns each output column references (MG-REQ-1035.2), or none resolved
@@ -82,7 +84,7 @@ pub use gate::{
     RequiredSecret, evaluate,
 };
 pub use input::{
-    Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, effective_config, lf_text,
+    Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, StoredTable, effective_config, lf_text,
 };
 pub use lineage::{ColumnLineage, InputColumn, LineageEntry, column_lineage};
 pub use names::{Numbered, numbered, renumbered, stored_names};

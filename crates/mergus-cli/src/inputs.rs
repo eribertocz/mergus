@@ -12,9 +12,9 @@ use mergus_ports::real::RealClock;
 use mergus_project::{Configuration, Seed, Source, read_seeds};
 use mergus_runtime::{
     CatalogSecrets, InputError, InputPorts, ReadProject, RunInputs, StepFailure, TriggerCheck,
-    raw_off_sources, raw_retention, show_retention,
+    Zone, raw_off_sources, raw_retention, show_retention, zone_storage,
 };
-use mergus_source::SourceCare;
+use mergus_source::{AttachedSource, SourceCare};
 
 use crate::care::attach;
 use crate::diagnostic::Diagnostic;
@@ -22,7 +22,7 @@ use crate::error::CliError;
 use crate::models::Project;
 use crate::run::Ports;
 use crate::validate::collect;
-use crate::work::{Context, is_raw};
+use crate::work::{Context, is_raw, raw_input};
 
 /// The inputs of `plan`, or the diagnostic of why they cannot be prepared; nothing is
 /// extracted yet.
@@ -36,16 +36,24 @@ pub(crate) fn run_inputs<'a>(
     plan: &Plan,
 ) -> Result<Result<RunInputs<'a>, Vec<Diagnostic>>, CliError> {
     let ports = context.ports;
-    let input_ports = InputPorts {
-        database: context.database,
-        files: ports.files,
-        clock: ports.clock,
-        random: ports.random,
-        environment: ports.env,
-    };
+    let input_ports = input_ports(context);
     let secrets = secrets(ports);
     let root = project.root.as_path();
-    let mut attach = |source: &Source, care: &SourceCare| match attach(ports, root, source, care) {
+    let mut attach = |source: &Source, care: &SourceCare| attached(ports, root, source, care);
+    match RunInputs::open(&input_ports, &secrets, project, plan, &mut attach) {
+        Ok(inputs) => Ok(Ok(inputs)),
+        Err(error) => Ok(Err(vec![of_input(&error)?])),
+    }
+}
+
+/// `source` of the project at `root`, attached read-only with `care`.
+fn attached(
+    ports: &Ports<'_>,
+    root: &Path,
+    source: &Source,
+    care: &SourceCare,
+) -> Result<AttachedSource, StepFailure> {
+    match attach(ports, root, source, care) {
         Ok(Some(attached)) => Ok(attached),
         Ok(None) => Err(StepFailure {
             name: source.name.clone(),
@@ -60,10 +68,47 @@ pub(crate) fn run_inputs<'a>(
             code: Some(diagnostic.code),
             message: diagnostic.message,
         }),
+    }
+}
+
+/// The inputs of `plan` for a preview, which loads nothing: raw as the last loads left it
+/// (MG-REQ-0680), or the diagnostic of why they cannot be read.
+///
+/// # Errors
+///
+/// Fails with [`CliError::Internal`] for a failure without a code.
+pub(crate) fn loaded_inputs<'a>(
+    context: &Context<'a>,
+    project: &'a ReadProject,
+    plan: &Plan,
+) -> Result<Result<RunInputs<'a>, Vec<Diagnostic>>, CliError> {
+    let ports = context.ports;
+    let has_raw = zone_storage(&project.configuration)
+        .iter()
+        .any(|storage| storage.zone == Zone::Raw);
+    let raw = match has_raw.then(|| raw_input(context, project)).transpose()? {
+        Some(Err(diagnostic)) => return Ok(Err(vec![diagnostic])),
+        Some(Ok(raw)) => Some(raw),
+        None => None,
     };
-    match RunInputs::open(&input_ports, &secrets, project, plan, &mut attach) {
+    let input_ports = input_ports(context);
+    let root = project.root.as_path();
+    let mut attach = |source: &Source, care: &SourceCare| attached(ports, root, source, care);
+    match RunInputs::as_loaded(&input_ports, project, plan, raw.as_ref(), &mut attach) {
         Ok(inputs) => Ok(Ok(inputs)),
         Err(error) => Ok(Err(vec![of_input(&error)?])),
+    }
+}
+
+/// The ports the inputs of a run use.
+fn input_ports<'a>(context: &Context<'a>) -> InputPorts<'a> {
+    let ports = context.ports;
+    InputPorts {
+        database: context.database,
+        files: ports.files,
+        clock: ports.clock,
+        random: ports.random,
+        environment: ports.env,
     }
 }
 
@@ -169,7 +214,7 @@ pub(crate) fn extracted_first(plan: &Plan) -> String {
 }
 
 /// The secrets of `cloud` catalogs, resolved through `ports`.
-fn secrets<'a>(ports: &'a Ports<'_>) -> CatalogSecrets<'a> {
+pub(crate) fn secrets<'a>(ports: &'a Ports<'_>) -> CatalogSecrets<'a> {
     CatalogSecrets {
         environment: ports.environment,
         keychain: ports.keychain,
@@ -181,7 +226,7 @@ fn secrets<'a>(ports: &'a Ports<'_>) -> CatalogSecrets<'a> {
 }
 
 /// The diagnostic of `error`; an error without a code is a defect of Mergus.
-fn of_input(error: &InputError) -> Result<Diagnostic, CliError> {
+pub(crate) fn of_input(error: &InputError) -> Result<Diagnostic, CliError> {
     error
         .code()
         .map(|code| Diagnostic::of_code(code, error.to_string()))

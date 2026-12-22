@@ -21,7 +21,7 @@ use crate::work::Context;
 
 /// What an environment other than `prod` reuses: the current `prod` manifest, and the
 /// project as `prod` sees it (MG-REQ-1203).
-pub(super) struct Reuse<'a> {
+pub(crate) struct Reuse<'a> {
     prod: &'a MergusManifest,
     project: ProdProject<'a>,
 }
@@ -29,7 +29,7 @@ pub(super) struct Reuse<'a> {
 impl<'a> Reuse<'a> {
     /// What `read` reuses from `prod`, whose gold `original`, the configuration of every
     /// environment, gives.
-    pub(super) fn new(
+    pub(crate) fn new(
         prod: &'a MergusManifest,
         read: &'a ReadProject,
         original: &'a Configuration,
@@ -54,7 +54,7 @@ impl<'a> Reuse<'a> {
 
     /// The pinned result of each reused model of `plan` that a computed step reads, written
     /// into the run's `scratch` directory (MG-REQ-1203.2), or the `MG-1203` diagnostic.
-    pub(super) fn pinned(
+    pub(crate) fn pinned(
         &self,
         context: &Context<'_>,
         plan: &Plan,
@@ -76,7 +76,7 @@ impl<'a> Reuse<'a> {
 /// the configuration of every environment (MG-REQ-1203.1), whose definitions `request` then
 /// reuses (MG-REQ-1203.2); `None` for `prod`, or when `prod` has never published. Returns the
 /// `MG-1203` diagnostic when it cannot be read.
-pub(super) fn prod_of(
+pub(crate) fn prod_of(
     ports: &Ports<'_>,
     read: &ReadProject,
     original: &Configuration,
