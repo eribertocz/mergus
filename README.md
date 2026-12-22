@@ -28,8 +28,9 @@ The [changelog](CHANGELOG.md) lists what each release added.
 ## Try it from a release
 
 From version 0.8.0, every [GitHub release](https://github.com/eribertocz/mergus/releases)
-carries an archive per platform, holding at its root the `mergus` binary, `LICENSE` and
-`NOTICE`:
+carries an archive per platform, holding at its root the `mergus` binary, `LICENSE` and,
+from 0.9.0, `NOTICES`, with the license of every third-party crate linked into the binary
+(0.8.0 has `NOTICE`):
 
 | Platform | Archive |
 |---|---|
