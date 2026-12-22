@@ -197,7 +197,27 @@ mod tests {
             );
             assert!(problems[0].contains(lack), "{problems:?}");
         }
-        assert_eq!(super::problems(&root()).unwrap(), Vec::<String>::new());
+        super::check(&root()).unwrap();
+    }
+
+    /// A key of a file that lacks its documentation fails the check, with the name of the file.
+    #[test]
+    fn mg_req_0385_a_key_without_documentation_fails() {
+        let name = format!("mergus-xtask-{}-schemas", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        for path in SCHEMAS {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "{\"properties\": {\"key\": {}}}").unwrap();
+        }
+        let failure = format!("{:?}", super::check(&dir).unwrap_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+        for path in SCHEMAS {
+            assert!(
+                failure.contains(&format!("{path}: `#/properties/key`")),
+                "{failure}"
+            );
+        }
     }
 
     /// MG-REQ-0385: every example and every default is a value its property accepts, inside

@@ -53,6 +53,12 @@ fn mg_req_0806_checks_as_tables() {
     let warned = found(&events);
     assert_eq!(warned.len(), 2, "{warned:?}");
     assert_eq!((warned[0].0.as_str(), warned[0].2), ("MG-0807", 3));
+    let hint = |event: &serde_json::Value| event["hint"].as_str().unwrap_or_default().to_owned();
+    let hints: Vec<String> = events.iter().map(hint).collect();
+    assert!(
+        hints.iter().any(|hint| hint.contains("migrate --project")),
+        "{hints:?}"
+    );
     assert!(
         warned[0]
             .3
@@ -88,26 +94,48 @@ fn mg_req_0806_checks_as_tables() {
     lists_out_of_a_header();
 }
 
-/// A list in an inline table, with dotted keys, or in a file that ends with it.
+/// Lists in an inline table, with dotted keys, in a file that ends with one or beside other
+/// tables, and what replaces each.
+const LISTS: [(&str, &str); 8] = [
+    (
+        "orders = { checks = [\"unique(id)\", \"warn unique(amount)\"], owner = \"a\" }\n",
+        "orders = { checks = { unique = [\"id\"] }, warnings = { unique = [\"amount\"] }, \
+             owner = \"a\" }\n",
+    ),
+    (
+        "orders.checks = [\"unique(id)\", \"warn unique(amount)\"] # why\norders.owner = \"a\"\n",
+        "orders.checks = { unique = [\"id\"] } # why\n\
+             orders.warnings = { unique = [\"amount\"] }\norders.owner = \"a\"\n",
+    ),
+    (
+        "[orders]\r\nchecks = [\"unique(id)\"]",
+        "[orders]\r\n\r\n[orders.checks]\r\nunique = [\"id\"]\r\n",
+    ),
+    ("[orders]\nchecks = []\n", "[orders]\n"),
+    (
+        "[orders]\nchecks = [\"unique(id)\"]\nowner = \"a\"",
+        "[orders]\nowner = \"a\"\n\n[orders.checks]\nunique = [\"id\"]\n",
+    ),
+    (
+        "orders.owner = \"a\"\norders.checks = [\n  # why\n  \"unique(id)\",\n]\n",
+        "orders.owner = \"a\"\n# why\norders.checks = { unique = [\"id\"] }\n",
+    ),
+    // The models of the project are known to the rewriting.
+    (
+        "[orders]\nchecks = [\"relationship(id, orders.id)\"]\n",
+        "[orders]\n\n[orders.checks]\nrelationship = { id = \"orders.id\" }\n",
+    ),
+    // A table of warnings already there matters only to a list with warnings.
+    (
+        "[orders]\nchecks = [\"unique(id)\"]\n[orders.warnings]\nunique = [\"amount\"]\n",
+        "[orders]\n\n[orders.checks]\nunique = [\"id\"]\n[orders.warnings]\n\
+             unique = [\"amount\"]\n",
+    ),
+];
+
 #[cfg(test)]
 fn lists_out_of_a_header() {
-    for (list, tables) in [
-        (
-            "orders = { checks = [\"unique(id)\", \"warn unique(amount)\"], owner = \"a\" }\n",
-            "orders = { checks = { unique = [\"id\"] }, warnings = { unique = [\"amount\"] }, \
-             owner = \"a\" }\n",
-        ),
-        (
-            "orders.checks = [\"unique(id)\", \"warn unique(amount)\"] # why\norders.owner = \"a\"\n",
-            "orders.checks = { unique = [\"id\"] } # why\n\
-             orders.warnings = { unique = [\"amount\"] }\norders.owner = \"a\"\n",
-        ),
-        (
-            "[orders]\r\nchecks = [\"unique(id)\"]",
-            "[orders]\r\n\r\n[orders.checks]\r\nunique = [\"id\"]\r\n",
-        ),
-        ("[orders]\nchecks = []\n", "[orders]\n"),
-    ] {
+    for (list, tables) in LISTS {
         let root = project("check-lists", list);
         let before = fingerprints(&root);
         let (events, code) = mergus(&root, &["migrate", "--project", "--json"]);
@@ -116,6 +144,17 @@ fn lists_out_of_a_header() {
         assert_eq!(validated(&root), (Vec::new(), Some(0)), "{tables}");
         assert_eq!(fingerprints(&root), before, "{tables}");
     }
+    let both =
+        "[orders]\nchecks = [\"warn unique(id)\"]\n[orders.warnings]\nunique = [\"amount\"]\n";
+    let root = project("check-both", both);
+    let (events, code) = mergus(&root, &["migrate", "--project", "--json"]);
+    assert_eq!(code, Some(0), "{events:?}");
+    let left = events[0]["left"][0].as_str().unwrap();
+    assert!(
+        left.contains("`orders.warnings` is a table already"),
+        "{left}"
+    );
+    assert_eq!(read(&folder(&root)), both);
 }
 
 /// MG-REQ-0806.7: the errors of the tests, in both forms, are those of `validate`, and stop a

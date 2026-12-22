@@ -2,11 +2,12 @@
 //! deprecated forms, in the three kinds of files.
 
 use std::path::Path;
+use std::time::Duration;
 
 use mergus_ports::FileSystem;
 use mergus_project::{
-    ConfigKind, LayoutError, ProjectError, deprecated_values, read_configuration, read_layout,
-    read_model_options,
+    ConfigKind, LayoutError, ProjectError, deprecated_values, parse_wall_time, read_configuration,
+    read_layout, read_model_options,
 };
 use mergus_sim::SimFileSystem;
 
@@ -123,7 +124,12 @@ fn invalid_durations() {
         (limits.0, limits.2.as_str()),
         ("MG-0305", "limits.wall_time")
     );
+    assert!(limits.3.contains("`6 weeks` is not"), "{}", limits.3);
     assert!(limits.3.contains("`\"30 minutes\"`"), "{}", limits.3);
+    // The other errors of the file stay.
+    let two = problems(ConfigKind::Folder, "[orders]\nfresh = 6\nowner = 1\n");
+    let keys: Vec<_> = two.iter().map(ProjectError::key).collect();
+    assert_eq!(keys, [Some("orders.fresh"), Some("orders.owner")]);
     let freshness = "[orders.warnings]\nfreshness = { day = \"soon\" }\n";
     let (code, _, key, _) = one(ConfigKind::Folder, freshness);
     assert_eq!(
@@ -228,8 +234,12 @@ fn deprecated_forms() {
         .map(|value| value.form)
         .collect();
     assert_eq!(forms, ["\"6 hours\"", "\"45 seconds\"", "\"1 day\""]);
-    assert_eq!(
-        deprecated_values(ConfigKind::Folder, "mergus.toml", "[orders"),
-        []
-    );
+    for text in ["[orders", "[orders]\nfresh = \"6 hours\"\n"] {
+        assert_eq!(deprecated_values(ConfigKind::Folder, "m.toml", text), []);
+    }
+    // A flag takes the short form alone, up to hours.
+    let hours = Duration::from_secs(7_200);
+    assert_eq!(parse_wall_time("2h"), Some(hours));
+    assert_eq!(parse_wall_time("2 hours"), None);
+    assert_eq!(parse_wall_time("2d"), None);
 }

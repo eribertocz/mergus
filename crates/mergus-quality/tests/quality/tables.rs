@@ -3,15 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use arrow::array::BooleanArray;
 use mergus_ports::real::RealSqlParser;
 use mergus_ports::{DatabaseConnection, SqlValue};
 use mergus_project::{Effective, LayoutError, ModelOptions, Origin, Publication, Setting};
 use mergus_quality::{
     Action, CheckContext, CheckEntry, ReadError, Relation, Rewritten, Scope, Test, TestTables,
-    compile, matches_column, model_tests, read_checks, rewrite_checks,
+    compile, model_tests, read_checks, rewrite_checks,
 };
-use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use crate::common;
@@ -144,6 +142,8 @@ fn wrong_items_are_refused() {
             "MG-0802",
         ),
         (json!({ "freshness": { "day": "6 seconds" } }), "MG-0802"),
+        (json!({ "not_null": "" }), "MG-0802"),
+        (json!({ "row_count_change": -1 }), "MG-0802"),
         (json!({ "expect": "amount >=" }), "MG-0802"),
         (json!({ "expect": "amount > $limit" }), "MG-0802"),
         (json!({ "expect": "day <= current_date" }), "MG-0803"),
@@ -156,12 +156,21 @@ fn wrong_items_are_refused() {
         assert_eq!(errors.len(), 1, "{item}");
         assert_eq!(errors[0].error.code(), code, "{item}: {}", errors[0]);
         let key = item.as_object().unwrap().keys().next().unwrap();
-        assert!(
-            errors[0].to_string().contains(&format!("`{key}")),
-            "{}",
-            errors[0]
-        );
+        let message = errors[0].to_string();
+        assert!(message.contains(&format!("`{key}")), "{message}");
+        // A malformed test shows the form of its own key.
+        let form = format!("expected `{key} = ");
+        assert!(code != "MG-0802" || message.contains(&form), "{message}");
     }
+    let quoted = json!({ "accepted_values": { "a b": ["x"] } });
+    let Err(ReadError::Invalid(errors)) = read(&model(&[quoted], &[])) else {
+        panic!("a column in quotes is valid");
+    };
+    let message = errors[0].to_string();
+    assert!(
+        message.contains("`accepted_values.\"a b\" = [\"x\"]`"),
+        "{message}"
+    );
 }
 
 /// MG-REQ-0806.8: a sorted text per item with its action, the same for both forms.
@@ -174,11 +183,11 @@ fn both_forms_have_one_text() {
         json!("range(rate, max=0.5)"),
         json!("freshness(day, max=36h)"),
         json!("row_count_change(max=20%)"),
-        json!("accepted_values(status, ['paid', 1])"),
+        json!("accepted_values(status, ['paid', 1, 0.5, true])"),
         json!("unique(id)"),
     ];
     let checks = [
-        json!({ "accepted_values": { "status": ["paid", 1] } }),
+        json!({ "accepted_values": { "status": ["paid", 1, 0.5, true] } }),
         json!({ "row_count_change": 20.0 }),
         json!({ "freshness": { "day": "1 day 12 hours" } }),
         json!({ "expect": "rate IS NULL OR rate <= 0.5e0" }),
@@ -187,7 +196,7 @@ fn both_forms_have_one_text() {
     ];
     let warnings = [json!({ "not_null": "a" }), json!({ "not_null": "b" })];
     let expected = [
-        "block accepted_values.status = [\"paid\", 1]",
+        "block accepted_values.status = [\"paid\", 1, 0.5, true]",
         "block expect = \"amount IS NULL OR amount BETWEEN 0 AND 10\"",
         "block expect = \"rate IS NULL OR rate <= 0.5e0\"",
         "block freshness.day = \"36 hours\"",
@@ -354,46 +363,4 @@ fn mg_req_0806_4_range_and_expect_fail_the_same_rows() {
             );
         }
     }
-}
-
-/// Whether DuckDB's `GLOB` matches `name`, without case; `None` when it refuses the pattern.
-#[cfg(test)]
-fn duckdb(connection: &mut Box<dyn DatabaseConnection>, pattern: &str, name: &str) -> Option<bool> {
-    let sql = "SELECT CAST(? AS VARCHAR) GLOB CAST(? AS VARCHAR) AS found";
-    let lower = |text: &str| SqlValue::Text(text.to_ascii_lowercase());
-    let batches = connection
-        .query_arrow(sql, &[lower(name), lower(pattern)])
-        .ok()?;
-    let found = batches[0].column(0).as_any().downcast_ref::<BooleanArray>();
-    found.map(|found| found.value(0))
-}
-
-#[test]
-fn mg_req_0806_2_patterns_match_as_duckdb() {
-    let mut connection = common::connection("");
-    let names = [
-        "id", "ID", "order_id", "a-b", "a]b", "a", "", "[x", "año", "a*b", "a\\b",
-    ];
-    let patterns = [
-        "*", "*_id", "ID", "?", "??", "[a-c]", "[!a-c]*", "[]]", "a[]]b", "a[a-]b", "a\\*b", "[a",
-        "[", "a[!]", "**", "", "a?o", "a??o", "[!]", "[!!]", "\\", "a[-x]b", "[z-a]", "[a-",
-        "*[0-9]",
-    ];
-    for pattern in patterns {
-        for name in names {
-            let found = matches_column(pattern, name);
-            let expected = duckdb(&mut connection, pattern, name).unwrap_or(false);
-            assert_eq!(found, expected, "{pattern:?} on {name:?}");
-        }
-    }
-    let connection = std::cell::RefCell::new(connection);
-    let mut runner = proptest::test_runner::TestRunner::deterministic();
-    let cases = (r"[\[\]a-c!*?\\-]{0,6}", r"[\[\]a-c!*\\-]{0,5}");
-    runner
-        .run(&cases, |(pattern, name)| {
-            let expected = duckdb(&mut connection.borrow_mut(), &pattern, &name).unwrap_or(false);
-            prop_assert_eq!(matches_column(&pattern, &name), expected);
-            Ok(())
-        })
-        .unwrap();
 }

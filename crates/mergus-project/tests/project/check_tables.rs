@@ -173,7 +173,7 @@ fn wrong_tables() {
 
 #[test]
 fn mg_req_0806_6_lists_are_found() {
-    let text = "[orders]\nchecks = [\n  \"not_null(id)\", # why\n  'unique(id)',\n]\nowner = \"a\"\n\
+    let text = "[orders]\nchecks = [\n  \"not_null(id)\", # why\n  'unique(id)',\n]\ntags = [\"b\"]\nowner = \"a\"\n\
                 [orders.pii]\nx = { none = true, reason = \"r\" }\n[orders.warnings]\n\
                 expect = [\"a\"]\n[all]\nchecks = []\n";
     let found = check_lists("m.toml", text);
@@ -195,7 +195,7 @@ fn mg_req_0806_6_lists_are_found() {
         panic!("{:?}", list.section);
     };
     assert!(text[..end].ends_with("owner = \"a\""), "{}", &text[..end]);
-    assert_eq!((found[1].model.as_str(), found[1].line), ("all", 12));
+    assert_eq!((found[1].model.as_str(), found[1].line), ("all", 13));
     assert!(!found[1].has_warnings);
 
     let inline = check_lists("m.toml", "orders = { checks = [\"unique(id)\"] }\n");

@@ -6,6 +6,7 @@ mod clock;
 mod common;
 mod incremental;
 mod lineage;
+mod patterns;
 mod properties;
 mod row;
 mod single_pass;
