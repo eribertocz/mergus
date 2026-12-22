@@ -1,0 +1,18 @@
+{
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "timestamp": "2026-11-22T23:15:14.123Z",
+  "type": "run_finished",
+  "sequence": 3,
+  "status": "succeeded",
+  "exit_code": 0,
+  "retryable": false,
+  "duration_ms": 12,
+  "result": {
+    "python": {
+      "exists": false,
+      "path": "/home/ana/.cache/mergus/python/0.9.0"
+    }
+  }
+}

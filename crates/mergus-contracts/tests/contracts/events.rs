@@ -43,6 +43,7 @@ mod tests {
             manifest_id: None,
             exit_code: None,
             retryable: None,
+            result: None,
         }
     }
 
@@ -66,7 +67,7 @@ mod tests {
     fn schema_is_one_closed_object() {
         assert_eq!(MergusEvents::NAME, "mergus_events");
         assert_eq!(MergusEvents::VERSION, 1);
-        assert_eq!(MergusEvents::SEMANTIC_VERSION, "1.0.0");
+        assert_eq!(MergusEvents::SEMANTIC_VERSION, "1.1.0");
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../schemas/mergus_events/v1/schema.json");
         let text = String::from_utf8(RealFileSystem.read(&path).unwrap()).unwrap();
@@ -161,6 +162,45 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn mg_req_0265_result_is_one_member_of_run_finished() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../schemas/mergus_events/v1/valid");
+        for member in MEMBERS {
+            let path = folder.join(format!("run_finished_{member}.json"));
+            let mut event: MergusEvents =
+                serde_json::from_slice(&RealFileSystem.read(&path).unwrap()).unwrap();
+            let valid = validate_event(&event).unwrap();
+            let result = valid.value()["result"].as_object().unwrap();
+            assert_eq!(result.keys().collect::<Vec<_>>(), [member]);
+            // MG-REQ-0265.1: no other event has one.
+            event.r#type = MergusEventsType::RunStarted;
+            event.command = Some("ls".to_owned());
+            event.arguments = Some(Vec::new());
+            event.environment = Some("prod".to_owned());
+            assert_eq!(missing(&event), ["only `run_finished` has a `result`"]);
+        }
+        let path = folder.join("run_finished_models.json");
+        let mut event: MergusEvents =
+            serde_json::from_slice(&RealFileSystem.read(&path).unwrap()).unwrap();
+        event.result.as_mut().unwrap().secrets = Some(Vec::new());
+        assert_eq!(missing(&event), ["`result` has 2 members, not exactly one"]);
+        event.result = None;
+        assert!(missing(&event).is_empty());
+    }
+
+    /// The members of `result` (MG-REQ-0265.7).
+    const MEMBERS: [&str; 8] = [
+        "models",
+        "catalog",
+        "model",
+        "secrets",
+        "plan",
+        "python",
+        "preview",
+        "parameters",
+    ];
 
     fn diagnostic_with_its_fields_is_valid() {
         let mut diagnostic = bare(MergusEventsType::Diagnostic);

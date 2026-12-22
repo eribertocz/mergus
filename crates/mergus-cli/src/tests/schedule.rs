@@ -196,7 +196,7 @@ fn mg_req_0731_fresh_without_python_says_so() {
         .iter()
         .filter_map(|found| found["code"].as_str())
         .collect();
-    // Without the project's Python, a table whose lineage passes through a `.py` model is
+    // Without a Python for the Polars steps, a table whose lineage passes through a `.py` model is
     // not judged: the warning says so, and `MG-0718` is not given for it (MG-REQ-0731.5).
     assert!(codes.contains(&"MG-0719"), "{outcome:?}");
     assert!(!codes.contains(&"MG-0718"), "{outcome:?}");
@@ -206,7 +206,10 @@ fn mg_req_0731_fresh_without_python_says_so() {
         .unwrap();
     assert_eq!(warning["severity"], "warning");
     assert!(
-        warning["message"].as_str().unwrap().contains(".venv"),
+        warning["message"]
+            .as_str()
+            .unwrap()
+            .contains("run `mergus python install`"),
         "{warning}"
     );
     // `status` prints its document alone, and the warning for a person beside it.

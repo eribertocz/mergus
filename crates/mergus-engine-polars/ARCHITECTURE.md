@@ -48,7 +48,7 @@ and `fresh_dir` removes only a directory under the run's work directory.
 
 ## Limits and caller duties
 
-- `RealPython` carries the child's environment from `RealPython::locate`, including `TMP`,
+- `RealPython` carries the child's environment from `PythonInstaller::open`, including `TMP`,
   `TEMP` and `TMPDIR` set to the run's work directory. The caller builds one `RealPython`
   per run, with `child_environment` for that run's work directory.
 - Until #265 adds limits, nothing bounds the child: `Python::run` has no time limit, stdout

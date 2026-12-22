@@ -10,14 +10,14 @@ use std::path::{Path, PathBuf};
 
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::real::{
-    RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealPython, RealRandom,
-};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
 use mergus_ports::{
     Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Python, Random,
+    ProcessCommand, Random,
 };
 use serde_json::Value;
+
+use crate::polars_run::polars_python;
 
 const PROJECT: &str = "name = \"hr\"\n\n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n";
 
@@ -119,21 +119,18 @@ fn run(root: &Path) -> (Option<i32>, String, String) {
     )
 }
 
-/// Whether the Python the run finds for `root` imports `polars` and Menura is on `PATH`.
-/// `false` skips the test, unless `CI` is set: then it fails.
+/// Whether a Python that imports `polars` is found, which `project.toml` then sets, and Menura
+/// is on `PATH`. `false` skips the test, unless `CI` is set: then it fails.
 fn ready(root: &Path) -> bool {
     let ci = RealEnvironment.var("CI").is_some();
-    let env = mergus_security::python_command(
-        "python3",
-        &[],
-        &root.display().to_string(),
-        &RealEnvironment,
-    )
-    .env;
-    let polars = RealPython::locate(None, root, env).is_ok_and(|python| {
-        let check = python.run("import site\nsite.main()\nimport polars\n", &[], root);
-        check.is_ok_and(|output| output.code == Some(0))
-    });
+    let interpreter = polars_python(root);
+    let polars = interpreter.is_some();
+    if let Some(interpreter) = interpreter {
+        write(
+            &root.join("project.toml"),
+            &format!("{PROJECT}\n[python]\ninterpreter = '{interpreter}'\n"),
+        );
+    }
     let menura = ProcessCommand {
         program: "menura".to_owned(),
         args: Vec::new(),

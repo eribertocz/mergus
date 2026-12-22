@@ -199,7 +199,8 @@ fn mg_req_0704_a_source_no_model_reads_is_not_extracted() {
 fn mg_req_0617_no_interpreter_is_mg_0629() {
     let polars = "import polars as pl\n\n\ndef orders() -> pl.DataFrame:\n    \
                   return pl.DataFrame({\"id\": [1]})\n";
-    let files = project(&[("project.toml", PROJECT), ("models/orders.py", polars)]);
+    let toml = format!("{PROJECT}[python]\ninterpreter = \"tools/python\"\n");
+    let files = project(&[("project.toml", &toml), ("models/orders.py", polars)]);
     let outcome = run_on_duckdb(&files, &["run", "--json"]);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     let diagnostics = outcome.of("diagnostic");
@@ -207,11 +208,11 @@ fn mg_req_0617_no_interpreter_is_mg_0629() {
     assert_eq!(diagnostics[0]["code"], "MG-0629", "{outcome:?}");
     let message = diagnostics[0]["message"].as_str().unwrap();
     assert!(
-        message.contains("no Python interpreter was found"),
+        message.contains("`[python] interpreter` `tools/python` cannot run the Polars steps"),
         "{message}"
     );
     assert!(
-        message.contains("set `[python] interpreter` or create the project's `.venv` with polars"),
+        message.contains("remove `[python] interpreter` to use the environment Mergus manages"),
         "{message}"
     );
     assert!(outcome.of("step_started").is_empty(), "{outcome:?}");

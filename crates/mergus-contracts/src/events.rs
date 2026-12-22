@@ -28,15 +28,16 @@ pub fn required_fields(kind: MergusEventsType) -> &'static [&'static str] {
 }
 
 /// Validates `event` against the `mergus_events` schema, then checks that it carries every
-/// field its type requires.
+/// field its type requires, and that `result` is only on `run_finished`, with exactly one
+/// member (MG-REQ-0265).
 ///
 /// # Errors
 ///
 /// Fails as [`validate`] does, and with [`EmitError::Invalid`] listing every required field
-/// of its type the event lacks.
+/// of its type the event lacks and what is wrong with its `result`.
 pub fn validate_event(event: &MergusEvents) -> Result<ValidDocument, EmitError> {
     let valid = validate(event)?;
-    let violations: Vec<Violation> = required_fields(event.r#type)
+    let mut violations: Vec<Violation> = required_fields(event.r#type)
         .iter()
         .filter(|field| matches!(valid.value().get(**field), None | Some(Value::Null)))
         .map(|field| Violation {
@@ -44,6 +45,7 @@ pub fn validate_event(event: &MergusEvents) -> Result<ValidDocument, EmitError> 
             message: format!("the property `{field}`, required by the event type, is missing"),
         })
         .collect();
+    violations.extend(result_violation(event.r#type, valid.value().get("result")));
     if violations.is_empty() {
         Ok(valid)
     } else {
@@ -52,4 +54,20 @@ pub fn validate_event(event: &MergusEvents) -> Result<ValidDocument, EmitError> 
             violations,
         })
     }
+}
+
+/// What is wrong with the `result` of an event of `kind` (MG-REQ-0265, MG-REQ-0265.1).
+fn result_violation(kind: MergusEventsType, result: Option<&Value>) -> Option<Violation> {
+    let members = result?.as_object()?.len();
+    let message = if kind != MergusEventsType::RunFinished {
+        "only `run_finished` has a `result`".to_owned()
+    } else if members != 1 {
+        format!("`result` has {members} members, not exactly one")
+    } else {
+        return None;
+    };
+    Some(Violation {
+        pointer: "/result".to_owned(),
+        message,
+    })
 }

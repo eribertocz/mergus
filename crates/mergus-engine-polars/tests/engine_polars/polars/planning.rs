@@ -178,11 +178,7 @@ fn missing_polars_is_typed(
         matches!(&error, PolarsError::PolarsMissing { kind, message, .. } if kind == "ImportError" && message == "no polars here"),
         "{error:?}"
     );
-    assert!(
-        error
-            .to_string()
-            .contains("install polars in the project's Python")
-    );
+    assert!(error.to_string().contains("run `mergus python install`"));
     // Any exception the import raises counts, with its own type. (The text differs in size
     // from the first one, so Python does not reuse the bytecode it cached in the same second.)
     write(

@@ -26,7 +26,9 @@ mod partition_by;
 mod plan;
 mod project;
 mod publish;
+mod python;
 mod quality_ops;
+mod result;
 mod retries;
 mod run;
 mod scaffold;
@@ -47,16 +49,22 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{Database, FileSystem, Keychain, Random, Timestamp};
-use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimRandom};
+use mergus_ports::{Database, FileSystem, Keychain, PythonInstaller, Random, Timestamp};
+use mergus_sim::{
+    ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,
+    SimRandom,
+};
 use serde_json::Value;
 
 use crate::confirm::Confirmations;
 use crate::run::{Answers, Ports, SecretInput, run};
-pub(crate) use typing::{NoInput, NoNetwork, NoPython};
+pub(crate) use typing::{MemoryOps, NoInput, NoNetwork};
 
 /// The root of the simulated project.
 pub(crate) const ROOT: &str = "/work/sales";
+
+/// The user cache directory of every simulated run.
+pub(crate) const CACHE_DIR: &str = "/home/ana/.cache";
 
 /// The wall-clock time the simulated clock starts at: 2026-11-22T23:15:14.123456Z, rounded
 /// down.
@@ -65,19 +73,6 @@ pub(crate) const START: i128 = 1_795_389_314_123_000_456;
 /// The real SQL parser, shared by every test: `validate` checks `.sql` models with DuckDB's
 /// parser itself (MG-REQ-0193).
 static SQL_PARSER: LazyLock<RealSqlParser> = LazyLock::new(RealSqlParser::new);
-
-/// The ops database of the simulated ports: `ops.duckdb` cannot be a real file on the
-/// simulated file system, so each connection is a real DuckDB in memory.
-pub(crate) struct MemoryOps(RealDatabase);
-
-impl Database for MemoryOps {
-    fn connect(
-        &self,
-        _location: &mergus_ports::DatabaseLocation,
-    ) -> Result<Box<dyn mergus_ports::DatabaseConnection>, mergus_ports::PortError> {
-        self.0.connect(&mergus_ports::DatabaseLocation::InMemory)
-    }
-}
 
 /// The children of every simulated run: none is queued, and its process id is 4242.
 static SPAWNER: LazyLock<mergus_sim::SimSpawner> = LazyLock::new(mergus_sim::SimSpawner::default);
@@ -217,7 +212,12 @@ impl Setup<'_> {
         let process = publish::FakeMenura;
         let keychain = SimKeychain::new();
         let database = Some(database);
-        self.run_all_ports(None, (&keychain, &NoInput), database, cancel, &process, ops)
+        let python = SimPythonInstaller::new(self.files);
+        let children = (
+            &process as &dyn mergus_ports::Process,
+            &python as &dyn PythonInstaller,
+        );
+        self.run_all_ports(None, (&keychain, &NoInput), database, cancel, children, ops)
     }
 
     fn run_ports(
@@ -230,7 +230,9 @@ impl Setup<'_> {
         process: &dyn mergus_ports::Process,
     ) -> Outcome {
         let (keys, ops) = (keychain, &*OPS_DATABASE);
-        self.run_all_ports(config_dir, (keys, stdin), database, cancel, process, ops)
+        let python = SimPythonInstaller::new(self.files);
+        let children = (process, &python as &dyn PythonInstaller);
+        self.run_all_ports(config_dir, (keys, stdin), database, cancel, children, ops)
     }
 
     // size: every port of a simulated run is set here, one per line
@@ -240,13 +242,14 @@ impl Setup<'_> {
         (keychain, stdin): (&dyn Keychain, &dyn SecretInput),
         database: Option<&dyn Database>,
         cancel: mergus_runtime::CancelToken,
-        process: &dyn mergus_ports::Process,
+        (process, python): (&dyn mergus_ports::Process, &dyn PythonInstaller),
         ops: &dyn Database,
     ) -> Outcome {
         let environment =
             SimEnvironment::new(self.vars.iter().copied(), config_dir.map(Into::into))
                 .with_args(self.args.iter().copied())
-                .with_current_dir(self.cwd);
+                .with_current_dir(self.cwd)
+                .with_cache_dir(CACHE_DIR);
         let clock = SimClock::new(
             self.seed,
             Timestamp::from_unix_nanos(START),
@@ -270,7 +273,7 @@ impl Setup<'_> {
             cancel,
             cancel_again: mergus_runtime::CancelToken::new(),
             spawner: &*SPAWNER,
-            python: &NoPython,
+            python,
             process,
             witness: None,
             ops_database: Some(ops),

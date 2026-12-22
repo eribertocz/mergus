@@ -5,10 +5,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use mergus_contracts::generated::mergus_events_v1::{CommandResult, SelectedModel};
 use mergus_project::closest_name;
 
 use crate::error::CliError;
 use crate::models::Project;
+use crate::output::no_result;
 
 /// The selected models, by name, each with the reasons it is selected, sorted.
 pub(crate) type Selected = BTreeMap<String, BTreeSet<String>>;
@@ -73,6 +75,18 @@ pub(crate) fn listing(selected: &Selected) -> String {
             format!("{name}: {}\n", reasons.join("; "))
         })
         .collect()
+}
+
+/// What `mergus ls` prints, as data (MG-REQ-0265).
+pub(crate) fn listed(selected: &Selected) -> CommandResult {
+    let models = selected.iter().map(|(name, reasons)| SelectedModel {
+        name: name.clone(),
+        reasons: reasons.iter().cloned().collect(),
+    });
+    CommandResult {
+        models: Some(models.collect()),
+        ..no_result()
+    }
 }
 
 /// Every word of `words`, a quoted word split at its spaces.

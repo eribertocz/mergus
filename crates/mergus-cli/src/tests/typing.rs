@@ -1,14 +1,13 @@
 //! What the user types at the question of an irreversible command (MG-REQ-1307), and the
-//! standard input, Python and network of a machine that has none.
+//! standard input, network and ops database of a machine that has none.
 
 use std::cell::RefCell;
 
-use std::path::Path;
-
-use mergus_ports::{Connection, HttpRequest, HttpResponse, Network, PortError};
+use mergus_ports::real::RealDatabase;
+use mergus_ports::{Connection, Database, HttpRequest, HttpResponse, Network, PortError};
 
 use crate::confirm::{Confirmations, Typed};
-use crate::run::{Interpreters, SecretInput};
+use crate::run::SecretInput;
 
 /// What the user types on a terminal at a question: its lines, in order; the end of the input
 /// after them.
@@ -28,21 +27,6 @@ impl Confirmations for Typing {
             return Typed::Cancelled;
         }
         self.0.borrow_mut().next().map_or(Typed::End, Typed::Line)
-    }
-}
-
-/// A machine without a Python interpreter: the simulated ports run no child.
-pub(crate) struct NoPython;
-
-impl Interpreters for NoPython {
-    fn locate(
-        &self,
-        root: &Path,
-        _env: Vec<(String, String)>,
-    ) -> Result<Box<dyn mergus_ports::Python>, mergus_ports::PortError> {
-        Err(mergus_ports::PortError::PythonNotFound {
-            searched: vec![root.join(".venv/bin/python").display().to_string()],
-        })
     }
 }
 
@@ -73,5 +57,18 @@ impl Network for NoNetwork {
 
     fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
         Err(PortError::NotFound(host.to_owned()))
+    }
+}
+
+/// The ops database of the simulated ports: `ops.duckdb` cannot be a real file on the
+/// simulated file system, so each connection is a real DuckDB in memory.
+pub(crate) struct MemoryOps(pub(crate) RealDatabase);
+
+impl Database for MemoryOps {
+    fn connect(
+        &self,
+        _location: &mergus_ports::DatabaseLocation,
+    ) -> Result<Box<dyn mergus_ports::DatabaseConnection>, mergus_ports::PortError> {
+        self.0.connect(&mergus_ports::DatabaseLocation::InMemory)
     }
 }

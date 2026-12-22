@@ -1,0 +1,56 @@
+{
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "timestamp": "2026-11-22T23:15:14.123Z",
+  "type": "run_finished",
+  "sequence": 3,
+  "status": "succeeded",
+  "exit_code": 0,
+  "retryable": false,
+  "duration_ms": 12,
+  "result": {
+    "model": {
+      "name": "stg_orders",
+      "identifier": "mdl_0a1b2c3d4e5f",
+      "file": "models/stg_orders.sql",
+      "inputs": [
+        "raw.erp__orders"
+      ],
+      "read_by": [
+        "fact_sales"
+      ],
+      "options": [
+        {
+          "name": "checks",
+          "list": true,
+          "values": []
+        },
+        {
+          "name": "materialize",
+          "list": false,
+          "values": [
+            {
+              "value": "false",
+              "origin": "default"
+            }
+          ]
+        },
+        {
+          "name": "tags",
+          "list": true,
+          "values": [
+            {
+              "value": "\"staging\"",
+              "origin": "file",
+              "location": {
+                "file": "models/mergus.toml",
+                "line": 2
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

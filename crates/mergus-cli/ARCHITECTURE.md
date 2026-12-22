@@ -22,6 +22,7 @@
 | `settings::max_parallel` | `max_parallel` from the flag, the variable, the user file or the default |
 | `planning::plan` | `mergus plan`: the plan of `mergus-plan`, written under `.mergus/plans/` |
 | `execution::run` | `mergus run` and `mergus backfill`: stages 1 to 5 through the run cycle of `mergus-runtime` |
+| `python` | The Python of the Polars steps: `ready` opens the interpreter of `[python]`, or the managed environment, created when it is missing or different; `existing` creates nothing, for the commands that only read; `command` is `mergus python status`, `install` and `remove` |
 | `work::work` | One `SqlWork` per `.sql` model the plan computes, its schema described by DuckDB |
 | `arrow_types::schema` | The Arrow schema of the columns DuckDB describes |
 | `force_schema` | `--force-schema` and `--reason` of `run`: their check, and the warnings of a forced schema gate |
@@ -37,6 +38,7 @@
 | `diagnostic::group` | Orders diagnostics by file, in order of first appearance |
 | `error::CliError` | The errors of the binary itself, `MG-1301` to `MG-1308` |
 | `catalog` | The files of `errors/`, compiled in: exit code, retryable flag, hint and cause of each code |
+| `output::Output::set_result` | What a command prints for a person, as the `result` of its `run_finished` (MG-REQ-0265) |
 | `output::Output` | Events on standard output with `--json`, errors and stage lines on standard error otherwise |
 | `exit` | The exit-code table and its retryable flags |
 | `time::rfc3339` | Timestamps in UTC with milliseconds |

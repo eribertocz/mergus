@@ -154,6 +154,12 @@ pub(crate) enum Command {
     Plan,
     /// `mergus promote` (MG-REQ-1222).
     Promote,
+    /// `mergus python install` (MG-REQ-0683).
+    PythonInstall,
+    /// `mergus python remove` (MG-REQ-0683).
+    PythonRemove,
+    /// `mergus python status` (MG-REQ-0683).
+    PythonStatus,
     /// `mergus rollback` (MG-REQ-1226).
     Rollback,
     /// `mergus run` (MG-REQ-0710).
@@ -181,7 +187,7 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 28] = [
+pub(crate) const ALL: [Command; 31] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -198,6 +204,9 @@ pub(crate) const ALL: [Command; 28] = [
     Command::NewModel,
     Command::Plan,
     Command::Promote,
+    Command::PythonInstall,
+    Command::PythonRemove,
+    Command::PythonStatus,
     Command::Rollback,
     Command::Run,
     Command::RunStatus,
@@ -213,7 +222,7 @@ pub(crate) const ALL: [Command; 28] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 28] = [
+pub(crate) const NAMES: [&str; 31] = [
     "add source",
     "audit",
     "audit verify",
@@ -230,6 +239,9 @@ pub(crate) const NAMES: [&str; 28] = [
     "new model",
     "plan",
     "promote",
+    "python install",
+    "python remove",
+    "python status",
     "rollback",
     "run",
     "run status",
@@ -582,6 +594,9 @@ const NEW_MODEL: [Argument; 10] = [
 
 const VALIDATE: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
+/// `python status`, `python install` and `python remove` (MG-REQ-0683).
+const PYTHON: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+
 /// The environment scheduled, `prod` by default (MG-REQ-0748.1): `schedule` and
 /// `schedule status`.
 const SCHEDULE: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
@@ -682,6 +697,13 @@ impl Command {
             Self::Promote => {
                 "Point `prod` to the current manifest of an environment that writes to the `prod` store."
             }
+            Self::PythonInstall => {
+                "Create the managed Python environment of the Polars steps, so that later work needs no network."
+            }
+            Self::PythonRemove => "Delete the managed Python environment and the downloaded `uv`.",
+            Self::PythonStatus => {
+                "Show the managed Python environment: its path, its versions, its size and the models that need it."
+            }
             Self::Rollback => "Move an environment back to its previous manifest.",
             Self::Run => "Plan and execute the selected models into work; publish nothing.",
             Self::RunStatus => "Show how a run goes, or wait for its end.",
@@ -724,6 +746,7 @@ impl Command {
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,
             Self::Promote => &PROMOTE,
+            Self::PythonInstall | Self::PythonRemove | Self::PythonStatus => &PYTHON,
             Self::Rollback => &ROLLBACK,
             Self::Run => &RUN,
             Self::RunStatus => &RUN_STATUS,

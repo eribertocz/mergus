@@ -6,8 +6,8 @@ use std::io::BufRead;
 use std::path::Path;
 
 use mergus_ports::{
-    Clock, Database, Environment, FileSystem, Keychain, Network, PortError, Process, Python,
-    Random, Spawner, SqlParser,
+    Clock, Database, Environment, FileSystem, Keychain, Network, Process, PythonInstaller, Random,
+    Spawner, SqlParser,
 };
 use mergus_runtime::CancelToken;
 use mergus_security::{SecretPlaces, Witness};
@@ -44,17 +44,6 @@ pub(crate) trait SecretInput {
     fn all(&self) -> Option<String>;
 }
 
-/// Finds the Python interpreter of a project (MG-REQ-0617.1).
-pub(crate) trait Interpreters {
-    /// The interpreter of the project at `root`, whose children get exactly `env`.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`PortError::PythonNotFound`] when there is none.
-    fn locate(&self, root: &Path, env: Vec<(String, String)>)
-    -> Result<Box<dyn Python>, PortError>;
-}
-
 /// The ports a run uses, created by `main` or by a test.
 pub(crate) struct Ports<'a> {
     pub(crate) environment: &'a dyn Environment,
@@ -87,8 +76,8 @@ pub(crate) struct Ports<'a> {
     /// The children that run beside this process, and what it knows of itself: the runs
     /// `schedule` starts (MG-REQ-0748.4) and the process id of a lease (MG-REQ-0734.1).
     pub(crate) spawner: &'a dyn Spawner,
-    /// Where `run` and `backfill` find the Python of the Polars steps, once per run.
-    pub(crate) python: &'a dyn Interpreters,
+    /// Creates and opens the Python of the Polars steps (MG-REQ-0681).
+    pub(crate) python: &'a dyn PythonInstaller,
     /// The child processes of a run: Menura, which stage 6 runs (MG-REQ-0719.4).
     pub(crate) process: &'a dyn Process,
     /// The witness of the secret values the run read, which checks what the run writes to

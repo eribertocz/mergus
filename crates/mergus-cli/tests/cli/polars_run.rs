@@ -50,10 +50,10 @@ fn write(path: &Path, contents: &str) {
     RealFileSystem.write(path, contents.as_bytes()).unwrap();
 }
 
-/// Whether the Python the run will find for the project at `root` imports `polars`. `false`
-/// skips the test, unless `CI` is set: then it fails.
+/// The path of the Python found from `root` that imports `polars`. `None` skips the test,
+/// unless `CI` is set: then it fails.
 #[cfg(test)]
-fn has_polars(root: &Path) -> bool {
+pub(crate) fn polars_python(root: &Path) -> Option<String> {
     let env = mergus_security::python_command(
         "python3",
         &[],
@@ -64,15 +64,19 @@ fn has_polars(root: &Path) -> bool {
     let ci = RealEnvironment.var("CI").is_some();
     let python = match RealPython::locate(None, root, env) {
         Ok(python) => python,
-        Err(_) if !ci => return false,
+        Err(_) if !ci => return None,
         Err(error) => panic!("no Python interpreter in CI: {error}"),
     };
     let check = python
-        .run("import site\nsite.main()\nimport polars\n", &[], root)
+        .run(
+            "import site, sys\nsite.main()\nimport polars\nprint(sys.executable)\n",
+            &[],
+            root,
+        )
         .unwrap();
     match check.code {
-        Some(0) => true,
-        _ if !ci => false,
+        Some(0) => Some(String::from_utf8(check.stdout).unwrap().trim().to_owned()),
+        _ if !ci => None,
         _ => panic!(
             "the Python of CI cannot import polars: {}",
             String::from_utf8_lossy(&check.stderr)
@@ -106,9 +110,14 @@ fn mg_req_0704_polars_step_executes_in_run() {
     write(&root.join("project.toml"), PROJECT);
     write(&root.join("models").join("stg_sales.sql"), STG);
     write(&root.join("models").join("sales_usd.py"), MODEL);
-    if !has_polars(&root) {
+    let Some(interpreter) = polars_python(&root) else {
         return;
-    }
+    };
+    // The managed environment is a download: the run uses the Python that was found.
+    write(
+        &root.join("project.toml"),
+        &format!("{PROJECT}[python]\ninterpreter = '{interpreter}'\n"),
+    );
     let (events, code, stderr) = run(&root);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
 

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use mergus_ops::{OpsSettings, freshness_facts};
 use mergus_ports::Python;
-use mergus_project::{ModelLanguage, read_layout};
+use mergus_project::read_layout;
 use mergus_runtime::{
     ReadProject, breaches as judged, child_environment, fresh_tables, scratch_dir, with_loads,
 };
@@ -20,35 +20,34 @@ use crate::run::Ports;
 /// The code of a project's Python that cannot be started (MG-REQ-0731.5).
 const NO_PYTHON: &str = "MG-0719";
 
-/// The project's Python, which reads its `.py` models into the lineage that freshness
-/// follows; `Ok(None)` when it has no `.py` model. When it has one and its Python cannot be
-/// started, the warning `MG-0719`, naming the interpreter tried: the tables whose lineage
-/// passes through a `.py` model are then not judged (MG-REQ-0731.5).
+/// The Python that reads the `.py` models of the project at `root` into the lineage that
+/// freshness follows; `Ok(None)` when it has none. The commands that call it only read, so
+/// they never create the managed environment (MG-REQ-0681.1). When there is no Python to use,
+/// the warning `MG-0719` says why: the tables whose lineage passes through a `.py` model are
+/// then not judged (MG-REQ-0731.5).
 pub(crate) fn project_python(
     ports: &Ports<'_>,
     root: &Path,
     run_id: &str,
 ) -> Result<Option<Box<dyn Python>>, Box<Diagnostic>> {
-    let python_models = read_layout(ports.files, root).is_ok_and(|layout| {
-        layout
-            .models
-            .iter()
-            .any(|model| model.language == ModelLanguage::Python)
-    });
-    if !python_models {
+    let has_models = read_layout(ports.files, root)
+        .is_ok_and(|layout| crate::python::polars_models(&layout) > 0);
+    if !has_models {
         return Ok(None);
     }
     let scratch = scratch_dir(root, run_id);
     let env = child_environment(&scratch.display().to_string(), ports.environment);
-    ports.python.locate(root, env).map(Some).map_err(|error| {
-        Box::new(Diagnostic::warning_of_code(
-            NO_PYTHON,
-            format!(
-                "the project's Python cannot be started ({error}): the tables whose lineage \
-                 passes through a `.py` model are not judged for freshness"
-            ),
-        ))
-    })
+    crate::python::existing(ports, root, env)
+        .map(Some)
+        .map_err(|error| {
+            Box::new(Diagnostic::warning_of_code(
+                NO_PYTHON,
+                format!(
+                    "no Python can read the `.py` models ({error}): the tables whose lineage \
+                     passes through one are not judged for freshness"
+                ),
+            ))
+        })
 }
 
 /// The reason of each table of `read` in breach now, by published name, for the environment

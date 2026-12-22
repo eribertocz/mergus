@@ -1,0 +1,37 @@
+{
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "timestamp": "2026-11-22T23:15:14.123Z",
+  "type": "run_finished",
+  "sequence": 3,
+  "status": "succeeded",
+  "exit_code": 0,
+  "retryable": false,
+  "duration_ms": 12,
+  "result": {
+    "plan": {
+      "plan_id": "0f343b0931126a20f133d67c2b018a3b",
+      "file": ".mergus/plans/0f343b0931126a20f133d67c2b018a3b.json",
+      "impacts": [
+        {
+          "source": "erp",
+          "table": "orders",
+          "text": "source erp.orders: estimated rows up to 1200, index orders_pkey, window none, load low (1 connections, 50000 rows per chunk, pause 0 ms)",
+          "estimated_rows": 1200,
+          "index": "orders_pkey"
+        },
+        {
+          "source": "erp",
+          "table": "lines",
+          "text": "source erp.lines: estimated rows unknown, index unknown, window none, load low (1 connections, 50000 rows per chunk, pause 0 ms)"
+        }
+      ],
+      "numbered": [],
+      "raw_off": [
+        "crm"
+      ],
+      "raw_retention": "30d"
+    }
+  }
+}

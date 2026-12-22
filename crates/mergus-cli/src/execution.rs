@@ -8,7 +8,7 @@ use std::path::Path;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::OpsSettings;
 use mergus_plan::{Instant, Plan, PlanError, PlanRequest};
-use mergus_ports::{Database, PortError, Python};
+use mergus_ports::{Database, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
     Executed, Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError,
@@ -38,15 +38,13 @@ use crate::output::Output;
 use crate::pii;
 use crate::planning::{refresh_diagnostics, steps};
 use crate::publication::{self, Origin, RunContext};
+use crate::python;
 use crate::run::Ports;
 use crate::run_report;
 use crate::step_events::{Events, engines};
 use crate::work::{Context, work};
 
 const SECONDS_PER_DAY: i64 = 86_400;
-
-/// The code of a project whose Python cannot run its Polars steps (MG-REQ-0617.4).
-const NO_PYTHON: &str = "MG-0629";
 
 /// Runs stages 1 to 5 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
@@ -68,9 +66,9 @@ pub(crate) fn run(
     };
     let mut request = request::request(ports, invocation, &project)?;
     let database = ports.database.ok_or(CliError::NoDatabase)?;
-    let python = match interpreter(ports, &project, output.run_id())? {
-        Ok(python) => python,
-        Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
+    let python = match interpreter(ports, &project, output.run_id()) {
+        Err(_) if ports.cancel.is_cancelled() => return Ok((exit::CANCELLED, Vec::new())),
+        python => python?,
     };
     let root = (project.root.as_path(), &mut request);
     let (read, target, every, prod) = match read_stage(ports, database, python.as_deref(), root)? {
@@ -160,7 +158,7 @@ fn execute<'s>(
         run.breaches = Some(&breaches);
         let stage6 =
             publication::after_stage5(ports, &run, read, &plan, begun.target, &outcome, output);
-        Ok(Ok((plan, outcome, stage6, warned)))
+        Ok::<_, CliError>(Ok((plan, outcome, stage6, warned)))
     })?;
     // MG-REQ-1102.6: the finalizer removes the lease after the journal load and the report.
     if let (Some(held), Some(gold)) = (begun.held, begun.gold) {
@@ -290,38 +288,30 @@ fn plan(
     }
 }
 
-/// The Python of a run, `None` without a `.py` model, or the diagnostic of none found.
-type Located = Result<Option<Box<dyn Python>>, Box<Diagnostic>>;
-
-/// The Python of the Polars steps, located once for the run `run_id` of `project` when it
-/// has a `.py` model. Its children get only the allowlisted environment, with the run's
+/// The Python of the Polars steps, opened once for the run `run_id` of `project` when it
+/// has a `.py` model: the configured one, or the managed environment, created now when it is
+/// missing (MG-REQ-0681.1). Its children get only the allowlisted environment, with the run's
 /// scratch directory as their temporary directory (MG-REQ-0636.1).
-///
-/// Returns the `MG-0629` diagnostic when no interpreter is found (MG-REQ-0617.4).
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Internal`] when locating it fails otherwise.
-fn interpreter(ports: &Ports<'_>, project: &Project, run_id: &str) -> Result<Located, CliError> {
+/// Fails with [`CliError::Python`] when no Python can run the steps, or when Ctrl-C ended the
+/// creation of the environment, which ends the run as cancelled (MG-REQ-0710.2).
+fn interpreter(
+    ports: &Ports<'_>,
+    project: &Project,
+    run_id: &str,
+) -> Result<Option<Box<dyn Python>>, CliError> {
     if !project
         .models
         .iter()
         .any(|model| model.path().ends_with(".py"))
     {
-        return Ok(Ok(None));
+        return Ok(None);
     }
     let scratch = scratch_dir(&project.root, run_id);
     let env = child_environment(&scratch.display().to_string(), ports.environment);
-    match ports.python.locate(&project.root, env) {
-        Ok(python) => Ok(Ok(Some(python))),
-        Err(error @ PortError::PythonNotFound { .. }) => Ok(Err(Box::new(Diagnostic::of_code(
-            NO_PYTHON,
-            format!(
-                "{error}; set `[python] interpreter` or create the project's `.venv` with polars"
-            ),
-        )))),
-        Err(error) => Err(CliError::Internal(error.to_string())),
-    }
+    python::ready(ports, &project.root, env).map(Some)
 }
 
 /// The read project, as the selected environment sees it, where its run publishes, `None`

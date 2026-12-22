@@ -3,12 +3,17 @@
 
 use std::fmt::Write as _;
 
+use mergus_contracts::generated::mergus_events_v1::{
+    CatalogEntry, CommandResult, EffectiveOption, ExplainedModel, Location, OptionValue,
+    OptionValueOrigin,
+};
 use mergus_project::{Effective, Origin, Setting, closest_name};
 
 use crate::catalog;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::models::{self, Project, ProjectModel};
+use crate::output::{Output, no_result};
 use crate::run::Ports;
 
 /// Whether `argument` is an error code: `MG-` and exactly four ASCII digits.
@@ -18,8 +23,9 @@ pub(crate) fn is_code(argument: &str) -> bool {
         .is_some_and(|digits| digits.len() == 4 && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// The text `mergus explain <argument>` prints, or the diagnostics of the project when it
-/// must be read and is not valid.
+/// Prints what `mergus explain <argument>` explains, for a person and as data
+/// (MG-REQ-0265), or returns the diagnostics of the project when it must be read and is not
+/// valid.
 ///
 /// # Errors
 ///
@@ -28,18 +34,25 @@ pub(crate) fn is_code(argument: &str) -> bool {
 pub(crate) fn explain(
     ports: &Ports<'_>,
     argument: &str,
-) -> Result<Result<String, Vec<Diagnostic>>, CliError> {
+    output: &mut Output<'_>,
+) -> Result<Vec<Diagnostic>, CliError> {
     if is_code(argument) {
-        return catalog::file(argument)
-            .map(|text| Ok(text.to_owned()))
-            .ok_or_else(|| CliError::UnknownCode {
-                given: argument.to_owned(),
-                closest: closest_name(argument, catalog::codes()),
-            });
+        let text = catalog::file(argument).ok_or_else(|| CliError::UnknownCode {
+            given: argument.to_owned(),
+            closest: closest_name(argument, catalog::codes()),
+        })?;
+        output.set_result(CommandResult {
+            catalog: Some(CatalogEntry {
+                code: argument.to_owned(),
+                text: text.to_owned(),
+            }),
+            ..no_result()
+        });
+        return output.report(text).map(|()| Vec::new());
     }
     let project = match models::read(ports)? {
         Ok(project) => project,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
+        Err(diagnostics) => return Ok(diagnostics),
     };
     let model = project
         .model(argument)
@@ -49,7 +62,12 @@ pub(crate) fn explain(
             closest: closest_name(argument, project.models.iter().map(ProjectModel::name))
                 .map(str::to_owned),
         })?;
-    Ok(Ok(describe(&project, model)))
+    output.set_result(CommandResult {
+        model: Some(explained(&project, model)),
+        ..no_result()
+    });
+    output.report(&describe(&project, model))?;
+    Ok(Vec::new())
 }
 
 /// The name, identifier, file, inputs and readers of `model`, then each effective option
@@ -93,4 +111,52 @@ fn setting_text(setting: &Setting) -> String {
         Origin::Default => "default".to_owned(),
     };
     format!("{} ({origin})", setting.value)
+}
+
+/// What [`describe`] says of `model`, as data (MG-REQ-0265.2).
+fn explained(project: &Project, model: &ProjectModel) -> ExplainedModel {
+    let options = model.options.options.iter().map(|(name, effective)| {
+        let (list, settings) = match effective {
+            Effective::Single(setting) => (false, std::slice::from_ref(setting)),
+            Effective::List(items) => (true, items.as_slice()),
+        };
+        EffectiveOption {
+            name: name.clone(),
+            list,
+            values: settings.iter().map(option_value).collect(),
+        }
+    });
+    ExplainedModel {
+        name: model.name().to_owned(),
+        identifier: model.identifier.as_str().to_owned(),
+        file: model.path().to_owned(),
+        inputs: model.inputs.clone(),
+        read_by: project
+            .readers(model.name())
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        options: options.collect(),
+    }
+}
+
+/// A value, its origin and, for a file, its place there.
+fn option_value(setting: &Setting) -> OptionValue {
+    let (origin, location) = match &setting.origin {
+        Origin::File { path, line } => {
+            let location = Location {
+                file: path.clone(),
+                line: i64::try_from(*line).unwrap_or(i64::MAX),
+                column: None,
+            };
+            (OptionValueOrigin::File, Some(location))
+        }
+        Origin::Convention => (OptionValueOrigin::Convention, None),
+        Origin::Default => (OptionValueOrigin::Default, None),
+    };
+    OptionValue {
+        value: setting.value.to_string(),
+        origin,
+        location,
+    }
 }

@@ -40,6 +40,18 @@
         }
       }
     },
+    "python": {
+      "description": "The Python of the Polars steps (MG-REQ-0682).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interpreter": {
+          "description": "A Python interpreter, absolute or relative to the project root, used instead of the environment Mergus creates; its polars version must equal the recorded one (MG-REQ-0682).",
+          "type": "string",
+          "pattern": "."
+        }
+      }
+    },
     "alerts": {
       "description": "Where alerts are sent: an outgoing webhook (MG-REQ-1124.1). Without it, alerts are recorded in ops and sent nowhere.",
       "$ref": "#/$defs/alerts"
