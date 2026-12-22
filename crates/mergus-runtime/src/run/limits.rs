@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use std::collections::BTreeMap;
 
+use mergus_contracts::time::Interval;
 use mergus_ports::{Clock, MonotonicTime};
-use mergus_project::{Effective, parse_wall_time};
+use mergus_project::Effective;
 
 use super::ReadProject;
 
@@ -111,8 +112,8 @@ pub fn model_wall_times(read: &ReadProject) -> BTreeMap<String, Duration> {
             Some(Effective::Single(setting)) => setting
                 .value
                 .as_str()
-                .and_then(parse_wall_time)
-                .map(|limit| (model.options.name.clone(), limit)),
+                .and_then(Interval::parse)
+                .map(|limit| (model.options.name.clone(), limit.duration())),
             _ => None,
         })
         .collect()

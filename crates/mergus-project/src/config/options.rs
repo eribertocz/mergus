@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_ports::FileSystem;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::convert::Segment;
 use super::folder::{ALL, FolderFile, parent, read_folders};
@@ -42,8 +42,10 @@ pub struct Setting {
 pub enum Effective {
     /// An option taken whole from the most specific level that sets it.
     Single(Setting),
-    /// A list option, `checks` or `tags`: the union of every level, one origin per item
-    /// (MG-REQ-0333). It is empty, its default, when no level sets it.
+    /// A list option, `checks`, `warnings` or `tags`: the union of every level, one origin per
+    /// item (MG-REQ-0333). It is empty, its default, when no level sets it. An item of
+    /// `checks` or `warnings` written as a table is the table of that test alone, such as
+    /// `{ "not_null": "*_id" }` (MG-REQ-0806.5).
     List(Vec<Setting>),
 }
 
@@ -56,7 +58,7 @@ pub struct ModelOptions {
     pub path: String,
     /// Its publication: the effective `publish`, which overrides the folder rule.
     pub publication: Publication,
-    /// Every option of the phase, by name.
+    /// Every option of the phase, by name; `warnings` only when some level sets a test in it.
     pub options: BTreeMap<String, Effective>,
 }
 
@@ -70,10 +72,19 @@ enum Rule {
     Convention,
 }
 
+/// The test that takes one target or a list of them for a column (MG-REQ-0806.3).
+const RELATIONSHIP: &str = "relationship";
+
+/// The option with the tests that block (MG-REQ-0806.1).
+const CHECKS: &str = "checks";
+
+/// The option with the tests that publish with a warning (MG-REQ-0806.1).
+const WARNINGS: &str = "warnings";
+
 /// The options of the phase and their defaults (section 1, MG-REQ-0366).
 const OPTIONS: [(&str, Rule); 17] = [
     ("by", Rule::First(|| Value::Null)),
-    ("checks", Rule::Union),
+    (CHECKS, Rule::Union),
     ("deletes", Rule::First(|| Value::from("ignore"))),
     ("fresh", Rule::First(|| Value::Null)),
     ("inherit", Rule::First(|| Value::Bool(true))),
@@ -148,6 +159,62 @@ impl Level<'_> {
     }
 }
 
+impl Level<'_> {
+    /// Each test of `tests`, the table `option` of this level: a table of that test alone, at
+    /// the line that writes it (MG-REQ-0806.5). `not_null`, `unique` and `expect` are lists of
+    /// tests; `relationship`, `accepted_values` and `freshness` hold them by column, and a
+    /// list of targets of `relationship` is one test each.
+    fn tests(&self, option: &str, tests: &Map<String, Value>) -> Vec<Setting> {
+        let mut found = Vec::new();
+        for (test, value) in tests {
+            let at = vec![test.as_str()];
+            match value {
+                Value::Array(items) => {
+                    for (index, item) in items.iter().enumerate() {
+                        let item = json!({ test: item });
+                        found.push(self.test(option, &at, Some(index), item));
+                    }
+                }
+                Value::Object(columns) => {
+                    for (column, value) in columns {
+                        let at = [test.as_str(), column.as_str()];
+                        let one = |value: &Value| json!({ test: { column: value } });
+                        match value {
+                            Value::Array(targets) if test == RELATIONSHIP => {
+                                for (index, target) in targets.iter().enumerate() {
+                                    found.push(self.test(option, &at, Some(index), one(target)));
+                                }
+                            }
+                            value => found.push(self.test(option, &at, None, one(value))),
+                        }
+                    }
+                }
+                value => found.push(self.test(option, &at, None, json!({ test: value }))),
+            }
+        }
+        found
+    }
+
+    /// The test `value`, written at the keys `at` of the table `option`, and at `index` when
+    /// it is an item of a list.
+    fn test(&self, option: &str, at: &[&str], index: Option<usize>, value: Value) -> Setting {
+        let path: Vec<Segment> = [self.section, option]
+            .iter()
+            .chain(at)
+            .map(|key| Segment::Key((*key).to_owned()))
+            .chain(index.map(Segment::Index))
+            .collect();
+        let line = self.file.converted.lines.get(&path);
+        Setting {
+            value,
+            origin: Origin::File {
+                path: self.file.path.clone(),
+                line: line.map_or(1, |lines| lines.key),
+            },
+        }
+    }
+}
+
 /// The effective options of `model`.
 fn resolve(model: &Model, folders: &BTreeMap<&str, &FolderFile>) -> ModelOptions {
     let levels = levels(model, folders);
@@ -165,6 +232,10 @@ fn resolve(model: &Model, folders: &BTreeMap<&str, &FolderFile>) -> ModelOptions
     {
         // MG-REQ-0658.3: both forms are one value, shown in the new form.
         setting.value = Value::from(by.to_string());
+    }
+    let warnings = union(&levels, WARNINGS);
+    if !warnings.is_empty() {
+        options.insert(WARNINGS.to_owned(), Effective::List(warnings));
     }
     let publication = match &options.get("publish") {
         Some(Effective::Single(setting)) => publication(&setting.value),
@@ -245,13 +316,20 @@ fn effective(model: &Model, levels: &[Level<'_>], option: &str, rule: &Rule) -> 
 fn union(levels: &[Level<'_>], option: &str) -> Vec<Setting> {
     let mut items: Vec<Setting> = Vec::new();
     for level in levels {
-        let values = level.table.get(option).and_then(Value::as_array);
-        for value in values.into_iter().flatten() {
-            if !items.iter().any(|item| item.value == *value) {
-                items.push(Setting {
+        let found = match level.table.get(option) {
+            Some(Value::Array(values)) => values
+                .iter()
+                .map(|value| Setting {
                     value: value.clone(),
                     origin: level.origin(option),
-                });
+                })
+                .collect(),
+            Some(Value::Object(tests)) => level.tests(option, tests),
+            _ => Vec::new(),
+        };
+        for item in found {
+            if !items.iter().any(|known| known.value == item.value) {
+                items.push(item);
             }
         }
     }

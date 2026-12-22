@@ -26,8 +26,8 @@ pub enum Action {
 /// One test with its arguments.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Test {
-    /// `not_null(cols)`: no nulls. A column may be a pattern where `*` matches any text,
-    /// such as `*_id`.
+    /// `not_null(cols)`: no nulls. A column may be a DuckDB `GLOB` pattern, such as `*_id`,
+    /// matched without case (MG-REQ-0806.2).
     NotNull {
         /// The columns and patterns, as written.
         columns: Vec<String>,
@@ -94,10 +94,10 @@ impl Test {
     }
 }
 
-/// One `checks` entry: an action and a test.
+/// One test of a model: an item of `checks` or `warnings`, or a `checks` entry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Check {
-    /// The action of its prefix.
+    /// Its action: that of its table, or of the prefix of its entry.
     pub action: Action,
     /// The test.
     pub test: Test,

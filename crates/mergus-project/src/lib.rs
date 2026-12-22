@@ -12,6 +12,8 @@
 //! (MG-REQ-0364) and returns each file as JSON with its canonical form (MG-REQ-0318).
 //! [`key_line`] gives the line of a key in such a file, so that other crates locate their
 //! problems without parsing TOML themselves (MG-REQ-0186).
+//! [`deprecated_values`] finds the durations, windows and delete columns in a deprecated form
+//! (MG-REQ-0384.4), and [`check_lists`] the tests written as a list (MG-REQ-0806.6).
 //! [`Configuration::for_environment`] gives the configuration an environment sees: `prod`, by
 //! default, or one of `[environments.<name>]`, which overrides only the gold zone
 //! (MG-REQ-1206).
@@ -70,11 +72,11 @@ mod reuse;
 mod sql;
 
 pub use config::{
-    ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
-    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, ModelOptions, Origin, PROD,
-    ProjectLimits, Schedule, SecretForm, SecretUse, Setting, Source, Trigger, TriggerKind,
-    UndeclaredEnvironment, key_line, parse_positive, parse_wall_time, read_configuration,
-    read_model_options, secret_references, toml_to_json,
+    CheckList, ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
+    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, DeprecatedValue, Effective, ModelOptions, Origin,
+    PROD, ProjectLimits, Schedule, SecretForm, SecretUse, Section, Setting, Source, Trigger,
+    TriggerKind, UndeclaredEnvironment, check_lists, deprecated_values, key_line, parse_positive,
+    parse_wall_time, read_configuration, read_model_options, secret_references, toml_to_json,
 };
 pub use error::{
     LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError, StepEditError,

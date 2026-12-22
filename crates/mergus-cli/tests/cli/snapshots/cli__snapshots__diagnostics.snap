@@ -19,7 +19,7 @@ error[MG-0304]: `project.toml` line 2: unknown key `nmae`; did you mean `name`?
    = fix: Rename the key to the suggested one, or remove it.
    = more: mergus explain MG-0304
 
-error[MG-0305]: `project.toml` line 5: key `limits.wall_time`: "soon" does not match "^0*[1-9][0-9]{0,14}[smh]$"
+error[MG-0305]: `project.toml` line 5: key `limits.wall_time`: `soon` is not a duration; write a positive number and a unit, `second`, `minute`, `hour` or `day`, once or more, such as `"30 minutes"` or `"1 hour 30 minutes"`
   --> project.toml:5
    |
  5 | wall_time = "soon"

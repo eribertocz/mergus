@@ -126,17 +126,20 @@ fn mg_req_0412_read_starts_at_watermark_minus_overlap() {
 
 #[test]
 fn mg_req_0412_table_overlap_wins() {
-    let source = source(json!({ "key": "id", "overlap": "30m" }), Some("2h"));
+    let table = source(json!({ "key": "id", "overlap": "30m" }), Some("2h"));
     assert_eq!(
-        load_options(&source, &declared(&source)).overlap,
+        load_options(&table, &declared(&table)).overlap,
         Duration::from_secs(1_800)
     );
-    let source = source_default();
-    let options = load_options(&source, &declared(&source));
+    let default = source_default();
+    let options = load_options(&default, &declared(&default));
     assert_eq!(options.overlap, Duration::from_secs(3_600));
     assert_eq!(options.deletes, DeletePolicy::None);
     assert_eq!(options.delete_check, DeleteCheck::Daily);
     assert_eq!(options.delete_window, None);
+    let compared = source(json!({ "key": "id", "deletes": "compare" }), None);
+    let options = load_options(&compared, &declared(&compared));
+    assert_eq!(options.deletes, DeletePolicy::Compare);
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use mergus_project::{
 };
 use mergus_runtime::{
     Guarantee, ReadError, ReadProject, TableMode, check_storage, gold_capabilities, guarantee,
-    table_level,
+    model_tests, table_level,
 };
 use mergus_security::Reference;
 use mergus_source::check_sources;
@@ -23,7 +23,8 @@ use crate::project;
 use crate::run::Ports;
 
 /// Runs stage 1 on the project found from the current directory and returns every
-/// diagnostic: those of the layout, then of the configuration, then of the folder options,
+/// diagnostic: those of the layout, then of the configuration, then of the folder options
+/// and of the tests of the models (MG-REQ-0806.7),
 /// then of the storage of the zones by `mergus-runtime` (MG-REQ-0501), then of the sources by
 /// `mergus-source` (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416), then of the
 /// `.sql` models, parsed by DuckDB through `ports.sql_parser` (MG-REQ-0193), then of the secret
@@ -48,7 +49,12 @@ pub(crate) fn validate(
     let (layout, configuration) = stage_1(ports, &root, &mut diagnostics)?;
     if configuration.is_some() {
         diagnostics.extend(secret_files(ports, &root)?);
-        whole_project(ports, &root, run_id, &mut diagnostics);
+        if let Some(read) = whole_project(ports, &root, run_id, &mut diagnostics)
+            // MG-REQ-1323: `MG-0718` needs a clean project.
+            && diagnostics.iter().all(|found| found.warning)
+        {
+            diagnostics.extend(fresh_without_raw(&read));
+        }
     }
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);
@@ -99,8 +105,10 @@ pub(crate) fn stage_1(
 ) -> Result<(Option<Layout>, Option<Configuration>), CliError> {
     let layout = collect(read_layout(ports.files, root), diagnostics)?;
     let configuration = collect(read_configuration(ports.files, root), diagnostics)?;
-    if let Some(layout) = &layout {
-        collect(read_model_options(ports.files, root, layout), diagnostics)?;
+    if let Some(layout) = &layout
+        && let Some(options) = collect(read_model_options(ports.files, root, layout), diagnostics)?
+    {
+        collect(model_tests(&options, ports.sql_parser), diagnostics)?;
     }
     if let Some(configuration) = &configuration {
         let problems = check_storage(ports.files, root, configuration)
@@ -122,9 +130,14 @@ pub(crate) fn stage_1(
 /// Reads the whole project at `root`, its `.py` models with the project's Python, and adds
 /// to `diagnostics` each problem they do not have yet: those of the `.py` models and of
 /// `lib/` among them (MG-REQ-0687). When it reads, adds the Python functions its models apply
-/// to rows (MG-REQ-0689) and [`fresh_without_raw`]. When the Python cannot be started, the
+/// to rows (MG-REQ-0689), and returns the project. When the Python cannot be started, the
 /// warning `MG-0719` comes first, and the `.py` models are not read (MG-REQ-0731.5).
-fn whole_project(ports: &Ports<'_>, root: &Path, run_id: &str, diagnostics: &mut Vec<Diagnostic>) {
+pub(crate) fn whole_project(
+    ports: &Ports<'_>,
+    root: &Path,
+    run_id: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<ReadProject> {
     let python = crate::freshness::project_python(ports, root, run_id)
         .map_err(|warning| diagnostics.push(*warning))
         .ok()
@@ -138,10 +151,7 @@ fn whole_project(ports: &Ports<'_>, root: &Path, run_id: &str, diagnostics: &mut
     match mergus_runtime::read_project(&read_ports, root) {
         Ok(read) => {
             diagnostics.extend(read.warnings.iter().map(Diagnostic::of_warning));
-            // MG-REQ-1323: `MG-0718` needs a clean project.
-            if diagnostics.iter().all(|found| found.warning) {
-                diagnostics.extend(fresh_without_raw(&read));
-            }
+            Some(read)
         }
         Err(ReadError::Invalid(files)) => {
             for error in files.iter().flat_map(|file| &file.errors) {
@@ -150,10 +160,11 @@ fn whole_project(ports: &Ports<'_>, root: &Path, run_id: &str, diagnostics: &mut
                     diagnostics.push(problem);
                 }
             }
+            None
         }
         // What cannot be read is reported by the checks before this one, or by the command
         // that needs it.
-        Err(ReadError::Unreadable(_)) => {}
+        Err(ReadError::Unreadable(_)) => None,
     }
 }
 

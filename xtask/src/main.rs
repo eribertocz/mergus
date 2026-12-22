@@ -27,6 +27,8 @@
 //! - `governance-files`: the governance documents exist and are not empty (MG-REQ-1749).
 //! - `release-trigger`: only a workflow triggered by a push of tags matching `v*` grants
 //!   `contents`, `packages` or `id-token` write permissions (MG-REQ-1715).
+//! - `schema-documented`: every key of the project files documents itself in its JSON Schema
+//!   (MG-REQ-0385).
 //! - `test-levels`: every output has a snapshot, and `tests/slt/` is run end to end
 //!   (MG-REQ-0105); `property-tests`: every parser and serializer has a round-trip test
 //!   (MG-REQ-0157); `fuzz-targets`: every input from outside has a fuzz target and a corpus
@@ -95,6 +97,7 @@ mod release_sheet;
 mod release_trigger;
 mod reproducible;
 mod revision;
+mod schema_documented;
 #[cfg(test)]
 mod secrets_door;
 mod semver;
@@ -115,7 +118,7 @@ const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible
      check-boundaries|language|size|secrets|sql-concatenation|crate-docs|error-catalog|\
      license-headers|governance-files|release-trigger|test-levels|property-tests|\
      fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
-     contracts-generated|scope|commit-format|contract-compatibility|\
+     contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
      traceability|owner-queue|simulation|mutation|coverage|benchmarks|semver-checks|ci>";
 
@@ -199,6 +202,7 @@ fn check(command: &str) -> Result<(), Failure> {
         "nightly" => levels::nightly(&root),
         "contracts-generate" => contracts::generate(&root),
         "contracts-generated" => contracts::check(&root),
+        "schema-documented" => schema_documented::check(&root),
         _ => Err(Failure::new(USAGE)),
     }
 }

@@ -8,12 +8,14 @@
   "properties": {
     "all": {
       "description": "The options of every model of this folder and its subfolders.",
+      "examples": [{"owner": "finance", "tags": ["daily"], "fresh": "6 hours"}],
       "$ref": "#/$defs/all"
     }
   },
   "patternProperties": {
     "^[a-z][a-z0-9_]{0,62}$": {
       "description": "The options of the model of this name in this folder.",
+      "examples": [{"refresh": "incremental", "partition_by": "date_trunc('month', sold_at)", "fresh": "6 hours", "checks": {"not_null": ["*_id"], "unique": ["sale_id"]}, "warnings": {"expect": ["amount >= 0"]}}],
       "$ref": "#/$defs/model"
     }
   },
@@ -23,19 +25,20 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "publish": { "description": "The published name, or false to stop publishing.", "$ref": "#/$defs/publish" },
-        "refresh": { "description": "How the table is rebuilt.", "$ref": "#/$defs/refresh" },
-        "key": { "description": "The business key.", "$ref": "#/$defs/key" },
-        "partition_by": { "description": "The period of each row: date_trunc('<grain>', <column>).", "$ref": "#/$defs/partition_by" },
-        "lookback": { "description": "The periods recomputed each run.", "$ref": "#/$defs/lookback" },
-        "fresh": { "description": "The freshness target.", "$ref": "#/$defs/fresh" },
-        "checks": { "description": "The tests.", "$ref": "#/$defs/strings" },
-        "nondeterministic": { "description": "The declared non-deterministic operations.", "$ref": "#/$defs/strings" },
-        "tags": { "description": "The selection tags.", "$ref": "#/$defs/names" },
-        "owner": { "description": "The responsible person or team.", "$ref": "#/$defs/text" },
-        "materialize": { "description": "Whether an intermediate table is stored.", "type": "boolean" },
-        "output": { "description": "The output must match its locked contract.", "const": "locked" },
-        "wall_time": { "description": "The longest time the model's step may take.", "$ref": "#/$defs/wall_time" }
+        "publish": { "description": "The published name, or false to stop publishing.", "examples": ["gold.sales.fact_sales", false], "$ref": "#/$defs/publish" },
+        "refresh": { "description": "How the table is rebuilt.", "default": "full", "examples": ["incremental"], "$ref": "#/$defs/refresh" },
+        "key": { "description": "The business key.", "examples": ["sale_id", ["country", "day"]], "$ref": "#/$defs/key" },
+        "partition_by": { "description": "The period of each row: date_trunc('<grain>', <column>).", "examples": ["date_trunc('month', sold_at)"], "$ref": "#/$defs/partition_by" },
+        "lookback": { "description": "The periods recomputed each run.", "default": 0, "examples": [3], "$ref": "#/$defs/lookback" },
+        "fresh": { "description": "The freshness target.", "examples": ["6 hours", "1 day 12 hours"], "$ref": "#/$defs/fresh" },
+        "checks": { "description": "The tests whose failure blocks the publication, by kind of test (MG-REQ-0806.1). A list of texts such as not_null(id) is the deprecated form (MG-REQ-0806.6).", "default": {}, "examples": [{"not_null": ["*_id"], "unique": ["sale_id", ["country", "day"]], "accepted_values": {"status": ["paid", "cancelled"]}, "relationship": {"customer_id": "dim_customer.customer_id"}, "freshness": {"sale_date": "6 hours"}, "row_count_change": 20}], "$ref": "#/$defs/checks" },
+        "warnings": { "description": "The tests whose failure publishes with a warning: the same keys as checks (MG-REQ-0806.1).", "default": {}, "examples": [{"expect": ["amount >= 0", "sale_date <= $run_date"]}], "$ref": "#/$defs/tests" },
+        "nondeterministic": { "description": "The declared non-deterministic operations.", "default": [], "examples": [["now()"]], "$ref": "#/$defs/strings" },
+        "tags": { "description": "The selection tags.", "default": [], "examples": [["daily", "finance"]], "$ref": "#/$defs/names" },
+        "owner": { "description": "The responsible person or team.", "examples": ["finance"], "$ref": "#/$defs/text" },
+        "materialize": { "description": "Whether an intermediate table is stored.", "default": false, "examples": [true], "type": "boolean" },
+        "output": { "description": "The output must match its locked contract.", "examples": ["locked"], "const": "locked" },
+        "wall_time": { "description": "The longest time the model's step may take.", "examples": ["30 minutes"], "$ref": "#/$defs/wall_time" }
       }
     },
     "model": {
@@ -43,23 +46,24 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "publish": { "description": "The published name, or false to stop publishing.", "$ref": "#/$defs/publish" },
-        "refresh": { "description": "How the table is rebuilt.", "$ref": "#/$defs/refresh" },
-        "key": { "description": "The business key.", "$ref": "#/$defs/key" },
-        "by": { "description": "What detects a change of a history model.", "$ref": "#/$defs/key" },
-        "deletes": { "description": "How a history model treats deleted keys.", "$ref": "#/$defs/deletes" },
-        "partition_by": { "description": "The period of each row: date_trunc('<grain>', <column>).", "$ref": "#/$defs/partition_by" },
-        "lookback": { "description": "The periods recomputed each run.", "$ref": "#/$defs/lookback" },
-        "fresh": { "description": "The freshness target.", "$ref": "#/$defs/fresh" },
-        "checks": { "description": "The tests.", "$ref": "#/$defs/strings" },
-        "nondeterministic": { "description": "The declared non-deterministic operations.", "$ref": "#/$defs/strings" },
-        "tags": { "description": "The selection tags.", "$ref": "#/$defs/names" },
-        "owner": { "description": "The responsible person or team.", "$ref": "#/$defs/text" },
-        "materialize": { "description": "Whether an intermediate table is stored.", "type": "boolean" },
-        "output": { "description": "The output must match its locked contract.", "const": "locked" },
-        "wall_time": { "description": "The longest time the model's step may take.", "$ref": "#/$defs/wall_time" },
-        "inherit": { "description": "False ignores [all] of the parent folders.", "type": "boolean" },
-        "pii": { "description": "The PII entries of the model's output columns, by column; never inherited (MG-REQ-1035.5).", "$ref": "#/$defs/pii" }
+        "publish": { "description": "The published name, or false to stop publishing.", "examples": ["gold.sales.fact_sales", false], "$ref": "#/$defs/publish" },
+        "refresh": { "description": "How the table is rebuilt.", "default": "full", "examples": ["incremental"], "$ref": "#/$defs/refresh" },
+        "key": { "description": "The business key.", "examples": ["sale_id", ["country", "day"]], "$ref": "#/$defs/key" },
+        "by": { "description": "What detects a change of a history model.", "examples": ["updated_at", ["segment", "city"]], "$ref": "#/$defs/key" },
+        "deletes": { "description": "How a history model treats deleted keys.", "default": "ignore", "examples": ["close"], "$ref": "#/$defs/deletes" },
+        "partition_by": { "description": "The period of each row: date_trunc('<grain>', <column>).", "examples": ["date_trunc('month', sold_at)"], "$ref": "#/$defs/partition_by" },
+        "lookback": { "description": "The periods recomputed each run.", "default": 0, "examples": [3], "$ref": "#/$defs/lookback" },
+        "fresh": { "description": "The freshness target.", "examples": ["6 hours", "1 day 12 hours"], "$ref": "#/$defs/fresh" },
+        "checks": { "description": "The tests whose failure blocks the publication, by kind of test (MG-REQ-0806.1). A list of texts such as not_null(id) is the deprecated form (MG-REQ-0806.6).", "default": {}, "examples": [{"not_null": ["*_id"], "unique": ["sale_id", ["country", "day"]], "accepted_values": {"status": ["paid", "cancelled"]}, "relationship": {"customer_id": "dim_customer.customer_id"}, "freshness": {"sale_date": "6 hours"}, "row_count_change": 20}], "$ref": "#/$defs/checks" },
+        "warnings": { "description": "The tests whose failure publishes with a warning: the same keys as checks (MG-REQ-0806.1).", "default": {}, "examples": [{"expect": ["amount >= 0", "sale_date <= $run_date"]}], "$ref": "#/$defs/tests" },
+        "nondeterministic": { "description": "The declared non-deterministic operations.", "default": [], "examples": [["now()"]], "$ref": "#/$defs/strings" },
+        "tags": { "description": "The selection tags.", "default": [], "examples": [["daily", "finance"]], "$ref": "#/$defs/names" },
+        "owner": { "description": "The responsible person or team.", "examples": ["finance"], "$ref": "#/$defs/text" },
+        "materialize": { "description": "Whether an intermediate table is stored.", "default": false, "examples": [true], "type": "boolean" },
+        "output": { "description": "The output must match its locked contract.", "examples": ["locked"], "const": "locked" },
+        "wall_time": { "description": "The longest time the model's step may take.", "examples": ["30 minutes"], "$ref": "#/$defs/wall_time" },
+        "inherit": { "description": "False ignores [all] of the parent folders.", "default": true, "examples": [false], "type": "boolean" },
+        "pii": { "description": "The PII entries of the model's output columns, by column; never inherited (MG-REQ-1035.5).", "examples": [{"email": {"none": true, "reason": "only the domain is kept"}}], "$ref": "#/$defs/pii" }
       }
     },
     "pii": {
@@ -69,12 +73,13 @@
       "patternProperties": {
         "^": {
           "description": "The entry of one output column, by its name.",
+          "examples": [{"allow": true, "reason": "shown to the sales team"}],
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "none": { "description": "true removes the labels of the column (MG-REQ-1035.4).", "type": "boolean" },
-            "allow": { "description": "true lets a gold column labelled pii be published (MG-REQ-1036).", "type": "boolean" },
-            "reason": { "description": "Why; it must not be empty.", "type": "string" }
+            "none": { "description": "true removes the labels of the column (MG-REQ-1035.4).", "default": false, "examples": [true], "type": "boolean" },
+            "allow": { "description": "true lets a gold column labelled pii be published (MG-REQ-1036).", "default": false, "examples": [true], "type": "boolean" },
+            "reason": { "description": "Why; it must not be empty.", "examples": ["only the domain is kept"], "type": "string" }
           }
         }
       }
@@ -98,6 +103,80 @@
       "description": "A list of non-empty strings.",
       "type": "array",
       "items": { "description": "A non-empty string.", "$ref": "#/$defs/text" }
+    },
+    "checks": {
+      "description": "The keys of tests, or the deprecated list of [block|warn] <test>(<arguments>) (MG-REQ-0806.6).",
+      "type": ["object", "array"],
+      "items": { "description": "An entry of the deprecated list.", "$ref": "#/$defs/text" },
+      "additionalProperties": false,
+      "properties": {
+        "not_null": { "description": "Columns without nulls: each item is a column, or a DuckDB GLOB pattern matched without case (MG-REQ-0806.2).", "examples": [["*_id", "sold_at"]], "$ref": "#/$defs/strings" },
+        "unique": { "description": "Columns without duplicates: each item is a column, or a list of columns checked together (MG-REQ-0806.2).", "examples": [["sale_id", ["country", "day"]]], "$ref": "#/$defs/unique" },
+        "accepted_values": { "description": "For each column, the only values it may hold; a NULL passes (MG-REQ-0806.3).", "examples": [{"status": ["paid", "cancelled"]}], "$ref": "#/$defs/accepted_values" },
+        "relationship": { "description": "For each column, the <model>.<column> that must hold each of its values, or a list of them; a NULL passes (MG-REQ-0806.3).", "examples": [{"customer_id": "dim_customer.customer_id"}], "$ref": "#/$defs/relationship" },
+        "freshness": { "description": "For each column of dates or times, how old its newest value may be when the run starts (MG-REQ-0806.3).", "examples": [{"sale_date": "6 hours"}], "$ref": "#/$defs/freshness" },
+        "row_count_change": { "description": "The largest change of the row count from the previous publication, in percent (MG-REQ-0806.3).", "examples": [20], "type": "number", "minimum": 0 },
+        "expect": { "description": "DuckDB SQL conditions that must be true for every row; a NULL fails. $run_date and $run_time are the start of the run (MG-REQ-0806.4).", "examples": [["amount >= 0", "sale_date <= $run_date"]], "$ref": "#/$defs/strings" }
+      }
+    },
+    "tests": {
+      "description": "Tests by kind; every key is optional (MG-REQ-0806).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "not_null": { "description": "Columns without nulls: each item is a column, or a DuckDB GLOB pattern matched without case (MG-REQ-0806.2).", "examples": [["*_id", "sold_at"]], "$ref": "#/$defs/strings" },
+        "unique": { "description": "Columns without duplicates: each item is a column, or a list of columns checked together (MG-REQ-0806.2).", "examples": [["sale_id", ["country", "day"]]], "$ref": "#/$defs/unique" },
+        "accepted_values": { "description": "For each column, the only values it may hold; a NULL passes (MG-REQ-0806.3).", "examples": [{"status": ["paid", "cancelled"]}], "$ref": "#/$defs/accepted_values" },
+        "relationship": { "description": "For each column, the <model>.<column> that must hold each of its values, or a list of them; a NULL passes (MG-REQ-0806.3).", "examples": [{"customer_id": "dim_customer.customer_id"}], "$ref": "#/$defs/relationship" },
+        "freshness": { "description": "For each column of dates or times, how old its newest value may be when the run starts (MG-REQ-0806.3).", "examples": [{"sale_date": "6 hours"}], "$ref": "#/$defs/freshness" },
+        "row_count_change": { "description": "The largest change of the row count from the previous publication, in percent (MG-REQ-0806.3).", "examples": [20], "type": "number", "minimum": 0 },
+        "expect": { "description": "DuckDB SQL conditions that must be true for every row; a NULL fails. $run_date and $run_time are the start of the run (MG-REQ-0806.4).", "examples": [["amount >= 0", "sale_date <= $run_date"]], "$ref": "#/$defs/strings" }
+      }
+    },
+    "unique": {
+      "description": "A list of columns and of lists of columns.",
+      "type": "array",
+      "items": {
+        "description": "A column, or the columns checked together.",
+        "type": ["string", "array"],
+        "pattern": "[\\s\\S]",
+        "items": { "description": "A column.", "$ref": "#/$defs/text" }
+      }
+    },
+    "accepted_values": {
+      "description": "A list of values by column.",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "[\\s\\S]": {
+          "description": "The values the column of this name may hold.",
+          "examples": [["paid", "cancelled"]],
+          "type": "array",
+          "items": { "description": "A string, a number or a boolean.", "type": ["string", "number", "boolean"] }
+        }
+      }
+    },
+    "relationship": {
+      "description": "One target or a list of them by column.",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "[\\s\\S]": {
+          "description": "The <model>.<column> that holds the values of the column of this name, or a list of them.",
+          "examples": ["dim_customer.customer_id", ["dim_customer.customer_id", "dim_partner.customer_id"]],
+          "type": ["string", "array"],
+          "pattern": "[\\s\\S]",
+          "items": { "description": "A <model>.<column>.", "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "freshness": {
+      "description": "A duration by column.",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "[\\s\\S]": { "description": "How old the newest value of the column of this name may be.", "examples": ["6 hours"], "$ref": "#/$defs/fresh" }
+      }
     },
     "publish": {
       "description": "false, or gold.<schema>.<table> (MG-REQ-0366.1).",
@@ -139,14 +218,14 @@
       "minimum": 0
     },
     "fresh": {
-      "description": "A positive integer followed by m, h or d, such as 6h (MG-REQ-0366.5).",
+      "description": "A DuckDB interval in minutes, hours or days, such as 6 hours or 1 day 12 hours (MG-REQ-0384.1). <n>m, <n>h and <n>d are deprecated (MG-REQ-0384.4).",
       "type": "string",
-      "pattern": "^[1-9][0-9]*[mhd]$"
+      "pattern": "^(0*[1-9][0-9]* (minute|hour|day)s?( 0*[1-9][0-9]* (minute|hour|day)s?)*|[1-9][0-9]*[mhd])$"
     },
     "wall_time": {
-      "description": "A positive integer of at most 15 digits and s, m or h, such as 30m (MG-REQ-0366.5, MG-REQ-0718.1).",
+      "description": "A DuckDB interval in seconds, minutes, hours or days, such as 30 minutes (MG-REQ-0384.1). <n>s, <n>m and <n>h, of at most 15 digits, are deprecated (MG-REQ-0384.4).",
       "type": "string",
-      "pattern": "^0*[1-9][0-9]{0,14}[smh]$"
+      "pattern": "^(0*[1-9][0-9]* (second|minute|hour|day)s?( 0*[1-9][0-9]* (second|minute|hour|day)s?)*|0*[1-9][0-9]{0,14}[smh])$"
     }
   }
 }

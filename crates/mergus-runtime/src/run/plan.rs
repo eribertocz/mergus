@@ -20,6 +20,7 @@ pub fn plan_models(project: &ReadProject) -> Vec<PlanModel> {
                 &model.definition_code,
                 &model.inputs,
             )
+            .with_tests(&model.tests)
         })
         .collect()
 }

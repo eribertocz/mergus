@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use mergus_ports::SqlValue;
 
 use super::{CompileError, Parameter, qualified, quote};
-use crate::{ExprParameter, RunParameter, Test};
+use crate::{ExprParameter, RunParameter, Test, matches_column};
 
 /// The aggregates of the tests, with the window columns and joins they need.
 pub(super) struct Measures<'a> {
@@ -102,10 +102,9 @@ impl<'a> Measures<'a> {
             .columns
             .iter()
             .filter(|column| {
-                let column = column.to_ascii_lowercase();
                 patterns
                     .iter()
-                    .any(|pattern| matches(&pattern.to_ascii_lowercase(), &column))
+                    .any(|pattern| matches_column(pattern, column))
             })
             .map(|column| format!("{} IS NULL", column_of(column)))
             .collect();
@@ -212,25 +211,4 @@ pub(super) fn column_of(name: &str) -> String {
     let mut column = String::from("t.");
     column.push_str(&quote(name));
     column
-}
-
-/// Whether `name` matches `pattern`, whose `*` matches any text.
-fn matches(pattern: &str, name: &str) -> bool {
-    let parts: Vec<&str> = pattern.split('*').collect();
-    let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
-        return false;
-    };
-    if parts.len() == 1 {
-        return pattern == name;
-    }
-    let Some(mut rest) = name.strip_prefix(first) else {
-        return false;
-    };
-    for middle in &parts[1..parts.len() - 1] {
-        match rest.find(middle) {
-            Some(at) => rest = &rest[at + middle.len()..],
-            None => return false,
-        }
-    }
-    rest.len() >= last.len() && rest.ends_with(last)
 }
