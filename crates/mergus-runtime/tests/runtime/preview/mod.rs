@@ -15,17 +15,16 @@ use mergus_runtime::{ReadModel, StepModels, as_text, salted};
 use crate::inputs::world::{ERP, World};
 use crate::run_cycle::fixture::database;
 
-/// A model of five steps: `lists` renames its column, `other` reads no step and no model, and
-/// `sums` reads a raw table too.
+/// A model of four steps: `lists` renames its column, and `sums` reads a raw table and a table
+/// expression of its own too.
 const TOTALS: &str = "\
 WITH base AS (
 SELECT id FROM numbers
 ), lists(ids) AS (
 SELECT list(id ORDER BY id) FROM base
-), other AS (
-WITH mine AS (SELECT 2 AS two) SELECT two FROM mine
 ), sums AS (
-SELECT list_sum(ids) AS total FROM LISTS, (SELECT max(amount) AS most FROM raw.erp__sales)
+WITH mine AS (SELECT max(amount) AS most FROM raw.erp__sales)
+SELECT list_sum(ids) AS total FROM LISTS, mine
 )
 SELECT total, id FROM sums, base
 ";
@@ -80,19 +79,17 @@ fn mg_req_0680_3_a_step_is_a_model_of_what_it_reads() {
     let split = StepModels::new(&model, &steps, &RealSqlParser::new()).unwrap();
     assert_eq!(split.up_to(0), BTreeSet::from([0]));
     assert_eq!(split.up_to(1), BTreeSet::from([0, 1]));
-    assert_eq!(split.up_to(2), BTreeSet::from([2]));
-    assert_eq!(split.up_to(3), BTreeSet::from([0, 1, 3]));
-    assert_eq!(split.up_to(4), BTreeSet::from([0, 1, 3, 4]));
-    assert_eq!(split.at(5, &RealSqlParser::new()).unwrap(), None);
+    assert_eq!(split.up_to(2), BTreeSet::from([0, 1, 2]));
+    assert_eq!(split.up_to(3), BTreeSet::from([0, 1, 2, 3]));
+    assert_eq!(split.at(4, &RealSqlParser::new()).unwrap(), None);
 
-    let found: Vec<(String, Vec<String>)> = (0..5)
+    let found: Vec<(String, Vec<String>)> = (0..4)
         .map(|position| step(&split, position))
         .map(|step| (step.options.name, step.inputs))
         .collect();
     let expected = [
         ("base", vec!["numbers"]),
         ("lists", vec!["base"]),
-        ("other", vec![]),
         ("sums", vec!["lists", "raw.erp__sales"]),
         // The last step is the result of the model, and is named as it.
         ("totals", vec!["base", "sums"]),
@@ -117,16 +114,16 @@ fn mg_req_0680_3_a_held_step_is_written_into_its_readers() {
     let (model, steps) = totals();
     let mut split = StepModels::new(&model, &steps, &RealSqlParser::new()).unwrap();
     split.hold(1);
-    let sums = step(&split, 3);
+    let sums = step(&split, 2);
     assert_eq!(sums.inputs, ["base", "raw.erp__sales"]);
     assert_eq!(rows(&sums.code), ["3"]);
     // A step that reads no held one stays as it was.
     assert_eq!(step(&split, 0).code, "SELECT id FROM numbers");
-    assert_eq!(step(&split, 4).inputs, ["base", "sums"]);
+    assert_eq!(step(&split, 3).inputs, ["base", "sums"]);
 
     // Held steps are read through one another.
-    split.hold(3);
-    let last = step(&split, 4);
+    split.hold(2);
+    let last = step(&split, 3);
     assert_eq!(last.inputs, ["base", "raw.erp__sales"]);
     assert_eq!(rows(&last.code), ["3", "3"]);
 }

@@ -1,5 +1,6 @@
 //! A project with a stored intermediate on a real DuckLake catalog, and its runs.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,14 +26,13 @@ use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain};
 use crate::inputs::world::ERP;
 use crate::run_cycle::fixture::cleared;
 
-/// The first model, which the stored one reads.
-pub const BASE: &str = "models/base.sql";
-
 /// A project with a raw store outside it, and what its runs read and write through.
 pub struct Store {
     pub dir: PathBuf,
     pub database: RealDatabase,
     pub clock: SimClock,
+    /// How many times the raw table `base` reads was loaded.
+    pub loads: Cell<u32>,
 }
 
 /// The work of a model whose result is the column `id` with these values.
@@ -86,11 +86,15 @@ impl Store {
             dir,
             database,
             clock: SimClock::new(1, Timestamp::from_unix_nanos(1_000), ClockFaults::default()),
+            loads: Cell::new(0),
         };
         let raw = store.dir.join("raw").display().to_string();
         let toml = format!("name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = '{raw}'\n");
         store.write("project.toml", &toml);
-        store.write(BASE, "SELECT 1 AS id");
+        store.write(
+            "models/base.sql",
+            "SELECT sale_id AS id FROM raw.erp__sales",
+        );
         store.write("models/codes.sql", "SELECT id FROM base");
         store.write("models/doubled.sql", "SELECT id * 2 AS id FROM codes");
         store.write("models/mergus.toml", "[codes]\nmaterialize = true\n");
@@ -195,6 +199,8 @@ impl Store {
         let names = project.models.iter().map(|m| m.options.name.clone());
         let mut request = PlanRequest::new("0.8.0", environment, names.collect());
         request.stored.clone_from(stored);
+        let version = Some(self.loads.get().to_string());
+        request.versions = BTreeMap::from([("raw.erp__sales".to_owned(), version)]);
         plan_project(&project, &request, &BTreeSet::new()).unwrap()
     }
 

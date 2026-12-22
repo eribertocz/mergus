@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use mergus_contracts::hash::{sha256, sha256_hex};
 use mergus_ports::FileSystem;
 use mergus_runtime::{CancelToken, Run};
 use mergus_sim::SimFileSystem;
@@ -23,7 +24,9 @@ fn leave(files: &SimFileSystem, directory: &str, rows: &str) {
     files
         .write(&dir.join("result.arrow"), rows.as_bytes())
         .unwrap();
-    let checksum = mergus_contracts::hash::sha256_hex(rows.as_bytes());
+    // The checksum of a candidate, chained over its one block (MG-REQ-0707.1).
+    let chained = [sha256(&[]).as_slice(), rows.as_bytes()].concat();
+    let checksum = sha256_hex(&sha256(&chained));
     let document = format!("{{\"checksum\": \"{checksum}\"}}");
     files
         .write(&dir.join("complete.json"), document.as_bytes())

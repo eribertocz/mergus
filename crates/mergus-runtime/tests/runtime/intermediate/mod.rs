@@ -7,17 +7,14 @@ mod store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use mergus_plan::PlanRequest;
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, ResultColumn};
 use mergus_project::Source;
-use mergus_runtime::{
-    InputPorts, RunInputs, SqlCatalog, first_stored, needed_results, plan_project,
-};
+use mergus_runtime::{InputPorts, RunInputs, SqlCatalog, first_stored, needed_results};
 use mergus_sim::SimRandom;
 use mergus_source::SourceCare;
 
-use store::{BASE, Store, works};
+use store::{Store, works};
 
 #[test]
 fn mg_req_0526_a_computed_intermediate_is_stored_then_read() {
@@ -85,8 +82,8 @@ fn mg_req_0526_4_an_environment_replaces_only_its_own_tables() {
         tables.values().map(|table| table.kept).collect()
     };
     let run = |environment: &str, value: i64| {
-        // Another text of `base` gives `codes` another fingerprint.
-        store.write(BASE, &format!("SELECT {value} AS id"));
+        // Another load of raw gives `codes` another fingerprint, and the same table.
+        store.loads.set(store.loads.get() + 1);
         let plan = store.plan(environment, &BTreeMap::new());
         let all = works(&[
             ("base", &[value]),
@@ -158,12 +155,8 @@ fn mg_req_0680_raw_is_described_as_the_last_loads_left_it() {
     let Some(store) = Store::new() else {
         return;
     };
-    store.write(BASE, "SELECT sale_id AS id FROM raw.erp__sales");
     let project = store.read();
-    let names = project.models.iter().map(|m| m.options.name.clone());
-    let mut request = PlanRequest::new("0.8.0", "dev", names.collect());
-    request.versions = BTreeMap::from([("raw.erp__sales".to_owned(), None)]);
-    let plan = plan_project(&project, &request, &BTreeSet::new()).unwrap();
+    let plan = store.plan("dev", &BTreeMap::new());
     let raw = store.dir.join("raw");
     let random = SimRandom::new(7);
     let columns = |catalog: Option<&SqlCatalog>| {

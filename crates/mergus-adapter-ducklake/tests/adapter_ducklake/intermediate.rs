@@ -8,7 +8,7 @@ use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use mergus_adapter::BatchStream;
 use mergus_adapter_ducklake::{DuckLakeSession, IntermediateTables, StoredRow};
 use mergus_ports::real::{RealDatabase, RealEnvironment};
-use mergus_ports::{DuckLakeCatalog, Environment, Timestamp};
+use mergus_ports::{CancelToken, DuckLakeCatalog, Environment, Timestamp};
 
 use crate::real::{open, scratch};
 
@@ -116,4 +116,11 @@ fn mg_req_0526_2_table_and_row_are_replaced_together() {
     assert_eq!(tables.drop_unused(at(21)).unwrap(), [TABLE]);
     assert_eq!(tables.rows().unwrap(), []);
     assert!(tables.read(TABLE, &mut |_| Ok(())).is_err());
+
+    // A cancelled run stores nothing more.
+    let cancel = CancelToken::new();
+    tables.interrupt_on(&cancel);
+    assert_eq!(tables.rows().unwrap(), []);
+    cancel.cancel();
+    assert!(tables.replace(&first, &any, result("id", vec![1])).is_err());
 }
