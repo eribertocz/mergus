@@ -1,8 +1,11 @@
 //! Tests, contracts, monitors, gate decisions.
 //!
-//! [`read_checks`] parses the effective `checks` option of a model, each entry
-//! `[block|warn] <test>(<arguments>)` with the tests of [`TESTS`] (MG-REQ-0801), through
-//! [`parse_check`]. An unknown test or a malformed entry is a [`CheckError`] with its code and
+//! [`read_checks`] reads the tests of a model from its effective `checks` and `warnings`: the
+//! items of the tables `[<model>.checks]` and `[<model>.warnings]` (MG-REQ-0806), and the
+//! entries of the deprecated list, `[block|warn] <test>(<arguments>)` with the tests of
+//! [`TESTS`] (MG-REQ-0801), through [`parse_check`]. [`model_tests`] checks those of the whole
+//! project and gives the texts of each fingerprint, and [`rewrite_checks`] writes a list as
+//! tables. An unknown test or a malformed entry is a [`CheckError`] with its code and
 //! the closest test. The SQL of `expr` is checked on the tree the `SqlParser` port gives for
 //! `SELECT <text>`: it must parse, call no clock or random function such as `current_date` or
 //! `now()`, and use no parameter but `$run_date` and `$run_time` (MG-REQ-0804). It must read
@@ -55,5 +58,7 @@ pub use query::{
     ProfileColumn, QualityQuery, Relation, Scope, compile, compile_examples, compile_profile,
     compile_sample, example_columns, has_min_max, profile_scope,
 };
-pub use read::{CheckEntry, ReadError, read_checks};
-pub use syntax::{CheckContext, parse_check};
+pub use read::{CheckEntry, ReadError, model_tests, read_checks};
+pub use syntax::{
+    CheckContext, Rewritten, TestTables, matches_column, parse_check, rewrite_checks,
+};

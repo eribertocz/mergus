@@ -1,9 +1,14 @@
-//! The syntax of a `checks` entry: `[block|warn] <test>(<arguments>)` (MG-REQ-0801), with no
+//! The syntax of a test: an item of the tables of tests (MG-REQ-0806), or an entry of the
+//! deprecated list, `[block|warn] <test>(<arguments>)` (MG-REQ-0801), with no
 //! non-deterministic function (MG-REQ-0804) and no read outside the row (MG-REQ-0807).
 
 mod arguments;
 mod builders;
+mod glob;
+mod item;
 mod lexer;
+mod table;
+mod tables;
 
 use std::collections::BTreeSet;
 
@@ -12,7 +17,11 @@ use mergus_project::closest_name;
 
 use crate::expr::{self, Refusal};
 use crate::{Action, Check, CheckError, TESTS, Test};
+pub use glob::matches_column;
+pub(crate) use item::texts;
 use lexer::Token;
+pub(crate) use table::{parse as parse_table, text as table_text};
+pub use tables::{Rewritten, TestTables, rewrite_checks};
 
 /// The general form of an entry.
 const FORM: &str = "[block|warn] <test>(<arguments>)";
@@ -59,34 +68,43 @@ pub fn parse_check(
         Err(reason) => return Ok(Err(malformed(reason))),
     };
     let test = match test {
-        Test::Expr { sql, .. } => {
-            let tree = context.parser.parse_select_list(&sql)?;
-            match expr::check(&sql, &tree) {
-                Ok(_)
-                    if !expr::splices(&context.parser.parse_select_list(&expr::negated(&sql))?) =>
-                {
-                    let reason = "the condition is not one SQL expression".to_owned();
-                    return Ok(Err(malformed(reason)));
-                }
-                Ok(parameters) => Test::Expr { sql, parameters },
-                Err(Refusal::Malformed(reason)) => return Ok(Err(malformed(reason))),
-                Err(Refusal::OutsideRow(construct)) => {
-                    return Ok(Err(CheckError::OutsideRow {
-                        entry: entry.to_owned(),
-                        construct,
-                    }));
-                }
-                Err(Refusal::Clock(function)) => {
-                    return Ok(Err(CheckError::NonDeterministic {
-                        entry: entry.to_owned(),
-                        function,
-                    }));
-                }
-            }
-        }
+        Test::Expr { sql, .. } => match expression(entry, &sql, context, &malformed)? {
+            Ok(test) => test,
+            Err(error) => return Ok(Err(error)),
+        },
         other => other,
     };
     Ok(Ok(Check { action, test }))
+}
+
+/// The `expr` of the SQL `sql`, checked on its tree (MG-REQ-0804, MG-REQ-0807), for the test
+/// written as `entry`, whose malformed error `malformed` gives.
+fn expression(
+    entry: &str,
+    sql: &str,
+    context: &CheckContext<'_>,
+    malformed: &dyn Fn(String) -> CheckError,
+) -> Result<Result<Test, CheckError>, PortError> {
+    let tree = context.parser.parse_select_list(sql)?;
+    let entry = entry.to_owned();
+    Ok(match expr::check(sql, &tree) {
+        Ok(parameters) => {
+            let negated = context.parser.parse_select_list(&expr::negated(sql))?;
+            if expr::splices(&negated) {
+                Ok(Test::Expr {
+                    sql: sql.to_owned(),
+                    parameters,
+                })
+            } else {
+                Err(malformed(
+                    "the condition is not one SQL expression".to_owned(),
+                ))
+            }
+        }
+        Err(Refusal::Malformed(reason)) => Err(malformed(reason)),
+        Err(Refusal::OutsideRow(construct)) => Err(CheckError::OutsideRow { entry, construct }),
+        Err(Refusal::Clock(function)) => Err(CheckError::NonDeterministic { entry, function }),
+    })
 }
 
 /// Splits an entry into its action, its test and its arguments.

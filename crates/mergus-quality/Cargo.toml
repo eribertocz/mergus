@@ -8,6 +8,8 @@ publish.workspace = true
 description = "Tests, contracts, monitors, gate decisions."
 
 [dependencies]
+# MG-REQ-0384: the one reader of durations.
+mergus-contracts = { path = "../mergus-contracts" }
 mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }
 serde_json = "1.0.154"
