@@ -12,6 +12,8 @@
 //! (MG-REQ-0364) and returns each file as JSON with its canonical form (MG-REQ-0318).
 //! [`key_line`] gives the line of a key in such a file, so that other crates locate their
 //! problems without parsing TOML themselves (MG-REQ-0186).
+//! [`deprecated_values`] finds the durations, windows and delete columns in a deprecated form
+//! (MG-REQ-0384.4), and [`check_lists`] the tests written as a list (MG-REQ-0806.6).
 //! [`Configuration::for_environment`] gives the configuration an environment sees: `prod`, by
 //! default, or one of `[environments.<name>]`, which overrides only the gold zone
 //! (MG-REQ-1206).
@@ -51,11 +53,12 @@
 //!
 //! [`read_python_model`] reads one `.py` model through the [`Python`](mergus_ports::Python)
 //! port, which parses it without importing it (MG-REQ-0611): its public top-level functions
-//! are its [`PythonStep`]s (MG-REQ-0612), each run by the [`StepEngine`] its returns select
-//! (MG-REQ-0613), each parameter an [`InputSource`] (MG-REQ-0614); the step named like the file
+//! are its [`PythonStep`]s (MG-REQ-0612), each returns a Polars LazyFrame
+//! (MG-REQ-0687), each parameter is an [`InputSource`] (MG-REQ-0614); the step named like the file
 //! is the result (MG-REQ-0615), and no call makes data eager (MG-REQ-0616).
 //! [`read_python_lib`] reads `lib/*.py` the same way, and [`PythonLib::fingerprint_inputs`]
-//! gives the `lib` modules a model imports, directly or through each other (MG-REQ-0618).
+//! gives the `lib` modules a model imports, directly or through each other (MG-REQ-0618);
+//! nothing else but `polars` and the standard library is imported (MG-REQ-0687.2).
 
 #![forbid(unsafe_code)]
 
@@ -69,11 +72,12 @@ mod reuse;
 mod sql;
 
 pub use config::{
-    ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
-    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, ModelOptions, Origin, PROD,
-    ProjectLimits, Schedule, SecretForm, SecretUse, Setting, Source, Trigger, TriggerKind,
-    UndeclaredEnvironment, is_dev, key_line, parse_positive, parse_wall_time, read_configuration,
-    read_model_options, secret_references, toml_to_json,
+    CheckList, ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
+    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, DeprecatedValue, Effective, ModelOptions, Origin,
+    PROD, ProjectLimits, Schedule, SecretForm, SecretUse, Section, Setting, Source, Trigger,
+    TriggerKind, UndeclaredEnvironment, check_lists, deprecated_values, is_dev, key_line,
+    parse_positive, parse_wall_time, read_configuration, read_model_options, secret_references,
+    toml_to_json,
 };
 pub use error::{
     LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError, StepEditError,
@@ -83,8 +87,8 @@ pub use ids::{IdKind, Identifier, Identifiers, Renames, derive_identifier, read_
 pub use layout::{Layout, Model, ModelLanguage, Publication, read_layout};
 pub use names::{closest_name, is_valid_name, suggest_valid_name};
 pub use python::{
-    InputSource, PythonLib, PythonLibModule, PythonModel, PythonStep, StepEngine, StepInput,
-    read_python_lib, read_python_model, read_python_steps,
+    InputSource, PythonLib, PythonLibModule, PythonModel, PythonStep, StepInput, read_python_lib,
+    read_python_model, read_python_steps,
 };
 pub use reuse::{LARGE_SEED_BYTES, Macro, Macros, Seed, Seeds, read_macros, read_seeds, sql_calls};
 pub use sql::{

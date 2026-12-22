@@ -234,7 +234,11 @@ fn base(project: &Project, method: &Method) -> Result<BTreeMap<String, String>, 
 }
 
 /// The error for a `kind` named `given` that is not among `names`.
-fn unknown<'a>(kind: &'static str, given: &str, names: impl Iterator<Item = &'a str>) -> CliError {
+pub(crate) fn unknown<'a>(
+    kind: &'static str,
+    given: &str,
+    names: impl Iterator<Item = &'a str>,
+) -> CliError {
     CliError::UnknownName {
         kind,
         given: given.to_owned(),

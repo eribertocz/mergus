@@ -6,7 +6,7 @@ use mergus_project::{Configuration, parse_positive as positive, parse_wall_time 
 use mergus_runtime::Limits;
 
 use crate::args::Invocation;
-use crate::commands::{LIMITS, RETRIES_LEFT};
+use crate::commands::{LIMIT, LIMITS, OFFSET, RETRIES_LEFT};
 use crate::error::CliError;
 
 /// Fails when `value`, given to the limit option `name`, is not in its format.
@@ -15,8 +15,8 @@ use crate::error::CliError;
 ///
 /// Fails with [`CliError::InvalidLimit`], an invalid command line (MG-REQ-0297).
 pub(crate) fn check(name: &'static str, value: &str) -> Result<(), CliError> {
-    let valid = if name == RETRIES_LEFT {
-        retries_left(value).is_some()
+    let valid = if [RETRIES_LEFT, LIMIT, OFFSET].contains(&name) {
+        count(value).is_some()
     } else if name == LIMITS[0] {
         wall_time(value).is_some()
     } else if LIMITS.contains(&name) {
@@ -63,8 +63,9 @@ pub(crate) fn of_project(configuration: &Configuration) -> Limits {
     }
 }
 
-/// The value of `--retries-left`: an integer from 0, in decimal digits (MG-REQ-0736.2).
-pub(crate) fn retries_left(value: &str) -> Option<u64> {
+/// The value of `--retries-left` (MG-REQ-0736.2), `--limit` or `--offset` (MG-REQ-0680.1): an
+/// integer from 0, in decimal digits.
+pub(crate) fn count(value: &str) -> Option<u64> {
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
@@ -76,7 +77,7 @@ pub(crate) fn retries_left(value: &str) -> Option<u64> {
 pub(crate) fn retries_of(invocation: &Invocation) -> u64 {
     invocation
         .value(RETRIES_LEFT)
-        .and_then(retries_left)
+        .and_then(count)
         .unwrap_or_default()
 }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::real::RealClock;
-use mergus_project::{Configuration, PROD, Source, is_dev};
+use mergus_project::{Configuration, PROD, Source, is_dev, read_layout};
 use mergus_runtime::{
     Adopted, ProdProject, ReadProject, ReusePorts, Run, check_shared_writes, masked_models,
     prod_manifest, read_reused, reused_definitions, shares_prod_gold,
@@ -16,12 +16,14 @@ use mergus_runtime::{
 use super::of_run;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
+use crate::models::Project;
 use crate::run::Ports;
+use crate::validate::collect;
 use crate::work::Context;
 
 /// What an environment other than `prod` reuses: the current `prod` manifest, and the
 /// project as `prod` sees it (MG-REQ-1203).
-pub(super) struct Reuse<'a> {
+pub(crate) struct Reuse<'a> {
     prod: &'a MergusManifest,
     project: ProdProject<'a>,
 }
@@ -29,7 +31,7 @@ pub(super) struct Reuse<'a> {
 impl<'a> Reuse<'a> {
     /// What `read` reuses from `prod`, whose gold `original`, the configuration of every
     /// environment, gives.
-    pub(super) fn new(
+    pub(crate) fn new(
         prod: &'a MergusManifest,
         read: &'a ReadProject,
         original: &'a Configuration,
@@ -58,7 +60,7 @@ impl<'a> Reuse<'a> {
 
     /// The pinned result of each reused model of `plan` that a computed step reads, written
     /// into the run's `scratch` directory (MG-REQ-1203.2), or the `MG-1203` diagnostic.
-    pub(super) fn pinned(
+    pub(crate) fn pinned(
         &self,
         context: &Context<'_>,
         plan: &Plan,
@@ -81,7 +83,7 @@ impl<'a> Reuse<'a> {
 /// reuses (MG-REQ-1203.2), less, in a `dev-*` environment, those of the models whose raw is
 /// masked there (MG-REQ-1203.6); `None` for `prod`, or when `prod` has never published. Returns the
 /// `MG-1203` diagnostic when it cannot be read.
-pub(super) fn prod_of(
+pub(crate) fn prod_of(
     ports: &Ports<'_>,
     read: &ReadProject,
     original: &Configuration,
@@ -101,9 +103,45 @@ pub(super) fn prod_of(
     Ok(prod)
 }
 
+/// The definitions an environment other than `prod` reuses from the current `prod` manifest
+/// of `project` (MG-REQ-1203.1), less those a `dev-*` one computes
+/// itself (MG-REQ-1203.6); none for `prod`, or when `prod` has never
+/// published. The diagnostics are those of the `MG-1203` failure, or of the layout.
+///
+/// # Errors
+///
+/// Fails when the layout cannot be read.
+pub(crate) fn reused(
+    ports: &Ports<'_>,
+    project: &Project,
+    configuration: &Configuration,
+) -> Result<Result<BTreeMap<String, String>, Vec<Diagnostic>>, CliError> {
+    if ports.env == PROD {
+        return Ok(Ok(BTreeMap::new()));
+    }
+    let root = project.root.as_path();
+    let prod = match prod_manifest(ports.files, root, configuration) {
+        Ok(Some(prod)) => prod,
+        Ok(None) => return Ok(Ok(BTreeMap::new())),
+        Err(error) => {
+            let diagnostic = Diagnostic::of_code(error.code(), error.to_string());
+            return Ok(Err(vec![diagnostic]));
+        }
+    };
+    let mut diagnostics = Vec::new();
+    let Some(layout) = collect(read_layout(ports.files, root), &mut diagnostics)? else {
+        return Ok(Err(diagnostics));
+    };
+    let mut reuse = reused_definitions(&layout, &prod);
+    let models = project.models.iter();
+    let models = models.map(|model| (model.name(), model.inputs.as_slice()));
+    keep_own(ports, models, &configuration.sources, &mut reuse);
+    Ok(Ok(reuse))
+}
+
 /// Takes out of `reuse` the models of `models`, each with the tables it reads, that a `dev-*`
 /// environment computes from its own raw (MG-REQ-1203.6).
-pub(crate) fn keep_own<'m>(
+fn keep_own<'m>(
     ports: &Ports<'_>,
     models: impl Iterator<Item = (&'m str, &'m [String])>,
     sources: &[Source],

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use mergus_contracts::time::{Interval, Unit};
 use mergus_ports::SqlValue;
 use mergus_project::is_valid_name;
 
@@ -301,25 +302,17 @@ fn percent(value: &Value) -> Result<f64, Wrong> {
         .ok_or_else(|| "`max` is not a number from 0".to_owned())
 }
 
-/// A duration of MG-REQ-0366.5: a positive integer followed by `m`, `h` or `d`, in minutes.
+/// A duration in minutes, hours or days, in minutes (MG-REQ-0384.1): a DuckDB interval as a
+/// string, or the deprecated `<n>m|h|d` unquoted.
 fn duration(value: &Value) -> Result<i64, Wrong> {
-    let wrong = || "`max` is not a duration such as `6h`".to_owned();
-    let Value::Number(text) = value else {
-        return Err(wrong());
+    let read = match value {
+        Value::Text(text) => Interval::parse(text).filter(|read| !read.is_deprecated()),
+        Value::Number(text) if !text.starts_with('0') => {
+            Interval::parse(text).filter(Interval::is_deprecated)
+        }
+        _ => None,
     };
-    let (count, unit) = text.split_at(text.len().checked_sub(1).ok_or_else(wrong)?);
-    let minutes = match unit {
-        "m" => 1,
-        "h" => 60,
-        "d" => 1_440,
-        _ => return Err(wrong()),
-    };
-    let valid =
-        !count.starts_with('0') && !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit());
-    count
-        .parse::<i64>()
-        .ok()
-        .filter(|_| valid)
-        .and_then(|count| count.checked_mul(minutes))
-        .ok_or_else(wrong)
+    read.filter(|read| read.shortest_unit() >= Unit::Minute)
+        .and_then(|read| i64::try_from(read.duration().as_secs() / Unit::Minute.seconds()).ok())
+        .ok_or_else(|| "`max` is not a duration such as `6 hours`".to_owned())
 }

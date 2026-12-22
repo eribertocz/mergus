@@ -102,6 +102,10 @@ contracts-generate:
 contracts-generated:
     cargo xtask contracts-generated
 
+# Fails when a key of a project file does not document itself in its schema (MG-REQ-0385).
+schema-documented:
+    cargo xtask schema-documented
+
 # Pull request guards (MG-REQ-1730). They judge a pull request against its base, so `check`
 # never runs them (MG-REQ-1724).
 scope *args:

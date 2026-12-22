@@ -1,7 +1,7 @@
 //! `mergus plan [<selection>]` (MG-REQ-0746): writes the plan of the selected models to
 //! `.mergus/plans/<plan_id>.json` and executes nothing.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -11,10 +11,8 @@ use mergus_contracts::generated::mergus_events_v1::{
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
 use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
-use mergus_project::{Configuration, PROD, Source, read_configuration, read_layout};
-use mergus_runtime::{
-    prod_manifest, raw_off_sources, raw_retention, reused_definitions, show_retention,
-};
+use mergus_project::{Configuration, Source, read_configuration};
+use mergus_runtime::{raw_off_sources, raw_retention, show_retention};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::args::Invocation;
@@ -22,7 +20,8 @@ use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
-use crate::execution::reuse::keep_own;
+use crate::execution::reuse::reused;
+use crate::execution::stored;
 use crate::inputs::{extracted_first, last_tokens, raw_summary};
 use crate::models::{self, Project};
 use crate::output::{Output, no_result};
@@ -31,7 +30,7 @@ use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
 use crate::time::run_start;
-use crate::validate::collect;
+use crate::validate::{collect, whole_project};
 
 /// The folder of the plans, relative to the project root.
 const PLANS: &str = ".mergus/plans";
@@ -63,7 +62,7 @@ pub(crate) fn plan(
         project,
         configuration,
         mut diagnostics,
-    } = match make(ports, invocation)? {
+    } = match make(ports, invocation, output.run_id())? {
         Ok(made) => made,
         Err(diagnostics) => return Ok(diagnostics),
     };
@@ -92,27 +91,25 @@ pub(crate) fn plan(
 pub(crate) fn make(
     ports: &Ports<'_>,
     invocation: &Invocation,
+    run_id: &str,
 ) -> Result<Result<Made, Vec<Diagnostic>>, CliError> {
     let project = match models::read(ports)? {
         Ok(project) => project,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     let mut diagnostics = Vec::new();
-    let Some(configuration) = collect(
-        read_configuration(ports.files, &project.root),
-        &mut diagnostics,
-    )?
-    else {
+    let read = read_configuration(ports.files, &project.root);
+    let Some(configuration) = collect(read, &mut diagnostics)? else {
         return Ok(Err(diagnostics));
     };
     let mut request = plan_request(ports, invocation, &project)?;
-    match reuse(ports, &project.root, &configuration)? {
-        Ok(reuse) => {
-            request.reuse = reuse;
-            let models = project.models.iter();
-            let models = models.map(|model| (model.name(), model.inputs.as_slice()));
-            keep_own(ports, models, &configuration.sources, &mut request.reuse);
-        }
+    // MG-REQ-0687, MG-REQ-0689: the `.py` models, read as `validate` does.
+    whole_project(ports, &project.root, run_id, &mut diagnostics);
+    if diagnostics.iter().any(|found| !found.warning) {
+        return Ok(Err(diagnostics));
+    }
+    match reused(ports, &project, &configuration)? {
+        Ok(reuse) => request.reuse = reuse,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     }
     // MG-REQ-0711.2: nothing is extracted; the raw tokens are those of the last loads.
@@ -120,14 +117,16 @@ pub(crate) fn make(
         Ok(tokens) => request.versions = tokens,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     }
-    let planned = planned_models(&project);
-    let plan = match mergus_plan::plan(&planned, &request) {
+    match stored::tables(ports, &project, &configuration)? {
+        Ok(stored) => request.stored = stored,
+        Err(diagnostic) => return Ok(Err(vec![diagnostic])),
+    }
+    let plan = match mergus_plan::plan(&planned_models(&project), &request) {
         Ok(plan) => plan,
         Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(&project, &errors))),
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
-    let sources = &configuration.sources;
-    if let Err(found) = pii::of_project(ports.sql_parser, &project, sources)? {
+    if let Err(found) = pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
         return Ok(Err(found));
     }
     Ok(Ok(Made {
@@ -136,38 +135,6 @@ pub(crate) fn make(
         configuration,
         diagnostics,
     }))
-}
-
-/// The definitions an environment other than `prod` reuses from the current `prod` manifest
-/// of the project at `root` (MG-REQ-1203.1); none for `prod`, or when `prod` has never
-/// published. The diagnostics are those of the `MG-1203` failure, or of the layout.
-///
-/// # Errors
-///
-/// Fails when the layout cannot be read.
-fn reuse(
-    ports: &Ports<'_>,
-    root: &Path,
-    configuration: &Configuration,
-) -> Result<Result<BTreeMap<String, String>, Vec<Diagnostic>>, CliError> {
-    if ports.env == PROD {
-        return Ok(Ok(BTreeMap::new()));
-    }
-    let prod = match prod_manifest(ports.files, root, configuration) {
-        Ok(Some(prod)) => prod,
-        Ok(None) => return Ok(Ok(BTreeMap::new())),
-        Err(error) => {
-            let diagnostic = Diagnostic::of_code(error.code(), error.to_string());
-            return Ok(Err(vec![diagnostic]));
-        }
-    };
-    let mut diagnostics = Vec::new();
-    Ok(
-        match collect(read_layout(ports.files, root), &mut diagnostics)? {
-            Some(layout) => Ok(reused_definitions(&layout, &prod)),
-            None => Err(diagnostics),
-        },
-    )
 }
 
 /// The plan request of `invocation` for `project`: its selection, `max_parallel` and the
@@ -230,6 +197,7 @@ fn planned_models(project: &Project) -> Vec<PlanModel> {
                 &model.definition_code,
                 &model.inputs,
             )
+            .with_tests(&model.tests)
         })
         .collect()
 }

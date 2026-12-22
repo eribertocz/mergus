@@ -1,0 +1,105 @@
+//! The results a preview keeps, and the candidates of the runs it reads.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use mergus_contracts::hash::{sha256, sha256_hex};
+use mergus_ports::FileSystem;
+use mergus_runtime::{CancelToken, Run};
+use mergus_sim::SimFileSystem;
+
+use crate::run_cycle::fixture::{at, end, project, root, tree};
+
+/// A preview of `model` of the empty project `files`.
+#[cfg(test)]
+fn preview<'a>(files: &'a SimFileSystem, id: &str, model: &str) -> Run<'a> {
+    Run::begin_preview(files, root(), id, CancelToken::new(), model).unwrap()
+}
+
+/// Leaves a complete result of the text `rows` in `directory`, of the project.
+#[cfg(test)]
+fn leave(files: &SimFileSystem, directory: &str, rows: &str) {
+    let dir = at(directory);
+    files.create_dir_all(&dir).unwrap();
+    files
+        .write(&dir.join("result.arrow"), rows.as_bytes())
+        .unwrap();
+    // The checksum of a candidate, chained over its one block (MG-REQ-0707.1).
+    let chained = [sha256(&[]).as_slice(), rows.as_bytes()].concat();
+    let checksum = sha256_hex(&sha256(&chained));
+    let document = format!("{{\"checksum\": \"{checksum}\"}}");
+    files
+        .write(&dir.join("complete.json"), document.as_bytes())
+        .unwrap();
+}
+
+/// The results in `directory`, by the name of their folder.
+#[cfg(test)]
+fn kept(files: &SimFileSystem, directory: &str) -> Vec<String> {
+    let all = tree(files, &at(directory));
+    let results = all.iter().filter_map(|path| {
+        let folder = path.strip_suffix("/result.arrow")?;
+        Some(Path::new(folder).file_name()?.to_str()?.to_owned())
+    });
+    results.collect()
+}
+
+#[test]
+fn mg_req_0680_3_a_preview_keeps_the_last_result_of_each_step() {
+    const TOTALS: &str = ".mergus/work/previews/totals";
+    let files = project(&[]);
+    for name in ["aa", "bb", "cc", "dd"] {
+        leave(&files, &format!("{TOTALS}/{name}"), name);
+    }
+    leave(&files, ".mergus/work/previews/other/ee", "ee");
+    leave(&files, ".mergus/work/candidates/ff", "ff");
+    let named = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        let pairs = pairs.iter();
+        pairs
+            .map(|(name, result)| ((*name).to_owned(), (*result).to_owned()))
+            .collect()
+    };
+
+    let first = preview(&files, "run1", "totals");
+    let available: Vec<&String> = first.available().iter().collect();
+    assert_eq!(available, ["aa", "bb", "cc", "dd"]);
+    let result = at(&format!("{TOTALS}/aa/result.arrow"));
+    assert_eq!(first.result("aa"), result);
+    // Another run is alive: nothing is deleted, whatever the record names.
+    let second = preview(&files, "run2", "other");
+    let all = named(&[("base", "aa"), ("sums", "bb"), ("gone", "cc")]);
+    first.keep_previews(&all, &|_| true).unwrap();
+    assert_eq!(kept(&files, TOTALS), ["aa", "bb", "cc", "dd"]);
+    end(second);
+
+    // Alone, it deletes the result no step names, that of the earlier text of a step and that
+    // of a step its model no longer has; the results of the steps it did not compute stay.
+    let changed = named(&[("sums", "dd")]);
+    first
+        .keep_previews(&changed, &|name| name != "gone")
+        .unwrap();
+    assert_eq!(kept(&files, TOTALS), ["aa", "dd"]);
+    first.forget("dd").unwrap();
+    assert_eq!(kept(&files, TOTALS), ["aa"]);
+    end(first);
+    assert_eq!(kept(&files, ".mergus/work/previews/other"), ["ee"]);
+    assert_eq!(kept(&files, ".mergus/work/candidates"), ["ff"]);
+}
+
+#[test]
+fn mg_req_0680_a_preview_reads_the_candidates_of_the_runs() {
+    let files = project(&[]);
+    leave(&files, ".mergus/work/candidates/aa", "aa");
+    leave(&files, ".mergus/work/candidates/bb", "bb");
+    files
+        .write(&at(".mergus/work/candidates/bb/result.arrow"), b"other")
+        .unwrap();
+    let run = preview(&files, "run1", "totals");
+    let expected = at(".mergus/work/candidates/aa/result.arrow");
+    assert_eq!(run.candidate("aa").unwrap(), Some(expected));
+    assert_eq!(run.candidate("bb").unwrap(), None);
+    assert_eq!(run.candidate("cc").unwrap(), None);
+    end(run);
+    // A result that is not complete is not deleted either: it is not the preview's.
+    assert_eq!(kept(&files, ".mergus/work/candidates"), ["aa", "bb"]);
+}

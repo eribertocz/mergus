@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mergus_ports::ResultColumn;
+use mergus_ports::{
+    Database, DatabaseLocation, DuckLakeAccess, PortError, ResultColumn, SqlValue, quote_identifier,
+};
 use mergus_project::Source;
 use mergus_security::PiiKey;
 use mergus_source::{AttachedSource, DeclaredTable, RawNames, source_columns};
@@ -14,7 +16,7 @@ use super::{InputError, InputPorts, InputStores};
 use crate::file_describe::file_columns;
 use crate::file_rows::FILE_COLUMNS;
 use crate::raw_rows::METADATA;
-use crate::{FileLoad, FilePorts, StepFailure, Stores};
+use crate::{FileLoad, FilePorts, SqlCatalog, StepFailure, Stores};
 
 /// The DuckDB types of the metadata columns of a raw table, in the order of
 /// [`METADATA`] (MG-REQ-0512).
@@ -136,4 +138,42 @@ pub(super) fn described_files(
     columns.extend(typed(&FILE_COLUMNS, &FILE_TYPES));
     columns.extend(typed(&METADATA, &METADATA_TYPES));
     Ok(columns)
+}
+
+/// The columns of each of `tables`, lowercase names `raw.<table>`, that the raw catalog `raw`
+/// holds: a table never loaded is left out.
+pub(super) fn raw_columns(
+    database: &dyn Database,
+    raw: &SqlCatalog,
+    tables: &[String],
+) -> Result<BTreeMap<String, Vec<ResultColumn>>, PortError> {
+    let mut session = database.connect(&DatabaseLocation::InMemory)?;
+    let access = DuckLakeAccess {
+        read_only: true,
+        snapshot: None,
+    };
+    session.attach_ducklake_encrypted(&raw.catalog, &access)?;
+    let alias = &raw.catalog.alias;
+    let mut found = BTreeMap::new();
+    for table in tables {
+        let name = table
+            .split_once('.')
+            .map_or(table.as_str(), |(_, name)| name);
+        let held = session.query_arrow(
+            "SELECT 1 FROM information_schema.tables \
+             WHERE table_catalog = ? AND table_schema = 'main' AND lower(table_name) = ?",
+            &[
+                SqlValue::Text(alias.clone()),
+                SqlValue::Text(name.to_owned()),
+            ],
+        )?;
+        if held.iter().all(|batch| batch.num_rows() == 0) {
+            continue;
+        }
+        let (alias, name) = (quote_identifier(alias), quote_identifier(name));
+        // sql: identifiers quoted by quote_identifier
+        let query = format!("SELECT * FROM {alias}.main.{name}");
+        found.insert(table.clone(), session.describe(&query, &[])?);
+    }
+    Ok(found)
 }

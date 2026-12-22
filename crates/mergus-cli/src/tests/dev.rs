@@ -4,6 +4,8 @@
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, ThreadId};
 use std::time::Duration;
 
 use mergus_ports::real::RealDatabase;
@@ -22,6 +24,7 @@ use crate::dev::{Preview, dev};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::output::Output;
+use crate::preview::LastStep;
 use crate::run::Ports;
 
 /// One step of a script: a file to save, or Ctrl-C.
@@ -39,6 +42,10 @@ struct Script<'a> {
     files: &'a SimFileSystem,
     cancel: CancelToken,
     steps: Mutex<(Vec<Step>, i128)>,
+    /// The thread of the command, and whether a preview computes: the only time at which a
+    /// step happens in another thread, the one that watches during the preview.
+    command: ThreadId,
+    computing: &'a AtomicBool,
 }
 
 impl Script<'_> {
@@ -74,14 +81,21 @@ impl Clock for Script<'_> {
         // MG-REQ-1308: a save is seen, and the project checked, within one second.
         assert!(duration <= Duration::from_millis(500), "{duration:?}");
         self.inner.sleep(duration);
-        self.step();
+        if self.command == thread::current().id() || self.computing.load(Ordering::SeqCst) {
+            self.step();
+        } else {
+            thread::yield_now();
+        }
     }
 }
 
 /// A preview that writes down what it was asked, and computes until it is cancelled when the
 /// model is `slow`.
 #[derive(Default)]
-struct Asked(RefCell<Vec<String>>);
+struct Asked {
+    asked: RefCell<Vec<String>>,
+    computing: AtomicBool,
+}
 
 impl Preview for Asked {
     fn refresh(
@@ -90,12 +104,14 @@ impl Preview for Asked {
         model: &str,
         output: &mut Output<'_>,
     ) -> Result<Option<Vec<Diagnostic>>, CliError> {
-        self.0.borrow_mut().push(model.to_owned());
+        self.asked.borrow_mut().push(model.to_owned());
         if model == "slow" {
+            self.computing.store(true, Ordering::SeqCst);
             while !ports.cancel.is_cancelled() {
-                std::thread::yield_now();
+                thread::yield_now();
             }
-            self.0.borrow_mut().push("cancelled".to_owned());
+            self.computing.store(false, Ordering::SeqCst);
+            self.asked.borrow_mut().push("cancelled".to_owned());
             return Ok(None);
         }
         output.report(&format!("preview of {model}\n"))?;
@@ -106,12 +122,27 @@ impl Preview for Asked {
 /// Runs `dev` on `files` while `steps` happen: the previews asked for, standard output and
 /// standard error.
 fn dev_while(files: &SimFileSystem, steps: &[Step]) -> (Vec<String>, String, String) {
+    let asked = Asked::default();
+    let (stdout, stderr) = dev_showing(files, steps, &asked, &asked.computing);
+    (asked.asked.into_inner(), stdout, stderr)
+}
+
+/// Runs `dev` on `files`, with the previews of `preview`, while `steps` happen, those
+/// during a preview once it is `computing`: standard output and standard error.
+fn dev_showing(
+    files: &SimFileSystem,
+    steps: &[Step],
+    preview: &dyn Preview,
+    computing: &AtomicBool,
+) -> (String, String) {
     let cancel = CancelToken::new();
     let clock = Script {
         inner: SimClock::new(7, Timestamp::from_unix_nanos(START), ClockFaults::default()),
         files,
         cancel: cancel.clone(),
         steps: Mutex::new((steps.to_vec(), 0)),
+        command: thread::current().id(),
+        computing,
     };
     let environment = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None)
         .with_current_dir(ROOT)
@@ -143,14 +174,13 @@ fn dev_while(files: &SimFileSystem, steps: &[Step]) -> (Vec<String>, String, Str
         network: &NoNetwork,
         env: mergus_project::PROD,
     };
-    watched(&ports)
+    watched(&ports, preview)
 }
 
-/// Runs `dev` on `ports`: as [`dev_while`] returns it.
-fn watched(ports: &Ports<'_>) -> (Vec<String>, String, String) {
+/// Runs `dev` on `ports`: as [`dev_showing`] returns it.
+fn watched(ports: &Ports<'_>, preview: &dyn Preview) -> (String, String) {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    let asked = Asked::default();
-    let invocation = crate::args::parse(&["plan".to_owned()]).unwrap();
+    let invocation = crate::args::parse(&["dev".to_owned()]).unwrap();
     let mut output = Output::new(
         crate::mode::detect(false, false, ports.environment),
         false,
@@ -159,10 +189,10 @@ fn watched(ports: &Ports<'_>) -> (Vec<String>, String, String) {
         &mut stdout,
         &mut stderr,
     );
-    dev(ports, &invocation, &asked, &mut output).unwrap();
+    dev(ports, &invocation, preview, &mut output).unwrap();
     drop(output);
     let text = |bytes| String::from_utf8(bytes).unwrap();
-    (asked.0.into_inner(), text(stdout), text(stderr))
+    (text(stdout), text(stderr))
 }
 
 /// A project with two models, one of them published.
@@ -270,4 +300,36 @@ fn mg_req_1308_an_error_keeps_the_command_watching() {
     assert!(asked.is_empty());
     assert_eq!(stdout, "0 models: no errors\n");
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
+}
+
+/// MG-REQ-1308: a saved model shows its rows as `mergus preview` does, what the engine rejects
+/// is shown like an error of the project, and nothing is published nor left in scratch.
+#[test]
+fn mg_req_1308_a_saved_model_shows_its_rows() {
+    let files = two_models();
+    let (stdout, stderr) = dev_showing(
+        &files,
+        &[
+            Step::Save("models/orders.sql", "SELECT 10 AS id"),
+            Step::Save("models/orders.sql", "SELECT CAST('ten' AS INTEGER) AS id"),
+            Step::Save("models/orders.sql", "SELECT id + 5 AS id FROM slow"),
+            Step::Interrupt,
+        ],
+        &LastStep,
+        &AtomicBool::new(false),
+    );
+    let shown = stdout.matches("model `orders`, step `_step1`: 1 row(s)");
+    assert_eq!(shown.count(), 2, "{stdout}{stderr}");
+    assert!(stdout.contains("\n10\n"), "{stdout}");
+    assert!(stdout.contains("\n7\n"), "{stdout}");
+    assert_eq!(stderr.matches("error[MG-0708]").count(), 1, "{stderr}");
+    let mut left = Vec::new();
+    everything(&files, Path::new(ROOT), &mut left);
+    let made = left.iter().map(|(name, _)| name.as_str());
+    let made: Vec<&str> = made.filter(|name| name.contains(".mergus")).collect();
+    let previews = "/work/sales/.mergus/work/previews/";
+    assert!(
+        made.iter().all(|name| name.starts_with(previews)),
+        "{made:?}"
+    );
 }

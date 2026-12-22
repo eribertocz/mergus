@@ -118,6 +118,19 @@ pub enum ProjectError {
         /// The closest allowed value (MG-REQ-0359).
         suggestion: Option<String>,
     },
+    /// A test of a model is not valid: `mergus-quality`, which reads the tests, gives its code
+    /// and its message (MG-REQ-0806.7).
+    #[error("`{path}` line {line}: {message}")]
+    InvalidTest {
+        /// The path of the file.
+        path: String,
+        /// The line of the test, from 1.
+        line: usize,
+        /// The `MG-####` code.
+        code: &'static str,
+        /// What is wrong.
+        message: String,
+    },
     /// The value of `partition_by` is not a period of a column (MG-REQ-0658.1).
     #[error(
         "`{path}` line {line}: key `{key}` is not a period; write \

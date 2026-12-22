@@ -1,12 +1,10 @@
 //! The `freshness` of a table entry (MG-REQ-0259).
 
 use mergus_contracts::generated::mergus_manifest_v1::Freshness;
+use mergus_contracts::time::{Interval, Unit};
 use mergus_ports::Timestamp;
 
 use crate::time::{parse_rfc3339, rfc3339, truncate};
-
-/// Nanoseconds per minute.
-const NANOS_PER_MINUTE: i128 = 60_000_000_000;
 
 /// The freshness of a table at its publication.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,9 +20,8 @@ pub struct TableFreshness {
 /// Why a freshness cannot be given.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FreshnessError {
-    /// The declared `fresh` is not a positive integer followed by `m`, `h` or `d`
-    /// (MG-REQ-0366.5).
-    #[error("`{0}` is not a freshness target: a positive integer followed by `m`, `h` or `d`")]
+    /// The declared `fresh` is not a duration in minutes, hours or days (MG-REQ-0384.1).
+    #[error("`{0}` is not a freshness target: a duration such as `6 hours` or `1 day 12 hours`")]
     Duration(String),
 }
 
@@ -33,31 +30,36 @@ pub enum FreshnessError {
 /// `data_as_of` is the `_extracted_at` of the newest raw load its rows were built from, or
 /// `None` for a `connect` or `live` table and a table with no raw load; it is written
 /// truncated to the millisecond (MG-REQ-0259.1). `fresh` is the model's target as declared,
-/// such as `6h`, or `None` (MG-REQ-0259.2). The table is stale when the publication time
-/// minus `data_as_of`, both at the millisecond, exceeds `fresh` (MG-REQ-0259.3).
+/// such as `6 hours`, or `None`, and is written as `6h` (MG-REQ-0259.2). The table is stale
+/// when the publication time minus `data_as_of`, both at the millisecond, exceeds `fresh`
+/// (MG-REQ-0259.3).
 ///
 /// # Errors
 ///
-/// Fails with [`FreshnessError::Duration`] when `fresh` is not a duration of MG-REQ-0366.5.
+/// Fails with [`FreshnessError::Duration`] when `fresh` is not a duration of MG-REQ-0384.1.
 pub fn freshness(
     data_as_of: Option<Timestamp>,
     fresh: Option<&str>,
     published_at: Timestamp,
 ) -> Result<TableFreshness, FreshnessError> {
     let target = fresh
-        .map(|text| minutes(text).ok_or_else(|| FreshnessError::Duration(text.to_owned())))
+        .map(|text| {
+            Interval::parse(text)
+                .filter(|target| target.shortest_unit() >= Unit::Minute)
+                .ok_or_else(|| FreshnessError::Duration(text.to_owned()))
+        })
         .transpose()?;
-    let stale = match (data_as_of, target) {
-        (Some(as_of), Some(minutes)) => {
+    let stale = match (data_as_of, &target) {
+        (Some(as_of), Some(target)) => {
             let age = truncate(published_at).unix_nanos() - truncate(as_of).unix_nanos();
-            age > minutes.saturating_mul(NANOS_PER_MINUTE)
+            u128::try_from(age).is_ok_and(|age| age > target.duration().as_nanos())
         }
         _ => false,
     };
     Ok(TableFreshness {
         freshness: Freshness {
             data_as_of: data_as_of.map(rfc3339),
-            fresh: fresh.map(str::to_owned),
+            fresh: target.as_ref().map(Interval::compact),
         },
         stale,
     })
@@ -73,21 +75,4 @@ pub fn stale_at(member: &Freshness, at: Timestamp) -> bool {
         return false;
     };
     freshness(Some(data_as_of), member.fresh.as_deref(), at).is_ok_and(|judged| judged.stale)
-}
-
-/// The minutes of a duration of MG-REQ-0366.5: a positive integer followed by `m`, `h` or
-/// `d`.
-fn minutes(text: &str) -> Option<i128> {
-    let unit = match text.as_bytes().last()? {
-        b'm' => 1,
-        b'h' => 60,
-        b'd' => 1_440,
-        _ => return None,
-    };
-    let digits = &text[..text.len() - 1];
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let count: i128 = digits.parse().ok()?;
-    (count > 0).then(|| count.saturating_mul(unit))
 }

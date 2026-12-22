@@ -1,7 +1,7 @@
 //! Candidates: the results of stage 5, kept in the work zone by fingerprint and seen by no
 //! catalog and no command (MG-REQ-0705), reused by a retried run (MG-REQ-0707).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use mergus_plan::Plan;
@@ -14,6 +14,10 @@ use super::work_zone::{remove_entry, under};
 
 /// The folder of the candidates, relative to the project root (MG-REQ-0705.1).
 pub const CANDIDATES: &str = ".mergus/work/candidates";
+
+/// The folder of the results kept by `mergus preview`, one folder per model previewed, relative
+/// to the project root (MG-REQ-0680.3). No run reads or deletes them.
+pub const PREVIEWS: &str = ".mergus/work/previews";
 
 /// The last file of a candidate: it exists only once the candidate is complete.
 pub const COMPLETE: &str = "complete.json";
@@ -43,10 +47,19 @@ impl<'a> Candidates<'a> {
     /// The candidates of the project at `root`, read and written through `files`; the run of
     /// the scratch directory `scratch` writes its own under it, until they are complete.
     pub(crate) fn new(files: &'a dyn FileSystem, root: &'a Path, scratch: &Path) -> Self {
+        Self::at((files, root), scratch, under(root, CANDIDATES))
+    }
+
+    /// The results kept in the directory `dir` of the project at `root` as candidates are.
+    pub(crate) fn at(
+        (files, root): (&'a dyn FileSystem, &'a Path),
+        scratch: &Path,
+        dir: PathBuf,
+    ) -> Self {
         Self {
             files,
             root,
-            dir: under(root, CANDIDATES),
+            dir,
             staged: scratch.join(STAGED),
         }
     }
@@ -88,7 +101,7 @@ impl<'a> Candidates<'a> {
     /// completed with: the checksum its `complete.json` records is that of its
     /// `result.arrow` (MG-REQ-0707.1). A `complete.json` that cannot be parsed or records no
     /// checksum, or a missing `result.arrow`, makes it unverified.
-    fn is_verified(&self, fingerprint: &str) -> Result<bool, RunError> {
+    pub(crate) fn is_verified(&self, fingerprint: &str) -> Result<bool, RunError> {
         let complete = self.dir(fingerprint).join(COMPLETE);
         let document = match self.files.read(&complete) {
             Ok(document) => document,
@@ -172,6 +185,42 @@ impl<'a> Candidates<'a> {
         for fingerprint in self.fingerprints()? {
             if !named.contains(fingerprint.as_str()) {
                 self.remove(&fingerprint)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Records `results`, a fingerprint by name, beside the folder of the candidates, over the
+    /// earlier ones of the names `current` accepts; when `alone`, deletes every candidate the
+    /// record does not name.
+    pub(crate) fn keep_named(
+        &self,
+        results: &BTreeMap<String, String>,
+        current: &dyn Fn(&str) -> bool,
+        alone: bool,
+    ) -> Result<(), RunError> {
+        let path = self.dir.with_extension("json");
+        // A record that is missing or broken names nothing: its results are computed again.
+        let mut named: BTreeMap<String, String> = self
+            .files
+            .read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        named.retain(|name, _| current(name));
+        named.extend(results.clone());
+        self.files
+            .create_dir_all(&self.dir)
+            .map_err(self.failed(&self.dir))?;
+        self.files
+            .write(&path, serde_json::json!(named).to_string().as_bytes())
+            .map_err(self.failed(&path))?;
+        if alone {
+            let kept: BTreeSet<&String> = named.values().collect();
+            for fingerprint in self.fingerprints()? {
+                if !kept.contains(&fingerprint) {
+                    self.remove(&fingerprint)?;
+                }
             }
         }
         Ok(())

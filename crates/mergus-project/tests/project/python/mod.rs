@@ -1,10 +1,12 @@
-//! Tests of `.py` models (MG-REQ-0611.1, MG-REQ-0612 to MG-REQ-0616, MG-REQ-0618). The trees of `fixtures/`
+//! Tests of `.py` models (MG-REQ-0611.1, MG-REQ-0612 to MG-REQ-0616, MG-REQ-0618, MG-REQ-0687, MG-REQ-0689). The trees of `fixtures/`
 //! were recorded from the real `Python` port: `python_tree.py` of `mergus-ports` run on each
 //! `.py` file with Python 3.
 
 mod eager;
 mod lib_modules;
+mod polars_only;
 mod returns;
+mod row_functions;
 mod steps;
 mod syntax;
 mod wiring;
@@ -34,11 +36,14 @@ const MODELS: &[(&str, &str, &str)] = &[
     fixture!("async_step"),
     fixture!("broken"),
     fixture!("eager"),
+    fixture!("foreign_imports"),
     fixture!("miswired"),
     fixture!("nameless"),
     fixture!("plain"),
     fixture!("returns"),
+    fixture!("row_functions"),
     fixture!("sales_by_segment"),
+    fixture!("sql_steps"),
     fixture!("uses_lib"),
     fixture!("wiring"),
 ];

@@ -166,8 +166,8 @@ fn mg_req_0415_missing_delete_column_fails() {
     assert_eq!(error.code(), Some("MG-0411"));
     assert_eq!(
         error.to_string(),
-        "table `sales` of source `erp` declares `deletes = \"column:removed\"` but the source \
-         table has no column `removed`"
+        "table `sales` of source `erp` declares `deletes = { column = \"removed\" }` but the \
+         source table has no column `removed`"
     );
     // Nothing is read; the load is recorded as failed with its code.
     assert_eq!(world.raw.commits(), 0);

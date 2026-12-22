@@ -4,6 +4,9 @@
 use std::time::Duration;
 
 use mergus_adapter::{Retention, StorageAdapter, VersionRef};
+use mergus_adapter_ducklake::IntermediateTables;
+use mergus_contracts::time::Interval;
+use mergus_ports::{Clock, Timestamp};
 use mergus_project::{Configuration, Source};
 use serde_json::Value;
 
@@ -35,8 +38,7 @@ pub fn raw_off_sources(configuration: &Configuration) -> Vec<&str> {
         .collect()
 }
 
-/// The `retention` of `source`, a number followed by `m`, `h` or `d`, or
-/// [`DEFAULT_RETENTION`] when it sets none (MG-REQ-0516).
+/// The `retention` of `source`, or [`DEFAULT_RETENTION`] when it sets none (MG-REQ-0516).
 #[must_use]
 pub fn source_retention(source: &Source) -> Duration {
     source
@@ -44,8 +46,8 @@ pub fn source_retention(source: &Source) -> Duration {
         .value
         .get("retention")
         .and_then(Value::as_str)
-        .and_then(parse)
-        .unwrap_or(DEFAULT_RETENTION)
+        .and_then(Interval::parse)
+        .map_or(DEFAULT_RETENTION, |retention| retention.duration())
 }
 
 /// The retention the raw catalog is expired with: the longest of the sources that keep raw,
@@ -80,6 +82,25 @@ pub fn expire_raw(
     Ok(raw.expire(&retention)?)
 }
 
+/// How long a stored intermediate is kept after its last use: 30 days (MG-REQ-0526.5).
+const UNUSED: Duration = Duration::from_secs(30 * DAY);
+
+/// Drops each stored intermediate of `tables` that no run used in the last 30 days, with its row,
+/// and returns their names: maintenance work of the raw catalog beside [`expire_raw`], whose
+/// retention does not apply to them (MG-REQ-0526.5, MG-REQ-0526.6).
+///
+/// # Errors
+///
+/// Returns [`RawError::Storage`] when the catalog cannot be read or written.
+pub fn expire_intermediates(
+    tables: &IntermediateTables,
+    clock: &dyn Clock,
+) -> Result<Vec<String>, RawError> {
+    let nanos = i128::try_from(UNUSED.as_nanos()).unwrap_or(i128::MAX);
+    let oldest = clock.now().unix_nanos().saturating_sub(nanos);
+    Ok(tables.drop_unused(Timestamp::from_unix_nanos(oldest))?)
+}
+
 /// `retention` as `project.toml` writes it: whole days as `<n>d`, else whole hours as
 /// `<n>h`, else minutes as `<n>m`.
 #[must_use]
@@ -92,16 +113,4 @@ pub fn show_retention(retention: Duration) -> String {
     } else {
         format!("{}m", seconds / MINUTE)
     }
-}
-
-/// The duration `text`, such as `30d`, `12h` or `90m`.
-fn parse(text: &str) -> Option<Duration> {
-    let unit = match text.chars().last()? {
-        'd' => DAY,
-        'h' => HOUR,
-        'm' => MINUTE,
-        _ => return None,
-    };
-    let count: u64 = text.get(..text.len().saturating_sub(1))?.parse().ok()?;
-    Some(Duration::from_secs(count.saturating_mul(unit)))
 }

@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use mergus_contracts::time::{Interval, Unit};
 use mergus_ops::{FreshnessFacts, RawTable};
 use mergus_ports::Timestamp;
 use mergus_project::{Effective, ModelLanguage, Publication};
@@ -23,7 +24,7 @@ pub struct FreshTable {
     pub model: String,
     /// Its published name, `gold.<schema>.<table>`.
     pub table: String,
-    /// Its target, as declared.
+    /// Its target as its manifest writes it, `<n>m|h|d` (MG-REQ-0259.2).
     pub fresh_text: String,
     /// Its target.
     pub fresh: Duration,
@@ -52,21 +53,16 @@ pub struct Judged {
     pub breach: bool,
 }
 
-/// The duration of a `fresh` target: a positive integer followed by `m`, `h` or `d`
-/// (MG-REQ-0366.5); `None` for any other text.
+/// The `fresh` target `text`, a duration in minutes, hours or days (MG-REQ-0384.1); `None`
+/// for any other text.
+fn target(text: &str) -> Option<Interval> {
+    Interval::parse(text).filter(|target| target.shortest_unit() >= Unit::Minute)
+}
+
+/// The duration of a `fresh` target; `None` for any text that is not one.
 #[must_use]
 pub fn fresh_duration(text: &str) -> Option<Duration> {
-    let split = text.len().checked_sub(1)?;
-    let (number, unit) = (text.get(..split)?, text.get(split..)?);
-    let per_unit = match unit {
-        "m" => 60,
-        "h" => 3600,
-        "d" => 86_400,
-        _ => return None,
-    };
-    mergus_project::parse_positive(number)?
-        .checked_mul(per_unit)
-        .map(Duration::from_secs)
+    target(text).map(|target| target.duration())
 }
 
 /// The gold tables of `read` with `fresh`, sorted by model. A table whose lineage passes
@@ -90,10 +86,7 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
         else {
             continue;
         };
-        let Some(fresh_text) = fresh_text(model) else {
-            continue;
-        };
-        let Some(fresh) = fresh_duration(&fresh_text) else {
+        let Some(fresh) = fresh_text(model).as_deref().and_then(target) else {
             continue;
         };
         let graph = Graph {
@@ -108,8 +101,8 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
         tables.push(FreshTable {
             model: name.to_owned(),
             table: table.clone(),
-            fresh_text,
-            fresh,
+            fresh_text: fresh.compact(),
+            fresh: fresh.duration(),
             raw,
             downstream,
             owner: text_option(&model.options.options, "owner"),

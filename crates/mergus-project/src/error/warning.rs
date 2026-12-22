@@ -1,4 +1,4 @@
-//! The warnings of reading a project: they never fail the read (MG-REQ-0646.2).
+//! The warnings of reading a project: they never fail the read (MG-REQ-0646.2, MG-REQ-0689).
 
 /// A warning about the project. Paths are relative to the project root, separated by `/`.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -14,6 +14,22 @@ pub enum ProjectWarning {
         /// Its size in bytes.
         bytes: u64,
     },
+    /// A `.py` model or a `lib` module calls a Polars method that runs a Python function on
+    /// rows or batches (MG-REQ-0689).
+    #[error(
+        "`{path}` line {line} column {column}: `.{method}()` runs a Python function row by \
+         row: it is slow, and its memory cannot spill to disk; use Polars expressions instead"
+    )]
+    RowFunction {
+        /// The path of the file.
+        path: String,
+        /// The line of the call.
+        line: usize,
+        /// The column of the call.
+        column: usize,
+        /// The method, such as `map_elements`.
+        method: String,
+    },
 }
 
 impl ProjectWarning {
@@ -22,6 +38,7 @@ impl ProjectWarning {
     pub fn code(&self) -> &'static str {
         match self {
             Self::LargeSeed { .. } => "MG-0617",
+            Self::RowFunction { .. } => "MG-0646",
         }
     }
 
@@ -29,7 +46,25 @@ impl ProjectWarning {
     #[must_use]
     pub fn path(&self) -> &str {
         match self {
-            Self::LargeSeed { path, .. } => path,
+            Self::LargeSeed { path, .. } | Self::RowFunction { path, .. } => path,
+        }
+    }
+
+    /// Returns the line the warning is about, when there is one.
+    #[must_use]
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            Self::LargeSeed { .. } => None,
+            Self::RowFunction { line, .. } => Some(*line),
+        }
+    }
+
+    /// Returns the column the warning is about, when there is one.
+    #[must_use]
+    pub fn column(&self) -> Option<usize> {
+        match self {
+            Self::LargeSeed { .. } => None,
+            Self::RowFunction { column, .. } => Some(*column),
         }
     }
 }

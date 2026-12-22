@@ -267,7 +267,7 @@ fn mg_req_0719_failed_stage6_publishes_nothing() {
         return;
     };
     let files = publishing(&gold);
-    let checks = "[orders]\nchecks = [\"accepted_values(id, [1, 2])\"]\n";
+    let checks = "[orders.checks]\naccepted_values = { id = [1, 2] }\n";
     files
         .write(
             &Path::new(ROOT).join("models/gold/sales/mergus.toml"),

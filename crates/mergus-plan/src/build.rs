@@ -11,7 +11,7 @@ use serde_json::Value;
 use mergus_contracts::hash::sha256_hex;
 
 use crate::definition::definitions;
-use crate::fingerprint::{FingerprintInputs, fingerprint};
+use crate::fingerprint::{FingerprintInputs, Results, fingerprint, is_reused};
 use crate::graph::Graph;
 use crate::incremental::{self, Fields, Refreshes};
 use crate::names::numbered_of;
@@ -113,17 +113,20 @@ impl Plan {
 /// [`PlanError::Emit`] when the plan does not match its contract.
 pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanError> {
     let graph = Graph::new(models)?;
-    if let Some(unknown) = request
-        .selected
-        .iter()
-        .find(|name| !graph.models.contains_key(name.as_str()))
-    {
+    let is_unknown = |name: &&String| !graph.models.contains_key(name.as_str());
+    if let Some(unknown) = request.selected.iter().find(is_unknown) {
         return Err(PlanError::UnknownSelected(unknown.clone()));
     }
     let refreshes = incremental::resolve(&graph, request)?;
     let fingerprints = fingerprints(&graph, request)?;
     let definitions = definitions(&graph);
-    let steps = steps(&graph, request, (&fingerprints, &definitions), &refreshes);
+    let results = Results {
+        request,
+        fingerprints: &fingerprints,
+        definitions: &definitions,
+        storage: &refreshes.storage,
+    };
+    let steps = steps(&graph, request, &results, &refreshes);
     execution::check(&steps)?;
     let mut document = MergusPlan {
         contract: MergusPlan::NAME.to_owned(),
@@ -134,7 +137,7 @@ pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanErr
         max_parallel: i64::from(request.max_parallel.get()),
         selected: request.selected.iter().cloned().collect(),
         steps,
-        stale_upstream: stale_upstream(&graph, request, (&fingerprints, &definitions)),
+        stale_upstream: stale_upstream(&graph, request, &results),
         gates: None,
     };
     document.plan_id = plan_id(&validate(&document)?);
@@ -233,21 +236,11 @@ fn planned_definitions(
     (hashes, reused)
 }
 
-/// Whether the request reuses the result of `model`: the definition it gives for `model`
-/// equals the model's own (MG-REQ-1203.2).
-fn is_reused(request: &PlanRequest, definitions: &BTreeMap<&str, String>, model: &str) -> bool {
-    let own = definitions.get(model);
-    own.is_some() && request.reuse.get(model) == own
-}
-
-/// The fingerprint and the definition hash of each model, by name.
-type Hashes<'h, 'a> = (&'h BTreeMap<&'a str, String>, &'h BTreeMap<&'a str, String>);
-
 /// One step per selected model, cut into parallel groups (MG-REQ-0744).
 fn steps(
     graph: &Graph<'_>,
     request: &PlanRequest,
-    (fingerprints, definitions): Hashes<'_, '_>,
+    results: &Results<'_, '_>,
     refreshes: &Refreshes<'_>,
 ) -> Vec<Step> {
     let mut by_depth: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
@@ -262,12 +255,11 @@ fn steps(
             group += 1;
             for name in chunk {
                 if let Some(model) = graph.models.get(name) {
-                    let print = fingerprints.get(name).cloned().unwrap_or_default();
+                    let print = results.fingerprints.get(name).cloned().unwrap_or_default();
                     let lookback = refreshes.lookback.get(name).copied().unwrap_or(0);
                     let refresh = refreshes.refresh.get(name);
                     let fields = incremental::fields(name, refresh, lookback, request);
-                    let available =
-                        request.available.contains(&print) || is_reused(request, definitions, name);
+                    let available = results.is_available(name);
                     steps.push(step(model, print, group, available, fields));
                 }
             }
@@ -312,7 +304,7 @@ fn step(model: &PlanModel, print: String, group: i64, available: bool, fields: F
 fn stale_upstream(
     graph: &Graph<'_>,
     request: &PlanRequest,
-    (fingerprints, definitions): Hashes<'_, '_>,
+    results: &Results<'_, '_>,
 ) -> Vec<Stale> {
     let mut downstream: BTreeMap<&str, &str> = BTreeMap::new();
     for selected in &request.selected {
@@ -323,12 +315,7 @@ fn stale_upstream(
     downstream
         .into_iter()
         .filter(|(model, _)| !request.selected.contains(*model))
-        .filter(|(model, _)| {
-            let available = fingerprints
-                .get(model)
-                .is_some_and(|print| request.available.contains(print));
-            !available && !is_reused(request, definitions, model)
-        })
+        .filter(|(model, _)| !results.is_available(model))
         .map(|(model, first)| Stale {
             model: model.to_owned(),
             include: format!("+{first}"),

@@ -4,8 +4,10 @@
 //! JSON (MG-REQ-0318), the effective options of each model (MG-REQ-0332), and the
 //! configuration each environment sees (MG-REQ-1206).
 
+mod checks;
 mod convert;
 mod cron;
+mod duration;
 mod environments;
 mod folder;
 mod limits;
@@ -15,7 +17,9 @@ mod schedule;
 mod schema;
 mod secret;
 
+pub use checks::{CheckList, Section, check_lists};
 pub use cron::Cron;
+pub use duration::{DeprecatedValue, deprecated_values};
 pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment, is_dev};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
 pub use options::{Effective, ModelOptions, Origin, Setting, read_model_options};
@@ -241,6 +245,7 @@ fn parse(
         return Ok(None);
     };
     schema::validate(kind, path, &converted, problems)?;
+    duration::check(kind, path, text, &converted, problems);
     reference::check(kind, path, &mut converted, problems);
     let canonical = mergus_contracts::canonical_json(&converted.value);
     Ok(Some(ConfigFile {

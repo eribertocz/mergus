@@ -105,7 +105,7 @@ fn changed(
         .current_dir(root)
         .stdout(Stdio::inherit());
     if let Some(shard) = shard {
-        command.args(["--shard", shard]);
+        command.args(["--shard", shard, "--sharding", "round-robin"]);
     }
     let code = program(&mut command)?.code;
     // 2: some mutants were not caught. 3: some tests timed out on a mutant.
@@ -361,7 +361,9 @@ mod tests {
             "mutation: 2 mutants of the change caught, 0 explained"
         );
         assert_eq!(args[0], "mutants");
-        assert!(args.ends_with(&strings(&["--shard", "1/4"])), "{args:?}");
+        // Each shard takes its part of every crate, the slow ones too.
+        let shard = strings(&["--shard", "1/4", "--sharding", "round-robin"]);
+        assert!(args.ends_with(&shard), "{args:?}");
 
         let missed = outcomes(&[(MUTANT, "MissedMutant")]);
         let (found, _) = on_change(2, Some(&missed), &[]);

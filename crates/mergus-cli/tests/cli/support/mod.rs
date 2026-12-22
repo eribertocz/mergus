@@ -90,11 +90,18 @@ pub fn has_extensions() -> bool {
 /// standard error.
 #[cfg(test)]
 pub fn run(root: &Path, args: &[&str]) -> (Vec<Value>, Option<i32>, String) {
-    let mut all = vec!["run".to_owned(), "--json".to_owned()];
-    all.extend(args.iter().map(|arg| (*arg).to_owned()));
+    let mut all = vec!["run", "--json"];
+    all.extend(args);
+    mergus(root, &all)
+}
+
+/// The events the command `args`, given `--json`, printed in `root`, its exit code and its
+/// standard error.
+#[cfg(test)]
+pub fn mergus(root: &Path, args: &[&str]) -> (Vec<Value>, Option<i32>, String) {
     let command = ProcessCommand {
         program: env!("CARGO_BIN_EXE_mergus").to_owned(),
-        args: all,
+        args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         current_dir: Some(root.to_path_buf()),
         env: Vec::new(),
         clear_env: false,

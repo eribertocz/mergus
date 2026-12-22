@@ -1,7 +1,7 @@
 //! Diagnostics: every error found, with its code, message, location, hint and next steps
 //! (MG-REQ-1324, MG-REQ-1334).
 
-use mergus_project::ProjectError;
+use mergus_project::{ProjectError, ProjectWarning};
 use mergus_runtime::StorageProblem;
 use mergus_security::{SecretError, StoreError};
 use mergus_source::{IndexWarning, Severity, SourceProblem};
@@ -68,6 +68,19 @@ impl Diagnostic {
             hint: project_hint(error.code()).map(str::to_owned),
             next: Vec::new(),
             source: None,
+        }
+    }
+
+    /// The warning `warning` of the project, located at its file and, when it names one, its
+    /// line (MG-REQ-0689).
+    pub(crate) fn of_warning(warning: &ProjectWarning) -> Self {
+        Self {
+            location: Some(Location {
+                file: warning.path().to_owned(),
+                line: warning.line(),
+                column: warning.column(),
+            }),
+            ..Self::warning_of_code(warning.code(), warning.to_string())
         }
     }
 

@@ -1,30 +1,22 @@
-//! The return decides the engine (MG-REQ-0613).
+//! Every step returns a Polars LazyFrame (MG-REQ-0613.2, MG-REQ-0687.1).
 
 use mergus_ports::{PythonFunction, PythonReturn, PythonReturned, PythonSegment, PythonTree};
 
-use super::{StepEngine, to_usize};
+use super::to_usize;
 use crate::PythonModelError;
 
 /// The fix every invalid return shares.
-const FIX: &str = "return SQL as one string literal, or a Polars LazyFrame";
+const FIX: &str = "return a Polars LazyFrame";
 
-/// The kind of one valid return.
-#[derive(PartialEq, Eq)]
-enum Kind {
-    /// A string literal: SQL.
-    Sql,
-    /// Any other expression: Polars.
-    Polars,
-}
-
-/// Returns the engine of the step `function` of `tree`, or `None` after adding to `problems`
-/// each invalid return, a missing return or returns of both kinds (MG-REQ-0613.2).
-pub(super) fn engine(
+/// Adds to `problems` what is wrong with the returns of the step `function` of `tree`: each
+/// invalid return, a missing return, returns of both kinds (MG-REQ-0613.2), or a step whose
+/// returns are SQL, at its first return (MG-REQ-0687.1).
+pub(super) fn check(
     path: &str,
     function: &PythonFunction,
     tree: &PythonTree,
     problems: &mut Vec<PythonModelError>,
-) -> Option<StepEngine> {
+) {
     let problem = |line: u32, problem: String| PythonModelError::InvalidReturn {
         path: path.to_owned(),
         step: function.name.clone(),
@@ -33,53 +25,49 @@ pub(super) fn engine(
     };
     if function.returns.is_empty() {
         problems.push(problem(function.line, format!("has no `return`; {FIX}")));
-        return None;
+        return;
     }
-    let mut kinds = Vec::new();
     let before = problems.len();
     for each in &function.returns {
-        match kind(each, tree) {
-            Ok(kind) => kinds.push((kind, each)),
-            Err(what) => problems.push(problem(each.line, format!("returns {what}; {FIX}"))),
+        if let Some(what) = invalid(each, tree) {
+            problems.push(problem(each.line, format!("returns {what}; {FIX}")));
         }
     }
-    if problems.len() > before {
-        return None;
-    }
-    let (first, _) = kinds.first()?;
-    if let Some((_, other)) = kinds.iter().find(|(kind, _)| kind != first) {
-        let what = "returns both SQL and a Polars expression; every return of a step has one kind";
+    let (Some(first), true) = (function.returns.first(), problems.len() == before) else {
+        return;
+    };
+    let sql = is_sql(first);
+    if let Some(other) = function.returns.iter().find(|each| is_sql(each) != sql) {
+        let what = "returns both SQL and a Polars expression; return a Polars LazyFrame from \
+                    every `return`";
         problems.push(problem(other.line, what.to_owned()));
-        return None;
+    } else if sql {
+        problems.push(PythonModelError::SqlStep {
+            path: path.to_owned(),
+            step: function.name.clone(),
+            line: to_usize(first.line),
+        });
     }
-    Some(match first {
-        Kind::Sql => StepEngine::DuckDb {
-            sql: function
-                .returns
-                .iter()
-                .filter_map(|each| match &each.value {
-                    PythonReturned::String { value } => Some(value.clone()),
-                    _ => None,
-                })
-                .collect(),
-        },
-        Kind::Polars => StepEngine::Polars,
-    })
 }
 
-/// The kind of `returned`, or what makes it invalid (MG-REQ-0613.1, MG-REQ-0613.2).
-fn kind(returned: &PythonReturn, tree: &PythonTree) -> Result<Kind, &'static str> {
+/// Whether `returned` is a string literal: SQL.
+fn is_sql(returned: &PythonReturn) -> bool {
+    matches!(returned.value, PythonReturned::String { .. })
+}
+
+/// What makes `returned` invalid, if anything (MG-REQ-0613.2).
+fn invalid(returned: &PythonReturn, tree: &PythonTree) -> Option<&'static str> {
     match &returned.value {
-        PythonReturned::String { .. } => Ok(Kind::Sql),
-        PythonReturned::None => Err("`None`"),
+        PythonReturned::String { .. } => None,
+        PythonReturned::None => Some("`None`"),
         PythonReturned::Expression { node } => match node.as_str() {
-            "JoinedStr" => Err("an f-string"),
-            "BinOp" => Err("a binary operation"),
-            "Name" => Err("a bare variable"),
+            "JoinedStr" => Some("an f-string"),
+            "BinOp" => Some("a binary operation"),
+            "Name" => Some("a bare variable"),
             "Call" if formats_a_literal(returned.line, tree) => {
-                Err("`.format(...)` of a string literal")
+                Some("`.format(...)` of a string literal")
             }
-            _ => Ok(Kind::Polars),
+            _ => None,
         },
     }
 }

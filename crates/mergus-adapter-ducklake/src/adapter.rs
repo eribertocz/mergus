@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, MutexGuard};
 
 use arrow::array::{AsArray, RecordBatch, RecordBatchIterator};
-use arrow::datatypes::{Schema, SchemaRef};
+use arrow::datatypes::{Field, Schema, SchemaRef};
 use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, RowFilter, StorageAdapter,
     VersionRef, Versioning, WriteMode,
@@ -217,6 +217,28 @@ impl DuckLakeAdapter {
         }
         Ok(())
     }
+}
+
+/// The schema of the result of `query` on `connection`, from its description: DuckDB returns no
+/// batch for a result of no row, and a table restored from such a read keeps its columns
+/// (MG-REQ-0902.3).
+pub(crate) fn described(
+    connection: &mut dyn DatabaseConnection,
+    query: &str,
+    params: &[SqlValue],
+) -> Result<SchemaRef, AdapterError> {
+    let columns = connection.describe(query, params).map_err(port)?;
+    let fields = columns
+        .iter()
+        .map(|column| {
+            sql::TYPES
+                .iter()
+                .find(|(_, stored)| *stored == sql::stored_name(&column.data_type))
+                .map(|(data_type, _)| Field::new(&column.name, data_type.clone(), true))
+                .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_owned()))
+        })
+        .collect::<Result<Vec<Field>, DuckLakeError>>()?;
+    Ok(Arc::new(Schema::new(fields)))
 }
 
 /// Returns the id of the latest snapshot of the DuckLake catalog attached to `connection` as

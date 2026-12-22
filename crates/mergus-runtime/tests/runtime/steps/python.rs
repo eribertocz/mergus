@@ -14,7 +14,7 @@ use super::{ROOT, project};
 
 /// The path of a `.py` model, and its text.
 const PYTHON: &str = "models/marts/dim_day.py";
-const DAYS: &str = "# Days\r\ndef dim_day():\n    return \"SELECT 1 AS day\"  \n\n\n";
+const DAYS: &str = "# Days\r\ndef dim_day():\n    return pl.DataFrame()  \n\n\n";
 
 /// A project with an empty `.py` model, and a Python that reads [`DAYS`] and rejects `def (`.
 fn with_python() -> (SimFileSystem, SimPython) {
@@ -27,7 +27,7 @@ fn with_python() -> (SimFileSystem, SimPython) {
             "version": 1, "imports": [], "calls": [],
             "functions": [{
                 "name": "dim_day", "async": false, "line": 2, "column": 1, "parameters": [],
-                "returns": [{"kind": "string", "value": "SELECT 1 AS day", "line": 3, "column": 5}]
+                "returns": [{"kind": "expression", "node": "Call", "line": 3, "column": 5}]
             }]
         })
         .to_string(),

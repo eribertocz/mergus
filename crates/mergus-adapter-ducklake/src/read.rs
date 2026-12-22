@@ -1,17 +1,15 @@
 //! The reads of the adapter: a version whole, or the rows of it that a filter selects, both
 //! in SQL and streamed (MG-REQ-0279, MG-REQ-0285.2).
 
-use std::sync::Arc;
-
 use arrow::array::RecordBatchIterator;
-use arrow::datatypes::{Field, Schema, SchemaRef};
 use mergus_adapter::{AdapterError, BatchStream, RowFilter, StorageAdapter, VersionRef};
 use mergus_ports::{SqlValue, quote_identifier};
 
+use crate::adapter::described;
 use crate::error::port;
 use crate::snapshots::{single_int, snapshot_id};
 use crate::stream::Rows;
-use crate::{DuckLakeAdapter, DuckLakeError, sql};
+use crate::{DuckLakeAdapter, sql};
 
 impl DuckLakeAdapter {
     /// Reads the rows of `table` that `rows` selects by a predicate of SQL on the table, its
@@ -84,7 +82,11 @@ impl DuckLakeAdapter {
         };
         let schema = match rows.schema() {
             Some(schema) => schema,
-            None => self.described(table, id)?,
+            None => {
+                let query = sql::read_at(&sql::qualified(self.alias_name(), table));
+                let mut connection = self.connection();
+                described(connection.as_mut(), &query, &[SqlValue::Integer(id)])?
+            }
         };
         Ok(Box::new(rows.with_schema(schema)))
     }
@@ -99,25 +101,5 @@ impl DuckLakeAdapter {
             return Ok(true);
         };
         Ok(single_int(&rows, &query)? != Some(0))
-    }
-
-    /// The schema of `table` at the snapshot `id`, from its description: DuckDB returns no
-    /// batch for a result of no row, and a table restored from such a read keeps its columns
-    /// (MG-REQ-0902.3).
-    fn described(&self, table: &str, id: i64) -> Result<SchemaRef, AdapterError> {
-        let query = sql::read_at(&sql::qualified(self.alias_name(), table));
-        let params = [SqlValue::Integer(id)];
-        let columns = self.connection().describe(&query, &params).map_err(port)?;
-        let fields = columns
-            .iter()
-            .map(|column| {
-                sql::TYPES
-                    .iter()
-                    .find(|(_, stored)| *stored == sql::stored_name(&column.data_type))
-                    .map(|(data_type, _)| Field::new(&column.name, data_type.clone(), true))
-                    .ok_or_else(|| DuckLakeError::UnexpectedRows(query.clone()))
-            })
-            .collect::<Result<Vec<Field>, DuckLakeError>>()?;
-        Ok(Arc::new(Schema::new(fields)))
     }
 }

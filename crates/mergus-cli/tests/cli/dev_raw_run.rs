@@ -91,6 +91,11 @@ fn mg_req_1205_1_dev_raw_is_its_own_and_masked() {
     let (code, text) = mergus(&root, &run);
     assert_eq!(code, Some(0), "{text}");
     assert_eq!(masked_rows(&text), 2);
+    // A preview reads the raw of its environment as that run left it (MG-REQ-1308.1).
+    let preview = ["preview", "masked", "--env", "dev-ana", "--json"];
+    let (code, text) = mergus(&root, &preview);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("\"row_count\":2"), "{text}");
     let own = own(&root);
     let catalogs = ["raw", "ops"].map(|zone| own.join(zone).join("catalog.ducklake"));
     for catalog in &catalogs {

@@ -5,6 +5,7 @@ use mergus_project::Source;
 use serde_json::{Map, Value};
 
 use crate::SourceProblem;
+use crate::options::delete_column;
 
 /// The problems of the `[pii]` table of `source`, whose file is `object`; `line` gives the
 /// line of a key path.
@@ -124,7 +125,5 @@ fn role(options: &Value, column: &str) -> Option<&'static str> {
     if named(options.get("incremental")) {
         return Some("incremental column");
     }
-    let deletes = options.get("deletes").and_then(Value::as_str);
-    (deletes.and_then(|deletes| deletes.strip_prefix("column:")) == Some(column))
-        .then_some("delete column")
+    (options.get("deletes").and_then(delete_column) == Some(column)).then_some("delete column")
 }

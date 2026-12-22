@@ -9,9 +9,11 @@
 //! `cloud` gold cannot be read by this release.
 
 mod backup;
+mod checks;
 mod partition_by;
 mod secret_reference;
 mod state;
+mod values;
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -79,8 +81,8 @@ pub(crate) fn command(
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
     if invocation.flag(FILES) {
-        secret_reference::rewrite(ports, invocation, output)?;
-        return Ok((exit::SUCCESS, Vec::new()));
+        let left = secret_reference::rewrite(ports, invocation, output)?;
+        return Ok((exit::SUCCESS, left));
     }
     let root = project::find(ports.environment, ports.files)?;
     let state = State::of(ports, &root);
