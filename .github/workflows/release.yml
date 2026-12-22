@@ -219,7 +219,13 @@ jobs:
             x86_64-apple-darwin:macos-x86-64 x86_64-pc-windows-msvc:windows-x86-64; do
             cargo cyclonedx --manifest-path crates/mergus-cli/Cargo.toml --format json \
               --spec-version 1.5 --target "${pair%%:*}" --override-filename sbom
-            mv crates/mergus-cli/sbom.json "dist/mergus-${TAG#v}-${pair#*:}.cdx.json"
+            # C6 DLV-4.5, which MG-REQ-1630 checks: `components` holds the program of the
+            # archive, which cargo-cyclonedx nests in the crate that `metadata` describes.
+            jq -e '[.metadata.component.components[] | select(.name == "mergus")] as $program
+              | if ($program | length) == 1 then . else error("no program `mergus`") end
+              | .metadata.component.components -= $program
+              | .components = $program + .components' crates/mergus-cli/sbom.json \
+              > "dist/mergus-${TAG#v}-${pair#*:}.cdx.json"
           done
       - name: Check the licenses of the SBOMs
         # MG-REQ-1631.2: before anything is signed or attached, every component carries its
@@ -397,14 +403,14 @@ jobs:
         # check that could not be completed (2) fails the job before anything is attached.
         run: |
           "$RUNNER_TEMP/ornis-delivery/ornis-delivery" \
-            check "$GITHUB_WORKSPACE/dist" --report "$RUNNER_TEMP/delivery-report"
+            check "$GITHUB_WORKSPACE/dist" --report "$RUNNER_TEMP/delivery-report.json"
       - name: Keep the delivery report
         # MG-REQ-1630.4: an artifact of the run, never a release file.
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: delivery-report
-          path: ${{ runner.temp }}/delivery-report
+          path: ${{ runner.temp }}/delivery-report.json
           if-no-files-found: ignore
       - name: Attach the files to the release
         # MG-REQ-1607.4: the owner creates the release; this step waits for it up to 30
