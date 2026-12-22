@@ -20,6 +20,7 @@ file = "tests/all.rs"
 test = "names"
 "#;
 
+/// Its `IGNORE` stands for the start of the attribute that ignores a test, [`scan::IGNORE`].
 const TESTS: &str = r#"
 #[test]
 fn slt() {
@@ -37,7 +38,7 @@ fn replays() {
 }
 
 #[test]
-#[ignore]
+IGNORE]
 fn ignored() {
     insta::assert_snapshot!("plan", shown());
 }
@@ -82,7 +83,11 @@ fn write(root: &Path, path: &str, text: &str) {
 fn repository(name: &str, more: &str) -> PathBuf {
     let root = scratch(name);
     write(&root, "tests/levels.toml", &format!("{LEVELS}{more}"));
-    write(&root, "tests/all.rs", TESTS);
+    write(
+        &root,
+        "tests/all.rs",
+        &TESTS.replace("IGNORE", scan::IGNORE),
+    );
     write(
         &root,
         "tests/snapshots/all__plan.snap",

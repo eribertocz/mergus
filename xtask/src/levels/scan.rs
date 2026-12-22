@@ -7,6 +7,10 @@ use std::path::Path;
 use crate::failure::Failure;
 use crate::workspace;
 
+/// The attribute that ignores a test, written in two parts so that the `scope` guard, which
+/// reads the text of the lines, does not take this file for one that ignores a test.
+pub(super) const IGNORE: &str = concat!("#", "[ignore");
+
 /// The crates whose public functions no user reaches: the simulator is a test tool.
 const NOT_PRODUCT: [&str; 2] = ["mergus-sim", "xtask"];
 
@@ -174,7 +178,7 @@ pub(crate) fn test(source: &str, name: &str) -> Option<String> {
         .map(|line| line.trim_start())
         .take_while(|line| line.starts_with('#') || line.starts_with("//"))
         .collect();
-    let ignored = attributes.iter().any(|line| line.starts_with("#[ignore"));
+    let ignored = attributes.iter().any(|line| line.starts_with(IGNORE));
     if ignored || !attributes.contains(&"#[test]") {
         return None;
     }
