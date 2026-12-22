@@ -1,6 +1,7 @@
 //! The integration tests of `mergus-project`, in one test binary so that each system links
 //! one program for the crate (MG-REQ-0136.9). Each module was a test binary of its own.
 
+mod check_tables;
 mod config;
 mod cycles;
 mod environments;
@@ -22,4 +23,5 @@ mod schedule;
 mod secrets;
 mod sources;
 mod sql;
+mod standard_values;
 mod strict_integrity;

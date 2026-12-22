@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use arrow::array::{ArrayRef, StringArray};
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{Clock, SqlValue};
+use mergus_ports::{Clock, SqlValue, Timestamp};
 use mergus_project::{ConfigFile, Source};
 use mergus_source::{
     Brake, Budget, Load, LoadKind, SourceCare, Window, attach_postgres, read_with_brake,
@@ -208,4 +208,23 @@ fn mg_req_0430_full_loads_wait_for_window() {
     assert_eq!(night.to_string(), "01:00-03:00");
     let care = SourceCare::of(&source(&json!({ "window": "01:00-03:00" })), "prod");
     assert_eq!(care.window, Some(night));
+}
+
+#[test]
+fn mg_req_0430_window_is_open_from_its_start_to_its_end() {
+    const HOUR: i64 = 3_600;
+    for (window, second, open) in [
+        ("22:00-02:00", 22 * HOUR - 1, false),
+        ("22:00-02:00", 22 * HOUR, true),
+        ("22:00-02:00", 2 * HOUR - 1, true),
+        ("22:00-02:00", 2 * HOUR, false),
+        ("01:00:30-03:00", HOUR + 29, false),
+        ("01:00:30-03:00", HOUR + 30, true),
+        ("01:00:30-03:00", 3 * HOUR, false),
+        ("05:00-05:00", 12 * HOUR, true),
+    ] {
+        let read = Window::parse(window).unwrap();
+        let now = Timestamp::from_unix_nanos(i128::from(second) * 1_000_000_000);
+        assert_eq!(read.contains(now), open, "{window} at second {second}");
+    }
 }

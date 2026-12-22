@@ -1,6 +1,7 @@
 //! The integration tests of `mergus-cli`, in one test binary so that each system links
 //! one program for the crate (MG-REQ-0136.9). Each module was a test binary of its own.
 
+mod check_tables;
 mod containers;
 mod corpus;
 mod demo_run;
@@ -22,6 +23,7 @@ mod released_state;
 mod secret_run;
 mod slt;
 mod snapshots;
+mod standard_values;
 mod state;
 #[cfg(test)]
 mod support;

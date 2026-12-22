@@ -1,11 +1,14 @@
 //! Civil time, computed only here (MG-REQ-0154): dates of the proleptic Gregorian calendar,
-//! RFC 3339 timestamps in UTC, and the instants, ranges and grains of partition periods.
+//! RFC 3339 timestamps in UTC, the instants, ranges and grains of partition periods, and the
+//! durations of project files.
 //!
 //! The crate has no clock and no timestamp type of its own: a time is its nanoseconds since
 //! 1970-01-01T00:00:00Z, and a day is its number since 1970-01-01.
 
+mod interval;
 mod period;
 
+pub use interval::{Interval, Unit};
 pub use period::{Grain, Instant, Range, merge};
 
 /// Seconds in a day.

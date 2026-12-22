@@ -6,6 +6,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use mergus_contracts::time::Interval;
 use mergus_ports::PostgresSource;
 use mergus_project::Source;
 
@@ -131,10 +132,10 @@ impl SourceCare {
                 .and_then(Load::parse)
                 .unwrap_or_else(|| Load::default_for(environment)),
             max_connections,
-            window: text("window").and_then(Window::parse),
+            window: source.file.value.get("window").and_then(Window::of_value),
             query_timeout: text("query_timeout")
-                .and_then(parse_duration)
-                .unwrap_or(DEFAULT_QUERY_TIMEOUT),
+                .and_then(Interval::parse)
+                .map_or(DEFAULT_QUERY_TIMEOUT, |timeout| timeout.duration()),
         }
     }
 
@@ -168,17 +169,4 @@ impl SourceCare {
             query_timeout: self.query_timeout,
         }
     }
-}
-
-/// A duration of a source file: a positive integer followed by `m`, `h` or `d`
-/// (MG-REQ-0366.5).
-fn parse_duration(text: &str) -> Option<Duration> {
-    let unit = match text.chars().last()? {
-        'm' => 60,
-        'h' => 3_600,
-        'd' => 86_400,
-        _ => return None,
-    };
-    let count: u64 = text.get(..text.len() - 1)?.parse().ok()?;
-    Some(Duration::from_secs(count.checked_mul(unit)?))
 }

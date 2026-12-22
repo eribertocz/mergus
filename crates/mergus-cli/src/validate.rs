@@ -10,7 +10,7 @@ use mergus_project::{
     read_layout, read_model_options,
 };
 use mergus_runtime::{
-    Guarantee, TableMode, check_storage, gold_capabilities, guarantee, table_level,
+    Guarantee, TableMode, check_storage, gold_capabilities, guarantee, model_tests, table_level,
 };
 use mergus_security::Reference;
 use mergus_source::check_sources;
@@ -22,7 +22,8 @@ use crate::project;
 use crate::run::Ports;
 
 /// Runs stage 1 on the project found from the current directory and returns every
-/// diagnostic: those of the layout, then of the configuration, then of the folder options,
+/// diagnostic: those of the layout, then of the configuration, then of the folder options
+/// and of the tests of the models (MG-REQ-0806.7),
 /// then of the storage of the zones by `mergus-runtime` (MG-REQ-0501), then of the sources by
 /// `mergus-source` (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416), then of the
 /// `.sql` models, parsed by DuckDB through `ports.sql_parser` (MG-REQ-0193), then of the secret
@@ -99,8 +100,10 @@ pub(crate) fn stage_1(
 ) -> Result<(Option<Layout>, Option<Configuration>), CliError> {
     let layout = collect(read_layout(ports.files, root), diagnostics)?;
     let configuration = collect(read_configuration(ports.files, root), diagnostics)?;
-    if let Some(layout) = &layout {
-        collect(read_model_options(ports.files, root, layout), diagnostics)?;
+    if let Some(layout) = &layout
+        && let Some(options) = collect(read_model_options(ports.files, root, layout), diagnostics)?
+    {
+        collect(model_tests(&options, ports.sql_parser), diagnostics)?;
     }
     if let Some(configuration) = &configuration {
         let problems = check_storage(ports.files, root, configuration)

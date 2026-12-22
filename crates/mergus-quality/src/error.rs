@@ -1,10 +1,12 @@
-//! The validation errors of `checks` entries (MG-REQ-0801, MG-REQ-0804, MG-REQ-0807).
+//! The validation errors of tests, in both forms (MG-REQ-0801, MG-REQ-0804, MG-REQ-0806,
+//! MG-REQ-0807).
 
 use std::fmt;
 
-use mergus_project::Origin;
+use mergus_project::{Origin, ProjectError};
 
-/// Why a `checks` entry is refused.
+/// Why a test is refused. Its entry is the TOML of an item of the tables alone, or the entry
+/// of the list.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CheckError {
     /// `MG-0801`: the test is not one of `quality/tests.md`.
@@ -98,3 +100,27 @@ impl fmt::Display for LocatedError {
 }
 
 impl std::error::Error for LocatedError {}
+
+impl From<LocatedError> for ProjectError {
+    /// The problem of the project the error is (MG-REQ-0806.7), whose message does not repeat
+    /// its code.
+    fn from(located: LocatedError) -> Self {
+        let code = located.error.code();
+        let message = located.error.to_string();
+        let message = message
+            .strip_prefix(code)
+            .and_then(|rest| rest.strip_prefix(": "))
+            .unwrap_or(&message)
+            .to_owned();
+        let (path, line) = match located.origin {
+            Origin::File { path, line } => (path, line),
+            Origin::Convention | Origin::Default => (String::new(), 1),
+        };
+        Self::InvalidTest {
+            path,
+            line,
+            code,
+            message,
+        }
+    }
+}

@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::convert::{self, Segment};
 use super::cron::Cron;
-use super::{Configuration, Source, limits::parse_wall_time};
+use super::{Configuration, Source, duration};
 use crate::ProjectError;
 
 /// The time zone of every `cron` when `[schedule] time_zone` is unset.
@@ -107,10 +107,11 @@ fn every_of(entry: &Value) -> Result<Duration, String> {
     let Some(text) = entry.get("every").and_then(Value::as_str) else {
         return Ok(DEFAULT_EVERY);
     };
-    parse_wall_time(text)
+    duration::every(text)
+        .map(|every| every.duration())
         .filter(|every| *every >= SHORTEST_EVERY)
         .ok_or_else(|| {
-            format!("`{text}` is not a duration from 1 minute, such as `5m`, `90s` or `1h`")
+            format!("`{text}` is not a duration from 1 minute, such as `5 minutes` or `1 hour`")
         })
 }
 

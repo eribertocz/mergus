@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_ports::{CancelToken, Database, DatabaseLocation, PortError, SessionLock, SqlParser};
 use mergus_project::{Effective, ModelOptions};
-use mergus_quality::{Action, CheckContext, CheckEntry, Gate, ReadError, Relation, Scope, Test};
+use mergus_quality::{
+    Action, CheckContext, CheckEntry, Gate, ReadError, Relation, Scope, Test, matches_column,
+};
 use serde_json::Value;
 
 use super::candidate::{self, Rows};
@@ -165,7 +167,7 @@ fn key(options: &ModelOptions) -> Vec<String> {
 }
 
 /// The columns of `columns` that a blocking `not_null` test of `entries` names, directly or
-/// by a pattern where `*` matches any text (MG-REQ-0216.1).
+/// by a pattern (MG-REQ-0216.1, MG-REQ-0806.2).
 pub(super) fn not_null(entries: &[CheckEntry], columns: &[String]) -> BTreeSet<String> {
     let patterns: Vec<&str> = entries
         .iter()
@@ -179,36 +181,11 @@ pub(super) fn not_null(entries: &[CheckEntry], columns: &[String]) -> BTreeSet<S
         .collect();
     columns
         .iter()
-        .filter(|column| patterns.iter().any(|pattern| matches(pattern, column)))
+        .filter(|column| {
+            patterns
+                .iter()
+                .any(|pattern| matches_column(pattern, column))
+        })
         .cloned()
         .collect()
-}
-
-/// Whether `text` matches `pattern`, where `*` matches any text.
-fn matches(pattern: &str, text: &str) -> bool {
-    match pattern.split_once('*') {
-        None => pattern == text,
-        Some((head, rest)) => {
-            let Some(tail) = text.strip_prefix(head) else {
-                return false;
-            };
-            (0..=tail.len())
-                .filter(|index| tail.is_char_boundary(*index))
-                .any(|index| matches(rest, &tail[index..]))
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::matches;
-
-    #[test]
-    fn a_pattern_matches_any_text_at_its_star() {
-        assert!(matches("*_id", "customer_id"));
-        assert!(matches("id", "id"));
-        assert!(matches("a*b*c", "axxbyyc"));
-        assert!(!matches("*_id", "identifier"));
-        assert!(!matches("id", "ids"));
-    }
 }

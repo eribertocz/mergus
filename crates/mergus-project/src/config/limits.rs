@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+use mergus_contracts::time::{Interval, Unit};
+
 use super::Configuration;
 
 /// The run limits `project.toml` sets in `[limits]`, each `None` when unset (MG-REQ-0718.1).
@@ -25,7 +27,8 @@ impl Configuration {
         ProjectLimits {
             wall_time: value("wall_time")
                 .and_then(serde_json::Value::as_str)
-                .and_then(parse_wall_time),
+                .and_then(Interval::parse)
+                .map(|limit| limit.duration()),
             rows_written: value("rows_written").and_then(serde_json::Value::as_u64),
             bytes_scanned: value("bytes_scanned").and_then(serde_json::Value::as_u64),
         }
@@ -68,20 +71,14 @@ impl Configuration {
     }
 }
 
-/// A wall time: a positive integer and a unit, `s`, `m` or `h` (`"90s"`, `"30m"`, `"2h"`);
-/// `None` for any other text.
+/// The duration of a flag such as `--timeout`: a positive integer and a unit, `s`, `m` or `h`
+/// (`"90s"`, `"30m"`, `"2h"`); `None` for any other text. The durations of project files are
+/// read by [`Interval::parse`] alone.
 #[must_use]
 pub fn parse_wall_time(text: &str) -> Option<Duration> {
-    let split = text.len().checked_sub(1)?;
-    let (number, unit) = (text.get(..split)?, text.get(split..)?);
-    let seconds_per_unit = match unit {
-        "s" => 1,
-        "m" => 60,
-        "h" => 3600,
-        _ => return None,
-    };
-    let count = parse_positive(number)?;
-    count.checked_mul(seconds_per_unit).map(Duration::from_secs)
+    Interval::parse(text)
+        .filter(|read| read.is_deprecated() && read.shortest_unit() <= Unit::Hour)
+        .map(|read| read.duration())
 }
 
 /// A positive integer written in decimal digits only; `None` for any other text.

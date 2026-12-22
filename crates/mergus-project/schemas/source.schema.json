@@ -7,6 +7,7 @@
   "properties": {
     "kind": {
       "description": "database, files or rest (MG-REQ-0376.1, MG-REQ-0401).",
+      "examples": ["database", "files"],
       "type": "string",
       "enum": ["database", "files", "rest"]
     }
@@ -34,26 +35,26 @@
           "description": "Both a connection and a DuckDB file, which the oneOf above rejects.",
           "required": ["connection", "engine", "location"],
           "properties": {
-            "engine": { "description": "The engine of a DuckDB file.", "const": "duckdb" }
+            "engine": { "description": "The engine of a DuckDB file.", "examples": ["duckdb"], "const": "duckdb" }
           }
         }
       ],
       "properties": {
-        "kind": { "description": "The kind of this source.", "const": "database" },
-        "mode": { "description": "How the source is read.", "$ref": "#/$defs/mode" },
-        "engine": { "description": "The engine of a connect or live source, which MG-REQ-0409 checks (MG-REQ-0376.2).", "$ref": "#/$defs/name" },
-        "raw": { "description": "Whether the source is kept in the raw zone.", "type": "boolean" },
-        "retention": { "description": "How long raw data is kept.", "$ref": "#/$defs/duration" },
-        "connection": { "description": "The connection.", "$ref": "#/$defs/secret" },
-        "replica": { "description": "The connection of a replica.", "$ref": "#/$defs/secret" },
-        "location": { "description": "With engine duckdb, the path of a .duckdb file relative to the project root (MG-REQ-0376.4).", "$ref": "#/$defs/text" },
-        "load": { "description": "The load put on the source.", "$ref": "#/$defs/load" },
-        "max_connections": { "description": "The most connections opened at once.", "$ref": "#/$defs/max_connections" },
-        "window": { "description": "When the source may be read.", "$ref": "#/$defs/window" },
-        "query_timeout": { "description": "The longest a query may run.", "$ref": "#/$defs/duration" },
-        "overlap": { "description": "How far before the last mark a read starts.", "$ref": "#/$defs/duration" },
-        "tables": { "description": "The declared tables.", "$ref": "#/$defs/tables" },
-        "pii": { "description": "The PII decision of each column, by `<table>.<column>` (MG-REQ-1031).", "$ref": "#/$defs/pii" }
+        "kind": { "description": "The kind of this source.", "examples": ["database"], "const": "database" },
+        "mode": { "description": "How the source is read.", "default": "copy", "examples": ["copy"], "$ref": "#/$defs/mode" },
+        "engine": { "description": "The engine of a connect or live source, which MG-REQ-0409 checks (MG-REQ-0376.2).", "examples": ["postgres"], "$ref": "#/$defs/name" },
+        "raw": { "description": "Whether the source is kept in the raw zone.", "default": true, "examples": [false], "type": "boolean" },
+        "retention": { "description": "How long raw data is kept.", "default": "30 days", "examples": ["90 days"], "$ref": "#/$defs/duration" },
+        "connection": { "description": "The connection.", "examples": [{"secret": "erp_url"}, {"file": "/run/secrets/erp_url"}], "$ref": "#/$defs/secret" },
+        "replica": { "description": "The connection of a replica.", "examples": [{"secret": "erp_replica_url"}], "$ref": "#/$defs/secret" },
+        "location": { "description": "With engine duckdb, the path of a .duckdb file relative to the project root (MG-REQ-0376.4).", "examples": ["shop.duckdb"], "$ref": "#/$defs/text" },
+        "load": { "description": "The load put on the source.", "examples": ["low"], "$ref": "#/$defs/load" },
+        "max_connections": { "description": "The most connections opened at once.", "default": 2, "examples": [4], "$ref": "#/$defs/max_connections" },
+        "window": { "description": "When the source may be read.", "examples": [{"start": "22:00:00", "end": "06:00:00"}], "$ref": "#/$defs/window" },
+        "query_timeout": { "description": "The longest a query may run.", "default": "10 minutes", "examples": ["30 minutes"], "$ref": "#/$defs/duration" },
+        "overlap": { "description": "How far before the last mark a read starts.", "default": "1 hour", "examples": ["6 hours"], "$ref": "#/$defs/duration" },
+        "tables": { "description": "The declared tables.", "examples": [{"sales": {"key": "sale_id", "incremental": "updated_at", "deletes": {"column": "is_deleted"}}}], "$ref": "#/$defs/tables" },
+        "pii": { "description": "The PII decision of each column, by `<table>.<column>` (MG-REQ-1031).", "examples": [{"customers.email": "pseudonymize", "customers.notes": {"none": true, "reason": "internal codes only"}}], "$ref": "#/$defs/pii" }
       }
     },
     "files": {
@@ -65,41 +66,41 @@
         {
           "description": "Read in copy mode, the default: the location is not an object-store URL (MG-REQ-0451.5).",
           "properties": {
-            "mode": { "description": "copy.", "enum": ["copy"] },
-            "location": { "description": "A local directory.", "$ref": "#/$defs/local_location" }
+            "mode": { "description": "copy.", "default": "copy", "examples": ["copy"], "enum": ["copy"] },
+            "location": { "description": "A local directory.", "examples": ["data/orders"], "$ref": "#/$defs/local_location" }
           }
         },
         {
           "description": "Read in connect or live mode.",
           "required": ["mode"],
           "properties": {
-            "mode": { "description": "connect or live.", "enum": ["connect", "live"] }
+            "mode": { "description": "connect or live.", "examples": ["connect"], "enum": ["connect", "live"] }
           }
         }
       ],
       "properties": {
-        "kind": { "description": "The kind of this source.", "const": "files" },
-        "mode": { "description": "How the source is read: copy, the default, connect or live; the branches above check it." },
-        "engine": { "description": "The engine of a connect or live source, which MG-REQ-0409 checks (MG-REQ-0376.2).", "$ref": "#/$defs/name" },
-        "raw": { "description": "Whether the source is kept in the raw zone.", "type": "boolean" },
-        "retention": { "description": "How long raw data is kept.", "$ref": "#/$defs/duration" },
-        "connection": { "description": "The connection.", "$ref": "#/$defs/secret" },
-        "replica": { "description": "The connection of a replica.", "$ref": "#/$defs/secret" },
-        "location": { "description": "A local directory, or in connect or live mode an object-store URL prefix (MG-REQ-0376.4, MG-REQ-0451.5).", "$ref": "#/$defs/text" },
-        "load": { "description": "The load put on the source.", "$ref": "#/$defs/load" },
-        "max_connections": { "description": "The most connections opened at once.", "$ref": "#/$defs/max_connections" },
-        "window": { "description": "When the source may be read.", "$ref": "#/$defs/window" },
-        "query_timeout": { "description": "The longest a query may run.", "$ref": "#/$defs/duration" },
-        "overlap": { "description": "How far before the last mark a read starts.", "$ref": "#/$defs/duration" },
-        "tables": { "description": "The declared tables, each with a path and a format.", "$ref": "#/$defs/file_tables" },
-        "pii": { "description": "The PII decision of each column, by `<table>.<column>` (MG-REQ-1031).", "$ref": "#/$defs/pii" }
+        "kind": { "description": "The kind of this source.", "examples": ["files"], "const": "files" },
+        "mode": { "description": "How the source is read: copy, the default, connect or live; the branches above check it.", "default": "copy", "examples": ["connect"] },
+        "engine": { "description": "The engine of a connect or live source, which MG-REQ-0409 checks (MG-REQ-0376.2).", "examples": ["postgres"], "$ref": "#/$defs/name" },
+        "raw": { "description": "Whether the source is kept in the raw zone.", "default": true, "examples": [false], "type": "boolean" },
+        "retention": { "description": "How long raw data is kept.", "default": "30 days", "examples": ["90 days"], "$ref": "#/$defs/duration" },
+        "connection": { "description": "The connection.", "examples": [{"secret": "erp_url"}, {"file": "/run/secrets/erp_url"}], "$ref": "#/$defs/secret" },
+        "replica": { "description": "The connection of a replica.", "examples": [{"secret": "erp_replica_url"}], "$ref": "#/$defs/secret" },
+        "location": { "description": "A local directory, or in connect or live mode an object-store URL prefix (MG-REQ-0376.4, MG-REQ-0451.5).", "examples": ["data/orders"], "$ref": "#/$defs/text" },
+        "load": { "description": "The load put on the source.", "examples": ["low"], "$ref": "#/$defs/load" },
+        "max_connections": { "description": "The most connections opened at once.", "default": 2, "examples": [4], "$ref": "#/$defs/max_connections" },
+        "window": { "description": "When the source may be read.", "examples": [{"start": "22:00:00", "end": "06:00:00"}], "$ref": "#/$defs/window" },
+        "query_timeout": { "description": "The longest a query may run.", "default": "10 minutes", "examples": ["30 minutes"], "$ref": "#/$defs/duration" },
+        "overlap": { "description": "How far before the last mark a read starts.", "default": "1 hour", "examples": ["6 hours"], "$ref": "#/$defs/duration" },
+        "tables": { "description": "The declared tables, each with a path and a format.", "examples": [{"orders": {"path": "orders/*.parquet", "format": "parquet", "key": "order_id"}}], "$ref": "#/$defs/file_tables" },
+        "pii": { "description": "The PII decision of each column, by `<table>.<column>` (MG-REQ-1031).", "examples": [{"customers.email": "pseudonymize", "customers.notes": {"none": true, "reason": "internal codes only"}}], "$ref": "#/$defs/pii" }
       }
     },
     "duckdb_file": {
       "description": "A DuckDB file: engine is duckdb and location is set (MG-REQ-0376.3, MG-REQ-0421).",
       "required": ["engine", "location"],
       "properties": {
-        "engine": { "description": "The engine of a DuckDB file.", "const": "duckdb" }
+        "engine": { "description": "The engine of a DuckDB file.", "examples": ["duckdb"], "const": "duckdb" }
       }
     },
     "rest": {
@@ -107,7 +108,7 @@
       "type": "object",
       "required": ["kind"],
       "properties": {
-        "kind": { "description": "The kind of this source.", "const": "rest" }
+        "kind": { "description": "The kind of this source.", "examples": ["rest"], "const": "rest" }
       }
     },
     "tables": {
@@ -115,7 +116,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}$": { "description": "The options of the table of this name.", "$ref": "#/$defs/table" }
+        "^[a-z][a-z0-9_]{0,62}$": { "description": "The options of the table of this name.", "examples": [{"key": "sale_id", "incremental": "updated_at", "deletes": {"column": "is_deleted"}}], "$ref": "#/$defs/table" }
       }
     },
     "file_tables": {
@@ -123,7 +124,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}$": { "description": "The options of the table of this name.", "$ref": "#/$defs/file_table" }
+        "^[a-z][a-z0-9_]{0,62}$": { "description": "The options of the table of this name.", "examples": [{"path": "orders/*.parquet", "format": "parquet", "key": "order_id"}], "$ref": "#/$defs/file_table" }
       }
     },
     "table": {
@@ -131,12 +132,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "key": { "description": "The business key.", "$ref": "#/$defs/key" },
-        "incremental": { "description": "The column that marks new and changed rows, as the table gives it (MG-REQ-0305.1).", "$ref": "#/$defs/column" },
-        "overlap": { "description": "How far before the last mark a read starts.", "$ref": "#/$defs/duration" },
-        "deletes": { "description": "How deleted rows are found.", "$ref": "#/$defs/deletes" },
-        "delete_check": { "description": "How often deleted rows are looked for.", "$ref": "#/$defs/delete_check" },
-        "delete_window": { "description": "How far back deleted rows are looked for.", "$ref": "#/$defs/duration" }
+        "key": { "description": "The business key.", "examples": ["sale_id", ["country", "day"]], "$ref": "#/$defs/key" },
+        "incremental": { "description": "The column that marks new and changed rows, as the table gives it (MG-REQ-0305.1).", "examples": ["updated_at"], "$ref": "#/$defs/column" },
+        "overlap": { "description": "How far before the last mark a read starts.", "default": "1 hour", "examples": ["6 hours"], "$ref": "#/$defs/duration" },
+        "deletes": { "description": "How deleted rows are found.", "default": "none", "examples": [{"column": "is_deleted"}, "compare"], "$ref": "#/$defs/deletes" },
+        "delete_check": { "description": "How often deleted rows are looked for.", "default": "daily", "examples": ["weekly"], "$ref": "#/$defs/delete_check" },
+        "delete_window": { "description": "How far back deleted rows are looked for.", "examples": ["90 days"], "$ref": "#/$defs/duration" }
       }
     },
     "file_table": {
@@ -148,14 +149,14 @@
           "additionalProperties": false,
           "required": ["path", "format"],
           "properties": {
-            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "$ref": "#/$defs/raw_key" },
-            "deletes": { "description": "none or column:<name>: the file is the unit of change (MG-REQ-0451.4).", "$ref": "#/$defs/file_deletes" },
-            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
-            "format": { "description": "parquet or json.", "type": "string", "enum": ["parquet", "json"] },
-            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "$ref": "#/$defs/vanished" },
-            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "$ref": "#/$defs/column_types" },
-            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "$ref": "#/$defs/renames" },
-            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "type": "boolean" }
+            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
+            "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
+            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
+            "format": { "description": "parquet or json.", "examples": ["parquet"], "type": "string", "enum": ["parquet", "json"] },
+            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "default": "keep", "examples": ["delete"], "$ref": "#/$defs/vanished" },
+            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "examples": [{"order_id": "BIGINT", "total": "DECIMAL(18,2)"}], "$ref": "#/$defs/column_types" },
+            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "examples": [{"Order ID": "order_id"}], "$ref": "#/$defs/renames" },
+            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "default": false, "examples": [true], "type": "boolean" }
           }
         },
         {
@@ -164,21 +165,21 @@
           "additionalProperties": false,
           "required": ["path", "format", "header", "names"],
           "properties": {
-            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "$ref": "#/$defs/raw_key" },
-            "deletes": { "description": "none or column:<name>: the file is the unit of change (MG-REQ-0451.4).", "$ref": "#/$defs/file_deletes" },
-            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
-            "format": { "description": "csv.", "const": "csv" },
-            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "$ref": "#/$defs/vanished" },
-            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "$ref": "#/$defs/column_types" },
-            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "$ref": "#/$defs/renames" },
-            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "type": "boolean" },
-            "delimiter": { "description": "The delimiter of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
-            "quote": { "description": "The quote of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
-            "escape": { "description": "The escape of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
-            "header": { "description": "The files have no header.", "const": false },
-            "null": { "description": "The text of NULL in every file (MG-REQ-0451.3).", "type": "string" },
-            "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "$ref": "#/$defs/encoding" },
-            "names": { "description": "The raw names of the fields, in field order (MG-REQ-0451.3).", "$ref": "#/$defs/raw_names" }
+            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
+            "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
+            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
+            "format": { "description": "csv.", "examples": ["csv"], "const": "csv" },
+            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "default": "keep", "examples": ["delete"], "$ref": "#/$defs/vanished" },
+            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "examples": [{"order_id": "BIGINT", "total": "DECIMAL(18,2)"}], "$ref": "#/$defs/column_types" },
+            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "examples": [{"Order ID": "order_id"}], "$ref": "#/$defs/renames" },
+            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "default": false, "examples": [true], "type": "boolean" },
+            "delimiter": { "description": "The delimiter of every file (MG-REQ-0451.3).", "examples": [";"], "$ref": "#/$defs/character" },
+            "quote": { "description": "The quote of every file (MG-REQ-0451.3).", "examples": ["\""], "$ref": "#/$defs/character" },
+            "escape": { "description": "The escape of every file (MG-REQ-0451.3).", "examples": ["\\"], "$ref": "#/$defs/character" },
+            "header": { "description": "The files have no header.", "examples": [false], "const": false },
+            "null": { "description": "The text of NULL in every file (MG-REQ-0451.3).", "examples": ["NULL", ""], "type": "string" },
+            "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "examples": ["latin-1"], "$ref": "#/$defs/encoding" },
+            "names": { "description": "The raw names of the fields, in field order (MG-REQ-0451.3).", "examples": [["order_id", "total"]], "$ref": "#/$defs/raw_names" }
           }
         },
         {
@@ -187,20 +188,20 @@
           "additionalProperties": false,
           "required": ["path", "format"],
           "properties": {
-            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "$ref": "#/$defs/raw_key" },
-            "deletes": { "description": "none or column:<name>: the file is the unit of change (MG-REQ-0451.4).", "$ref": "#/$defs/file_deletes" },
-            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "$ref": "#/$defs/globs" },
-            "format": { "description": "csv.", "const": "csv" },
-            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "$ref": "#/$defs/vanished" },
-            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "$ref": "#/$defs/column_types" },
-            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "$ref": "#/$defs/renames" },
-            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "type": "boolean" },
-            "delimiter": { "description": "The delimiter of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
-            "quote": { "description": "The quote of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
-            "escape": { "description": "The escape of every file (MG-REQ-0451.3).", "$ref": "#/$defs/character" },
-            "header": { "description": "Whether every file has a header; detected per file when not set.", "enum": [true] },
-            "null": { "description": "The text of NULL in every file (MG-REQ-0451.3).", "type": "string" },
-            "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "$ref": "#/$defs/encoding" }
+            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
+            "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
+            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
+            "format": { "description": "csv.", "examples": ["csv"], "const": "csv" },
+            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "default": "keep", "examples": ["delete"], "$ref": "#/$defs/vanished" },
+            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "examples": [{"order_id": "BIGINT", "total": "DECIMAL(18,2)"}], "$ref": "#/$defs/column_types" },
+            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "examples": [{"Order ID": "order_id"}], "$ref": "#/$defs/renames" },
+            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "default": false, "examples": [true], "type": "boolean" },
+            "delimiter": { "description": "The delimiter of every file (MG-REQ-0451.3).", "examples": [";"], "$ref": "#/$defs/character" },
+            "quote": { "description": "The quote of every file (MG-REQ-0451.3).", "examples": ["\""], "$ref": "#/$defs/character" },
+            "escape": { "description": "The escape of every file (MG-REQ-0451.3).", "examples": ["\\"], "$ref": "#/$defs/character" },
+            "header": { "description": "Whether every file has a header; detected per file when not set.", "examples": [true], "enum": [true] },
+            "null": { "description": "The text of NULL in every file (MG-REQ-0451.3).", "examples": ["NULL", ""], "type": "string" },
+            "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "examples": ["latin-1"], "$ref": "#/$defs/encoding" }
           }
         }
       ]
@@ -210,7 +211,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}\\.[\\s\\S]+$": { "description": "The decision of the column `<table>.<column>`: a table name of MG-REQ-0305, then the column exactly as the table gives it (MG-REQ-0305.1).", "$ref": "#/$defs/pii_decision" }
+        "^[a-z][a-z0-9_]{0,62}\\.[\\s\\S]+$": { "description": "The decision of the column `<table>.<column>`: a table name of MG-REQ-0305, then the column exactly as the table gives it (MG-REQ-0305.1).", "examples": ["block", {"allow": true, "reason": "needed to answer support requests"}], "$ref": "#/$defs/pii_decision" }
       }
     },
     "pii_decision": {
@@ -223,7 +224,7 @@
           "additionalProperties": false,
           "required": ["pseudonymize"],
           "properties": {
-            "pseudonymize": { "description": "How the value is normalized before it is hashed (MG-REQ-1033.2).", "enum": ["text", "email", "digits"] }
+            "pseudonymize": { "description": "How the value is normalized before it is hashed (MG-REQ-1033.2).", "examples": ["email"], "enum": ["text", "email", "digits"] }
           }
         },
         {
@@ -232,8 +233,8 @@
           "additionalProperties": false,
           "required": ["allow", "reason"],
           "properties": {
-            "allow": { "description": "Always true.", "const": true },
-            "reason": { "description": "Why the column is allowed.", "$ref": "#/$defs/text" }
+            "allow": { "description": "Always true.", "examples": [true], "const": true },
+            "reason": { "description": "Why the column is allowed.", "examples": ["needed to answer support requests"], "$ref": "#/$defs/text" }
           }
         },
         {
@@ -242,8 +243,8 @@
           "additionalProperties": false,
           "required": ["none", "reason"],
           "properties": {
-            "none": { "description": "Always true.", "const": true },
-            "reason": { "description": "Why the column is not personal.", "$ref": "#/$defs/text" }
+            "none": { "description": "Always true.", "examples": [true], "const": true },
+            "reason": { "description": "Why the column is not personal.", "examples": ["needed to answer support requests"], "$ref": "#/$defs/text" }
           }
         }
       ]
@@ -305,9 +306,11 @@
       ]
     },
     "file_deletes": {
-      "description": "none or column:<name>, a raw name (MG-REQ-0451.4, MG-REQ-0455.5).",
-      "type": "string",
-      "pattern": "^(column:[\\s\\S]+|none)$"
+      "description": "A logical-delete column, by its raw name, or none (MG-REQ-0451.4, MG-REQ-0455.5).",
+      "oneOf": [
+        { "description": "The logical-delete column.", "$ref": "#/$defs/delete_column" },
+        { "description": "none, or column:<name>, which is deprecated (MG-REQ-0384.4).", "type": "string", "pattern": "^(column:[\\s\\S]+|none)$" }
+      ]
     },
     "vanished": {
       "description": "keep or delete (MG-REQ-0451.2).",
@@ -319,7 +322,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "[\\s\\S]": { "description": "The DuckDB type name of the column of this raw name.", "$ref": "#/$defs/text" }
+        "[\\s\\S]": { "description": "The DuckDB type name of the column of this raw name.", "examples": ["DECIMAL(18,2)"], "$ref": "#/$defs/text" }
       }
     },
     "renames": {
@@ -327,7 +330,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "[\\s\\S]": { "description": "The raw name of the column of this name in the file (MG-REQ-0455.1).", "$ref": "#/$defs/text" }
+        "[\\s\\S]": { "description": "The raw name of the column of this name in the file (MG-REQ-0455.1).", "examples": ["order_id"], "$ref": "#/$defs/text" }
       }
     },
     "character": {
@@ -360,7 +363,7 @@
           "additionalProperties": false,
           "required": ["secret"],
           "properties": {
-            "secret": { "description": "The name of the secret.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+            "secret": { "description": "The name of the secret.", "examples": ["erp_url"], "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
           }
         },
         {
@@ -369,7 +372,7 @@
           "additionalProperties": false,
           "required": ["file"],
           "properties": {
-            "file": { "description": "The path of the file, absolute or relative to the project root.", "type": "string", "pattern": "^.+$" }
+            "file": { "description": "The path of the file, absolute or relative to the project root.", "examples": ["/run/secrets/erp_url"], "type": "string", "pattern": "^.+$" }
           }
         },
         {
@@ -380,9 +383,9 @@
       ]
     },
     "duration": {
-      "description": "A positive integer followed by m, h or d, such as 6h (MG-REQ-0366.5).",
+      "description": "A DuckDB interval in minutes, hours or days, such as 6 hours or 1 day 12 hours (MG-REQ-0384.1). <n>m, <n>h and <n>d are deprecated (MG-REQ-0384.4).",
       "type": "string",
-      "pattern": "^[1-9][0-9]*[mhd]$"
+      "pattern": "^(0*[1-9][0-9]* (minute|hour|day)s?( 0*[1-9][0-9]* (minute|hour|day)s?)*|[1-9][0-9]*[mhd])$"
     },
     "mode": {
       "description": "copy, connect or live (MG-REQ-0376.2).",
@@ -400,14 +403,45 @@
       "minimum": 1
     },
     "window": {
-      "description": "HH:MM-HH:MM, 24-hour, which may cross midnight (MG-REQ-0376.5).",
+      "description": "The daily time in UTC in which the source may be read, which may cross midnight (MG-REQ-0384.2, MG-REQ-0430).",
+      "oneOf": [
+        {
+          "description": "Two TOML local times, HH:MM:SS.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start", "end"],
+          "properties": {
+            "start": { "description": "When the window opens.", "examples": ["22:00:00"], "$ref": "#/$defs/local_time" },
+            "end": { "description": "When the window closes: before start, it is a time of the next day; equal to it, the window is always open.", "examples": ["06:00:00"], "$ref": "#/$defs/local_time" }
+          }
+        },
+        {
+          "description": "HH:MM-HH:MM, deprecated (MG-REQ-0384.4).",
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      ]
+    },
+    "local_time": {
+      "description": "A TOML local time with its seconds, in 24-hour time.",
       "type": "string",
-      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+    },
+    "delete_column": {
+      "description": "The logical-delete column of a table (MG-REQ-0384.3, MG-REQ-0415.2).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column"],
+      "properties": {
+        "column": { "description": "The column whose value says that a row was deleted, as the table gives it (MG-REQ-0305.1).", "examples": ["is_deleted"], "$ref": "#/$defs/column" }
+      }
     },
     "deletes": {
-      "description": "column:<name>, a column as the table gives it, compare or none (MG-REQ-0376.6, MG-REQ-0305.1).",
-      "type": "string",
-      "pattern": "^(column:[\\s\\S]+|compare|none)$"
+      "description": "A logical-delete column, compare or none (MG-REQ-0376.6).",
+      "oneOf": [
+        { "description": "The logical-delete column.", "$ref": "#/$defs/delete_column" },
+        { "description": "compare, none, or column:<name>, which is deprecated (MG-REQ-0384.4).", "type": "string", "pattern": "^(column:[\\s\\S]+|compare|none)$" }
+      ]
     },
     "delete_check": {
       "description": "every_run, hourly, daily or weekly (MG-REQ-0376.6).",

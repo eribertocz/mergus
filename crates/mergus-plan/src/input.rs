@@ -57,6 +57,17 @@ impl PlanModel {
             steps: sql_step(options),
         }
     }
+
+    /// The model with `tests`, one text per test whichever form writes it, as the value of
+    /// `checks` its hashes take (MG-REQ-0806.8). A model without tests stays as it is.
+    #[must_use]
+    pub fn with_tests(mut self, tests: &[String]) -> Self {
+        if !tests.is_empty() {
+            self.config.insert("checks".to_owned(), Value::from(tests));
+            self.config.remove("warnings");
+        }
+        self
+    }
 }
 
 /// The one step of a `.sql` model, named like the model, on DuckDB (MG-REQ-0631.2); none for

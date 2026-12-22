@@ -6,11 +6,11 @@ use mergus_ports::PortError;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ExtractError {
-    /// A table declares `deletes = "column:<name>"` and the source has no such column
+    /// A table declares `deletes = { column = "<name>" }` and the source has no such column
     /// (MG-REQ-0415.2). Nothing of the table was read.
     #[error(
-        "table `{table}` of source `{source_name}` declares `deletes = \"column:{column}\"` but \
-         the source table has no column `{column}`"
+        "table `{table}` of source `{source_name}` declares `deletes = {{ column = {column:?} \
+         }}` but the source table has no column `{column}`"
     )]
     MissingDeleteColumn {
         /// The source.

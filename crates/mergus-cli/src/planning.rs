@@ -224,6 +224,7 @@ fn planned_models(project: &Project) -> Vec<PlanModel> {
                 &model.definition_code,
                 &model.inputs,
             )
+            .with_tests(&model.tests)
         })
         .collect()
 }
