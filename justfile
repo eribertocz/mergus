@@ -33,8 +33,22 @@ missing-docs:
 test:
     cargo test --workspace --all-targets --locked
 
-reproducible-build:
-    cargo xtask reproducible-build
+# The checks too slow for `check`; CI runs each as a job of its own. `--base <revision>` names
+# the commit the change is compared with.
+reproducible-build *args:
+    cargo xtask reproducible-build {{args}}
+
+mutation *args:
+    cargo xtask mutation {{args}}
+
+coverage *args:
+    cargo xtask coverage {{args}}
+
+benchmarks *args:
+    cargo xtask benchmarks {{args}}
+
+semver-checks:
+    cargo xtask semver-checks
 
 boundaries:
     cargo xtask check-boundaries

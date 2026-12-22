@@ -3,6 +3,15 @@
 
 [graph]
 all-features = true
+# MG-REQ-1746.6: the platforms of MG-REQ-1601 and that of CI.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
 
 # MG-REQ-1746.2: security advisories, unmaintained crates and yanked versions fail.
 [advisories]
@@ -34,11 +43,6 @@ allow = [
     "BSL-1.0",
 ]
 confidence-threshold = 0.8
-exceptions = [
-    # MG-REQ-1746.5: `CC0-1.0` is public domain and is allowed for `tiny-keccak` only; it is
-    # reached through `arrow` of `duckdb`. Remove when no dependency needs it.
-    { crate = "tiny-keccak", allow = ["CC0-1.0"] },
-]
 # The list is fixed by MG-REQ-1746.1, so licenses no dependency uses yet are not reported.
 unused-allowed-license = "allow"
 
@@ -46,11 +50,30 @@ unused-allowed-license = "allow"
 [licenses.private]
 ignore = true
 
-# MG-REQ-1746.4: wildcard version requirements fail. Duplicate versions only warn.
+# MG-REQ-1746.4: wildcard version requirements fail. MG-REQ-0156: a crate in two versions fails,
+# except the older lines below, those of the table of MG-REQ-1746; each goes when what pulls it
+# no longer does.
 [bans]
-multiple-versions = "warn"
+multiple-versions = "deny"
 wildcards = "deny"
 allow-wildcard-paths = true
+skip = [
+    { crate = "base64:^0.22", reason = "Pulled by reqwest 0.12" },
+    { crate = "sha2:^0.10", reason = "Pulled by dbus-secret-service of keyring" },
+    { crate = "digest:^0.10", reason = "Pulled by dbus-secret-service of keyring" },
+    { crate = "block-buffer:^0.10", reason = "Pulled by dbus-secret-service of keyring" },
+    { crate = "crypto-common:^0.1", reason = "Pulled by dbus-secret-service of keyring" },
+    { crate = "cpufeatures:^0.2", reason = "Pulled by dbus-secret-service of keyring" },
+    { crate = "foldhash:^0.1", reason = "Pulled by hashlink of duckdb" },
+    { crate = "hashbrown:^0.15", reason = "Pulled by hashlink of duckdb" },
+    { crate = "getrandom:^0.2", reason = "Pulled by ring of rustls" },
+    { crate = "getrandom:^0.3", reason = "Pulled by ahash of arrow" },
+    { crate = "num-bigint:^0.4", reason = "Pulled by num of dbus-secret-service and fraction of jsonschema" },
+    { crate = "strum:^0.27", reason = "Pulled by duckdb" },
+    { crate = "strum_macros:^0.27", reason = "Pulled by duckdb" },
+    { crate = "syn:^2", reason = "Pulled by strum_macros, tracing-attributes and other macros" },
+    { crate = "windows-sys:^0.60", reason = "Pulled by keyring" },
+]
 
 # MG-REQ-1746.3: crates.io is the only allowed source.
 [sources]

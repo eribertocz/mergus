@@ -24,8 +24,8 @@ env:
 
 jobs:
   mutation:
-    # The whole mutation set, in shards. The score and its floor are those of the
-    # `mutation-score` level; here a mutant no test catches is reported, not a failure.
+    # The whole mutation set, in shards. A mutant no test catches does not fail its shard: the
+    # job `mutation-score` compares the score of all of them with the floor.
     # A shard takes consecutive mutants, so those of one or two crates: each crate tested alone
     # builds DuckDB once more. A mutant of `mergus-cli` takes about 50 seconds, so with 64
     # shards the slowest needs about three of the six hours a job may take.
@@ -79,6 +79,46 @@ jobs:
         with:
           name: mutants-${{ matrix.shard }}
           path: mutants.out/outcomes.json
+
+  mutation-score:
+    # MG-REQ-0159: the floor of the mutation score, over the outcomes of every shard.
+    name: mutation-score
+    needs: mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Read the outcomes of the shards
+        run: gh run download "$RUN" --repo "$REPOSITORY" --pattern 'mutants-*' --dir target/mutation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+      - name: Compare the score with the floor
+        run: cargo xtask mutation --score target/mutation --shards 64
+
+  reproducible-build:
+    # MG-REQ-0108: two release builds in two directories give one binary.
+    name: reproducible-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Build twice and compare
+        run: cargo xtask reproducible-build
 
   fuzz:
     # Every fuzz target, 10 minutes each (MG-REQ-0158).
@@ -171,10 +211,12 @@ jobs:
           version: ${{ env.MENURA_VERSION }}
       - name: Compare every differential pair
         if: matrix.level == 'differential-pairs'
-        run: cargo test --locked --package mergus-sim --test sim -- differential::
+        run: |
+          cargo test --locked --package mergus-sim --test sim -- differential::
       - name: Run the tests with containers
         if: matrix.level == 'containers'
-        run: cargo test --locked --package mergus-cli --test cli -- containers::
+        run: |
+          cargo test --locked --package mergus-cli --test cli -- containers::
         env:
           MERGUS_E2E_POSTGRES: host=localhost port=5432 user=postgres dbname=postgres sslmode=disable
       - name: Run 10,000 cases of every property test
