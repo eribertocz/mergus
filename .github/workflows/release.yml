@@ -74,6 +74,12 @@ jobs:
               exit 1
             fi
             rustup toolchain install "$channel" --profile minimal --target "$TARGET"
+            # MG-REQ-1601: on arm64, GCC calls the outline atomics of `libgcc` by default. The
+            # static link of Rust has only some of them, and the vendored C of `libdbus-sys`
+            # needs another (`__aarch64_ldadd4_sync`), so the C and C++ use inline atomics.
+            case "$TARGET" in
+              aarch64-*) export CFLAGS=-mno-outline-atomics CXXFLAGS=-mno-outline-atomics ;;
+            esac
             cargo build --release --locked --target "$TARGET" -p mergus-cli
             if readelf -l "target/$TARGET/release/mergus" | grep -q INTERP; then
               echo "target/$TARGET/release/mergus is not statically linked" >&2
