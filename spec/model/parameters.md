@@ -152,8 +152,9 @@ table MUST refuse it:
 
 `mergus ls --parameters` MUST list every parameter a step may use: the run parameters and
 the project's, each with its type, its value for the selected environment and its origin,
-and the models that read it. With `--json` it emits the same as events. The run parameters
-have fixed descriptions, the first column of the run table above.
+and the models that read it. With `--json` it emits the same in its `run_finished`
+(MG-REQ-0265). The run parameters have fixed descriptions, the column "Value" of the run table
+above.
 
 - Kind: behavior
 - Verify: test `mg_req_0698_parameters_listed`

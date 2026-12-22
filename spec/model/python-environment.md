@@ -77,7 +77,8 @@ create and delete the managed environment:
    project and no data. When the project has models with a Polars step, it names their
    number and says that the environment is downloaded again when one of them runs. It is
    idempotent.
-4. MG-REQ-0683.4: with `--json` each command emits the same content as events.
+4. MG-REQ-0683.4: with `--json` each command emits the same content in its
+   `run_finished` (MG-REQ-0265).
 
 - Kind: behavior
 - Verify: test `mg_req_0683_python_status_install_remove`

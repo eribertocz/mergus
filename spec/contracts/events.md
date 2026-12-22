@@ -24,7 +24,7 @@ log lines (MG-REQ-1128); without `--json`, human diagnostics go there.
 | `diagnostic` | An error or warning is found | `code`, `severity`, `message`, `location`, `hint`; optional `next` (MG-REQ-1334) |
 | `quality_result` | A test or check ends | `test`, `model`, `status`, `failing_rows` |
 | `published` | The pointer moved | `environment`, `manifest_id` |
-| `run_finished` | The command ends | `status`, `exit_code`, `duration_ms` |
+| `run_finished` | The command ends | `status`, `exit_code`, `duration_ms`; optional `result` (MG-REQ-0265) |
 
 Common fields of every event: `contract`, `contract_version`, `type`, `run_id`, `sequence`,
 `timestamp`.
@@ -123,6 +123,60 @@ codes of a command; `mergus schema --all` MUST print it for the whole CLI.
 
 - Kind: behavior
 - Verify: test `mg_req_0263_schema_describes_every_command`
+
+### MG-REQ-0265 · A command's result travels in run_finished
+
+From phase 0.9, with `--json`, the `run_finished` event of a command of the table MUST carry
+`result`, an optional object of `mergus_events` 1.1.0 with exactly the member of that command.
+It holds what the command prints for a person, as data:
+
+| Command | Member | Content |
+|---|---|---|
+| `ls` | `models` | list of `name` and `reasons`, a list of texts (MG-REQ-1305) |
+| `explain <code>` | `catalog` | `code` and `text`, the code's catalog file (MG-REQ-1352.3) |
+| `explain <model>` | `model` | `name`, `identifier`, `file`, `inputs`, `read_by` and `options` (MG-REQ-1352.2) |
+| `doctor` | `secrets` | list of `name` and `origin`: `environment`, `keychain` or `missing`; and `key`, the variable or the keychain entry, absent when `missing` (MG-REQ-1004.1) |
+| `plan` | `plan` | `plan_id`, `file`, `impacts`, `numbered`, `raw_off` and optional `raw_retention` |
+| `python status`, `install`, `remove` | `python` | `exists`, `path`, `polars_models`, and, when the environment exists, `python_version`, `polars_version` and `bytes` (MG-REQ-0683) |
+| `preview` | `preview` | `model`, `step`, `columns`, `row_count`, `offset`, `untrusted_rows` and `parameters` (MG-REQ-0680, MG-REQ-0697.3) |
+| `ls --parameters` | `parameters` | list of `name`, `type`, `origin`, `read_by` and optional `value` and `description` (MG-REQ-0698) |
+
+1. MG-REQ-0265.1: `result` is present whenever the command made its result, whatever the exit
+   code, so `doctor` with a missing secret has both its `diagnostic` events and `result`. It is
+   absent when the command stopped before, and in every other event and command. An empty
+   list is written as `[]`; a member called optional here is absent when it has no value,
+   and every other one is always present.
+2. MG-REQ-0265.2: in `model`, `options` is a list, in the order the command prints, of `name`,
+   `list` (whether the option holds a list) and `values`, each with `value`, the text printed
+   for a person, `origin` (`file`, `convention` or `default`) and, for `file`, `location`, as
+   MG-REQ-0296.4. A list option left at its empty default has `values` `[]`.
+3. MG-REQ-0265.3: in `plan`, `file` is the plan's path relative to the project root, whose
+   document has the steps and the stale models (MG-REQ-0717). `impacts` is a list of `source`,
+   `table`, `text`, the line printed for a person, and optional `estimated_rows` and `index`,
+   absent when unknown (MG-REQ-0432). `numbered` holds the lines of MG-REQ-0639.4, `raw_off`
+   the names of the sources with `raw = false` (MG-REQ-0517.2), and `raw_retention` the text of
+   MG-REQ-0516.2.
+4. MG-REQ-0265.4: in `preview`, `columns` is a list of `name` and `type`, the DuckDB type.
+   `untrusted_rows` is a list of rows, each a list with one cell per column, in their order. A
+   cell is an object whose optional `text` is DuckDB's text of the value, absent for `NULL`.
+   The name marks the values as data and never instructions (MG-REQ-0292). `row_count` counts
+   every row of the step, not only the ones shown. `parameters` is a list of `name`, `value`
+   and `origin`.
+5. MG-REQ-0265.5: `type` of a parameter is its DuckDB type, its `value` the canonical JSON of
+   MG-REQ-0696, and its `origin` one of `mergus`, `project.toml`, `environment <name>` and
+   `--param`. `description` is present for a run parameter only, and `value` is absent for a
+   run parameter in `ls --parameters`, whose value exists only in a run.
+6. MG-REQ-0265.6: `result` is never written to a journal, a log or a run report, holds no secret
+   value or part of one, and changes nothing without `--json`. No other event changes.
+7. MG-REQ-0265.7: the schema defines every member of the table at 1.1.0, with examples of
+   each. A later command whose rule says that with `--json` it emits its content as events
+   adds its member to this table and to the schema, as a minor version (MG-REQ-0204).
+
+- Kind: behavior
+- Verify: test `mg_req_0265_result_in_run_finished`
+- Phase: 0.9
+- Depends: MG-REQ-0204, MG-REQ-0260
+- Decision: 0141
 
 ### MG-REQ-0264 · Actor
 
