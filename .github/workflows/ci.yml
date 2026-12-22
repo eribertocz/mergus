@@ -36,7 +36,8 @@ jobs:
   # runs the same steps as the parts of `cargo xtask ci --part`, in parallel jobs, so that the
   # slowest job, not the sum of the steps, sets the time: the checks and traceability, the
   # tests, and the simulation, which starts only once every test part has passed (MG-REQ-0198).
-  # `ci (ubuntu-latest)` passes only when every part passed: branch protection requires it.
+  # `ci (ubuntu-latest)` passes only when every part and each of the slow checks (coverage,
+  # mutation, reproducible build, API) passed: branch protection requires it.
   # macOS and Windows run `cargo xtask ci` in one job each, `ci (<system>)`. Every job that
   # builds checks out the repository and runs the action `.github/actions/ci-part`.
   # Timeouts, decisions 0029, 0030, 0069 and 0085: on a warm cache under ten minutes on Linux
@@ -100,10 +101,176 @@ jobs:
         with:
           part: ${{ matrix.part }}
 
+  coverage:
+    # MG-REQ-0199: line and branch coverage do not fall below `coverage.toml`. Runs on `main`
+    # save its build cache: its instrumented build is one no other job has.
+    name: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # MG-REQ-0136: on a `spec/` branch the job reports success without building.
+      BUILD: ${{ !startsWith(github.head_ref, 'spec/') }}
+      # Branch coverage is unstable in Rust: the toolchain of `xtask/src/coverage.rs`.
+      COVERAGE_TOOLCHAIN: nightly-2026-12-21
+    steps:
+      - name: Check out
+        # With its parent: `HEAD^1` is the base, that of the pull request's merge commit too.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install the toolchain
+        if: env.BUILD == 'true'
+        run: rustup toolchain install
+      - name: Install the toolchain that measures branches
+        if: env.BUILD == 'true'
+        run: rustup toolchain install "$COVERAGE_TOOLCHAIN" --profile minimal --component llvm-tools
+      - name: Cache the build
+        if: env.BUILD == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-coverage-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install the tools
+        if: env.BUILD == 'true'
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-llvm-cov,cargo-nextest
+      - name: Install polars for the Python tests
+        if: env.BUILD == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mergus-py"
+          "$RUNNER_TEMP/mergus-py/bin/python" -m pip install --require-hashes -r .github/python-requirements.txt
+          echo "$RUNNER_TEMP/mergus-py/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned Menura
+        if: env.BUILD == 'true'
+        uses: ./.github/actions/menura
+        with:
+          version: ${{ env.MENURA_VERSION }}
+      - name: Compare the coverage with the stored figures
+        if: env.BUILD == 'true'
+        run: cargo xtask coverage --base HEAD^1
+
+  mutation:
+    # MG-REQ-0159: a test catches every mutant of the diff, or the pull request explains it. The
+    # shards share the mutants, so that the time follows the largest one.
+    name: mutation (${{ matrix.shard }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      # Only a pull request has something to check here, and not one of a `spec/` branch
+      # (MG-REQ-0136): the job then reports success without building.
+      BUILD: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'spec/') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Check out
+        # With its parent: `HEAD^1` is the base, that of the pull request's merge commit too.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install the toolchain
+        if: env.BUILD == 'true'
+        run: rustup toolchain install
+      - name: Cache the build
+        if: env.BUILD == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-tests-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: false
+      - name: Install the tools
+        if: env.BUILD == 'true'
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-mutants
+      - name: Install polars for the Python tests
+        if: env.BUILD == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mergus-py"
+          "$RUNNER_TEMP/mergus-py/bin/python" -m pip install --require-hashes -r .github/python-requirements.txt
+          echo "$RUNNER_TEMP/mergus-py/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned Menura
+        if: env.BUILD == 'true'
+        uses: ./.github/actions/menura
+        with:
+          version: ${{ env.MENURA_VERSION }}
+      - name: Read the explanations of the pull request
+        # The body as it is now: a rerun after an edit keeps the event of the first run.
+        if: env.BUILD == 'true'
+        run: gh api "repos/$REPOSITORY/pulls/$NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+      - name: Run the mutants of the diff
+        if: env.BUILD == 'true'
+        run: cargo xtask mutation --base HEAD^1 --explained "$RUNNER_TEMP/body.md" --shard "$SHARD/4"
+        env:
+          SHARD: ${{ matrix.shard }}
+
+  reproducible-build:
+    # MG-REQ-0108: two release builds in two directories give one binary. It builds only when
+    # the lock file, the toolchain or a build script changes, and then without a cache.
+    name: reproducible-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Only a pull request has something to check here, and not one of a `spec/` branch
+      # (MG-REQ-0136): the job then reports success without building.
+      BUILD: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'spec/') }}
+    steps:
+      - name: Check out
+        # With its parent: `HEAD^1` is the base, that of the pull request's merge commit too.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install the toolchain
+        if: env.BUILD == 'true'
+        run: rustup toolchain install
+      - name: Build twice and compare
+        if: env.BUILD == 'true'
+        run: cargo xtask reproducible-build --base HEAD^1
+
+  semver-checks:
+    # MG-REQ-1549: the public API of the crates for third parties does not break that of the
+    # last release.
+    name: semver-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # MG-REQ-0136: on a `spec/` branch the job reports success without building.
+      BUILD: ${{ !startsWith(github.head_ref, 'spec/') }}
+    steps:
+      - name: Check out
+        # With its parent: `HEAD^1` is the base, that of the pull request's merge commit too.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install the toolchain
+        if: env.BUILD == 'true'
+        run: rustup toolchain install
+      - name: Install the tools
+        if: env.BUILD == 'true'
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-semver-checks
+      - name: Compare the API with the last release
+        if: env.BUILD == 'true'
+        run: cargo xtask semver-checks
+
   ci-ubuntu:
     name: ci (ubuntu-latest)
     if: always()
-    needs: [ubuntu-checks, ubuntu-tests, ubuntu-simulation]
+    # MG-REQ-1727: the four slow checks block through this job too.
+    needs: [ubuntu-checks, ubuntu-tests, ubuntu-simulation, coverage, mutation, reproducible-build, semver-checks]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -287,27 +454,30 @@ jobs:
           RULES: ${{ steps.rules.outputs.rules }}
 
   benchmarks:
-    # MG-REQ-0181: a pull request that regresses a benchmark beyond its threshold fails.
+    # MG-REQ-0109, MG-REQ-0181: a benchmark more than 10 % slower than at the base, measured in
+    # this same job, fails. Runs on `main` save the cache of the release build.
     name: benchmarks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
+    env:
+      # MG-REQ-0136: on a `spec/` branch the job reports success without building.
+      BUILD: ${{ !startsWith(github.head_ref, 'spec/') }}
     steps:
       - name: Check out
+        # With its parent: `HEAD^1` is the base, that of the pull request's merge commit too.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - name: Install the toolchain
+        if: env.BUILD == 'true'
         run: rustup toolchain install
-      - name: Compare the benchmarks with their thresholds
-        # No benchmark exists yet, so there is nothing to compare and the job passes. The
-        # first benchmark must come with its comparison: until then the job fails rather
-        # than let a regression through.
-        run: |
-          count="$(cargo metadata --format-version 1 --no-deps --locked \
-            | jq '[.packages[].targets[] | select(.kind | index("bench"))] | length')"
-          if [ "$count" -eq 0 ]; then
-            echo "No benchmark yet: nothing to compare (MG-REQ-0181)."
-            exit 0
-          fi
-          echo "::error::$count benchmark targets exist, but no regression threshold compares them (MG-REQ-0181)."
-          exit 1
+      - name: Cache the build
+        if: env.BUILD == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-benchmarks-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Compare the benchmarks with the base
+        if: env.BUILD == 'true'
+        run: cargo xtask benchmarks --base HEAD^1

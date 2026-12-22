@@ -297,6 +297,28 @@ fn mg_req_0107_nightly_workflow() {
     }
 }
 
+#[test]
+fn mg_req_0108_mg_req_0159_the_night_builds_twice_and_scores_the_mutants() {
+    let (text, targets) = workflow();
+    for (part, without, expected) in [
+        ("--shards 64", "--shards 63", "the score of the 64 shards"),
+        (
+            "cargo xtask reproducible-build",
+            "true",
+            "the reproducible build",
+        ),
+        (
+            "run: |\n          cargo test --locked --package mergus-sim",
+            "run: cargo test --locked --package mergus-sim",
+            "is not YAML",
+        ),
+    ] {
+        assert!(text.contains(part), "{part}");
+        let found = nightly::problems(&text.replace(part, without), &targets).join("\n");
+        assert!(found.contains(expected), "{expected}\n{found}");
+    }
+}
+
 /// This repository passes the four checks.
 #[test]
 fn mg_req_0105_levels_of_this_repository() {
