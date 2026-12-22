@@ -13,6 +13,7 @@ mod models;
 mod names;
 mod ops_retention;
 mod ops_sample;
+mod properties;
 mod python;
 mod references;
 mod reuse;

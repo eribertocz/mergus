@@ -1,0 +1,18 @@
+name = "shop"
+mergus = ">=0.1, <2"
+
+[gold]
+profile = "cloud"
+location = "s3://lake/gold/"
+catalog = { secret = "gold_catalog" }
+
+[limits]
+wall_time = "30m"
+rows_written = 1000
+
+[schedule]
+time_zone = "America/Lima"
+
+[[triggers]]
+name = "weekday_morning"
+cron = "0 6 * * 1-5"

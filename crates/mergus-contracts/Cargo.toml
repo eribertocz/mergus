@@ -23,3 +23,5 @@ workspace = true
 # Dev-dependencies are not linked into other crates (MG-REQ-0126.5).
 [dev-dependencies]
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
+# MG-REQ-0157: the round-trip tests of the parsers and serializers.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

@@ -1,0 +1,23 @@
+# SQL models: common table expressions, a join, an aggregate and a model read by two others.
+
+# The order recorded twice is kept once, and a missing amount stays missing.
+query ITTR
+SELECT order_id, customer, ordered_on::VARCHAR, amount FROM stg_orders ORDER BY order_id
+----
+1 ada 2026-01-05 10.50
+2 ada 2026-01-20 4.25
+3 grace 2026-02-02 NULL
+4 linus 2026-02-14 100.00
+
+query TT?
+SELECT * FROM dim_customer ORDER BY customer
+----
+ada ADA 2026-01-05
+grace GRACE 2026-02-02
+linus LINUS 2026-02-14
+
+query ?IIR
+SELECT * FROM monthly_sales ORDER BY month
+----
+2026-01-01 2 1 14.75
+2026-02-01 2 2 100.00

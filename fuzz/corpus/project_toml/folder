@@ -1,0 +1,4 @@
+tags = ["daily"]
+partition_by = "date_trunc('month', ordered_on)"
+checks = ["not_null(order_id)", "warn range(amount, min=0)"]
+pii = { email = "pseudonymize" }

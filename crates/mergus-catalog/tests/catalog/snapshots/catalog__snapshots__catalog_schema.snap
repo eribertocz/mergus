@@ -1,0 +1,72 @@
+---
+source: crates/mergus-catalog/tests/catalog/snapshots.rs
+expression: shown(&schema.document)
+---
+{
+  "contract": "menura.catalog_schema",
+  "contract_version": "1.1.0",
+  "document_id": {
+    "origin": "ducklake:prod",
+    "snapshot": "8"
+  },
+  "engine": {
+    "name": "duckdb",
+    "version": "1.4.2"
+  },
+  "relations": [
+    {
+      "columns": [
+        {
+          "logical_type": {
+            "bits": 64,
+            "kind": "integer",
+            "signed": true
+          },
+          "name": "order_id",
+          "nullable": false,
+          "physical_type": "BIGINT"
+        },
+        {
+          "logical_type": {
+            "kind": "decimal",
+            "precision": 18,
+            "scale": 2
+          },
+          "name": "amount",
+          "nullable": true,
+          "physical_type": "DECIMAL(18,2)"
+        },
+        {
+          "logical_type": {
+            "kind": "timestamp",
+            "precision": "us",
+            "with_time_zone": true
+          },
+          "name": "sold_at",
+          "nullable": true,
+          "physical_type": "TIMESTAMPTZ"
+        },
+        {
+          "logical_type": {
+            "element": {
+              "kind": "text"
+            },
+            "kind": "list"
+          },
+          "name": "tags",
+          "nullable": true,
+          "physical_type": "VARCHAR[]"
+        },
+        {
+          "logical_type": {
+            "kind": "unsupported"
+          },
+          "name": "place",
+          "nullable": true,
+          "physical_type": "GEOMETRY"
+        }
+      ],
+      "source": "orders"
+    }
+  ]
+}

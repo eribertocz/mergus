@@ -43,7 +43,15 @@ workspace = true
 [dev-dependencies]
 # MG-REQ-1548: the fixtures of released state are `.tar.gz` archives the tests unpack.
 flate2 = "1.1.11"
+# MG-REQ-0105: the snapshots.
+insta = { version = "1.49.0", default-features = false }
+# MG-REQ-0158: the corpus of the target `polars_arrow` replays through `execute_step`.
+mergus-engine-polars = { path = "../mergus-engine-polars" }
 # MG-REQ-1302: the demo test validates the published catalog with the Menura on `PATH`.
 mergus-menura = { path = "../mergus-menura" }
 mergus-sim = { path = "../mergus-sim" }
+# MG-REQ-0157: the round-trip tests of the parsers and serializers.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# MG-REQ-0105: the transformations end to end of `tests/slt/`.
+sqllogictest = "0.29.1"
 tar = "0.4.46"

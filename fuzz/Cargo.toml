@@ -1,0 +1,74 @@
+# The fuzz targets of MG-REQ-0158, run by `cargo fuzz` in the nightly workflow. A workspace of
+# its own: `cargo fuzz` needs a nightly compiler, and nothing here is part of the product.
+[package]
+name = "mergus-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+autobins = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+mergus-engine-polars = { path = "../crates/mergus-engine-polars" }
+mergus-menura = { path = "../crates/mergus-menura" }
+mergus-ports = { path = "../crates/mergus-ports", features = ["real"] }
+mergus-project = { path = "../crates/mergus-project" }
+mergus-sim = { path = "../crates/mergus-sim" }
+# What the modules of the binary `mergus` use, which `selectors` and `user_toml` include.
+arrow = { version = "60.2.0", default-features = false }
+ctrlc = "3.5.3"
+mergus-catalog = { path = "../crates/mergus-catalog" }
+mergus-contracts = { path = "../crates/mergus-contracts" }
+mergus-ops = { path = "../crates/mergus-ops" }
+mergus-plan = { path = "../crates/mergus-plan" }
+mergus-runtime = { path = "../crates/mergus-runtime" }
+mergus-security = { path = "../crates/mergus-security" }
+mergus-source = { path = "../crates/mergus-source" }
+rpassword = "7.5.5"
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+
+[[bin]]
+name = "menura_documents"
+path = "fuzz_targets/menura_documents.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "polars_arrow"
+path = "fuzz_targets/polars_arrow.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "project_toml"
+path = "fuzz_targets/project_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "selectors"
+path = "fuzz_targets/selectors.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "user_toml"
+path = "fuzz_targets/user_toml.rs"
+test = false
+doc = false
+bench = false
+
+# The bundled DuckDB is built as `Cargo.toml` of the repository builds it (MG-REQ-0194).
+[profile.release.package.libduckdb-sys]
+debug = false
