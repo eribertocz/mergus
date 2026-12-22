@@ -11,6 +11,7 @@ use mergus_project::{
 use mergus_sim::SimFileSystem;
 
 /// Reads a project whose file of `kind` holds `text`.
+#[cfg(test)]
 fn read(kind: ConfigKind, text: &str) -> Result<(), LayoutError> {
     let fs = SimFileSystem::new();
     let root = Path::new("/project");
@@ -35,6 +36,7 @@ fn read(kind: ConfigKind, text: &str) -> Result<(), LayoutError> {
 }
 
 /// The problems of `text`, a file of `kind`; none when valid.
+#[cfg(test)]
 fn problems(kind: ConfigKind, text: &str) -> Vec<ProjectError> {
     match read(kind, text) {
         Ok(()) => Vec::new(),
@@ -44,6 +46,7 @@ fn problems(kind: ConfigKind, text: &str) -> Vec<ProjectError> {
 }
 
 /// The one problem of `text`: its code, line, key and message.
+#[cfg(test)]
 fn one(kind: ConfigKind, text: &str) -> (&'static str, Option<usize>, String, String) {
     let found = problems(kind, text);
     assert_eq!(found.len(), 1, "{text}: {found:?}");
@@ -64,6 +67,7 @@ fn mg_req_0384_standard_values() {
     deprecated_forms();
 }
 
+#[cfg(test)]
 fn valid_values() {
     let project = "name = \"sales\"\n[limits]\nwall_time = \"1 hour 30 minutes\"\n\
                    [[triggers]]\nname = \"erp\"\nsource = \"erp\"\nevery = \"90 seconds\"\n";
@@ -86,6 +90,7 @@ fn valid_values() {
 }
 
 /// Any other duration is one `MG-0305` that shows the accepted form.
+#[cfg(test)]
 fn invalid_durations() {
     for value in [
         "\"6 weeks\"",
@@ -128,6 +133,7 @@ fn invalid_durations() {
 }
 
 /// Any other window is one `MG-0305`: its times are TOML local times with their seconds.
+#[cfg(test)]
 fn invalid_windows() {
     for value in [
         "\"22:00\"",
@@ -154,6 +160,7 @@ fn invalid_windows() {
 }
 
 /// Any other delete column is one `MG-0305`; `compare` is not for files.
+#[cfg(test)]
 fn invalid_deletes() {
     let source =
         |table: &str, value: &str| one(ConfigKind::Source, &format!("{table}deletes = {value}\n"));
@@ -180,6 +187,7 @@ fn invalid_deletes() {
 }
 
 /// The deprecated forms are valid, and each is found with its place and its new form.
+#[cfg(test)]
 fn deprecated_forms() {
     let text = format!(
         "{DATABASE}window = \"22:00-06:30\" # night\noverlap = '2h'\n[tables.sales]\n\

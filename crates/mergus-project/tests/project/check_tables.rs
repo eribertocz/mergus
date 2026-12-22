@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 const ROOT: &str = "/project";
 
 /// The options of the model `orders`, whose folder file holds `text`.
+#[cfg(test)]
 fn orders(text: &str) -> Result<ModelOptions, LayoutError> {
     let fs = SimFileSystem::new();
     let models = Path::new(ROOT).join("models");
@@ -25,6 +26,7 @@ fn orders(text: &str) -> Result<ModelOptions, LayoutError> {
 }
 
 /// Each item of `option`, and its line.
+#[cfg(test)]
 fn items(model: &ModelOptions, option: &str) -> Vec<(Value, usize)> {
     let settings: &[Setting] = match model.options.get(option) {
         Some(Effective::List(settings)) => settings,
@@ -147,6 +149,7 @@ const WRONG: [(&str, &str, &str, Option<&str>); 9] = [
     ),
 ];
 
+#[cfg(test)]
 fn wrong_tables() {
     for (text, code, key, suggestion) in WRONG {
         let Err(LayoutError::Invalid(found)) = orders(&format!("[orders.checks]\n{text}\n")) else {

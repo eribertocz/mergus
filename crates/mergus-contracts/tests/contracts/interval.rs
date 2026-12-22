@@ -6,6 +6,7 @@ use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlValue};
 use proptest::prelude::*;
 
 /// Whether DuckDB casts `text` to an `INTERVAL` of `seconds`: the row it inserts then.
+#[cfg(test)]
 fn duckdb(connection: &mut dyn DatabaseConnection, text: &str, seconds: i64) -> bool {
     let sql = "INSERT INTO read SELECT 1 WHERE epoch(CAST(? AS INTERVAL)) = ?";
     let values = [SqlValue::Text(text.to_owned()), SqlValue::Integer(seconds)];
@@ -20,6 +21,7 @@ fn mg_req_0384_standard_values() {
 }
 
 /// Every duration Mergus reads is the one DuckDB reads.
+#[cfg(test)]
 fn intervals_are_those_of_duckdb() {
     let cache = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("interval-cache");
     let database = RealDatabase::new(&cache);
@@ -52,6 +54,7 @@ fn intervals_are_those_of_duckdb() {
 }
 
 /// The deprecated form is the same duration, and shows as the new one.
+#[cfg(test)]
 fn deprecated_forms_are_the_same_durations() {
     for (text, interval) in [
         ("6h", "6 hours"),
@@ -68,6 +71,7 @@ fn deprecated_forms_are_the_same_durations() {
     }
 }
 
+#[cfg(test)]
 fn other_texts_are_refused() {
     for text in [
         "",

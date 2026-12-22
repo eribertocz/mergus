@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::common;
 
 /// The model `orders` with these items of `checks` and `warnings`, each on a line of its own.
+#[cfg(test)]
 fn model(checks: &[Value], warnings: &[Value]) -> ModelOptions {
     let list = |items: &[Value]| {
         let settings = items.iter().enumerate().map(|(line, value)| Setting {
@@ -40,6 +41,7 @@ fn model(checks: &[Value], warnings: &[Value]) -> ModelOptions {
 }
 
 /// Reads the tests of `model`.
+#[cfg(test)]
 fn read(model: &ModelOptions) -> Result<Vec<CheckEntry>, ReadError> {
     let parser = RealSqlParser::new();
     let models = common::models();
@@ -53,6 +55,7 @@ fn read(model: &ModelOptions) -> Result<Vec<CheckEntry>, ReadError> {
 }
 
 /// The texts the fingerprint of a model with `checks` and `warnings` takes.
+#[cfg(test)]
 fn texts(checks: &[Value], warnings: &[Value]) -> Vec<String> {
     let mut customers = model(&[], &[]);
     customers.name = "customers".to_owned();
@@ -72,6 +75,7 @@ fn mg_req_0806_checks_as_tables() {
 
 /// Every key gives the test of the same name, with the action of its table, reported as the
 /// TOML of the item alone (MG-REQ-0806.5).
+#[cfg(test)]
 fn each_item_is_one_test() {
     let items = [
         json!({ "not_null": "*_id" }),
@@ -123,6 +127,7 @@ fn each_item_is_one_test() {
     }
 }
 
+#[cfg(test)]
 fn wrong_items_are_refused() {
     let refused = [
         (json!({ "unique": "Order Id" }), "MG-0802"),
@@ -160,6 +165,7 @@ fn wrong_items_are_refused() {
 }
 
 /// MG-REQ-0806.8: a sorted text per item with its action, the same for both forms.
+#[cfg(test)]
 fn both_forms_have_one_text() {
     let list = [
         json!("warn not_null(b, a)"),
@@ -197,6 +203,7 @@ fn both_forms_have_one_text() {
 
 /// MG-REQ-0806.7: every error of the project once, by file and line, though two models
 /// inherit it.
+#[cfg(test)]
 fn errors_of_the_project_are_located() {
     let items = [json!("not_nul(id)"), json!({ "expect": "now() > day" })];
     let mut other = model(&items, &[]);
@@ -221,6 +228,7 @@ fn errors_of_the_project_are_located() {
 }
 
 /// What `entries` become, with the models of the tests.
+#[cfg(test)]
 fn rewrite(entries: &[&str]) -> Rewritten {
     let parser = RealSqlParser::new();
     let models = common::models();
@@ -295,6 +303,7 @@ fn mg_req_0806_6_lists_that_a_table_cannot_hold() {
 }
 
 /// The rows of `t` that fail `test`.
+#[cfg(test)]
 fn failing(connection: &mut Box<dyn DatabaseConnection>, test: Test) -> i64 {
     let name = ["main".to_owned(), "t".to_owned()];
     let columns = ["a", "b", "c", "select"].map(str::to_owned);
@@ -348,6 +357,7 @@ fn mg_req_0806_4_range_and_expect_fail_the_same_rows() {
 }
 
 /// Whether DuckDB's `GLOB` matches `name`, without case; `None` when it refuses the pattern.
+#[cfg(test)]
 fn duckdb(connection: &mut Box<dyn DatabaseConnection>, pattern: &str, name: &str) -> Option<bool> {
     let sql = "SELECT CAST(? AS VARCHAR) GLOB CAST(? AS VARCHAR) AS found";
     let lower = |text: &str| SqlValue::Text(text.to_ascii_lowercase());
