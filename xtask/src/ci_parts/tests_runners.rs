@@ -206,7 +206,7 @@ fn mg_req_0136_menura_is_restored_from_cache() {
     }
     assert_eq!(
         workflow.matches("uses: ./.github/actions/menura\n").count(),
-        2
+        4
     );
     assert!(part.contains("      uses: ./.github/actions/menura\n"));
     assert!(part.contains("        version: ${{ env.MENURA_VERSION }}\n"));
@@ -272,13 +272,16 @@ fn mg_req_0136_every_build_cache_is_shared() {
         let shared = [
             "ci-tests",
             "ci-simulation",
+            // Builds no other job has: with coverage, and of the release profile.
+            "ci-coverage",
+            "ci-benchmarks",
             "${{ steps.mode.outputs.cache }}",
         ]
         .iter()
         .any(|key| step.contains(&format!("shared-key: {key}-{PROFILE_HASH}\n")));
         assert!(shared, "a cache is not shared: {step}");
     }
-    assert_eq!(caches.len(), 3);
+    assert_eq!(caches.len(), 6);
 }
 
 /// The hash of the build profiles: those of the root `Cargo.toml` and the Cargo configuration.

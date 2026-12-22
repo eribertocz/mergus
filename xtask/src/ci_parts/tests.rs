@@ -249,9 +249,32 @@ fn mg_req_0166_the_linux_check_passes_only_when_its_parts_pass() {
     let lines = job(&workflow, &format!("ci-{SYSTEM}"));
     assert!(lines.contains(&format!("    name: ci ({SYSTEM}-latest)")));
     assert!(lines.contains(&"    if: always()".to_owned()));
+    // MG-REQ-1727: the four slow checks block through this job too.
     assert!(lines.contains(&format!(
-        "    needs: [{SYSTEM}-checks, {SYSTEM}-tests, {SYSTEM}-simulation]"
+        "    needs: [{SYSTEM}-checks, {SYSTEM}-tests, {SYSTEM}-simulation, coverage, mutation, \
+         reproducible-build, semver-checks]"
     )));
+    // A job that `if` skips is not a success, so what has nothing to check skips its steps.
+    for id in [
+        "coverage",
+        "mutation",
+        "reproducible-build",
+        "semver-checks",
+        "benchmarks",
+    ] {
+        let lines = job(&workflow, id);
+        assert!(!lines.is_empty(), "no job `{id}`");
+        assert!(
+            !lines.iter().any(|line| line.starts_with("    if:")),
+            "{id}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("!startsWith(github.head_ref, 'spec/')")),
+            "`{id}` builds on a `spec/` branch"
+        );
+    }
     assert!(workflow.contains(
         "          RESULTS: ${{ join(needs.*.result, ' ') }}\n        run: |\n          \
          for result in $RESULTS; do\n            if [ \"$result\" != success ]; then"

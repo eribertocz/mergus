@@ -66,7 +66,6 @@ The repository MUST contain `LICENSE`, `NOTICE`, `CONTRIBUTING.md`, `CODE_OF_CON
 
 | Exception | Scope | Reason | Remove when |
 |---|---|---|---|
-| License `CC0-1.0` | crate `tiny-keccak` only | Public domain; reached through `arrow` of `duckdb` | No dependency needs it |
 | Advisory `RUSTSEC-2026-0543` | `chrono` | Unmaintained notice, no vulnerability; reached through `arrow` of `duckdb` | `duckdb` no longer pulls it |
 | Advisory `RUSTSEC-2026-0542` | `humantime` | Unmaintained notice, no vulnerability; dev-dependency only, reached through `sqllogictest` | `sqllogictest` no longer pulls it |
 
