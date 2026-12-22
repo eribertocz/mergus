@@ -99,8 +99,8 @@ pub struct Table {
 /// [`EngineError::ZoneExtensionLoaded`] (`MG-0102`) when the session has `icu` loaded;
 /// with [`EngineError::DuckDbFileNotAttached`] or [`EngineError::PostgresNotAttached`] when
 /// a source it reads in place cannot be attached;
-/// with [`EngineError::Sql`] (`MG-0708`) when DuckDB rejects the step's SQL, naming the
-/// output; with [`EngineError::Boundary`] when a boundary file is not Arrow IPC; and with
+/// with [`EngineError::Sql`] (`MG-0708`) when DuckDB rejects the step's SQL or fails to
+/// compute its rows, naming the output; with [`EngineError::Boundary`] when a boundary file is not Arrow IPC; and with
 /// [`EngineError::Port`] when DuckDB or the file system fails. Fails with
 /// [`EngineError::Locked`] (`MG-0103`) when the locked session refuses a macro, an input or
 /// the step's SQL. Stops with
@@ -186,13 +186,12 @@ fn run_locked(
     // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
     // DuckDB rejecting that SQL.
     described(session, &describe, &segment.params, output, result)
-        .map_err(|error| rejected(&output.name, error, true))?;
+        .map_err(|error| rejected(&output.name, error))?;
     without_icu(session)?;
-    let written = match output.boundary.transport {
+    match output.boundary.transport {
         Transport::SharedMemory => write_shared(session, files, segment, cancel),
         Transport::Parquet => write_parquet(session, database, files, segment, cancel),
-    };
-    written.map_err(|error| rejected(&output.name, error, false))
+    }
 }
 
 /// Attaches each source `segment` reads in place read-only, then makes each table it reads
@@ -282,17 +281,17 @@ fn not_attached(what: &str, error: &PortError) -> EngineError {
     }
 }
 
-/// `error`, or [`EngineError::Sql`] for `model` when it is DuckDB's rejection of the step's
-/// SQL (MG-REQ-0710.2): a refusal of a statement's text, or, when `describing` the step's
-/// SQL, any failure of DuckDB.
-fn rejected(model: &str, error: EngineError, describing: bool) -> EngineError {
-    let sql = |message| EngineError::Sql {
-        model: model.to_owned(),
-        message,
-    };
+/// The failure `error` of a statement that runs the step's SQL: [`EngineError::Sql`] for
+/// `model` when DuckDB refuses its text or fails to compute its rows (MG-REQ-0710.2,
+/// MG-REQ-0134.1), else `error`.
+pub(crate) fn rejected(model: &str, error: EngineError) -> EngineError {
     match error {
-        EngineError::Port(PortError::Refused(message)) => sql(message),
-        EngineError::Port(PortError::Failed(message)) if describing => sql(message),
+        EngineError::Port(PortError::Refused(message) | PortError::Failed(message)) => {
+            EngineError::Sql {
+                model: model.to_owned(),
+                message,
+            }
+        }
         other => other,
     }
 }

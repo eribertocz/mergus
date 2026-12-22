@@ -28,7 +28,8 @@ pub enum EngineError {
     )]
     ZoneExtensionLoaded,
     /// DuckDB rejected the step's SQL when the segment ran it: a parser, catalog or binder
-    /// error in its text (MG-REQ-0710.2). No output was written.
+    /// error in its text (MG-REQ-0710.2), or an error while it computed the rows
+    /// (MG-REQ-0134.1). No output was written.
     #[error("model `{model}`: DuckDB rejected its SQL: {message}")]
     Sql {
         /// The model, the name of the segment's output.
