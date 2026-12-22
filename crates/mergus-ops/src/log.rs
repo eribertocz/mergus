@@ -16,8 +16,8 @@ use crate::time::rfc3339;
 pub enum Level {
     /// `error`.
     Error,
-    /// `warning`.
-    Warning,
+    /// `warn`.
+    Warn,
     /// `info`.
     Info,
     /// `debug`.
@@ -30,7 +30,7 @@ impl Level {
     pub fn name(self) -> &'static str {
         match self {
             Self::Error => "error",
-            Self::Warning => "warning",
+            Self::Warn => "warn",
             Self::Info => "info",
             Self::Debug => "debug",
         }
@@ -118,6 +118,31 @@ impl Field {
     }
 }
 
+/// One log line of the run `run_id` at `timestamp`, an RFC 3339 time, without its line feed:
+/// the `message` is the name of the event, never free text (MG-REQ-1103.1).
+#[must_use]
+pub fn log_line(
+    run_id: &str,
+    timestamp: &str,
+    level: Level,
+    event: &Name,
+    fields: &[(Name, Field)],
+) -> String {
+    let fields: Map<String, Value> = fields
+        .iter()
+        .map(|(name, field)| (name.0.clone(), field.value()))
+        .collect();
+    json!({
+        "run_id": run_id,
+        "timestamp": timestamp,
+        "level": level.name(),
+        "event": event.0,
+        "message": event.0,
+        "fields": fields,
+    })
+    .to_string()
+}
+
 /// The log of one run: `logs/<run_id>.jsonl` in the ops directory (MG-REQ-1103.1).
 pub struct Log<'a> {
     files: &'a dyn FileSystem,
@@ -125,6 +150,8 @@ pub struct Log<'a> {
     run_id: String,
     path: PathBuf,
     writer: Option<Box<dyn Write + Send>>,
+    /// The lines written and not taken yet.
+    written: Vec<String>,
 }
 
 impl<'a> Log<'a> {
@@ -143,7 +170,14 @@ impl<'a> Log<'a> {
             run_id: run_id.to_owned(),
             path: settings.log(run_id),
             writer: None,
+            written: Vec::new(),
         }
+    }
+
+    /// The lines written to the file since the last call, without their line feeds: with
+    /// `--json` each is written to standard error too (MG-REQ-1128.1).
+    pub fn take_written(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.written)
     }
 
     /// Writes the line of `event` at `level` with `fields`, and flushes it.
@@ -157,17 +191,8 @@ impl<'a> Log<'a> {
         event: &Name,
         fields: &[(Name, Field)],
     ) -> Result<(), OpsError> {
-        let fields: Map<String, Value> = fields
-            .iter()
-            .map(|(name, field)| (name.0.clone(), field.value()))
-            .collect();
-        let line = json!({
-            "run_id": self.run_id,
-            "timestamp": rfc3339(self.clock.now()),
-            "level": level.name(),
-            "event": event.0,
-            "fields": fields,
-        });
+        let timestamp = rfc3339(self.clock.now());
+        let line = log_line(&self.run_id, &timestamp, level, event, fields);
         let failed = |source: PortError, path: &PathBuf| OpsError::File {
             path: path.display().to_string(),
             source,
@@ -190,6 +215,8 @@ impl<'a> Log<'a> {
         writer
             .write_all(format!("{line}\n").as_bytes())
             .and_then(|()| writer.flush())
-            .map_err(|error| failed(PortError::Failed(error.to_string()), &self.path))
+            .map_err(|error| failed(PortError::Failed(error.to_string()), &self.path))?;
+        self.written.push(line);
+        Ok(())
     }
 }

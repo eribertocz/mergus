@@ -1,6 +1,7 @@
 //! Secret resolution, PII handling, hash chains.
 //!
-//! A secret reference is `secret:<name>` ([`SecretRef`]). [`resolve`] looks it up in the
+//! A secret reference is `{ secret = "<name>" }` or `{ file = "<path>" }` ([`Reference`],
+//! MG-REQ-1008), and [`SecretPlaces`] resolves both. A name is a [`SecretRef`]: [`resolve`] looks it up in the
 //! environment variable `MERGUS_SECRET_<NAME>`, then in the operating system keychain under
 //! the service `mergus` and the account `<name>`, through the ports given by the caller
 //! (MG-REQ-1001). The value comes back as a [`SecretString`], which cannot be printed,
@@ -69,8 +70,8 @@ pub use labels::{GOLD_PII, LabelModel, TableLabels, gold_gate, project_labels};
 pub use model_pii::{ModelPii, PiiEntry, PiiOptionError};
 pub use pseudonym::{NormalForm, PII_KEY, PII_KEY_MIN_BYTES, PiiKey, PiiKeyError, pii_key};
 pub use python::python_command;
-pub use reference::SecretRef;
-pub use resolve::{KEYCHAIN_SERVICE, SecretOrigin, origin, resolve};
+pub use reference::{Reference, SecretRef};
+pub use resolve::{KEYCHAIN_SERVICE, SecretOrigin, SecretPlaces, origin, resolve};
 pub use secrecy::{ExposeSecret, SecretString};
 pub use signature::sign;
 pub use store::{StoreError, check, store};

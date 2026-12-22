@@ -22,23 +22,35 @@ pub enum SecretError {
         /// Why the keychain could not answer, when it failed rather than having no entry.
         keychain: Option<PortError>,
     },
+    /// The file of a reference gives no value (MG-REQ-1008.5).
+    #[error("the secret file `{path}` of the key `{key}` {problem}")]
+    File {
+        /// The configuration key that holds the reference.
+        key: String,
+        /// The path of the file, as written.
+        path: String,
+        /// What is wrong with it, and nothing of its content.
+        problem: String,
+    },
 }
 
 impl SecretError {
-    /// Returns the `MG-####` code of the error: `MG-1003`, a reference that does not
-    /// resolve (MG-REQ-1004.3).
+    /// Returns the `MG-####` code of the error: `MG-1003`, a name that does not resolve
+    /// (MG-REQ-1004.3), or `MG-1018`, a file that gives no value (MG-REQ-1008.5).
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
             Self::NotFound { .. } => "MG-1003",
+            Self::File { .. } => "MG-1018",
         }
     }
 
-    /// Returns the reference that could not be resolved.
+    /// Returns the secret, given by its name, that could not be resolved; `None` for a file.
     #[must_use]
-    pub fn reference(&self) -> &SecretRef {
+    pub fn reference(&self) -> Option<&SecretRef> {
         match self {
-            Self::NotFound { reference, .. } => reference,
+            Self::NotFound { reference, .. } => Some(reference),
+            Self::File { .. } => None,
         }
     }
 }

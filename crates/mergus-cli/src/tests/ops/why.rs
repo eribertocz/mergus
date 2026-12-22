@@ -146,7 +146,7 @@ fn fresh_project() -> SimFileSystem {
         ),
         (
             "sources/erp.toml",
-            "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.orders]\nincremental = \"at\"\n",
+            "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n",
         ),
         (
             "models/gold/sales/mergus.toml",

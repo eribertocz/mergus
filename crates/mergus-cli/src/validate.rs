@@ -6,15 +6,18 @@ use std::path::Path;
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_ports::FileSystem;
 use mergus_project::{
-    Layout, LayoutError, check_sql_models, read_configuration, read_layout, read_model_options,
+    Configuration, Layout, LayoutError, SecretForm, check_sql_models, read_configuration,
+    read_layout, read_model_options,
 };
 use mergus_runtime::{
     Guarantee, TableMode, check_storage, gold_capabilities, guarantee, table_level,
 };
+use mergus_security::Reference;
 use mergus_source::check_sources;
 
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
+use crate::output::Output;
 use crate::project;
 use crate::run::Ports;
 
@@ -22,7 +25,8 @@ use crate::run::Ports;
 /// diagnostic: those of the layout, then of the configuration, then of the folder options,
 /// then of the storage of the zones by `mergus-runtime` (MG-REQ-0501), then of the sources by
 /// `mergus-source` (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416), then of the
-/// `.sql` models, parsed by DuckDB through `ports.sql_parser` (MG-REQ-0193). The folder options
+/// `.sql` models, parsed by DuckDB through `ports.sql_parser` (MG-REQ-0193), then of the secret
+/// files (MG-REQ-1354.3). The folder options
 /// are checked only when the layout is valid, since they name its models; the storage and the
 /// sources only when the configuration is valid; the `.sql` models only when both are, since the
 /// configuration declares the tables they may read.
@@ -39,29 +43,9 @@ pub(crate) fn validate(
 ) -> Result<(Vec<Diagnostic>, Vec<GoldGuarantee>), CliError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
-    let layout = collect(read_layout(ports.files, &root), &mut diagnostics)?;
-    let configuration = collect(read_configuration(ports.files, &root), &mut diagnostics)?;
-    if let Some(layout) = &layout {
-        collect(
-            read_model_options(ports.files, &root, layout),
-            &mut diagnostics,
-        )?;
-    }
-    if let Some(configuration) = &configuration {
-        let problems = check_storage(ports.files, &root, configuration)
-            .map_err(|error| CliError::Unreadable(error.to_string()))?;
-        diagnostics.extend(problems.iter().map(Diagnostic::of_storage));
-        let problems = check_sources(ports.files, &root, configuration)
-            .map_err(|error| CliError::Unreadable(error.to_string()))?;
-        diagnostics.extend(problems.iter().map(Diagnostic::of_source));
-    }
-    if let (Some(layout), Some(configuration)) = (&layout, &configuration) {
-        collect(
-            check_sql_models(ports.files, &root, layout, configuration, ports.sql_parser),
-            &mut diagnostics,
-        )?;
-    }
+    let (layout, configuration) = stage_1(ports, &root, &mut diagnostics)?;
     if configuration.is_some() {
+        diagnostics.extend(secret_files(ports, &root)?);
         // MG-REQ-1323: `MG-0719` comes with the errors too; `MG-0718` needs a clean project.
         let clean = diagnostics.iter().all(|found| found.warning);
         diagnostics.extend(fresh_without_raw(ports, &root, (run_id, clean)));
@@ -75,6 +59,64 @@ pub(crate) fn validate(
         _ => Vec::new(),
     };
     Ok((diagnostics, guarantees))
+}
+
+/// The diagnostic of each secret file the project at `root` names that gives no value, at
+/// the line of its reference (MG-REQ-1354.3). The value read is dropped at once.
+fn secret_files(ports: &Ports<'_>, root: &Path) -> Result<Vec<Diagnostic>, CliError> {
+    let places = ports.secrets(root);
+    let mut found = Vec::new();
+    for used in crate::migrate::references(ports.files, root)? {
+        let SecretForm::File(path) = &used.form else {
+            continue;
+        };
+        let reference = Reference::File(path.clone());
+        if let Err(error) = places.origin(&reference, &used.key) {
+            found.push(Diagnostic {
+                location: Some(Location {
+                    file: used.path,
+                    line: Some(used.line),
+                    column: None,
+                }),
+                ..Diagnostic::of_secret(&error)
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// Runs the checks of stage 1 that read only the files of the project at `root` and adds
+/// their problems to `diagnostics`; returns its layout and its configuration, each when it is
+/// valid. No secret is resolved and no process started.
+///
+/// # Errors
+///
+/// Fails when a file of the project cannot be read, or a bundled schema is broken.
+pub(crate) fn stage_1(
+    ports: &Ports<'_>,
+    root: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<(Option<Layout>, Option<Configuration>), CliError> {
+    let layout = collect(read_layout(ports.files, root), diagnostics)?;
+    let configuration = collect(read_configuration(ports.files, root), diagnostics)?;
+    if let Some(layout) = &layout {
+        collect(read_model_options(ports.files, root, layout), diagnostics)?;
+    }
+    if let Some(configuration) = &configuration {
+        let problems = check_storage(ports.files, root, configuration)
+            .map_err(|error| CliError::Unreadable(error.to_string()))?;
+        diagnostics.extend(problems.iter().map(Diagnostic::of_storage));
+        let problems = check_sources(ports.files, root, configuration)
+            .map_err(|error| CliError::Unreadable(error.to_string()))?;
+        diagnostics.extend(problems.iter().map(Diagnostic::of_source));
+    }
+    if let (Some(layout), Some(configuration)) = (&layout, &configuration) {
+        collect(
+            check_sql_models(ports.files, root, layout, configuration, ports.sql_parser),
+            diagnostics,
+        )?;
+    }
+    Ok((layout, configuration))
 }
 
 /// The warning `MG-0718` of each gold model with `fresh` that reads no raw table, located at
@@ -123,6 +165,28 @@ fn fresh_without_raw(
             }),
     );
     found
+}
+
+/// `mergus validate`: the diagnostics of stage 1, then the guarantee of each gold table, as
+/// a line after the diagnostics or, with `--json`, as a warning when it is not Verified
+/// (MG-REQ-0522).
+pub(crate) fn validate_command(
+    ports: &Ports<'_>,
+    output: &mut Output<'_>,
+) -> Result<Vec<Diagnostic>, CliError> {
+    let begin = ports.clock.monotonic().elapsed();
+    let (mut diagnostics, guarantees) = validate(ports, output.run_id())
+        .unwrap_or_else(|error| (vec![Diagnostic::of_cli(&error)], Vec::new()));
+    let end = ports.clock.monotonic().elapsed();
+    output.stage(1, end.saturating_sub(begin))?;
+    for table in &guarantees {
+        if output.json() {
+            diagnostics.extend(table.warning());
+        } else {
+            output.after_diagnostics(table.line());
+        }
+    }
+    Ok(diagnostics)
 }
 
 /// The code of the warning of a gold table that is not Verified (MG-REQ-0522.4).
@@ -208,7 +272,11 @@ fn level_name(level: TableLevel) -> &'static str {
 
 /// The text of the line of the location of `diagnostic`, without its line ending; `None`
 /// when it has no line or its file cannot be read as UTF-8.
-fn source_line(files: &dyn FileSystem, root: &Path, diagnostic: &Diagnostic) -> Option<String> {
+pub(crate) fn source_line(
+    files: &dyn FileSystem,
+    root: &Path,
+    diagnostic: &Diagnostic,
+) -> Option<String> {
     let at = diagnostic.location.as_ref()?;
     let line = at.line?;
     let bytes = files.read(&root.join(&at.file)).ok()?;

@@ -57,7 +57,7 @@ fn mg_req_1103_log_line_holds_metadata() {
         ),
         (name("code"), Field::Code(Code::new("MG-1101").unwrap())),
     ];
-    log.write(Level::Warning, &name("step_finished"), &fields)
+    log.write(Level::Warn, &name("step_finished"), &fields)
         .unwrap();
     let text = String::from_utf8(FILES.read(&settings.log(RUN)).unwrap()).unwrap();
     let line: Value = serde_json::from_str(text.trim_end()).unwrap();
@@ -65,11 +65,15 @@ fn mg_req_1103_log_line_holds_metadata() {
     let expected = json!({
         "run_id": RUN,
         "timestamp": "2026-11-22T23:15:14.000Z",
-        "level": "warning",
+        "level": "warn",
         "event": "step_finished",
+        "message": "step_finished",
         "fields": fields,
     });
     assert_eq!(line, expected);
+    // MG-REQ-1128.1: the caller gets the same line, to write it to standard error too.
+    assert_eq!(log.take_written(), [text.trim_end()]);
+    assert!(log.take_written().is_empty());
     let path = root.join(".mergus/ops/logs").join(format!("{RUN}.jsonl"));
     assert_eq!(settings.log(RUN), path);
 }

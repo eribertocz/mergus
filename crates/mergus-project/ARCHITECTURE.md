@@ -12,6 +12,7 @@
 | `LayoutError` | A port failure, a broken bundled schema, or every `ProjectError` found |
 | `Configuration` | `project.toml` and the sources |
 | `ConfigFile` | One configuration file: path, JSON value, canonical JSON |
+| `SecretForm`, `SecretUse` | How a secret reference is written; one reference of a file: key, form, line and bytes (MG-REQ-1008) |
 | `Source` | One source: the stem of its file, and the file |
 | `ConfigKind` | Project, source or folder, which picks the schema of `schemas/` of this crate |
 | `ModelOptions` | The effective options of one model, and its effective publication |

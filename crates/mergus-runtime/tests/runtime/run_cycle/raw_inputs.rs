@@ -324,7 +324,7 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
             metadata: "postgres:password=hunter2".to_owned(),
             data_path: "s3://raw/".to_owned(),
         },
-        name: "secret:raw_catalog".to_owned(),
+        name: "{ secret = \"raw_catalog\" }".to_owned(),
     };
     assert!(!format!("{raw:?}").contains("hunter2"), "{raw:?}");
     let files = SimFileSystem::new();
@@ -375,7 +375,7 @@ fn cloud_database() -> mergus_sim::SimDatabase {
 fn hides_the_connection(failure: &StepFailure) {
     assert!(!failure.message.contains("hunter2"), "{failure:?}");
     assert!(
-        failure.message.contains("secret:raw_catalog"),
+        failure.message.contains("{ secret = \"raw_catalog\" }"),
         "{failure:?}"
     );
 }

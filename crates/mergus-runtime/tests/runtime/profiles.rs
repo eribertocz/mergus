@@ -15,7 +15,7 @@ const ROOT: &str = "/project";
 const THREE_ZONES: &str = "name = \"sales\"\n\
      [raw]\nprofile = \"local\"\nlocation = \"lake/raw\"\n\
      [gold]\nprofile = \"shared\"\nlocation = \"/srv/gold/\"\n\
-     [ops]\nprofile = \"cloud\"\nlocation = \"s3://ops\"\ncatalog = \"secret:ops_catalog\"\n";
+     [ops]\nprofile = \"cloud\"\nlocation = \"s3://ops\"\ncatalog = { secret = \"ops_catalog\" }\n";
 
 /// Writes `project` as the `project.toml` of a project at `ROOT`.
 fn project(project: &str) -> Result<SimFileSystem, PortError> {
@@ -97,7 +97,7 @@ fn mg_req_0521_shared_and_cloud_defaults() {
     assert_eq!(
         ops.catalog,
         Catalog::Postgres {
-            secret: "secret:ops_catalog".to_owned()
+            secret: "{ secret = \"ops_catalog\" }".to_owned()
         }
     );
     assert_eq!(ops.catalog.attach(None), None);
@@ -184,21 +184,21 @@ fn mg_req_0501_cloud_catalogs_and_prefixes_differ() {
     let problems = |text: &str| try_problems(text).unwrap();
     // MG-REQ-0501.2: with `cloud`, catalogs and location prefixes differ.
     let catalog = problems(&both(
-        "profile = \"cloud\"\nlocation = \"s3://raw\"\ncatalog = \"secret:lake\"",
-        "profile = \"cloud\"\nlocation = \"s3://gold\"\ncatalog = \"secret:lake\"",
+        "profile = \"cloud\"\nlocation = \"s3://raw\"\ncatalog = { secret = \"lake\" }",
+        "profile = \"cloud\"\nlocation = \"s3://gold\"\ncatalog = { secret = \"lake\" }",
     ));
     assert_eq!(catalog.len(), 1);
     assert_eq!(catalog[0].code(), "MG-0501");
     assert_eq!(catalog[0].line(), 9);
     assert!(
-        catalog[0].to_string().contains("`secret:lake`"),
+        catalog[0].to_string().contains("`{ secret = \"lake\" }`"),
         "{}",
         catalog[0]
     );
 
     let prefix = problems(&both(
-        "profile = \"cloud\"\nlocation = \"s3://lake/raw\"\ncatalog = \"secret:raw\"",
-        "profile = \"cloud\"\nlocation = \"s3://lake\"\ncatalog = \"secret:gold\"",
+        "profile = \"cloud\"\nlocation = \"s3://lake/raw\"\ncatalog = { secret = \"raw\" }",
+        "profile = \"cloud\"\nlocation = \"s3://lake\"\ncatalog = { secret = \"gold\" }",
     ));
     assert_eq!(prefix.len(), 1);
     assert!(
@@ -208,8 +208,8 @@ fn mg_req_0501_cloud_catalogs_and_prefixes_differ() {
     );
 
     let separate = problems(&both(
-        "profile = \"cloud\"\nlocation = \"s3://raw\"\ncatalog = \"secret:raw\"",
-        "profile = \"cloud\"\nlocation = \"s3://gold\"\ncatalog = \"secret:gold\"",
+        "profile = \"cloud\"\nlocation = \"s3://raw\"\ncatalog = { secret = \"raw\" }",
+        "profile = \"cloud\"\nlocation = \"s3://gold\"\ncatalog = { secret = \"gold\" }",
     ));
     assert!(separate.is_empty(), "{separate:?}");
 

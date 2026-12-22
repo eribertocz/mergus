@@ -155,24 +155,31 @@ fn mg_req_1102_finalizer_removes_in_order() {
 
 #[test]
 fn mg_req_0709_a_failed_removal_warns_after_run_finished() {
+    a_failed_removal_warns(&["run", "--json"]);
+    a_failed_removal_warns(&["run"]);
+}
+
+fn a_failed_removal_warns(args: &[&str]) {
     let Some((gold, database)) = lake("stuck-lease") else {
         return;
     };
+    let json = args.contains(&"--json");
     let files = publishing(&gold);
     let removals = Removals {
         inner: &files,
         removed: Mutex::new(Vec::new()),
         stuck: true,
     };
-    let ran = run_on(&removals, &database, 6, &["run", "--json"]);
+    let ran = run_on(&removals, &database, 6, args);
     assert_eq!(ran.exit, 0, "{}", ran.stderr);
     // The stream ends with `run_finished`, and holds no event of the failure.
     let last = ran.stdout.lines().last().unwrap_or_default();
-    assert!(last.contains("\"run_finished\""), "{last}");
+    assert_eq!(last.contains("\"run_finished\""), json, "{last}");
     assert!(!ran.stdout.contains("MG-1303"), "{}", ran.stdout);
-    // The warning is for a person, naming the lease left behind; the rest is removed.
+    // The warning is for a person, naming the lease left behind, or with `--json` a log line
+    // (MG-REQ-1128.2); the rest is removed.
     assert!(ran.stderr.contains("MG-1303"), "{}", ran.stderr);
-    assert!(ran.stderr.contains(".lease"), "{}", ran.stderr);
+    assert_eq!(ran.stderr.contains(".lease"), !json, "{}", ran.stderr);
     let removed = removals.removed.lock().unwrap().clone();
     assert!(
         removed.ends_with(&["scratch".to_owned(), "run lock".to_owned()]),

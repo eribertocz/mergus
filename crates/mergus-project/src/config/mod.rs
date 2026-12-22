@@ -10,6 +10,7 @@ mod environments;
 mod folder;
 mod limits;
 mod options;
+mod reference;
 mod schedule;
 mod schema;
 mod secret;
@@ -18,6 +19,7 @@ pub use cron::Cron;
 pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
 pub use options::{Effective, ModelOptions, Origin, Setting, read_model_options};
+pub use reference::{SecretForm, SecretUse, secret_references};
 pub use schedule::{
     DEFAULT_EVERY, DEFAULT_PAUSE_AFTER, DEFAULT_TIME_ZONE, Schedule, Trigger, TriggerKind,
 };
@@ -79,7 +81,8 @@ impl ConfigKind {
 pub struct ConfigFile {
     /// The path of the file, relative to the project root, separated by `/`.
     pub path: String,
-    /// The JSON of the file (MG-REQ-0365).
+    /// The JSON of the file (MG-REQ-0365). A secret reference is the text of its inline
+    /// table, whichever form the file writes: [`SecretForm::text`].
     pub value: Value,
     /// Its canonical JSON (RFC 8785), from which fingerprints are computed (MG-REQ-0318).
     pub canonical: String,
@@ -221,10 +224,11 @@ fn parse(
     let Some(text) = utf8(path, bytes, problems) else {
         return Ok(None);
     };
-    let Some(converted) = convert::convert(path, text, problems) else {
+    let Some(mut converted) = convert::convert(path, text, problems) else {
         return Ok(None);
     };
     schema::validate(kind, path, &converted, problems)?;
+    reference::check(kind, path, &mut converted, problems);
     let canonical = mergus_contracts::canonical_json(&converted.value);
     Ok(Some(ConfigFile {
         path: path.to_owned(),

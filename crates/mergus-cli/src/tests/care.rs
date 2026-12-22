@@ -155,8 +155,8 @@ fn run(erp: &str, args: &[&str], database: Option<&dyn Database>) -> Outcome {
     }
 }
 
-const ERP: &str = "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:erp\"\n\
-     replica = \"secret:erp_replica\"\n\
+const ERP: &str = "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n\
+     replica = { secret = \"erp_replica\" }\n\
      [tables.orders]\nkey = \"id\"\nincremental = \"updated_at\"\ndeletes = \"none\"\n\
      [tables.customers]\nkey = [\"region\", \"id\"]\n\
      [tables.items]\nkey = \"item_id\"\n";
@@ -285,8 +285,8 @@ fn other_sources() {
 #[test]
 fn mg_req_0432_plan_shows_source_impact() {
     let erp = ERP.replacen(
-        "replica = \"secret:erp_replica\"\n",
-        "replica = \"secret:erp_replica\"\nload = \"high\"\nmax_connections = 3\nwindow = \"01:00-03:00\"\n",
+        "replica = { secret = \"erp_replica\" }\n",
+        "replica = { secret = \"erp_replica\" }\nload = \"high\"\nmax_connections = 3\nwindow = \"01:00-03:00\"\n",
         1,
     );
     let database = server(3);

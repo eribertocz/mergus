@@ -34,7 +34,9 @@ Journal, ops tables, logs, OpenTelemetry, OpenLineage.
   the line before (MG-REQ-1054, MG-REQ-1055). It is never loaded into the ops tables and
   never expired.
 - Writes log lines of metadata only: names, counts, durations and codes, typed so that no
-  free text or row value can be passed (MG-REQ-1103).
+  free text or row value can be passed (MG-REQ-1103). `log_line` builds one without a file, and
+  `Log::take_written` gives the lines written, for standard error with `--json`
+  (MG-REQ-1128).
 
 ## What it does not
 

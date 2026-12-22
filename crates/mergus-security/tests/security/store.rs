@@ -62,7 +62,7 @@ fn mg_req_1007_store_reports_unwritable_keychain() {
     .unwrap_err();
     assert_eq!(error.code(), "MG-1002");
     let message = error.to_string();
-    assert!(message.contains("secret:crm"), "{message}");
+    assert!(message.contains("{ secret = \"crm\" }"), "{message}");
     assert!(message.contains("`mergus`"), "{message}");
     assert!(message.contains("the keychain is locked"), "{message}");
     assert!(!message.contains("hunter2"), "{message}");
@@ -73,7 +73,7 @@ fn mg_req_1007_store_reports_unwritable_keychain() {
 fn mg_req_1007_reference_from_name_needs_a_valid_name() {
     assert_eq!(
         SecretRef::from_name("crm").unwrap().to_string(),
-        "secret:crm"
+        "{ secret = \"crm\" }"
     );
     assert_eq!(SecretRef::from_name("Crm"), None);
     assert_eq!(SecretRef::from_name(""), None);

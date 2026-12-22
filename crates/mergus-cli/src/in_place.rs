@@ -6,6 +6,7 @@
 //! one schema only.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use mergus_ports::verified_connection;
 use mergus_project::Source;
@@ -13,9 +14,10 @@ use mergus_runtime::{
     InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, RawOffTable, ReadModel, ReadProject,
     SqlCatalog,
 };
-use mergus_security::{ExposeSecret, SecretRef, resolve};
+use mergus_security::{ExposeSecret, Reference};
 use mergus_source::SourceCare;
 
+use crate::care::extraction_key;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::run::Ports;
@@ -157,7 +159,7 @@ fn attach(
         });
         return Ok(Ok(alias));
     }
-    Ok(postgres(ports, source, attached)?.map(|()| source_alias(name)))
+    Ok(postgres(ports, &project.root, source, attached)?.map(|()| source_alias(name)))
 }
 
 /// Adds the PostgreSQL source `source`, with the value of its extraction secret, to
@@ -165,15 +167,19 @@ fn attach(
 /// secret.
 fn postgres(
     ports: &Ports<'_>,
+    root: &Path,
     source: &Source,
     attached: &mut InPlace,
 ) -> Result<Result<(), Diagnostic>, CliError> {
     let care = SourceCare::of(source, ports.env);
     let reference = care
         .extraction_reference()
-        .and_then(SecretRef::parse)
+        .and_then(Reference::parse)
         .ok_or_else(|| internal(format!("source `{}` has no connection", source.name)))?;
-    let value = match resolve(&reference, ports.environment, ports.keychain) {
+    let value = match ports
+        .secrets(root)
+        .resolve(&reference, extraction_key(&care))
+    {
         Ok(value) => value,
         Err(error) => return Ok(Err(Diagnostic::of_secret(&error))),
     };

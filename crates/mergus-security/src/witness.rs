@@ -3,8 +3,8 @@
 //!
 //! [`Witness`] wraps the ports a secret is read through: an environment variable
 //! `MERGUS_SECRET_<NAME>` read through [`Witness::environment`], and an entry of the keychain
-//! service [`KEYCHAIN_SERVICE`] read or written through [`Witness::keychain`]. The values are
-//! kept as [`SecretString`], zeroized when the witness is dropped.
+//! service [`KEYCHAIN_SERVICE`] read or written through [`Witness::keychain`]. A secret file
+//! is remembered when [`SecretPlaces`](crate::SecretPlaces) reads it. The values are kept as [`SecretString`], zeroized when the witness is dropped.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -89,7 +89,7 @@ impl Witness {
         Ok(())
     }
 
-    fn remember(&self, value: &str) {
+    pub(crate) fn remember(&self, value: &str) {
         if value.is_empty() {
             return;
         }

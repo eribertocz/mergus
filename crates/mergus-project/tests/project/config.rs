@@ -260,7 +260,8 @@ fn mg_req_0362_only_due_keys_are_known() {
     let project: serde_json::Value = serde_json::from_str(ConfigKind::Project.schema()).unwrap();
     let keys = project["properties"].as_object().unwrap().keys();
     // MG-REQ-1124.1 adds `[alerts]`; MG-REQ-0733 adds `[schedule]` and `[[triggers]]`.
-    let due = "alerts environments gold limits mergus name ops promotion raw schedule seeds \
+    // MG-REQ-1550.2 adds `[cache]`.
+    let due = "alerts cache environments gold limits mergus name ops promotion raw schedule seeds \
                strict_integrity triggers";
     assert!(keys.eq(due.split_whitespace()));
     assert_eq!(project["required"], serde_json::json!(["name"]));

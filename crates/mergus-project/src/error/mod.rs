@@ -1,5 +1,7 @@
 //! The errors of reading a project.
 
+// size: every problem of a configuration file is a variant of one enum
+
 use std::fmt;
 
 use mergus_ports::PortError;
@@ -117,9 +119,23 @@ pub enum ProjectError {
     /// A string value is a literal secret (MG-REQ-0320, MG-REQ-0363). The value is never shown.
     #[error(
         "`{path}` line {line}: key `{key}` holds a literal secret; write a reference \
-         `secret:<name>` instead"
+         `{{ secret = \"<name>\" }}` instead"
     )]
     LiteralSecret {
+        /// The path of the file.
+        path: String,
+        /// The line of the value, from 1.
+        line: usize,
+        /// The key, dotted from the root of the file.
+        key: String,
+    },
+    /// A table that should be a secret reference is not one (MG-REQ-1008.1); its values are
+    /// never shown.
+    #[error(
+        "`{path}` line {line}: key `{key}` is not a secret reference; write exactly \
+         `{{ secret = \"<name>\" }}` or `{{ file = \"<path>\" }}`"
+    )]
+    MalformedReference {
         /// The path of the file.
         path: String,
         /// The line of the value, from 1.

@@ -3,6 +3,7 @@
 
 mod demo_run;
 mod held_run;
+mod installer;
 mod limits_run;
 mod load_report_run;
 mod numbered_run;

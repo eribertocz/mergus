@@ -16,7 +16,7 @@ impl ProjectError {
             Self::NonFiniteFloat { .. } => "MG-0307",
             Self::InvalidSchedule { .. } => "MG-0712",
             Self::UnknownSection { .. } => "MG-0308",
-            Self::LiteralSecret { .. } => "MG-0309",
+            Self::LiteralSecret { .. } | Self::MalformedReference { .. } => "MG-0309",
             Self::InvalidIds { .. } => "MG-0310",
             Self::DuplicateIdsEntry { .. } => "MG-0311",
             Self::DuplicateIdentifier { .. } => "MG-0312",
@@ -49,6 +49,7 @@ impl ProjectError {
             | Self::NonFiniteFloat { path, .. }
             | Self::UnknownSection { path, .. }
             | Self::LiteralSecret { path, .. }
+            | Self::MalformedReference { path, .. }
             | Self::InvalidIds { path, .. }
             | Self::DuplicateIdsEntry { path, .. }
             | Self::DuplicateIdentifier { path, .. }
@@ -89,6 +90,7 @@ impl ProjectError {
             | Self::NonFiniteFloat { line, .. }
             | Self::UnknownSection { line, .. }
             | Self::LiteralSecret { line, .. }
+            | Self::MalformedReference { line, .. }
             | Self::InvalidIds { line, .. }
             | Self::DuplicateIdsEntry { line, .. }
             | Self::UnknownReference { line, .. }
@@ -144,6 +146,7 @@ impl ProjectError {
             | Self::NonFiniteFloat { key, .. }
             | Self::UnknownSection { section: key, .. }
             | Self::LiteralSecret { key, .. }
+            | Self::MalformedReference { key, .. }
             | Self::DuplicateIdsEntry { second: key, .. }
             | Self::UnknownSeedKey { key, .. }
             | Self::InvalidSchedule { key, .. }

@@ -36,6 +36,7 @@ mod args;
 mod arrow_types;
 mod audit;
 mod audit_at;
+mod backup;
 mod care;
 mod catalog;
 mod cli_schema;
@@ -194,18 +195,42 @@ fn interrupts() -> (CancelToken, CancelToken) {
     (cancel, cancel_again)
 }
 
+/// The DuckDB of the command run in the environment `started`, `None` without a cache
+/// directory.
+fn database(started: &dyn Environment) -> Option<RealDatabase> {
+    // MG-REQ-1550, MG-REQ-1354.2: the relative locations of the project start at its
+    // directory, wherever the command was run; every other path starts where it was.
+    let project = project::of_command(started, &RealFileSystem);
+    if let Some(root) = &project {
+        // A directory that cannot be entered cannot be read either: the command reports it.
+        RealDatabase::resolve_from(root).ok();
+    }
+    // MG-REQ-1550.2: `[cache] location` replaces `mergus/` under the user cache directory.
+    let cache = project.and_then(|root| project::cache_of(&RealFileSystem, &root));
+    match cache {
+        Some(cache) => Some(RealDatabase::caching_in(&cache)),
+        None => RealEnvironment
+            .cache_dir()
+            .map(|cache_dir| RealDatabase::new(&cache_dir)),
+    }
+}
+
 fn main() -> ExitCode {
     let random = RealRandom::new();
     let (cancel, cancel_again) = interrupts();
-    let database = RealEnvironment
-        .cache_dir()
-        .map(|cache_dir| RealDatabase::new(&cache_dir));
+    let started = project::ProjectEnvironment {
+        inner: &RealEnvironment,
+        root: RealEnvironment.current_dir().ok(),
+    };
+    let database = database(&started);
     // MG-REQ-0278: `ops.duckdb` loads no extension, so it opens without a user cache too.
-    let ops_database = RealDatabase::new(&RealEnvironment.cache_dir().unwrap_or_default());
+    let ops_database = database
+        .clone()
+        .unwrap_or_else(|| RealDatabase::new(Path::new("")));
     // MG-REQ-0145, INV-06 asserted at runtime: every secret value read is remembered, and
     // standard output and error refuse to write one.
     let witness = Witness::new();
-    let environment = witness.environment(&RealEnvironment);
+    let environment = witness.environment(&started);
     let keychain = witness.keychain(&RealKeychain);
     let ports = run::Ports {
         environment: &environment,

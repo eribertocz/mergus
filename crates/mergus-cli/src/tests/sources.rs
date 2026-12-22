@@ -4,7 +4,7 @@
 use super::{PROJECT, mergus, project};
 
 /// A source whose table `sales` is incremental without `deletes`, on line 5.
-const NO_DELETES: &str = "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:erp\"\n\
+const NO_DELETES: &str = "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n\
                           [tables.sales]\n\
                           incremental = \"updated_at\"\nkey = \"sale_id\"\n";
 
@@ -40,7 +40,7 @@ fn mg_req_0416_validate_warns_and_succeeds() {
 
 #[test]
 fn mg_req_0409_validate_fix_suggests_copy_with_fresh() {
-    let source = "kind = \"database\"\nconnection = \"secret:erp\"\nmode = \"live\"\n\
+    let source = "kind = \"database\"\nconnection = { secret = \"erp\" }\nmode = \"live\"\n\
                   engine = \"postgres\"\n[tables.sales]\nincremental = \"at\"\ndeletes = \"none\"\n";
     let files = project(&[("project.toml", PROJECT), ("sources/erp.toml", source)]);
     let outcome = mergus(&files, &["validate", "--json"]);

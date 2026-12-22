@@ -56,13 +56,31 @@ The `mergus` binary; translates arguments and output only.
   value (`MG-1001`) or a keychain that cannot be written (`MG-1002`) stores nothing. The
   value is never an argument, and no output shows it (MG-REQ-1007). `--dry-run` makes the
   same checks and stores nothing (MG-REQ-0192).
+- Runs `mergus --version`: `mergus <version>`, reading nothing (MG-REQ-1354.1).
+- Takes `--project-file <path>` on every command that reads a project: the project is the
+  directory of that `project.toml`, and a path that is not one is `MG-1320`
+  (MG-REQ-1354.2). Relative locations start at the project, wherever the command runs.
+- Keeps its caches in `[cache] location` when `project.toml` sets it, instead of `mergus/`
+  under the user cache directory (MG-REQ-1550.2).
+- Reads secret references as `{ secret = "<name>" }` or `{ file = "<path>" }`. `validate`,
+  `plan`, `run` and `backfill` warn with `MG-1017` for each deprecated `secret:<name>`, and
+  `validate` reads each secret file, `MG-1018` (MG-REQ-1008, MG-REQ-1354.3).
+- Runs `mergus migrate --project`: rewrites each deprecated reference of `project.toml` and
+  `sources/*.toml` as a table and keeps every other byte, without asking; `--dry-run` only
+  lists the files (MG-REQ-1554).
+- Runs `mergus backup verify <directory>`: checks a stopped copy that holds `project`, `raw`,
+  `gold` and `ops`, and reports in one pass a missing place (`MG-1502`), what stage 1 refuses,
+  a newer state (`MG-1501`), a broken audit or manifest chain, and a pinned table version that
+  cannot be read (`MG-1503`). It changes nothing and downloads nothing (MG-REQ-1551).
 - Runs `mergus doctor`: one line `<name>: <origin>` per secret reference the sources use in
   `connection` or `replica`, once each, sorted by name; the origin is `environment
-  MERGUS_SECRET_<NAME>`, `keychain mergus/<name>` or `missing`. No output shows a value. Each
+  MERGUS_SECRET_<NAME>`, `keychain mergus/<name>` or `missing`. A file prints
+  `<source>.<key>: file <path>`. No output shows a value. Each
   missing reference is an `MG-1003` error whose fix is `mergus secret set <name>`, all in one
   pass; it writes nothing and takes no `--dry-run` (MG-REQ-1004).
 - With `--json`, prints only `mergus_events` events on standard output, one per line, ending
-  with `run_finished` (MG-REQ-0260, MG-REQ-0261). Otherwise it prints every error on
+  with `run_finished` (MG-REQ-0260, MG-REQ-0261), and only log lines on standard error: no
+  answer for a person and no question (MG-REQ-1128). Otherwise it prints every error on
   standard error, grouped by file, in the layout of MG-REQ-1322: code, message, location,
   source excerpt, `why`, `fix` and `more` (MG-REQ-1322, MG-REQ-1323, MG-REQ-1346).
 - Is interactive, with colors, only when standard output is a terminal, `--json` is absent

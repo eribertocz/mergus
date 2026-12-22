@@ -3,6 +3,7 @@
 //! `[alerts]`, before `run_finished` (MG-REQ-1124.6).
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use mergus_ops::alerts::{
     ALERT_NOT_SENT, AlertPorts, AlertSecret, Check, RunFacts, Webhook, check, run_findings,
@@ -10,20 +11,21 @@ use mergus_ops::alerts::{
 use mergus_ops::{JournalLines, LOAD_FAILED, LineKind, OpsSettings, freshness_facts};
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, Environment, FileSystem, Keychain, Network, Random};
-use mergus_project::Effective;
+use mergus_project::{Effective, SecretForm};
 use mergus_runtime::{FreshTable, ReadProject, current_manifest, fresh_tables, judge, with_loads};
-use mergus_security::{SecretRef, resolve};
+use mergus_security::{Reference, SecretPlaces, Witness};
 use serde_json::Value;
 
 use super::{Ops, shown};
 use crate::catalog;
 use crate::diagnostic::Diagnostic;
+use crate::project;
 use crate::run::Ports;
 use crate::schedule::breach_findings;
 
 /// The secret references of `[alerts]`: `webhook` and `signing_key`, each `None` when it is
 /// not a reference.
-type Declared = (Option<SecretRef>, Option<Option<SecretRef>>);
+type Declared = (Option<Reference>, Option<Option<Reference>>);
 
 /// What the check of a run needs beside its journal.
 pub(crate) struct Alerts<'a> {
@@ -31,6 +33,11 @@ pub(crate) struct Alerts<'a> {
     random: &'a dyn Random,
     environment: &'a dyn Environment,
     keychain: &'a dyn Keychain,
+    /// The files and the project root a secret file is read from (MG-REQ-1008.4).
+    files: &'a dyn FileSystem,
+    root: PathBuf,
+    /// The witness of the values read (MG-REQ-0145).
+    witness: Option<&'a Witness>,
     /// The project's `name`.
     project: String,
     /// `[alerts]`, when declared.
@@ -102,15 +109,18 @@ impl Ops<'_> {
 }
 
 impl<'a> Alerts<'a> {
-    /// The alerts of the project whose `project.toml` is `project`.
+    /// The alerts of the project whose `project.toml` is `project`, whose references are read
+    /// in any form: the project may not have been validated.
     pub(crate) fn of_project(ports: &Ports<'a>, project: Option<&Value>) -> Self {
         let text =
             |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
         let declared = project
             .and_then(|project| project.get("alerts"))
             .map(|alerts| {
-                let reference =
-                    |key: &str| text(alerts, key).and_then(|text| SecretRef::parse(&text));
+                let reference = |key: &str| {
+                    let form = SecretForm::of_value(alerts.get(key)?)?;
+                    Reference::parse(&form.text())
+                };
                 let signing_key = alerts.get("signing_key").map(|_| reference("signing_key"));
                 (reference("webhook"), signing_key)
             });
@@ -119,6 +129,9 @@ impl<'a> Alerts<'a> {
             random: ports.random,
             environment: ports.environment,
             keychain: ports.keychain,
+            files: ports.files,
+            root: project::find(ports.environment, ports.files).unwrap_or_default(),
+            witness: ports.witness,
             project: project
                 .and_then(|project| text(project, "name"))
                 .unwrap_or_default(),
@@ -302,10 +315,17 @@ impl<'a> Alerts<'a> {
 
     /// The webhook of `declared`, its secrets resolved (MG-REQ-1001).
     fn webhook(&self, (url, signing_key): &Declared) -> Webhook {
-        let secret = |reference: &Option<SecretRef>| {
+        let places = SecretPlaces {
+            environment: self.environment,
+            keychain: self.keychain,
+            files: self.files,
+            root: &self.root,
+            witness: self.witness,
+        };
+        let secret = |reference: &Option<Reference>| {
             reference
                 .as_ref()
-                .and_then(|reference| resolve(reference, self.environment, self.keychain).ok())
+                .and_then(|reference| places.resolve(reference, "alerts").ok())
                 .map_or(AlertSecret::Unresolved, AlertSecret::Resolved)
         };
         Webhook {

@@ -50,7 +50,7 @@ pub enum FileLoadError {
     /// A decision of the table pseudonymizes and the load has no `pii_key` (`MG-1003`,
     /// MG-REQ-1033.1). No file of the table was read.
     #[error(
-        "a `[pii]` decision pseudonymizes, and the secret `secret:pii_key` was not resolved; \
+        "a `[pii]` decision pseudonymizes, and the secret `{{ secret = \"pii_key\" }}` was not resolved; \
          run `mergus secret set pii_key`"
     )]
     NoPiiKey,

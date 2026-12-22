@@ -17,7 +17,7 @@ const PYTHON: &str = "import polars as pl\n\
 const SOURCE: &str = "#:schema https://mergus.dev/schemas/source.schema.json\n\
                       kind = \"database\"\n\
                       engine = \"postgresql\"\n\
-                      connection = \"secret:crm\"\n";
+                      connection = { secret = \"crm\" }\n";
 
 #[test]
 fn mg_req_1304_scaffolding_commands() {
@@ -42,7 +42,7 @@ fn mg_req_1304_scaffolding_commands() {
     assert!(
         text(&files, "sources/crm.toml")
             .unwrap()
-            .contains("\"secret:crm\"")
+            .contains("connection = { secret = \"crm\" }\n")
     );
     let validated = mergus(&files, &["validate", "--json"]);
     assert_eq!(validated.exit, 0, "{validated:?}");

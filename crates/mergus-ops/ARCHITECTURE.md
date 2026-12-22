@@ -12,7 +12,7 @@
 | `prepare`, `Prepared` | The finalizer's load and retention, in a transaction the caller commits |
 | `recover`, `Recovery` | Loads the journals other runs left (MG-REQ-1102.4) |
 | `clean` | Deletes a loaded journal and the log files of expired runs |
-| `Log`, `Name`, `Code`, `Field`, `Level` | The typed logging API (MG-REQ-1103) |
+| `Log`, `log_line`, `Name`, `Code`, `Field`, `Level` | The typed logging API (MG-REQ-1103, MG-REQ-1128) |
 | `run_report`, `write_report`, `Planned` | The run report and what it takes from the plan (MG-REQ-1106) |
 | `load_incident` | The `ops.incidents` row of a journal not loaded (MG-REQ-0277.2) |
 | `lineage`, `Traced`, `Direction` | The lineage of a model or a column with the version of each node (MG-REQ-1122) |

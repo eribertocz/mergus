@@ -16,6 +16,7 @@ mod guarantee;
 mod human;
 mod idempotency;
 mod init;
+mod json_stderr;
 mod layout;
 mod lease;
 mod ops;
@@ -31,6 +32,7 @@ mod schedule;
 mod schema;
 mod schema_gate;
 mod secret;
+mod secret_tables;
 mod selection;
 mod settings;
 mod sources;
@@ -351,11 +353,11 @@ pub(crate) fn shop() -> SimFileSystem {
         ("project.toml", PROJECT),
         (
             "sources/erp.toml",
-            "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:erp\"\n[tables.orders]\n",
+            "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n",
         ),
         (
             "sources/crm.toml",
-            "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:crm\"\n[tables.customers]\n",
+            "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n[tables.customers]\n",
         ),
         (
             "models/staging/mergus.toml",

@@ -4,6 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use mergus_project::SecretForm;
+
 use crate::PlanError;
 
 /// The code of a required secret that does not resolve (MG-REQ-0721).
@@ -164,7 +166,7 @@ pub enum Existence {
     Missing,
 }
 
-/// A secret reference a step needs, as written: `secret:<name>`, never a value.
+/// A secret reference a step needs, such as `{ secret = "<name>" }`, never a value.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RequiredSecret {
     /// The reference, as written.
@@ -373,17 +375,14 @@ fn missing_secrets(input: &GateInput) -> Result<Vec<GateError>, PlanError> {
             .get(&secret.reference)
             .ok_or_else(|| PlanError::ExistenceNotGiven(secret.reference.clone()))?;
         if *existence == Existence::Missing {
-            let name = secret
-                .reference
-                .strip_prefix("secret:")
-                .unwrap_or(&secret.reference);
             errors.push(GateError {
                 gate: Gate::Credentials,
                 code: MISSING_SECRET,
                 model: Some(secret.model.clone()),
                 step: secret.step.clone(),
                 message: format!("the secret `{}` does not resolve", secret.reference),
-                fix: format!("run `mergus secret set {name}`"),
+                fix: SecretForm::of_text(&secret.reference)
+                    .map_or_else(|| "write a secret reference".to_owned(), |form| form.fix()),
             });
         }
     }

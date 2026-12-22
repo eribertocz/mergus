@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use serde_json::{Map, Number, Value};
 use toml::Spanned;
@@ -10,7 +11,7 @@ use toml::de::{DeTable, DeValue};
 use toml::value::{Datetime, Offset};
 
 use super::secret::is_literal_secret;
-use crate::ProjectError;
+use crate::{ProjectError, is_valid_name};
 
 /// One step from a value to one of its children.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -48,13 +49,15 @@ fn last_key(path: &[Segment]) -> Option<&str> {
     })
 }
 
-/// The lines of a key and of its value, from 1.
-#[derive(Clone, Copy, Debug)]
+/// The lines of a key and of its value, from 1, and the bytes of the value.
+#[derive(Clone, Debug)]
 pub(crate) struct Lines {
     /// The line of the key, or of the value for an array item.
     pub(crate) key: usize,
     /// The line of the value.
     pub(crate) value: usize,
+    /// The bytes of the value in the text.
+    pub(crate) span: Range<usize>,
 }
 
 /// A configuration file read as JSON.
@@ -87,6 +90,7 @@ pub(crate) fn convert(
     };
     let mut walk = Walk {
         path,
+        text,
         starts,
         lines: BTreeMap::new(),
         problems,
@@ -113,8 +117,18 @@ impl LineStarts {
     }
 }
 
+/// The key of a secret reference by name (MG-REQ-1008).
+const SECRET: &str = "secret";
+
+/// Whether `table` is `{ secret = "<name>" }`, `<name>` being a valid name.
+fn is_reference(table: &DeTable<'_>) -> bool {
+    let name = table.get(SECRET).and_then(|value| value.get_ref().as_str());
+    table.len() == 1 && name.is_some_and(is_valid_name)
+}
+
 struct Walk<'a> {
     path: &'a str,
+    text: &'a str,
     starts: LineStarts,
     lines: BTreeMap<Vec<Segment>, Lines>,
     problems: &'a mut Vec<ProjectError>,
@@ -146,6 +160,7 @@ impl Walk<'_> {
             Lines {
                 key: key_line,
                 value: line,
+                span: value.span(),
             },
         );
         match value.get_ref() {
@@ -167,8 +182,19 @@ impl Walk<'_> {
                 }
                 Value::Array(array)
             }
+            // An inline table of a secret name is a reference, not a literal (MG-REQ-0363).
+            DeValue::Table(table) if self.inline(value) && is_reference(table) => {
+                let (key, name) = (SECRET, table.get(SECRET).map(Spanned::get_ref));
+                let name = name.and_then(DeValue::as_str).unwrap_or_default();
+                Value::Object(Map::from_iter([(key.to_owned(), Value::from(name))]))
+            }
             DeValue::Table(table) => self.table(table, at),
         }
+    }
+
+    /// Whether `value` is written between braces.
+    fn inline(&self, value: &Spanned<DeValue<'_>>) -> bool {
+        self.text[value.span().start..].starts_with('{')
     }
 
     /// The checks of a string value: no expression (MG-REQ-0364), no literal secret

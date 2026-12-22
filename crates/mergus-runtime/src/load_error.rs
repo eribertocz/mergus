@@ -21,7 +21,7 @@ pub enum LoadError {
     /// A decision of the table pseudonymizes and the run resolved no `pii_key`
     /// (MG-REQ-1033.1). Nothing of the table was read.
     #[error(
-        "a `[pii]` decision pseudonymizes, and the secret `secret:pii_key` was not resolved; \
+        "a `[pii]` decision pseudonymizes, and the secret `{{ secret = \"pii_key\" }}` was not resolved; \
          run `mergus secret set pii_key`"
     )]
     NoPiiKey,

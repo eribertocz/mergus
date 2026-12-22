@@ -4,15 +4,17 @@
 
 | Type | Role |
 |---|---|
-| `SecretRef` | A reference `secret:<name>`; gives the name and the variable `MERGUS_SECRET_<NAME>` |
+| `Reference` | A secret reference: a `Name(SecretRef)` or a `File` (MG-REQ-1008) |
+| `SecretPlaces` | Where a `Reference` is read from: the environment, the keychain, the files and the project root; its `resolve` and `origin` take the key that holds the reference |
+| `SecretRef` | A reference `{ secret = "<name>" }`; gives the name and the variable `MERGUS_SECRET_<NAME>` |
 | `resolve` | The resolution chain of MG-REQ-1001: variable, then keychain |
 | `store` | Writes a value into the keychain entry of a reference (MG-REQ-1007) |
 | `origin` | The same chain as `resolve`; returns the link that answered, never the value (MG-REQ-1004) |
-| `SecretOrigin` | `Environment` (the variable) or `Keychain` (the account): shown as `doctor` prints it |
+| `SecretOrigin` | `Environment` (the variable), `Keychain` (the account) or `File` (the path): shown as `doctor` prints it |
 | `check` | The checks of `store`, without writing: for `secret set --dry-run` |
 | `StoreError` | `Empty` (`MG-1001`) or `Unwritable` (`MG-1002`): the reference, never a value |
 | `KEYCHAIN_SERVICE` | `mergus`, the keychain service of every secret |
-| `SecretError` | `NotFound` (`MG-1003`): the reference and both places looked at, never a value |
+| `SecretError` | `NotFound` (`MG-1003`): the reference and both places looked at; `File` (`MG-1018`): the key and the path; never a value |
 | `python_command` | The `ProcessCommand` of the Python process: `clear_env` and an allowlisted environment, so no secret or cloud SDK credential (MG-REQ-1003, MG-REQ-0006) |
 | `detect`, `detect_name`, `detect_sample` | The PII detector of MG-REQ-1032: column name keywords in English, Spanish and Portuguese, then patterns on a borrowed sample |
 | `PiiKind` | What the detector names a column: email, phone, document, IBAN, card, name, address |
@@ -26,7 +28,9 @@
 
 ## Data flow
 
-1. A caller parses `secret:<name>` with `SecretRef::parse`, which accepts only valid names.
+1. A caller parses the text of a reference with `Reference::parse`, or a name with
+   `SecretRef::parse`, which accepts only valid names. A file goes through `SecretPlaces`,
+   which reads it, gives its value to the `Witness` and never tries another place.
 2. It calls `resolve` with the `Environment` and `Keychain` ports of its wiring.
 3. `resolve` reads the variable; a set variable answers at once, wrapped in `SecretString`.
 4. Otherwise it reads the keychain entry of service `mergus` and account `<name>`; an entry
@@ -52,7 +56,7 @@ Without a name match, `detect_sample` trims the sampled values, skips empty ones
 the first of email, card (Luhn), IBAN (mod 97) and phone that at least half of them match.
 Nothing is kept after the call.
 
-`pii_key` resolves `secret:pii_key` through `resolve` and checks its length. `pseudonym`
+`pii_key` resolves `{ secret = "pii_key" }` through `resolve` and checks its length. `pseudonym`
 normalizes the `VARCHAR` text by its `NormalForm`, computes HMAC-SHA256 with the key bytes
 and returns 64 lowercase hex characters; `None` stays `None`.
 

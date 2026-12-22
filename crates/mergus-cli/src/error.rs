@@ -132,6 +132,13 @@ pub(crate) enum CliError {
         /// The directory the search started in.
         start: String,
     },
+    /// The path of `--project-file` is not an existing file named `project.toml`
+    /// (MG-REQ-1354.2).
+    #[error("`{given}` of `--project-file` is not an existing file named `project.toml`")]
+    NotAProjectFile {
+        /// The path given.
+        given: String,
+    },
     /// A word of a selection is not a selector (MG-REQ-1305).
     #[error("`{given}` is not a selector: {reason}")]
     InvalidSelector {
@@ -271,6 +278,7 @@ impl CliError {
             Self::InvalidUserConfig { .. } => "MG-1313",
             Self::IdempotencyConflict { .. } => "MG-1314",
             Self::IdempotencyClaimed { .. } => "MG-1315",
+            Self::NotAProjectFile { .. } => "MG-1320",
             Self::InvalidDate { .. } | Self::InvertedBackfill { .. } => "MG-0706",
             Self::NoDatabase => "MG-0707",
             Self::NewerState { .. } => "MG-1501",
@@ -310,6 +318,7 @@ impl CliError {
                 Some(format!("Remove `{first}` or `{second}`."))
             }
             Self::ProjectNotFound { .. }
+            | Self::NotAProjectFile { .. }
             | Self::Unreadable(_)
             | Self::Internal(_)
             | Self::NameTaken { .. }

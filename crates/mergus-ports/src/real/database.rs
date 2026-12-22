@@ -1,6 +1,8 @@
 //! In-process DuckDB with the `ducklake`, `postgres` and `httpfs` extensions pinned and cached
 //! (MG-REQ-0194), which attaches database sources read-only (MG-REQ-0196).
 
+// size: where the cache and the relative paths of DuckDB start is decided with its other paths
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
@@ -38,6 +40,7 @@ const POLL: Duration = Duration::from_millis(10);
 /// DuckDB, unable to install or load any extension on its own and refusing unsigned ones. It
 /// installs only the extensions of [`Extension`], from `extensions.duckdb.org` at the version
 /// of the bundled DuckDB, into `mergus/duckdb/extensions/` under the user cache directory,
+/// or under the directory given to [`RealDatabase::caching_in`],
 /// the first time one is needed; later uses load it from there.
 #[derive(Clone, Debug)]
 pub struct RealDatabase {
@@ -53,11 +56,28 @@ impl RealDatabase {
     /// user cache directory given by [`crate::Environment::cache_dir`].
     #[must_use]
     pub fn new(user_cache_dir: &Path) -> Self {
+        Self::caching_in(&user_cache_dir.join("mergus"))
+    }
+
+    /// Makes every relative path of a statement start at `root`, whichever directory the
+    /// process was started in. DuckDB resolves it from the current directory of the process,
+    /// which this sets; call it once, before any other path is read.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `root` is not a directory that can be entered.
+    pub fn resolve_from(root: &Path) -> Result<(), PortError> {
+        std::env::set_current_dir(root)
+            .map_err(|error| crate::real::port_error(&root.display().to_string(), &error))
+    }
+
+    /// Returns a database that caches its extensions under `cache`, the directory `[cache]`
+    /// of the project sets, which replaces `mergus/` under the user cache directory
+    /// (MG-REQ-1550.2).
+    #[must_use]
+    pub fn caching_in(cache: &Path) -> Self {
         Self {
-            extension_dir: user_cache_dir
-                .join("mergus")
-                .join("duckdb")
-                .join("extensions"),
+            extension_dir: cache.join("duckdb").join("extensions"),
             repository: None,
             temp_directory: None,
         }

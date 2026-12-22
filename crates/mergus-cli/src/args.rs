@@ -1,13 +1,16 @@
 //! The command line (MG-REQ-0297), read against the table of [`crate::commands`].
 
+mod global;
+
 use mergus_project::closest_name;
 
 use crate::commands::{self, Argument, Command, JSON, Kind, NAMES, QUIET, TIMEOUT, VERBOSE, WAIT};
 use crate::error::CliError;
 use crate::mode::Verbosity;
+pub(crate) use global::{wants_json, wants_version};
 
 /// The commands in the order they are suggested when nothing is closer.
-const SUGGESTED: [&str; 12] = [
+const SUGGESTED: [&str; 13] = [
     "validate",
     "init",
     "new model",
@@ -20,6 +23,7 @@ const SUGGESTED: [&str; 12] = [
     "explain",
     "secret set",
     "audit verify",
+    "backup verify",
 ];
 
 /// The options every command accepts.
@@ -63,11 +67,6 @@ impl Invocation {
             .find(|(given, _)| *given == name)
             .map(|(_, value)| value.as_str())
     }
-}
-
-/// Returns whether `--json` is among `args`.
-pub(crate) fn wants_json(args: &[String]) -> bool {
-    args.iter().any(|argument| argument == JSON)
 }
 
 /// Parses the arguments after the program name.
@@ -336,6 +335,8 @@ fn exclusive(invocation: &Invocation) -> Result<(), CliError> {
         Command::NewModel => &[("--sql", "--py")],
         Command::Lineage => &[(crate::lineage::UPSTREAM, crate::lineage::DOWNSTREAM)],
         Command::Schema => &[("--all", "command")],
+        // MG-REQ-1554.3: version control restores the project's files.
+        Command::Migrate => &[(commands::FILES, commands::RESTORE)],
         _ => &[],
     };
     for (first, second) in pairs {

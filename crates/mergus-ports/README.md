@@ -27,7 +27,9 @@ I/O traits and their real implementations.
   refuses unsigned ones; it installs only `ducklake` and `postgres`, from
   `extensions.duckdb.org`, into `mergus/duckdb/extensions/` under the user cache directory
   the first time, loads them from there afterwards, and records the version DuckDB reports
-  for each loaded extension (MG-REQ-0194).
+  for each loaded extension (MG-REQ-0194). `RealDatabase::caching_in` takes the directory of
+  `[cache]` instead of `mergus/` (MG-REQ-1550.2), and `RealDatabase::resolve_from` makes
+  relative paths start at the project.
 - Is the only crate allowed to depend on `duckdb` (MG-REQ-0194).
 - Is the only crate allowed to call the standard library's clock, file, environment, network
   and process functions (MG-REQ-0130); Clippy forbids them everywhere else.

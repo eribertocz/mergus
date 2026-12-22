@@ -5,10 +5,13 @@
 //! the DuckDB extensions the run loads are not cached and cannot be downloaded and `CI` is
 //! unset; in CI it fails instead.
 
+use std::path::PathBuf;
+
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
 use serde_json::Value;
 
+use crate::state::mergus;
 use crate::support;
 
 use support::{has_extensions, new_project, run, write};
@@ -29,7 +32,27 @@ fn mg_req_0452_run_loads_file_sources() {
     if !has_extensions() {
         return;
     }
-    let root = new_project("file-source-run");
+    let (events, code, stderr) = run(&file_source("file-source-run"), &[]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(rows(&events, "orders"), 3);
+    // The renamed column is told to a person, not with `--json` (MG-REQ-1128.4).
+    let told = "orders/b.csv: Amount is stored as Amount_1, because amount exists";
+    assert!(!stderr.contains(told), "{stderr}");
+    let ran = mergus(&file_source("file-source-told"), &["run"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.stderr);
+    assert!(
+        format!("{}{}", ran.stdout, ran.stderr).contains(told),
+        "{}{}",
+        ran.stdout,
+        ran.stderr
+    );
+}
+
+/// A new project for the test `name` whose model reads a source of two CSV files, one with a
+/// column that differs from another only in case.
+#[cfg(test)]
+fn file_source(name: &str) -> PathBuf {
+    let root = new_project(name);
     let source = "kind = \"files\"\nlocation = \"data/exports\"\n\
                   \n[tables.orders]\npath = \"orders/*.csv\"\nformat = \"csv\"\nkey = \"order_id\"\n";
     write(&root.join("sources").join("exports.toml"), source);
@@ -41,11 +64,5 @@ fn mg_req_0452_run_loads_file_sources() {
         &root.join("models").join("orders.sql"),
         "SELECT order_id, amount, \"Amount_1\", _source_file FROM raw.exports__orders",
     );
-    let (events, code, stderr) = run(&root, &[]);
-    assert_eq!(code, Some(0), "{stderr}");
-    assert_eq!(rows(&events, "orders"), 3);
-    assert!(
-        stderr.contains("orders/b.csv: Amount is stored as Amount_1, because amount exists"),
-        "{stderr}"
-    );
+    root
 }

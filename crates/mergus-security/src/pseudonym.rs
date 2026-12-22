@@ -48,8 +48,8 @@ pub enum PiiKeyError {
     Missing(SecretError),
     /// The secret `pii_key` is shorter than [`PII_KEY_MIN_BYTES`] bytes.
     #[error(
-        "secret `secret:pii_key` is shorter than {PII_KEY_MIN_BYTES} bytes; run `mergus \
-         secret set pii_key`"
+        "secret `{{ secret = \"pii_key\" }}` is shorter than {PII_KEY_MIN_BYTES} bytes; run \
+         `mergus secret set pii_key`"
     )]
     TooShort,
 }

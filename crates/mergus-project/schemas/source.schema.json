@@ -352,9 +352,32 @@
       ]
     },
     "secret": {
-      "description": "A secret reference secret:<name>, the name of MG-REQ-0305 (MG-REQ-1001).",
-      "type": "string",
-      "pattern": "^secret:[a-z][a-z0-9_]{0,62}$"
+      "description": "A secret reference (MG-REQ-1001, MG-REQ-1008).",
+      "oneOf": [
+        {
+          "description": "The name of a secret, of MG-REQ-0305.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["secret"],
+          "properties": {
+            "secret": { "description": "The name of the secret.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+          }
+        },
+        {
+          "description": "The file that holds the value (MG-REQ-1008.4).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file"],
+          "properties": {
+            "file": { "description": "The path of the file, absolute or relative to the project root.", "type": "string", "pattern": "^.+$" }
+          }
+        },
+        {
+          "description": "The string secret:<name>, deprecated (MG-REQ-1008.2).",
+          "type": "string",
+          "pattern": "^secret:[a-z][a-z0-9_]{0,62}$"
+        }
+      ]
     },
     "duration": {
       "description": "A positive integer followed by m, h or d, such as 6h (MG-REQ-0366.5).",

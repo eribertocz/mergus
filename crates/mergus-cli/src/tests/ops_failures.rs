@@ -105,8 +105,9 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
     warned_before_finished(&outcome);
     // The pointer names the manifest the run published.
     let manifest = published(&files, &gold).expect("a manifest is published");
-    assert!(
-        outcome.stderr.contains(&manifest.manifest_id),
+    assert_eq!(
+        outcome.of("published")[0]["manifest_id"],
+        manifest.manifest_id.as_str(),
         "{outcome:?}"
     );
     assert_eq!(journals(&files).len(), 1);

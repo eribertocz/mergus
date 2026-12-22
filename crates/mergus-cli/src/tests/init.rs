@@ -168,7 +168,8 @@ fn init_defaults_files_and_next_steps_2() {
     );
 }
 
-/// MG-REQ-1349.3: the next steps, last and in order, with or without `--json`.
+/// MG-REQ-1349.3: the next steps, last and in order; with `--json` they are for no person,
+/// and not written (MG-REQ-1128.4).
 fn init_defaults_files_and_next_steps_3() {
     let outcome = mergus(&project(&[]), &["init"]);
     assert_eq!(next_steps(&outcome.stdout), NEXT);
@@ -181,9 +182,6 @@ fn init_defaults_files_and_next_steps_3() {
     assert_eq!(json.exit, 0);
     assert_eq!(json.of("run_started")[0]["command"], "init");
     assert_eq!(json.of("run_finished")[0]["exit_code"], 0);
-    assert_eq!(
-        next_steps(&json.stderr),
-        NEXT,
-        "events alone on standard output"
-    );
+    assert_eq!(next_steps(&json.stdout), [""; 0]);
+    assert_eq!(json.stderr, "");
 }

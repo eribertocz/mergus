@@ -32,7 +32,8 @@ pub fn last_watermarks(
     else {
         return Ok(found);
     };
-    let secret = connection(&zone, reader.secrets).map_err(|error| error.to_string())?;
+    let secret = connection(&zone, reader.secrets, reader.files, reader.root)
+        .map_err(|error| error.to_string())?;
     let value = secret
         .as_ref()
         .map(mergus_security::ExposeSecret::expose_secret);
