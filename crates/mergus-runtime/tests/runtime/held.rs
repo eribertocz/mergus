@@ -333,10 +333,11 @@ fn mg_req_0406_6_flagged_deletes_column_stops_the_table() {
 #[test]
 fn mg_req_0460_1_a_long_sample_is_read_again() {
     let create = "CREATE TABLE erp.customers (id BIGINT, city VARCHAR)";
-    for (rows, reads) in [(3, 1), (4, 2)] {
-        let insert = format!("INSERT INTO erp.customers SELECT i, 'Lima' FROM range({rows}) t(i)");
+    let three = "INSERT INTO erp.customers SELECT i, 'Lima' FROM range(3) t(i)";
+    let four = "INSERT INTO erp.customers SELECT i, 'Lima' FROM range(4) t(i)";
+    for (insert, rows, reads) in [(three, 3, 1), (four, 4, 2)] {
         let mut world = World::default();
-        let (_, sent) = world.load(&source(json!({})), &[create, &insert], Some(1));
+        let (_, sent) = world.load(&source(json!({})), &[create, insert], Some(1));
         let first = sent.iter().find(|sql| sql.contains("LIMIT")).unwrap();
         let found = sent.iter().filter(|sql| *sql == first).count();
         assert_eq!(found, reads, "{rows} rows: {sent:#?}");

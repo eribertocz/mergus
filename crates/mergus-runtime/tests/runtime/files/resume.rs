@@ -5,6 +5,8 @@
 
 use std::time::Duration;
 
+use arrow::array::AsArray;
+use arrow::datatypes::TimestampMicrosecondType;
 use mergus_ports::real::RealFileSystem;
 use serde_json::json;
 
@@ -27,6 +29,11 @@ fn mg_req_0453_4_a_kept_file_counts_the_rows_it_committed() {
     let found = statuses(&world, &resumed.load_id);
     assert_eq!(found, ["d.csv read 2", "e.csv read 1"]);
     assert_eq!(sorted(&world.current(), "amount"), ["40", "50", "60"]);
+    // The load is the one that was interrupted, with its time (MG-REQ-0418.2).
+    let current = world.current();
+    let at = current.column_by_name("_extracted_at").unwrap();
+    let at = at.as_primitive::<TimestampMicrosecondType>().values();
+    assert!(at.iter().all(|other| *other == at[0]), "{at:?}");
 }
 
 /// A file read again with no row left takes the rows it committed out of raw.
