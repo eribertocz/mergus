@@ -36,3 +36,22 @@ impl Write for Tee<'_> {
         self.out.flush()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufWriter, Write as _};
+
+    use super::Tee;
+
+    #[test]
+    fn mg_req_0710_2_what_is_kept_is_also_shown_at_once() {
+        for keeps in [true, false] {
+            let mut shown = BufWriter::new(Vec::new());
+            let mut tee = Tee::new(&mut shown, keeps);
+            tee.write_all(b"line\n").unwrap();
+            tee.flush().unwrap();
+            assert_eq!(tee.copy, if keeps { &b"line\n"[..] } else { b"" });
+            assert_eq!(shown.get_ref(), b"line\n");
+        }
+    }
+}

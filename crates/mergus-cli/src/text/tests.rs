@@ -214,3 +214,60 @@ fn mg_req_0698_a_parameter_says_its_value_and_its_readers() {
          min BIGINT: the least (project.toml); read by no model\n"
     );
 }
+
+#[test]
+fn mg_req_0719_3_a_run_says_what_it_computed_and_published() {
+    let ran = |manifest: Option<&str>| {
+        text(&Outcome::Ran {
+            computed: 2,
+            skipped: 1,
+            manifest_id: manifest.map(str::to_owned),
+        })
+    };
+    assert_eq!(
+        ran(Some("m")),
+        "run: 2 computed, 1 skipped; published the manifest m\n"
+    );
+    assert_eq!(
+        ran(None),
+        "run: 2 computed, 1 skipped; nothing was published, the results stay as candidates in \
+         work\n"
+    );
+}
+
+#[test]
+fn mg_req_1222_4_a_promotion_says_what_prod_points_to() {
+    let promoted = |manifest: Option<&str>| {
+        text(&Outcome::Promoted {
+            environment: "staging".to_owned(),
+            source_manifest_id: "s".to_owned(),
+            manifest_id: manifest.map(str::to_owned),
+            tables: 3,
+        })
+    };
+    assert_eq!(
+        promoted(Some("m")),
+        "promote: the `staging` manifest s is now the `prod` manifest m, pointing to 3 tables\n"
+    );
+    assert_eq!(
+        promoted(None),
+        "promote: `prod` would point to the 3 tables of the `staging` manifest s; nothing was \
+         changed\n"
+    );
+}
+
+#[test]
+fn mg_req_0750_2_a_changed_schedule_says_its_state_after_what_was_wrong() {
+    let changed = |paused: bool, warning: Option<&str>| {
+        text(&Outcome::ScheduleChanged {
+            environment: "prod".to_owned(),
+            paused,
+            warning: warning.map(str::to_owned),
+        })
+    };
+    assert_eq!(changed(true, None), "the schedule of `prod` is paused\n");
+    assert_eq!(
+        changed(false, Some("odd")),
+        "odd\nthe schedule of `prod` is resumed\n"
+    );
+}
