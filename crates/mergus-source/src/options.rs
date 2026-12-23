@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use mergus_contracts::time::Interval;
 use mergus_ports::Timestamp;
 use mergus_project::Source;
 use serde_json::Value;
@@ -17,7 +18,7 @@ pub const DEFAULT_OVERLAP: Duration = Duration::from_secs(3_600);
 pub enum DeletePolicy {
     /// `none`, or no `deletes`: nothing is detected (MG-REQ-0415.1).
     None,
-    /// `column:<name>`: the source's logical-delete column (MG-REQ-0415.2).
+    /// `{ column = "<name>" }`: the source's logical-delete column (MG-REQ-0415.2).
     Column(String),
     /// `compare`: the keys of the source compared with raw (MG-REQ-0415.3).
     Compare,
@@ -83,13 +84,11 @@ pub fn load_options(source: &Source, table: &DeclaredTable) -> LoadOptions {
         .or_else(|| source.file.value.get("overlap").and_then(Value::as_str))
         .and_then(duration)
         .unwrap_or(DEFAULT_OVERLAP);
-    let deletes = match text("deletes") {
-        Some("compare") => DeletePolicy::Compare,
-        Some(policy) => policy
-            .strip_prefix("column:")
-            .map_or(DeletePolicy::None, |column| {
-                DeletePolicy::Column(column.to_owned())
-            }),
+    let deletes = match options.and_then(|options| options.get("deletes")) {
+        Some(Value::String(policy)) if policy == "compare" => DeletePolicy::Compare,
+        Some(policy) => delete_column(policy).map_or(DeletePolicy::None, |column| {
+            DeletePolicy::Column(column.to_owned())
+        }),
         None => DeletePolicy::None,
     };
     let delete_check = match text("delete_check") {
@@ -106,15 +105,16 @@ pub fn load_options(source: &Source, table: &DeclaredTable) -> LoadOptions {
     }
 }
 
-/// The duration `text`: a positive count followed by `m`, `h` or `d`, as the source schema
-/// checks it.
+/// The logical-delete column that `deletes`, a value of a table, names: `{ column = "<name>" }`,
+/// or the deprecated `column:<name>` (MG-REQ-0384.3); `None` for any other policy.
+pub(crate) fn delete_column(deletes: &Value) -> Option<&str> {
+    match deletes {
+        Value::String(text) => text.strip_prefix("column:"),
+        _ => deletes.get("column").and_then(Value::as_str),
+    }
+}
+
+/// The duration `text`, as the source schema checks it.
 fn duration(text: &str) -> Option<Duration> {
-    let unit = match text.chars().last()? {
-        'd' => 86_400,
-        'h' => 3_600,
-        'm' => 60,
-        _ => return None,
-    };
-    let count: u64 = text.get(..text.len().saturating_sub(1))?.parse().ok()?;
-    Some(Duration::from_secs(count.saturating_mul(unit)))
+    Interval::parse(text).map(|read| read.duration())
 }

@@ -6,7 +6,10 @@
 |---|---|
 | `parse_check` | Parses one `checks` entry into a `Check`, against a `CheckContext` |
 | `CheckContext` | The `SqlParser` port and the names of the project's models |
-| `read_checks` | Parses every `checks` entry of a `ModelOptions`, each with its `Origin` |
+| `read_checks` | Reads every test of a `ModelOptions`, in both forms, each with its `Origin` |
+| `model_tests` | Checks the tests of the whole project and gives the texts of each fingerprint |
+| `rewrite_checks`, `Rewritten`, `TestTables` | A deprecated list written as the tables that replace it, or the entries they cannot hold |
+| `matches_column` | A `not_null` pattern: a DuckDB `GLOB` without case |
 | `Check`, `Action`, `Test` | A parsed entry: `Block` or `Warn`, and the test with its arguments |
 | `ExprParameter`, `RunParameter` | A `$run_date` or `$run_time` of an `expr`, at its place in the text |
 | `TESTS` | The names of the tests of `quality/tests.md` |
@@ -23,8 +26,12 @@
 
 ## Data flow
 
-1. `read_checks` takes the `checks` option, the union of every folder level, and parses each
-   entry with `parse_check`.
+1. `read_checks` takes the options `checks` and `warnings`, the union of every folder level.
+   An item of a table is the JSON of that test alone, such as `{"not_null": "*_id"}`:
+   `syntax/table.rs` gives its arguments to the same builders as the list form. A text is an
+   entry of the deprecated list and goes to `parse_check`. `syntax/item.rs` turns any `Check`
+   back into its items, whose TOML is the text of a report, of a fingerprint and of a
+   rewritten list.
 2. `parse_check` splits the entry into tokens, reads an optional `block` or `warn` prefix
    and the test name, and builds the `Test` from its arguments. For `expr`, it asks the
    `SqlParser` port for the tree of `SELECT <text>` and walks it: the tree must be exactly
@@ -63,7 +70,9 @@
 ## Dependencies
 
 - `mergus-ports`, without the feature `real`: `SqlValue`, `SqlParser` and `PortError`.
-- `mergus-project`: `ModelOptions`, `Origin`, `closest_name` and `is_valid_name`.
+- `mergus-contracts`: `Interval`, the one reader of durations.
+- `mergus-project`: `ModelOptions`, `Origin`, `ProjectError`, `LayoutError`, `closest_name`
+  and `is_valid_name`.
 - `serde_json`: the values of the effective options and the parser's tree.
 - `thiserror`: derives the errors.
 - Dev-dependencies on `mergus-ports` with the feature `real` and on `arrow`, to parse with

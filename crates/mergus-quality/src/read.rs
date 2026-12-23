@@ -1,15 +1,18 @@
-//! The `checks` of a model, from its effective options (MG-REQ-0333).
+//! The tests of a model, from its effective options (MG-REQ-0333, MG-REQ-0806).
 
-use mergus_ports::PortError;
-use mergus_project::{Effective, ModelOptions, Origin};
+use std::collections::BTreeSet;
+
+use mergus_ports::{PortError, SqlParser};
+use mergus_project::{Effective, LayoutError, ModelOptions, Origin, ProjectError};
 use serde_json::Value;
 
-use crate::{Check, CheckContext, CheckError, LocatedError, parse_check};
+use crate::syntax::{parse_table, table_text, texts};
+use crate::{Action, Check, CheckContext, LocatedError, parse_check};
 
-/// One parsed `checks` entry and where it is written.
+/// One parsed test and where it is written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckEntry {
-    /// The entry, as written.
+    /// The TOML of the item alone (MG-REQ-0806.5), or the entry of the list, as written.
     pub text: String,
     /// The parsed check.
     pub check: Check,
@@ -17,52 +20,50 @@ pub struct CheckEntry {
     pub origin: Origin,
 }
 
-/// Why the `checks` of a model cannot be read.
+/// Why the tests of a model cannot be read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReadError {
     /// The SQL parser cannot be reached.
     #[error(transparent)]
     Port(#[from] PortError),
-    /// Some entries are invalid: every error, in the order of the entries.
+    /// Some tests are invalid: every error, in the order of the tests.
     #[error("{} invalid checks", .0.len())]
     Invalid(Vec<LocatedError>),
 }
 
-/// Parses every `checks` entry of `model`, in the order of its effective option.
+/// Reads every test of `model`, those of `checks` and then those of `warnings`, each in the
+/// order of its effective option (MG-REQ-0806.1).
 ///
 /// # Errors
 ///
 /// Fails with [`ReadError::Port`] when the parser cannot be reached, and with
-/// [`ReadError::Invalid`] holding the error of every entry that is not valid.
+/// [`ReadError::Invalid`] holding the error of every test that is not valid.
 pub fn read_checks(
     model: &ModelOptions,
     context: &CheckContext<'_>,
 ) -> Result<Vec<CheckEntry>, ReadError> {
-    let settings = match model.options.get("checks") {
-        Some(Effective::List(settings)) => settings.as_slice(),
-        Some(Effective::Single(setting)) => std::slice::from_ref(setting),
-        None => &[],
-    };
     let mut entries = Vec::new();
     let mut errors = Vec::new();
-    for setting in settings {
-        let parsed = match &setting.value {
-            Value::String(text) => parse_check(text, context)?,
-            other => Err(CheckError::Malformed {
-                entry: other.to_string(),
-                reason: "the entry is not a string".to_owned(),
-                expected: "[block|warn] <test>(<arguments>)",
-                closest: None,
-            }),
+    for (option, action) in [("checks", Action::Block), ("warnings", Action::Warn)] {
+        let settings = match model.options.get(option) {
+            Some(Effective::List(settings)) => settings.as_slice(),
+            Some(Effective::Single(setting)) => std::slice::from_ref(setting),
+            None => &[],
         };
-        let origin = setting.origin.clone();
-        match parsed {
-            Ok(check) => entries.push(CheckEntry {
-                text: setting.value.as_str().unwrap_or_default().to_owned(),
-                check,
-                origin,
-            }),
-            Err(error) => errors.push(LocatedError { origin, error }),
+        for setting in settings {
+            let (text, parsed) = match &setting.value {
+                Value::String(text) => (text.clone(), parse_check(text, context)?),
+                table => (table_text(table), parse_table(table, action, context)?),
+            };
+            let origin = setting.origin.clone();
+            match parsed {
+                Ok(check) => entries.push(CheckEntry {
+                    text,
+                    check,
+                    origin,
+                }),
+                Err(error) => errors.push(LocatedError { origin, error }),
+            }
         }
     }
     if errors.is_empty() {
@@ -70,4 +71,45 @@ pub fn read_checks(
     } else {
         Err(ReadError::Invalid(errors))
     }
+}
+
+/// Checks the tests of every model of `models`, the whole project (MG-REQ-0806.7), and returns
+/// for each, in order, the texts its fingerprint takes (MG-REQ-0806.8).
+///
+/// # Errors
+///
+/// Fails with [`LayoutError::Port`] when `parser` cannot be reached, and with
+/// [`LayoutError::Invalid`] holding the error of every test that is not valid, once however
+/// many models inherit it, by file and line.
+pub fn model_tests(
+    models: &[ModelOptions],
+    parser: &dyn SqlParser,
+) -> Result<Vec<Vec<String>>, LayoutError> {
+    let names: BTreeSet<String> = models.iter().map(|model| model.name.clone()).collect();
+    let context = CheckContext {
+        parser,
+        models: &names,
+    };
+    let mut tests = Vec::with_capacity(models.len());
+    let mut problems: Vec<ProjectError> = Vec::new();
+    for model in models {
+        match read_checks(model, &context) {
+            Ok(entries) => {
+                tests.push(texts(entries.iter().map(|entry| &entry.check), parser)?);
+            }
+            Err(ReadError::Port(error)) => return Err(LayoutError::Port(error)),
+            Err(ReadError::Invalid(errors)) => {
+                for problem in errors.into_iter().map(ProjectError::from) {
+                    if !problems.contains(&problem) {
+                        problems.push(problem);
+                    }
+                }
+            }
+        }
+    }
+    if problems.is_empty() {
+        return Ok(tests);
+    }
+    problems.sort_by(|left, right| (left.path(), left.line()).cmp(&(right.path(), right.line())));
+    Err(LayoutError::Invalid(problems))
 }

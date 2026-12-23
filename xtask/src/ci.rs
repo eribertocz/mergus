@@ -13,9 +13,10 @@ use crate::failure::Failure;
 use crate::{cargo, ci_parts, simulation, traceability, workspace};
 
 /// The steps, in the order they run.
-pub(crate) const STEPS: [&str; 24] = [
+pub(crate) const STEPS: [&str; 25] = [
     "fmt",
     "contracts-generated",
+    "schema-documented",
     "clippy",
     "unsafe",
     "missing-docs",

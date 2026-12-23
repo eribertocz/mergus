@@ -12,6 +12,7 @@ mod emit;
 mod events;
 #[path = "../fixtures/generated/mod.rs"]
 mod generated;
+mod interval;
 mod plan;
 mod properties;
 mod read;
