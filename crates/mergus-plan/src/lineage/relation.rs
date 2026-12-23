@@ -185,7 +185,7 @@ pub(super) fn numbered(mut entries: Vec<LineageEntry>) -> Option<Vec<LineageEntr
             LineageEntry::Star { .. } => None,
         })
         .collect();
-    let Some(names) = names.filter(|names| names.len() < entries.len()) else {
+    let Some(names) = names else {
         return Some(entries);
     };
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();

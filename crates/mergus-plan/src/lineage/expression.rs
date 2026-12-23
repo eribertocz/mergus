@@ -48,7 +48,7 @@ pub(super) fn references(
                 if class == "COLUMN_REF" {
                     return column(&names(node.get("column_names"))?, scope, earlier, sources);
                 }
-                if class == "FUNCTION" || class == "WINDOW" {
+                if class == "FUNCTION" {
                     called_on(node, scope, earlier, sources)?;
                 }
             }

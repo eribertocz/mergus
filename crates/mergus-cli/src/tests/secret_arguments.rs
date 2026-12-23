@@ -103,6 +103,36 @@ fn mg_req_1002_no_argument_shows_a_secret() {
     }
 }
 
+/// What stands beside a secret stays.
+#[test]
+fn mg_req_1002_only_the_secret_is_hidden() {
+    let url = "postgres://u:hunter2@h/db";
+    let unknown = never_shown(&["ls", url]);
+    let shown = &unknown.of("diagnostic")[0];
+    assert_eq!(
+        shown["message"],
+        format!("`{PLACEHOLDER}` is not a selector: the methods are `tag:`, `source:` and `path:`")
+    );
+    let name = never_shown(&["new", "model", url]);
+    let shown = &name.of("diagnostic")[0];
+    assert_eq!(
+        shown["message"],
+        format!("model name `{PLACEHOLDER}` is not a lowercase identifier; use `{PLACEHOLDER}`")
+    );
+    assert_eq!(shown["hint"], format!("Use `{PLACEHOLDER}`."));
+    // A longer word is not the secret, whatever part of it the secret is.
+    for part in ["select", "elect", "lector"] {
+        let url = format!("a://u:{part}@h");
+        let longer = mergus(&project(&[("project.toml", PROJECT)]), &["ls", &url]);
+        assert!(
+            longer.stderr.contains("is not a selector:"),
+            "{part}: {longer:?}"
+        );
+    }
+    let started = never_shown(&["run", "--env", url]);
+    assert_eq!(started.of("run_started")[0]["environment"], PLACEHOLDER);
+}
+
 /// Every way to write a parameter whose value is a secret.
 #[test]
 fn mg_req_1002_an_event_hides_the_secret_of_a_parameter() {

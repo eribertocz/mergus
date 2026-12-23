@@ -24,6 +24,7 @@ pub(super) const OPAQUE: &[&str] = &[
     "SELECT (SELECT max(run_id) FROM raw.erp__runs) AS contact",
     "SELECT list_transform([1], lambda n: run_id) AS contact FROM raw.erp__runs",
     "SELECT COLUMNS('run_id') FROM raw.erp__runs",
+    "SELECT COLUMNS(*) FROM raw.erp__runs",
     "SELECT * REPLACE (1 AS id) FROM raw.erp__runs",
     "SELECT max(b) AS contact FROM raw.erp__runs AS r(a, b)",
     "SELECT contact FROM raw.erp__runs, unnest([run_id]) AS u(contact)",
@@ -67,6 +68,20 @@ pub(super) const FOLLOWED: &[(&str, &[&str])] = &[
     (
         "SELECT run_id.max() FILTER (id > 0) AS a, id.max() AS b FROM raw.erp__runs",
         &["a"],
+    ),
+    // The column of one relation, whatever the others have or are named.
+    (
+        "SELECT s.run_id AS a, r.run_id AS b FROM raw.erp__sites s, raw.erp__runs r",
+        &["b"],
+    ),
+    (
+        "SELECT r.detail AS a, r.id AS b FROM raw.erp__runs r, raw.erp__sites detail",
+        &["a"],
+    ),
+    // An output column that reads an earlier one.
+    (
+        "SELECT c AS a, a AS b, n FROM (SELECT run_id AS c, 1 AS n FROM raw.erp__runs)",
+        &["a", "b"],
     ),
     // Each kind of expression, with a labelled column and without one.
     (
@@ -219,5 +234,10 @@ pub(super) const FOLLOWED: &[(&str, &[&str])] = &[
     (
         "SELECT run_id_1 AS a, contact AS b FROM (SELECT * FROM raw.erp__sites, raw.erp__runs)",
         &["a"],
+    ),
+    (
+        "SELECT run_id_id AS a, id AS b \
+         FROM (SELECT 1 AS run_id_id, * FROM raw.erp__sites, raw.erp__runs)",
+        &[],
     ),
 ];
