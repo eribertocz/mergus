@@ -155,7 +155,7 @@ fn mg_req_1036_2_a_gold_model_is_checked_by_its_columns() {
     };
     // No result is there.
     let kept = error(&plan(&read, &["one", "two"], &["one"])).unwrap();
-    assert!(kept.contains("the candidate `"), "{kept}");
+    assert!(kept.contains("result.arrow` was not found"), "{kept}");
     assert_eq!(error(&plan(&read, &[], &["one", "two"])), None);
 }
 

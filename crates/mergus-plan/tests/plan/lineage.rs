@@ -35,6 +35,6 @@ fn mg_req_0676_an_input_named_without_its_schema_is_the_raw_table() {
     ] {
         assert_eq!(of(written).qualified(&inputs), of(named), "{written}");
     }
-    let opaque = ColumnLineage::Opaque;
+    let opaque = ColumnLineage::Opaque { part: None };
     assert_eq!(opaque.clone().qualified(&inputs), opaque);
 }
