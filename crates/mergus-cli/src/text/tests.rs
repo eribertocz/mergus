@@ -174,3 +174,26 @@ fn mg_req_1221_a_test_says_its_status_on_each_side() {
     }));
     assert_eq!(line, "gold.a  unique  passed -> failed");
 }
+
+#[test]
+fn mg_req_0740_3_a_decision_says_only_the_facts_it_has() {
+    let bare = json!({"contract": "mergus_why", "model": "orders"});
+    assert_eq!(of_document(&bare), "model: orders\ndecision: none\n");
+    let whole = json!({
+        "contract": "mergus_why", "model": "orders", "decision": "skip", "run_id": "r",
+        "reasons": ["not_due", "held"], "changed_inputs": [], "error_code": "MG-0601",
+        "held_by": "r0", "due_at": "then", "fresh": "1h", "age_seconds": 60,
+        "data_as_of": "before",
+        "sources": [
+            {"source": "erp", "table": "orders", "loaded_at": "noon", "watermark_after": "7"},
+            {"source": "crm", "table": "shops"},
+        ],
+    });
+    assert_eq!(
+        of_document(&whole),
+        "model: orders\ndecision: skip\nrun: r\nreasons: not_due, held\nchanged inputs: none\n\
+         error: MG-0601\nheld by: r0\ndue at: then\nfresh: 1h\nage: 60s\ndata as of: before\n\
+         source erp.orders: loaded at noon, watermark after 7\n\
+         source crm.shops: loaded at never, watermark after none\n"
+    );
+}
