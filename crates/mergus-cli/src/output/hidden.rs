@@ -35,9 +35,9 @@ impl Hidden {
 
     /// `text` without what is hidden.
     fn text(&self, text: &str) -> String {
-        self.texts.iter().fold(text.to_owned(), |text, secret| {
-            without(&text, secret).unwrap_or(text)
-        })
+        self.texts
+            .iter()
+            .fold(text.to_owned(), |text, secret| without(&text, secret))
     }
 }
 
@@ -101,9 +101,8 @@ fn is_name(text: &str) -> bool {
             .all(|char| char.is_alphanumeric() || "-_".contains(char))
 }
 
-/// `text` with each `secret` that is not a part of a longer word replaced by [`PLACEHOLDER`];
-/// `None` when it holds none.
-fn without(text: &str, secret: &str) -> Option<String> {
+/// `text` with each `secret` that is not a part of a longer word replaced by [`PLACEHOLDER`].
+fn without(text: &str, secret: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     let mut end = 0;
     for (at, found) in text.match_indices(secret) {
@@ -121,7 +120,7 @@ fn without(text: &str, secret: &str) -> Option<String> {
         }
     }
     shown.push_str(&text[end..]);
-    (end > 0).then_some(shown)
+    shown
 }
 
 impl Output<'_> {
