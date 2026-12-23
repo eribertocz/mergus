@@ -163,9 +163,11 @@ name `dev`. The common case needs no key in `project.toml`:
 1. MG-REQ-1205.1: raw and ops of a `dev-*` environment are its own, always local, in `raw/` and
    `ops/` of `mergus/dev/<h>/<environment>/` under the user cache directory (MG-REQ-0683.5),
    where `<h>` is the first 16 characters of the SHA-256 of the project root's absolute path.
-   Only the running user can read them. The project's `[raw]` and `[ops]` are neither opened nor
-   written, and their credentials are not resolved. When either of the two is missing, every
-   table loads again from the start. Every command that takes `--env` uses them.
+   Only the running user can read them. The project's `[raw]` and `[ops]` storage is neither
+   opened nor written, and its credentials are not resolved. When either of the two is missing,
+   every table loads again from the start. Every command that takes `--env` uses them. This
+   `ops/` holds the registry of loads alone: the ops tables, the journals, the logs, the reports
+   and the audit log stay in the project's ops directory (MG-REQ-0278.1), as in any environment.
 2. MG-REQ-1205.2: `mergus run --env dev-<person>` fills it from the sources, never from another
    environment's raw. A source that is not copied into raw is read as in any environment.
 3. MG-REQ-1205.3: a column decided `allow` is masked with the dev key (MG-REQ-1033.4) before
@@ -183,7 +185,7 @@ name `dev`. The common case needs no key in `project.toml`:
 - Verify: test `mg_req_1205_dev_raw_all_rows_masked`
 - Phase: 0.9
 - Depends: MG-REQ-1033
-- Decision: 0093, 0106, 0157
+- Decision: 0093, 0106, 0157, 0159
 
 ### MG-REQ-1206 · Per-environment configuration
 
