@@ -114,6 +114,47 @@ fn mg_req_0644_a_changed_macro_recomputes_the_models_that_use_it_and_no_other() 
 }
 
 #[test]
+fn mg_req_0644_2_what_changes_a_macro() {
+    let root = new_project("macros-statement");
+    let model = |name: &str, sql: &str| {
+        write(&root.join("models").join(format!("{name}.sql")), sql);
+    };
+    model("defaults", "SELECT less(9) AS amount");
+    model("other", "SELECT more(9) AS amount");
+    let first = "CREATE MACRO one() AS 1;\n\
+                 CREATE MACRO less(a, b := one(), c := 2) AS a - b - c;\n\
+                 CREATE MACRO more(a, sign := ';') AS a || sign;\n";
+    let file = root.join("macros").join("amounts.sql");
+    write(&file, first);
+    let before = planned(&root);
+    let changed = |from: &str, to: &str| {
+        assert!(first.contains(from), "{from}");
+        write(&file, &first.replace(from, to));
+        differ(&before, &planned(&root))
+    };
+    for (from, to) in [
+        ("c := 2", "c := 3"),
+        ("a, b := one(), c", "b, a := one(), c"),
+        ("less(a,", "less(a INTEGER,"),
+        // Only a default value calls it.
+        ("one() AS 1", "one() AS 4"),
+    ] {
+        assert_eq!(changed(from, to), ["defaults"], "{to}");
+    }
+    assert_eq!(changed("';'", "'; '"), ["other"]);
+    for (from, to) in [
+        ("AS a - b", "AS -- What it takes; and why\n  a - b"),
+        ("CREATE MACRO less", "/* more */\n\nCREATE   MACRO less"),
+        (
+            "CREATE MACRO one",
+            "CREATE MACRO new() AS 0; CREATE MACRO one",
+        ),
+    ] {
+        assert!(changed(from, to).is_empty(), "{to}");
+    }
+}
+
+#[test]
 fn mg_req_0374_a_macro_reads_only_what_a_model_may() {
     let root = new_project("macros-read-files");
     write(&root.join("private.csv"), "id\n1\n");

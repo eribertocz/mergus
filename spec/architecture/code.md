@@ -171,13 +171,16 @@ Statement text MUST reach a database only as a value of one SQL text type, never
    of the type; values travel only as bound parameters (MG-REQ-0007);
 2. MG-REQ-0151.2: every function of the Database port that runs or parses a statement takes
    this type (MG-REQ-0194);
-3. MG-REQ-0151.3: text that DuckDB itself returns, such as a parsed definition, is wrapped by
-   one named function of the port, and the waiver of MG-REQ-0184 is no longer accepted.
+3. MG-REQ-0151.3: text that Mergus does not write is wrapped by one named function of the
+   port: what DuckDB itself returns, such as a parsed definition, the SQL of the project
+   (models, macros and tests, already checked as MG-REQ-0374 says) and the queries of Menura.
+   The check holds the closed list of the places that call it, each with the text it wraps;
+   a call anywhere else fails. The waiver of MG-REQ-0184 is no longer accepted.
 
 - Kind: process
 - Phase: 0.9
 - Verify: check `typed-sql`
-- Decision: 0121
+- Decision: 0121, 0160
 
 ### MG-REQ-0152 · One quoting module
 
