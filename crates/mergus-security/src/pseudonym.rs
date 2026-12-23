@@ -63,7 +63,7 @@ pub enum PiiKeyError {
         /// The name of the secret.
         name: &'static str,
         /// Why it does not resolve.
-        error: SecretError,
+        error: Box<SecretError>,
     },
     /// The secret of the name is shorter than [`PII_KEY_MIN_BYTES`] bytes.
     #[error(
@@ -201,7 +201,11 @@ pub fn pii_key(
     keychain: &dyn Keychain,
 ) -> Result<PiiKey, PiiKeyError> {
     let name = pii_key_name(name);
-    let key = resolve(&SecretRef::known(name), environment, keychain)
-        .map_err(|error| PiiKeyError::Missing { name, error })?;
+    let key = resolve(&SecretRef::known(name), environment, keychain).map_err(|error| {
+        PiiKeyError::Missing {
+            name,
+            error: Box::new(error),
+        }
+    })?;
     PiiKey::named(name, key)
 }

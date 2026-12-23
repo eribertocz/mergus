@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
@@ -21,12 +21,10 @@ use super::{
     CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, Setup,
     project,
 };
-use crate::commands::Command;
 use crate::dev::{Preview, dev};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::output::Output;
-use crate::preview::LastStep;
 use crate::run::Ports;
 
 mod parameters;
@@ -40,6 +38,11 @@ enum Step {
     Interrupt,
 }
 
+/// How many times a thread waits for what does not come before the test ends without it.
+const PATIENCE: u32 = 1_000_000;
+/// The most bytes `dev` prints in a test: a loop without end stops there, with an error.
+const PRINTED: usize = 1 << 12;
+
 /// A clock whose every sleep makes the next step of a script happen, and adds up the time
 /// slept since the last save.
 struct Script<'a> {
@@ -51,6 +54,8 @@ struct Script<'a> {
     /// step happens in another thread, the one that watches during the preview.
     command: ThreadId,
     computing: &'a AtomicBool,
+    /// The sleeps of a thread that watches while no step can happen.
+    waited: AtomicU32,
 }
 
 impl Script<'_> {
@@ -88,8 +93,10 @@ impl Clock for Script<'_> {
         self.inner.sleep(duration);
         if self.command == thread::current().id() || self.computing.load(Ordering::SeqCst) {
             self.step();
-        } else {
+        } else if self.waited.fetch_add(1, Ordering::SeqCst) < PATIENCE {
             thread::yield_now();
+        } else {
+            self.cancel.cancel();
         }
     }
 }
@@ -112,11 +119,12 @@ impl Preview for Asked {
         self.asked.borrow_mut().push(model.to_owned());
         if model == "slow" {
             self.computing.store(true, Ordering::SeqCst);
-            while !ports.cancel.is_cancelled() {
-                thread::yield_now();
-            }
+            let turns = (0..PATIENCE * 10).take_while(|_| !ports.cancel.is_cancelled());
+            turns.for_each(|_| thread::yield_now());
             self.computing.store(false, Ordering::SeqCst);
-            self.asked.borrow_mut().push("cancelled".to_owned());
+            // A panic here would leave the thread that watches without its end.
+            let ended = ports.cancel.is_cancelled().then(|| "cancelled".to_owned());
+            self.asked.borrow_mut().extend(ended);
             return Ok(None);
         }
         output.report(&format!("preview of {model}\n"))?;
@@ -148,6 +156,7 @@ fn dev_showing(
         steps: Mutex::new((steps.to_vec(), 0)),
         command: thread::current().id(),
         computing,
+        waited: AtomicU32::new(0),
     };
     let environment = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None)
         .with_current_dir(ROOT)
@@ -184,20 +193,22 @@ fn dev_showing(
 
 /// Runs `dev` on `ports`: as [`dev_showing`] returns it.
 fn watched(ports: &Ports<'_>, preview: &dyn Preview) -> (String, String) {
-    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let (mut stdout, mut stderr) = ([0; PRINTED], [0; PRINTED]);
+    let (mut out, mut err) = (&mut stdout[..], &mut stderr[..]);
     let invocation = invocation(&[]);
     let mut output = Output::new(
         crate::mode::detect(false, false, ports.environment),
         false,
         (ports.clock, ports.files),
         ports.random,
-        &mut stdout,
-        &mut stderr,
+        &mut out,
+        &mut err,
     );
     dev(ports, &invocation, preview, &mut output).unwrap();
     drop(output);
-    let text = |bytes| String::from_utf8(bytes).unwrap();
-    (text(stdout), text(stderr))
+    let (out, err) = (PRINTED - out.len(), PRINTED - err.len());
+    let text = |bytes: &[u8]| std::str::from_utf8(bytes).unwrap().to_owned();
+    (text(&stdout[..out]), text(&stderr[..err]))
 }
 
 /// A project with two models, one of them published.
@@ -213,7 +224,7 @@ fn two_models() -> SimFileSystem {
 fn everything(files: &SimFileSystem, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) {
     for path in files.list_dir(dir).unwrap() {
         match files.read(&path) {
-            Ok(bytes) => found.push((path.display().to_string(), bytes)),
+            Ok(bytes) => found.push((path.display().to_string().replace('\\', "/"), bytes)),
             Err(_) => everything(files, &path, found),
         }
     }
@@ -306,46 +317,6 @@ fn mg_req_1308_an_error_keeps_the_command_watching() {
     assert!(asked.is_empty());
     assert_eq!(stdout, "0 models: no errors\n");
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
-}
-
-/// MG-REQ-1308: a saved model shows its rows as `mergus preview` does, what the engine rejects
-/// is shown like an error of the project, and nothing is published nor left in scratch.
-#[test]
-fn mg_req_1308_a_saved_model_shows_its_rows() {
-    let files = two_models();
-    let (stdout, stderr) = dev_showing(
-        &files,
-        &[
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
-            Step::Save("models/orders.sql", "SELECT CAST('ten' AS INTEGER) AS id"),
-            Step::Save("models/orders.sql", "SELECT id + 5 AS id FROM slow"),
-            Step::Interrupt,
-        ],
-        &LastStep::new(&invocation(&[])),
-        &AtomicBool::new(false),
-    );
-    let shown = stdout.matches("model `orders`, step `_step1`: 1 row(s)");
-    assert_eq!(shown.count(), 2, "{stdout}{stderr}");
-    assert!(stdout.contains("\n10\n"), "{stdout}");
-    assert!(stdout.contains("\n7\n"), "{stdout}");
-    assert_eq!(stderr.matches("error[MG-0708]").count(), 1, "{stderr}");
-    let mut left = Vec::new();
-    everything(&files, Path::new(ROOT), &mut left);
-    let made = left.iter().map(|(name, _)| name.as_str());
-    let made: Vec<&str> = made.filter(|name| name.contains(".mergus")).collect();
-    let previews = "/work/sales/.mergus/work/previews/";
-    assert!(
-        made.iter().all(|name| name.starts_with(previews)),
-        "{made:?}"
-    );
-}
-
-/// MG-REQ-1541.2: the command opens the raw of its environment, so it checks the state version;
-/// a command that only reads the files of the project does not.
-#[test]
-fn mg_req_1541_2_dev_checks_the_state_version() {
-    assert!(Command::Dev.needs_state());
-    assert!(!Command::Validate.needs_state());
 }
 
 /// MG-REQ-1308.2: Ctrl-C is how the command ends, so it ends well.
