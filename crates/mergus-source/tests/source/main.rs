@@ -8,6 +8,7 @@ mod checks;
 mod compare;
 mod engine;
 mod extract;
+mod file_read;
 mod files;
 mod incremental;
 mod marks_and_deletes;
