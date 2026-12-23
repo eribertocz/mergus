@@ -4,12 +4,12 @@
 use mergus_cycle::{Asked, ProjectView};
 use mergus_plan::{Backfill, Instant};
 
-use crate::args::Invocation;
-use crate::commands::{Command, EXCLUDE, FROM, MAX_PARALLEL, MODEL, SELECTION, TO};
-use crate::error::CliError;
-use crate::halt::Halt;
-use crate::run::Ports;
-use crate::settings::max_parallel;
+use crate::commands::args::Invocation;
+use crate::commands::error::CliError;
+use crate::commands::halt::Halt;
+use crate::commands::ports::Ports;
+use crate::commands::settings::max_parallel;
+use crate::commands::table::{Command, EXCLUDE, FROM, MAX_PARALLEL, MODEL, SELECTION, TO};
 
 /// What `invocation` asks of `view`, for a run that starts now: the models it selects, or the
 /// backfilled model and its range (MG-REQ-0657), and `max_parallel`.
@@ -18,7 +18,7 @@ use crate::settings::max_parallel;
 ///
 /// Halts when the selection, a date or a setting is invalid, and when the changed models are
 /// not known.
-pub(crate) fn asked(
+pub fn asked(
     ports: &Ports<'_>,
     invocation: &Invocation,
     view: &ProjectView,

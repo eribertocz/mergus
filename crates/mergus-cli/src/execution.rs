@@ -15,7 +15,6 @@ use mergus_runtime::commands::cycle::Ending;
 pub(crate) mod check;
 mod finish;
 mod progress;
-pub(crate) mod request;
 
 use finish::ended;
 use progress::Progress;
@@ -30,6 +29,7 @@ use crate::models::{self, Opened};
 use crate::output::Output;
 use crate::publication::{self, Origin, RunContext, Stage6};
 use crate::run::Ports;
+use mergus_runtime::commands::asked::asked;
 
 /// Runs stages 1 to 6 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
@@ -220,7 +220,7 @@ fn stage1<'p>(
         python,
         asked: (asked, database),
     } = models::open(ports, run_id, |view| {
-        let asked = request::asked(ports, invocation, view)?;
+        let asked = asked(ports, invocation, view)?;
         Ok((asked, ports.cycle().needed_database()?))
     })?;
     let target = publication::target(ports, &view.read)?;

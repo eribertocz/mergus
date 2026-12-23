@@ -5,6 +5,7 @@ mod diff;
 mod explained;
 mod lineage;
 mod listing;
+mod plan;
 mod schedule;
 mod status;
 mod why;
@@ -26,6 +27,20 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
     match outcome {
         Outcome::Document(document) => of_document(document.value()),
         Outcome::Result(result) => of_result(command, result),
+        Outcome::Planned {
+            plan,
+            steps,
+            extracted_first,
+            stale_upstream,
+            joined,
+        } => [
+            plan::steps(plan, steps),
+            plan::others(extracted_first, stale_upstream),
+            lines(&plan.numbered),
+            lines(joined),
+            plan::sources(plan),
+        ]
+        .concat(),
         Outcome::Created { paths, dry_run } => match (dry_run, command) {
             (true, _) => lines(paths),
             (false, Some(Command::Init)) => next_steps(),
@@ -62,9 +77,9 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
     }
 }
 
-/// Each of `paths` on a line of its own.
-fn lines(paths: &[String]) -> String {
-    paths.iter().map(|path| format!("{path}\n")).collect()
+/// Each of `items` on a line of its own.
+fn lines(items: &[String]) -> String {
+    items.iter().map(|item| format!("{item}\n")).collect()
 }
 
 /// The lengths of the chains `audit verify` found whole (MG-REQ-1054.5).

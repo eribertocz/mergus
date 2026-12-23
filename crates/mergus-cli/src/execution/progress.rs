@@ -15,8 +15,8 @@ use mergus_project::{ReadModel, ReadProject};
 
 use crate::error::CliError;
 use crate::output::Output;
-use crate::planning::steps;
 use crate::run_report;
+use mergus_runtime::commands::plan::steps;
 
 /// The engine of the segment of each model: DuckDB for a `.sql` model, Polars for a `.py`
 /// one (MG-REQ-0710.2).

@@ -1,6 +1,7 @@
 //! What each command does, behind [`crate::command`].
 
 pub mod args;
+pub mod asked;
 pub mod audit;
 pub mod audit_at;
 pub mod backup;
@@ -31,6 +32,7 @@ pub mod models;
 pub mod name;
 pub mod ops;
 pub mod output;
+pub mod plan;
 pub mod ports;
 pub mod project;
 pub mod python;

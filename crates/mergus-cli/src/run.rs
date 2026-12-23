@@ -10,7 +10,6 @@ use crate::error::CliError;
 use crate::halt::Halt;
 use crate::mode::{colors, detect};
 use crate::output::Output;
-use crate::planning::plan;
 use crate::terminal::{Style, Terminal};
 use crate::{execution, exit, promote};
 
@@ -54,7 +53,6 @@ fn rest(
         Command::Promote => return Some(promote::command(ports, invocation, output)),
         Command::Preview => crate::preview::command(ports, invocation, output),
         Command::Dev => crate::dev::command(ports, invocation, output),
-        Command::Plan => plan(ports, invocation, output),
         _ => return None,
     };
     Some(found.map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found))))

@@ -18,11 +18,11 @@ use crate::execution::{self, lease};
 use crate::exit;
 use crate::halt::Halt;
 use crate::output::Output;
-use crate::planning::{make, plan};
 use crate::project;
 use crate::run::Ports;
 use crate::validate::collect;
 use mergus_contracts::Diagnostic;
+use mergus_runtime::commands::plan::{self, make};
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";
@@ -259,7 +259,7 @@ fn replan(
     let on_source = ports.on_environment(environment);
     output.set_environment(environment);
     let ran = if dry_run {
-        plan(&on_source, &invocation, output)
+        plan::command(&on_source, &invocation, output)
             .map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found)))
     } else {
         execution::run(&on_source, &invocation, output)

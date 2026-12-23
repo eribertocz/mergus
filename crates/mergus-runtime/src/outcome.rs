@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use mergus_contracts::ValidDocument;
-use mergus_contracts::generated::mergus_events_v1::CommandResult;
+use mergus_contracts::generated::mergus_events_v1::{CommandResult, Planned, Step};
+use mergus_contracts::generated::mergus_plan_v1::Stale;
 
 /// What a command made.
 #[derive(Clone, Debug)]
@@ -15,6 +16,20 @@ pub enum Outcome {
     Document(ValidDocument),
     /// What `run_finished` carries as its `result` (MG-REQ-0265).
     Result(Box<CommandResult>),
+    /// The plan `plan` or `promote --dry-run` wrote (MG-REQ-0746), beside its `result`.
+    Planned {
+        /// Its identifier, its file, what its extractions cost and how it stores its columns.
+        plan: Box<Planned>,
+        /// What each step does and why.
+        steps: Vec<Step>,
+        /// The skipped models that a run may compute, because it extracts their sources first
+        /// (MG-REQ-0711.2).
+        extracted_first: Vec<String>,
+        /// Each stale model left out, with the selector that includes it (MG-REQ-0717).
+        stale_upstream: Vec<Stale>,
+        /// One line per model computed that was not asked for, and why (MG-REQ-0717.2).
+        joined: Vec<String>,
+    },
     /// What `init`, `new model` or `add source` creates, a folder with a `/` at its end,
     /// relative to the root of the project; with `--dry-run`, what it would create.
     Created {

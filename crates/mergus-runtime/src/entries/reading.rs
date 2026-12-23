@@ -42,4 +42,23 @@ commands! {
     /// # }) }
     /// ```
     pub fn explain(ExplainRequest) is Explain;
+
+    /// Writes the plan of the selected models, which executes nothing (MG-REQ-0746).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = PlanRequest::new([""; 0]).unwrap();
+    /// let done = plan(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::Planned { steps, .. }) = done.outcome else { panic!() };
+    /// assert_eq!((steps[0].model.as_str(), steps[0].action.as_str()), ("orders", "compute"));
+    /// # }) }
+    /// ```
+    pub fn plan(PlanRequest) is Plan;
 }
