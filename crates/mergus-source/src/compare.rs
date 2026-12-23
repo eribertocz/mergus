@@ -12,13 +12,14 @@ use arrow::datatypes::{DataType, Schema, TimeUnit, TimestampMicrosecondType};
 use arrow::error::ArrowError;
 use arrow::record_batch::RecordBatch;
 use arrow::row::{OwnedRow, RowConverter, SortField};
-use mergus_ports::{PortError, SqlValue, Timestamp};
+use mergus_ports::{
+    PortError, SqlText, SqlValue, Timestamp, quote_identifier, quote_qualified, sql,
+};
 
 use crate::incremental::IncrementalReader;
 use crate::incremental_error::{ExtractError, LateRows};
 use crate::marks::extreme;
 use crate::options::DeletePolicy;
-use crate::read::quote_identifier;
 use crate::temporal::Temporal;
 
 /// What a `compare` found.
@@ -119,23 +120,20 @@ impl IncrementalReader<'_> {
         incremental: Option<&str>,
         window: Option<&(Temporal, String)>,
     ) -> Result<Vec<RecordBatch>, PortError> {
-        let mut columns: Vec<String> = self.table.key.iter().map(|c| quote_identifier(c)).collect();
+        let mut columns: Vec<SqlText> =
+            self.table.key.iter().map(|c| quote_identifier(c)).collect();
         if let Some(column) = incremental
             && !self.table.key.iter().any(|key| key == column)
         {
             columns.push(quote_identifier(column));
         }
-        let from = format!(
-            "{}.{}",
-            quote_identifier(&self.attached.alias),
-            quote_identifier(&self.table.name)
-        );
-        let mut sql = ["SELECT ", &columns.join(", "), " FROM ", &from].concat();
+        let from = quote_qualified(&[&self.attached.alias, &self.table.name]);
+        let columns = SqlText::join(columns, &sql!(", "));
+        let mut sql = sql!("SELECT {columns} FROM {from}", columns, from);
         let mut params = Vec::new();
         if let (Some(column), Some((_, since))) = (incremental, window) {
-            sql.push_str(" WHERE ");
-            sql.push_str(&quote_identifier(column));
-            sql.push_str(" >= ?");
+            let column = quote_identifier(column);
+            sql.push(&sql!(" WHERE {column} >= ?", column));
             params.push(SqlValue::Text(since.clone()));
         }
         self.attached.connection.query_arrow(&sql, &params)

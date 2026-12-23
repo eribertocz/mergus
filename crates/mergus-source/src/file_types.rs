@@ -1,11 +1,13 @@
 //! The raw types of the columns of a file table (MG-REQ-0456).
 
+use mergus_ports::{SqlText, sql};
+
 /// `data_type` when it can be written into SQL as a DuckDB type: outside double-quoted field
 /// names, where `""` is a quote, it holds only ASCII letters, digits, `_`, spaces, `,`, `[`,
 /// `]` and parentheses that never close more than they opened and balance at the end, so it
 /// cannot end the `CAST` it is written in. `None` otherwise (MG-REQ-0007).
 #[must_use]
-pub fn sql_type(data_type: &str) -> Option<&str> {
+pub fn sql_type(data_type: &str) -> Option<SqlText> {
     let mut depth = 0_u32;
     let mut quoted = false;
     let mut characters = data_type.chars().peekable();
@@ -31,7 +33,7 @@ pub fn sql_type(data_type: &str) -> Option<&str> {
         }
     }
     let usable = depth == 0 && !quoted && data_type.starts_with(|c: char| c.is_ascii_alphabetic());
-    usable.then_some(data_type)
+    usable.then(|| SqlText::external(data_type))
 }
 
 /// The narrowest type that both `left` and `right` reach by the lossless widenings of
@@ -71,17 +73,17 @@ pub fn common_type(left: &str, right: &str) -> String {
 /// `data_type` drops, so that comparing a value cast to `data_type` and back with the value
 /// cast to it tells a lossy cast (MG-REQ-0454); `None` when no such check applies.
 #[must_use]
-pub fn witness(data_type: &str) -> Option<&'static str> {
+pub fn witness(data_type: &str) -> Option<SqlText> {
     if integer(data_type).is_some_and(|(_, bytes)| bytes < 16) {
-        return Some("DECIMAL(38,10)");
+        return Some(sql!("DECIMAL(38,10)"));
     }
     if decimal(data_type).is_some() {
-        return Some("DOUBLE");
+        return Some(sql!("DOUBLE"));
     }
     match data_type {
-        "FLOAT" => Some("DOUBLE"),
-        "DATE" => Some("TIMESTAMP"),
-        "TIMESTAMP" | "TIMESTAMP_S" | "TIMESTAMP_MS" => Some("TIMESTAMP_NS"),
+        "FLOAT" => Some(sql!("DOUBLE")),
+        "DATE" => Some(sql!("TIMESTAMP")),
+        "TIMESTAMP" | "TIMESTAMP_S" | "TIMESTAMP_MS" => Some(sql!("TIMESTAMP_NS")),
         _ => None,
     }
 }
@@ -133,7 +135,14 @@ fn decimal(data_type: &str) -> Option<(i64, i64)> {
 
 #[cfg(test)]
 mod tests {
+    use mergus_ports::sql;
+
     use super::{common_type, lossless, sql_type, witness};
+
+    /// The type written for `data_type`, as text.
+    fn written(data_type: &str) -> Option<String> {
+        sql_type(data_type).map(String::from)
+    }
 
     #[test]
     fn widenings_are_lossless() {
@@ -151,25 +160,25 @@ mod tests {
 
     #[test]
     fn only_plain_types_reach_sql() {
-        assert_eq!(sql_type("DECIMAL(18,3)"), Some("DECIMAL(18,3)"));
+        assert_eq!(written("DECIMAL(18,3)"), Some("DECIMAL(18,3)".to_owned()));
         assert_eq!(
-            sql_type("STRUCT(\"a b\" INTEGER, c VARCHAR[])"),
-            Some("STRUCT(\"a b\" INTEGER, c VARCHAR[])")
+            written("STRUCT(\"a b\" INTEGER, c VARCHAR[])"),
+            Some("STRUCT(\"a b\" INTEGER, c VARCHAR[])".to_owned())
         );
         assert_eq!(
-            sql_type("STRUCT(\"a\"\"b\" INTEGER)"),
-            Some("STRUCT(\"a\"\"b\" INTEGER)")
+            written("STRUCT(\"a\"\"b\" INTEGER)"),
+            Some("STRUCT(\"a\"\"b\" INTEGER)".to_owned())
         );
-        assert_eq!(sql_type("INTEGER); DROP TABLE x; --"), None);
+        assert_eq!(written("INTEGER); DROP TABLE x; --"), None);
         let payload = "STRUCT(\"(\" INTEGER)) AS a, 42 AS b, TRY_CAST(1 AS STRUCT(\")\" INTEGER)";
-        assert_eq!(sql_type(payload), None);
+        assert_eq!(written(payload), None);
         assert_eq!(
-            sql_type("INTEGER) AS a, (SELECT 1) AS b, CAST(1 AS INTEGER"),
+            written("INTEGER) AS a, (SELECT 1) AS b, CAST(1 AS INTEGER"),
             None
         );
-        assert_eq!(sql_type("STRUCT(\"a)"), None);
-        assert_eq!(sql_type("VARCHAR) FROM t ('"), None);
-        assert_eq!(sql_type(""), None);
+        assert_eq!(written("STRUCT(\"a)"), None);
+        assert_eq!(written("VARCHAR) FROM t ('"), None);
+        assert_eq!(written(""), None);
     }
 
     #[test]
@@ -184,7 +193,7 @@ mod tests {
         assert_eq!(common_type("DATE", "TIMESTAMP"), "TIMESTAMP");
         assert_eq!(common_type("BIGINT", "DOUBLE"), "VARCHAR");
         assert_eq!(common_type("BOOLEAN", "BIGINT"), "VARCHAR");
-        assert_eq!(witness("BIGINT"), Some("DECIMAL(38,10)"));
+        assert_eq!(witness("BIGINT"), Some(sql!("DECIMAL(38,10)")));
         assert_eq!(witness("VARCHAR"), None);
     }
 }

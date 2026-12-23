@@ -8,7 +8,7 @@ use arrow::array::{ArrayRef, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, SqlValue,
+    PortError, SqlText, SqlValue,
 };
 use mergus_project::{ConfigFile, Source};
 use mergus_sim::{DatabaseFaults, SimDatabase};
@@ -27,17 +27,17 @@ struct Recording {
 }
 
 impl DatabaseConnection for Recording {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         if let Ok(mut queries) = self.queries.lock() {
-            queries.push((sql.to_owned(), params.to_vec()));
+            queries.push((sql.to_string(), params.to_vec()));
         }
         self.inner.query_arrow(sql, params)
     }
