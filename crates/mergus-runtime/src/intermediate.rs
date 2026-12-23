@@ -1,3 +1,4 @@
+// size: the one store of the intermediates: opened, read for a plan and its steps, and written
 //! Stored intermediates (MG-REQ-0526): an intermediate model with `materialize = true` is
 //! stored in the schema `intermediate` of the raw catalog, encrypted as raw is.
 //!
@@ -26,7 +27,7 @@ use mergus_project::{Configuration, PROD};
 use mergus_security::ExposeSecret;
 
 use crate::inputs::{connection, create_directory, written};
-use crate::raw_open::{attach_kind_at, take_raw_snapshot};
+use crate::raw_open::{attach_kind, take_raw_snapshot};
 use crate::{
     CatalogSecrets, InputError, ModelWork, RAW_ALIAS, RawError, SqlCatalog, StepContext,
     StepFailure, Zone, ZoneStorage, raw_catalog, zone_storage,
@@ -291,7 +292,7 @@ impl<'a> Intermediates<'a> {
                 zone: Zone::Raw,
                 catalog: self.raw.name.clone(),
             },
-            other => port(attach_kind_at(&self.raw.name, &other)),
+            other => port(not_attached(&self.raw.name, &other)),
         };
         let mut connection = self
             .ports
@@ -398,6 +399,24 @@ fn ipc(files: &dyn FileSystem, path: &Path) -> Result<BatchStream, RawError> {
         .map_err(|error| port(place("read", path).decoding(&error)))?;
     let rows: Box<dyn RecordBatchReader + Send> = Box::new(reader);
     Ok(rows)
+}
+
+/// The failure `error` of attaching the catalog `name`, of the same kind (MG-REQ-0153), without
+/// DuckDB's text, which can hold the catalog's connection.
+fn not_attached(name: &str, error: &PortError) -> PortError {
+    let place = Place::new(PortName::Database, "attach", name);
+    match error {
+        PortError::NotFound(_) => PortError::NotFound(place),
+        PortError::AccessDenied(_) => PortError::AccessDenied(place.because("")),
+        PortError::StorageFull(_) => PortError::StorageFull(place.because("")),
+        PortError::Unreachable(_) => PortError::Unreachable(place.because("")),
+        PortError::Undecodable(_) => PortError::Undecodable(place.because("")),
+        PortError::TimedOut { after, .. } => PortError::TimedOut {
+            place,
+            after: *after,
+        },
+        other => place.failed(attach_kind(other)),
+    }
 }
 
 /// The place of `operation` on the file `path`.
