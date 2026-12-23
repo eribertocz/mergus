@@ -39,7 +39,7 @@ enum Step {
 /// How many times a thread waits for what does not come before the test ends without it.
 const PATIENCE: u32 = 1_000_000;
 /// The most bytes `dev` prints in a test: a loop without end stops there, with an error.
-const PRINTED: usize = 1 << 16;
+const PRINTED: usize = 1 << 12;
 
 /// A clock whose every sleep makes the next step of a script happen, and adds up the time
 /// slept since the last save.
