@@ -13,13 +13,16 @@ mod error;
 mod events;
 mod execute;
 mod handover;
+mod job;
 mod limits;
 mod plan;
 mod polars_work;
+mod progress;
 mod raw_rows;
 mod read;
 mod read_errors;
 mod report;
+mod result_tests;
 mod sql_work;
 mod work;
 mod work_zone;
@@ -40,6 +43,7 @@ pub use polars_work::{
 pub use read::{ReadError, ReadModel, ReadPorts, ReadProject, read_project};
 pub use read_errors::FileErrors;
 pub use report::RunReport;
+pub use result_tests::{ResultRecord, ResultTests, ResultVerdict, TestedResult};
 pub use sql_work::{
     InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlCatalog, SqlInput, SqlWork,
 };

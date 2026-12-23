@@ -15,6 +15,7 @@ use mergus_runtime::{
 };
 
 pub(crate) mod check;
+mod extracted;
 mod finish;
 pub(crate) mod found;
 pub(crate) mod gates;
@@ -24,11 +25,13 @@ mod request;
 pub(crate) mod reuse;
 mod stages;
 pub(crate) mod stored;
+mod tested;
 pub(crate) mod upstream;
 
 use finish::ended;
 use reuse::{Reuse, prod_of};
 use stages::{Asked, Staged, stages};
+use tested::Publishing;
 
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
@@ -128,14 +131,15 @@ struct Begun<'s> {
 }
 
 /// Stages 2 to 6 of `begun` in its run cycle `cycle`, under its lease renewed every 30
-/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's scratch directory.
+/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's private
+/// scratch directory, removed with it (MG-REQ-1053.2). The tables in breach at publication are
+/// `stale` (MG-REQ-0259.3, MG-REQ-0732.2).
 fn execute<'s>(
     ports: &'s Ports<'_>,
     invocation: &Invocation,
     (begun, cycle, database): (Begun<'s>, Run<'s>, &'s dyn Database),
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
     let context = Context {
@@ -148,25 +152,27 @@ fn execute<'s>(
     let stage = (&context, &cycle, begun.reuse);
     let held = begun.held.as_ref();
     let renewed = lease::renewing(held, || {
-        let (plan, outcome, warned, loads) =
-            match stages(stage, begun.whole, begun.request, output)? {
-                Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
-                Staged::Ran(plan, outcome, warned, loads) => (plan, outcome, warned, loads),
-            };
+        let publishing = Publishing::new(begun.target, &begun.origin, begun.prod.is_some());
+        let request = (begun.request, publishing);
+        let ran = match stages(stage, begun.whole, request, output)? {
+            Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
+            Staged::Ran(ran) => *ran,
+        };
         let run_id = output.run_id().to_owned();
         let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
         run.force_reason = crate::force_schema::reason(invocation);
         run.origin = begun.origin;
         run.lease = held.map(|held| held as &dyn mergus_runtime::PointerLease);
-        // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
         let read = begun.whole.1;
-        let facts = freshness::facts(ports, (&read.root, begun.every), &loads);
+        let facts = freshness::facts(ports, (&read.root, begun.every), &ran.loads);
         let breaches = freshness::breaches(ports, read, &facts);
         run.breaches = Some(&breaches);
         run.extracted = facts.last_checked;
+        run.named = ran.named;
+        let (plan, outcome) = (&ran.plan, &ran.outcome);
         let stage6 =
-            publication::after_stage5(ports, &run, read, &plan, begun.target, &outcome, output);
-        Ok::<_, CliError>(Ok((plan, outcome, stage6, warned)))
+            publication::after_stage5(ports, &run, read, plan, begun.target, outcome, output);
+        Ok::<_, CliError>(Ok((ran.plan, ran.outcome, stage6, ran.warned)))
     })?;
     // MG-REQ-1102.6: the finalizer removes the lease after the journal load and the report.
     if let (Some(held), Some(gold)) = (begun.held, begun.gold) {

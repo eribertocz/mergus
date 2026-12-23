@@ -17,3 +17,4 @@ mod results;
 mod resume;
 mod scanned;
 mod stages;
+mod tested;

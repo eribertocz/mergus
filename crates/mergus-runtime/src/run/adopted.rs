@@ -5,11 +5,13 @@ use std::path::PathBuf;
 
 use mergus_plan::Plan;
 
+use super::ResultTests;
+
 /// A plan whose obsolete candidates [`super::Run::adopt`] deleted: the only way to stage 5.
-#[derive(Debug)]
 pub struct Adopted<'p> {
     plan: &'p Plan,
     pinned: BTreeMap<String, PathBuf>,
+    tests: Option<&'p dyn ResultTests>,
 }
 
 impl<'p> Adopted<'p> {
@@ -18,12 +20,19 @@ impl<'p> Adopted<'p> {
         Self {
             plan,
             pinned: BTreeMap::new(),
+            tests: None,
         }
     }
 
-    /// The result files pinned.
-    pub(super) fn pinned(&self) -> &BTreeMap<String, PathBuf> {
+    /// The result files pinned, by model.
+    #[must_use]
+    pub fn pinned(&self) -> &BTreeMap<String, PathBuf> {
         &self.pinned
+    }
+
+    /// The tests of the results stage 6 does not test.
+    pub(super) fn tests(&self) -> Option<&'p dyn ResultTests> {
+        self.tests
     }
 
     /// The plan.
@@ -39,6 +48,14 @@ impl<'p> Adopted<'p> {
     #[must_use]
     pub fn with_pinned(mut self, pinned: BTreeMap<String, PathBuf>) -> Self {
         self.pinned.extend(pinned);
+        self
+    }
+
+    /// The plan with `tests`, those of the results stage 6 does not test, run as soon as each
+    /// is computed (MG-REQ-0803.3).
+    #[must_use]
+    pub fn with_tests(mut self, tests: &'p dyn ResultTests) -> Self {
+        self.tests = Some(tests);
         self
     }
 }

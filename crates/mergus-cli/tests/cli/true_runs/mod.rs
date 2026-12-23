@@ -8,7 +8,9 @@ mod lineage;
 mod parameters;
 mod periods;
 mod results;
+mod sequences;
 mod starts;
+mod tested;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

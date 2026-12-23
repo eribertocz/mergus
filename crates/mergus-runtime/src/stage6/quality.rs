@@ -3,8 +3,12 @@
 //! (MG-REQ-0811), and the blocking `not_null` columns of each model (MG-REQ-0216.1).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
-use mergus_ports::{CancelToken, Database, DatabaseLocation, PortError, SessionLock, SqlParser};
+use mergus_ports::{
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError,
+    SessionLock, SqlParser,
+};
 use mergus_project::{Effective, ModelOptions};
 use mergus_quality::{
     Action, CheckContext, CheckEntry, Gate, ReadError, Relation, Scope, Test, matches_column,
@@ -16,6 +20,44 @@ use super::outputs::Outputs;
 use super::tables::{PlanTable, Tables};
 use super::{INTERNAL, failure};
 use crate::{GOLD_STORAGE, ReadProject, StepFailure, TableTests};
+
+/// The result file of each model that tests name, and the files to read it through.
+pub(super) type Named<'n> = (&'n dyn FileSystem, &'n BTreeMap<String, PathBuf>);
+
+/// The relation of each model that a session of tests holds, by model.
+pub(super) type References = BTreeMap<String, Vec<String>>;
+
+/// Loads on `connection` the rows of each model that `entries` name and that is not in
+/// `references`, from its file of `results`, and adds it there (MG-REQ-0803.4).
+///
+/// # Errors
+///
+/// Fails with the model whose rows cannot be loaded.
+pub(super) fn load_named<'e>(
+    connection: &mut dyn DatabaseConnection,
+    entries: impl IntoIterator<Item = &'e CheckEntry>,
+    (files, results): Named<'_>,
+    references: &mut References,
+) -> Result<(), (&'e str, PortError)> {
+    for model in entries.into_iter().filter_map(named) {
+        let (false, Some(path)) = (references.contains_key(model), results.get(model)) else {
+            continue;
+        };
+        candidate::read_file(files, path)
+            .and_then(|rows| candidate::load(connection, model, &rows))
+            .map_err(|error| (model, error))?;
+        references.insert(model.to_owned(), vec![model.to_owned()]);
+    }
+    Ok(())
+}
+
+/// The model that the test of `entry` names.
+pub(super) fn named(entry: &CheckEntry) -> Option<&str> {
+    match &entry.check.test {
+        Test::Relationship { model, .. } => Some(model),
+        _ => None,
+    }
+}
 
 /// Runs the tests of every candidate of `tables` that the run writes, on a session that
 /// `cancel` interrupts and that is locked, with nothing allowed, once the candidates are
@@ -34,7 +76,7 @@ pub(super) fn run_tests(
     read: &ReadProject,
     tables: &Tables,
     outputs: &Outputs<'_>,
-    cancel: &CancelToken,
+    (cancel, named): (&CancelToken, &Named<'_>),
 ) -> Result<Gate, StepFailure> {
     let failed = |name: &str, error: PortError| {
         let message = format!("the DuckDB session of the tests cannot load the candidate: {error}");
@@ -55,24 +97,16 @@ pub(super) fn run_tests(
             .map_err(|error| failed(&table.model, error))?;
         references.insert(table.model.clone(), vec![table.model.clone()]);
     }
+    let prepared = prepare(parser, read, &written)?;
+    let entries = prepared.iter().flat_map(|table| &table.entries);
+    load_named(connection.as_mut(), entries, *named, &mut references)
+        .map_err(|(model, error)| failed(model, error))?;
     connection
         .lock(&SessionLock::default())
         .map_err(|error| failed("tests", error))?;
-    let prepared = prepare(parser, read, &written)?;
-    let tests: Vec<TableTests<'_>> = prepared
+    let tests: Vec<_> = prepared
         .iter()
-        .map(|table| TableTests {
-            model: table.model,
-            relation: Relation {
-                name: &table.name,
-                columns: &table.columns,
-                references: &references,
-            },
-            checks: &table.entries,
-            scope: Scope::Full,
-            key: &table.key,
-            published_rows: table.published,
-        })
+        .map(|table| table.tests(&references))
         .collect();
     let gate = outputs.tests(connection.as_mut(), &tests)?;
     outputs.after_tests(connection.as_mut(), &tables.planned, &written, &gate)?;
@@ -87,6 +121,24 @@ struct Prepared<'t> {
     entries: Vec<CheckEntry>,
     key: Vec<String>,
     published: Option<i64>,
+}
+
+impl Prepared<'_> {
+    /// Its tests, on a session that holds the relations `references`.
+    fn tests<'p>(&'p self, references: &'p References) -> TableTests<'p> {
+        TableTests {
+            model: self.model,
+            relation: Relation {
+                name: &self.name,
+                columns: &self.columns,
+                references,
+            },
+            checks: &self.entries,
+            scope: Scope::Full,
+            key: &self.key,
+            published_rows: self.published,
+        }
+    }
 }
 
 /// The tests of each written candidate that has `checks`.
@@ -119,7 +171,7 @@ fn prepare<'t>(
 }
 
 /// The effective options of `model`.
-fn options<'r>(read: &'r ReadProject, model: &str) -> Option<&'r ModelOptions> {
+pub(super) fn options<'r>(read: &'r ReadProject, model: &str) -> Option<&'r ModelOptions> {
     read.models
         .iter()
         .find(|candidate| candidate.options.name == model)
@@ -151,7 +203,7 @@ pub(super) fn checks(
 }
 
 /// The columns of its `key` option: a column name or a list of them.
-fn key(options: &ModelOptions) -> Vec<String> {
+pub(super) fn key(options: &ModelOptions) -> Vec<String> {
     let Some(Effective::Single(setting)) = options.options.get("key") else {
         return Vec::new();
     };

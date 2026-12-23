@@ -345,6 +345,7 @@ impl<'a> Run<'a> {
                 meter: &self.meter,
                 model_wall_times: &self.model_wall_times,
                 pinned: adopted.pinned(),
+                tests: adopted.tests(),
             };
             stage.execute(plan, work, events)
         })

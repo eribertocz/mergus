@@ -190,7 +190,7 @@ impl<'a> Intermediates<'a> {
     }
 
     /// `models`, the works of the models of `plan`, such that each intermediate with
-    /// `materialize = true` is stored once computed, its step failing when it cannot be
+    /// `materialize = true` is stored once it passed its tests, its step failing when it cannot be
     /// (MG-REQ-0526.7), and no work runs while the catalog is written.
     #[must_use]
     pub fn storing<'w>(
@@ -332,13 +332,15 @@ struct Storing<'w, 'a> {
 impl ModelWork for Storing<'_, '_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let gate = &self.store.gate;
-        {
-            let _running = gate.read().unwrap_or_else(PoisonError::into_inner);
-            self.work.run(context)?;
-        }
+        let _running = gate.read().unwrap_or_else(PoisonError::into_inner);
+        self.work.run(context)
+    }
+
+    fn keep(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let Some(target) = &self.target else {
             return Ok(());
         };
+        let gate = &self.store.gate;
         let _writing = gate.write().unwrap_or_else(PoisonError::into_inner);
         self.store.store(context, target).map_err(|error| {
             let mut failure = self.store.failure(context.model, &error);

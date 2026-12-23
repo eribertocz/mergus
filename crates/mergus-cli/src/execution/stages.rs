@@ -5,10 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_plan::{Cleared, Plan, PlanError, PlanRequest};
 use mergus_runtime::{
-    Executed, Intermediates, ReadProject, Run, RunError, RunInputs, plan_project,
+    Adopted, Executed, Intermediates, ReadProject, Run, RunError, RunInputs, TestPlan, Work,
+    plan_project,
 };
 
+use super::extracted::{Ended, extracted};
 use super::reuse::{Reuse, adopt};
+use super::tested::{self, Publishing};
 use super::upstream::Left;
 use super::{finish, gates, lineage, stored, upstream};
 use crate::detector;
@@ -34,15 +37,21 @@ pub(super) enum Staged {
     /// The run was refused, with these diagnostics: by stages 2 to 4, when nothing was
     /// executed, or once its sources were extracted, before any segment.
     Refused(Vec<Diagnostic>),
-    /// Stage 5 ran the plan, with this outcome, the warnings of the columns the PII detector
-    /// held (MG-REQ-0406.2) and of very late rows (MG-REQ-0420.2), and the `ops.loads` rows of
-    /// its loads (MG-REQ-1102.2).
-    Ran(
-        Box<Plan>,
-        Result<Executed, RunError>,
-        Vec<Diagnostic>,
-        Loads,
-    ),
+    /// Stage 5 ran a plan.
+    Ran(Box<Ran>),
+}
+
+/// What stage 5 did.
+pub(super) struct Ran {
+    pub(super) plan: Plan,
+    pub(super) outcome: Result<Executed, RunError>,
+    /// The warnings of the columns the PII detector held (MG-REQ-0406.2) and of very late rows
+    /// (MG-REQ-0420.2).
+    pub(super) warned: Vec<Diagnostic>,
+    /// The `ops.loads` rows of its loads (MG-REQ-1102.2).
+    pub(super) loads: Loads,
+    /// The result file of each model the tests name (MG-REQ-0803.4).
+    pub(super) named: Left,
 }
 
 /// The context of stages 2 to 5: the run's work context, its cycle, which the caller
@@ -60,7 +69,7 @@ pub(super) type Asked<'s> = (&'s Project, &'s ReadProject, &'s BTreeSet<String>)
 pub(super) fn stages(
     stage: StageContext<'_, '_>,
     (project, read, asked): Asked<'_>,
-    request: &PlanRequest,
+    (request, publishing): (&PlanRequest, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Staged, CliError> {
     let context = stage.0;
@@ -75,7 +84,11 @@ pub(super) fn stages(
         Ok(checked) => checked,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let made = (&request, &plan);
+    let tests = match publishing.tests(context.ports, read) {
+        Ok(tests) => tests,
+        Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
+    };
+    let made = (&request, &plan, &publishing.of_plan(&tests, &plan));
     let none = BTreeMap::new();
     let left = match upstream::results(stage, (project, read, asked), made, &none)? {
         Ok(left) => left,
@@ -97,6 +110,8 @@ pub(super) fn stages(
         described,
         store,
         left,
+        tests,
+        publishing,
     };
     let ended = stage5(stage, (project, read, asked), request, ready, output)?;
     staged(&inputs, ended, output)
@@ -116,7 +131,16 @@ fn staged(
     output.report(&passed)?;
     held.extend(late);
     Ok(match ended {
-        Ok((plan, outcome)) => Staged::Ran(Box::new(plan), outcome, held, loads),
+        Ok((plan, outcome, named)) => {
+            let warned = held;
+            Staged::Ran(Box::new(Ran {
+                plan,
+                outcome,
+                warned,
+                loads,
+                named,
+            }))
+        }
         Err(mut diagnostics) => {
             diagnostics.extend(held);
             Staged::Refused(diagnostics)
@@ -184,11 +208,10 @@ struct Ready<'r, 'w> {
     store: Option<Intermediates<'w>>,
     /// The result of each model it reads and leaves out (MG-REQ-0717.1).
     left: Left,
+    /// The tests of the run, and where it publishes.
+    tests: TestPlan,
+    publishing: Publishing<'r>,
 }
-
-/// The plan a run ended with, and how; or the diagnostics that stopped it once its extractions
-/// were done.
-type Ended = Result<(Plan, Result<Executed, RunError>), Vec<Diagnostic>>;
 
 /// Stage 5: runs the extractions, makes the plan once more with the raw tokens they left, and
 /// executes that plan (MG-REQ-0704.3), each reused model that a computed step reads read
@@ -201,81 +224,81 @@ fn stage5<'w, 'a: 'w>(
     ready: Ready<'_, 'w>,
     output: &mut Output<'_>,
 ) -> Result<Ended, CliError> {
-    let (project, read, asked) = whole;
-    let (cleared, inputs, store) = (ready.cleared, ready.inputs, ready.store);
-    let (first, described, mut left) = (ready.first, ready.described, ready.left);
-    let extracts = !inputs.extractions().is_empty();
-    match cycle.extract(cleared, inputs.extractions()) {
-        Ok(None) => {}
-        Ok(Some(ended)) => return Ok(Ok((first, Ok(ended)))),
-        Err(error) => return Ok(Ok((first, Err(error)))),
-    }
-    let plan = if extracts {
-        let stage = (context, cycle, reuse);
-        let again = plan_again(stage, whole, &mut request, &left, output)?;
-        let (plan, now) = match again {
-            Ok(again) => again,
-            Err(diagnostics) => return Ok(Err(diagnostics)),
-        };
-        left = now;
-        plan
-    } else {
-        first
+    let read = whole.1;
+    let (inputs, tests, publishing) = (ready.inputs, ready.tests, ready.publishing);
+    let stage = (context, cycle, reuse);
+    let first = (ready.first, ready.left);
+    let again = (ready.cleared, inputs, &tests, publishing);
+    let (plan, left) = match extracted(stage, whole, &mut request, first, again, output)? {
+        Ok(planned) => planned,
+        Err(ended) => return Ok(*ended),
     };
-    let adopted = match adopt(context, cycle, reuse, &plan)? {
-        Ok(adopted) => stored::given(store.as_ref(), &request, adopted, cycle.scratch())?,
+    let tests = publishing.of_plan(&tests, &plan);
+    let named = tests.named(&plan);
+    let results = (ready.store.as_ref(), left);
+    let adopted = match with_results(stage, (&plan, &request), &named, results)? {
+        Ok(adopted) => adopted,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
-    let adopted = match adopted {
-        Ok(adopted) => adopted.with_pinned(left),
+    let of_stage5 = match tested::of_stage5(context, (read, &plan), &tests)? {
+        Ok(tests) => tests,
         Err(diagnostic) => return Ok(Err(vec![diagnostic])),
     };
-    output.plan_ready(steps(&plan))?;
-    output.report(&upstream::joined(project, asked, &plan))?;
-    output.report(&lines(&described.numbered))?;
-    let columns = lineage::Columns::of(&described);
-    let mut work = described.of_plan(context, &plan, inputs);
-    if let Some(store) = store {
+    let adopted = adopted.with_tests(&of_stage5);
+    let columns = lineage::Columns::of(&ready.described);
+    let numbered = lines(&ready.described.numbered);
+    let mut work = ready.described.of_plan(context, &plan, inputs);
+    if let Some(store) = ready.store {
         work.models = store.storing(&plan, work.models);
     }
+    output.plan_ready(steps(&plan))?;
+    output.report(&upstream::joined(whole.0, whole.2, &plan))?;
+    output.report(&numbered)?;
+    let (outcome, computed) = executed((cycle, read), &adopted, ready.cleared, work, output)?;
+    let ended = matches!(outcome, Ok(Executed::Finished { .. }));
+    let written = lineage::written(read, &plan, &computed, ended);
+    lineage::journal(output, context.ports.sql_parser, (read, &columns), &written)?;
+    let named = tested::files(cycle, &adopted, &named);
+    Ok(Ok((plan, outcome, named)))
+}
+
+/// `plan`, made of `request`, adopted with the results that are not in work: those of `prod`
+/// and of the raw `store` that its steps read or that are in `named`, and those of the models it
+/// leaves out, `left`; or the diagnostics of one that cannot be read.
+fn with_results<'p>(
+    (context, cycle, reuse): StageContext<'_, '_>,
+    (plan, request): (&'p Plan, &PlanRequest),
+    named: &BTreeSet<String>,
+    (store, left): (Option<&Intermediates<'_>>, Left),
+) -> Result<Result<Adopted<'p>, Vec<Diagnostic>>, CliError> {
+    let adopted = match adopt(context, cycle, reuse, (plan, named))? {
+        Ok(adopted) => stored::given(store, (request, named), adopted, cycle.scratch())?,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    Ok(adopted
+        .map(|adopted| adopted.with_pinned(left))
+        .map_err(|diagnostic| vec![diagnostic]))
+}
+
+/// Runs the steps of the plan `adopted` with `work`, their events written to `output`: how it
+/// ended, and the models whose step succeeded.
+fn executed(
+    (cycle, read): (&Run<'_>, &ReadProject),
+    adopted: &Adopted<'_>,
+    cleared: &Cleared,
+    mut work: Work<'_>,
+    output: &mut Output<'_>,
+) -> Result<(Result<Executed, RunError>, Vec<String>), CliError> {
     let engines = engines(read);
     let mut events = Events::new(output, &engines);
     let mut computed = lineage::Computed {
         events: &mut events,
         models: Vec::new(),
     };
-    let outcome = cycle.execute_with_events(&adopted, cleared, &mut work, &mut computed);
+    let outcome = cycle.execute_with_events(adopted, cleared, &mut work, &mut computed);
     let computed = computed.models;
     events.end()?;
-    drop(work);
-    let parser = context.ports.sql_parser;
-    let ended = matches!(outcome, Ok(Executed::Finished { .. }));
-    let written = lineage::written(read, &plan, &computed, ended);
-    lineage::journal(output, parser, (read, &columns), &written)?;
-    Ok(Ok((plan, outcome)))
-}
-
-/// The plan of `request` with the raw tokens the extractions left, and the result of each model
-/// it reads and leaves out, of the fingerprint it has now (MG-REQ-0711.2, MG-REQ-0717.1): one
-/// `left` holds may be old. Or the diagnostics that stop the run.
-fn plan_again(
-    stage: StageContext<'_, '_>,
-    whole: Asked<'_>,
-    request: &mut PlanRequest,
-    left: &Left,
-    output: &mut Output<'_>,
-) -> Result<Result<(Plan, Left), Vec<Diagnostic>>, CliError> {
-    let (project, read, _) = whole;
-    request.versions = match tokens(stage.0.ports, read)? {
-        Ok(tokens) => tokens,
-        Err(diagnostic) => return Ok(Err(vec![diagnostic])),
-    };
-    let plan = match plan(project, read, request, stage.1, output)? {
-        Ok(plan) => plan,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let now = upstream::results(stage, whole, (request, &plan), left)?;
-    Ok(now.map(|left| (plan, left)))
+    Ok((outcome, computed))
 }
 
 /// The tables the models of `read` read, a table once per model that reads it.
@@ -305,7 +328,7 @@ pub(super) fn unknown(read: &ReadProject) -> Tokens {
 
 /// Stage 3: the plan of `request`, kept for the run report (MG-REQ-1106.3), or the
 /// diagnostics of a refresh that cannot be planned.
-fn plan(
+pub(super) fn plan(
     project: &Project,
     read: &ReadProject,
     request: &PlanRequest,

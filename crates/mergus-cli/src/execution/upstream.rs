@@ -1,6 +1,7 @@
 //! The models upstream of a selection that it leaves out (MG-REQ-0717): an unpublished one joins
 //! the plan, which skips it when it has a current result; a published one is only read, from its
-//! current result, and a run that finds none stops.
+//! current result, and a run that finds none stops. The models that tests name count as those
+//! read (MG-REQ-0803.4).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -8,10 +9,10 @@ use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
 use arrow::ipc::reader::FileReader;
-use mergus_contracts::generated::mergus_plan_v1::StepAction;
+use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_plan::{Plan, PlanError, PlanRequest};
 use mergus_ports::FileSystem;
-use mergus_runtime::{ReadProject, plan_project};
+use mergus_runtime::{ReadProject, TestPlan, named_models, plan_project};
 
 use super::stages::StageContext;
 use crate::diagnostic::Diagnostic;
@@ -29,14 +30,26 @@ pub(crate) type Requested = (BTreeSet<String>, PlanRequest);
 /// The result file of each model a plan reads and leaves out, by its name.
 pub(super) type Left = BTreeMap<String, PathBuf>;
 
-/// The models of `project` in `asked`, and the unpublished ones upstream of them, up to the
-/// first published model.
+/// The other models that the tests of each model of `project` name.
+fn named(project: &Project) -> BTreeMap<&str, BTreeSet<String>> {
+    let names = project.models.iter().map(|model| model.name().to_owned());
+    let names: BTreeSet<String> = names.collect();
+    let models = project.models.iter();
+    models
+        .map(|model| (model.name(), named_models(&model.options, &names)))
+        .collect()
+}
+
+/// The models of `project` in `asked`, and the unpublished ones they need, up to the first
+/// published model: those upstream of them and those their tests name.
 pub(crate) fn with_unpublished(project: &Project, asked: &BTreeSet<String>) -> BTreeSet<String> {
     let mut joined = asked.clone();
     let mut pending: Vec<String> = asked.iter().cloned().collect();
+    let named = named(project);
     while let Some(name) = pending.pop() {
         let inputs = project.model(&name).map(|model| model.inputs.as_slice());
-        for input in inputs.unwrap_or_default() {
+        let named = named.get(name.as_str()).into_iter().flatten();
+        for input in inputs.unwrap_or_default().iter().chain(named) {
             let unpublished = |model: &ProjectModel| !model.published;
             if project.model(input).is_some_and(unpublished) && joined.insert(input.clone()) {
                 pending.push(input.clone());
@@ -46,7 +59,8 @@ pub(crate) fn with_unpublished(project: &Project, asked: &BTreeSet<String>) -> B
     joined
 }
 
-/// The first model of `asked` that reads `name`, directly or through steps of `plan`.
+/// The first model of `asked` that needs `name`, which it or its tests read, directly or
+/// through steps of `plan`.
 fn needing<'a>(
     project: &'a Project,
     plan: &Plan,
@@ -54,9 +68,16 @@ fn needing<'a>(
     name: &'a str,
 ) -> Option<&'a str> {
     let planned: BTreeSet<&str> = steps(plan).collect();
+    let named = named(project);
+    let testers = |name: &str| {
+        let testers = named.iter().filter(|(_, models)| models.contains(name));
+        testers.map(|(model, _)| *model).collect::<Vec<_>>()
+    };
     let (mut seen, mut near) = (BTreeSet::new(), BTreeSet::from([name]));
     while !near.is_empty() {
-        let readers = near.iter().flat_map(|name| project.readers(name));
+        let readers = near
+            .iter()
+            .flat_map(|name| project.readers(name).into_iter().chain(testers(name)));
         let readers: BTreeSet<&str> = readers.filter(|name| planned.contains(name)).collect();
         if let Some(found) = readers.iter().find(|name| asked.contains(**name)) {
             return Some(found);
@@ -94,13 +115,23 @@ pub(crate) fn joined(project: &Project, asked: &BTreeSet<String>, plan: &Plan) -
     text
 }
 
-/// The models of `project` that the steps of `plan` read and that are not in it: published ones.
-pub(crate) fn left_out(project: &Project, plan: &Plan) -> BTreeSet<String> {
+/// The models of `project` that the steps of `plan` read, or that the tests of those `tested`
+/// accepts name, and that are not in it: published ones.
+pub(crate) fn left_out(
+    project: &Project,
+    plan: &Plan,
+    tested: &dyn Fn(&Step) -> bool,
+) -> BTreeSet<String> {
     let planned: BTreeSet<&str> = steps(plan).collect();
+    let named = named(project);
+    let none = BTreeSet::new();
     plan.document()
         .steps
         .iter()
-        .flat_map(|step| &step.inputs)
+        .flat_map(|step| {
+            let tests = tested(step).then(|| named.get(step.model.as_str()));
+            step.inputs.iter().chain(tests.flatten().unwrap_or(&none))
+        })
         .filter(|input| project.model(input).is_some() && !planned.contains(input.as_str()))
         .cloned()
         .collect()
@@ -132,8 +163,8 @@ pub(crate) fn stale(
         .collect()
 }
 
-/// The file of the current result of each published model that `plan`, made for `request`, reads
-/// and leaves out: its candidate in work, or its pinned table of `prod` when its definition is
+/// The file of the current result of each published model that `plan`, made for `request`, reads,
+/// itself or through the tests of `tests`, and leaves out: its candidate in work, or its pinned table of `prod` when its definition is
 /// reused, which `earlier` holds once it was read. Or the diagnostics of those that have none,
 /// or that cannot be read.
 ///
@@ -143,10 +174,10 @@ pub(crate) fn stale(
 pub(super) fn results(
     (context, cycle, reuse): StageContext<'_, '_>,
     (project, read, asked): (&Project, &ReadProject, &BTreeSet<String>),
-    (request, plan): (&PlanRequest, &Plan),
+    (request, plan, tests): (&PlanRequest, &Plan, &TestPlan),
     earlier: &Left,
 ) -> Result<Result<Left, Vec<Diagnostic>>, CliError> {
-    let left = left_out(project, plan);
+    let left = left_out(project, plan, &|step| tests.tests(plan, step));
     if left.is_empty() {
         return Ok(Ok(BTreeMap::new()));
     }
@@ -181,7 +212,7 @@ pub(super) fn results(
         request.reuse.retain(|model, _| pinned.contains(model));
         let reading = plan_project(read, &request, &BTreeSet::new())
             .map_err(|error| CliError::Internal(error.to_string()))?;
-        match reuse.pinned(context, &reading, cycle.scratch()) {
+        match reuse.pinned(context, (&reading, &pinned), cycle.scratch()) {
             Ok(found) => files.extend(found),
             Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
         }

@@ -302,8 +302,9 @@ pub struct ReusePorts<'a> {
 }
 
 /// Reads, into the run's `scratch` directory, the pinned version of each reused gold model
-/// of `plan` that a computed step reads, from the `prod` gold of `project` (MG-REQ-1203.2),
-/// and returns each file by model. Reads nothing when no computed step reads a reused model.
+/// of `plan` that a computed step reads, or that a test of the run names, one of `tested`
+/// (MG-REQ-0803.4), from the `prod` gold of `project` (MG-REQ-1203.2), and returns each file by
+/// model. Reads nothing when none is.
 ///
 /// # Errors
 ///
@@ -313,7 +314,7 @@ pub fn read_reused(
     ports: &ReusePorts<'_>,
     project: ProdProject<'_>,
     plan: &Plan,
-    prod: &MergusManifest,
+    (prod, tested): (&MergusManifest, &BTreeSet<String>),
     scratch: &Path,
 ) -> Result<BTreeMap<String, PathBuf>, ReuseError> {
     let steps = &plan.document().steps;
@@ -321,6 +322,7 @@ pub fn read_reused(
         .iter()
         .filter(|step| step.action == StepAction::Compute)
         .flat_map(|step| step.inputs.iter().map(String::as_str))
+        .chain(tested.iter().map(String::as_str))
         .filter(|input| plan.reused(input))
         .collect();
     let (Some(gold), false) = (prod_gold(project.configuration), wanted.is_empty()) else {

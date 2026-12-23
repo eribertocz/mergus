@@ -7,7 +7,7 @@ use mergus_ops::LineKind;
 use mergus_plan::{ColumnLineage, InputColumn, LineageEntry, Plan, Storage, column_lineage};
 use mergus_ports::{PortError, SqlParser};
 use mergus_project::Publication;
-use mergus_runtime::{ReadModel, ReadProject, StepEnd, StepEvents};
+use mergus_runtime::{ReadModel, ReadProject, ResultRecord, StepEnd, StepEvents};
 use serde_json::{Map, Value, json};
 
 use crate::error::CliError;
@@ -92,6 +92,10 @@ impl<E: StepEvents> StepEvents for Computed<'_, E> {
             self.models.push(step.model.clone());
         }
         self.events.finished(step, end);
+    }
+
+    fn tested(&mut self, record: &ResultRecord) {
+        self.events.tested(record);
     }
 }
 

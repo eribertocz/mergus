@@ -31,16 +31,11 @@ pub(super) fn step1(
 /// that stays visible (MG-REQ-0803, MG-REQ-0816); otherwise each tested table carries the
 /// counts of its tests, whose status [`qualities`] sets.
 fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<(), PublishError> {
-    if let Some(first) = gate.failures().next() {
-        let visible = stage.previous.map(|previous| previous.id().as_str());
-        let message = gate.message(visible).unwrap_or_default();
+    let visible = stage.previous.map(|previous| previous.id().as_str());
+    if let Some(failure) = blocked(gate, visible) {
         return Err(PublishError::Check {
             step: PublicationStep::Tests,
-            failure: StepFailure {
-                name: first.model.clone(),
-                code: Some(BLOCKED),
-                message,
-            },
+            failure,
         });
     }
     for table in tables {
@@ -51,4 +46,15 @@ fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<()
         }
     }
     Ok(())
+}
+
+/// The failure [`BLOCKED`] of the first model whose blocking test failed in `gate`, naming the
+/// manifest `visible` that stays visible (MG-REQ-0816); `None` when nothing blocks.
+pub(crate) fn blocked(gate: &Gate, visible: Option<&str>) -> Option<StepFailure> {
+    let first = gate.failures().next()?;
+    Some(StepFailure {
+        name: first.model.clone(),
+        code: Some(BLOCKED),
+        message: gate.message(visible)?,
+    })
 }

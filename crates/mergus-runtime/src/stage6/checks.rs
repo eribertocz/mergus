@@ -12,7 +12,7 @@ use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_menura::{Check, IntegrityChecks, IntegrityInputs, Menura};
 use mergus_plan::GateError;
 use mergus_ports::DatabaseConnection;
-use mergus_quality::{DEFAULT_FAILING_ROWS_SAMPLE, Gate};
+use mergus_quality::Gate;
 use serde_json::Value;
 
 use super::candidate::Rows;
@@ -261,18 +261,12 @@ impl<'a> ProjectChecks<'a> {
 
 impl PublicationChecks for ProjectChecks<'_> {
     fn run_tests(&mut self) -> Result<Gate, StepFailure> {
-        let nanos = self.ports.clock.now().unix_nanos();
-        let run_time = i64::try_from(nanos.div_euclid(1_000)).unwrap_or(i64::MAX);
         let outputs = Outputs {
             recorder: self.ports.quality,
             labels: self.labels,
             pii_key: self.ports.pii_key,
-            sample: self
-                .read
-                .configuration
-                .failing_rows_sample()
-                .unwrap_or(DEFAULT_FAILING_ROWS_SAMPLE),
-            run_time,
+            sample: super::outputs::sample(self.read),
+            run_time: super::outputs::run_time(self.ports.clock),
         };
         quality::run_tests(
             self.ports.database,
@@ -280,7 +274,7 @@ impl PublicationChecks for ProjectChecks<'_> {
             self.read,
             self.tables,
             &outputs,
-            self.ports.cancel,
+            (self.ports.cancel, &(self.ports.files, self.ports.named)),
         )
     }
 

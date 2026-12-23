@@ -111,7 +111,7 @@ pub(super) fn tables(
 }
 
 /// The published name of each gold model of `read`, by model.
-fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
+pub(super) fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
     read.layout
         .models
         .iter()

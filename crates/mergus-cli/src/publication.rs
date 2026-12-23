@@ -83,6 +83,8 @@ pub(crate) struct RunContext<'a> {
     /// The `_extracted_at` of the newest load of each raw table, by this run or an earlier one
     /// of its environment (MG-REQ-0259.1).
     pub(crate) extracted: std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
+    /// The result file of each model the tests name (MG-REQ-0803.4).
+    pub(crate) named: std::collections::BTreeMap<String, std::path::PathBuf>,
 }
 
 /// What a run is built from: whether the gold of its environment is `prod`'s
@@ -127,8 +129,15 @@ impl<'a> RunContext<'a> {
             lease: None,
             breaches: None,
             extracted: std::collections::BTreeMap::new(),
+            named: std::collections::BTreeMap::new(),
         }
     }
+}
+
+/// Whether the run of `plan`, of `origin`, publishes nothing because it reuses `prod` entries,
+/// which it does with a `prod` manifest, and computes gold models (MG-REQ-1203.5).
+pub(crate) fn withheld(plan: &Plan, prod: bool, origin: &Origin) -> bool {
+    prod && !origin.shares_prod && mixed_run(plan).is_some()
 }
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
@@ -148,9 +157,7 @@ pub(crate) fn after_stage5(
     output: &mut Output<'_>,
 ) -> Option<Stage6> {
     match (outcome, target) {
-        (Ok(Executed::Finished { .. }), _)
-            if run.prod.is_some() && !run.origin.shares_prod && mixed_run(plan).is_some() =>
-        {
+        (Ok(Executed::Finished { .. }), _) if withheld(plan, run.prod.is_some(), &run.origin) => {
             let message = mixed_run(plan)
                 .map(|mixed| mixed.message())
                 .unwrap_or_default();
@@ -204,6 +211,7 @@ fn publish(
         lease: run.lease,
         breaches: run.breaches.unwrap_or(&no_breach),
         extracted: &run.extracted,
+        named: &run.named,
     };
     match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => moved(&published, output),
@@ -232,7 +240,7 @@ fn moved(published: &Published, output: &mut Output<'_>) -> Stage6 {
 /// The key of the pseudonyms of a sampled `pii` value (MG-REQ-0815.4), resolved only when a
 /// source of `read` has `[pii]` decisions, which every `pii` label comes from; `None` when it
 /// does not resolve.
-fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
+pub(crate) fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
     let labelled = read
         .configuration
         .sources
@@ -245,7 +253,7 @@ fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
 
 /// The diagnostics of a failed stage 6: one per error of a blocked schema gate
 /// (MG-REQ-0232.1), else one with the error's code (MG-REQ-0905).
-fn failed(error: &PublishError) -> Vec<Diagnostic> {
+pub(crate) fn failed(error: &PublishError) -> Vec<Diagnostic> {
     if let PublishError::SchemaGate(errors) = error {
         return errors
             .iter()

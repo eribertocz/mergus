@@ -641,7 +641,7 @@ impl<'p> Preview<'p> {
             }
         }
         if let Some(reuse) = &self.reuse {
-            let read = reuse.pinned(&self.context, &plan, scratch);
+            let read = reuse.pinned(&self.context, (&plan, &BTreeSet::new()), scratch);
             for (model, file) in read.map_err(|found| *found)? {
                 pinned.entry(model).or_insert(file);
             }
