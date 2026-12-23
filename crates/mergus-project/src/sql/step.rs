@@ -208,3 +208,18 @@ impl SchemaSession {
         }]))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::every_row;
+
+    /// A comment at the end of the step hides nothing after it.
+    #[test]
+    fn mg_req_0151_1_a_step_is_put_in_a_query_as_it_is() {
+        let query = every_row("SELECT '{x}' AS a -- one");
+        assert_eq!(
+            query.as_str(),
+            "SELECT * FROM (\nSELECT '{x}' AS a -- one\n)"
+        );
+    }
+}
