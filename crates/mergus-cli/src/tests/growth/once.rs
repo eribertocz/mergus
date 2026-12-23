@@ -12,7 +12,7 @@ use mergus_ports::{Entry, FileLock, FileSystem, PortError, SqlParser};
 use mergus_runtime::CancelToken;
 use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
 
-use super::{NoInput, ROOT, Setup, mergus, project};
+use crate::tests::{NoInput, ROOT, Setup, mergus, project};
 
 thread_local! {
     /// How many times each text was parsed on this thread.

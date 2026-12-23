@@ -2,6 +2,11 @@
 //! release of the CI matrix, accepts the `catalog_schema` Mergus emits, and Mergus accepts the
 //! documents it prints (MG-REQ-0299.5). CI installs the program (MG-REQ-0299.3).
 
+#[cfg(test)]
+mod checks;
+#[cfg(test)]
+mod kinds;
+
 use std::path::{Path, PathBuf};
 
 use mergus_catalog::{

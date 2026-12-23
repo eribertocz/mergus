@@ -271,6 +271,39 @@ fn mg_req_0707_a_result_to_publish_is_checked() {
     assert_eq!(manifest.tables.len(), 2);
 }
 
+/// MG-REQ-0803.3: so is one whose blocking tests did not run yet, as its run failed before.
+#[test]
+fn mg_req_0707_a_damaged_result_to_test_is_computed_again() {
+    let Some((gold, database)) = lake("kept-unproved") else {
+        return;
+    };
+    let files = publishing(&gold);
+    let model = |path: &str| Path::new(ROOT).join("models").join(path);
+    let options = b"[orders]\nchecks = { not_null = [\"id\"] }\n";
+    files
+        .write(&model("gold/sales/mergus.toml"), options)
+        .unwrap();
+    let stop = b"SELECT CAST('x' AS INT) AS id FROM orders";
+    files.write(&model("stop.sql"), stop).unwrap();
+    let failed = run_on(&files, &database, 22, &["run", "--json"]);
+    assert_ne!(failed.exit, 0, "{failed:?}");
+    let orders = result(&failed, "orders");
+    let mark = orders.with_file_name("unproved").join("orders");
+    assert!(files.exists(&mark).unwrap());
+    let whole = damage(&files, &orders);
+
+    files
+        .write(&model("stop.sql"), b"SELECT id FROM orders")
+        .unwrap();
+    let (ran, _) = counted(&files, &database, 23);
+    assert!(
+        computed(&ran).contains(&"orders".to_owned()),
+        "{:?}",
+        computed(&ran)
+    );
+    assert_eq!(files.read(&orders).unwrap(), whole);
+}
+
 #[test]
 fn mg_req_0707_a_damaged_result_of_a_model_left_out_stops_the_run() {
     let Some((gold, database)) = lake("kept-left-out") else {

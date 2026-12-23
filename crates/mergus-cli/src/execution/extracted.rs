@@ -4,11 +4,11 @@
 use std::collections::BTreeSet;
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
-use mergus_plan::{Cleared, Plan, PlanRequest};
+use mergus_plan::{Cleared, Plan};
 use mergus_runtime::{Executed, RunError, RunInputs, TestPlan, needed_results};
 
 use super::of_run;
-use super::stages::{Asked, StageContext, plan, tokens};
+use super::stages::{Asked, Basis, StageContext, plan, tokens};
 use super::tested::Publishing;
 use super::upstream::{self, Files, Left};
 use crate::diagnostic::Diagnostic;
@@ -32,7 +32,7 @@ pub(super) type Again<'r, 'w> = (&'r Cleared, &'r RunInputs<'w>, &'r TestPlan, P
 pub(super) fn extracted(
     stage: StageContext<'_, '_>,
     whole: Asked<'_>,
-    request: &mut PlanRequest,
+    basis: &mut Basis,
     (first, left): (Plan, Left),
     (cleared, inputs, tests, publishing): Again<'_, '_>,
     output: &mut Output<'_>,
@@ -45,12 +45,12 @@ pub(super) fn extracted(
         Err(error) => return stopped(Err(error)),
     }
     let made = if extracts {
-        plan_again(stage, whole, (request, &left), &(tests, publishing), output)?
+        plan_again(stage, whole, (basis, &left), &(tests, publishing), output)?
     } else {
         Ok((first, left))
     };
     let whole = match made {
-        Ok(made) => whole_results(stage, whole, (request, made), &(tests, publishing), output)?,
+        Ok(made) => whole_results(stage, whole, (basis, made), &(tests, publishing), output)?,
         Err(diagnostics) => Err(diagnostics),
     };
     Ok(whole.map_err(|diagnostics| Box::new(Err(diagnostics))))
@@ -63,7 +63,7 @@ pub(super) fn extracted(
 fn whole_results(
     stage: StageContext<'_, '_>,
     whole: Asked<'_>,
-    (request, made): (&mut PlanRequest, (Plan, Left)),
+    (basis, made): (&mut Basis, (Plan, Left)),
     tested: &(&TestPlan, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Made, CliError> {
@@ -88,36 +88,34 @@ fn whole_results(
         if damaged.is_empty() {
             return Ok(Ok((plan, left)));
         }
-        request
-            .available
-            .retain(|fingerprint| !damaged.contains(fingerprint));
-        (plan, left) = match plan_again(stage, whole, (request, &left), tested, output)? {
+        basis.drop_damaged(&damaged);
+        (plan, left) = match plan_again(stage, whole, (basis, &left), tested, output)? {
             Ok(again) => again,
             Err(diagnostics) => return Ok(Err(diagnostics)),
         };
     }
 }
 
-/// The plan of `request` with the raw tokens the extractions left, and the result of each model
+/// The plan of `basis` with the raw tokens the extractions left, and the result of each model
 /// it reads and leaves out, of the fingerprint it has now (MG-REQ-0711.2, MG-REQ-0717.1): one
 /// `left` holds may be old; its tests are those of `tests`. Or the diagnostics that stop the run.
 fn plan_again(
     stage: StageContext<'_, '_>,
     whole: Asked<'_>,
-    (request, left): (&mut PlanRequest, &Left),
+    (basis, left): (&mut Basis, &Left),
     (tests, publishing): &(&TestPlan, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Made, CliError> {
     let (project, read, _) = whole;
-    request.versions = match tokens(stage.0.ports, read)? {
+    basis.request.versions = match tokens(stage.0.ports, read)? {
         Ok(tokens) => tokens,
         Err(diagnostic) => return Ok(Err(vec![diagnostic])),
     };
-    let plan = match plan(project, read, request, output)? {
+    let plan = match plan((project, read), (basis, *publishing), output)? {
         Ok(plan) => plan,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     let tests = publishing.of_plan(tests, &plan);
-    let now = upstream::results(stage, whole, (request, &plan, &tests), left)?;
+    let now = upstream::results(stage, whole, (&basis.request, &plan, &tests), left)?;
     Ok(now.map(|left| (plan, left)))
 }

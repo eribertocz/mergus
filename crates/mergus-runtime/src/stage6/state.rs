@@ -87,15 +87,12 @@ impl ProjectChecks<'_> {
                 continue;
             };
             let table = Partitioned {
-                physical: &table.physical,
+                place: planned.place(),
                 column: &column,
                 grain,
                 token,
                 written: self.previous_token(&table.name) != Some(token),
-                previous: previous
-                    .partitions
-                    .get(&table.name)
-                    .map_or(&[], Vec::as_slice),
+                previous: self.previous_periods(previous, &table.name),
             };
             let partitions = partitioning(connection, &table, version)
                 .map_err(|message| self.storage(&planned.name, "be read", &message))?;

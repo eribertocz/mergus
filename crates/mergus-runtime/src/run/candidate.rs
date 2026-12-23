@@ -304,10 +304,11 @@ impl<'a> Candidates<'a> {
     /// name and renames it, all in the run's scratch directory, then moves the candidate
     /// among the others by one rename (MG-REQ-0705.1). So a `complete.json` never stands
     /// over rows that are not there, rows lost after it are found by their checksum
-    /// (MG-REQ-0707.1), and the folder of the candidates holds only complete ones.
+    /// (MG-REQ-0707.1), and the folder of the candidates holds only complete ones. One whose
+    /// blocking tests are `left` to stage 6 is marked before (MG-REQ-0803.3).
     pub(crate) fn complete(
         &self,
-        (model, fingerprint): (&str, &str),
+        (model, fingerprint, left): (&str, &str, bool),
         run_id: &str,
         copied: &Copied,
     ) -> Result<(), RunError> {
@@ -317,6 +318,9 @@ impl<'a> Candidates<'a> {
         self.files
             .rename(&rows_temporary, &result)
             .map_err(self.failed(&result))?;
+        if left {
+            self.mark(&dir, model)?;
+        }
         let temporary = dir.join(COMPLETE_TEMPORARY);
         let complete = dir.join(COMPLETE);
         let document = serde_json::json!({
@@ -334,17 +338,17 @@ impl<'a> Candidates<'a> {
         self.files
             .rename(&temporary, &complete)
             .map_err(self.failed(&complete))?;
-        self.publish(model, fingerprint)
+        self.publish((model, fingerprint, left))
     }
 
     /// Moves the complete candidate of `model` from the run's scratch directory among the
     /// others, as that of `fingerprint`, by one rename. When another run, or another model of
     /// this one, completed the same fingerprint first, its candidate is kept, its rows never
     /// touched, and this one deleted: their rows are the same result (MG-REQ-0503.3,
-    /// MG-REQ-0709.1). One that failed its tests gets the rows of this one, which passed them,
-    /// and so does one whose rows are damaged: a run checks only the results it reads, and this
-    /// is one it computed again (MG-REQ-0707.1).
-    fn publish(&self, model: &str, fingerprint: &str) -> Result<(), RunError> {
+    /// MG-REQ-0709.1). One that failed its tests, or did not pass them yet, gets the rows of
+    /// this one when it passed them, and so does one whose rows are damaged: a run checks only
+    /// the results it reads, and this is one it computed again (MG-REQ-0707.1).
+    fn publish(&self, (model, fingerprint, left): (&str, &str, bool)) -> Result<(), RunError> {
         let staged = self.staged(model);
         let dir = self.dir(fingerprint);
         self.files
@@ -357,9 +361,16 @@ impl<'a> Candidates<'a> {
                 Err(error) => return Err(RunError::work(self.root, &dir, &error)),
             }
         }
-        let checked = self.recorded(fingerprint)?.is_some();
-        if self.is_failed(fingerprint)? || (checked && !self.is_verified(fingerprint)?) {
-            self.replace_rows(&staged, fingerprint)?;
+        let damaged = self.recorded(fingerprint)?.is_some() && !self.is_verified(fingerprint)?;
+        let passed = !left && self.awaits(fingerprint, model)?;
+        if damaged || passed || self.is_failed(fingerprint)? {
+            self.replace_rows(&staged, (model, fingerprint, left))?;
+        } else if left {
+            // Its own earlier tests passed on it, or no run made it the result of `model`.
+            let owners = self.owners(fingerprint)?.unwrap_or_default();
+            if !owners.contains_key(model) {
+                self.mark(&dir, model)?;
+            }
         }
         self.add_model(fingerprint, model)?;
         remove_entry(self.files, &staged).map_err(self.failed(&staged))

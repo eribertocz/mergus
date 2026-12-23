@@ -196,8 +196,9 @@ impl Stage<'_> {
         if let Err(failure) = work.keep(context) {
             return self.failed(failure);
         }
-        self.candidates
-            .complete((&step.model, &step.fingerprint), self.run_id, &copied)?;
+        let left = self.tests.is_some_and(|tests| tests.left(&step.model));
+        let candidate = (step.model.as_str(), step.fingerprint.as_str(), left);
+        self.candidates.complete(candidate, self.run_id, &copied)?;
         Ok(Some(Ran {
             copied,
             result: self.candidates.result(&step.fingerprint),

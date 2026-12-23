@@ -6,7 +6,7 @@ use mergus_ports::real::RealFileSystem;
 
 use super::{model, passes};
 use crate::new_rows_run::actions;
-use crate::support::{has_extensions, new_project, write};
+use crate::support::{has_extensions, mergus, new_project, write};
 
 const SAME: &str = "SELECT 1 AS id";
 
@@ -60,4 +60,29 @@ fn mg_req_0707_two_models_with_the_same_sql_keep_their_result() {
     write(&model(&root, "c.sql"), "SELECT 4 AS id");
     assert_eq!(action("c"), "compute");
     assert_eq!(action("b"), "skip");
+}
+
+/// The tests of a model are part of its result (MG-REQ-0743), so two models with the same SQL and
+/// other tests never share one: the tests of each run on its own (MG-REQ-0803.3).
+#[test]
+fn mg_req_0803_3_models_with_other_tests_share_no_result() {
+    if !has_extensions() {
+        return;
+    }
+    let root = new_project("same-sql-other-tests");
+    write(&model(&root, "a.sql"), "SELECT NULL::INT AS id");
+    write(&model(&root, "b.sql"), "SELECT NULL::INT AS id");
+    write(&model(&root, "c.sql"), "SELECT id FROM b");
+    passes(&root, &["run", "--json", "a"]);
+    write(
+        &model(&root, "mergus.toml"),
+        "[a]\nwarnings = { not_null = [\"id\"] }\n\n[b]\nchecks = { not_null = [\"id\"] }\n",
+    );
+    passes(&root, &["run", "--json", "a"]);
+    let (events, code, _) = mergus(&root, &["run", "--json", "b"]);
+    assert_eq!(code, Some(2), "{events:#?}");
+    assert_eq!(actions(&events), [("b".to_owned(), "compute".to_owned())]);
+    // A run of its reader tests it again, as no result of `b` is there.
+    let (events, code, _) = mergus(&root, &["run", "--json", "c"]);
+    assert_eq!(code, Some(2), "{events:#?}");
 }
