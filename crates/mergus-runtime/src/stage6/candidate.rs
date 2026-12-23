@@ -128,3 +128,36 @@ pub(super) fn load(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use arrow::array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray};
+    use mergus_ports::real::RealDatabase;
+    use mergus_ports::{Database, DatabaseLocation};
+
+    use super::{Rows, load};
+
+    /// The tests of a table read its rows whole, an instant of any zone included.
+    #[test]
+    fn mg_req_0604_1_the_rows_of_a_candidate_are_loaded_whole() {
+        let ids: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None]));
+        let instants = TimestampMicrosecondArray::from(vec![Some(1_700_000_000_000_000), None]);
+        let instants: ArrayRef = Arc::new(instants.with_timezone("America/Lima"));
+        let batch = RecordBatch::try_from_iter([("id", ids), ("made", instants)]).unwrap();
+        let rows = Rows {
+            schema: batch.schema(),
+            batches: vec![batch.clone(), batch],
+        };
+        let database = RealDatabase::new("".as_ref());
+        let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+        load(connection.as_mut(), "orders", &rows).unwrap();
+        let sql = "SELECT 1 FROM orders WHERE id = 1 AND made = to_timestamp(1700000000)";
+        let found = connection.query_arrow(sql, &[]).unwrap();
+        assert_eq!(found.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
+        let nulls = "SELECT 1 FROM orders WHERE id IS NULL AND made IS NULL";
+        let found = connection.query_arrow(nulls, &[]).unwrap();
+        assert_eq!(found.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
+    }
+}

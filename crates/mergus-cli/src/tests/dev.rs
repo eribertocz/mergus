@@ -363,6 +363,8 @@ fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
         &AtomicBool::new(false),
     );
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
+    // The check itself refuses the list: it passes at the start and after the two others.
+    assert_eq!(stdout.matches(": no errors").count(), 3, "{stdout}");
     assert!(stdout.contains("[\"a\"]"), "{stdout}");
     assert!(stdout.contains("2026-07-01 09:00:00"), "{stdout}");
     let files = project(&[
