@@ -13,6 +13,7 @@ use mergus_ports::{
 use mergus_security::{SecretPlaces, Witness};
 
 use crate::commands::confirm::Confirmations;
+use crate::upkeep::UpkeepPorts;
 
 /// What the user types on a terminal, one line at a time.
 pub trait Answers {
@@ -136,6 +137,15 @@ impl<'a> Ports<'a> {
             files: self.files,
             root,
             witness: self.witness,
+        }
+    }
+
+    /// The ports the upkeep of the project uses.
+    pub fn upkeep(&self) -> UpkeepPorts<'a> {
+        UpkeepPorts {
+            files: self.files,
+            database: self.database,
+            ops_database: self.ops_database,
         }
     }
 

@@ -13,10 +13,8 @@ use mergus_catalog::STATE_VERSION;
 use mergus_ports::{FileSystem, PortError};
 use serde_json::{Value, json};
 
-use super::state::{State, shown, unreadable, unwritable};
-use super::{Change, Outcome};
-use crate::commands::error::CliError;
-use crate::commands::ports::Ports;
+use super::migration::{Change, Migrated};
+use super::{State, UpkeepError};
 
 /// The directory of the backups in `.mergus/`.
 const BACKUPS: &str = "backup";
@@ -45,15 +43,14 @@ type Entry = (String, Option<String>);
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unwritable`] when the backup cannot be written, and with
-/// [`CliError::Unreadable`] when the ops database or the backup there cannot be read.
+/// Fails with [`UpkeepError::Unwritable`] when the backup cannot be written, and with
+/// [`UpkeepError::Unreadable`] when the ops database or the backup there cannot be read.
 pub(super) fn save(
-    ports: &Ports<'_>,
     state: &State<'_>,
     from: u32,
     changes: &[Change<'_, '_>],
-) -> Result<PathBuf, CliError> {
-    let files = ports.files;
+) -> Result<PathBuf, UpkeepError> {
+    let files = state.ports.files;
     let dir = state.dir.join(BACKUPS).join(format!("{PREFIX}{from}"));
     let (mut entries, mut ops) = read_index(files, &dir)?.unwrap_or_default();
     create(files, &dir.join(FILES))?;
@@ -76,7 +73,7 @@ pub(super) fn save(
     if !ops
         && files
             .exists(&database)
-            .map_err(|e| unreadable(&database, &e))?
+            .map_err(|e| UpkeepError::unreadable(&database, &e))?
     {
         copy_ops(files, &database, &dir.join(OPS))?;
         ops = true;
@@ -93,63 +90,65 @@ pub(super) fn save(
     Ok(dir)
 }
 
-/// Restores the newest backup, removes the files its migration created, then removes the
-/// backup, which leaves the state at the version it was taken from (MG-REQ-1553.3). With
-/// `dry_run`, only lists the files it would change. Nothing to restore changes nothing.
-///
-/// # Errors
-///
-/// Fails with [`CliError::Unreadable`] when the backup cannot be read, and with
-/// [`CliError::Unwritable`] when a file cannot be restored or removed.
-pub(super) fn restore(
-    ports: &Ports<'_>,
-    state: &State<'_>,
-    dry_run: bool,
-) -> Result<Outcome, CliError> {
-    let files = ports.files;
-    let Some((from, dir)) = newest(files, &state.dir.join(BACKUPS))? else {
-        return Ok(super::migrated(STATE_VERSION, None, Vec::new()));
-    };
-    let (entries, ops) = read_index(files, &dir)?.unwrap_or_default();
-    let database = state.ops.database();
-    let mut changed: Vec<String> = entries.iter().map(|(key, _)| key.clone()).collect();
-    if ops {
-        changed.push(shown(&database));
+impl State<'_> {
+    /// Restores the newest backup, removes the files its migration created, then removes the
+    /// backup, which leaves the state at the version it was taken from (MG-REQ-1553.3). With
+    /// `dry_run`, only says what it would change. Nothing to restore changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`UpkeepError::Unreadable`] when the backup cannot be read, and with
+    /// [`UpkeepError::Unwritable`] when a file cannot be restored or removed.
+    pub fn restore(&self, dry_run: bool) -> Result<Migrated, UpkeepError> {
+        let files = self.ports.files;
+        let mut restored = Migrated {
+            from: STATE_VERSION,
+            to: STATE_VERSION,
+            backup: None,
+            changed: Vec::new(),
+        };
+        let Some((from, dir)) = newest(files, &self.dir.join(BACKUPS))? else {
+            return Ok(restored);
+        };
+        let (entries, ops) = read_index(files, &dir)?.unwrap_or_default();
+        let database = self.ops.database();
+        restored.to = from;
+        restored.changed = entries.iter().map(|(key, _)| key.clone()).collect();
+        if ops {
+            restored.changed.push(database.display().to_string());
+        }
+        restored.changed.sort();
+        if dry_run {
+            return Ok(restored);
+        }
+        put_back(files, &dir, &entries)?;
+        if ops {
+            copy_ops(files, &dir.join(OPS), &database)?;
+        }
+        files
+            .remove_dir_all(&dir)
+            .map_err(|error| UpkeepError::unwritable(&dir, &error))?;
+        restored.backup = Some(dir);
+        Ok(restored)
     }
-    changed.sort();
-    let restored = |backup| Outcome::StateMigrated {
-        from: STATE_VERSION,
-        to: from,
-        backup,
-        changed,
-    };
-    if dry_run {
-        return Ok(restored(None));
-    }
-    put_back(files, &dir, &entries)?;
-    if ops {
-        copy_ops(files, &dir.join(OPS), &database)?;
-    }
-    files
-        .remove_dir_all(&dir)
-        .map_err(|error| unwritable(&dir, &error))?;
-    Ok(restored(Some(dir)))
 }
 
 /// Copies the ops database at `from` to `to` with its write-ahead log: the log when `from` has
 /// one, and no stale log at `to` when it has none, so that the copy holds every committed
 /// change.
-fn copy_ops(files: &dyn FileSystem, from: &Path, to: &Path) -> Result<(), CliError> {
-    let bytes = files.read(from).map_err(|e| unreadable(from, &e))?;
+fn copy_ops(files: &dyn FileSystem, from: &Path, to: &Path) -> Result<(), UpkeepError> {
+    let bytes = files
+        .read(from)
+        .map_err(|e| UpkeepError::unreadable(from, &e))?;
     put(files, to, &bytes)?;
     let (log, copy) = (with_wal(from), with_wal(to));
     match files.read(&log) {
         Ok(bytes) => put(files, &copy, &bytes),
         Err(PortError::NotFound(_)) => match files.remove_file(&copy) {
             Ok(()) | Err(PortError::NotFound(_)) => Ok(()),
-            Err(error) => Err(unwritable(&copy, &error)),
+            Err(error) => Err(UpkeepError::unwritable(&copy, &error)),
         },
-        Err(error) => Err(unreadable(&log, &error)),
+        Err(error) => Err(UpkeepError::unreadable(&log, &error)),
     }
 }
 
@@ -162,18 +161,20 @@ fn with_wal(path: &Path) -> PathBuf {
 
 /// Puts back each file of `entries` from its copy in the backup `dir`, and removes each file
 /// the migration created.
-fn put_back(files: &dyn FileSystem, dir: &Path, entries: &[Entry]) -> Result<(), CliError> {
+fn put_back(files: &dyn FileSystem, dir: &Path, entries: &[Entry]) -> Result<(), UpkeepError> {
     for (key, copy) in entries {
         let path = Path::new(key);
         match copy {
             Some(copy) => {
                 let source = dir.join(copy);
-                let bytes = files.read(&source).map_err(|e| unreadable(&source, &e))?;
+                let bytes = files
+                    .read(&source)
+                    .map_err(|e| UpkeepError::unreadable(&source, &e))?;
                 put(files, path, &bytes)?;
             }
             None => match files.remove_file(path) {
                 Ok(()) | Err(PortError::NotFound(_)) => {}
-                Err(error) => return Err(unwritable(path, &error)),
+                Err(error) => return Err(UpkeepError::unwritable(path, &error)),
             },
         }
     }
@@ -181,11 +182,11 @@ fn put_back(files: &dyn FileSystem, dir: &Path, entries: &[Entry]) -> Result<(),
 }
 
 /// The backup of the highest state version in `backups`, with its directory.
-fn newest(files: &dyn FileSystem, backups: &Path) -> Result<Option<(u32, PathBuf)>, CliError> {
+fn newest(files: &dyn FileSystem, backups: &Path) -> Result<Option<(u32, PathBuf)>, UpkeepError> {
     let paths = match files.list_dir(backups) {
         Ok(paths) => paths,
         Err(PortError::NotFound(_)) => return Ok(None),
-        Err(error) => return Err(unreadable(backups, &error)),
+        Err(error) => return Err(UpkeepError::unreadable(backups, &error)),
     };
     let mut found = None;
     for path in paths {
@@ -196,7 +197,7 @@ fn newest(files: &dyn FileSystem, backups: &Path) -> Result<Option<(u32, PathBuf
             .and_then(|version| version.parse::<u32>().ok());
         let indexed = files
             .exists(&path.join(INDEX))
-            .map_err(|error| unreadable(&path, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&path, &error))?;
         if let Some(version) = version.filter(|_| indexed)
             && found.as_ref().is_none_or(|(newest, _)| version > *newest)
         {
@@ -208,14 +209,17 @@ fn newest(files: &dyn FileSystem, backups: &Path) -> Result<Option<(u32, PathBuf
 
 /// The files and whether the ops database was copied, from the index of the backup `dir`;
 /// `None` when it has none.
-fn read_index(files: &dyn FileSystem, dir: &Path) -> Result<Option<(Vec<Entry>, bool)>, CliError> {
+fn read_index(
+    files: &dyn FileSystem,
+    dir: &Path,
+) -> Result<Option<(Vec<Entry>, bool)>, UpkeepError> {
     let path = dir.join(INDEX);
     let bytes = match files.read(&path) {
         Ok(bytes) => bytes,
         Err(PortError::NotFound(_)) => return Ok(None),
-        Err(error) => return Err(unreadable(&path, &error)),
+        Err(error) => return Err(UpkeepError::unreadable(&path, &error)),
     };
-    let malformed = || unreadable(&path, &"the backup index is malformed");
+    let malformed = || UpkeepError::unreadable(&path, &"the backup index is malformed");
     let index: Value = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
     let entries = index["files"]
         .as_array()
@@ -225,19 +229,19 @@ fn read_index(files: &dyn FileSystem, dir: &Path) -> Result<Option<(Vec<Entry>, 
             let key = entry["path"].as_str().ok_or_else(malformed)?;
             Ok((key.to_owned(), entry["copy"].as_str().map(str::to_owned)))
         })
-        .collect::<Result<Vec<_>, CliError>>()?;
+        .collect::<Result<Vec<_>, UpkeepError>>()?;
     Ok(Some((entries, index["ops"].is_string())))
 }
 
 /// Creates the directory `path`.
-fn create(files: &dyn FileSystem, path: &Path) -> Result<(), CliError> {
+fn create(files: &dyn FileSystem, path: &Path) -> Result<(), UpkeepError> {
     files
         .create_dir_all(path)
-        .map_err(|error| unwritable(path, &error))
+        .map_err(|error| UpkeepError::unwritable(path, &error))
 }
 
 /// Writes `bytes` at `path` with a temporary file of its own renamed onto it.
-fn put(files: &dyn FileSystem, path: &Path, bytes: &[u8]) -> Result<(), CliError> {
+fn put(files: &dyn FileSystem, path: &Path, bytes: &[u8]) -> Result<(), UpkeepError> {
     let directory = path.parent().unwrap_or(Path::new(""));
     create(files, directory)?;
     let name = path
@@ -248,5 +252,5 @@ fn put(files: &dyn FileSystem, path: &Path, bytes: &[u8]) -> Result<(), CliError
     files
         .write(&temporary, bytes)
         .and_then(|()| files.rename(&temporary, path))
-        .map_err(|error| unwritable(path, &error))
+        .map_err(|error| UpkeepError::unwritable(path, &error))
 }

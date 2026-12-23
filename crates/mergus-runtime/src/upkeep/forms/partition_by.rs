@@ -8,40 +8,26 @@ use std::path::Path;
 use mergus_ports::FileSystem;
 use mergus_project::{DeprecatedPartition, deprecated_partitions};
 
-use super::state::unreadable;
-use crate::commands::diagnostic::{Diagnostic, Location};
-use crate::commands::error::CliError;
+use crate::upkeep::finding::write_or_migrate;
+use crate::upkeep::{Finding, UpkeepError};
 
 /// The code of the warning of the deprecated form (MG-REQ-0658.2).
 const DEPRECATED: &str = "MG-0641";
 
 /// The warning of each deprecated form of the project at `root`, located at its line; none
 /// when a file cannot be read, which the command itself reports.
-pub(super) fn warnings(files: &dyn FileSystem, root: &Path) -> Vec<Diagnostic> {
+pub(super) fn warnings(files: &dyn FileSystem, root: &Path) -> Vec<Finding> {
     deprecated_partitions(files, root)
         .unwrap_or_default()
         .iter()
-        .map(|found| Diagnostic {
-            location: Some(Location {
-                file: found.path.clone(),
-                line: Some(found.line),
-                column: None,
-            }),
-            hint: Some(format!(
-                "Write `{} = \"{}\"`, or run `{} migrate {}`.",
-                mergus_project::PARTITION_BY,
-                found.by,
-                crate::commands::name::PRODUCT,
-                crate::commands::table::FILES
-            )),
-            ..Diagnostic::warning_of_code(
-                DEPRECATED,
-                format!(
-                    "`{}` line {}: key `{}` holds the deprecated form `<column>:<grain>`; write \
-                     `{}`",
-                    found.path, found.line, found.key, found.by
-                ),
-            )
+        .map(|found| {
+            let message = format!(
+                "`{}` line {}: key `{}` holds the deprecated form `<column>:<grain>`; write `{}`",
+                found.path, found.line, found.key, found.by
+            );
+            let at = (found.path.as_str(), found.line);
+            let form = format!("{} = \"{}\"", mergus_project::PARTITION_BY, found.by);
+            Finding::deprecated(DEPRECATED, at, message, write_or_migrate(&form))
         })
         .collect()
 }
@@ -51,13 +37,13 @@ pub(super) fn warnings(files: &dyn FileSystem, root: &Path) -> Vec<Diagnostic> {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when a file cannot be read.
+/// Fails with [`UpkeepError::Unreadable`] when a file cannot be read.
 pub(super) fn rewritten(
     files: &dyn FileSystem,
     root: &Path,
-) -> Result<BTreeMap<String, String>, CliError> {
+) -> Result<BTreeMap<String, String>, UpkeepError> {
     let found = deprecated_partitions(files, root)
-        .map_err(|error| unreadable(&root.join("models"), &error))?;
+        .map_err(|error| UpkeepError::unreadable(&root.join("models"), &error))?;
     let mut by_file: BTreeMap<String, Vec<DeprecatedPartition>> = BTreeMap::new();
     for partition in found {
         by_file
@@ -70,7 +56,7 @@ pub(super) fn rewritten(
         let file = root.join(&path);
         let bytes = files
             .read(&file)
-            .map_err(|error| unreadable(&file, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&file, &error))?;
         let mut text = String::from_utf8_lossy(&bytes).into_owned();
         // From the last one, so that the bytes of the others stay where they are.
         for partition in partitions.iter().rev() {

@@ -2,35 +2,22 @@
 //! while Mergus was stopped, and changes nothing (MG-REQ-1551).
 //!
 //! The copy holds one directory per place, named `project`, `raw`, `gold` and `ops`
-//! (MG-REQ-1550). [`copy`] reads the copy's `project.toml` with each location replaced by its
-//! directory in the copy, so that every check reads the copy; [`tables`] reads the tables the
-//! current manifests pin.
+//! (MG-REQ-1550). [`upkeep::verify`] checks everything but the files of the project.
 
-mod copy;
-mod tables;
-
-use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
-use mergus_catalog::{CatalogError, CatalogStore, STATE_VERSION, check_version, read_marker};
-use mergus_ops::OpsSettings;
-use mergus_ops::migrations::compare;
-use mergus_ops::ops_version;
-use mergus_ops::tables::CONTRACT_VERSION;
 use mergus_ports::Environment;
 use mergus_project::{ConfigFile, Configuration, Parameters, toml_to_json};
 
 use crate::commands::args::Invocation;
-use crate::commands::audit::{audit_findings, manifest_findings};
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
-use crate::commands::project::plain;
 use crate::commands::table::DIRECTORY;
 use crate::commands::validate::{source_line, stage_1};
-use copy::{Copy, PROJECT, missing};
+use crate::upkeep::{self, CopyToVerify, PROJECT, plain};
 
 /// The configuration file of the copied project.
 const PROJECT_TOML: &str = "project.toml";
@@ -56,10 +43,9 @@ pub fn verify(
         .map_err(|error| CliError::Unreadable(error.to_string()))?;
     if !found {
         // Which other places the copy needs is written in that file.
-        return Ok(vec![missing(
-            PROJECT,
-            &format!("`{}` does not exist", manifest.display()),
-        )]);
+        return Ok(vec![Diagnostic::of_finding(upkeep::missing_project(
+            &manifest,
+        ))]);
     }
     let scratch = temporary(ports.environment).join(format!("mergus-verify-{}", output.run_id()));
     ports
@@ -140,32 +126,13 @@ fn check(
     let Some(configuration) = configuration.or_else(|| written(ports, root)) else {
         return Ok(diagnostics);
     };
-    let copy = Copy::of(ports.files, directory, &configuration)?;
-    diagnostics.extend(copy.missing);
-    let configuration = copy.configuration;
-    let settings = OpsSettings::of_project(root, Some(&configuration.project.value));
-    diagnostics.extend(newer_state(ports, root, &settings, scratch)?);
-    if let Err(error) = audit_findings(ports, directory, &settings.audit(), &mut diagnostics) {
-        diagnostics.push(Diagnostic::of_cli(&error));
-    }
-    let mut stores = Vec::new();
-    for environment in configuration.environments() {
-        let Some(gold) = copy.golds.get(&environment) else {
-            continue;
-        };
-        if !stores.contains(gold) {
-            diagnostics.extend(newer_catalog(ports, gold));
-            stores.push(gold.clone());
-        }
-        let Ok(seen) = configuration.for_environment(&environment) else {
-            continue;
-        };
-        match manifest_findings(ports.files, root, &seen, &environment) {
-            Ok((_, broken)) => diagnostics.extend(broken),
-            Err(error) => diagnostics.push(Diagnostic::of_cli(&error)),
-        }
-        diagnostics.extend(pinned(ports, root, &seen, &environment, scratch));
-    }
+    let copy = CopyToVerify {
+        directory,
+        configuration: &configuration,
+        scratch,
+    };
+    let findings = upkeep::verify(ports.upkeep(), copy)?;
+    diagnostics.extend(findings.into_iter().map(Diagnostic::of_finding));
     Ok(diagnostics)
 }
 
@@ -184,89 +151,4 @@ fn written(ports: &Ports<'_>, root: &Path) -> Option<Configuration> {
         sources: Vec::new(),
         parameters: Parameters::default(),
     })
-}
-
-/// The findings of the tables the current manifest of `environment` pins; a manifest that
-/// cannot be read is one.
-fn pinned(
-    ports: &Ports<'_>,
-    root: &Path,
-    seen: &Configuration,
-    environment: &str,
-    scratch: &Path,
-) -> Vec<Diagnostic> {
-    match crate::current_manifest(ports.files, root, seen, environment) {
-        Ok(Some(manifest)) => tables::unreadable(ports, seen, &manifest, scratch),
-        // The walk of the chain reports a manifest that is missing or cannot be read.
-        Ok(None) | Err(_) => Vec::new(),
-    }
-}
-
-/// The error of `.mergus/` and of the ops database when they are of a version newer than the
-/// binary (MG-REQ-1541.3). The database is opened from a copy in `scratch`: opening a DuckDB
-/// file may write to it.
-fn newer_state(
-    ports: &Ports<'_>,
-    root: &Path,
-    settings: &OpsSettings,
-    scratch: &Path,
-) -> Result<Vec<Diagnostic>, CliError> {
-    let mut found = Vec::new();
-    let state = root.join(".mergus");
-    let marker = read_marker(ports.files, &state).and_then(|version| match version {
-        Some(version) => check_version(&state.display().to_string(), version),
-        None => Ok(()),
-    });
-    found.extend(marker.err().and_then(|error| newer(&error)));
-    let database = settings.database();
-    let exists = ports
-        .files
-        .exists(&database)
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
-    let Some(duckdb) = ports.ops_database.filter(|_| exists) else {
-        return Ok(found);
-    };
-    let ops = scratch.join("ops");
-    let opened = tables::duplicate(ports.files, &database, &ops)
-        .map_err(|error| error.to_string())
-        .and_then(|_| {
-            let copied = serde_json::json!({
-                "ops": { "profile": "local", "location": ops.display().to_string() }
-            });
-            let settings = OpsSettings::of_project(root, Some(&copied));
-            ops_version(duckdb, ports.files, &settings).map_err(|error| error.to_string())
-        });
-    match opened {
-        Ok(Some(version)) if compare(&version, CONTRACT_VERSION) == Some(Ordering::Greater) => {
-            found.push(Diagnostic::of_cli(&CliError::NewerState {
-                path: database.display().to_string(),
-                found: format!("mergus_ops {version}"),
-                binary: format!("mergus_ops {CONTRACT_VERSION}"),
-            }));
-        }
-        Ok(_) => {}
-        Err(message) => found.push(Diagnostic::of_cli(&CliError::Unreadable(message))),
-    }
-    Ok(found)
-}
-
-/// The error of the catalog root `gold` when it is of a version newer than the binary.
-fn newer_catalog(ports: &Ports<'_>, gold: &Path) -> Option<Diagnostic> {
-    let store = CatalogStore::local(ports.files, gold);
-    store.check_state().err().and_then(|error| newer(&error))
-}
-
-/// The diagnostic of a state version this binary cannot read; `None` for an older one, which
-/// it can migrate (MG-REQ-1541.2).
-fn newer(error: &CatalogError) -> Option<Diagnostic> {
-    let error = match error {
-        CatalogError::StateVersion { found, .. } if *found < STATE_VERSION => return None,
-        CatalogError::StateVersion { key, found, binary } => CliError::NewerState {
-            path: key.clone(),
-            found: format!("state version {found}"),
-            binary: format!("state version {binary}"),
-        },
-        error => CliError::Unreadable(error.to_string()),
-    };
-    Some(Diagnostic::of_cli(&error))
 }

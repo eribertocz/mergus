@@ -9,9 +9,9 @@ use crate::{CheckContext, Rewritten, TestTables, rewrite_checks};
 use mergus_ports::{FileSystem, PortError, SqlParser};
 use mergus_project::{CheckList, ConfigKind, Section, check_lists, read_layout};
 
-use super::secret_reference::TextFile;
-use crate::commands::diagnostic::{Diagnostic, Location};
-use crate::commands::error::CliError;
+use super::TextFile;
+use crate::upkeep::finding::migrate_command;
+use crate::upkeep::{Finding, UpkeepError};
 
 /// The code of the warning of a list of `checks` (MG-REQ-0806.6).
 const DEPRECATED: &str = "MG-0807";
@@ -51,17 +51,13 @@ pub(super) fn warnings(
     file: &TextFile,
     parser: &dyn SqlParser,
     models: &BTreeSet<String>,
-) -> Vec<Diagnostic> {
+) -> Vec<Finding> {
     lists(file)
         .iter()
         .map(|list| match outcome(list, parser, models) {
             Ok(Outcome::Tables(tables)) => {
                 let shown = shown(list, &tables);
-                let hint = format!(
-                    "Run `{} migrate {}`, which writes them.",
-                    crate::commands::name::PRODUCT,
-                    crate::commands::table::FILES
-                );
+                let hint = format!("Run `{}`, which writes them.", migrate_command());
                 warning(list, &format!("write {shown}"), hint)
             }
             Ok(Outcome::Left(reason)) => left(list, &reason),
@@ -75,18 +71,18 @@ pub(super) fn warnings(
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the parser cannot be reached.
+/// Fails with [`UpkeepError::Unreadable`] when the parser cannot be reached.
 pub(super) fn rewritten(
     file: &mut TextFile,
     parser: &dyn SqlParser,
     models: &BTreeSet<String>,
-) -> Result<(bool, Vec<Diagnostic>), CliError> {
+) -> Result<(bool, Vec<Finding>), UpkeepError> {
     let mut changed = false;
     let mut kept = Vec::new();
     // From the last one, so that the bytes of the others stay where they are.
     for list in lists(file).iter().rev() {
         let outcome = outcome(list, parser, models)
-            .map_err(|error| CliError::Unreadable(error.to_string()))?;
+            .map_err(|error| UpkeepError::Unreadable(error.to_string()))?;
         match outcome {
             Outcome::Tables(tables) => {
                 write(&mut file.text, list, &tables);
@@ -169,30 +165,19 @@ fn named(tables: &TestTables) -> impl Iterator<Item = (&'static str, &Vec<String
 }
 
 /// The warning of `list`, which ends with `form`, with `hint`.
-fn warning(list: &CheckList, form: &str, hint: String) -> Diagnostic {
-    Diagnostic {
-        location: Some(Location {
-            file: list.path.clone(),
-            line: Some(list.line),
-            column: None,
-        }),
-        hint: Some(hint),
-        ..Diagnostic::warning_of_code(
-            DEPRECATED,
-            format!(
-                "`{}` line {}: key `{}.checks` is a list of texts, a deprecated form; {form}",
-                list.path, list.line, list.model
-            ),
-        )
-    }
+fn warning(list: &CheckList, form: &str, hint: String) -> Finding {
+    let message = format!(
+        "`{}` line {}: key `{}.checks` is a list of texts, a deprecated form; {form}",
+        list.path, list.line, list.model
+    );
+    Finding::deprecated(DEPRECATED, (&list.path, list.line), message, hint)
 }
 
 /// The warning of `list`, which stays as it is for `reason`.
-fn left(list: &CheckList, reason: &str) -> Diagnostic {
+fn left(list: &CheckList, reason: &str) -> Finding {
     let hint = format!(
-        "`{} migrate {}` leaves this list as it is; change it by hand.",
-        crate::commands::name::PRODUCT,
-        crate::commands::table::FILES
+        "`{}` leaves this list as it is; change it by hand.",
+        migrate_command()
     );
     warning(list, reason, hint)
 }

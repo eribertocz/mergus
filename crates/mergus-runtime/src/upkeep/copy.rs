@@ -2,18 +2,16 @@
 //! copy, and the places the copy lacks (MG-REQ-1551.1, MG-REQ-1551.2, MG-REQ-1551.6).
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use mergus_ports::FileSystem;
 use mergus_project::{Configuration, PROD};
 use serde_json::{Map, Value};
 
-use crate::commands::diagnostic::Diagnostic;
-use crate::commands::error::CliError;
-use crate::commands::project::plain;
+use super::{Finding, UpkeepError};
 
 /// The name of the place of the project directory (MG-REQ-1550).
-pub(super) const PROJECT: &str = "project";
+pub const PROJECT: &str = "project";
 
 /// The zones that are places, by name, each set by its `location`.
 const ZONES: [&str; 3] = ["raw", "gold", "ops"];
@@ -30,16 +28,23 @@ pub(super) struct Copy {
     pub(super) configuration: Configuration,
     /// The gold of each environment that has one in the copy.
     pub(super) golds: BTreeMap<String, PathBuf>,
-    /// The diagnostic of each place that is not in the copy.
-    pub(super) missing: Vec<Diagnostic>,
+    /// The finding of each place that is not in the copy.
+    pub(super) missing: Vec<Finding>,
 }
 
-/// The diagnostic of the place `place` that is not in the copy, for `reason`.
-pub(super) fn missing(place: &str, reason: &str) -> Diagnostic {
-    Diagnostic::of_code(
+/// The finding of the place `place` that is not in the copy, for `reason`.
+fn missing(place: &str, reason: &str) -> Finding {
+    Finding::error(
         MISSING,
         format!("the place `{place}` is missing from the copy: {reason}"),
     )
+}
+
+/// The finding of a copy whose project directory lacks `project.toml`, at `manifest`: which
+/// other places the copy needs is written in that file.
+#[must_use]
+pub fn missing_project(manifest: &Path) -> Finding {
+    missing(PROJECT, &format!("`{}` does not exist", manifest.display()))
 }
 
 impl Copy {
@@ -47,13 +52,13 @@ impl Copy {
     ///
     /// # Errors
     ///
-    /// Fails with [`CliError::Unreadable`] when the file system cannot tell whether a place
+    /// Fails with [`UpkeepError::Unreadable`] when the file system cannot tell whether a place
     /// is there.
     pub(super) fn of(
         files: &dyn FileSystem,
         directory: &Path,
         configuration: &Configuration,
-    ) -> Result<Self, CliError> {
+    ) -> Result<Self, UpkeepError> {
         let mut walk = Walk {
             files,
             directory,
@@ -103,7 +108,7 @@ struct Walk<'a> {
     root: PathBuf,
     /// The original path of each place, and its directory in the copy.
     places: Vec<(PathBuf, PathBuf)>,
-    missing: Vec<Diagnostic>,
+    missing: Vec<Finding>,
 }
 
 impl Walk<'_> {
@@ -114,7 +119,7 @@ impl Walk<'_> {
         &mut self,
         project: &mut Map<String, Value>,
         name: &str,
-    ) -> Result<Option<PathBuf>, CliError> {
+    ) -> Result<Option<PathBuf>, UpkeepError> {
         let Some(zone) = project.get_mut(name).and_then(Value::as_object_mut) else {
             return Ok(None);
         };
@@ -128,7 +133,7 @@ impl Walk<'_> {
         let exists = self
             .files
             .exists(&place)
-            .map_err(|error| CliError::Unreadable(error.to_string()))?;
+            .map_err(|error| UpkeepError::Unreadable(error.to_string()))?;
         if !exists {
             let reason = format!("`{}` does not exist", place.display());
             self.missing.push(missing(name, &reason));
@@ -143,7 +148,7 @@ impl Walk<'_> {
         &mut self,
         name: &str,
         environment: &mut Map<String, Value>,
-    ) -> Result<Option<PathBuf>, CliError> {
+    ) -> Result<Option<PathBuf>, UpkeepError> {
         let Some(zone) = environment.get_mut("gold").and_then(Value::as_object_mut) else {
             return Ok(None);
         };
@@ -223,4 +228,20 @@ impl Walk<'_> {
 
 fn text(path: &Path) -> Value {
     Value::from(path.display().to_string())
+}
+
+/// `path` without its `.` and `..` parts.
+#[must_use]
+pub fn plain(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                plain.pop();
+            }
+            part => plain.push(part),
+        }
+    }
+    plain
 }

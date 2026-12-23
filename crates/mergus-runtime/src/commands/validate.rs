@@ -73,7 +73,7 @@ pub fn validate(
 fn secret_files(ports: &Ports<'_>, root: &Path) -> Result<Vec<Diagnostic>, CliError> {
     let places = ports.secrets(root);
     let mut found = Vec::new();
-    for used in crate::commands::migrate::references(ports.files, root)? {
+    for used in crate::upkeep::references(ports.files, root)? {
         let SecretForm::File(path) = &used.form else {
             continue;
         };

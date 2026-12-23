@@ -116,6 +116,8 @@
 )]
 pub mod commands;
 
+mod upkeep;
+
 mod change;
 mod chunk_finish;
 mod chunk_load;

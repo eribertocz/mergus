@@ -13,8 +13,7 @@ use mergus_ports::{
 };
 use mergus_project::Configuration;
 
-use crate::commands::diagnostic::Diagnostic;
-use crate::commands::ports::Ports;
+use super::{Finding, UpkeepPorts};
 
 /// The code of a table version that cannot be read (MG-REQ-1551.4).
 const UNREADABLE: &str = "MG-1503";
@@ -45,14 +44,14 @@ impl From<String> for Unread {
 /// The files DuckDB or SQLite keep beside a database, with changes that belong to it.
 const BESIDE: [&str; 2] = [".wal", "-wal"];
 
-/// The diagnostic of each table that `manifest`, the current one of an environment whose
+/// The finding of each table that `manifest`, the current one of an environment whose
 /// configuration is `seen`, pins at a version the copy cannot read.
 pub(super) fn unreadable(
-    ports: &Ports<'_>,
+    ports: UpkeepPorts<'_>,
     seen: &Configuration,
     manifest: &MergusManifest,
     scratch: &Path,
-) -> Vec<Diagnostic> {
+) -> Vec<Finding> {
     let pinned: Vec<(&Table, &str)> = manifest
         .tables
         .iter()
@@ -63,7 +62,7 @@ pub(super) fn unreadable(
         return Vec::new();
     }
     let finding = |table: &Table, reason: &str| {
-        Diagnostic::of_code(
+        Finding::error(
             UNREADABLE,
             format!(
                 "the manifest `{}` pins a version of the table `{}` that the copy cannot \
@@ -114,7 +113,7 @@ fn rows(
 /// A connection where the gold catalog of `seen` is attached, from a copy of its file in
 /// `scratch`: attaching a DuckLake catalog may write to it.
 fn attached(
-    ports: &Ports<'_>,
+    ports: UpkeepPorts<'_>,
     seen: &Configuration,
     encrypted: bool,
     scratch: &Path,

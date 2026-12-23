@@ -3,7 +3,7 @@
 //! (MG-REQ-1354.2); and the cache directory `[cache]` sets (MG-REQ-1550.2).
 
 use std::ffi::OsStr;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use mergus_ports::{Environment, FileSystem, Place, PortError, PortName};
 
@@ -11,6 +11,7 @@ use crate::commands::args;
 use crate::commands::backup;
 use crate::commands::error::CliError;
 use crate::commands::table::{Command, PROJECT_FILE};
+use crate::upkeep::plain;
 
 /// The name of the file that makes a directory a project.
 const PROJECT_TOML: &str = "project.toml";
@@ -67,21 +68,6 @@ pub fn of_file(
         return Err(refused());
     }
     path.parent().map(plain).ok_or_else(refused)
-}
-
-/// `path` without its `.` and `..` parts.
-pub fn plain(path: &Path) -> PathBuf {
-    let mut plain = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                plain.pop();
-            }
-            part => plain.push(part),
-        }
-    }
-    plain
 }
 
 /// An environment whose current directory is the one of `--project-file`, so that every

@@ -8,6 +8,7 @@ use mergus_source::{IndexWarning, Severity, SourceProblem};
 
 use crate::commands::catalog::{self, Entry};
 use crate::commands::error::CliError;
+use crate::upkeep::Finding;
 
 /// Where the cause of a diagnostic is: a file relative to the project root, with `/`, then a
 /// line and a column from 1 when they are known (MG-REQ-0296.4).
@@ -199,6 +200,23 @@ impl Diagnostic {
                 "Add the index `{}` to the source.",
                 warning.suggestion()
             )),
+            next: Vec::new(),
+            source: None,
+        }
+    }
+
+    /// The diagnostic of what the upkeep of the project found.
+    pub fn of_finding(finding: Finding) -> Self {
+        Self {
+            code: finding.code,
+            warning: finding.warning,
+            message: finding.message,
+            location: finding.location.map(|(file, line)| Location {
+                file,
+                line: Some(line),
+                column: None,
+            }),
+            hint: finding.hint,
             next: Vec::new(),
             source: None,
         }

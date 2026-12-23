@@ -4,8 +4,9 @@
 
 use mergus_project::{DeprecatedValue, deprecated_values};
 
-use super::secret_reference::TextFile;
-use crate::commands::diagnostic::{Diagnostic, Location};
+use super::TextFile;
+use crate::upkeep::Finding;
+use crate::upkeep::finding::write_or_migrate;
 
 /// The code of the warning of the deprecated forms (MG-REQ-0384.4).
 const DEPRECATED: &str = "MG-0316";
@@ -16,28 +17,16 @@ fn values(file: &TextFile) -> Vec<DeprecatedValue> {
 }
 
 /// The warning of each deprecated value of `file`, located at its line.
-pub(super) fn warnings(file: &TextFile) -> Vec<Diagnostic> {
+pub(super) fn warnings(file: &TextFile) -> Vec<Finding> {
     values(file)
         .iter()
-        .map(|found| Diagnostic {
-            location: Some(Location {
-                file: found.path.clone(),
-                line: Some(found.line),
-                column: None,
-            }),
-            hint: Some(format!(
-                "Write `{}`, or run `{} migrate {}`.",
-                found.form,
-                crate::commands::name::PRODUCT,
-                crate::commands::table::FILES
-            )),
-            ..Diagnostic::warning_of_code(
-                DEPRECATED,
-                format!(
-                    "`{}` line {}: key `{}` holds a value in a deprecated form; write `{}`",
-                    found.path, found.line, found.key, found.form
-                ),
-            )
+        .map(|found| {
+            let message = format!(
+                "`{}` line {}: key `{}` holds a value in a deprecated form; write `{}`",
+                found.path, found.line, found.key, found.form
+            );
+            let at = (found.path.as_str(), found.line);
+            Finding::deprecated(DEPRECATED, at, message, write_or_migrate(&found.form))
         })
         .collect()
 }

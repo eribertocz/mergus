@@ -2,6 +2,7 @@
 //! `run` and `backfill` (MG-REQ-0008).
 
 use crate::commands::name::PRODUCT;
+use crate::upkeep::UpkeepError;
 
 /// What to do instead of giving a secret value as an argument.
 const SECRET_HINT: &str = "Give only the name, and write the value on standard input.";
@@ -220,31 +221,10 @@ pub enum CliError {
     /// extensions (MG-REQ-0710).
     #[error("no DuckDB is available: there is no user cache directory for its extensions")]
     NoDatabase,
-    /// State of an older state version than the binary: the command wrote nothing
-    /// (MG-REQ-1541.2).
-    #[error(
-        "`{path}` holds state of {found}, older than {binary} of this binary; run `mergus migrate` first"
-    )]
-    OlderState {
-        /// The state found.
-        path: String,
-        /// Its version, such as `state version 0`.
-        found: String,
-        /// The version of the binary.
-        binary: String,
-    },
-    /// State of a newer state version than the binary (MG-REQ-1541.3).
-    #[error(
-        "`{path}` holds state of {found}, newer than {binary} of this binary; use a newer binary"
-    )]
-    NewerState {
-        /// The state found.
-        path: String,
-        /// Its version, such as `state version 2`.
-        found: String,
-        /// The version of the binary.
-        binary: String,
-    },
+    /// The upkeep of the project stopped: its state is of another version (MG-REQ-1541), or a
+    /// file of it cannot be read or written.
+    #[error(transparent)]
+    Upkeep(#[from] crate::upkeep::UpkeepError),
     /// The Python of the Polars steps cannot be used (MG-REQ-0681.5, MG-REQ-0682).
     #[error(transparent)]
     Python(#[from] crate::commands::python::PythonError),
@@ -293,9 +273,8 @@ impl CliError {
             Self::NotAProjectFile { .. } => "MG-1320",
             Self::InvalidDate { .. } | Self::InvertedBackfill { .. } => "MG-0706",
             Self::NoDatabase => "MG-0707",
-            Self::NewerState { .. } => "MG-1501",
+            Self::Upkeep(error) => error.code(),
             Self::Python(error) => error.code(),
-            Self::OlderState { .. } => "MG-1504",
         }
     }
 
@@ -346,9 +325,8 @@ impl CliError {
             | Self::InvalidDate { .. }
             | Self::InvertedBackfill { .. }
             | Self::NoDatabase
-            | Self::NewerState { .. }
-            | Self::Python(_)
-            | Self::OlderState { .. } => None,
+            | Self::Upkeep(_)
+            | Self::Python(_) => None,
         }
     }
 
@@ -358,7 +336,7 @@ impl CliError {
             Self::ProjectNotFound { .. } => {
                 vec![vec![PRODUCT.to_owned(), "init".to_owned()]]
             }
-            Self::OlderState { .. } => {
+            Self::Upkeep(UpkeepError::Older { .. }) => {
                 vec![vec![PRODUCT.to_owned(), "migrate".to_owned()]]
             }
             _ => Vec::new(),

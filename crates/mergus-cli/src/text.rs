@@ -24,11 +24,11 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
         Outcome::Document(document) => of_document(document.value()),
         Outcome::Result(result) => of_result(command, result),
         Outcome::Created { paths, dry_run } => match (dry_run, command) {
-            (true, _) => paths.iter().map(|path| format!("{path}\n")).collect(),
+            (true, _) => lines(paths),
             (false, Some(Command::Init)) => next_steps(),
             (false, _) => String::new(),
         },
-        Outcome::Formatted { changed } => changed.iter().map(|path| format!("{path}\n")).collect(),
+        Outcome::Formatted { changed } => lines(changed),
         Outcome::StateMigrated {
             from,
             to,
@@ -40,23 +40,12 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
         ),
         Outcome::ProjectMigrated {
             changed, dry_run, ..
-        } => with_paths(
-            match (changed.is_empty(), dry_run) {
-                (true, _) => "The project's files hold no deprecated form: nothing to change.",
-                (false, true) => "The project's files would change:",
-                (false, false) => "The project's files changed:",
-            },
-            changed,
-        ),
+        } => with_paths(project_line(changed, *dry_run), changed),
         Outcome::ChainsWhole {
             entries,
             environment,
             manifests,
-        } => format!(
-            "audit: {}\nmanifests {environment}: {}\n",
-            counted(*entries, "entry", "entries"),
-            counted(*manifests, "manifest", "manifests"),
-        ),
+        } => chains(*entries, environment, *manifests),
         Outcome::BackupWhole { directory } => format!(
             "The copy in {} is complete and can be read.\n",
             directory.display()
@@ -65,14 +54,32 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
             environment,
             paused,
             warning,
-        } => {
-            let warning = warning.iter().map(|warning| format!("{warning}\n"));
-            let verb = if *paused { "paused" } else { "resumed" };
-            let changed = format!("the schedule of `{environment}` is {verb}\n");
-            warning.chain([changed]).collect()
-        }
+        } => schedule_line(environment, *paused, warning.as_deref()),
         _ => String::new(),
     }
+}
+
+/// Each of `paths` on a line of its own.
+fn lines(paths: &[String]) -> String {
+    paths.iter().map(|path| format!("{path}\n")).collect()
+}
+
+/// The lengths of the chains `audit verify` found whole (MG-REQ-1054.5).
+fn chains(entries: usize, environment: &str, manifests: usize) -> String {
+    let entry = if entries == 1 { "entry" } else { "entries" };
+    let plural = if manifests == 1 { "" } else { "s" };
+    format!("audit: {entries} {entry}\nmanifests {environment}: {manifests} manifest{plural}\n")
+}
+
+/// What `schedule pause` and `schedule resume` changed, after what was wrong with the state
+/// they replaced (MG-REQ-0750.2).
+fn schedule_line(environment: &str, paused: bool, warning: Option<&str>) -> String {
+    let warning = warning.map(|warning| format!("{warning}\n"));
+    let verb = if paused { "paused" } else { "resumed" };
+    format!(
+        "{}the schedule of `{environment}` is {verb}\n",
+        warning.unwrap_or_default()
+    )
 }
 
 /// The lines of the contract document `document`; the document itself, on one line, when it is
@@ -176,15 +183,19 @@ fn state_line((from, to): (u32, u32), backup: Option<&Path>, changed: &[String])
     }
 }
 
+/// The first line of a rewrite of the project's files (MG-REQ-1554).
+fn project_line(changed: &[String], dry_run: bool) -> &'static str {
+    match (changed.is_empty(), dry_run) {
+        (true, _) => "The project's files hold no deprecated form: nothing to change.",
+        (false, true) => "The project's files would change:",
+        (false, false) => "The project's files changed:",
+    }
+}
+
 /// `line`, then each of `paths` on a line of its own.
 fn with_paths(line: &str, paths: &[String]) -> String {
     let paths = paths.iter().map(|path| format!("  {path}\n"));
     std::iter::once(format!("{line}\n")).chain(paths).collect()
-}
-
-/// `<n> <one>` when `n` is 1, `<n> <many>` otherwise.
-fn counted(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// What a rollback did: the withdrawn and the current manifest and when the current one was

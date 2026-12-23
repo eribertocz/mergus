@@ -1,24 +1,20 @@
-//! The secret references of a project: the warning of each one written in the deprecated form
-//! `secret:<name>` (MG-REQ-1008.2), and `mergus migrate --project`, which rewrites them as
-//! inline tables, and every other deprecated form, and keeps every other byte (MG-REQ-1554).
+//! The deprecated forms of the files of a project: the warning of each one, and their
+//! rewriting, which keeps every other byte (MG-REQ-1554). A secret reference written
+//! `secret:<name>` (MG-REQ-1008.2) is read here; [`values`], [`partition_by`] and [`checks`]
+//! read the others.
+
+mod checks;
+mod partition_by;
+mod values;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mergus_ports::{FileSystem, PortError};
+use mergus_ports::{FileSystem, PortError, SqlParser};
 use mergus_project::{ConfigKind, SecretForm, SecretUse, secret_references};
 
-use super::state::{unreadable, unwritable};
-use super::{checks, partition_by, values};
-use crate::commands::args::Invocation;
-use crate::commands::diagnostic::{Diagnostic, Location};
-use crate::commands::error::CliError;
-use crate::commands::outcome::Outcome;
-use crate::commands::output::Output;
-use crate::commands::ports::Ports;
-use crate::commands::project;
-use crate::commands::table::{Command, DRY_RUN};
-use crate::commands::validate::source_line;
+use super::finding::write_or_migrate;
+use super::{Finding, UpkeepError};
 
 /// The code of the warning of a deprecated reference (MG-REQ-1008.2).
 const DEPRECATED: &str = "MG-1017";
@@ -44,105 +40,81 @@ pub(super) struct TextFile {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when a file cannot be read.
-pub fn references(files: &dyn FileSystem, root: &Path) -> Result<Vec<SecretUse>, CliError> {
+/// Fails with [`UpkeepError::Unreadable`] when a file cannot be read.
+pub fn references(files: &dyn FileSystem, root: &Path) -> Result<Vec<SecretUse>, UpkeepError> {
     let files = project_files(files, root)?;
     Ok(files.into_iter().flat_map(|file| file.references).collect())
 }
 
-/// The warning of each deprecated form of the project of `command`, located at its line:
+/// The warning of each deprecated form of the project at `root`, located at its line:
 /// `MG-1017` of a secret reference, `MG-0641` of a `partition_by` (MG-REQ-0658.2), then
 /// `MG-0316` of a duration, window or delete column (MG-REQ-0384.4) and `MG-0807` of a list of
-/// `checks` (MG-REQ-0806.6). None for a command that does not give them, or when the project
-/// cannot be read, which the command itself reports.
-pub fn deprecated(ports: &Ports<'_>, command: Command) -> Vec<Diagnostic> {
-    if !matches!(
-        command,
-        Command::Validate | Command::Plan | Command::Run | Command::Backfill
-    ) {
-        return Vec::new();
-    }
-    let Ok(root) = project::find(ports.environment, ports.files) else {
-        return Vec::new();
-    };
-    let texts = config_files(ports.files, &root).unwrap_or_default();
-    let names = checks::models(ports.files, &root);
-    let mut warnings: Vec<Diagnostic> = references(ports.files, &root)
+/// `checks` (MG-REQ-0806.6). A file that cannot be read has none.
+#[must_use]
+pub fn deprecated(files: &dyn FileSystem, parser: &dyn SqlParser, root: &Path) -> Vec<Finding> {
+    let texts = config_files(files, root).unwrap_or_default();
+    let names = checks::models(files, root);
+    references(files, root)
         .unwrap_or_default()
         .iter()
         .filter(|used| is_deprecated(used))
         .map(warning)
-        .chain(partition_by::warnings(ports.files, &root))
+        .chain(partition_by::warnings(files, root))
         .chain(texts.iter().flat_map(values::warnings))
         .chain(
             texts
                 .iter()
-                .flat_map(|file| checks::warnings(file, ports.sql_parser, &names)),
+                .flat_map(|file| checks::warnings(file, parser, &names)),
         )
-        .collect();
-    for warning in &mut warnings {
-        warning.source = source_line(ports.files, &root, warning);
-    }
-    warnings
+        .collect()
 }
 
 /// The warning `MG-1017` of the deprecated reference `used`.
-fn warning(used: &SecretUse) -> Diagnostic {
-    Diagnostic {
-        location: Some(Location {
-            file: used.path.clone(),
-            line: Some(used.line),
-            column: None,
-        }),
-        hint: Some(format!(
-            "Write `{}`, or run `{} migrate {}`.",
-            used.form.text(),
-            crate::commands::name::PRODUCT,
-            crate::commands::table::FILES
-        )),
-        ..Diagnostic::warning_of_code(
-            DEPRECATED,
-            format!(
-                "`{}` line {}: key `{}` holds a secret reference in the deprecated \
-                 string form; write `{}`",
-                used.path,
-                used.line,
-                used.key,
-                used.form.text()
-            ),
-        )
-    }
+fn warning(used: &SecretUse) -> Finding {
+    let form = used.form.text();
+    let message = format!(
+        "`{}` line {}: key `{}` holds a secret reference in the deprecated string form; write \
+         `{form}`",
+        used.path, used.line, used.key
+    );
+    let at = (used.path.as_str(), used.line);
+    Finding::deprecated(DEPRECATED, at, message, write_or_migrate(&form))
 }
 
-/// Runs `migrate --project`: rewrites each file that holds a deprecated form, without asking,
-/// or with `--dry-run` only lists it. Run again, it changes nothing. It returns the warning of
-/// each list of `checks` it leaves as it is (MG-REQ-0806.6).
+/// The rewriting of the files of a project (MG-REQ-1554).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rewriting {
+    /// The path of each file that changed, or would change, sorted.
+    pub changed: Vec<String>,
+    /// The warning of each list of `checks` that stays as it is (MG-REQ-0806.6).
+    pub left: Vec<Finding>,
+}
+
+/// Rewrites each file of the project at `root` that holds a deprecated form; with `dry_run`,
+/// only says which. Run again, it changes nothing (MG-REQ-1554).
 ///
 /// # Errors
 ///
-/// Fails when no project is found, or a file cannot be read or written.
-pub(super) fn rewrite(
-    ports: &Ports<'_>,
-    invocation: &Invocation,
-    output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
-    let root = project::find(ports.environment, ports.files)?;
-    let (texts, left) = new_texts(ports, &root)?;
-    for (path, text) in &texts {
-        if !invocation.flag(DRY_RUN) {
+/// Fails when a file cannot be read or written, or the parser cannot be reached.
+pub fn rewrite(
+    files: &dyn FileSystem,
+    parser: &dyn SqlParser,
+    root: &Path,
+    dry_run: bool,
+) -> Result<Rewriting, UpkeepError> {
+    let (texts, left) = new_texts(files, parser, root)?;
+    if !dry_run {
+        for (path, text) in &texts {
             let path = root.join(path);
-            ports
-                .files
+            files
                 .write(&path, text.as_bytes())
-                .map_err(|error| unwritable(&path, &error))?;
+                .map_err(|error| UpkeepError::unwritable(&path, &error))?;
         }
     }
-    output.outcome(Outcome::ProjectMigrated {
+    Ok(Rewriting {
         changed: texts.into_keys().collect(),
-        left: left.iter().map(|list| list.message.clone()).collect(),
-        dry_run: invocation.flag(DRY_RUN),
-    })?;
-    Ok(left)
+        left,
+    })
 }
 
 /// The new text of each file of the project at `root` that holds a deprecated form, by path,
@@ -152,23 +124,24 @@ pub(super) fn rewrite(
 ///
 /// Fails when a file cannot be read, or the parser cannot be reached.
 fn new_texts(
-    ports: &Ports<'_>,
+    files: &dyn FileSystem,
+    parser: &dyn SqlParser,
     root: &Path,
-) -> Result<(BTreeMap<String, String>, Vec<Diagnostic>), CliError> {
-    let mut texts = partition_by::rewritten(ports.files, root)?;
-    for file in project_files(ports.files, root)? {
+) -> Result<(BTreeMap<String, String>, Vec<Finding>), UpkeepError> {
+    let mut texts = partition_by::rewritten(files, root)?;
+    for file in project_files(files, root)? {
         if let Some(text) = rewritten(&file) {
             texts.insert(file.path, text);
         }
     }
-    let names = checks::models(ports.files, root);
+    let names = checks::models(files, root);
     let mut left = Vec::new();
-    for mut file in config_files(ports.files, root)? {
+    for mut file in config_files(files, root)? {
         if let Some(text) = texts.get(&file.path) {
             file.text.clone_from(text);
         }
         let mut changed = values::rewritten(&mut file);
-        let (moved, kept) = checks::rewritten(&mut file, ports.sql_parser, &names)?;
+        let (moved, kept) = checks::rewritten(&mut file, parser, &names)?;
         changed |= moved;
         left.extend(kept);
         if changed {
@@ -199,16 +172,16 @@ fn is_deprecated(used: &SecretUse) -> bool {
 
 /// `project.toml` and every `sources/*.toml` of the project at `root`. A file that is not
 /// UTF-8 holds no reference: stage 1 reports it.
-fn project_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<ProjectFile>, CliError> {
+fn project_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<ProjectFile>, UpkeepError> {
     let mut found = vec![("project.toml".to_owned(), ConfigKind::Project)];
     let sources = root.join("sources");
     if files
         .exists(&sources)
-        .map_err(|error| unreadable(&sources, &error))?
+        .map_err(|error| UpkeepError::unreadable(&sources, &error))?
     {
         let entries = files
             .list_dir(&sources)
-            .map_err(|error| unreadable(&sources, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&sources, &error))?;
         for entry in entries {
             if entry
                 .extension()
@@ -224,7 +197,7 @@ fn project_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<ProjectFile>
         let full = root.join(&path);
         let bytes = files
             .read(&full)
-            .map_err(|error| unreadable(&full, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&full, &error))?;
         if let Ok(text) = String::from_utf8(bytes) {
             read.push(ProjectFile {
                 references: secret_references(kind, &path, &text),
@@ -241,8 +214,8 @@ fn project_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<ProjectFile>
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when a file cannot be read.
-fn config_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<TextFile>, CliError> {
+/// Fails with [`UpkeepError::Unreadable`] when a file cannot be read.
+fn config_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<TextFile>, UpkeepError> {
     let mut found: Vec<TextFile> = project_files(files, root)?
         .into_iter()
         .map(|file| TextFile {
@@ -258,10 +231,10 @@ fn config_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<TextFile>, Cl
     let models = root.join("models");
     if files
         .exists(&models)
-        .map_err(|error| unreadable(&models, &error))?
+        .map_err(|error| UpkeepError::unreadable(&models, &error))?
     {
         folder_files(files, &models, "models", &mut found)
-            .map_err(|error| unreadable(&models, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&models, &error))?;
     }
     Ok(found)
 }
