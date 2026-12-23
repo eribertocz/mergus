@@ -12,7 +12,7 @@ description = "Run one cycle: plan, compute and preview the models, when their s
 arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
 mergus-adapter = { path = "../mergus-adapter" }
 mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
-# The manifests and pointers `diff`, `promote` and `rollback` compare and move.
+# The manifests and pointers `diff` and `promote` compare and move.
 mergus-catalog = { path = "../mergus-catalog" }
 mergus-contracts = { path = "../mergus-contracts" }
 mergus-engine-duckdb = { path = "../mergus-engine-duckdb" }

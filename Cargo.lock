@@ -2097,7 +2097,6 @@ dependencies = [
  "mergus-catalog",
  "mergus-contracts",
  "mergus-cycle",
- "mergus-engine-duckdb",
  "mergus-engine-polars",
  "mergus-load",
  "mergus-menura",
@@ -2106,16 +2105,16 @@ dependencies = [
  "mergus-ports",
  "mergus-project",
  "mergus-publish",
- "mergus-quality",
+ "mergus-runtime",
  "mergus-security",
  "mergus-sim",
  "mergus-source",
+ "mergus-upkeep",
  "proptest",
  "rpassword",
  "serde_json",
  "sqllogictest",
  "tar",
- "thiserror",
 ]
 
 [[package]]
@@ -2322,6 +2321,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "mergus-runtime"
+version = "0.8.0"
+dependencies = [
+ "insta",
+ "mergus-adapter-ducklake",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-cycle",
+ "mergus-engine-polars",
+ "mergus-load",
+ "mergus-ops",
+ "mergus-plan",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-publish",
+ "mergus-quality",
+ "mergus-security",
+ "mergus-sim",
+ "mergus-source",
+ "mergus-upkeep",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "mergus-security"
 version = "0.8.0"
 dependencies = [
@@ -2370,6 +2394,23 @@ dependencies = [
  "mergus-ports",
  "mergus-project",
  "mergus-sim",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mergus-upkeep"
+version = "0.8.0"
+dependencies = [
+ "mergus-adapter-ducklake",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-ops",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-publish",
+ "mergus-quality",
+ "mergus-security",
  "serde_json",
  "thiserror",
 ]

@@ -37,6 +37,8 @@ mod state;
 mod stored_run;
 #[cfg(test)]
 mod support;
+#[cfg(target_os = "linux")]
+mod terminal_run;
 mod true_runs;
 mod types_run;
 mod upstream_run;

@@ -4,7 +4,9 @@ The `mergus` binary; translates arguments and output only.
 
 ## What it does
 
-- Builds the `mergus` binary and wires the real ports of `mergus-ports` into it.
+- Builds the `mergus` binary: an edge of the command API of `mergus-runtime`, which performs
+  every command below (MG-REQ-0116). It passes on the command line, answers what a command asks
+  from standard input, and shows what the command says.
 - Runs `mergus validate`: every check of `mergus-project` on the nearest directory, from the
   current one upwards, that holds `project.toml`. It reports every problem in one pass and
   writes no file (MG-REQ-1344, MG-REQ-1345).
@@ -102,4 +104,5 @@ The `mergus` binary; translates arguments and output only.
   `--source`, `--security` or `--network` yet.
 - It never sets `actor` and ignores any actor given in an argument, a variable or a project
   file (MG-REQ-0264).
-- It holds no business logic: it parses input, calls other crates and renders their results.
+- It holds no business logic: it calls only `mergus-runtime`, and decides only how to show what
+  a command says.

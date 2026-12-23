@@ -1,22 +1,23 @@
 #![no_main]
-#![allow(dead_code, reason = "a target calls one function of the binary")]
 
-use std::path::Path;
+// The simulated machine of the examples of the command API, with a project of one model.
+include!("../../crates/mergus-runtime/tests/runtime/command/example.rs");
 
-use mergus_ports::FileSystem as _;
-use mergus_sim::{SimEnvironment, SimFileSystem};
-
-include!(concat!(env!("OUT_DIR"), "/cli/src/modules.rs"));
-
-// The bytes are the user configuration file.
+// The bytes are the user configuration file, which `plan` reads.
 libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
-    let directory = Path::new("/config");
-    let environment = SimEnvironment::new([("", ""); 0], Some(directory.to_path_buf()));
-    let files = SimFileSystem::new();
-    let path = directory.join(name::PRODUCT).join("config.toml");
-    files
-        .create_dir_all(&directory.join(name::PRODUCT))
-        .unwrap();
-    files.write(&path, bytes).unwrap();
-    settings::max_parallel(None, &environment, &files).ok();
+    on_a_project(|ports, call, listener| {
+        let directory = Path::new("/config");
+        let environment =
+            mergus_sim::SimEnvironment::new([("", ""); 0], Some(directory.to_path_buf()))
+                .with_current_dir("/work/shop");
+        let mergus = directory.join("mergus");
+        ports.files.create_dir_all(&mergus).unwrap();
+        ports.files.write(&mergus.join("config.toml"), bytes).unwrap();
+        let ports = Ports {
+            environment: &environment,
+            ..*ports
+        };
+        let request = PlanRequest::new([""; 0]).unwrap();
+        plan(&ports, call, &request, listener).ok();
+    });
 });

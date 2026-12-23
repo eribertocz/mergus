@@ -4,7 +4,6 @@
 mod audit;
 mod audit_at;
 mod diff;
-pub(super) mod freshness;
 mod lineage;
 mod report;
 mod run_status;
@@ -15,10 +14,9 @@ use std::path::{Path, PathBuf};
 
 use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
-use mergus_ports::Random;
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText, sql,
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Random, SqlText, sql,
 };
 use mergus_sim::SimRandom;
 use serde_json::Value;

@@ -2,10 +2,12 @@
 
 use std::path::Path;
 
+use mergus_contracts::Diagnostic;
 use mergus_plan::StepFailure;
 use mergus_ports::PortError;
 
 use super::{LimitStop, ModelTimeStop};
+use crate::CycleError;
 
 /// Why stages 1 to 5 of a run, or the cleanup of its work zone, failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -73,6 +75,17 @@ impl RunError {
             }
             Self::NoWork(_) | Self::Unordered(_) | Self::Panicked(_) | Self::RunId(_) => None,
         }
+    }
+
+    /// Its diagnostic.
+    ///
+    /// # Errors
+    ///
+    /// Gives a [`CycleError::Internal`] for an error without a code: a defect of Mergus.
+    pub fn diagnostic(&self) -> Result<Diagnostic, CycleError> {
+        self.code()
+            .map(|code| Diagnostic::of_code(code, self.to_string()))
+            .ok_or_else(|| CycleError::Internal(self.to_string()))
     }
 
     /// The [`RunError::Work`] of `error` at `path`, shown relative to `root`.
