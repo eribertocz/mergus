@@ -158,7 +158,7 @@ const CRATES: [Crate; 30] = [
         "mergus-upkeep",
         5,
         false,
-        "Back up, verify and migrate the state of a project",
+        "Back up, verify, roll back and migrate the state of a project",
     ),
     row(
         "mergus-runtime",
@@ -233,6 +233,13 @@ pub(crate) const REAL_PORTS_USERS: [&str; 6] = [
     "mergus-http",
     "mergus-testkit",
 ];
+
+/// The layer of the edges: the crates that translate between Mergus and who calls it.
+pub(crate) const EDGE_LAYER: Layer = Layer::Number(7);
+
+/// The members an edge may link (MG-REQ-0116.3).
+pub(crate) const LINKED_BY_EDGES: [&str; 3] =
+    ["mergus-runtime", "mergus-contracts", "mergus-ports"];
 
 /// Returns the row of the crate table for `name`, or `None`.
 pub(crate) fn find(name: &str) -> Option<&'static Crate> {
