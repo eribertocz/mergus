@@ -10,17 +10,18 @@ use arrow::datatypes::{Field, Schema, SchemaRef};
 use mergus_plan::PlanRequest;
 use mergus_ports::ResultColumn;
 use mergus_ports::types::{change, held};
-use mergus_project::{RunParameters, SchemaSession, read_sql_step};
+use mergus_project::{Configuration, RunParameters, SchemaSession, read_sql_step};
 use mergus_runtime::{
-    Catalog, ReadModel, ReadProject, Zone, ZoneStorage, keeps_raw, plan_project, zone_storage,
+    Catalog, ReadModel, ReadProject, Zone, keeps_raw, plan_project, zone_storage,
 };
 
 use crate::diagnostic::{Diagnostic, Location};
 use crate::environment;
+use crate::execution::stages::unknown;
 use crate::inputs::loaded_inputs;
 use crate::numbering::stored_columns;
 use crate::run::Ports;
-use crate::work::{Context, is_raw};
+use crate::work::Context;
 
 /// The code of a column of a type the result of a model cannot have (MG-REQ-0604.3).
 const UNCARRIED: &str = "MG-0657";
@@ -165,10 +166,7 @@ fn outside(
         .iter()
         .map(|seed| (seed.table(), seed.columns.clone()))
         .collect();
-    let mut inputs = project.models.iter().flat_map(|model| &model.inputs);
-    if inputs.any(|input| is_raw(input) && !found.contains_key(input)) {
-        found.extend(last_loaded(ports, project, on_server).unwrap_or_default());
-    }
+    found.extend(last_loaded(ports, project, on_server).unwrap_or_default());
     found
 }
 
@@ -182,14 +180,12 @@ fn last_loaded(
     let mut project = project.clone();
     project.configuration = environment::seen(ports, &project.root, &project.configuration).ok()?;
     project.configuration.sources.retain(keeps_raw);
-    let served = |storage: &ZoneStorage| {
-        storage.zone == Zone::Raw && matches!(storage.catalog, Catalog::Postgres { .. })
-    };
-    if !on_server && zone_storage(&project.configuration).iter().any(served) {
+    if !reads_raw(&project.configuration, on_server) {
         return None;
     }
     let names = project.models.iter().map(|it| it.options.name.clone());
-    let request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ports.env, names.collect());
+    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ports.env, names.collect());
+    request.versions = unknown(&project);
     let plan = plan_project(&project, &request, &BTreeSet::new()).ok()?;
     let context = Context {
         ports,
@@ -202,12 +198,51 @@ fn last_loaded(
     Some(inputs.columns().clone())
 }
 
+/// Whether the raw of `configuration` is read: it has a source, and its catalog is not on a
+/// server unless `on_server`.
+fn reads_raw(configuration: &Configuration, on_server: bool) -> bool {
+    let storages = zone_storage(configuration);
+    let raw = storages.iter().find(|storage| storage.zone == Zone::Raw);
+    let served = raw.is_some_and(|raw| matches!(raw.catalog, Catalog::Postgres { .. }));
+    !configuration.sources.is_empty() && (on_server || !served)
+}
+
 #[cfg(test)]
 mod tests {
-    use arrow::datatypes::DataType;
-    use mergus_ports::ResultColumn;
+    use std::path::Path;
 
-    use super::schema;
+    use arrow::datatypes::DataType;
+    use mergus_ports::{FileSystem, ResultColumn};
+    use mergus_project::read_configuration;
+    use mergus_sim::SimFileSystem;
+
+    use super::{reads_raw, schema};
+
+    /// `validate` connects to no server, and a project without a source has no raw.
+    #[test]
+    fn mg_req_0604_3_raw_on_a_server_is_read_only_by_the_commands_that_connect() {
+        let read = |raw: &str, source: Option<&str>| {
+            let files = SimFileSystem::new();
+            let root = Path::new("/shop");
+            files.create_dir_all(&root.join("sources")).unwrap();
+            let project = format!("name = \"shop\"\n\n[raw]\nprofile = {raw}\n");
+            let path = root.join("project.toml");
+            files.write(&path, project.as_bytes()).unwrap();
+            if let Some(source) = source {
+                let path = root.join("sources/erp.toml");
+                files.write(&path, source.as_bytes()).unwrap();
+            }
+            let configuration = read_configuration(&files, root).unwrap();
+            [false, true].map(|on_server| reads_raw(&configuration, on_server))
+        };
+        let erp = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
+                   [tables.customers]\nkey = \"id\"\n";
+        let local = "\"local\"\nlocation = \"lake/raw\"\ncatalog = \"lake/raw.ducklake\"";
+        let served = "\"cloud\"\nlocation = \"s3://lake/raw\"\ncatalog = \"secret:raw_catalog\"";
+        assert_eq!(read(local, Some(erp)), [true, true]);
+        assert_eq!(read(served, Some(erp)), [false, true]);
+        assert_eq!(read(local, None), [false, false]);
+    }
 
     fn column(name: &str, data_type: &str) -> ResultColumn {
         ResultColumn {

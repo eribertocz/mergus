@@ -724,7 +724,7 @@ impl Command {
             Self::AuditVerify => {
                 "Verify the hash chains of the audit log and of the manifests of an environment."
             }
-            Self::Backfill => "Recompute the periods of a model in a date range into work.",
+            Self::Backfill => "Recompute the periods of a model in a date range.",
             Self::BackupVerify => {
                 "Check a copy of the project and its stores made while nothing was running."
             }
@@ -765,7 +765,7 @@ impl Command {
                 "Show the managed Python environment: its path, its versions, its size and the models that need it."
             }
             Self::Rollback => "Move an environment back to its previous manifest.",
-            Self::Run => "Plan and execute the selected models into work; publish nothing.",
+            Self::Run => "Compute the selected models, test them and publish their gold tables.",
             Self::RunStatus => "Show how a run goes, or wait for its end.",
             Self::Schedule => {
                 "Run the schedule of an environment: start its runs when data must be fresh or a trigger fires."

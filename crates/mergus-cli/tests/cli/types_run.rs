@@ -570,3 +570,36 @@ fn mg_req_0604_3_any_type_is_allowed_between_two_steps() {
         );
     }
 }
+
+/// The columns of a raw table are known from its last load, and before any load the type of
+/// a model that reads it is not.
+#[test]
+fn mg_req_0604_3_the_last_load_gives_the_types_of_raw() {
+    if !has_extensions() {
+        return;
+    }
+    let root = new_project("types-raw");
+    let database = RealDatabase::new(&root.join("cache"));
+    let location = DatabaseLocation::File(root.join("erp.duckdb"));
+    let mut erp = database.connect(&location).unwrap();
+    let table = "CREATE TABLE orders AS SELECT 1::BIGINT AS id, 2::BIGINT AS amount";
+    erp.execute(table, &[]).unwrap();
+    drop(erp);
+    let source = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
+                  [tables.orders]\nkey = \"id\"\n";
+    write(&root.join("sources").join("erp.toml"), source);
+    let model = root.join("models").join("amounts.sql");
+    let list = "SELECT list(amount) AS amounts FROM raw.erp__orders";
+    write(&model, list);
+    let (events, code, stderr) = mergus(&root, &["validate", "--json"]);
+    assert_eq!(code, Some(0), "{events:?}\n{stderr}");
+    write(&model, "SELECT sum(amount) AS amounts FROM raw.erp__orders");
+    runs(&root);
+    write(&model, list);
+    for command in ["validate", "plan"] {
+        let error = refused(&root, &[command, "--json"]);
+        assert_eq!(error["code"], "MG-0657", "{command}: {error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("`BIGINT[]`"), "{command}: {message}");
+    }
+}

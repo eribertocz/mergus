@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use super::{find_command, global};
-use crate::commands::{ALL, Argument, Command, Kind, Type};
+use crate::commands::{ALL, Argument, Command, Kind, Type, lookup};
 use crate::name::PRODUCT;
 
 /// The flags that ask for the help.
@@ -19,10 +19,15 @@ pub(crate) fn help(args: &[String]) -> Option<String> {
         return None;
     }
     let rest: Vec<String> = args.iter().filter(|it| !is_help(it)).cloned().collect();
-    if let Ok((command, _)) = find_command(&rest) {
+    let mut words = rest.iter().filter(|argument| !argument.starts_with('-'));
+    let (word, second) = (words.next(), words.next());
+    // `run status` needs the id of a run to be one, which nobody has yet.
+    let two = word
+        .zip(second)
+        .and_then(|(word, second)| lookup(&format!("{word} {second}")));
+    if let Some(command) = two.or_else(|| find_command(&rest).ok().map(|(command, _)| command)) {
         return Some(of_command(command));
     }
-    let word = rest.iter().find(|argument| !argument.starts_with('-'));
     let named = |command: &&Command| {
         word.is_none_or(|word| command.name().split(' ').next() == Some(word.as_str()))
     };
@@ -137,6 +142,19 @@ mod tests {
         }
     }
 
+    /// The whole help, as a person reads it: a change of its text is reviewed in its snapshot.
+    #[test]
+    fn mg_req_1356_the_help_of_every_command() {
+        let mut whole = help(&args(&["--help"])).unwrap();
+        for command in ALL {
+            let mut words: Vec<&str> = command.name().split(' ').collect();
+            words.push("--help");
+            whole.push_str("\n----\n");
+            whole.push_str(&help(&args(&words)).unwrap());
+        }
+        insta::assert_snapshot!(whole);
+    }
+
     #[test]
     fn the_help_is_of_the_command_the_words_name() {
         assert_eq!(help(&args(&["run"])), None);
@@ -155,6 +173,7 @@ mod tests {
             &["--help", "audit", "verify"],
             "Usage: mergus audit verify [",
         );
+        starts(&["run", "status", "-h"], "Usage: mergus run status <");
         starts(
             &["add", "source", "-h"],
             "Usage: mergus add source <name> [",
