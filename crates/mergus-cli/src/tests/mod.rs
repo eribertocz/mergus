@@ -24,6 +24,7 @@ mod ops;
 mod ops_failures;
 mod partition_by;
 mod plan;
+mod port_failures;
 mod project;
 mod publish;
 mod python;

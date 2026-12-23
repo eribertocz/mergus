@@ -61,7 +61,7 @@ pub trait Database: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the database cannot be opened.
+    /// Fails with a [`PortError`] of its kind when the database cannot be opened.
     fn connect(
         &self,
         location: &DatabaseLocation,
@@ -72,7 +72,7 @@ pub trait Database: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the connection cannot be opened or limited.
+    /// Fails with a [`PortError`] of its kind when the connection cannot be opened or limited.
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
         let shown = location.display();
         Err(PortError::Failed(format!(

@@ -31,16 +31,3 @@ pub use python_installer::RealPythonInstaller;
 pub use random::RealRandom;
 pub use spawn::RealSpawner;
 pub use sql_parser::RealSqlParser;
-
-use std::io;
-
-use crate::PortError;
-
-/// Converts an I/O error about `what` into a [`PortError`].
-fn port_error(what: &str, error: &io::Error) -> PortError {
-    if error.kind() == io::ErrorKind::NotFound {
-        PortError::NotFound(what.to_owned())
-    } else {
-        PortError::Failed(format!("`{what}`: {error}"))
-    }
-}

@@ -8,8 +8,8 @@ use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, PortError, Process,
-    ProcessCommand, ProcessOutput, Random,
+    Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, Place, PortError,
+    PortName, Process, ProcessCommand, ProcessOutput, Random,
 };
 use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
 use serde_json::{Value, json};
@@ -35,7 +35,10 @@ impl Process for FakeMenura {
                 "checks": [],
             }),
             Some("validate") => validation(&command.args),
-            _ => return Err(PortError::NotFound(command.program.clone())),
+            _ => {
+                let place = Place::new(PortName::Process, "run", &command.program);
+                return Err(PortError::NotFound(place));
+            }
         };
         let errors = document["errors"].as_array().map_or(0, Vec::len);
         Ok(ProcessOutput {

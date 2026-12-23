@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use mergus_ports::PortError;
+use mergus_ports::{Place, PortError, PortName};
 
 use super::FileSystemFaults;
 use super::disk::{Disk, Id, Name};
@@ -26,12 +26,12 @@ impl State {
         let (directory, name) = state
             .disk
             .parent(path)
-            .ok_or_else(|| PortError::NotFound(shown(path)))?;
+            .ok_or_else(|| missing("write", path))?;
         let found = state.disk.find(path);
         if matches!(found, Some(Name::Directory(_))) {
-            return Err(is_a_directory(path));
+            return Err(is_a_directory("write", path));
         }
-        state.full(&shown(path)).map_err(PortError::Failed)?;
+        state.full(path)?;
         if let Some(Name::File(id)) = found {
             state.disk.write(id, contents);
             return Ok(id);
@@ -41,11 +41,18 @@ impl State {
         Ok(id)
     }
 
-    /// Draws whether the write of `what` finds the disk full.
-    pub(super) fn full(&mut self, what: &str) -> Result<(), String> {
+    /// Draws whether a write of `path` finds the disk full.
+    pub(super) fn full(&mut self, path: &Path) -> Result<(), PortError> {
+        self.space()
+            .map_err(|error| place("write", path).io(&error))
+    }
+
+    /// Draws whether a write finds the disk full.
+    fn space(&mut self) -> io::Result<()> {
         if self.rng.hits(self.faults.full_disk) {
-            return Err(format!(
-                "simulated full disk: no space left on device writing `{what}`"
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                "simulated full disk: no space left on device",
             ));
         }
         Ok(())
@@ -78,7 +85,6 @@ pub(super) enum RenameCrash {
 pub(super) struct SimWriter {
     pub(super) state: Arc<Mutex<State>>,
     pub(super) file: Id,
-    pub(super) path: PathBuf,
     pub(super) contents: Vec<u8>,
 }
 
@@ -90,9 +96,7 @@ impl SimWriter {
 
 impl Write for SimWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        lock(&self.state)
-            .full(&shown(&self.path))
-            .map_err(|message| io::Error::new(io::ErrorKind::StorageFull, message))?;
+        lock(&self.state).space()?;
         self.contents.extend_from_slice(bytes);
         Ok(bytes.len())
     }
@@ -114,12 +118,23 @@ pub(super) fn shown(path: &Path) -> String {
     path.display().to_string()
 }
 
-pub(super) fn is_a_directory(path: &Path) -> PortError {
-    PortError::Failed(format!("`{}` is a directory", shown(path)))
+/// The place of `operation` on `path`.
+pub(super) fn place(operation: &'static str, path: &Path) -> Place {
+    Place::new(PortName::FileSystem, operation, shown(path))
+}
+
+/// The failure of `operation` on `path`, where nothing exists.
+pub(super) fn missing(operation: &'static str, path: &Path) -> PortError {
+    PortError::NotFound(place(operation, path))
+}
+
+/// The failure of `operation`, which works on a file, on the directory `path`.
+pub(super) fn is_a_directory(operation: &'static str, path: &Path) -> PortError {
+    place(operation, path).failed("it is a directory")
 }
 
 pub(super) fn crashed(from: &Path) -> PortError {
-    PortError::Failed(format!("crash while renaming `{}`", shown(from)))
+    place("rename", from).failed("simulated crash while it is renamed")
 }
 
 /// Syncs the directory that holds `path`, if it exists.

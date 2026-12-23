@@ -20,6 +20,7 @@ mod lock;
 mod macros;
 mod network;
 mod object_store;
+mod place;
 mod process;
 mod python;
 mod python_installer;
@@ -52,6 +53,7 @@ pub use lock::{RefusedAccess, SessionLock};
 pub use macros::{CatalogMacro, MacroRun};
 pub use network::{Connection, HttpRequest, HttpResponse, Network};
 pub use object_store::ObjectStore;
+pub use place::{Cause, Place, PortName};
 pub use process::{Process, ProcessCommand, ProcessOutput};
 pub use python::{
     Conversation, PYTHON_TREE_VERSION, Python, PythonCall, PythonFunction, PythonImport,

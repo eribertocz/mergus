@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use mergus_ports::{PortError, Process, ProcessCommand, ProcessOutput};
+use mergus_ports::{Place, PortError, PortName, Process, ProcessCommand, ProcessOutput};
 
 use crate::rng::lock;
 
@@ -47,7 +47,9 @@ impl Process for SimProcess {
         lock(&self.programs)
             .get(&command.program)
             .cloned()
-            .ok_or_else(|| PortError::NotFound(command.program.clone()))
+            .ok_or_else(|| {
+                PortError::NotFound(Place::new(PortName::Process, "run", &command.program))
+            })
     }
 
     fn confinement(&self) -> Result<(), PortError> {

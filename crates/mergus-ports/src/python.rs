@@ -31,7 +31,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CancelToken, PortError, ProcessOutput};
+use crate::{CancelToken, Place, PortError, PortName, ProcessOutput};
 
 /// The version of the tree document this crate reads.
 pub const PYTHON_TREE_VERSION: u32 = 1;
@@ -46,7 +46,7 @@ pub trait Python: Send + Sync {
     ///
     /// Fails with [`PortError::PythonSyntax`] when `source` is not valid Python, with
     /// [`PortError::TimedOut`] when the interpreter does not answer in time, and with
-    /// [`PortError::Failed`] when it cannot run, cannot read a valid file that is too deep or
+    /// a [`PortError`] of its kind when it cannot run, cannot read a valid file that is too deep or
     /// too large, or answers with something that is not a tree.
     fn parse(&self, source: &str) -> Result<PythonTree, PortError>;
 
@@ -58,7 +58,7 @@ pub trait Python: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the interpreter or `current_dir` does not exist,
-    /// and with [`PortError::Failed`] when the child cannot be started or its output cannot
+    /// and with a [`PortError`] of its kind when the child cannot be started or its output cannot
     /// be read. A child that exits with a failure is not an error: its [`ProcessOutput`]
     /// says so.
     fn run(
@@ -127,13 +127,14 @@ impl PythonTree {
     /// # Errors
     ///
     /// Fails with [`PortError::PythonSyntax`] when the document reports a syntax error, and
-    /// with [`PortError::Failed`] when it is not a tree document of version
+    /// with a [`PortError`] of its kind when it is not a tree document of version
     /// [`PYTHON_TREE_VERSION`].
     pub fn from_json(json: &str) -> Result<Self, PortError> {
+        let place = || Place::new(PortName::Python, "read", "the tree of a Python file");
         let document: Document = serde_json::from_str(json)
-            .map_err(|error| PortError::Failed(format!("not a Python tree: {error}")))?;
+            .map_err(|error| place().failed(format!("not a Python tree: {error}")))?;
         if document.version != PYTHON_TREE_VERSION {
-            return Err(PortError::Failed(format!(
+            return Err(place().failed(format!(
                 "Python tree version {} is not {PYTHON_TREE_VERSION}",
                 document.version
             )));
