@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 use mergus_contracts::hash::sha256_hex;
 use mergus_ports::FileSystem;
 use mergus_project::{PROD, read_configuration};
+use mergus_runtime::{ReadPorts, read_project};
 use mergus_sim::SimFileSystem;
 
 use super::ops::freshness::in_environment;
 use super::{CACHE_DIR, ROOT, project};
 use crate::environment::{prepare_own_raw, seen};
+use crate::publication::pii_key;
 
 /// A project with the environments `dev-ana` and `staging`.
 fn environments() -> SimFileSystem {
@@ -83,4 +85,31 @@ fn mg_req_1205_1_raw_and_its_registry_go_together() {
         prepare(&files, "dev-ana");
         assert_eq!((held(&zones), held(&catalogs), held(&kept)), (2, 0, 0));
     }
+}
+
+/// MG-REQ-1033.4: the pseudonyms of the failing rows a run of `dev-ana` samples have the key of
+/// its raw, resolved only when a source has decisions.
+#[test]
+fn mg_req_1033_4_a_dev_publication_samples_with_the_dev_key() {
+    let found = |pii: &str| {
+        let source = format!(
+            "kind = \"database\"\nconnection = {{ secret = \"erp\" }}\n[tables.orders]\n{pii}"
+        );
+        let files = environments();
+        let path = Path::new(ROOT).join("sources").join("erp.toml");
+        files.create_dir_all(path.parent().unwrap()).unwrap();
+        files.write(&path, source.as_bytes()).unwrap();
+        in_environment(&files, None, "dev-ana", |ports| {
+            let read_ports = ReadPorts {
+                files: ports.files,
+                parser: ports.sql_parser,
+                python: None,
+                database: ports.database,
+            };
+            let read = read_project(&read_ports, Path::new(ROOT)).unwrap();
+            pii_key(ports, &read).is_some()
+        })
+    };
+    assert!(found("[pii]\n\"orders.email\" = \"pseudonymize\"\n"));
+    assert!(!found(""));
 }

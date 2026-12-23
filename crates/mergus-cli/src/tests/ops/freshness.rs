@@ -7,6 +7,7 @@ use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{Database, FileSystem, SqlValue, Timestamp};
 use mergus_runtime::{CancelToken, ReadPorts, read_project};
+use mergus_security::{PII_KEY_DEV, SecretRef};
 use mergus_sim::{
     ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,
     SimRandom,
@@ -75,7 +76,7 @@ fn history(files: &SimFileSystem) -> FileOps {
 }
 
 /// Does `work` with the ports of a run of the environment `env` at 23:15:14, on `files` and the
-/// ops database `ops`.
+/// ops database `ops`, with the secret `pii_key_dev` set.
 // size: every port of a simulated run is set here, one per line
 pub(in crate::tests) fn in_environment<T>(
     files: &SimFileSystem,
@@ -84,9 +85,11 @@ pub(in crate::tests) fn in_environment<T>(
     work: impl FnOnce(&Ports<'_>) -> T,
 ) -> T {
     let clock = SimClock::new(7, Timestamp::from_unix_nanos(START), ClockFaults::default());
-    let environment = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None)
-        .with_current_dir(ROOT)
-        .with_cache_dir(CACHE_DIR);
+    let key = SecretRef::from_name(PII_KEY_DEV).unwrap().variable();
+    let environment =
+        SimEnvironment::new([(key.as_str(), "fedcba9876543210fedcba9876543210")], None)
+            .with_current_dir(ROOT)
+            .with_cache_dir(CACHE_DIR);
     let database = RealDatabase::new(Path::new(""));
     let python = SimPythonInstaller::new(files);
     work(&Ports {
