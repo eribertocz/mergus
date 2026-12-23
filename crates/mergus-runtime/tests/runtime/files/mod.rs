@@ -10,6 +10,7 @@ mod held;
 mod names;
 mod pii;
 mod registry;
+mod resume;
 mod rows;
 mod trigger;
 mod types;
@@ -19,6 +20,7 @@ mod world;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{Entry, FileSystem, PortError, SeekRead};
@@ -201,4 +203,30 @@ fn changed_while_read(world: &mut World, orders: &mergus_project::Source) {
     assert!(!column(&world.changes(), "_source_file").contains(&Some("f.csv".into())));
     let again = world.load(orders).unwrap();
     assert_eq!(statuses(world, &again.load_id), ["f.csv read 1"]);
+}
+
+/// A crash between the commit of the last file and the last commit of the load: the next load
+/// reads no file again, and its rows reach the current table.
+#[test]
+fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
+    let mut world = World::new("last-commit");
+    // Later than the files are written: a file the cut load committed was not modified since.
+    world.clock.advance(Duration::from_secs(20 * 365 * 86_400));
+    let orders = source(json!({ "path": "**/*.csv", "format": "csv" }));
+    world.write("a.csv", b"id,amount\n1,10\n");
+    world.load(&orders).unwrap();
+    world.write("b.csv", b"id,amount\n2,20\n");
+    let commits = world.raw.commits();
+    assert!(world.load_with(&RealFileSystem, &orders, Some(1)).is_err());
+    assert_eq!(world.raw.commits(), commits + 1);
+    assert_eq!(sorted(&world.current(), "id"), ["1"]);
+
+    let resumed = world.load(&orders).unwrap();
+    assert!(resumed.resumed);
+    assert_eq!(sorted(&world.current(), "id"), ["1", "2"]);
+    assert_eq!(sorted(&world.changes(), "id"), ["1", "2"]);
+    // The next load finds nothing to do, and commits nothing.
+    let commits = world.raw.commits();
+    world.load(&orders).unwrap();
+    assert_eq!(world.raw.commits(), commits);
 }

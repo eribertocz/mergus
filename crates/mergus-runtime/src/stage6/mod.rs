@@ -6,6 +6,8 @@ mod candidate;
 mod checks;
 mod definitions;
 mod documents;
+#[cfg(test)]
+mod duckdb_tests;
 mod freshness;
 mod gold;
 mod outputs;
@@ -13,11 +15,14 @@ mod partitions;
 mod pii;
 mod quality;
 mod record;
+mod results;
 mod schema;
 mod state;
 mod summaries;
 mod tables;
 mod target;
+#[cfg(test)]
+mod tests;
 mod unchanged;
 
 use mergus_security::{PiiKey, Witness};
@@ -32,8 +37,10 @@ use mergus_plan::Plan;
 use mergus_ports::{
     CancelToken, Clock, Database, Environment, FileSystem, Process, Random, SqlParser,
 };
+use mergus_project::Configuration;
 
 pub use record::{ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
+pub use results::{ResultPorts, StageTests, TestPlan};
 pub use target::{CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, TargetError, publication_target};
 
 pub(crate) use gold::catalog as gold_catalog;
@@ -76,6 +83,9 @@ pub struct RunPublication<'a> {
     /// Whether the gold of the environment is `prod`'s (MG-REQ-1206.2): the entries of `prod`
     /// it reuses are then pinned at its new snapshot (MG-REQ-1209.1).
     pub shares_prod: bool,
+    /// The configuration of every environment, as `project.toml` declares it, where the gold of
+    /// `prod` is found; `None` for a run that copies no entry of `prod`.
+    pub every: Option<&'a Configuration>,
     /// The commit the run was built from, as [`crate::source_commit`] found it when the run
     /// planned (MG-REQ-1209.3).
     pub source_commit: Option<&'a str>,
@@ -105,6 +115,8 @@ pub struct RunPublication<'a> {
     /// The `_extracted_at` of the newest load the run made of each raw table, which the
     /// `data_as_of` of the tables it writes comes from (MG-REQ-0259.1).
     pub extracted: &'a std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
+    /// The result file of each model that the tests name, by model (MG-REQ-0803.4).
+    pub named: &'a std::collections::BTreeMap<String, PathBuf>,
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
@@ -168,6 +180,25 @@ pub fn publish_run(
     let mut gold_tables = tables.gold(&at, target.encrypted, &fresh);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
     publish(&stage, &mut adapter, gold_tables, &mut checks)
+}
+
+/// The fingerprint of each skipped step of `plan` whose result the publication of the run of
+/// `read` into `target` reads, to test it and write it in gold: those whose table the current
+/// manifest of `environment` does not name with its definition (MG-REQ-1201.5). `prod` and
+/// `shares_prod` are those of [`RunPublication`]. Without a manifest that can be read, every
+/// skipped gold step: the publication reports why.
+#[must_use]
+pub fn published_results(
+    files: &dyn FileSystem,
+    (read, plan): (&ReadProject, &Plan),
+    target: &PublishTarget,
+    environment: &str,
+    (prod, shares_prod): (Option<&MergusManifest>, bool),
+) -> std::collections::BTreeSet<String> {
+    let catalog = CatalogStore::local(files, &resolve(&read.root, &target.gold.location));
+    let previous = Previous::read(&catalog, environment).ok().flatten();
+    let manifest = previous.as_ref().map(Previous::manifest);
+    tables::written_results(read, plan, ((manifest, prod), shares_prod))
 }
 
 /// The rollback window of the environment (MG-REQ-0904).

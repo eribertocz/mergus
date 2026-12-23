@@ -7,46 +7,62 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use arrow::array::RecordBatch;
 use arrow::datatypes::Schema;
-use mergus_adapter::AdapterError;
+use mergus_adapter::{AdapterError, Deferred, StorageAdapter, VersionRef};
 use mergus_project::{Seed, Source};
+use mergus_security::{PiiKey, Witness};
 use mergus_source::{AttachedSource, DeclaredTable, SourceCare};
 
 use super::planned::{Item, SEED, file_location, seed_table};
-use super::{InputPorts, InputStores, LoadReport, seed};
+use super::recording::{Committed, keep};
+use super::{InputPorts, LoadReport, seed};
 use crate::raw_load::{Outcome, load_raw_recorded, raw_off, record};
-use crate::registry::checked_record_load;
+use crate::registry::{LOADS, checked_record_load};
 use crate::{
     CancelToken, Detected, FileLoad, FilePorts, LoadMode, RawError, RawLoad, StepFailure, Stores,
     TableLoad, TableLoads, Watermarks, load_files, load_table, new_load_id, table_loads,
 };
 
+/// The stores the loads of a run write through, with what the last load left.
+pub(crate) struct RunStores<'a> {
+    /// The storage adapter of raw.
+    pub(crate) raw: Box<dyn StorageAdapter + 'a>,
+    /// The ops store, which holds the registries. [`Loader::load`] flushes it after a load that
+    /// changed raw, ended an interrupted load or failed, and after the last one: a crash loses
+    /// only the rows of loads that changed nothing, which the next run does again.
+    pub(crate) ops: Deferred<'a>,
+    /// The `ops.loads` rows this run committed.
+    pub(crate) committed: Committed,
+    /// The latest version of raw; `None` before its first commit.
+    pub(crate) raw_version: Option<VersionRef>,
+    /// The key of pseudonyms.
+    pub(crate) pii_key: Option<PiiKey>,
+    /// The witness of the secret values the process read (MG-REQ-0145).
+    pub(crate) witness: Option<&'a Witness>,
+    /// Whether the last load ended an interrupted one.
+    pub(crate) resumed: bool,
+}
+
 /// The stores, the attached sources and the versions the extractions share.
 pub(crate) struct Loader<'a> {
     ports: InputPorts<'a>,
     root: &'a Path,
-    stores: InputStores<'a>,
+    stores: RunStores<'a>,
     attached: BTreeMap<String, AttachedSource>,
     /// What the PII detector reported, shared with the inputs (MG-REQ-0406).
     pub(crate) detected: Rc<RefCell<Detected>>,
     /// The other report lines of the loads, shared with the inputs.
     pub(crate) report: Rc<RefCell<LoadReport>>,
-    /// The registry rows the run committed, read back at each new version (MG-REQ-1102.2).
-    recorded: super::recording::Recorded,
-    /// Their `ops.loads` rows, shared with the inputs.
-    pub(crate) committed: super::recording::Committed,
 }
 
 impl<'a> Loader<'a> {
     pub(crate) fn new(
         ports: InputPorts<'a>,
         root: &'a Path,
-        stores: InputStores<'a>,
+        stores: RunStores<'a>,
         attached: BTreeMap<String, AttachedSource>,
     ) -> Self {
-        let recorded =
-            super::recording::Recorded::before(&*stores.ops, stores.ops_version.as_ref());
-        let committed = std::sync::Arc::clone(&recorded.committed);
         Self {
             ports,
             root,
@@ -54,16 +70,18 @@ impl<'a> Loader<'a> {
             attached,
             detected: Rc::default(),
             report: Rc::default(),
-            recorded,
-            committed,
         }
     }
 
-    /// Extracts `item`; a table load checks `cancel` between its chunks.
+    /// Extracts `item`; a table load checks `cancel` between its chunks. The registry rows of
+    /// a load that changed raw, ended an interrupted load or failed are committed with it;
+    /// those of a load that changed nothing wait for the next commit, and `last` makes one
+    /// (MG-REQ-1355.2).
     pub(crate) fn load(
         &mut self,
         item: &Item<'a>,
         cancel: &CancelToken,
+        last: bool,
     ) -> Result<(), StepFailure> {
         let name = item.table();
         let failure = |code: Option<&'static str>, message: String| StepFailure {
@@ -72,6 +90,8 @@ impl<'a> Loader<'a> {
             message,
         };
         let raw = |error: RawError| failure(error.code(), error.to_string());
+        let before = self.stores.raw_version.clone();
+        self.stores.resumed = false;
         let loaded = match item {
             Item::Table { source, table, .. } if file_location(source).is_some() => {
                 self.load_file_table(source, table, cancel, &failure)
@@ -84,10 +104,31 @@ impl<'a> Loader<'a> {
             Item::Table { source, table, .. } => self.record_raw_off(source, table).map_err(raw),
             Item::Seed(found) => self.load_seed(found, &failure),
         };
-        // MG-REQ-1102.2: the registry rows this load committed, failed loads included.
-        let ops = &*self.stores.ops;
-        self.recorded.note(ops, self.stores.ops_version.as_ref());
-        loaded
+        let changed = self.stores.resumed || self.stores.raw_version != before;
+        // The failure of the load is the error reported; its rows are a best effort.
+        let flushed = if last || changed || loaded.is_err() {
+            self.flush()
+        } else {
+            self.keep();
+            Ok(())
+        };
+        let flushed = flushed.map_err(RawError::Registry).map_err(raw);
+        loaded.and(flushed)
+    }
+
+    /// Commits the registry rows of the loads that changed nothing.
+    pub(crate) fn flush(&mut self) -> Result<(), AdapterError> {
+        let flushed = self.stores.ops.flush();
+        self.keep();
+        flushed
+    }
+
+    /// Reports the rows of `ops.loads` committed since the last call (MG-REQ-1102.2).
+    fn keep(&mut self) {
+        let mut rows = self.stores.ops.take_committed();
+        rows.retain(|(table, _)| table == LOADS);
+        let rows: Vec<RecordBatch> = rows.into_iter().map(|(_, rows)| rows).collect();
+        keep(&self.stores.committed, &rows);
     }
 
     /// Loads `table` of `source` into raw by chunks (MG-REQ-0412).
@@ -104,7 +145,7 @@ impl<'a> Loader<'a> {
             table,
             chunk_rows: Some(care.budget().chunk_rows),
             raw_version: self.stores.raw_version.clone(),
-            ops_version: self.stores.ops_version.clone(),
+            ops_version: self.stores.ops.version(),
             pii_key: self.stores.pii_key.as_ref(),
         };
         let Some(attached) = self.attached.get_mut(&source.name) else {
@@ -113,7 +154,7 @@ impl<'a> Loader<'a> {
         };
         let mut stores = Stores {
             raw: self.stores.raw.as_mut(),
-            ops: self.stores.ops.as_mut(),
+            ops: &mut self.stores.ops,
             clock: self.ports.clock,
             random: self.ports.random,
             cancel: Some(cancel),
@@ -130,7 +171,7 @@ impl<'a> Loader<'a> {
             .extend(outcome.renumbered.iter().map(ToString::to_string));
         report.late.extend(outcome.late);
         self.stores.raw_version = outcome.raw_version;
-        self.stores.ops_version = Some(outcome.ops_version);
+        self.stores.resumed = outcome.resumed;
         Ok(())
     }
 
@@ -152,12 +193,12 @@ impl<'a> Loader<'a> {
             directory: &directory,
             projection: None,
             raw_version: self.stores.raw_version.clone(),
-            ops_version: self.stores.ops_version.clone(),
+            ops_version: self.stores.ops.version(),
             pii_key: self.stores.pii_key.as_ref(),
         };
         let mut stores = Stores {
             raw: self.stores.raw.as_mut(),
-            ops: self.stores.ops.as_mut(),
+            ops: &mut self.stores.ops,
             clock: self.ports.clock,
             random: self.ports.random,
             cancel: Some(cancel),
@@ -178,7 +219,7 @@ impl<'a> Loader<'a> {
             .lines
             .extend(outcome.renumbered.iter().map(ToString::to_string));
         self.stores.raw_version = outcome.raw_version;
-        self.stores.ops_version = Some(outcome.ops_version);
+        self.stores.resumed = outcome.resumed;
         Ok(())
     }
 
@@ -194,14 +235,13 @@ impl<'a> Loader<'a> {
             rows: Vec::new(),
             deleted: Vec::new(),
         };
-        let recorded = raw_off(
-            (self.stores.ops.as_mut(), self.stores.witness),
+        raw_off(
+            (&mut self.stores.ops, self.stores.witness),
             self.ports.clock,
             &load,
             &Watermarks::default(),
-        )?;
-        self.stores.ops_version = Some(recorded);
-        Ok(())
+        )
+        .map(drop)
     }
 
     /// Loads `seed` as `raw.seed__<name>`, unless its hash is the `watermark_after` of its
@@ -254,16 +294,15 @@ impl<'a> Loader<'a> {
 
     /// Writes the seed load `load` into raw and records it, chaining both versions.
     fn write_seed(&mut self, load: &RawLoad, watermarks: &Watermarks) -> Result<(), RawError> {
-        let (written, recorded) = load_raw_recorded(
+        let (written, _) = load_raw_recorded(
             self.stores.raw.as_mut(),
-            (self.stores.ops.as_mut(), self.stores.witness),
+            (&mut self.stores.ops, self.stores.witness),
             self.ports.clock,
             load,
             self.stores.raw_version.as_ref(),
             watermarks,
         )?;
         self.stores.raw_version = Some(written);
-        self.stores.ops_version = Some(recorded);
         Ok(())
     }
 
@@ -272,19 +311,17 @@ impl<'a> Loader<'a> {
     fn record_failed(&mut self, load: &RawLoad, watermarks: &Watermarks) -> Result<(), RawError> {
         let outcome = Outcome::Failed(Some(seed::SEED_FAILED));
         let row = record(self.ports.clock, load, LoadMode::Full, watermarks, outcome);
-        let ops = self.stores.ops.as_mut();
-        let recorded =
-            checked_record_load(ops, self.stores.witness, &row).map_err(RawError::Registry)?;
-        self.stores.ops_version = Some(recorded);
-        Ok(())
+        checked_record_load(&mut self.stores.ops, self.stores.witness, &row)
+            .map(drop)
+            .map_err(RawError::Registry)
     }
 
     /// The loads of the seed table `table` recorded in `ops.loads`; none before its first.
     fn recorded(&self, table: &str) -> Result<TableLoads, RawError> {
-        let Some(version) = &self.stores.ops_version else {
+        let Some(version) = self.stores.ops.version() else {
             return Ok(TableLoads::default());
         };
-        match table_loads(self.stores.ops.as_ref(), version, SEED, table) {
+        match table_loads(&self.stores.ops, &version, SEED, table) {
             Err(RawError::Registry(AdapterError::VersionUnavailable { .. })) => {
                 Ok(TableLoads::default())
             }

@@ -71,7 +71,7 @@ fn statement(text: &str, tokens: &[Token]) -> Option<Statement> {
         return None;
     }
     let mut called = rest
-        .get(keyword + 1..)?
+        .get(keyword..)?
         .windows(2)
         .filter(|pair| pair[1].is_symbol('('))
         .filter_map(|pair| name(text, pair[0]));

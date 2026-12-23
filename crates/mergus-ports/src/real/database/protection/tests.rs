@@ -8,7 +8,8 @@ use std::time::Duration;
 use crate::real::{RealDatabase, RealFileSystem};
 use crate::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    FileSystem, LoadedExtension, PortError, PostgresSource, SqlValue, verified_connection,
+    FileSystem, LoadedExtension, PortError, PostgresSource, SqlText, SqlValue, sql,
+    verified_connection,
 };
 
 /// Returns a new, empty directory for one test.
@@ -20,7 +21,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 /// Returns the one text value of `sql`.
-fn text(connection: &mut dyn DatabaseConnection, sql: &str) -> String {
+fn text(connection: &mut dyn DatabaseConnection, sql: &SqlText) -> String {
     let batches = connection.query_arrow(sql, &[]).unwrap();
     let column = arrow::array::cast::as_string_array(batches[0].column(0));
     column.value(0).to_owned()
@@ -164,8 +165,11 @@ fn refused_before_any_statement() {
 
 /// Where DuckDB keeps the `postgres` extension under the extension directory `dir`.
 fn cached_postgres(connection: &mut dyn DatabaseConnection, dir: &Path) -> PathBuf {
-    let version = text(connection, "SELECT library_version FROM pragma_version()");
-    let platform = text(connection, "SELECT platform FROM pragma_platform()");
+    let version = text(
+        connection,
+        &sql!("SELECT library_version FROM pragma_version()"),
+    );
+    let platform = text(connection, &sql!("SELECT platform FROM pragma_platform()"));
     dir.join(version)
         .join(platform)
         .join("postgres_scanner.duckdb_extension")
@@ -183,8 +187,11 @@ fn field(text: &str) -> Vec<u8> {
 /// platform, DuckDB version, extension version, ABI), then a 256-byte signature, at the end
 /// of the file.
 fn unsigned_extension(connection: &mut dyn DatabaseConnection) -> Vec<u8> {
-    let version = text(connection, "SELECT library_version FROM pragma_version()");
-    let platform = text(connection, "SELECT platform FROM pragma_platform()");
+    let version = text(
+        connection,
+        &sql!("SELECT library_version FROM pragma_version()"),
+    );
+    let platform = text(connection, &sql!("SELECT platform FROM pragma_platform()"));
     let mut bytes = vec![0_u8; 4096];
     let fields = ["", "", "", "CPP", "v0.0.1", &version, &platform, "4"];
     for text in fields {
@@ -202,7 +209,7 @@ fn mg_req_1058_unverified_extension_refused() {
     assert_eq!(
         text(
             connection.as_mut(),
-            "SELECT current_setting('allow_unsigned_extensions')::VARCHAR"
+            &sql!("SELECT current_setting('allow_unsigned_extensions')::VARCHAR")
         ),
         "false"
     );
@@ -229,7 +236,9 @@ fn mg_req_1058_unverified_extension_refused() {
     assert!(connection.loaded_extensions().is_empty());
     let loaded = text(
         connection.as_mut(),
-        "SELECT loaded::VARCHAR FROM duckdb_extensions() WHERE extension_name = 'postgres_scanner'",
+        &sql!(
+            "SELECT loaded::VARCHAR FROM duckdb_extensions() WHERE extension_name = 'postgres_scanner'"
+        ),
     );
     assert_eq!(loaded, "false");
 }
@@ -244,7 +253,7 @@ fn mg_req_1013_source_connection_read_only() {
             .connect(&DatabaseLocation::File(file.clone()))
             .unwrap();
         writer
-            .execute("CREATE TABLE customers (id INTEGER)", &[])
+            .execute(&sql!("CREATE TABLE customers (id INTEGER)"), &[])
             .unwrap();
     }
     // A DuckDB file source is attached read-only: it is read, never written.
@@ -253,19 +262,19 @@ fn mg_req_1013_source_connection_read_only() {
     assert_eq!(
         text(
             connection.as_mut(),
-            "SELECT count(*)::VARCHAR FROM erp.customers"
+            &sql!("SELECT count(*)::VARCHAR FROM erp.customers")
         ),
         "0"
     );
     let write = connection.execute(
-        "INSERT INTO erp.customers VALUES (?)",
+        &sql!("INSERT INTO erp.customers VALUES (?)"),
         &[SqlValue::Integer(1)],
     );
     assert!(write.is_err(), "{write:?}");
     assert!(
         text(
             connection.as_mut(),
-            "SELECT readonly::VARCHAR FROM duckdb_databases() WHERE database_name = 'erp'"
+            &sql!("SELECT readonly::VARCHAR FROM duckdb_databases() WHERE database_name = 'erp'")
         ) == "true"
     );
     postgres_attached_read_only();
@@ -278,17 +287,17 @@ struct Recording {
 }
 
 impl DatabaseConnection for Recording {
-    fn execute(&mut self, sql: &str, _params: &[SqlValue]) -> Result<usize, PortError> {
-        self.statements.push(sql.to_owned());
+    fn execute(&mut self, sql: &SqlText, _params: &[SqlValue]) -> Result<usize, PortError> {
+        self.statements.push(sql.to_string());
         Ok(0)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         _params: &[SqlValue],
     ) -> Result<Vec<arrow::record_batch::RecordBatch>, PortError> {
-        self.statements.push(sql.to_owned());
+        self.statements.push(sql.to_string());
         Ok(Vec::new())
     }
 
@@ -353,15 +362,15 @@ fn mg_req_1053_private_dir_and_spilling() {
         .unwrap();
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     for sql in [
-        "SET memory_limit = '64MB'",
-        "SET threads = 1",
-        "CREATE TABLE big AS SELECT range AS i, md5(range::VARCHAR) AS h FROM range(3000000)",
+        sql!("SET memory_limit = '64MB'"),
+        sql!("SET threads = 1"),
+        sql!("CREATE TABLE big AS SELECT range AS i, md5(range::VARCHAR) AS h FROM range(3000000)"),
     ] {
-        connection.execute(sql, &[]).unwrap();
+        connection.execute(&sql, &[]).unwrap();
     }
     let sorted = text(
         connection.as_mut(),
-        "SELECT max(h)::VARCHAR FROM (SELECT h FROM big ORDER BY h)",
+        &sql!("SELECT max(h)::VARCHAR FROM (SELECT h FROM big ORDER BY h)"),
     );
     assert!(!sorted.is_empty());
     assert!(holds_a_file(&dir), "DuckDB spilled into the directory");

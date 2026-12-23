@@ -64,10 +64,13 @@ version where the data was last written. A new document always gets a new `docum
 
 1. MG-REQ-0211.1: `origin` is `<engine>:<environment>`: the `engine` of the environment's gold
    (`ducklake` in the MVP, MG-REQ-0254) and the environment name, such as `ducklake:prod`.
+2. MG-REQ-0211.2: a publication whose document would equal, byte by byte, the stored one of its
+   snapshot uses the stored one. One whose document differs while it writes no gold table, such as
+   that of a deleted model, first commits a snapshot of its own in gold that changes no row.
 
 - Kind: behavior
 - Verify: test `mg_req_0211_document_id_is_origin_and_storage_snapshot`
-- Decision: 0057
+- Decision: 0057, 0163
 
 ### MG-REQ-0212 · Producer guarantees
 
@@ -185,11 +188,14 @@ NULL, Mergus MUST guarantee it before publication.
    guarantee; its column has `nullable = false`.
 2. MG-REQ-0216.2: every other column has `nullable = true`, including one covered only by a
    `warn not_null` test, and one that is never null in the data but has no blocking test.
+3. MG-REQ-0216.3: a table the publication does not write again keeps the nullability of its
+   relation in the current `catalog_schema`. The relations are listed by name, so the order never
+   depends on what a run computed.
 
 - Kind: behavior
 - Verify: test `mg_req_0216_not_null_enforced_when_declared`
 - Depends: MG-REQ-0801, MG-REQ-0803
-- Decision: 0057
+- Decision: 0057, 0163
 
 ### MG-REQ-0217 · Contract names follow Menura's rename
 

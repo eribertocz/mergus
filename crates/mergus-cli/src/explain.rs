@@ -12,7 +12,7 @@ use mergus_project::{Effective, Origin, Setting, closest_name};
 use crate::catalog;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::models::{self, Project, ProjectModel};
+use crate::models::{self, Project, ProjectModel, Whole};
 use crate::output::{Output, no_result};
 use crate::run::Ports;
 
@@ -50,8 +50,10 @@ pub(crate) fn explain(
         });
         return output.report(text).map(|()| Vec::new());
     }
-    let project = match models::read(ports)? {
-        Ok(project) => project,
+    let Whole {
+        project, warnings, ..
+    } = match models::read(ports, output.run_id())? {
+        Ok(whole) => whole,
         Err(diagnostics) => return Ok(diagnostics),
     };
     let model = project
@@ -67,7 +69,7 @@ pub(crate) fn explain(
         ..no_result()
     });
     output.report(&describe(&project, model))?;
-    Ok(Vec::new())
+    Ok(warnings)
 }
 
 /// The name, identifier, file, inputs and readers of `model`, then each effective option

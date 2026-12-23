@@ -2,7 +2,7 @@
 //! the manifest being built pins (MG-REQ-0234.3).
 
 use mergus_catalog::PinnedTable;
-use mergus_ports::{DatabaseConnection, PortError, SqlValue, quote_identifier};
+use mergus_ports::{DatabaseConnection, PortError, SqlValue, quote_identifier, quote_literal, sql};
 
 /// The prefix of the session variable that holds the pinned version of each table.
 const PIN_VARIABLE: &str = "mergus_pin_";
@@ -31,24 +31,21 @@ pub fn pin_sources(
         })?;
         let variable = format!("{PIN_VARIABLE}{index}");
         let name = quote_identifier(&variable);
-        // sql: identifiers quoted by quote_identifier
-        let set = format!("SET VARIABLE {name} = ?");
+        let set = sql!("SET VARIABLE {name} = ?", name);
         connection.execute(&set, &[SqlValue::Integer(snapshot)])?;
         let view = quote_identifier(&table.name);
         let catalog = quote_identifier(alias);
         let physical = quote_identifier(&table.table);
         let pinned = quote_literal(&variable);
-        let create = format!(
-            // sql: identifiers quoted by quote_identifier, the variable name by quote_literal
+        let create = sql!(
             "CREATE OR REPLACE TEMP VIEW {view} AS SELECT * FROM {catalog}.{physical} \
-             AT (VERSION => getvariable({pinned}))"
+             AT (VERSION => getvariable({pinned}))",
+            view,
+            catalog,
+            physical,
+            pinned
         );
         connection.execute(&create, &[])?;
     }
     Ok(())
-}
-
-/// `text` as a DuckDB string literal.
-fn quote_literal(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
 }

@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlValue};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlValue, sql};
 use serde_json::Value;
 
 use crate::support;
@@ -16,7 +16,7 @@ use support::{has_extensions, new_project, run, write};
 /// The source `name`, with `raw = false`, of the table `sales` of the DuckDB file at
 /// `location` under `root`, which holds the sale ids `ids`.
 #[cfg(test)]
-fn raw_off_source(root: &Path, name: &str, location: &str, ids: &[i64]) {
+pub(crate) fn raw_off_source(root: &Path, name: &str, location: &str, ids: &[i64]) {
     let source = format!(
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"{location}\"\nraw = false\n\
          \n[tables.sales]\nkey = \"sale_id\"\ndeletes = \"none\"\n"
@@ -28,11 +28,14 @@ fn raw_off_source(root: &Path, name: &str, location: &str, ids: &[i64]) {
         .unwrap();
     let database = RealDatabase::new(&root.join("cache"));
     let mut file = database.connect(&DatabaseLocation::File(path)).unwrap();
-    file.execute("CREATE TABLE sales (sale_id BIGINT)", &[])
+    file.execute(&sql!("CREATE TABLE sales (sale_id BIGINT)"), &[])
         .unwrap();
     for id in ids {
-        file.execute("INSERT INTO sales VALUES (?)", &[SqlValue::Integer(*id)])
-            .unwrap();
+        file.execute(
+            &sql!("INSERT INTO sales VALUES (?)"),
+            &[SqlValue::Integer(*id)],
+        )
+        .unwrap();
     }
 }
 

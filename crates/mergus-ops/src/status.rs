@@ -8,7 +8,7 @@ use arrow::array::{Array, StringArray};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::generated::mergus_status_v1::{MergusStatus, Table, TableState};
 use mergus_contracts::{Contract, ValidDocument, validate};
-use mergus_ports::{Database, FileSystem, PortError, SqlValue, Timestamp};
+use mergus_ports::{Database, FileSystem, PortError, SqlText, SqlValue, Timestamp, sql};
 use serde_json::Value;
 
 use crate::error::OpsError;
@@ -20,13 +20,15 @@ use crate::time::rfc3339;
 /// The newest `ops.steps` row of each model among the runs of an environment that started
 /// after a run, when its status is `failed`: its model and its run (MG-REQ-1121.2). A run
 /// the ops tables no longer hold is replaced by the given instant.
-const FAILED_STEPS: &str = "SELECT model, run_id FROM (\
+const FAILED_STEPS: SqlText = sql!(
+    "SELECT model, run_id FROM (\
  SELECT s.model, s.run_id, s.status, row_number() OVER (PARTITION BY s.model \
  ORDER BY s.started_at DESC, r.started_at DESC, s.run_id DESC) AS newest \
  FROM steps s JOIN runs r ON r.run_id = s.run_id \
  WHERE r.environment = ? AND r.started_at > coalesce(\
  (SELECT started_at FROM runs WHERE run_id = ?), CAST(? AS TIMESTAMP))) AS h \
- WHERE newest = 1 AND status = 'failed'";
+ WHERE newest = 1 AND status = 'failed'"
+);
 
 /// What `mergus status` checks: the current manifest of an environment, the model of each of
 /// its tables, the tables older than their freshness target, and when.
@@ -126,7 +128,7 @@ fn failed_runs(
     ];
     let batches = store
         .connection()
-        .query_arrow(FAILED_STEPS, &params)
+        .query_arrow(&FAILED_STEPS, &params)
         .map_err(|source| store.failed(source))?;
     let mut failed = BTreeMap::new();
     for batch in &batches {

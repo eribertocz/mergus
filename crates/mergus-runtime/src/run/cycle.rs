@@ -1,3 +1,4 @@
+// size: one run cycle: each stage in the order it runs, on the same private state
 //! One run cycle: its scratch directory and candidates from start to end (MG-REQ-0503,
 //! MG-REQ-0705, MG-REQ-0707, MG-REQ-0708), its limits (MG-REQ-0718) and its finalizer
 //! (MG-REQ-0709).
@@ -7,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mergus_plan::{Cleared, Plan};
-use mergus_ports::{Clock, FileLock, FileSystem};
+use mergus_ports::{Clock, FileLock, FileSystem, Resources};
 
+use super::adopted::Adopted;
 use super::candidate::{CANDIDATES, Candidates, PREVIEWS};
 use super::deadline::watched;
 use super::events::{NoEvents, StepEvents};
@@ -16,30 +18,6 @@ use super::execute::{Stage, extract};
 use super::limits::Meter;
 use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch, under};
 use super::{CancelToken, Executed, Extraction, Limits, RunError, RunReport, Work, WorkZone};
-
-/// A plan whose unnamed candidates [`Run::adopt`] deleted: the only way to stage 5.
-#[derive(Debug)]
-pub struct Adopted<'p> {
-    plan: &'p Plan,
-    pinned: BTreeMap<String, PathBuf>,
-}
-
-impl Adopted<'_> {
-    /// The plan.
-    #[must_use]
-    pub fn plan(&self) -> &Plan {
-        self.plan
-    }
-
-    /// The plan with `pinned` too, the result file of each skipped model read pinned from
-    /// another environment's manifest (MG-REQ-1203.2) or from the raw store (MG-REQ-0526.3), by
-    /// model: a skipped step without a complete candidate gives its readers that file.
-    #[must_use]
-    pub fn with_pinned(mut self, pinned: BTreeMap<String, PathBuf>) -> Self {
-        self.pinned.extend(pinned);
-        self
-    }
-}
 
 /// A run in progress: it owns its scratch directory, `.mergus/work/runs/<run_id>/`, and is
 /// alive while it holds the lock `.mergus/work/runs/<run_id>.lock` (MG-REQ-0503.3).
@@ -57,7 +35,11 @@ pub struct Run<'a> {
     results: PathBuf,
     lock: Option<FileLock>,
     available: BTreeSet<String>,
+    /// The models of the project, whose results it keeps; `None` keeps those of its plan.
+    models: Option<BTreeSet<String>>,
     model_wall_times: BTreeMap<String, Duration>,
+    /// What its models share, when the database has limits (MG-REQ-0716).
+    pub(super) resources: Option<Resources>,
 }
 
 impl<'a> Run<'a> {
@@ -129,7 +111,7 @@ impl<'a> Run<'a> {
     ) -> Result<Self, RunError> {
         let (scratch, lock) = open_scratch(files, root, run_id)?;
         let kept = Candidates::at((files, root), &scratch, results.clone());
-        let available = match kept.prune_unverified() {
+        let available = match kept.prune_incomplete() {
             Ok(available) => available,
             Err(error) => {
                 // No run exists to finalize: remove the scratch directory and release the
@@ -149,7 +131,9 @@ impl<'a> Run<'a> {
             results,
             lock: Some(lock),
             available,
+            models: None,
             model_wall_times: BTreeMap::new(),
+            resources: None,
         })
     }
 
@@ -162,11 +146,43 @@ impl<'a> Run<'a> {
         self
     }
 
-    /// The fingerprints of the complete candidates, for the plan's available results
+    /// The fingerprints of the results a run of the project at `root` that starts now would find
+    /// in work, deleting nothing and taking no lock: what makes a plan the one of that run
+    /// (MG-REQ-0712). No row is read, so a result whose rows were damaged counts
     /// (MG-REQ-0707.1).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when the work zone cannot be read.
+    pub fn results(files: &dyn FileSystem, root: &Path) -> Result<BTreeSet<String>, RunError> {
+        Candidates::new(files, root, root).opening()
+    }
+
+    /// The run of the project of `models`: [`Run::adopt`] keeps the last result of each of them
+    /// its plan leaves out (MG-REQ-0707.2).
+    #[must_use]
+    pub fn with_models(mut self, models: BTreeSet<String>) -> Self {
+        self.models = Some(models);
+        self
+    }
+
+    /// The fingerprints of the complete candidates, for the plan's available results
+    /// (MG-REQ-0707.1). Their rows are not checked: [`Run::verify`] checks those a plan reads.
     #[must_use]
     pub fn available(&self) -> &BTreeSet<String> {
         &self.available
+    }
+
+    /// Checks the rows of the results this run keeps for `fingerprints`, those that a computed
+    /// step, a test or the publication reads, against their checksums, before any is read.
+    /// Deletes each one that does not match and returns its fingerprint: the plan is then made
+    /// again without it (MG-REQ-0707.1).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when one cannot be read or deleted.
+    pub fn verify(&self, fingerprints: &BTreeSet<String>) -> Result<BTreeSet<String>, RunError> {
+        self.candidates().prune_damaged(fingerprints)
     }
 
     /// The run's scratch directory.
@@ -181,29 +197,31 @@ impl<'a> Run<'a> {
         &self.cancel
     }
 
-    /// Takes `plan` as the run's plan: deletes every complete candidate no step of it names
-    /// when no other run of the project is alive, and keeps them otherwise (MG-REQ-0707.2),
-    /// and returns the plan adopted, which stage 5 needs.
+    /// Takes `plan` as the run's plan and returns it adopted, which stage 5 needs. Each result
+    /// in work it names becomes the last one of its model. When no other run of the project is
+    /// alive, deletes every complete candidate no step of it names that is the last one of no
+    /// model of the project ([`Run::with_models`]) (MG-REQ-0707.2).
     ///
     /// # Errors
     ///
     /// Fails with [`RunError::Work`] when a candidate cannot be deleted, and with
     /// [`RunError::Scratch`] when the locks of the other runs cannot be read.
     pub fn adopt<'p>(&self, plan: &'p Plan) -> Result<Adopted<'p>, RunError> {
+        self.candidates().claim(plan)?;
         if !other_run_alive(self.files, self.root, &self.run_id)? {
-            self.candidates().prune_unnamed(plan)?;
+            let steps = plan.document().steps.iter();
+            let planned = || steps.map(|step| step.model.clone()).collect();
+            let models = self.models.clone().unwrap_or_else(planned);
+            self.candidates().prune_obsolete(plan, &models)?;
         }
-        Ok(Self::keeping(plan))
+        Ok(Adopted::new(plan))
     }
 
     /// Takes `plan` as the plan of a preview, deleting nothing: it names a part of the steps of
     /// the model only.
     #[must_use]
     pub fn keeping(plan: &Plan) -> Adopted<'_> {
-        Adopted {
-            plan,
-            pinned: BTreeMap::new(),
-        }
+        Adopted::new(plan)
     }
 
     /// The results this run keeps.
@@ -217,16 +235,26 @@ impl<'a> Run<'a> {
         self.candidates().result(fingerprint)
     }
 
-    /// The file of the complete candidate a run left for `fingerprint`, when it has one: a
-    /// preview reads it, and never deletes it.
+    /// The file of the complete candidate a run left for `fingerprint`, when it has one that
+    /// opens: a preview reads it, once [`Run::candidate_is_whole`], and never deletes it.
     ///
     /// # Errors
     ///
     /// Fails with [`RunError::Work`] when it cannot be read.
     pub fn candidate(&self, fingerprint: &str) -> Result<Option<PathBuf>, RunError> {
         let runs = Candidates::new(self.files, self.root, &self.scratch);
-        let verified = runs.is_verified(fingerprint)?;
-        Ok(verified.then(|| runs.result(fingerprint)))
+        let opens = runs.opens(fingerprint)?;
+        Ok(opens.then(|| runs.result(fingerprint)))
+    }
+
+    /// Whether the rows of the candidate a run left for `fingerprint` match its checksum
+    /// (MG-REQ-0707.1): reads them all.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when they cannot be read.
+    pub fn candidate_is_whole(&self, fingerprint: &str) -> Result<bool, RunError> {
+        Candidates::new(self.files, self.root, &self.scratch).is_verified(fingerprint)
     }
 
     /// Records `results`, the fingerprint of each step this preview kept, by name, and deletes
@@ -330,7 +358,7 @@ impl<'a> Run<'a> {
         work: &mut Work<'_>,
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
-        let plan = adopted.plan;
+        let plan = adopted.plan();
         let candidates = self.candidates();
         watched(&self.cancel, &self.meter, |engines| {
             let stage = Stage {
@@ -343,7 +371,9 @@ impl<'a> Run<'a> {
                 engines,
                 meter: &self.meter,
                 model_wall_times: &self.model_wall_times,
-                pinned: &adopted.pinned,
+                resources: self.resources,
+                pinned: adopted.pinned(),
+                tests: adopted.tests(),
             };
             stage.execute(plan, work, events)
         })

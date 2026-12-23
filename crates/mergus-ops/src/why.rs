@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
-use mergus_ports::{Database, FileSystem, SqlValue, Timestamp};
+use mergus_ports::{Database, FileSystem, SqlText, SqlValue, Timestamp, sql};
 
 use crate::error::OpsError;
 use crate::freshness::RawTable;
@@ -13,30 +13,38 @@ use crate::settings::OpsSettings;
 use crate::store::OpsStore;
 
 /// The newest `run` or `backfill` of an environment, in microseconds since the epoch.
-const NEWEST: &str = "SELECT run_id, command, status, \
+const NEWEST: SqlText = sql!(
+    "SELECT run_id, command, status, \
  CAST(epoch_us(started_at) AS BIGINT) FROM runs \
  WHERE environment = ? AND command IN ('run', 'backfill') \
- ORDER BY started_at DESC, run_id DESC LIMIT 1";
+ ORDER BY started_at DESC, run_id DESC LIMIT 1"
+);
 
 /// The steps of a run, oldest first.
-const STEPS: &str = "SELECT model, step_id, status FROM steps WHERE run_id = ? \
- ORDER BY started_at, step_id";
+const STEPS: SqlText = sql!(
+    "SELECT model, step_id, status FROM steps WHERE run_id = ? \
+ ORDER BY started_at, step_id"
+);
 
 /// The newest run of an environment, other than a run and started before it, that computed
 /// a model with success.
-const EARLIER: &str = "SELECT r.run_id FROM runs r \
+const EARLIER: SqlText = sql!(
+    "SELECT r.run_id FROM runs r \
  JOIN steps s ON s.run_id = r.run_id \
  WHERE r.environment = ? AND r.run_id <> ? AND s.model = ? AND s.status = 'succeeded' \
  AND r.started_at < (SELECT started_at FROM runs WHERE run_id = ?) \
- ORDER BY r.started_at DESC, r.run_id DESC LIMIT 1";
+ ORDER BY r.started_at DESC, r.run_id DESC LIMIT 1"
+);
 
 /// The raw tables with a succeeded load of more than 0 rows, by a run of an environment, that
 /// finished after one run started and before another started.
-const LOADED: &str = "SELECT DISTINCT l.source, l.table_name FROM loads l \
+const LOADED: SqlText = sql!(
+    "SELECT DISTINCT l.source, l.table_name FROM loads l \
  JOIN runs r ON r.run_id = l.run_id \
  WHERE r.environment = ? AND l.status = 'succeeded' AND l.rows > 0 \
  AND l.finished_at > (SELECT started_at FROM runs WHERE run_id = ?) \
- AND l.finished_at < (SELECT started_at FROM runs WHERE run_id = ?)";
+ AND l.finished_at < (SELECT started_at FROM runs WHERE run_id = ?)"
+);
 
 /// One step of a run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,11 +110,11 @@ pub fn newest_run(
     }
     let mut store = OpsStore::open(database, files, settings)?;
     let text = |value: &str| SqlValue::Text(value.to_owned());
-    let found = query(&mut store, NEWEST, &[text(environment)])?;
+    let found = query(&mut store, &NEWEST, &[text(environment)])?;
     let Some(mut run) = found.iter().find_map(newest) else {
         return Ok(None);
     };
-    for batch in query(&mut store, STEPS, &[text(&run.run_id)])? {
+    for batch in query(&mut store, &STEPS, &[text(&run.run_id)])? {
         for (model, step_id, status) in rows3(&batch) {
             run.steps.insert(model, RunStep { step_id, status });
         }
@@ -117,7 +125,7 @@ pub fn newest_run(
         text(model),
         text(&run.run_id),
     ];
-    let earlier = query(&mut store, EARLIER, &params)?
+    let earlier = query(&mut store, &EARLIER, &params)?
         .iter()
         .find_map(|batch| rows1(batch).into_iter().next());
     if let Some(earlier_id) = earlier {
@@ -136,13 +144,13 @@ fn earlier_facts(
 ) -> Result<(), OpsError> {
     let text = |value: &str| SqlValue::Text(value.to_owned());
     let mut steps = BTreeMap::new();
-    for batch in query(store, STEPS, &[text(&earlier_id)])? {
+    for batch in query(store, &STEPS, &[text(&earlier_id)])? {
         for (model, step_id, _) in rows3(&batch) {
             steps.insert(model, step_id);
         }
     }
     let params = [text(environment), text(&earlier_id), text(&run.run_id)];
-    for batch in query(store, LOADED, &params)? {
+    for batch in query(store, &LOADED, &params)? {
         run.loaded.extend(rows2(&batch));
     }
     run.earlier = Some(EarlierRun {
@@ -220,7 +228,7 @@ fn rows3(batch: &RecordBatch) -> Vec<(String, String, String)> {
 
 fn query(
     store: &mut OpsStore,
-    sql: &str,
+    sql: &SqlText,
     params: &[SqlValue],
 ) -> Result<Vec<RecordBatch>, OpsError> {
     store

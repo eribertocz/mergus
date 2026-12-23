@@ -5,8 +5,9 @@ use std::path::Path;
 
 use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{FileSystem, SqlValue, Timestamp};
+use mergus_ports::{Database, FileSystem, SqlValue, Timestamp, sql};
 use mergus_runtime::{CancelToken, ReadPorts, read_project};
+use mergus_security::{PII_KEY_DEV, SecretRef};
 use mergus_sim::{
     ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,
     SimRandom,
@@ -55,18 +56,22 @@ fn history(files: &SimFileSystem) -> FileOps {
         ("dev-ana", "crm", "23:00:00"),
         ("prod", "erp", "23:10:00"),
     ] {
-        let run = SqlValue::Text(format!("{environment}-{source}"));
-        let at = SqlValue::Text(format!("2026-11-22 {at}+00"));
-        let ran = "INSERT INTO runs (run_id, command, environment, started_at, status) \
-                   VALUES (?, 'run', ?, CAST(? AS TIMESTAMPTZ), 'succeeded')";
-        let of = SqlValue::Text(environment.to_owned());
-        let params = [run.clone(), of, at.clone()];
-        store.connection().execute(ran, &params).unwrap();
-        let loaded = "INSERT INTO loads (run_id, source, table_name, mode, rows, status, \
-                      started_at) VALUES (?, ?, 'orders', 'full', 1, 'succeeded', \
-                      CAST(? AS TIMESTAMPTZ))";
-        let params = [run, SqlValue::Text(source.to_owned()), at];
-        store.connection().execute(loaded, &params).unwrap();
+        let at = format!("2026-11-22 {at}+00");
+        let run = format!("{environment}-{source}");
+        let text = |text: &str| SqlValue::Text(text.to_owned());
+        let (run, environment, at) = (text(&run), text(environment), text(&at));
+        let written = sql!(
+            "INSERT INTO runs (run_id, command, environment, started_at, status) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMPTZ), 'succeeded')"
+        );
+        let params = [run.clone(), environment, at.clone()];
+        store.connection().execute(&written, &params).unwrap();
+        let loaded = sql!(
+            "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at) \
+             VALUES (?, ?, 'orders', 'full', 1, 'succeeded', CAST(? AS TIMESTAMPTZ))"
+        );
+        let params = [run, text(source), at];
+        store.connection().execute(&loaded, &params).unwrap();
     }
     drop(store);
     // `ops.duckdb` is a real file of `ops`; the project's ops directory names it.
@@ -74,17 +79,24 @@ fn history(files: &SimFileSystem) -> FileOps {
     ops
 }
 
-/// The breaches a run of `dev-ana` with the loads `rows` finds at 23:15:14 in the project of
-/// `files`, and when each of the two raw tables was last loaded.
+/// Does `work` with the ports of a run of the environment `env` at 23:15:14, on `files` and the
+/// ops database `ops`, with the secret `pii_key_dev` set.
 // size: every port of a simulated run is set here, one per line
-fn judged(files: &SimFileSystem, ops: &FileOps, rows: &[Value]) -> (Vec<String>, Vec<Value>) {
+pub(in crate::tests) fn in_environment<T>(
+    files: &SimFileSystem,
+    ops: Option<&dyn Database>,
+    env: &str,
+    work: impl FnOnce(&Ports<'_>) -> T,
+) -> T {
     let clock = SimClock::new(7, Timestamp::from_unix_nanos(START), ClockFaults::default());
-    let environment = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None)
-        .with_current_dir(ROOT)
-        .with_cache_dir(CACHE_DIR);
+    let key = SecretRef::from_name(PII_KEY_DEV).unwrap().variable();
+    let environment =
+        SimEnvironment::new([(key.as_str(), "fedcba9876543210fedcba9876543210")], None)
+            .with_current_dir(ROOT)
+            .with_cache_dir(CACHE_DIR);
     let database = RealDatabase::new(Path::new(""));
     let python = SimPythonInstaller::new(files);
-    let ports = Ports {
+    work(&Ports {
         environment: &environment,
         files,
         clock: &clock,
@@ -103,12 +115,22 @@ fn judged(files: &SimFileSystem, ops: &FileOps, rows: &[Value]) -> (Vec<String>,
         python: &python,
         process: &FakeMenura,
         witness: None,
-        ops_database: Some(ops),
+        ops_database: ops,
         network: &NoNetwork,
-        env: "dev-ana",
-    };
+        env,
+    })
+}
+
+/// The breaches a run of `dev-ana` with the loads `rows` finds at 23:15:14 in the project of
+/// `files`, and when each of the two raw tables was last loaded.
+fn judged(files: &SimFileSystem, ops: &FileOps, rows: &[Value]) -> (Vec<String>, Vec<Value>) {
+    in_environment(files, Some(ops), "dev-ana", |ports| judged_by(ports, rows))
+}
+
+/// [`judged`] with the ports of the run.
+fn judged_by(ports: &Ports<'_>, rows: &[Value]) -> (Vec<String>, Vec<Value>) {
     let read_ports = ReadPorts {
-        files,
+        files: ports.files,
         parser: ports.sql_parser,
         python: None,
         database: ports.database,
@@ -116,18 +138,18 @@ fn judged(files: &SimFileSystem, ops: &FileOps, rows: &[Value]) -> (Vec<String>,
     let root = Path::new(ROOT);
     let mut read = read_project(&read_ports, root).unwrap();
     let every = read.configuration.clone();
-    read.configuration = environment::seen(&ports, root, &every).unwrap();
+    read.configuration = environment::seen(ports, root, &every).unwrap();
     let rows: Vec<_> = rows
         .iter()
         .filter_map(|row| row.as_object().cloned())
         .collect();
-    let facts = facts(&ports, (root, &every), &rows);
+    let facts = facts(ports, (root, &every), &rows);
     let last = ["crm", "erp"].map(|source| {
         let key = (source.to_owned(), "orders".to_owned());
         let at = facts.last_checked.get(&key).copied();
         json!(at.map(mergus_catalog::rfc3339))
     });
-    let breached = breaches(&ports, &read, &facts).into_keys().collect();
+    let breached = breaches(ports, &read, &facts).into_keys().collect();
     (breached, last.to_vec())
 }
 

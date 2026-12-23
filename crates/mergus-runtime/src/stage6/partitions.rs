@@ -7,11 +7,10 @@ use arrow::array::{Array, AsArray};
 use arrow::datatypes::Int64Type;
 use mergus_adapter::VersionRef;
 use mergus_catalog::{Grain, Partitioning, PeriodRows, PeriodVersion, period_tokens};
-use mergus_ports::{DatabaseConnection, SqlValue, quote_identifier};
+use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
 use mergus_project::{Effective, PartitionBy};
 use serde_json::Value;
 
-use super::documents;
 use super::gold::GOLD_ALIAS;
 use crate::ReadProject;
 
@@ -111,20 +110,17 @@ fn period_counts(
     table: &Partitioned<'_>,
     version: &VersionRef,
 ) -> Result<Vec<(String, u64)>, String> {
-    let period = period_expression(connection, table, version)?;
-    let source = format!(
-        "{}.{}",
-        quote_identifier(GOLD_ALIAS),
-        quote_identifier(table.physical)
-    );
+    let period = period_expression(table);
+    let source = quote_qualified(&[GOLD_ALIAS, table.physical]);
     let snapshot: i64 = version
         .as_str()
         .parse()
         .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))?;
-    let sql = format!(
-        // sql: identifiers quoted by quote_identifier, the formats are constants
+    let sql = sql!(
         "SELECT period, count(*) AS rows FROM (SELECT {period} AS period FROM {source} \
-         AT (VERSION => ?)) WHERE period IS NOT NULL GROUP BY period ORDER BY period"
+         AT (VERSION => ?)) WHERE period IS NOT NULL GROUP BY period ORDER BY period",
+        period,
+        source
     );
     let batches = connection
         .query_arrow(&sql, &[SqlValue::Integer(snapshot)])
@@ -137,35 +133,22 @@ fn period_counts(
     read_counts(&batches)
 }
 
-/// The expression of the canonical period of the partition column of `table`, in UTC.
-fn period_expression(
-    connection: &mut dyn DatabaseConnection,
-    table: &Partitioned<'_>,
-    version: &VersionRef,
-) -> Result<String, String> {
-    let columns = documents::gold_columns(connection, table.physical, Some(version))?;
-    let zoned = columns.iter().any(|column| {
-        column.name == table.column && {
-            let storage = column.storage_type.to_ascii_uppercase();
-            storage.contains("WITH TIME ZONE") || storage == "TIMESTAMPTZ"
-        }
-    });
-    let column = quote_identifier(table.column);
-    let value = if zoned {
-        // The instant in UTC, without the `icu` extension.
-        format!("make_timestamp(epoch_us({column}))")
-    } else {
-        column
-    };
-    Ok(match table.grain {
-        Grain::Day => format!("strftime({value}, '%Y-%m-%d')"),
-        Grain::Week => format!("strftime({value}, '%G-W%V')"),
-        Grain::Month => format!("strftime({value}, '%Y-%m')"),
+/// The expression of the canonical period of the partition column of `table`, in UTC, the zone
+/// of every session (MG-REQ-0605).
+fn period_expression(table: &Partitioned<'_>) -> SqlText {
+    let value = quote_identifier(table.column);
+    match table.grain {
+        Grain::Day => sql!("strftime({value}, '%Y-%m-%d')", value),
+        Grain::Week => sql!("strftime({value}, '%G-W%V')", value),
+        Grain::Month => sql!("strftime({value}, '%Y-%m')", value),
         Grain::Quarter => {
-            format!("strftime({value}, '%Y') || '-Q' || CAST(quarter({value}) AS VARCHAR)")
+            sql!(
+                "strftime({value}, '%Y') || '-Q' || CAST(quarter({value}) AS VARCHAR)",
+                value
+            )
         }
-        Grain::Year => format!("strftime({value}, '%Y')"),
-    })
+        Grain::Year => sql!("strftime({value}, '%Y')", value),
+    }
 }
 
 /// The periods and their row counts of `batches`, the result of the query of
@@ -200,7 +183,7 @@ mod tests {
     use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
     use mergus_ports::{
         Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem,
-        PortError,
+        PortError, sql,
     };
 
     use arrow::array::AsArray;
@@ -237,7 +220,7 @@ mod tests {
     fn snapshot(connection: &mut dyn DatabaseConnection) -> VersionRef {
         let batches = connection
             .query_arrow(
-                "SELECT max(snapshot_id) FROM ducklake_snapshots('gold')",
+                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('gold')"),
                 &[],
             )
             .unwrap();
@@ -259,10 +242,12 @@ mod tests {
     fn sales(connection: &mut dyn DatabaseConnection) -> VersionRef {
         connection
             .execute(
-                "CREATE TABLE gold.\"gold.s.t\" AS SELECT * FROM (VALUES \
+                &sql!(
+                    "CREATE TABLE gold.\"gold.s.t\" AS SELECT * FROM (VALUES \
                  (DATE '2026-01-30', TIMESTAMPTZ '2026-01-26 00:30:00+00'), \
                  (DATE '2026-01-31', TIMESTAMPTZ '2026-02-01 23:30:00+00'), \
-                 (DATE '2026-01-31', NULL)) AS rows(sold_on, sold_at)",
+                 (DATE '2026-01-31', NULL)) AS rows(sold_on, sold_at)"
+                ),
                 &[],
             )
             .unwrap();

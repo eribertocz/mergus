@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch};
 use arrow::datatypes::Int64Type;
-use mergus_ports::{DatabaseConnection, PortError, SqlValue};
+use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue};
 use mergus_source::AttachedSource;
 
 use crate::incremental::resume::Snapshot;
@@ -56,7 +56,7 @@ struct Faulty {
 
 /// A number drawn from the chunk read `sql` with `params` and `key`: the same read gives the
 /// same number in every world.
-fn drawn(sql: &str, params: &[SqlValue], key: u64) -> u64 {
+fn drawn(sql: &SqlText, params: &[SqlValue], key: u64) -> u64 {
     let text = format!("{sql}{params:?}");
     text.bytes()
         .fold(key ^ 0xcbf2_9ce4_8422_2325, |hash, byte| {
@@ -75,7 +75,7 @@ impl Faulty {
     /// The answer `batches` to `sql` with `params`, as the fault leaves it.
     fn meet(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         batches: Vec<RecordBatch>,
     ) -> Result<Vec<RecordBatch>, PortError> {
@@ -129,13 +129,13 @@ impl DatabaseConnection for Faulty {
         self.inner.create_empty_table(schema, table, columns)
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         let batches = self.inner.query_arrow(sql, params)?;
@@ -144,7 +144,7 @@ impl DatabaseConnection for Faulty {
 
     fn describe(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<mergus_ports::ResultColumn>, PortError> {
         self.inner.describe(sql, params)

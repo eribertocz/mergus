@@ -11,7 +11,7 @@ use arrow::datatypes::{DataType, Field, Int32Type, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
 use mergus_engine_duckdb::{Boundary, Segment, Table, Transport, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, FileSystem, Random, SqlValue};
+use mergus_ports::{CancelToken, FileSystem, Random, SqlText, SqlValue};
 
 /// Returns a new, empty directory under the target directory of the tests.
 fn scratch() -> PathBuf {
@@ -46,7 +46,7 @@ fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -> Ta
 
 fn segment(sql: &str, params: Vec<SqlValue>, inputs: Vec<Table>, output: Table) -> Segment {
     Segment {
-        sql: sql.to_owned(),
+        sql: SqlText::external(sql),
         params,
         macros: Vec::new(),
         catalogs: Vec::new(),

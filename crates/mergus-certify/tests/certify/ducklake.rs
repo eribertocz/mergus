@@ -17,7 +17,7 @@ use mergus_certify::{Faults, Harness, certify};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, Extension,
-    FileSystem, LoadedExtension, PortError, Random, ResultColumn, SqlValue,
+    FileSystem, LoadedExtension, PortError, Random, ResultColumn, SqlText, SqlValue,
 };
 use mergus_sim::{DatabaseFaults, Rate, SimDatabase};
 
@@ -69,7 +69,7 @@ impl CrashingConnection {
 
 #[cfg(test)]
 impl DatabaseConnection for CrashingConnection {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.target().execute(sql, params)
     }
 
@@ -84,7 +84,7 @@ impl DatabaseConnection for CrashingConnection {
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         let batches = self.target().query_arrow(sql, params)?;
@@ -96,7 +96,7 @@ impl DatabaseConnection for CrashingConnection {
 
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
@@ -107,7 +107,11 @@ impl DatabaseConnection for CrashingConnection {
         })
     }
 
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
         self.target().describe(sql, params)
     }
 

@@ -3,6 +3,7 @@
 //! storage adapters in memory, from a source answered by the simulated `Database` port.
 
 use crate::incremental::fixture;
+mod bounded;
 mod in_place_errors;
 use crate::raw::memory;
 mod pii;
@@ -11,6 +12,7 @@ mod report;
 mod scanned;
 mod seeds;
 mod shared;
+mod tokens;
 pub(crate) mod world;
 
 use std::sync::{Arc, Mutex};

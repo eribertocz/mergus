@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_manifest_v1::QualityStatus;
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation};
+use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlText};
 use mergus_project::Origin;
 use mergus_quality::{
     CheckContext, CheckEntry, Examples, Gate, Relation, Scope, TestResult, parse_check,
@@ -34,7 +34,9 @@ fn connection() -> Box<dyn DatabaseConnection> {
         .connect(&DatabaseLocation::InMemory)
         .unwrap();
     for statement in SETUP.split(';').filter(|text| !text.trim().is_empty()) {
-        connection.execute(statement, &[]).unwrap();
+        connection
+            .execute(&SqlText::external(statement), &[])
+            .unwrap();
     }
     connection
 }

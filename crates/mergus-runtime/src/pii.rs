@@ -132,7 +132,7 @@ impl<'a> TablePii<'a> {
                 changes: vec![ColumnChange {
                     column: missing.clone(),
                     old_type: duckdb_type(field.data_type())
-                        .unwrap_or_else(|| field.data_type().to_string()),
+                        .map_or_else(|| field.data_type().to_string(), String::from),
                     new_type: None,
                 }],
             }));

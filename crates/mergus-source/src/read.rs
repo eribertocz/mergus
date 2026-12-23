@@ -11,7 +11,7 @@ use arrow::datatypes::{
     UInt16Type, UInt32Type, UInt64Type,
 };
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{PortError, SqlValue};
+use mergus_ports::{PortError, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
 use mergus_project::Source;
 
 use crate::copied::copied_tables;
@@ -189,19 +189,14 @@ pub(crate) fn statement(
     alias: &str,
     chunk_rows: Option<NonZeroU32>,
     after: Option<&[SqlValue]>,
-) -> (String, Vec<SqlValue>) {
+) -> (SqlText, Vec<SqlValue>) {
     let columns = select_list(table, &options.projection);
-    let from = format!(
-        "{}.{}",
-        quote_identifier(alias),
-        quote_identifier(&table.name)
-    );
-    // sql: identifiers quoted by quote_identifier
-    let mut sql = format!("SELECT {columns} FROM {from}");
+    let from = quote_qualified(&[alias, &table.name]);
+    let mut sql = sql!("SELECT {columns} FROM {from}", columns, from);
     let mut params = Vec::new();
     let mut conditions = Vec::new();
     if let (Some(column), Some(since)) = (&table.incremental, &options.since) {
-        conditions.push(format!("{} >= ?", quote_identifier(column)));
+        conditions.push(sql!("{column} >= ?", column = quote_identifier(column)));
         params.push(since.clone());
     }
     let key = table
@@ -214,31 +209,31 @@ pub(crate) fn statement(
         params.extend_from_slice(after);
     }
     if !conditions.is_empty() {
-        sql.push_str(" WHERE ");
-        sql.push_str(&conditions.join(" AND "));
+        sql.push(&sql!(" WHERE "));
+        sql.push(&SqlText::join(conditions, &sql!(" AND ")));
     }
     if let Some(limit) = chunk_rows {
-        sql.push_str(" ORDER BY ");
-        sql.push_str(&key.join(", "));
-        sql.push_str(" LIMIT ?");
+        let key = SqlText::join(key, &sql!(", "));
+        sql.push(&sql!(" ORDER BY {key} LIMIT ?", key));
         params.push(SqlValue::Integer(i64::from(limit.get())));
     }
     (sql, params)
 }
 
 /// `"key" > ?` for a key of one column, `("a", "b") > (?, ?)` for a composite key.
-fn keyset_condition(key: &[String]) -> String {
+fn keyset_condition(key: &[SqlText]) -> SqlText {
     if let [column] = key {
-        return format!("{column} > ?");
+        return sql!("{column} > ?", column);
     }
-    let marks = vec!["?"; key.len()].join(", ");
-    format!("({}) > ({marks})", key.join(", "))
+    let marks = SqlText::placeholders(key.len());
+    let key = SqlText::join(key, &sql!(", "));
+    sql!("({key}) > ({marks})", key, marks)
 }
 
 /// The quoted select list of `projection`, with the key and incremental columns added.
-fn select_list(table: &DeclaredTable, projection: &Projection) -> String {
+fn select_list(table: &DeclaredTable, projection: &Projection) -> SqlText {
     let (columns, as_text, raw_names) = match projection {
-        Projection::All => return "*".to_owned(),
+        Projection::All => return sql!("*"),
         Projection::Columns(columns) => (columns, &[][..], &[][..]),
         Projection::Text {
             columns,
@@ -253,25 +248,22 @@ fn select_list(table: &DeclaredTable, projection: &Projection) -> String {
             selected.push(column);
         }
     }
-    selected
-        .iter()
-        .map(|column| {
-            let quoted = quote_identifier(column);
-            let raw = raw_names
-                .iter()
-                .find(|(name, _)| name == *column)
-                .map(|(_, raw)| quote_identifier(raw));
-            match (as_text.contains(column), raw) {
-                (true, raw) => {
-                    let alias = raw.unwrap_or_else(|| quoted.clone());
-                    format!("CAST({quoted} AS VARCHAR) AS {alias}")
-                }
-                (false, Some(raw)) => format!("{quoted} AS {raw}"),
-                (false, None) => quoted,
+    let selected = selected.iter().map(|column| {
+        let quoted = quote_identifier(column);
+        let raw = raw_names
+            .iter()
+            .find(|(name, _)| name == *column)
+            .map(|(_, raw)| quote_identifier(raw));
+        match (as_text.contains(column), raw) {
+            (true, raw) => {
+                let alias = raw.unwrap_or_else(|| quoted.clone());
+                sql!("CAST({quoted} AS VARCHAR) AS {alias}", quoted, alias)
             }
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+            (false, Some(raw)) => sql!("{quoted} AS {raw}", quoted, raw),
+            (false, None) => quoted,
+        }
+    });
+    SqlText::join(selected, &sql!(", "))
 }
 
 /// The key of the last row of `batches`, one bound value per key column.
@@ -338,9 +330,4 @@ fn as_text(column: &dyn Array, row: usize) -> Result<SqlValue, PortError> {
     };
     let text = cast(&value, &DataType::Utf8).map_err(failed)?;
     Ok(SqlValue::Text(text.as_string::<i32>().value(0).to_owned()))
-}
-
-/// Quotes `identifier` for DuckDB: in double quotes, with each double quote doubled.
-pub(crate) fn quote_identifier(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
 }

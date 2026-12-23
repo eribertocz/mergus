@@ -114,6 +114,30 @@ pub fn write_marker(files: &dyn FileSystem, dir: &Path, version: u32) -> Result<
     replace_file(files, &dir.join(STATE_FILE), &marker(version))
 }
 
+/// Creates the marker of [`STATE_VERSION`] in the local directory `dir`, which held no state.
+/// Commands that start together in a new project each create it: the first one does, and the
+/// marker the others find is theirs too (MG-REQ-1541.1).
+///
+/// # Errors
+///
+/// Fails with [`CatalogError::Port`] when it cannot be written.
+pub fn create_marker(files: &dyn FileSystem, dir: &Path) -> Result<(), CatalogError> {
+    let path = dir.join(STATE_FILE);
+    files
+        .create_dir_all(dir)
+        .and_then(|()| files.write_new(&path, &marker(STATE_VERSION)))
+        .or_else(existing)
+        .map_err(|error| CatalogError::port(&shown(&path), error))
+}
+
+/// Success when `error` says that the marker another command created is there.
+fn existing(error: PortError) -> Result<(), PortError> {
+    match error {
+        PortError::Conflict(_) => Ok(()),
+        error => Err(error),
+    }
+}
+
 /// Writes `bytes` at `path` with a temporary file of its own renamed onto it.
 fn replace_file(files: &dyn FileSystem, path: &Path, bytes: &[u8]) -> Result<(), CatalogError> {
     let failed = |error| CatalogError::port(&shown(path), error);
@@ -158,19 +182,26 @@ impl CatalogStore<'_> {
     /// Fails with [`CatalogError::MalformedStateVersion`] when the marker is malformed, and
     /// with [`CatalogError::Port`] when the port fails.
     pub fn state_version(&self) -> Result<StateFound, CatalogError> {
-        let key = self.marker_key();
-        let bytes = match &self.backend {
-            Backend::Files { fs, .. } => fs.read(Path::new(&key)),
-            Backend::Objects { store, .. } => store.get(&key),
-        };
-        match bytes {
-            Ok(bytes) => parse_marker(&bytes)
-                .map(StateFound::Version)
-                .ok_or(CatalogError::MalformedStateVersion { key }),
-            Err(PortError::NotFound(_)) if self.holds_state()? => Ok(StateFound::Version(0)),
-            Err(PortError::NotFound(_)) => Ok(StateFound::Fresh),
-            Err(error) => Err(CatalogError::port(&key, error)),
+        if let Some(version) = self.marked()? {
+            return Ok(StateFound::Version(version));
         }
+        if !self.holds_state()? {
+            return Ok(StateFound::Fresh);
+        }
+        // The marker comes before any state: state another command wrote since the first look
+        // has its marker now, and state without one is of 0.8.
+        Ok(StateFound::Version(self.marked()?.unwrap_or(0)))
+    }
+
+    /// The version of the marker of the catalog root, `None` when it has none.
+    fn marked(&self) -> Result<Option<u32>, CatalogError> {
+        let key = self.marker_key();
+        let Some(bytes) = self.get_raw(&key)? else {
+            return Ok(None);
+        };
+        parse_marker(&bytes)
+            .map(Some)
+            .ok_or(CatalogError::MalformedStateVersion { key })
     }
 
     /// Checks that the catalog root is fresh or of [`STATE_VERSION`] (MG-REQ-1541.2,
@@ -193,7 +224,10 @@ impl CatalogStore<'_> {
     /// marker cannot be written.
     pub fn mark_state(&self) -> Result<(), CatalogError> {
         match self.state_version()? {
-            StateFound::Fresh => self.put_raw(&self.marker_key(), &marker(STATE_VERSION)),
+            StateFound::Fresh => match &self.backend {
+                Backend::Files { fs, root } => create_marker(*fs, root),
+                Backend::Objects { .. } => self.put_raw(&self.marker_key(), &marker(STATE_VERSION)),
+            },
             found => found.check(&self.root()),
         }
     }

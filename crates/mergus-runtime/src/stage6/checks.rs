@@ -7,12 +7,12 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mergus_adapter::VersionRef;
-use mergus_catalog::{CatalogStore, PinnedTable, SchemaRelation, copy_hash};
+use mergus_catalog::{CatalogStore, DocumentId, PinnedTable, SchemaRelation, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_menura::{Check, IntegrityChecks, IntegrityInputs, Menura};
 use mergus_plan::GateError;
 use mergus_ports::DatabaseConnection;
-use mergus_quality::{DEFAULT_FAILING_ROWS_SAMPLE, Gate};
+use mergus_quality::Gate;
 use serde_json::Value;
 
 use super::candidate::Rows;
@@ -23,6 +23,8 @@ use super::quality;
 use super::record::QualityRecord;
 use super::tables::Tables;
 use super::{INTERNAL, MENURA, RunPublication, failure};
+use crate::reuse::prod_catalog;
+use crate::run::Candidates;
 use crate::{
     CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, ProjectPii, PublicationChecks,
     ReadProject, StepFailure, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources,
@@ -98,29 +100,52 @@ impl<'a> ProjectChecks<'a> {
         )
     }
 
-    /// Every gold table, planned then kept, as the `catalog_schema` describes it.
+    /// Every gold table as the `catalog_schema` describes it, by name. One this run does not
+    /// write keeps the nullability it has in the current `catalog_schema`, or, when its entry is
+    /// `prod`'s, in the one of `prod` (MG-REQ-0216.3).
     pub(super) fn relations(&self) -> Result<Vec<Relation<'_>>, StepFailure> {
+        let current = documents::previous_schema(self.catalog, self.previous);
+        let never_null = |schema: &Option<(DocumentId, Value)>, name: &str| {
+            let document = schema.as_ref().map(|(_, document)| document);
+            document.map_or_else(BTreeSet::new, |it| documents::never_null(it, name))
+        };
+        let of_prod = self.prod_schema();
         let mut relations = Vec::new();
         for table in &self.tables.planned {
-            let entries = quality::checks(self.ports.parser, self.read, &table.model)
-                .map_err(|message| failure(&table.model, INTERNAL, message))?;
-            let columns = table.rows.as_ref().map(Rows::columns);
+            let not_null = match &table.rows {
+                Some(rows) => {
+                    let entries = quality::checks(self.ports.parser, self.read, &table.model)
+                        .map_err(|message| failure(&table.model, INTERNAL, message))?;
+                    quality::not_null(&entries, &rows.columns())
+                }
+                None if table.copied || table.reused => never_null(&of_prod, &table.name),
+                None => never_null(&current, &table.name),
+            };
             relations.push(Relation {
                 name: &table.name,
                 physical: table.stored(),
-                not_null: quality::not_null(&entries, &columns.unwrap_or_default()),
+                not_null,
                 rows: table.rows.as_ref(),
             });
         }
-        for table in &self.tables.kept {
-            relations.push(Relation {
-                name: &table.name,
-                physical: &table.physical,
-                not_null: BTreeSet::new(),
-                rows: None,
-            });
-        }
+        relations.extend(self.tables.kept.iter().map(|table| Relation {
+            name: &table.name,
+            physical: &table.physical,
+            not_null: never_null(&current, &table.name),
+            rows: None,
+        }));
+        relations.sort_by(|left, right| left.name.cmp(right.name));
         Ok(relations)
+    }
+
+    /// The `catalog_schema` of the `prod` manifest whose entries this run copies, when it
+    /// copies one.
+    fn prod_schema(&self) -> Option<(DocumentId, Value)> {
+        let mut planned = self.tables.planned.iter();
+        planned.find(|table| table.copied || table.reused)?;
+        let every = self.ports.every?;
+        let catalog = prod_catalog(self.ports.files, &self.read.root, every)?;
+        documents::previous_schema(&catalog, self.ports.prod)
     }
 
     /// The `catalog_schema` of the gold tables at `version`, and of the summaries `extra`
@@ -144,6 +169,8 @@ impl<'a> ProjectChecks<'a> {
             .into_iter()
             .map(|relation| (relation.name, relation.physical, relation.not_null))
             .chain(summaries);
+        let mut all: Vec<(&str, &str, BTreeSet<String>)> = all.collect();
+        all.sort_by_key(|(name, ..)| *name);
         for (name, physical, not_null) in all {
             let columns = documents::gold_columns(connection, physical, Some(version))
                 .map_err(|message| self.storage("catalog_schema", "be described", &message))?;
@@ -233,29 +260,40 @@ impl<'a> ProjectChecks<'a> {
     }
 }
 
+impl ProjectChecks<'_> {
+    /// Deletes the result in work of each model whose blocking test failed in `gate`, which is
+    /// never an available one (MG-REQ-0803.3).
+    fn discard(&self, gate: &Gate) -> Result<(), StepFailure> {
+        let tables = self.tables.planned.iter();
+        let failed: Vec<&String> = tables
+            .filter(|table| gate.failures().any(|failed| failed.model == table.model))
+            .map(|table| &table.fingerprint)
+            .collect();
+        let candidates = Candidates::new(self.ports.files, &self.read.root, self.ports.scratch);
+        crate::run::discard(&candidates, self.ports.run_id, failed)
+            .map_err(|error| failure("tests", INTERNAL, error.to_string()))
+    }
+}
+
 impl PublicationChecks for ProjectChecks<'_> {
     fn run_tests(&mut self) -> Result<Gate, StepFailure> {
-        let nanos = self.ports.clock.now().unix_nanos();
-        let run_time = i64::try_from(nanos.div_euclid(1_000)).unwrap_or(i64::MAX);
         let outputs = Outputs {
             recorder: self.ports.quality,
             labels: self.labels,
             pii_key: self.ports.pii_key,
-            sample: self
-                .read
-                .configuration
-                .failing_rows_sample()
-                .unwrap_or(DEFAULT_FAILING_ROWS_SAMPLE),
-            run_time,
+            sample: super::outputs::sample(self.read),
+            run_time: super::outputs::run_time(self.ports.clock),
         };
-        quality::run_tests(
+        let gate = quality::run_tests(
             self.ports.database,
             self.ports.parser,
             self.read,
             self.tables,
             &outputs,
-            self.ports.cancel,
-        )
+            (self.ports.cancel, &(self.ports.files, self.ports.named)),
+        )?;
+        self.discard(&gate)?;
+        Ok(gate)
     }
 
     fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure> {

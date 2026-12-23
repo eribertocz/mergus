@@ -17,7 +17,7 @@ use mergus_ports::{Database, FileSystem};
 use crate::error::OpsError;
 use crate::settings::OpsSettings;
 use crate::store::OpsStore;
-use read::{raw_version, readings};
+use read::{Reader, raw_version, readings};
 use walk::{Found, Walk};
 
 /// Whether the walk goes to the inputs or to the outputs (MG-REQ-1122.1).
@@ -131,16 +131,16 @@ pub(crate) fn raw_upstream(
     Ok(nodes)
 }
 
-/// Gives each raw node of `nodes` the version of its load, read before the run that reads
-/// it started, as `raw` gives it by node id.
+/// Gives each raw node of `nodes` the version of its load, that of the run that reads it, as
+/// `raw` gives it by node id.
 fn versioned(
     store: &mut OpsStore,
     nodes: &mut [Node],
-    raw: &BTreeMap<String, String>,
+    raw: &BTreeMap<String, Reader>,
 ) -> Result<(), OpsError> {
     for node in nodes.iter_mut() {
-        if let Some(started_at) = raw.get(&node.id) {
-            node.version = raw_version(store, &node.name, started_at)?;
+        if let Some(reader) = raw.get(&node.id) {
+            node.version = raw_version(store, &node.name, reader)?;
         }
     }
     Ok(())

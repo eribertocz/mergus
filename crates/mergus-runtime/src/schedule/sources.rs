@@ -4,6 +4,7 @@
 //! `incremental` value of a database table, asked of the source, is greater than the table's
 //! last `watermark_after`.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_adapter::{StorageAdapter, VersionRef};
@@ -14,9 +15,9 @@ use mergus_source::{
 };
 
 use super::{ListedFile, SourceCheck};
-use crate::file_registry::recorded_files;
-use crate::inputs::{CatalogSecrets, connection, file_location};
-use crate::registry_read::{TableLoads, table_loads};
+use crate::file_registry::file_states;
+use crate::inputs::{CatalogSecrets, Registries, connection, file_location};
+use crate::registry_read::TableLoads;
 use crate::stage6::resolve;
 use crate::{Zone, open_ops, zone_storage};
 
@@ -132,9 +133,14 @@ fn checked_in(
         return Ok(SourceCheck::Fired(Vec::new()));
     };
     let tables = declared_tables(source);
+    let wanted = tables
+        .iter()
+        .map(|table| (source.name.clone(), table.name.clone()));
+    let registries = Registries::of(wanted.collect());
     let mut loads = Vec::with_capacity(tables.len());
     for table in &tables {
-        let found = table_loads(ops, version, &source.name, &table.name)
+        let found = registries
+            .loads((ops, version), (&source.name, &table.name))
             .map_err(|error| error.to_string())?;
         loads.push(found);
     }
@@ -142,8 +148,8 @@ fn checked_in(
     if let Some(location) = file_location(source) {
         let directory = resolve(root, location);
         let table_files = TableFiles {
-            ops,
-            version,
+            registries: &registries,
+            ops: (ops, version),
             files,
             source,
             location,
@@ -168,8 +174,8 @@ fn checked_in(
 
 /// Where the files of the tables of a files source are listed and recorded.
 struct TableFiles<'t> {
-    ops: &'t dyn StorageAdapter,
-    version: &'t VersionRef,
+    registries: &'t Registries,
+    ops: (&'t dyn StorageAdapter, &'t VersionRef),
     files: &'t dyn FileSystem,
     source: &'t Source,
     location: &'t str,
@@ -197,13 +203,16 @@ impl TableFiles<'_> {
         };
         let listed = list_files(self.files, file_table, &options.globs)
             .map_err(|error| error.to_string())?;
-        let states = recorded_files(
-            self.ops,
-            Some(self.version),
-            [self.source.name.as_str(), table.name.as_str()],
-            &found.ok_order,
-        )
-        .map_err(|error| error.to_string())?;
+        let states = self
+            .registries
+            .files(self.ops, (&self.source.name, &table.name))
+            .and_then(|rows| {
+                rows.map_or_else(
+                    || Ok(BTreeMap::new()),
+                    |rows| file_states(rows, &found.ok_order),
+                )
+            })
+            .map_err(|error| error.to_string())?;
         let mut fired = false;
         for file in listed.files {
             let unchanged = states.get(&file.path).is_some_and(|state| {

@@ -15,7 +15,7 @@ use mergus_ports::real::{
 };
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Environment,
-    FileSystem, PortError, Random, Timestamp,
+    FileSystem, PortError, Random, Timestamp, sql,
 };
 use mergus_runtime::{
     CancelToken, CatalogSecrets, Executed, IntermediatePorts, Intermediates, ModelWork, ReadPorts,
@@ -238,10 +238,12 @@ impl Store {
     /// The model, the environment and the use, in microseconds, of each stored table.
     pub fn rows(&self) -> Vec<(String, String, i64)> {
         let mut session = self.attach(&self.dir.join("raw"), true).unwrap();
-        let query = "SELECT model, environment, epoch_us(used_at) \
-                     FROM raw.intermediate.mergus_stored ORDER BY model";
+        let query = sql!(
+            "SELECT model, environment, epoch_us(used_at) \
+                     FROM raw.intermediate.mergus_stored ORDER BY model"
+        );
         let mut rows = Vec::new();
-        for batch in session.query_arrow(query, &[]).unwrap() {
+        for batch in session.query_arrow(&query, &[]).unwrap() {
             let (models, owners) = (batch.column(0), batch.column(1));
             for row in 0..batch.num_rows() {
                 rows.push((

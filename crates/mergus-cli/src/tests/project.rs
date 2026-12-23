@@ -163,3 +163,20 @@ fn sql_models_checked_by_the_real_parser() {
     assert_eq!(sql.exit, 1);
     assert_eq!(*unknown.changes.lock().unwrap(), Vec::<PathBuf>::new());
 }
+
+/// Only the texts of the project are read once: not its data, nor what Mergus writes.
+#[test]
+fn mg_req_1355_the_files_read_once() {
+    let once = |path: &str| crate::project::is_project_file(std::path::Path::new(path));
+    for path in ["p/project.toml", "p/models/a.sql", "p/models/b.py"] {
+        assert!(once(path), "{path}");
+    }
+    for path in [
+        "p/data/a.csv",
+        "p/toml",
+        "p/.mergus/work/a.sql",
+        "p/.mergus/x",
+    ] {
+        assert!(!once(path), "{path}");
+    }
+}

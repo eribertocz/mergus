@@ -14,7 +14,7 @@ use std::num::NonZeroU32;
 
 use mergus_adapter::VersionRef;
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, DatabaseLocation, Random, SqlValue, Timestamp};
+use mergus_ports::{Database, DatabaseLocation, Random, SqlText, SqlValue, Timestamp, sql};
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{Stores, TableLoad, load_table};
 use mergus_security::{PII_KEY, PiiKey, SecretRef, pii_key};
@@ -209,7 +209,9 @@ fn attached(load: &Load) -> AttachedSource {
     let cache = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mergus-inv-07");
     let database = RealDatabase::new(&cache);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    connection.execute("ATTACH ':memory:' AS erp", &[]).unwrap();
+    connection
+        .execute(&sql!("ATTACH ':memory:' AS erp"), &[])
+        .unwrap();
     let columns: Vec<(&str, Looks)> = COLUMNS
         .iter()
         .copied()
@@ -220,9 +222,10 @@ fn attached(load: &Load) -> AttachedSource {
         .map(|(name, _)| [", ", name, " VARCHAR"].concat())
         .collect();
     let create = ["CREATE TABLE erp.customers (id BIGINT", &definitions, ")"].concat();
-    connection.execute(&create, &[]).unwrap();
+    connection.execute(&SqlText::external(create), &[]).unwrap();
     let marks = ", ?".repeat(columns.len());
     let insert = ["INSERT INTO erp.customers VALUES (?", &marks, ")"].concat();
+    let insert = SqlText::external(insert);
     for id in 1..=load.rows {
         let mut params = vec![SqlValue::Integer(i64::from(id))];
         params.extend(

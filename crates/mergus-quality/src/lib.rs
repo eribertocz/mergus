@@ -58,7 +58,7 @@ pub use query::{
     ProfileColumn, QualityQuery, Relation, Scope, compile, compile_examples, compile_profile,
     compile_sample, example_columns, has_min_max, profile_scope,
 };
-pub use read::{CheckEntry, ReadError, model_tests, read_checks};
+pub use read::{CheckEntry, ReadError, model_tests, named_models, read_checks};
 pub use syntax::{
     CheckContext, Rewritten, TestTables, matches_column, parse_check, rewrite_checks,
 };

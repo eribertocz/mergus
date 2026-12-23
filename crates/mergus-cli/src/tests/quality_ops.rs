@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use mergus_ports::{Database, FileSystem};
+use mergus_ports::{Database, FileSystem, SqlText, sql};
 use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
@@ -36,25 +36,33 @@ fn with_ops(files: &SimFileSystem, gold: &Path, keys: &str) {
 }
 
 /// The `ops.quality` rows of a run: `run_id|model|test|kind|status|failing_rows|measured`.
-const QUALITY: &str = "SELECT concat_ws('|', run_id, model, test, kind, status, failing_rows, \
-     coalesce(CAST(measured AS VARCHAR), 'null')) FROM quality ORDER BY test";
+const QUALITY: SqlText = sql!(
+    "SELECT concat_ws('|', run_id, model, test, kind, status, failing_rows, \
+     coalesce(CAST(measured AS VARCHAR), 'null')) FROM quality ORDER BY test"
+);
 
 /// The monitor rows of `orders`: `run_id|test|status|failing_rows|measured`.
-const MONITORS: &str = "SELECT concat_ws('|', run_id, test, status, failing_rows, \
+const MONITORS: SqlText = sql!(
+    "SELECT concat_ws('|', run_id, test, status, failing_rows, \
      coalesce(CAST(measured AS VARCHAR), 'null')) FROM quality \
-     WHERE kind = 'monitor' AND model = 'orders' ORDER BY test";
+     WHERE kind = 'monitor' AND model = 'orders' ORDER BY test"
+);
 
 /// The `ops.failing_rows` rows: `model|test|row_number|row`.
-const FAILING_ROWS: &str = "SELECT concat_ws('|', model, test, row_number, \"row\") \
-     FROM failing_rows ORDER BY test, row_number";
+const FAILING_ROWS: SqlText = sql!(
+    "SELECT concat_ws('|', model, test, row_number, \"row\") \
+     FROM failing_rows ORDER BY test, row_number"
+);
 
 /// The `ops.profiles` rows.
-const PROFILES: &str = "SELECT concat_ws('|', model, column_name, scope, row_count, \
+const PROFILES: SqlText = sql!(
+    "SELECT concat_ws('|', model, column_name, scope, row_count, \
      null_count, null_ratio, distinct_count, coalesce(min_value, 'null'), \
-     coalesce(max_value, 'null')) FROM profiles ORDER BY model, column_name";
+     coalesce(max_value, 'null')) FROM profiles ORDER BY model, column_name"
+);
 
 /// The `run_id` and `manifest_id` of every run.
-const RUNS: &str = "SELECT concat_ws('|', run_id, manifest_id) FROM runs ORDER BY run_id";
+const RUNS: SqlText = sql!("SELECT concat_ws('|', run_id, manifest_id) FROM runs ORDER BY run_id");
 
 /// The `quality_result` events of `events`, as `model|test|status|failing_rows`.
 fn results(events: &[Value]) -> Vec<String> {
@@ -112,7 +120,7 @@ fn mg_req_0813_metrics_stored_when_blocked() {
     // MG-REQ-0813.1, .2, .4: the blocked run keeps one row of kind `test` per event.
     let run_id = events[0]["run_id"].as_str().unwrap();
     assert_eq!(
-        ops.strings(QUALITY),
+        ops.strings(&QUALITY),
         [
             format!("{run_id}|orders|accepted_values(id, [1, 2])|test|failed|1|null"),
             format!("{run_id}|orders|not_null(id)|test|passed|0|null"),
@@ -120,7 +128,7 @@ fn mg_req_0813_metrics_stored_when_blocked() {
         ]
     );
     // A blocked run publishes nothing, so no monitor runs (MG-REQ-0817.1).
-    assert!(ops.strings(MONITORS).is_empty());
+    assert!(ops.strings(&MONITORS).is_empty());
 }
 
 #[test]
@@ -150,7 +158,7 @@ fn mg_req_0815_failing_rows_sampled_in_ops() {
     // the text DuckDB casts it to. Only the failing row-level test samples (MG-REQ-0815.2).
     let row = json!({"id": "2", "label": "n2"});
     assert_eq!(
-        ops.strings(FAILING_ROWS),
+        ops.strings(&FAILING_ROWS),
         [format!("orders|warn accepted_values(id, [1])|1|{row}")]
     );
     // The default is 100; 0 stores no sample (MG-REQ-0815.1).
@@ -185,7 +193,7 @@ fn sample_with(
     let ops = FileOps::new();
     let outcome = run_full(files, &["run", "--json"], (&ops, database), seed);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    ops.strings(FAILING_ROWS)
+    ops.strings(&FAILING_ROWS)
 }
 
 /// A journal of an earlier run `run_id` started at `started_at`, published when
@@ -219,7 +227,7 @@ fn earlier(run_id: &str, started_at: &str, published: bool, rows: &[(&str, i64)]
 /// The monitor rows of `orders` stored by `run_id`, as `test|status|failing_rows|measured`.
 fn monitors(ops: &FileOps, run_id: &str) -> Vec<String> {
     let prefix = format!("{run_id}|");
-    ops.strings(MONITORS)
+    ops.strings(&MONITORS)
         .iter()
         .filter_map(|row| row.strip_prefix(&prefix).map(str::to_owned))
         .collect()
@@ -274,7 +282,7 @@ fn mg_req_0817_volume_and_freshness_monitors() {
     let manifest = published[0]["manifest_id"].as_str().unwrap();
     let at = |kind: &str| events.iter().rposition(|event| event["type"] == kind);
     assert!(at("quality_result") < at("published"), "{first:?}");
-    assert_eq!(ops.strings(RUNS), [format!("{run_id}|{manifest}")]);
+    assert_eq!(ops.strings(&RUNS), [format!("{run_id}|{manifest}")]);
 
     history(&files);
     let second = run_full(&files, &["run", "--json"], (&ops, &database), 8);
@@ -313,7 +321,7 @@ fn mg_req_0818_profile_in_same_pass() {
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert_eq!(
-        ops.strings(PROFILES),
+        ops.strings(&PROFILES),
         [
             "orders|bytes|full|3|0|0.0|1|null|null",
             "orders|gone|full|3|3|1.0|0|null|null",

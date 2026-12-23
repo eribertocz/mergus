@@ -13,7 +13,7 @@ use mergus_adapter::VersionRef;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, SqlValue, Timestamp,
+    PortError, SqlText, SqlValue, Timestamp, sql,
 };
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{LoadError, LoadOutcome, Stores, TableLoad, load_table};
@@ -31,16 +31,16 @@ struct Recording {
 
 #[cfg(test)]
 impl DatabaseConnection for Recording {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.sent.lock().unwrap().push(sql.to_owned());
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.sent.lock().unwrap().push(sql.to_string());
         self.inner.execute(sql, params)
     }
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.sent.lock().unwrap().push(sql.to_owned());
+        self.sent.lock().unwrap().push(sql.to_string());
         self.inner.query_arrow(sql, params)
     }
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
@@ -89,9 +89,11 @@ fn attached(setup: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
     let cache = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mergus-held");
     let database = RealDatabase::new(&cache);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    connection.execute("ATTACH ':memory:' AS erp", &[]).unwrap();
+    connection
+        .execute(&sql!("ATTACH ':memory:' AS erp"), &[])
+        .unwrap();
     for sql in setup {
-        connection.execute(sql, &[]).unwrap();
+        connection.execute(&SqlText::external(*sql), &[]).unwrap();
     }
     let sent = Arc::new(Mutex::new(Vec::new()));
     let attached = AttachedSource {
@@ -325,4 +327,22 @@ fn mg_req_0406_6_flagged_deletes_column_stops_the_table() {
     ];
     let table = json!({ "key": "id", "deletes": "column:phone_removed" });
     required_column_stops_the_table(table, &setup, "phone_removed", "phone");
+}
+
+/// MG-REQ-0460.1: a sample that takes more than four chunks, the last one empty here, holds
+/// none of them: they are read
+/// again, and every row loads once.
+#[test]
+fn mg_req_0460_1_a_long_sample_is_read_again() {
+    let create = "CREATE TABLE erp.customers (id BIGINT, city VARCHAR)";
+    let three = "INSERT INTO erp.customers SELECT i, 'Lima' FROM range(3) t(i)";
+    let four = "INSERT INTO erp.customers SELECT i, 'Lima' FROM range(4) t(i)";
+    for (insert, rows, reads) in [(three, 3, 1), (four, 4, 2)] {
+        let mut world = World::default();
+        let (_, sent) = world.load(&source(json!({})), &[create, insert], Some(1));
+        let first = sent.iter().find(|sql| sql.contains("LIMIT")).unwrap();
+        let found = sent.iter().filter(|sql| *sql == first).count();
+        assert_eq!(found, reads, "{rows} rows: {sent:#?}");
+        assert_eq!(world.raw.latest("erp__customers").num_rows(), rows);
+    }
 }

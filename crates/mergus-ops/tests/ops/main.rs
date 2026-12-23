@@ -4,6 +4,7 @@
 mod alerts;
 mod audit;
 mod audit_at;
+mod audit_growth;
 #[cfg(test)]
 mod common;
 mod freshness;
@@ -15,6 +16,7 @@ mod log;
 mod migrations;
 mod report;
 mod retention;
+mod rows;
 mod run_state;
 mod status;
 mod store;

@@ -12,7 +12,7 @@ use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{
     Clock, Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, PortError, Random,
-    Timestamp,
+    SqlText, Timestamp, sql,
 };
 use mergus_runtime::{
     Catalog, Clients, Profile, RawError, RawLoad, Zone, ZoneStorage, open_raw, write_raw,
@@ -305,13 +305,17 @@ fn no_plaintext_and_a_key_per_file(database: &RealDatabase, file: &str, data: &s
     }
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     connection.attach_duckdb_file(Path::new(file)).unwrap();
-    let keys = "SELECT count(*) AS files FROM catalog.ducklake_data_file \
-                WHERE encryption_key IS NOT NULL AND encryption_key <> ''";
-    let unkeyed = "SELECT count(*) AS files FROM catalog.ducklake_data_file \
-                   WHERE encryption_key IS NULL OR encryption_key = ''";
+    let keys = sql!(
+        "SELECT count(*) AS files FROM catalog.ducklake_data_file \
+                WHERE encryption_key IS NOT NULL AND encryption_key <> ''"
+    );
+    let unkeyed = sql!(
+        "SELECT count(*) AS files FROM catalog.ducklake_data_file \
+                   WHERE encryption_key IS NULL OR encryption_key = ''"
+    );
     // Every write of each table is a file of its own, and none is inlined in the catalog.
-    assert!(count(connection.as_mut(), keys) >= 4);
-    assert_eq!(count(connection.as_mut(), unkeyed), 0);
+    assert!(count(connection.as_mut(), &keys) >= 4);
+    assert_eq!(count(connection.as_mut(), &unkeyed), 0);
 }
 
 /// A catalog created without encryption is refused.
@@ -345,7 +349,7 @@ fn plain_catalog_is_refused(database: &RealDatabase, dir: &Path, root: &Path) {
 
 #[cfg(test)]
 /// The one `BIGINT` that `sql` returns.
-fn count(connection: &mut dyn mergus_ports::DatabaseConnection, sql: &str) -> i64 {
+fn count(connection: &mut dyn mergus_ports::DatabaseConnection, sql: &SqlText) -> i64 {
     use arrow::array::AsArray;
     let batches = connection.query_arrow(sql, &[]).unwrap();
     batches[0]

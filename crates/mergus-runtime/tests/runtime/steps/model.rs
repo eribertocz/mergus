@@ -240,7 +240,7 @@ fn mg_req_0674_parameters_bound_and_schema_prepared() {
     assert_eq!(read.parameters, ["run_date", "period_end"]);
     assert_eq!(read.text, text);
     assert_eq!(
-        read.sql,
+        read.sql.as_str(),
         step(
             "SELECT $run_date AS day, amount FROM raw.erp__sales WHERE sold_at < \
              CAST($period_end AS TIMESTAMPTZ)"
