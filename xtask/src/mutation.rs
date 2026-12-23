@@ -28,12 +28,13 @@ const SCORED_LAYER: u8 = 2;
 const PUBLICATION: [&str; 2] = ["crates/mergus-catalog/", "crates/mergus-publish/"];
 
 /// The conditions of code that Linux, where the mutants run, does not compile.
-const NOT_ON_LINUX: [&str; 5] = [
+const NOT_ON_LINUX: [&str; 6] = [
     "#[cfg(windows)]",
     "#[cfg(not(unix))]",
     "#[cfg(target_os = \"macos\")]",
     "#[cfg(target_os = \"windows\")]",
     "#[cfg(not(target_os = \"linux\"))]",
+    "#[cfg(not(any(target_os = \"linux\", target_os = \"macos\", windows)))]",
 ];
 
 /// The file in which `cargo mutants` leaves what became of each mutant.
@@ -223,11 +224,58 @@ fn runs_on_linux(root: &Path, mutant: &str) -> bool {
     let (Some(path), Some(Ok(line))) = (parts.next(), parts.next().map(str::parse::<usize>)) else {
         return true;
     };
-    workspace::read(&root.join(path)).map_or(true, |source| {
-        !other_systems(&source)
-            .iter()
-            .any(|lines| lines.contains(&line))
-    })
+    let path = root.join(path);
+    let Ok(source) = workspace::read(&path) else {
+        return true;
+    };
+    let others = other_systems(&source);
+    !others.iter().any(|lines| lines.contains(&line)) && !in_module_of_another_system(&path)
+}
+
+/// Whether the file `path`, or the file of a module it is in, is one that its `mod` line gives
+/// to another system. A file whose `mod` line is not found counts as compiled.
+fn in_module_of_another_system(path: &Path) -> bool {
+    let mut path = path.to_path_buf();
+    while let Some((parent, name)) = declaration(&path) {
+        let Ok(source) = workspace::read(&parent) else {
+            return false;
+        };
+        let others = other_systems(&source);
+        let mut lines = source
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| declares(line, &name))
+            .map(|(index, _)| others.iter().any(|lines| lines.contains(&(index + 1))))
+            .peekable();
+        if lines.peek().is_some() && lines.all(|other| other) {
+            return true;
+        }
+        path = parent;
+    }
+    false
+}
+
+/// The file that holds the `mod` line of the module in the file `path`, and the name of the
+/// module; `None` for the root of a crate.
+fn declaration(path: &Path) -> Option<(PathBuf, String)> {
+    let stem = |path: &Path| Some(path.file_stem()?.to_str()?.to_owned());
+    let (mut name, mut folder) = (stem(path)?, path.parent()?);
+    if name == "mod" {
+        (name, folder) = (stem(folder)?, folder.parent()?);
+    }
+    let parent = ["lib.rs", "main.rs", "mod.rs"]
+        .map(|file| folder.join(file))
+        .into_iter()
+        .chain([folder.with_extension("rs")])
+        .find(|file| file != path && file.is_file())?;
+    let root = matches!(name.as_str(), "lib" | "main");
+    (!root).then_some((parent, name))
+}
+
+/// Whether `line` declares the module `name` in a file of its own.
+fn declares(line: &str, name: &str) -> bool {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    matches!(words.as_slice(), [.., "mod", last] if last.strip_suffix(';') == Some(name))
 }
 
 /// The lines, from 1, of the items and statements of `source` under one of [`NOT_ON_LINUX`]:
@@ -298,7 +346,9 @@ mod tests {
     use std::path::Path;
     use std::process::Command;
 
-    use super::{TESTS, Tally, USAGE, is_scored, judge, other_systems, run, unexplained};
+    use super::{
+        TESTS, Tally, USAGE, is_scored, judge, other_systems, run, runs_on_linux, unexplained,
+    };
     use crate::failure::Failure;
     use crate::revision::Ran;
     use crate::revision::tests::repository;
@@ -501,6 +551,89 @@ fn cut(";
         fs::write(&file, outcomes(&missed)).unwrap();
         let tally = Tally::read(&root, &[file], |_| true).unwrap();
         assert_eq!(tally.missed, mutants[1..]);
+    }
+
+    /// The root of the crate of the modules of other systems.
+    const LIB: &str = "\
+#[cfg(target_os = \"linux\")]
+mod linux;
+#[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = \"MG-REQ-0170\"
+)]
+pub(crate) mod windows;
+#[cfg(target_os = \"macos\")]
+mod macos;
+#[cfg(any(target_os = \"linux\", target_os = \"macos\"))]
+mod unix;
+#[cfg(not(any(target_os = \"linux\", target_os = \"macos\", windows)))]
+mod unsupported;
+#[cfg(feature = \"windows\")]
+mod unknown;
+#[cfg(windows)]
+mod both;
+#[cfg(unix)]
+mod both;
+mod plain;
+";
+
+    /// The files of that crate.
+    const FILES: [(&str, &str); 14] = [
+        ("lib.rs", LIB),
+        ("linux.rs", ""),
+        ("unix.rs", ""),
+        ("unsupported.rs", ""),
+        ("unknown.rs", ""),
+        ("both.rs", ""),
+        ("undeclared.rs", ""),
+        ("windows.rs", "mod process;\nmod gone;\n"),
+        ("windows/process.rs", ""),
+        ("macos/mod.rs", "mod inner;\n"),
+        ("macos/inner.rs", ""),
+        ("plain.rs", "mod kept;\n#[cfg(windows)]\nmod under;\n"),
+        ("plain/under/mod.rs", ""),
+        ("plain/kept.rs", ""),
+    ];
+
+    /// The `cfg` of a `mod` line holds for the file of the module and those under it; one that
+    /// is not known, or that is not found, leaves nothing out.
+    #[test]
+    fn mg_req_0159_the_modules_of_other_systems_are_left_out() {
+        let root = scratch("mutation-modules");
+        let source = root.join("crates/mergus-confinement/src");
+        for (path, text) in FILES {
+            let path = source.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let on_linux = |path: &str| {
+            let mutant = format!("crates/mergus-confinement/src/{path}:1:1: x");
+            runs_on_linux(&root, &mutant)
+        };
+        for other in [
+            "windows.rs",
+            "windows/process.rs",
+            "macos/mod.rs",
+            "macos/inner.rs",
+            "unsupported.rs",
+            "plain/under/mod.rs",
+        ] {
+            assert!(!on_linux(other), "{other}");
+        }
+        for kept in [
+            "lib.rs",
+            "linux.rs",
+            "unix.rs",
+            "unknown.rs",
+            "both.rs",
+            "plain.rs",
+            "plain/kept.rs",
+            "undeclared.rs",
+            "windows/gone.rs",
+        ] {
+            assert!(on_linux(kept), "{kept}");
+        }
     }
 
     #[test]
