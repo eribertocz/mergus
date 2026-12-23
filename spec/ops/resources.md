@@ -1,7 +1,7 @@
 ---
 id: ops-resources
 title: Resource governor, forecasts and memory safety
-crate: mergus-runtime
+crate: mergus-cycle
 phase: "0.12"
 status: draft
 depends_on: [run-plan]

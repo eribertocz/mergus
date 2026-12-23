@@ -138,6 +138,8 @@ operating system, in every mode, before it loads any user code:
    MG-REQ-0688.5 names the directory and gives the command that lets the child read it.
 8. MG-REQ-0688.8: what confining one child leaves in the operating system is removed when the
    child ends, and what a crash left is removed by the next run.
+9. MG-REQ-0688.9: it can change nothing of a process outside its confinement, such as its limits,
+   its priority or its processors, nor signal it, and on Linux it can watch no directory.
 
 - Kind: behavior
 - Verify: test `mg_req_0688_python_child_confined`
