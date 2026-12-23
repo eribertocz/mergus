@@ -1,6 +1,7 @@
 #![no_main]
 #![allow(dead_code, reason = "a target calls one function of the binary")]
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -44,7 +45,11 @@ static PROJECT: LazyLock<models::Project> = LazyLock::new(|| {
             identifier: identifiers.model(&options.name, &options.path),
             code: String::new(),
             definition_code: String::new(),
+            tests: Vec::new(),
             inputs: vec![inputs(&options.name).to_owned()],
+            parameters: Vec::new(),
+            macros: BTreeMap::new(),
+            published: true,
             options,
         })
         .collect();
@@ -55,13 +60,17 @@ static PROJECT: LazyLock<models::Project> = LazyLock::new(|| {
     }
 });
 
+/// The changed models: one, so that the selector of the changed models has something to find.
+static CHANGED: LazyLock<BTreeSet<String>> =
+    LazyLock::new(|| BTreeSet::from(["orders".to_owned()]));
+
 // The first line is the words of the selection, the second the value of `--exclude`.
 libfuzzer_sys::fuzz_target!(|text: &str| {
     let (words, exclude) = match text.split_once('\n') {
         Some((words, exclude)) => (words, Some(exclude)),
         None => (text, None),
     };
-    if let Ok(selected) = selection::select(&PROJECT, &[words], exclude) {
+    if let Ok(selected) = selection::select(&PROJECT, &[words], exclude, &CHANGED) {
         selection::listing(&selected);
     }
 });
