@@ -10,12 +10,12 @@ use mergus_plan::GateError;
 use mergus_publish::{ColumnProfile, MonitorHistory, QualityRecord, QualityRecorder, SchemaForce};
 use serde_json::{Map, Value, json};
 
-use crate::error::CliError;
-use crate::output::Output;
+use crate::commands::error::CliError;
+use crate::commands::output::Output;
 
 /// The recorder of the quality outputs of a run, which reports them on its output, and of
 /// the findings of a schema gate the run forces (MG-REQ-0233).
-pub(crate) struct Recorder<'o, 'a> {
+pub(super) struct Recorder<'o, 'a> {
     output: RefCell<&'o mut Output<'a>>,
     /// The reason the run forces the schema gate with; `None` when it does not.
     reason: Option<&'o str>,
@@ -24,7 +24,7 @@ pub(crate) struct Recorder<'o, 'a> {
 impl<'o, 'a> Recorder<'o, 'a> {
     /// The recorder that reports on `output`, for a run that forces the schema gate with
     /// `reason` when one is given.
-    pub(crate) fn new(output: &'o mut Output<'a>, reason: Option<&'o str>) -> Self {
+    pub(super) fn new(output: &'o mut Output<'a>, reason: Option<&'o str>) -> Self {
         Self {
             output: RefCell::new(output),
             reason,
@@ -32,7 +32,7 @@ impl<'o, 'a> Recorder<'o, 'a> {
     }
 
     /// The recorder of the findings of the schema gate, when the run forces it.
-    pub(crate) fn force_schema(&self) -> Option<&dyn SchemaForce> {
+    pub(super) fn force_schema(&self) -> Option<&dyn SchemaForce> {
         self.reason.map(|_| self as &dyn SchemaForce)
     }
 
@@ -126,7 +126,8 @@ impl SchemaForce for Recorder<'_, '_> {
     fn forced(&self, findings: &[GateError]) -> Result<(), String> {
         let mut output = self.output.borrow_mut();
         let reason = self.reason.unwrap_or_default();
-        crate::force_schema::report(&mut output, findings, reason).map_err(|e| e.to_string())
+        crate::commands::force_schema::report(&mut output, findings, reason)
+            .map_err(|e| e.to_string())
     }
 }
 

@@ -113,4 +113,45 @@ commands! {
     /// # }) }
     /// ```
     pub fn schedule_status(ScheduleStatusRequest) is ScheduleStatus;
+
+    /// Backfills an incremental model from a date (MG-REQ-0657).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = BackfillRequest::new(["orders", "--from", "2026-01-01"]).unwrap();
+    /// let stopped = backfill(ports, call, &request, listener).unwrap_err();
+    /// // `orders` is computed whole.
+    /// assert!(stopped.error().is_some());
+    /// # }) }
+    /// ```
+    pub fn backfill(BackfillRequest) is Backfill;
+
+    /// Computes the selected models and publishes them (MG-REQ-0710).
+    ///
+    /// A [`Listener`] that fails while the run goes on does not stop the models under way: what
+    /// they computed stays as candidates, nothing is published, and the run still journals its
+    /// end and frees its lock.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let done = run(ports, call, &RunRequest::new([""; 0]).unwrap(), listener).unwrap();
+    /// // This project has no gold: its results stay as candidates.
+    /// assert!(matches!(done.outcome, Some(Outcome::Ran { computed: 1, manifest_id: None, .. })));
+    /// # }) }
+    /// ```
+    pub fn run(RunRequest) is Run;
 }

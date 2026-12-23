@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use mergus_cycle::check_run;
 
 use super::{Stage1, stage1};
-use crate::args::Invocation;
-use crate::halt::Halt;
-use crate::run::Ports;
+use crate::commands::args::Invocation;
+use crate::commands::halt::Halt;
+use crate::commands::ports::Ports;
 
 /// Runs stages 1 to 4 on the whole project, as a run `run_id` of its environment does, and
 /// returns the name of each model by its file. No lock is taken, no source read and nothing
@@ -18,7 +18,7 @@ use crate::run::Ports;
 ///
 /// Halts with every diagnostic of the stage that stops the run, and when the project cannot be
 /// read, or no DuckDB or Python is available.
-pub(crate) fn check(
+pub fn check(
     ports: &Ports<'_>,
     invocation: &Invocation,
     run_id: &str,

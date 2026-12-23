@@ -1,13 +1,16 @@
 //! How a run ends: its exit code and diagnostics (MG-REQ-0709.2, MG-REQ-0719.3).
 
+use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_cycle::{Executed, RunReport};
 use mergus_ops::{CANCELLED, NO_GOLD};
 use mergus_plan::Plan;
 
-use crate::error::CliError;
-use crate::exit;
-use crate::output::Output;
-use crate::publication::{self, Stage6};
+use super::publication::Stage6;
+use crate::Outcome;
+use crate::commands::cycle::Ending;
+use crate::commands::error::CliError;
+use crate::commands::exit;
+use crate::commands::output::Output;
 use mergus_contracts::Diagnostic;
 
 /// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
@@ -20,16 +23,16 @@ pub(super) fn ended(
     plan: &Plan,
     (stage6, held): (Option<Stage6>, Vec<Diagnostic>),
     output: &mut Output<'_>,
-) -> Result<(u8, Vec<Diagnostic>), CliError> {
+) -> Result<Ending, CliError> {
     let (code, mut diagnostics) = match (&report.outcome, stage6) {
         (Ok(Executed::Finished { .. }), None) => {
             output.planned(|planned| planned.not_published = Some(NO_GOLD.to_owned()));
-            output.report(&publication::summary(plan, None))?;
+            output.outcome(ran(plan, None))?;
             (exit::SUCCESS, Vec::new())
         }
         (Ok(Executed::Finished { .. }), Some(Stage6::Withheld(warning))) => {
             output.planned(|planned| planned.not_published = Some(warning.code.to_owned()));
-            output.report(&publication::summary(plan, None))?;
+            output.outcome(ran(plan, None))?;
             (exit::SUCCESS, vec![*warning])
         }
         (
@@ -39,7 +42,7 @@ pub(super) fn ended(
                 warnings,
             }),
         ) => {
-            output.report(&publication::summary(plan, Some(&manifest_id)))?;
+            output.outcome(ran(plan, Some(manifest_id)))?;
             (exit::SUCCESS, warnings)
         }
         (Ok(_), Some(Stage6::Failed(diagnostics))) => {
@@ -49,7 +52,7 @@ pub(super) fn ended(
         }
         (Ok(Executed::Cancelled), _) | (Ok(_), Some(Stage6::Cancelled)) => {
             output.planned(|planned| planned.not_published = Some(CANCELLED.to_owned()));
-            output.report("run cancelled; nothing was published\n")?;
+            output.progress("run cancelled; nothing was published")?;
             (exit::CANCELLED, Vec::new())
         }
         (Err(error), _) => (exit::SUCCESS, vec![error.diagnostic()?]),
@@ -62,4 +65,19 @@ pub(super) fn ended(
     }
     diagnostics.extend(held);
     Ok((code, diagnostics))
+}
+
+/// What a finished run of `plan` made: the manifest it published, or none (MG-REQ-0710.3,
+/// MG-REQ-0719.3).
+fn ran(plan: &Plan, manifest_id: Option<String>) -> Outcome {
+    let steps = &plan.document().steps;
+    let computed = steps
+        .iter()
+        .filter(|step| step.action == StepAction::Compute)
+        .count();
+    Outcome::Ran {
+        computed,
+        skipped: steps.len() - computed,
+        manifest_id,
+    }
 }

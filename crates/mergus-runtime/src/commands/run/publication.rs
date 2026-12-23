@@ -1,30 +1,33 @@
 //! Stage 6 of `mergus run` and `mergus backfill` (MG-REQ-0719): whether the run publishes,
 //! checked before anything is executed, and the publication once stage 5 has no failed step.
 
-use std::fmt::Write as _;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use mergus_contracts::generated::mergus_plan_v1::StepAction;
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_cycle::{Executed, MIXED_RUN, RunError, mixed_run, shares_prod_gold, source_commit};
+use mergus_ops::RawTable;
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
+use mergus_ports::{Database, Timestamp};
 use mergus_project::{Configuration, ReadProject};
 use mergus_publish::{
-    PublishError, PublishTarget, Published, RunPublication, TargetError, publication_target,
-    publish_run,
+    PointerLease, PublishError, PublishTarget, Published, RunPublication, TargetError,
+    publication_target, publish_run,
 };
 use mergus_security::PiiKey;
 
-use crate::error::CliError;
-use crate::halt::Halt;
-use crate::output::Output;
-use crate::quality::Recorder;
-use crate::run::Ports;
+use super::quality::Recorder;
+use crate::commands::error::CliError;
+use crate::commands::halt::Halt;
+use crate::commands::name::VERSION;
+use crate::commands::output::Output;
+use crate::commands::ports::Ports;
 use mergus_contracts::Diagnostic;
 
 /// How stage 6 ended.
-pub(crate) enum Stage6 {
+pub(super) enum Stage6 {
     /// The pointer names the manifest `manifest_id`; `warnings` are the checks that could
     /// not run.
     Published {
@@ -46,8 +49,8 @@ pub(crate) enum Stage6 {
 /// # Errors
 ///
 /// Halts with the diagnostic of a run that cannot publish, which executes nothing
-/// (MG-REQ-0719.4, MG-REQ-0719.6), and with [`CliError::Unreadable`] when the Ossie model cannot be read.
-pub(crate) fn target(ports: &Ports<'_>, read: &ReadProject) -> Result<Option<PublishTarget>, Halt> {
+/// (MG-REQ-0719.4, MG-REQ-0719.6), and when the Ossie model cannot be read.
+pub(super) fn target(ports: &Ports<'_>, read: &ReadProject) -> Result<Option<PublishTarget>, Halt> {
     publication_target(ports.files, read).map_err(|error| match error {
         TargetError::NoOssieModel { .. } | TargetError::CloudGold => {
             let code = error.code().unwrap_or_default();
@@ -58,34 +61,34 @@ pub(crate) fn target(ports: &Ports<'_>, read: &ReadProject) -> Result<Option<Pub
 }
 
 /// What a run gives stage 6 besides its ports.
-pub(crate) struct RunContext<'a> {
+pub(super) struct RunContext<'a> {
     /// The run.
-    pub(crate) run_id: &'a str,
+    pub(super) run_id: &'a str,
     /// The run's scratch directory.
-    pub(crate) scratch: &'a std::path::Path,
+    pub(super) scratch: &'a Path,
     /// The DuckDB of the run, which spills to its scratch directory (MG-REQ-1053.2).
-    pub(crate) database: &'a dyn mergus_ports::Database,
+    pub(super) database: &'a dyn Database,
     /// The current `prod` manifest, for an environment other than `prod` (MG-REQ-1202.1).
-    pub(crate) prod: Option<&'a mergus_contracts::generated::mergus_manifest_v1::MergusManifest>,
+    pub(super) prod: Option<&'a MergusManifest>,
     /// The reason the run forces the schema gate with; `None` when it does not
     /// (MG-REQ-0233).
-    pub(crate) force_reason: Option<&'a str>,
+    pub(super) force_reason: Option<&'a str>,
     /// What the run is built from (MG-REQ-1209).
-    pub(crate) origin: Origin,
+    pub(super) origin: Origin,
     /// The publisher lease the run holds (MG-REQ-0734); `None` when it takes none.
-    pub(crate) lease: Option<&'a dyn mergus_publish::PointerLease>,
+    pub(super) lease: Option<&'a dyn PointerLease>,
     /// The reason of each table in breach at publication (MG-REQ-0732.2); `None` for none.
-    pub(crate) breaches: Option<&'a std::collections::BTreeMap<String, String>>,
+    pub(super) breaches: Option<&'a BTreeMap<String, String>>,
     /// The `_extracted_at` of the newest load of each raw table, by this run or an earlier one
     /// of its environment (MG-REQ-0259.1).
-    pub(crate) extracted: std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
+    pub(super) extracted: BTreeMap<RawTable, Timestamp>,
 }
 
 /// What a run is built from: whether the gold of its environment is `prod`'s
 /// (MG-REQ-1206.2), so that a run that reuses and computes publishes (MG-REQ-1209), and the
 /// commit it was built from (MG-REQ-1209.3).
 #[derive(Clone, Default)]
-pub(crate) struct Origin {
+pub(super) struct Origin {
     shares_prod: bool,
     source_commit: Option<String>,
 }
@@ -93,7 +96,7 @@ pub(crate) struct Origin {
 impl Origin {
     /// What the run of the project at `root`, whose configuration of every environment is
     /// `every`, is built from, found before it plans.
-    pub(crate) fn of(ports: &Ports<'_>, every: &Configuration, root: &Path) -> Self {
+    pub(super) fn of(ports: &Ports<'_>, every: &Configuration, root: &Path) -> Self {
         Self {
             shares_prod: shares_prod_gold(every, ports.env),
             source_commit: source_commit(ports.process, root),
@@ -104,11 +107,11 @@ impl Origin {
 impl<'a> RunContext<'a> {
     /// The context of the run `run_id`, with its `scratch` directory, its `database` and,
     /// for an environment other than `prod`, the current `prod` manifest.
-    pub(crate) fn new(
+    pub(super) fn new(
         run_id: &'a str,
-        scratch: &'a std::path::Path,
-        database: &'a dyn mergus_ports::Database,
-        prod: Option<&'a mergus_contracts::generated::mergus_manifest_v1::MergusManifest>,
+        scratch: &'a Path,
+        database: &'a dyn Database,
+        prod: Option<&'a MergusManifest>,
     ) -> Self {
         Self {
             run_id,
@@ -119,7 +122,7 @@ impl<'a> RunContext<'a> {
             origin: Origin::default(),
             lease: None,
             breaches: None,
-            extracted: std::collections::BTreeMap::new(),
+            extracted: BTreeMap::new(),
         }
     }
 }
@@ -131,7 +134,7 @@ impl<'a> RunContext<'a> {
 /// (MG-REQ-1203.5); one whose gold is `prod`'s publishes (MG-REQ-1209). Any failure is a
 /// [`Stage6::Failed`] with its diagnostics, so that the caller still
 /// finishes the run cycle and reports the finalizer's warnings with it.
-pub(crate) fn after_stage5(
+pub(super) fn after_stage5(
     ports: &Ports<'_>,
     run: &RunContext<'_>,
     read: &ReadProject,
@@ -168,7 +171,7 @@ fn publish(
     target: &PublishTarget,
     output: &mut Output<'_>,
 ) -> Stage6 {
-    let no_breach = std::collections::BTreeMap::new();
+    let no_breach = BTreeMap::new();
     let recorder = Recorder::new(&mut *output, run.force_reason);
     let pii_key = pii_key(ports, read);
     let publication = RunPublication {
@@ -187,7 +190,7 @@ fn publish(
         prod: run.prod,
         shares_prod: run.origin.shares_prod,
         source_commit: run.origin.source_commit.as_deref(),
-        mergus_version: env!("CARGO_PKG_VERSION"),
+        mergus_version: VERSION,
         scratch: run.scratch,
         witness: ports.witness,
         quality: &recorder,
@@ -216,7 +219,7 @@ fn moved(published: &Published, output: &mut Output<'_>) -> Stage6 {
         warnings: published
             .omitted
             .iter()
-            .map(|omitted| warning(omitted.code(), omitted.message()))
+            .map(|omitted| Diagnostic::warning_of_code(omitted.code(), omitted.message()))
             .collect(),
     }
 }
@@ -245,35 +248,4 @@ fn failed(error: &PublishError) -> Vec<Diagnostic> {
             .collect();
     }
     vec![Diagnostic::of_code(error.code(), error.to_string())]
-}
-
-/// A warning diagnostic of `code`.
-fn warning(code: &'static str, message: String) -> Diagnostic {
-    let mut diagnostic = Diagnostic::of_code(code, message);
-    diagnostic.warning = true;
-    diagnostic
-}
-
-/// What a finished run prints for a person: the manifest it published, or that it published
-/// nothing (MG-REQ-0710.3, MG-REQ-0719.3).
-pub(crate) fn summary(plan: &Plan, manifest: Option<&str>) -> String {
-    let steps = &plan.document().steps;
-    let computed = steps
-        .iter()
-        .filter(|step| step.action == StepAction::Compute)
-        .count();
-    let mut text = String::new();
-    // Writing to a `String` cannot fail.
-    let skipped = steps.len() - computed;
-    let _ = match manifest {
-        Some(manifest) => writeln!(
-            text,
-            "run: {computed} computed, {skipped} skipped; published the manifest {manifest}"
-        ),
-        None => writeln!(
-            text,
-            "run: {computed} computed, {skipped} skipped; nothing was published, the results stay as candidates in work"
-        ),
-    };
-    text
 }

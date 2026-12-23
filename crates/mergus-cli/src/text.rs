@@ -42,6 +42,11 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
             plan::sources(plan),
         ]
         .concat(),
+        Outcome::Ran {
+            computed,
+            skipped,
+            manifest_id,
+        } => ran((*computed, *skipped), manifest_id.as_deref()),
         Outcome::Created { paths, dry_run } => match (dry_run, command) {
             (true, _) => lines(paths),
             (false, Some(Command::Init)) => next_steps(),
@@ -81,6 +86,15 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
 /// Each of `items` on a line of its own.
 fn lines(items: &[String]) -> String {
     items.iter().map(|item| format!("{item}\n")).collect()
+}
+
+/// What a run computed and published (MG-REQ-0710.3, MG-REQ-0719.3).
+fn ran((computed, skipped): (usize, usize), manifest: Option<&str>) -> String {
+    let published = match manifest {
+        Some(manifest) => format!("published the manifest {manifest}"),
+        None => "nothing was published, the results stay as candidates in work".to_owned(),
+    };
+    format!("run: {computed} computed, {skipped} skipped; {published}\n")
 }
 
 /// The lengths of the chains `audit verify` found whole (MG-REQ-1054.5).

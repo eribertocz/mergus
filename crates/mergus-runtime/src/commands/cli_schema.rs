@@ -8,6 +8,7 @@ use mergus_contracts::{Contract, ValidDocument, validate};
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CliError;
+use crate::commands::name::VERSION;
 use crate::commands::table::{self, ALL, Command, Kind, Type};
 
 /// The document `mergus schema` prints: the command it names, or every command with
@@ -24,7 +25,7 @@ pub fn document(invocation: &Invocation) -> Result<ValidDocument, CliError> {
     let document = MergusCli {
         contract: MergusCli::NAME.to_owned(),
         contract_version: i64::from(MergusCli::VERSION),
-        mergus_version: env!("CARGO_PKG_VERSION").to_owned(),
+        mergus_version: VERSION.to_owned(),
         commands: chosen.into_iter().map(describe).collect(),
     };
     validate(&document).map_err(|error| CliError::Internal(error.to_string()))

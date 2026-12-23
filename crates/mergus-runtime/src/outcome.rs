@@ -30,6 +30,15 @@ pub enum Outcome {
         /// One line per model computed that was not asked for, and why (MG-REQ-0717.2).
         joined: Vec<String>,
     },
+    /// What `run` or `backfill` computed and published (MG-REQ-0710.3).
+    Ran {
+        /// The steps it computed.
+        computed: usize,
+        /// The steps whose results were current.
+        skipped: usize,
+        /// The manifest it published; `None` when the results stay as candidates in work.
+        manifest_id: Option<String>,
+    },
     /// What `init`, `new model` or `add source` creates, a folder with a `/` at its end,
     /// relative to the root of the project; with `--dry-run`, what it would create.
     Created {

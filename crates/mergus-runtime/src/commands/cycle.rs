@@ -25,7 +25,7 @@ use super::secret::secret_set;
 use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FILE};
 use super::validate::validate_command;
 use super::{
-    backup, cli_schema, diff, exit, explain, ls, plan, preview, python, rollback, run_id,
+    backup, cli_schema, diff, exit, explain, ls, plan, preview, python, rollback, run, run_id,
     run_status, schedule, status, why,
 };
 use mergus_contracts::Diagnostic;
@@ -264,6 +264,7 @@ fn dispatch(
         return ended;
     }
     match invocation.command {
+        Command::Run | Command::Backfill => run::command(ports, invocation, output),
         Command::Rollback => rollback::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
         command if command.schedules() => schedule::command(ports, invocation, output),

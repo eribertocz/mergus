@@ -3,6 +3,7 @@
 //! through the run cycle of `mergus-cycle`, then stage 6 when every step succeeded or was
 //! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
+use crate::commands::cycle::Ending;
 use mergus_cycle::{
     Asked, ProjectView, Ran, Reuse, Run, RunError, Stage, Stop, WorkContext, reused,
     run_parameters, run_stages, warning_diagnostic,
@@ -10,26 +11,29 @@ use mergus_cycle::{
 use mergus_ports::{Database, Python};
 use mergus_project::ReadProject;
 use mergus_publish::{Held, PublishTarget};
-use mergus_runtime::commands::cycle::Ending;
 
-pub(crate) mod check;
+mod check;
 mod finish;
 mod progress;
+mod publication;
+mod quality;
+mod report;
 
+pub use check::check;
 use finish::ended;
 use progress::Progress;
 
-use crate::args::Invocation;
-use crate::error::CliError;
-use crate::freshness;
-use crate::halt::Halt;
-pub(crate) use crate::lease;
-use crate::limits;
-use crate::models::{self, Opened};
-use crate::output::Output;
-use crate::publication::{self, Origin, RunContext, Stage6};
-use crate::run::Ports;
-use mergus_runtime::commands::asked::asked;
+use crate::commands::args::Invocation;
+use crate::commands::asked::asked;
+use crate::commands::error::CliError;
+use crate::commands::freshness;
+use crate::commands::halt::Halt;
+use crate::commands::lease;
+use crate::commands::limits;
+use crate::commands::models::{self, Opened};
+use crate::commands::output::Output;
+use crate::commands::ports::Ports;
+use publication::{Origin, RunContext, Stage6};
 
 /// Runs stages 1 to 6 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
@@ -40,7 +44,7 @@ use mergus_runtime::commands::asked::asked;
 ///
 /// Fails when the project cannot be found or read, an argument is invalid, no DuckDB is
 /// available, or the run cannot be reported.
-pub(crate) fn run(
+pub fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
@@ -157,7 +161,7 @@ fn stages(
     let run_id = output.run_id().to_owned();
     let prod = begun.reuse.map(Reuse::prod);
     let mut run = RunContext::new(&run_id, cycle.scratch(), stage.context.database, prod);
-    run.force_reason = crate::force_schema::reason(invocation);
+    run.force_reason = crate::commands::force_schema::reason(invocation);
     run.origin = begun.origin.clone();
     let held = begun.held.as_ref();
     run.lease = held.map(|held| held as &dyn mergus_publish::PointerLease);

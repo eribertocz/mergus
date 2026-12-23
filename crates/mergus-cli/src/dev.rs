@@ -16,7 +16,7 @@ use crate::args::Invocation;
 use crate::diagnostic::group;
 use crate::environment::undeclared;
 use crate::error::CliError;
-use crate::execution::check::check;
+use crate::execution::check;
 use crate::halt::Halt;
 use crate::output::Output;
 use crate::preview::{LastStep, Refresh};

@@ -38,6 +38,7 @@ pub mod preview;
 pub mod project;
 pub mod python;
 pub mod rollback;
+pub mod run;
 pub mod run_id;
 pub mod run_status;
 pub mod scaffold;

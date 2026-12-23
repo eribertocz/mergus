@@ -13,10 +13,10 @@ use mergus_plan::{GateReport, Plan};
 use mergus_ports::MonotonicTime;
 use mergus_project::{ReadModel, ReadProject};
 
-use crate::error::CliError;
-use crate::output::Output;
-use crate::run_report;
-use mergus_runtime::commands::plan::steps;
+use super::report;
+use crate::commands::error::CliError;
+use crate::commands::output::Output;
+use crate::commands::plan::steps;
 
 /// The engine of the segment of each model: DuckDB for a `.sql` model, Polars for a `.py`
 /// one (MG-REQ-0710.2).
@@ -73,7 +73,7 @@ impl RunProgress for Progress<'_, '_> {
     fn planned(&mut self, plan: &Plan, read: &ReadProject) {
         self.output.planned(|planned| {
             planned.plan_id = Some(plan.plan_id().to_owned());
-            planned.models = run_report::models(plan);
+            planned.models = report::models(plan);
         });
         if let Some(ops) = self.output.ops() {
             ops.keep_models(plan, read);
@@ -83,7 +83,7 @@ impl RunProgress for Progress<'_, '_> {
     /// Keeps the gates checked for the run report (MG-REQ-1106.4).
     fn gated(&mut self, gates: &GateReport) {
         self.output
-            .planned(|planned| planned.gates = run_report::gates(gates));
+            .planned(|planned| planned.gates = report::gates(gates));
     }
 
     fn executing(&mut self, plan: &Plan) -> Result<(), CycleError> {

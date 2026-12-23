@@ -11,7 +11,7 @@ use crate::halt::Halt;
 use crate::mode::{colors, detect};
 use crate::output::Output;
 use crate::terminal::{Style, Terminal};
-use crate::{execution, exit, promote};
+use crate::{exit, promote};
 
 pub(crate) use crate::ports::{Answers, Ports, SecretInput};
 
@@ -49,7 +49,6 @@ fn rest(
     output: &mut Output<'_>,
 ) -> Option<Result<Ending, CliError>> {
     let found = match invocation.command {
-        Command::Run | Command::Backfill => return Some(execution::run(ports, invocation, output)),
         Command::Promote => return Some(promote::command(ports, invocation, output)),
         Command::Dev => crate::dev::command(ports, invocation, output),
         _ => return None,

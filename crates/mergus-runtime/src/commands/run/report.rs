@@ -10,7 +10,7 @@ use mergus_contracts::generated::mergus_run_report_v1::{
 use mergus_plan::{GateReport, GateResult, Plan};
 
 /// One object per step of `plan`, in plan order, without `rows` and `duration_ms`.
-pub(crate) fn models(plan: &Plan) -> Vec<Model> {
+pub(super) fn models(plan: &Plan) -> Vec<Model> {
     plan.document().steps.iter().map(model).collect()
 }
 
@@ -60,7 +60,7 @@ fn model(step: &Step) -> Model {
 
 /// One object per gate stage 4 checked, in the order of its table; a gate not applicable yet
 /// or checked in stage 6 was not checked here (MG-REQ-1106.4).
-pub(crate) fn gates(report: &GateReport) -> Vec<Gate> {
+pub(super) fn gates(report: &GateReport) -> Vec<Gate> {
     report
         .results()
         .iter()

@@ -14,13 +14,13 @@ use crate::args::{self, Invocation};
 use crate::commands::{DRY_RUN, SOURCE_ENV, TARGET_ENV};
 use crate::confirm::{confirm, current_line};
 use crate::error::CliError;
-use crate::execution::{self, lease};
 use crate::exit;
 use crate::halt::Halt;
 use crate::output::Output;
 use crate::project;
 use crate::run::Ports;
 use crate::validate::collect;
+use crate::{execution, lease};
 use mergus_contracts::Diagnostic;
 use mergus_runtime::commands::plan::{self, make};
 
@@ -262,7 +262,7 @@ fn replan(
         plan::command(&on_source, &invocation, output)
             .map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found)))
     } else {
-        execution::run(&on_source, &invocation, output)
+        execution::command(&on_source, &invocation, output)
     };
     output.set_environment(PROD);
     let (code, diagnostics) = ran?;
