@@ -6,6 +6,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
+use mergus_ports::SessionLimit;
 
 use super::copy::{Copied, copy_result};
 use super::execute::{Stage, halted};
@@ -36,6 +37,8 @@ pub(super) struct JobInputs<'j> {
     pub(super) later: BTreeSet<String>,
     /// The snapshot of raw.
     pub(super) snapshot: Option<i64>,
+    /// The limit of each DuckDB session of its model and of its tests (MG-REQ-0716).
+    pub(super) session: Option<SessionLimit>,
 }
 
 impl Stage<'_> {
@@ -144,6 +147,7 @@ impl Stage<'_> {
             scratch,
             cancel: self.engines,
             raw_snapshot: given.snapshot,
+            session: given.session,
         }
     }
 
@@ -174,6 +178,7 @@ impl Stage<'_> {
             later: &given.later,
             last,
             cancel: context.cancel,
+            session: context.session,
         })?;
         records.extend(verdict.records);
         verdict.blocked.map_or(Ok(()), Err)

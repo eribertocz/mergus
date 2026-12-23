@@ -1,27 +1,60 @@
 //! What the scheduler of the binary reads: the project, read again at every tick, its ops
 //! tables, its sources, its gold and the runs of the project (MG-REQ-0731 to MG-REQ-0734).
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use mergus_catalog::{CatalogStore, Lease};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
 use mergus_ops::{OpsSettings, freshness_facts};
-use mergus_ports::{Python, Timestamp};
+use mergus_ports::{ParseOnce, Python, ReadOnce, Timestamp};
 use mergus_project::{Configuration, Schedule, read_configuration};
 use mergus_runtime::{
-    FreshTable, Judged, ListedFile, ReadPorts, ReadProject, ScheduleWorld, ScheduledTable,
-    SourceCheck, Taker, Zone, current_manifest, fresh_tables, judge, live_for_reader, raw_tables,
-    read_project, scratch_dir, zone_storage,
+    FreshTable, Judged, Lineage, ListedFile, ReadPorts, ReadProject, ScheduleWorld, ScheduledTable,
+    SourceCheck, Taker, Zone, current_manifest, fresh_tables, judge, live_for_reader, read_project,
+    scratch_dir, zone_storage,
 };
 
 use crate::environment;
 use crate::ops::alerts::Alerts;
 use crate::run::Ports;
 
+/// The project as one turn of the scheduler reads it, once for every check of the turn
+/// (MG-REQ-1355.1).
+pub(crate) struct Turn<'p> {
+    files: &'p ReadOnce<'p>,
+    parser: &'p ParseOnce<'p>,
+    read: RefCell<Option<Rc<Seen>>>,
+}
+
+/// Stage 1 of the project, seen by its environment, and the configuration of every
+/// environment.
+type Seen = (ReadProject, Configuration);
+
+impl<'p> Turn<'p> {
+    /// A turn that reads the project through `files` and `parser`.
+    pub(crate) fn new(files: &'p ReadOnce<'p>, parser: &'p ParseOnce<'p>) -> Self {
+        Self {
+            files,
+            parser,
+            read: RefCell::default(),
+        }
+    }
+
+    /// Forgets the project: the next turn reads it again.
+    fn begin(&self) {
+        self.files.forget();
+        self.parser.forget();
+        self.read.take();
+    }
+}
+
 /// The world of the scheduler of the environment of `ports`, for the project at `root`.
 pub(crate) struct World<'p, 'a> {
     pub(crate) ports: &'p Ports<'a>,
+    pub(crate) turn: Turn<'p>,
     pub(crate) root: PathBuf,
     /// The Python of the project's `.py` models, located once; `None` reads none.
     pub(crate) python: Option<Box<dyn Python>>,
@@ -60,9 +93,11 @@ impl World<'_, '_> {
             .map(|gold| mergus_runtime::gold_catalog(self.ports.files, &self.root, &gold.location))
     }
 
-    /// Stage 1 of the project, seen by its environment, and the configuration of every
-    /// environment.
-    fn read(&self) -> Result<(ReadProject, Configuration), String> {
+    /// The project as this turn reads it.
+    fn read(&self) -> Result<Rc<Seen>, String> {
+        if let Some(read) = &*self.turn.read.borrow() {
+            return Ok(Rc::clone(read));
+        }
         let read_ports = ReadPorts {
             files: self.ports.files,
             parser: self.ports.sql_parser,
@@ -72,7 +107,9 @@ impl World<'_, '_> {
         let mut read = read_project(&read_ports, &self.root).map_err(|error| error.to_string())?;
         let (every, seen) = self.configuration()?;
         read.configuration = seen;
-        Ok((read, every))
+        let read = Rc::new((read, every));
+        self.turn.read.replace(Some(Rc::clone(&read)));
+        Ok(read)
     }
 
     fn reader(&self) -> Taker {
@@ -93,12 +130,15 @@ fn run_lock(root: &Path, run_id: &str) -> PathBuf {
 
 impl ScheduleWorld for World<'_, '_> {
     fn schedule(&self) -> Result<Schedule, String> {
+        // The first thing a turn reads: it takes the project as it is now.
+        self.turn.begin();
         self.configuration().map(|(every, _)| every.schedule())
     }
 
     fn freshness(&self, now: Timestamp) -> Result<Vec<(FreshTable, Judged)>, String> {
-        let (read, every) = self.read()?;
-        let tables = fresh_tables(&read);
+        let project = self.read()?;
+        let (read, every) = &*project;
+        let tables = fresh_tables(read);
         if tables.is_empty() {
             return Ok(Vec::new());
         }
@@ -109,7 +149,7 @@ impl ScheduleWorld for World<'_, '_> {
         let facts = freshness_facts(
             database,
             self.ports.files,
-            &self.settings(&every),
+            &self.settings(every),
             self.ports.env,
         )
         .map_err(|error| error.to_string())?;
@@ -183,7 +223,9 @@ impl ScheduleWorld for World<'_, '_> {
     }
 
     fn gold_tables(&self) -> Result<Vec<ScheduledTable>, String> {
-        let (read, _) = self.read()?;
+        let project = self.read()?;
+        let (read, _) = &*project;
+        let lineage = Lineage::new(read);
         Ok(read
             .layout
             .models
@@ -191,9 +233,10 @@ impl ScheduleWorld for World<'_, '_> {
             .filter(|model| model.published_name().is_some())
             .map(|model| ScheduledTable {
                 model: model.name.clone(),
-                sources: raw_tables(&read, &model.name)
-                    .into_iter()
-                    .map(|(source, _)| source)
+                sources: lineage
+                    .raw(&model.name)
+                    .iter()
+                    .map(|(source, _)| source.clone())
                     .collect(),
             })
             .collect())
@@ -229,10 +272,9 @@ pub(crate) fn breach_findings(
             let affected = std::iter::once(table.table.clone())
                 .chain(
                     table
-                        .downstream
-                        .iter()
-                        .filter(|name| published.contains(name.as_str()))
-                        .cloned(),
+                        .downstream()
+                        .into_iter()
+                        .filter(|name| published.contains(name.as_str())),
                 )
                 .collect();
             Incident::coded(

@@ -1,7 +1,7 @@
 //! Stages 2 to 5 of a run inside its run cycle: the plan, the gates, the inputs, the work and
 //! its execution (MG-REQ-0710.1, MG-REQ-0704).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use mergus_plan::{Cleared, Plan, PlanError, PlanRequest};
 use mergus_runtime::{
@@ -12,7 +12,7 @@ use mergus_runtime::{
 use super::extracted::{Ended, extracted};
 use super::reuse::{Reuse, adopt};
 use super::tested::{self, Publishing};
-use super::upstream::Left;
+use super::upstream::{Files, Left};
 use super::{finish, gates, lineage, stored, upstream};
 use crate::detector;
 use crate::diagnostic::Diagnostic;
@@ -51,7 +51,7 @@ pub(super) struct Ran {
     /// The `ops.loads` rows of its loads (MG-REQ-1102.2).
     pub(super) loads: Loads,
     /// The result file of each model the tests name (MG-REQ-0803.4).
-    pub(super) named: Left,
+    pub(super) named: Files,
 }
 
 /// The context of stages 2 to 5: the run's work context, its cycle, which the caller
@@ -72,8 +72,9 @@ pub(super) fn stages(
     (request, publishing): (&PlanRequest, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Staged, CliError> {
-    let context = stage.0;
-    let mut request = request.clone();
+    let (context, mut request) = (stage.0, request.clone());
+    let available = stage.1.available().iter().cloned();
+    request.available.extend(available);
     environment::prepare_own_raw(context.ports, &read.root)?;
     let store = match stored::of_project(context, read)? {
         Ok(store) => store,
@@ -89,8 +90,7 @@ pub(super) fn stages(
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
     let made = (&request, &plan, &publishing.of_plan(&tests, &plan));
-    let none = BTreeMap::new();
-    let left = match upstream::results(stage, (project, read, asked), made, &none)? {
+    let left = match upstream::results(stage, (project, read, asked), made, &Left::default())? {
         Ok(left) => left,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
@@ -151,7 +151,7 @@ fn staged(
 /// Stages 3 and 4: the first plan of `request`, given the raw tokens of the last loads, and
 /// the proof that it passed the gates; or the diagnostics that refuse it.
 fn checked(
-    (context, cycle, reuse): StageContext<'_, '_>,
+    (context, _, reuse): StageContext<'_, '_>,
     project: &Project,
     (read, store): (&ReadProject, Option<&Intermediates<'_>>),
     request: &mut PlanRequest,
@@ -175,7 +175,7 @@ fn checked(
             Err(failure) => unread = Some(stored::of_failure(failure)?),
         }
     }
-    let plan = match plan(project, read, request, cycle, output)? {
+    let plan = match plan(project, read, request, output)? {
         Ok(plan) => plan,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
@@ -276,7 +276,7 @@ fn with_results<'p>(
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     Ok(adopted
-        .map(|adopted| adopted.with_pinned(left))
+        .map(|adopted| adopted.with_pinned(left.files))
         .map_err(|diagnostic| vec![diagnostic]))
 }
 
@@ -332,10 +332,9 @@ pub(super) fn plan(
     project: &Project,
     read: &ReadProject,
     request: &PlanRequest,
-    cycle: &Run<'_>,
     output: &mut Output<'_>,
 ) -> Result<Result<Plan, Vec<Diagnostic>>, CliError> {
-    match plan_project(read, request, cycle.available()) {
+    match plan_project(read, request, &BTreeSet::new()) {
         Ok(plan) => {
             run_report::keep_plan(output, &plan);
             if let Some(ops) = output.ops() {

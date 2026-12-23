@@ -7,7 +7,7 @@ use arrow::array::{Array, AsArray};
 use arrow::compute::cast;
 use arrow::datatypes::TimestampMicrosecondType;
 use arrow::error::ArrowError;
-use mergus_adapter::{AdapterError, StorageAdapter, VersionRef};
+use mergus_adapter::{AdapterError, BatchStream, StorageAdapter, VersionRef};
 use mergus_ports::Timestamp;
 
 use crate::RawError;
@@ -72,11 +72,20 @@ pub fn table_loads(
     source: &str,
     table: &str,
 ) -> Result<TableLoads, RawError> {
-    let mut loads = TableLoads::default();
-    let mut last: Option<(i64, LastLoad)> = None;
     let of_table = of_table(source, table).map_err(unreadable)?;
     let rows = ops.read_rows_at(LOADS, version, &of_table);
-    for batch in rows.map_err(RawError::Registry)? {
+    loads_in(rows.map_err(RawError::Registry)?)
+}
+
+/// The loads of the one table whose rows of `ops.loads` are `rows`.
+///
+/// # Errors
+///
+/// Returns [`RawError::Registry`] when they cannot be read.
+pub(crate) fn loads_in(rows: BatchStream) -> Result<TableLoads, RawError> {
+    let mut loads = TableLoads::default();
+    let mut last: Option<(i64, LastLoad)> = None;
+    for batch in rows {
         let batch = batch.map_err(unreadable)?;
         let text = |name: &str| {
             batch
@@ -127,7 +136,7 @@ fn times(
 }
 
 /// A failure to read `ops.loads`.
-fn unreadable(error: ArrowError) -> RawError {
+pub(crate) fn unreadable(error: ArrowError) -> RawError {
     RawError::Registry(AdapterError::Storage(Box::new(error)))
 }
 

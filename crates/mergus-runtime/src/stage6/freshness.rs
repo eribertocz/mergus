@@ -8,7 +8,7 @@ use mergus_contracts::generated::mergus_manifest_v1::Freshness;
 use mergus_ops::RawTable;
 use mergus_ports::Timestamp;
 
-use crate::freshness::{fresh_text, published_names, raw_tables};
+use crate::freshness::{Lineage, fresh_text, published_names};
 use crate::{PublicationStep, PublishError, ReadProject};
 
 /// The freshness of each gold table of the project, by published name, as if this run wrote
@@ -29,13 +29,15 @@ pub(super) fn members(
     now: Timestamp,
 ) -> Result<Members, PublishError> {
     let published = published_names(read);
+    let lineage = Lineage::new(read);
     let mut members = Members::new();
     for model in &read.models {
         let name = model.options.name.as_str();
         let Some(table) = published.get(name) else {
             continue;
         };
-        let newest = raw_tables(read, name)
+        let newest = lineage
+            .raw(name)
             .iter()
             .filter_map(|raw| extracted.get(raw).copied())
             .max();

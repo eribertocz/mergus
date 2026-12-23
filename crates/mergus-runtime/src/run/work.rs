@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem;
+use mergus_ports::{Database, FileSystem, SessionLimit};
 
 use super::{CancelToken, RunError, StepFailure};
 
@@ -26,6 +26,21 @@ pub struct StepContext<'a> {
     /// The snapshot of raw that every segment of the run reads, taken once after the
     /// extractions (MG-REQ-0704); `None` when the run reads no raw or raw has no commit yet.
     pub raw_snapshot: Option<i64>,
+    /// The limit of each DuckDB session the work opens: the share of one model
+    /// (MG-REQ-0716); `None` leaves its database as it is.
+    pub session: Option<SessionLimit>,
+}
+
+impl StepContext<'_> {
+    /// What `work` gives on `database` with each session limited to [`StepContext::session`].
+    pub(crate) fn on<T>(
+        &self,
+        database: &dyn Database,
+        work: impl FnOnce(&dyn Database) -> T,
+    ) -> T {
+        let limited = self.session.and_then(|limit| database.limited_to(limit));
+        work(limited.as_deref().unwrap_or(database))
+    }
 }
 
 /// The work of one model: runs its segments and leaves its rows at

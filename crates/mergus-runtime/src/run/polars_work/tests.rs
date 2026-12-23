@@ -93,6 +93,7 @@ fn mg_req_0153_an_input_that_is_missing_or_damaged_keeps_its_kind() {
             scratch: Path::new("/scratch"),
             cancel: &CancelToken::new(),
             raw_snapshot: None,
+            session: None,
         };
         work.inputs(&context, &Failed::default()).err().unwrap()
     };

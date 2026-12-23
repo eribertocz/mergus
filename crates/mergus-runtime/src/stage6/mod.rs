@@ -6,6 +6,8 @@ mod candidate;
 mod checks;
 mod definitions;
 mod documents;
+#[cfg(test)]
+mod duckdb_tests;
 mod freshness;
 mod gold;
 mod outputs;
@@ -178,6 +180,25 @@ pub fn publish_run(
     let mut gold_tables = tables.gold(&at, target.encrypted, &fresh);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
     publish(&stage, &mut adapter, gold_tables, &mut checks)
+}
+
+/// The fingerprint of each skipped step of `plan` whose result the publication of the run of
+/// `read` into `target` reads, to test it and write it in gold: those whose table the current
+/// manifest of `environment` does not name with its definition (MG-REQ-1201.5). `prod` and
+/// `shares_prod` are those of [`RunPublication`]. Without a manifest that can be read, every
+/// skipped gold step: the publication reports why.
+#[must_use]
+pub fn published_results(
+    files: &dyn FileSystem,
+    (read, plan): (&ReadProject, &Plan),
+    target: &PublishTarget,
+    environment: &str,
+    (prod, shares_prod): (Option<&MergusManifest>, bool),
+) -> std::collections::BTreeSet<String> {
+    let catalog = CatalogStore::local(files, &resolve(&read.root, &target.gold.location));
+    let previous = Previous::read(&catalog, environment).ok().flatten();
+    let manifest = previous.as_ref().map(Previous::manifest);
+    tables::written_results(read, plan, ((manifest, prod), shares_prod))
 }
 
 /// The rollback window of the environment (MG-REQ-0904).

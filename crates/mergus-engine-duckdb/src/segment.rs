@@ -7,16 +7,15 @@ use std::path::{Path, PathBuf};
 use arrow::datatypes::SchemaRef;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    FileSystem, PortError, PostgresSource, SessionLock, SqlText, SqlValue, quote_identifier,
-    quote_literal, sql,
+    FileSystem, PortError, PostgresSource, SessionLock, SqlText, SqlValue, quote_identifier, sql,
 };
 
 use crate::checks::{declared, described};
 use crate::error::{refused, rejected};
-use crate::exact::conform;
 use crate::history::AS_OF;
-use crate::output::{StepResult, create_table, write_parquet, write_shared};
-use crate::transport::{open_arrow, place, unreadable};
+use crate::input::{Held, open_inputs};
+use crate::output::{StepResult, write_parquet, write_shared};
+use crate::transport::place;
 use crate::{Boundary, EngineError, Transport};
 
 /// What a segment runs: the input of this crate, onto which the runtime maps the plan.
@@ -75,7 +74,9 @@ pub struct Table {
 /// widens to it, and each of its values must fit (MG-REQ-0604.2).
 ///
 /// A shared-memory input is read as Arrow, conformed to its schema and appended to a table of
-/// its name. A Parquet input is described first, every declared column must have its declared
+/// its name; one that does not fit in the memory limit of a session of `database` is appended
+/// to a DuckDB file next to the output instead, read through a view and removed at the end
+/// (MG-REQ-0716). A Parquet input is described first, every declared column must have its declared
 /// type, then it becomes a view of its name that reads the file lazily. A shared-memory output
 /// is written as an Arrow IPC file; a Parquet output is gathered in a second DuckDB session
 /// backed by a scratch file next to it, then written by DuckDB's `COPY`. Either way the rows
@@ -115,9 +116,14 @@ pub fn run_segment(
         declared(table)?;
     }
     unless_cancelled(cancel)?;
-    let mut session = locked_session(database, segment, cancel)?;
-    run_locked(session.as_mut(), database, files, segment, cancel)
-        .map_err(|error| refused(&segment.output.name, error))
+    let held = Held::gather(database, files, segment, cancel)?;
+    let ran = locked_session(database, segment, &held, cancel).and_then(|mut session| {
+        run_locked(session.as_mut(), (database, files), segment, &held, cancel)
+    });
+    let removed = held.remove(files);
+    // A failure of the segment is the one reported.
+    ran.map_err(|error| refused(&segment.output.name, error))
+        .and(removed)
 }
 
 /// Opens the session of `segment` on `database`, attaches what it reads, and locks it before
@@ -126,6 +132,7 @@ pub fn run_segment(
 pub(crate) fn locked_session(
     database: &dyn Database,
     segment: &Segment,
+    held: &Held,
     cancel: &CancelToken,
 ) -> Result<Box<dyn DatabaseConnection>, EngineError> {
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
@@ -140,6 +147,7 @@ pub(crate) fn locked_session(
             .map_err(|error| not_attached(&format!("catalog `{}`", catalog.alias), &error))?;
     }
     attach_in_place(session.as_mut(), segment)?;
+    held.attach(session.as_mut())?;
     session.execute(&AS_OF, &[])?;
     let mut lock = SessionLock::default();
     for input in &segment.inputs {
@@ -162,14 +170,14 @@ pub(crate) fn locked_session(
 /// output.
 fn run_locked(
     session: &mut dyn DatabaseConnection,
-    database: &dyn Database,
-    files: &dyn FileSystem,
+    (database, files): (&dyn Database, &dyn FileSystem),
     segment: &Segment,
+    held: &Held,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
     let result = StepResult {
         segment,
-        types: prepare(session, files, segment, cancel)?,
+        types: prepare(session, files, (segment, held), cancel)?,
         cancel,
     };
     match segment.output.boundary.transport {
@@ -184,15 +192,13 @@ fn run_locked(
 pub(crate) fn prepare(
     session: &mut dyn DatabaseConnection,
     files: &dyn FileSystem,
-    segment: &Segment,
+    (segment, held): (&Segment, &Held),
     cancel: &CancelToken,
 ) -> Result<BTreeMap<String, String>, EngineError> {
     for text in &segment.macros {
         session.execute(&SqlText::external(text), &[])?;
     }
-    for (index, input) in segment.inputs.iter().enumerate() {
-        open_input(session, files, index, input, cancel)?;
-    }
+    open_inputs(session, files, segment, held, cancel)?;
     let output = &segment.output;
     let describe = sql!("DESCRIBE {query}", query = segment.sql);
     let result = ("the step's result", true);
@@ -251,7 +257,7 @@ fn attach_in_place(
 }
 
 /// Attaches the DuckDB file at `path` read-only as `alias`, whatever its file name.
-fn attach_file(
+pub(crate) fn attach_file(
     session: &mut dyn DatabaseConnection,
     alias: &str,
     path: &Path,
@@ -299,56 +305,6 @@ fn not_attached(what: &str, error: &PortError) -> EngineError {
 pub(crate) fn unless_cancelled(cancel: &CancelToken) -> Result<(), EngineError> {
     if cancel.is_cancelled() {
         return Err(EngineError::Cancelled);
-    }
-    Ok(())
-}
-
-/// Makes `input`, the `index`-th of its segment, readable by its name, checking `cancel`
-/// before each batch it appends.
-fn open_input(
-    session: &mut dyn DatabaseConnection,
-    files: &dyn FileSystem,
-    index: usize,
-    input: &Table,
-    cancel: &CancelToken,
-) -> Result<(), EngineError> {
-    match input.boundary.transport {
-        Transport::SharedMemory => {
-            let path = &input.boundary.path;
-            let reader = open_arrow(files, path)?;
-            create_table(session, &input.name, &input.name, &input.schema)?;
-            for batch in reader {
-                unless_cancelled(cancel)?;
-                let batch = batch.map_err(|error| unreadable(path, &error))?;
-                let batch = conform(&input.name, &batch, &input.schema)?;
-                session.append_arrow(&input.name, &batch)?;
-            }
-        }
-        Transport::Parquet => {
-            let variable = format!("mergus_input_{index}");
-            let set = sql!(
-                "SET VARIABLE {name} = ?",
-                name = quote_identifier(&variable)
-            );
-            session.execute(&set, &[path_value(&input.boundary)?])?;
-            let file = sql!(
-                "read_parquet(getvariable({name}))",
-                name = quote_literal(&variable)
-            );
-            let describe = sql!("DESCRIBE SELECT * FROM {file}", file);
-            described(session, &describe, &[], input, ("the Parquet file", false))?;
-            let name = quote_identifier(&input.name);
-            let fields = input.schema.fields().iter();
-            let columns = fields.map(|field| quote_identifier(field.name()));
-            let columns = SqlText::join(columns, &sql!(", "));
-            let view = sql!(
-                "CREATE VIEW {name} AS SELECT {columns} FROM {file}",
-                name,
-                columns,
-                file
-            );
-            session.execute(&view, &[])?;
-        }
     }
     Ok(())
 }

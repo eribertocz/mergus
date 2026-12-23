@@ -185,17 +185,21 @@ fn matches((project, changed): Seen<'_>, selector: &Selector) -> Result<Selected
         .iter()
         .map(|(name, reason)| (name.clone(), BTreeSet::from([reason.clone()])))
         .collect();
+    if !(selector.upstream || selector.downstream) {
+        return Ok(selected);
+    }
+    let neighbors = Neighbors::new(project);
     for name in base.keys() {
         if selector.upstream {
-            for found in walk(project, name, Direction::Up) {
+            for found in walk(&neighbors, name, Direction::Up) {
                 let reason = format!("upstream of `{name}`");
-                selected.entry(found).or_default().insert(reason);
+                selected.entry(found.to_owned()).or_default().insert(reason);
             }
         }
         if selector.downstream {
-            for found in walk(project, name, Direction::Down) {
+            for found in walk(&neighbors, name, Direction::Down) {
                 let reason = format!("downstream of `{name}`");
-                selected.entry(found).or_default().insert(reason);
+                selected.entry(found.to_owned()).or_default().insert(reason);
             }
         }
     }
@@ -267,6 +271,18 @@ pub(crate) fn unknown<'a>(
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The models and dependencies this test looked at (MG-REQ-1355.4).
+    pub(crate) static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts `more` models or dependencies looked at.
+#[cfg(test)]
+pub(crate) fn visit(more: usize) {
+    VISITS.set(VISITS.get() + more);
+}
+
 /// Which way [`walk`] follows the models.
 #[derive(Clone, Copy)]
 enum Direction {
@@ -276,31 +292,57 @@ enum Direction {
     Down,
 }
 
-/// Every model reached from the model `start` going `direction`, without `start`.
-fn walk(project: &Project, start: &str, direction: Direction) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
-    let mut pending = vec![start.to_owned()];
-    while let Some(name) = pending.pop() {
-        let next: Vec<String> = match direction {
-            Direction::Up => project
-                .model(&name)
-                .map(|model| {
-                    model
-                        .inputs
-                        .iter()
-                        .filter(|input| project.model(input).is_some())
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default(),
-            Direction::Down => project
-                .readers(&name)
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
+/// The models a [`walk`] follows, read once for each selection (MG-REQ-1355.1).
+struct Neighbors<'a> {
+    /// The models of the project each model reads.
+    inputs: BTreeMap<&'a str, Vec<&'a str>>,
+    /// The models that read each model.
+    readers: BTreeMap<&'a str, Vec<&'a str>>,
+}
+
+impl<'a> Neighbors<'a> {
+    /// The neighbors of every model of `project`.
+    fn new(project: &'a Project) -> Self {
+        let mut inputs: BTreeMap<&str, Vec<&str>> = project
+            .models
+            .iter()
+            .map(|model| (model.name(), Vec::new()))
+            .collect();
+        let mut readers = BTreeMap::new();
+        for model in &project.models {
+            #[cfg(test)]
+            visit(1 + model.inputs.len());
+            let read = model.inputs.iter().map(String::as_str);
+            let read: Vec<&str> = read.filter(|input| inputs.contains_key(input)).collect();
+            for input in &read {
+                let of: &mut Vec<&str> = readers.entry(*input).or_default();
+                of.push(model.name());
+            }
+            inputs.insert(model.name(), read);
+        }
+        Self { inputs, readers }
+    }
+
+    /// The models next to `name` going `direction`.
+    fn of(&self, name: &str, direction: Direction) -> &[&'a str] {
+        let next = match direction {
+            Direction::Up => self.inputs.get(name),
+            Direction::Down => self.readers.get(name),
         };
-        for model in next {
-            if model != start && found.insert(model.clone()) {
+        let next = next.map(Vec::as_slice).unwrap_or_default();
+        #[cfg(test)]
+        visit(1 + next.len());
+        next
+    }
+}
+
+/// Every model reached from the model `start` going `direction`, without `start`.
+fn walk<'a>(neighbors: &Neighbors<'a>, start: &str, direction: Direction) -> BTreeSet<&'a str> {
+    let mut found = BTreeSet::new();
+    let mut pending = vec![start];
+    while let Some(name) = pending.pop() {
+        for model in neighbors.of(name, direction) {
+            if *model != start && found.insert(*model) {
                 pending.push(model);
             }
         }

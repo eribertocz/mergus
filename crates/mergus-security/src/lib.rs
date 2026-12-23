@@ -60,8 +60,8 @@ mod store;
 mod witness;
 
 pub use audit::{
-    AuditCheck, AuditFinding, FIRST_PREVIOUS, PREVIOUS, SEQUENCE, line_hash, next_link,
-    verify_audit,
+    AuditCheck, AuditFinding, FIRST_PREVIOUS, PREVIOUS, SEQUENCE, is_whole_line, last_link,
+    line_hash, next_link, verify_audit,
 };
 pub use decision::{PiiDecision, PiiDecisions, PiiLabel, run_pii_key};
 pub use detect::{PiiKind, detect, detect_name, detect_sample};

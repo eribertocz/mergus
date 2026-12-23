@@ -1,15 +1,17 @@
 //! The tests of a run: which results it tests, those stage 5 tests, and the rows of the models
 //! they name (MG-REQ-0803.3, MG-REQ-0803.4).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::collections::BTreeSet;
 
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_plan::Plan;
 use mergus_runtime::{
     Adopted, PublishTarget, ReadProject, ResultPorts, Run, RunError, StageTests, TestPlan,
+    published_results,
 };
 
 use super::of_run;
+use super::upstream::Files;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::publication::{self, Origin};
@@ -22,13 +24,17 @@ pub(super) struct Publishing<'s> {
     /// The gold it publishes into; `None` when it publishes nothing.
     target: Option<&'s PublishTarget>,
     origin: &'s Origin,
-    /// Whether it reuses a `prod` manifest.
-    prod: bool,
+    /// The `prod` manifest it reuses.
+    prod: Option<&'s MergusManifest>,
 }
 
 impl<'s> Publishing<'s> {
-    /// Where a run of `origin` publishes: `target`, and whether it reuses a `prod` manifest.
-    pub(super) fn new(target: Option<&'s PublishTarget>, origin: &'s Origin, prod: bool) -> Self {
+    /// Where a run of `origin` publishes: `target`, and the `prod` manifest it reuses.
+    pub(super) fn new(
+        target: Option<&'s PublishTarget>,
+        origin: &'s Origin,
+        prod: Option<&'s MergusManifest>,
+    ) -> Self {
         Self {
             target,
             origin,
@@ -50,10 +56,32 @@ impl<'s> Publishing<'s> {
     /// `tests` for `plan`: those of a run that publishes nothing when it withholds it.
     pub(super) fn of_plan(&self, tests: &TestPlan, plan: &Plan) -> TestPlan {
         let tests = tests.clone();
-        if publication::withheld(plan, self.prod, self.origin) {
+        if self.withholds(plan) {
             return tests.withheld();
         }
         tests
+    }
+
+    /// Whether the run publishes nothing of `plan` (MG-REQ-1203.5).
+    fn withholds(&self, plan: &Plan) -> bool {
+        publication::withheld(plan, self.prod.is_some(), self.origin)
+    }
+
+    /// The fingerprint of each result kept in work that stage 6 of `plan` reads
+    /// (MG-REQ-0707.1).
+    pub(super) fn reads(
+        &self,
+        ports: &Ports<'_>,
+        read: &ReadProject,
+        plan: &Plan,
+    ) -> BTreeSet<String> {
+        match self.target {
+            Some(target) if !self.withholds(plan) => {
+                let start = (self.prod, self.origin.shares_prod);
+                published_results(ports.files, (read, plan), target, ports.env, start)
+            }
+            _ => BTreeSet::new(),
+        }
     }
 }
 
@@ -82,12 +110,8 @@ pub(super) fn of_stage5<'a>(
 }
 
 /// The result file of each model of `named`: the one `adopted` pins, else its candidate.
-pub(super) fn files(
-    cycle: &Run<'_>,
-    adopted: &Adopted<'_>,
-    named: &BTreeSet<String>,
-) -> BTreeMap<String, PathBuf> {
-    let mut files: BTreeMap<String, PathBuf> = named
+pub(super) fn files(cycle: &Run<'_>, adopted: &Adopted<'_>, named: &BTreeSet<String>) -> Files {
+    let mut files: Files = named
         .iter()
         .filter_map(|model| Some((model.clone(), adopted.pinned().get(model)?.clone())))
         .collect();

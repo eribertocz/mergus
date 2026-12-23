@@ -18,7 +18,11 @@ const NOW: i128 = 1_795_389_314_000_000_000;
 
 #[cfg(test)]
 /// An entry of `action` that ended with exit `code`.
-fn entry<'a>(action: &'a str, host: Option<&'a str>, actor: Option<&'a Value>) -> AuditEntry<'a> {
+pub fn entry<'a>(
+    action: &'a str,
+    host: Option<&'a str>,
+    actor: Option<&'a Value>,
+) -> AuditEntry<'a> {
     AuditEntry {
         time: Timestamp::from_unix_nanos(NOW),
         action,
@@ -112,7 +116,7 @@ fn mg_req_0145_audit_entry_never_holds_a_secret() {
 
 #[cfg(test)]
 /// A clock that never waits.
-fn clock() -> SimClock {
+pub fn clock() -> SimClock {
     SimClock::new(1, Timestamp::from_unix_nanos(NOW), ClockFaults::default())
 }
 

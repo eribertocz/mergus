@@ -123,6 +123,35 @@ pub trait FileSystem: Send + Sync {
     /// a [`PortError`] of its kind when the file cannot be written.
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError>;
 
+    /// Keeps the first `length` bytes of the file at `path`, adds `contents` after them, and
+    /// flushes the file to the disk: only `contents` is written, whatever the size of the
+    /// file. With `length` 0 the file is created when it does not exist. Its parent must
+    /// exist. A crash can leave a part of `contents`.
+    ///
+    /// The default reads the whole file and writes it again, as the simulated file system does
+    /// in one step; the real one writes only `contents`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when the parent directory does not exist, or when
+    /// the file does not and `length` is not 0, and with a [`PortError`] of its kind when the
+    /// file is shorter than `length` or cannot be written.
+    fn append(&self, path: &Path, length: u64, contents: &[u8]) -> Result<(), PortError> {
+        let mut whole = match self.read(path) {
+            Err(PortError::NotFound(_)) if length == 0 => Vec::new(),
+            read => read?,
+        };
+        let kept = usize::try_from(length).unwrap_or(usize::MAX);
+        if whole.len() < kept {
+            let place = Place::new(PortName::FileSystem, "append", path.display().to_string());
+            return Err(place.failed("it is shorter than the part to keep"));
+        }
+        whole.truncate(kept);
+        whole.extend_from_slice(contents);
+        self.write(path, &whole)?;
+        self.sync_file(path)
+    }
+
     /// Creates the file at `path` with `contents` only when nothing exists at `path`, in one
     /// step: a reader sees no file or every byte of it, and of two writers of the same path
     /// exactly one succeeds. Its parent must exist.

@@ -20,12 +20,14 @@ mod lock;
 mod macros;
 mod network;
 mod object_store;
+mod once;
 mod place;
 mod process;
 mod python;
 mod python_installer;
 mod quote;
 mod random;
+mod resources;
 mod session;
 mod source;
 mod spawn;
@@ -55,6 +57,7 @@ pub use lock::{RefusedAccess, SessionLock};
 pub use macros::{CatalogMacro, MacroRun};
 pub use network::{Connection, HttpRequest, HttpResponse, Network};
 pub use object_store::ObjectStore;
+pub use once::{ParseOnce, ReadOnce};
 pub use place::{Cause, Place, PortName};
 pub use process::{Process, ProcessCommand, ProcessOutput};
 pub use python::{
@@ -67,6 +70,7 @@ pub use quote::{
     quote_identifier, quote_integer, quote_literal, quote_postgres_identifier, quote_qualified,
 };
 pub use random::Random;
+pub use resources::{Resources, SessionLimit};
 pub use session::PostgresSource;
 pub use source::{SourceConnector, SourceReader};
 pub use spawn::{Child, Spawner};

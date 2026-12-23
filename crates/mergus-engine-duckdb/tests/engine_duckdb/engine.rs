@@ -169,8 +169,12 @@ fn parquet_input(database: &SimDatabase, columns: &[(&str, &str)]) -> Table {
 
 #[test]
 fn mg_req_0633_transport_falls_back_to_parquet() {
-    assert_eq!(Transport::for_size(MEMORY_BUDGET), Transport::SharedMemory);
-    assert_eq!(Transport::for_size(MEMORY_BUDGET + 1), Transport::Parquet);
+    assert_eq!(
+        Transport::for_size(MEMORY_BUDGET, MEMORY_BUDGET),
+        Transport::SharedMemory
+    );
+    let over = Transport::for_size(MEMORY_BUDGET + 1, MEMORY_BUDGET);
+    assert_eq!(over, Transport::Parquet);
 
     let files = work();
     let database = database();

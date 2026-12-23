@@ -193,6 +193,7 @@ fn a_source_that_cannot_be_attached_is_named_without_its_text() {
         scratch: &scratch,
         cancel: &CancelToken::new(),
         raw_snapshot: None,
+        session: None,
     };
     let failure = work.run(&context).unwrap_err();
     assert_eq!(

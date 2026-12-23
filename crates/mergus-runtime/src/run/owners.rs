@@ -119,10 +119,12 @@ impl Candidates<'_> {
     }
 
     /// Puts the rows of `staged`, a complete candidate that passed its tests, over those of the
-    /// candidate of `fingerprint` that failed them, then deletes its mark. Each file is replaced
-    /// by one rename, so that the run that reads the old rows keeps whole ones, and the mark
-    /// goes last, so that a crash leaves a result no plan takes.
-    pub(super) fn replace_failed(&self, staged: &Path, fingerprint: &str) -> Result<(), RunError> {
+    /// candidate of `fingerprint` that failed them or are damaged, marked meanwhile as failed.
+    /// Each file is replaced by one rename, so that the run that reads the old rows keeps whole
+    /// ones, and the mark goes last, so that a crash leaves a result no plan takes and no other
+    /// run deletes the result half replaced.
+    pub(super) fn replace_rows(&self, staged: &Path, fingerprint: &str) -> Result<(), RunError> {
+        self.fail(fingerprint)?;
         let dir = self.dir(fingerprint);
         for file in [RESULT, COMPLETE] {
             let to = dir.join(file);

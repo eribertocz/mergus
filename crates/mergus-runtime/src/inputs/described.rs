@@ -12,8 +12,9 @@ use mergus_project::Source;
 use mergus_security::PiiKey;
 use mergus_source::{AttachedSource, DeclaredTable, RawNames, source_columns};
 
+use super::load::RunStores;
 use super::planned::{Item, file_location};
-use super::{InputError, InputPorts, InputStores};
+use super::{InputError, InputPorts};
 use crate::file_describe::file_columns;
 use crate::file_rows::FILE_COLUMNS;
 use crate::raw_rows::METADATA;
@@ -98,7 +99,7 @@ fn typed(names: &[&str], types: &[&str]) -> Vec<ResultColumn> {
 pub(super) fn described_files(
     ports: &InputPorts<'_>,
     root: &Path,
-    stores: &mut InputStores<'_>,
+    stores: &mut RunStores<'_>,
     (source, table): (&Source, &DeclaredTable),
 ) -> Result<Vec<ResultColumn>, InputError> {
     let location = file_location(source).unwrap_or_default();
@@ -110,12 +111,12 @@ pub(super) fn described_files(
         directory: &directory,
         projection: None,
         raw_version: stores.raw_version.clone(),
-        ops_version: stores.ops_version.clone(),
+        ops_version: stores.ops.version(),
         pii_key: stores.pii_key.as_ref(),
     };
     let found = Stores {
         raw: stores.raw.as_mut(),
-        ops: stores.ops.as_mut(),
+        ops: &mut stores.ops,
         clock: ports.clock,
         random: ports.random,
         cancel: None,

@@ -97,6 +97,7 @@ fn failure(world: &World, in_place: InPlace) -> StepFailure {
         scratch: &scratch,
         cancel: &CancelToken::new(),
         raw_snapshot: None,
+        session: None,
     };
     work.run(&context).unwrap_err()
 }

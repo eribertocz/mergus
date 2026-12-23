@@ -922,6 +922,12 @@ impl Command {
         )
     }
 
+    /// Whether the command reads and parses each file of the project once: `validate`, `ls` and
+    /// `plan` (MG-REQ-1355.1). The scheduler does so at each of its turns.
+    pub(crate) fn reads_project_once(self) -> bool {
+        matches!(self, Self::Validate | Self::Ls | Self::Plan)
+    }
+
     /// Whether, with `--json`, the command prints one document alone when it succeeds, so its
     /// events are held back from standard output (MG-REQ-0261.1, MG-REQ-1226.4,
     /// MG-REQ-1316.5).

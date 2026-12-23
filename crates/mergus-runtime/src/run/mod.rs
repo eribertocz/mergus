@@ -24,6 +24,7 @@ mod read;
 mod read_errors;
 mod report;
 mod result_tests;
+mod share;
 mod sql_work;
 mod work;
 mod work_zone;
@@ -47,6 +48,7 @@ pub use read::{ReadError, ReadModel, ReadPorts, ReadProject, read_project};
 pub use read_errors::FileErrors;
 pub use report::RunReport;
 pub use result_tests::{ResultRecord, ResultTests, ResultVerdict, TestedResult};
+pub use share::{Share, Shared, sharing};
 pub use sql_work::{
     InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlCatalog, SqlInput, SqlWork,
 };

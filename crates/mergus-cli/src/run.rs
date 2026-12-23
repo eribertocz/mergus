@@ -5,7 +5,7 @@ use std::io::Write;
 
 use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ops::JournalLock;
-use mergus_ports::FileSystem;
+use mergus_ports::{FileSystem, ParseOnce, ReadOnce};
 
 use crate::args::{self, Invocation};
 use crate::audit::audit_verify;
@@ -182,6 +182,24 @@ fn finish(
 
 /// Runs the command of `arguments` once, or reports `failure` in its place.
 fn once(
+    ports: &Ports<'_>,
+    arguments: &[String],
+    failure: Option<CliError>,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Ended {
+    // MG-REQ-1355.1: these commands read and parse each file of the project once.
+    let files = ReadOnce::new(ports.files, project::is_project_file);
+    let parser = ParseOnce::new(ports.sql_parser);
+    let reading = ports.reading_with(&files, &parser);
+    let reads_once = args::parse(arguments).is_ok_and(|it| it.command.reads_project_once());
+    let ports = if reads_once { &reading } else { ports };
+    reported(ports, arguments, failure, stdout, stderr)
+}
+
+/// Runs the command of `arguments`, or reports `failure` in its place, and logs an internal
+/// error.
+fn reported(
     ports: &Ports<'_>,
     arguments: &[String],
     failure: Option<CliError>,

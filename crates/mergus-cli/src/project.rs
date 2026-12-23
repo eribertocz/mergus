@@ -151,3 +151,10 @@ pub(crate) fn cache_of(files: &dyn FileSystem, root: &Path) -> Option<PathBuf> {
     let location = project.get("cache")?.get("location")?.as_str()?;
     (!location.is_empty()).then(|| root.join(location))
 }
+
+/// Whether `path` names a text a project is written in, `.toml`, `.sql` or `.py`, outside its
+/// `.mergus` directory: the files a command reads once (MG-REQ-1355.1).
+pub(crate) fn is_project_file(path: &Path) -> bool {
+    let extension = path.extension().and_then(OsStr::to_str);
+    matches!(extension, Some("toml" | "sql" | "py")) && !path.iter().any(|part| part == ".mergus")
+}

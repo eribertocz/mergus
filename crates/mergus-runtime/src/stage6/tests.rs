@@ -1,303 +1,160 @@
-//! What stage 6 asks DuckDB of the candidates, the gold tables and the summaries, on the
-//! real DuckDB.
+//! Which gold tables a publication writes, and how fresh each one is.
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
-use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
-use mergus_adapter::VersionRef;
-use mergus_adapter_ducklake::DuckLakeSession;
-use mergus_catalog::{CatalogStore, SchemaColumn};
-use mergus_menura::{Check, CheckKind};
-use mergus_ports::real::{
-    RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom, RealSqlParser,
-};
-use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem,
-    PortError, SqlText, sql,
-};
-use mergus_quality::Scope;
-use mergus_sim::{SimFileSystem, SimProcess};
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_plan::{Plan, PlanRequest};
+use mergus_ports::real::RealSqlParser;
+use mergus_ports::{FileSystem as _, Timestamp};
+use mergus_sim::SimFileSystem;
+use serde_json::{Value, json};
 
-use super::RunPublication;
-use super::candidate::{Rows, load};
-use super::checks::ProjectChecks;
-use super::documents::{gold_columns, local_columns, schema};
-use super::gold::GoldLake;
-use super::outputs::Outputs;
-use super::record::{MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
-use super::tables::{PlanTable, Tables};
-use crate::{CancelToken, ReadPorts, ReadProject, SummaryPlan, read_project};
+use super::freshness::members;
+use super::tables::{tables, written_results};
+use crate::{ReadPorts, ReadProject, plan_project, read_project};
 
-/// The rows of a candidate: three identifiers and two different notes, one missing.
-fn rows() -> Rows {
-    let ids: ArrayRef = Arc::new(Int64Array::from(vec![1, 2, 3]));
-    let notes: ArrayRef = Arc::new(StringArray::from(vec![Some("a"), None, Some("b")]));
-    let batch = RecordBatch::try_from_iter([("id", ids), ("no\"te", notes)]).unwrap();
-    Rows {
-        schema: batch.schema(),
-        batches: vec![batch],
-    }
-}
-
-/// A new directory of the tests, for `name`.
-fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/tmp")
-        .join(name);
-    let _ = RealFileSystem.remove_dir_all(&dir);
-    RealFileSystem.create_dir_all(&dir.join("data")).unwrap();
-    dir
-}
-
-/// A connection of its own.
-fn memory() -> Box<dyn DatabaseConnection> {
-    RealDatabase::new(Path::new("unused"))
-        .connect(&DatabaseLocation::InMemory)
-        .unwrap()
-}
-
-/// The gold `name`, holding `sales` with two orders at the version returned and a third
-/// later; `None` outside CI when the `ducklake` extension cannot be downloaded.
-fn gold(name: &str) -> Option<(GoldLake, VersionRef)> {
-    let in_ci = RealEnvironment.var("CI").is_some();
-    let cache = RealEnvironment.cache_dir()?;
-    let dir = scratch(name);
-    let catalog = DuckLakeCatalog {
-        alias: "gold".to_owned(),
-        metadata: dir.join("catalog.ducklake").display().to_string(),
-        data_path: format!("{}/", dir.join("data").display()),
+/// The project of two gold models that read `raw.erp__orders` and nothing.
+fn project(files: &SimFileSystem) -> ReadProject {
+    let write = |path: &str, text: &str| {
+        let path = Path::new("/p").join(path);
+        files.create_dir_all(path.parent().unwrap()).unwrap();
+        files.write(&path, text.as_bytes()).unwrap();
     };
-    let database = RealDatabase::new(&cache);
-    let mut probe = database.connect(&DatabaseLocation::InMemory).unwrap();
-    match probe.attach_ducklake(&catalog) {
-        Ok(()) => drop(probe),
-        Err(error @ PortError::ExtensionUnavailable { .. }) => {
-            assert!(!in_ci, "{error}");
-            return None;
-        }
-        Err(error) => panic!("{error}"),
-    }
-    let session = DuckLakeSession::open(&database, &catalog).unwrap();
-    let run = |sql: SqlText| session.connection().execute(&sql, &[]).unwrap();
-    run(sql!(
-        "CREATE TABLE gold.\"sales__1\" AS SELECT CAST(range AS BIGINT) AS id FROM range(2)"
-    ));
-    let batches = session
-        .connection()
-        .query_arrow(
-            &sql!("SELECT CAST(max(snapshot_id) AS VARCHAR) FROM ducklake_snapshots('gold')"),
-            &[],
-        )
-        .unwrap();
-    let version = arrow::array::cast::as_string_array(batches[0].column(0)).value(0);
-    let version = VersionRef::new(version);
-    run(sql!("INSERT INTO gold.\"sales__1\" VALUES (7)"));
-    run(sql!("ALTER TABLE gold.\"sales__1\" ADD COLUMN late DATE"));
-    let lake = GoldLake {
-        location: dir.display().to_string(),
-        catalog,
-        session,
-    };
-    Some((lake, version))
-}
-
-fn column(name: &str, storage_type: &str) -> SchemaColumn {
-    SchemaColumn {
-        name: name.to_owned(),
-        storage_type: storage_type.to_owned(),
-    }
-}
-
-#[test]
-fn mg_req_0719_2_the_schema_describes_candidates_and_gold() {
-    let mut connection = memory();
-    load(connection.as_mut(), "s.orders", &rows()).unwrap();
-    assert_eq!(
-        local_columns(connection.as_mut(), "s.orders").unwrap(),
-        [column("id", "BIGINT"), column("no\"te", "VARCHAR")]
-    );
-    let count = connection
-        .query_arrow(&sql!("SELECT id FROM \"s.orders\""), &[])
-        .unwrap();
-    assert_eq!(count.iter().map(RecordBatch::num_rows).sum::<usize>(), 3);
-    // The engine is the DuckDB that ran, without its leading `v`.
-    let built = schema(connection.as_mut(), "dev", "1", &[], None).unwrap();
-    let version = built.document["engine"]["version"].as_str().unwrap();
-    assert!(
-        version.starts_with(|c: char| c.is_ascii_digit()),
-        "{version}"
-    );
-
-    let Some((lake, version)) = gold("stage6-schema") else {
-        return;
-    };
-    let mut gold = lake.session.connection();
-    assert_eq!(
-        gold_columns(gold.as_mut(), "sales__1", Some(&version)).unwrap(),
-        [column("id", "BIGINT")]
-    );
-    assert_eq!(
-        gold_columns(gold.as_mut(), "sales__1", None).unwrap(),
-        [column("id", "BIGINT"), column("late", "DATE")]
-    );
-}
-
-/// A recorder that keeps each profile as text.
-#[derive(Default)]
-struct Profiles(RefCell<Vec<String>>);
-
-impl QualityRecorder for Profiles {
-    fn record(&self, record: QualityRecord<'_>) -> Result<(), String> {
-        if let QualityRecord::Profile(profile) = record {
-            self.0.borrow_mut().push(format!(
-                "{} {} {} {} {:?} {:?}",
-                profile.column,
-                profile.row_count,
-                profile.null_count,
-                profile.distinct_count,
-                profile.min_value,
-                profile.max_value
-            ));
-        }
-        Ok(())
-    }
-
-    fn history(&self, _: &str) -> MonitorHistory {
-        MonitorHistory::default()
-    }
-}
-
-#[test]
-fn mg_req_0818_every_column_of_a_candidate_is_profiled() {
-    let mut connection = memory();
-    load(connection.as_mut(), "orders", &rows()).unwrap();
-    let profiles = Profiles::default();
-    let outputs = Outputs {
-        recorder: &profiles,
-        labels: None,
-        pii_key: None,
-        sample: 0,
-        run_time: 0,
-    };
-    let count = outputs
-        .profile(connection.as_mut(), "orders", &rows(), &Scope::Full)
-        .unwrap();
-    assert_eq!(count, 3);
-    assert_eq!(
-        profiles.0.into_inner(),
-        [
-            "id 3 0 3 Some(\"1\") Some(\"3\")",
-            "no\"te 3 1 2 Some(\"a\") Some(\"b\")"
-        ]
-    );
-}
-
-/// An empty project.
-fn project() -> ReadProject {
-    let files = SimFileSystem::new();
-    let root = Path::new("/p");
-    files.create_dir_all(root).unwrap();
-    files
-        .write(&root.join("project.toml"), b"name = \"sales\"\n")
-        .unwrap();
+    write("project.toml", "name = \"sales\"\n");
+    let source = "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.orders]\n";
+    write("sources/erp.toml", source);
+    let one = "SELECT count(*) AS n FROM raw.erp__orders";
+    write("models/gold/sales/one.sql", one);
+    write("models/gold/sales/two.sql", "SELECT 2 AS n");
+    let options = "[one]\nfresh = \"6h\"\n";
+    write("models/gold/sales/mergus.toml", options);
+    let parser = RealSqlParser::new();
     let ports = ReadPorts {
-        files: &files,
-        parser: &RealSqlParser::new(),
+        files,
+        parser: &parser,
         python: None,
         database: None,
     };
-    read_project(&ports, root).unwrap()
+    read_project(&ports, Path::new("/p")).unwrap()
 }
 
-/// `read`'s checks of `tables` in `lake`, given to `check`.
-fn with_checks<T>(
-    lake: &GoldLake,
-    tables: &Tables,
-    check: impl FnOnce(&ProjectChecks<'_>) -> T,
-) -> T {
-    let (cancel, clock) = (CancelToken::new(), RealClock::new());
-    let ports = RunPublication {
-        files: &RealFileSystem,
-        database: &RealDatabase::new(Path::new("unused")),
-        parser: &RealSqlParser::new(),
-        process: &SimProcess::new(),
-        environment_variables: &RealEnvironment,
-        clock: &clock,
-        adapter_clock: Arc::new(RealClock::new()),
-        random: &RealRandom::new(),
-        cancel: &cancel,
-        run_id: "run1",
-        environment: "dev",
-        prod: None,
-        shares_prod: false,
-        every: None,
-        source_commit: None,
-        mergus_version: "0.8.0",
-        scratch: Path::new("unused"),
-        witness: None,
-        quality: &NoRecorder,
-        pii_key: None,
-        force_schema: None,
-        lease: None,
-        breaches: &BTreeMap::new(),
-        extracted: &BTreeMap::new(),
-        named: &BTreeMap::new(),
-    };
-    let (read, model) = (project(), Path::new("unused"));
-    let catalog = CatalogStore::local(&RealFileSystem, Path::new(&lake.location));
-    check(&ProjectChecks::new(
-        &ports, &read, tables, lake, model, &catalog, None,
-    ))
+/// The plan of `read` when the results of `kept` are there and `prod` has the definitions of
+/// `reused`.
+fn plan(read: &ReadProject, kept: &[&str], reused: &[&str]) -> Plan {
+    let names = ["one", "two"].map(str::to_owned);
+    let mut request = PlanRequest::new("0.8.0", "dev", BTreeSet::from(names));
+    let orders = ("raw.erp__orders".to_owned(), Some("1".to_owned()));
+    request.versions = BTreeMap::from([orders]);
+    let first = plan_project(read, &request, &BTreeSet::new()).unwrap();
+    let definition = |model: &&str| first.definition(model).unwrap().to_owned();
+    let reused = reused
+        .iter()
+        .map(|model| ((*model).to_owned(), definition(model)));
+    request.reuse = reused.collect();
+    let available = kept.iter().map(|model| fingerprint(&first, model));
+    plan_project(read, &request, &available.collect()).unwrap()
+}
+
+/// The fingerprint of the step of `model`.
+fn fingerprint(plan: &Plan, model: &str) -> String {
+    let mut steps = plan.document().steps.iter();
+    let step = steps.find(|step| step.model == model).unwrap();
+    step.fingerprint.clone()
+}
+
+/// The entry of `model` as `plan` publishes it.
+fn entry(read: &ReadProject, plan: &Plan, model: &str) -> Value {
+    let definition = plan.definition(model).unwrap();
+    let mut layout = read.layout.models.iter();
+    let found = layout.find(|found| found.name == model).unwrap();
+    let name = found.published_name().unwrap();
+    json!({
+        "name": name, "physical": mergus_plan::physical_name(&name, definition),
+        "definition": definition, "fingerprint": fingerprint(plan, model), "level": "A", "engine": "ducklake", "location": "/gold",
+        "encrypted": false, "live": false, "freshness": {}, "pin": {"kind": "live"},
+        "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
+        "health": {"status": "healthy"},
+    })
+}
+
+/// A manifest of the entries `tables`.
+fn manifest(tables: &[Value]) -> MergusManifest {
+    let id = json!({"origin": "ducklake:dev", "snapshot": "1"});
+    serde_json::from_value(json!({
+        "contract": "mergus-manifest", "contract_version": 1, "manifest_id": "1",
+        "environment": "dev", "schema_document_id": id, "state_document_id": id,
+        "published_at": "", "readable_until": "", "catalogs": [], "tables": tables,
+        "model_hash": "", "run_id": "1", "mergus_version": "0.8.0", "hash": "",
+    }))
+    .unwrap()
 }
 
 #[test]
-fn mg_req_0237_6_a_summary_check_reads_the_version_it_verifies() {
-    let Some((lake, version)) = gold("stage6-summary") else {
-        return;
+fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
+    let files = SimFileSystem::new();
+    let read = project(&files);
+    let skips_one = plan(&read, &["one"], &[]);
+    let one = BTreeSet::from([fingerprint(&skips_one, "one")]);
+    // Nothing published: `two`, which the run computes, is written too and is no kept result.
+    let written = |plan: &Plan, previous: Option<&MergusManifest>| {
+        written_results(&read, plan, ((previous, None), false))
     };
-    let tables = Tables {
-        planned: vec![PlanTable {
-            model: "sales".to_owned(),
-            name: "sales".to_owned(),
-            physical: "sales__1".to_owned(),
-            definition: "1".to_owned(),
-            rows: Some(rows()),
-            previous: None,
-            copied: false,
-            reused: false,
-            fingerprint: "sha256:0".to_owned(),
-        }],
-        kept: Vec::new(),
-        levels: BTreeMap::new(),
-        lineage: BTreeMap::new(),
-    };
-    let plan = |sql: &str| SummaryPlan {
-        check: Check {
-            check_id: "sales.total".to_owned(),
-            kind: CheckKind::Summary,
-            target: "sales".to_owned(),
-            definition_hash: "h".to_owned(),
-            sql: sql.to_owned(),
-            parameters: Vec::new(),
-            sources: vec!["sales".to_owned()],
-            build: None,
-            coverage_grain: None,
-            base: None,
-        },
-        name: "sales".to_owned(),
-        base: "sales".to_owned(),
-        range: None,
-        built_from: Vec::new(),
-    };
-    with_checks(&lake, &tables, |checks| {
-        // The third order is of a later version.
-        let found = checks.run_summary_check(&version, &plan("SELECT id FROM sales"));
-        assert_eq!(found.unwrap().unwrap(), 2);
-        let none = plan("SELECT id FROM sales WHERE id = 7");
-        let found = checks.run_summary_check(&version, &none);
-        assert_eq!(found.unwrap().unwrap(), 0);
-    });
+    assert_eq!(written(&skips_one, None), one);
+
+    // Published with its definition, it is not read again.
+    let same = entry(&read, &skips_one, "one");
+    let published = manifest(&[same.clone(), entry(&read, &skips_one, "two")]);
+    assert_eq!(written(&skips_one, Some(&published)), BTreeSet::new());
+    for (field, other) in [
+        ("physical", "other__1"),
+        ("definition", "other"),
+        ("fingerprint", "other"),
+    ] {
+        let mut changed = same.clone();
+        changed[field] = json!(other);
+        let previous = manifest(&[changed]);
+        assert_eq!(written(&skips_one, Some(&previous)), one, "{field}");
+    }
+
+    // Both are kept and published: both are in the publication, and neither has rows.
+    let skips = plan(&read, &["one", "two"], &[]);
+    let found = tables(&files, &read, &skips, ((Some(&published), None), false)).unwrap();
+    let models = found.planned.iter();
+    let models: Vec<(&str, bool)> = models
+        .map(|table| (table.model.as_str(), table.rows.is_some()))
+        .collect();
+    assert_eq!(models, [("one", false), ("two", false)]);
+}
+
+/// The table of a reused model is the one of `prod`, wherever its rows are.
+#[test]
+fn mg_req_1201_a_publication_reads_no_result_of_a_reused_model() {
+    let files = SimFileSystem::new();
+    let read = project(&files);
+    let reuses = plan(&read, &["one"], &["one"]);
+    let mut other = entry(&read, &reuses, "one");
+    other["physical"] = json!("other__1");
+    let prod = manifest(&[other]);
+    for shares_prod in [false, true] {
+        let start = ((None, Some(&prod)), shares_prod);
+        assert_eq!(written_results(&read, &reuses, start), BTreeSet::new());
+    }
+}
+
+#[test]
+fn mg_req_0259_the_freshness_of_each_gold_table() {
+    let files = SimFileSystem::new();
+    let read = project(&files);
+    let at = Timestamp::from_unix_nanos(0);
+    let orders = ("erp".to_owned(), "orders".to_owned());
+    let found = members(&read, &BTreeMap::from([(orders, at)]), at).unwrap();
+    let found: Vec<(Option<&str>, Option<&str>)> = found
+        .values()
+        .map(|found| (found.data_as_of.as_deref(), found.fresh.as_deref()))
+        .collect();
+    assert_eq!(
+        found,
+        [(Some("1970-01-01T00:00:00.000Z"), Some("6h")), (None, None)]
+    );
 }

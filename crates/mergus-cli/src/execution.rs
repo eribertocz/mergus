@@ -11,7 +11,8 @@ use mergus_plan::PlanRequest;
 use mergus_ports::{Database, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
-    Held, PublishTarget, ReadProject, Run, RunError, child_environment, scratch_dir,
+    Held, PublishTarget, ReadProject, Run, RunError, Shared, child_environment, scratch_dir,
+    sharing,
 };
 
 pub(crate) mod check;
@@ -130,6 +131,22 @@ struct Begun<'s> {
     gold: Option<&'s str>,
 }
 
+/// The database of `shared`, for what runs beside no model, and `cycle` with its models sharing
+/// the machine (MG-REQ-0716); both as they are without one.
+pub(crate) fn with_share<'s>(
+    shared: Option<&'s Shared>,
+    database: &'s dyn Database,
+    cycle: Run<'s>,
+) -> (&'s dyn Database, Run<'s>) {
+    match shared {
+        Some(shared) => (
+            shared.database.as_ref(),
+            cycle.with_resources(shared.resources),
+        ),
+        None => (database, cycle),
+    }
+}
+
 /// Stages 2 to 6 of `begun` in its run cycle `cycle`, under its lease renewed every 30
 /// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's private
 /// scratch directory, removed with it (MG-REQ-1053.2). The tables in breach at publication are
@@ -142,6 +159,8 @@ fn execute<'s>(
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
+    let shared = sharing(database).map_err(CliError::Port)?;
+    let (database, cycle) = with_share(shared.as_ref(), database, cycle);
     let context = Context {
         ports,
         database,
@@ -149,21 +168,19 @@ fn execute<'s>(
         scratch: cycle.scratch().to_path_buf(),
         parameters: parameters(begun.request),
     };
-    let stage = (&context, &cycle, begun.reuse);
-    let held = begun.held.as_ref();
+    let (stage, held) = ((&context, &cycle, begun.reuse), begun.held.as_ref());
     let renewed = lease::renewing(held, || {
-        let publishing = Publishing::new(begun.target, &begun.origin, begun.prod.is_some());
+        let publishing = Publishing::new(begun.target, &begun.origin, begun.prod);
         let request = (begun.request, publishing);
         let ran = match stages(stage, begun.whole, request, output)? {
             Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
             Staged::Ran(ran) => *ran,
         };
-        let run_id = output.run_id().to_owned();
+        let (run_id, read) = (output.run_id().to_owned(), begun.whole.1);
         let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
         run.force_reason = crate::force_schema::reason(invocation);
         run.origin = begun.origin;
         run.lease = held.map(|held| held as &dyn mergus_runtime::PointerLease);
-        let read = begun.whole.1;
         let facts = freshness::facts(ports, (&read.root, begun.every), &ran.loads);
         let breaches = freshness::breaches(ports, read, &facts);
         run.breaches = Some(&breaches);

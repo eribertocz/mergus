@@ -348,6 +348,7 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
         scratch: Path::new("/work"),
         cancel: &cancel,
         raw_snapshot: Some(3),
+        session: None,
     };
     hides_the_connection(&work.run(&context).err().unwrap());
 

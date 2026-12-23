@@ -1,3 +1,4 @@
+// size: one kind of failure per port, each with the case that causes it
 //! MG-REQ-0153: a port failure carries its kind, set where the cause is known, and each kind
 //! has its code.
 
@@ -381,4 +382,26 @@ fn mg_req_0153_4_a_timeout_names_the_limit_and_the_program() {
         PortError::Unreachable(cause).to_string(),
         "`hooks.example.com` cannot be reached: the network cannot send a request to it"
     );
+}
+
+/// The real `append` and the trait's default keep the first bytes only, create a missing file
+/// only when they keep none, and refuse a file shorter than what they keep.
+#[test]
+fn mg_req_1355_an_append_keeps_the_first_bytes_only() {
+    let dir = scratch("append");
+    let both: [&dyn FileSystem; 2] = [&RealFileSystem, &Required];
+    for (index, files) in both.into_iter().enumerate() {
+        let path = dir.join(format!("{index}.jsonl"));
+        let missing = files.append(&path, 1, b"x").unwrap_err();
+        assert!(matches!(missing, PortError::NotFound(_)), "{missing}");
+        assert!(!files.exists(&path).unwrap());
+        files.append(&path, 0, b"one\ntw").unwrap();
+        files.append(&path, 4, b"2\n").unwrap();
+        assert_eq!(files.read(&path).unwrap(), b"one\n2\n");
+        files.append(&path, 6, b"3\n").unwrap();
+        assert_eq!(files.read(&path).unwrap(), b"one\n2\n3\n");
+        let short = files.append(&path, 9, b"x").unwrap_err();
+        assert!(matches!(short, PortError::Failed(_)), "{short}");
+        assert_eq!(files.read(&path).unwrap(), b"one\n2\n3\n");
+    }
 }

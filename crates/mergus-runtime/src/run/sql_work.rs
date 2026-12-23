@@ -124,8 +124,9 @@ pub struct SqlWork<'a> {
 impl ModelWork for SqlWork<'_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let segment = self.segment(context)?;
-        run_segment(self.database, self.files, &segment, context.cancel)
-            .map_err(|error| self.failure(context, &error))
+        let run = |on: &dyn Database| run_segment(on, self.files, &segment, context.cancel);
+        let ran = context.on(self.database, run);
+        ran.map_err(|error| self.failure(context, &error))
     }
 }
 

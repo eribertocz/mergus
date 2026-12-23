@@ -201,9 +201,11 @@ impl<'a> StageTests<'a> {
                 format!("the DuckDB session of the tests cannot load the result: {error}");
             failure(tested.model, GOLD_STORAGE, message)
         };
-        let mut connection = self
-            .ports
-            .database
+        let whole = self.ports.database;
+        let limited = tested.session.and_then(|limit| whole.limited_to(limit));
+        let mut connection = limited
+            .as_deref()
+            .unwrap_or(whole)
             .connect(&DatabaseLocation::InMemory)
             .map_err(failed)?;
         connection.interrupt_on(tested.cancel);

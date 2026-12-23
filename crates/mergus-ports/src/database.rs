@@ -1,3 +1,4 @@
+// size: one port: every operation of a connection and of the DuckDB that opens it, with its rule
 //! The `Database` port: in-process DuckDB connections that run SQL, read and write Arrow,
 //! attach DuckLake catalogs (MG-REQ-0194) and attach database sources read-only
 //! (MG-REQ-0196).
@@ -12,7 +13,10 @@ use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
 use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
 use crate::tls::verified_connection;
-use crate::{CancelToken, Extension, LoadedExtension, PortError, SessionLock, SqlText, sql};
+use crate::{
+    CancelToken, Extension, LoadedExtension, PortError, Resources, SessionLimit, SessionLock,
+    SqlText, sql,
+};
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
 /// concatenated into the SQL text (MG-REQ-0007).
@@ -85,6 +89,30 @@ pub trait Database: Send + Sync {
     /// returns `None`: a database that never spills to disk.
     fn spilling_to(&self, dir: &Path) -> Option<Box<dyn Database>> {
         let _ = dir;
+        None
+    }
+
+    /// The memory and the processors its sessions can use: those of the machine, or of the
+    /// container the process runs in when it has less (MG-REQ-0716). The default returns
+    /// `None`: a database whose sessions have no limit to share.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Failed`] when they cannot be found.
+    fn resources(&self) -> Result<Option<Resources>, PortError> {
+        Ok(None)
+    }
+
+    /// Returns this database with every connection it opens limited to `limit`
+    /// (MG-REQ-0716). The default returns `None`: a database without
+    /// [`Database::resources`].
+    fn limited_to(&self, limit: SessionLimit) -> Option<Box<dyn Database>> {
+        let _ = limit;
+        None
+    }
+
+    /// The limit of every connection it opens, when [`Database::limited_to`] set one.
+    fn session_limit(&self) -> Option<SessionLimit> {
         None
     }
 
