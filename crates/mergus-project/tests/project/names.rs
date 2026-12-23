@@ -14,6 +14,9 @@ fn mg_req_0359_closest_name_by_edit_distance() {
     assert_eq!(closest_name("abcdefghi", ["abcdewxyz"]), None);
     assert_eq!(closest_name("abc", ["xyc"]), Some("xyc"));
     assert_eq!(closest_name("abc", ["xyz"]), None);
+    // Every scalar value the candidate has before those of the name counts.
+    assert_eq!(closest_name("b", ["xxxb"]), None);
+    assert_eq!(closest_name("b", ["xxb"]), Some("xxb"));
     // Counted in Unicode scalar values, not bytes.
     assert_eq!(closest_name("xéé", ["x"]), Some("x"));
     assert_eq!(closest_name("ab", std::iter::empty()), None);

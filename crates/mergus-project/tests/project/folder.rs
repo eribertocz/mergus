@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 
 const ROOT: &str = "/project";
 
-/// Reads the model options of a simulated project holding `files`, relative to the root.
-fn read(files: &[(&str, &str)]) -> Result<Vec<ModelOptions>, LayoutError> {
+/// A simulated project holding `files`, relative to the root.
+fn project(files: &[(&str, &str)]) -> Result<SimFileSystem, LayoutError> {
     let fs = SimFileSystem::new();
     for (path, contents) in files {
         let path = Path::new(ROOT).join(path);
@@ -22,6 +22,12 @@ fn read(files: &[(&str, &str)]) -> Result<Vec<ModelOptions>, LayoutError> {
         }
         fs.write(&path, contents.as_bytes())?;
     }
+    Ok(fs)
+}
+
+/// Reads the model options of a simulated project holding `files`, relative to the root.
+fn read(files: &[(&str, &str)]) -> Result<Vec<ModelOptions>, LayoutError> {
+    let fs = project(files)?;
     let layout = read_layout(&fs, Path::new(ROOT))?;
     read_model_options(&fs, Path::new(ROOT), &layout)
 }
@@ -379,4 +385,16 @@ fn mg_req_0367_origin_shape() {
     let lines = model!(&moved, "lines");
     assert_eq!(single!(lines, "publish").value, false);
     assert_eq!(single!(lines, "publish").origin, Origin::Convention);
+}
+
+/// A value of no form an option takes is one problem of that option, whatever its forms are.
+#[test]
+fn mg_req_0316_a_value_of_no_form_is_one_problem() {
+    let found = problems!(&[
+        ("models/a.sql", "SELECT 1 AS id"),
+        ("models/mergus.toml", "[a]\nkey = 3\npublish = 4\n"),
+    ]);
+    let keys: Vec<_> = found.iter().map(ProjectError::key).collect();
+    assert_eq!(keys, [Some("a.key"), Some("a.publish")]);
+    assert!(found[0].to_string().contains("is not valid under any"));
 }

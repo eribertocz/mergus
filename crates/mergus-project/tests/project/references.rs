@@ -198,3 +198,52 @@ fn mg_req_1008_2_deprecated_forms_of_a_rest_source() {
         []
     );
 }
+
+/// What makes a reference that does not resolve resolve: the fix says it by the kind of the
+/// reference, and the deprecated string is one by name.
+#[test]
+fn mg_req_1008_the_fix_of_a_reference_names_what_is_missing() {
+    let name = "run `mergus secret set crm`";
+    for (form, fix) in [
+        (SecretForm::Name("crm".to_owned()), name),
+        (SecretForm::Deprecated("crm".to_owned()), name),
+        (
+            SecretForm::File("keys/crm".to_owned()),
+            "write the secret file `keys/crm`",
+        ),
+    ] {
+        assert_eq!(form.fix(), fix);
+    }
+}
+
+/// The keys of a REST source are open (MG-REQ-0376.7): one named as a reference holds what its
+/// source wants, and only a reference is read as one.
+#[test]
+fn mg_req_1008_an_open_key_is_no_reference() {
+    let rest = |value: &str| {
+        let source = format!("kind = \"rest\"\nconnection = {value}\n");
+        let configuration = read(NAME, &source).unwrap();
+        configuration.sources[0].file.value["connection"].clone()
+    };
+    assert_eq!(rest("3"), 3);
+    assert_eq!(rest("{ secret = \"crm\" }"), "{ secret = \"crm\" }");
+}
+
+/// Whatever `[alerts]` holds in place of its table, no message shows it: it may be the URL.
+#[test]
+fn mg_req_1124_1_the_value_of_alerts_is_never_shown() {
+    let said = |project: &str| {
+        let problems = problems_of(read(&[NAME, project].concat(), "kind = \"rest\"\n"));
+        let shown = problems.iter().map(ToString::to_string);
+        shown.collect::<Vec<_>>().join("\n")
+    };
+    let alerts = said("alerts = \"https://hooks.test/hunter2\"\n");
+    assert!(
+        alerts.contains("is not a table of `webhook` and `signing_key`"),
+        "{alerts}"
+    );
+    assert!(!alerts.contains("hunter2"), "{alerts}");
+    // The other keys are not secret, and a message shows their value.
+    let other = said("strict_integrity = 3\n");
+    assert!(other.contains("3 is not of type \"boolean\""), "{other}");
+}
