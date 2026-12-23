@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use mergus_contracts::hash::sha256_hex;
-use mergus_plan::{FingerprintInputs, fingerprint, parameter_entry};
+use mergus_plan::{FingerprintInputs, PlanModel, PlanRequest, fingerprint, parameter_entry};
 use serde_json::{Value, json};
 
 use crate::common::{fingerprint_of, planned, request, shop};
@@ -34,6 +34,49 @@ fn mg_req_0696_parameter_changes_refingerprint_readers_only() {
     let [same_customer, changed, same_orders] = prints("fact_sales", "BIGINT", &json!(2));
     assert_eq!([customer, orders], [same_customer, same_orders]);
     assert_ne!(sales, changed);
+}
+
+/// The definition hash of each of [`MODELS`] when `edit` changed the models and the request.
+fn definitions(edit: impl Fn(&mut Vec<PlanModel>, &mut PlanRequest)) -> [String; 3] {
+    let (mut models, mut request) = (shop(), request(&MODELS));
+    edit(&mut models, &mut request);
+    let plan = planned(&models, &request);
+    MODELS.map(|model| plan.definition(model).unwrap().to_owned())
+}
+
+#[test]
+fn mg_req_1201_1_parameters_and_macros_enter_the_definition_of_their_users() {
+    let base = definitions(|_, _| {});
+    let parameter = |value: i64| {
+        definitions(|_, request| {
+            let read =
+                BTreeMap::from([("min".to_owned(), parameter_entry("BIGINT", &json!(value)))]);
+            request.parameters.insert("stg_orders".to_owned(), read);
+        })
+    };
+    let called = |hash: &str| {
+        definitions(|models, request| {
+            let input = "macro:net".to_owned();
+            let orders = models.iter_mut().find(|model| model.name == "stg_orders");
+            orders.unwrap().inputs.insert(input.clone());
+            request.versions.insert(input, Some(hash.to_owned()));
+        })
+    };
+    let found = [
+        base,
+        parameter(1),
+        parameter(2),
+        called("sha256:aa"),
+        called("sha256:bb"),
+    ];
+    for (at, one) in found.iter().enumerate() {
+        for other in &found[..at] {
+            // `dim_customer` uses neither: it keeps its hash. `fact_sales` reads `stg_orders`.
+            assert_eq!(one[0], other[0]);
+            assert_ne!(one[1], other[1]);
+            assert_ne!(one[2], other[2]);
+        }
+    }
 }
 
 #[test]
