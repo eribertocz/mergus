@@ -24,7 +24,6 @@ mod json_stderr;
 mod kept_results;
 mod layout;
 mod lease;
-mod once;
 mod ops;
 mod ops_failures;
 mod partition_by;
@@ -50,6 +49,7 @@ mod settings;
 mod sources;
 mod stage6_errors;
 mod storage;
+mod summaries;
 mod typing;
 
 use std::cell::RefCell;
@@ -80,7 +80,7 @@ pub(crate) const START: i128 = 1_795_389_314_123_000_456;
 
 /// The real SQL parser, shared by every test: `validate` checks `.sql` models with DuckDB's
 /// parser itself (MG-REQ-0193).
-static SQL_PARSER: LazyLock<once::Counting> = LazyLock::new(once::Counting::new);
+static SQL_PARSER: LazyLock<growth::once::Counting> = LazyLock::new(growth::once::Counting::new);
 
 /// The children of every simulated run: none is queued, and its process id is 4242.
 static SPAWNER: LazyLock<mergus_sim::SimSpawner> = LazyLock::new(mergus_sim::SimSpawner::default);
