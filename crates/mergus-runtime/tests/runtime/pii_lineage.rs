@@ -41,33 +41,33 @@ enum Labelled {
 
 use Labelled::{Every, Only};
 
-/// The queries that pass the columns of `QUERY` on.
+/// The queries that pass the columns of `{query}` on.
 const THROUGH: [&str; 4] = [
-    "QUERY",
-    "WITH _q AS (QUERY) SELECT * FROM _q",
-    "SELECT s.* FROM (QUERY) AS s",
-    "SELECT j.* FROM (QUERY) AS j JOIN raw.erp__sites AS o ON true",
+    "{query}",
+    "WITH _q AS ({query}) SELECT * FROM _q",
+    "SELECT s.* FROM ({query}) AS s",
+    "SELECT j.* FROM ({query}) AS j JOIN raw.erp__sites AS o ON true",
 ];
 
-/// The queries that read all the columns of `QUERY`.
+/// The queries that read all the columns of `{query}`.
 const OVER_ALL: [&str; 2] = [
-    "SELECT a.*, b.* FROM (QUERY) a, (QUERY) b",
-    "SELECT * FROM (SELECT * FROM raw.erp__sites, (QUERY))",
+    "SELECT a.*, b.* FROM ({query}) a, ({query}) b",
+    "SELECT * FROM (SELECT * FROM raw.erp__sites, ({query}))",
 ];
 
-/// The queries that read the column `NAME` of `QUERY`.
+/// The queries that read the column `{name}` of `{query}`.
 const OVER_ONE: [&str; 7] = [
-    "SELECT \"NAME\" AS k FROM (QUERY)",
-    "SELECT z.\"NAME\" AS k FROM (QUERY) z",
-    "SELECT \"NAME\" AS k FROM (QUERY) \"NAME\"",
-    "SELECT x.k FROM (QUERY) z, (SELECT z.\"NAME\" AS k FROM raw.erp__sites) x",
-    "SELECT * RENAME (\"NAME\" AS k) FROM (QUERY)",
-    "SELECT * FROM (SELECT 1 AS \"NAME\", * FROM (QUERY))",
-    "SELECT \"NAME_1\" AS k FROM (SELECT 1 AS \"NAME\", * FROM (QUERY))",
+    "SELECT \"{name}\" AS k FROM ({query})",
+    "SELECT z.\"{name}\" AS k FROM ({query}) z",
+    "SELECT \"{name}\" AS k FROM ({query}) \"{name}\"",
+    "SELECT x.k FROM ({query}) z, (SELECT z.\"{name}\" AS k FROM raw.erp__sites) x",
+    "SELECT * RENAME (\"{name}\" AS k) FROM ({query})",
+    "SELECT * FROM (SELECT 1 AS \"{name}\", * FROM ({query}))",
+    "SELECT \"{name}_1\" AS k FROM (SELECT 1 AS \"{name}\", * FROM ({query}))",
 ];
 
-/// The query that reads the other columns of `QUERY`.
-const OVER_OTHERS: &str = "SELECT * EXCLUDE (\"NAME\") FROM (QUERY)";
+/// The query that reads the other columns of `{query}`.
+const OVER_OTHERS: &str = "SELECT * EXCLUDE (\"{name}\") FROM ({query})";
 
 /// A source `erp` whose table `runs` allows `run_id` and `detail`, which are personal.
 fn source() -> Source {
@@ -165,7 +165,7 @@ fn labels(
             code: upstream,
             inputs: &raw,
         });
-        let create = "CREATE OR REPLACE TABLE stg AS QUERY".replace("QUERY", upstream);
+        let create = "CREATE OR REPLACE TABLE stg AS {query}".replace("{query}", upstream);
         session.execute(&create, &[]).unwrap();
     }
     project.push(PiiModel {
@@ -210,7 +210,7 @@ fn check(
 
 /// The queries that read `query`, whose columns are `names`, column by column.
 fn over(query: &str, names: &[String]) -> Vec<String> {
-    let of = |form: &str, name: &str| form.replace("NAME", name).replace("QUERY", query);
+    let of = |form: &str, name: &str| form.replace("{name}", name).replace("{query}", query);
     let mut queries = OVER_ALL.map(|form| of(form, "")).to_vec();
     for name in names {
         queries.extend(OVER_ONE.map(|form| of(form, name)));
@@ -227,7 +227,7 @@ fn check_all(cases: impl IntoIterator<Item = (&'static str, Labelled)>) {
     let mut wrong = Vec::new();
     for (query, expected) in cases {
         for form in THROUGH {
-            let form = form.replace("QUERY", query);
+            let form = form.replace("{query}", query);
             wrong.extend(check((&mut *session, &parser), (&form, None), expected).err());
         }
         let over = ("SELECT * FROM stg", Some(query));
