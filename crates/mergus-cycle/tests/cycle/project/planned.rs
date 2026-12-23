@@ -40,6 +40,18 @@ fn mg_req_1305_words_select_the_models_and_say_why() {
     machine.select(&["odrers"], None);
     machine.select(&["tag:dayly"], None);
     machine.select(&["tag:"], None);
+    machine.select(&["path:models/orders.sql"], None);
+    machine.select(&["path:models/gold/"], None);
+    machine.select(&["path:models/gol"], None);
+    machine.select(&["source:erp"], None);
+    machine.write(
+        "sources/erp.toml",
+        "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<directory>/erp.duckdb\"\n\
+         [tables.sales]\nkey = \"id\"\n",
+    );
+    machine.write("models/other.sql", "SELECT id FROM raw.erp__sales\n");
+    machine.select(&["source:erp"], None);
+    machine.select(&["source:erq"], None);
     machine.select(&["+"], None);
     assert_story!(machine, "selected");
 }
@@ -96,6 +108,13 @@ fn mg_req_1036_a_plan_stops_at_personal_data() {
     machine.plan(&["report"]);
     machine.run(&["+report"]);
     machine.plan(&["report"]);
+    // So is one that only a test of what it computes names.
+    machine.write(
+        "models/mergus.toml",
+        "[other]\nchecks = { relationship = { id = \"best.n\" } }\n",
+    );
+    machine.write("models/large.sql", "SELECT id FROM orders\n");
+    machine.plan(&["other"]);
     machine.write(
         "sources/erp.toml",
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<directory>/erp.duckdb\"\n\

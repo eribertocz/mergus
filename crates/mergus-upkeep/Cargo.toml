@@ -22,6 +22,7 @@ thiserror = "2.0.21"
 
 [dev-dependencies]
 insta = { version = "1.49.0", default-features = false }
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }
 
 [lints]

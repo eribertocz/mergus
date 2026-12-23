@@ -1,0 +1,18 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/shared.rs
+---
+$ check a backfill
+{
+    "models/gold/trade/daily.sql": "daily",
+}
+$ check a backfill
+{
+    "models/gold/trade/daily.sql": "daily",
+}
+$ check
+{
+    "models/gold/trade/daily.sql": "daily",
+}
+$ check a backfill
+refused:
+Diagnostic { code: "MG-1202", warning: false, message: "model `daily` would write the physical table `gold.trade.daily__7f489836`, which the current `prod` manifest names; only `prod` writes it", location: None, hint: None, next: [], source: None }

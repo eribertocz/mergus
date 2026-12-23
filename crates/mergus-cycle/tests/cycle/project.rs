@@ -4,6 +4,7 @@
 
 mod computed;
 mod planned;
+mod shared;
 mod shown;
 
 use std::cell::RefCell;
@@ -159,6 +160,10 @@ impl Machine {
             Ok(given) => writeln!(story, "$ {name}\n{given}"),
             Err(Stop::Refused(found)) => {
                 writeln!(story, "$ {name}\nrefused:\n{}", lines(found))
+            }
+            Err(Stop::Failed(error)) => {
+                let (code, hint) = (error.code(), error.hint());
+                writeln!(story, "$ {name}\nfailed {code}: {error}\n  hint {hint:?}")
             }
             Err(stop) => writeln!(story, "$ {name}\n{stop:?}"),
         }

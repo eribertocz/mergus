@@ -9,7 +9,9 @@ planned
   Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
 $ run ["orders"]
-Failed(Internal("raw.till__sales: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!\nDid you mean \"sale\"?"))
+failed MG-1304: internal error: raw.till__sales: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!
+Did you mean "sale"?
+  hint None
 planned
   Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8

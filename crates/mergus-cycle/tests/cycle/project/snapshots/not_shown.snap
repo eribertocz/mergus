@@ -2,9 +2,11 @@
 source: crates/mergus-cycle/tests/cycle/project/shown.rs
 ---
 $ StepRequest { model: "larg", step: None, offset: 0, limit: 10 }
-Failed(UnknownName { kind: "model", given: "larg", closest: Some("large") })
+failed MG-1310: model `larg` does not exist; did you mean `large`?
+  hint Some("Use `large`.")
 $ StepRequest { model: "large", step: Some("bigg"), offset: 0, limit: 10 }
-Failed(UnknownName { kind: "step", given: "bigg", closest: Some("big") })
+failed MG-1310: step `bigg` does not exist; did you mean `big`?
+  hint Some("Use `big`.")
 $ StepRequest { model: "orders", step: None, offset: 0, limit: 10 }
 refused:
 Diagnostic { code: "MG-0708", warning: false, message: "model `orders`, step `_step1`: model `orders`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Invalid Input Error: no orders", location: None, hint: None, next: [], source: None }

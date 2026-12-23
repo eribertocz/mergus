@@ -27,7 +27,8 @@ Diagnostic { code: "MG-0604", warning: false, message: "model `orders` has `refr
 Diagnostic { code: "MG-0604", warning: false, message: "model `other` has `refresh = \"incremental\"` but neither `partition_by` nor `key`; set `partition_by = \"date_trunc('<grain>', <column>)\"` to recompute periods, or `key` to merge by key", location: Some(Location { file: "models/other.sql", line: None, column: None }), hint: None, next: [], source: None }
 
 $ check
-Failed(Internal("the environment `staging` is not declared; the closest declared one is `prod`"))
+failed MG-1304: internal error: the environment `staging` is not declared; the closest declared one is `prod`
+  hint None
 $ check
 refused:
 Diagnostic { code: "MG-0308", warning: false, message: "`models/mergus.toml` line 1: section `others` names no model of this folder; did you mean `other`?", location: Some(Location { file: "models/mergus.toml", line: Some(1), column: None }), hint: None, next: [], source: None }

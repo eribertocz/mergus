@@ -38,7 +38,8 @@ $ words ["orders+"] without Some("best")
     },
 }
 $ words ["orders+1"] without None
-Failed(InvalidSelector { given: "orders+1", reason: "`+` comes only first or last" })
+failed MG-1309: `orders+1` is not a selector: `+` comes only first or last
+  hint None
 $ words ["tag:daily", "best"] without None
 {
     "best": {
@@ -52,7 +53,8 @@ $ words ["tag:daily", "best"] without None
     },
 }
 $ words ["gold.trade"] without None
-Failed(UnknownName { kind: "model", given: "gold.trade", closest: None })
+failed MG-1310: model `gold.trade` does not exist
+  hint None
 $ words ["changed"] without None
 {
     "best": {
@@ -113,10 +115,39 @@ $ words ["changed+"] without Some("tag:daily")
     },
 }
 $ words ["odrers"] without None
-Failed(UnknownName { kind: "model", given: "odrers", closest: Some("orders") })
+failed MG-1310: model `odrers` does not exist; did you mean `orders`?
+  hint Some("Use `orders`.")
 $ words ["tag:dayly"] without None
 {}
 $ words ["tag:"] without None
-Failed(InvalidSelector { given: "tag:", reason: "the method has no value" })
+failed MG-1309: `tag:` is not a selector: the method has no value
+  hint None
+$ words ["path:models/orders.sql"] without None
+{
+    "orders": {
+        "is under `models/orders.sql`",
+    },
+}
+$ words ["path:models/gold/"] without None
+{
+    "best": {
+        "is under `models/gold`",
+    },
+}
+$ words ["path:models/gol"] without None
+{}
+$ words ["source:erp"] without None
+failed MG-1310: source `erp` does not exist
+  hint None
+$ words ["source:erp"] without None
+{
+    "other": {
+        "reads source `erp`",
+    },
+}
+$ words ["source:erq"] without None
+failed MG-1310: source `erq` does not exist; did you mean `erp`?
+  hint Some("Use `erp`.")
 $ words ["+"] without None
-Failed(InvalidSelector { given: "+", reason: "it names no model" })
+failed MG-1309: `+` is not a selector: it names no model
+  hint None
