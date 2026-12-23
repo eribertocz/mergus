@@ -15,9 +15,8 @@ use std::path::{Path, PathBuf};
 
 use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
-use mergus_ports::Random;
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError};
+use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Random};
 use mergus_sim::SimRandom;
 use serde_json::Value;
 

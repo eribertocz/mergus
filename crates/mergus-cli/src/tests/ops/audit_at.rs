@@ -2,8 +2,9 @@
 
 use std::path::Path;
 
-use mergus_catalog::parse_rfc3339;
-use mergus_catalog::{CatalogStore, ManifestId, Publication, Rollback, Sealed, seal};
+use mergus_catalog::{
+    CatalogStore, ManifestId, Publication, Rollback, Sealed, parse_rfc3339, seal,
+};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use serde_json::{Value, json};

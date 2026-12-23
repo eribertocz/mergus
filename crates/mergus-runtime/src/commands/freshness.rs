@@ -42,8 +42,9 @@ pub fn project_python(
             Box::new(Diagnostic::warning_of_code(
                 NO_PYTHON,
                 format!(
-                    "no Python can read the `.py` models ({error}): the tables whose lineage \
-                     passes through one are not judged for freshness"
+                    "no Python can read the `.py` models ({error}): the inputs of those \
+                     models are not known, and the tables whose lineage passes through one are \
+                     not judged for freshness"
                 ),
             ))
         })

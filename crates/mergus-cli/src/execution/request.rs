@@ -4,30 +4,41 @@
 use std::collections::BTreeSet;
 
 use mergus_plan::{Backfill, Instant, PlanRequest};
+use mergus_project::ReadProject;
 
+use super::found::selected;
+use super::upstream;
 use crate::args::Invocation;
 use crate::commands::{Command, EXCLUDE, FROM, MAX_PARALLEL, MODEL, SELECTION, TO};
+use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::models::Project;
 use crate::run::Ports;
-use crate::selection::select;
 use crate::settings::max_parallel;
 use crate::time::run_start;
 
-/// The plan request of `invocation`: the selection, or the backfilled model and its range
-/// (MG-REQ-0657), `max_parallel`, and the run's start, read once (MG-REQ-0655.1).
+/// The models `invocation` names of `project`, read as `read`, and its plan request: these and
+/// the unpublished models they need (MG-REQ-0717.2), or the backfilled model and its range
+/// (MG-REQ-0657), `max_parallel`, and the run's start, read once (MG-REQ-0655.1). Or the
+/// diagnostics of why the changed models are not known.
 pub(super) fn request(
     ports: &Ports<'_>,
     invocation: &Invocation,
     project: &Project,
-) -> Result<PlanRequest, CliError> {
+    read: &ReadProject,
+) -> Result<Result<upstream::Requested, Vec<Diagnostic>>, CliError> {
     let backfill = invocation.command == Command::Backfill;
     let words = match invocation.value(MODEL) {
         Some(model) if backfill => vec![model],
         _ => invocation.values(SELECTION),
     };
-    let selected = select(project, &words, invocation.value(EXCLUDE))?;
-    let names: BTreeSet<String> = selected.into_keys().collect();
+    let excluded = invocation.value(EXCLUDE);
+    let selected = match selected(ports, project, &read.configuration, (&words, excluded))? {
+        Ok(selected) => selected,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    let asked: BTreeSet<String> = selected.into_keys().collect();
+    let names = upstream::with_unpublished(project, &asked);
     let flag = invocation
         .value(MAX_PARALLEL)
         .map(|value| (MAX_PARALLEL, value));
@@ -41,7 +52,7 @@ pub(super) fn request(
             .backfill
             .insert(model.to_owned(), range(invocation, start)?);
     }
-    Ok(request)
+    Ok(Ok((asked, request)))
 }
 
 /// The range of a backfill: `--from`, and `--to` or the run's start (MG-REQ-0657.1).

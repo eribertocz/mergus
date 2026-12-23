@@ -15,7 +15,7 @@ use mergus_load::{
 use mergus_plan::{Plan, StepFailure};
 use mergus_ports::real::RealClock;
 use mergus_project::{Configuration, ReadProject, Seed, Source, read_seeds};
-use mergus_source::{AttachedSource, SourceCare};
+use mergus_source::{AttachedSource, InspectError, SourceCare};
 
 use crate::care::attach;
 use crate::diagnostic::Diagnostic;
@@ -59,14 +59,17 @@ fn attached(
     let database = Some(context.database);
     match attach(context.ports, database, (root, source, care)) {
         Ok(Some(attached)) => Ok(attached),
-        Ok(None) => Err(StepFailure {
-            name: source.name.clone(),
-            code: None,
-            message: format!(
-                "internal error: source `{}` is not a database DuckDB reads, which a run does not extract yet",
-                source.name
-            ),
-        }),
+        Ok(None) => {
+            let error = InspectError::Unreachable {
+                source_name: source.name.clone(),
+                detail: "this version of Mergus extracts files, PostgreSQL and DuckDB".to_owned(),
+            };
+            Err(StepFailure {
+                name: source.name.clone(),
+                code: Some(error.code()),
+                message: error.to_string(),
+            })
+        }
         Err(diagnostic) => Err(StepFailure {
             name: source.name.clone(),
             code: Some(diagnostic.code),

@@ -8,11 +8,10 @@ use mergus_plan::PlanError;
 use mergus_project::{ReadModel, ReadProject};
 
 use super::reuse::Reuse;
-use super::{gates, interpreter, read_stage, request, stages};
+use super::{Stage1, gates, stage1, stages};
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::models;
 use crate::pii;
 use crate::planning::refresh_diagnostics;
 use crate::run::Ports;
@@ -29,16 +28,15 @@ pub(crate) fn check(
     invocation: &Invocation,
     run_id: &str,
 ) -> Result<Result<BTreeMap<String, String>, Vec<Diagnostic>>, CliError> {
-    let project = match models::read(ports)? {
-        Ok(project) => project,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let mut request = request::request(ports, invocation, &project)?;
-    let database = ports.database.ok_or(CliError::NoDatabase)?;
-    let python = interpreter(ports, &project, run_id)?;
-    let root = (project.root.as_path(), &mut request);
-    let (read, _, every, prod) = match read_stage(ports, database, python.as_deref(), root)? {
-        Ok(read) => read,
+    let Stage1 {
+        project,
+        read,
+        mut request,
+        every,
+        prod,
+        ..
+    } = match stage1(ports, invocation, run_id)? {
+        Ok(stage1) => stage1,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     // As in a run, why the tokens of the last loads cannot be read is said once the gates

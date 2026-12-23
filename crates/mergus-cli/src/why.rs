@@ -11,14 +11,13 @@ use std::sync::Arc;
 use mergus_catalog::rfc3339;
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_why_v1::Source;
-use mergus_cycle::{
-    ReadPorts, ScheduleFiles, WhyFacts, WhyRun, current_manifest, read_project, why_document,
-};
+use mergus_cycle::{ScheduleFiles, WhyFacts, WhyRun, current_manifest, why_document};
 use mergus_load::{CatalogSecrets, TriggerCheck, last_watermarks};
 use mergus_ops::{FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_facts, newest_run};
 use mergus_ports::real::RealClock;
-use mergus_project::{Configuration, ReadProject, closest_name, read_configuration};
+use mergus_project::{Configuration, ReadProject, closest_name};
 use mergus_publish::{FreshTable, Judged, fresh_tables, judge, raw_tables};
+use mergus_runtime::Outcome;
 use serde_json::Value;
 
 use crate::args::Invocation;
@@ -27,11 +26,9 @@ use crate::diagnostic::Diagnostic;
 use crate::environment;
 use crate::error::CliError;
 use crate::exit;
-use crate::models::{self, ProjectModel};
+use crate::models::{self, ProjectModel, Whole};
 use crate::output::Output;
 use crate::run::Ports;
-use crate::validate::collect;
-use mergus_runtime::Outcome;
 
 /// Runs `why` for `invocation` on the environment of `ports`, which the caller checked is
 /// declared (MG-REQ-1206.3): one `mergus_why` document alone with `--json`
@@ -48,8 +45,12 @@ pub(crate) fn command(
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
     let name = invocation.value(MODEL).unwrap_or_default();
-    let project = match models::read(ports)? {
-        Ok(project) => project,
+    let Whole {
+        project,
+        mut read,
+        warnings: diagnostics,
+    } = match models::read(ports, output.run_id())? {
+        Ok(whole) => whole,
         Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
     };
     let model = project.model(name).ok_or_else(|| CliError::UnknownName {
@@ -59,42 +60,22 @@ pub(crate) fn command(
             .map(str::to_owned),
     })?;
     let root = project.root.clone();
-    let mut diagnostics = Vec::new();
-    let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
-    else {
-        return Ok((exit::SUCCESS, diagnostics));
-    };
+    let configuration = read.configuration.clone();
     let seen = match environment::seen(ports, &root, &configuration) {
         Ok(seen) => seen,
         Err(error) => return Ok((exit::SUCCESS, vec![undeclared(&error)])),
     };
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
-    let read = read(ports, &root, &seen, output.run_id());
+    read.configuration = seen.clone();
     let facts = Facts {
         root: &root,
         seen: &seen,
         settings: &settings,
-        read: read.as_ref(),
+        read: &read,
     };
     let document = facts.document(ports, model.name(), &model.inputs)?;
     output.outcome(Outcome::Document(document))?;
     Ok((exit::SUCCESS, diagnostics))
-}
-
-/// Stage 1 of the project, seen by `seen`, for its lineage; `None` when it cannot be read.
-fn read(ports: &Ports<'_>, root: &Path, seen: &Configuration, run_id: &str) -> Option<ReadProject> {
-    let python = crate::freshness::project_python(ports, root, run_id)
-        .ok()
-        .flatten();
-    let read_ports = ReadPorts {
-        files: ports.files,
-        parser: ports.sql_parser,
-        python: python.as_deref(),
-        database: ports.database,
-    };
-    let mut read = read_project(&read_ports, root).ok()?;
-    read.configuration = seen.clone();
-    Some(read)
 }
 
 /// The table of a model with how fresh it is, when it has `fresh`, and the freshness facts
@@ -114,7 +95,8 @@ struct Facts<'f> {
     root: &'f Path,
     seen: &'f Configuration,
     settings: &'f OpsSettings,
-    read: Option<&'f ReadProject>,
+    /// The project, seen by `seen`.
+    read: &'f ReadProject,
 }
 
 impl Facts<'_> {
@@ -167,11 +149,8 @@ impl Facts<'_> {
                 .map_err(|error| CliError::Unreadable(error.to_string()))?,
             None => FreshnessFacts::default(),
         };
-        let table = self.read.and_then(|read| {
-            fresh_tables(read)
-                .into_iter()
-                .find(|table| table.model == model)
-        });
+        let mut tables = fresh_tables(self.read).into_iter();
+        let table = tables.find(|table| table.model == model);
         let judged = table.map(|table| {
             let judged = judge(&table, &facts, ports.clock.now());
             (table, judged)
@@ -187,10 +166,7 @@ impl Facts<'_> {
         model: &str,
         facts: &FreshnessFacts,
     ) -> Result<Vec<Source>, CliError> {
-        let Some(read) = self.read else {
-            return Ok(Vec::new());
-        };
-        let raw = raw_tables(read, model);
+        let raw = raw_tables(self.read, model);
         let watermarks = self.watermarks(ports, &raw)?;
         Ok(raw
             .into_iter()
@@ -238,7 +214,7 @@ impl Facts<'_> {
             .ok()
             .flatten()?;
         let table = self
-            .read?
+            .read
             .layout
             .models
             .iter()

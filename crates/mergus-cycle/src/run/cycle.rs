@@ -10,6 +10,7 @@ use mergus_plan::{Cleared, Plan};
 use mergus_ports::{CancelToken, Clock, FileLock, FileSystem};
 use mergus_publish::{CANDIDATES, work_path};
 
+use super::adopted::Adopted;
 use super::candidate::{Candidates, PREVIEWS};
 use super::deadline::watched;
 use super::events::{NoEvents, StepEvents};
@@ -17,30 +18,6 @@ use super::execute::Stage;
 use super::limits::Meter;
 use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch};
 use super::{Executed, Limits, RunError, RunReport, Work, WorkZone};
-
-/// A plan whose unnamed candidates [`Run::adopt`] deleted: the only way to stage 5.
-#[derive(Debug)]
-pub struct Adopted<'p> {
-    plan: &'p Plan,
-    pinned: BTreeMap<String, PathBuf>,
-}
-
-impl Adopted<'_> {
-    /// The plan.
-    #[must_use]
-    pub fn plan(&self) -> &Plan {
-        self.plan
-    }
-
-    /// The plan with `pinned` too, the result file of each skipped model read pinned from
-    /// another environment's manifest (MG-REQ-1203.2) or from the raw store (MG-REQ-0526.3), by
-    /// model: a skipped step without a complete candidate gives its readers that file.
-    #[must_use]
-    pub fn with_pinned(mut self, pinned: BTreeMap<String, PathBuf>) -> Self {
-        self.pinned.extend(pinned);
-        self
-    }
-}
 
 /// A run in progress: it owns its scratch directory, `.mergus/work/runs/<run_id>/`, and is
 /// alive while it holds the lock `.mergus/work/runs/<run_id>.lock` (MG-REQ-0503.3).
@@ -58,6 +35,8 @@ pub struct Run<'a> {
     results: PathBuf,
     lock: Option<FileLock>,
     available: BTreeSet<String>,
+    /// The models of the project, whose results it keeps; `None` keeps those of its plan.
+    models: Option<BTreeSet<String>>,
     model_wall_times: BTreeMap<String, Duration>,
 }
 
@@ -88,8 +67,7 @@ impl<'a> Run<'a> {
     }
 
     /// Starts a preview of `model` (MG-REQ-0680): a run cycle whose results are kept apart, in
-    /// the model's own folder of `.mergus/work/previews`, so that no run deletes them and none of them is
-    /// ever published.
+    /// the model's own folder of `.mergus/work/previews`, which no run deletes or publishes.
     ///
     /// # Errors
     ///
@@ -153,6 +131,7 @@ impl<'a> Run<'a> {
             results,
             lock: Some(lock),
             available,
+            models: None,
             model_wall_times: BTreeMap::new(),
         })
     }
@@ -163,6 +142,26 @@ impl<'a> Run<'a> {
     #[must_use]
     pub fn with_model_wall_times(mut self, limits: BTreeMap<String, Duration>) -> Self {
         self.model_wall_times = limits;
+        self
+    }
+
+    /// The fingerprints of the results a run of the project at `root` that starts now would find
+    /// in work, deleting nothing and taking no lock: what makes a plan the one of that run
+    /// (MG-REQ-0712). No row is read, so a result whose rows were damaged counts
+    /// (MG-REQ-0707.1).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when the work zone cannot be read.
+    pub fn results(files: &dyn FileSystem, root: &Path) -> Result<BTreeSet<String>, RunError> {
+        Candidates::new(files, root, root).opening()
+    }
+
+    /// The run of the project of `models`: [`Run::adopt`] keeps the last result of each of them
+    /// its plan leaves out (MG-REQ-0707.2).
+    #[must_use]
+    pub fn with_models(mut self, models: BTreeSet<String>) -> Self {
+        self.models = Some(models);
         self
     }
 
@@ -185,9 +184,10 @@ impl<'a> Run<'a> {
         &self.cancel
     }
 
-    /// Takes `plan` as the run's plan: deletes every complete candidate no step of it names
-    /// when no other run of the project is alive, and keeps them otherwise (MG-REQ-0707.2),
-    /// and returns the plan adopted, which stage 5 needs.
+    /// Takes `plan` as the run's plan and returns it adopted, which stage 5 needs. When no other
+    /// run of the project is alive, deletes every complete candidate no step of it names whose
+    /// model is no longer in the project ([`Run::with_models`]) or has a newer one
+    /// (MG-REQ-0707.2).
     ///
     /// # Errors
     ///
@@ -195,19 +195,19 @@ impl<'a> Run<'a> {
     /// [`RunError::Scratch`] when the locks of the other runs cannot be read.
     pub fn adopt<'p>(&self, plan: &'p Plan) -> Result<Adopted<'p>, RunError> {
         if !other_run_alive(self.files, self.root, &self.run_id)? {
-            self.candidates().prune_unnamed(plan)?;
+            let steps = plan.document().steps.iter();
+            let planned = || steps.map(|step| step.model.clone()).collect();
+            let models = self.models.clone().unwrap_or_else(planned);
+            self.candidates().prune_obsolete(plan, &models)?;
         }
-        Ok(Self::keeping(plan))
+        Ok(Adopted::new(plan))
     }
 
     /// Takes `plan` as the plan of a preview, deleting nothing: it names a part of the steps of
     /// the model only.
     #[must_use]
     pub fn keeping(plan: &Plan) -> Adopted<'_> {
-        Adopted {
-            plan,
-            pinned: BTreeMap::new(),
-        }
+        Adopted::new(plan)
     }
 
     /// The results this run keeps.
@@ -334,7 +334,7 @@ impl<'a> Run<'a> {
         work: &mut Work<'_>,
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
-        let plan = adopted.plan;
+        let plan = adopted.plan();
         let candidates = self.candidates();
         watched(&self.cancel, &self.meter, |engines| {
             let stage = Stage {
@@ -347,7 +347,7 @@ impl<'a> Run<'a> {
                 engines,
                 meter: &self.meter,
                 model_wall_times: &self.model_wall_times,
-                pinned: &adopted.pinned,
+                pinned: adopted.pinned(),
             };
             stage.execute(plan, work, events)
         })

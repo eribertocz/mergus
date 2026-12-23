@@ -63,6 +63,7 @@ fn polars_big(files: &dyn FileSystem) -> PolarsWork<'_> {
             }],
         },
         schemas: BTreeMap::new(),
+        raw: BTreeMap::new(),
     }
 }
 

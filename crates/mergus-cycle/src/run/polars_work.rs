@@ -2,7 +2,8 @@
 //! process per model, in its own fresh directory under the model's scratch directory, at the
 //! `subprocess` level, with the allowlisted environment the interpreter was located with
 //! (MG-REQ-0679, MG-REQ-0688). Its inputs are read from the result files of the models before
-//! it, and its result is written under its stored names (MG-REQ-0639), a batch at a time.
+//! it, or, for raw, a seed or a table read in place, streamed out of a DuckDB session of their
+//! own ([`super::raw_rows`]), and its result is written under its stored names (MG-REQ-0639), a batch at a time.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -13,16 +14,16 @@ use arrow::array::RecordBatch;
 use arrow::datatypes::{Field, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
-use mergus_engine_polars::PolarsError;
-use mergus_engine_polars::{Input, Output, Rows, execute_model, plan_model};
-/// A `.py` model of Polars steps, and what they read.
+use mergus_engine_polars::{Input, Output, PolarsError, Rows, execute_model, plan_model};
 pub use mergus_engine_polars::{
     Model as PolarsModel, Parameter as PolarsParameter, Source as PolarsSource, Step as PolarsStep,
 };
+/// A `.py` model of Polars steps, and what they read.
 use mergus_plan::{StepFailure, stored_names};
 use mergus_ports::{CancelToken, FileSystem, Place, PortError, PortName, Python};
 
-use super::{ModelWork, StepContext};
+use super::raw_rows::{Failed, RawRows};
+use super::{ModelWork, SqlWork, StepContext};
 
 /// A `.py` model of Polars steps, run by [`execute_model`] in one child.
 pub struct PolarsWork<'a> {
@@ -32,8 +33,12 @@ pub struct PolarsWork<'a> {
     pub files: &'a dyn FileSystem,
     /// The model.
     pub model: PolarsModel,
-    /// The schema of each model it reads, by name.
+    /// The schema of each input it reads, by name: a model, or a table of [`Self::raw`].
     pub schemas: BTreeMap<String, SchemaRef>,
+    /// The segment that reads each raw table, seed or table read in place among its inputs,
+    /// by name: DuckDB alone reads the stores (MG-REQ-0679). None of its rows is written to
+    /// a file: they stream to the child as it asks for them.
+    pub raw: BTreeMap<String, SqlWork<'a>>,
 }
 
 impl PolarsWork<'_> {
@@ -80,13 +85,20 @@ impl PolarsWork<'_> {
         }
     }
 
-    /// The result file of each model it reads, from `context`.
-    fn inputs(
-        &self,
-        context: &StepContext<'_>,
-    ) -> Result<BTreeMap<String, Box<dyn Input + '_>>, StepFailure> {
-        let mut inputs: BTreeMap<String, Box<dyn Input + '_>> = BTreeMap::new();
+    /// The result file of each model it reads, from `context`, and the rows of each raw table,
+    /// which say in `failed` why they cannot be read.
+    fn inputs<'c>(
+        &'c self,
+        context: &'c StepContext<'_>,
+        failed: &'c Failed,
+    ) -> Result<BTreeMap<String, Box<dyn Input + 'c>>, StepFailure> {
+        let mut inputs: BTreeMap<String, Box<dyn Input + 'c>> = BTreeMap::new();
         for name in self.schemas.keys() {
+            if let Some(work) = self.raw.get(name) {
+                let rows = RawRows::new(name, work, context, failed)?;
+                inputs.insert(name.clone(), Box::new(rows));
+                continue;
+            }
             let path = context
                 .inputs
                 .get(name)
@@ -101,7 +113,8 @@ impl PolarsWork<'_> {
 
 impl ModelWork for PolarsWork<'_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
-        let inputs = self.inputs(context)?;
+        let failed = Failed::default();
+        let inputs = self.inputs(context, &failed)?;
         let mut output = StoredResult {
             files: self.files,
             path: context.output,
@@ -116,7 +129,7 @@ impl ModelWork for PolarsWork<'_> {
             context.scratch,
             context.cancel,
         )
-        .map_err(|error| self.failure(&error))?;
+        .map_err(|error| failed.take().unwrap_or_else(|| self.failure(&error)))?;
         output.finish().map_err(|error| self.failure(&error.into()))
     }
 }
@@ -237,7 +250,9 @@ mod tests {
     use mergus_ports::{CancelToken, FileSystem, PortError};
     use mergus_sim::{SimFileSystem, SimPython};
 
-    use super::{PolarsModel, PolarsWork, ResultFile, StepContext, StoredResult, stored_schema};
+    use super::{
+        Failed, PolarsModel, PolarsWork, ResultFile, StepContext, StoredResult, stored_schema,
+    };
 
     /// The result of a model is a file that the next model reads.
     #[test]
@@ -280,6 +295,7 @@ mod tests {
                 steps: Vec::new(),
             },
             schemas: BTreeMap::from([("stg".to_owned(), Arc::new(Schema::empty()))]),
+            raw: BTreeMap::new(),
         };
         let failure = |inputs: &BTreeMap<String, PathBuf>| {
             let context = StepContext {
@@ -290,7 +306,7 @@ mod tests {
                 cancel: &CancelToken::new(),
                 raw_snapshot: None,
             };
-            work.inputs(&context).err().unwrap()
+            work.inputs(&context, &Failed::default()).err().unwrap()
         };
         assert_eq!(failure(&BTreeMap::new()).code, None);
         let inputs = BTreeMap::from([("stg".to_owned(), path.clone())]);

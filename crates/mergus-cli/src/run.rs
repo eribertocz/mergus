@@ -2,7 +2,6 @@
 
 use std::io::Write;
 
-use mergus_project::read_configuration;
 use mergus_runtime::commands::cycle::{Ending, perform};
 
 use crate::args::{self, Invocation};
@@ -10,13 +9,14 @@ use crate::commands::{Command, EXCLUDE, IDEMPOTENCY_KEY, PARAMETERS, SELECTION};
 use crate::diagnostic::Diagnostic;
 use crate::environment::of_environment;
 use crate::error::CliError;
+use crate::execution::found::selected;
 use crate::explain::explain;
 use crate::mode::{colors, detect};
+use crate::models::Whole;
 use crate::output::Output;
 use crate::planning::plan;
-use crate::selection::{listed, listing, select};
+use crate::selection::{listed, listing};
 use crate::terminal::{Style, Terminal};
-use crate::validate::collect;
 use crate::{execution, exit, models, parameters, promote};
 
 pub(crate) use crate::ports::{Answers, Ports, SecretInput};
@@ -80,40 +80,39 @@ fn ls(
     if invocation.flag(PARAMETERS) {
         return ls_parameters(ports, output);
     }
-    let project = match models::read(ports)? {
-        Ok(project) => project,
+    let Whole {
+        project,
+        read,
+        warnings,
+    } = match models::read(ports, output.run_id())? {
+        Ok(whole) => whole,
         Err(diagnostics) => return Ok(diagnostics),
     };
-    let selected = select(
-        &project,
-        &invocation.values(SELECTION),
-        invocation.value(EXCLUDE),
-    )?;
+    let words = invocation.values(SELECTION);
+    let asked = (words.as_slice(), invocation.value(EXCLUDE));
+    let selected = match selected(ports, &project, &read.configuration, asked)? {
+        Ok(selected) => selected,
+        Err(diagnostics) => return Ok([warnings, diagnostics].concat()),
+    };
     output.set_result(listed(&selected));
-    output.report(&listing(&selected)).map(|()| Vec::new())
+    output.report(&listing(&selected)).map(|()| warnings)
 }
 
 /// `mergus ls --parameters`: every parameter a step may use, with its value for the selected
 /// environment and the models that read it (MG-REQ-0698). Without the project's Python, the
 /// `.py` models that read one are not known, which `MG-0719` says.
 fn ls_parameters(ports: &Ports<'_>, output: &mut Output<'_>) -> Result<Vec<Diagnostic>, CliError> {
-    let mut project = match models::read(ports)? {
-        Ok(project) => project,
+    let Whole {
+        project,
+        read,
+        warnings,
+    } = match models::read(ports, output.run_id())? {
+        Ok(whole) => whole,
         Err(diagnostics) => return Ok(diagnostics),
     };
-    let mut diagnostics = Vec::new();
-    let read = read_configuration(ports.files, &project.root);
-    let Some(configuration) = collect(read, &mut diagnostics)? else {
-        return Ok(diagnostics);
-    };
-    let run_id = output.run_id().to_owned();
-    project.read_whole(ports, &run_id, &mut diagnostics);
-    if diagnostics.iter().any(|found| !found.warning) {
-        return Ok(diagnostics);
-    }
-    let selected = of_environment(ports, &configuration)?;
+    let selected = of_environment(ports, &read.configuration)?;
     let listed = parameters::declared_parameters(&project, &selected.parameters);
     output.report(&parameters::text(&listed))?;
     output.set_result(parameters::result(listed));
-    Ok(diagnostics)
+    Ok(warnings)
 }
