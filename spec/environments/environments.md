@@ -34,7 +34,12 @@ version (hash of canonical code and configuration, without data versions), for e
 1. MG-REQ-1201.1: a model's definition hash is the lowercase hexadecimal SHA-256 of the
    canonical JSON (MG-REQ-0208) of the object `code`, `config` and `output_contract` exactly as
    in its fingerprint (MG-REQ-0743), plus `upstream`: each upstream model's name to its
-   definition hash. Raw tokens, data versions, parameters and engine versions never enter it.
+   definition hash. From phase 0.9 it also takes, only when the model reads any, `parameters`,
+   its project parameters as in its fingerprint (MG-REQ-0696), and `macros`, the name of each
+   macro it uses to that macro's hash (MG-REQ-0644). So an environment with another value, or a
+   branch with another macro, computes the model instead of reading `prod`'s rows, and a model
+   with neither keeps its hash. Raw tokens, data versions, run parameters and engine versions
+   never enter it.
 2. MG-REQ-1201.2: the physical table of a gold model is `<logical>__<h>`, where `<h>` is the
    first 8 characters of its definition hash. Summary tables keep their names of
    MG-REQ-0237.7 in this phase.
@@ -49,7 +54,7 @@ version (hash of canonical code and configuration, without data versions), for e
 
 - Kind: behavior
 - Verify: test `mg_req_1201_physical_table_per_definition`
-- Decision: 0093
+- Decision: 0093, 0158
 
 ### MG-REQ-1202 · Never write another definition's table
 
