@@ -5,6 +5,7 @@
 
 #![cfg(test)]
 
+mod members;
 mod queries;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,13 +22,16 @@ use serde_json::json;
 /// What the labelled columns hold.
 const MARK: &str = "marked";
 
-/// `runs` has the labelled columns `run_id` and `detail`; `sites` has a `run_id` that is not.
-const TABLES: [&str; 5] = [
+/// `runs` has the labelled columns `run_id` and `detail`; `sites` has a `run_id` that is not, and
+/// so has the table without a schema that is also named `erp__runs`.
+const TABLES: [&str; 7] = [
     "CREATE SCHEMA raw",
     "CREATE TABLE raw.erp__runs (id BIGINT, run_id VARCHAR, site VARCHAR, detail STRUCT(host VARCHAR))",
     "INSERT INTO raw.erp__runs VALUES (1, 'marked', 'here', {'host': 'marked'})",
     "CREATE TABLE raw.erp__sites (id BIGINT, run_id VARCHAR, contact VARCHAR)",
     "INSERT INTO raw.erp__sites VALUES (1, 'plain', 'desk')",
+    "CREATE TABLE erp__runs (id BIGINT, run_id VARCHAR)",
+    "INSERT INTO erp__runs VALUES (1, 'plain')",
 ];
 
 /// The labelled output columns a query must have.
@@ -144,7 +148,7 @@ fn labels(
     (session, parser): (&mut dyn DatabaseConnection, &RealSqlParser),
     (query, upstream): (&str, Option<&str>),
 ) -> Seen {
-    let raw = ["raw.erp__runs", "raw.erp__sites"].map(str::to_owned);
+    let raw = ["raw.erp__runs", "raw.erp__sites", "erp__runs"].map(str::to_owned);
     let stg = ["stg".to_owned()];
     let models = [
         options("stg", Publication::Intermediate),

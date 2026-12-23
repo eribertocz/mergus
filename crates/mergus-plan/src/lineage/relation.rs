@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
-use super::{Cte, InputColumn, LineageEntry, query, text};
+use super::join::Join;
+use super::{Cte, InputColumn, LineageEntry, members, query, text};
 
 /// The name DuckDB gives a subquery without an alias, a number after it from the second on.
 const UNNAMED: &str = "unnamed_subquery";
@@ -14,7 +15,7 @@ pub(super) struct Relation {
     /// Its alias, or the name of its table, lowercase; empty for a subquery without one.
     alias: String,
     /// The schema of its table, lowercase; empty when it has none or an alias hides it.
-    schema: String,
+    pub(super) schema: String,
     /// Its columns.
     pub(super) entries: Vec<LineageEntry>,
 }
@@ -35,6 +36,8 @@ impl Relation {
 #[derive(Default)]
 pub(super) struct Scope<'a> {
     pub(super) relations: Vec<Relation>,
+    /// The joins of its own relations, each after those inside it.
+    pub(super) joins: Vec<Join>,
     pub(super) outer: Option<&'a Scope<'a>>,
 }
 
@@ -207,21 +210,21 @@ pub(super) fn numbered(mut entries: Vec<LineageEntry>) -> Option<Vec<LineageEntr
 /// Adds the relations of the `FROM` item `from` to `scope`; `None` when one does not resolve.
 pub(super) fn from_table(from: &Value, ctes: &[Cte], scope: &mut Scope<'_>) -> Option<()> {
     let from = from.as_object()?;
-    let renamed = from
-        .get("column_name_alias")
-        .and_then(Value::as_array)
-        .is_some_and(|aliases| !aliases.is_empty());
-    if renamed {
+    let kind = text(from, "type");
+    members::relation(from, kind)?;
+    if !members::list(from, "column_name_alias")?.is_empty() {
         return None;
     }
-    match text(from, "type") {
-        "EMPTY" | "EMPTY_FROM" => Some(()),
+    match kind {
+        "EMPTY" => Some(()),
         "BASE_TABLE" => {
             scope.relations.push(base_table(from, ctes)?);
             Some(())
         }
         "SUBQUERY" => {
-            let body = from.get("subquery").and_then(|query| query.get("node"))?;
+            let statement = from.get("subquery")?.as_object()?;
+            members::query(statement)?;
+            let body = statement.get("node")?;
             // It may read the relations before it, as with `LATERAL`.
             let entries = query(body, ctes, Some(scope))?;
             scope.relations.push(Relation {
@@ -232,8 +235,13 @@ pub(super) fn from_table(from: &Value, ctes: &[Cte], scope: &mut Scope<'_>) -> O
             Some(())
         }
         "JOIN" => {
+            let start = scope.relations.len();
             from_table(from.get("left")?, ctes, scope)?;
-            from_table(from.get("right")?, ctes, scope)
+            let middle = scope.relations.len();
+            from_table(from.get("right")?, ctes, scope)?;
+            let join = Join::of(from, start..middle, middle..scope.relations.len())?;
+            scope.joins.push(join);
+            Some(())
         }
         _ => None,
     }

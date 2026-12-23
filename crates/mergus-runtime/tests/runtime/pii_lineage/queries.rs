@@ -31,6 +31,13 @@ pub(super) const OPAQUE: &[&str] = &[
     // Which column `run_id` leaves out is not known: the second is `run_id_1`.
     "SELECT * EXCLUDE (run_id) FROM (SELECT * FROM raw.erp__sites, raw.erp__runs)",
     "SELECT * RENAME (run_id AS zz) FROM (SELECT * FROM raw.erp__sites, raw.erp__runs)",
+    // Two tables with one name: the schema says which one loses its column.
+    "SELECT * EXCLUDE (main.erp__runs.run_id) FROM raw.erp__runs, erp__runs",
+    "SELECT * RENAME (main.erp__runs.run_id AS zz) FROM raw.erp__runs, erp__runs",
+    // A join that merges columns.
+    "SELECT * EXCLUDE (s.run_id, r.run_id) FROM raw.erp__sites s FULL JOIN raw.erp__runs r USING (run_id)",
+    "SELECT * RENAME (r.run_id AS zz) FROM raw.erp__sites s FULL JOIN raw.erp__runs r USING (run_id)",
+    "SELECT * FROM (SELECT run_id FROM raw.erp__sites) NATURAL FULL JOIN (SELECT run_id FROM raw.erp__runs)",
     // DuckDB and Mergus number a repeated name that is taken differently.
     "SELECT x_1 AS k FROM (SELECT 1 AS x, run_id AS x, 2 AS x_1 FROM raw.erp__runs)",
     "WITH RECURSIVE q AS (SELECT run_id AS c FROM raw.erp__runs UNION ALL \
@@ -192,11 +199,88 @@ pub(super) const FOLLOWED: &[(&str, &[&str])] = &[
         &["id"],
     ),
     (
+        "SELECT * RENAME (run_id AS a, r.run_id AS b) FROM raw.erp__runs r",
+        &["b", "detail"],
+    ),
+    (
         "SELECT * RENAME (a AS b, n AS a) FROM (SELECT run_id AS a, 1 AS n FROM raw.erp__runs)",
         &["b"],
     ),
     (
         "SELECT s.* RENAME (run_id AS zz) FROM raw.erp__sites s, raw.erp__runs",
+        &[],
+    ),
+    (
+        "SELECT * RENAME (run_id AS zz) FROM (SELECT run_id FROM raw.erp__sites), (SELECT run_id FROM raw.erp__runs)",
+        &["zz_1"],
+    ),
+    (
+        "WITH c AS (SELECT * RENAME (run_id AS zz) FROM raw.erp__runs) SELECT zz AS a, id AS b FROM c",
+        &["a"],
+    ),
+    (
+        "SELECT * EXCLUDE (raw.erp__runs.run_id, raw.erp__runs.detail) FROM raw.erp__runs, erp__runs",
+        &[],
+    ),
+    // A join that merges a column holds the values of both sides in it.
+    (
+        "SELECT * FROM (SELECT run_id, 1 AS a FROM raw.erp__sites) FULL JOIN \
+         (SELECT run_id, 2 AS b FROM raw.erp__runs) USING (RUN_ID)",
+        &["run_id"],
+    ),
+    (
+        "SELECT * FROM (SELECT run_id FROM raw.erp__sites) FULL JOIN \
+         (SELECT run_id FROM raw.erp__runs) USING (run_id), (SELECT 1 AS run_id)",
+        &["run_id"],
+    ),
+    (
+        "SELECT * FROM (SELECT 1 AS run_id), (SELECT run_id FROM raw.erp__sites) q FULL JOIN \
+         (SELECT run_id FROM raw.erp__runs) USING (run_id)",
+        &["run_id_1"],
+    ),
+    (
+        "SELECT * FROM (SELECT id, 1 AS n FROM raw.erp__runs) FULL JOIN (SELECT id, contact, detail \
+         FROM raw.erp__runs FULL JOIN raw.erp__sites USING (id)) USING (id)",
+        &["detail"],
+    ),
+    (
+        "SELECT * EXCLUDE (run_id) FROM raw.erp__sites FULL JOIN raw.erp__runs USING (run_id)",
+        &["detail"],
+    ),
+    (
+        "SELECT * RENAME (run_id AS zz) FROM raw.erp__sites FULL JOIN raw.erp__runs USING (run_id)",
+        &["detail", "zz"],
+    ),
+    // The merged column stays when that of one side is left out.
+    (
+        "SELECT * EXCLUDE (s.run_id) FROM raw.erp__sites s FULL JOIN raw.erp__runs r USING (run_id)",
+        &["detail", "run_id"],
+    ),
+    (
+        "SELECT * EXCLUDE (r.run_id) FROM raw.erp__sites s FULL JOIN raw.erp__runs r USING (run_id)",
+        &["detail", "run_id"],
+    ),
+    (
+        "SELECT * EXCLUDE (o.run_id) FROM (SELECT run_id FROM raw.erp__sites) s FULL JOIN \
+         (SELECT run_id FROM raw.erp__runs) r USING (run_id), (SELECT 1 AS run_id) o",
+        &["run_id"],
+    ),
+    (
+        "SELECT * EXCLUDE (s.run_id) FROM (SELECT run_id, 1 AS n FROM raw.erp__runs) s \
+         SEMI JOIN raw.erp__runs r USING (run_id)",
+        &[],
+    ),
+    (
+        "SELECT s.* FROM raw.erp__sites s FULL JOIN raw.erp__runs r USING (run_id)",
+        &[],
+    ),
+    // The right side of these joins gives no column.
+    (
+        "SELECT * FROM (SELECT 1 AS x) SEMI JOIN (SELECT 2 AS x) ON true, (SELECT run_id AS x FROM raw.erp__runs)",
+        &["x_1"],
+    ),
+    (
+        "SELECT * FROM (SELECT 1 AS x) ANTI JOIN (SELECT run_id AS x FROM raw.erp__runs) ON false",
         &[],
     ),
     // The branches of a set operation, by position and by name.

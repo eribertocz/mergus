@@ -5,30 +5,11 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value};
 
 use super::relation::{Found, Scope, passes};
-use super::{InputColumn, LineageEntry, text};
-
-/// The kinds of expression whose input columns are those of the expressions under them. Any
-/// other kind leaves the model opaque (MG-REQ-1035.3): a subquery, a lambda, a `*`, a position
-/// such as `#1`, or one a later DuckDB adds.
-const KNOWN: [&str; 13] = [
-    "BETWEEN",
-    "CASE",
-    "CAST",
-    "COLLATE",
-    "COLUMN_REF",
-    "COMPARISON",
-    "CONJUNCTION",
-    "CONSTANT",
-    "FUNCTION",
-    "OPERATOR",
-    "PARAMETER",
-    "TYPE",
-    "WINDOW",
-];
+use super::{InputColumn, LineageEntry, members, text};
 
 /// Adds to `sources` the input columns that the expression `value` references, in `scope` or
 /// among the output columns `earlier` in the same select list; `None` when one does not
-/// resolve, or the expression holds a kind that is not [`KNOWN`].
+/// resolve, or the expression holds a kind or a member that is not known.
 pub(super) fn references(
     value: &Value,
     scope: &Scope<'_>,
@@ -42,15 +23,17 @@ pub(super) fn references(
         Value::Object(node) => {
             if node.contains_key("class") {
                 let class = text(node, "class");
-                if !KNOWN.contains(&class) {
-                    return None;
+                members::expression(node, class)?;
+                match class {
+                    "COLUMN_REF" => {
+                        return column(&names(node.get("column_names"))?, scope, earlier, sources);
+                    }
+                    "CONSTANT" => return Some(()),
+                    "FUNCTION" => called_on(node, scope, earlier, sources)?,
+                    _ => {}
                 }
-                if class == "COLUMN_REF" {
-                    return column(&names(node.get("column_names"))?, scope, earlier, sources);
-                }
-                if class == "FUNCTION" {
-                    called_on(node, scope, earlier, sources)?;
-                }
+            } else {
+                members::part(node)?;
             }
             node.values()
                 .try_for_each(|child| references(child, scope, earlier, sources))

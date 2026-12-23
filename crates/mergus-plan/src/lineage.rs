@@ -2,6 +2,8 @@
 //! MG-REQ-1035.3, MG-REQ-1035.7).
 
 mod expression;
+mod join;
+mod members;
 mod relation;
 mod star;
 mod unfollowed;
@@ -77,7 +79,8 @@ pub fn column_lineage(tree: &Value) -> ColumnLineage {
         return ColumnLineage::Opaque { part: None };
     };
     let node = statement.get("node");
-    match node.and_then(|node| query(node, &[], None)) {
+    let known = statement.as_object().and_then(members::query);
+    match known.and_then(|()| query(node?, &[], None)) {
         Some(entries) => ColumnLineage::Resolved(entries),
         None => ColumnLineage::Opaque {
             part: node.and_then(unfollowed::part),
@@ -92,25 +95,18 @@ type Cte = (String, Vec<LineageEntry>);
 /// `outer` visible; `None` when it does not resolve.
 fn query(node: &Value, outer_ctes: &[Cte], outer: Option<&Scope<'_>>) -> Option<Vec<LineageEntry>> {
     let node = node.as_object()?;
+    members::query(node)?;
     let mut ctes = outer_ctes.to_vec();
-    let map = node
-        .get("cte_map")
-        .and_then(|ctes| ctes.get("map"))
-        .and_then(Value::as_array);
-    for cte in map.into_iter().flatten() {
-        let name = cte.get("key").and_then(Value::as_str)?.to_lowercase();
-        let value = cte.get("value")?;
-        if !value
-            .get("aliases")
-            .and_then(Value::as_array)
-            .is_none_or(Vec::is_empty)
-        {
+    let map = node.get("cte_map")?.as_object()?;
+    members::query(map)?;
+    for cte in members::list(map, "map")? {
+        let (name, value) = members::pair(cte)?;
+        let (name, value) = (name.as_str()?.to_lowercase(), value.as_object()?);
+        members::cte(value)?;
+        if !members::list(value, "aliases")?.is_empty() {
             return None;
         }
-        let body = value
-            .get("query_node")
-            .or_else(|| value.get("query").and_then(|query| query.get("node")))?;
-        let entries = query(body, &ctes, outer)?;
+        let entries = query(value.get("query_node")?, &ctes, outer)?;
         ctes.push((name, entries));
     }
     let entries = match text(node, "type") {
@@ -179,6 +175,7 @@ fn select(
 ) -> Option<Vec<LineageEntry>> {
     let mut scope = Scope {
         relations: Vec::new(),
+        joins: Vec::new(),
         outer,
     };
     if let Some(from) = node.get("from_table") {

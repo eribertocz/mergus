@@ -135,8 +135,43 @@ fn mg_req_1036_1_run_refuses_gold_pii_in_stage4() {
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
 }
 
-/// The gold model `orders`, whose code is each one below, publishes the column `amount` of the
-/// raw table under the name beside it. No run publishes it: the gate of stage 4, or the one of
+/// Queries of the raw table `orders`, each with the output column that holds `amount`.
+const PERSONAL: [(&str, &str); 8] = [
+    (
+        "SELECT * RENAME (amount AS total) FROM raw.shop__orders",
+        "total",
+    ),
+    (
+        "SELECT o.* RENAME (o.amount AS total) FROM raw.shop__orders AS o",
+        "total",
+    ),
+    (
+        "SELECT * FROM (SELECT 1 AS amount) FULL JOIN \
+             (SELECT amount FROM raw.shop__orders) USING (amount)",
+        "amount",
+    ),
+    ("SELECT #3 AS id, id AS n FROM raw.shop__orders", "id"),
+    (
+        "SELECT CAST(o AS VARCHAR) AS whole FROM raw.shop__orders AS o",
+        "whole",
+    ),
+    (
+        "SELECT list(o.amount ORDER BY o.id) AS paid FROM raw.shop__orders AS o",
+        "paid",
+    ),
+    (
+        "SELECT id, amount AS paid FROM raw.shop__orders UNION BY NAME \
+             SELECT NULL AS paid, id FROM raw.shop__orders",
+        "paid",
+    ),
+    (
+        "SELECT (SELECT max(amount)) AS most FROM raw.shop__orders GROUP BY id",
+        "most",
+    ),
+];
+
+/// The gold model `orders`, whose code is each one of [`PERSONAL`], publishes the column
+/// `amount` of the raw table under the name beside it. No run publishes it: the gate of stage 4, or the one of
 /// stage 6 for a code that is not followed, asks for its entry.
 #[test]
 fn mg_req_1036_1_a_gold_column_keeps_the_labels_of_what_it_reads() {
@@ -145,30 +180,7 @@ fn mg_req_1036_1_a_gold_column_keeps_the_labels_of_what_it_reads() {
     }
     let root = demo_with_gold();
     let gold = root.join("models").join("gold").join("sales");
-    for (code, published) in [
-        (
-            "SELECT * RENAME (amount AS total) FROM raw.shop__orders",
-            "total",
-        ),
-        ("SELECT #3 AS id, id AS n FROM raw.shop__orders", "id"),
-        (
-            "SELECT CAST(o AS VARCHAR) AS whole FROM raw.shop__orders AS o",
-            "whole",
-        ),
-        (
-            "SELECT list(o.amount ORDER BY o.id) AS paid FROM raw.shop__orders AS o",
-            "paid",
-        ),
-        (
-            "SELECT id, amount AS paid FROM raw.shop__orders UNION BY NAME \
-             SELECT NULL AS paid, id FROM raw.shop__orders",
-            "paid",
-        ),
-        (
-            "SELECT (SELECT max(amount)) AS most FROM raw.shop__orders GROUP BY id",
-            "most",
-        ),
-    ] {
+    for (code, published) in PERSONAL {
         RealFileSystem
             .write(&gold.join("orders.sql"), format!("{code}\n").as_bytes())
             .unwrap();
