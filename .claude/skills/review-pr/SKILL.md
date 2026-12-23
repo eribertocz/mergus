@@ -34,7 +34,7 @@ description: Review one Mergus pull request against its issue and the specificat
      - `naming` (MG-REQ-0173): names state intent in full English words.
      - `types` (MG-REQ-0174): enums and newtypes instead of strings and flags for states.
      - `content-check-scope` (MG-REQ-0176): content checks cover the files the rule lists.
-     - `thin-edges` (MG-REQ-0114): no decision about what a command does in a layer-6 crate.
+     - `thin-edges` (MG-REQ-0114): no decision about what a command does in a layer-7 crate.
      - `explicit-ports` (MG-REQ-0132): ports passed as arguments, never global or thread-local.
      - `no-rust-for-users` (MG-REQ-0101): no user feature that needs Rust.
      - `ai-same-doors` (MG-REQ-0182): AI features use the same commands and permissions.
