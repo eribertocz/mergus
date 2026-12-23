@@ -4,6 +4,7 @@ mod alerts;
 mod care;
 mod contract;
 mod dev;
+mod dev_raw;
 mod diagnostics;
 mod doctor;
 mod encrypted_gold;
