@@ -63,6 +63,11 @@ fn mg_req_0151_external_text_enters_in_the_listed_files() {
         "crates/mergus-cli/benches/performance.rs",
     ] {
         assert!(found(tests, text).is_empty(), "{tests}");
+        // The first token of a file of tests is one of its tests too.
+        assert!(
+            found(tests, "SqlText::external(text);").is_empty(),
+            "{tests}"
+        );
     }
     let module = "#[cfg(test)]\nmod tests { fn f() { SqlText::external(text) } }";
     assert!(found(OTHER, module).is_empty());
@@ -105,6 +110,7 @@ fn mg_req_0152_quoting_outside_the_module_fails() {
         "format!(\"'{text}'\")",
         "format!(\"'{}'\", text)",
         "sql!(\"SELECT '{text}'\", text)",
+        "sql!(\"SELECT '{_text}'\", _text)",
         "sql!(\n\"SELECT 1 AS \\\"{name}\\\"\", name)",
         "sql!(r#\"SELECT 1 AS \"{name}\"\"#, name)",
     ] {
