@@ -78,3 +78,13 @@ fn underline_indent(source: &str, column: Option<usize>) -> String {
         .map(|c| if c == '\t' { '\t' } else { ' ' })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::PRODUCT;
+
+    #[test]
+    fn binary_target_is_named_after_the_product() {
+        assert!(env!("CARGO_BIN_NAME").eq(PRODUCT));
+    }
+}

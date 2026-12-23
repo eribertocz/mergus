@@ -13,18 +13,6 @@ pub(crate) enum Mode {
     Events,
 }
 
-/// How much human output a run shows (MG-REQ-1347.3).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Verbosity {
-    /// Only errors.
-    Quiet,
-    /// The default.
-    #[default]
-    Normal,
-    /// Also one line per stage with its duration.
-    Verbose,
-}
-
 /// Chooses the mode: interactive only when standard output is a `terminal`, `json` is false
 /// and `TERM` is not `dumb`; otherwise plain, or events with `json` (MG-REQ-1347.1).
 pub(crate) fn detect(json: bool, terminal: bool, environment: &dyn Environment) -> Mode {

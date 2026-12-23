@@ -24,7 +24,7 @@ mergus-menura = { path = "../mergus-menura" }
 # The tests of INV-09 append audit lines with it as a command ends (MG-REQ-0148).
 mergus-ops = { path = "../mergus-ops" }
 mergus-plan = { path = "../mergus-plan" }
-mergus-ports = { path = "../mergus-ports" }
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-project = { path = "../mergus-project" }
 # Step 1 of stage 6 compiles and judges the tests of the candidates (MG-REQ-0811).
 mergus-quality = { path = "../mergus-quality" }

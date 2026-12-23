@@ -6,6 +6,8 @@
 // results stay apart from the candidates. Nothing is loaded, gated, journaled or published:
 // raw is read as the last loads left it.
 
+pub(crate) mod shown;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -23,6 +25,8 @@ use mergus_runtime::{
     plan_project, read_page, read_project, salted, take_raw_snapshot,
 };
 
+use shown::{Shown, parameter_value, used_parameters};
+
 use crate::args::Invocation;
 use crate::arrow_types::schema;
 use crate::commands::{LIMIT, MODEL, OFFSET, PARAM, STEP};
@@ -37,7 +41,6 @@ use crate::limits::count;
 use crate::models::{self, Project};
 use crate::numbering::stored_columns;
 use crate::output::Output;
-use crate::output::preview::{Shown, parameter_value, used_parameters};
 use crate::planning::refresh_diagnostics;
 use crate::polars::{self, polars_work, python_model};
 use crate::project;
@@ -215,7 +218,7 @@ fn shown(
         request,
     };
     let page = preview.page(step, rows)?;
-    output.preview(name, rows.0, &page)?;
+    shown::report(output, name, rows.0, &page)?;
     // MG-REQ-0689: the Python functions applied to rows never fail the preview.
     let mut warnings: Vec<Diagnostic> = read.warnings.iter().map(Diagnostic::of_warning).collect();
     drop(preview);

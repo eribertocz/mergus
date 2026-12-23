@@ -22,7 +22,7 @@ use crate::idempotency::{self, Found, Tee};
 use crate::init::{init, next_steps};
 use crate::mode::{colors, detect};
 use crate::ops::Ops;
-use crate::output::{Output, diagnostic_line, log_internal, parameters};
+use crate::output::{Output, diagnostic_line, internal_line};
 use crate::planning::plan;
 use crate::project::{self, ProjectEnvironment};
 use crate::scaffold::{add_source, new_model};
@@ -30,8 +30,8 @@ use crate::secret::secret_set;
 use crate::selection::{listed, listing, select};
 use crate::validate::{collect, validate_command};
 use crate::{
-    backup, cli_schema, diff, execution, exit, models, promote, python, rollback, run_id,
-    run_status, schedule, status,
+    backup, cli_schema, diff, execution, exit, models, parameters, promote, python, rollback,
+    run_id, run_status, schedule, status,
 };
 
 pub(crate) use crate::ports::{Answers, Ports, SecretInput};
@@ -115,8 +115,10 @@ fn in_project(
             return match idempotency::replay(&outcome, stdout, stderr) {
                 Ok(()) => outcome.exit_code,
                 Err(_) => {
-                    if args::wants_json(arguments) {
-                        log_internal(stderr, ports.clock, &run_id::draw(ports.random));
+                    let line = internal_line(ports.clock, &run_id::draw(ports.random));
+                    if let (true, Ok(line)) = (args::wants_json(arguments), line) {
+                        // Nothing is left to report a failure to write it to.
+                        let _ = writeln!(stderr, "{line}");
                     }
                     exit::INTERNAL
                 }
@@ -157,7 +159,8 @@ fn finish(
     if let Err(error) = result {
         let written = match &ended.logged {
             Some(run_id) => {
-                diagnostic_line(stderr, ports.clock, run_id, (error.code(), false)).is_ok()
+                let line = diagnostic_line(ports.clock, run_id, (error.code(), false));
+                line.is_ok_and(|line| writeln!(stderr, "{line}").is_ok())
             }
             None => {
                 let text = format!("error[{}]: {error}\n", error.code());
@@ -186,13 +189,13 @@ fn once(
         ports.environment,
     );
     let color = colors(mode, ports.environment);
-    let mut output = Output::new(
+    let verbosity = args::parse(arguments).map(|invocation| invocation.verbosity);
+    let mut output = Output::verbose(
         mode,
-        color,
+        (color, verbosity.unwrap_or_default()),
         (ports.clock, ports.files),
         ports.random,
-        stdout,
-        stderr,
+        (stdout, stderr),
     );
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| crate::migrate::refused(ports, arguments));
@@ -250,7 +253,6 @@ fn drive<'a>(
         }
         Ok(invocation) => {
             let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
-            output.set_verbosity(invocation.verbosity);
             // MG-REQ-1102.1 and MG-REQ-1222.4: only `run`, `backfill` and `promote` journal.
             // MG-REQ-1102.4: the journals other runs left are loaded before anything else.
             // MG-REQ-1108.1: who started them is the account of the process.

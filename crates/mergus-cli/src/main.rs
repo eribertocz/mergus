@@ -34,70 +34,40 @@
 
 #![forbid(unsafe_code)]
 
-mod args;
 mod arrow_types;
-mod audit;
-mod audit_at;
-mod backup;
-mod care;
-mod catalog;
-mod cli_schema;
-mod commands;
-mod confirm;
 mod detector;
 mod dev;
-mod diagnostic;
-mod diff;
-mod doctor;
-mod environment;
-mod error;
 mod execution;
-mod exit;
 mod explain;
-mod files;
-mod fmt;
-mod force_schema;
-mod freshness;
-mod idempotency;
 mod in_place;
-mod init;
 mod inputs;
 mod layout;
-mod limits;
-mod lineage;
-mod migrate;
 mod mode;
 mod models;
-mod name;
 mod numbering;
-mod ops;
 mod output;
+mod parameters;
 mod pii;
 mod planning;
 mod polars;
-mod ports;
 mod preview;
-mod project;
 mod promote;
 mod publication;
-mod python;
 mod quality;
-mod rollback;
 mod run;
-mod run_id;
 mod run_report;
-mod run_status;
-mod scaffold;
-mod schedule;
-mod secret;
 mod selection;
-mod settings;
-mod status;
 mod step_events;
-mod time;
-mod validate;
+mod terminal;
 mod why;
 mod work;
+
+pub(crate) use mergus_runtime::commands::{
+    args, audit, backup, care, catalog, cli_schema, confirm, diagnostic, diff, doctor, environment,
+    error, exit, fmt, force_schema, freshness, idempotency, init, lease, limits, migrate, name,
+    ops, ports, project, python, rollback, run_id, run_status, scaffold, schedule, secret,
+    settings, status, table as commands, time, validate,
+};
 
 use std::io::{BufRead, IsTerminal, Read};
 use std::path::Path;

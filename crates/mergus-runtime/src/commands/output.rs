@@ -1,0 +1,352 @@
+//! What a command says while it runs: its events, made and journaled here (MG-REQ-0260,
+//! MG-REQ-1102), and what a person or a log gets beside them, all given to the [`Listener`]
+//! of the edge in the order they happen.
+
+use std::time::Duration;
+
+use crate::StepEnd;
+use mergus_contracts::generated::mergus_events_v1::{
+    Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
+};
+use mergus_contracts::{Contract, ValidDocument, validate_event};
+use mergus_ops::{Planned, rfc3339};
+use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
+
+use crate::commands::diagnostic::Diagnostic;
+use crate::commands::error::CliError;
+use crate::commands::ops::Ops;
+use crate::commands::run_id;
+use crate::commands::table::Command;
+
+mod finish;
+mod handover;
+mod listener;
+mod log_lines;
+mod result;
+
+pub use listener::{Listener, Message};
+pub use log_lines::{diagnostic_line, internal_line};
+pub use result::no_result;
+
+/// The output of one command run.
+pub struct Output<'a> {
+    /// The edge that asked for the command.
+    listener: Box<dyn Listener + 'a>,
+    /// Whether the edge asked for documents and events, not for text (`--json`).
+    json: bool,
+    clock: &'a dyn Clock,
+    environment: String,
+    run_id: String,
+    sequence: i64,
+    started: MonotonicTime,
+    /// The lines a person reads after the diagnostics.
+    after: Vec<String>,
+    /// The journal and the log of a command run in a project (MG-REQ-1102).
+    ops: Option<Ops<'a>>,
+    /// Who started a command that changes something, set on its every event (MG-REQ-1108).
+    actor: Option<Actor>,
+    /// The lock of the journal, once the finalizer ended (MG-REQ-1102.6).
+    journal_lock: Option<mergus_ops::JournalLock>,
+    /// Whether a confirmation was refused, by `MG-1317` or `MG-1318` (MG-REQ-1307.5).
+    refused: bool,
+    /// The file system the finalizer removes the lease through.
+    files: &'a dyn FileSystem,
+    /// What the finalizer removes after the report (MG-REQ-1102.6).
+    handed: handover::Handed,
+    /// What the command made, for `run_finished` (MG-REQ-0265).
+    result: Option<CommandResult>,
+}
+
+impl<'a> Output<'a> {
+    /// Starts the output of a run, heard by `listener`, which wants documents and events
+    /// when `json` is true.
+    pub fn new(
+        listener: Box<dyn Listener + 'a>,
+        json: bool,
+        (clock, files): (&'a dyn Clock, &'a dyn FileSystem),
+        random: &dyn Random,
+    ) -> Self {
+        Self {
+            listener,
+            json,
+            clock,
+            environment: mergus_project::PROD.to_owned(),
+            run_id: run_id::draw(random),
+            sequence: 0,
+            started: clock.monotonic(),
+            after: Vec::new(),
+            ops: None,
+            actor: None,
+            journal_lock: None,
+            refused: false,
+            files,
+            handed: handover::Handed::default(),
+            result: None,
+        }
+    }
+
+    /// Journals every later event in `ops` (MG-REQ-1102.1), each naming `actor`, who started
+    /// the command (MG-REQ-1107.1, MG-REQ-1108).
+    pub fn attach(&mut self, ops: Option<Ops<'a>>, actor: Actor) {
+        self.ops = ops;
+        self.actor = Some(actor);
+    }
+
+    /// Keeps, for the run report of a journaled run, what it takes from its plan and stage 4
+    /// (MG-REQ-1106).
+    pub fn planned(&mut self, update: impl FnOnce(&mut Planned)) {
+        if let Some(ops) = self.ops.as_mut() {
+            update(ops.planned());
+        }
+    }
+
+    /// Sets the environment every event names (MG-REQ-0296.5, MG-REQ-1206.3).
+    pub fn set_environment(&mut self, environment: &str) {
+        environment.clone_into(&mut self.environment);
+    }
+
+    /// Whether the run prints events (`--json`).
+    pub fn json(&self) -> bool {
+        self.json
+    }
+
+    /// Keeps `line` to print on standard error after the diagnostics, such as the guarantee
+    /// of a gold table (MG-REQ-0522.2).
+    pub fn after_diagnostics(&mut self, line: String) {
+        self.after.push(line);
+    }
+
+    /// Says the lines kept by [`Output::after_diagnostics`].
+    pub fn print_after_diagnostics(&mut self) -> Result<(), CliError> {
+        std::mem::take(&mut self.after)
+            .iter()
+            .try_for_each(|line| self.listener.hear(Message::Note(line)))
+    }
+
+    /// Reports that stage `number` took `duration`.
+    pub fn stage(&mut self, number: u8, duration: Duration) -> Result<(), CliError> {
+        self.listener.hear(Message::Stage { number, duration })
+    }
+
+    /// Reports `text`, the result of a command for a person.
+    pub fn report(&mut self, text: &str) -> Result<(), CliError> {
+        self.listener.hear(Message::Text(text))
+    }
+
+    /// Shows `question` to the person who answers it.
+    pub fn ask(&mut self, question: &str) -> Result<(), CliError> {
+        self.listener.hear(Message::Question(question))
+    }
+
+    /// Gives `document`, the result of a command as data (MG-REQ-1348).
+    pub fn document(&mut self, document: &ValidDocument) -> Result<(), CliError> {
+        self.listener.hear(Message::Document(document))
+    }
+
+    /// Gives `object`, the result of a command as data that is no contract document.
+    pub fn object(&mut self, object: &serde_json::Value) -> Result<(), CliError> {
+        self.listener.hear(Message::Object(object))
+    }
+
+    /// Says that the command relayed events and has none of its own to show
+    /// (MG-REQ-0748.5).
+    pub fn only_relayed(&mut self) -> Result<(), CliError> {
+        self.listener.hear(Message::OnlyRelayed)
+    }
+
+    /// Relays `line`, one line of the event stream of a run `schedule` started, as it is
+    /// (MG-REQ-0748.5).
+    pub fn passthrough(&mut self, line: &str) -> Result<(), CliError> {
+        self.listener.hear(Message::Relayed(line))
+    }
+
+    /// The `run_id` of the events of this run (MG-REQ-0296.1).
+    pub fn run_id(&self) -> &str {
+        &self.run_id
+    }
+
+    /// Reports that `command` starts with the arguments `args`.
+    pub fn started(&mut self, command: Command, args: &[String]) -> Result<(), CliError> {
+        let mut event = self.event(MergusEventsType::RunStarted);
+        event.command = Some(command.name().to_owned());
+        event.arguments = Some(args.to_vec());
+        event.environment = Some(self.environment.clone());
+        self.emit(&event)
+    }
+
+    /// Reports, with `--json`, that the plan of `steps` is ready (MG-REQ-0746).
+    pub fn plan_ready(&mut self, steps: Vec<Step>) -> Result<(), CliError> {
+        let mut event = self.event(MergusEventsType::PlanReady);
+        event.environment = Some(self.environment.clone());
+        event.steps = Some(steps);
+        self.emit(&event)
+    }
+
+    /// Reports, with `--json`, that the step `step_id` of `model` starts on `engine`
+    /// (MG-REQ-0710.2).
+    pub fn step_started(
+        &mut self,
+        step_id: &str,
+        model: &str,
+        engine: &str,
+    ) -> Result<(), CliError> {
+        let mut event = self.event(MergusEventsType::StepStarted);
+        event.step_id = Some(step_id.to_owned());
+        event.model = Some(model.to_owned());
+        event.engine = Some(engine.to_owned());
+        self.emit(&event)
+    }
+
+    /// Reports, with `--json`, that the step `step_id` of `model` ended as `end` says, after
+    /// `duration` (MG-REQ-0710.2).
+    pub fn step_finished(
+        &mut self,
+        step_id: &str,
+        model: &str,
+        end: &StepEnd,
+        duration: Duration,
+    ) -> Result<(), CliError> {
+        let count = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
+        let mut event = self.event(MergusEventsType::StepFinished);
+        event.step_id = Some(step_id.to_owned());
+        event.model = Some(model.to_owned());
+        event.status = Some(if end.succeeded { "succeeded" } else { "failed" }.to_owned());
+        event.rows = Some(count(end.rows));
+        event.bytes = Some(count(end.bytes));
+        event.duration_ms = Some(i64::try_from(duration.as_millis()).unwrap_or(i64::MAX));
+        self.emit(&event)
+    }
+
+    /// Reports that the pointer of the environment names the manifest `manifest_id`.
+    pub fn published(&mut self, manifest_id: &str) -> Result<(), CliError> {
+        let mut event = self.event(MergusEventsType::Published);
+        event.environment = Some(self.environment.clone());
+        event.manifest_id = Some(manifest_id.to_owned());
+        self.emit(&event)
+    }
+
+    /// Whether the command stopped on a refused confirmation (MG-REQ-1307.5).
+    pub fn refused(&self) -> bool {
+        self.refused
+    }
+
+    /// The journal of the run, when it has one.
+    pub fn ops(&mut self) -> Option<&mut Ops<'a>> {
+        self.ops.as_mut()
+    }
+
+    /// The clock of the run.
+    pub fn clock(&self) -> &'a dyn Clock {
+        self.clock
+    }
+
+    /// Reports `diagnostic` and returns the exit code it calls for.
+    pub fn diagnostic(&mut self, diagnostic: &Diagnostic) -> Result<u8, CliError> {
+        let resolved = diagnostic.resolve()?;
+        if crate::commands::confirm::REFUSALS.contains(&diagnostic.code) {
+            self.refused = true;
+        }
+        {
+            let mut event = self.event(MergusEventsType::Diagnostic);
+            event.code = Some(diagnostic.code.to_owned());
+            event.severity = Some(if diagnostic.warning {
+                MergusEventsSeverity::Warning
+            } else {
+                MergusEventsSeverity::Error
+            });
+            event.message = Some(diagnostic.message.clone());
+            event.location = diagnostic.location.as_ref().and_then(|at| {
+                at.line.map(|line| Location {
+                    file: at.file.clone(),
+                    line: number(line),
+                    column: at.column.map(number),
+                })
+            });
+            event.hint = Some(resolved.hint.clone());
+            event.next = (!diagnostic.next.is_empty()).then(|| diagnostic.next.clone());
+            self.emit(&event)?;
+        }
+        self.listener.hear(Message::Diagnostic(&resolved))?;
+        Ok(resolved.exit_code)
+    }
+
+    /// Reports the warnings `MG-1101` of opening the ops of the run: journals kept again,
+    /// or a journal the ops directory cannot hold (MG-REQ-0277.1, MG-REQ-1102.5).
+    pub fn ops_warnings(&mut self) -> Result<(), CliError> {
+        let warnings = self
+            .ops
+            .as_mut()
+            .map(Ops::take_warnings)
+            .unwrap_or_default();
+        for warning in &warnings {
+            self.diagnostic(warning)?;
+        }
+        Ok(())
+    }
+
+    /// Reports an internal error that no event can carry, for a person and as the log line of
+    /// MG-REQ-1128.3.
+    pub fn internal(&mut self, error: &CliError) {
+        // Nothing is left to report a failure to say it to.
+        let _ = match Diagnostic::of_cli(error).resolve() {
+            Ok(resolved) => self.listener.hear(Message::Diagnostic(&resolved)),
+            Err(_) => {
+                let text = format!("error[{}]: {error}\n", error.code());
+                self.listener.hear(Message::Unexpected(&text))
+            }
+        };
+    }
+
+    /// An event of `kind` with the common fields, the next sequence number and the time now.
+    pub fn event(&mut self, kind: MergusEventsType) -> MergusEvents {
+        self.sequence += 1;
+        MergusEvents {
+            contract: MergusEvents::NAME.to_owned(),
+            contract_version: i64::from(MergusEvents::VERSION),
+            r#type: kind,
+            run_id: self.run_id.clone(),
+            sequence: self.sequence,
+            timestamp: rfc3339(self.clock.now()),
+            actor: self.actor.clone(),
+            command: None,
+            arguments: None,
+            environment: None,
+            steps: None,
+            step_id: None,
+            model: None,
+            engine: None,
+            status: None,
+            rows: None,
+            bytes: None,
+            duration_ms: None,
+            code: None,
+            severity: None,
+            message: None,
+            location: None,
+            hint: None,
+            next: None,
+            test: None,
+            failing_rows: None,
+            manifest_id: None,
+            exit_code: None,
+            retryable: None,
+            result: None,
+        }
+    }
+
+    /// Validates `event` (MG-REQ-0295), appends it to the journal (MG-REQ-1102.2), then gives
+    /// it to the edge.
+    pub fn emit(&mut self, event: &MergusEvents) -> Result<(), CliError> {
+        let valid = validate_event(event).map_err(|error| CliError::Internal(error.to_string()))?;
+        if let Some(ops) = self.ops.as_mut() {
+            ops.event(valid.value())?;
+        }
+        self.echo_log()?;
+        self.listener.hear(Message::Event(&valid))
+    }
+}
+
+/// A line or a column as an event field.
+fn number(value: usize) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}

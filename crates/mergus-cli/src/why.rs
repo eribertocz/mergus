@@ -22,6 +22,7 @@ use mergus_runtime::{
 use serde_json::Value;
 
 use crate::args::Invocation;
+use crate::commands::MODEL;
 use crate::diagnostic::Diagnostic;
 use crate::environment;
 use crate::error::CliError;
@@ -30,9 +31,6 @@ use crate::models::{self, ProjectModel};
 use crate::output::Output;
 use crate::run::Ports;
 use crate::validate::collect;
-
-/// The positional argument: the model.
-pub(crate) const MODEL: &str = "model";
 
 /// Runs `why` for `invocation` on the environment of `ports`, which the caller checked is
 /// declared (MG-REQ-1206.3): one `mergus_why` document alone with `--json`
@@ -79,7 +77,7 @@ pub(crate) fn command(
     };
     let document = facts.document(ports, model.name(), &model.inputs)?;
     if output.json() {
-        output.hold_document(&document);
+        output.document(&document)?;
     } else {
         output.report(&lines(document.value()))?;
     }

@@ -17,7 +17,6 @@ use mergus_runtime::{
 pub(crate) mod check;
 mod finish;
 pub(crate) mod gates;
-pub(crate) mod lease;
 mod request;
 pub(crate) mod reuse;
 mod stages;
@@ -33,6 +32,7 @@ use crate::environment;
 use crate::error::CliError;
 use crate::exit;
 use crate::freshness;
+pub(crate) use crate::lease::{self, of_run};
 use crate::limits;
 use crate::models::{self, Project};
 use crate::output::Output;
@@ -270,14 +270,6 @@ fn read_stage(
             .collect())),
         Err(ReadError::Unreadable(error)) => Err(CliError::Unreadable(error.to_string())),
     }
-}
-
-/// The diagnostic of a failed run cycle; an error without a code is a defect of Mergus.
-pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
-    error
-        .code()
-        .map(|code| Diagnostic::of_code(code, error.to_string()))
-        .ok_or_else(|| CliError::Internal(error.to_string()))
 }
 
 /// The run parameters: `run_time` is the instant the run of `request` starts and `run_date`
