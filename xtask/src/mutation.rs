@@ -24,14 +24,8 @@ const FLOOR: usize = 80;
 /// The highest layer whose crates are scored whole.
 const SCORED_LAYER: u8 = 2;
 
-/// The code of the higher layers that publishes. The modules of `mergus-cycle` go once
-/// `mergus-publish` holds them.
-const PUBLICATION: [&str; 4] = [
-    "crates/mergus-catalog/",
-    "crates/mergus-publish/",
-    "crates/mergus-cycle/src/publish/",
-    "crates/mergus-cycle/src/stage6/",
-];
+/// The code of the higher layers that publishes.
+const PUBLICATION: [&str; 2] = ["crates/mergus-catalog/", "crates/mergus-publish/"];
 
 /// The conditions of code that Linux, where the mutants run, does not compile.
 const NOT_ON_LINUX: [&str; 5] = [
@@ -438,9 +432,9 @@ mod tests {
             ("crates/mergus-project/src/lib.rs", true),
             ("crates/mergus-plan/src/lib.rs", true),
             ("crates/mergus-catalog/src/pointer.rs", true),
-            ("crates/mergus-cycle/src/stage6/record.rs", true),
-            ("crates/mergus-cycle/src/publish/stage.rs", true),
-            ("crates/mergus-cycle/src/lease.rs", false),
+            ("crates/mergus-publish/src/stage6/record.rs", true),
+            ("crates/mergus-publish/src/lease.rs", true),
+            ("crates/mergus-cycle/src/run/cycle.rs", false),
             ("crates/mergus-ops/src/lib.rs", false),
             ("crates/mergus-sim/src/lib.rs", false),
             ("crates/mergus-cli/src/main.rs", false),

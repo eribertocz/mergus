@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use mergus_cycle::{CancelToken, Executed, Run};
-use mergus_ports::{FileLock, FileSystem, PortError, SeekRead};
+use mergus_cycle::{Executed, Run};
+use mergus_ports::{CancelToken, FileLock, FileSystem, PortError, SeekRead};
 use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{

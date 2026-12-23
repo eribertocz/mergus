@@ -11,16 +11,18 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
+use mergus_adapter_ducklake::{Catalog, Zone, zone_storage};
+use mergus_load::{
+    RAW_ALIAS, RawOffTable, RunInputs, SqlCatalog, measure_raw, raw_catalog, take_raw_snapshot,
+};
 
 use mergus_contracts::generated::mergus_plan_v1::Step as PlanStep;
-use mergus_cycle::{
-    Catalog, InPlace, ModelWork, RAW_ALIAS, RawOffTable, ReadModel, ReadProject, RunInputs,
-    SqlCatalog, SqlInput, SqlWork, Work, Zone, measure_raw, raw_catalog, take_raw_snapshot,
-    zone_storage,
-};
+use mergus_cycle::{InPlace, ModelWork, SqlInput, SqlWork, Work};
 use mergus_plan::{Numbered, Plan};
 use mergus_ports::{Database, Python, ResultColumn};
-use mergus_project::{KnownTables, LayoutError, RunParameters, read_sql_step, sql_schema};
+use mergus_project::{
+    KnownTables, LayoutError, ReadModel, ReadProject, RunParameters, read_sql_step, sql_schema,
+};
 use mergus_security::{ExposeSecret, Reference};
 
 use crate::arrow_types::schema;

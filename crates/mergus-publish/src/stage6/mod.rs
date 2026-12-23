@@ -1,0 +1,211 @@
+//! Stage 6 of `mergus run` and `mergus backfill` (MG-REQ-0719): the gold models of the plan
+//! published from their candidates through [`crate::publish`], with the tests, integrity
+//! checks and catalog documents Mergus builds from the project and its Ossie model.
+
+mod candidate;
+mod checks;
+mod definitions;
+mod documents;
+mod freshness;
+mod gold;
+mod outputs;
+mod partitions;
+mod pii;
+mod quality;
+mod record;
+mod schema;
+mod state;
+mod summaries;
+mod tables;
+mod target;
+mod unchanged;
+
+use mergus_project::ReadProject;
+use mergus_security::{PiiKey, Witness};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use mergus_adapter_ducklake::{DuckLakeAdapter, resolve_location};
+use mergus_catalog::{CatalogStore, DEFAULT_ROLLBACK_WINDOW};
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_plan::{Plan, StepFailure};
+use mergus_ports::{
+    CancelToken, Clock, Database, Environment, FileSystem, Process, Random, SqlParser,
+};
+
+pub use record::{ColumnProfile, MonitorHistory, QualityRecord, QualityRecorder};
+pub use target::{PublishTarget, TargetError, publication_target};
+
+pub use gold::catalog as gold_lake;
+
+use crate::{Previous, PublicationStep, PublishError, Published, SchemaForce, Stage6, publish};
+use checks::ProjectChecks;
+
+/// The ports and settings of the publication of one run.
+pub struct RunPublication<'a> {
+    /// The files of the project, of the catalog of a `local` or `shared` gold, and of the
+    /// candidates.
+    pub files: &'a dyn FileSystem,
+    /// The DuckDB the gold adapter, the tests and the integrity checks run on.
+    pub database: &'a dyn Database,
+    /// The parser of the `expr` of the tests.
+    pub parser: &'a dyn SqlParser,
+    /// The child processes: Menura, which generates the integrity checks.
+    pub process: &'a dyn Process,
+    /// The environment Menura is found on the `PATH` of.
+    pub environment_variables: &'a dyn Environment,
+    /// The clock of `published_at` and of the time limit of the checks.
+    pub clock: &'a dyn Clock,
+    /// The clock of the gold adapter, which tells which snapshots are inside the rollback
+    /// window.
+    pub adapter_clock: Arc<dyn Clock>,
+    /// The source of the manifest identifier.
+    pub random: &'a dyn Random,
+    /// The run's cancel token.
+    pub cancel: &'a CancelToken,
+    /// The run.
+    pub run_id: &'a str,
+    /// The environment whose pointer moves.
+    pub environment: &'a str,
+    /// The current `prod` manifest, for an environment other than `prod`: the plan's reused
+    /// models are its entries, copied unchanged (MG-REQ-1202.1).
+    pub prod: Option<&'a MergusManifest>,
+    /// Whether the gold of the environment is `prod`'s (MG-REQ-1206.2): the entries of `prod`
+    /// it reuses are then pinned at its new snapshot (MG-REQ-1209.1).
+    pub shares_prod: bool,
+    /// The commit the run was built from, as `mergus_cycle::source_commit` found it when the run
+    /// planned (MG-REQ-1209.3).
+    pub source_commit: Option<&'a str>,
+    /// The Mergus version, as in the plan.
+    pub mergus_version: &'a str,
+    /// The run's scratch directory, where the candidate `catalog_schema` is written for
+    /// Menura.
+    pub scratch: &'a Path,
+    /// The witness of the secret values the process read, which checks the catalog
+    /// documents and the manifest before they are written (MG-REQ-0145); `None` checks
+    /// nothing.
+    pub witness: Option<&'a Witness>,
+    /// Where the quality outputs of the run are reported as they end: the results of the
+    /// tests and integrity checks, the samples of failing rows, the profiles and the
+    /// monitors (MG-REQ-0813, MG-REQ-0815, MG-REQ-0817, MG-REQ-0818).
+    pub quality: &'a dyn QualityRecorder,
+    /// The key of the pseudonyms of the environment, which a sampled `pii` value takes
+    /// (MG-REQ-0815.4); `None` when it is not set: such a value is then stored null.
+    pub pii_key: Option<&'a PiiKey>,
+    /// Where the findings of a schema gate forced by `--force-schema` are reported; `None`
+    /// when the run does not force it, so that the gate blocks (MG-REQ-0233).
+    pub force_schema: Option<&'a dyn SchemaForce>,
+    /// The publisher lease the run holds (MG-REQ-0734); `None` when it takes none.
+    pub lease: Option<&'a dyn crate::PointerLease>,
+    /// The reason of each table in breach at publication, by name (MG-REQ-0732.2).
+    pub breaches: &'a std::collections::BTreeMap<String, String>,
+    /// The `_extracted_at` of the newest load the run made of each raw table, which the
+    /// `data_as_of` of the tables it writes comes from (MG-REQ-0259.1).
+    pub extracted: &'a std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
+}
+
+/// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
+/// into `target` (MG-REQ-0719). Each gold model it writes goes to the physical table of its
+/// definition, which no earlier manifest of the environment maps to another definition
+/// (MG-REQ-1201). The published manifest is read once, before step 1
+/// (MG-REQ-0905.5); the gold catalog is attached once, and its connection, like every other
+/// one of stage 6, is interrupted by the run's cancel token (MG-REQ-0905.4).
+///
+/// Returns `None` when the run was cancelled: nothing is published then.
+///
+/// # Errors
+///
+/// Fails with the error of the step of stage 6 that failed; nothing is published then.
+pub fn publish_run(
+    ports: &RunPublication<'_>,
+    read: &ReadProject,
+    plan: &Plan,
+    target: &PublishTarget,
+) -> Result<Option<Published>, PublishError> {
+    let gold_dir = resolve_location(&read.root, &target.gold.location);
+    let location = gold_dir.display().to_string();
+    let catalog = CatalogStore::local(ports.files, &gold_dir);
+    let previous = Previous::read(&catalog, ports.environment)?;
+    let manifest = previous.as_ref().map(Previous::manifest);
+    let manifests = ((manifest, ports.prod), ports.shares_prod);
+    let tables = tables::tables(ports.files, read, plan, manifests).map_err(unusable)?;
+    definitions::check_definitions(&catalog, ports.environment, &tables)?;
+    let labels = pii::labels(ports.files, ports.parser, read, plan)?;
+    let lake = gold::catalog(&read.root, &target.gold)
+        .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
+    let gold = gold::open(ports, &location, lake, target)?;
+    let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
+    let stage = Stage6 {
+        catalog: &catalog,
+        environment: ports.environment,
+        levels: &tables.levels,
+        run_id: ports.run_id,
+        mergus_version: ports.mergus_version,
+        rollback_window: rollback_window(),
+        clock: ports.clock,
+        random: ports.random,
+        strict_integrity: read.configuration.strict_integrity(),
+        lineage: &tables.lineage,
+        location: &location,
+        previous: previous.as_ref(),
+        cancel: ports.cancel,
+        witness: ports.witness,
+        copied: tables.copied(),
+        data_paths: gold::data_paths(&gold.catalog),
+        reused: tables.reused(),
+        base_manifest_id: ports.prod.map(|prod| prod.manifest_id.as_str()),
+        source_commit: ports.source_commit,
+        lease: ports.lease,
+        breaches: ports.breaches,
+    };
+    let (model, at) = (&target.model, gold::manifest_location(&gold.catalog));
+    let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
+    checks.labels = Some(&labels);
+    let fresh = freshness::members(read, ports.extracted, ports.clock.now())?;
+    let mut gold_tables = tables.gold(&at, target.encrypted, &fresh);
+    pii::label_tables(&labels, &mut gold_tables, &tables.columns());
+    publish(&stage, &mut adapter, gold_tables, &mut checks)
+}
+
+/// The rollback window of the environment (MG-REQ-0904).
+fn rollback_window() -> Duration {
+    DEFAULT_ROLLBACK_WINDOW
+}
+
+/// The code of a defect of Mergus (MG-1304).
+const INTERNAL: &str = "MG-1304";
+
+/// The code of a candidate that cannot be used (MG-0704).
+const CANDIDATE: &str = "MG-0704";
+
+/// The code of a Menura command that cannot run, or whose output Mergus cannot read
+/// (MG-REQ-0905.2).
+const MENURA: &str = "MG-0207";
+
+/// The failure of a candidate that cannot be used (MG-0704).
+fn unusable(error: impl std::fmt::Display) -> PublishError {
+    failed(
+        PublicationStep::Tests,
+        "candidates",
+        CANDIDATE,
+        error.to_string(),
+    )
+}
+
+/// The failure of `step` of stage 6, naming `name`, with `code`.
+fn failed(step: PublicationStep, name: &str, code: &'static str, message: String) -> PublishError {
+    PublishError::Check {
+        step,
+        failure: failure(name, code, message),
+    }
+}
+
+/// A failure of a step of stage 6, naming `name`, with `code`.
+fn failure(name: &str, code: &'static str, message: String) -> StepFailure {
+    StepFailure {
+        name: name.to_owned(),
+        code: Some(code),
+        message,
+    }
+}

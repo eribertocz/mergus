@@ -3,8 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_cycle::{ReadModel, ReadProject, plan_project};
+use mergus_cycle::plan_project;
 use mergus_plan::PlanError;
+use mergus_project::{ReadModel, ReadProject};
 
 use super::reuse::Reuse;
 use super::{gates, interpreter, read_stage, request, stages};

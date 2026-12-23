@@ -10,14 +10,18 @@ use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
 use mergus_adapter::{AdapterError, StorageAdapter, WriteMode};
-use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
-use mergus_cycle::{
-    CANDIDATES, CancelToken, Catalog, Clients, Executed, InPlace, ModelWork, Profile, RESULT,
-    RawError, RawLoad, Run, RunError, SqlCatalog, SqlWork, StepFailure, Work, Zone, ZoneStorage,
-    open_raw, raw_catalog, raw_snapshot, take_raw_snapshot, write_raw,
+use mergus_adapter_ducklake::{
+    Catalog, Clients, DuckLakeAdapter, DuckLakeError, Profile, Zone, ZoneStorage,
 };
+use mergus_cycle::{Executed, InPlace, ModelWork, Run, RunError, SqlWork, Work};
+use mergus_load::{
+    RawError, RawLoad, SqlCatalog, open_raw, raw_catalog, raw_snapshot, take_raw_snapshot,
+    write_raw,
+};
+use mergus_plan::StepFailure;
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
-use mergus_ports::{Environment, FileSystem, PortError, Random, Timestamp};
+use mergus_ports::{CancelToken, Environment, FileSystem, PortError, Random, Timestamp};
+use mergus_publish::{CANDIDATES, RESULT};
 use mergus_sim::SimFileSystem;
 use mergus_source::DeclaredTable;
 

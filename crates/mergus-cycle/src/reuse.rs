@@ -9,19 +9,18 @@ use std::sync::Arc;
 
 use arrow::ipc::writer::FileWriter;
 use mergus_adapter::VersionRef;
-use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeSession};
+use mergus_adapter_ducklake::{
+    DuckLakeAdapter, DuckLakeSession, Encrypted, Zone, ZoneStorage, resolve_location, zone_storage,
+};
 use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{Clock, Database, FileSystem};
 use mergus_project::{Configuration, Layout, PROD, Source};
+use mergus_publish::{Previous, gold_lake};
 use mergus_security::PiiDecisions;
 use mergus_source::declared_tables;
-
-use crate::encrypted::Encrypted;
-use crate::stage6::{gold_catalog, resolve};
-use crate::{Previous, Zone, ZoneStorage, zone_storage};
 
 /// The code of a plan of an environment other than `prod` that would write a physical
 /// table the current `prod` manifest names (MG-REQ-1202.2).
@@ -158,7 +157,7 @@ pub fn prod_manifest(
     let Some(gold) = prod_gold(configuration) else {
         return Ok(None);
     };
-    let directory = resolve(root, &gold.location);
+    let directory = resolve_location(root, &gold.location);
     let catalog = CatalogStore::local(files, &directory);
     let previous = Previous::read(&catalog, PROD).map_err(|error| ReuseError::ProdUnreadable {
         location: gold.location.clone(),
@@ -320,7 +319,7 @@ pub fn read_reused(
         reason,
     };
     let adapter = prod_adapter(ports, project, &gold).map_err(&unreadable)?;
-    let store = CatalogStore::local(ports.files, &resolve(project.root, &gold.location));
+    let store = CatalogStore::local(ports.files, &resolve_location(project.root, &gold.location));
     let directory = scratch.join("pinned");
     ports
         .files
@@ -352,7 +351,7 @@ fn prod_adapter(
     project: ProdProject<'_>,
     gold: &ZoneStorage,
 ) -> Result<DuckLakeAdapter, String> {
-    let catalog = gold_catalog(project.root, gold)?;
+    let catalog = gold_lake(project.root, gold)?;
     let prod = project.configuration.for_environment(PROD).ok();
     let session = if prod.is_some_and(|config| config.gold_encrypted()) {
         DuckLakeSession::open(&Encrypted(ports.database), &catalog)

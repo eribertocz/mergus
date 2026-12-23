@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
+use mergus_adapter_ducklake::{Catalog, Zone, zone_storage};
 use mergus_catalog::{CatalogStore, Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{Catalog, DiffError, DiffPorts, DiffProject, Zone, diff, zone_storage};
+use mergus_cycle::{DiffError, DiffPorts, DiffProject, diff};
 use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{

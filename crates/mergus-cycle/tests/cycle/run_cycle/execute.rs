@@ -4,12 +4,11 @@ use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_cycle::{
-    CancelToken, Executed, ModelWork, ReadProject, Run, RunError, StepContext, StepFailure,
-};
-use mergus_plan::Plan;
-use mergus_ports::FileSystem;
+use mergus_cycle::{Executed, ModelWork, Run, RunError, StepContext};
+use mergus_plan::{Plan, StepFailure};
 use mergus_ports::real::RealDatabase;
+use mergus_ports::{CancelToken, FileSystem};
+use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
 

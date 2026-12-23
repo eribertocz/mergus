@@ -6,10 +6,10 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use mergus_adapter_ducklake::{Profile, Zone, zone_storage};
 use mergus_catalog::{
     CatalogError, CatalogStore, STATE_FILE, STATE_VERSION, StateFound, read_marker,
 };
-use mergus_cycle::{Profile, Zone, zone_storage};
 use mergus_ops::migrations::compare;
 use mergus_ops::tables::CONTRACT_VERSION;
 use mergus_ops::{OpsSettings, ops_version};

@@ -4,18 +4,9 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use mergus_ports::{FileLock, FileSystem, PortError};
+use mergus_publish::{RUNS, scratch_dir, work_path};
 
 use super::RunError;
-
-/// The folder of the scratch directories, relative to the project root (MG-REQ-0503.1).
-pub const RUNS: &str = ".mergus/work/runs";
-
-/// The scratch directory of the run `run_id` of the project at `root`:
-/// `<root>/.mergus/work/runs/<run_id>` (MG-REQ-0503.1). [`crate::Run`] creates it.
-#[must_use]
-pub fn scratch_dir(root: &Path, run_id: &str) -> PathBuf {
-    under(root, RUNS).join(run_id)
-}
 
 /// The lock file of the run `run_id`, beside its scratch directory: a run is alive while it
 /// holds it (MG-REQ-0503.3).
@@ -43,7 +34,7 @@ pub(crate) fn open_scratch(
     ) {
         return Err(RunError::RunId(run_id.to_owned()));
     }
-    let runs = under(root, RUNS);
+    let runs = work_path(root, RUNS);
     let failed = |path: &Path, error: PortError| RunError::scratch(root, path, &error);
     files
         .create_dir_all(&runs)
@@ -107,7 +98,7 @@ pub(crate) fn other_run_alive(
     root: &Path,
     run_id: &str,
 ) -> Result<bool, RunError> {
-    let runs = under(root, RUNS);
+    let runs = work_path(root, RUNS);
     let failed = |path: &Path, error: PortError| RunError::scratch(root, path, &error);
     for other in run_ids(files, &runs).map_err(|error| failed(&runs, error))? {
         let lock = lock_file(&runs, &other);
@@ -131,7 +122,7 @@ pub(crate) fn release(
     held: FileLock,
 ) -> Result<(), RunError> {
     drop(held);
-    let lock = lock_file(&under(root, RUNS), run_id);
+    let lock = lock_file(&work_path(root, RUNS), run_id);
     remove_lock(files, &lock).map_err(|error| RunError::scratch(root, &lock, &error))
 }
 
@@ -141,14 +132,6 @@ fn remove_lock(files: &dyn FileSystem, lock: &Path) -> Result<(), PortError> {
         Err(PortError::NotFound(_)) => Ok(()),
         removed => removed,
     }
-}
-
-/// `relative`, a path separated by `/`, under `root`, built one component at a time so that
-/// every path of the work zone has the separators of the host.
-pub(crate) fn under(root: &Path, relative: &str) -> PathBuf {
-    relative
-        .split('/')
-        .fold(root.to_path_buf(), |path, part| path.join(part))
 }
 
 /// Deletes the scratch directory `scratch`, if it is still there.
@@ -190,7 +173,7 @@ impl<'a> RunLock<'a> {
     ///
     /// Fails with [`RunError::Scratch`] when the lock cannot be created or another holds it.
     pub fn take(files: &'a dyn FileSystem, root: &Path, run_id: &str) -> Result<Self, RunError> {
-        let runs = under(root, RUNS);
+        let runs = work_path(root, RUNS);
         let failed = |path: &Path, error: PortError| RunError::scratch(root, path, &error);
         files
             .create_dir_all(&runs)

@@ -7,13 +7,12 @@ mod page;
 use std::collections::BTreeSet;
 
 use arrow::array::AsArray;
-use mergus_cycle::{ReadModel, StepModels, as_text, salted};
+use mergus_cycle::{StepModels, as_text, salted};
 use mergus_ports::real::RealSqlParser;
 use mergus_ports::{Database, DatabaseLocation, ResultColumn};
-use mergus_project::{Publication, WrittenStep, read_sql_steps};
+use mergus_project::{Publication, ReadModel, WrittenStep, read_sql_steps};
 
-use crate::inputs::world::{ERP, World};
-use crate::run_cycle::fixture::database;
+use crate::run_cycle::fixture::{ERP, database, project, read};
 
 /// A model of four steps: `lists` renames its column, and `sums` reads a raw table and a table
 /// expression of its own too.
@@ -32,13 +31,13 @@ SELECT total, id FROM sums, base
 /// The model `totals` and its steps.
 #[cfg(test)]
 fn totals() -> (ReadModel, Vec<WrittenStep>) {
-    let world = World::new(&[
+    let files = project(&[
         ("project.toml", "name = \"sales\"\n"),
         ("sources/erp.toml", ERP),
         ("models/numbers.sql", "SELECT 1 AS id"),
         ("models/totals.sql", TOTALS),
     ]);
-    let mut models = world.read().models;
+    let mut models = read(&files).models;
     models.retain(|model| model.options.name == "totals");
     let steps = read_sql_steps("models/totals.sql", TOTALS).unwrap();
     (models.remove(0), steps)

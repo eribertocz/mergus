@@ -7,13 +7,14 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use mergus_cycle::{
-    CatalogSecrets, InputError, InputPorts, ReadProject, RunInputs, StepFailure, TriggerCheck,
-    Zone, raw_off_sources, raw_retention, show_retention, zone_storage,
+use mergus_adapter_ducklake::{Zone, zone_storage};
+use mergus_load::{
+    CatalogSecrets, InputError, InputPorts, RunInputs, TriggerCheck, raw_off_sources,
+    raw_retention, show_retention,
 };
-use mergus_plan::Plan;
+use mergus_plan::{Plan, StepFailure};
 use mergus_ports::real::RealClock;
-use mergus_project::{Configuration, Seed, Source, read_seeds};
+use mergus_project::{Configuration, ReadProject, Seed, Source, read_seeds};
 use mergus_source::{AttachedSource, SourceCare};
 
 use crate::care::attach;

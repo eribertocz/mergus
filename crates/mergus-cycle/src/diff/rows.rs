@@ -7,17 +7,16 @@ use std::path::Path;
 
 use arrow::array::{Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
-use mergus_adapter_ducklake::DuckLakeSession;
+use mergus_adapter_ducklake::{DuckLakeSession, Encrypted};
 use mergus_contracts::generated::mergus_diff_v1::{Rows, Sum, TableRows};
 use mergus_contracts::generated::mergus_manifest_v1::{PinKind, Table};
 use mergus_contracts::names::catalog::{KIND, LOGICAL_TYPE, NAME, kind};
 use mergus_ports::{Database, SqlValue, quote_identifier};
+use mergus_publish::gold_lake;
 use serde_json::Value;
 
 use super::{Compared, DiffError, unreadable};
 use crate::change::columns;
-use crate::encrypted::Encrypted;
-use crate::stage6::gold_catalog;
 
 /// The kinds of logical type whose columns are summed.
 const NUMERIC: [&str; 3] = [kind::INTEGER, kind::DECIMAL, kind::FLOAT];
@@ -198,7 +197,7 @@ impl<'a> Reader<'a> {
         if self.session.is_none() {
             let compared = self.compared;
             let failed = |reason: String| unreadable(&compared.environment, &reason);
-            let catalog = gold_catalog(self.root, &compared.gold).map_err(failed)?;
+            let catalog = gold_lake(self.root, &compared.gold).map_err(failed)?;
             let session = if compared.encrypted {
                 DuckLakeSession::open(&Encrypted(self.database), &catalog)
             } else {

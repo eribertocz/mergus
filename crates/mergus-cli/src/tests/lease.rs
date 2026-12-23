@@ -64,12 +64,12 @@ fn mg_req_0734_run_stops_on_a_live_lease() {
 
 #[test]
 fn mg_req_0734_a_failed_removal_warns_with_its_own_code() {
-    let error = mergus_cycle::LeaseError::Catalog(mergus_catalog::CatalogError::Port {
+    let error = mergus_publish::LeaseError::Catalog(mergus_catalog::CatalogError::Port {
         key: "/gold/catalog/envs/prod/.lease".to_owned(),
         source: mergus_ports::PortError::Failed("disk gone".to_owned()),
     });
     let warning = crate::execution::lease::removal(&error);
     assert!(warning.warning);
     assert_eq!(warning.code, "MG-1303");
-    assert_ne!(warning.code, mergus_cycle::LEASE_LOST);
+    assert_ne!(warning.code, mergus_publish::LEASE_LOST);
 }

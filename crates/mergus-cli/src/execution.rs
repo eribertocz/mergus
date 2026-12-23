@@ -6,13 +6,12 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{
-    Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, child_environment,
-    read_project, scratch_dir,
-};
+use mergus_cycle::{ReadError, ReadPorts, Run, RunError, read_project};
+use mergus_engine_polars::child_environment;
 use mergus_plan::{Instant, PlanRequest};
 use mergus_ports::{Database, Python};
-use mergus_project::{Configuration, RunParameters};
+use mergus_project::{Configuration, ReadProject, RunParameters};
+use mergus_publish::{Held, PublishTarget, scratch_dir};
 
 pub(crate) mod check;
 mod finish;
@@ -157,7 +156,7 @@ fn execute<'s>(
         let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
         run.force_reason = crate::force_schema::reason(invocation);
         run.origin = begun.origin;
-        run.lease = held.map(|held| held as &dyn mergus_cycle::PointerLease);
+        run.lease = held.map(|held| held as &dyn mergus_publish::PointerLease);
         // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
         let read = begun.read;
         let facts = freshness::facts(ports, (&read.root, begun.every), &loads);

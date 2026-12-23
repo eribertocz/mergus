@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use mergus_cycle::{CatalogSecrets, ListedFile, SourceCheck, TriggerCheck, check_source};
+use mergus_load::{CatalogSecrets, ListedFile, SourceCheck, TriggerCheck, check_source};
 use mergus_ports::real::RealClock;
 use mergus_project::{Configuration, Source};
 use mergus_source::{AttachedSource, SourceCare};

@@ -1,10 +1,11 @@
 //! MG-REQ-0153: an error that carries a port failure keeps the code of its kind.
 
 use mergus_adapter::AdapterError;
-use mergus_cycle::{RawError, TargetError};
 use mergus_engine_duckdb::EngineError;
 use mergus_engine_polars::PolarsError;
+use mergus_load::RawError;
 use mergus_ports::{Place, PortError, PortName};
+use mergus_publish::TargetError;
 use mergus_source::{ExtractError, FileReadError, ListingError};
 
 #[test]

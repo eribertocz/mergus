@@ -2,11 +2,13 @@
 
 use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
+use mergus_load::SqlCatalog;
+use mergus_plan::StepFailure;
 use std::path::PathBuf;
 
-use mergus_ports::{Database, DuckLakeCatalog, FileSystem, PostgresSource, SqlValue};
+use mergus_ports::{Database, FileSystem, PostgresSource, SqlValue};
 
-use super::{ModelWork, StepContext, StepFailure};
+use super::{ModelWork, StepContext};
 
 /// One input of a [`SqlWork`].
 #[derive(Clone, Debug, PartialEq)]
@@ -18,36 +20,6 @@ pub struct SqlInput {
     /// Where its rows are; `None` for an input that is a step of the plan, whose result
     /// file stage 5 gives as shared memory.
     pub boundary: Option<Boundary>,
-}
-
-/// A DuckLake catalog the SQL of a [`SqlWork`] reads directly, with the name its errors
-/// give it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SqlCatalog {
-    /// The catalog: raw's, from [`crate::raw_catalog`].
-    pub catalog: DuckLakeCatalog,
-    /// The name errors give it: its file, or the reference of its secret, never the
-    /// secret's value ([`crate::Catalog::name`]).
-    pub name: String,
-}
-
-impl SqlCatalog {
-    /// `message` with the catalog's metadata, which holds the resolved connection of a
-    /// PostgreSQL catalog, replaced by its name (MG-REQ-0515.2).
-    #[must_use]
-    pub fn redact(&self, message: &str) -> String {
-        let metadata = self.catalog.metadata.as_str();
-        let connection = ["postgres:", "sqlite:"]
-            .into_iter()
-            .find_map(|prefix| metadata.strip_prefix(prefix))
-            .unwrap_or(metadata);
-        [metadata, connection]
-            .into_iter()
-            .filter(|secret| !secret.is_empty())
-            .fold(message.to_owned(), |message, secret| {
-                message.replace(secret, &self.name)
-            })
-    }
 }
 
 /// One table a [`SqlWork`] reads in place, as `raw.<name>`, from a source with `raw = false`
@@ -270,7 +242,7 @@ impl SqlWork<'_> {
         aliases.extend(
             self.catalogs
                 .iter()
-                .map(|raw| (raw.catalog.alias.as_str(), crate::RAW_ALIAS)),
+                .map(|raw| (raw.catalog.alias.as_str(), mergus_load::RAW_ALIAS)),
         );
         aliases.retain(|(alias, name)| !alias.is_empty() && alias != name);
         aliases.sort_by_key(|(alias, _)| std::cmp::Reverse(alias.len()));
@@ -310,10 +282,11 @@ mod tests {
     use std::time::Duration;
 
     use arrow::datatypes::Schema;
+    use mergus_load::SqlCatalog;
     use mergus_ports::{DuckLakeCatalog, PostgresSource};
     use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
-    use super::{InPlace, InPlacePostgres, SqlCatalog, SqlWork, replace_word};
+    use super::{InPlace, InPlacePostgres, SqlWork, replace_word};
 
     /// `message` as a work over `catalogs` that reads `in_place` reports it.
     fn redacted(catalogs: Vec<SqlCatalog>, in_place: InPlace, message: &str) -> String {

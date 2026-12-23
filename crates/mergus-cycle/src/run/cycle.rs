@@ -7,15 +7,16 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mergus_plan::{Cleared, Plan};
-use mergus_ports::{Clock, FileLock, FileSystem};
+use mergus_ports::{CancelToken, Clock, FileLock, FileSystem};
+use mergus_publish::{CANDIDATES, work_path};
 
-use super::candidate::{CANDIDATES, Candidates, PREVIEWS};
+use super::candidate::{Candidates, PREVIEWS};
 use super::deadline::watched;
 use super::events::{NoEvents, StepEvents};
-use super::execute::{Stage, extract};
+use super::execute::Stage;
 use super::limits::Meter;
-use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch, under};
-use super::{CancelToken, Executed, Extraction, Limits, RunError, RunReport, Work, WorkZone};
+use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch};
+use super::{Executed, Limits, RunError, RunReport, Work, WorkZone};
 
 /// A plan whose unnamed candidates [`Run::adopt`] deleted: the only way to stage 5.
 #[derive(Debug)]
@@ -79,12 +80,15 @@ impl<'a> Run<'a> {
             root,
             run_id,
             cancel,
-            (Meter::new(Limits::default(), None), under(root, CANDIDATES)),
+            (
+                Meter::new(Limits::default(), None),
+                work_path(root, CANDIDATES),
+            ),
         )
     }
 
     /// Starts a preview of `model` (MG-REQ-0680): a run cycle whose results are kept apart, in
-    /// the model's own folder of [`PREVIEWS`], so that no run deletes them and none of them is
+    /// the model's own folder of `.mergus/work/previews`, so that no run deletes them and none of them is
     /// ever published.
     ///
     /// # Errors
@@ -98,7 +102,7 @@ impl<'a> Run<'a> {
         model: &str,
     ) -> Result<Self, RunError> {
         let meter = Meter::new(Limits::default(), None);
-        let results = under(root, PREVIEWS).join(model);
+        let results = work_path(root, PREVIEWS).join(model);
         Self::start(files, root, run_id, cancel, (meter, results))
     }
 
@@ -116,7 +120,7 @@ impl<'a> Run<'a> {
         limits: Limits,
         clock: &'a dyn Clock,
     ) -> Result<Self, RunError> {
-        let results = (Meter::new(limits, Some(clock)), under(root, CANDIDATES));
+        let results = (Meter::new(limits, Some(clock)), work_path(root, CANDIDATES));
         Self::start(files, root, run_id, cancel, results)
     }
 
@@ -268,10 +272,10 @@ impl<'a> Run<'a> {
     pub fn extract(
         &self,
         _cleared: &Cleared,
-        mut extractions: Vec<Extraction<'_>>,
+        mut extractions: Vec<mergus_load::Extraction<'_>>,
     ) -> Result<Option<Executed>, RunError> {
         watched(&self.cancel, &self.meter, |engines| {
-            extract(&mut extractions, (&self.cancel, engines), &self.meter)
+            super::extract::extract(&mut extractions, (&self.cancel, engines), &self.meter)
         })
     }
 

@@ -19,10 +19,10 @@ use mergus_engine_polars::{Input, Output, Rows, execute_model, plan_model};
 pub use mergus_engine_polars::{
     Model as PolarsModel, Parameter as PolarsParameter, Source as PolarsSource, Step as PolarsStep,
 };
-use mergus_plan::stored_names;
+use mergus_plan::{StepFailure, stored_names};
 use mergus_ports::{CancelToken, FileSystem, Place, PortError, PortName, Python};
 
-use super::{ModelWork, StepContext, StepFailure};
+use super::{ModelWork, StepContext};
 
 /// A `.py` model of Polars steps, run by [`execute_model`] in one child.
 pub struct PolarsWork<'a> {

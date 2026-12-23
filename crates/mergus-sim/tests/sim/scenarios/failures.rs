@@ -276,7 +276,7 @@ fn publish_six(
     state: &Project,
     fault: Fault,
     writes: &[Write],
-) -> (Result<mergus_cycle::Published, String>, Arc<SimCrash>) {
+) -> (Result<mergus_publish::Published, String>, Arc<SimCrash>) {
     let world = &state.world;
     let crash = Arc::new(match fault {
         Fault::Publish(seed) => SimCrash::drawn_point(seed, &PUBLICATION),

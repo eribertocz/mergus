@@ -8,7 +8,8 @@ mod store;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use mergus_cycle::{InputPorts, RunInputs, SqlCatalog, first_stored, needed_results};
+use mergus_cycle::{first_stored, needed_results};
+use mergus_load::{InputPorts, RunInputs, SqlCatalog};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, ResultColumn};
 use mergus_project::Source;

@@ -5,12 +5,12 @@
 //! in CI (`CI` set), where that fails the test.
 
 use mergus_adapter::FileSizes;
-use mergus_cycle::{
-    CANDIDATES, CancelToken, Limit, LimitStop, Limits, Run, RunError, RunReport, ZoneStorage,
-    measure_raw, open_raw, take_raw_snapshot, write_raw,
-};
+use mergus_adapter_ducklake::ZoneStorage;
+use mergus_cycle::{Limit, LimitStop, Limits, Run, RunError, RunReport};
+use mergus_load::{measure_raw, open_raw, take_raw_snapshot, write_raw};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
-use mergus_ports::{Environment, FileSystem, Timestamp};
+use mergus_ports::{CancelToken, Environment, FileSystem, Timestamp};
+use mergus_publish::CANDIDATES;
 use mergus_sim::{ClockFaults, SimClock};
 
 use crate::run_cycle::fixture::{at, cleared, plan, read, root};

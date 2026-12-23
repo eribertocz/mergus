@@ -11,6 +11,7 @@ mod deadline;
 mod error;
 mod events;
 mod execute;
+mod extract;
 mod handover;
 mod limits;
 mod plan;
@@ -22,10 +23,10 @@ mod sql_work;
 mod work;
 mod work_zone;
 
-pub use cancel::{CANCELLED_EXIT_CODE, CancelToken};
-pub use candidate::{CANDIDATES, COMPLETE, PREVIEWS, RESULT};
+pub use cancel::CANCELLED_EXIT_CODE;
+pub use candidate::COMPLETE;
 pub use cycle::{Adopted, Run};
-pub use error::{RunError, StepFailure};
+pub use error::RunError;
 pub use events::{StepEnd, StepEvents};
 pub use execute::Executed;
 pub use handover::WorkZone;
@@ -34,11 +35,9 @@ pub use plan::{add_uses, plan_models, plan_project, with_macros};
 pub use polars_work::{
     PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, stored_schema,
 };
-pub use read::{ReadError, ReadModel, ReadPorts, ReadProject, read_project};
+pub use read::{ReadError, ReadPorts, read_project};
 pub use read_errors::FileErrors;
 pub use report::RunReport;
-pub use sql_work::{
-    InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlCatalog, SqlInput, SqlWork,
-};
-pub use work::{BytesScanned, Extraction, ModelWork, RawSnapshot, StepContext, Work};
-pub use work_zone::{RUNS, RunLock, scratch_dir};
+pub use sql_work::{InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlInput, SqlWork};
+pub use work::{ModelWork, StepContext, Work};
+pub use work_zone::RunLock;

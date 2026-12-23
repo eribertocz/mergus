@@ -4,9 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, parameter_entry};
-use mergus_project::Parameters;
-
-use super::ReadProject;
+use mergus_project::{Parameters, ReadProject};
 
 /// The models of `project` as `mergus-plan` plans them.
 #[must_use]

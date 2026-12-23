@@ -6,9 +6,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mergus_cycle::{CancelToken, Executed, Run, scratch_dir};
+use mergus_cycle::{Executed, Run};
 use mergus_ports::real::{RealDatabase, RealEnvironment};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError};
+use mergus_ports::{
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError,
+};
+use mergus_publish::scratch_dir;
 use mergus_sim::SimFileSystem;
 
 /// A file system that records the directories it creates private.

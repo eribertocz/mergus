@@ -6,14 +6,12 @@ use std::path::{Path, PathBuf};
 
 use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError};
+use mergus_publish::{CANDIDATES, RESULT, work_path};
 
 use super::RunError;
 use super::checksum;
 use super::copy::Copied;
-use super::work_zone::{remove_entry, under};
-
-/// The folder of the candidates, relative to the project root (MG-REQ-0705.1).
-pub const CANDIDATES: &str = ".mergus/work/candidates";
+use super::work_zone::remove_entry;
 
 /// The folder of the results kept by `mergus preview`, one folder per model previewed, relative
 /// to the project root (MG-REQ-0680.3). No run reads or deletes them.
@@ -24,9 +22,6 @@ pub const COMPLETE: &str = "complete.json";
 
 /// The temporary name `complete.json` is written to before it is renamed.
 const COMPLETE_TEMPORARY: &str = "complete.json.tmp";
-
-/// The rows of a candidate, as an Arrow IPC file.
-pub const RESULT: &str = "result.arrow";
 
 /// The temporary name the rows are copied to before they are renamed.
 const RESULT_TEMPORARY: &str = "result.arrow.tmp";
@@ -47,7 +42,7 @@ impl<'a> Candidates<'a> {
     /// The candidates of the project at `root`, read and written through `files`; the run of
     /// the scratch directory `scratch` writes its own under it, until they are complete.
     pub(crate) fn new(files: &'a dyn FileSystem, root: &'a Path, scratch: &Path) -> Self {
-        Self::at((files, root), scratch, under(root, CANDIDATES))
+        Self::at((files, root), scratch, work_path(root, CANDIDATES))
     }
 
     /// The results kept in the directory `dir` of the project at `root` as candidates are.

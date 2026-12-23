@@ -7,15 +7,14 @@ use std::path::Path;
 
 use std::collections::BTreeSet;
 
+use mergus_adapter_ducklake::{Profile, Zone, resolve_location, zone_storage};
 use mergus_catalog::{CatalogError, CatalogStore, ChainError, ManifestId, manifest_hash, stale_at};
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_project::Configuration;
+use mergus_publish::Previous;
 use serde_json::Value;
-
-use crate::stage6::resolve;
-use crate::{Previous, Profile, Zone, zone_storage};
 
 /// What the walk of a manifest chain found: how many manifests it read, and every manifest
 /// that breaks the chain (MG-REQ-1054.4).
@@ -79,7 +78,7 @@ pub fn manifest_chain(
         environment: environment.to_owned(),
         reason: error.to_string(),
     };
-    let catalog = CatalogStore::local(files, &resolve(root, &gold.location));
+    let catalog = CatalogStore::local(files, &resolve_location(root, &gold.location));
     let head = catalog.latest(environment).map_err(unreadable)?;
     walk(&catalog, head).map_err(unreadable)
 }
@@ -107,7 +106,7 @@ pub fn current_manifest(
     if gold.profile == Profile::Cloud {
         return Err(ManifestChainError::CloudGold);
     }
-    let catalog = CatalogStore::local(files, &resolve(root, &gold.location));
+    let catalog = CatalogStore::local(files, &resolve_location(root, &gold.location));
     let current =
         Previous::read(&catalog, environment).map_err(|error| ManifestChainError::Unreadable {
             environment: environment.to_owned(),
