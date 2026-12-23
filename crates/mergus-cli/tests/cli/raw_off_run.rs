@@ -16,7 +16,7 @@ use support::{has_extensions, new_project, run, write};
 /// The source `name`, with `raw = false`, of the table `sales` of the DuckDB file at
 /// `location` under `root`, which holds the sale ids `ids`.
 #[cfg(test)]
-fn raw_off_source(root: &Path, name: &str, location: &str, ids: &[i64]) {
+pub(crate) fn raw_off_source(root: &Path, name: &str, location: &str, ids: &[i64]) {
     let source = format!(
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"{location}\"\nraw = false\n\
          \n[tables.sales]\nkey = \"sale_id\"\ndeletes = \"none\"\n"
