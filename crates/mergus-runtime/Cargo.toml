@@ -1,0 +1,35 @@
+[package]
+name = "mergus-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The command API: one typed function for every command."
+
+[dependencies]
+mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
+mergus-catalog = { path = "../mergus-catalog" }
+mergus-contracts = { path = "../mergus-contracts" }
+mergus-cycle = { path = "../mergus-cycle" }
+mergus-engine-polars = { path = "../mergus-engine-polars" }
+mergus-load = { path = "../mergus-load" }
+mergus-ops = { path = "../mergus-ops" }
+mergus-plan = { path = "../mergus-plan" }
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
+mergus-project = { path = "../mergus-project" }
+mergus-publish = { path = "../mergus-publish" }
+mergus-quality = { path = "../mergus-quality" }
+mergus-schedule = { path = "../mergus-schedule" }
+mergus-security = { path = "../mergus-security" }
+mergus-source = { path = "../mergus-source" }
+mergus-upkeep = { path = "../mergus-upkeep" }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+insta = { version = "1.49.0", default-features = false }
+mergus-sim = { path = "../mergus-sim" }

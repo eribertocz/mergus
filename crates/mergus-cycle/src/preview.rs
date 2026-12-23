@@ -25,6 +25,12 @@ use serde_json::Value;
 
 use crate::{COMPLETE, model_code};
 
+mod parameters;
+mod step;
+
+pub use parameters::MERGUS;
+pub use step::{PreviewedStep, StepRequest, preview_step};
+
 /// The table a page is read back from.
 const PAGE: &str = "page";
 

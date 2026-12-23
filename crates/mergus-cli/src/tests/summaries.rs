@@ -9,14 +9,14 @@ use std::sync::Mutex;
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_ports::real::{RealClock, RealDatabase};
-use mergus_ports::{CancelToken, FileSystem, PortError, Process, ProcessCommand, ProcessOutput};
+use mergus_ports::{FileSystem, PortError, Process, ProcessCommand, ProcessOutput};
+use mergus_runtime::Call;
 use mergus_sim::{SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom};
 use serde_json::{Value, json};
 
 use super::publish::{FakeMenura, lake, published};
 use super::{
-    CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, Outcome, Ports, ROOT, SPAWNER, SQL_PARSER,
-    project, run,
+    CACHE_DIR, NoNetwork, OPS_DATABASE, Outcome, Ports, ROOT, SPAWNER, SQL_PARSER, project, run,
 };
 
 const CHECKS: &str = include_str!("summaries/integrity_checks.json");
@@ -94,25 +94,17 @@ fn run_real_time(
         clock: &RealClock::new(),
         random: &SimRandom::new(seed),
         sql_parser: &*SQL_PARSER,
-        terminal: false,
-        input: None,
-        confirmations: None,
-        stderr_terminal: false,
-        secret_input: &NoInput,
         keychain: &SimKeychain::new(),
         database: Some(database),
-        cancel: CancelToken::new(),
-        cancel_again: CancelToken::new(),
         spawner: &*SPAWNER,
         python: &SimPythonInstaller::new(files),
         process,
         witness: None,
         ops_database: Some(&*OPS_DATABASE),
         network: &NoNetwork,
-        env: mergus_project::PROD,
     };
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    let exit = run(&ports, &mut stdout, &mut stderr);
+    let exit = run(&ports, &Call::default(), false, (&mut stdout, &mut stderr));
     Outcome {
         stdout: String::from_utf8(stdout).unwrap(),
         stderr: String::from_utf8(stderr).unwrap(),

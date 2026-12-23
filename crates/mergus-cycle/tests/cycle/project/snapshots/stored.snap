@@ -1,0 +1,49 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/computed.rs
+---
+planned
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 1
+started cities
+finished cities true
+executed
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.seed__codes"), "model": String("cities")}
+read {"column_name": String("city"), "input_column": String("city"), "input_table": String("raw.seed__codes"), "model": String("cities")}
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("seed"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("codes"), "watermark": String("sha256:<hash 1>")}]
+$ run []
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "cities": 2,
+            },
+        },
+    ),
+    warnings: [],
+}
+planned
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 1
+executed
+loaded []
+$ run []
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {},
+        },
+    ),
+    warnings: [],
+}

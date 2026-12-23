@@ -1,0 +1,81 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/computed.rs
+---
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 0>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "noted", model_id: "mdl_k3l2b7rr2njntzix", fingerprint: "<hash 1>", inputs: ["raw.files__notes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["noted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "noted", model_id: "mdl_k3l2b7rr2njntzix", fingerprint: "<hash 1>", inputs: ["raw.files__notes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["noted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 2
+started apart
+finished apart true
+tested Test(TestResult { model: "apart", test: "expect = \"id > 1\"", action: Warn, failing_rows: 1, total_rows: 2, examples: NoKey })
+tested FailingRows { model: "apart", test: "expect = \"id > 1\"", rows: [{"id": String("1"), "phone": Null}] }
+started noted
+finished noted false
+executed
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.till__sales"), "model": String("apart")}
+read {"column_name": String("phone"), "input_column": String("phone"), "input_table": String("raw.till__sales"), "model": String("apart")}
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(0), "source": String("files"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("notes"), "watermark": Null}, {"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}]
+note no files match *.csv
+$ run ["apart", "noted"]
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "noted", model_id: "mdl_k3l2b7rr2njntzix", fingerprint: "<hash 1>", inputs: ["raw.files__notes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["noted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Err(
+        Step(
+            StepFailure {
+                name: "noted",
+                code: Some(
+                    "MG-0708",
+                ),
+                message: "model `noted`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name files__notes does not exist!\nDid you mean \"till__sales\"?\n\nLINE 1: DESCRIBE SELECT _load_id FROM raw.files__notes\n                                      ^^^^^^^^^^^^^^^^",
+            },
+        ),
+    ),
+    warnings: [],
+}
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: ["raw.till__sales"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "noted", model_id: "mdl_k3l2b7rr2njntzix", fingerprint: "<hash 1>", inputs: ["raw.files__notes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["noted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 3>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "noted", model_id: "mdl_k3l2b7rr2njntzix", fingerprint: "<hash 1>", inputs: ["raw.files__notes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["noted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 2
+started apart
+finished apart true
+tested Test(TestResult { model: "apart", test: "expect = \"id > 1\"", action: Warn, failing_rows: 1, total_rows: 59, examples: NoKey })
+tested FailingRows { model: "apart", test: "expect = \"id > 1\"", rows: [{"id": String("1"), "phone": String("<hash 4>")}] }
+started noted
+finished noted false
+executed
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.till__sales"), "model": String("apart")}
+read {"column_name": String("phone"), "input_column": String("phone"), "input_table": String("raw.till__sales"), "model": String("apart")}
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("incremental"), "rows": Number(0), "source": String("files"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("notes"), "watermark": Null}, {"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(59), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}]
+note no files match *.csv
+note table till.sales: new column note passed the PII detector
+$ run ["apart", "noted"]
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 3>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "noted", model_id: "mdl_k3l2b7rr2njntzix", fingerprint: "<hash 1>", inputs: ["raw.files__notes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["noted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+Diagnostic { code: "MG-1008", warning: true, message: "table till.sales: column email looks personal (email) and was not loaded; add one of these lines under [pii] in sources/till.toml:\n\"sales.email\" = \"block\"\n\"sales.email\" = \"pseudonymize\"\n\"sales.email\" = { allow = true, reason = \"<why>\" }\n\"sales.email\" = { none = true, reason = \"<why>\" }", location: None, hint: None, next: [], source: None }
+named {}
+withheld None
+RunReport {
+    outcome: Err(
+        Step(
+            StepFailure {
+                name: "noted",
+                code: Some(
+                    "MG-0708",
+                ),
+                message: "model `noted`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name files__notes does not exist!\nDid you mean \"till__sales\"?\n\nLINE 1: DESCRIBE SELECT _load_id FROM raw.files__notes\n                                      ^^^^^^^^^^^^^^^^",
+            },
+        ),
+    ),
+    warnings: [],
+}

@@ -1,0 +1,157 @@
+//! A project whose gold is `/work/gold`, and the manifests its environments published.
+
+use std::path::{Path, PathBuf};
+
+use mergus_catalog::{CatalogStore, ManifestId, Publication, Sealed, seal};
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_ops::{OpsSettings, OpsStore};
+use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Random as _, SqlText,
+    Timestamp,
+};
+use mergus_project::{Configuration, read_configuration};
+use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
+use serde_json::{Value, json};
+
+/// The root of the project.
+pub(crate) const ROOT: &str = "/work/shop";
+
+/// The `project.toml` of the project.
+pub(crate) const PROJECT: &str =
+    "name = \"shop\"\n[gold]\nprofile = \"local\"\nlocation = \"/work/gold\"\n";
+
+/// 2026-11-22T23:15:14Z.
+pub(crate) const NOW: Timestamp = Timestamp::from_unix_nanos(1_795_389_314_000_000_000);
+
+/// A clock at [`NOW`].
+pub(crate) fn clock() -> SimClock {
+    SimClock::new(7, NOW, ClockFaults::default())
+}
+
+/// The project whose files are `entries`, each a path from the root and its text.
+pub(crate) fn project(entries: &[(&str, &str)]) -> SimFileSystem {
+    let files = SimFileSystem::new();
+    for (path, text) in entries {
+        write(&files, path, text);
+    }
+    files
+}
+
+/// Writes `text` to `path`, from the root of the project.
+pub(crate) fn write(files: &SimFileSystem, path: &str, text: &str) {
+    let path = Path::new(ROOT).join(path);
+    files.create_dir_all(path.parent().unwrap()).unwrap();
+    files.write(&path, text.as_bytes()).unwrap();
+}
+
+/// The text of the file at `path`, from the root of the project; `None` when it is not there.
+pub(crate) fn text(files: &SimFileSystem, path: &str) -> Option<String> {
+    let bytes = files.read(&Path::new(ROOT).join(path)).ok()?;
+    Some(String::from_utf8(bytes).unwrap())
+}
+
+/// The configuration of the project as `prod` sees it.
+pub(crate) fn configuration(files: &SimFileSystem) -> Configuration {
+    let read = read_configuration(files, Path::new(ROOT)).unwrap();
+    read.for_environment("prod").unwrap()
+}
+
+/// The identifier `<digit>` repeated.
+pub(crate) fn id(digit: char) -> ManifestId {
+    ManifestId::parse(&digit.to_string().repeat(32)).unwrap()
+}
+
+/// Publishes in `prod` one manifest without tables for each of `digits`, each after the one
+/// before it and readable until `until`.
+pub(crate) fn publish(files: &SimFileSystem, digits: &str, until: &str) -> Vec<Sealed> {
+    let store = CatalogStore::local(files, Path::new("/work/gold"));
+    let mut chain: Vec<Sealed> = Vec::new();
+    for digit in digits.chars() {
+        let mut manifest: MergusManifest = serde_json::from_value(json!({
+            "contract": "mergus_manifest",
+            "contract_version": 1,
+            "manifest_id": id(digit).as_str(),
+            "environment": "prod",
+            "schema_document_id": { "origin": "ducklake:prod", "snapshot": "7" },
+            "state_document_id": { "origin": "ducklake:prod", "snapshot": digit.to_string() },
+            "published_at": format!("2026-11-2{digit}T12:00:00.000Z"),
+            "readable_until": until,
+            "catalogs": [],
+            "tables": [],
+            "model_hash": "sha256:00",
+            "run_id": "0af7651916cd43dd8448eb211c80319c",
+            "mergus_version": "0.5.0",
+            "hash": "",
+        }))
+        .unwrap();
+        let last = chain.last();
+        manifest.previous_manifest_id = last.map(|last| last.manifest_id().as_str().to_owned());
+        let sealed = seal(manifest, last.map(Sealed::hash)).unwrap();
+        let schema: &[u8] = b"schema";
+        store
+            .publish(&Publication {
+                schema: chain.is_empty().then_some(schema),
+                state: b"state",
+                manifest: &sealed,
+                moved_at: NOW,
+                clock: &clock(),
+            })
+            .unwrap();
+        chain.push(sealed);
+    }
+    chain
+}
+
+/// Points `prod` to the manifest `id`, whatever it names now.
+pub(crate) fn point(files: &SimFileSystem, id: &ManifestId) {
+    let pointer = "/work/gold/catalog/envs/prod/latest";
+    let mut value: Value = serde_json::from_str(&text(files, pointer).unwrap()).unwrap();
+    assert!(value["manifest_id"].is_string(), "{value}");
+    value["manifest_id"] = id.as_str().into();
+    write(files, pointer, &value.to_string());
+}
+
+/// The ops database, in one real file, whatever path is asked for.
+pub(crate) struct Ops {
+    file: PathBuf,
+    database: RealDatabase,
+}
+
+impl Drop for Ops {
+    /// A failing test leaves its files to look at.
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = RealFileSystem.remove_dir_all(self.file.parent().unwrap());
+        }
+    }
+}
+
+impl Ops {
+    pub(crate) fn new() -> Self {
+        // The temporary directory of the workspace's target directory.
+        let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("upkeep-{:016x}", RealRandom::new().next_u64()));
+        RealFileSystem.create_dir_all(&directory).unwrap();
+        Self {
+            file: directory.join("ops.duckdb"),
+            database: RealDatabase::new(&directory),
+        }
+    }
+
+    /// Creates the ops tables when they are missing, then runs `statements` on them.
+    pub(crate) fn alter(&self, statements: &[SqlText]) {
+        let settings = OpsSettings::of_project(Path::new(ROOT), None);
+        let mut store = OpsStore::open(self, &SimFileSystem::new(), &settings).unwrap();
+        for statement in statements {
+            store.connection().execute(statement, &[]).unwrap();
+        }
+    }
+}
+
+impl Database for Ops {
+    fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        let file = DatabaseLocation::File(self.file.clone());
+        self.database.connect(&file)
+    }
+}

@@ -1,0 +1,98 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/shared.rs
+---
+planned
+  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+started daily
+finished daily true
+started orders
+finished orders true
+executed
+loaded []
+$ run []
+  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "daily": 1,
+                "orders": 3,
+            },
+        },
+    ),
+    warnings: [],
+}
+planned
+  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 2
+started daily
+finished daily true
+started orders
+finished orders true
+executed
+loaded []
+$ run []
+  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "daily": 1,
+                "orders": 3,
+            },
+        },
+    ),
+    warnings: [],
+}
+planned
+  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+executed
+loaded []
+$ run []
+  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {},
+        },
+    ),
+    warnings: [],
+}
+planned
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 2>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 2>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+loaded []
+$ run ["large"]
+refused:
+Diagnostic { code: "MG-0720", warning: false, message: "model `orders` is published and not selected, and there is no result at hand with its current fingerprint; `large` needs it: select it too, with `+large`", location: None, hint: None, next: [], source: None }
+
+planned
+  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 2>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+$ run []
+refused:
+Diagnostic { code: "MG-0203", warning: false, message: "publication stopped at the tests: the pointer `<directory>/gold/catalog/envs/prod/latest` is malformed", location: None, hint: None, next: [], source: None }

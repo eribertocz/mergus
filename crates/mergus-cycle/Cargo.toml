@@ -12,7 +12,7 @@ description = "Run one cycle: plan, compute and preview the models."
 arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
 mergus-adapter = { path = "../mergus-adapter" }
 mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
-# The manifests and pointers `diff`, `promote` and `rollback` compare and move.
+# The manifests and pointers `diff` and `promote` compare and move.
 mergus-catalog = { path = "../mergus-catalog" }
 mergus-contracts = { path = "../mergus-contracts" }
 mergus-engine-duckdb = { path = "../mergus-engine-duckdb" }
@@ -36,5 +36,6 @@ workspace = true
 
 # The real `Database` runs the tests on DuckLake when its extensions are in the user cache.
 [dev-dependencies]
+insta = { version = "1.49.0", default-features = false }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }

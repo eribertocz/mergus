@@ -1,0 +1,11 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/keyed.rs
+---
+
+$ new model days --idempotency-key=k1
+event {"arguments":["new","model","days","--idempotency-key=k1"],"command":"new model","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1308","hint":"Make the folder writable by the user who runs Mergus, then run the command again.","message":"`.mergus/idempotency/<hash 0>.lock` cannot be written: the file system cannot create `/work/shop/.mergus/idempotency`: it is a file","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1308", warning: false, message: "`.mergus/idempotency/<hash 0>.lock` cannot be written: the file system cannot create `/work/shop/.mergus/idempotency`: it is a file", location: None, hint: None, next: [], source: None }, hint: "Make the folder writable by the user who runs Mergus, then run the command again.", why: "The file system refused to create a file or a folder that `mergus init`, `mergus new model` or `mergus add source` writes, for example because of its permissions.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1308", warning: false, message: "`.mergus/idempotency/<hash 0>.lock` cannot be written: the file system cannot create `/work/shop/.mergus/idempotency`: it is a file", location: None, hint: None, next: [], source: None }
+exit code 1

@@ -1,0 +1,78 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/upkeep.rs
+---
+
+$ migrate --project --dry-run
+event {"arguments":["migrate","--project","--dry-run"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0807","hint":"`mergus migrate --project` leaves this list as it is; change it by hand.","location":{"file":"models/mergus.toml","line":7},"message":"`models/mergus.toml` line 7: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`","sequence":2,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0807", warning: true, message: "`models/mergus.toml` line 7: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`", location: Some(Location { file: "models/mergus.toml", line: Some(7), column: None }), hint: Some("`mergus migrate --project` leaves this list as it is; change it by hand."), next: [], source: None }, hint: "`mergus migrate --project` leaves this list as it is; change it by hand.", why: "A folder `mergus.toml` holds `checks` as a list of texts such as `not_null(id)`. It still works, and a later version stops reading it: the tests are now two tables, `[<model>.checks]` for those that block the publication and `[<model>.warnings]` for those that only warn. `mergus validate`, `plan`, `run` and `backfill` give this warning once per list, at its line, with the tables that replace it. It does not change the exit code.", exit_code: 0 })
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0807", warning: true, message: "`models/mergus.toml` line 7: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`", location: Some(Location { file: "models/mergus.toml", line: Some(7), column: None }), hint: Some("`mergus migrate --project` leaves this list as it is; change it by hand."), next: [], source: None }
+ProjectMigrated {
+    changed: [
+        "models/gold/trade/mergus.toml",
+        "models/mergus.toml",
+        "sources/till.toml",
+    ],
+    left: [
+        "`models/mergus.toml` line 7: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`",
+    ],
+    dry_run: true,
+}
+exit code 0
+
+$ migrate --project
+event {"arguments":["migrate","--project"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0807","hint":"`mergus migrate --project` leaves this list as it is; change it by hand.","location":{"file":"models/mergus.toml","line":7},"message":"`models/mergus.toml` line 7: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`","sequence":2,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0807", warning: true, message: "`models/mergus.toml` line 7: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`", location: Some(Location { file: "models/mergus.toml", line: Some(7), column: None }), hint: Some("`mergus migrate --project` leaves this list as it is; change it by hand."), next: [], source: None }, hint: "`mergus migrate --project` leaves this list as it is; change it by hand.", why: "A folder `mergus.toml` holds `checks` as a list of texts such as `not_null(id)`. It still works, and a later version stops reading it: the tests are now two tables, `[<model>.checks]` for those that block the publication and `[<model>.warnings]` for those that only warn. `mergus validate`, `plan`, `run` and `backfill` give this warning once per list, at its line, with the tables that replace it. It does not change the exit code.", exit_code: 0 })
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0807", warning: true, message: "`models/mergus.toml` line 7: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`", location: Some(Location { file: "models/mergus.toml", line: Some(7), column: None }), hint: Some("`mergus migrate --project` leaves this list as it is; change it by hand."), next: [], source: None }
+ProjectMigrated {
+    changed: [
+        "models/gold/trade/mergus.toml",
+        "models/mergus.toml",
+        "sources/till.toml",
+    ],
+    left: [
+        "`models/mergus.toml` line 7: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`",
+    ],
+    dry_run: false,
+}
+exit code 0
+--- /work/shop/models/gold/trade/mergus.toml
+[days]
+partition_by = "date_trunc('month', day)" # by month
+
+--- /work/shop/models/mergus.toml
+[orders]
+
+[orders.checks]
+# the key
+not_null = ["id"]
+
+[orders.warnings]
+expect = ["id > 1"]
+[all]
+checks = ["freshness(id, max=1d)", "freshness(id, max=2d)"]
+
+--- /work/shop/sources/till.toml
+kind = "database"
+engine = "postgresql"
+connection = { secret = "till" }
+[tables.sales]
+
+
+$ migrate --project
+event {"arguments":["migrate","--project"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0807","hint":"`mergus migrate --project` leaves this list as it is; change it by hand.","location":{"file":"models/mergus.toml","line":10},"message":"`models/mergus.toml` line 10: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`","sequence":2,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0807", warning: true, message: "`models/mergus.toml` line 10: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`", location: Some(Location { file: "models/mergus.toml", line: Some(10), column: None }), hint: Some("`mergus migrate --project` leaves this list as it is; change it by hand."), next: [], source: None }, hint: "`mergus migrate --project` leaves this list as it is; change it by hand.", why: "A folder `mergus.toml` holds `checks` as a list of texts such as `not_null(id)`. It still works, and a later version stops reading it: the tests are now two tables, `[<model>.checks]` for those that block the publication and `[<model>.warnings]` for those that only warn. `mergus validate`, `plan`, `run` and `backfill` give this warning once per list, at its line, with the tables that replace it. It does not change the exit code.", exit_code: 0 })
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0807", warning: true, message: "`models/mergus.toml` line 10: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`", location: Some(Location { file: "models/mergus.toml", line: Some(10), column: None }), hint: Some("`mergus migrate --project` leaves this list as it is; change it by hand."), next: [], source: None }
+ProjectMigrated {
+    changed: [],
+    left: [
+        "`models/mergus.toml` line 10: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`",
+    ],
+    dry_run: false,
+}
+exit code 0
