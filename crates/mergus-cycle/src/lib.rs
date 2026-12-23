@@ -25,8 +25,7 @@
 //! points `prod` to the current manifest of an environment that writes to the `prod` store,
 //! by compare-and-swap, once [`read_source`] read it and [`check_commit`] found its commit on
 //! the promotion branch (MG-REQ-1222 to MG-REQ-1225); [`source_commit`] gives the commit a
-//! run is built from (MG-REQ-1209.3). [`roll_back`] moves the pointer of an environment back
-//! to the first earlier manifest never withdrawn, which [`find_rollback`] finds (MG-REQ-1226).
+//! run is built from (MG-REQ-1209.3).
 //!
 //! [`Intermediates`] stores the intermediates with `materialize = true` in the raw store, apart
 //! from the raw tables (MG-REQ-0526). [`StepModels`] and [`read_page`] preview a step of a
@@ -47,7 +46,6 @@ mod preview;
 mod problem;
 mod promote;
 mod reuse;
-mod rollback;
 mod run;
 mod schedule;
 mod selection;
@@ -74,7 +72,6 @@ pub use reuse::{
     MIXED_RUN, MixedRun, Reuse, ReuseError, masked_models, mixed_run, prod_manifest, reused,
     shares_prod_gold,
 };
-pub use rollback::{RollbackError, RollbackPlan, find_rollback, roll_back};
 pub use run::{
     Adopted, CANCELLED_EXIT_CODE, COMPLETE, Executed, FileErrors, InPlace, InPlaceFile,
     InPlacePostgres, InPlaceTable, Limit, LimitStop, Limits, ModelTimeStop, ModelWork, PolarsModel,

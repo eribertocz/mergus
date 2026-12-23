@@ -2109,6 +2109,7 @@ dependencies = [
  "mergus-security",
  "mergus-sim",
  "mergus-source",
+ "mergus-upkeep",
  "proptest",
  "rpassword",
  "serde_json",

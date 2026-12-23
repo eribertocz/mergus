@@ -5,7 +5,12 @@
 | Item | Role |
 |---|---|
 | `read_project`, `ReadPorts`, `ReadError`, `FileErrors` | Stage 1, and its errors by file |
-| `plan_project`, `plan_models` | Stages 2 and 3, with the available candidates |
+| `CyclePorts`, `ProjectView`, `seen` | The ports of a cycle, and the project as one environment sees it |
+| `plan_project` | Stages 2 and 3, with the available candidates |
+| `plan_run`, `check_run`, `select` | The plan of a run, its gates, and the models it is asked for |
+| `run_stages`, `Stage`, `RunProgress` | Stages 4 and 5 of a run, and who follows them |
+| `preview_step` | The rows of one step, computed apart from every run |
+| `Stop`, `CycleError` | Why a part of the cycle gives nothing |
 | `Run`, `Adopted`, `Executed` | One run: scratch, candidates, the adopted plan, stage 5 |
 | `Work`, `ModelWork`, `StepContext`, `SqlWork`, `SqlInput` | What stage 5 runs beyond the plan |
 | `RunError` | Why a cycle failed, with its code |
@@ -15,8 +20,8 @@
 | `Intermediates`, `IntermediatePorts` | The stored intermediates (MG-REQ-0526) |
 | `StepModels`, `Page` | The steps of a model as models, and the pages of a preview (MG-REQ-0680) |
 | `Scheduler`, `ScheduleWorld`, `ScheduleState`, `tick` | The schedule process and its state (MG-REQ-0748, MG-REQ-0749) |
-| `diff`, `promote`, `find_rollback`, `roll_back` | What compares and moves the manifests of environments |
-| `prod_manifest`, `reused_definitions`, `mixed_run` | What an environment reuses from `prod` (MG-REQ-1202) |
+| `diff`, `promote` | What compares the manifests of environments, and points `prod` to one |
+| `Reuse`, `reused` | What an environment reuses from `prod` (MG-REQ-1202) |
 
 ## Data flow
 

@@ -5,6 +5,8 @@
 //! [`deprecated`] finds each deprecated form of the files of a project and [`rewrite`] writes
 //! the new one (MG-REQ-1554). [`audit_chain`] and [`environment_chain`] walk the hash chains
 //! (MG-REQ-1054). [`verify`] checks a copy made while Mergus was stopped (MG-REQ-1551).
+//! [`roll_back`] moves the pointer of an environment back to the first earlier manifest never
+//! withdrawn, which [`find_rollback`] finds (MG-REQ-1226).
 
 #![forbid(unsafe_code)]
 
@@ -14,6 +16,7 @@ mod error;
 mod finding;
 mod forms;
 mod migration;
+mod rollback;
 mod saved;
 mod state;
 mod tables;
@@ -26,6 +29,7 @@ pub use copy::{PROJECT, missing_project, plain};
 pub use error::UpkeepError;
 pub use forms::{Rewriting, deprecated, references, rewrite};
 pub use migration::Migrated;
+pub use rollback::{RollbackError, RollbackPlan, find_rollback, roll_back};
 pub use state::State;
 pub use verify::{CopyToVerify, verify};
 

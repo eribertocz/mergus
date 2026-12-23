@@ -12,7 +12,8 @@ use mergus_ports::{Clock, FileSystem, Timestamp};
 use mergus_project::Configuration;
 use mergus_publish::Previous;
 
-use crate::promote::NEVER_PUBLISHED;
+/// The code of an environment without a current manifest (MG-REQ-1229).
+const NEVER_PUBLISHED: &str = "MG-1206";
 
 /// The code of an environment with no earlier manifest that was never withdrawn
 /// (MG-REQ-1226.1).

@@ -11,6 +11,7 @@
 | `references` | Every secret reference of the files, with its form |
 | `audit_chain`, `environment_chain` | The walks of the hash chains |
 | `verify`, `CopyToVerify` | The check of a stopped copy |
+| `find_rollback`, `roll_back`, `RollbackPlan`, `RollbackError` | The pointer of an environment moved back to an earlier manifest |
 | `UpkeepError` | Why the upkeep stopped, with its code |
 
 ## Data flow
