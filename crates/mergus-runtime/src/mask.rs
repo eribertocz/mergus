@@ -160,11 +160,8 @@ fn year_start(days: i64) -> i64 {
         let before = year - 1;
         before * 365 + before.div_euclid(4) - before.div_euclid(100) + before.div_euclid(400)
     };
-    // 146_097 days are 400 years: the guess is off by one year at most.
-    let mut year = (from_first * 400).div_euclid(146_097) + 1;
-    while start(year) > from_first {
-        year -= 1;
-    }
+    // 146_097 days are 400 years: the guess is a year or two early, never late.
+    let mut year = (from_first * 400).div_euclid(146_097);
     while start(year + 1) <= from_first {
         year += 1;
     }
@@ -204,23 +201,25 @@ mod tests {
 
     #[test]
     fn mg_req_1205_3_a_date_becomes_the_first_day_of_its_year() {
-        // 1969-12-31, 1970-01-01, 2000-12-31, 2024-02-29, 2026-01-01 and the infinities.
-        let days = [-1, 0, 11_322, 19_782, 20_454, i32::MAX, -i32::MAX];
+        // 1969-12-31, 1970-01-01, 2000-12-31, 2024-02-29, 2026-01-01, 0000-12-31, a leap
+        // year, and the infinities.
+        let days = [-1, 0, 11_322, 19_782, 20_454, -719_163, i32::MAX, -i32::MAX];
         let column: ArrayRef = Arc::new(Date32Array::from(days.to_vec()));
         let masked = Mask::Year.apply(&key(), &column).unwrap();
         let masked: Vec<Option<i32>> = masked.as_primitive::<Date32Type>().iter().collect();
         assert_eq!(
-            masked[..5],
+            masked[..6],
             [
                 Some(-365),
                 Some(0),
                 Some(10_957),
                 Some(19_723),
-                Some(20_454)
+                Some(20_454),
+                Some(-719_528)
             ]
         );
-        assert!(masked[5].is_none_or(|day| i32::MAX - day < 366));
-        assert_eq!(masked[6], None);
+        assert!(masked[6].is_none_or(|day| i32::MAX - day < 366));
+        assert_eq!(masked[7], None);
     }
 
     #[test]
