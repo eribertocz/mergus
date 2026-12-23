@@ -377,6 +377,8 @@ fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
         validated.stderr.starts_with("error[MG-0657]"),
         "{validated:?}"
     );
+    let file = "\n  --> models/orders.sql\n";
+    assert!(validated.stderr.contains(file), "{validated:?}");
     assert_eq!(stderr, validated.stderr);
 }
 

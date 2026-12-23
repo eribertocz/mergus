@@ -224,7 +224,6 @@ fn split(text: &str) -> Vec<&str> {
         match (character, quoted) {
             ('"' | '\'', None) => quoted = Some(character),
             (_, Some(quote)) if character == quote => quoted = None,
-            (_, Some(_)) => {}
             ('(', None) => depth += 1,
             (')', None) => depth = depth.saturating_sub(1),
             (',', None) if depth == 0 => {

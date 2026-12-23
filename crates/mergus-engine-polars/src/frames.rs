@@ -74,10 +74,7 @@ pub(crate) fn decode(body: Vec<u8>) -> Result<(SchemaRef, Vec<RecordBatch>), Arr
                 .columns()
                 .iter()
                 .zip(schema.fields())
-                .map(|(column, field)| match field.data_type() {
-                    kept if kept == column.data_type() => Ok(column.clone()),
-                    plain => exact(column, plain),
-                })
+                .map(|(column, field)| exact(column, field.data_type()))
                 .collect::<Result<_, _>>()?;
             RecordBatch::try_new(schema.clone(), columns)
         })

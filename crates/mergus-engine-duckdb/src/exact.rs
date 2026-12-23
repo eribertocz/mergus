@@ -70,12 +70,10 @@ fn held_values(column: &ArrayRef, actual: &str) -> Result<ArrayRef, String> {
         }
         return Ok(Arc::clone(column));
     }
-    let to = match column.data_type() {
-        DataType::Null => &DataType::Int32,
-        DataType::Dictionary(_, values) => values.as_ref(),
-        _ => return Ok(Arc::clone(column)),
-    };
-    cast(column, to).map_err(|error| error.to_string())
+    if *column.data_type() == DataType::Null {
+        return cast(column, &DataType::Int32).map_err(|error| error.to_string());
+    }
+    Ok(Arc::clone(column))
 }
 
 /// Returns `batch` with each column in the type `schema` declares for it, matched by name.
@@ -172,4 +170,24 @@ fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, String> {
 /// Returns whether row `row` of `left` and `right` holds the same value, or NULL in both.
 fn same(left: &ArrayRef, right: &ArrayRef, row: usize) -> bool {
     left.slice(row, 1).to_data() == right.slice(row, 1).to_data()
+}
+
+#[cfg(test)]
+mod tests {
+    use arrow::array::TimestampMillisecondArray;
+    use arrow::datatypes::TimeUnit;
+
+    use super::{Arc, ArrayRef, DataType, Field, RecordBatch, Schema, conform};
+
+    /// An instant counted in another unit is not the same number.
+    #[test]
+    fn mg_req_0180_an_instant_keeps_its_unit() {
+        let millis = TimestampMillisecondArray::from(vec![1_700_000_000_000]).with_timezone("UTC");
+        let millis: ArrayRef = Arc::new(millis);
+        let batch = RecordBatch::try_from_iter([("at", millis)]).unwrap();
+        let micros = DataType::Timestamp(TimeUnit::Microsecond, Some("Europe/Madrid".into()));
+        let declared = Arc::new(Schema::new(vec![Field::new("at", micros, true)]));
+        let error = conform("events", &batch, &declared).unwrap_err();
+        assert_eq!(error.code(), Some("MG-0101"), "{error}");
+    }
 }

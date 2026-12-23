@@ -108,18 +108,14 @@ pub(crate) fn uncarried_columns(
     let Ok(mut session) = SchemaSession::open(database, project.macros.texts().as_slice()) else {
         return Vec::new();
     };
-    let mut described: BTreeSet<String> = BTreeSet::new();
+    // A table that cannot be added is one its readers do not find, which leaves them out.
     for (reference, columns) in outside(ports, project, on_server) {
-        if session.add(&reference, &columns).is_ok() {
-            described.insert(reference);
-        }
+        let _ = session.add(&reference, &columns);
     }
     let mut refused = Vec::new();
     for model in in_order(&project.models) {
         let path = &model.options.path;
-        let reads =
-            |input: &String| described.contains(input) || described.contains(&input.to_lowercase());
-        if !path.ends_with(".sql") || !model.inputs.iter().all(reads) {
+        if !path.ends_with(".sql") {
             continue;
         }
         let step = read_sql_step(path, model.code.as_bytes(), &known, ports.sql_parser);
@@ -130,9 +126,7 @@ pub(crate) fn uncarried_columns(
         let columns = stored_columns(name, name, columns, &mut Vec::new());
         match carried(model, columns) {
             Ok(columns) => {
-                if session.add(name, &columns).is_ok() {
-                    described.insert(name.clone());
-                }
+                let _ = session.add(name, &columns);
             }
             Err(found) => refused.extend(found),
         }

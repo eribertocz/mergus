@@ -3,6 +3,7 @@
 use arrow::datatypes::{DataType, TimeUnit};
 
 use super::{Carried, carried, change, duckdb_type, held, is_scalar, is_type, members};
+use crate::is_column_type;
 
 #[test]
 fn mg_req_0604_1_a_type_carried_as_it_is_is_the_type_of_its_arrow_type() {
@@ -147,8 +148,8 @@ fn mg_req_0007_only_a_type_duckdb_describes_is_written_in_a_statement() {
     ] {
         assert!(!is_type(name), "{name}");
     }
-    assert!(is_scalar("HUGEINT") && is_scalar("DECIMAL(4,1)"));
-    assert!(!is_scalar("\"NULL\"") && !is_scalar("INTEGER[]") && !is_scalar("ENUM('a')"));
+    assert!(is_column_type("HUGEINT") && is_scalar("DECIMAL(4,1)"));
+    assert!(!is_column_type("\"NULL\"") && !is_scalar("INTEGER[]") && !is_scalar("ENUM('a')"));
 }
 
 #[test]
