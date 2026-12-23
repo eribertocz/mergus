@@ -1,30 +1,32 @@
 //! Reading the files of a load, one commit each (MG-REQ-0453.4, MG-REQ-0453.5), and its last
 //! commit and registry rows (MG-REQ-0457, MG-REQ-0458).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use arrow::array::{BooleanArray, RecordBatch, RecordBatchIterator};
+use arrow::array::{BooleanArray, RecordBatch};
 use arrow::compute::filter_record_batch;
 use arrow::datatypes::SchemaRef;
-use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{RowFilter, VersionRef};
 use mergus_ports::{DatabaseConnection, FileSystem};
 use mergus_source::{FileOptions, RawNames, Vanished, read_file};
 
-use crate::chunk_rows::read_or_none;
+use crate::chunk_finish::live_rows;
+use crate::chunk_rows::load_ids;
 use crate::file_current::{Leaving, final_rows, texts};
 use crate::file_error::FileLoadError;
 use crate::file_load::{FileLoad, FileOutcome, FilePorts, rows_error};
 use crate::file_pii::FilePii;
-use crate::file_plan::{Action, Plan, sha256};
-use crate::file_prepare::{Prepared, raw_types};
+use crate::file_plan::{Action, Plan, Planned, sha256};
+use crate::file_prepare::Prepared;
 use crate::file_registry::{FileRecord, FileStatus};
 use crate::file_resume::{begin, kept_dialect, prepare_all};
 use crate::file_rows::{FILE_COLUMNS, RawTypes, file_rows, widened};
 use crate::file_sample::sampled;
 use crate::file_step::FileStep;
+use crate::file_types::raw_types;
+use crate::file_write::{commit_file, replace, stage_changes};
 use crate::held::Detected;
-use crate::raw_rows::METADATA;
-use crate::unclassified::check_classified;
+use crate::raw_reads::{of_load, read as read_back, rows_at};
 use crate::{RawError, Stores};
 
 /// What a file load reads and writes, and how far it went.
@@ -58,12 +60,25 @@ pub(crate) struct Read {
     pub(crate) rows: i64,
     /// The schema of the raw tables; `None` when the table has no column yet.
     pub(crate) schema: Option<SchemaRef>,
-    /// The rows of `__changes` to rewrite with new columns, until a commit does.
-    pub(crate) widen: Option<RecordBatch>,
+    /// The files read again whose earlier rows of this load leave `__changes` with its next
+    /// commit (MG-REQ-0453.4).
+    pub(crate) again: BTreeSet<String>,
+    /// Whether the load adds a raw column `__changes` does not have yet: the first rows it
+    /// writes add it (MG-REQ-0285.1).
+    pub(crate) widens: bool,
     /// Each file that lacks raw columns, with them.
     pub(crate) missing: Vec<(String, Vec<String>)>,
     /// What the PII detector reported (MG-REQ-0406).
     pub(crate) detected: Detected,
+}
+
+impl Read {
+    /// Adds the `rows` read of the file `planned`, read with `dialect`.
+    fn add(&mut self, planned: &Planned, rows: i64, dialect: Option<String>) {
+        self.records
+            .insert(planned.file.path.clone(), planned.record(rows, dialect));
+        self.rows += rows;
+    }
 }
 
 /// Reads the files of `plan` to read, in the order of their paths, and commits each one's
@@ -87,13 +102,12 @@ pub(crate) fn read_files(
     let types = raw_types(ctx.options, &files, held.as_ref())?;
     let sampled = sampled(stores, (connection, ports.fs), ctx, &files, types)?;
     let (types, source, mut ahead) = (sampled.types, sampled.source, sampled.ahead);
-    let mut read = begin(ctx, &files, history, held.as_ref(), (&types, &source))?;
+    let mut read = begin(ctx, &files, held.as_ref(), (&types, &source));
     read.detected = sampled.detected;
     for (index, file) in files.iter().enumerate() {
         if stores.cancel.is_some_and(crate::CancelToken::is_cancelled) {
             return Err(FileLoadError::Cancelled);
         }
-        let path = file.planned.file.path.clone();
         let rows = match ahead.remove(&index) {
             Some(rows) => rows,
             None => read_one(connection, ports.fs, ctx, file, (&types, &source))?,
@@ -101,19 +115,19 @@ pub(crate) fn read_files(
         let rows = commit_file(stores, ctx, &mut read, rows)?;
         let lacks = file.lacks(&types);
         if !lacks.is_empty() {
-            read.missing.push((path.clone(), lacks));
+            read.missing.push((file.planned.file.path.clone(), lacks));
         }
         let dialect = file.dialect.as_ref().map(mergus_source::Dialect::to_json);
-        read.records
-            .insert(path, file.planned.record(rows, dialect));
-        read.rows += rows;
+        read.add(&file.planned, rows, dialect);
     }
     for planned in kept {
-        let rows = committed_rows(history, &ctx.step.load_id, &planned.file.path)?;
+        let committed = ctx.step.resumed.as_ref();
+        let rows = committed
+            .and_then(|files| files.get(&planned.file.path))
+            .copied()
+            .unwrap_or_default();
         let dialect = kept_dialect(connection, ctx, &planned)?;
-        read.records
-            .insert(planned.file.path.clone(), planned.record(rows, dialect));
-        read.rows += rows;
+        read.add(&planned, rows, dialect);
     }
     Ok(read)
 }
@@ -144,12 +158,7 @@ pub(crate) fn read_one(
         )?;
     }
     let listed = &file.planned.file;
-    let entry = fs.entry(&file.path)?;
-    let modified = entry.modified.unix_nanos().div_euclid(1_000_000_000);
-    let same = entry.size == listed.size
-        && modified == i128::from(listed.modified)
-        && sha256(fs, &file.path)? == file.planned.hash;
-    if !same {
+    if !unchanged(fs, file)? {
         return Err(FileLoadError::Changed {
             table: ctx.load.table.name.clone(),
             file: listed.path.clone(),
@@ -157,96 +166,33 @@ pub(crate) fn read_one(
     }
     let batches = batches
         .iter()
-        .map(|batch| ctx.pii.batch(batch, &file.pseudonymized))
+        .map(|batch| {
+            let batch = ctx.pii.batch(batch, &file.pseudonymized)?;
+            ctx.pii.masked(&batch, file.masked.iter(), types)
+        })
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| rows_error(ctx.load, error))?;
     let metadata = ctx.step.metadata();
+    let hive = file.hive.iter().map(|(raw, _)| raw);
     file_rows(&batches, &file.hive, source, &listed.path, &metadata)
+        .and_then(|rows| {
+            let hive = hive.filter(|raw| file.masked.contains(*raw));
+            ctx.pii.masked(&rows, hive, types)
+        })
         .map_err(|error| rows_error(ctx.load, error).into())
 }
 
-/// Appends `rows` to `__changes` in a commit of their own, with the rows to rewrite with new
-/// columns first; returns the number of rows.
-fn commit_file(
-    stores: &mut Stores<'_>,
-    ctx: &mut Ctx<'_>,
-    read: &mut Read,
-    rows: RecordBatch,
-) -> Result<i64, FileLoadError> {
-    let count = i64::try_from(rows.num_rows()).unwrap_or(i64::MAX);
-    if count == 0 {
-        return Ok(0);
-    }
-    // INV-07 asserted before anything of the file is written (MG-REQ-0146).
-    let held: Vec<String> = read
-        .detected
-        .held
-        .iter()
-        .map(|held| held.column.clone())
-        .collect();
-    let table = (ctx.load.source.name.as_str(), ctx.load.table.name.as_str());
-    check_classified(table, &held, &rows.schema())?;
-    stage_widened(stores.raw, ctx, read)?;
-    stage(stores.raw, &ctx.changes, WriteMode::Append, rows)?;
-    ctx.raw_version = Some(stores.raw.commit().map_err(RawError::Storage)?);
-    ctx.committed = true;
-    Ok(count)
+/// Whether `file` is still the one that was listed and hashed.
+fn unchanged(fs: &dyn FileSystem, file: &Prepared) -> Result<bool, FileLoadError> {
+    let listed = &file.planned.file;
+    let entry = fs.entry(&file.path)?;
+    let modified = entry.modified.unix_nanos().div_euclid(1_000_000_000);
+    Ok(entry.size == listed.size
+        && modified == i128::from(listed.modified)
+        && sha256(fs, &file.path)? == file.planned.hash)
 }
 
-/// Stages `__changes` rewritten with the raw columns added by the load, once.
-fn stage_widened(
-    raw: &mut dyn StorageAdapter,
-    ctx: &Ctx<'_>,
-    read: &mut Read,
-) -> Result<(), FileLoadError> {
-    let (Some(history), Some(schema)) = (read.widen.take(), read.schema.as_ref()) else {
-        return Ok(());
-    };
-    let rows = widened(&[history], schema).map_err(|error| rows_error(ctx.load, error))?;
-    stage(raw, &ctx.changes, WriteMode::Replace, rows)
-}
-
-/// Stages `rows` for `table` through `raw`.
-fn stage(
-    raw: &mut dyn StorageAdapter,
-    table: &str,
-    mode: WriteMode,
-    rows: RecordBatch,
-) -> Result<(), FileLoadError> {
-    let schema = rows.schema();
-    raw.write(
-        table,
-        mode,
-        Box::new(RecordBatchIterator::new([Ok(rows)], schema)),
-    )
-    .map_err(RawError::Storage)?;
-    Ok(())
-}
-
-/// The rows of `history` that the load `load_id` committed for `path`.
-fn committed_rows(
-    history: Option<&RecordBatch>,
-    load_id: &str,
-    path: &str,
-) -> Result<i64, FileLoadError> {
-    let Some(history) = history else {
-        return Ok(0);
-    };
-    let error = |error| RawError::Rows {
-        table: "__changes".to_owned(),
-        error,
-    };
-    let ids = texts(history, METADATA[0]).map_err(error)?;
-    let files = texts(history, FILE_COLUMNS[0]).map_err(error)?;
-    let count = ids
-        .iter()
-        .zip(&files)
-        .filter(|(id, file)| id.as_deref() == Some(load_id) && file.as_deref() == Some(path))
-        .count();
-    Ok(i64::try_from(count).unwrap_or(i64::MAX))
-}
-
-/// The last commit of the load, which rewrites the current table by file, then its registry
+/// The last commit of the load, which changes the current table by file, then its registry
 /// rows (MG-REQ-0457, MG-REQ-0458).
 pub(crate) fn finish(
     stores: &mut Stores<'_>,
@@ -287,8 +233,9 @@ pub(crate) fn finish(
     })
 }
 
-/// Appends the load's delete rows to `__changes` and replaces the current table, in one
-/// commit (MG-REQ-0457, MG-REQ-0518.1).
+/// Appends the load's delete rows to `__changes` and changes the rows of the current table of
+/// the files, or of the keys, the load touched, in one commit (MG-REQ-0457, MG-REQ-0518.1,
+/// MG-REQ-0460.4).
 fn rewrite(
     stores: &mut Stores<'_>,
     ctx: &mut Ctx<'_>,
@@ -299,61 +246,80 @@ fn rewrite(
     let load = ctx.load;
     let error = |error| rows_error(load, error);
     let step = ctx.step;
-    let history = read_or_none(stores.raw, &ctx.changes, ctx.raw_version.as_ref())?;
-    let loaded = match history {
-        Some(history) => widened(&[history], schema).map_err(error)?,
-        None => RecordBatch::new_empty(schema.clone()),
-    };
-    let loaded = own_rows(&loaded, &step.load_id, true).map_err(error)?;
-    let prior = read_or_none(stores.raw, &ctx.current, load.raw_version.as_ref())?
-        .map(|prior| own_rows(&prior, &step.load_id, false))
-        .transpose()
-        .map_err(error)?;
+    let loaded = loaded(stores, ctx, &read.again, schema)?;
     let leaving = leaving(plan, ctx.options.vanished);
-    let rows = final_rows(
-        prior.as_ref(),
-        &loaded,
-        &leaving,
-        &load.table.key,
-        &step.metadata(),
-    )
-    .map_err(error)?
-    .map_err(|repeated| RawError::RepeatedKey {
-        source_name: load.source.name.clone(),
-        table: load.table.name.clone(),
-        key: repeated.key,
-    })?;
-    stage_widened(stores.raw, ctx, read)?;
-    if rows.deletes.num_rows() > 0 {
-        stage(stores.raw, &ctx.changes, WriteMode::Append, rows.deletes)?;
+    let gone = gone(stores, ctx, &leaving, schema)?;
+    let key = &load.table.key;
+    let rows = final_rows(&gone, &loaded, &leaving, key, &step.metadata())
+        .map_err(error)?
+        .map_err(|repeated| RawError::RepeatedKey {
+            source_name: load.source.name.clone(),
+            table: load.table.name.clone(),
+            key: repeated.key,
+        })?;
+    if rows.deletes.num_rows() > 0 || read.widens || !read.again.is_empty() {
+        stage_changes(stores.raw, ctx, read, rows.deletes)?;
     }
-    stage(stores.raw, &ctx.current, WriteMode::Replace, rows.current)?;
+    let current = (ctx.current.as_str(), &*ctx);
+    replace(stores.raw, current, &rows.key, rows.replaced, rows.current)?;
     ctx.raw_version = Some(stores.raw.commit().map_err(RawError::Storage)?);
     Ok(())
 }
 
-/// With `mine`, the rows of `rows` of the load `load_id` that are not deletes; without, the
-/// rows of other loads.
-fn own_rows(
-    rows: &RecordBatch,
-    load_id: &str,
-    mine: bool,
-) -> Result<RecordBatch, arrow::error::ArrowError> {
-    let ids = texts(rows, METADATA[0])?;
-    let deleted = texts(rows, METADATA[2])?;
-    let mask: BooleanArray = ids
-        .iter()
-        .zip(&deleted)
-        .map(|(id, deleted)| {
-            let own = id.as_deref() == Some(load_id);
-            Some(if mine {
-                own && deleted.as_deref() != Some("true")
-            } else {
-                !own
-            })
-        })
-        .collect();
-    filter_record_batch(rows, &mask)
+/// The rows the load committed to `__changes` that are not deletes, less those of the files
+/// `again`, whose rows leave it, with the columns of `schema`.
+fn loaded(
+    stores: &Stores<'_>,
+    ctx: &Ctx<'_>,
+    again: &BTreeSet<String>,
+    schema: &SchemaRef,
+) -> Result<RecordBatch, FileLoadError> {
+    let error = |error| rows_error(ctx.load, error);
+    let own = of_load(&ctx.step.load_id);
+    let rows = rows_at(
+        stores.raw,
+        &ctx.changes,
+        ctx.raw_version.as_ref(),
+        Some(&own),
+    )?;
+    let mut loaded = Vec::new();
+    for batch in rows.into_iter().flatten() {
+        let batch = live_rows(&read_back(batch)?).map_err(error)?;
+        let files = texts(&batch, FILE_COLUMNS[0]).map_err(error)?;
+        let kept: BooleanArray = files
+            .iter()
+            .map(|file| Some(file.as_ref().is_none_or(|file| !again.contains(file))))
+            .collect();
+        loaded.push(filter_record_batch(&batch, &kept).map_err(error)?);
+    }
+    Ok(widened(&loaded, schema).map_err(error)?)
+}
+
+/// The rows of the current table of the files `leaving` that other loads wrote, with the
+/// columns of `schema`.
+fn gone(
+    stores: &Stores<'_>,
+    ctx: &Ctx<'_>,
+    leaving: &Leaving,
+    schema: &SchemaRef,
+) -> Result<RecordBatch, FileLoadError> {
+    let error = |error| rows_error(ctx.load, error);
+    let mut gone = Vec::new();
+    if let Some(files) = leaving.files().map_err(error)? {
+        let version = ctx.load.raw_version.as_ref();
+        let files = RowFilter::Keys(files);
+        let rows = rows_at(stores.raw, &ctx.current, version, Some(&files))?;
+        for batch in rows.into_iter().flatten() {
+            let batch = read_back(batch)?;
+            let others: BooleanArray = load_ids(&batch)
+                .map_err(error)?
+                .iter()
+                .map(|id| Some(*id != ctx.step.load_id))
+                .collect();
+            gone.push(filter_record_batch(&batch, &others).map_err(error)?);
+        }
+    }
+    Ok(widened(&gone, schema).map_err(error)?)
 }
 
 /// The files of `plan` whose earlier rows leave the current table.

@@ -145,6 +145,8 @@ pub(crate) enum Command {
     Backfill,
     /// `mergus backup verify` (MG-REQ-1551).
     BackupVerify,
+    /// `mergus dev` (MG-REQ-1308).
+    Dev,
     /// `mergus diff` (MG-REQ-1221).
     Diff,
     /// `mergus doctor` (MG-REQ-1004).
@@ -202,12 +204,13 @@ pub(crate) enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub(crate) const ALL: [Command; 32] = [
+pub(crate) const ALL: [Command; 33] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
     Command::Backfill,
     Command::BackupVerify,
+    Command::Dev,
     Command::Diff,
     Command::Doctor,
     Command::Explain,
@@ -238,12 +241,13 @@ pub(crate) const ALL: [Command; 32] = [
 ];
 
 /// The names of every command, sorted.
-pub(crate) const NAMES: [&str; 32] = [
+pub(crate) const NAMES: [&str; 33] = [
     "add source",
     "audit",
     "audit verify",
     "backfill",
     "backup verify",
+    "dev",
     "diff",
     "doctor",
     "explain",
@@ -652,6 +656,16 @@ const WHY: [Argument; 6] = [
     GLOBAL[2],
 ];
 
+/// The environment `dev` works on (MG-REQ-1308.1).
+const DEV: [Argument; 6] = [
+    PARAMETER,
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
 /// The environment whose current manifest `status` reads (MG-REQ-1121.1).
 const STATUS: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
 
@@ -713,6 +727,9 @@ impl Command {
             Self::Backfill => "Recompute the periods of a model in a date range into work.",
             Self::BackupVerify => {
                 "Check a copy of the project and its stores made while nothing was running."
+            }
+            Self::Dev => {
+                "Watch the project: after each save, check it and show the rows of the saved models; publish nothing."
             }
             Self::Diff => {
                 "Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost."
@@ -777,6 +794,7 @@ impl Command {
             Self::Audit => &AUDIT,
             Self::AuditVerify => &AUDIT_VERIFY,
             Self::Backfill => &BACKFILL,
+            Self::Dev => &DEV,
             Self::Diff => &DIFF,
             Self::Doctor => &DOCTOR,
             Self::Explain => &EXPLAIN,
@@ -858,6 +876,7 @@ impl Command {
             Self::Audit
                 | Self::AuditVerify
                 | Self::Backfill
+                | Self::Dev
                 | Self::Diff
                 | Self::Lineage
                 | Self::Plan
@@ -876,7 +895,7 @@ impl Command {
     pub(crate) fn writes_catalog(self) -> bool {
         matches!(
             self,
-            Self::Backfill | Self::Preview | Self::Promote | Self::Rollback | Self::Run
+            Self::Backfill | Self::Dev | Self::Preview | Self::Promote | Self::Rollback | Self::Run
         ) || self.schedules()
     }
 

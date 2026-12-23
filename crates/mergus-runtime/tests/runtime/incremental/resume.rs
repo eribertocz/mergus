@@ -21,7 +21,7 @@ fn mg_req_0418_extraction_resumes_from_last_chunk() {
     let mut world = World::new();
     let data = rows(5, 10);
     // Chunks of 2 rows: the process crashes after the first two chunks are committed.
-    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, Some(2), Some(2))
         .unwrap_err();
@@ -34,7 +34,7 @@ fn mg_req_0418_extraction_resumes_from_last_chunk() {
     assert_eq!(world.ops.commits(), 0);
 
     // The next extraction resumes it with the same load id, after its largest key, 4.
-    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
     let outcome = world
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap();
@@ -66,11 +66,11 @@ fn mg_req_0418_table_without_key_reads_again() {
     let mut world = World::new();
     let data = rows(3, 10);
     // The read is one chunk; the crash comes before the last commit of raw.
-    let mut attached = attach(&data, None, DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&data, None, DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, None, Some(1))
         .unwrap_err();
-    let mut attached = attach(&data, None, DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&data, None, DEFAULT_OVERLAP, &ALL);
     let outcome = world
         .load(&mut attached, &source, &table, None, None)
         .unwrap();
@@ -105,12 +105,12 @@ fn run(options: &serde_json::Value, crash: Option<(usize, usize)>) -> World {
     let mut world = World::new();
     for (index, rows) in loads().iter().enumerate() {
         if let Some((_, after)) = crash.filter(|(load, _)| *load == index) {
-            let mut attached = attach(rows, Some(2), DEFAULT_OVERLAP, None, &ALL);
+            let mut attached = attach(rows, Some(2), DEFAULT_OVERLAP, &ALL);
             world
                 .load(&mut attached, &source, &table, Some(2), Some(after))
                 .unwrap_err();
         }
-        let mut attached = attach(rows, Some(2), DEFAULT_OVERLAP, None, &ALL);
+        let mut attached = attach(rows, Some(2), DEFAULT_OVERLAP, &ALL);
         world
             .load(&mut attached, &source, &table, Some(2), None)
             .unwrap();
@@ -207,7 +207,7 @@ fn commits_of_first(options: &serde_json::Value) -> usize {
     let source = source(options.clone());
     let table = declared(&source);
     let mut world = World::new();
-    let mut attached = attach(&loads()[0], Some(2), DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&loads()[0], Some(2), DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap();
@@ -221,12 +221,12 @@ fn mg_req_0418_last_commit_made_only_records() {
     let mut world = World::new();
     let data = rows(3, 10);
     // 2 chunks and the last commit of raw are made; the crash comes before `ops.loads`.
-    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, Some(2), Some(3))
         .unwrap_err();
     assert_eq!((world.raw.commits(), world.ops.commits()), (3, 0));
-    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
     let outcome = world
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap();
@@ -261,7 +261,7 @@ fn mg_req_0518_key_repeated_across_chunks_fails_the_load() {
         (after.to_owned(), bound, again),
         (first_chunk.to_owned(), vec![SqlValue::Integer(2)], odd),
     ];
-    let mut attached = attach_with(&data, Some(2), DEFAULT_OVERLAP, None, &ALL, first);
+    let mut attached = attach_with(&data, Some(2), DEFAULT_OVERLAP, &ALL, first);
     let error = world
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap_err();
@@ -273,7 +273,7 @@ fn mg_req_0518_key_repeated_across_chunks_fails_the_load() {
     assert_eq!(texts(&registry, "error_code"), [Some("MG-0504".to_owned())]);
     assert_eq!(world.changes(&table).num_rows(), 0);
     // The next load is a new one, not a resume of the failed load.
-    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
     let outcome = world
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap();

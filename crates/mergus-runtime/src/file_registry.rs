@@ -17,6 +17,7 @@ use mergus_security::Witness;
 
 use crate::RawError;
 use crate::leak::check_ops_rows;
+use crate::raw_reads::of_table;
 use crate::registry::utc;
 
 /// The table of the file registry inside the ops catalog: `ops.load_files`.
@@ -167,7 +168,8 @@ pub(crate) fn recorded_files(
     let Some(version) = version else {
         return Ok(BTreeMap::new());
     };
-    let stream = match ops.read_at(LOAD_FILES, version) {
+    let of_table = of_table(load[0], load[1]).map_err(unreadable)?;
+    let stream = match ops.read_rows_at(LOAD_FILES, version, &of_table) {
         Ok(stream) => stream,
         Err(AdapterError::VersionUnavailable { .. }) => return Ok(BTreeMap::new()),
         Err(error) => return Err(RawError::Registry(error)),
@@ -180,7 +182,7 @@ pub(crate) fn recorded_files(
     let mut rows: Vec<(usize, FileRecord)> = Vec::new();
     for batch in stream {
         let batch = batch.map_err(unreadable)?;
-        for (load_id, record) in parse(&batch, load)? {
+        for (load_id, record) in parse(&batch)? {
             if let Some(at) = rank.get(load_id.as_str()) {
                 rows.push((*at, record));
             }
@@ -205,20 +207,11 @@ pub(crate) fn recorded_files(
     Ok(states)
 }
 
-/// The rows of `batch` of the table `load`, `[source, table]`, with their load ids.
-fn parse(batch: &RecordBatch, load: [&str; 2]) -> Result<Vec<(String, FileRecord)>, RawError> {
-    let names = [
-        "load_id",
-        "source",
-        "table",
-        "path",
-        "sha256",
-        "status",
-        "duplicate_of",
-    ];
-    let [ids, sources, tables, paths, hashes, statuses, duplicates] =
-        names.map(|name| text(batch, name));
-    let (ids, sources, tables, paths) = (ids?, sources?, tables?, paths?);
+/// The rows of `batch`, with their load ids.
+fn parse(batch: &RecordBatch) -> Result<Vec<(String, FileRecord)>, RawError> {
+    let names = ["load_id", "path", "sha256", "status", "duplicate_of"];
+    let [ids, paths, hashes, statuses, duplicates] = names.map(|name| text(batch, name));
+    let (ids, paths) = (ids?, paths?);
     let (hashes, statuses, duplicates, dialects) =
         (hashes?, statuses?, duplicates?, text(batch, "dialect")?);
     let (sizes, counts) = (number(batch, "size_bytes")?, number(batch, "rows")?);
@@ -232,9 +225,6 @@ fn parse(batch: &RecordBatch, load: [&str; 2]) -> Result<Vec<(String, FileRecord
     };
     let mut records = Vec::new();
     for index in 0..batch.num_rows() {
-        if sources.value(index) != load[0] || tables.value(index) != load[1] {
-            continue;
-        }
         let status = FileStatus::parse(statuses.value(index)).ok_or_else(|| missing("status"))?;
         let record = FileRecord {
             path: paths.value(index).to_owned(),

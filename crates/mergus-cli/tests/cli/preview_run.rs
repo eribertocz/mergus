@@ -202,6 +202,7 @@ fn mg_req_0680_2_a_failing_step_is_named() {
         "{message}"
     );
     assert!(message.contains("Could not convert string 'x"), "{message}");
+    assert_eq!(error["code"], "MG-0708", "{error}");
     let kept = computed_by(&root, "totals");
     assert!(
         kept.contains_key("base") && !kept.contains_key("totals"),

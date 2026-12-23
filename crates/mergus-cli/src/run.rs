@@ -294,6 +294,14 @@ fn dispatch(
     match invocation.command {
         Command::Run | Command::Backfill => execution::run(ports, invocation, output),
         Command::Preview => crate::preview::command(ports, invocation, output),
+        Command::Dev => {
+            let preview = crate::preview::LastStep::new(invocation);
+            if let Some(refused) = preview.refused(ports)? {
+                return Ok((exit::SUCCESS, vec![refused]));
+            }
+            crate::dev::dev(ports, invocation, &preview, output)
+                .map(|()| (exit::SUCCESS, Vec::new()))
+        }
         Command::Promote => promote::command(ports, invocation, output),
         Command::Rollback => rollback::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
@@ -366,8 +374,8 @@ fn execute(
         Command::Init => init(ports, invocation, output)?,
         Command::NewModel => new_model(ports, invocation)?,
         Command::AddSource => add_source(ports, invocation)?,
-        // `schema`, `run`, `backfill`, `preview`, `promote`, `rollback`, `run status` and `schedule` are
-        // run by [`drive`] and [`dispatch`].
+        // `schema`, `run`, `backfill`, `preview`, `dev`, `promote`, `rollback`, `run status` and
+        // `schedule` are run by [`drive`] and [`dispatch`].
         command => {
             return Err(CliError::Internal(format!(
                 "`{}` is not run here",

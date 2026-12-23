@@ -18,6 +18,7 @@ use mergus_source::{AttachedSource, SourceCare};
 
 use crate::care::attach;
 use crate::diagnostic::Diagnostic;
+use crate::environment;
 use crate::error::CliError;
 use crate::models::Project;
 use crate::run::Ports;
@@ -39,7 +40,7 @@ pub(crate) fn run_inputs<'a>(
     let input_ports = input_ports(context);
     let secrets = secrets(ports);
     let root = project.root.as_path();
-    let mut attach = |source: &Source, care: &SourceCare| attached(ports, root, source, care);
+    let mut attach = |source: &Source, care: &SourceCare| attached(context, root, source, care);
     match RunInputs::open(&input_ports, &secrets, project, plan, &mut attach) {
         Ok(inputs) => Ok(Ok(inputs)),
         Err(error) => Ok(Err(vec![of_input(&error)?])),
@@ -48,12 +49,14 @@ pub(crate) fn run_inputs<'a>(
 
 /// `source` of the project at `root`, attached read-only with `care`.
 fn attached(
-    ports: &Ports<'_>,
+    context: &Context<'_>,
     root: &Path,
     source: &Source,
     care: &SourceCare,
 ) -> Result<AttachedSource, StepFailure> {
-    match attach(ports, root, source, care) {
+    // What a load compares with raw spills into the run's scratch directory (MG-REQ-0460.1).
+    let database = Some(context.database);
+    match attach(context.ports, database, (root, source, care)) {
         Ok(Some(attached)) => Ok(attached),
         Ok(None) => Err(StepFailure {
             name: source.name.clone(),
@@ -82,7 +85,6 @@ pub(crate) fn loaded_inputs<'a>(
     project: &'a ReadProject,
     plan: &Plan,
 ) -> Result<Result<RunInputs<'a>, Vec<Diagnostic>>, CliError> {
-    let ports = context.ports;
     let has_raw = zone_storage(&project.configuration)
         .iter()
         .any(|storage| storage.zone == Zone::Raw);
@@ -93,7 +95,7 @@ pub(crate) fn loaded_inputs<'a>(
     };
     let input_ports = input_ports(context);
     let root = project.root.as_path();
-    let mut attach = |source: &Source, care: &SourceCare| attached(ports, root, source, care);
+    let mut attach = |source: &Source, care: &SourceCare| attached(context, root, source, care);
     match RunInputs::as_loaded(&input_ports, project, plan, raw.as_ref(), &mut attach) {
         Ok(inputs) => Ok(Ok(inputs)),
         Err(error) => Ok(Err(vec![of_input(&error)?])),
@@ -169,8 +171,7 @@ pub(crate) fn last_tokens(
     project: &Project,
     configuration: &Configuration,
 ) -> Result<Result<Tokens, Vec<Diagnostic>>, CliError> {
-    let seen = configuration
-        .for_environment(ports.env)
+    let seen = environment::seen(ports, &project.root, configuration)
         .map_err(|error| CliError::Internal(error.to_string()))?;
     let mut problems = Vec::new();
     let read = read_seeds(ports.files, &project.root, &seen);

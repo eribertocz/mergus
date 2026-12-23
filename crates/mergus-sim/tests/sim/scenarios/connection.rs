@@ -134,6 +134,16 @@ impl RunConnection {
 }
 
 impl DatabaseConnection for RunConnection {
+    /// Another connection of the run, whose own staging tables, if any, go with it alone.
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self {
+            shared: Arc::clone(&self.shared),
+            alias: self.alias.clone(),
+            stage: format!("reader_{}", self.stage),
+            transaction: false,
+        }))
+    }
+
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
         let done = locked(&self.shared).execute(&self.own(sql), params)?;
         let first = sql.split_whitespace().next().unwrap_or_default();

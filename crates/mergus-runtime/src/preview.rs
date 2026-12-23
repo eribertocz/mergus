@@ -16,8 +16,8 @@ use arrow::ipc::reader::FileReader;
 use mergus_contracts::hash::sha256_hex;
 use mergus_engine_duckdb::column_type;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, ResultColumn, SqlParser,
-    quote_identifier,
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, Place, PortError, PortName,
+    ResultColumn, SqlParser, quote_identifier,
 };
 use mergus_project::{ModelOptions, Publication, WrittenStep};
 use serde_json::Value;
@@ -65,9 +65,8 @@ impl<'a> StepModels<'a> {
         for (position, step) in steps.iter().enumerate() {
             let tree: Value =
                 serde_json::from_str(&parser.parse(&step.text)?).map_err(|error| {
-                    PortError::Failed(format!(
-                        "the SQL parser returned a tree that is not JSON: {error}"
-                    ))
+                    Place::new(PortName::SqlParser, "parse", step.name.clone())
+                        .failed(format!("its tree is not JSON: {error}"))
                 })?;
             let mut named = BTreeSet::new();
             tables(&tree, &mut named);
@@ -333,7 +332,8 @@ pub fn read_page(
     result: &Path,
     (offset, limit): (u64, u64),
 ) -> Result<Page, PortError> {
-    let failed = |error: ArrowError| PortError::Failed(format!("`{}`: {error}", result.display()));
+    let place = Place::new(PortName::FileSystem, "read", result.display().to_string());
+    let failed = |error: ArrowError| place.clone().decoding(&error);
     let reader = FileReader::try_new(files.open(result)?, None).map_err(failed)?;
     let schema = reader.schema();
     let recorded = recorded_rows(files, result);
@@ -347,10 +347,11 @@ pub fn read_page(
         let rows = as_u64(batch.num_rows());
         let from = offset.saturating_sub(seen).min(rows);
         let taken = (rows - from).min(left);
-        if taken > 0 {
-            let slice = batch.slice(as_usize(from), as_usize(taken));
-            session.append_arrow(PAGE, &positional(&slice).map_err(failed)?)?;
-        }
+        let slice = batch.slice(as_usize(from), as_usize(taken));
+        session.append_arrow(
+            PAGE,
+            &positional(&slice).map_err(|error| place.failed(error))?,
+        )?;
         left -= taken;
         seen = seen.saturating_add(rows);
     }
@@ -452,8 +453,6 @@ fn plain(data_type: &DataType) -> DataType {
         Arc::new(item.with_data_type(plain(field.data_type())))
     };
     match data_type {
-        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => DataType::Utf8,
-        DataType::Binary | DataType::LargeBinary | DataType::BinaryView => DataType::Binary,
         DataType::Timestamp(_, zone) => DataType::Timestamp(TimeUnit::Microsecond, zone.clone()),
         DataType::Time32(_) | DataType::Time64(_) => DataType::Time64(TimeUnit::Microsecond),
         DataType::Null => DataType::Int32,

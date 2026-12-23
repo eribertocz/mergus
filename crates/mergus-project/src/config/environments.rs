@@ -1,7 +1,9 @@
 //! The environments of `project.toml` (MG-REQ-1206): `prod`, which always exists, and each
 //! `[environments.<name>]`, which overrides the gold zone and the values of the parameters.
 
-use serde_json::Value;
+use std::path::Path;
+
+use serde_json::{Value, json};
 
 use super::Configuration;
 use crate::names::closest_within;
@@ -15,12 +17,22 @@ const ENVIRONMENTS: &str = "environments";
 /// The key of the gold zone, in `project.toml` and in an environment's table.
 const GOLD: &str = "gold";
 
+/// The zones a `dev-*` environment has of its own (MG-REQ-1205.1).
+const OWN_ZONES: [&str; 2] = ["raw", "ops"];
+
 /// The table of `project.toml` that says how `mergus promote` accepts a manifest
 /// (MG-REQ-1225).
 const PROMOTION: &str = "promotion";
 
 /// The promotion branch when `[promotion]` names none (MG-REQ-1225.1).
 pub const DEFAULT_PROMOTION_BRANCH: &str = "main";
+
+/// Whether the environment `name` is a development one, `dev` or a name that starts with
+/// `dev-`: its raw and ops are its own, and masked (MG-REQ-1205).
+#[must_use]
+pub fn is_dev(name: &str) -> bool {
+    name == "dev" || name.starts_with("dev-")
+}
 
 /// An environment that `project.toml` does not declare (MG-REQ-1206.3).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -103,5 +115,27 @@ impl Configuration {
             }
         }
         Ok(selected)
+    }
+
+    /// The configuration with the raw and ops zones local, in `raw/` and `ops/` of
+    /// `directory`, whatever `project.toml` declares for them; `None` leaves it without
+    /// either (MG-REQ-1205.1).
+    #[must_use]
+    pub fn with_own_raw(mut self, directory: Option<&Path>) -> Self {
+        if let Value::Object(project) = &mut self.project.value {
+            for zone in OWN_ZONES {
+                match directory {
+                    Some(directory) => {
+                        let location = directory.join(zone).display().to_string();
+                        let own = json!({ "profile": "local", "location": location });
+                        project.insert(zone.to_owned(), own);
+                    }
+                    None => {
+                        project.remove(zone);
+                    }
+                }
+            }
+        }
+        self
     }
 }

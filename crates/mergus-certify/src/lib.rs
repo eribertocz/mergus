@@ -16,6 +16,8 @@ mod kit;
 mod operations;
 mod report;
 mod rows;
+mod some_rows;
+mod streaming;
 mod versions;
 
 pub use faults::Faults;

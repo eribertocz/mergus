@@ -203,8 +203,29 @@ pub(crate) fn utc() -> DataType {
 /// bits of `random` (MG-REQ-0514).
 #[must_use]
 pub fn new_load_id(clock: &dyn Clock, random: &dyn Random) -> String {
+    load_id_at(millis_of(clock), random)
+}
+
+/// [`new_load_id`], greater than `last`, the greatest id recorded for the table, also when
+/// the clock went back since: the unfinished load of a table is the one after it.
+pub(crate) fn load_id_after(clock: &dyn Clock, random: &dyn Random, last: &str) -> String {
+    let digits: String = last
+        .chars()
+        .filter(|digit| *digit != '-')
+        .take(12)
+        .collect();
+    let last = u64::from_str_radix(&digits, 16).unwrap_or(0);
+    load_id_at(millis_of(clock).max(last.saturating_add(1)), random)
+}
+
+/// The time of `clock` in milliseconds since the epoch, within the 48 bits of a load id.
+fn millis_of(clock: &dyn Clock) -> u64 {
     let millis = clock.now().unix_nanos().div_euclid(1_000_000);
-    let millis = u64::try_from(millis.clamp(0, 0xFFFF_FFFF_FFFF)).unwrap_or(0);
+    u64::try_from(millis.clamp(0, 0xFFFF_FFFF_FFFF)).unwrap_or(0)
+}
+
+/// The load id of the time `millis` with the bits of `random`.
+fn load_id_at(millis: u64, random: &dyn Random) -> String {
     let mut bytes = [0_u8; 16];
     random.fill(&mut bytes[6..]);
     bytes[..6].copy_from_slice(&millis.to_be_bytes()[2..]);

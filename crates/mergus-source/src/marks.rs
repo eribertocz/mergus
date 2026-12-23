@@ -14,14 +14,10 @@ use crate::incremental_error::ExtractError;
 use crate::read::{last_key, quote_identifier};
 use crate::temporal::bound_text;
 
-/// The value, as an array of one, of the largest non-NULL value of `column` in `batches`, or
-/// of the smallest when `largest` is false; `None` when every value is NULL or there is no
-/// row. Values are ordered in Arrow's row format, which keeps the order of the values.
-pub(crate) fn extreme(
-    batches: &[RecordBatch],
-    column: &str,
-    largest: bool,
-) -> Result<Option<ArrayRef>, PortError> {
+/// The value, as an array of one, of the largest non-NULL value of `column` in `batches`;
+/// `None` when every value is NULL or there is no row. Values are ordered in Arrow's row
+/// format, which keeps the order of the values.
+fn largest(batches: &[RecordBatch], column: &str) -> Result<Option<ArrayRef>, PortError> {
     let failed = |error: ArrowError| PortError::Failed(error.to_string());
     let mut best: Option<(OwnedRow, ArrayRef)> = None;
     for batch in batches {
@@ -35,14 +31,7 @@ pub(crate) fn extreme(
             .map_err(failed)?;
         for index in (0..values.len()).filter(|index| !values.is_null(*index)) {
             let row = rows.row(index);
-            let better = best.as_ref().is_none_or(|(known, _)| {
-                if largest {
-                    row > known.row()
-                } else {
-                    row < known.row()
-                }
-            });
-            if better {
+            if best.as_ref().is_none_or(|(known, _)| row > known.row()) {
                 best = Some((row.owned(), values.slice(index, 1)));
             }
         }
@@ -64,20 +53,44 @@ impl IncrementalReader<'_> {
         let Some(column) = self.table.incremental.clone() else {
             return Ok(None);
         };
-        match extreme(batches, &column, true)? {
+        match largest(batches, &column)? {
             Some(value) => Ok(Some(self.duckdb_text(&column, value.as_ref())?)),
             None => Ok(None),
         }
     }
 
+    /// The row of `batch` with the largest value of the incremental column, or `known`, the
+    /// row found in the batches before it, when its value is larger: the
+    /// [`watermark`](Self::watermark) of one row for each batch is that of all of them.
+    /// `None` for a table without `incremental`, or while every value is NULL.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ExtractError::Port`] when the rows lack the column.
+    pub fn highest(
+        &self,
+        known: Option<RecordBatch>,
+        batch: &RecordBatch,
+    ) -> Result<Option<RecordBatch>, ExtractError> {
+        let Some(column) = &self.table.incremental else {
+            return Ok(None);
+        };
+        let of_batch = largest(std::slice::from_ref(batch), column)?
+            .map(|value| RecordBatch::try_from_iter([(column, value)]))
+            .transpose()
+            .map_err(|error| PortError::Failed(error.to_string()))?;
+        let both: Vec<RecordBatch> = known.into_iter().chain(of_batch).collect();
+        let highest = largest(&both, column)?
+            .map(|value| RecordBatch::try_from_iter([(column, value)]))
+            .transpose()
+            .map_err(|error| PortError::Failed(error.to_string()))?;
+        Ok(highest)
+    }
+
     /// The text DuckDB gives for `CAST(value AS VARCHAR)` of `value`, a value of the column
     /// `column` of the table. The value is bound as text and cast to the column's type by
     /// `COALESCE` with the column itself, read from no row, so no type name enters the SQL.
-    pub(crate) fn duckdb_text(
-        &mut self,
-        column: &str,
-        value: &dyn Array,
-    ) -> Result<String, PortError> {
+    fn duckdb_text(&mut self, column: &str, value: &dyn Array) -> Result<String, PortError> {
         let from = [
             quote_identifier(&self.attached.alias),
             ".".to_owned(),

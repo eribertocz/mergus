@@ -15,7 +15,7 @@ use mergus_plan::{Plan, PlanError, PlanRequest};
 use mergus_ports::{Database, PortError, Python, ResultColumn};
 use mergus_project::{
     Configuration, KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication,
-    StepHeader, WrittenStep, read_sql_steps,
+    StepHeader, WrittenStep, read_configuration, read_sql_steps,
 };
 use mergus_runtime::{
     Executed, ModelWork, Page, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError,
@@ -27,7 +27,7 @@ use crate::args::Invocation;
 use crate::arrow_types::schema;
 use crate::commands::{LIMIT, MODEL, OFFSET, PARAM, STEP};
 use crate::diagnostic::Diagnostic;
-use crate::environment::of_environment;
+use crate::environment;
 use crate::error::CliError;
 use crate::execution::reuse::{Reuse, prod_of};
 use crate::execution::{interpreter, of_run, parameters as run_parameters, stored};
@@ -40,6 +40,7 @@ use crate::output::Output;
 use crate::output::preview::{Shown, parameter_value, used_parameters};
 use crate::planning::refresh_diagnostics;
 use crate::polars::{self, polars_work, python_model};
+use crate::project;
 use crate::run::Ports;
 use crate::selection::unknown;
 use crate::time::run_start;
@@ -48,10 +49,6 @@ use crate::work::{Context, Described, SqlModel, computed, described, is_raw, wor
 /// The code of a `.sql` step the engine cannot prepare (MG-REQ-0604), such as one that reads a
 /// raw table that does not exist yet.
 const UNPREPARABLE: &str = "MG-0601";
-
-/// The code of a `.sql` step the engine rejects while it computes it, such as for a value it
-/// cannot convert.
-const REJECTED: &str = "MG-0708";
 
 /// Why a preview shows nothing.
 enum Stop {
@@ -98,7 +95,14 @@ pub(crate) fn command(
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    match shown(ports, invocation, output) {
+    let number = |option| invocation.value(option).and_then(count);
+    let rows = (
+        number(OFFSET).unwrap_or_default(),
+        number(LIMIT).unwrap_or(DEFAULT_LIMIT),
+    );
+    let name = invocation.value(MODEL).unwrap_or_default();
+    let given = invocation.values(PARAM);
+    match shown(ports, (name, invocation.value(STEP)), &given, rows, output) {
         Ok(diagnostics) => Ok((exit::SUCCESS, diagnostics)),
         Err(Stop::Cancelled) => Ok((exit::CANCELLED, Vec::new())),
         Err(Stop::Refused(diagnostics)) => Ok((exit::SUCCESS, diagnostics)),
@@ -106,16 +110,74 @@ pub(crate) fn command(
     }
 }
 
+/// The preview `mergus dev` refreshes (MG-REQ-1308): the last step of a model, as `mergus
+/// preview <model>` shows it, with the parameters `--param` gave (MG-REQ-0697).
+pub(crate) struct LastStep<'a> {
+    given: Vec<&'a str>,
+}
+
+impl<'a> LastStep<'a> {
+    /// The preview of `invocation`.
+    pub(crate) fn new(invocation: &'a Invocation) -> Self {
+        Self {
+            given: invocation.values(PARAM),
+        }
+    }
+
+    /// What is wrong with a parameter given, so that `dev` fails at its start
+    /// (MG-REQ-0697.1); `None` also when the configuration cannot be read, which `dev` shows.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the project cannot be found.
+    pub(crate) fn refused(&self, ports: &Ports<'_>) -> Result<Option<Diagnostic>, CliError> {
+        let root = project::find(ports.environment, ports.files)?;
+        let Ok(configuration) = read_configuration(ports.files, &root) else {
+            return Ok(None);
+        };
+        let Ok(seen) = configuration.for_environment(ports.env) else {
+            return Ok(None);
+        };
+        Ok(parameters_with(seen.parameters, &self.given)
+            .err()
+            .map(|found| *found))
+    }
+}
+
+impl crate::dev::Preview for LastStep<'_> {
+    fn refresh(
+        &self,
+        ports: &Ports<'_>,
+        model: &str,
+        output: &mut Output<'_>,
+    ) -> Result<Option<Vec<Diagnostic>>, CliError> {
+        match shown(
+            ports,
+            (model, None),
+            &self.given,
+            (0, DEFAULT_LIMIT),
+            output,
+        ) {
+            Ok(diagnostics) | Err(Stop::Refused(diagnostics)) => Ok(Some(diagnostics)),
+            Err(Stop::Cancelled) => Ok(None),
+            // The output that cannot be written, or a defect of Mergus: nothing to watch for.
+            Err(Stop::Failed(error @ CliError::Internal(_))) => Err(error),
+            Err(Stop::Failed(error)) => Ok(Some(vec![Diagnostic::of_cli(&error)])),
+        }
+    }
+}
+
 // size: one command, read in order: its project, its cycle, its step and what it reports
-/// Reads the project, computes the step in a cycle of its own and reports it; returns the
-/// warnings.
+/// Reads the project, computes the step of the model `name` in a cycle of its own and reports
+/// its `rows`, how many it skips and how many it shows; returns the warnings.
 fn shown(
     ports: &Ports<'_>,
-    invocation: &Invocation,
+    (name, step): (&str, Option<&str>),
+    given: &[&str],
+    rows: (u64, u64),
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, Stop> {
     let project = valid(models::read(ports))?;
-    let name = invocation.value(MODEL).unwrap_or_default();
     if project.model(name).is_none() {
         let names = project.models.iter().map(|model| model.name());
         return Err(unknown("model", name, names).into());
@@ -127,8 +189,8 @@ fn shown(
         python => python?,
     };
     let (mut read, original) = read(ports, database, python.as_deref(), &project)?;
-    let given = invocation.values(PARAM);
-    read.configuration.parameters = parameters_with(read.configuration.parameters, &given)?;
+    read.configuration.parameters =
+        parameters_with(read.configuration.parameters, given).map_err(|found| *found)?;
     let mut request = request(ports, &read)?;
     let prod = prod_of(ports, &read, &original, &mut request).map_err(|found| *found)?;
     let model = read.models.iter().find(|model| model.options.name == name);
@@ -152,12 +214,7 @@ fn shown(
         model,
         request,
     };
-    let number = |option| invocation.value(option).and_then(count);
-    let rows = (
-        number(OFFSET).unwrap_or_default(),
-        number(LIMIT).unwrap_or(DEFAULT_LIMIT),
-    );
-    let page = preview.page(invocation.value(STEP), rows)?;
+    let page = preview.page(step, rows)?;
     output.preview(name, rows.0, &page)?;
     // MG-REQ-0689: the Python functions applied to rows never fail the preview.
     let mut warnings: Vec<Diagnostic> = read.warnings.iter().map(Diagnostic::of_warning).collect();
@@ -178,15 +235,18 @@ const INVALID_COMMAND: &str = "MG-1301";
 
 /// `parameters` with the value of each `<name>=<value>` of `given`, the last one of a name
 /// (MG-REQ-0697.1).
-fn parameters_with(mut parameters: Parameters, given: &[&str]) -> Result<Parameters, Stop> {
+fn parameters_with(
+    mut parameters: Parameters,
+    given: &[&str],
+) -> Result<Parameters, Box<Diagnostic>> {
     for given in given {
         let Some((name, value)) = given.split_once('=') else {
             let message = format!("`{PARAM}`: `{given}` is not `<name>=<value>`");
-            return Err(Diagnostic::of_code(INVALID_COMMAND, message).into());
+            return Err(Box::new(Diagnostic::of_code(INVALID_COMMAND, message)));
         };
         parameters = parameters
             .with_value(name, value)
-            .map_err(|error| Diagnostic::of_code(error.code(), error.to_string()))?;
+            .map_err(|error| Box::new(Diagnostic::of_code(error.code(), error.to_string())))?;
     }
     Ok(parameters)
 }
@@ -216,7 +276,8 @@ fn read(
         ReadError::Unreadable(error) => CliError::Unreadable(error.to_string()).into(),
     })?;
     let original = read.configuration.clone();
-    read.configuration = of_environment(ports, &original)?;
+    read.configuration = environment::seen(ports, &project.root, &original)
+        .map_err(|error| CliError::Internal(error.to_string()))?;
     Ok((read, original))
 }
 
@@ -683,8 +744,7 @@ impl<'p> Preview<'p> {
             return error.into();
         };
         let is_python = self.model.options.path.ends_with(".py");
-        let code = failure.code.or((!is_python).then_some(REJECTED));
-        let Some(code) = code.filter(|_| names.contains(&failure.name)) else {
+        let Some(code) = failure.code.filter(|_| names.contains(&failure.name)) else {
             return error.into();
         };
         if is_python {
@@ -721,9 +781,14 @@ fn carried(column: &ResultColumn) -> bool {
     })
 }
 
-/// A port that failed while the project or a result was read.
+/// A port that failed while the project or a result was read, with the code of its kind when it
+/// has one (MG-REQ-0153).
 fn port(error: PortError) -> CliError {
-    CliError::Unreadable(error.to_string())
+    if error.code().is_some() {
+        CliError::Port(error)
+    } else {
+        CliError::Unreadable(error.to_string())
+    }
 }
 
 /// Why the raw store stopped the preview.

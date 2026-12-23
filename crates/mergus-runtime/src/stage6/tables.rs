@@ -15,6 +15,7 @@ use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{FileSystem, PortError};
 
 use super::candidate::{self, Rows};
+use super::freshness::{self, Members};
 use crate::{GoldTable, ReadProject, gold_capabilities, plan_levels};
 
 /// The engine of every gold table: the DuckLake adapter.
@@ -235,8 +236,13 @@ impl Tables {
     /// The gold tables of stage 6, in the order planned then kept. The model of a kept table
     /// is its name. Each entry says whether gold is `encrypted` (MG-REQ-1053.1) and, unless
     /// it is copied from another environment's manifest, has the `location` of the gold
-    /// catalog (MG-REQ-0254.8).
-    pub(super) fn gold(&self, location: &str, encrypted: bool) -> Vec<GoldTable> {
+    /// catalog (MG-REQ-0254.8) and the `freshness` the project declares (MG-REQ-0259).
+    pub(super) fn gold(
+        &self,
+        location: &str,
+        encrypted: bool,
+        declared: &Members,
+    ) -> Vec<GoldTable> {
         let planned = self.planned.iter().map(|table| {
             let mut entry = table
                 .previous
@@ -245,6 +251,10 @@ impl Tables {
             if !table.copied {
                 entry.encrypted = encrypted;
                 location.clone_into(&mut entry.location);
+            }
+            if !table.copied && !table.reused {
+                let declared = declared.get(&table.name);
+                freshness::update(&mut entry.freshness, declared, table.rows.is_some());
             }
             let write = table.rows.as_ref().map(|rows| {
                 entry.physical.clone_from(&table.physical);
@@ -258,14 +268,19 @@ impl Tables {
                 write,
             }
         });
-        let kept = self.kept.iter().map(|entry| GoldTable {
-            model: entry.name.clone(),
-            entry: Table {
+        let kept = self.kept.iter().map(|entry| {
+            let mut entry = Table {
                 encrypted,
                 location: location.to_owned(),
                 ..entry.clone()
-            },
-            write: None,
+            };
+            let declared = declared.get(&entry.name);
+            freshness::update(&mut entry.freshness, declared, false);
+            GoldTable {
+                model: entry.name.clone(),
+                entry,
+                write: None,
+            }
         });
         planned.chain(kept).collect()
     }

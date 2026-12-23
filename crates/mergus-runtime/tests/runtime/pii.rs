@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use memory::Memory;
 
 /// A key of 32 bytes.
-const KEY: &str = "0123456789abcdef0123456789abcdef";
+pub const KEY: &str = "0123456789abcdef0123456789abcdef";
 
 /// A connection that records every statement sent to the source.
 struct Recording {
@@ -65,7 +65,7 @@ impl DatabaseConnection for Recording {
 
 #[cfg(test)]
 /// The source `erp` declaring `customers`, keyed by `id`, with the decisions `pii`.
-fn source(pii: Value) -> Source {
+pub fn source(pii: Value) -> Source {
     let value = json!({
         "kind": "database",
         "engine": "duckdb",
@@ -121,8 +121,8 @@ fn attached(changes: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
 #[cfg(test)]
 /// Raw and ops in memory, kept across loads.
 #[derive(Default)]
-struct World {
-    raw: Memory,
+pub struct World {
+    pub raw: Memory,
     ops: Memory,
 }
 
@@ -130,7 +130,7 @@ struct World {
 impl World {
     /// Loads `customers` of `source` with `key`, from the source after `changes`, by chunks of
     /// `chunk` rows when given; the process crashes after `crash` commits of raw when given.
-    fn load(
+    pub fn load(
         &mut self,
         source: &Source,
         key: Option<&PiiKey>,
@@ -169,14 +169,14 @@ impl World {
     }
 
     /// The current rows of `customers` in raw.
-    fn current(&self) -> RecordBatch {
+    pub fn current(&self) -> RecordBatch {
         self.raw.latest("erp__customers")
     }
 }
 
 #[cfg(test)]
 /// The values of column `name` of `batch` as text, NULL as `None`, by `id`.
-fn column(batch: &RecordBatch, name: &str) -> Vec<Option<String>> {
+pub fn column(batch: &RecordBatch, name: &str) -> Vec<Option<String>> {
     let ids = cast(batch.column_by_name("id").unwrap(), &DataType::Int64).unwrap();
     let ids = ids.as_primitive::<arrow::datatypes::Int64Type>();
     let values = cast(

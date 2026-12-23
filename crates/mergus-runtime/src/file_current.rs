@@ -3,18 +3,23 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use arrow::array::{Array, AsArray, BooleanArray, RecordBatch, UInt32Array};
+use arrow::array::{Array, ArrayRef, AsArray, BooleanArray, RecordBatch, StringArray, UInt32Array};
 use arrow::compute::{cast, filter_record_batch, take_record_batch};
 use arrow::datatypes::{DataType, SchemaRef};
 use arrow::error::ArrowError;
 
-use crate::file_rows::{FILE_COLUMNS, widened};
+use crate::file_rows::FILE_COLUMNS;
 use crate::raw_rows::{Keys, METADATA, Metadata, with_metadata};
 
 /// What the last commit of a file load writes.
 #[derive(Debug)]
 pub(crate) struct Final {
-    /// The current table.
+    /// The columns that name the rows of the current table to replace: the key of the table,
+    /// or `_source_file` for a table without one.
+    pub(crate) key: Vec<String>,
+    /// The values of `key` whose rows leave the current table.
+    pub(crate) replaced: RecordBatch,
+    /// The rows that enter the current table.
     pub(crate) current: RecordBatch,
     /// The delete rows to append to `__changes` (MG-REQ-0518.2).
     pub(crate) deletes: RecordBatch,
@@ -30,6 +35,22 @@ pub(crate) struct Leaving {
     pub(crate) vanished: BTreeSet<String>,
 }
 
+impl Leaving {
+    /// The files as values of `_source_file`, `None` when no file leaves.
+    pub(crate) fn files(&self) -> Result<Option<RecordBatch>, ArrowError> {
+        let files: StringArray = self
+            .changed
+            .iter()
+            .chain(&self.vanished)
+            .map(Some)
+            .collect();
+        if files.is_empty() {
+            return Ok(None);
+        }
+        RecordBatch::try_from_iter([(FILE_COLUMNS[0], Arc::new(files) as ArrayRef)]).map(Some)
+    }
+}
+
 /// A key that one file gives twice (MG-REQ-0518.3).
 #[derive(Debug)]
 pub(crate) struct Repeated {
@@ -37,54 +58,46 @@ pub(crate) struct Repeated {
     pub(crate) key: String,
 }
 
-/// The current table after a load: the rows of `prior` whose file does not leave, then the
-/// load's rows `loaded`, in the order files were read; with `key`, the row of the file read
-/// last wins (MG-REQ-0457.1, MG-REQ-0457.2). The rows that leave and are deleted become
-/// delete rows with `metadata`.
+/// What a load changes in the current table: the rows of `gone`, those of the files that
+/// leave, go, and the load's rows `loaded`, in the order files were read, enter; with `key`,
+/// they take the place of the rows of their keys, and the row of the file read last wins
+/// (MG-REQ-0457.1, MG-REQ-0457.2). The rows that leave and are deleted become delete rows with
+/// `metadata`.
 pub(crate) fn final_rows(
-    prior: Option<&RecordBatch>,
+    gone: &RecordBatch,
     loaded: &RecordBatch,
     leaving: &Leaving,
     key: &[String],
     metadata: &Metadata,
 ) -> Result<Result<Final, Repeated>, ArrowError> {
     let schema = loaded.schema();
-    let prior = match prior {
-        Some(prior) => widened(std::slice::from_ref(prior), &schema)?,
-        None => RecordBatch::new_empty(Arc::clone(&schema)),
-    };
-    let files = texts(&prior, FILE_COLUMNS[0])?;
-    let stays = |file: &Option<String>| {
-        file.as_ref()
-            .is_none_or(|file| !leaving.changed.contains(file) && !leaving.vanished.contains(file))
-    };
-    let kept_mask: BooleanArray = files.iter().map(|file| Some(stays(file))).collect();
-    let kept = filter_record_batch(&prior, &kept_mask)?;
-    let gone_mask: BooleanArray = files.iter().map(|file| Some(!stays(file))).collect();
-    let gone = filter_record_batch(&prior, &gone_mask)?;
-    let all = widened(&[kept, loaded.clone()], &schema)?;
+    let by_file = [FILE_COLUMNS[0].to_owned()];
+    let named = if key.is_empty() { &by_file } else { key };
+    let keys = Keys::new(&schema, named)?;
     let (current, deleted) = if key.is_empty() {
-        let vanished: BooleanArray = texts(&gone, FILE_COLUMNS[0])?
+        let vanished: BooleanArray = texts(gone, FILE_COLUMNS[0])?
             .iter()
             .map(|file| Some(file.as_ref().is_some_and(|f| leaving.vanished.contains(f))))
             .collect();
-        (all, filter_record_batch(&gone, &vanished)?)
+        (loaded.clone(), filter_record_batch(gone, &vanished)?)
     } else {
-        let keys = Keys::new(&schema, key)?;
         if let Some(repeated) = repeated(&keys, loaded)? {
             return Ok(Err(repeated));
         }
-        let current = latest(&keys, &all)?;
-        let present = keys.set(std::slice::from_ref(&current))?;
+        let given = keys.set(std::slice::from_ref(loaded))?;
         let lost: BooleanArray = keys
-            .of(&gone)?
+            .of(gone)?
             .into_iter()
-            .map(|row| Some(!present.contains(&row)))
+            .map(|row| Some(!given.contains(&row)))
             .collect();
-        (current, filter_record_batch(&gone, &lost)?)
+        (latest(&keys, loaded)?, filter_record_batch(gone, &lost)?)
     };
-    let deletes = as_deletes(&deleted, &schema, metadata)?;
-    Ok(Ok(Final { current, deletes }))
+    Ok(Ok(Final {
+        key: named.to_vec(),
+        replaced: latest(&keys, &keys.batch([gone, loaded])?)?,
+        current,
+        deletes: as_deletes(&deleted, &schema, metadata)?,
+    }))
 }
 
 /// `rows` as delete rows of the load of `metadata` (MG-REQ-0518.2).

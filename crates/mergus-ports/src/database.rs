@@ -175,6 +175,22 @@ pub trait DatabaseConnection: Send {
         Ok(())
     }
 
+    /// Opens another connection to the database of this one: it sees the same tables and
+    /// attached catalogs, runs its statements in transactions of its own, and watches the same
+    /// cancel token. A read that streams takes one, so that this connection stays free.
+    ///
+    /// A connection that wraps another MUST forward this method and wrap what it returns: the
+    /// default fails.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Failed`] when the connection cannot be opened.
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Err(PortError::Failed(
+            "this connection cannot open another to its database".to_owned(),
+        ))
+    }
+
     /// Returns the columns of the result of the query `sql` with `params` bound to its
     /// parameters, as DuckDB binds it, without running it, so no data is read
     /// (MG-REQ-0604).

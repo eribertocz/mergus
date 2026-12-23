@@ -152,16 +152,15 @@ fn mg_req_0694_unknown_parameter_lists_the_usable_ones() {
 
 #[test]
 fn mg_req_0694_period_only_in_incremental_models_with_partition_by() {
-    let options = |incremental: bool| {
+    let options = |refresh: &str, partitioned: bool| {
         let setting = |value: &str| {
             Effective::Single(Setting {
                 value: value.into(),
                 origin: Origin::Default,
             })
         };
-        let refresh = if incremental { "incremental" } else { "full" };
         let mut options = BTreeMap::from([("refresh".to_owned(), setting(refresh))]);
-        if incremental {
+        if partitioned {
             options.insert("partition_by".to_owned(), setting("updated_at"));
         }
         ModelOptions {
@@ -171,9 +170,14 @@ fn mg_req_0694_period_only_in_incremental_models_with_partition_by() {
             options,
         }
     };
-    let incremental = known().with_options(&[options(true)]);
+    let incremental = known().with_options(&[options("incremental", true)]);
     assert!(step("parameters", &incremental).is_ok());
-    let refused = problem("parameters", &known().with_options(&[options(false)]));
+    for (refresh, partitioned) in [("incremental", false), ("full", true)] {
+        let known = known().with_options(&[options(refresh, partitioned)]);
+        assert_eq!(problem("parameters", &known).code(), "MG-0654");
+    }
+    let known = known().with_options(&[options("full", false)]);
+    let refused = problem("parameters", &known);
     let ProjectError::Parameter(refused) = refused else {
         panic!("{refused:?}");
     };
@@ -192,6 +196,8 @@ fn mg_req_0694_period_only_in_incremental_models_with_partition_by() {
 fn mg_req_0643_sql_model_calls_table_and_scalar_macros() {
     let without = problem("table_macro", &known());
     assert_eq!(without.code(), "MG-0314");
+    // While the macros have errors, theirs are the only ones.
+    assert!(step("table_macro", &known().with_unread_macros()).is_ok());
     let step = step("table_macro", &known().with_macros(&macros())).unwrap();
     assert_eq!(step.parameters, ["threshold"]);
     // The session that describes the step has the macros, whose files are run once each.

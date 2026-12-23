@@ -2,8 +2,12 @@
 //! annotations fit them.
 
 use mergus_project::{
-    InputSource, KnownTables, LayoutError, PythonLib, PythonModel, read_python_model,
+    InputSource, KnownTables, Layout, LayoutError, PythonLib, PythonModel, read_model_reads,
+    read_python_model,
 };
+
+use mergus_sim::{SimFileSystem, SimSqlParser};
+use std::path::Path;
 
 use super::{MODELS, known, python};
 use crate::parameters::typed;
@@ -81,4 +85,37 @@ fn mg_req_0695_annotation_fits_what_the_argument_receives() {
     }
     let message = problems[6].to_string();
     assert!(message.contains("did you mean `threshold`?"), "{message}");
+}
+
+/// MG-REQ-0696: what the fingerprint of a `.py` model takes: the models and the parameters its
+/// steps name, each once, and none of its steps.
+#[test]
+fn mg_req_0696_the_parameters_a_python_model_reads() {
+    let model = read("parameters").unwrap();
+    let files = SimFileSystem::new();
+    let parser = SimSqlParser::new();
+    let (root, layout) = (Path::new("/p"), Layout::default());
+    let known = known(typed());
+    let reads = read_model_reads(
+        &files,
+        root,
+        &layout,
+        &known,
+        &parser,
+        std::slice::from_ref(&model),
+    );
+    let of_model = &reads.unwrap()[&model.name];
+    assert_eq!(of_model.tables, ["stg_orders"]);
+    let parameters = [
+        "countries",
+        "cutoff",
+        "label",
+        "rate",
+        "run_date",
+        "run_time",
+        "since",
+        "threshold",
+    ];
+    assert_eq!(of_model.parameters, parameters);
+    assert!(of_model.calls.is_empty());
 }

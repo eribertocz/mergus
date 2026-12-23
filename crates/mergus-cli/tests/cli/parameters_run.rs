@@ -21,7 +21,7 @@ min_id = 8
 since = 2026-04-01
 countries = [\"PE\", \"BO\"]
 
-[environments.dev.parameters]
+[environments.staging.parameters]
 min_id = 7
 ";
 
@@ -148,9 +148,9 @@ fn mg_req_0697_3_preview_says_the_value_and_its_origin() {
     let given = shown(&["--param", "min_id=1"]);
     assert_eq!(ids(&given), ["7", "8"]);
     assert_eq!(given["parameters"], used("1", "--param"));
-    let dev = shown(&["--env", "dev"]);
-    assert_eq!(ids(&dev), ["7", "8"]);
-    assert_eq!(dev["parameters"], used("7", "environment dev"));
+    let staging = shown(&["--env", "staging"]);
+    assert_eq!(ids(&staging), ["7", "8"]);
+    assert_eq!(staging["parameters"], used("7", "environment staging"));
     assert_eq!(ids(&shown(&[])), ["8"]);
 }
 
@@ -209,7 +209,7 @@ fn mg_req_0697_param_only_where_nothing_publishes() {
     let commands: [&[&str]; 3] = [
         &["run"],
         &["backfill", "kept", "--from", "2026-01-01"],
-        &["promote", "dev", "--to", "prod"],
+        &["promote", "staging", "--to", "prod"],
     ];
     for command in commands {
         let mut args = command.to_vec();
@@ -283,7 +283,10 @@ fn mg_req_0698_parameters_listed() {
         })
     };
     assert_eq!(prod[5], min_id("8", "project.toml"));
-    assert_eq!(listed(&["--env", "dev"])[5], min_id("7", "environment dev"));
+    assert_eq!(
+        listed(&["--env", "staging"])[5],
+        min_id("7", "environment staging")
+    );
 
     // A `.py` model reads them too.
     write(&root.join("models").join("lazy.py"), POLARS);

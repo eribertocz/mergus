@@ -1,7 +1,7 @@
 //! `mergus plan [<selection>]` (MG-REQ-0746): writes the plan of the selected models to
 //! `.mergus/plans/<plan_id>.json` and executes nothing.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -11,10 +11,8 @@ use mergus_contracts::generated::mergus_events_v1::{
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
 use mergus_plan::{Plan, PlanError, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
-use mergus_project::{Configuration, PROD, Source, read_configuration, read_layout};
-use mergus_runtime::{
-    prod_manifest, raw_off_sources, raw_retention, reused_definitions, show_retention,
-};
+use mergus_project::{Configuration, Source, read_configuration};
+use mergus_runtime::{raw_off_sources, raw_retention, show_retention};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::args::Invocation;
@@ -23,6 +21,7 @@ use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::environment::of_environment;
 use crate::error::CliError;
+use crate::execution::reuse::reused;
 use crate::execution::stored;
 use crate::inputs::{extracted_first, last_tokens, raw_summary};
 use crate::models::{self, Project};
@@ -110,7 +109,7 @@ pub(crate) fn make(
     if diagnostics.iter().any(|found| !found.warning) {
         return Ok(Err(diagnostics));
     }
-    match reuse(ports, &project.root, &configuration)? {
+    match reused(ports, &project, &configuration)? {
         Ok(reuse) => request.reuse = reuse,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     }
@@ -138,38 +137,6 @@ pub(crate) fn make(
         configuration,
         diagnostics,
     }))
-}
-
-/// The definitions an environment other than `prod` reuses from the current `prod` manifest
-/// of the project at `root` (MG-REQ-1203.1); none for `prod`, or when `prod` has never
-/// published. The diagnostics are those of the `MG-1203` failure, or of the layout.
-///
-/// # Errors
-///
-/// Fails when the layout cannot be read.
-fn reuse(
-    ports: &Ports<'_>,
-    root: &Path,
-    configuration: &Configuration,
-) -> Result<Result<BTreeMap<String, String>, Vec<Diagnostic>>, CliError> {
-    if ports.env == PROD {
-        return Ok(Ok(BTreeMap::new()));
-    }
-    let prod = match prod_manifest(ports.files, root, configuration) {
-        Ok(Some(prod)) => prod,
-        Ok(None) => return Ok(Ok(BTreeMap::new())),
-        Err(error) => {
-            let diagnostic = Diagnostic::of_code(error.code(), error.to_string());
-            return Ok(Err(vec![diagnostic]));
-        }
-    };
-    let mut diagnostics = Vec::new();
-    Ok(
-        match collect(read_layout(ports.files, root), &mut diagnostics)? {
-            Some(layout) => Ok(reused_definitions(&layout, &prod)),
-            None => Err(diagnostics),
-        },
-    )
 }
 
 /// The plan request of `invocation` for `project`: its selection, `max_parallel` and the
@@ -282,7 +249,7 @@ fn impacts(
         return (Vec::new(), None);
     }
     let care = SourceCare::of(source, ports.env);
-    let (mut attached, mut reason) = match attach(ports, root, source, &care) {
+    let (mut attached, mut reason) = match attach(ports, ports.database, (root, source, &care)) {
         Ok(attached) => (attached, None),
         Err(diagnostic) => (
             None,

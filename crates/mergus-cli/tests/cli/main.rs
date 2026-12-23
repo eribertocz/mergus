@@ -5,6 +5,8 @@ mod check_tables;
 mod containers;
 mod corpus;
 mod demo_run;
+mod dev_raw_run;
+mod freshness_run;
 mod held_run;
 mod installer;
 mod limits_run;

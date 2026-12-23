@@ -5,7 +5,9 @@
 use crate::raw::memory;
 
 mod added_column;
+mod bounded;
 mod case_names;
+mod comparing;
 mod deletes;
 mod faulty;
 pub(crate) mod fixture;
@@ -39,7 +41,7 @@ fn mg_req_0412_overlap_rereads_without_duplicates() {
         row(5, 50, Some(11)),
         row(6, 61, Some(9)),
     ];
-    let mut attached = attach(&second, None, DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&second, None, DEFAULT_OVERLAP, &ALL);
     let outcome = world
         .load(&mut attached, &source, &table, None, None)
         .unwrap();
@@ -85,7 +87,7 @@ fn first_load(source: &mergus_project::Source, table: &mergus_source::DeclaredTa
         row(4, 40, None),
         row(6, 60, Some(9)),
     ];
-    let mut attached = attach(&first, None, DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&first, None, DEFAULT_OVERLAP, &ALL);
     let outcome = world
         .load(&mut attached, source, table, None, None)
         .unwrap();
@@ -114,7 +116,7 @@ fn mg_req_0413_watermark_after_commit() {
     let table = declared(&source);
     let mut world = World::new();
     let first = [row(1, 10, Some(8))];
-    let mut attached = attach(&first, Some(2), DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&first, Some(2), DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap();
@@ -127,10 +129,10 @@ fn mg_req_0413_watermark_after_commit() {
     ];
     for crash in 0..4 {
         let mut copy = World::new();
-        let mut attached = attach(&first, Some(2), DEFAULT_OVERLAP, None, &ALL);
+        let mut attached = attach(&first, Some(2), DEFAULT_OVERLAP, &ALL);
         copy.load(&mut attached, &source, &table, Some(2), None)
             .unwrap();
-        let mut attached = attach(&second, Some(2), DEFAULT_OVERLAP, None, &ALL);
+        let mut attached = attach(&second, Some(2), DEFAULT_OVERLAP, &ALL);
         copy.load(&mut attached, &source, &table, Some(2), Some(crash))
             .unwrap_err();
         // Until its row of `ops.loads` is committed, the watermark stays where it was.
@@ -141,7 +143,7 @@ fn mg_req_0413_watermark_after_commit() {
             "crash after {crash} commits"
         );
     }
-    let mut attached = attach(&second, Some(2), DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&second, Some(2), DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap();
@@ -154,7 +156,7 @@ fn mg_req_0420_very_late_rows_reported() {
     let table = declared(&source);
     let mut world = World::new();
     let first = [row(1, 10, Some(10))];
-    let mut attached = attach(&first, None, DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&first, None, DEFAULT_OVERLAP, &ALL);
     assert_eq!(
         world
             .load(&mut attached, &source, &table, None, None)
@@ -170,7 +172,7 @@ fn mg_req_0420_very_late_rows_reported() {
         row(3, 30, Some(5)),
         row(4, 40, Some(11)),
     ];
-    let mut attached = attach(&second, None, DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&second, None, DEFAULT_OVERLAP, &ALL);
     let late = world
         .load(&mut attached, &source, &table, None, None)
         .unwrap()
@@ -202,11 +204,11 @@ fn mg_req_0420_overlap_covers_late_rows() {
     let wide = source_with_overlap("6h");
     let table = declared(&wide);
     let mut world = World::new();
-    let mut attached = attach(&first, None, Duration::from_secs(6 * 3_600), None, &ALL);
+    let mut attached = attach(&first, None, Duration::from_secs(6 * 3_600), &ALL);
     world
         .load(&mut attached, &wide, &table, None, None)
         .unwrap();
-    let mut attached = attach(&second, None, Duration::from_secs(6 * 3_600), None, &ALL);
+    let mut attached = attach(&second, None, Duration::from_secs(6 * 3_600), &ALL);
     let outcome = world
         .load(&mut attached, &wide, &table, None, None)
         .unwrap();

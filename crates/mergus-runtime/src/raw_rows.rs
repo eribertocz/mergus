@@ -6,7 +6,7 @@ use std::sync::Arc;
 use arrow::array::{
     ArrayRef, BooleanArray, RecordBatch, StringArray, TimestampMicrosecondArray, new_null_array,
 };
-use arrow::compute::cast;
+use arrow::compute::{cast, concat_batches};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
 use arrow::error::ArrowError;
 use arrow::row::{OwnedRow, RowConverter, SortField};
@@ -202,6 +202,24 @@ impl Keys {
             keys.extend(self.of(batch)?);
         }
         Ok(keys)
+    }
+
+    /// The key columns of the rows of `batches`, as one batch.
+    pub(crate) fn batch<'b>(
+        &self,
+        batches: impl IntoIterator<Item = &'b RecordBatch>,
+    ) -> Result<RecordBatch, ArrowError> {
+        let schema = self.schema();
+        let keys = batches
+            .into_iter()
+            .map(|batch| RecordBatch::try_new(Arc::clone(&schema), self.columns(batch)?))
+            .collect::<Result<Vec<_>, _>>()?;
+        concat_batches(&schema, &keys)
+    }
+
+    /// The schema of the key columns.
+    pub(crate) fn schema(&self) -> SchemaRef {
+        Arc::new(Schema::new(self.columns.clone()))
     }
 
     /// The key of row `row` of `batch`, as `column = value` pairs.

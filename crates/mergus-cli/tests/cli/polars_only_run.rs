@@ -88,5 +88,12 @@ fn mg_req_0687_every_command_says_what_a_py_model_may_not_do() {
         assert_eq!(code, Some(0), "{command:?} {events:?}\n{stderr}");
         let warned = [("MG-0646".to_owned(), "warning".to_owned(), 5)];
         assert_eq!(found(&events), warned, "{command:?}");
+        if command == &["plan"] {
+            // The warning does not stop the command: the plan is made.
+            assert!(
+                events.last().unwrap()["result"]["plan"].is_object(),
+                "{events:?}"
+            );
+        }
     }
 }

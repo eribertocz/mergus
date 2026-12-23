@@ -140,7 +140,7 @@ impl Scenario for UnclassifiedPii {
         World {
             raw: Memory::default(),
             ops: Memory::default(),
-            key: pii_key(&environment, &SimKeychain::new()).unwrap(),
+            key: pii_key("prod", &environment, &SimKeychain::new()).unwrap(),
             seed,
         }
     }
