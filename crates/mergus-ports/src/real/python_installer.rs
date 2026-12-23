@@ -331,7 +331,7 @@ mod tests {
             let (status, location, body) = self
                 .0
                 .get(request.url.as_str())
-                .ok_or_else(|| PortError::NotFound(request.url.clone()))?;
+                .ok_or_else(|| PortError::Failed(request.url.clone()))?;
             Ok(HttpResponse {
                 status: *status,
                 headers: vec![("location".to_owned(), (*location).to_owned())],
@@ -340,7 +340,7 @@ mod tests {
         }
 
         fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
-            Err(PortError::NotFound(host.to_owned()))
+            Err(PortError::Failed(host.to_owned()))
         }
     }
 

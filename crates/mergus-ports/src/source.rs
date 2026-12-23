@@ -8,7 +8,7 @@ pub trait SourceReader: Send {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the source fails.
+    /// Fails with a [`PortError`] of its kind when the source fails.
     fn next_batch(&mut self) -> Result<Option<Vec<u8>>, PortError>;
 }
 
@@ -19,6 +19,6 @@ pub trait SourceConnector: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the source does not exist, and with
-    /// [`PortError::Failed`] when it cannot be opened.
+    /// a [`PortError`] of its kind when it cannot be opened.
     fn open(&self, source: &str) -> Result<Box<dyn SourceReader>, PortError>;
 }

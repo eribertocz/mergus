@@ -41,7 +41,9 @@ impl RealSqlParser {
             *connection = Some(open().map_err(failed)?);
         }
         let Some(connection) = connection.as_ref() else {
-            return Err(PortError::Failed("the SQL parser is not open".to_owned()));
+            return Err(PortError::Failed(
+                "the SQL parser cannot read a statement: it is not open".to_owned(),
+            ));
         };
         connection
             .query_row(query, [text], |row| row.get::<_, String>(0))
@@ -69,5 +71,5 @@ fn open() -> duckdb::Result<Connection> {
 
 /// Converts a DuckDB error into a [`PortError`].
 fn failed(error: duckdb::Error) -> PortError {
-    PortError::Failed(format!("the SQL parser failed: {error}"))
+    PortError::Failed(format!("the SQL parser cannot read a statement: {error}"))
 }

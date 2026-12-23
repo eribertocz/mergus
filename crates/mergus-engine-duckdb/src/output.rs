@@ -9,7 +9,7 @@ use mergus_ports::{
 };
 
 use crate::exact::{Zones, conform, nullable};
-use crate::segment::{create_table, path_value, quote_identifier, unless_cancelled};
+use crate::segment::{create_table, path_value, quote_identifier, rejected, unless_cancelled};
 use crate::stored::stored_batch;
 use crate::transport::ArrowSink;
 use crate::{EngineError, Segment};
@@ -20,7 +20,9 @@ const OUTPUT_TABLE: &str = "mergus_output";
 /// Streams the rows of the step's SQL out of `session`, names its columns as the declared
 /// output schema does when DuckDB cannot tell two of them apart (MG-REQ-0639), conforms each
 /// batch to that schema and gives it to `sink`, so that Rust never holds more than one batch. It
-/// stops at the first batch that comes once `cancel` is set (MG-REQ-0708.1).
+/// stops at the first batch that comes once `cancel` is set (MG-REQ-0708.1). DuckDB failing
+/// while it computes the rows, for example on a value it cannot convert, is a failure of the
+/// step's SQL (MG-REQ-0134.1); a failure of `sink` keeps its kind.
 fn stream(
     session: &mut dyn DatabaseConnection,
     segment: &Segment,
@@ -41,7 +43,7 @@ fn stream(
     });
     match (streamed, failure) {
         (_, Some(error)) => Err(error),
-        (Err(error), None) => Err(error.into()),
+        (Err(error), None) => Err(rejected(&output.name, error.into())),
         (Ok(()), None) => Ok(()),
     }
 }
@@ -154,9 +156,9 @@ fn remove(files: &dyn FileSystem, path: &Path) -> Result<(), EngineError> {
         name.push(suffix);
         PathBuf::from(name)
     };
-    let fail = |file: &Path, error: PortError| EngineError::Scratch {
+    let fail = |file: &Path, source: PortError| EngineError::Scratch {
         path: file.display().to_string(),
-        reason: error.to_string(),
+        source,
     };
     for file in [path.to_path_buf(), with(".wal")] {
         if files.exists(&file).map_err(|error| fail(&file, error))? {

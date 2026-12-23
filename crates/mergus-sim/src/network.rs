@@ -5,7 +5,9 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mergus_ports::{Clock, Connection, HttpRequest, HttpResponse, Network, PortError};
+use mergus_ports::{
+    Clock, Connection, HttpRequest, HttpResponse, Network, Place, PortError, PortName,
+};
 
 use crate::SimClock;
 use crate::rng::{Rate, SimRng, lock};
@@ -34,7 +36,7 @@ struct Shared {
 
 impl Shared {
     /// Draws the latency and error faults of one call, then whether it is cut short.
-    fn enter(&self, what: &str) -> Result<bool, PortError> {
+    fn enter(&self, place: &Place) -> Result<bool, PortError> {
         let mut rng = lock(&self.rng);
         if rng.hits(self.faults.latency) {
             self.clock.sleep(self.faults.latency_duration);
@@ -42,9 +44,9 @@ impl Shared {
         let fails = rng.hits(self.faults.error);
         let partial = rng.hits(self.faults.partial);
         if fails {
-            return Err(PortError::Failed(format!(
-                "simulated network error on {what}"
-            )));
+            return Err(PortError::Unreachable(
+                place.clone().because("simulated network error"),
+            ));
         }
         Ok(partial)
     }
@@ -57,7 +59,7 @@ impl Shared {
 }
 
 /// HTTP routes and TCP peers registered by the test, with injected faults. Latency advances
-/// the shared [`SimClock`]. Unknown URLs and peers are not found.
+/// the shared [`SimClock`]. Unknown URLs and peers cannot be reached.
 pub struct SimNetwork {
     shared: Arc<Shared>,
     routes: Mutex<BTreeMap<String, HttpResponse>>,
@@ -99,13 +101,28 @@ impl SimNetwork {
     }
 }
 
+/// The host of `url`: a URL may hold a secret, so it is never named.
+fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host)
+}
+
+/// The failure of a call to a host the test did not register.
+fn unknown(place: &Place) -> PortError {
+    PortError::Unreachable(place.clone().because("no such host is registered"))
+}
+
 impl Network for SimNetwork {
     fn http(&self, request: &HttpRequest) -> Result<HttpResponse, PortError> {
-        let partial = self.shared.enter(&request.url)?;
+        let place = Place::new(PortName::Network, "send a request to", host(&request.url));
+        let partial = self.shared.enter(&place)?;
         let mut response = lock(&self.routes)
             .get(&request.url)
             .cloned()
-            .ok_or_else(|| PortError::NotFound(request.url.clone()))?;
+            .ok_or_else(|| unknown(&place))?;
         if partial {
             let kept = self.shared.shorter(response.body.len());
             response.body.truncate(kept);
@@ -114,14 +131,17 @@ impl Network for SimNetwork {
     }
 
     fn tcp_connect(&self, host: &str, port: u16) -> Result<Box<dyn Connection>, PortError> {
-        self.shared.enter(&format!("{host}:{port}"))?;
+        let address = format!("{host}:{port}");
+        let place = Place::new(PortName::Network, "connect to", &address);
+        self.shared.enter(&place)?;
         let handler = lock(&self.peers)
             .get(&(host.to_owned(), port))
             .cloned()
-            .ok_or_else(|| PortError::NotFound(format!("{host}:{port}")))?;
+            .ok_or_else(|| unknown(&place))?;
         Ok(Box::new(SimConnection {
             shared: Arc::clone(&self.shared),
             handler,
+            address,
             pending: VecDeque::new(),
         }))
     }
@@ -132,18 +152,27 @@ impl Network for SimNetwork {
 struct SimConnection {
     shared: Arc<Shared>,
     handler: TcpHandler,
+    /// The host and the port it is open to.
+    address: String,
     pending: VecDeque<u8>,
+}
+
+impl SimConnection {
+    /// The place of `operation` on this connection.
+    fn place(&self, operation: &'static str) -> Place {
+        Place::new(PortName::Network, operation, &self.address)
+    }
 }
 
 impl Connection for SimConnection {
     fn send(&mut self, bytes: &[u8]) -> Result<(), PortError> {
-        self.shared.enter("send")?;
+        self.shared.enter(&self.place("send to"))?;
         self.pending.extend((self.handler)(bytes));
         Ok(())
     }
 
     fn receive(&mut self, max: usize) -> Result<Vec<u8>, PortError> {
-        let partial = self.shared.enter("receive")?;
+        let partial = self.shared.enter(&self.place("receive from"))?;
         let mut chunk: Vec<u8> = self.pending.drain(..max.min(self.pending.len())).collect();
         if partial && chunk.len() > 1 {
             let kept = self.shared.shorter(chunk.len()).max(1);

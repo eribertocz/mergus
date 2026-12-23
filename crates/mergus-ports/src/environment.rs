@@ -17,7 +17,7 @@ pub trait Environment: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the current directory does not exist, and with
-    /// [`PortError::Failed`] when it cannot be known.
+    /// a [`PortError`] of its kind when it cannot be known.
     fn current_dir(&self) -> Result<PathBuf, PortError>;
 
     /// Returns the value of the environment variable `name`, or `None` when it is not set or
@@ -37,7 +37,7 @@ pub trait Environment: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the system cannot say: on Windows, when the SID
+    /// Fails with a [`PortError`] of its kind when the system cannot say: on Windows, when the SID
     /// of the process token cannot be read. On Unix it never fails.
     fn account(&self) -> Result<String, PortError>;
 

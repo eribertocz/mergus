@@ -9,14 +9,14 @@ pub trait ObjectStore: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the object does not exist, and with
-    /// [`PortError::Failed`] when the store fails.
+    /// a [`PortError`] of its kind when the store fails.
     fn get(&self, key: &str) -> Result<Vec<u8>, PortError>;
 
     /// Creates or replaces the object `key` with `bytes`.
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the store fails.
+    /// Fails with a [`PortError`] of its kind when the store fails.
     fn put(&self, key: &str, bytes: &[u8]) -> Result<(), PortError>;
 
     /// Creates or replaces the object `key` with `bytes` only when it holds exactly
@@ -28,7 +28,7 @@ pub trait ObjectStore: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::Conflict`] when the object is not as expected, which is left
-    /// as it is, and with [`PortError::Failed`] when the store fails.
+    /// as it is, and with a [`PortError`] of its kind when the store fails.
     fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
         let _ = (bytes, expected);
         Err(PortError::Failed(format!(
@@ -41,13 +41,13 @@ pub trait ObjectStore: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the object does not exist, and with
-    /// [`PortError::Failed`] when the store fails.
+    /// a [`PortError`] of its kind when the store fails.
     fn delete(&self, key: &str) -> Result<(), PortError>;
 
     /// Returns the keys that start with `prefix`, sorted.
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the store fails.
+    /// Fails with a [`PortError`] of its kind when the store fails.
     fn list(&self, prefix: &str) -> Result<Vec<String>, PortError>;
 }

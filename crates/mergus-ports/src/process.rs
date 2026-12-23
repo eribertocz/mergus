@@ -40,7 +40,7 @@ pub trait Process: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the program does not exist, and with
-    /// [`PortError::Failed`] when it cannot be started.
+    /// a [`PortError`] of its kind when it cannot be started.
     fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError>;
 
     /// Checks that this machine can confine the child of a Polars model, without starting it
