@@ -110,7 +110,10 @@ raw load whose fingerprint or `load_id` matches, so that finished work is not re
 
 1. MG-REQ-0707.1: at the start of a run, incomplete candidates are deleted, except those of a
    live run (MG-REQ-0503.3). The fingerprints of the complete ones are given to the plan as
-   available results, so a matching step is `skip` with reason `result_available`.
+   available results, so a matching step is `skip` with reason `result_available`. The rows of
+   a result are read, and checked against its checksum, only when a step to compute, a test or a
+   publication reads them; one that does not match is deleted and its model is computed. `plan`
+   and `ls` read no rows of a result.
 2. MG-REQ-0707.2: after the plan is built, a complete candidate is deleted when its model is
    no longer in the project or has a newer complete candidate, so a run of some models keeps the
    results of the others. It is deleted only when no other run of the project is alive (MG-REQ-0503.3); otherwise it
