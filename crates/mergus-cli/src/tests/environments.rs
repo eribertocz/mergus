@@ -260,6 +260,27 @@ fn mg_req_1203_unchanged_models_read_from_prod() {
     );
     let candidates = Path::new(ROOT).join(".mergus/work/candidates");
     assert!(!files.list_dir(&candidates).unwrap().is_empty());
+
+    // A model `prod` has with the same definition, computed into a gold of its own: only a
+    // `dev-*` environment may (MG-REQ-1202.2).
+    let path = Path::new(ROOT).join("project.toml");
+    let toml = String::from_utf8(files.read(&path).unwrap()).unwrap();
+    let own = "[environments.dev-ana]\n";
+    write(&files, "project.toml", &format!("{toml}{own}"));
+    let backfill = |env| {
+        let from = ["backfill", "daily", "--from", "2026-01-01"];
+        let args = [&from[..], &["--env", env, "--json"]].concat();
+        run_on(&files, &database, 9, &args)
+    };
+    only_diagnostic(&backfill("staging"), "MG-1202");
+    let dev = backfill("dev-ana");
+    assert_eq!(step_of(&dev, "daily").0, "compute");
+    assert!(
+        dev.of("diagnostic")
+            .iter()
+            .all(|found| found["code"] != "MG-1202"),
+        "{dev:?}"
+    );
 }
 
 /// MG-REQ-1203.3: while `prod` has never published, an environment computes every model.

@@ -6,11 +6,14 @@ use mergus_contracts::hash::sha256_hex;
 use mergus_ports::FileSystem;
 use mergus_project::{PROD, read_configuration};
 use mergus_runtime::{ReadPorts, read_project};
-use mergus_sim::SimFileSystem;
+use mergus_sim::{SimFileSystem, SimRandom};
 
 use super::ops::freshness::in_environment;
-use super::{CACHE_DIR, ROOT, project};
+use super::ops::status::{publish_tables, table};
+use super::{CACHE_DIR, OPS_DATABASE, ROOT, Setup, project};
 use crate::environment::{prepare_own_raw, seen};
+use crate::execution::reuse::reused;
+use crate::models;
 use crate::publication::pii_key;
 
 /// A project with the environments `dev-ana` and `staging`.
@@ -112,4 +115,77 @@ fn mg_req_1033_4_a_dev_publication_samples_with_the_dev_key() {
     };
     assert!(found("[pii]\n\"orders.email\" = \"pseudonymize\"\n"));
     assert!(!found(""));
+}
+
+/// MG-REQ-1203.6: `dev-ana` computes the model that reads its own raw and what reads that
+/// model, and reuses the others; `staging` reuses every one, and `prod` none.
+#[test]
+fn mg_req_1203_6_dev_reuses_all_but_what_reads_its_raw() {
+    let files = project(&[
+        (
+            "project.toml",
+            "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n\
+             [environments.dev-ana]\n[environments.staging]\n",
+        ),
+        (
+            "sources/erp.toml",
+            "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
+             [pii]\n\"orders.email\" = \"pseudonymize\"\n",
+        ),
+        (
+            "models/gold/sales/orders.sql",
+            "SELECT email FROM raw.erp__orders",
+        ),
+        (
+            "models/gold/sales/emails.sql",
+            "SELECT count(email) AS n FROM orders",
+        ),
+        ("models/gold/sales/shops.sql", "SELECT 1 AS id"),
+    ]);
+    let names = ["emails", "orders", "shops"];
+    let tables = names.map(|name| {
+        let mut table = table(&format!("gold.sales.{name}"), "2026-11-22T20:00:00.000Z", 0);
+        table["definition"] = name.repeat(2).into();
+        table
+    });
+    publish_tables(&files, &tables);
+    let reuse = |env: &str| {
+        in_environment(&files, None, env, |ports| {
+            let project = models::read(ports).unwrap().unwrap();
+            let every = read_configuration(ports.files, Path::new(ROOT)).unwrap();
+            let reuse = reused(ports, &project, &every).unwrap().unwrap();
+            reuse.into_iter().collect::<Vec<_>>()
+        })
+    };
+    let entry = |name: &str| (name.to_owned(), name.repeat(2));
+    assert_eq!(reuse("dev-ana"), [entry("shops")]);
+    assert_eq!(reuse("staging"), names.map(entry));
+    assert_eq!(reuse(PROD), []);
+}
+
+/// MG-REQ-0526.3: a plan reads the raw store its intermediates are in, so it fails as a run
+/// does when that store cannot be opened (MG-REQ-0515.2).
+#[test]
+fn mg_req_0526_3_a_plan_reads_the_stored_intermediates() {
+    let files = project(&[
+        (
+            "project.toml",
+            "name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = \"/work/sales/raw\"\n",
+        ),
+        ("models/orders.sql", "SELECT 1 AS id"),
+        ("models/mergus.toml", "[orders]\nmaterialize = true\n"),
+    ]);
+    let plan = Setup {
+        files: &files,
+        cwd: ROOT,
+        args: &["plan"],
+        vars: &[],
+        random: &SimRandom::new(5),
+        seed: 5,
+        terminal: false,
+        input: None,
+    }
+    .run_with_database(&*OPS_DATABASE);
+    assert_eq!(plan.exit, 1, "{plan:?}");
+    assert!(plan.stderr.contains("inside the project"), "{plan:?}");
 }
