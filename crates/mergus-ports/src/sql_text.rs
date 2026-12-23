@@ -271,3 +271,83 @@ const fn is_at(text: &[u8], start: usize, end: usize, name: &[u8]) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use std::panic::catch_unwind;
+
+    use super::{check_placeholders, is_at, placeholder};
+
+    /// Why `sql!` refuses `text` with the parts `names`, `None` when it takes them.
+    fn refused(text: &str, names: &[&str]) -> Option<String> {
+        let failure = catch_unwind(|| check_placeholders(text, names)).err()?;
+        Some((*failure.downcast::<&str>().unwrap()).to_owned())
+    }
+
+    #[test]
+    fn mg_req_0151_1_the_placeholders_are_the_parts() {
+        for (text, names) in [
+            ("", &[][..]),
+            ("SELECT 1", &[]),
+            ("{a}", &["a"]),
+            ("{a}{b_1}", &["b_1", "a"]),
+            ("SELECT {a}, {b} FROM {a}", &["a", "b"]),
+            // Any other brace is text.
+            ("SELECT {'a': 1}, {}, {1}, {", &[]),
+            ("{{a}}", &["a"]),
+        ] {
+            assert_eq!(refused(text, names), None, "{text} {names:?}");
+        }
+        let no_part = "a placeholder of the SQL text has no part";
+        let no_placeholder = "a part has no placeholder in the SQL text";
+        for (text, names, reason) in [
+            ("{a}", &[][..], no_part),
+            ("SELECT {a}", &["b"], no_part),
+            ("{a}{b}", &["a"], no_part),
+            ("{b}{a}", &["a"], no_part),
+            ("{ab}", &["a"], no_part),
+            ("{ab}", &["ac"], no_part),
+            ("SELECT 1", &["a"], no_placeholder),
+            ("{a}", &["a", "b"], no_placeholder),
+            ("{a}", &["b", "a"], no_placeholder),
+            ("a", &["a"], no_placeholder),
+        ] {
+            assert_eq!(refused(text, names).as_deref(), Some(reason), "{text}");
+        }
+    }
+
+    #[test]
+    fn mg_req_0151_1_a_placeholder_is_a_name_between_braces() {
+        for (text, end) in [
+            ("{a}", Some(2)),
+            ("{_a1Z}.", Some(5)),
+            ("{z9}", Some(3)),
+            ("{A0}", Some(3)),
+            ("a}", None),
+            ("{}", None),
+            ("{1a}", None),
+            ("{a b}", None),
+            ("{a", None),
+            ("{", None),
+        ] {
+            assert_eq!(placeholder(text.as_bytes(), 0), end, "{text}");
+        }
+        assert_eq!(placeholder(b"x {ab}", 2), Some(5));
+    }
+
+    #[test]
+    fn mg_req_0151_1_a_name_is_compared_whole() {
+        let text = b"{abc}";
+        assert!(is_at(text, 1, 4, b"abc"));
+        for (start, end, name) in [
+            (1, 4, &b"abd"[..]),
+            (1, 4, b"xbc"),
+            (1, 4, b"axc"),
+            (1, 4, b"ab"),
+            (1, 3, b"abc"),
+            (2, 4, b"ab"),
+        ] {
+            assert!(!is_at(text, start, end, name), "{start} {end} {name:?}");
+        }
+    }
+}
