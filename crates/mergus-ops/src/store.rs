@@ -3,8 +3,8 @@
 
 use arrow::array::{Array, StringArray};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlValue,
-    quote_identifier,
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText, SqlValue,
+    quote_identifier, sql,
 };
 
 use crate::error::OpsError;
@@ -102,7 +102,7 @@ impl OpsStore {
                 // The checkpoint writes every committed change into the file and empties
                 // its write-ahead log, and the file is copied with no connection open: some
                 // systems refuse to read a file a connection holds.
-                store.execute("CHECKPOINT", &[])?;
+                store.execute(&sql!("CHECKPOINT"), &[])?;
                 drop(store);
                 copy(files, settings, &found)?;
                 store = Self::connect(database, settings)?;
@@ -135,11 +135,9 @@ impl OpsStore {
         let schema = quote_identifier(SCHEMA);
         let present = self.columns()?;
         self.check_shapes(&present)?;
-        let name = format!("{catalog}.{schema}");
-        // sql: identifiers quoted by quote_identifier
-        self.execute(&format!("CREATE SCHEMA IF NOT EXISTS {name}"), &[])?;
-        // sql: identifiers quoted by quote_identifier
-        self.execute(&format!("USE {catalog}.{schema}"), &[])?;
+        let name = sql!("{catalog}.{schema}", catalog, schema);
+        self.execute(&sql!("CREATE SCHEMA IF NOT EXISTS {name}", name), &[])?;
+        self.execute(&sql!("USE {catalog}.{schema}", catalog, schema), &[])?;
         for table in &TABLES {
             self.execute(&create_statement(table), &[])?;
         }
@@ -148,9 +146,9 @@ impl OpsStore {
             SqlValue::Text(CONTRACT.to_owned()),
             SqlValue::Text(CONTRACT_VERSION.to_owned()),
         ];
-        let sql = format!(
-            // sql: identifiers quoted by quote_identifier
-            "INSERT INTO {contract} SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM {contract})"
+        let sql = sql!(
+            "INSERT INTO {contract} SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM {contract})",
+            contract
         );
         self.execute(&sql, &params).map(|_| ())
     }
@@ -160,13 +158,12 @@ impl OpsStore {
     fn migrate(&mut self, chain: &[Migration]) -> Result<(), OpsError> {
         let catalog = self.catalog()?;
         let schema = quote_identifier(SCHEMA);
-        // sql: identifiers quoted by quote_identifier
-        self.execute(&format!("USE {catalog}.{schema}"), &[])?;
-        self.execute("BEGIN TRANSACTION", &[])?;
+        self.execute(&sql!("USE {catalog}.{schema}", catalog, schema), &[])?;
+        self.execute(&sql!("BEGIN TRANSACTION"), &[])?;
         match self.apply(chain) {
-            Ok(()) => self.execute("COMMIT", &[]).map(|_| ()),
+            Ok(()) => self.execute(&sql!("COMMIT"), &[]).map(|_| ()),
             Err(error) => {
-                let _ = self.execute("ROLLBACK", &[]);
+                let _ = self.execute(&sql!("ROLLBACK"), &[]);
                 Err(error)
             }
         }
@@ -180,8 +177,10 @@ impl OpsStore {
             }
         }
         let contract = qualified(&CONTRACT_TABLE);
-        // sql: identifiers quoted by quote_identifier
-        let sql = format!("UPDATE {contract} SET version = ? WHERE contract = ?");
+        let sql = sql!(
+            "UPDATE {contract} SET version = ? WHERE contract = ?",
+            contract
+        );
         let params = [
             SqlValue::Text(CONTRACT_VERSION.to_owned()),
             SqlValue::Text(CONTRACT.to_owned()),
@@ -198,10 +197,12 @@ impl OpsStore {
                 .filter(|(name, ..)| name == table.name)
                 .map(|(_, column, kind, nullable)| (column.as_str(), kind.as_str(), *nullable))
                 .collect();
+            let kinds: Vec<SqlText> = table.columns.iter().map(|c| c.kind.sql_type()).collect();
             let expected: Vec<(&str, &str, bool)> = table
                 .columns
                 .iter()
-                .map(|column| (column.name, column.sql_type(), column.nullable))
+                .zip(&kinds)
+                .map(|(column, kind)| (column.name, kind.as_str(), column.nullable))
                 .collect();
             if !found.is_empty() && found != expected {
                 return Err(OpsError::Shape {
@@ -215,7 +216,11 @@ impl OpsStore {
     }
 
     /// The version of the row of `ops.contract`, `None` when the table or the row is missing.
-    fn version(&mut self, catalog: &str, present: &[Present]) -> Result<Option<String>, OpsError> {
+    fn version(
+        &mut self,
+        catalog: &SqlText,
+        present: &[Present],
+    ) -> Result<Option<String>, OpsError> {
         if !present
             .iter()
             .any(|(table, ..)| table == CONTRACT_TABLE.name)
@@ -224,8 +229,12 @@ impl OpsStore {
         }
         let schema = quote_identifier(SCHEMA);
         let contract = qualified(&CONTRACT_TABLE);
-        // sql: identifiers quoted by quote_identifier
-        let sql = format!("SELECT version FROM {catalog}.{schema}.{contract} WHERE contract = ?");
+        let sql = sql!(
+            "SELECT version FROM {catalog}.{schema}.{contract} WHERE contract = ?",
+            catalog,
+            schema,
+            contract
+        );
         let batches = self
             .connection
             .query_arrow(&sql, &[SqlValue::Text(CONTRACT.to_owned())])
@@ -243,10 +252,12 @@ impl OpsStore {
         let batches = self
             .connection
             .query_arrow(
-                "SELECT table_name, column_name, data_type, is_nullable \
-                 FROM information_schema.columns \
-                 WHERE table_catalog = current_database() AND table_schema = ? \
-                 ORDER BY table_name, ordinal_position",
+                &sql!(
+                    "SELECT table_name, column_name, data_type, is_nullable \
+                     FROM information_schema.columns \
+                     WHERE table_catalog = current_database() AND table_schema = ? \
+                     ORDER BY table_name, ordinal_position"
+                ),
                 &[SqlValue::Text(SCHEMA.to_owned())],
             )
             .map_err(|source| self.failed(source))?;
@@ -275,10 +286,10 @@ impl OpsStore {
     }
 
     /// The quoted name of the database the connection opened.
-    fn catalog(&mut self) -> Result<String, OpsError> {
+    fn catalog(&mut self) -> Result<SqlText, OpsError> {
         let batches = self
             .connection
-            .query_arrow("SELECT current_database()", &[])
+            .query_arrow(&sql!("SELECT current_database()"), &[])
             .map_err(|source| self.failed(source))?;
         batches
             .first()
@@ -298,7 +309,7 @@ impl OpsStore {
     /// # Errors
     ///
     /// Fails with [`OpsError::Database`] when the statement fails.
-    pub fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, OpsError> {
+    pub fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, OpsError> {
         self.connection
             .execute(sql, params)
             .map_err(|source| self.failed(source))

@@ -11,7 +11,8 @@ use mergus_ops::alerts::{
 };
 use mergus_ops::{JournalLines, LineKind, OpsStore};
 use mergus_ports::{
-    Connection, HttpRequest, HttpResponse, Network, Place, PortError, PortName, SqlValue,
+    Connection, HttpRequest, HttpResponse, Network, Place, PortError, PortName, SqlText, SqlValue,
+    sql,
 };
 use mergus_security::SecretString;
 use mergus_sim::{SimClock, SimRandom};
@@ -256,7 +257,7 @@ impl Bench {
     }
 
     /// Every value of the first column of `sql` on the ops database, as text.
-    pub fn rows(&self, sql: &str) -> Vec<String> {
+    pub fn rows(&self, sql: &SqlText) -> Vec<String> {
         strings(&mut reopen(&self.root), sql)
     }
 
@@ -264,14 +265,16 @@ impl Bench {
     pub fn history(&self, durations: &[i64]) {
         let mut store: OpsStore = reopen(&self.root);
         for (index, duration) in durations.iter().enumerate() {
-            let sql = "INSERT INTO runs (run_id, command, environment, started_at, duration_ms, \
-                       status) VALUES (?, 'run', 'prod', CAST(? AS TIMESTAMP), ?, 'succeeded')";
+            let sql = sql!(
+                "INSERT INTO runs (run_id, command, environment, started_at, duration_ms, \
+                       status) VALUES (?, 'run', 'prod', CAST(? AS TIMESTAMP), ?, 'succeeded')"
+            );
             let params = [
                 SqlValue::Text(format!("{index:032x}")),
                 SqlValue::Text(format!("2026-11-0{}T00:00:00.000Z", index + 1)),
                 SqlValue::Integer(*duration),
             ];
-            store.connection().execute(sql, &params).unwrap();
+            store.connection().execute(&sql, &params).unwrap();
         }
     }
 }

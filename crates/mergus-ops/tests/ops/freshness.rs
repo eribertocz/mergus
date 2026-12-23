@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use common::{FILES, database, reopen, settings, temp_root};
 use mergus_ops::{OpsStore, freshness_facts, rfc3339};
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlValue, sql};
 
 #[cfg(test)]
 fn text(value: &str) -> SqlValue {
@@ -23,8 +23,10 @@ fn run(
 ) {
     store
         .execute(
-            "INSERT INTO runs (run_id, command, environment, started_at, status, duration_ms) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?, ?)",
+            &sql!(
+                "INSERT INTO runs (run_id, command, environment, started_at, status, duration_ms) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?, ?)"
+            ),
             &[
                 text(run),
                 text(environment),
@@ -45,8 +47,10 @@ fn load(
 ) {
     store
         .execute(
-            "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at) \
-             VALUES (?, ?, ?, 'incremental', 0, ?, CAST(? AS TIMESTAMP))",
+            &sql!(
+                "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at) \
+             VALUES (?, ?, ?, 'incremental', 0, ?, CAST(? AS TIMESTAMP))"
+            ),
             &[
                 text(run),
                 text(source),

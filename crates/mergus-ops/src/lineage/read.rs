@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_contracts::generated::mergus_lineage_v1::Version;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlText, SqlValue, sql};
 
 use crate::error::OpsError;
 use crate::store::OpsStore;
@@ -16,7 +16,8 @@ use crate::store::OpsStore;
 /// after the run of a manifest, and recorded lineage for each model (MG-REQ-1122.2): its
 /// model, its run and when it started, then each row. A run the ops tables no longer hold is
 /// replaced by the given instant.
-const READINGS: &str = "WITH reading AS (SELECT model, run_id, started_at FROM (\
+const READINGS: SqlText = sql!(
+    "WITH reading AS (SELECT model, run_id, started_at FROM (\
  SELECT l.model, l.run_id, r.started_at, row_number() OVER (PARTITION BY l.model \
  ORDER BY r.started_at DESC, l.run_id DESC) AS newest \
  FROM (SELECT DISTINCT model, run_id FROM lineage) l JOIN runs r ON r.run_id = l.run_id \
@@ -26,13 +27,16 @@ const READINGS: &str = "WITH reading AS (SELECT model, run_id, started_at FROM (
  SELECT l.model, l.run_id, strftime(g.started_at, '%Y-%m-%d %H:%M:%S.%f'), l.column_name, \
  l.input_table, l.input_column FROM lineage l \
  JOIN reading g ON g.model = l.model AND g.run_id = l.run_id \
- ORDER BY l.model, l.column_name, l.input_table, l.input_column";
+ ORDER BY l.model, l.column_name, l.input_table, l.input_column"
+);
 
 /// The newest `ops.loads` row with status `succeeded` of the raw table `<source>__<table>`
 /// that finished before an instant: its run, when it finished, its rows (MG-REQ-1122.3).
-const NEWEST_LOAD: &str = "SELECT run_id, strftime(finished_at, '%Y-%m-%dT%H:%M:%S.%gZ'), rows \
+const NEWEST_LOAD: SqlText = sql!(
+    "SELECT run_id, strftime(finished_at, '%Y-%m-%dT%H:%M:%S.%gZ'), rows \
  FROM loads WHERE status = 'succeeded' AND source || '__' || table_name = ? \
- AND finished_at < CAST(? AS TIMESTAMP) ORDER BY finished_at DESC, run_id DESC LIMIT 1";
+ AND finished_at < CAST(? AS TIMESTAMP) ORDER BY finished_at DESC, run_id DESC LIMIT 1"
+);
 
 /// The prefix of a raw table, as a model's references name it.
 pub(super) const RAW: &str = "raw.";
@@ -70,7 +74,7 @@ pub(super) fn readings(
     ];
     let batches = store
         .connection()
-        .query_arrow(READINGS, &params)
+        .query_arrow(&READINGS, &params)
         .map_err(|source| store.failed(source))?;
     let mut readings: BTreeMap<String, Reading> = BTreeMap::new();
     for batch in &batches {
@@ -104,7 +108,7 @@ pub(super) fn raw_version(
     ];
     let batches = store
         .connection()
-        .query_arrow(NEWEST_LOAD, &params)
+        .query_arrow(&NEWEST_LOAD, &params)
         .map_err(|source| store.failed(source))?;
     for batch in &batches {
         let rows = batch
