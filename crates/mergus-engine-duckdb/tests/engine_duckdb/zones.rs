@@ -118,4 +118,8 @@ fn mg_req_0680_1_a_column_has_the_type_a_boundary_gives_it() {
     );
     // A type that no boundary carries has none.
     assert!(column_type(&DataType::Duration(TimeUnit::Second)).is_err());
+    // Neither has a decimal with more digits than DuckDB holds, or with a negative scale.
+    for (precision, scale) in [(39, 2), (38, -1)] {
+        assert!(column_type(&DataType::Decimal128(precision, scale)).is_err());
+    }
 }
