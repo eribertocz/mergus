@@ -18,10 +18,24 @@ impl Output<'_> {
     /// commits, or, when it cannot, journals the warning `MG-1101`, its incident and then
     /// `run_finished`; it writes the report, deletes a loaded journal, then gives
     /// `run_finished` to the edge. It keeps the journal lock for the caller to release last.
+    /// A listener that fails while it runs does not stop it: the failure is returned once it
+    /// ended.
     pub(crate) fn finished(&mut self, code: u8) -> Result<(), CommandError> {
+        self.listener.end();
         let duration_ms = self.audit_and_alerts(code)?;
         let event = self.run_finished(code, duration_ms)?;
-        self.load_and_print(code, (event, duration_ms))
+        self.load_and_print(code, (event, duration_ms))?;
+        self.listener.unheard()
+    }
+
+    /// Ends, as an internal error, a command whose listener stopped listening before its end:
+    /// its journal gets the `run_finished` that nobody hears, and its locks, its lease and its
+    /// scratch directory are freed. Does nothing for a command that ended or failed otherwise.
+    pub(crate) fn abandoned(&mut self) {
+        if self.listener.left_early() {
+            // The command reports the first failure of its listener already.
+            let _ = self.finished(exit::INTERNAL);
+        }
     }
 
     /// The audit entry and the check of alerts, which come before `run_finished`; returns

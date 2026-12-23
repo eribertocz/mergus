@@ -20,18 +20,20 @@ use crate::commands::table::Command;
 use crate::{Done, Listener, Message, Outcome};
 use mergus_contracts::Diagnostic;
 
+mod audience;
 mod finish;
 mod handover;
 mod log_lines;
 mod result;
 
+use audience::Audience;
 pub(crate) use log_lines::{diagnostic_line, internal_line};
 pub(crate) use result::no_result;
 
 /// The output of one command run.
 pub(crate) struct Output<'a> {
     /// The edge that asked for the command.
-    listener: Box<dyn Listener + 'a>,
+    listener: Audience<'a>,
     /// Whether the edge asked for documents and events, not for text (`--json`).
     json: bool,
     clock: &'a dyn Clock,
@@ -71,7 +73,7 @@ impl<'a> Output<'a> {
         random: &dyn Random,
     ) -> Self {
         Self {
-            listener,
+            listener: Audience::new(listener),
             json,
             clock,
             environment: mergus_project::PROD.to_owned(),

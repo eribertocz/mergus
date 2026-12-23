@@ -43,6 +43,14 @@ pub enum Message<'m> {
 
 /// Hears a command while it runs: the edge that asked for it.
 ///
+/// A listener that cannot pass a message on stops the command with an internal error,
+/// `MG-1304`, but never leaves it half done. No step starts after it, the journal gets every
+/// event until `run_finished` whether it is heard or not, the audit log gets its entry, and the
+/// locks, the lease and the scratch directory are freed. Computed steps stay as candidates for
+/// the next run. What was published before stays published, as its `published` event and the
+/// journal say. An edge that must not stop a command when its caller leaves, such as one over
+/// HTTP, keeps listening and returns `Ok`.
+///
 /// # Examples
 ///
 /// ```
@@ -81,7 +89,7 @@ pub trait Listener {
     /// # Errors
     ///
     /// Fails when it cannot pass the message on, which ends the command with an internal
-    /// error.
+    /// error, in good order.
     fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError>;
 
     /// What this edge showed, for the record of an idempotency key (MG-REQ-1313).

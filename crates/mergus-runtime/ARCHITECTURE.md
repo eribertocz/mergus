@@ -32,8 +32,9 @@
    theirs. `run_finished` is the last event.
 6. The caller gets `Done` when the exit code is 0, `Stopped` otherwise.
 
-A listener that fails stops the command with an internal error, `MG-1304`: what was journaled
-before stays journaled, and the journal lock is released.
+A listener that fails stops the work of the command with an internal error, `MG-1304`, not its
+finalizer: the journal gets every event until `run_finished`, the audit log its entry, and the
+locks, the lease and the scratch directory are freed. What was published stays published.
 
 ## Dependencies
 

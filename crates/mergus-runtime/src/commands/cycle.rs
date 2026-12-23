@@ -184,6 +184,7 @@ fn once(
         Ok(code) => code,
         Err(error) => {
             output.internal(&error);
+            output.abandoned();
             exit::INTERNAL
         }
     };

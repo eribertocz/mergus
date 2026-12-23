@@ -1,48 +1,17 @@
 //! MG-REQ-0259 and MG-REQ-0732: a run judges its tables from the ops tables of the project,
 //! which hold the runs of every environment (MG-REQ-1205.1), and from its own loads.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mergus_cycle::{ReadPorts, read_project, seen};
 use mergus_ops::{OpsSettings, OpsStore};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Random, SqlValue,
-    Timestamp, sql,
-};
+use mergus_ports::{FileSystem, SqlValue, Timestamp, sql};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 use serde_json::{Value, json};
 
-use super::{ROOT, START, environment, on_a_project, project};
+use super::{FileOps, ROOT, START, environment, on_a_project, project};
 use crate::commands::freshness::{breaches, facts};
 use crate::commands::ports::Ports;
-
-/// An ops database in one real file, for a project on simulated files.
-struct FileOps {
-    file: PathBuf,
-    database: RealDatabase,
-}
-
-impl FileOps {
-    fn new() -> Self {
-        // The temporary directory of the workspace's target directory.
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/tmp")
-            .join(format!("runtime-ops-{:016x}", RealRandom::new().next_u64()));
-        RealFileSystem.create_dir_all(&dir).unwrap();
-        Self {
-            file: dir.join("ops.duckdb"),
-            database: RealDatabase::new(&dir),
-        }
-    }
-}
-
-impl Database for FileOps {
-    fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        self.database
-            .connect(&DatabaseLocation::File(self.file.clone()))
-    }
-}
 
 /// A published model with `fresh = "1h"` that reads two raw tables, in the environment
 /// `dev-ana`.

@@ -5,6 +5,7 @@ mod errors;
 mod freshness;
 mod grouping;
 mod guarantee;
+mod listener;
 mod port_failures;
 
 include!(concat!(
@@ -12,7 +13,12 @@ include!(concat!(
     "/tests/runtime/command/example.rs"
 ));
 
-use mergus_ports::FileSystem as _;
+use std::path::PathBuf;
+
+use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, FileSystem as _, PortError, Random as _,
+};
 use mergus_sim::{SimEnvironment, SimFileSystem};
 
 /// The root of the simulated project.
@@ -39,4 +45,31 @@ fn environment() -> SimEnvironment {
     SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None)
         .with_current_dir(ROOT)
         .with_cache_dir("/home/ana/.cache")
+}
+
+/// An ops database in one real file, for a project on simulated files.
+struct FileOps {
+    file: PathBuf,
+    database: RealDatabase,
+}
+
+impl FileOps {
+    fn new() -> Self {
+        // The temporary directory of the workspace's target directory.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp")
+            .join(format!("runtime-ops-{:016x}", RealRandom::new().next_u64()));
+        RealFileSystem.create_dir_all(&dir).unwrap();
+        Self {
+            file: dir.join("ops.duckdb"),
+            database: RealDatabase::new(&dir),
+        }
+    }
+}
+
+impl Database for FileOps {
+    fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.database
+            .connect(&DatabaseLocation::File(self.file.clone()))
+    }
 }
