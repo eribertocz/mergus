@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileSystem, PythonInstallError, PythonInstaller, PythonVersions};
+use mergus_runtime::CancelToken;
 use mergus_sim::{SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom};
 use serde_json::{Value, json};
 
@@ -23,15 +24,11 @@ const CONFIGURED: &str = "name = \"sales\"\n[python]\ninterpreter = \"tools/pyth
 impl Setup<'_> {
     /// Runs the binary on simulated ports, a DuckDB in memory and the Pythons of `python`.
     fn run_with_python(&self, python: &dyn PythonInstaller) -> Outcome {
-        self.run_cancelled_by(python, mergus_runtime::CancelToken::new())
+        self.run_with_python_until(python, CancelToken::new())
     }
 
-    /// As [`Setup::run_with_python`], with `cancel` as the token of the command.
-    fn run_cancelled_by(
-        &self,
-        python: &dyn PythonInstaller,
-        cancel: mergus_runtime::CancelToken,
-    ) -> Outcome {
+    /// [`Setup::run_with_python`], with `cancel` as the token of the run.
+    fn run_with_python_until(&self, python: &dyn PythonInstaller, cancel: CancelToken) -> Outcome {
         let database = RealDatabase::new(Path::new("/nonexistent"));
         let children = (
             &super::publish::FakeMenura as &dyn mergus_ports::Process,
@@ -205,7 +202,7 @@ fn mg_req_0708_a_cancelled_creation_cancels_the_command() {
                 host: "github.com".to_owned(),
                 detail: "the download stopped".to_owned(),
             });
-            let cancel = mergus_runtime::CancelToken::new();
+            let cancel = CancelToken::new();
             if cancelled {
                 cancel.cancel();
             }
@@ -220,7 +217,7 @@ fn mg_req_0708_a_cancelled_creation_cancels_the_command() {
                 input: None,
                 terminal: false,
             };
-            let outcome = setup.run_cancelled_by(&python, cancel);
+            let outcome = setup.run_with_python_until(&python, cancel);
             if cancelled {
                 assert_eq!(outcome.exit, 7, "{args:?}: {outcome:?}");
                 assert!(outcome.of("diagnostic").is_empty(), "{outcome:?}");
@@ -230,6 +227,37 @@ fn mg_req_0708_a_cancelled_creation_cancels_the_command() {
             }
         }
     }
+}
+
+#[test]
+fn mg_req_0680_a_preview_says_why_there_is_no_python_unless_it_is_cancelled() {
+    let files = project(&[("project.toml", PROJECT), POLARS]);
+    let python = SimPythonInstaller::new(&files);
+    let random = SimRandom::new(7);
+    let setup = Setup {
+        files: &files,
+        cwd: ROOT,
+        args: &["preview", "orders", "--json"],
+        vars: &[],
+        random: &random,
+        seed: 7,
+        input: None,
+        terminal: false,
+    };
+    let unreachable = || PythonInstallError::Unreachable {
+        host: "github.com".to_owned(),
+        detail: "connection refused".to_owned(),
+    };
+    python.fail(unreachable());
+    let failed = setup.run_with_python(&python);
+    assert_eq!(failed.exit, 1, "{failed:?}");
+    assert_eq!(diagnostic(&failed).0, "MG-0642");
+
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    python.fail(unreachable());
+    let cancelled = setup.run_with_python_until(&python, cancel);
+    assert_eq!(cancelled.exit, 7, "{cancelled:?}");
 }
 
 #[test]
