@@ -1,13 +1,13 @@
 //! The seccomp filter: a short program the kernel runs before each system call of the child.
-//! It refuses new sockets, new processes, and the changes of files Landlock does not see; every
-//! other call goes on.
+//! It refuses new sockets, new processes, the changes of files Landlock does not see, and what
+//! reaches a process by its number, but the child's own; every other call goes on.
 
 use std::io;
 
 use libc::sock_filter;
 
 /// The calls refused with "permission denied", on every architecture.
-const REFUSED: [i64; 31] = [
+const REFUSED: [i64; 45] = [
     // The network, and local sockets with it: the keychain answers on one.
     libc::SYS_socket,
     libc::SYS_socketpair,
@@ -20,16 +20,32 @@ const REFUSED: [i64; 31] = [
     libc::SYS_process_vm_readv,
     libc::SYS_process_vm_writev,
     libc::SYS_pidfd_getfd,
+    libc::SYS_process_mrelease,
+    libc::SYS_perf_event_open,
     // The keys the kernel keeps for the user.
     libc::SYS_add_key,
     libc::SYS_request_key,
     libc::SYS_keyctl,
-    // Memory, messages and semaphores shared with other processes.
+    // Memory, messages and semaphores shared with other processes: also by their number, which
+    // needs no `get` before, and is easy to guess.
     libc::SYS_shmget,
     libc::SYS_shmat,
+    libc::SYS_shmctl,
     libc::SYS_msgget,
+    libc::SYS_msgsnd,
+    libc::SYS_msgrcv,
+    libc::SYS_msgctl,
     libc::SYS_semget,
+    libc::SYS_semop,
+    libc::SYS_semtimedop,
+    libc::SYS_semctl,
     libc::SYS_mq_open,
+    libc::SYS_mq_unlink,
+    // The names of the files others create, which Landlock does not hide.
+    libc::SYS_inotify_init1,
+    libc::SYS_inotify_add_watch,
+    libc::SYS_fanotify_init,
+    libc::SYS_fanotify_mark,
     // Landlock 1 and 2 do not see that a file is cut.
     libc::SYS_truncate,
     // No Landlock sees a change of permissions, owner, times or attributes, which reaches any
@@ -68,13 +84,42 @@ const SIGNALS: [i64; 6] = [
     libc::SYS_pidfd_send_signal,
 ];
 
+/// The calls whose first argument is a process, which change its limits, its processors, how it
+/// is scheduled or where its memory is, or open it: the child calls them on itself only.
+const ON_A_PROCESS: [i64; 8] = [
+    libc::SYS_prlimit64,
+    libc::SYS_sched_setaffinity,
+    libc::SYS_sched_setattr,
+    libc::SYS_sched_setparam,
+    libc::SYS_sched_setscheduler,
+    libc::SYS_migrate_pages,
+    libc::SYS_move_pages,
+    libc::SYS_pidfd_open,
+];
+
+/// The calls that change a priority: their second argument is a process when the first is the
+/// number here, and otherwise a group of processes or a user, Mergus's own among them.
+const PRIORITIES: [(i64, u32); 2] = [
+    (libc::SYS_setpriority, libc::PRIO_PROCESS),
+    (libc::SYS_ioprio_set, 1),
+];
+
+/// The requests of `fcntl` that name the process a file signals, `F_SETOWN` and `F_SETOWN_EX`,
+/// and the one that watches a directory, `F_NOTIFY`.
+const FILE_SIGNALS: [u32; 3] = [8, 15, 1026];
+
+/// The place of the child's number in the filter, which is made before the child is: no process
+/// has this number.
+const OWN: u32 = i32::MAX.cast_unsigned();
+
 /// The requests of `ioctl` that change the attributes of a file opened to read:
 /// `FS_IOC_SETFLAGS`, its form of 32 bits, and `FS_IOC_FSSETXATTR`.
 const CHANGES: [u32; 3] = [0x4008_6602, 0x4004_6602, 0x401C_5820];
 
 /// The older forms of the calls above, which only this architecture has.
 #[cfg(target_arch = "x86_64")]
-const OLDER: [i64; 9] = [
+const OLDER: [i64; 10] = [
+    libc::SYS_inotify_init,
     libc::SYS_fork,
     libc::SYS_vfork,
     libc::SYS_chmod,
@@ -159,20 +204,61 @@ pub(super) fn program(signals: bool) -> Vec<sock_filter> {
         op(RETURN, REFUSE, 0, 0),
         op(RETURN, libc::SECCOMP_RET_ALLOW, 0, 0),
     ]);
-    program.extend([
-        op(EQUAL, word(libc::SYS_ioctl), 0, 6),
-        op(LOAD, argument(1), 0, 0),
-        op(EQUAL, CHANGES[0], 2, 0),
-        op(EQUAL, CHANGES[1], 1, 0),
-        op(EQUAL, CHANGES[2], 0, 1),
-        op(RETURN, REFUSE, 0, 0),
-        op(RETURN, libc::SECCOMP_RET_ALLOW, 0, 0),
-    ]);
+    requests(&mut program, libc::SYS_ioctl, CHANGES);
+    requests(&mut program, libc::SYS_fcntl, FILE_SIGNALS);
+    for number in ON_A_PROCESS {
+        program.push(op(EQUAL, word(number), 0, 5));
+        on_itself(&mut program, 0);
+    }
+    for (number, one_process) in PRIORITIES {
+        program.extend([
+            op(EQUAL, word(number), 0, 8),
+            op(LOAD, argument(0), 0, 0),
+            op(EQUAL, one_process, 1, 0),
+            op(RETURN, REFUSE, 0, 0),
+        ]);
+        on_itself(&mut program, 1);
+    }
     cutting(&mut program, libc::SYS_openat, 2);
     #[cfg(target_arch = "x86_64")]
     cutting(&mut program, libc::SYS_open, 1);
     program.push(op(RETURN, libc::SECCOMP_RET_ALLOW, 0, 0));
     program
+}
+
+/// Refuses the call `number` when its second argument is one of `refused`.
+fn requests(program: &mut Vec<sock_filter>, number: i64, refused: [u32; 3]) {
+    program.extend([
+        op(EQUAL, word(number), 0, 6),
+        op(LOAD, argument(1), 0, 0),
+        op(EQUAL, refused[0], 2, 0),
+        op(EQUAL, refused[1], 1, 0),
+        op(EQUAL, refused[2], 0, 1),
+        op(RETURN, REFUSE, 0, 0),
+        op(RETURN, libc::SECCOMP_RET_ALLOW, 0, 0),
+    ]);
+}
+
+/// Refuses the call unless its argument `process` is the child: 0, or its own number. The
+/// kernel, too, reads only the low half of the argument.
+fn on_itself(program: &mut Vec<sock_filter>, process: u32) {
+    program.extend([
+        op(LOAD, argument(process), 0, 0),
+        op(EQUAL, 0, 2, 0),
+        op(EQUAL, OWN, 1, 0),
+        op(RETURN, REFUSE, 0, 0),
+        op(RETURN, libc::SECCOMP_RET_ALLOW, 0, 0),
+    ]);
+}
+
+/// Puts the number of this process, the child, in its `program`. It allocates nothing.
+pub(super) fn own(program: &mut [sock_filter]) {
+    let own = std::process::id();
+    for step in program {
+        if step.code == EQUAL && step.k == OWN {
+            step.k = own;
+        }
+    }
 }
 
 /// Refuses the call `number` when its flags, its argument `flags`, open a file to read and cut
@@ -229,48 +315,4 @@ pub(super) fn install(program: &[sock_filter]) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{ANY_BIT, AT_LEAST, EQUAL, LOAD, argument};
-    use super::{ARCH, ARCHITECTURE, NUMBER, REFUSE, RETURN, SIGNALS, program, word};
-
-    /// What the filter answers to the call `number` with `second` as its second argument.
-    fn answer(signals: bool, number: i64, second: u32) -> u32 {
-        let program = program(signals);
-        let (mut place, mut loaded) = (0, 0);
-        loop {
-            let step = program[place];
-            let jump = |holds: bool| usize::from(if holds { step.jt } else { step.jf });
-            place += 1;
-            match step.code {
-                LOAD if step.k == ARCH => loaded = ARCHITECTURE,
-                LOAD if step.k == NUMBER => loaded = word(number),
-                LOAD if step.k == argument(1) => loaded = second,
-                LOAD => loaded = 0,
-                EQUAL => place += jump(loaded == step.k),
-                AT_LEAST => place += jump(loaded >= step.k),
-                ANY_BIT => place += jump(loaded & step.k != 0),
-                RETURN => return step.k,
-                other => panic!("operation {other}"),
-            }
-        }
-    }
-
-    #[test]
-    fn mg_req_0688_signals_are_refused_where_landlock_lets_them() {
-        for number in SIGNALS {
-            assert_eq!(answer(true, number, 0), REFUSE, "{number}");
-            assert_eq!(answer(false, number, 0), libc::SECCOMP_RET_ALLOW);
-        }
-        assert_eq!(answer(true, libc::SYS_read, 0), libc::SECCOMP_RET_ALLOW);
-    }
-
-    #[test]
-    fn mg_req_0688_only_the_requests_that_change_a_file_are_refused() {
-        for request in super::CHANGES {
-            assert_eq!(answer(false, libc::SYS_ioctl, request), REFUSE);
-        }
-        // `FIONREAD`, which reading a pipe uses.
-        let allowed = answer(false, libc::SYS_ioctl, 0x541B);
-        assert_eq!(allowed, libc::SECCOMP_RET_ALLOW);
-    }
-}
+mod tests;

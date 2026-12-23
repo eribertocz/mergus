@@ -92,7 +92,7 @@ fn missing(mechanism: &'static str, error: &dyn std::fmt::Display) -> Confinemen
 pub(crate) fn spawn(command: &Command) -> Result<ConfinedChild, ConfinementError> {
     let version = version()?;
     let rules = rules(command)?;
-    let program = filter::program(version < SIGNALS);
+    let mut program = filter::program(version < SIGNALS);
     let mut child = StdCommand::new(&command.program);
     child.args(&command.args);
     // SAFETY: between the fork and the exec the closure only makes system calls with values
@@ -103,6 +103,7 @@ pub(crate) fn spawn(command: &Command) -> Result<ConfinedChild, ConfinementError
             close_inherited()?;
             own_process(&rules)?;
             enforce(&rules)?;
+            filter::own(&mut program);
             filter::install(&program)
         });
     }
