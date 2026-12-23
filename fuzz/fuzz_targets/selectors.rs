@@ -4,9 +4,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use mergus_cycle::{ReadPorts, ReadProject, read_project, select};
+use mergus_cycle::{ReadPorts, read_project, select};
 use mergus_ports::FileSystem as _;
 use mergus_ports::real::RealSqlParser;
+use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 
 /// Three models, each reading the one before it, the first one a source.

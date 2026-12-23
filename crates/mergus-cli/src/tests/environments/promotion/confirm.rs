@@ -8,7 +8,7 @@ use mergus_ports::{CancelToken, FileSystem};
 use serde_json::Value;
 
 use super::super::super::{Outcome, ROOT};
-use super::{PROMOTE, World};
+use super::{PROMOTE, World, forget_candidates};
 
 /// The arguments of the rollback of `prod`, without `--yes`.
 const ROLLBACK: [&str; 2] = ["rollback", "prod"];
@@ -166,4 +166,21 @@ fn promote(world: &World) {
         "{promoted:?}"
     );
     assert_ne!(world.manifest("prod"), prod);
+}
+
+#[test]
+fn mg_req_1307_2_a_promotion_that_runs_again_says_how_many_models() {
+    let Some(world) = World::new("replan-confirm") else {
+        return;
+    };
+    world.ran(7, &["run", "--json"]);
+    world.changed("staging", 3, 8);
+    world.changed("prod", 2, 9);
+    forget_candidates(&world.files);
+    let prod = world.manifest("prod");
+    let args = &PROMOTE[..4];
+    let stopped = world.typed(10, args, Some("staging\n"), CancelToken::new());
+    refused(&world, &stopped, "MG-1318", &prod);
+    let shown = "Re-plan: 2 models run before publication\n";
+    assert!(stopped.stderr.contains(shown), "{stopped:?}");
 }

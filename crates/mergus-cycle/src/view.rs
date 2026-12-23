@@ -14,6 +14,9 @@ use mergus_security::{SecretPlaces, Witness};
 
 use crate::{CycleError, Stop};
 
+#[cfg(test)]
+mod tests;
+
 /// The ports the cycle uses, and the environment it works on.
 #[derive(Clone)]
 pub struct CyclePorts<'a> {

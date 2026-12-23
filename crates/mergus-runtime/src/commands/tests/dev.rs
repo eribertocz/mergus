@@ -17,6 +17,7 @@ use crate::commands::dev::dev;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::preview::Refresh;
+use crate::commands::table::Command;
 use crate::{Call, CancelToken, CommandError, Diagnostic, Listener, Message, Transcript};
 
 /// A valid `project.toml`.
@@ -224,6 +225,7 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
             Step::Save("models/orders.sql", "SELECT 10 AS id"),
             Step::Save("models/added.sql", "SELECT id FROM orders"),
             Step::Delete("models/added.sql"),
+            Step::Delete("models/slow.sql"),
             Step::Interrupt,
         ],
     );
@@ -231,7 +233,8 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
     assert_eq!(
         stdout,
         "2 models: no errors\n2 models: no errors\n2 models: no errors\npreview of orders\n\
-         3 models: no errors\npreview of added\n2 models: no errors\n"
+         3 models: no errors\npreview of added\n2 models: no errors\n\
+          1 model: no errors\n"
     );
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
     assert!(stderr.contains("models/orders.sql"), "{stderr}");
@@ -243,7 +246,6 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
         names,
         [
             "/work/sales/models/orders.sql",
-            "/work/sales/models/slow.sql",
             "/work/sales/notes.txt",
             "/work/sales/project.toml",
         ]
@@ -296,4 +298,43 @@ fn mg_req_1308_an_error_keeps_the_command_watching() {
     assert!(asked.is_empty());
     assert_eq!(stdout, "0 models: no errors\n");
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
+}
+
+/// MG-REQ-1541.2: the command opens the raw of its environment, so it checks the state version;
+/// a command that only reads the files of the project does not.
+#[test]
+fn mg_req_1541_2_dev_checks_the_state_version() {
+    assert!(Command::Dev.needs_state());
+    assert!(!Command::Validate.needs_state());
+}
+
+/// The file an editor keeps beside an open one is no save.
+#[test]
+fn mg_req_1308_a_hidden_file_is_no_save() {
+    let steps = [Step::Save("models/.orders.swp", "open"), Step::Interrupt];
+    let (_, stdout, stderr) = dev_while(&two_models(), &steps);
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str()),
+        ("2 models: no errors\n", "")
+    );
+}
+
+/// MG-REQ-1308: stage 4 is checked too: a gate that blocks a run blocks here.
+#[test]
+fn mg_req_1308_a_blocking_gate_is_shown() {
+    let model = "models/gold/sales/orders.sql";
+    let files = project(&[
+        ("project.toml", PROJECT),
+        (
+            "sources/erp.toml",
+            "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
+             [pii]\n\"orders.email\" = { allow = true, reason = \"seen\" }\n",
+        ),
+        (model, "SELECT 1 AS id"),
+    ]);
+    let saved = Step::Save(model, "SELECT email FROM raw.erp__orders");
+    let (asked, stdout, stderr) = dev_while(&files, &[saved, Step::Interrupt]);
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(stdout, "1 model: no errors\n");
+    assert_eq!(stderr.matches("error[MG-1010]").count(), 1, "{stderr}");
 }

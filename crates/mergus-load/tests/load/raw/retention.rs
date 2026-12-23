@@ -33,7 +33,7 @@ fn file(path: &str, value: Value) -> ConfigFile {
 
 #[cfg(test)]
 /// A configuration with the sources `sources`, each a name and the JSON of its file.
-pub(super) fn configuration(sources: &[(&str, Value)]) -> Configuration {
+pub(crate) fn configuration(sources: &[(&str, Value)]) -> Configuration {
     Configuration {
         project: file("project.toml", json!({})),
         sources: sources

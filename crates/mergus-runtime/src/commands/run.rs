@@ -15,7 +15,7 @@ use mergus_publish::{Held, PublishTarget};
 mod check;
 mod finish;
 mod progress;
-mod publication;
+pub(crate) mod publication;
 mod quality;
 mod report;
 

@@ -125,4 +125,30 @@ mod tests {
              rows 11 to 12\n"
         );
     }
+    #[test]
+    fn mg_req_0680_1_a_person_reads_which_rows_are_shown() {
+        let last = |offset, rows: usize, row_count| {
+            let shown = Preview {
+                model: "orders".to_owned(),
+                step: "base".to_owned(),
+                columns: vec![PreviewColumn {
+                    name: "id".to_owned(),
+                    r#type: "BIGINT".to_owned(),
+                }],
+                row_count,
+                offset,
+                untrusted_rows: vec![
+                    vec![PreviewCell {
+                        text: Some("1".to_owned()),
+                    }];
+                    rows
+                ],
+                parameters: Vec::new(),
+            };
+            lines(&shown).lines().last().unwrap().to_owned()
+        };
+        assert_eq!(last(0, 2, 2), "1");
+        assert_eq!(last(0, 2, 3), "rows 1 to 2");
+        assert_eq!(last(9, 0, 3), "no row shown after 9");
+    }
 }

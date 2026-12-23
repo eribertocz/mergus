@@ -227,7 +227,7 @@ fn moved(published: &Published, output: &mut Output<'_>) -> Stage6 {
 /// The key of the pseudonyms of a sampled `pii` value (MG-REQ-0815.4), resolved only when a
 /// source of `read` has `[pii]` decisions, which every `pii` label comes from; `None` when it
 /// does not resolve.
-fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
+pub(crate) fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
     let labelled = read
         .configuration
         .sources

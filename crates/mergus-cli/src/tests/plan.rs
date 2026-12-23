@@ -105,6 +105,11 @@ fn mg_req_0746_plan_reports_stale_upstream() {
         "{}",
         joined.stdout
     );
+    // Nobody is told of a model that is selected.
+    let both = mergus(&files, &["plan", "fact_sales", "stg_orders"]);
+    printed(&both, "`stg_customers` is computed too");
+    let told = both.stdout.contains("`stg_orders` is computed too");
+    assert!(!told, "{}", both.stdout);
 }
 
 #[test]

@@ -48,7 +48,11 @@ pub(crate) fn command(
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, Halt> {
-    let Made { planned, read } = make(ports, invocation, output.run_id())?;
+    let Made { planned, read } = match make(ports, invocation, output.run_id()) {
+        // MG-REQ-0708: the Python environment a plan may create is stopped by Ctrl-C.
+        Err(Halt::Failed(_)) if ports.cancel.is_cancelled() => return Err(Halt::Cancelled),
+        made => made?,
+    };
     let (plan, configuration) = (&planned.plan, &read.configuration);
     let relative = write(ports.files, &read.root, plan)?;
     output.plan_ready(steps(plan))?;

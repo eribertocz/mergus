@@ -14,11 +14,13 @@ use mergus_sim::{
     SimRandom,
 };
 
-use super::publish::{FakeMenura, run_on};
+use super::publish::FakeMenura;
 use super::{
-    CACHE_DIR, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, project,
+    CACHE_DIR, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, Setup, project,
 };
 use crate::run::run;
+
+mod parameters;
 
 /// One step of a script: a file to save, or Ctrl-C.
 #[derive(Clone, Copy)]
@@ -166,57 +168,21 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
     );
 }
 
-/// MG-REQ-0697: `dev` computes with the value of `--param`, also after `project.toml` gives the
-/// parameter another one, and says when that value no longer fits.
+/// MG-REQ-1308.2: Ctrl-C is how the command ends, so it ends well.
 #[test]
-fn mg_req_0697_dev_computes_with_another_value() {
+fn mg_req_1308_2_the_command_ends_well_with_ctrl_c() {
     let files = two_models();
-    let toml = "name = \"sales\"\n[parameters]\nmin_id = 2\n";
-    files
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
-        .unwrap();
-    let (stdout, stderr) = dev_showing(
-        &files,
-        &["--param", "min_id=30"],
-        &[
-            Step::Save(
-                "project.toml",
-                "name = \"sales\"\n[parameters]\nmin_id = 1\n",
-            ),
-            Step::Save("models/orders.sql", "SELECT $min_id AS id"),
-            Step::Save(
-                "project.toml",
-                "name = \"sales\"\n[parameters]\nmin_id = \"a\"\n",
-            ),
-            Step::Save("models/orders.sql", "SELECT $min_id AS other"),
-            Step::Interrupt,
-        ],
-    );
-    assert_eq!(stdout.matches("\n30\n").count(), 1, "{stdout}{stderr}");
-    assert!(stdout.contains("--param"), "{stdout}");
-    assert_eq!(stderr.matches("error[MG-").count(), 1, "{stderr}");
-    assert!(stderr.contains("min_id"), "{stderr}");
-}
-
-/// MG-REQ-0697.1: `dev` ends at its start when a parameter given is wrong.
-#[test]
-fn mg_req_0697_1_dev_refuses_a_wrong_parameter() {
-    let toml = "name = \"sales\"\n[parameters]\nmin_id = 1\n";
-    let files = project(&[
-        ("project.toml", toml),
-        ("models/orders.sql", "SELECT 1 AS id"),
-    ]);
-    for (given, code) in [
-        ("min_id", "MG-1301"),
-        ("other=1", "MG-06"),
-        ("min_id=\"a\"", "MG-06"),
-    ] {
-        let database = RealDatabase::new(Path::new(""));
-        let outcome = run_on(&files, &database, 7, &["dev", "--param", given]);
-        assert_eq!(outcome.exit, 1, "{given}: {outcome:?}");
-        assert!(
-            outcome.stderr.contains(&format!("error[{code}")),
-            "{outcome:?}"
-        );
-    }
+    let setup = Setup {
+        files: &files,
+        cwd: ROOT,
+        args: &["dev"],
+        vars: &[],
+        random: &SimRandom::new(7),
+        seed: 7,
+        terminal: false,
+        input: None,
+    };
+    let outcome = setup.run_cancelled(&*OPS_DATABASE);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    assert_eq!(outcome.stderr, "");
 }

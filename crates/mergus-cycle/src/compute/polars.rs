@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::Diagnostic;
 use mergus_load::{RAW_ALIAS, RunInputs, SqlCatalog};
-use mergus_ports::{Python, ResultColumn, SqlValue, quote_identifier, sql};
+use mergus_ports::{Python, ResultColumn, SqlValue, quote_qualified, sql};
 use mergus_project::{
     InputSource, LayoutError, PythonModel, PythonStep, ReadModel, ReadProject, read_python_lib,
     read_python_model,
@@ -131,7 +131,10 @@ fn raw_table<'a>(
     Ok(SqlWork {
         database: context.database,
         files: context.ports.files,
-        sql: sql!("SELECT * FROM raw.{table}", table = quote_identifier(table),),
+        sql: sql!(
+            "SELECT * FROM {table}",
+            table = quote_qualified(&[RAW_ALIAS, table])
+        ),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),

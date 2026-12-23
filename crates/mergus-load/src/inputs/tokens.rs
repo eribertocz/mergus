@@ -30,6 +30,9 @@ use crate::{
     RAW_ALIAS, RawError, SqlCatalog, TableLoads, TriggerCheck, keeps_raw, open_ops, raw_catalog,
 };
 
+#[cfg(test)]
+mod tests;
+
 /// How the loads of a table tell whether they changed it.
 enum Told {
     /// They do not: every load gives a new token. A table without a key is read whole, and

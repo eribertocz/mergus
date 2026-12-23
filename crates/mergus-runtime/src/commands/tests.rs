@@ -6,6 +6,7 @@ mod freshness;
 mod grouping;
 mod guarantee;
 mod listener;
+mod pii_key;
 mod port_failures;
 
 include!(concat!(

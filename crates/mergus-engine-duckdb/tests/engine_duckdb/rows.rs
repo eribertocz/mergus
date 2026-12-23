@@ -3,16 +3,20 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use arrow::array::AsArray;
+use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use mergus_engine_duckdb::{
     Boundary, EngineError, Segment, SegmentRows, Table, Transport, read_segment,
 };
 use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem};
-use mergus_ports::{CancelToken, Clock, SqlText};
+use mergus_ports::{
+    CancelToken, Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
+    LoadedExtension, PortError, ResultColumn, SessionLock, SqlText, SqlValue,
+};
 
 /// The segment `sql` of the model `ids`, whose one column `id` is of the type `data_type`.
 #[cfg(test)]
@@ -37,6 +41,123 @@ fn segment(sql: &str, data_type: DataType) -> Segment {
             },
         },
     }
+}
+
+/// The real DuckDB, which says when its session closes, and whose queries panic when `panics`.
+#[derive(Clone)]
+struct Watched {
+    database: RealDatabase,
+    closed: Arc<AtomicBool>,
+    panics: bool,
+}
+
+/// A session of [`Watched`].
+struct Session {
+    inner: Box<dyn DatabaseConnection>,
+    of: Watched,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.of.closed.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Database for Watched {
+    fn connect(
+        &self,
+        location: &DatabaseLocation,
+    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Session {
+            inner: self.database.connect(location)?,
+            of: self.clone(),
+        }))
+    }
+}
+
+impl DatabaseConnection for Session {
+    fn interrupt_on(&mut self, cancel: &CancelToken) {
+        self.inner.interrupt_on(cancel);
+    }
+
+    fn lock(&mut self, lock: &SessionLock) -> Result<(), PortError> {
+        self.inner.lock(lock)
+    }
+
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.inner.execute(sql, params)
+    }
+
+    fn query_arrow(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<RecordBatch>, PortError> {
+        self.inner.query_arrow(sql, params)
+    }
+
+    fn query_arrow_each(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+        each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
+    ) -> Result<(), PortError> {
+        assert!(!self.of.panics, "a query that panics");
+        self.inner.query_arrow_each(sql, params, each)
+    }
+
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
+        self.inner.describe(sql, params)
+    }
+
+    fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
+        self.inner.append_arrow(table, batch)
+    }
+
+    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+        self.inner.attach_ducklake(catalog)
+    }
+
+    fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
+        self.inner.load_extension(extension)
+    }
+
+    fn loaded_extensions(&self) -> Vec<LoadedExtension> {
+        self.inner.loaded_extensions()
+    }
+}
+
+/// [`Watched`], with its own directory of extensions.
+#[cfg(test)]
+fn watched(panics: bool) -> Watched {
+    let cache = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("segment-rows");
+    Watched {
+        database: RealDatabase::new(&cache),
+        closed: Arc::default(),
+        panics,
+    }
+}
+
+#[test]
+fn mg_req_0679_a_reader_that_stops_closes_the_session_first() {
+    let database = watched(false);
+    let ids = segment(ENDLESS, DataType::Int64);
+    let rows = read_segment(&database, &RealFileSystem, ids, &CancelToken::new()).unwrap();
+    assert!(!database.closed.load(Ordering::SeqCst));
+    drop(rows);
+    assert!(database.closed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn mg_req_0679_a_query_that_panics_is_not_the_end_of_the_rows() {
+    let ids = segment(ENDLESS, DataType::Int64);
+    let mut rows = read_segment(&watched(true), &RealFileSystem, ids, &CancelToken::new()).unwrap();
+    assert!(rows.next().unwrap().is_err());
+    assert!(rows.next().is_none());
 }
 
 /// The rows of `segment`, on a database of its own.

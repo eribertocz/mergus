@@ -4,7 +4,7 @@
 mod failures;
 pub(crate) mod memory;
 mod registry;
-mod retention;
+pub(crate) mod retention;
 
 use std::sync::Arc;
 

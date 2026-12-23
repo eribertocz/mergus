@@ -1,7 +1,5 @@
 #![no_main]
 
-use mergus_ports::FileSystem as _;
-
 // The simulated machine of the examples of the command API, with a project of one model.
 include!("../../crates/mergus-runtime/tests/runtime/command/example.rs");
 
