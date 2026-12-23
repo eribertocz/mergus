@@ -53,6 +53,7 @@ staging model per table and PII suggestions for the user to confirm. PostgreSQL 
 `mergus new model <name> [--sql|--py] [--gold <schema>]` MUST create the model file with a
 minimal example in the right folder. `mergus add source <name>` MUST create
 `sources/<name>.toml` with a secret reference.
+A created project, model or source passes `mergus validate`.
 
 - Kind: behavior
 - Verify: test `mg_req_1304_scaffolding_commands`

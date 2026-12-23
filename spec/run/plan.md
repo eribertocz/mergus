@@ -78,7 +78,16 @@ in series.
 ### MG-REQ-0717 · Selection never runs on stale data silently
 
 When a selection leaves out an upstream model whose result is stale, the plan MUST say so
-and propose the selector that includes it. It MUST NOT run on stale inputs without stating it.
+and propose the selector that includes it. A run MUST NOT compute a model from a stale input:
+
+1. MG-REQ-0717.1: an upstream model left out that has an available result with its current fingerprint
+   is read from it, wherever it is: work, the stored intermediates or gold.
+2. MG-REQ-0717.2: one that has none and is not published (MG-REQ-0103) is computed too: the plan
+   lists its step, and the human output says which selected model needs it.
+3. MG-REQ-0717.3: one that has none and is published stops the run before anything is computed, with
+   the next free `MG-07xx` code and exit code 1, naming it and the selector that includes it, such as
+   `+orders`. `plan` gives it as a warning.
+4. MG-REQ-0717.4: `backfill` and `run --dry-run` follow the same points.
 
 - Kind: behavior
 - Verify: test `mg_req_0717_stale_upstream_reported`
@@ -88,6 +97,7 @@ and propose the selector that includes it. It MUST NOT run on stale inputs witho
 Before storage (0.3) and execution (0.4), the plan holds only the decisions below. Segments,
 boundaries, Polars levels, write strategies and publication contents of MG-REQ-0713 arrive as
 optional fields in later phases (a minor contract change).
+- Decision: 0163
 
 ### MG-REQ-0742 · The plan contract
 
