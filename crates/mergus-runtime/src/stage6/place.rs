@@ -84,7 +84,7 @@ impl<'t> Place<'t> {
 pub(super) struct ProdGold {
     /// Its location, which a failure to read it names.
     location: String,
-    /// Its catalog, attached as [`PROD_ALIAS`].
+    /// Its catalog, which [`Self::attach`] attaches as [`PROD_ALIAS`].
     pub(super) catalog: DuckLakeCatalog,
 }
 
@@ -101,10 +101,7 @@ impl ProdGold {
         let catalog = gold::catalog(root, &storage).ok()?;
         (Path::new(&catalog.metadata) != Path::new(&own.metadata)).then(|| Self {
             location: storage.location.clone(),
-            catalog: DuckLakeCatalog {
-                alias: PROD_ALIAS.to_owned(),
-                ..catalog
-            },
+            catalog,
         })
     }
 
