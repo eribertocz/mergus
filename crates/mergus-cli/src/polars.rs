@@ -17,7 +17,7 @@ use mergus_runtime::{
 use crate::arrow_types::schema;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::work::{Context, UNREPRESENTABLE};
+use crate::work::Context;
 
 /// The folder of the project's own Python modules.
 const LIB: &str = "lib";
@@ -53,10 +53,7 @@ pub(crate) fn polars_work<'a>(
     for step in &steps {
         for input in &step.parameters {
             if let PolarsSource::Input(name) = &input.source {
-                match input_schema(name, columns, schemas) {
-                    Ok(found) => inputs.insert(name.clone(), found),
-                    Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
-                };
+                inputs.insert(name.clone(), input_schema(name, columns, schemas)?);
             }
         }
     }
@@ -194,17 +191,14 @@ fn input_schema(
     name: &str,
     columns: &BTreeMap<String, Vec<ResultColumn>>,
     schemas: &BTreeMap<String, SchemaRef>,
-) -> Result<SchemaRef, Box<Diagnostic>> {
+) -> Result<SchemaRef, CliError> {
     if let Some(found) = schemas.get(name) {
         return Ok(found.clone());
     }
     let found = columns.get(name).map(Vec::as_slice).unwrap_or_default();
     schema(found).map_err(|(column, data_type)| {
-        Box::new(Diagnostic::of_code(
-            UNREPRESENTABLE,
-            format!(
-                "model `{name}`: column `{column}` has type `{data_type}`, which a run cannot carry"
-            ),
+        CliError::Internal(format!(
+            "column `{column}` of `{name}` has type `{data_type}`, which no check refused"
         ))
     })
 }

@@ -147,12 +147,12 @@ fn period_expression(
     let zoned = columns.iter().any(|column| {
         column.name == table.column && {
             let storage = column.storage_type.to_ascii_uppercase();
-            storage.contains("WITH TIME ZONE") || storage == "TIMESTAMPTZ"
+            storage.contains("WITH TIME ZONE") || storage.starts_with("TIMESTAMPTZ")
         }
     });
     let column = quote_identifier(table.column);
     let value = if zoned {
-        // The instant in UTC, without the `icu` extension.
+        // The instant in UTC.
         format!("make_timestamp(epoch_us({column}))")
     } else {
         column

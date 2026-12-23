@@ -8,7 +8,7 @@ use arrow::array::{RecordBatch, RecordBatchIterator};
 use arrow::datatypes::SchemaRef;
 use arrow::ipc::reader::FileReader;
 use mergus_adapter::BatchStream;
-use mergus_adapter_ducklake::storage_type;
+use mergus_ports::types::duckdb_type;
 use mergus_ports::{DatabaseConnection, FileSystem, PortError, ResultColumn};
 
 use crate::{CANDIDATES, RESULT};
@@ -114,11 +114,11 @@ pub(super) fn load(
         .fields()
         .iter()
         .map(|field| {
-            let data_type = storage_type(field.data_type())
+            let data_type = duckdb_type(field.data_type())
                 .ok_or_else(|| PortError::UnsupportedType(field.data_type().to_string()))?;
             Ok(ResultColumn {
                 name: field.name().clone(),
-                data_type: data_type.to_owned(),
+                data_type,
             })
         })
         .collect::<Result<Vec<_>, PortError>>()?;

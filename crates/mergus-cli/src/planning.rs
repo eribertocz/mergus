@@ -12,10 +12,11 @@ use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
 use mergus_plan::{Plan, PlanError, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{Configuration, Source, read_configuration};
-use mergus_runtime::{raw_off_sources, raw_retention, show_retention};
+use mergus_runtime::{ReadProject, raw_off_sources, raw_retention, show_retention};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::args::Invocation;
+use crate::arrow_types::uncarried_columns;
 use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
@@ -105,7 +106,7 @@ pub(crate) fn make(
     };
     let mut request = plan_request(ports, invocation, &project)?;
     // MG-REQ-0687, MG-REQ-0689: the `.py` models, read as `validate` does.
-    project.read_whole(ports, run_id, &mut diagnostics);
+    let whole = project.read_whole(ports, run_id, &mut diagnostics);
     if diagnostics.iter().any(|found| !found.warning) {
         return Ok(Err(diagnostics));
     }
@@ -128,8 +129,9 @@ pub(crate) fn make(
         Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(&project, &errors))),
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
-    if let Err(found) = pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
-        return Ok(Err(found));
+    let refused = refused_columns(ports, (&project, &configuration), whole.as_ref())?;
+    if !refused.is_empty() {
+        return Ok(Err(refused));
     }
     Ok(Ok(Made {
         plan,
@@ -137,6 +139,21 @@ pub(crate) fn make(
         configuration,
         diagnostics,
     }))
+}
+
+/// The diagnostics of the columns a run refuses: a personal datum without a decision, else, in
+/// the project `whole` when it could be read, a type no run carries (MG-REQ-0604.3).
+fn refused_columns(
+    ports: &Ports<'_>,
+    (project, configuration): (&Project, &Configuration),
+    whole: Option<&ReadProject>,
+) -> Result<Vec<Diagnostic>, CliError> {
+    Ok(
+        match pii::of_project(ports.sql_parser, project, &configuration.sources)? {
+            Err(found) => found,
+            Ok(_) => whole.map_or_else(Vec::new, |read| uncarried_columns(ports, read, true)),
+        },
+    )
 }
 
 /// The plan request of `invocation` for `project`: its selection, `max_parallel` and the

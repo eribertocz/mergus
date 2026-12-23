@@ -2,6 +2,7 @@
 //! schemas are those recorded in `crates/mergus-project/tests/models/schema.rs`.
 
 use super::RealDatabase;
+use crate::types::is_type;
 use crate::{
     Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SessionLock, SqlValue,
 };
@@ -26,6 +27,54 @@ fn connection() -> Box<dyn DatabaseConnection> {
         .create_empty_table(Some("raw"), "erp__orders", &orders)
         .unwrap();
     connection
+}
+
+/// The table of types names every type this DuckDB has, each carried, converted or refused: a
+/// type of a new DuckDB fails here until it is added.
+#[test]
+fn mg_req_0604_the_table_names_every_type_of_duckdb() {
+    let mut connection = connection();
+    let listed = connection
+        .query_arrow(
+            "SELECT DISTINCT upper(type_name) FROM duckdb_types() WHERE internal ORDER BY 1",
+            &[],
+        )
+        .unwrap();
+    let names: Vec<String> = listed
+        .iter()
+        .flat_map(|batch| {
+            let names = arrow::array::cast::as_string_array(batch.column(0));
+            names
+                .iter()
+                .flatten()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(names.len() > 60, "{names:?}");
+    for name in names {
+        let value = match name.as_str() {
+            "NULL" => "NULL".to_owned(),
+            "LIST" => "[1]".to_owned(),
+            "ARRAY" => "[1]::INTEGER[1]".to_owned(),
+            "STRUCT" | "ROW" => "{'a': 1}".to_owned(),
+            "TUPLE" => "row(1)".to_owned(),
+            "MAP" => "MAP {1: 2}".to_owned(),
+            "UNION" => "union_value(a := 1)".to_owned(),
+            "ENUM" => "'a'::ENUM('a')".to_owned(),
+            "TYPE" => "get_type(1)".to_owned(),
+            _ => format!("NULL::{name}"),
+        };
+        let described = connection
+            // sql: identifiers quoted by no function: each is a type of DuckDB
+            .describe(&format!("SELECT {value} AS a"), &[])
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let data_type = &described[0].data_type;
+        assert!(
+            is_type(data_type),
+            "{name}: `{data_type}` is not in the table"
+        );
+    }
 }
 
 #[test]
@@ -88,7 +137,7 @@ fn mg_req_0604_period_parameters_are_timestamptz() {
             column("run_date", "DATE"),
         ]
     );
-    // The bound instant is kept: without `icu`, DuckDB casts it as UTC.
+    // The bound instant is kept: DuckDB casts it in UTC, the zone of every session.
     let instant = 1_764_201_600_000_001;
     let batches = connection
         .query_arrow(
@@ -126,7 +175,12 @@ fn create_empty_table_writes_only_column_types() {
     let mut connection = connection();
     for data_type in [
         "INTEGER); DROP TABLE x; --",
-        "STRUCT(a INTEGER)",
+        "STRUCT(a INTEGER); DROP TABLE x; --",
+        "STRUCT(a INTEGER, b x)",
+        "STRUCT(a INTEGER NOT NULL)",
+        "INTEGER DEFAULT 1[]",
+        "ENUM('a', b)",
+        "ENUM('a') DEFAULT ('b')",
         "DECIMAL(18,x)",
     ] {
         assert_eq!(
@@ -137,6 +191,14 @@ fn create_empty_table_writes_only_column_types() {
     let types = [
         column("a", "DECIMAL(18,3)"),
         column("b \"quoted\"", "TIMESTAMP WITH TIME ZONE"),
+        column(
+            "c",
+            "STRUCT(\"a \"\"b\"\"\" ENUM('x', 'y''s'), l INTEGER[][3])[]",
+        ),
+        column(
+            "d",
+            "MAP(VARCHAR, UNION(a TIME WITH TIME ZONE, b DECIMAL(4,1)))",
+        ),
     ];
     connection.create_empty_table(None, "t", &types).unwrap();
     assert_eq!(connection.describe("SELECT * FROM t", &[]).unwrap(), types);

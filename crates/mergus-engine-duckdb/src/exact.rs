@@ -1,68 +1,94 @@
 //! Exact values: a table reaches DuckDB, and leaves it, in the types its schema declares, or
 //! the step fails (MG-REQ-0180).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use arrow::array::{Array, ArrayRef, make_array};
-use arrow::compute::{CastOptions, cast_with_options};
-use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
+use arrow::array::{Array, ArrayRef, AsArray, make_array};
+use arrow::compute::{CastOptions, cast, cast_with_options};
+use arrow::datatypes::{DataType, Decimal128Type, Field, Schema, SchemaRef};
 use arrow::record_batch::RecordBatch;
+use mergus_ports::types::{self, Carried};
 
 use crate::EngineError;
-
-/// How a column with a time zone meets a declared column with another time zone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Zones {
-    /// The zone must be the declared one: an input keeps the zone it was written with.
-    Keep,
-    /// The declared zone is restored on the same instants: DuckDB's `TIMESTAMPTZ` keeps only
-    /// the instant and gives it back in UTC.
-    Restore,
-}
 
 /// Returns the type DuckDB describes for the column that holds every value of `data_type`
 /// exactly, or why there is none.
 pub(crate) fn duckdb_type(data_type: &DataType) -> Result<String, String> {
-    let name = match data_type {
-        DataType::Boolean => "BOOLEAN",
-        DataType::Int8 => "TINYINT",
-        DataType::Int16 => "SMALLINT",
-        DataType::Int32 => "INTEGER",
-        DataType::Int64 => "BIGINT",
-        DataType::UInt8 => "UTINYINT",
-        DataType::UInt16 => "USMALLINT",
-        DataType::UInt32 => "UINTEGER",
-        DataType::UInt64 => "UBIGINT",
-        DataType::Float32 => "FLOAT",
-        DataType::Float64 => "DOUBLE",
-        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => "VARCHAR",
-        DataType::Binary | DataType::LargeBinary | DataType::BinaryView => "BLOB",
-        DataType::Date32 => "DATE",
-        DataType::Timestamp(TimeUnit::Microsecond, None) => "TIMESTAMP",
-        DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => "TIMESTAMP WITH TIME ZONE",
-        DataType::Decimal128(precision, scale) if *precision <= 38 && *scale >= 0 => {
-            return Ok(format!("DECIMAL({precision},{scale})"));
+    types::duckdb_type(data_type)
+        .ok_or_else(|| format!("DuckDB has no exact type for the Arrow type {data_type}"))
+}
+
+/// The digits of a `DECIMAL(38,0)`, the widest type a run holds an integer in.
+const DIGITS: u8 = 38;
+
+/// `batch`, rows DuckDB gives, with each column of a type a run holds as another one
+/// (MG-REQ-0604.2) in that other type: `described` gives the DuckDB type of each column, by
+/// name. DuckDB gives a 128-bit integer to Arrow as a decimal of 38 digits whatever its
+/// value, and the largest unsigned ones as negative ones, so each value is checked. `table`
+/// names the table in errors.
+pub(crate) fn held(
+    table: &str,
+    batch: &RecordBatch,
+    described: &BTreeMap<String, String>,
+) -> Result<RecordBatch, EngineError> {
+    let schema = batch.schema();
+    let mut fields = Vec::with_capacity(schema.fields().len());
+    let mut columns = Vec::with_capacity(schema.fields().len());
+    for (field, column) in schema.fields().iter().zip(batch.columns()) {
+        let actual = described.get(field.name()).map_or("", String::as_str);
+        let column = match types::carried(actual) {
+            Carried::As(_) => {
+                held_values(column, actual).map_err(|e| unrepresentable(table, field.name(), e))?
+            }
+            _ => Arc::clone(column),
+        };
+        let data_type = column.data_type().clone();
+        fields.push(field.as_ref().clone().with_data_type(data_type));
+        columns.push(column);
+    }
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
+        .map_err(|error| unrepresentable(table, "", error.to_string()))
+}
+
+/// The values of `column`, of the DuckDB type `actual`, in the type a run holds them in.
+fn held_values(column: &ArrayRef, actual: &str) -> Result<ArrayRef, String> {
+    if let Some(integers) = column.as_primitive_opt::<Decimal128Type>() {
+        let limit = 10_u128.pow(u32::from(DIGITS));
+        for value in integers.iter().flatten() {
+            let (fits, shown) = if actual == "UHUGEINT" {
+                let value = value.cast_unsigned();
+                (value < limit, value.to_string())
+            } else {
+                (value.unsigned_abs() < limit, value.to_string())
+            };
+            if !fits {
+                return Err(format!(
+                    "the {actual} value {shown} has more than {DIGITS} digits, the most a run holds"
+                ));
+            }
         }
-        other => {
-            return Err(format!(
-                "DuckDB has no exact type for the Arrow type {other}"
-            ));
-        }
+        return Ok(Arc::clone(column));
+    }
+    let to = match column.data_type() {
+        DataType::Null => &DataType::Int32,
+        DataType::Dictionary(_, values) => values.as_ref(),
+        _ => return Ok(Arc::clone(column)),
     };
-    Ok(name.to_owned())
+    cast(column, to).map_err(|error| error.to_string())
 }
 
 /// Returns `batch` with each column in the type `schema` declares for it, matched by name.
 /// `table` names the table in errors.
 ///
 /// A column already in its type is kept. Another is converted only when every value comes
-/// back unchanged when converted back and no value becomes NULL. A timestamp keeps its time
-/// zone, or gets the declared one back on the same instants with [`Zones::Restore`].
+/// back unchanged when converted back and no value becomes NULL. A timestamp with a time zone
+/// gets the declared one on the same instants: DuckDB, and the tables it stores, keep only the
+/// instant and give it back in UTC.
 pub(crate) fn conform(
     table: &str,
     batch: &RecordBatch,
     schema: &SchemaRef,
-    zones: Zones,
 ) -> Result<RecordBatch, EngineError> {
     let mut columns = Vec::with_capacity(schema.fields().len());
     for field in schema.fields() {
@@ -71,7 +97,7 @@ pub(crate) fn conform(
             .column_by_name(field.name())
             .ok_or_else(|| fail("the rows have no such column".to_owned()))?;
         duckdb_type(field.data_type()).map_err(&fail)?;
-        columns.push(convert(column, field, zones).map_err(fail)?);
+        columns.push(convert(column, field).map_err(fail)?);
     }
     RecordBatch::try_new(nullable(schema), columns)
         .map_err(|error| unrepresentable(table, "", error.to_string()))
@@ -97,7 +123,7 @@ pub(crate) fn unrepresentable(table: &str, column: &str, reason: String) -> Engi
 }
 
 /// Converts `column` to the type of `field`, or says which value cannot be.
-fn convert(column: &ArrayRef, field: &Field, zones: Zones) -> Result<ArrayRef, String> {
+fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, String> {
     let source = column.data_type();
     let target = field.data_type();
     if source == target {
@@ -107,8 +133,8 @@ fn convert(column: &ArrayRef, field: &Field, zones: Zones) -> Result<ArrayRef, S
         (source, target)
         && from != to
     {
-        return match (zones, from, to) {
-            (Zones::Restore, Some(_), Some(_)) if from_unit == to_unit => {
+        return match (from, to) {
+            (Some(_), Some(_)) if from_unit == to_unit => {
                 let data = column
                     .to_data()
                     .into_builder()

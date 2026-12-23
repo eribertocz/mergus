@@ -2,12 +2,14 @@
 //! exactly (MG-REQ-0905.3).
 
 use mergus_adapter::StorageAdapter;
+use mergus_adapter_ducklake::in_utc;
 
 use super::error::PublishError;
 use super::stage::GoldTable;
 
 /// Checks the type of each column of each candidate of `tables` against the types `gold`
-/// declares it stores exactly (`Capabilities::exact_types`).
+/// declares it stores exactly (`Capabilities::exact_types`). Gold stores the instants of a
+/// column with a time zone, and gives them back in UTC.
 ///
 /// # Errors
 ///
@@ -26,7 +28,7 @@ pub(super) fn storable(
         if let Some(field) = schema
             .fields()
             .iter()
-            .find(|field| !exact.contains(field.data_type()))
+            .find(|field| !exact.contains(&in_utc(field.data_type())))
         {
             return Err(PublishError::UnstorableType {
                 model: table.model.clone(),

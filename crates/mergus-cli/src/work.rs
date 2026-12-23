@@ -23,16 +23,13 @@ use mergus_runtime::{
 };
 use mergus_security::{ExposeSecret, Reference};
 
-use crate::arrow_types::schema;
+use crate::arrow_types::{carried, schema};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::in_place::{in_place, read_in_place};
 use crate::numbering::{stored_columns, stored_result};
 use crate::polars::polars_work;
 use crate::run::Ports;
-
-/// The code of a column type a segment cannot hold exactly (MG-REQ-0604).
-pub(crate) const UNREPRESENTABLE: &str = "MG-0101";
 
 /// What the work of a run needs besides the project.
 pub(crate) struct Context<'a> {
@@ -107,7 +104,11 @@ pub(crate) fn work<'w, 'a: 'w>(
             Err(diagnostics) => return Ok(Err(diagnostics)),
         };
         // The one step of a `.sql` model is named like the model (MG-REQ-0631.2).
-        sql.columns = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
+        let stored = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
+        sql.columns = match carried(model, stored) {
+            Ok(columns) => columns,
+            Err(diagnostics) => return Ok(Err(diagnostics)),
+        };
         if !plan.reused(&step.model) {
             let found = (&sql, &columns, macros.clone());
             let work = match computed(context, project, model, inputs, found, &mut raw)? {
@@ -169,13 +170,11 @@ pub(crate) fn computed<'a>(
         Ok(attached) => attached,
         Err(diagnostic) => return Ok(Err(diagnostic)),
     };
-    Ok(sql_work(context, model, sql, columns, macros)
-        .map(|work| SqlWork {
-            catalogs,
-            in_place,
-            ..work
-        })
-        .map_err(|diagnostic| *diagnostic))
+    Ok(Ok(SqlWork {
+        catalogs,
+        in_place,
+        ..sql_work(context, model, sql, columns, macros)?
+    }))
 }
 
 /// The model of `step`.
@@ -334,12 +333,11 @@ fn sql_work<'a>(
     sql: &SqlModel,
     columns: &BTreeMap<String, Vec<ResultColumn>>,
     macros: Vec<String>,
-) -> Result<SqlWork<'a>, Box<Diagnostic>> {
-    let carried = |name: &str, found: &[ResultColumn]| {
+) -> Result<SqlWork<'a>, CliError> {
+    let declared = |name: &str, found: &[ResultColumn]| {
         schema(found).map_err(|(column, data_type)| {
-            Box::new(Diagnostic::of_code(
-                UNREPRESENTABLE,
-                format!("model `{name}`: column `{column}` has type `{data_type}`, which a run cannot carry"),
+            CliError::Internal(format!(
+                "column `{column}` of `{name}` has type `{data_type}`, which no check refused"
             ))
         })
     };
@@ -349,7 +347,7 @@ fn sql_work<'a>(
         let found = columns.get(input).map(Vec::as_slice).unwrap_or_default();
         inputs.push(SqlInput {
             name: input.clone(),
-            schema: carried(input, found)?,
+            schema: declared(input, found)?,
             boundary: None,
         });
     }
@@ -362,6 +360,6 @@ fn sql_work<'a>(
         catalogs: Vec::new(),
         in_place: InPlace::default(),
         inputs,
-        output: carried(&model.options.name, &sql.columns)?,
+        output: declared(&model.options.name, &sql.columns)?,
     })
 }

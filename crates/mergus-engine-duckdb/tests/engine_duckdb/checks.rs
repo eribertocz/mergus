@@ -4,16 +4,12 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use arrow::array::{Array, ArrayRef, Int32Array, Int64Array, StringArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{AS_OF, Boundary, EngineError, Segment, Table, Transport};
-use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem,
-    LoadedExtension, PortError, SeekRead, SqlValue,
-};
+use mergus_ports::{CancelToken, Database, FileSystem, PortError, SeekRead, SqlValue};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
 /// Runs `segment` with a cancel token that is never set.
@@ -27,8 +23,6 @@ fn run_segment(
 }
 
 const SQL: &str = "SELECT id FROM orders";
-const LOADED_ICU: &str =
-    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?";
 const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
 
 #[cfg(test)]
@@ -76,20 +70,11 @@ fn arrow_output() -> Table {
     )
 }
 
-/// A database whose session has `icu` loaded when `icu` is set, and that describes the
-/// step's result with `described`, the DuckDB type of `id`.
+/// A database that describes the step's result with `described`, the DuckDB type of `id`.
 #[cfg(test)]
-fn database(icu: bool, described: &str) -> SimDatabase {
+fn database(described: &str) -> SimDatabase {
     let database = SimDatabase::new(7, DatabaseFaults::default());
     database.record_execute(AS_OF, vec![], 0);
-    let name: ArrayRef = Arc::new(StringArray::from(vec!["icu_sort_key"]));
-    let loaded = RecordBatch::try_from_iter([("extension_name", name)]).unwrap();
-    let answer = if icu { vec![loaded] } else { vec![] };
-    database.record_query(
-        LOADED_ICU,
-        vec![SqlValue::Text("icu_sort_key".to_owned())],
-        answer,
-    );
     database.record_execute(MACRO, vec![], 0);
     let names: ArrayRef = Arc::new(StringArray::from(vec!["id"]));
     let types: ArrayRef = Arc::new(StringArray::from(vec![described]));
@@ -110,7 +95,7 @@ fn work() -> SimFileSystem {
 #[test]
 fn mg_req_0180_zero_rows_of_another_type_fail() {
     let files = work();
-    let wrong = database(false, "HUGEINT");
+    let wrong = database("HUGEINT");
     let error = run_segment(&wrong, &files, &segment(arrow_output(), vec![])).unwrap_err();
     assert_eq!(error.code(), Some("MG-0101"), "{error}");
     assert!(
@@ -119,25 +104,15 @@ fn mg_req_0180_zero_rows_of_another_type_fail() {
     );
     assert!(!files.exists(Path::new("/work/out.arrow")).unwrap());
 
-    let right = database(false, "BIGINT");
+    let right = database("BIGINT");
     run_segment(&right, &files, &segment(arrow_output(), vec![])).unwrap();
     assert!(files.exists(Path::new("/work/out.arrow")).unwrap());
 }
 
 #[test]
-fn mg_req_0180_icu_in_the_session_fails() {
-    let files = work();
-    let database = database(true, "BIGINT");
-    let error = run_segment(&database, &files, &segment(arrow_output(), vec![])).unwrap_err();
-    assert_eq!(error.code(), Some("MG-0102"), "{error}");
-    assert!(matches!(error, EngineError::ZoneExtensionLoaded));
-    assert!(database.executed().is_empty());
-}
-
-#[test]
 fn mg_req_0180_undeclarable_output_fails_before_the_session() {
     let files = work();
-    let database = database(false, "BIGINT");
+    let database = database("BIGINT");
     let half = table(
         "orders_out",
         ids(DataType::Float16),
@@ -169,7 +144,7 @@ fn mg_req_0180_undeclarable_output_fails_before_the_session() {
 #[test]
 fn mg_req_0633_output_table_is_apart_from_an_input_of_its_name() {
     let files = work();
-    let database = database(false, "BIGINT");
+    let database = database("BIGINT");
     let input = table(
         "mergus_output",
         ids(DataType::Int64),
@@ -211,7 +186,7 @@ fn mg_req_0633_output_table_is_apart_from_an_input_of_its_name() {
 #[test]
 fn mg_req_0180_result_widened_exactly_is_accepted() {
     let files = work();
-    let database = database(false, "INTEGER");
+    let database = database("INTEGER");
     let small: ArrayRef = Arc::new(Int32Array::from(vec![Some(1), None]));
     let rows = RecordBatch::try_from_iter([("id", small)]).unwrap();
     database.record_query(SQL, vec![], vec![rows]);
@@ -222,81 +197,6 @@ fn mg_req_0180_result_widened_exactly_is_accepted() {
     let batches: Vec<RecordBatch> = reader.map(|batch| batch.unwrap()).collect();
     let expected = Int64Array::from(vec![Some(1), None]);
     assert_eq!(batches[0].column(0).to_data(), expected.to_data());
-}
-
-/// A connection that loads `icu` when it runs `LOAD icu;`, as a macro file could.
-struct Loading {
-    inner: Box<dyn DatabaseConnection>,
-    icu: Arc<AtomicBool>,
-}
-
-impl DatabaseConnection for Loading {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        if sql == "LOAD icu;" {
-            self.icu.store(true, Ordering::SeqCst);
-            return Ok(0);
-        }
-        self.inner.execute(sql, params)
-    }
-
-    fn query_arrow(
-        &mut self,
-        sql: &str,
-        params: &[SqlValue],
-    ) -> Result<Vec<RecordBatch>, PortError> {
-        if sql == LOADED_ICU && self.icu.load(Ordering::SeqCst) {
-            let name: ArrayRef = Arc::new(StringArray::from(vec!["icu_sort_key"]));
-            let loaded = RecordBatch::try_from_iter([("extension_name", name)])
-                .map_err(|error| PortError::Failed(error.to_string()))?;
-            return Ok(vec![loaded]);
-        }
-        self.inner.query_arrow(sql, params)
-    }
-
-    fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
-        self.inner.append_arrow(table, batch)
-    }
-
-    fn attach_ducklake(
-        &mut self,
-        catalog: &mergus_ports::DuckLakeCatalog,
-    ) -> Result<(), PortError> {
-        self.inner.attach_ducklake(catalog)
-    }
-
-    fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
-        self.inner.load_extension(extension)
-    }
-
-    fn loaded_extensions(&self) -> Vec<LoadedExtension> {
-        self.inner.loaded_extensions()
-    }
-}
-
-struct LoadingDatabase(SimDatabase);
-
-impl Database for LoadingDatabase {
-    fn connect(
-        &self,
-        location: &DatabaseLocation,
-    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        let inner = self.0.connect(location)?;
-        Ok(Box::new(Loading {
-            inner,
-            icu: Arc::new(AtomicBool::new(false)),
-        }))
-    }
-}
-
-#[test]
-fn mg_req_0180_icu_loaded_by_a_macro_fails() {
-    let files = work();
-    let database = LoadingDatabase(database(false, "BIGINT"));
-    let mut loads = segment(arrow_output(), vec![]);
-    loads.macros.push("LOAD icu;".to_owned());
-    let error = run_segment(&database, &files, &loads).unwrap_err();
-    assert_eq!(error.code(), Some("MG-0102"), "{error}");
-    assert!(!files.exists(Path::new("/work/out.arrow")).unwrap());
 }
 
 /// A file system whose streams fail after `limit` bytes.
@@ -361,7 +261,7 @@ fn mg_req_0633_failed_boundary_write_leaves_no_file() {
         inner: work(),
         limit: 16,
     };
-    let database = database(false, "BIGINT");
+    let database = database("BIGINT");
     let ids: ArrayRef = Arc::new(Int64Array::from(vec![1, 2, 3]));
     database.record_query(
         SQL,

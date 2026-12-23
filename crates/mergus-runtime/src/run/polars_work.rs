@@ -9,8 +9,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow::array::RecordBatch;
-use arrow::datatypes::{Field, Schema, SchemaRef};
+use arrow::array::{Array, ArrayRef, RecordBatch, make_array};
+use arrow::datatypes::{DataType, Field, Fields, Schema, SchemaRef};
+use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_engine_polars::PolarsError;
@@ -86,13 +87,14 @@ impl PolarsWork<'_> {
         context: &StepContext<'_>,
     ) -> Result<BTreeMap<String, Box<dyn Input + '_>>, StepFailure> {
         let mut inputs: BTreeMap<String, Box<dyn Input + '_>> = BTreeMap::new();
-        for name in self.schemas.keys() {
+        for (name, planned) in &self.schemas {
             let path = context
                 .inputs
                 .get(name)
                 .ok_or_else(|| self.internal(&format!("no result for `{name}`")))?;
             let input =
                 ResultFile::new(self.files, path).map_err(|error| self.failure(&error.into()))?;
+            let input = input.planned_as(planned);
             inputs.insert(name.clone(), Box::new(input));
         }
         Ok(inputs)
@@ -143,6 +145,51 @@ impl<'a> ResultFile<'a> {
             schema: reader.schema(),
         })
     }
+
+    /// The file with the time zones of `planned`, the schema its reader was planned against: a
+    /// result a table stored, which keeps the instants, comes back in UTC (MG-REQ-0180).
+    fn planned_as(self, planned: &Schema) -> Self {
+        let fields = self.schema.fields().iter().map(|field| {
+            let zone = planned.field_with_name(field.name()).map(Field::data_type);
+            match (field.data_type(), zone) {
+                (
+                    DataType::Timestamp(unit, Some(_)),
+                    Ok(zoned @ DataType::Timestamp(other, Some(_))),
+                ) if unit == other => {
+                    Arc::new(field.as_ref().clone().with_data_type(zoned.clone()))
+                }
+                _ => field.clone(),
+            }
+        });
+        let fields: Fields = fields.collect();
+        let schema = Schema::new_with_metadata(fields, self.schema.metadata().clone());
+        Self {
+            schema: Arc::new(schema),
+            ..self
+        }
+    }
+}
+
+/// `batch` with the columns `columns` of `schema`, the same values but for the zone an instant
+/// is shown in.
+fn in_zones(
+    batch: &RecordBatch,
+    schema: &Schema,
+    columns: &[usize],
+) -> Result<RecordBatch, ArrowError> {
+    let schema = Arc::new(schema.project(columns)?);
+    let zoned = |(column, field): (&ArrayRef, &Arc<Field>)| {
+        if column.data_type() == field.data_type() {
+            return Ok(column.clone());
+        }
+        let data = column.to_data().into_builder();
+        Ok(make_array(
+            data.data_type(field.data_type().clone()).build()?,
+        ))
+    };
+    let columns = batch.columns().iter().zip(schema.fields()).map(zoned);
+    let columns = columns.collect::<Result<Vec<_>, ArrowError>>()?;
+    RecordBatch::try_new(schema, columns)
 }
 
 impl Input for ResultFile<'_> {
@@ -154,8 +201,11 @@ impl Input for ResultFile<'_> {
         let stream = self.files.open(&self.path)?;
         let reader = FileReader::try_new(stream, Some(columns.to_vec()))
             .map_err(|error| at("read", &self.path).decoding(&error))?;
-        Ok(Box::new(reader.map(|batch| {
-            batch.map_err(|error| at("read", &self.path).decoding(&error))
+        let columns = columns.to_vec();
+        Ok(Box::new(reader.map(move |batch| {
+            batch
+                .and_then(|batch| in_zones(&batch, &self.schema, &columns))
+                .map_err(|error| at("read", &self.path).decoding(&error))
         })))
     }
 }

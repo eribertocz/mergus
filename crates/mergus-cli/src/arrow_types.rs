@@ -1,63 +1,211 @@
-//! The Arrow schema of a step's columns as DuckDB describes them, which the DuckDB engine
-//! needs declared before a segment runs (MG-REQ-0604).
+//! The types of the columns of a model's result (MG-REQ-0604): the ones a run holds them in,
+//! their Arrow schema, which the DuckDB engine needs declared before a segment runs, and the
+//! columns no run can carry, found before anything runs.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
+use arrow::datatypes::{Field, Schema, SchemaRef};
+use mergus_plan::PlanRequest;
 use mergus_ports::ResultColumn;
+use mergus_ports::types::{change, held};
+use mergus_project::{RunParameters, SchemaSession, read_sql_step};
+use mergus_runtime::{
+    Catalog, ReadModel, ReadProject, Zone, ZoneStorage, keeps_raw, plan_project, zone_storage,
+};
 
-/// The scalar DuckDB types a run carries, with their Arrow type.
-fn scalar(name: &str) -> Option<DataType> {
-    let micros = TimeUnit::Microsecond;
-    Some(match name {
-        "BOOLEAN" => DataType::Boolean,
-        "TINYINT" => DataType::Int8,
-        "SMALLINT" => DataType::Int16,
-        "INTEGER" => DataType::Int32,
-        "BIGINT" => DataType::Int64,
-        "UTINYINT" => DataType::UInt8,
-        "USMALLINT" => DataType::UInt16,
-        "UINTEGER" => DataType::UInt32,
-        "UBIGINT" => DataType::UInt64,
-        "FLOAT" => DataType::Float32,
-        "DOUBLE" => DataType::Float64,
-        "VARCHAR" => DataType::Utf8,
-        "BLOB" => DataType::Binary,
-        "DATE" => DataType::Date32,
-        "TIME" => DataType::Time64(micros),
-        "TIMESTAMP" => DataType::Timestamp(micros, None),
-        "TIMESTAMP_S" => DataType::Timestamp(TimeUnit::Second, None),
-        "TIMESTAMP_MS" => DataType::Timestamp(TimeUnit::Millisecond, None),
-        "TIMESTAMP_NS" => DataType::Timestamp(TimeUnit::Nanosecond, None),
-        "TIMESTAMP WITH TIME ZONE" => DataType::Timestamp(micros, Some("UTC".into())),
-        _ => return None,
-    })
-}
+use crate::diagnostic::{Diagnostic, Location};
+use crate::environment;
+use crate::inputs::loaded_inputs;
+use crate::numbering::stored_columns;
+use crate::run::Ports;
+use crate::work::{Context, is_raw};
 
-/// `DECIMAL(p,s)` as Arrow's `Decimal128(p, s)`.
-fn decimal(name: &str) -> Option<DataType> {
-    let inner = name.strip_prefix("DECIMAL(")?.strip_suffix(')')?;
-    let (precision, scale) = inner.split_once(',')?;
-    let precision: u8 = precision.trim().parse().ok()?;
-    let scale: i8 = scale.trim().parse().ok()?;
-    Some(DataType::Decimal128(precision, scale))
-}
+/// The code of a column of a type the result of a model cannot have (MG-REQ-0604.3).
+const UNCARRIED: &str = "MG-0657";
 
 /// The Arrow schema of `columns`, every column nullable.
 ///
 /// # Errors
 ///
-/// Fails with the first column whose type a run cannot carry, as `(name, type)`.
+/// Fails with the first column whose type a run cannot carry, as `(name, type)`: [`carried`]
+/// refused it before.
 pub(crate) fn schema(columns: &[ResultColumn]) -> Result<SchemaRef, (String, String)> {
     let mut fields = Vec::with_capacity(columns.len());
     for column in columns {
-        let name = column.data_type.as_str();
-        let data_type = scalar(name)
-            .or_else(|| decimal(name))
+        let (_, data_type) = held(&column.data_type)
             .ok_or_else(|| (column.name.clone(), column.data_type.clone()))?;
         fields.push(Field::new(&column.name, data_type, true));
     }
     Ok(Arc::new(Schema::new(fields)))
+}
+
+/// `columns`, the result of `model`, in the types a run holds them in (MG-REQ-0604.1,
+/// MG-REQ-0604.2).
+///
+/// # Errors
+///
+/// Fails with one diagnostic per column of another type, with the change that solves it
+/// (MG-REQ-0604.3).
+pub(crate) fn carried(
+    model: &ReadModel,
+    columns: Vec<ResultColumn>,
+) -> Result<Vec<ResultColumn>, Vec<Diagnostic>> {
+    let mut kept = Vec::with_capacity(columns.len());
+    let mut refused = Vec::new();
+    for column in columns {
+        match held(&column.data_type) {
+            Some((data_type, _)) => kept.push(ResultColumn {
+                data_type: data_type.to_owned(),
+                name: column.name,
+            }),
+            None => refused.push(uncarried(model, &column)),
+        }
+    }
+    if refused.is_empty() {
+        Ok(kept)
+    } else {
+        Err(refused)
+    }
+}
+
+/// The diagnostic of `column` of the result of `model`, of a type no run carries.
+fn uncarried(model: &ReadModel, column: &ResultColumn) -> Diagnostic {
+    let (name, data_type) = (&column.name, &column.data_type);
+    let message = format!(
+        "`{}`: column `{name}` of model `{}` has type `{data_type}`, which the result of a model \
+         cannot have; select {}",
+        model.options.path,
+        model.options.name,
+        change(name, data_type)
+    );
+    Diagnostic {
+        location: Some(Location {
+            file: model.options.path.clone(),
+            line: None,
+            column: None,
+        }),
+        ..Diagnostic::of_code(UNCARRIED, message)
+    }
+}
+
+/// The diagnostics of the columns of the `.sql` models of `project` that no run can carry, as
+/// a run gives them, before anything runs (MG-REQ-0604.3): what `validate`, `plan` and `dev`
+/// add. Each model is described against empty tables, a raw one with the columns of its last
+/// load. A model that reads what is not known yet, or that DuckDB cannot describe, is left to
+/// the run. Raw is not read when its catalog is on a server, unless `on_server`: `validate`
+/// connects to none.
+pub(crate) fn uncarried_columns(
+    ports: &Ports<'_>,
+    project: &ReadProject,
+    on_server: bool,
+) -> Vec<Diagnostic> {
+    let known = project.known();
+    let Some(database) = ports.database else {
+        return Vec::new();
+    };
+    let Ok(mut session) = SchemaSession::open(database, project.macros.texts().as_slice()) else {
+        return Vec::new();
+    };
+    let mut described: BTreeSet<String> = BTreeSet::new();
+    for (reference, columns) in outside(ports, project, on_server) {
+        if session.add(&reference, &columns).is_ok() {
+            described.insert(reference);
+        }
+    }
+    let mut refused = Vec::new();
+    for model in in_order(&project.models) {
+        let path = &model.options.path;
+        let reads =
+            |input: &String| described.contains(input) || described.contains(&input.to_lowercase());
+        if !path.ends_with(".sql") || !model.inputs.iter().all(reads) {
+            continue;
+        }
+        let step = read_sql_step(path, model.code.as_bytes(), &known, ports.sql_parser);
+        let Ok(columns) = step.and_then(|step| session.describe(&step)) else {
+            continue;
+        };
+        let name = &model.options.name;
+        let columns = stored_columns(name, name, columns, &mut Vec::new());
+        match carried(model, columns) {
+            Ok(columns) => {
+                if session.add(name, &columns).is_ok() {
+                    described.insert(name.clone());
+                }
+            }
+            Err(found) => refused.extend(found),
+        }
+    }
+    refused
+}
+
+/// `models`, each after the ones it reads; those of a cycle are left out.
+fn in_order(models: &[ReadModel]) -> Vec<&ReadModel> {
+    let mut waiting: Vec<&ReadModel> = models.iter().collect();
+    let mut ordered = Vec::with_capacity(models.len());
+    while !waiting.is_empty() {
+        let names: BTreeSet<&str> = waiting.iter().map(|it| it.options.name.as_str()).collect();
+        let (ready, later): (Vec<_>, Vec<_>) = waiting
+            .iter()
+            .partition(|it| !it.inputs.iter().any(|input| names.contains(input.as_str())));
+        if ready.is_empty() {
+            break;
+        }
+        ordered.extend(ready);
+        waiting = later;
+    }
+    ordered
+}
+
+/// The columns of the tables the models of `project` read that are not models: its seeds, and
+/// the raw tables of its sources as their last loads left them. Nothing is loaded, and no
+/// source is opened: a table read in place is not known.
+fn outside(
+    ports: &Ports<'_>,
+    project: &ReadProject,
+    on_server: bool,
+) -> BTreeMap<String, Vec<ResultColumn>> {
+    let seeds = &project.seeds.seeds;
+    let mut found: BTreeMap<String, Vec<ResultColumn>> = seeds
+        .iter()
+        .map(|seed| (seed.table(), seed.columns.clone()))
+        .collect();
+    let mut inputs = project.models.iter().flat_map(|model| &model.inputs);
+    if inputs.any(|input| is_raw(input) && !found.contains_key(input)) {
+        found.extend(last_loaded(ports, project, on_server).unwrap_or_default());
+    }
+    found
+}
+
+/// The columns of the raw tables of `project` as the last loads left them, when they can be
+/// read.
+fn last_loaded(
+    ports: &Ports<'_>,
+    project: &ReadProject,
+    on_server: bool,
+) -> Option<BTreeMap<String, Vec<ResultColumn>>> {
+    let mut project = project.clone();
+    project.configuration = environment::seen(ports, &project.root, &project.configuration).ok()?;
+    project.configuration.sources.retain(keeps_raw);
+    let served = |storage: &ZoneStorage| {
+        storage.zone == Zone::Raw && matches!(storage.catalog, Catalog::Postgres { .. })
+    };
+    if !on_server && zone_storage(&project.configuration).iter().any(served) {
+        return None;
+    }
+    let names = project.models.iter().map(|it| it.options.name.clone());
+    let request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ports.env, names.collect());
+    let plan = plan_project(&project, &request, &BTreeSet::new()).ok()?;
+    let context = Context {
+        ports,
+        database: ports.database?,
+        python: None,
+        scratch: PathBuf::new(),
+        parameters: RunParameters::default(),
+    };
+    let inputs = loaded_inputs(&context, &project, &plan).ok()?.ok()?;
+    Some(inputs.columns().clone())
 }
 
 #[cfg(test)]
@@ -79,7 +227,10 @@ mod tests {
         let found = schema(&[column("n", "BIGINT"), column("price", "DECIMAL(18,3)")]).unwrap();
         assert_eq!(found.field(0).data_type(), &DataType::Int64);
         assert_eq!(found.field(1).data_type(), &DataType::Decimal128(18, 3));
-        let refused = schema(&[column("big", "HUGEINT")]).unwrap_err();
-        assert_eq!(refused, ("big".to_owned(), "HUGEINT".to_owned()));
+        // MG-REQ-0604.2: held as a decimal.
+        let held = schema(&[column("big", "HUGEINT")]).unwrap();
+        assert_eq!(held.field(0).data_type(), &DataType::Decimal128(38, 0));
+        let refused = schema(&[column("tags", "VARCHAR[]")]).unwrap_err();
+        assert_eq!(refused, ("tags".to_owned(), "VARCHAR[]".to_owned()));
     }
 }

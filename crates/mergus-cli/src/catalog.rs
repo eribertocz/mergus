@@ -4,7 +4,6 @@
 /// The text of every catalog file, by code.
 const FILES: [(&str, &str); 213] = [
     ("MG-0101", include_str!("../errors/MG-0101.md")),
-    ("MG-0102", include_str!("../errors/MG-0102.md")),
     ("MG-0103", include_str!("../errors/MG-0103.md")),
     ("MG-0104", include_str!("../errors/MG-0104.md")),
     ("MG-0105", include_str!("../errors/MG-0105.md")),
@@ -123,6 +122,7 @@ const FILES: [(&str, &str); 213] = [
     ("MG-0654", include_str!("../errors/MG-0654.md")),
     ("MG-0655", include_str!("../errors/MG-0655.md")),
     ("MG-0656", include_str!("../errors/MG-0656.md")),
+    ("MG-0657", include_str!("../errors/MG-0657.md")),
     ("MG-0701", include_str!("../errors/MG-0701.md")),
     ("MG-0702", include_str!("../errors/MG-0702.md")),
     ("MG-0703", include_str!("../errors/MG-0703.md")),

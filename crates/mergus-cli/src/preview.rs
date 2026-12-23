@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, PlanError, PlanRequest};
+use mergus_ports::types::{self, Carried};
 use mergus_ports::{Database, PortError, Python, ResultColumn};
 use mergus_project::{
     Configuration, KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication,
@@ -19,12 +20,12 @@ use mergus_project::{
 };
 use mergus_runtime::{
     Executed, ModelWork, Page, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError,
-    RunInputs, SqlCatalog, StepFailure, StepModels, Work, as_text, column_type, needed_results,
-    plan_project, read_page, read_project, salted, take_raw_snapshot,
+    RunInputs, SqlCatalog, StepFailure, StepModels, Work, as_text, needed_results, plan_project,
+    read_page, read_project, salted, take_raw_snapshot,
 };
 
 use crate::args::Invocation;
-use crate::arrow_types::schema;
+use crate::arrow_types::carried;
 use crate::commands::{LIMIT, MODEL, OFFSET, PARAM, STEP};
 use crate::diagnostic::Diagnostic;
 use crate::environment;
@@ -454,14 +455,16 @@ impl<'p> Preview<'p> {
             return Ok(());
         };
         let mut sql = self.described((&model, shown), from, steps)?;
+        if is_last {
+            sql.columns = carried(&model, sql.columns).map_err(Stop::Refused)?;
+        }
         let types = sql.columns.clone();
-        // MG-0101 stays for the result of the model, where a run gives it.
-        if !is_last && !types.iter().all(carried) {
+        if !types.iter().all(crosses) {
             split.hold(position);
             if !is_target {
                 return Ok(());
             }
-            model = as_text(&model, &types, &carried, parser).map_err(port)?;
+            model = as_text(&model, &types, &crosses, parser).map_err(port)?;
             sql = self.described((&model, shown), from, steps)?;
             steps.text = true;
         }
@@ -774,11 +777,8 @@ struct Read<'w> {
 }
 
 /// Whether the values of `column` leave the engine exactly, so that its step can be kept.
-fn carried(column: &ResultColumn) -> bool {
-    schema(std::slice::from_ref(column)).is_ok_and(|schema| {
-        let mut fields = schema.fields().iter();
-        fields.all(|field| column_type(field.data_type()).is_ok())
-    })
+fn crosses(column: &ResultColumn) -> bool {
+    matches!(types::carried(&column.data_type), Carried::Same(_))
 }
 
 /// A port that failed while the project or a result was read, with the code of its kind when it

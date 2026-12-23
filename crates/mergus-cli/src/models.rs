@@ -10,7 +10,7 @@ use mergus_project::{
     Configuration, Effective, Identifier, Identifiers, Layout, LayoutError, ModelOptions,
     read_configuration, read_layout, read_model_options, read_model_reads, read_renames,
 };
-use mergus_runtime::{add_uses, model_code, model_tests, with_macros};
+use mergus_runtime::{ReadProject, add_uses, model_code, model_tests, with_macros};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
@@ -83,20 +83,21 @@ impl Project {
     }
 
     /// Reads the project whole with [`whole_project`], which adds what it finds to
-    /// `diagnostics`, and gives each `.py` model the parameters it reads.
+    /// `diagnostics`, and gives each `.py` model the parameters it reads. Returns it.
     pub(crate) fn read_whole(
         &mut self,
         ports: &Ports<'_>,
         run_id: &str,
         diagnostics: &mut Vec<Diagnostic>,
-    ) {
+    ) -> Option<ReadProject> {
         let read = whole_project(ports, &self.root, run_id, diagnostics);
-        for found in read.into_iter().flat_map(|read| read.models) {
+        for found in read.iter().flat_map(|read| &read.models) {
             let name = &found.options.name;
             if let Some(model) = self.models.iter_mut().find(|it| it.options.name == *name) {
-                model.parameters = found.parameters;
+                model.parameters.clone_from(&found.parameters);
             }
         }
+        read
     }
 
     /// The models as `mergus-plan` plans them.

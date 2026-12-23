@@ -9,6 +9,7 @@ use mergus_runtime::{ReadModel, ReadProject, plan_project};
 use super::reuse::Reuse;
 use super::{gates, interpreter, read_stage, request, stages};
 use crate::args::Invocation;
+use crate::arrow_types::uncarried_columns;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::models;
@@ -73,14 +74,16 @@ pub(crate) fn check(
     Ok(unread.map_or(Ok(models), |diagnostic| Err(vec![diagnostic])))
 }
 
-/// The diagnostics of the gates of stage 4 that block `read`.
+/// The diagnostics of the gates of stage 4 that block `read`, else those of the columns whose
+/// type no run carries (MG-REQ-0604.3).
 fn stage4(ports: &Ports<'_>, read: &ReadProject) -> Result<Vec<Diagnostic>, CliError> {
     let pii = match pii::of_read(ports.sql_parser, read)? {
         Ok(pii) => pii,
         Err(diagnostics) => return Ok(diagnostics),
     };
     let cleared = gates::stage4(read, &pii)?.clear();
-    Ok(cleared
-        .err()
-        .map_or_else(Vec::new, |found| gates::blocked(&found)))
+    Ok(match cleared {
+        Ok(_) => uncarried_columns(ports, read, true),
+        Err(found) => gates::blocked(&found),
+    })
 }
