@@ -4,6 +4,8 @@ use mergus_contracts::generated::mergus_events_v1::CommandResult;
 
 use super::Output;
 
+pub(crate) mod parameters;
+
 /// A result without any member, for a command to set its own.
 pub(crate) fn no_result() -> CommandResult {
     CommandResult {

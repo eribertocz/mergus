@@ -14,8 +14,8 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, PlanError, PlanRequest};
 use mergus_ports::{Database, PortError, Python, ResultColumn};
 use mergus_project::{
-    Configuration, KnownTables, LayoutError, Model, ModelLanguage, Publication, StepHeader,
-    WrittenStep, read_sql_steps,
+    Configuration, KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication,
+    StepHeader, WrittenStep, read_sql_steps,
 };
 use mergus_runtime::{
     Executed, ModelWork, Page, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError,
@@ -25,24 +25,25 @@ use mergus_runtime::{
 
 use crate::args::Invocation;
 use crate::arrow_types::schema;
-use crate::commands::{LIMIT, MODEL, OFFSET, STEP};
+use crate::commands::{LIMIT, MODEL, OFFSET, PARAM, STEP};
 use crate::diagnostic::Diagnostic;
+use crate::environment::of_environment;
 use crate::error::CliError;
 use crate::execution::reuse::{Reuse, prod_of};
-use crate::execution::{interpreter, of_run, parameters, stored};
+use crate::execution::{interpreter, of_run, parameters as run_parameters, stored};
 use crate::exit;
 use crate::inputs::{loaded_inputs, raw_tokens};
 use crate::limits::count;
 use crate::models::{self, Project};
 use crate::numbering::stored_columns;
 use crate::output::Output;
-use crate::output::preview::{Shown, parameter_value};
+use crate::output::preview::{Shown, parameter_value, used_parameters};
 use crate::planning::refresh_diagnostics;
-use crate::polars::{polars_work, python_model};
+use crate::polars::{self, polars_work, python_model};
 use crate::run::Ports;
 use crate::selection::unknown;
 use crate::time::run_start;
-use crate::work::{Context, Described, SqlModel, computed, described, is_raw, macro_texts, work};
+use crate::work::{Context, Described, SqlModel, computed, described, is_raw, work};
 
 /// The code of a `.sql` step the engine cannot prepare (MG-REQ-0604), such as one that reads a
 /// raw table that does not exist yet.
@@ -125,7 +126,9 @@ fn shown(
         Err(_) if ports.cancel.is_cancelled() => return Err(Stop::Cancelled),
         python => python?,
     };
-    let (read, original) = read(ports, database, python.as_deref(), &project)?;
+    let (mut read, original) = read(ports, database, python.as_deref(), &project)?;
+    let given = invocation.values(PARAM);
+    read.configuration.parameters = parameters_with(read.configuration.parameters, &given)?;
     let mut request = request(ports, &read)?;
     let prod = prod_of(ports, &read, &original, &mut request).map_err(|found| *found)?;
     let model = read.models.iter().find(|model| model.options.name == name);
@@ -140,7 +143,7 @@ fn shown(
             database: spilling.as_deref().unwrap_or(database),
             python: python.as_deref(),
             scratch: cycle.scratch().to_path_buf(),
-            parameters: parameters(&request),
+            parameters: run_parameters(&request),
         },
         cycle: &cycle,
         project: &project,
@@ -170,6 +173,24 @@ fn shown(
     Ok(warnings)
 }
 
+/// The code of an invalid command line (MG-REQ-0297).
+const INVALID_COMMAND: &str = "MG-1301";
+
+/// `parameters` with the value of each `<name>=<value>` of `given`, the last one of a name
+/// (MG-REQ-0697.1).
+fn parameters_with(mut parameters: Parameters, given: &[&str]) -> Result<Parameters, Stop> {
+    for given in given {
+        let Some((name, value)) = given.split_once('=') else {
+            let message = format!("`{PARAM}`: `{given}` is not `<name>=<value>`");
+            return Err(Diagnostic::of_code(INVALID_COMMAND, message).into());
+        };
+        parameters = parameters
+            .with_value(name, value)
+            .map_err(|error| Diagnostic::of_code(error.code(), error.to_string()))?;
+    }
+    Ok(parameters)
+}
+
 /// The rows `--limit` shows when it is not given (MG-REQ-0680.1).
 const DEFAULT_LIMIT: u64 = 100;
 
@@ -195,9 +216,7 @@ fn read(
         ReadError::Unreadable(error) => CliError::Unreadable(error.to_string()).into(),
     })?;
     let original = read.configuration.clone();
-    read.configuration = original
-        .for_environment(ports.env)
-        .map_err(|error| CliError::Internal(error.to_string()))?;
+    read.configuration = of_environment(ports, &original)?;
     Ok((read, original))
 }
 
@@ -235,7 +254,7 @@ struct Steps<'w> {
     columns: Option<Vec<ResultColumn>>,
     /// Whether its values are kept as text only, so that no later preview may read them.
     text: bool,
-    /// The run parameters the steps read.
+    /// The parameters the steps read, of the project and of the run.
     parameters: BTreeSet<String>,
     /// The names of all the steps of the model.
     names: BTreeSet<String>,
@@ -250,7 +269,8 @@ impl<'p> Preview<'p> {
             self.sql(step)?
         };
         let (step, columns) = (steps.target.1.clone(), steps.columns.clone());
-        let parameters = steps.parameters.iter().cloned().collect();
+        let declared = &self.read.configuration.parameters;
+        let parameters = used_parameters(&steps.parameters, &self.context.parameters, declared);
         let mut page = self.rows(steps, rows)?;
         for (shown, column) in page.columns.iter_mut().zip(columns.unwrap_or_default()) {
             shown.data_type = column.data_type;
@@ -259,7 +279,6 @@ impl<'p> Preview<'p> {
             step,
             page,
             parameters,
-            values: self.context.parameters,
         })
     }
 
@@ -281,7 +300,13 @@ impl<'p> Preview<'p> {
         model.options.publication = Publication::Intermediate;
         model.options.options.clear();
         model.tests.clear();
-        let model = salted(model, &[format!("step {step}")]);
+        let read = polars::steps(&self.context, self.read, &read, Some(step))?;
+        let parameters = polars::parameters(&read);
+        // The parameters of the steps computed, not of the whole file.
+        model.parameters = parameters.iter().cloned().collect();
+        let mut salt = self.salt(&model.parameters);
+        salt.push(format!("step {step}"));
+        let model = salted(model, &salt);
         let Upstream {
             mut models, found, ..
         } = self.upstream(std::slice::from_ref(&model))?;
@@ -303,7 +328,7 @@ impl<'p> Preview<'p> {
             target: (step.to_owned(), step.to_owned()),
             columns: None,
             text: false,
-            parameters: BTreeSet::new(),
+            parameters,
             names,
         })
     }
@@ -342,7 +367,7 @@ impl<'p> Preview<'p> {
             columns: upstream.found.columns,
             schemas: upstream.found.schemas,
             inputs: upstream.inputs,
-            macros: macro_texts(self.context.ports, self.read)?,
+            macros: self.read.macros.texts(),
         };
         for position in split.up_to(target) {
             let is_last = position + 1 == written.len();
@@ -379,7 +404,10 @@ impl<'p> Preview<'p> {
             sql = self.described((&model, shown), from, steps)?;
             steps.text = true;
         }
-        let model = salted(model, &self.salt(&from.macros, &sql.parameters));
+        // The parameters and the macros of the project enter its fingerprint like those of a
+        // model (MG-REQ-0696, MG-REQ-0644).
+        model.parameters.clone_from(&sql.parameters);
+        let model = salted(model, &self.salt(&sql.parameters));
         let given = (&sql, &from.columns, from.macros.clone());
         let raw = &mut steps.raw;
         let segment = computed(&self.context, self.read, &model, &from.inputs, given, raw)??;
@@ -411,7 +439,15 @@ impl<'p> Preview<'p> {
             language: ModelLanguage::Sql,
             publication: Publication::Intermediate,
         }));
-        let known = KnownTables::new(&layout, &self.read.configuration);
+        let options: Vec<_> = self
+            .read
+            .models
+            .iter()
+            .map(|it| it.options.clone())
+            .collect();
+        let known = KnownTables::new(&layout, &self.read.configuration)
+            .with_options(&options)
+            .with_macros(&self.read.macros);
         let (columns, schemas) = (&from.columns, &from.schemas);
         let found = described(&self.context, &known, self.read, model, columns, schemas)?;
         let mut sql = found.map_err(|found| {
@@ -452,12 +488,14 @@ impl<'p> Preview<'p> {
         format!("model `{model}`, step `{step}`: {message}")
     }
 
-    /// What the result of a step that reads `parameters` depends on besides its text.
-    fn salt(&self, macros: &[String], parameters: &[String]) -> Vec<String> {
-        let values = parameters
-            .iter()
-            .map(|name| parameter_value(&self.context.parameters, name));
-        macros.iter().cloned().chain(values).collect()
+    /// The values of the run parameters among `parameters`, which the fingerprint of a model
+    /// does not have, and on which the result of a step that reads them depends.
+    fn salt(&self, parameters: &[String]) -> Vec<String> {
+        let run = &self.context.parameters;
+        let values = parameters.iter();
+        values
+            .filter_map(|name| parameter_value(run, name))
+            .collect()
     }
 
     /// The models `drafts` read, directly or through others, each with its work, and the raw

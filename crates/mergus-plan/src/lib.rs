@@ -78,7 +78,7 @@ pub use code::sql_code;
 pub use definition::{PHYSICAL_SUFFIX, physical_name};
 pub use determinism::{Detected, Operation, detect_sql, determinism};
 pub use error::{PlanError, RefreshError};
-pub use fingerprint::{FingerprintInputs, fingerprint};
+pub use fingerprint::{FingerprintInputs, fingerprint, parameter_entry};
 pub use gate::{
     Blocked, Cleared, Existence, Gate, GateCheck, GateError, GateInput, GateReport, GateResult,
     RequiredSecret, evaluate,

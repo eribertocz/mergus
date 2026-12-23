@@ -30,7 +30,7 @@ pub use events::{StepEnd, StepEvents};
 pub use execute::Executed;
 pub use handover::WorkZone;
 pub use limits::{Limit, LimitStop, Limits, ModelTimeStop, model_wall_times};
-pub use plan::{plan_models, plan_project};
+pub use plan::{add_uses, plan_models, plan_project, with_macros};
 pub use polars_work::{
     PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, stored_schema,
 };

@@ -7,7 +7,7 @@
 //! (MG-REQ-0704, MG-REQ-0515). The bytes the computed steps scan are measured at that
 //! snapshot (MG-REQ-0718.2).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
@@ -15,7 +15,7 @@ use arrow::datatypes::SchemaRef;
 use mergus_contracts::generated::mergus_plan_v1::Step as PlanStep;
 use mergus_plan::{Numbered, Plan};
 use mergus_ports::{Database, Python, ResultColumn};
-use mergus_project::{KnownTables, LayoutError, Macros, RunParameters, read_sql_step, sql_schema};
+use mergus_project::{KnownTables, LayoutError, RunParameters, read_sql_step, sql_schema};
 use mergus_runtime::{
     Catalog, InPlace, ModelWork, RAW_ALIAS, RawOffTable, ReadModel, ReadProject, RunInputs,
     SqlCatalog, SqlInput, SqlWork, Work, Zone, measure_raw, raw_catalog, take_raw_snapshot,
@@ -79,8 +79,8 @@ pub(crate) fn work<'w, 'a: 'w>(
     plan: &Plan,
     inputs: &RunInputs<'w>,
 ) -> Result<Result<Described<'w>, Vec<Diagnostic>>, CliError> {
-    let known = KnownTables::new(&project.layout, &project.configuration);
-    let macros = macro_texts(context.ports, project)?;
+    let known = project.known();
+    let macros = project.macros.texts();
     let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
     let mut schemas: BTreeMap<String, SchemaRef> = BTreeMap::new();
     let mut models: BTreeMap<String, Box<dyn ModelWork + 'w>> = BTreeMap::new();
@@ -262,7 +262,7 @@ pub(crate) fn raw_input(
 pub(crate) struct SqlModel {
     sql: String,
     params: Vec<mergus_ports::SqlValue>,
-    /// The names of its run parameters.
+    /// The names of the parameters it reads, of the project and of the run.
     pub(crate) parameters: Vec<String>,
     pub(crate) columns: Vec<ResultColumn>,
 }
@@ -364,46 +364,4 @@ fn sql_work<'a>(
         inputs,
         output: carried(&model.options.name, &sql.columns)?,
     })
-}
-
-/// The text of every macro file of the project, each after the macros it calls.
-pub(crate) fn macro_texts(
-    ports: &Ports<'_>,
-    project: &ReadProject,
-) -> Result<Vec<String>, CliError> {
-    let mut texts = Vec::new();
-    let mut done = BTreeSet::new();
-    for name in project.macros.macros.keys() {
-        load(ports, project, &project.macros, name, &mut done, &mut texts)?;
-    }
-    Ok(texts)
-}
-
-/// Appends the text of macro `name` to `texts`, after the macros it calls.
-fn load(
-    ports: &Ports<'_>,
-    project: &ReadProject,
-    macros: &Macros,
-    name: &str,
-    done: &mut BTreeSet<String>,
-    texts: &mut Vec<String>,
-) -> Result<(), CliError> {
-    let Some(found) = macros.macros.get(name) else {
-        return Ok(());
-    };
-    if !done.insert(name.to_owned()) {
-        return Ok(());
-    }
-    for called in &found.calls {
-        load(ports, project, macros, called, done, texts)?;
-    }
-    let bytes = ports
-        .files
-        .read(&project.root.join(&found.path))
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    if !texts.contains(&text) {
-        texts.push(text);
-    }
-    Ok(())
 }

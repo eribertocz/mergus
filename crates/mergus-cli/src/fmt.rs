@@ -86,7 +86,7 @@ fn valid(ports: &Ports<'_>, root: &Path) -> Result<Result<Layout, Vec<Diagnostic
             &mut Vec::new(),
         )?;
         let project = (&layout, &configuration, options.as_deref());
-        let known = known_names(ports, root, project, &mut found)?;
+        let (known, _) = known_names(ports, root, project, &mut found)?;
         let checked = check_sql_models(ports.files, root, &layout, &known, ports.sql_parser);
         collect(checked, &mut found)?;
         if found.is_empty() {

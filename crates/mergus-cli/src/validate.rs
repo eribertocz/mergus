@@ -123,7 +123,7 @@ pub(crate) fn stage_1(
     }
     if let (Some(layout), Some(configuration)) = (&layout, &configuration) {
         let project = (layout, configuration, options.as_deref());
-        let known = known_names(ports, root, project, diagnostics)?;
+        let (known, _) = known_names(ports, root, project, diagnostics)?;
         let checked = check_sql_models(ports.files, root, layout, &known, ports.sql_parser);
         collect(checked, diagnostics)?;
     }
@@ -131,7 +131,8 @@ pub(crate) fn stage_1(
 }
 
 /// What the models of the project at `root`, with its layout, its configuration and the
-/// options of its models when they are valid, may name. Adds to `diagnostics` the problems of
+/// options of its models when they are valid, may name, and
+/// its macros. Adds to `diagnostics` the problems of
 /// its macros, read in an in-memory session that holds no data (MG-REQ-0641), and of what is
 /// named like a parameter (MG-REQ-0693.3): without the project's Python, no `.py` step.
 ///
@@ -143,21 +144,29 @@ pub(crate) fn known_names(
     root: &Path,
     (layout, configuration, options): (&Layout, &Configuration, Option<&[ModelOptions]>),
     diagnostics: &mut Vec<Diagnostic>,
-) -> Result<KnownTables, CliError> {
+) -> Result<(KnownTables, Macros), CliError> {
     let macros = match ports.database {
         Some(database) => {
             let read = read_macros(ports.files, root, database, ports.sql_parser);
-            collect(read, diagnostics)?.unwrap_or_default()
+            collect(read, diagnostics)?
         }
-        None => Macros::default(),
+        None => Some(Macros::default()),
     };
+    let unread = macros.is_none();
+    let macros = macros.unwrap_or_default();
     let named = parameter_name_problems(layout, configuration, &[], &macros);
     diagnostics.extend(named.iter().map(Diagnostic::of_project));
     let known = KnownTables::new(layout, configuration).with_macros(&macros);
-    Ok(match options {
+    let known = if unread {
+        known.with_unread_macros()
+    } else {
+        known
+    };
+    let known = match options {
         Some(options) => known.with_options(options),
         None => known,
-    })
+    };
+    Ok((known, macros))
 }
 
 /// Reads the whole project at `root`, its `.py` models with the project's Python, and adds

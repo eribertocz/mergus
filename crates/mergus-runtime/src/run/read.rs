@@ -213,6 +213,9 @@ fn find(ports: &ReadPorts<'_>, root: &Path, passes: &mut Passes) -> Result<Found
         let none = Macros::default();
         let macros = found.macros.as_ref().unwrap_or(&none);
         let mut known = KnownTables::new(layout, configuration).with_macros(macros);
+        if found.macros.is_none() {
+            known = known.with_unread_macros();
+        }
         if let Some(options) = &found.options {
             known = known.with_options(options);
         }

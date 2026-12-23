@@ -169,7 +169,7 @@ fn fingerprints<'a>(
     graph: &Graph<'a>,
     request: &PlanRequest,
 ) -> Result<BTreeMap<&'a str, String>, PlanError> {
-    let parameters = BTreeMap::new();
+    let none = BTreeMap::new();
     let mut found: BTreeMap<&str, String> = BTreeMap::new();
     for name in &graph.order {
         let Some(model) = graph.models.get(name) else {
@@ -193,7 +193,7 @@ fn fingerprints<'a>(
             code: &model.code,
             config: &model.config,
             inputs: &inputs,
-            parameters: &parameters,
+            parameters: request.parameters.get(&model.name).unwrap_or(&none),
             engines: &request.engines,
             output_contract: None,
         };

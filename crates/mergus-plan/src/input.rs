@@ -133,6 +133,9 @@ pub struct PlanRequest {
     /// Whether the steps computed store their intermediates; `mergus preview` stores none, so a
     /// result in work is enough for it (MG-REQ-0680).
     pub stores: bool,
+    /// The project parameters each model reads, by model name, each by its name to its
+    /// [`crate::parameter_entry`] (MG-REQ-0696); a model that reads none has no entry.
+    pub parameters: BTreeMap<String, BTreeMap<String, Value>>,
     /// The version of each input that is not a model, by input name: the raw token of a raw
     /// table (`raw.<table>`), `None` before its first load, the hash of a seed or of a macro
     /// (MG-REQ-0711.1). An input with no entry stops the plan (MG-REQ-0711.3).
@@ -178,8 +181,8 @@ pub struct Backfill {
 
 impl PlanRequest {
     /// A request for `selected` with the default `max_parallel`, no available result, no
-    /// reused definition, no stored intermediate, no input version, no engine version, no row
-    /// estimate, no affected period, no run start, no backfill, and no history rebuild confirmed.
+    /// reused definition, no stored intermediate, no parameter, no input version, no engine
+    /// version, no row estimate, no affected period, no run start, no backfill, and no history rebuild confirmed.
     #[must_use]
     pub fn new(mergus_version: &str, environment: &str, selected: BTreeSet<String>) -> Self {
         Self {
@@ -191,6 +194,7 @@ impl PlanRequest {
             reuse: BTreeMap::new(),
             stored: BTreeMap::new(),
             stores: true,
+            parameters: BTreeMap::new(),
             versions: BTreeMap::new(),
             engines: BTreeMap::new(),
             affected: BTreeMap::new(),

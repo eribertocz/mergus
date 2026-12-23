@@ -1,7 +1,7 @@
 //! The environment `--env` selects (MG-REQ-1206.3): `prod` by default, or one that
 //! `project.toml` declares.
 
-use mergus_project::read_configuration;
+use mergus_project::{Configuration, read_configuration};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
@@ -31,4 +31,19 @@ pub(crate) fn undeclared(ports: &Ports<'_>) -> Result<Option<Diagnostic>, CliErr
         .for_environment(ports.env)
         .err()
         .map(|error| Diagnostic::of_code(UNDECLARED, error.to_string())))
+}
+
+/// `configuration` as the environment of `ports` sees it, which was checked before the command
+/// started (MG-REQ-1206.3).
+///
+/// # Errors
+///
+/// Fails when the project does not declare that environment.
+pub(crate) fn of_environment(
+    ports: &Ports<'_>,
+    configuration: &Configuration,
+) -> Result<Configuration, CliError> {
+    configuration
+        .for_environment(ports.env)
+        .map_err(|error| CliError::Internal(error.to_string()))
 }
