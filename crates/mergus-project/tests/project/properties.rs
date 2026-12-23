@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use jiff::civil::{DateTime, date};
+use mergus_ports::{quote_identifier, quote_literal};
 use mergus_project::{
     Cron, IdKind, Identifier, PartitionBy, Renames, canonical_sql, parse_positive, parse_wall_time,
     read_sql_steps, toml_to_json,
@@ -170,8 +171,8 @@ fn sql_pieces() -> impl Strategy<Value = String> {
         } else {
             piece.to_owned()
         }),
-        any::<String>().prop_map(|text| format!("'{}'", text.replace('\'', "''"))),
-        "[a-z \n\"]{1,8}".prop_map(|name| format!("\"{}\"", name.replace('"', "\"\""))),
+        any::<String>().prop_map(|text| quote_literal(&text).into()),
+        "[a-z \n\"]{1,8}".prop_map(|name| quote_identifier(&name).into()),
     ]
 }
 
@@ -202,9 +203,9 @@ fn models() -> impl Strategy<Value = (String, Vec<String>)> {
         let steps: Vec<String> = steps
             .into_iter()
             .map(|(comment, name, columns, materialized, query)| {
-                let name = name.replace('"', "\"\"");
+                let name = quote_identifier(&name);
                 let columns = columns.map_or(String::new(), |all| format!("({})", all.join(", ")));
-                format!("{comment}\"{name}\"{columns} AS {materialized}({query})")
+                format!("{comment}{name}{columns} AS {materialized}({query})")
             })
             .collect();
         let with = if steps.is_empty() { "" } else { "WITH " };

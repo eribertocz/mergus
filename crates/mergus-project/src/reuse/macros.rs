@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use mergus_contracts::hash::sha256_hex;
-use mergus_ports::{CatalogMacro, Database, FileSystem, MacroRun, PortError, SqlParser};
+use mergus_ports::{CatalogMacro, Database, FileSystem, MacroRun, PortError, SqlParser, SqlText};
 use serde_json::Value;
 
 use crate::{LayoutError, ProjectError};
@@ -192,7 +192,7 @@ impl Read {
                 .push(forbidden("its text is not UTF-8".to_owned()));
             return Ok(());
         };
-        let run = database.run_macros(text)?;
+        let run = database.run_macros(&SqlText::external(text))?;
         if let Some(message) = &run.refused {
             let message = message.split("\n\nLINE ").next().unwrap_or(message);
             self.problems.push(forbidden(format!(

@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use mergus_ports::{Database, DatabaseLocation, PortError, ResultColumn, SqlParser, SqlValue};
+use mergus_ports::{
+    Database, DatabaseLocation, PortError, ResultColumn, SqlParser, SqlText, SqlValue,
+};
 
 use super::tree::Rewrite;
 use super::{KnownTables, walk_sql};
@@ -21,7 +23,7 @@ pub struct SqlStep {
     /// `TIMESTAMPTZ` from the bound instant (see [`SqlValue::TimestampTz`]), and each raw table
     /// or seed named without its schema as `raw.<table>` (MG-REQ-0676.1). Values are never
     /// written into it.
-    pub sql: String,
+    pub sql: SqlText,
     /// The run parameters the query names (`$run_date` is `run_date`), in the order DuckDB
     /// numbers them, which is the order [`SqlStep::bind`] gives their values in.
     pub parameters: Vec<String>,
@@ -80,7 +82,7 @@ pub fn read_sql_step(
         return Err(LayoutError::Invalid(checked.problems));
     }
     let text = String::from_utf8_lossy(bytes).into_owned();
-    let sql = rewritten(&text, checked.rewrites);
+    let sql = SqlText::external(rewritten(&text, checked.rewrites));
     Ok(SqlStep {
         path: path.to_owned(),
         text,
