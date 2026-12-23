@@ -227,15 +227,26 @@ fn mg_req_0803_3_a_result_that_failed_in_stage_6_is_never_available() {
         ("gold/sales/a.sql", FAILING),
         ("gold/sales/mergus.toml", checks.as_str()),
     ];
-    let root = gold_project("failed-before", &files);
-    let toml = root.join("project.toml");
-    let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    let plain = &text[..text.find("[gold]").unwrap()];
-    for text in [text.as_str(), plain, plain] {
-        write(&toml, text);
-        let (events, code, stderr) = mergus(&root, &["run", "--json"]);
-        assert_eq!(code, Some(2), "{events:#?} {stderr}");
-        assert_eq!(started(&events), ["a"], "{text}");
-        assert_eq!(results(&events), [("a".to_owned(), "failed".to_owned())]);
+    // Alone, and with another run of the project alive, which holds its lock.
+    for beside in [false, true] {
+        let root = gold_project("failed-before", &files);
+        // The state of the project is there before the lock of the other run.
+        write(&model(&root, "gold/sales/a.sql"), "SELECT 1 AS id");
+        passes(&root, &["run", "--json"]);
+        write(&model(&root, "gold/sales/a.sql"), FAILING);
+        let runs = root.join(".mergus").join("work").join("runs");
+        RealFileSystem.create_dir_all(&runs).unwrap();
+        let lock = || RealFileSystem.lock(&runs.join("live.lock")).unwrap();
+        let _held = beside.then(lock);
+        let toml = root.join("project.toml");
+        let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
+        let plain = &text[..text.find("[gold]").unwrap()];
+        for text in [text.as_str(), plain, plain] {
+            write(&toml, text);
+            let (events, code, stderr) = mergus(&root, &["run", "--json"]);
+            assert_eq!(code, Some(2), "{beside} {events:#?} {stderr}");
+            assert_eq!(started(&events), ["a"], "{beside} {text}");
+            assert_eq!(results(&events), [("a".to_owned(), "failed".to_owned())]);
+        }
     }
 }

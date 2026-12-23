@@ -227,7 +227,7 @@ impl<'a> Run<'a> {
     /// Fails with [`RunError::Work`] when it cannot be read.
     pub fn candidate(&self, fingerprint: &str) -> Result<Option<PathBuf>, RunError> {
         let runs = Candidates::new(self.files, self.root, &self.scratch);
-        let verified = runs.is_verified(fingerprint)?;
+        let verified = !runs.is_failed(fingerprint)? && runs.is_verified(fingerprint)?;
         Ok(verified.then(|| runs.result(fingerprint)))
     }
 

@@ -8,12 +8,16 @@ use mergus_plan::Plan;
 use mergus_ports::{PortError, Timestamp};
 
 use super::RunError;
-use super::candidate::{COMPLETE, Candidates};
+use super::candidate::{COMPLETE, Candidates, RESULT};
 use super::work_zone::other_run_alive;
 
 /// The folder of a candidate with one file per model, besides that of its `complete.json`, whose
 /// result it is too: two models with the same fingerprint have one candidate.
 const MODELS: &str = "models";
+
+/// The file of a candidate whose blocking test failed while another run could be reading it: its
+/// rows stay for that run, and it is an available result of no other (MG-REQ-0803.3).
+const FAILED: &str = "failed";
 
 /// The models of a candidate, with when each took it.
 pub(super) type Owners = BTreeMap<String, Timestamp>;
@@ -49,8 +53,11 @@ impl Candidates<'_> {
     }
 
     /// The models of the candidate of `fingerprint`: the one that completed it and those added
-    /// to it since; `None` when it is not complete.
+    /// to it since; `None` when it is not complete, or its tests failed.
     fn owners(&self, fingerprint: &str) -> Result<Option<Owners>, RunError> {
+        if self.is_failed(fingerprint)? {
+            return Ok(None);
+        }
         let dir = self.dir(fingerprint);
         let complete = dir.join(COMPLETE);
         let read = |path: &Path| Ok((self.files.read(path)?, self.files.entry(path)?.modified));
@@ -89,6 +96,46 @@ impl Candidates<'_> {
         let file = dir.join(model);
         self.files.write(&file, b"").map_err(self.failed(&file))
     }
+
+    /// Whether a blocking test of the candidate of `fingerprint` failed.
+    pub(super) fn is_failed(&self, fingerprint: &str) -> Result<bool, RunError> {
+        let mark = self.dir(fingerprint).join(FAILED);
+        self.files.exists(&mark).map_err(self.failed(&mark))
+    }
+
+    /// Whether the candidate of `fingerprint` is complete and none of its blocking tests failed:
+    /// a result a plan may take.
+    pub(super) fn is_available(&self, fingerprint: &str) -> Result<bool, RunError> {
+        Ok(self.is_complete(fingerprint)? && !self.is_failed(fingerprint)?)
+    }
+
+    /// Marks the candidate of `fingerprint`, when it has one, as one whose tests failed.
+    fn fail(&self, fingerprint: &str) -> Result<(), RunError> {
+        if !self.is_complete(fingerprint)? {
+            return Ok(());
+        }
+        let mark = self.dir(fingerprint).join(FAILED);
+        self.files.write(&mark, b"").map_err(self.failed(&mark))
+    }
+
+    /// Puts the rows of `staged`, a complete candidate that passed its tests, over those of the
+    /// candidate of `fingerprint` that failed them, then deletes its mark. Each file is replaced
+    /// by one rename, so that the run that reads the old rows keeps whole ones, and the mark
+    /// goes last, so that a crash leaves a result no plan takes.
+    pub(super) fn replace_failed(&self, staged: &Path, fingerprint: &str) -> Result<(), RunError> {
+        let dir = self.dir(fingerprint);
+        for file in [RESULT, COMPLETE] {
+            let to = dir.join(file);
+            self.files
+                .rename(&staged.join(file), &to)
+                .map_err(self.failed(&to))?;
+        }
+        let mark = dir.join(FAILED);
+        match self.files.remove_file(&mark) {
+            Ok(()) | Err(PortError::NotFound(_)) => Ok(()),
+            Err(error) => Err(RunError::work(self.root, &mark, &error)),
+        }
+    }
 }
 
 /// When each model took the last of the candidates `owned`.
@@ -101,19 +148,25 @@ pub(super) fn newest(owned: &BTreeMap<String, Owners>) -> BTreeMap<&str, &Timest
     newest
 }
 
-/// Deletes the candidates `fingerprints` of `candidates`, results whose blocking test failed,
-/// so that no run takes one as available, whichever model it is of (MG-REQ-0803.3). With
-/// another run of the project alive than `run_id`, which may read them, they stay
-/// (MG-REQ-0503.3).
+/// Takes from every later plan the candidates `fingerprints` of `candidates`, results whose
+/// blocking test failed, whichever model each is of (MG-REQ-0803.3): deletes them, or, with
+/// another run of the project alive than `run_id`, which may read them (MG-REQ-0503.3), marks
+/// them for a later run to delete.
 pub(crate) fn discard<'f>(
     candidates: &Candidates<'_>,
     run_id: &str,
     fingerprints: impl IntoIterator<Item = &'f String>,
 ) -> Result<(), RunError> {
     let mut fingerprints = fingerprints.into_iter().peekable();
-    if fingerprints.peek().is_none() || other_run_alive(candidates.files, candidates.root, run_id)?
-    {
+    if fingerprints.peek().is_none() {
         return Ok(());
     }
-    fingerprints.try_for_each(|fingerprint| candidates.remove(fingerprint))
+    let read = other_run_alive(candidates.files, candidates.root, run_id)?;
+    fingerprints.try_for_each(|fingerprint| {
+        if read {
+            candidates.fail(fingerprint)
+        } else {
+            candidates.remove(fingerprint)
+        }
+    })
 }

@@ -164,9 +164,9 @@ pub(crate) fn stale(
 }
 
 /// The file of the current result of each published model that `plan`, made for `request`, reads,
-/// itself or through the tests of `tests`, and leaves out: its candidate in work, or its pinned table of `prod` when its definition is
-/// reused, which `earlier` holds once it was read. Or the diagnostics of those that have none,
-/// or that cannot be read.
+/// itself or through the tests of `tests`, and leaves out: its candidate in work, or its pinned
+/// table of `prod` when its definition is reused, which `earlier` holds once it was read. Or the
+/// diagnostics of those that have none, or that cannot be read.
 ///
 /// # Errors
 ///

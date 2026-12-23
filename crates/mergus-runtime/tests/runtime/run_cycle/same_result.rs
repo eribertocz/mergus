@@ -10,7 +10,8 @@ use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
 use mergus_ports::{Clock, FileSystem, Timestamp};
 use mergus_runtime::{
-    CancelToken, Executed, ReadProject, ResultTests, ResultVerdict, Run, StepFailure, TestedResult,
+    CancelToken, Executed, ReadProject, ResultTests, ResultVerdict, Run, RunError, StepFailure,
+    TestedResult,
 };
 use mergus_sim::SimFileSystem;
 
@@ -18,6 +19,7 @@ use crate::run_cycle::fixture::{
     BIG, Log, STG, at, cleared, database, end, fingerprint, models, plan, plan_of, project, read,
     root,
 };
+use crate::run_cycle::live::live;
 
 /// The two models with the same SQL.
 const BOTH: [&str; 2] = ["orders_big", "orders_same"];
@@ -33,6 +35,8 @@ struct Ordered<'a> {
     fingerprint: String,
     staged: Barrier,
     tested: Mutex<BTreeSet<String>>,
+    /// Whether a blocking test of the second model fails.
+    blocks: bool,
 }
 
 #[cfg(test)]
@@ -54,49 +58,81 @@ impl ResultTests for Ordered<'_> {
                 self.files.exists(&first).unwrap()
             });
             assert!(done, "the other model never completed");
+            if self.blocks {
+                return Ok(ResultVerdict {
+                    records: Vec::new(),
+                    blocked: Some(StepFailure {
+                        name: self.second.to_owned(),
+                        code: Some("MG-0804"),
+                        message: "blocked".to_owned(),
+                    }),
+                });
+            }
         }
         Ok(ResultVerdict::default())
     }
 }
 
-/// The project of `stg_orders` and [`BOTH`] after a run where `second` completed last, with the
-/// plan of the run.
+/// The project of `stg_orders` and [`BOTH`].
 #[cfg(test)]
-fn finished(second: &'static str) -> (SimFileSystem, ReadProject, Plan) {
-    let files = project(&[
+fn both() -> SimFileSystem {
+    project(&[
         ("project.toml", "name = \"sales\"\n"),
         ("models/stg_orders.sql", STG),
         ("models/orders_big.sql", BIG),
         ("models/orders_same.sql", BIG),
-    ]);
+    ])
+}
+
+/// Runs every model of `files` as the run `id`, where `second` completes last and fails its test
+/// when `blocks`; returns how it ended and its plan.
+#[cfg(test)]
+fn ran(
+    files: &SimFileSystem,
+    id: &str,
+    (second, blocks): (&'static str, bool),
+) -> (Result<Executed, RunError>, Plan) {
     let database = database();
-    let read = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let read = read(files);
+    let run = Run::begin(files, root(), id, CancelToken::new()).unwrap();
     let planned = plan(&read, run.available(), 2);
     let shared = fingerprint(&planned, "orders_big");
     assert_eq!(shared, fingerprint(&planned, "orders_same"));
+    assert!(!run.available().contains(&shared));
     let tests = Ordered {
-        files: &files,
+        files,
         second,
         fingerprint: shared,
         staged: Barrier::new(2),
         tested: Mutex::default(),
+        blocks,
     };
-    let mut work = models(&files, &database, &read, &Log::default(), None);
+    let mut work = models(files, &database, &read, &Log::default(), None);
     let adopted = run.adopt(&planned).unwrap().with_tests(&tests);
     let ended = run.execute(&adopted, &cleared(), &mut work);
-    let staged = files.list_dir(&run.scratch().join("candidates")).unwrap();
-    assert!(staged.is_empty(), "{staged:?}");
+    for model in BOTH {
+        assert!(tests.tested.lock().unwrap().contains(model), "{model}");
+    }
+    if !blocks {
+        let staged = files.list_dir(&run.scratch().join("candidates")).unwrap();
+        assert!(staged.is_empty(), "{staged:?}");
+    }
     end(run);
+    (ended, planned)
+}
+
+/// The project after a run where `second` completed last, with the plan of the run.
+#[cfg(test)]
+fn finished(second: &'static str) -> (SimFileSystem, ReadProject, Plan) {
+    let files = both();
+    let (ended, planned) = ran(&files, "run1", (second, false));
     let Ok(Executed::Finished { rows }) = ended else {
         panic!("{ended:?}");
     };
     for model in BOTH {
         assert_eq!(rows.get(model), Some(&2), "{model}");
-        assert!(tests.tested.lock().unwrap().contains(model), "{model}");
     }
-    drop(tests);
-    drop(work);
+    let read = read(&files);
     (files, read, planned)
 }
 
@@ -174,5 +210,65 @@ fn mg_req_0707_a_shared_result_stays_when_one_model_has_a_newer_one() {
                 assert_eq!(files.exists(&shared).unwrap(), expected, "{second} {model}");
             }
         }
+    }
+}
+
+/// MG-REQ-0803.3: a result whose test failed is of no later plan, also while another run is
+/// alive, which may read it: its rows stay until none is, or until ones that passed replace them.
+#[test]
+fn mg_req_0803_3_a_failed_result_that_another_run_may_read_is_marked() {
+    let files = both();
+    let failed = |id: &str| {
+        let (ended, planned) = ran(&files, id, ("orders_same", true));
+        assert_eq!(ended.unwrap_err().code(), Some("MG-0804"), "{id}");
+        at(".mergus/work/candidates").join(fingerprint(&planned, "orders_same"))
+    };
+    let of_run = |dir: &std::path::Path| {
+        let bytes = files.read(&dir.join("complete.json")).unwrap();
+        let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        document["run_id"].as_str().unwrap().to_owned()
+    };
+    // No other run is alive: nothing is left of it.
+    assert!(!files.exists(&failed("run1")).unwrap());
+
+    let held = live(&files, "live");
+    let dir = failed("run2");
+    assert!(files.exists(&dir.join("result.arrow")).unwrap());
+    let fingerprint = dir.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(!Run::results(&files, root()).unwrap().contains(&fingerprint));
+    let preview = Run::begin(&files, root(), "run3", CancelToken::new()).unwrap();
+    assert_eq!(preview.candidate(&fingerprint).unwrap(), None);
+    end(preview);
+    // The next run computes both again, and one fails again.
+    assert_eq!(failed("run4"), dir);
+    assert!(!Run::results(&files, root()).unwrap().contains(&fingerprint));
+
+    // Rows that passed the tests replace the ones that failed.
+    let (ended, _) = ran(&files, "run5", ("orders_same", false));
+    assert!(matches!(ended, Ok(Executed::Finished { .. })), "{ended:?}");
+    assert!(Run::results(&files, root()).unwrap().contains(&fingerprint));
+    assert_eq!(of_run(&dir), "run5");
+    let there = ["stg_orders", "orders_big", "orders_same"];
+    let project = read(&files);
+    adopt(&files, &project, "run6", &there, &["stg_orders"]);
+    drop(held);
+    adopt(&files, &project, "run7", &there, &["stg_orders"]);
+    assert!(files.exists(&dir).unwrap());
+}
+
+/// The mark goes with its candidate once no other run is alive, whether or not the plan names it.
+#[test]
+fn mg_req_0803_3_a_marked_result_is_deleted_once_no_other_run_is_alive() {
+    for selected in [&["stg_orders"][..], &["stg_orders", "orders_big"]] {
+        let files = both();
+        let held = live(&files, "live");
+        let (_, planned) = ran(&files, "run1", ("orders_same", true));
+        let dir = at(".mergus/work/candidates").join(fingerprint(&planned, "orders_big"));
+        let there = ["stg_orders", "orders_big", "orders_same"];
+        adopt(&files, &read(&files), "run2", &there, selected);
+        assert!(files.exists(&dir).unwrap());
+        drop(held);
+        adopt(&files, &read(&files), "run3", &there, selected);
+        assert!(!files.exists(&dir).unwrap(), "{selected:?}");
     }
 }

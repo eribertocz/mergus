@@ -129,10 +129,11 @@ impl<'a> Candidates<'a> {
             .and_then(|document| document.get("checksum")?.as_str().map(str::to_owned)))
     }
 
-    /// Whether the candidate of `fingerprint` is complete and its result file opens: its end,
+    /// Whether the candidate of `fingerprint` is complete, passed its tests, and its result file
+    /// opens: its end,
     /// the footer of the Arrow file, is read, and none of its rows (MG-REQ-0707.1).
     fn opens(&self, fingerprint: &str) -> Result<bool, RunError> {
-        if self.recorded(fingerprint)?.is_none() {
+        if self.is_failed(fingerprint)? || self.recorded(fingerprint)?.is_none() {
             return Ok(false);
         }
         let result = self.result(fingerprint);
@@ -179,13 +180,18 @@ impl<'a> Candidates<'a> {
         self.prune(|fingerprint| self.is_verified(fingerprint))
     }
 
-    /// Deletes every candidate `keep` refuses and returns the fingerprints of the others.
+    /// Deletes every candidate `keep` refuses and returns the fingerprints of the others, but
+    /// for those that failed their tests, which stay until [`Candidates::prune_obsolete`].
     fn prune(
         &self,
         keep: impl Fn(&str) -> Result<bool, RunError>,
     ) -> Result<BTreeSet<String>, RunError> {
         let mut complete = BTreeSet::new();
         for fingerprint in self.fingerprints()? {
+            // Another run may read the rows of one that failed its tests.
+            if self.is_failed(&fingerprint)? {
+                continue;
+            }
             if keep(&fingerprint)? {
                 complete.insert(fingerprint);
             } else {
@@ -210,7 +216,7 @@ impl<'a> Candidates<'a> {
     /// Deletes every candidate that no step of `plan` names and that is the last result of none
     /// of `models`, those of the project (MG-REQ-0707.2): the results of the models left out of
     /// the plan stay. A candidate that names no model, as an earlier version of Mergus left it,
-    /// is of none.
+    /// is of none; nor is one whose tests failed, which no step uses.
     pub(crate) fn prune_obsolete(
         &self,
         plan: &Plan,
@@ -225,7 +231,8 @@ impl<'a> Candidates<'a> {
             let kept = of.any(|(model, at)| {
                 models.contains(model) && newest.get(model.as_str()) == Some(&at)
             });
-            if !kept && !named.contains(fingerprint.as_str()) {
+            let named = named.contains(fingerprint.as_str()) && !self.is_failed(&fingerprint)?;
+            if !kept && !named {
                 self.remove(&fingerprint)?;
             }
         }
@@ -321,7 +328,7 @@ impl<'a> Candidates<'a> {
     /// others, as that of `fingerprint`, by one rename. When another run, or another model of
     /// this one, completed the same fingerprint first, its candidate is kept, its rows never
     /// touched, and this one deleted: their rows are the same result (MG-REQ-0503.3,
-    /// MG-REQ-0709.1).
+    /// MG-REQ-0709.1). One that failed its tests gets the rows of this one, which passed them.
     fn publish(&self, model: &str, fingerprint: &str) -> Result<(), RunError> {
         let staged = self.staged(model);
         let dir = self.dir(fingerprint);
@@ -334,6 +341,9 @@ impl<'a> Candidates<'a> {
                 Err(PortError::Conflict(_)) if self.is_complete(fingerprint)? => {}
                 Err(error) => return Err(RunError::work(self.root, &dir, &error)),
             }
+        }
+        if self.is_failed(fingerprint)? {
+            self.replace_failed(&staged, fingerprint)?;
         }
         self.add_model(fingerprint, model)?;
         remove_entry(self.files, &staged).map_err(self.failed(&staged))

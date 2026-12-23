@@ -206,7 +206,12 @@ impl Stage<'_> {
             match step.action {
                 StepAction::Compute => progress.pending.push(step),
                 StepAction::Skip => {
-                    if self.candidates.is_complete(&step.fingerprint)? {
+                    // One marked as failed after the plan took it is still read, but never over
+                    // a result pinned.
+                    let read = self.candidates.is_available(&step.fingerprint)?
+                        || !self.pinned.contains_key(&step.model)
+                            && self.candidates.is_complete(&step.fingerprint)?;
+                    if read {
                         let result = self.candidates.result(&step.fingerprint);
                         progress.results.insert(step.model.clone(), result);
                     }
