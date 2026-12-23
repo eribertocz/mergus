@@ -18,6 +18,7 @@ use crate::commands::confirm::Stopped;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -94,7 +95,8 @@ pub fn command(
         let running = state.status == "running";
         if !wait || !running || now >= deadline {
             let timed_out = wait && running;
-            show(output, run_id, &state, timed_out)?;
+            let document = document(run_id, &state, timed_out)?;
+            output.outcome(Outcome::Document(document))?;
             return Ok((exit::SUCCESS, Vec::new()));
         }
         if !pause(ports, POLL.min(deadline.saturating_sub(now))) {
@@ -205,31 +207,6 @@ fn unknown(run_id: &str) -> Diagnostic {
         UNKNOWN,
         format!("no run of this project has the `run_id` `{run_id}`"),
     )
-}
-
-/// Prints the state of the run: one `mergus_run_status` document with `--json`
-/// (MG-REQ-1316.5), otherwise its lines.
-fn show(
-    output: &mut Output<'_>,
-    run_id: &str,
-    state: &RunState,
-    timed_out: bool,
-) -> Result<(), CliError> {
-    let document = document(run_id, state, timed_out)?;
-    if output.json() {
-        return output.document(&document);
-    }
-    let mut text = format!("Run: {run_id}\nStatus: {}\n", state.status);
-    for step in &state.current_steps {
-        text.push_str(&format!("Step: {} ({})\n", step.model, step.step_id));
-    }
-    if let Some(code) = exit_code(state) {
-        text.push_str(&format!("Exit code: {code}\n"));
-    }
-    if timed_out {
-        text.push_str("Timed out\n");
-    }
-    output.report(&text)
 }
 
 /// The exit code of the run: none while it runs or when it crashed.

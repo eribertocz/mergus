@@ -18,7 +18,9 @@ use crate::diagnostic::{Diagnostic, group};
 use crate::environment::undeclared;
 use crate::error::CliError;
 use crate::execution::check::check;
+use crate::exit;
 use crate::output::Output;
+use crate::preview::LastStep;
 use crate::project;
 use crate::run::Ports;
 
@@ -37,6 +39,25 @@ pub(crate) trait Preview {
         model: &str,
         output: &mut Output<'_>,
     ) -> Result<Option<Vec<Diagnostic>>, CliError>;
+}
+
+/// Runs `dev` for `invocation`, showing the last step of each saved model, or returns the
+/// diagnostic that stops it.
+///
+/// # Errors
+///
+/// Fails when the project cannot be watched or the output cannot be written.
+pub(crate) fn command(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    output: &mut Output<'_>,
+) -> Result<(u8, Vec<Diagnostic>), CliError> {
+    let preview = LastStep::new(invocation);
+    let refused = preview.refused(ports)?;
+    if refused.is_none() {
+        dev(ports, invocation, &preview, output)?;
+    }
+    Ok((exit::SUCCESS, refused.into_iter().collect()))
 }
 
 /// Runs `dev` until Ctrl-C, which is how it ends: with success, whatever the project held

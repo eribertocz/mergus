@@ -22,12 +22,12 @@ use mergus_catalog::{CatalogStore, Rewrite, STATE_FILE, STATE_VERSION, StateFoun
 use mergus_ops::OpsStore;
 use mergus_ops::migrations::compare;
 use mergus_ops::tables::CONTRACT_VERSION;
-use serde_json::json;
 
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -93,7 +93,7 @@ pub fn command(
     let planned = plan(ports, &state)?;
     let changed = planned.changed(&state);
     if changed.is_empty() || invocation.flag(DRY_RUN) {
-        return finish(output, Outcome::new(planned.from, None, changed));
+        return finish(output, migrated(planned.from, None, changed));
     }
     let backup = backup::save(ports, &state, planned.from, &planned.changes)?;
     if planned.ops
@@ -105,7 +105,7 @@ pub fn command(
     for change in &planned.changes {
         write(ports, change)?;
     }
-    finish(output, Outcome::new(planned.from, Some(backup), changed))
+    finish(output, migrated(planned.from, Some(backup), changed))
 }
 
 /// Plans the migration of every state root to the binary's state version.
@@ -173,59 +173,18 @@ fn write(ports: &Ports<'_>, change: &Change<'_, '_>) -> Result<(), CliError> {
     .map_err(|error| unwritable(Path::new(key), &error))
 }
 
-/// What `migrate` did or would do (MG-REQ-1553.4).
-struct Outcome {
-    from: u32,
-    to: u32,
-    backup: Option<PathBuf>,
-    changed: Vec<String>,
-}
-
-impl Outcome {
-    fn new(from: u32, backup: Option<PathBuf>, changed: Vec<String>) -> Self {
-        Self {
-            from,
-            to: STATE_VERSION,
-            backup,
-            changed,
-        }
+/// What `migrate` did, or would do (MG-REQ-1553.4).
+fn migrated(from: u32, backup: Option<PathBuf>, changed: Vec<String>) -> Outcome {
+    Outcome::StateMigrated {
+        from,
+        to: STATE_VERSION,
+        backup,
+        changed,
     }
 }
 
-/// Prints `outcome`: with `--json` one object alone, otherwise a line and the paths.
+/// Gives `outcome` and ends the command with success.
 fn finish(output: &mut Output<'_>, outcome: Outcome) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    if output.json() {
-        let object = json!({
-            "from": outcome.from,
-            "to": outcome.to,
-            "backup": outcome.backup.as_deref().map(shown),
-            "changed": outcome.changed,
-        });
-        output.object(&object)?;
-        return Ok((exit::SUCCESS, Vec::new()));
-    }
-    let mut text = if outcome.changed.is_empty() {
-        format!(
-            "The state is at state version {}: nothing to change.\n",
-            outcome.to
-        )
-    } else {
-        match &outcome.backup {
-            Some(backup) => format!(
-                "The state went from state version {} to {}; its backup is in {}.\n",
-                outcome.from,
-                outcome.to,
-                shown(backup)
-            ),
-            None => format!(
-                "The state would go from state version {} to {}, changing:\n",
-                outcome.from, outcome.to
-            ),
-        }
-    };
-    for path in &outcome.changed {
-        text.push_str(&format!("  {path}\n"));
-    }
-    output.report(&text)?;
+    output.outcome(outcome)?;
     Ok((exit::SUCCESS, Vec::new()))
 }

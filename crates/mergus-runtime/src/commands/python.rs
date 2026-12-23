@@ -4,7 +4,6 @@
 
 // size: the managed environment and the three commands that show, create and delete it
 
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,6 +16,7 @@ use mergus_project::{Layout, ModelLanguage, read_configuration, read_layout};
 
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -385,25 +385,21 @@ pub fn command(
     }
     let place = Place::of(ports, root.as_deref())?;
     let env = child_environment(&place.cache.display().to_string(), ports.environment);
-    let mut text = String::new();
     match command {
         Command::PythonInstall => install(ports, &place, &env)?,
-        Command::PythonRemove => text = remove(ports, &place, models)?,
+        Command::PythonRemove => remove(ports, &place)?,
         _ => {}
     }
     let shown = show(ports, &place, &env, models);
-    text.push_str(&described(&shown));
-    output.set_result(CommandResult {
+    output.outcome(Outcome::Result(CommandResult {
         python: Some(shown),
         ..no_result()
-    });
-    output.report(&text)?;
+    }))?;
     Ok(diagnostics)
 }
 
-/// Deletes the environment at `place` and the downloaded `uv` (MG-REQ-0683.3), and returns
-/// what that means for the `models` models of the project.
-fn remove(ports: &Ports<'_>, place: &Place, models: usize) -> Result<String, CliError> {
+/// Deletes the environment at `place` and the downloaded `uv` (MG-REQ-0683.3).
+fn remove(ports: &Ports<'_>, place: &Place) -> Result<(), CliError> {
     let found = [place.directory.clone(), place.uv()]
         .into_iter()
         .filter(|path| ports.files.exists(path).unwrap_or(true))
@@ -423,15 +419,7 @@ fn remove(ports: &Ports<'_>, place: &Place, models: usize) -> Result<String, Cli
             delete(ports.files, path).map_err(|error| unwritable(path, &error))?;
         }
     }
-    Ok(match models {
-        0 => String::new(),
-        1 => "1 model has a Polars step: the environment is downloaded again when it runs\n"
-            .to_owned(),
-        _ => format!(
-            "{models} models have a Polars step: the environment is downloaded again when one of \
-             them runs\n"
-        ),
-    })
+    Ok(())
 }
 
 /// The environment at `place` as it is now, for a project with `models` models with a Polars
@@ -467,26 +455,4 @@ fn size(files: &dyn FileSystem, path: &Path) -> u64 {
         Ok(entry) => entry.size,
         Err(_) => 0,
     }
-}
-
-/// `shown` for a person: the same content, one line each.
-fn described(shown: &PythonEnvironment) -> String {
-    let state = if shown.exists {
-        "installed"
-    } else {
-        "not installed"
-    };
-    let mut text = format!("environment: {state}\npath: {}\n", shown.path);
-    // Writing to a `String` cannot fail.
-    if let Some(version) = &shown.python_version {
-        let _ = writeln!(text, "python: {version}");
-    }
-    if let Some(version) = &shown.polars_version {
-        let _ = writeln!(text, "polars: {version}");
-    }
-    if let Some(bytes) = shown.bytes {
-        let _ = writeln!(text, "size: {bytes} bytes");
-    }
-    let _ = writeln!(text, "models with a Polars step: {}", shown.polars_models);
-    text
 }

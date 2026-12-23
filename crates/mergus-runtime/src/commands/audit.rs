@@ -12,6 +12,7 @@ use mergus_security::verify_audit;
 
 use crate::commands::diagnostic::{Diagnostic, Location};
 use crate::commands::error::CliError;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -23,7 +24,7 @@ const AUDIT_BROKEN: &str = "MG-1015";
 /// The code of a manifest that breaks the chain (MG-REQ-1054.4).
 const MANIFEST_BROKEN: &str = "MG-1016";
 
-/// Runs `audit verify` and returns its findings. With none, it prints the length of each
+/// Runs `audit verify` and returns its findings. With none, it gives the length of each
 /// chain (MG-REQ-1054.5).
 ///
 /// # Errors
@@ -49,11 +50,11 @@ pub fn audit_verify(
     let (length, broken) = manifest_findings(ports.files, &root, &seen, environment)?;
     diagnostics.extend(broken);
     if diagnostics.is_empty() {
-        output.report(&format!(
-            "audit: {}\nmanifests {environment}: {}\n",
-            counted(entries, "entry", "entries"),
-            counted(length, MANIFEST, &format!("{MANIFEST}s")),
-        ))?;
+        output.outcome(Outcome::ChainsWhole {
+            entries,
+            environment: environment.to_owned(),
+            manifests: length,
+        })?;
     }
     Ok(diagnostics)
 }
@@ -115,14 +116,6 @@ pub fn audit_findings(
         diagnostic
     }));
     Ok(audit.entries)
-}
-
-/// The noun of the manifest line (MG-REQ-1054.5); its plural adds `s`.
-const MANIFEST: &str = "manifest";
-
-/// `<n> <one>` when `n` is 1, `<n> <many>` otherwise.
-fn counted(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// `path` relative to `root`, with `/` separators (MG-REQ-0296.4).

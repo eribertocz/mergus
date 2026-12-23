@@ -5,7 +5,6 @@
 //! runs, by creating the record exclusively, and writes its result into it when it ends; a
 //! retryable result is not kept, and its claim is released.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use mergus_contracts::canonical_json;
@@ -16,6 +15,7 @@ use serde_json::{Value, json};
 use crate::commands::args::Invocation;
 use crate::commands::error::CliError;
 use crate::commands::exit;
+use crate::commands::output::Transcript;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{IDEMPOTENCY_KEY, PROJECT_FILE, RETRIES_LEFT, YES};
@@ -29,16 +29,17 @@ const LIFETIME_SECONDS: i64 = 24 * 3600;
 
 /// One call's result, as its record keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Outcome {
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
+pub struct Kept {
+    /// What its edge showed.
+    pub transcript: Transcript,
+    /// Its exit code.
     pub exit_code: u8,
 }
 
 /// What a key found before the command runs.
 pub enum Found {
     /// The record of the same arguments: its result is the answer.
-    Replay(Outcome),
+    Replay(Kept),
     /// A live record of other arguments (MG-1314), or a key held by a call still running
     /// (MG-1315): the command must fail and do nothing.
     Refused(CliError),
@@ -114,7 +115,7 @@ fn answer(record: &Value, invocation: &Invocation, key: &str) -> Found {
     } else if record.get("exit_code").is_none() {
         Found::Refused(CliError::IdempotencyClaimed { key })
     } else {
-        Found::Replay(outcome(record))
+        Found::Replay(kept(record))
     }
 }
 
@@ -157,21 +158,17 @@ pub fn release(ports: &Ports<'_>, claim: &Claim) -> Result<(), CliError> {
 }
 
 /// The result a record keeps.
-fn outcome(record: &Value) -> Outcome {
-    let text = |name: &str| {
-        record[name]
-            .as_str()
-            .unwrap_or_default()
-            .as_bytes()
-            .to_vec()
-    };
+fn kept(record: &Value) -> Kept {
+    let text = |name: &str| record[name].as_str().unwrap_or_default().to_owned();
     let exit_code = record["exit_code"]
         .as_u64()
         .and_then(|code| u8::try_from(code).ok())
         .unwrap_or_default();
-    Outcome {
-        stdout: text("stdout"),
-        stderr: text("stderr"),
+    Kept {
+        transcript: Transcript {
+            stdout: text("stdout"),
+            stderr: text("stderr"),
+        },
         exit_code,
     }
 }
@@ -200,7 +197,7 @@ fn sibling(path: &Path, random: &dyn Random, suffix: &str) -> PathBuf {
     path.with_file_name(format!("{stem}.{:016x}.{suffix}", random.next_u64()))
 }
 
-/// Keeps `outcome` at `path`, the record of the key of `invocation`, in place of its claim.
+/// Keeps `kept` at `path`, the record of the key of `invocation`, in place of its claim.
 ///
 /// # Errors
 ///
@@ -209,14 +206,14 @@ pub fn keep(
     ports: &Ports<'_>,
     invocation: &Invocation,
     path: &Path,
-    outcome: &Outcome,
+    kept: &Kept,
 ) -> Result<(), CliError> {
     let record = json!({
         "arguments": arguments_hash(invocation),
         "created_unix_seconds": now_seconds(ports),
-        "exit_code": outcome.exit_code,
-        "stdout": String::from_utf8_lossy(&outcome.stdout),
-        "stderr": String::from_utf8_lossy(&outcome.stderr),
+        "exit_code": kept.exit_code,
+        "stdout": kept.transcript.stdout,
+        "stderr": kept.transcript.stderr,
     });
     let unwritable = |error: PortError| unwritable(path, &error);
     // Written beside it, then moved into place, so that the record is the claim or the
@@ -227,56 +224,6 @@ pub fn keep(
         .write(&temporary, canonical_json(&record).as_bytes())
         .map_err(unwritable)?;
     ports.files.rename(&temporary, path).map_err(unwritable)
-}
-
-/// A writer that writes to `out` at once and keeps a copy of everything it wrote, so that a
-/// keyed command still streams its output (MG-REQ-0710.2) and its record holds all of it.
-pub struct Tee<'a> {
-    out: &'a mut dyn Write,
-    /// Everything written so far.
-    pub copy: Vec<u8>,
-}
-
-impl<'a> Tee<'a> {
-    /// A writer to `out`, with an empty copy.
-    pub fn new(out: &'a mut dyn Write) -> Self {
-        Self {
-            out,
-            copy: Vec::new(),
-        }
-    }
-}
-
-impl Write for Tee<'_> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let written = self.out.write(bytes)?;
-        self.copy
-            .extend_from_slice(bytes.get(..written).unwrap_or_default());
-        Ok(written)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.out.flush()
-    }
-}
-
-/// Writes `outcome` to the outputs of the call.
-///
-/// # Errors
-///
-/// Fails with [`CliError::Internal`] when an output cannot be written.
-pub fn replay(
-    outcome: &Outcome,
-    stdout: &mut dyn Write,
-    stderr: &mut dyn Write,
-) -> Result<(), CliError> {
-    let failed = |error: std::io::Error| {
-        CliError::Internal(format!("the output cannot be written: {error}"))
-    };
-    stdout.write_all(&outcome.stdout).map_err(failed)?;
-    stdout.flush().map_err(failed)?;
-    stderr.write_all(&outcome.stderr).map_err(failed)?;
-    stderr.flush().map_err(failed)
 }
 
 /// The folder of the records: under the project root, or under the current directory when

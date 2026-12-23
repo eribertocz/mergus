@@ -7,7 +7,6 @@ use mergus_project::ConfigKind;
 use crate::commands::args::Invocation;
 use crate::commands::error::CliError;
 use crate::commands::files::{Entry, Plan, toml_string};
-use crate::commands::name::PRODUCT;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::scaffold::valid;
@@ -163,15 +162,6 @@ fn project_toml(name: &str, profile: &str, location: &str) -> String {
         toml_string(profile),
         toml_string(location),
     )
-}
-
-/// The next steps `init` ends with (MG-REQ-1349.3).
-pub fn next_steps() -> String {
-    ["new model first_model", "validate", "plan"]
-        .iter()
-        .fold("Next steps:\n".to_owned(), |text, step| {
-            format!("{text}  {PRODUCT} {step}\n")
-        })
 }
 
 /// The default project name: the folder name, lowercased, every character outside

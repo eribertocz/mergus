@@ -850,22 +850,6 @@ impl Command {
         )
     }
 
-    /// Whether, with `--json`, the command prints one document alone when it succeeds, so its
-    /// events are held back from standard output (MG-REQ-0261.1, MG-REQ-1226.4,
-    /// MG-REQ-1316.5).
-    pub fn holds_events(self) -> bool {
-        matches!(
-            self,
-            Self::Fmt
-                | Self::Migrate
-                | Self::Rollback
-                | Self::RunStatus
-                | Self::Schedule
-                | Self::ScheduleStatus
-                | Self::Why
-        )
-    }
-
     /// Whether the command opens the ops database, a pending record or a catalog store, so
     /// that the state version is checked before it runs (MG-REQ-1541.2); `schema`,
     /// `validate`, `explain`, `migrate` and the commands that only read or write project

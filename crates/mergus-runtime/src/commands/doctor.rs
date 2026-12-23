@@ -21,6 +21,7 @@ use crate::commands::args::Invocation;
 use crate::commands::care::attach;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -30,9 +31,8 @@ use crate::commands::validate::collect;
 /// The keys of a source that hold a secret reference (MG-REQ-1004.1).
 const SECRET_KEYS: [&str; 2] = ["connection", "replica"];
 
-/// Prints one line per secret reference the sources use, sorted by name: `<name>: <origin>`,
-/// the origin being `environment <variable>`, `keychain mergus/<name>` or `missing`
-/// (MG-REQ-1004.1). A file has no name: its line is `<source>.<key>: file <path>`
+/// Gives where each secret reference the sources use resolves, sorted by name
+/// (MG-REQ-1004.1). A file has no name: it is named `<source>.<key>`
 /// (MG-REQ-1008.4). Each missing reference is returned as its diagnostic, every one
 /// in the same pass (MG-REQ-1004.3). With `--source`, the index warnings of that source
 /// follow (MG-REQ-0431), and before them the missing confinement of a project with a `.py` model
@@ -54,7 +54,6 @@ pub fn doctor(
     else {
         return Ok(diagnostics);
     };
-    let mut report = String::new();
     let mut secrets = Vec::new();
     let places = ports.secrets(&root);
     for (name, (reference, key)) in references(ports.env, &configuration) {
@@ -65,17 +64,12 @@ pub fn doctor(
                 None
             }
         };
-        let shown = origin
-            .as_ref()
-            .map_or_else(|| "missing".to_owned(), ToString::to_string);
-        report.push_str(&format!("{name}: {shown}\n"));
         secrets.push(secret(name, origin));
     }
-    output.set_result(CommandResult {
+    output.outcome(Outcome::Result(CommandResult {
         secrets: Some(secrets),
         ..no_result()
-    });
-    output.report(&report)?;
+    }))?;
     if let Some(layout) = collect(read_layout(ports.files, &root), &mut diagnostics)? {
         diagnostics.extend(confinement(ports, &layout)?);
     }

@@ -3,10 +3,10 @@
 use std::time::Duration;
 
 use mergus_contracts::ValidDocument;
-use serde_json::Value;
 
 use crate::commands::diagnostic::Resolved;
 use crate::commands::error::CliError;
+use crate::commands::outcome::Outcome;
 
 /// One thing a command says, in the order it says them.
 #[derive(Debug)]
@@ -21,10 +21,8 @@ pub enum Message<'m> {
     Unexpected(&'m str),
     /// One line of the log of the command (MG-REQ-1128), without its line ending.
     Log(&'m str),
-    /// The result of the command, as a contract document.
-    Document(&'m ValidDocument),
-    /// The result of the command, as a JSON object that is no contract document.
-    Object(&'m Value),
+    /// What the command made.
+    Outcome(&'m Outcome),
     /// The result of the command, as text for a person.
     Text(&'m str),
     /// One line for a person, after the diagnostics.
@@ -33,6 +31,8 @@ pub enum Message<'m> {
     Question(&'m str),
     /// One line of the event stream of a run `schedule` started, as it is (MG-REQ-0748.5).
     Relayed(&'m str),
+    /// A decision of the scheduler (MG-REQ-0748.5).
+    Decision(&'m str),
     /// The relayed events are all the command has to show: its own stay in its journal.
     OnlyRelayed,
     /// A stage of the run ended.
@@ -53,10 +53,38 @@ pub trait Listener {
     /// Fails when it cannot pass the message on, which ends the command with an internal
     /// error.
     fn hear(&mut self, message: Message<'_>) -> Result<(), CliError>;
+
+    /// What this edge showed, for the record of an idempotency key (MG-REQ-1313).
+    fn transcript(&mut self) -> Transcript;
+
+    /// Shows `transcript` again, in place of the command (MG-REQ-1313).
+    ///
+    /// # Errors
+    ///
+    /// Fails when it cannot be shown.
+    fn replay(&mut self, transcript: &Transcript) -> Result<(), CliError>;
+}
+
+/// What an edge showed of a command, in its own form: the record of an idempotency key keeps
+/// it, and only the edge reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Transcript {
+    /// Its standard output, or what the edge answers with.
+    pub stdout: String,
+    /// Its standard error, empty for an edge that has none.
+    pub stderr: String,
 }
 
 impl<L: Listener + ?Sized> Listener for &mut L {
     fn hear(&mut self, message: Message<'_>) -> Result<(), CliError> {
         (**self).hear(message)
+    }
+
+    fn transcript(&mut self) -> Transcript {
+        (**self).transcript()
+    }
+
+    fn replay(&mut self, transcript: &Transcript) -> Result<(), CliError> {
+        (**self).replay(transcript)
     }
 }

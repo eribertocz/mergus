@@ -20,13 +20,14 @@ use super::publish::{FakeMenura, run_on};
 use super::{
     CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, project,
 };
-use crate::args::Invocation;
+use crate::args::{Invocation, Verbosity};
 use crate::dev::{Preview, dev};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::output::Output;
 use crate::preview::LastStep;
 use crate::run::Ports;
+use crate::terminal::{Style, Terminal};
 
 /// One step of a script: a file to save, or Ctrl-C.
 #[derive(Clone, Copy)]
@@ -189,14 +190,15 @@ fn invocation(args: &[&str]) -> Invocation {
 fn watched(ports: &Ports<'_>, preview: &dyn Preview) -> (String, String) {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let invocation = invocation(&[]);
-    let mut output = Output::new(
-        crate::mode::detect(false, false, ports.environment),
-        false,
-        (ports.clock, ports.files),
-        ports.random,
-        &mut stdout,
-        &mut stderr,
-    );
+    let style = Style {
+        mode: crate::mode::detect(false, false, ports.environment),
+        color: false,
+        verbosity: Verbosity::Normal,
+        recorded: false,
+    };
+    let terminal = Terminal::new(style, &mut stdout, &mut stderr);
+    let ports_of_output = (ports.clock, ports.files);
+    let mut output = Output::new(Box::new(terminal), false, ports_of_output, ports.random);
     dev(ports, &invocation, preview, &mut output).unwrap();
     drop(output);
     let text = |bytes| String::from_utf8(bytes).unwrap();

@@ -6,26 +6,41 @@
 use std::io::Write;
 
 use mergus_contracts::ValidDocument;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::args::Verbosity;
 use crate::commands::Command;
 use crate::error::CliError;
 use crate::exit;
+use crate::idempotency::Tee;
 use crate::layout::render;
 use crate::mode::Mode;
-use crate::output::{Listener, Message};
+use crate::outcome::Outcome;
+use crate::output::{Listener, Message, Transcript};
 
-/// Standard output and standard error, as a command writes them in one mode.
+/// How a command shows what it says.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Style {
+    /// Events or text.
+    pub(crate) mode: Mode,
+    /// Whether text has colors.
+    pub(crate) color: bool,
+    /// How much a person reads (MG-REQ-1347.3).
+    pub(crate) verbosity: Verbosity,
+    /// Whether a transcript is kept, for the record of an idempotency key (MG-REQ-1313).
+    pub(crate) recorded: bool,
+}
+
+/// Standard output and standard error, as a command writes them in one style.
 pub(crate) struct Terminal<'a> {
-    json: bool,
-    color: bool,
-    verbosity: Verbosity,
-    stdout: &'a mut dyn Write,
-    stderr: &'a mut dyn Write,
+    style: Style,
+    stdout: Tee<'a>,
+    stderr: Tee<'a>,
     /// The events a command that prints one document holds back until it ends
     /// (MG-REQ-0261.1), and that document once it has one.
     held: Option<Held>,
+    /// The command that runs, once it started.
+    command: Option<Command>,
 }
 
 /// What a command that prints one document held back.
@@ -40,33 +55,26 @@ struct Held {
 }
 
 impl<'a> Terminal<'a> {
-    /// The terminal of a run in `mode`, with colors when `color` is true.
-    pub(crate) fn new(
-        mode: Mode,
-        color: bool,
-        verbosity: Verbosity,
-        stdout: &'a mut dyn Write,
-        stderr: &'a mut dyn Write,
-    ) -> Self {
+    /// The terminal that writes to `stdout` and `stderr` in `style`.
+    pub(crate) fn new(style: Style, stdout: &'a mut dyn Write, stderr: &'a mut dyn Write) -> Self {
         Self {
-            json: mode == Mode::Events,
-            color,
-            verbosity,
-            stdout,
-            stderr,
+            style,
+            stdout: Tee::keeping(stdout, style.recorded),
+            stderr: Tee::keeping(stderr, style.recorded),
             held: None,
+            command: None,
         }
     }
 
     /// Prints `event` as one line of standard output, or holds it back when its command
     /// prints one document, until `run_finished` says how it ended.
     fn event(&mut self, event: &Value) -> Result<(), CliError> {
-        if event["type"] == "run_started" && holds_events(event) {
+        if event["type"] == "run_started" && self.command.is_some_and(prints_one_document) {
             self.held = Some(Held::default());
         }
         let line = format!("{event}\n");
         let Some(held) = self.held.as_mut() else {
-            return write(self.stdout, &line);
+            return write(&mut self.stdout, &line);
         };
         held.events.push(line);
         if event["type"] == "run_finished" {
@@ -82,24 +90,24 @@ impl<'a> Terminal<'a> {
             return Ok(());
         };
         match held.document {
-            Some(document) if succeeded => write(self.stdout, &document),
+            Some(document) if succeeded => write(&mut self.stdout, &document),
             _ => held
                 .events
                 .iter()
-                .try_for_each(|line| write(self.stdout, line)),
+                .try_for_each(|line| write(&mut self.stdout, line)),
         }
     }
 
     /// Prints `document` alone, as one line of standard output (MG-REQ-1348), once the
     /// command that holds its events back ends with success.
-    fn document(&mut self, document: &ValidDocument) -> Result<(), CliError> {
-        let line = format!("{}\n", document.value());
+    fn document(&mut self, document: &Value) -> Result<(), CliError> {
+        let line = format!("{document}\n");
         match self.held.as_mut() {
             Some(held) => {
                 held.document = Some(line);
                 Ok(())
             }
-            None => write(self.stdout, &line),
+            None => write(&mut self.stdout, &line),
         }
     }
 
@@ -118,13 +126,17 @@ impl<'a> Terminal<'a> {
     fn program(&mut self, message: &Message<'_>) -> Result<(), CliError> {
         match message {
             Message::Event(event) => self.event(event.value()),
-            Message::Log(line) => write(self.stderr, &format!("{line}\n")),
-            Message::Document(document) => self.document(document),
-            Message::Object(object) => {
-                self.silence();
-                write(self.stdout, &format!("{object}\n"))
-            }
-            Message::Relayed(line) => write(self.stdout, &format!("{line}\n")),
+            Message::Log(line) => write(&mut self.stderr, &format!("{line}\n")),
+            Message::Outcome(Outcome::Document(document)) => self.document(document.value()),
+            Message::Outcome(outcome) => match object(outcome) {
+                // It is alone, whatever the exit code (MG-REQ-0699.3).
+                Some(object) => {
+                    self.silence();
+                    write(&mut self.stdout, &format!("{object}\n"))
+                }
+                None => Ok(()),
+            },
+            Message::Relayed(line) => write(&mut self.stdout, &format!("{line}\n")),
             Message::OnlyRelayed => {
                 self.silence();
                 Ok(())
@@ -136,18 +148,27 @@ impl<'a> Terminal<'a> {
     /// Hears `message` without `--json`: `--quiet` shows only errors and `--verbose` adds a
     /// line per stage (MG-REQ-1347.3).
     fn person(&mut self, message: &Message<'_>) -> Result<(), CliError> {
-        let quiet = self.verbosity == Verbosity::Quiet;
+        let quiet = self.style.verbosity == Verbosity::Quiet;
         match message {
-            Message::Diagnostic(resolved) => write(self.stderr, &render(resolved, self.color)),
-            Message::Unexpected(text) | Message::Question(text) => write(self.stderr, text),
-            Message::Document(document) => self.document(document),
-            Message::Text(text) if !quiet => write(self.stdout, text),
-            Message::Note(line) if !quiet => write(self.stderr, &format!("{line}\n")),
-            Message::Stage { number, duration } if self.verbosity == Verbosity::Verbose => {
-                let line = format!("stage {number}: {} ms\n", duration.as_millis());
-                write(self.stderr, &line)
+            Message::Diagnostic(resolved) => {
+                write(&mut self.stderr, &render(resolved, self.style.color))
             }
-            Message::Relayed(line) => write(self.stdout, &format!("{line}\n")),
+            Message::Unexpected(text) | Message::Question(text) => write(&mut self.stderr, text),
+            Message::Outcome(Outcome::Document(document)) if quiet && for_programs(document) => {
+                self.document(document.value())
+            }
+            Message::Outcome(outcome) if !quiet => write(
+                &mut self.stdout,
+                &crate::text::of_outcome(self.command, outcome),
+            ),
+            Message::Text(text) if !quiet => write(&mut self.stdout, text),
+            Message::Decision(line) if !quiet => write(&mut self.stdout, &format!("{line}\n")),
+            Message::Note(line) if !quiet => write(&mut self.stderr, &format!("{line}\n")),
+            Message::Stage { number, duration } if self.style.verbosity == Verbosity::Verbose => {
+                let line = format!("stage {number}: {} ms\n", duration.as_millis());
+                write(&mut self.stderr, &line)
+            }
+            Message::Relayed(line) => write(&mut self.stdout, &format!("{line}\n")),
             _ => Ok(()),
         }
     }
@@ -155,21 +176,83 @@ impl<'a> Terminal<'a> {
 
 impl Listener for Terminal<'_> {
     fn hear(&mut self, message: Message<'_>) -> Result<(), CliError> {
-        if self.json {
+        if let Message::Event(event) = message
+            && event.value()["type"] == "run_started"
+        {
+            let name = event.value()["command"].as_str().unwrap_or_default();
+            self.command = crate::commands::lookup(name);
+        }
+        if self.style.mode == Mode::Events {
             self.program(&message)
         } else {
             self.person(&message)
         }
     }
+
+    fn transcript(&mut self) -> Transcript {
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        Transcript {
+            stdout: text(&self.stdout.copy),
+            stderr: text(&self.stderr.copy),
+        }
+    }
+
+    fn replay(&mut self, transcript: &Transcript) -> Result<(), CliError> {
+        write(&mut self.stdout, &transcript.stdout)?;
+        write(&mut self.stderr, &transcript.stderr)
+    }
 }
 
-/// Whether the command of `run_started` prints one document instead of its events
-/// (MG-REQ-0261.1).
-fn holds_events(run_started: &Value) -> bool {
-    run_started["command"]
-        .as_str()
-        .and_then(crate::commands::lookup)
-        .is_some_and(Command::holds_events)
+/// Whether, with `--json`, `command` prints one document alone when it succeeds, so its events
+/// are held back from standard output (MG-REQ-0261.1).
+fn prints_one_document(command: Command) -> bool {
+    matches!(
+        command,
+        Command::Audit
+            | Command::Diff
+            | Command::Fmt
+            | Command::Lineage
+            | Command::Migrate
+            | Command::Rollback
+            | Command::RunStatus
+            | Command::Schedule
+            | Command::ScheduleStatus
+            | Command::Status
+            | Command::Why
+    )
+}
+
+/// The one JSON object that is all a program reads of `outcome`, which has no contract
+/// document; `None` when it reads the events.
+fn object(outcome: &Outcome) -> Option<Value> {
+    match outcome {
+        Outcome::Formatted { changed } => Some(json!({ "changed": changed })),
+        Outcome::StateMigrated {
+            from,
+            to,
+            backup,
+            changed,
+        } => Some(json!({
+            "from": from,
+            "to": to,
+            "backup": backup.as_ref().map(|path| path.display().to_string()),
+            "changed": changed,
+        })),
+        Outcome::ProjectMigrated { changed, left, .. } => {
+            let mut object = json!({ "changed": changed });
+            if !left.is_empty() {
+                object["left"] = json!(left);
+            }
+            Some(object)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `document` describes Mergus to programs and has no text for a person
+/// (MG-REQ-1348).
+fn for_programs(document: &ValidDocument) -> bool {
+    document.value()["contract"] == "mergus_cli"
 }
 
 fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {

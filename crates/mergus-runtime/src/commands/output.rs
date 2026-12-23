@@ -8,13 +8,14 @@ use crate::StepEnd;
 use mergus_contracts::generated::mergus_events_v1::{
     Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
 };
-use mergus_contracts::{Contract, ValidDocument, validate_event};
+use mergus_contracts::{Contract, validate_event};
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::ops::Ops;
+use crate::commands::outcome::Outcome;
 use crate::commands::run_id;
 use crate::commands::table::Command;
 
@@ -24,7 +25,7 @@ mod listener;
 mod log_lines;
 mod result;
 
-pub use listener::{Listener, Message};
+pub use listener::{Listener, Message, Transcript};
 pub use log_lines::{diagnostic_line, internal_line};
 pub use result::no_result;
 
@@ -138,20 +139,25 @@ impl<'a> Output<'a> {
         self.listener.hear(Message::Question(question))
     }
 
-    /// Gives `document`, the result of a command as data (MG-REQ-1348).
-    pub fn document(&mut self, document: &ValidDocument) -> Result<(), CliError> {
-        self.listener.hear(Message::Document(document))
-    }
-
-    /// Gives `object`, the result of a command as data that is no contract document.
-    pub fn object(&mut self, object: &serde_json::Value) -> Result<(), CliError> {
-        self.listener.hear(Message::Object(object))
+    /// Gives `outcome`, what the command made; a [`CommandResult`] is also kept for
+    /// `run_finished`, whatever the exit code (MG-REQ-0265.1). Only commands that write no
+    /// journal have one (MG-REQ-0265.6).
+    pub fn outcome(&mut self, outcome: Outcome) -> Result<(), CliError> {
+        if let Outcome::Result(result) = &outcome {
+            self.result = Some(result.clone());
+        }
+        self.listener.hear(Message::Outcome(&outcome))
     }
 
     /// Says that the command relayed events and has none of its own to show
     /// (MG-REQ-0748.5).
     pub fn only_relayed(&mut self) -> Result<(), CliError> {
         self.listener.hear(Message::OnlyRelayed)
+    }
+
+    /// Says `line`, a decision of the scheduler (MG-REQ-0748.5).
+    pub fn decision(&mut self, line: &str) -> Result<(), CliError> {
+        self.listener.hear(Message::Decision(line))
     }
 
     /// Relays `line`, one line of the event stream of a run `schedule` started, as it is

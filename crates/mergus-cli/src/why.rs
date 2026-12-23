@@ -28,6 +28,7 @@ use crate::environment;
 use crate::error::CliError;
 use crate::exit;
 use crate::models::{self, ProjectModel};
+use crate::outcome::Outcome;
 use crate::output::Output;
 use crate::run::Ports;
 use crate::validate::collect;
@@ -76,11 +77,7 @@ pub(crate) fn command(
         read: read.as_ref(),
     };
     let document = facts.document(ports, model.name(), &model.inputs)?;
-    if output.json() {
-        output.document(&document)?;
-    } else {
-        output.report(&lines(document.value()))?;
-    }
+    output.outcome(Outcome::Document(document))?;
     Ok((exit::SUCCESS, diagnostics))
 }
 
@@ -258,7 +255,7 @@ impl Facts<'_> {
 }
 
 /// The human output of the document `value`: one line per fact it has.
-fn lines(value: &Value) -> String {
+pub(crate) fn lines(value: &Value) -> String {
     let text = |key: &str| value.get(key).and_then(Value::as_str);
     let list = |key: &str| {
         value.get(key).and_then(Value::as_array).map(|items| {

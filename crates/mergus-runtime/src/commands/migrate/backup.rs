@@ -108,7 +108,7 @@ pub(super) fn restore(
 ) -> Result<Outcome, CliError> {
     let files = ports.files;
     let Some((from, dir)) = newest(files, &state.dir.join(BACKUPS))? else {
-        return Ok(Outcome::new(STATE_VERSION, None, Vec::new()));
+        return Ok(super::migrated(STATE_VERSION, None, Vec::new()));
     };
     let (entries, ops) = read_index(files, &dir)?.unwrap_or_default();
     let database = state.ops.database();
@@ -117,17 +117,14 @@ pub(super) fn restore(
         changed.push(shown(&database));
     }
     changed.sort();
-    let outcome = Outcome {
+    let restored = |backup| Outcome::StateMigrated {
         from: STATE_VERSION,
         to: from,
-        backup: Some(dir.clone()),
+        backup,
         changed,
     };
     if dry_run {
-        return Ok(Outcome {
-            backup: None,
-            ..outcome
-        });
+        return Ok(restored(None));
     }
     put_back(files, &dir, &entries)?;
     if ops {
@@ -136,7 +133,7 @@ pub(super) fn restore(
     files
         .remove_dir_all(&dir)
         .map_err(|error| unwritable(&dir, &error))?;
-    Ok(outcome)
+    Ok(restored(Some(dir)))
 }
 
 /// Copies the ops database at `from` to `to` with its write-ahead log: the log when `from` has

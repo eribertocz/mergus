@@ -14,6 +14,7 @@ use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::lease;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -74,22 +75,8 @@ pub fn command(
         }
         output.published(plan.manifest_id())?;
     }
-    finish(output, &plan, dry_run, Vec::new())
-}
-
-/// Prints what the rollback did, or would do, and ends with `warnings`.
-fn finish(
-    output: &mut Output<'_>,
-    plan: &RollbackPlan,
-    dry_run: bool,
-    warnings: Vec<Diagnostic>,
-) -> Result<Stopped, CliError> {
-    if output.json() {
-        output.document(&document(plan, dry_run)?)?;
-    } else {
-        output.report(&summary(plan, dry_run))?;
-    }
-    Ok((exit::SUCCESS, warnings))
+    output.outcome(Outcome::Document(document(&plan, dry_run)?))?;
+    Ok((exit::SUCCESS, Vec::new()))
 }
 
 /// What a rollback shows before it asks (MG-REQ-1307.2): the environment, its current
@@ -143,26 +130,4 @@ fn document(
         dry_run,
     };
     validate(&document).map_err(|error| CliError::Internal(error.to_string()))
-}
-
-/// What a rollback prints for a person: the withdrawn and the current manifest and when the
-/// current one was published (MG-REQ-1226.4); with `--dry-run`, what it would do.
-fn summary(plan: &RollbackPlan, dry_run: bool) -> String {
-    let (environment, withdrawn, current, published_at) = (
-        plan.environment(),
-        plan.withdrawn_manifest_id(),
-        plan.manifest_id(),
-        plan.published_at(),
-    );
-    if dry_run {
-        format!(
-            "rollback: `{environment}` would withdraw the manifest {withdrawn} and point to the \
-             manifest {current}, published at {published_at}; nothing was changed\n"
-        )
-    } else {
-        format!(
-            "rollback: `{environment}` withdrew the manifest {withdrawn} and points to the \
-             manifest {current}, published at {published_at}\n"
-        )
-    }
 }

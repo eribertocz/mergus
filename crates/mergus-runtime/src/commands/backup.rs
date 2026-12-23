@@ -24,6 +24,7 @@ use crate::commands::args::Invocation;
 use crate::commands::audit::{audit_findings, manifest_findings};
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project::plain;
@@ -79,10 +80,7 @@ pub fn verify(
         diagnostic.source = source_line(ports.files, &root, diagnostic);
     }
     if diagnostics.iter().all(|found| found.warning) {
-        output.report(&format!(
-            "The copy in {} is complete and can be read.\n",
-            directory.display()
-        ))?;
+        output.outcome(Outcome::BackupWhole { directory })?;
     }
     Ok(diagnostics)
 }

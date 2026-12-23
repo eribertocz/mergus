@@ -9,12 +9,12 @@ use mergus_project::{
     Layout, LayoutError, ModelLanguage, canonical_sql, check_sql_models, read_configuration,
     read_layout, read_model_options, read_sql_steps,
 };
-use serde_json::json;
 
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -60,14 +60,9 @@ pub fn command(
             })?;
         }
     }
-    let paths: Vec<&str> = changed.iter().map(|(path, _)| path.as_str()).collect();
-    if output.json() {
-        output.object(&json!({ "changed": paths }))?;
-    } else {
-        let lines: String = paths.iter().map(|path| format!("{path}\n")).collect();
-        output.report(&lines)?;
-    }
-    let fails = check && !paths.is_empty();
+    let fails = check && !changed.is_empty();
+    let changed = changed.into_iter().map(|(path, _)| path).collect();
+    output.outcome(Outcome::Formatted { changed })?;
     let code = if fails { WOULD_CHANGE } else { exit::SUCCESS };
     Ok((code, Vec::new()))
 }

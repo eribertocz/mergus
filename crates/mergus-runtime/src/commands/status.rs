@@ -1,7 +1,6 @@
 //! `mergus status [--env <name>] [--json]`: each table of the current manifest of an
 //! environment as healthy, warning or failing, with why (MG-REQ-1121). It changes nothing.
-//! The reports of `status`, `lineage` and `audit --at`, which each print one document alone
-//! with `--json`, are dispatched here ([`report`], [`alone`]).
+//! The documents of `status`, `lineage` and `audit --at` are given here ([`report`]).
 
 use std::collections::BTreeMap;
 
@@ -10,22 +9,18 @@ use mergus_contracts::ValidDocument;
 use mergus_ops::{Checked, OpsSettings};
 use mergus_project::{Configuration, read_configuration, read_layout};
 
-use crate::commands::args::{self, Invocation};
+use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
-use crate::commands::environment::undeclared;
 use crate::commands::error::CliError;
-use crate::commands::exit;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use crate::commands::table::{Command, ENV};
+use crate::commands::table::Command;
 use crate::commands::validate::collect;
 
 /// The code of an environment that never published (MG-REQ-1229).
 const NEVER_PUBLISHED: &str = "MG-1206";
-
-/// What separates the columns of a line of the human output.
-const GAP: &str = "  ";
 
 /// The `mergus_status` document of the environment `ports.env` (MG-REQ-1121.4), or the
 /// diagnostics that stop the command: the project's configuration, an undeclared
@@ -121,42 +116,12 @@ fn database_of<'p>(ports: &'p Ports<'_>) -> Option<&'p dyn mergus_ports::Databas
     ports.database
 }
 
-/// The human output of `document`: one line per table, its name padded to the longest,
-/// its state and, when it has any, its reasons joined by `; ` (MG-REQ-1121.5).
-pub fn lines(document: &ValidDocument) -> String {
-    let tables = document.value()["tables"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
-    let width = tables
-        .iter()
-        .map(|table| text(&table["name"]).chars().count())
-        .max()
-        .unwrap_or_default();
-    let mut lines = String::new();
-    for table in &tables {
-        let name = text(&table["name"]);
-        let reasons: Vec<String> = table["reasons"]
-            .as_array()
-            .map(|reasons| reasons.iter().map(text).collect())
-            .unwrap_or_default();
-        let mut line = format!("{name:<width$}{GAP}{}", text(&table["state"]));
-        if !reasons.is_empty() {
-            line.push_str(GAP);
-            line.push_str(&reasons.join("; "));
-        }
-        lines.push_str(&line);
-        lines.push('\n');
-    }
-    lines
-}
-
-/// The human output of `status`, `lineage` or `audit --at`, or the diagnostics that stop it.
+/// Gives the document of `status`, `lineage` or `audit --at`, or returns the diagnostics that
+/// stop it.
 ///
 /// # Errors
 ///
-/// Fails as [`document`], [`crate::commands::lineage::document`] and [`crate::commands::audit_at::document`] do,
+/// Fails as [`document`], [`super::lineage::document`] and [`super::audit_at::document`] do,
 /// and when the output cannot be written.
 pub fn report(
     ports: &Ports<'_>,
@@ -165,67 +130,19 @@ pub fn report(
 ) -> Result<Vec<Diagnostic>, CliError> {
     let run_id = output.run_id().to_owned();
     let mut warnings = Vec::new();
-    let (document, text): (_, fn(&ValidDocument) -> String) = match invocation.command {
-        Command::Lineage => (
-            crate::commands::lineage::document(ports, invocation)?,
-            crate::commands::lineage::tree,
-        ),
-        Command::Audit => (
-            crate::commands::audit_at::document(ports, invocation)?,
-            crate::commands::audit_at::lines,
-        ),
-        _ => (document(ports, &run_id, &mut warnings)?, lines),
+    let document = match invocation.command {
+        Command::Lineage => super::lineage::document(ports, invocation)?,
+        Command::Audit => super::audit_at::document(ports, invocation)?,
+        _ => document(ports, &run_id, &mut warnings)?,
     };
-    // MG-REQ-0731.5: beside the document, the warning is printed for a person.
+    // MG-REQ-0731.5: beside the document, the warning is said for a person.
     for warning in &warnings {
         output.aside(warning)?;
     }
     match document {
-        Ok(document) => output.report(&text(&document)).map(|()| Vec::new()),
+        Ok(document) => output
+            .outcome(Outcome::Document(document))
+            .map(|()| Vec::new()),
         Err(diagnostics) => Ok(diagnostics),
-    }
-}
-
-/// With `--json`, prints the `mergus_status`, `mergus_lineage` or `mergus_audit_at` document
-/// alone when the command does not stop and returns its exit code (MG-REQ-0261.1,
-/// MG-REQ-1121.4, MG-REQ-1122.5, MG-REQ-1123.5); `None` otherwise, and the command then runs and reports as any other.
-pub fn alone(
-    ports: &Ports<'_>,
-    arguments: &[String],
-    failed: bool,
-    output: &mut Output<'_>,
-) -> Result<Option<u8>, CliError> {
-    let Ok(invocation) = args::parse(arguments) else {
-        return Ok(None);
-    };
-    let documented = matches!(
-        invocation.command,
-        Command::Status | Command::Lineage | Command::Audit
-    );
-    if failed || !documented || !output.json() {
-        return Ok(None);
-    }
-    let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
-    let ports = &ports.on_environment(env);
-    if undeclared(ports)?.is_some() {
-        return Ok(None);
-    }
-    let run_id = output.run_id().to_owned();
-    let mut warnings = Vec::new();
-    let document = match invocation.command {
-        Command::Lineage => crate::commands::lineage::document(ports, &invocation),
-        Command::Audit => crate::commands::audit_at::document(ports, &invocation),
-        _ => document(ports, &run_id, &mut warnings),
-    };
-    match document {
-        Ok(Ok(document)) => {
-            output.document(&document)?;
-            // Standard output holds the document alone: the warning goes to standard error.
-            for warning in &warnings {
-                output.aside(warning)?;
-            }
-            Ok(Some(exit::SUCCESS))
-        }
-        Ok(Err(_)) | Err(_) => Ok(None),
     }
 }

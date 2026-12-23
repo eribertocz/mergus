@@ -1,5 +1,5 @@
-//! The files and folders a command creates, checked before any is written, listed by
-//! `--dry-run` (MG-REQ-1350.3).
+//! The files and folders a command creates, checked before any is written, and only listed
+//! with `--dry-run` (MG-REQ-1350.3).
 
 use std::path::{Path, PathBuf};
 
@@ -43,28 +43,25 @@ impl Plan {
         Ok(())
     }
 
-    /// The lines `--dry-run` prints: every file, and every folder that does not exist yet
-    /// followed by `/`.
+    /// Every file it creates, and every folder that does not exist yet followed by `/`.
     ///
     /// # Errors
     ///
     /// Fails with [`CliError::Unreadable`] when the file system cannot tell whether a folder
     /// exists.
-    pub fn listing(&self, files: &dyn FileSystem) -> Result<String, CliError> {
-        let mut text = String::new();
+    pub fn paths(&self, files: &dyn FileSystem) -> Result<Vec<String>, CliError> {
+        let mut paths = Vec::new();
         for entry in &self.entries {
             match entry {
-                Entry::File(path, _) | Entry::Database(path, _) => {
-                    text.push_str(&format!("{path}\n"))
-                }
+                Entry::File(path, _) | Entry::Database(path, _) => paths.push(path.clone()),
                 Entry::Folder(path) => {
                     if !exists(files, &self.root.join(path))? {
-                        text.push_str(&format!("{path}/\n"));
+                        paths.push(format!("{path}/"));
                     }
                 }
             }
         }
-        Ok(text)
+        Ok(paths)
     }
 
     /// Creates every entry, in order; a DuckDB file on `database`.

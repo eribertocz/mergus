@@ -2,7 +2,6 @@
 //! (MG-REQ-0748, MG-REQ-0750): the scheduler of one environment, and what reads and changes
 //! its state with or without a scheduler running.
 
-mod human;
 mod sources;
 mod world;
 
@@ -22,6 +21,7 @@ use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::ops::alerts::Alerts;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -121,11 +121,7 @@ fn status(
         now,
     };
     let document = schedule_status(&facts).map_err(CliError::Internal)?;
-    if output.json() {
-        output.document(&document)?;
-    } else {
-        output.report(&human::lines(document.value()))?;
-    }
+    output.outcome(Outcome::Document(document))?;
     Ok((exit::SUCCESS, Vec::new()))
 }
 
@@ -148,11 +144,11 @@ fn change(
         }
     });
     let ((), warning) = changed.map_err(|error| CliError::Unreadable(error.to_string()))?;
-    if let Some(warning) = warning {
-        output.report(&format!("{warning}\n"))?;
-    }
-    let verb = if paused { "paused" } else { "resumed" };
-    output.report(&format!("the schedule of `{}` is {verb}\n", ports.env))
+    output.outcome(Outcome::ScheduleChanged {
+        environment: ports.env.to_owned(),
+        paused,
+        warning: warning.map(|warning| warning.to_string()),
+    })
 }
 
 /// `schedule resume`: the state, then the resolution of the `emergency_brake` incident
@@ -187,8 +183,8 @@ fn resume(
     Ok((exit::SUCCESS, warnings))
 }
 
-/// Where the scheduler prints: its decisions without `--json`, the event streams of its runs
-/// with it (MG-REQ-0748.5).
+/// Where the scheduler says its decisions and the event streams of its runs
+/// (MG-REQ-0748.5).
 struct Printing<'o, 'a> {
     output: &'o mut Output<'a>,
     failed: Option<CliError>,
@@ -196,9 +192,7 @@ struct Printing<'o, 'a> {
 
 impl ScheduleOutput for Printing<'_, '_> {
     fn decision(&mut self, line: &str) {
-        if !self.output.json()
-            && let Err(error) = self.output.report(&format!("{line}\n"))
-        {
+        if let Err(error) = self.output.decision(line) {
             self.failed.get_or_insert(error);
         }
     }

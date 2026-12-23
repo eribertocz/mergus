@@ -7,13 +7,13 @@ use std::path::Path;
 
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{ConfigKind, SecretForm, SecretUse, secret_references};
-use serde_json::json;
 
 use super::state::{unreadable, unwritable};
 use super::{checks, partition_by, values};
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::{Diagnostic, Location};
 use crate::commands::error::CliError;
+use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -116,7 +116,7 @@ fn warning(used: &SecretUse) -> Diagnostic {
 
 /// Runs `migrate --project`: rewrites each file that holds a deprecated form, without asking,
 /// or with `--dry-run` only lists it. Run again, it changes nothing. It returns the warning of
-/// each list of `checks` it leaves as it is (MG-REQ-0806.6), which `--json` puts in its object.
+/// each list of `checks` it leaves as it is (MG-REQ-0806.6).
 ///
 /// # Errors
 ///
@@ -137,27 +137,11 @@ pub(super) fn rewrite(
                 .map_err(|error| unwritable(&path, &error))?;
         }
     }
-    let changed: Vec<&String> = texts.keys().collect();
-    if output.json() {
-        // One object alone (MG-REQ-1554.4): it names the lists left too.
-        let mut object = json!({ "changed": changed });
-        if !left.is_empty() {
-            object["left"] = left.iter().map(|list| list.message.as_str()).collect();
-        }
-        output.object(&object)?;
-        return Ok(Vec::new());
-    }
-    let first = match (changed.is_empty(), invocation.flag(DRY_RUN)) {
-        (true, _) => "The project's files hold no deprecated form: nothing to change.\n",
-        (false, true) => "The project's files would change:\n",
-        (false, false) => "The project's files changed:\n",
-    };
-    let lines = changed.iter().map(|path| format!("  {path}\n"));
-    output.report(
-        &std::iter::once(first.to_owned())
-            .chain(lines)
-            .collect::<String>(),
-    )?;
+    output.outcome(Outcome::ProjectMigrated {
+        changed: texts.into_keys().collect(),
+        left: left.iter().map(|list| list.message.clone()).collect(),
+        dry_run: invocation.flag(DRY_RUN),
+    })?;
     Ok(left)
 }
 

@@ -39,13 +39,13 @@ mod detector;
 mod dev;
 mod execution;
 mod explain;
+mod idempotency;
 mod in_place;
 mod inputs;
 mod layout;
 mod mode;
 mod models;
 mod numbering;
-mod output;
 mod parameters;
 mod pii;
 mod planning;
@@ -59,14 +59,14 @@ mod run_report;
 mod selection;
 mod step_events;
 mod terminal;
+mod text;
 mod why;
 mod work;
 
 pub(crate) use mergus_runtime::commands::{
-    args, audit, backup, care, catalog, cli_schema, confirm, diagnostic, diff, doctor, environment,
-    error, exit, fmt, force_schema, freshness, idempotency, init, lease, limits, migrate, name,
-    ops, ports, project, python, rollback, run_id, run_status, scaffold, schedule, secret,
-    settings, status, table as commands, time, validate,
+    args, care, catalog, confirm, diagnostic, environment, error, exit, force_schema, freshness,
+    lease, limits, name, outcome, output, ports, project, python, settings, table as commands,
+    time, validate,
 };
 
 use std::io::{BufRead, IsTerminal, Read};
