@@ -14,7 +14,7 @@ name = "mergus"
 path = "src/main.rs"
 
 [dependencies]
-# The declared schemas of DuckDB segments are Arrow schemas; the version of `mergus-runtime`.
+# The declared schemas of DuckDB segments are Arrow schemas; the version of `mergus-cycle`.
 arrow = { version = "60.2.0", default-features = false }
 # MG-REQ-0710.4: Ctrl-C sets the run's cancel token instead of ending the process.
 ctrlc = "3.5.3"
@@ -28,7 +28,7 @@ mergus-ops = { path = "../mergus-ops" }
 mergus-plan = { path = "../mergus-plan" }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-project = { path = "../mergus-project" }
-mergus-runtime = { path = "../mergus-runtime" }
+mergus-cycle = { path = "../mergus-cycle" }
 mergus-security = { path = "../mergus-security" }
 mergus-source = { path = "../mergus-source" }
 # MG-REQ-1007: `secret set` reads the value typed on a terminal with echo turned off.

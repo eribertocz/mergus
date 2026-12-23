@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use mergus_runtime::{Detached, RunError, WorkZone, gold_catalog};
+use mergus_cycle::{Detached, RunError, WorkZone, gold_catalog};
 
 use super::Output;
 use crate::diagnostic::Diagnostic;

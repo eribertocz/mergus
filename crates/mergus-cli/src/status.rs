@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 
 use mergus_contracts::ValidDocument;
+use mergus_cycle::{ReadPorts, current_manifest, read_project};
 use mergus_ops::{Checked, OpsSettings};
 use mergus_project::{Configuration, read_configuration, read_layout};
-use mergus_runtime::{ReadPorts, current_manifest, read_project};
 
 use crate::args::{self, Invocation};
 use crate::commands::{Command, ENV};

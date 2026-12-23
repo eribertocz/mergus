@@ -1,8 +1,8 @@
 //! Diagnostics: every error found, with its code, message, location, hint and next steps
 //! (MG-REQ-1324, MG-REQ-1334).
 
+use mergus_cycle::StorageProblem;
 use mergus_project::{ProjectError, ProjectWarning};
-use mergus_runtime::StorageProblem;
 use mergus_security::{SecretError, StoreError};
 use mergus_source::{IndexWarning, Severity, SourceProblem};
 
@@ -102,7 +102,7 @@ impl Diagnostic {
         }
     }
 
-    /// The diagnostic of a problem of the storage of the zones of `mergus-runtime`, located
+    /// The diagnostic of a problem of the storage of the zones of `mergus-cycle`, located
     /// at its file and line (MG-REQ-0501).
     pub(crate) fn of_storage(problem: &StorageProblem) -> Self {
         Self {

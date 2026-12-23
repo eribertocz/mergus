@@ -24,7 +24,7 @@ impl Setup<'_> {
     /// Runs the binary on simulated ports, a DuckDB in memory and the Pythons of `python`.
     fn run_with_python(&self, python: &dyn PythonInstaller) -> Outcome {
         let database = RealDatabase::new(Path::new("/nonexistent"));
-        let cancel = mergus_runtime::CancelToken::new();
+        let cancel = mergus_cycle::CancelToken::new();
         let children = (
             &super::publish::FakeMenura as &dyn mergus_ports::Process,
             python,

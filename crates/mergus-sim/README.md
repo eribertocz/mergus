@@ -45,7 +45,7 @@ Deterministic simulator.
 
 - It does not touch the outside world: time is virtual and sleeping returns at once.
 - It holds no scenario: the caller gives it. The scenario of INV-04 (MG-REQ-0143) is a test
-  of `mergus-runtime`, in `crates/mergus-runtime/tests/incremental/simulation.rs`, that runs
+  of `mergus-cycle`, in `crates/mergus-cycle/tests/incremental/simulation.rs`, that runs
   the real runtime on these ports. `cargo xtask simulation` runs it over 1,000 seeds on every
   pull request and in the release campaign (MG-REQ-0198); a `mergus-sim` command comes with
   later phases.

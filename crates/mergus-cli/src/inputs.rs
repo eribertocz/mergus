@@ -1,4 +1,4 @@
-//! The inputs of a run through `mergus-runtime`: raw and ops opened, the sources the plan
+//! The inputs of a run through `mergus-cycle`: raw and ops opened, the sources the plan
 //! reads attached through their care (MG-REQ-0426), and the extractions stage 5 runs before
 //! any segment (MG-REQ-0704); and the raw tokens a plan is made from (MG-REQ-0711).
 
@@ -7,13 +7,13 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use mergus_plan::Plan;
-use mergus_ports::real::RealClock;
-use mergus_project::{Configuration, Seed, Source, read_seeds};
-use mergus_runtime::{
+use mergus_cycle::{
     CatalogSecrets, InputError, InputPorts, ReadProject, RunInputs, StepFailure, TriggerCheck,
     Zone, raw_off_sources, raw_retention, show_retention, zone_storage,
 };
+use mergus_plan::Plan;
+use mergus_ports::real::RealClock;
+use mergus_project::{Configuration, Seed, Source, read_seeds};
 use mergus_source::{AttachedSource, SourceCare};
 
 use crate::care::attach;

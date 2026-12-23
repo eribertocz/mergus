@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
+use mergus_cycle::CancelToken;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{Clock, FileSystem, MonotonicTime, PythonInstaller, Timestamp};
-use mergus_runtime::CancelToken;
 use mergus_sim::{
     ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,
     SimRandom,

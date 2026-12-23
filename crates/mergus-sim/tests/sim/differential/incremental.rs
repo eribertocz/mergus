@@ -10,10 +10,10 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 use mergus_adapter::StorageAdapter;
 use mergus_adapter_ducklake::DuckLakeAdapter;
+use mergus_cycle::{Stores, TableLoad, load_table};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{Database, DatabaseLocation, DuckLakeCatalog, FileSystem, SqlValue, Timestamp};
 use mergus_project::{ConfigFile, Source, toml_to_json};
-use mergus_runtime::{Stores, TableLoad, load_table};
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
 use mergus_source::{DeclaredTable, attach_duckdb_file, declared_tables};
 

@@ -5,15 +5,15 @@ use std::path::{Path, PathBuf};
 
 use mergus_catalog::{CatalogStore, Lease};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
-use mergus_ops::{OpsSettings, freshness_facts};
-use mergus_ports::{Python, Timestamp};
-use mergus_project::{Configuration, Schedule, read_configuration};
-use mergus_runtime::{
+use mergus_cycle::{
     FreshTable, Judged, ListedFile, ReadPorts, ReadProject, ScheduleWorld, ScheduledTable,
     SourceCheck, Taker, Zone, current_manifest, fresh_tables, judge, live_for_reader, raw_tables,
     read_project, scratch_dir, zone_storage,
 };
+use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
+use mergus_ops::{OpsSettings, freshness_facts};
+use mergus_ports::{Python, Timestamp};
+use mergus_project::{Configuration, Schedule, read_configuration};
 
 use crate::environment;
 use crate::ops::alerts::Alerts;
@@ -57,7 +57,7 @@ impl World<'_, '_> {
         zone_storage(seen)
             .into_iter()
             .find(|storage| storage.zone == Zone::Gold)
-            .map(|gold| mergus_runtime::gold_catalog(self.ports.files, &self.root, &gold.location))
+            .map(|gold| mergus_cycle::gold_catalog(self.ports.files, &self.root, &gold.location))
     }
 
     /// Stage 1 of the project, seen by its environment, and the configuration of every

@@ -1,9 +1,9 @@
 //! Stage 4 of `mergus run` and `mergus backfill`: the gates this phase checks (MG-REQ-0720).
 
+use mergus_cycle::{ProjectPii, ReadProject, plan_models};
 use mergus_plan::{
     Blocked, Cleared, Gate, GateCheck, GateInput, GateReport, determinism, evaluate, type_passport,
 };
-use mergus_runtime::{ProjectPii, ReadProject, plan_models};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;

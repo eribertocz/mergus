@@ -4,15 +4,15 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
+use mergus_cycle::{
+    Guarantee, ReadError, ReadProject, TableMode, check_storage, gold_capabilities, guarantee,
+    model_tests, table_level,
+};
 use mergus_ports::FileSystem;
 use mergus_project::{
     Configuration, KnownTables, Layout, LayoutError, Macros, ModelOptions, SecretForm,
     check_sql_models, parameter_name_problems, read_configuration, read_layout, read_macros,
     read_model_options,
-};
-use mergus_runtime::{
-    Guarantee, ReadError, ReadProject, TableMode, check_storage, gold_capabilities, guarantee,
-    model_tests, table_level,
 };
 use mergus_security::Reference;
 use mergus_source::check_sources;
@@ -26,7 +26,7 @@ use crate::run::Ports;
 /// Runs stage 1 on the project found from the current directory and returns every
 /// diagnostic: those of the layout, then of the configuration, then of the folder options
 /// and of the tests of the models (MG-REQ-0806.7),
-/// then of the storage of the zones by `mergus-runtime` (MG-REQ-0501), then of the sources by
+/// then of the storage of the zones by `mergus-cycle` (MG-REQ-0501), then of the sources by
 /// `mergus-source` (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416), then of the
 /// `.sql` models, parsed by DuckDB through `ports.sql_parser` (MG-REQ-0193), then of the secret
 /// files (MG-REQ-1354.3), then those of the project read as a run reads it, its `.py` models
@@ -184,13 +184,13 @@ pub(crate) fn whole_project(
         .map_err(|warning| diagnostics.push(*warning))
         .ok()
         .flatten();
-    let read_ports = mergus_runtime::ReadPorts {
+    let read_ports = mergus_cycle::ReadPorts {
         files: ports.files,
         parser: ports.sql_parser,
         python: python.as_deref(),
         database: ports.database,
     };
-    match mergus_runtime::read_project(&read_ports, root) {
+    match mergus_cycle::read_project(&read_ports, root) {
         Ok(read) => {
             diagnostics.extend(read.warnings.iter().map(Diagnostic::of_warning));
             Some(read)
@@ -213,7 +213,7 @@ pub(crate) fn whole_project(
 /// The warning `MG-0718` of each gold model of `read` with `fresh` that reads no raw table,
 /// located at its file (MG-REQ-0731.3).
 fn fresh_without_raw(read: &ReadProject) -> impl Iterator<Item = Diagnostic> {
-    mergus_runtime::fresh_without_raw(read)
+    mergus_cycle::fresh_without_raw(read)
         .into_iter()
         .map(|(model, path)| Diagnostic {
             location: Some(Location {
@@ -222,7 +222,7 @@ fn fresh_without_raw(read: &ReadProject) -> impl Iterator<Item = Diagnostic> {
                 column: None,
             }),
             ..Diagnostic::warning_of_code(
-                mergus_runtime::FRESH_WITHOUT_RAW,
+                mergus_cycle::FRESH_WITHOUT_RAW,
                 format!(
                     "model `{model}` has `fresh` and reads no raw table, so the target has no \
                      effect: it is never due and never in breach"

@@ -159,7 +159,7 @@ fn mg_req_0136_one_integration_test_binary_per_crate() {
     let names: BTreeSet<&str> = tests.iter().map(|test| test.name.as_str()).collect();
     assert_eq!(names.len(), tests.len(), "two crates name a binary alike");
     assert!(tests.len() <= crates.len());
-    assert!(names.contains("runtime") && names.contains("cli"));
+    assert!(names.contains("cycle") && names.contains("cli"));
 }
 
 #[test]

@@ -1,18 +1,18 @@
 //! `mergus run [<selection>]` and `mergus backfill <model> --from <date> [--to <date>]`
 //! (MG-REQ-0710): stages 1 to 4 as `plan` does them, then stage 5 into candidates in work,
-//! through the run cycle of `mergus-runtime`, then stage 6 when every step succeeded or was
+//! through the run cycle of `mergus-cycle`, then stage 6 when every step succeeded or was
 //! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_plan::{Instant, PlanRequest};
-use mergus_ports::{Database, Python};
-use mergus_project::{Configuration, RunParameters};
-use mergus_runtime::{
+use mergus_cycle::{
     Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, child_environment,
     read_project, scratch_dir,
 };
+use mergus_plan::{Instant, PlanRequest};
+use mergus_ports::{Database, Python};
+use mergus_project::{Configuration, RunParameters};
 
 pub(crate) mod check;
 mod finish;
@@ -157,7 +157,7 @@ fn execute<'s>(
         let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
         run.force_reason = crate::force_schema::reason(invocation);
         run.origin = begun.origin;
-        run.lease = held.map(|held| held as &dyn mergus_runtime::PointerLease);
+        run.lease = held.map(|held| held as &dyn mergus_cycle::PointerLease);
         // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
         let read = begun.read;
         let facts = freshness::facts(ports, (&read.root, begun.every), &loads);
@@ -196,7 +196,7 @@ fn begin<'a>(
         limits::of(invocation, limits::of_project(&read.configuration)),
         ports.clock,
     )
-    .map(|run| run.with_model_wall_times(mergus_runtime::model_wall_times(read)))
+    .map(|run| run.with_model_wall_times(mergus_cycle::model_wall_times(read)))
 }
 
 /// The Python of the Polars steps, opened once for the run `run_id` of `project` when it

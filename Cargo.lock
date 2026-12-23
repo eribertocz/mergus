@@ -2094,13 +2094,13 @@ dependencies = [
  "insta",
  "mergus-catalog",
  "mergus-contracts",
+ "mergus-cycle",
  "mergus-engine-polars",
  "mergus-menura",
  "mergus-ops",
  "mergus-plan",
  "mergus-ports",
  "mergus-project",
- "mergus-runtime",
  "mergus-security",
  "mergus-sim",
  "mergus-source",
@@ -2131,6 +2131,31 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "thiserror",
+]
+
+[[package]]
+name = "mergus-cycle"
+version = "0.8.0"
+dependencies = [
+ "arrow",
+ "jiff",
+ "mergus-adapter",
+ "mergus-adapter-ducklake",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-engine-duckdb",
+ "mergus-engine-polars",
+ "mergus-menura",
+ "mergus-ops",
+ "mergus-plan",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-quality",
+ "mergus-security",
+ "mergus-sim",
+ "mergus-source",
+ "serde_json",
  "thiserror",
 ]
 
@@ -2247,31 +2272,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mergus-runtime"
-version = "0.8.0"
-dependencies = [
- "arrow",
- "jiff",
- "mergus-adapter",
- "mergus-adapter-ducklake",
- "mergus-catalog",
- "mergus-contracts",
- "mergus-engine-duckdb",
- "mergus-engine-polars",
- "mergus-menura",
- "mergus-ops",
- "mergus-plan",
- "mergus-ports",
- "mergus-project",
- "mergus-quality",
- "mergus-security",
- "mergus-sim",
- "mergus-source",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
 name = "mergus-security"
 version = "0.8.0"
 dependencies = [
@@ -2296,6 +2296,7 @@ dependencies = [
  "mergus-adapter-ducklake",
  "mergus-catalog",
  "mergus-contracts",
+ "mergus-cycle",
  "mergus-engine-duckdb",
  "mergus-engine-polars",
  "mergus-ops",
@@ -2303,7 +2304,6 @@ dependencies = [
  "mergus-ports",
  "mergus-project",
  "mergus-quality",
- "mergus-runtime",
  "mergus-security",
  "mergus-source",
  "serde_json",

@@ -6,12 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
+use mergus_cycle::{
+    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadModel, ReadProject,
+};
 use mergus_ports::{Python, ResultColumn, SqlValue};
 use mergus_project::{
     InputSource, LayoutError, PythonModel, PythonStep, read_python_lib, read_python_model,
-};
-use mergus_runtime::{
-    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadModel, ReadProject,
 };
 
 use crate::arrow_types::schema;

@@ -5,12 +5,12 @@
 use std::path::Path;
 
 use arrow::array::AsArray;
+use mergus_cycle::{Zone, raw_catalog, zone_storage};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeAccess, Environment, FileSystem, quote_identifier,
 };
 use mergus_project::read_configuration;
-use mergus_runtime::{Zone, raw_catalog, zone_storage};
 use serde_json::Value;
 
 use crate::new_rows_run::{actions, succeeded};

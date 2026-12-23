@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::thread;
 
+use mergus_cycle::CancelToken;
 use mergus_ports::Clock;
-use mergus_runtime::CancelToken;
 
 use watch::{POLL, Saved, Watched};
 
