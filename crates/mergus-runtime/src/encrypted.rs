@@ -98,10 +98,17 @@ impl DatabaseConnection for EncryptedConnection {
 
 #[cfg(test)]
 mod tests {
-    use mergus_ports::{Database, DatabaseLocation, ResultColumn, SqlValue};
+    use std::sync::{Arc, Mutex};
+
+    use arrow::record_batch::RecordBatch;
+    use mergus_ports::{
+        CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess,
+        DuckLakeCatalog, Extension, LoadedExtension, PortError, ResultColumn, SessionLock,
+        SqlValue,
+    };
     use mergus_sim::{DatabaseFaults, SimDatabase};
 
-    use super::Encrypted;
+    use super::{Encrypted, EncryptedConnection};
 
     #[test]
     fn encrypted_connection_forwards_describe_and_create_empty_table() {
@@ -134,5 +141,95 @@ mod tests {
         );
         // The default `create_empty_table` would run DDL through `execute` instead.
         assert!(inner.executed().is_empty());
+    }
+
+    /// What reached a connection.
+    type Seen = Arc<Mutex<Vec<String>>>;
+
+    /// A connection that writes down what reaches it.
+    struct Written(Seen);
+
+    impl Written {
+        fn note(&self, call: String) {
+            self.0.lock().unwrap().push(call);
+        }
+    }
+
+    impl DatabaseConnection for Written {
+        fn interrupt_on(&mut self, cancel: &CancelToken) {
+            self.note(format!("interrupt_on {}", cancel.is_cancelled()));
+        }
+        fn lock(&mut self, lock: &SessionLock) -> Result<(), PortError> {
+            self.note(format!("lock {:?}", lock.allowed_paths));
+            Ok(())
+        }
+        fn execute(&mut self, _: &str, _: &[SqlValue]) -> Result<usize, PortError> {
+            Ok(0)
+        }
+        fn query_arrow(&mut self, _: &str, _: &[SqlValue]) -> Result<Vec<RecordBatch>, PortError> {
+            Ok(Vec::new())
+        }
+        fn append_arrow(&mut self, _: &str, _: &RecordBatch) -> Result<(), PortError> {
+            Ok(())
+        }
+        fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+            self.note(format!("unencrypted {}", catalog.alias));
+            Ok(())
+        }
+        fn attach_ducklake_encrypted(
+            &mut self,
+            catalog: &DuckLakeCatalog,
+            _: &DuckLakeAccess,
+        ) -> Result<(), PortError> {
+            self.note(format!("encrypted {}", catalog.alias));
+            Ok(())
+        }
+        fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
+            self.note(format!("load {extension:?}"));
+            Ok(())
+        }
+        fn loaded_extensions(&self) -> Vec<LoadedExtension> {
+            vec![LoadedExtension {
+                extension: Extension::DuckLake,
+                version: "1".to_owned(),
+            }]
+        }
+    }
+
+    /// Every method with a default that would hide it reaches the connection inside, and a
+    /// catalog is attached encrypted in both ways (MG-REQ-0515.1).
+    #[test]
+    fn mg_req_0515_the_encrypted_connection_forwards_every_call() {
+        let seen = Seen::default();
+        let mut connection = EncryptedConnection(Box::new(Written(Arc::clone(&seen))));
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        connection.interrupt_on(&cancel);
+        let lock = SessionLock {
+            allowed_paths: vec!["a.parquet".to_owned()],
+            allowed_directories: Vec::new(),
+        };
+        connection.lock(&lock).unwrap();
+        let mut catalog = DuckLakeCatalog {
+            alias: "raw".to_owned(),
+            metadata: "raw.ducklake".to_owned(),
+            data_path: "data".to_owned(),
+        };
+        connection.attach_ducklake(&catalog).unwrap();
+        catalog.alias = "ops".to_owned();
+        let access = DuckLakeAccess::default();
+        connection
+            .attach_ducklake_encrypted(&catalog, &access)
+            .unwrap();
+        connection.load_extension(Extension::DuckLake).unwrap();
+        assert_eq!(connection.loaded_extensions().len(), 1);
+        let calls = [
+            "interrupt_on true",
+            "lock [\"a.parquet\"]",
+            "encrypted raw",
+            "encrypted ops",
+            "load DuckLake",
+        ];
+        assert_eq!(*seen.lock().unwrap(), calls);
     }
 }

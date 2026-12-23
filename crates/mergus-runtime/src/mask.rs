@@ -155,20 +155,16 @@ where
 fn year_start(days: i64) -> i64 {
     // 1970-01-01 is the day 719_162 from 0001-01-01.
     let from_first = days + 719_162;
-    let start = |year: i64| {
-        // The days before January 1 of `year`, from 0001-01-01.
-        let before = year - 1;
-        before * 365 + before.div_euclid(4) - before.div_euclid(100) + before.div_euclid(400)
+    // The day January 1 is, after `years` whole years from 0001-01-01.
+    let start = |years: i64| {
+        years * 365 + years.div_euclid(4) - years.div_euclid(100) + years.div_euclid(400)
     };
-    // 146_097 days are 400 years: the guess is off by one year at most.
-    let mut year = (from_first * 400).div_euclid(146_097) + 1;
-    while start(year) > from_first {
-        year -= 1;
+    // 146_097 days are 400 years: the guess is a year early at most, never late.
+    let mut years = (from_first * 400).div_euclid(146_097);
+    while start(years + 1) <= from_first {
+        years += 1;
     }
-    while start(year + 1) <= from_first {
-        year += 1;
-    }
-    start(year) - 719_162
+    start(years) - 719_162
 }
 
 /// `table` of `source` as a load whose pseudonyms take `key` reads it: whole, as a table
@@ -204,23 +200,25 @@ mod tests {
 
     #[test]
     fn mg_req_1205_3_a_date_becomes_the_first_day_of_its_year() {
-        // 1969-12-31, 1970-01-01, 2000-12-31, 2024-02-29, 2026-01-01 and the infinities.
-        let days = [-1, 0, 11_322, 19_782, 20_454, i32::MAX, -i32::MAX];
+        // 1969-12-31, 1970-01-01, 2000-12-31, 2024-02-29, 2026-01-01, 0000-12-31, a leap
+        // year, and the infinities.
+        let days = [-1, 0, 11_322, 19_782, 20_454, -719_163, i32::MAX, -i32::MAX];
         let column: ArrayRef = Arc::new(Date32Array::from(days.to_vec()));
         let masked = Mask::Year.apply(&key(), &column).unwrap();
         let masked: Vec<Option<i32>> = masked.as_primitive::<Date32Type>().iter().collect();
         assert_eq!(
-            masked[..5],
+            masked[..6],
             [
                 Some(-365),
                 Some(0),
                 Some(10_957),
                 Some(19_723),
-                Some(20_454)
+                Some(20_454),
+                Some(-719_528)
             ]
         );
-        assert!(masked[5].is_none_or(|day| i32::MAX - day < 366));
-        assert_eq!(masked[6], None);
+        assert!(masked[6].is_none_or(|day| i32::MAX - day < 366));
+        assert_eq!(masked[7], None);
     }
 
     #[test]
@@ -237,6 +235,26 @@ mod tests {
         );
     }
 
+    /// A timestamp of any unit becomes January 1 of its year at midnight.
+    #[test]
+    fn mg_req_1205_3_every_unit_of_a_timestamp_is_floored() {
+        // 2026-07-01 12:00:00 and 2026-01-01, in seconds.
+        let (at, year) = (1_782_907_200, 1_767_225_600);
+        for (unit, a_second) in [
+            (TimeUnit::Second, 1),
+            (TimeUnit::Millisecond, 1_000),
+            (TimeUnit::Microsecond, 1_000_000),
+            (TimeUnit::Nanosecond, 1_000_000_000),
+        ] {
+            let of_unit = |seconds: i64| {
+                let values = arrow::array::Int64Array::from(vec![seconds * a_second]);
+                cast(&values, &DataType::Timestamp(unit, None)).unwrap()
+            };
+            let masked = Mask::Year.apply(&key(), &of_unit(at)).unwrap();
+            assert_eq!(&masked, &of_unit(year), "{unit:?}");
+        }
+    }
+
     #[test]
     fn mg_req_1205_3_every_integer_type_is_masked_as_one() {
         for data_type in INTEGERS {
@@ -251,6 +269,34 @@ mod tests {
         let masked = masked.as_primitive::<arrow::datatypes::Int64Type>();
         assert!((0..1_000_000_000_000_000).contains(&masked.value(0)));
         assert!(masked.is_null(1));
+    }
+
+    /// MG-REQ-1205.4: a masked key, incremental or delete column is compared with nothing.
+    #[test]
+    fn mg_req_1205_4_a_masked_compared_column_reads_whole() {
+        let whole = |masked: &str| {
+            let value = serde_json::json!({
+                "kind": "database",
+                "tables": { "sales": {
+                    "key": "id", "incremental": "at", "deletes": "column:gone",
+                } },
+                "pii": { (format!("sales.{masked}")): { "allow": true, "reason": "needed" } },
+            });
+            let source = Source {
+                name: "erp".to_owned(),
+                file: mergus_project::ConfigFile {
+                    path: "sources/erp.toml".to_owned(),
+                    canonical: value.to_string(),
+                    value,
+                },
+            };
+            let table = mergus_source::declared_tables(&source).remove(0);
+            read_whole(&source, &table, Some(&key())).map(|whole| (whole.key, whole.incremental))
+        };
+        for masked in ["id", "at", "gone"] {
+            assert_eq!(whole(masked), Some((Vec::new(), None)), "{masked}");
+        }
+        assert_eq!(whole("city"), None);
     }
 
     fn key() -> PiiKey {
