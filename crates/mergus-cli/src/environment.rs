@@ -16,8 +16,9 @@ use crate::run::Ports;
 const UNDECLARED: &str = "MG-1201";
 
 /// The configuration of the project at `root` seen from the environment `ports.env`: its own
-/// gold (MG-REQ-1206.2) and, for a `dev-*` one, its own raw and ops in the user cache
-/// directory in place of the project's (MG-REQ-1205.1).
+/// gold (MG-REQ-1206.2) and, for a `dev-*` one, its own raw and registry of loads in
+/// the user cache directory in place of the project's (MG-REQ-1205.1). The ops tables, the
+/// journals and the audit log are the project's: their settings come from `configuration`.
 ///
 /// # Errors
 ///
@@ -34,7 +35,7 @@ pub(crate) fn seen(
     Ok(seen.with_own_raw(own_raw(ports, root).as_deref()))
 }
 
-/// The directory of raw and ops of the `dev-*` environment of `ports`: `mergus/dev/<h>/<name>/`
+/// The directory of raw and the registry of loads of the `dev-*` environment of `ports`: `mergus/dev/<h>/<name>/`
 /// under the user cache directory, `<h>` the first 16 characters of the SHA-256 of the absolute
 /// path of `root` (MG-REQ-1205.1); `None` without a cache directory.
 fn own_raw(ports: &Ports<'_>, root: &Path) -> Option<PathBuf> {
@@ -44,7 +45,7 @@ fn own_raw(ports: &Ports<'_>, root: &Path) -> Option<PathBuf> {
     Some(project.join(ports.env))
 }
 
-/// Makes the directory of raw and ops of a `dev-*` environment ready for a run: only the
+/// Makes the directory of raw and the registry of loads of a `dev-*` environment ready for a run: only the
 /// running user can read it, and when one of the two catalogs is missing the other goes too,
 /// so that every table loads again from the start (MG-REQ-1205.1). Another environment has
 /// none.
