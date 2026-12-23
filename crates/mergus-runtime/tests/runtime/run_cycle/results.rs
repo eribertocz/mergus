@@ -1,8 +1,12 @@
 //! The results kept in work: which a plan finds, and which a run deletes (MG-REQ-0707).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Cursor;
 use std::path::Path;
 
+use arrow::array::AsArray;
+use arrow::datatypes::Int64Type;
+use arrow::ipc::reader::FileReader;
 use mergus_plan::Plan;
 use mergus_ports::FileSystem;
 use mergus_runtime::{CancelToken, ReadProject, Run};
@@ -164,4 +168,39 @@ fn mg_req_0707_a_result_computed_again_replaces_a_damaged_one() {
     assert_eq!(files.read(&rows).unwrap(), whole);
     assert!(!files.exists(&dir.join("failed")).unwrap());
     assert_eq!(Run::results(&files, root()).unwrap().proved.len(), 3);
+}
+
+/// MG-REQ-0717.1: a model reads the pinned result of one its plan leaves out, though another
+/// result of that one is in work.
+#[test]
+fn mg_req_0717_a_model_reads_the_pinned_result_of_one_left_out() {
+    let (files, project, first) = finished();
+    let result = |model: &str| {
+        at(CANDIDATES)
+            .join(fingerprint(&first, model))
+            .join("result.arrow")
+    };
+    // Two of the three rows of `stg_orders`, published.
+    let published = at("published.arrow");
+    let two_rows = files.read(&result("orders_big")).unwrap();
+    files.write(&published, &two_rows).unwrap();
+    // A complete result is never replaced.
+    let counted = at(CANDIDATES).join(fingerprint(&first, "orders_count"));
+    files.remove_dir_all(&counted).unwrap();
+
+    let database = database();
+    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let names = BTreeSet::from(["orders_count".to_owned()]);
+    let only = plan_of(&project, &BTreeSet::new(), 4, names);
+    let pinned = BTreeMap::from([("stg_orders".to_owned(), published)]);
+    let adopted = run.adopt(&only).unwrap().with_pinned(pinned);
+    let mut work = models(&files, &database, &project, &Log::default(), None);
+    run.execute(&adopted, &cleared(), &mut work).unwrap();
+    drop(work);
+    end(run);
+
+    let bytes = files.read(&result("orders_count")).unwrap();
+    let mut rows = FileReader::try_new(Cursor::new(bytes), None).unwrap();
+    let counted = rows.next().unwrap().unwrap();
+    assert_eq!(counted.column(0).as_primitive::<Int64Type>().values(), &[2]);
 }

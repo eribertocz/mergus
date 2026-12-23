@@ -247,3 +247,27 @@ pub(crate) fn micros(at: Timestamp) -> i64 {
     let micros = at.unix_nanos().div_euclid(1_000);
     i64::try_from(micros).unwrap_or(if micros < 0 { i64::MIN } else { i64::MAX })
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_sim::{ClockFaults, SimClock, SimRandom};
+
+    use super::*;
+
+    /// A load of a clock that went back has an id after the last one all the same
+    /// (MG-REQ-0418.2).
+    #[test]
+    fn mg_req_0514_a_load_id_is_after_the_last() {
+        let clock = |hours: i128| {
+            let at = Timestamp::from_unix_nanos(hours * 3_600_000_000_000);
+            SimClock::new(1, at, ClockFaults::default())
+        };
+        let random = SimRandom::new(3);
+        let last = new_load_id(&clock(400_000), &random);
+        for hours in [399_999, 400_000, 400_001] {
+            let id = load_id_after(&clock(hours), &random, &last);
+            assert!(id > last, "{id} {last}");
+        }
+        assert!(load_id_after(&clock(1), &random, "") < last);
+    }
+}
