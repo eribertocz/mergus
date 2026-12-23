@@ -18,7 +18,8 @@ use mergus_sim::{
 
 use super::publish::FakeMenura;
 use super::{
-    CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, project,
+    CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, Setup,
+    project,
 };
 use crate::commands::Command;
 use crate::dev::{Preview, dev};
@@ -342,4 +343,23 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
 fn mg_req_1541_2_dev_checks_the_state_version() {
     assert!(Command::Dev.needs_state());
     assert!(!Command::Validate.needs_state());
+}
+
+/// MG-REQ-1308.2: Ctrl-C is how the command ends, so it ends well.
+#[test]
+fn mg_req_1308_2_the_command_ends_well_with_ctrl_c() {
+    let files = two_models();
+    let setup = Setup {
+        files: &files,
+        cwd: ROOT,
+        args: &["dev"],
+        vars: &[],
+        random: &SimRandom::new(7),
+        seed: 7,
+        terminal: false,
+        input: None,
+    };
+    let outcome = setup.run_cancelled(&*OPS_DATABASE);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    assert_eq!(outcome.stderr, "");
 }
