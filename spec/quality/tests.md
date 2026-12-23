@@ -95,10 +95,15 @@ A failing test without prefix MUST block the publication of the whole run (exit 
    failed tests. Stage 6 writes them into the table's `quality` entry of the manifest
    (MG-REQ-0253.3), with status `warned` when a test warned and none failed. Propagation
    through lineage and clearing are MG-REQ-0819.
+3. MG-REQ-0803.3: the tests of a model that is not published run on its result as soon as it is
+   computed. A blocking failure ends the run with the code of .1 and exit code 2 before a model that
+   reads it is computed and before any commit, also in a project without `[gold]`. A result whose
+   blocking test failed is never an available result (MG-REQ-0712).
 
 - Kind: behavior
 - Verify: test `mg_req_0803_block_default_warn_publishes`
 - Depends: MG-REQ-0253, MG-REQ-0901
+- Decision: 0163
 
 ### MG-REQ-0804 · Tests use run parameters, not clocks
 
