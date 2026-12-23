@@ -221,14 +221,14 @@ advances when it files the issues of the next phase; rules of a later phase are 
 
 The blocking checks of a pull request MUST finish, when the build cache is warm, in under ten
 minutes on Linux and in under forty minutes on macOS and Windows, which run them as one job
-each (MG-REQ-0136.3). A run on a cold cache (after a `Cargo.lock` change that
-adds native code, such as bundled DuckDB) MAY take up to sixty minutes, which is the jobs' time limit
-on Linux, macOS and Windows. `cargo xtask ci` MUST run locally exactly what CI runs.
+each (MG-REQ-0136.3). A run on a cold cache (after a `Cargo.lock` change that adds native code,
+such as bundled DuckDB) MAY take up to 60 minutes on Linux and 120 on macOS and Windows, which
+are the jobs' time limits. `cargo xtask ci` MUST run locally exactly what CI runs.
 
 - Kind: process
 - Verify: review `ci-duration`
 - Phase: 0.1
-- Decision: 0029, 0030, 0069, 0085
+- Decision: 0029, 0030, 0069, 0085, 0166
 
 ### MG-REQ-0136 · CI shares the platform's runners
 
