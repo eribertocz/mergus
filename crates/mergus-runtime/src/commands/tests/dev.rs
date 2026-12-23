@@ -16,9 +16,9 @@ use crate::commands::args::parse;
 use crate::commands::dev::dev;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
-use crate::commands::preview::Refresh;
+use crate::commands::preview::{LastStep, Refresh};
 use crate::commands::table::Command;
-use crate::{Call, CancelToken, CommandError, Diagnostic, Listener, Message, Transcript};
+use crate::{Call, CancelToken, CommandError, Diagnostic, Listener, Message, Outcome, Transcript};
 
 /// A valid `project.toml`.
 const PROJECT: &str = "name = \"sales\"\n";
@@ -172,6 +172,11 @@ impl Listener for Lines {
     fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
         match message {
             Message::Progress(line) => self.stdout.push_str(&format!("{line}\n")),
+            Message::Outcome(Outcome::Result(result)) => {
+                let shown = result.preview.as_ref().unwrap();
+                self.stdout
+                    .push_str(&format!("rows: {:?}\n", shown.untrusted_rows));
+            }
             Message::Diagnostic(resolved) => {
                 let Diagnostic { code, location, .. } = resolved.diagnostic;
                 let file = location.as_ref().map(|it| it.file.as_str());
@@ -337,4 +342,20 @@ fn mg_req_1308_a_blocking_gate_is_shown() {
     assert!(asked.is_empty(), "{asked:?}");
     assert_eq!(stdout, "1 model: no errors\n");
     assert_eq!(stderr.matches("error[MG-1010]").count(), 1, "{stderr}");
+}
+
+/// The last step of each saved model is shown, or why it cannot be.
+#[test]
+fn mg_req_1308_the_last_step_of_a_saved_model_is_shown() {
+    let invocation = parse(&["dev".to_owned()]).unwrap();
+    let steps = [
+        Step::Save("models/orders.sql", "SELECT 10 AS id"),
+        Step::Save("models/orders.sql", "SELECT error('no orders') AS id"),
+        Step::Interrupt,
+    ];
+    let preview = LastStep::new(&invocation);
+    let (stdout, stderr) = dev_showing(&two_models(), &steps, &preview, &AtomicBool::default());
+    assert_eq!(stdout.matches("rows: ").count(), 1, "{stdout}");
+    assert!(stdout.contains("10"), "{stdout}");
+    assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
 }

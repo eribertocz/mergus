@@ -1,12 +1,15 @@
 //! The commands that compute and publish, and what is known of them after.
 
-use mergus_ports::real::RealFileSystem;
-use mergus_ports::{Database as _, DatabaseLocation, FileSystem as _, SqlText};
+use std::path::{Path, PathBuf};
 
-use super::{Answer, Answering, Machine, ask, assert_story, flag, option, word};
+use mergus_ports::real::RealFileSystem;
+use mergus_ports::{Database as _, DatabaseLocation, FileSystem as _};
+use mergus_runtime::{CommandError, Listener, Message, Request as _, RunRequest, Transcript, run};
+
+use super::{Answer, Answering, Machine, ROOT, ask, assert_story, flag, option, word};
 
 /// A project whose environment `staging` writes to the gold of `prod`.
-const SHOP: [(&str, &str); 6] = [
+pub(super) const SHOP: [(&str, &str); 6] = [
     (
         "project.toml",
         "name = \"shop\"\n[gold]\nprofile = \"local\"\nlocation = \"<gold>\"\n\
@@ -271,14 +274,21 @@ fn mg_req_1222_a_promotion_of_an_old_plan_runs_again() {
         return;
     }
     ask!(machine, run, RunRequest);
-    machine.write(
-        "models/gold/trade/totals.sql",
-        "SELECT count(*) AS n, 1 AS one FROM sales\n",
-    );
+    for (model, input) in [("totals", "sales"), ("best", "totals"), ("worst", "best")] {
+        let path = format!("models/gold/trade/{model}.sql");
+        machine.write(
+            &path,
+            &format!("SELECT count(*) AS n, 1 AS one FROM {input}\n"),
+        );
+    }
     ask!(machine, run, RunRequest, option("--env", "staging"));
     // `prod` moves after `staging` was planned.
     machine.write("models/orders.sql", "SELECT 4 AS id\n");
     ask!(machine, run, RunRequest, word("+sales"));
+    // The question says how many models run again.
+    machine.person = Answering(Answer::Text("no".to_owned()));
+    let to = option("--to", "prod");
+    ask!(machine, promote, PromoteRequest, word("staging"), to);
     let arguments = || [word("staging"), option("--to", "prod"), flag("--yes")];
     let [source, to, yes] = arguments();
     ask!(machine, promote, PromoteRequest, source, to, yes);
@@ -287,54 +297,76 @@ fn mg_req_1222_a_promotion_of_an_old_plan_runs_again() {
     assert_story!(machine, "promote_again");
 }
 
+/// Hears whether the lease of `prod` is held when the diagnostics of its run come.
+struct Watching<'f> {
+    files: &'f dyn mergus_ports::FileSystem,
+    lease: PathBuf,
+    held: Option<bool>,
+}
+
+impl Listener for Watching<'_> {
+    fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
+        if let Message::Diagnostic(_) = message {
+            self.held = Some(self.files.exists(&self.lease).unwrap());
+        }
+        Ok(())
+    }
+
+    fn transcript(&mut self) -> Transcript {
+        Transcript::default()
+    }
+
+    fn replay(&mut self, _: &Transcript) -> Result<(), CommandError> {
+        Ok(())
+    }
+}
+
+/// The finalizer removes the lease: it is there when the run tells its diagnostics, here that
+/// of a deprecated form.
 #[test]
-fn mg_req_1331_the_loads_of_a_model_say_how_far_they_read() {
+fn mg_req_1102_6_a_run_holds_its_lease_until_it_is_reported() {
     let mut machine = Machine::new(&SHOP);
     if !machine.has_lake() {
         return;
     }
-    let directory = machine.directory.display().to_string().replace('\\', "/");
     machine.write(
-        "project.toml",
-        &format!(
-            "name = \"shop\"\n[gold]\nprofile = \"local\"\nlocation = \"<gold>\"\n\
-             [raw]\nprofile = \"local\"\nlocation = \"{directory}/raw\"\n\
-             [ops]\nprofile = \"local\"\nlocation = \"{directory}/ops\"\n"
-        ),
+        "models/mergus.toml",
+        "[orders]\nchecks = [\"not_null(id)\"]\n",
     );
-    machine.write(
-        "sources/till.toml",
-        &format!(
-            "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"{directory}/till.duckdb\"\n\
-             [tables.sales]\nkey = \"id\"\nincremental = \"sold_at\"\ndeletes = \"none\"\n"
-        ),
-    );
-    machine.write("models/orders.sql", "SELECT id FROM raw.till__sales\n");
-    for zone in ["raw", "ops"] {
-        RealFileSystem
-            .create_dir_all(&machine.directory.join(zone))
-            .unwrap();
+    let lease = Path::new(&machine.gold()).join("catalog/envs/prod/.lease");
+    let mut held = None;
+    machine.call(&[], |ports, call, _| {
+        let mut watching = Watching {
+            files: ports.files,
+            lease: lease.clone(),
+            held: None,
+        };
+        let request = RunRequest::new([]).unwrap();
+        let done = run(ports, call, &request, &mut watching);
+        held = watching.held;
+        done
+    });
+    assert_eq!(held, Some(true));
+    assert!(!machine.files.exists(&lease).unwrap());
+}
+
+/// The run lock comes before the lease and the move: without it nothing moves.
+#[test]
+fn mg_req_0734_1_a_rollback_takes_its_run_lock_first() {
+    let mut machine = Machine::new(&SHOP);
+    if !machine.has_lake() {
+        return;
     }
-    let till = DatabaseLocation::File(machine.directory.join("till.duckdb"));
-    let mut session = machine.database.connect(&till).unwrap();
-    for statement in [
-        "CREATE TABLE sales (id BIGINT, sold_at TIMESTAMP)",
-        "INSERT INTO sales VALUES (1, '2026-11-20 10:00:00'), (2, '2026-11-21 10:00:00')",
-    ] {
-        session.execute(&SqlText::external(statement), &[]).unwrap();
-    }
-    drop(session);
     ask!(machine, run, RunRequest);
-    // The catalog of the loads is a real file: the files of the project say it is there.
-    for zone in ["raw", "ops"] {
-        let catalog = machine.directory.join(zone).join("catalog.ducklake");
-        machine
-            .files
-            .create_dir_all(catalog.parent().unwrap())
-            .unwrap();
-        machine.files.write(&catalog, b"").unwrap();
-    }
-    ask!(machine, why, WhyRequest, word("sales"));
-    ask!(machine, status, StatusRequest);
-    assert_story!(machine, "watermarks");
+    machine.write("models/orders.sql", "SELECT 4 AS id\n");
+    ask!(machine, run, RunRequest);
+    let locks = Path::new(ROOT).join(".mergus/work/runs");
+    machine.files.remove_dir_all(&locks).unwrap();
+    machine.files.write(&locks, b"not a directory").unwrap();
+    let yes = flag("--yes");
+    let refused = ask!(machine, rollback, RollbackRequest, word("prod"), yes);
+    assert_ne!(refused.exit_code, 0);
+    let to_lock = ".mergus/work/runs";
+    let says = &refused.diagnostics[0].message;
+    assert!(says.contains(to_lock), "{says}");
 }

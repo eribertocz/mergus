@@ -1,6 +1,11 @@
 //! The commands that write the files of a project, and the secrets.
 
-use super::{Answer, Answering, Machine, ask, assert_story, flag, option, word};
+use std::path::Path;
+
+use mergus_ports::FileSystem as _;
+use mergus_sim::SimEnvironment;
+
+use super::{Answer, Answering, Machine, ROOT, ask, assert_story, flag, option, word};
 
 #[test]
 fn mg_req_1301_a_project_is_made_once() {
@@ -124,6 +129,18 @@ fn mg_req_1346_doctor_says_where_each_setting_comes_from() {
     ask!(machine, doctor, DoctorRequest, option("--env", "dev-ana"));
     // No program of this machine can be confined.
     machine.write("models/rated.py", "def rated(orders):\n    return orders\n");
+    ask!(machine, doctor, DoctorRequest);
+    // The user's own settings.
+    let settings = Path::new("/home/ana/.config/mergus/config.toml");
+    let folder = settings.parent().unwrap();
+    machine.files.create_dir_all(folder).unwrap();
+    machine
+        .files
+        .write(settings, b"max_parallel = 3\n")
+        .unwrap();
+    machine.environment =
+        SimEnvironment::new([("PATH", "/usr/bin")], Some("/home/ana/.config".into()))
+            .with_current_dir(ROOT);
     ask!(machine, doctor, DoctorRequest);
     assert_story!(machine, "doctor");
 }

@@ -1,0 +1,37 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/scheduling.rs
+---
+
+$ schedule
+event {"arguments":["schedule"],"command":"schedule","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Log("{\"event\":\"diagnostic\",\"fields\":{\"code\":\"MG-0719\"},\"level\":\"warn\",\"message\":\"diagnostic\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0719", warning: true, message: "no Python can read the `.py` models (the Python environment at `/home/ana/.cache/mergus/python/<version>` is not created yet; run `mergus python install`): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness", location: None, hint: None, next: [], source: None }, hint: "Run `mergus python install`, or correct `[python] interpreter` in `project.toml`, then run the command again.", why: "`status`, `validate`, `ls`, `explain`, `why` and the scheduler read the `.py` models with the Python of the Polars steps: the interpreter `[python] interpreter` sets, else the environment Mergus manages. These commands never create that environment, and it is not created yet, or the configured interpreter cannot be used. The gold tables whose lineage passes through a `.py` model are not judged: they are neither due nor in breach, and get no `MG-0718`. `ls`, `explain` and `why` do not follow what a `.py` model reads, so a selector such as `+orders` misses the models upstream of one. `validate` and these commands do not check the `.py` files either, so they do not report `MG-0644`, `MG-0645` or `MG-0646`. The command goes on with exit code 0. `plan` and `run` create the environment instead, and fail when they cannot.", exit_code: 0 })
+Progress("run started (the whole environment): trigger `often` fired at its time")
+Progress("run ended with exit code 0")
+OnlyRelayed
+event {"duration_ms":46200,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:16:00.200Z","type":"run_finished"}
+exit code 0
+
+$ schedule status
+event {"arguments":["schedule","status"],"command":"schedule status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:16:00.200Z","type":"run_started"}
+Log("{\"event\":\"diagnostic\",\"fields\":{\"code\":\"MG-0719\"},\"level\":\"warn\",\"message\":\"diagnostic\",\"run_id\":\"022ab1ba804098e6cb293e6770eb3a95\",\"timestamp\":\"2026-11-22T23:16:00.200Z\"}")
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0719", warning: true, message: "no Python can read the `.py` models (the Python environment at `/home/ana/.cache/mergus/python/<version>` is not created yet; run `mergus python install`): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness", location: None, hint: None, next: [], source: None }, hint: "Run `mergus python install`, or correct `[python] interpreter` in `project.toml`, then run the command again.", why: "`status`, `validate`, `ls`, `explain`, `why` and the scheduler read the `.py` models with the Python of the Polars steps: the interpreter `[python] interpreter` sets, else the environment Mergus manages. These commands never create that environment, and it is not created yet, or the configured interpreter cannot be used. The gold tables whose lineage passes through a `.py` model are not judged: they are neither due nor in breach, and get no `MG-0718`. `ls`, `explain` and `why` do not follow what a `.py` model reads, so a selector such as `+orders` misses the models upstream of one. `validate` and these commands do not check the `.py` files either, so they do not report `MG-0644`, `MG-0645` or `MG-0646`. The command goes on with exit code 0. `plan` and `run` create the environment instead, and fail when they cannot.", exit_code: 0 })
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:16:00.200Z","type":"run_finished"}
+document {
+  "contract": "mergus_schedule",
+  "contract_version": 1,
+  "environment": "prod",
+  "failed_runs": 0,
+  "paused": false,
+  "scheduler_running": false,
+  "tables": [],
+  "triggers": [
+    {
+      "kind": "cron",
+      "last_fired_at": "2026-11-22T23:16:00.000Z",
+      "name": "often",
+      "next_at": "2026-11-22T23:17:00.000Z"
+    }
+  ]
+}
+exit code 0

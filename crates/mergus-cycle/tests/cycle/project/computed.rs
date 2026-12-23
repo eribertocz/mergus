@@ -3,7 +3,7 @@
 use mergus_contracts::hash::sha256_hex;
 use mergus_cycle::StepRequest;
 use mergus_ports::FileSystem as _;
-use mergus_sim::SimEnvironment;
+use mergus_sim::SimKeychain;
 
 use super::{Machine, assert_story};
 
@@ -195,7 +195,7 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
         .unwrap();
     machine.run(&["apart", "noted"]);
     let key = "k".repeat(32);
-    machine.environment = SimEnvironment::new([("MERGUS_SECRET_PII_KEY", key)], None);
+    machine.keychain = SimKeychain::with_entries([("mergus", "pii_key", key)]);
     sold(
         &machine,
         &[

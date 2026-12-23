@@ -204,3 +204,56 @@ Examined {
     secrets: [],
 }
 exit code 1
+
+$ doctor
+event {"arguments":["doctor"],"command":"doctor","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0649","hint":"Use a system with the mechanism: on Linux, a kernel with Landlock on, which a container must allow too; on macOS, `/usr/bin/sandbox-exec`; on Windows, AppContainer, part of Windows 10 and later.","message":"these processes cannot be confined","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0649", warning: false, message: "these processes cannot be confined", location: None, hint: None, next: [], source: None }, hint: "Use a system with the mechanism: on Linux, a kernel with Landlock on, which a container must allow too; on macOS, `/usr/bin/sandbox-exec`; on Windows, AppContainer, part of Windows 10 and later.", why: "Mergus runs the Python of a Polars model only in a process the operating system confines: it has no network, starts no other process, and reads and writes only its own directory, besides the Python environment and the libraries of the system. This machine cannot do that: the mechanism the message names is missing or turned off, or the confined process may not read the interpreter of `[python] interpreter`. The process was not started, and no code of the model ran. `mergus doctor` reports a missing mechanism before any run.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"result":{"secrets":[]},"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0649", warning: false, message: "these processes cannot be confined", location: None, hint: None, next: [], source: None }
+Examined {
+    settings: [
+        Setting {
+            name: "environment",
+            value: "prod",
+            origin: "the default",
+        },
+        Setting {
+            name: "max_parallel",
+            value: "3",
+            origin: "`/home/ana/.config/mergus/config.toml`",
+        },
+        Setting {
+            name: "raw.profile",
+            value: "local",
+            origin: "`project.toml`",
+        },
+        Setting {
+            name: "raw.location",
+            value: "raw",
+            origin: "`project.toml`",
+        },
+        Setting {
+            name: "raw.catalog",
+            value: "raw/catalog.ducklake",
+            origin: "the default",
+        },
+        Setting {
+            name: "gold.profile",
+            value: "shared",
+            origin: "`project.toml`",
+        },
+        Setting {
+            name: "gold.location",
+            value: "gold",
+            origin: "`project.toml`",
+        },
+        Setting {
+            name: "gold.catalog",
+            value: "postgresql",
+            origin: "`project.toml`",
+        },
+    ],
+    secrets: [],
+}
+exit code 1

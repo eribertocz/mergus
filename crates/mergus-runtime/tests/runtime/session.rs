@@ -4,8 +4,11 @@
 
 mod authoring;
 mod git;
+mod keyed;
+mod loaded;
 mod reading;
 mod running;
+mod scheduling;
 mod upkeep;
 
 use std::cell::RefCell;
@@ -31,6 +34,7 @@ use mergus_sim::{
 use serde_json::Value;
 
 use git::Git;
+use scheduling::Interrupting;
 
 /// The root of the project.
 const ROOT: &str = "/work/shop";
@@ -145,6 +149,7 @@ struct Machine {
     database: RealDatabase,
     ops: Ops,
     git: Git,
+    spawner: SimSpawner,
     /// Who answers.
     person: Answering,
     /// Whether Ctrl-C comes before each command does anything.
@@ -190,6 +195,7 @@ impl Machine {
             database: RealDatabase::new(&cache),
             directory,
             git: Git::on_main(),
+            spawner: SimSpawner::default(),
             person: Answering(Answer::Nothing),
             cancelled: false,
             story: RefCell::default(),
@@ -259,6 +265,10 @@ impl Machine {
         command: impl FnOnce(&Ports<'_>, &Call<'_>, &mut Written<'_>) -> Result<Done, Stopped>,
     ) -> Done {
         let clock = SimClock::new(7, Timestamp::from_unix_nanos(START), ClockFaults::default());
+        let call = Call {
+            person: Some(&self.person),
+            ..Call::default()
+        };
         let ports = Ports {
             environment: &self.environment,
             files: &self.files,
@@ -268,15 +278,11 @@ impl Machine {
             keychain: &self.keychain,
             database: Some(&self.database),
             ops_database: Some(&self.ops),
-            spawner: &SimSpawner::default(),
+            spawner: &Interrupting(&self.spawner, call.cancel.clone()),
             python: &SimPythonInstaller::new(&self.files),
             process: &self.git,
             network: &SimNetwork::new(7, NetworkFaults::default(), clock.into()),
             witness: None,
-        };
-        let call = Call {
-            person: Some(&self.person),
-            ..Call::default()
         };
         if self.cancelled {
             call.cancel.cancel();

@@ -1,5 +1,5 @@
 ---
-source: crates/mergus-runtime/tests/runtime/session/running.rs
+source: crates/mergus-runtime/tests/runtime/session/loaded.rs
 ---
 
 $ run
@@ -33,13 +33,22 @@ $ why sales
 event {"arguments":["why","sales"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 document {
+  "changed_inputs": [
+    "orders"
+  ],
   "contract": "mergus_why",
   "contract_version": 1,
   "data_as_of": "2026-11-22T23:15:14.000Z",
+  "decision": "ran",
   "environment": "prod",
   "model": "sales",
+  "reasons": [
+    "manual"
+  ],
+  "run_id": "d70d3259e4e1cb631c663cf4d73c4c04",
   "sources": [
     {
+      "loaded_at": "2026-11-22T23:15:14.000Z",
       "source": "till",
       "table": "sales",
       "watermark_after": "2026-11-21 10:00:00"

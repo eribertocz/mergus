@@ -256,6 +256,73 @@ fn mg_req_1316_6_words_that_need_others_say_which() {
     });
 }
 
+/// What an argument cannot be, and what cannot go together.
+#[test]
+fn mg_req_0297_words_that_cannot_be_are_refused() {
+    on_a_project(|ports, call, listener| {
+        for (line, says) in [
+            ("run --max-wall-time 1x", "`--max-wall-time`"),
+            ("audit orders --at yesterday", "`--at`"),
+            ("run status r --wait --timeout 1x", "`--timeout`"),
+            ("ls orders --parameters", "`--parameters`"),
+            ("new model days --sql --py", "`--py`"),
+            ("lineage orders --upstream --downstream", "`--downstream`"),
+            ("schema run --all", "`--all`"),
+            ("migrate --project --rollback", "`--rollback`"),
+        ] {
+            let stopped = perform(ports, call, &words(line), listener).unwrap_err();
+            let error = stopped.error().unwrap();
+            assert_eq!(error.code, "MG-1301", "{line}: {}", error.message);
+            assert!(error.message.contains(says), "{line}: {}", error.message);
+        }
+    });
+}
+
+#[test]
+fn mg_req_1354_2_a_command_works_on_the_project_of_its_file() {
+    on_a_project(|ports, call, listener| {
+        let elsewhere = Path::new("/work/shop/bakery");
+        ports.files.create_dir_all(elsewhere).unwrap();
+        let toml = elsewhere.join("project.toml");
+        ports.files.write(&toml, b"name = \"bakery\"\n").unwrap();
+        for (line, code) in [
+            ("new model days --project-file bakery/project.toml", None),
+            ("new model weeks --project-file bakery", Some("MG-1320")),
+        ] {
+            let ended = perform(ports, call, &words(line), listener);
+            let found = ended.err().map(|it| it.error().unwrap().code);
+            assert_eq!(found, code, "{line}");
+        }
+        let written = |path: &str| ports.files.exists(Path::new(path)).unwrap();
+        assert!(written("/work/shop/bakery/models/days.sql"));
+        assert!(!written("/work/shop/models/days.sql"));
+    });
+}
+
+/// A forced schema gate has a reason of 1 to 500 characters.
+#[test]
+fn mg_req_0233_1_a_forced_gate_has_a_reason() {
+    on_a_project(|ports, call, listener| {
+        let longest = "n".repeat(500);
+        let too_long = "n".repeat(501);
+        for (reason, forced, is_refused) in [
+            (Some("agreed"), false, true),
+            (None, true, true),
+            (Some(""), true, true),
+            (Some(" "), true, true),
+            (Some(too_long.as_str()), true, true),
+            (Some(longest.as_str()), true, false),
+        ] {
+            let mut line = words("run nothing");
+            line.extend(reason.map(|reason| format!("--reason={reason}")));
+            line.extend(forced.then(|| "--force-schema".to_owned()));
+            let stopped = perform(ports, call, &line, listener).unwrap_err();
+            let code = stopped.error().unwrap().code;
+            assert_eq!(code == "MG-1301", is_refused, "{line:?}: {code}");
+        }
+    });
+}
+
 /// The machine the process runs on has a DuckDB when its user has a cache directory.
 #[test]
 fn mg_req_0116_this_machine_has_its_database() {

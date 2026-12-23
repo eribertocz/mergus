@@ -1,0 +1,89 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/loaded.rs
+---
+
+$ run
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"},{"action":"compute","model":"sales","reason":"no_result"},{"action":"compute","model":"totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"orders","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"orders","rows":2,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"sales","sequence":5,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"sales\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"sales","rows":2,"sequence":6,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"totals","sequence":7,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"totals","rows":1,"sequence":8,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":9,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":10,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":11,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":12,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"da211e6a663bd37311aabecb86beda3f","sequence":13,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-0316","hint":"Write `\"1 hour\"`, or run `mergus migrate --project`.","location":{"file":"models/gold/trade/mergus.toml","line":2},"message":"`models/gold/trade/mergus.toml` line 2: key `sales.fresh` holds a value in a deprecated form; write `\"1 hour\"`","sequence":14,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0316", warning: true, message: "`models/gold/trade/mergus.toml` line 2: key `sales.fresh` holds a value in a deprecated form; write `\"1 hour\"`", location: Some(Location { file: "models/gold/trade/mergus.toml", line: Some(2), column: None }), hint: Some("Write `\"1 hour\"`, or run `mergus migrate --project`."), next: [], source: Some("fresh = \"1h\"") }, hint: "Write `\"1 hour\"`, or run `mergus migrate --project`.", why: "A file of the project holds a duration such as `6h`, a window such as `22:00-06:00` or a delete column such as `column:is_deleted`. Each still works, and a later version stops reading it: a duration is now a DuckDB interval, `6 hours`, a window two TOML local times, and a delete column a table. The new form means the same. `mergus validate`, `plan`, `run` and `backfill` give this warning once per value, at its line. It does not change the exit code.", exit_code: 0 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":15,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0316", warning: true, message: "`models/gold/trade/mergus.toml` line 2: key `sales.fresh` holds a value in a deprecated form; write `\"1 hour\"`", location: Some(Location { file: "models/gold/trade/mergus.toml", line: Some(2), column: None }), hint: Some("Write `\"1 hour\"`, or run `mergus migrate --project`."), next: [], source: Some("fresh = \"1h\"") }
+Ran {
+    computed: 3,
+    skipped: 0,
+    manifest_id: Some(
+        "da211e6a663bd37311aabecb86beda3f",
+    ),
+}
+exit code 0
+
+$ status
+event {"arguments":["status"],"command":"status","environment":"prod","sequence":1,"timestamp":"2026-11-23T02:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-23T02:15:14.000Z","type":"run_finished"}
+document {
+  "checked_at": "2026-11-23T02:15:14.000Z",
+  "contract": "mergus_status",
+  "contract_version": 1,
+  "environment": "prod",
+  "manifest_id": "da211e6a663bd37311aabecb86beda3f",
+  "tables": [
+    {
+      "name": "gold.trade.sales",
+      "reasons": [
+        "inputs last checked 2026-11-22T23:15:14.000Z, older than 1h"
+      ],
+      "state": "warning"
+    },
+    {
+      "name": "gold.trade.totals",
+      "reasons": [],
+      "state": "healthy"
+    }
+  ]
+}
+exit code 0
+
+$ why sales
+event {"arguments":["why","sales"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-23T02:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-23T02:15:14.000Z","type":"run_finished"}
+document {
+  "age_seconds": 10800,
+  "changed_inputs": [
+    "orders"
+  ],
+  "contract": "mergus_why",
+  "contract_version": 1,
+  "data_as_of": "2026-11-22T23:15:14.000Z",
+  "decision": "ran",
+  "environment": "prod",
+  "fresh": "1h",
+  "model": "sales",
+  "reasons": [
+    "manual"
+  ],
+  "run_id": "d70d3259e4e1cb631c663cf4d73c4c04",
+  "sources": [
+    {
+      "loaded_at": "2026-11-22T23:15:14.000Z",
+      "source": "till",
+      "table": "sales",
+      "watermark_after": "2026-11-21 10:00:00"
+    }
+  ]
+}
+exit code 0

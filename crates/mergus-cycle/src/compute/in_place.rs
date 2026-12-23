@@ -230,8 +230,8 @@ mod tests {
         let clock = Arc::new(clock);
         let ports = CyclePorts {
             files: &files,
-            environment: &SimEnvironment::new([("MERGUS_SECRET_TILL", secret)], None),
-            keychain: &SimKeychain::new(),
+            environment: &SimEnvironment::default(),
+            keychain: &SimKeychain::with_entries([("mergus", "till", secret)]),
             clock: clock.as_ref(),
             adapter_clock: Arc::clone(&clock) as _,
             random: &SimRandom::new(1),

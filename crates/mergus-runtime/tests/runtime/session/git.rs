@@ -1,4 +1,5 @@
-//! The programs of a machine: a Git repository, and a Menura that finds no problem.
+//! The programs of a machine: a Git repository, and a Menura that finds a problem when
+//! it is told to.
 
 use mergus_ports::{Place, PortError, PortName, Process, ProcessCommand, ProcessOutput};
 use serde_json::json;
@@ -9,6 +10,8 @@ pub(super) struct Git {
     pub(super) head: Option<&'static str>,
     /// Whether `HEAD` is on the branch `main`.
     pub(super) merged: bool,
+    /// Whether Menura refuses the schema a run would publish.
+    pub(super) refuses: bool,
 }
 
 impl Git {
@@ -17,6 +20,7 @@ impl Git {
         Self {
             head: Some("1111111111111111111111111111111111111111"),
             merged: true,
+            refuses: false,
         }
     }
 
@@ -48,10 +52,17 @@ impl Process for Git {
                 (0, document.to_string())
             }
             (_, Some(&"validate")) => {
+                let error = json!({
+                                   "code": "E0B-01",
+                "message": "no such column",
+                "location": {"document": "catalog_schema", "pointer": "/relations/0"},
+                               });
+                let is_published = args.iter().any(|it| it.contains("published"));
+                let found = (self.refuses && !is_published).then_some(error);
                 let document = json!({
                     "contract": "menura.validation_report",
                     "contract_version": "1.2.0",
-                    "errors": [],
+                    "errors": found.as_slice(),
                     "warnings": [],
                 });
                 (0, document.to_string())

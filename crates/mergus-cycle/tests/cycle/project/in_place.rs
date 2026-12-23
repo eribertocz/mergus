@@ -69,10 +69,8 @@ fn mg_req_1052_1_a_source_in_place_verifies_its_connection() {
          [tables.shops]\nkey = \"id\"\ndeletes = \"none\"\n",
     );
     machine.run(&["sold"]);
-    machine.environment = mergus_sim::SimEnvironment::new(
-        [("MERGUS_SECRET_TILL", "host=db.shop.example sslmode=disable")],
-        None,
-    );
+    let unverified = "host=db.shop.example sslmode=disable";
+    machine.keychain = mergus_sim::SimKeychain::with_entries([("mergus", "till", unverified)]);
     machine.run(&["sold"]);
     assert_story!(machine, "unverified");
 }
