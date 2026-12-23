@@ -11,6 +11,7 @@ use mergus_sim::{SimFileSystem, SimRandom};
 use super::ops::freshness::in_environment;
 use super::ops::status::{publish_tables, table};
 use super::{CACHE_DIR, OPS_DATABASE, ROOT, Setup, project};
+use crate::commands::Command;
 use crate::environment::{prepare_own_raw, seen};
 use crate::execution::reuse::reused;
 use crate::models;
@@ -188,4 +189,12 @@ fn mg_req_0526_3_a_plan_reads_the_stored_intermediates() {
     .run_with_database(&*OPS_DATABASE);
     assert_eq!(plan.exit, 1, "{plan:?}");
     assert!(plan.stderr.contains("inside the project"), "{plan:?}");
+}
+
+/// MG-REQ-1541.2: the command opens the raw of its environment, so it checks the state version;
+/// a command that only reads the files of the project does not.
+#[test]
+fn mg_req_1541_2_dev_checks_the_state_version() {
+    assert!(Command::Dev.needs_state());
+    assert!(!Command::Validate.needs_state());
 }

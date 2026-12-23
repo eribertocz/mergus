@@ -10,11 +10,9 @@ use mergus_runtime::{InputPorts, InputStores, ReadPorts, RunInputs, read_project
 use crate::inputs::shared::Shared;
 use crate::inputs::world::{World, column_names, plan};
 
-/// MG-REQ-0704: a run plans with the columns its files have, before it loads them,
-/// without a `block` one, which raw does not hold (MG-REQ-1031.3).
-#[test]
-fn mg_req_0704_the_columns_of_files_are_known_before_their_load() {
-    let world = World::new(&[]);
+/// A project on disk whose one model reads a table of files; its directory.
+#[cfg(test)]
+fn written() -> PathBuf {
     let seed = mergus_ports::real::RealRandom::new().next_u64();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("files-seen-{seed:016x}"));
     for (path, text) in [
@@ -33,6 +31,15 @@ fn mg_req_0704_the_columns_of_files_are_known_before_their_load() {
             .unwrap();
         RealFileSystem.write(&path, text.as_bytes()).unwrap();
     }
+    root
+}
+
+/// MG-REQ-0704: a run plans with the columns its files have, before it loads them,
+/// without a `block` one, which raw does not hold (MG-REQ-1031.3).
+#[test]
+fn mg_req_0704_the_columns_of_files_are_known_before_their_load() {
+    let world = World::new(&[]);
+    let root = written();
     let read_ports = ReadPorts {
         files: &RealFileSystem,
         parser: &RealSqlParser::new(),

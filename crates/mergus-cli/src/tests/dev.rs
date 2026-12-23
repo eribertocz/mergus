@@ -21,7 +21,6 @@ use super::{
     CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, Setup,
     project,
 };
-use crate::commands::Command;
 use crate::dev::{Preview, dev};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
@@ -347,14 +346,6 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
         made.iter().all(|name| name.starts_with(previews)),
         "{made:?}"
     );
-}
-
-/// MG-REQ-1541.2: the command opens the raw of its environment, so it checks the state version;
-/// a command that only reads the files of the project does not.
-#[test]
-fn mg_req_1541_2_dev_checks_the_state_version() {
-    assert!(Command::Dev.needs_state());
-    assert!(!Command::Validate.needs_state());
 }
 
 /// MG-REQ-1308.2: Ctrl-C is how the command ends, so it ends well.
