@@ -67,8 +67,22 @@ fn orders_pii(root: &Path, pii: &str) {
     RealFileSystem.write(&path, text.as_bytes()).unwrap();
 }
 
-/// A new demo project without a gold zone, whose source allows `orders.amount`.
+/// [`demo_with_gold`] without its gold zone, so that stage 6 is skipped and the run needs no
+/// Menura.
 fn demo() -> PathBuf {
+    let root = demo_with_gold();
+    let project = RealFileSystem.read(&root.join("project.toml")).unwrap();
+    let project = String::from_utf8(project)
+        .unwrap()
+        .replace("[gold]\nprofile = \"local\"\nlocation = \"gold\"\n", "");
+    RealFileSystem
+        .write(&root.join("project.toml"), project.as_bytes())
+        .unwrap();
+    root
+}
+
+/// A new demo project whose source allows `orders.amount`.
+fn demo_with_gold() -> PathBuf {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!(
             "mergus-cli-pii-{:016x}",
@@ -78,14 +92,6 @@ fn demo() -> PathBuf {
     RealFileSystem.create_dir_all(&root).unwrap();
     let (code, _, stderr) = mergus(&root, &["init", "--demo", "--yes"]);
     assert_eq!(code, Some(0), "{stderr}");
-    // Without a gold zone, stage 6 is skipped: the run needs no Menura.
-    let project = RealFileSystem.read(&root.join("project.toml")).unwrap();
-    let project = String::from_utf8(project)
-        .unwrap()
-        .replace("[gold]\nprofile = \"local\"\nlocation = \"gold\"\n", "");
-    RealFileSystem
-        .write(&root.join("project.toml"), project.as_bytes())
-        .unwrap();
     append(
         &root.join("sources").join("shop.toml"),
         "\n[pii]\n\"orders.amount\" = { allow = true, reason = \"a test of the gold gate\" }\n",
@@ -125,4 +131,52 @@ fn mg_req_1036_1_run_refuses_gold_pii_in_stage4() {
     );
     let (code, stdout, stderr) = mergus(&root, &["run"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+}
+
+/// The gold model `orders`, whose code is each one below, publishes the column `amount` of the
+/// raw table under the name beside it. No run publishes it: the gate of stage 4, or the one of
+/// stage 6 for a code that does not show what it reads, asks for its entry.
+#[test]
+fn mg_req_1036_1_a_gold_column_keeps_the_labels_of_what_it_reads() {
+    if !ready() {
+        return;
+    }
+    let root = demo_with_gold();
+    let gold = root.join("models").join("gold").join("sales");
+    for (code, published) in [
+        (
+            "SELECT * RENAME (amount AS total) FROM raw.shop__orders",
+            "total",
+        ),
+        ("SELECT #3 AS id, id AS n FROM raw.shop__orders", "id"),
+        (
+            "SELECT CAST(o AS VARCHAR) AS whole FROM raw.shop__orders AS o",
+            "whole",
+        ),
+        (
+            "SELECT list(o.amount ORDER BY o.id) AS paid FROM raw.shop__orders AS o",
+            "paid",
+        ),
+        (
+            "SELECT id, amount AS paid FROM raw.shop__orders UNION BY NAME \
+             SELECT NULL AS paid, id FROM raw.shop__orders",
+            "paid",
+        ),
+        (
+            "SELECT (SELECT max(amount)) AS most FROM raw.shop__orders GROUP BY id",
+            "most",
+        ),
+    ] {
+        RealFileSystem
+            .write(&gold.join("orders.sql"), format!("{code}\n").as_bytes())
+            .unwrap();
+        RealFileSystem
+            .write(&gold.join("mergus.toml"), b"[orders]\n")
+            .unwrap();
+        let (status, stdout, stderr) = mergus(&root, &["run"]);
+        assert_eq!(status, Some(1), "{code}: {stdout}\n{stderr}");
+        assert!(stderr.contains("MG-1010"), "{code}: {stderr}");
+        let entry = format!("pii = {{ {published} = {{ allow = true, reason = \"<why>\" }} }}");
+        assert!(stderr.contains(&entry), "{code}: {stderr}");
+    }
 }

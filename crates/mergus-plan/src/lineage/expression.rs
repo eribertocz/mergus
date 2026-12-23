@@ -4,93 +4,110 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use super::{InputColumn, LineageEntry, Relation, text};
+use super::relation::{Found, Scope, passes};
+use super::{InputColumn, LineageEntry, text};
 
-/// Adds to `sources` the input columns that the expression `value` references; `None` when
-/// one does not resolve, or the expression holds a subquery or a lambda.
+/// The kinds of expression whose input columns are those of the expressions under them. Any
+/// other kind leaves the model opaque (MG-REQ-1035.3): a subquery, a lambda, a `*`, a position
+/// such as `#1`, or one a later DuckDB adds.
+const KNOWN: [&str; 13] = [
+    "BETWEEN",
+    "CASE",
+    "CAST",
+    "COLLATE",
+    "COLUMN_REF",
+    "COMPARISON",
+    "CONJUNCTION",
+    "CONSTANT",
+    "FUNCTION",
+    "OPERATOR",
+    "PARAMETER",
+    "TYPE",
+    "WINDOW",
+];
+
+/// Adds to `sources` the input columns that the expression `value` references, in `scope` or
+/// among the output columns `earlier` in the same select list; `None` when one does not
+/// resolve, or the expression holds a kind that is not [`KNOWN`].
 pub(super) fn references(
     value: &Value,
-    relations: &[Relation],
+    scope: &Scope<'_>,
     earlier: &[LineageEntry],
     sources: &mut BTreeSet<InputColumn>,
 ) -> Option<()> {
     match value {
         Value::Array(items) => items
             .iter()
-            .try_for_each(|item| references(item, relations, earlier, sources)),
+            .try_for_each(|item| references(item, scope, earlier, sources)),
         Value::Object(node) => {
-            match text(node, "class") {
-                "SUBQUERY" | "LAMBDA" | "STAR" => return None,
-                "COLUMN_REF" => return column(node, relations, earlier, sources),
-                _ => {}
+            if node.contains_key("class") {
+                let class = text(node, "class");
+                if !KNOWN.contains(&class) {
+                    return None;
+                }
+                if class == "COLUMN_REF" {
+                    return column(&names(node.get("column_names"))?, scope, earlier, sources);
+                }
+                if class == "FUNCTION" || class == "WINDOW" {
+                    called_on(node, scope, earlier, sources)?;
+                }
             }
             node.values()
-                .try_for_each(|child| references(child, relations, earlier, sources))
+                .try_for_each(|child| references(child, scope, earlier, sources))
         }
         _ => Some(()),
     }
 }
 
-/// Adds to `sources` the input columns the column reference `node` may name: in the relation
-/// its qualifier names, or else in every relation, and an earlier output column of the same
-/// select list with that name. A reference nothing can name does not resolve.
-fn column(
+/// Adds the input columns of what the function `node` is called on: DuckDB reads
+/// `run_id.lower()` as a function `lower` of a schema `run_id`, then takes the column when no
+/// such schema exists.
+fn called_on(
     node: &Map<String, Value>,
-    relations: &[Relation],
+    scope: &Scope<'_>,
     earlier: &[LineageEntry],
     sources: &mut BTreeSet<InputColumn>,
 ) -> Option<()> {
-    let names: Vec<String> = node
-        .get("column_names")
-        .and_then(Value::as_array)?
-        .iter()
-        .map(|name| name.as_str().map(str::to_lowercase))
-        .collect::<Option<_>>()?;
-    let (qualifier, name) = match names.as_slice() {
-        [name] => (None, name.clone()),
-        [.., qualifier, name] => (Some(qualifier.clone()), name.clone()),
-        [] => return None,
+    let Some(path) = node.get("qualified_name").and_then(|name| name.get("path")) else {
+        return Some(());
     };
-    let named: Vec<&Relation> = relations
-        .iter()
-        .filter(|(alias, _)| {
-            qualifier
-                .as_ref()
-                .is_none_or(|qualifier| alias == qualifier)
-        })
-        .collect();
-    let mut found = false;
-    for (_, entries) in &named {
-        found |= passes(entries, &name, sources);
+    match names(Some(path))?.as_slice() {
+        [] | [_] => Some(()),
+        [on @ .., _] => column(on, scope, earlier, sources),
     }
-    if qualifier.is_none() {
-        found |= passes(earlier, &name, sources);
-    }
-    found.then_some(())
 }
 
-/// Adds to `sources` the input columns that `entries` give the column `name`, and returns
-/// whether they give it at all.
-fn passes(entries: &[LineageEntry], name: &str, sources: &mut BTreeSet<InputColumn>) -> bool {
-    let mut found = false;
-    for entry in entries {
-        match entry {
-            LineageEntry::Column {
-                name: output,
-                sources: passed,
-            } if output == name => {
-                sources.extend(passed.iter().cloned());
-                found = true;
-            }
-            LineageEntry::Star { input, except } if !except.contains(name) => {
-                sources.insert(InputColumn {
-                    input: input.clone(),
-                    column: name.to_owned(),
-                });
-                found = true;
-            }
-            _ => {}
+/// The names of the array `value`, lowercase.
+fn names(value: Option<&Value>) -> Option<Vec<String>> {
+    value?
+        .as_array()?
+        .iter()
+        .map(|name| name.as_str().map(str::to_lowercase))
+        .collect()
+}
+
+/// Adds to `sources` the input columns the column reference `names` may name, as DuckDB looks
+/// for it: in the relations of each scope, from the innermost, until one certainly has it, and
+/// among the output columns `earlier` in the same select list. `None` when nothing has it, or
+/// when it may be a whole row.
+fn column(
+    names: &[String],
+    scope: &Scope<'_>,
+    earlier: &[LineageEntry],
+    sources: &mut BTreeSet<InputColumn>,
+) -> Option<()> {
+    let mut found = match names {
+        [name] => passes(earlier, name, sources) != Found::No,
+        _ => false,
+    };
+    let mut current = Some(scope);
+    while let Some(scope) = current {
+        match scope.find(names, sources)? {
+            Found::Certain => return Some(()),
+            Found::Possible => found = true,
+            Found::No => {}
         }
+        current = scope.outer;
     }
-    found
+    found.then_some(())
 }

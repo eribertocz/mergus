@@ -3,13 +3,15 @@
 
 mod expression;
 mod relation;
+mod star;
 
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
 use expression::references;
-use relation::{from_table, star};
+use relation::{Scope, from_table, numbered};
+use star::star;
 
 /// One input column: the table it belongs to, named as the model's resolved references name
 /// it (lowercase, a model bare, a raw table as `raw.<table>`), and the column, lowercase.
@@ -71,21 +73,18 @@ pub fn column_lineage(tree: &Value) -> ColumnLineage {
     };
     statement
         .get("node")
-        .and_then(|node| query(node, &[]))
+        .and_then(|node| query(node, &[], None))
         .map_or(ColumnLineage::Opaque, ColumnLineage::Resolved)
 }
 
 /// A common table expression visible at a node: its name, lowercase, and its entries.
 type Cte = (String, Vec<LineageEntry>);
 
-/// One relation of a `FROM` clause: its alias, lowercase, and its entries.
-type Relation = (String, Vec<LineageEntry>);
-
-/// The entries of the query node `node`, with the CTEs `outer` visible; `None` when it does
-/// not resolve.
-fn query(node: &Value, outer: &[Cte]) -> Option<Vec<LineageEntry>> {
+/// The entries of the query node `node`, with the CTEs `outer_ctes` and the relations of
+/// `outer` visible; `None` when it does not resolve.
+fn query(node: &Value, outer_ctes: &[Cte], outer: Option<&Scope<'_>>) -> Option<Vec<LineageEntry>> {
     let node = node.as_object()?;
-    let mut ctes = outer.to_vec();
+    let mut ctes = outer_ctes.to_vec();
     let map = node
         .get("cte_map")
         .and_then(|ctes| ctes.get("map"))
@@ -103,65 +102,85 @@ fn query(node: &Value, outer: &[Cte]) -> Option<Vec<LineageEntry>> {
         let body = value
             .get("query_node")
             .or_else(|| value.get("query").and_then(|query| query.get("node")))?;
-        let entries = query(body, &ctes)?;
+        let entries = query(body, &ctes, outer)?;
         ctes.push((name, entries));
     }
-    match text(node, "type") {
-        "SELECT_NODE" => select(node, &ctes),
-        "SET_OPERATION_NODE" => set_operation(node, &ctes),
+    let entries = match text(node, "type") {
+        "SELECT_NODE" => select(node, &ctes, outer),
+        "SET_OPERATION_NODE" => set_operation(node, &ctes, outer),
         _ => None,
-    }
+    }?;
+    numbered(entries)
 }
 
-/// The entries of a set operation: each output column takes, by position, the input columns of
-/// every branch, under the name of the first branch.
-fn set_operation(node: &Map<String, Value>, ctes: &[Cte]) -> Option<Vec<LineageEntry>> {
+/// The entries of a set operation: each output column takes the input columns of every branch,
+/// by position and under the name of the first branch, or by name with `BY NAME`.
+fn set_operation(
+    node: &Map<String, Value>,
+    ctes: &[Cte],
+    outer: Option<&Scope<'_>>,
+) -> Option<Vec<LineageEntry>> {
+    let by_name = match text(node, "setop_type") {
+        "UNION" | "EXCEPT" | "INTERSECT" => false,
+        "UNION_BY_NAME" => true,
+        _ => return None,
+    };
     let branches: Vec<&Value> = match node.get("children").and_then(Value::as_array) {
         Some(children) => children.iter().collect(),
         None => vec![node.get("left")?, node.get("right")?],
     };
-    let mut merged: Option<Vec<LineageEntry>> = None;
+    let mut merged: Option<Vec<(String, BTreeSet<InputColumn>)>> = None;
     for branch in branches {
-        let entries = query(branch, ctes)?;
-        if entries
-            .iter()
-            .any(|entry| matches!(entry, LineageEntry::Star { .. }))
-        {
+        let columns: Vec<_> = query(branch, ctes, outer)?
+            .into_iter()
+            .map(|entry| match entry {
+                LineageEntry::Column { name, sources } => Some((name, sources)),
+                LineageEntry::Star { .. } => None,
+            })
+            .collect::<Option<_>>()?;
+        let Some(first) = merged.as_mut() else {
+            merged = Some(columns);
+            continue;
+        };
+        if by_name {
+            for (name, sources) in columns {
+                match first.iter_mut().find(|(earlier, _)| *earlier == name) {
+                    Some((_, earlier)) => earlier.extend(sources),
+                    None => first.push((name, sources)),
+                }
+            }
+        } else if first.len() == columns.len() {
+            for ((_, earlier), (_, sources)) in first.iter_mut().zip(columns) {
+                earlier.extend(sources);
+            }
+        } else {
             return None;
         }
-        merged = Some(match merged {
-            None => entries,
-            Some(first) if first.len() == entries.len() => first
-                .into_iter()
-                .zip(entries)
-                .map(|(first, other)| match (first, other) {
-                    (
-                        LineageEntry::Column { name, mut sources },
-                        LineageEntry::Column { sources: more, .. },
-                    ) => {
-                        sources.extend(more);
-                        LineageEntry::Column { name, sources }
-                    }
-                    (first, _) => first,
-                })
-                .collect(),
-            Some(_) => return None,
-        });
     }
-    merged
+    let entries = merged?
+        .into_iter()
+        .map(|(name, sources)| LineageEntry::Column { name, sources });
+    Some(entries.collect())
 }
 
 /// The entries of a `SELECT` node: one per select-list item, a `*` expanded.
-fn select(node: &Map<String, Value>, ctes: &[Cte]) -> Option<Vec<LineageEntry>> {
-    let mut relations = Vec::new();
+fn select(
+    node: &Map<String, Value>,
+    ctes: &[Cte],
+    outer: Option<&Scope<'_>>,
+) -> Option<Vec<LineageEntry>> {
+    let mut scope = Scope {
+        relations: Vec::new(),
+        outer,
+    };
     if let Some(from) = node.get("from_table") {
-        from_table(from, ctes, &mut relations)?;
+        from_table(from, ctes, &mut scope)?;
     }
     let mut entries: Vec<LineageEntry> = Vec::new();
     for value in node.get("select_list").and_then(Value::as_array)? {
         let item = value.as_object()?;
         if text(item, "class") == "STAR" {
-            entries.extend(star(item, &relations)?);
+            entries.extend(star(item, &scope)?);
             continue;
         }
         let alias = text(item, "alias");
@@ -178,7 +197,7 @@ fn select(node: &Map<String, Value>, ctes: &[Cte]) -> Option<Vec<LineageEntry>> 
             alias.to_lowercase()
         };
         let mut sources = BTreeSet::new();
-        references(value, &relations, &entries, &mut sources)?;
+        references(value, &scope, &entries, &mut sources)?;
         entries.push(LineageEntry::Column { name, sources });
     }
     Some(entries)
