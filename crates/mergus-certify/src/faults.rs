@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// client stays crashed, as a stopped process does.
 ///
 /// It also counts the rows the storage gives the client, which the harness reports with
-/// [`read`](Self::given): the rows given and not returned yet are those the adapter holds in
+/// [`given`](Self::given): the rows given and not returned yet are those the adapter holds in
 /// memory (MG-REQ-0279.2).
 #[derive(Debug)]
 pub struct Faults {

@@ -30,6 +30,8 @@ enum Flaw {
     UnfilteredRows,
     /// `write_rows` replaces the whole table.
     ReplacedAll,
+    /// None, but it stores no text exactly.
+    NoText,
 }
 
 /// One row: its `id` and its `load_id`.
@@ -101,7 +103,10 @@ impl StorageAdapter for Memory {
             versioning: Versioning::Native,
             multi_table_transactions: false,
             concurrent_clients: true,
-            exact_types: vec![DataType::Int64, DataType::Utf8],
+            exact_types: match self.flaw {
+                Flaw::NoText => vec![DataType::Int64],
+                _ => vec![DataType::Int64, DataType::Utf8],
+            },
             write_modes: vec![WriteMode::Append, WriteMode::Replace],
         }
     }
@@ -148,6 +153,8 @@ impl StorageAdapter for Memory {
         for (mode, written) in staged {
             apply(mode, &mut rows, &written);
         }
+        // The storage may give rows outside a read too, which the kit does not count.
+        self.faults.given(rows.len() as u64);
         lake.push(Some(rows));
         Ok(VersionRef::new((lake.len() - 1).to_string()))
     }
@@ -317,19 +324,22 @@ fn failed(flaw: Flaw) -> Vec<&'static str> {
 
 #[test]
 fn mg_req_0289_kit_passes_a_conforming_adapter() {
-    let report = certify(&MemoryHarness(Flaw::None));
+    let undeclared = ["write replace period", "write merge by key"];
+    assert_eq!(not_applicable(Flaw::None), undeclared);
+    let text = not_applicable(Flaw::NoText);
+    assert!(text.contains(&"read_at of a load"), "{text:?}");
+}
+
+/// The checks that do not apply to the adapter with `flaw`, which passes every other one.
+#[cfg(test)]
+fn not_applicable(flaw: Flaw) -> Vec<&'static str> {
+    let report = certify(&MemoryHarness(flaw));
     assert!(report.passed(), "{report}");
-    let not_applicable: Vec<&str> = report
-        .outcomes()
-        .iter()
+    let outcomes = report.outcomes().iter();
+    outcomes
         .filter(|outcome| matches!(outcome.status, Status::NotApplicable(_)))
         .map(|outcome| outcome.check)
-        .collect();
-    assert_eq!(
-        not_applicable,
-        ["write replace period", "write merge by key"],
-        "{report}"
-    );
+        .collect()
 }
 
 #[test]

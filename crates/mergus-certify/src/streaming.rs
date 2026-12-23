@@ -9,12 +9,12 @@ const BATCH_ROWS: u64 = 8_192;
 /// The batches of the version the check reads, more than ten times one batch.
 const BATCHES: u64 = 16;
 
-/// The most batches of [`BATCH_ROWS`] rows an adapter may hold in memory during a read: the
+/// The most batches of [`BATCH_ROWS`] rows, 4 of them, an adapter may hold in memory during a read: the
 /// one it returns next, and what it reads ahead.
-const BOUND: u64 = 4;
+const BOUND_ROWS: u64 = 32_768;
 
 /// Reads a version of [`BATCHES`] batches and fails when the adapter ever holds more than
-/// [`BOUND`] of them, which are the rows its storage gave it and it did not return yet
+/// [`BOUND_ROWS`] rows, which are the rows its storage gave it and it did not return yet
 /// (MG-REQ-0279.2). As the version is longer than the bound, the first batch comes before the
 /// last one is read from storage (MG-REQ-0279.1).
 pub(crate) fn bounded<H: Harness>(harness: &H) -> Result<Status, String> {
@@ -36,7 +36,12 @@ pub(crate) fn bounded<H: Harness>(harness: &H) -> Result<Status, String> {
         held = held.max((faults.rows_read() - before).saturating_sub(returned));
         returned += batch.num_rows() as u64;
     }
-    let read = faults.rows_read() - before;
+    judged(total, returned, faults.rows_read() - before, held)
+}
+
+/// What the check says of a version of `total` rows, of which the adapter `returned` some, the
+/// storage gave it `read` and it `held` at most so many at once.
+fn judged(total: u64, returned: u64, read: u64, held: u64) -> Result<Status, String> {
     if returned != total {
         return Err(format!("read_at returned {returned} rows of {total}"));
     }
@@ -45,10 +50,30 @@ pub(crate) fn bounded<H: Harness>(harness: &H) -> Result<Status, String> {
             "the harness reported {read} rows given by the storage for {total} returned"
         ));
     }
-    if held > BOUND * BATCH_ROWS {
+    if held > BOUND_ROWS {
         return Err(format!(
-            "read_at held {held} rows in memory, more than {BOUND} batches of {BATCH_ROWS} rows"
+            "read_at held {held} rows in memory, more than {BOUND_ROWS}"
         ));
     }
     Ok(Status::Passed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::judged;
+    use crate::Status;
+
+    #[test]
+    fn mg_req_0279_2_the_bound_is_of_the_rows_held() {
+        assert_eq!(judged(100, 100, 100, 100), Ok(Status::Passed));
+        // Storage may give rows the adapter filters out.
+        assert_eq!(
+            judged(100_000, 100_000, 120_000, 32_768),
+            Ok(Status::Passed)
+        );
+        let error = |judged: Result<Status, String>| judged.unwrap_err();
+        assert!(error(judged(100_000, 100_000, 100_000, 32_769)).contains("held 32769 rows"));
+        assert!(error(judged(100, 99, 100, 1)).contains("returned 99 rows of 100"));
+        assert!(error(judged(100, 100, 99, 1)).contains("reported 99 rows"));
+    }
 }
