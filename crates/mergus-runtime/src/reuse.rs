@@ -201,9 +201,9 @@ pub fn reused_definitions(layout: &Layout, prod: &MergusManifest) -> BTreeMap<St
         .collect()
 }
 
-/// Those of `models`, each with the tables it reads, that a `dev-*` environment never reuses from `prod`: those that read,
-/// directly or through other models, a raw table with a column decided `pseudonymize` or
-/// `allow` in `sources`, whose values its own raw holds under its own key (MG-REQ-1203.6).
+/// Those of `models`, each with the tables it reads, that a `dev-*` environment never reuses
+/// from `prod`: those that read, directly or through other models, a raw table with a column
+/// decided `pseudonymize` or `allow` in `sources`, whose values its own raw holds under its own key (MG-REQ-1203.6).
 #[must_use]
 pub fn masked_models(models: &[(&str, &[String])], sources: &[Source]) -> BTreeSet<String> {
     let mut masked: BTreeSet<String> = BTreeSet::new();
