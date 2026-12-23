@@ -52,11 +52,13 @@ mergus/
 | `mergus-fetch` | 3 | no | Download, verify and cache versions and adapters |
 | `mergus-load` | 4 | no | Load extracted rows into raw: chunks, files, resume and PII at load |
 | `mergus-publish` | 4 | no | Stage 6: judge the candidates and publish gold, catalog and manifest |
-| `mergus-runtime` | 5 | no | The command API: runs every command, its cycle and its schedule |
-| `mergus-cli` | 6 | no | The `mergus` binary; translates arguments and output only |
-| `mergus-py` | 6 | no | Python bindings (maturin) |
-| `mergus-mcp` | 6 | no | MCP server: maps MCP tools onto `mergus` commands (MG-REQ-0290) |
-| `mergus-http` | 6 | no | The Mergus HTTP API and UI files; maps requests onto the command API (phase 0.10) |
+| `mergus-cycle` | 5 | no | Run one cycle: plan, compute and preview the models, when their schedule says |
+| `mergus-upkeep` | 5 | no | Back up, verify and migrate the state of a project |
+| `mergus-runtime` | 6 | no | The command API: one typed function for every command |
+| `mergus-cli` | 7 | no | The `mergus` binary; translates arguments and output only |
+| `mergus-py` | 7 | no | Python bindings (maturin) |
+| `mergus-mcp` | 7 | no | MCP server: maps MCP tools onto `mergus` commands (MG-REQ-0290) |
+| `mergus-http` | 7 | no | The Mergus HTTP API and UI files; maps requests onto the command API (phase 0.10) |
 | `mergus-certify` | 3 | no | Conformance kit every storage adapter must pass |
 | `mergus-sim` | test | no | Deterministic simulator |
 | `mergus-testkit` | test | no | Fixtures, generators, golden datasets |
@@ -115,7 +117,7 @@ build reproducibly: two builds of the same commit produce identical binaries.
 
 ### MG-REQ-0114 · Business logic stays out of the edges
 
-The layer-6 crates (the edges) MUST contain no business logic: they parse input, call the
+The layer-7 crates (the edges) MUST contain no business logic: they parse input, call the
 command API of `mergus-runtime` (MG-REQ-0116) and render its events and result. A decision
 that changes what a command does (what is run, published, refused, retried or reported)
 belongs to a lower layer, never to an edge.
@@ -146,7 +148,7 @@ public command API, and every edge MUST reach Mergus only through it:
 - Verify: check `boundaries`
 - Phase: 0.9
 - Depends: MG-REQ-0114, MG-REQ-0126, MG-REQ-1405
-- Decision: 0111
+- Decision: 0111, 0162
 
 ### MG-REQ-0117 · A crate stays small enough to own
 
@@ -160,4 +162,4 @@ with a decision; the limit is never raised for one crate.
 - Verify: check `crate-size`
 - Phase: 0.9
 - Depends: MG-REQ-0111
-- Decision: 0111
+- Decision: 0111, 0162
