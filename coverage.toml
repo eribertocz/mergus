@@ -1,5 +1,5 @@
 # The line and branch coverage of the workspace, in percent, that `cargo xtask coverage` holds
 # as a floor (MG-REQ-0199). The figures only go up: a pull request that gains a point or more
 # raises them here.
-lines = 89.4
-branches = 83.4
+lines = 91.8
+branches = 85.7

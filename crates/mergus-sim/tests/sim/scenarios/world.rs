@@ -267,6 +267,7 @@ pub fn entry(name: &str) -> Table {
         name: name.to_owned(),
         physical: format!("gold.{name}"),
         definition: None,
+        fingerprint: None,
         level: TableLevel::C,
         engine: "ducklake".to_owned(),
         location: "/gold/lake/".to_owned(),

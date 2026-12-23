@@ -62,7 +62,10 @@ impl<'o, 'a> Recorder<'o, 'a> {
     }
 
     /// Reports `record` on `output`.
-    fn report(output: &mut Output<'_>, record: QualityRecord<'_>) -> Result<(), CliError> {
+    pub(crate) fn report(
+        output: &mut Output<'_>,
+        record: QualityRecord<'_>,
+    ) -> Result<(), CliError> {
         match record {
             QualityRecord::Test(result) => {
                 let status = result.outcome().as_str();

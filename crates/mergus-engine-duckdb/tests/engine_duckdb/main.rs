@@ -10,6 +10,11 @@ mod in_place;
 mod locked;
 mod numbered;
 mod real;
+mod rows;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
 mod sessions;
+mod shares;
 mod values;
 mod zones;

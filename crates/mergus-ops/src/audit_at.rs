@@ -8,7 +8,7 @@ use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_contracts::generated::mergus_audit_at_v1::{Entry, Load, MergusAuditAt, Test};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::{Contract, ValidDocument, validate};
-use mergus_ports::{Database, FileSystem, SqlValue};
+use mergus_ports::{Database, FileSystem, SqlText, SqlValue, sql};
 use serde_json::Value;
 
 use crate::error::OpsError;
@@ -17,12 +17,14 @@ use crate::settings::OpsSettings;
 use crate::store::OpsStore;
 
 /// Whether the ops tables still hold a run (MG-REQ-1123.4).
-const RETAINED: &str = "SELECT count(*) FROM runs WHERE run_id = ?";
+const RETAINED: SqlText = sql!("SELECT count(*) FROM runs WHERE run_id = ?");
 
 /// The `ops.quality` rows of a run for a model (MG-REQ-1123.3).
-const QUALITY: &str = "SELECT test, kind, status, failing_rows, measured, \
+const QUALITY: SqlText = sql!(
+    "SELECT test, kind, status, failing_rows, measured, \
  strftime(recorded_at, '%Y-%m-%dT%H:%M:%S.%gZ') FROM quality \
- WHERE run_id = ? AND model = ? ORDER BY test, recorded_at, kind, status";
+ WHERE run_id = ? AND model = ? ORDER BY test, recorded_at, kind, status"
+);
 
 /// The members of a manifest entry the output holds (MG-REQ-1123.3).
 const ENTRY: [&str; 5] = ["physical", "data_version", "freshness", "quality", "health"];
@@ -119,7 +121,7 @@ fn is_retained(store: &mut OpsStore, run_id: &str) -> Result<bool, OpsError> {
     let params = [SqlValue::Text(run_id.to_owned())];
     let batches = store
         .connection()
-        .query_arrow(RETAINED, &params)
+        .query_arrow(&RETAINED, &params)
         .map_err(|source| store.failed(source))?;
     Ok(batches.iter().any(|batch| {
         integer(batch, 0)
@@ -135,7 +137,7 @@ fn tests(store: &mut OpsStore, run_id: &str, model: &str) -> Result<Vec<Test>, O
     ];
     let batches = store
         .connection()
-        .query_arrow(QUALITY, &params)
+        .query_arrow(&QUALITY, &params)
         .map_err(|source| store.failed(source))?;
     let mut rows = Vec::new();
     for batch in &batches {

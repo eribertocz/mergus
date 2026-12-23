@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, Place, PortError, PortName, ResultColumn, SqlValue,
+    LoadedExtension, MacroRun, Place, PortError, PortName, ResultColumn, SqlText, SqlValue,
 };
 
 use crate::rng::{Rate, SimRng, lock};
@@ -65,11 +65,11 @@ impl Shared {
     }
 
     /// Returns the answer recorded for `sql` with `params`.
-    fn answer(&self, sql: &str, params: &[SqlValue]) -> Result<Answer, PortError> {
-        self.enter(sql)?;
+    fn answer(&self, sql: &SqlText, params: &[SqlValue]) -> Result<Answer, PortError> {
+        self.enter(sql.as_str())?;
         lock(&self.answers)
             .iter()
-            .find(|(recorded, bound, _)| recorded == sql && bound.as_slice() == params)
+            .find(|(recorded, bound, _)| recorded == sql.as_str() && bound.as_slice() == params)
             .map(|(_, _, answer)| answer.clone())
             .ok_or_else(|| unrecorded(format!("a recorded result for `{sql}`")))
     }
@@ -251,10 +251,10 @@ impl Database for SimDatabase {
     }
 
     /// Fails with [`PortError::NotFound`] when nothing was recorded for `script`.
-    fn run_macros(&self, script: &str) -> Result<MacroRun, PortError> {
-        self.shared.enter(script)?;
+    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
+        self.shared.enter(script.as_str())?;
         lock(&self.shared.macro_runs)
-            .get(script)
+            .get(script.as_str())
             .cloned()
             .ok_or_else(|| unrecorded(format!("a recorded macro run for `{script}`")))
     }
@@ -275,8 +275,8 @@ impl DatabaseConnection for SimConnection {
     }
 
     /// Fails with [`PortError::NotFound`] when the recorded result is rows, not a count.
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        lock(&self.shared.executed).push((sql.to_owned(), params.to_vec()));
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        lock(&self.shared.executed).push((sql.to_string(), params.to_vec()));
         match self.shared.answer(sql, params)? {
             Answer::Changed(changed) => Ok(changed),
             Answer::Rows(_) => Err(unrecorded(format!("a recorded count for `{sql}`"))),
@@ -286,10 +286,10 @@ impl DatabaseConnection for SimConnection {
     /// Fails with [`PortError::NotFound`] when the recorded result is a count, not rows.
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        lock(&self.shared.queried).push((sql.to_owned(), params.to_vec()));
+        lock(&self.shared.queried).push((sql.to_string(), params.to_vec()));
         match self.shared.answer(sql, params)? {
             Answer::Rows(rows) => Ok(rows),
             Answer::Changed(_) => Err(unrecorded(format!("recorded rows for `{sql}`"))),
@@ -299,7 +299,7 @@ impl DatabaseConnection for SimConnection {
     /// Replays the recorded batches one by one, each `each` call before the next batch.
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
@@ -311,12 +311,16 @@ impl DatabaseConnection for SimConnection {
 
     /// Fails with [`PortError::NotFound`] when nothing was recorded for `sql` with `params`,
     /// and with [`PortError::Refused`] when a refusal was.
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
-        lock(&self.shared.described).push((sql.to_owned(), params.to_vec()));
-        self.shared.enter(sql)?;
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
+        lock(&self.shared.described).push((sql.to_string(), params.to_vec()));
+        self.shared.enter(sql.as_str())?;
         lock(&self.shared.schemas)
             .iter()
-            .find(|(recorded, bound, _)| recorded == sql && bound.as_slice() == params)
+            .find(|(recorded, bound, _)| recorded == sql.as_str() && bound.as_slice() == params)
             .map(|(_, _, answer)| answer.clone().map_err(PortError::Refused))
             .unwrap_or_else(|| Err(unrecorded(format!("a recorded schema for `{sql}`"))))
     }

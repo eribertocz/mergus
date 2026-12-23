@@ -90,7 +90,7 @@ fn mg_req_0731_fresh_runs_only_with_new_data() {
     let raw: Vec<_> = orders.raw.iter().map(|(s, t)| format!("{s}.{t}")).collect();
     assert_eq!(raw, ["erp.items", "erp.orders"]);
     assert_eq!(
-        orders.downstream.iter().collect::<Vec<_>>(),
+        orders.downstream().iter().collect::<Vec<_>>(),
         ["gold.sales.totals"]
     );
     // MG-REQ-0731.3: `calendar` reads no raw table: never due, never in breach, MG-0718.

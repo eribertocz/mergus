@@ -12,29 +12,30 @@ use std::path::PathBuf;
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, PlanError, PlanRequest};
-use mergus_ports::{Database, PortError, Python, ResultColumn};
+use mergus_ports::types::{self, Carried};
+use mergus_ports::{PortError, ResultColumn};
 use mergus_project::{
-    Configuration, KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication,
-    StepHeader, WrittenStep, read_configuration, read_sql_steps,
+    KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication, WrittenStep,
+    read_configuration, read_sql_steps,
 };
 use mergus_runtime::{
-    Executed, ModelWork, Page, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError,
-    RunInputs, SqlCatalog, StepFailure, StepModels, Work, as_text, column_type, needed_results,
-    plan_project, read_page, read_project, salted, take_raw_snapshot,
+    Executed, ModelWork, Page, ReadModel, ReadProject, Run, RunError, RunInputs, SqlCatalog,
+    StepFailure, StepModels, Work, as_text, needed_results, plan_project, read_page, salted,
+    sharing, take_raw_snapshot,
 };
 
 use crate::args::Invocation;
-use crate::arrow_types::schema;
+use crate::arrow_types::carried;
 use crate::commands::{LIMIT, MODEL, OFFSET, PARAM, STEP};
 use crate::diagnostic::Diagnostic;
 use crate::environment;
 use crate::error::CliError;
 use crate::execution::reuse::{Reuse, prod_of};
-use crate::execution::{interpreter, of_run, parameters as run_parameters, stored};
+use crate::execution::{of_run, parameters as run_parameters, stored, with_share};
 use crate::exit;
 use crate::inputs::{loaded_inputs, raw_tokens};
 use crate::limits::count;
-use crate::models::{self, Project};
+use crate::models::{self, Opened, Project};
 use crate::numbering::stored_columns;
 use crate::output::Output;
 use crate::output::preview::{Shown, parameter_value, used_parameters};
@@ -177,18 +178,27 @@ fn shown(
     rows: (u64, u64),
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, Stop> {
-    let project = valid(models::read(ports))?;
-    if project.model(name).is_none() {
-        let names = project.models.iter().map(|model| model.name());
-        return Err(unknown("model", name, names).into());
-    }
-    let database = ports.database.ok_or(CliError::NoDatabase)?;
     let run_id = output.run_id().to_owned();
-    let python = match interpreter(ports, &project, &run_id) {
-        Err(_) if ports.cancel.is_cancelled() => return Err(Stop::Cancelled),
-        python => python?,
+    let asked = |project: &Project, _: &ReadProject| {
+        if project.model(name).is_none() {
+            let names = project.models.iter().map(|model| model.name());
+            return Err(Stop::from(unknown("model", name, names)));
+        }
+        Ok(Ok(ports.database.ok_or(CliError::NoDatabase)?))
     };
-    let (mut read, original) = read(ports, database, python.as_deref(), &project)?;
+    let opened = match models::open(ports, &run_id, asked) {
+        Err(_) if ports.cancel.is_cancelled() => return Err(Stop::Cancelled),
+        opened => opened?,
+    };
+    let Opened {
+        project,
+        mut read,
+        python,
+        asked: database,
+    } = opened.map_err(Stop::Refused)?;
+    let original = read.configuration.clone();
+    read.configuration = environment::seen(ports, &project.root, &original)
+        .map_err(|error| CliError::Internal(error.to_string()))?;
     read.configuration.parameters =
         parameters_with(read.configuration.parameters, given).map_err(|found| *found)?;
     let mut request = request(ports, &read)?;
@@ -199,10 +209,13 @@ fn shown(
     let cycle = Run::begin_preview(ports.files, &project.root, &run_id, cancel, name)?;
     // MG-REQ-1053.2: DuckDB spills into the private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
+    let database = spilling.as_deref().unwrap_or(database);
+    let shared = sharing(database).map_err(CliError::Port)?;
+    let (database, cycle) = with_share(shared.as_ref(), database, cycle);
     let mut preview = Preview {
         context: Context {
             ports,
-            database: spilling.as_deref().unwrap_or(database),
+            database,
             python: python.as_deref(),
             scratch: cycle.scratch().to_path_buf(),
             parameters: run_parameters(&request),
@@ -253,33 +266,6 @@ fn parameters_with(
 
 /// The rows `--limit` shows when it is not given (MG-REQ-0680.1).
 const DEFAULT_LIMIT: u64 = 100;
-
-/// Stage 1 of a run, every error at once (MG-REQ-0702): `project` as the environment of
-/// `ports` sees it, and the configuration of every environment.
-fn read(
-    ports: &Ports<'_>,
-    database: &dyn Database,
-    python: Option<&dyn Python>,
-    project: &Project,
-) -> Result<(ReadProject, Configuration), Stop> {
-    let read_ports = ReadPorts {
-        files: ports.files,
-        parser: ports.sql_parser,
-        python,
-        database: Some(database),
-    };
-    let mut read = read_project(&read_ports, &project.root).map_err(|error| match error {
-        ReadError::Invalid(files) => {
-            let errors = files.iter().flat_map(|file| &file.errors);
-            Stop::Refused(errors.map(Diagnostic::of_project).collect())
-        }
-        ReadError::Unreadable(error) => CliError::Unreadable(error.to_string()).into(),
-    })?;
-    let original = read.configuration.clone();
-    read.configuration = environment::seen(ports, &project.root, &original)
-        .map_err(|error| CliError::Internal(error.to_string()))?;
-    Ok((read, original))
-}
 
 /// The plan request of a preview of `read`, with the raw tokens of the last loads
 /// (MG-REQ-0711.1): nothing is extracted, and no intermediate is stored.
@@ -369,23 +355,22 @@ impl<'p> Preview<'p> {
         salt.push(format!("step {step}"));
         let model = salted(model, &salt);
         let Upstream {
-            mut models, found, ..
+            mut models,
+            found,
+            inputs,
         } = self.upstream(std::slice::from_ref(&model))?;
         let shown = (self.model, Some(step));
-        let (work, _) = valid(polars_work(
-            &self.context,
-            self.read,
-            shown,
-            &found.columns,
-            &found.schemas,
-        ))?;
+        let results = (&found.columns, &found.schemas);
+        let mut raw = found.raw;
+        let planned = polars_work(&self.context, self.read, shown, results, &inputs, &mut raw);
+        let (work, _) = valid(planned)?;
         let mut works = found.models;
         works.insert(step.to_owned(), Box::new(work));
         models.push(model);
         Ok(Steps {
             models,
             works,
-            raw: found.raw,
+            raw,
             target: (step.to_owned(), step.to_owned()),
             columns: None,
             text: false,
@@ -397,7 +382,7 @@ impl<'p> Preview<'p> {
     /// The steps of the `.sql` model up to `step`, each a segment of its own; a step whose
     /// result cannot leave the engine is computed again in each one that reads it.
     fn sql(&self, step: Option<&str>) -> Result<Steps<'p>, Stop> {
-        let written = self.written(step)?;
+        let written = self.written()?;
         let names = || written.iter().map(|step| step.name.as_str());
         let target = match step {
             Some(step) => names()
@@ -454,14 +439,16 @@ impl<'p> Preview<'p> {
             return Ok(());
         };
         let mut sql = self.described((&model, shown), from, steps)?;
+        if is_last {
+            sql.columns = carried(&model, sql.columns).map_err(Stop::Refused)?;
+        }
         let types = sql.columns.clone();
-        // MG-0101 stays for the result of the model, where a run gives it.
-        if !is_last && !types.iter().all(carried) {
+        if !types.iter().all(crosses) {
             split.hold(position);
             if !is_target {
                 return Ok(());
             }
-            model = as_text(&model, &types, &carried, parser).map_err(port)?;
+            model = as_text(&model, &types, &crosses, parser).map_err(port)?;
             sql = self.described((&model, shown), from, steps)?;
             steps.text = true;
         }
@@ -469,7 +456,7 @@ impl<'p> Preview<'p> {
         // model (MG-REQ-0696, MG-REQ-0644).
         model.parameters.clone_from(&sql.parameters);
         let model = salted(model, &self.salt(&sql.parameters));
-        let given = (&sql, &from.columns, from.macros.clone());
+        let given = (&sql, (&from.columns, &from.schemas), from.macros.clone());
         let raw = &mut steps.raw;
         let segment = computed(&self.context, self.read, &model, &from.inputs, given, raw)??;
         let name = model.options.name.clone();
@@ -523,24 +510,16 @@ impl<'p> Preview<'p> {
         Ok(sql)
     }
 
-    /// The steps of the `.sql` model. A model that is not a list of steps, such as one that
-    /// starts with `WITH RECURSIVE`, is shown whole when no `step` is asked for.
-    fn written(&self, step: Option<&str>) -> Result<Vec<WrittenStep>, Stop> {
-        let options = &self.model.options;
-        match read_sql_steps(&options.path, &self.model.code) {
-            Ok(steps) => Ok(steps),
-            Err(_) if step.is_none() => Ok(vec![WrittenStep {
-                name: options.name.clone(),
-                language: ModelLanguage::Sql,
-                title: None,
-                text: self.model.code.clone(),
-                header: StepHeader::default(),
-            }]),
-            Err(LayoutError::Invalid(errors)) => Err(Stop::Refused(
-                errors.iter().map(Diagnostic::of_project).collect(),
-            )),
-            Err(error) => Err(CliError::Unreadable(error.to_string()).into()),
-        }
+    /// The steps of the `.sql` model.
+    fn written(&self) -> Result<Vec<WrittenStep>, Stop> {
+        // Reading the project already refused a model that has none, or that starts with
+        // `WITH RECURSIVE`.
+        read_sql_steps(&self.model.options.path, &self.model.code).map_err(|error| match error {
+            LayoutError::Invalid(errors) => {
+                Stop::Refused(errors.iter().map(Diagnostic::of_project).collect())
+            }
+            error => CliError::Unreadable(error.to_string()).into(),
+        })
     }
 
     /// `message`, of the step `step` of the model (MG-REQ-0680.2).
@@ -579,7 +558,13 @@ impl<'p> Preview<'p> {
         let inputs = valid(loaded_inputs(&self.context, self.read, &plan))?;
         self.loaded(&plan, &inputs)?;
         let plan = self.plan(models.clone(), &BTreeSet::new())?;
-        let found = valid(work(&self.context, self.read, &plan, &inputs))?;
+        let found = valid(work(
+            &self.context,
+            self.read,
+            &plan,
+            &inputs,
+            BTreeMap::new(),
+        ))?;
         Ok(Upstream {
             models,
             found,
@@ -654,7 +639,7 @@ impl<'p> Preview<'p> {
             }
         }
         if let Some(reuse) = &self.reuse {
-            let read = reuse.pinned(&self.context, &plan, scratch);
+            let read = reuse.pinned(&self.context, (&plan, &BTreeSet::new()), scratch);
             for (model, file) in read.map_err(|found| *found)? {
                 pinned.entry(model).or_insert(file);
             }
@@ -663,13 +648,50 @@ impl<'p> Preview<'p> {
     }
 
     /// The plan of `steps`, which computes only what the step shown needs and no kept result
-    /// gives, and the file of each candidate a run left that it reads.
+    /// gives, and the file of each candidate a run left that it reads. The rows of each result
+    /// it reads are checked: one that does not match its checksum is computed (MG-REQ-0707.1).
     fn reusing(&self, steps: &Steps<'_>) -> Result<(Plan, BTreeMap<String, PathBuf>), Stop> {
-        let mut available = self.cycle.available().clone();
+        let mut damaged = BTreeSet::new();
+        loop {
+            let (plan, pinned) = self.reusing_but(steps, &damaged)?;
+            let needed = needed_results(&plan);
+            let known = damaged.len();
+            for step in &plan.document().steps {
+                let read = needed.contains(&step.model) || step.model == steps.target.0;
+                if step.action == StepAction::Compute || !read {
+                    continue;
+                }
+                let print = &step.fingerprint;
+                let whole = if pinned.contains_key(&step.model) {
+                    self.cycle.candidate_is_whole(print)?
+                } else {
+                    self.cycle
+                        .verify(&BTreeSet::from([print.clone()]))?
+                        .is_empty()
+                };
+                if !whole {
+                    damaged.insert(print.clone());
+                }
+            }
+            if damaged.len() == known {
+                return Ok((plan, pinned));
+            }
+        }
+    }
+
+    /// [`Self::reusing`] with every result but the `damaged` ones, unchecked.
+    fn reusing_but(
+        &self,
+        steps: &Steps<'_>,
+        damaged: &BTreeSet<String>,
+    ) -> Result<(Plan, BTreeMap<String, PathBuf>), Stop> {
+        let kept = self.cycle.available().difference(damaged);
+        let mut available: BTreeSet<String> = kept.cloned().collect();
         let mut pinned = BTreeMap::new();
         let plan = self.plan(steps.models.clone(), &available)?;
         for step in &plan.document().steps {
             if !available.contains(&step.fingerprint)
+                && !damaged.contains(&step.fingerprint)
                 && let Some(file) = self.cycle.candidate(&step.fingerprint)?
             {
                 available.insert(step.fingerprint.clone());
@@ -714,14 +736,10 @@ impl<'p> Preview<'p> {
             None => self.cycle.result(&found.fingerprint),
         };
         let database = self.context.database;
-        let computes = planned
-            .iter()
-            .any(|step| step.action == StepAction::Compute);
-        let raw = steps.raw.filter(|_| computes);
         let mut work = Work {
             extractions: Vec::new(),
             bytes_scanned: None,
-            raw_snapshot: raw.map(|raw| take_raw_snapshot(database, raw)),
+            raw_snapshot: (steps.raw).map(|raw| take_raw_snapshot(database, raw)),
             models: steps.works,
         };
         let adopted = Run::keeping(plan).with_pinned(pinned);
@@ -774,11 +792,8 @@ struct Read<'w> {
 }
 
 /// Whether the values of `column` leave the engine exactly, so that its step can be kept.
-fn carried(column: &ResultColumn) -> bool {
-    schema(std::slice::from_ref(column)).is_ok_and(|schema| {
-        let mut fields = schema.fields().iter();
-        fields.all(|field| column_type(field.data_type()).is_ok())
-    })
+fn crosses(column: &ResultColumn) -> bool {
+    matches!(types::carried(&column.data_type), Carried::Same(_))
 }
 
 /// A port that failed while the project or a result was read, with the code of its kind when it

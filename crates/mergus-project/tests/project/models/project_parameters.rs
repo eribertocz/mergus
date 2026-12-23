@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use mergus_ports::{Database, DatabaseLocation, FileSystem, MacroRun, SqlValue};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, MacroRun, SqlValue, sql};
 use mergus_project::{
     Configuration, Effective, KnownTables, Layout, LayoutError, Macro, Macros, ModelOptions,
     Origin, ParameterError, ProjectError, Publication, RunParameters, Setting, SqlStep,
@@ -93,23 +93,23 @@ fn mg_req_0694_sql_parameters_named_and_bound() {
     // is in it.
     for name in names {
         assert!(
-            step.sql.contains(&format!("${name}")),
+            step.sql.as_str().contains(&format!("${name}")),
             "{name}: {}",
             step.sql
         );
     }
     assert!(
-        step.sql.contains("CAST($cutoff AS TIMESTAMPTZ)"),
+        step.sql.as_str().contains("CAST($cutoff AS TIMESTAMPTZ)"),
         "{}",
         step.sql
     );
     assert!(
-        step.sql.contains("CAST($marks AS TIMESTAMPTZ[])"),
+        step.sql.as_str().contains("CAST($marks AS TIMESTAMPTZ[])"),
         "{}",
         step.sql
     );
     assert!(
-        !step.sql.contains("1000") && !step.sql.contains("PE"),
+        !step.sql.as_str().contains("1000") && !step.sql.as_str().contains("PE"),
         "{}",
         step.sql
     );
@@ -136,7 +136,7 @@ fn mg_req_0694_describe_has_each_type() {
         sql_schema(&database, &step, &BTreeMap::new()),
         Ok(Vec::new())
     );
-    assert_eq!(database.described(), [(step.sql.clone(), bound)]);
+    assert_eq!(database.described(), [(step.sql.to_string(), bound)]);
 }
 
 #[test]
@@ -215,7 +215,11 @@ fn mg_req_0643_sql_model_calls_table_and_scalar_macros() {
     );
     assert_eq!(database.executed(), [(MACROS.to_owned(), Vec::new())]);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    assert!(connection.execute("DROP MACRO safe_div", &[]).is_err());
+    assert!(
+        connection
+            .execute(&sql!("DROP MACRO safe_div"), &[])
+            .is_err()
+    );
 }
 
 #[test]

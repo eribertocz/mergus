@@ -8,8 +8,9 @@ use std::path::Path;
 
 use duckdb::{AccessMode, Config, Connection};
 
-use super::failed;
-use crate::{Place, PortError, PortName};
+use super::locked::LOCK;
+use super::{failed, zones};
+use crate::{Place, PortError, PortName, sql};
 
 /// What every DuckDB file holds after its checksum of 8 bytes.
 const MAGIC: &[u8] = b"DUCK";
@@ -29,12 +30,14 @@ pub(super) fn limited(config: Config, location: &Path) -> Result<Connection, Por
     })?;
     let directory = format!("{}/", directory.trim_end_matches('/'));
     let connection = Connection::open_in_memory_with_flags(config).map_err(failed)?;
+    zones::in_utc(&connection)?;
     connection
-        .execute("SET allowed_directories = [?]", [directory.as_str()])
+        .execute(
+            sql!("SET allowed_directories = [?]").as_str(),
+            [directory.as_str()],
+        )
         .map_err(failed)?;
-    connection
-        .execute_batch("SET enable_external_access = false; SET lock_configuration = true")
-        .map_err(failed)?;
+    connection.execute_batch(LOCK.as_str()).map_err(failed)?;
     Ok(connection)
 }
 
@@ -120,12 +123,7 @@ mod tests {
     use super::{MAGIC, header, read_only, read_write};
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join("mergus-ports-tests")
-            .join(format!("{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::real::scratch::new_in(std::env::temp_dir(), &format!("mergus-{name}"))
     }
 
     #[test]

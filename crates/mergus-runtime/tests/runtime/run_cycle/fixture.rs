@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, evaluate};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{FileSystem, PortError, SeekRead};
+use mergus_ports::{FileSystem, PortError, SeekRead, SqlText};
 use mergus_runtime::{
     Executed, InPlace, ModelWork, ReadPorts, ReadProject, Run, SqlInput, SqlWork, StepContext,
     StepFailure, Work, plan_project, read_project,
@@ -78,6 +78,17 @@ pub fn plan(project: &ReadProject, available: &BTreeSet<String>, max_parallel: u
         .iter()
         .map(|model| model.options.name.clone())
         .collect();
+    plan_of(project, available, max_parallel, names)
+}
+
+/// The plan of the models `names` of `project`, as [`plan`] makes that of every model.
+#[cfg(test)]
+pub fn plan_of(
+    project: &ReadProject,
+    available: &BTreeSet<String>,
+    max_parallel: u32,
+    names: BTreeSet<String>,
+) -> Plan {
     let mut request = PlanRequest::new("0.4.0", "dev", names);
     request.max_parallel = max_parallel.try_into().unwrap();
     // Before the first load of each raw table (MG-REQ-0711.1).
@@ -179,13 +190,13 @@ pub fn models<'a>(
         let name = model.options.name.as_str();
         let (inputs, output) = match name {
             "stg_orders" => (Vec::new(), schema("id", DataType::Int32)),
-            "orders_big" => (vec![stg.clone()], schema("id", DataType::Int32)),
+            "orders_big" | "orders_same" => (vec![stg.clone()], schema("id", DataType::Int32)),
             _ => (vec![stg.clone()], schema("n", DataType::Int64)),
         };
         let inner = SqlWork {
             database,
             files,
-            sql: model.code.clone(),
+            sql: SqlText::external(&model.code),
             params: Vec::new(),
             macros: Vec::new(),
             catalogs: Vec::new(),

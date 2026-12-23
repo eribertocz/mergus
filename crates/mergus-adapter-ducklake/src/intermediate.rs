@@ -5,7 +5,7 @@
 use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::SchemaRef;
 use mergus_adapter::{AdapterError, BatchStream};
-use mergus_ports::{CancelToken, DatabaseConnection, PortError, SqlValue, Timestamp};
+use mergus_ports::{CancelToken, DatabaseConnection, PortError, SqlText, SqlValue, Timestamp};
 
 use crate::DuckLakeError;
 use crate::adapter::described;
@@ -248,9 +248,9 @@ impl IntermediateTables {
         ]
         .map(|text| SqlValue::Text(text.to_owned()));
         let batches = connection
-            .query_arrow(sql::HAS_TABLE, &params)
+            .query_arrow(&sql::HAS_TABLE, &params)
             .map_err(port)?;
-        Ok(single_int(&batches, sql::HAS_TABLE)?.unwrap_or(0) > 0)
+        Ok(single_int(&batches, &sql::HAS_TABLE)?.unwrap_or(0) > 0)
     }
 }
 
@@ -260,11 +260,11 @@ fn transaction<T>(
     connection: &mut dyn DatabaseConnection,
     work: impl FnOnce(&mut dyn DatabaseConnection) -> Result<T, AdapterError>,
 ) -> Result<T, AdapterError> {
-    run(connection, sql::BEGIN, &[])?;
-    let done = work(connection).and_then(|done| run(connection, sql::COMMIT, &[]).map(|()| done));
+    run(connection, &sql::BEGIN, &[])?;
+    let done = work(connection).and_then(|done| run(connection, &sql::COMMIT, &[]).map(|()| done));
     if done.is_err() {
         // The transaction already failed; the rollback only releases it.
-        let _ = run(connection, sql::ROLLBACK, &[]);
+        let _ = run(connection, &sql::ROLLBACK, &[]);
     }
     done
 }
@@ -272,14 +272,14 @@ fn transaction<T>(
 /// Runs the statement `sql` with `params`.
 fn run(
     connection: &mut dyn DatabaseConnection,
-    sql: &str,
+    sql: &SqlText,
     params: &[SqlValue],
 ) -> Result<(), AdapterError> {
     connection.execute(sql, params).map(|_| ()).map_err(port)
 }
 
 /// The staging table, quoted.
-fn quoted_stage() -> String {
+fn quoted_stage() -> SqlText {
     mergus_ports::quote_identifier(STAGE)
 }
 
@@ -298,7 +298,7 @@ fn timestamp(micros: i64) -> Timestamp {
 fn text_column(
     batches: &[RecordBatch],
     index: usize,
-    query: &str,
+    query: &SqlText,
 ) -> Result<Vec<String>, DuckLakeError> {
     let mut values = Vec::new();
     for batch in batches {
@@ -306,7 +306,7 @@ fn text_column(
             .columns()
             .get(index)
             .and_then(|column| column.as_string_opt::<i32>())
-            .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_owned()))?;
+            .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_string()))?;
         values.extend(column.iter().flatten().map(str::to_owned));
     }
     Ok(values)

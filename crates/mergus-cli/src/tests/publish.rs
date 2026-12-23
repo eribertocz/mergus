@@ -1,15 +1,18 @@
 //! MG-REQ-0719: `mergus run` publishes its gold models through stage 6; MG-REQ-0103: only
 //! gold models reach the catalog.
 
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+pub(super) mod scratch;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, Place, PortError,
-    PortName, Process, ProcessCommand, ProcessOutput, Random,
+    PortName, Process, ProcessCommand, ProcessOutput,
 };
 use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
 use serde_json::{Value, json};
@@ -139,10 +142,8 @@ pub(super) fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
         assert!(!in_ci, "no user cache directory in CI");
         return None;
     };
-    let gold = cache_dir.join("mergus-tests").join(format!(
-        "publish-{test}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
+    let base = cache_dir.join("mergus-tests");
+    let gold = scratch::new_in(base, &format!("publish-{test}"));
     RealFileSystem.create_dir_all(&gold.join("data")).unwrap();
     let database = RealDatabase::new(&cache_dir);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();

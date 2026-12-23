@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{Database, Entry, EntryKind, FileSystem, SqlValue};
+use mergus_ports::{Database, Entry, EntryKind, FileSystem, SqlValue, sql};
 use serde_json::json;
 
 use crate::files::world::{World, source};
@@ -50,12 +50,12 @@ fn mg_req_0459_source_files_untouched() {
     let outside = SqlValue::Text(outside.to_string_lossy().into_owned());
     assert!(
         connection
-            .query_arrow("SELECT * FROM read_csv(?)", &[outside])
+            .query_arrow(&sql!("SELECT * FROM read_csv(?)"), &[outside])
             .is_err()
     );
     assert!(
         connection
-            .execute("SET enable_external_access = true", &[])
+            .execute(&sql!("SET enable_external_access = true"), &[])
             .is_err()
     );
     assert_eq!(snapshot(&location), before);

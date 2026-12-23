@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use common::{FILES, database, reopen, settings, temp_root};
 use mergus_ops::{OpsStore, newest_run};
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlText, SqlValue, sql};
 
 #[cfg(test)]
 fn text(value: &str) -> SqlValue {
@@ -17,7 +17,7 @@ fn text(value: &str) -> SqlValue {
 
 #[cfg(test)]
 /// Runs `sql` with `params` on `store`.
-fn insert(store: &mut OpsStore, sql: &str, params: &[SqlValue]) {
+fn insert(store: &mut OpsStore, sql: &SqlText, params: &[SqlValue]) {
     store
         .execute(sql, params)
         .map(drop)
@@ -30,14 +30,18 @@ fn insert(store: &mut OpsStore, sql: &str, params: &[SqlValue]) {
 fn run_with_step(store: &mut OpsStore, (run, at): (&str, &str), (model, step_id): (&str, &str)) {
     insert(
         store,
-        "INSERT INTO runs (run_id, command, environment, started_at, status) \
-         VALUES (?, 'run', 'prod', CAST(? AS TIMESTAMP), 'succeeded')",
+        &sql!(
+            "INSERT INTO runs (run_id, command, environment, started_at, status) \
+         VALUES (?, 'run', 'prod', CAST(? AS TIMESTAMP), 'succeeded')"
+        ),
         &[text(run), text(at)],
     );
     insert(
         store,
-        "INSERT INTO steps (run_id, step_id, model, engine, status, started_at) \
-         VALUES (?, ?, ?, 'duckdb', 'succeeded', CAST(? AS TIMESTAMP))",
+        &sql!(
+            "INSERT INTO steps (run_id, step_id, model, engine, status, started_at) \
+         VALUES (?, ?, ?, 'duckdb', 'succeeded', CAST(? AS TIMESTAMP))"
+        ),
         &[text(run), text(step_id), text(model), text(at)],
     );
 }
@@ -52,15 +56,19 @@ fn load(
 ) {
     insert(
         store,
-        "INSERT INTO runs (run_id, command, environment, started_at, status) \
-         VALUES (?, 'load', ?, CAST(? AS TIMESTAMP), 'succeeded')",
+        &sql!(
+            "INSERT INTO runs (run_id, command, environment, started_at, status) \
+         VALUES (?, 'load', ?, CAST(? AS TIMESTAMP), 'succeeded')"
+        ),
         &[text(run), text(environment), text(at)],
     );
     insert(
         store,
-        "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
+        &sql!(
+            "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
          finished_at) VALUES (?, 'erp', ?, 'incremental', ?, 'succeeded', \
-         CAST(? AS TIMESTAMP), CAST(? AS TIMESTAMP))",
+         CAST(? AS TIMESTAMP), CAST(? AS TIMESTAMP))"
+        ),
         &[
             text(run),
             text(table),

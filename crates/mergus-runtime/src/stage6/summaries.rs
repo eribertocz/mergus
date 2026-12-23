@@ -12,25 +12,25 @@ use mergus_catalog::{
     partition_versions,
 };
 use mergus_menura::{Check, Grain, bind_summary, summary_range};
-use mergus_ports::{DatabaseConnection, PortError, quote_identifier};
+use mergus_ports::{DatabaseConnection, PortError, SqlText, quote_identifier, sql};
 use serde_json::Value;
 
 use super::checks::ProjectChecks;
-use super::gold::GOLD_ALIAS;
 use super::partitions::{Partitioned, partition_by, partitioning};
+use super::place::Place;
 use super::{INTERNAL, failure};
 use crate::publish::{Ended, count_rows, timed};
 use crate::{
     CheckSession, OmitCause, SUMMARY_GRAIN, SUMMARY_MEMBER_MISSING, StepFailure, SummaryPlan,
-    SummaryRows, pin_sources,
+    SummaryRows,
 };
 
 /// The base of a summary, partitioned by `column` at `grain`.
 struct Base<'a> {
     /// Its logical name.
     name: &'a str,
-    /// Its physical table.
-    physical: &'a str,
+    /// Where it is read.
+    place: Place<'a>,
     /// Its partition column.
     column: &'a str,
     /// The grain of its periods.
@@ -67,14 +67,29 @@ impl ProjectChecks<'_> {
         }
     }
 
-    /// The `data_token` of `name` in the previous manifest.
+    /// The `data_token` of `name` in the previous manifest, when its table was in the same gold
+    /// then: the tokens of two golds are not of one sequence.
     pub(super) fn previous_token(&self, name: &str) -> Option<&str> {
-        self.previous?
-            .tables
-            .iter()
+        let previous = self
+            .previous
+            .filter(|_| !self.tables.crossed.contains(name))?;
+        let mut tables = previous.tables.iter();
+        tables
             .find(|table| table.name == name)?
             .data_token
             .as_deref()
+    }
+
+    /// The period tokens of `name` in the `previous` state, under the condition of
+    /// [`Self::previous_token`].
+    pub(super) fn previous_periods<'p>(
+        &self,
+        previous: &'p PreviousState,
+        name: &str,
+    ) -> &'p [PeriodVersion] {
+        let periods = previous.partitions.get(name);
+        let periods = periods.filter(|_| !self.tables.crossed.contains(name));
+        periods.map_or(&[], Vec::as_slice)
     }
 
     /// Step 4: the summaries to build on `version` (MG-REQ-0237.4). Every summary check is
@@ -101,7 +116,7 @@ impl ProjectChecks<'_> {
             }
             let base = Base {
                 name: summary.base,
-                physical: self.tables.stored(summary.base),
+                place: self.tables.place(summary.base),
                 column: &column,
                 grain,
                 written: base_written,
@@ -147,15 +162,12 @@ impl ProjectChecks<'_> {
             return Err(failure(base.name, INTERNAL, message));
         };
         let table = Partitioned {
-            physical: base.physical,
+            place: base.place,
             column: base.column,
             grain: base.grain,
             token,
             written: base.written,
-            previous: previous
-                .partitions
-                .get(base.name)
-                .map_or(&[], Vec::as_slice),
+            previous: self.previous_periods(previous, base.name),
         };
         partitioning(connection, &table, version)
             .map_err(|message| self.storage(base.name, "be read", &message))
@@ -220,9 +232,8 @@ impl ProjectChecks<'_> {
             &summary.build.columns,
             plan.range.is_none(),
         );
-        let pinned = self.pinned(version);
         let ran = self.timed_on(&plan.name, |connection| {
-            pin_sources(connection, GOLD_ALIAS, &pinned)?;
+            self.pin(connection, version, None)?;
             connection.query_arrow(&sql, &params)
         })?;
         Ok(ran.and_then(|batches| unpadded(&batches).map_err(OmitCause::Error)))
@@ -237,22 +248,9 @@ impl ProjectChecks<'_> {
     ) -> Result<Result<i64, OmitCause>, StepFailure> {
         let params = bind_summary(&plan.check.parameters, plan.range.as_ref())
             .map_err(|error| failure(&plan.name, INTERNAL, format!("internal error: {error}")))?;
-        let mut pinned = self.pinned(version);
-        let mut summary = pinned.first().cloned().ok_or_else(|| {
-            failure(
-                &plan.name,
-                INTERNAL,
-                "internal error: no gold table".to_owned(),
-            )
-        })?;
-        if !pinned.iter().any(|table| table.name == plan.name) {
-            summary.name.clone_from(&plan.name);
-            summary.table.clone_from(&plan.name);
-            pinned.push(summary);
-        }
         self.timed_on(&plan.name, |connection| {
-            pin_sources(connection, GOLD_ALIAS, &pinned)?;
-            count_rows(connection, &plan.check.sql, &params)
+            self.pin(connection, version, Some(&plan.name))?;
+            count_rows(connection, &SqlText::external(&plan.check.sql), &params)
         })
     }
 
@@ -280,20 +278,21 @@ impl ProjectChecks<'_> {
 /// The build query `sql`, unchanged inside, giving exactly `columns` in order and one more,
 /// [`PRESENT`], true on each of its rows; a row whose [`PRESENT`] is false pads an empty
 /// result so that its types are known. With `empty`, it gives no row of its own.
-fn padded(sql: &str, columns: &[String], empty: bool) -> String {
-    let inner = sql.trim_end().trim_end_matches(';');
-    let selected: Vec<String> = columns
+fn padded(sql: &str, columns: &[String], empty: bool) -> SqlText {
+    let inner = SqlText::external(sql.trim_end().trim_end_matches(';'));
+    let selected = columns
         .iter()
-        .map(|column| format!("build.{}", quote_identifier(column)))
-        .collect();
+        .map(|column| sql!("build.{column}", column = quote_identifier(column)));
     let present = quote_identifier(PRESENT);
-    let limit = if empty { " LIMIT 0" } else { "" };
-    format!(
-        // sql: identifiers quoted by quote_identifier; the build query is Menura's, unchanged
-        "SELECT {}, build.{present} IS NOT NULL AS {present} FROM (SELECT 1) AS pad \
+    let limit = if empty { sql!(" LIMIT 0") } else { sql!("") };
+    sql!(
+        "SELECT {selected}, build.{present} IS NOT NULL AS {present} FROM (SELECT 1) AS pad \
          LEFT JOIN (SELECT *, TRUE AS {present} FROM ({inner}) AS summary{limit}) AS build \
          ON TRUE",
-        selected.join(", ")
+        present,
+        inner,
+        limit,
+        selected = SqlText::join(selected, &sql!(", "))
     )
 }
 
@@ -337,7 +336,10 @@ mod tests {
             &["a".to_owned(), "b".to_owned()],
             false,
         );
-        assert!(sql.contains("build.\"a\", build.\"b\""));
-        assert!(sql.contains("FROM (SELECT 1 AS b, 2 AS a) AS summary)"));
+        assert!(sql.as_str().contains("build.\"a\", build.\"b\""));
+        assert!(
+            sql.as_str()
+                .contains("FROM (SELECT 1 AS b, 2 AS a) AS summary)")
+        );
     }
 }

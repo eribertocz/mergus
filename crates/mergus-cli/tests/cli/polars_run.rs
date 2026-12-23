@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess, RealPython, RealRandom};
-use mergus_ports::{Environment, FileSystem, Process, ProcessCommand, Python, Random};
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess, RealPython};
+use mergus_ports::{Environment, FileSystem, Process, ProcessCommand, Python};
 use serde_json::Value;
 
 const PROJECT: &str = "name = \"sales\"\n";
@@ -34,12 +34,7 @@ def sales_usd(rated):
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-cli-{name}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &format!("mergus-cli-{name}"))
 }
 
 #[cfg(test)]

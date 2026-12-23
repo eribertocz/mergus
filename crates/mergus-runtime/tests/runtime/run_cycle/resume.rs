@@ -4,8 +4,8 @@ use std::sync::atomic::AtomicBool;
 
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
 use mergus_plan::Plan;
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealDatabase;
+use mergus_ports::{FileSystem, Timestamp};
 use mergus_runtime::{
     CANCELLED_EXIT_CODE, CancelToken, Executed, ModelWork, Run, StepContext, StepFailure,
 };
@@ -151,7 +151,8 @@ fn mg_req_0707_truncated_candidate_not_reused() {
 }
 
 /// A changed model is computed alone, from the candidate of its input; the candidate of its
-/// old fingerprint, which no step names, is deleted.
+/// old fingerprint, which no step names, stays until a newer one of the model is complete
+/// (MG-REQ-0707.2).
 #[cfg(test)]
 fn changed_model(files: &SimFileSystem, database: &RealDatabase, first: &Plan) {
     let files_changed = orders("SELECT count(*) AS n FROM stg_orders WHERE id > 0");
@@ -170,7 +171,7 @@ fn changed_model(files: &SimFileSystem, database: &RealDatabase, first: &Plan) {
     let third = plan(&changed, run.available(), 4);
     let adopted = run.adopt(&third).unwrap();
     let old = at(CANDIDATES).join(fingerprint(first, "orders_count"));
-    assert!(!files_changed.exists(&old).unwrap());
+    assert!(files_changed.exists(&old).unwrap());
     let log = Log::default();
     let mut work = models(&files_changed, database, &changed, &log, None);
     let executed = run.execute(&adopted, &cleared(), &mut work).unwrap();
@@ -180,6 +181,15 @@ fn changed_model(files: &SimFileSystem, database: &RealDatabase, first: &Plan) {
         panic!("not finished");
     };
     assert_eq!(rows.get("orders_count"), Some(&1));
+
+    let new = at(CANDIDATES).join(fingerprint(&third, "orders_count"));
+    let later = Timestamp::from_unix_nanos(1);
+    files_changed.set_modified(&new.join("complete.json"), later);
+    let run = Run::begin(&files_changed, root(), "run4", CancelToken::new()).unwrap();
+    run.adopt(&third).unwrap();
+    end(run);
+    assert!(!files_changed.exists(&old).unwrap());
+    assert!(files_changed.exists(&new).unwrap());
 }
 
 /// Runs the fixture with one step at a time, crashing right after the first rename of a

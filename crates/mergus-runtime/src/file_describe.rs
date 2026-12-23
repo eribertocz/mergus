@@ -18,7 +18,6 @@ use crate::file_prepare::prepare;
 use crate::file_registry::PathState;
 use crate::file_rows::{RawTypes, held_types};
 use crate::file_types::raw_types;
-use crate::mask::read_whole;
 use crate::raw_reads::columns_at;
 use crate::registry_read::TableLoads;
 
@@ -34,11 +33,6 @@ pub(crate) fn file_columns(
     ports: FilePorts<'_>,
     load: &FileLoad<'_>,
 ) -> Result<RawTypes, FileLoadError> {
-    let whole = read_whole(load.source, load.table, load.pii_key);
-    let load = &FileLoad {
-        table: whole.as_ref().unwrap_or(load.table),
-        ..load.clone()
-    };
     let options =
         file_options(load.source, &load.table.name).ok_or_else(|| FileLoadError::NotFiles {
             source_name: load.source.name.clone(),

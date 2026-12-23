@@ -95,7 +95,7 @@ fn mg_req_0214_menura_hashes_copied_verbatim() {
 
 /// Every row of the table of MG-REQ-0215, and `unsupported` for any other type: each storage
 /// type and its logical type as `catalog_schema` writes it.
-const TYPE_MAPPING: [(&str, &str); 34] = [
+const TYPE_MAPPING: [(&str, &str); 35] = [
     (
         "TINYINT",
         r#"{"kind": "integer", "bits": 8, "signed": true}"#,
@@ -172,6 +172,10 @@ const TYPE_MAPPING: [(&str, &str); 34] = [
     (
         "TIMESTAMP WITH TIME ZONE",
         r#"{"kind": "timestamp", "precision": "us", "with_time_zone": true}"#,
+    ),
+    (
+        "TIMESTAMPTZ_NS",
+        r#"{"kind": "timestamp", "precision": "ns", "with_time_zone": true}"#,
     ),
     (
         "UBIGINT[]",

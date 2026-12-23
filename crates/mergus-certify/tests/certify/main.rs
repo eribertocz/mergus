@@ -3,3 +3,6 @@
 
 mod ducklake;
 mod kit;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;

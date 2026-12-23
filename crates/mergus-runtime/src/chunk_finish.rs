@@ -36,12 +36,16 @@ pub(crate) struct Target<'t> {
     pub(crate) source: SchemaRef,
     /// The schema of the raw tables.
     pub(crate) schema: SchemaRef,
+    /// Whether raw is as the load found it: it holds every column of the load's rows, and no
+    /// chunk of the load changed a row.
+    pub(crate) unchanged: bool,
 }
 
 /// Writes the last commit of the load of `step` and returns its version with the very late
 /// rows its `compare`, when `compare` is set, found. A table without `key` is replaced by the
 /// load's rows; of a keyed one only the rows of the keys the load touched change
-/// (MG-REQ-0460.4).
+/// (MG-REQ-0460.4), and nothing is written nor committed when there is none
+/// (MG-REQ-1355.2).
 pub(crate) fn last_commit(
     stores: &mut Stores<'_>,
     reader: &mut IncrementalReader<'_>,
@@ -62,6 +66,15 @@ pub(crate) fn last_commit(
         };
         if let Some(found) = &mut found {
             late.clone_from(&found.late);
+        }
+        let deleted = found.as_ref().map_or(0, |found| found.deleted);
+        if let (true, 0, Some(version)) = (target.unchanged, deleted, &target.version) {
+            if let Some(found) = found {
+                found.close()?;
+            }
+            return Ok((version.clone(), late));
+        }
+        if let Some(found) = &mut found {
             append_deletes(stores, step, target, found)?;
         }
         let again = |found: &mut Option<Found>| found.as_mut().map(Found::again).transpose();
@@ -221,7 +234,7 @@ fn compared(
         .filter_map(|field| {
             Some(ResultColumn {
                 name: field.name().clone(),
-                data_type: duckdb_type(field.data_type())?,
+                data_type: duckdb_type(field.data_type())?.into(),
             })
         })
         .collect();
@@ -296,4 +309,19 @@ fn own_live(rows: &RecordBatch, load_id: &str) -> Result<RecordBatch, ArrowError
         .map(|id| Some(id == load_id))
         .collect();
     live_rows(&filter_record_batch(rows, &mask)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pages;
+
+    #[test]
+    fn mg_req_0460_the_pages_cover_every_row_and_no_more() {
+        let of = |count, rows| pages(count, rows).collect::<Vec<_>>();
+        assert_eq!(of(5, 2), [0, 2, 4]);
+        assert_eq!(of(4, 2), [0, 2]);
+        assert!(of(0, 2).is_empty());
+        // The last page of a table as long as one can be ends the pages.
+        assert_eq!(of(i64::MAX, i64::MAX - 1), [0, i64::MAX - 1]);
+    }
 }

@@ -7,22 +7,25 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mergus_adapter::VersionRef;
-use mergus_catalog::{CatalogStore, PinnedTable, SchemaRelation, copy_hash};
+use mergus_catalog::{CatalogStore, DocumentId, SchemaRelation, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_menura::{Check, IntegrityChecks, IntegrityInputs, Menura};
 use mergus_plan::GateError;
-use mergus_ports::DatabaseConnection;
-use mergus_quality::{DEFAULT_FAILING_ROWS_SAMPLE, Gate};
+use mergus_ports::{DatabaseConnection, PortError};
+use mergus_quality::Gate;
 use serde_json::Value;
 
 use super::candidate::Rows;
 use super::documents::{self, Schema};
 use super::gold::{GOLD_ALIAS, GoldLake};
 use super::outputs::Outputs;
+use super::place::{PROD_ALIAS, Place};
 use super::quality;
 use super::record::QualityRecord;
 use super::tables::Tables;
 use super::{INTERNAL, MENURA, RunPublication, failure};
+use crate::reuse::prod_catalog;
+use crate::run::Candidates;
 use crate::{
     CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, ProjectPii, PublicationChecks,
     ReadProject, StepFailure, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources,
@@ -37,8 +40,8 @@ const SCHEMA_FILE: &str = "catalog_schema.json";
 pub(super) struct Relation<'t> {
     /// Its logical name, the relation's `source`.
     pub(super) name: &'t str,
-    /// Its table in the gold catalog.
-    pub(super) physical: &'t str,
+    /// Where it is read.
+    pub(super) place: Place<'t>,
     /// The columns a blocking `not_null` test names.
     pub(super) not_null: BTreeSet<String>,
     /// The rows of its candidate, when this run writes it.
@@ -98,29 +101,52 @@ impl<'a> ProjectChecks<'a> {
         )
     }
 
-    /// Every gold table, planned then kept, as the `catalog_schema` describes it.
+    /// Every gold table as the `catalog_schema` describes it, by name. One this run does not
+    /// write keeps the nullability it has in the current `catalog_schema`, or, when its entry is
+    /// `prod`'s, in the one of `prod` (MG-REQ-0216.3).
     pub(super) fn relations(&self) -> Result<Vec<Relation<'_>>, StepFailure> {
+        let current = documents::previous_schema(self.catalog, self.previous);
+        let never_null = |schema: &Option<(DocumentId, Value)>, name: &str| {
+            let document = schema.as_ref().map(|(_, document)| document);
+            document.map_or_else(BTreeSet::new, |it| documents::never_null(it, name))
+        };
+        let of_prod = self.prod_schema();
         let mut relations = Vec::new();
         for table in &self.tables.planned {
-            let entries = quality::checks(self.ports.parser, self.read, &table.model)
-                .map_err(|message| failure(&table.model, INTERNAL, message))?;
-            let columns = table.rows.as_ref().map(Rows::columns);
+            let not_null = match &table.rows {
+                Some(rows) => {
+                    let entries = quality::checks(self.ports.parser, self.read, &table.model)
+                        .map_err(|message| failure(&table.model, INTERNAL, message))?;
+                    quality::not_null(&entries, &rows.columns())
+                }
+                None if table.copied || table.reused => never_null(&of_prod, &table.name),
+                None => never_null(&current, &table.name),
+            };
             relations.push(Relation {
                 name: &table.name,
-                physical: table.stored(),
-                not_null: quality::not_null(&entries, &columns.unwrap_or_default()),
+                place: table.place(),
+                not_null,
                 rows: table.rows.as_ref(),
             });
         }
-        for table in &self.tables.kept {
-            relations.push(Relation {
-                name: &table.name,
-                physical: &table.physical,
-                not_null: BTreeSet::new(),
-                rows: None,
-            });
-        }
+        relations.extend(self.tables.kept.iter().map(|table| Relation {
+            name: &table.name,
+            place: Place::own(&table.physical),
+            not_null: never_null(&current, &table.name),
+            rows: None,
+        }));
+        relations.sort_by(|left, right| left.name.cmp(right.name));
         Ok(relations)
+    }
+
+    /// The `catalog_schema` of the `prod` manifest whose entries this run copies, when it
+    /// copies one.
+    fn prod_schema(&self) -> Option<(DocumentId, Value)> {
+        let mut planned = self.tables.planned.iter();
+        planned.find(|table| table.copied || table.reused)?;
+        let every = self.ports.every?;
+        let catalog = prod_catalog(self.ports.files, &self.read.root, every)?;
+        documents::previous_schema(&catalog, self.ports.prod)
     }
 
     /// The `catalog_schema` of the gold tables at `version`, and of the summaries `extra`
@@ -137,15 +163,17 @@ impl<'a> ProjectChecks<'a> {
         let summaries = extra
             .iter()
             .filter(|name| !relations.iter().any(|relation| relation.name == **name));
-        let summaries: Vec<(&str, &str, BTreeSet<String>)> = summaries
-            .map(|name| (*name, *name, BTreeSet::new()))
+        let summaries: Vec<(&str, Place<'_>, BTreeSet<String>)> = summaries
+            .map(|name| (*name, Place::own(name), BTreeSet::new()))
             .collect();
         let all = relations
             .into_iter()
-            .map(|relation| (relation.name, relation.physical, relation.not_null))
+            .map(|relation| (relation.name, relation.place, relation.not_null))
             .chain(summaries);
-        for (name, physical, not_null) in all {
-            let columns = documents::gold_columns(connection, physical, Some(version))
+        let mut all: Vec<(&str, Place<'_>, BTreeSet<String>)> = all.collect();
+        all.sort_by_key(|(name, ..)| *name);
+        for (name, place, not_null) in all {
+            let columns = documents::gold_columns(connection, place, Some(version))
                 .map_err(|message| self.storage("catalog_schema", "be described", &message))?;
             described.push(SchemaRelation {
                 source: name.to_owned(),
@@ -213,49 +241,68 @@ impl<'a> ProjectChecks<'a> {
             })
     }
 
-    /// Every gold table, readable at `version` by its logical name.
-    pub(super) fn pinned(&self, version: &VersionRef) -> Vec<PinnedTable> {
-        let planned = self.tables.planned.iter().map(|t| (&t.name, t.stored()));
-        let kept = self
-            .tables
-            .kept
-            .iter()
-            .map(|t| (&t.name, t.physical.as_str()));
-        planned
-            .chain(kept)
-            .map(|(name, physical)| PinnedTable {
-                name: name.clone(),
-                location: self.gold.catalog.data_path.clone(),
-                table: physical.to_owned(),
-                version: version.clone(),
+    /// Makes every gold table, and the summary `extra`, readable on `connection` by its logical
+    /// name at the version the manifest pins it at when it publishes `version`
+    /// (MG-REQ-0234.3).
+    pub(super) fn pin(
+        &self,
+        connection: &mut dyn DatabaseConnection,
+        version: &VersionRef,
+        extra: Option<&str>,
+    ) -> Result<(), PortError> {
+        let mut places = self.tables.places();
+        if let Some(name) = extra {
+            places.entry(name).or_insert_with(|| Place::own(name));
+        }
+        let (own, of_prod) = places
+            .into_iter()
+            .map(|(name, place)| place.table(name, version))
+            .partition::<Vec<_>, _>(|table| table.location == GOLD_ALIAS);
+        pin_sources(connection, GOLD_ALIAS, &own)?;
+        pin_sources(connection, PROD_ALIAS, &of_prod)
+    }
+}
+
+impl ProjectChecks<'_> {
+    /// Deletes the result in work of each model whose blocking test failed in `gate`, which is
+    /// never an available one, and records that those of the others passed (MG-REQ-0803.3).
+    fn judge(&self, gate: &Gate) -> Result<(), StepFailure> {
+        let tables = self.tables.planned.iter();
+        // The results of the tables of `prod` it reuses are not those of this run.
+        let own = tables.filter(|table| !table.copied && !table.reused);
+        let (failed, passed): (Vec<_>, Vec<_>) =
+            own.partition(|table| gate.failures().any(|failed| failed.model == table.model));
+        let candidates = Candidates::new(self.ports.files, &self.read.root, self.ports.scratch);
+        let mut passed = passed.iter();
+        passed
+            .try_for_each(|table| candidates.prove(&table.fingerprint, &table.model))
+            .and_then(|()| {
+                let failed = failed.iter().map(|table| &table.fingerprint);
+                crate::run::discard(&candidates, self.ports.run_id, failed)
             })
-            .collect()
+            .map_err(|error| failure("tests", INTERNAL, error.to_string()))
     }
 }
 
 impl PublicationChecks for ProjectChecks<'_> {
     fn run_tests(&mut self) -> Result<Gate, StepFailure> {
-        let nanos = self.ports.clock.now().unix_nanos();
-        let run_time = i64::try_from(nanos.div_euclid(1_000)).unwrap_or(i64::MAX);
         let outputs = Outputs {
             recorder: self.ports.quality,
             labels: self.labels,
             pii_key: self.ports.pii_key,
-            sample: self
-                .read
-                .configuration
-                .failing_rows_sample()
-                .unwrap_or(DEFAULT_FAILING_ROWS_SAMPLE),
-            run_time,
+            sample: super::outputs::sample(self.read),
+            run_time: super::outputs::run_time(self.ports.clock),
         };
-        quality::run_tests(
+        let gate = quality::run_tests(
             self.ports.database,
             self.ports.parser,
             self.read,
             self.tables,
             &outputs,
-            self.ports.cancel,
-        )
+            (self.ports.cancel, &(self.ports.files, self.ports.named)),
+        )?;
+        self.judge(&gate)?;
+        Ok(gate)
     }
 
     fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure> {
@@ -287,8 +334,8 @@ impl PublicationChecks for ProjectChecks<'_> {
         let checks = generated
             .checks()
             .map_err(|error| unreadable(error.to_string()))?;
-        pin_sources(connection.as_mut(), GOLD_ALIAS, &self.pinned(version))
-            .map_err(|error| self.storage(GOLD_ALIAS, "pin the versions", &error.to_string()))?;
+        self.pin(connection.as_mut(), version, None)
+            .map_err(|error| self.storage("gold", "pin the versions", &error.to_string()))?;
         let mut session = CheckSession {
             connection: connection.as_mut(),
             clock: self.ports.clock,

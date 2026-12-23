@@ -11,7 +11,7 @@ use mergus_adapter::{
 };
 use mergus_contracts::canonical_json;
 use mergus_ports::{
-    Clock, Database, DatabaseConnection, DuckLakeCatalog, SqlValue, quote_identifier,
+    Clock, Database, DatabaseConnection, DuckLakeCatalog, SqlText, SqlValue, quote_identifier,
 };
 use serde_json::json;
 
@@ -96,12 +96,12 @@ impl DuckLakeAdapter {
     }
 
     /// Runs the query `sql` with `params`.
-    fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<RecordBatch>, AdapterError> {
+    fn query(&self, sql: &SqlText, params: &[SqlValue]) -> Result<Vec<RecordBatch>, AdapterError> {
         self.connection().query_arrow(sql, params).map_err(port)
     }
 
     /// Runs the statement `sql` without parameters.
-    pub(crate) fn execute(&self, sql: &str) -> Result<(), AdapterError> {
+    pub(crate) fn execute(&self, sql: &SqlText) -> Result<(), AdapterError> {
         self.connection()
             .execute(sql, &[])
             .map(|_| ())
@@ -113,8 +113,11 @@ impl DuckLakeAdapter {
         let Some(id) = snapshot_id(version) else {
             return Ok(false);
         };
-        let rows = self.query(sql::SNAPSHOT_EXISTS, &[self.alias(), SqlValue::Integer(id)])?;
-        let found = snapshots::single_int(&rows, sql::SNAPSHOT_EXISTS)?;
+        let rows = self.query(
+            &sql::SNAPSHOT_EXISTS,
+            &[self.alias(), SqlValue::Integer(id)],
+        )?;
+        let found = snapshots::single_int(&rows, &sql::SNAPSHOT_EXISTS)?;
         Ok(found.unwrap_or(0) > 0)
     }
 
@@ -184,19 +187,19 @@ impl DuckLakeAdapter {
             }
             self.execute(&sql::insert(&target, &stage))?;
         }
-        self.execute(sql::COMMIT)
+        self.execute(&sql::COMMIT)
     }
 
     /// Adds to `target` every column of `schema` it lacks, nullable, inside the open
     /// transaction: the rows it holds have NULL in them (MG-REQ-0285.1).
-    fn add_missing_columns(&self, target: &str, schema: &Schema) -> Result<(), AdapterError> {
+    fn add_missing_columns(&self, target: &SqlText, schema: &Schema) -> Result<(), AdapterError> {
         let query = sql::column_names(target);
         let mut held = Vec::new();
         for batch in self.query(&query, &[])? {
             let names = batch
                 .column(0)
                 .as_string_opt::<i32>()
-                .ok_or_else(|| DuckLakeError::UnexpectedRows(query.clone()))?;
+                .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_string()))?;
             held.extend(names.iter().flatten().map(str::to_owned));
         }
         for field in schema.fields() {
@@ -224,7 +227,7 @@ impl DuckLakeAdapter {
 /// (MG-REQ-0902.3).
 pub(crate) fn described(
     connection: &mut dyn DatabaseConnection,
-    query: &str,
+    query: &SqlText,
     params: &[SqlValue],
 ) -> Result<SchemaRef, AdapterError> {
     let columns = connection.describe(query, params).map_err(port)?;
@@ -233,9 +236,9 @@ pub(crate) fn described(
         .map(|column| {
             sql::TYPES
                 .iter()
-                .find(|(_, stored)| *stored == sql::stored_name(&column.data_type))
+                .find(|(_, stored)| stored.as_str() == sql::stored_name(&column.data_type))
                 .map(|(data_type, _)| Field::new(&column.name, data_type.clone(), true))
-                .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_owned()))
+                .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_string()))
         })
         .collect::<Result<Vec<Field>, DuckLakeError>>()?;
     Ok(Arc::new(Schema::new(fields)))
@@ -259,10 +262,10 @@ pub fn latest_snapshot(
 /// Returns the id of the newest snapshot of the catalog attached as `alias`.
 fn newest(connection: &mut dyn DatabaseConnection, alias: &str) -> Result<i64, AdapterError> {
     let rows = connection
-        .query_arrow(sql::LATEST, &[SqlValue::Text(alias.to_owned())])
+        .query_arrow(&sql::LATEST, &[SqlValue::Text(alias.to_owned())])
         .map_err(port)?;
-    Ok(snapshots::single_int(&rows, sql::LATEST)?
-        .ok_or_else(|| DuckLakeError::UnexpectedRows(sql::LATEST.to_owned()))?)
+    Ok(snapshots::single_int(&rows, &sql::LATEST)?
+        .ok_or_else(|| DuckLakeError::UnexpectedRows(sql::LATEST.to_string()))?)
 }
 
 impl StorageAdapter for DuckLakeAdapter {
@@ -328,13 +331,24 @@ impl StorageAdapter for DuckLakeAdapter {
     }
 
     fn commit(&mut self) -> Result<VersionRef, AdapterError> {
-        self.execute(sql::BEGIN)?;
+        self.execute(&sql::BEGIN)?;
         if let Err(error) = self.publish() {
             // The transaction already failed; the rollback only releases it.
-            let _ = self.execute(sql::ROLLBACK);
+            let _ = self.execute(&sql::ROLLBACK);
             return Err(error);
         }
         self.drop_stages()?;
+        Ok(VersionRef::new(self.newest()?.to_string()))
+    }
+
+    /// DuckLake makes no snapshot of a transaction that changes nothing, and a comment needs a
+    /// table, which a gold of copied entries lacks: an empty schema is created and dropped,
+    /// each in a snapshot, so that nothing is left of it. A run stopped between the two left
+    /// the schema, which the next one drops.
+    fn snapshot(&mut self) -> Result<VersionRef, AdapterError> {
+        for statement in sql::empty_schema(self.alias_name()) {
+            self.execute(&statement)?;
+        }
         Ok(VersionRef::new(self.newest()?.to_string()))
     }
 
@@ -368,14 +382,14 @@ impl StorageAdapter for DuckLakeAdapter {
     }
 
     fn expire(&mut self, retention: &Retention) -> Result<(), AdapterError> {
-        let rows = self.query(sql::SNAPSHOTS, &[self.alias()])?;
-        let all = snapshots::from_rows(&rows, sql::SNAPSHOTS)?;
+        let rows = self.query(&sql::SNAPSHOTS, &[self.alias()])?;
+        let all = snapshots::from_rows(&rows, &sql::SNAPSHOTS)?;
         let expirable = snapshots::expirable(&all, retention, self.clock.now());
         for id in &expirable {
-            self.query(sql::EXPIRE, &[self.alias(), SqlValue::Integer(*id)])?;
+            self.query(&sql::EXPIRE, &[self.alias(), SqlValue::Integer(*id)])?;
         }
         if !expirable.is_empty() {
-            self.query(sql::CLEANUP, &[self.alias()])?;
+            self.query(&sql::CLEANUP, &[self.alias()])?;
         }
         Ok(())
     }

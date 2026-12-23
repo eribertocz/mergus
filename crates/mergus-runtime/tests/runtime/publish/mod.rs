@@ -29,6 +29,8 @@ mod quality;
 #[cfg(test)]
 mod reused;
 #[cfg(test)]
+mod run;
+#[cfg(test)]
 mod secrets;
 #[cfg(test)]
 mod strict;

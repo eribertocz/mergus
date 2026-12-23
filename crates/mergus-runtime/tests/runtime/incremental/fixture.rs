@@ -6,7 +6,7 @@ use std::time::Duration;
 use arrow::array::TimestampMicrosecondArray;
 use arrow::array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
-use mergus_ports::{Database, DatabaseLocation, SqlValue};
+use mergus_ports::{Database, DatabaseLocation, SqlText, SqlValue, quote_identifier, sql};
 use mergus_project::{ConfigFile, Source};
 use mergus_sim::{DatabaseFaults, SimDatabase};
 use mergus_source::{AttachedSource, DatabaseEngine, DeclaredTable, EngineIdentity, Temporal};
@@ -217,8 +217,12 @@ fn record_describe(database: &SimDatabase, describe: &[&str]) {
         .collect();
     let names: ArrayRef = Arc::new(StringArray::from_iter_values(types.iter().map(|t| t.0)));
     let kinds: ArrayRef = Arc::new(StringArray::from_iter_values(types.iter().map(|t| t.1)));
+    let from = SqlText::external(FROM);
     database.record_query(
-        ["SELECT column_name, column_type FROM (DESCRIBE ", FROM, ")"].concat(),
+        sql!(
+            "SELECT column_name, column_type FROM (DESCRIBE {from})",
+            from
+        ),
         Vec::new(),
         vec![RecordBatch::try_from_iter([("column_name", names), ("column_type", kinds)]).unwrap()],
     );
@@ -231,14 +235,11 @@ fn record_describe(database: &SimDatabase, describe: &[&str]) {
 pub fn record_no_null_keys(database: &SimDatabase, from: &str, key: &str) {
     let count: ArrayRef = Arc::new(Int64Array::from(vec![0]));
     database.record_query(
-        [
-            "SELECT count(*) FROM ",
-            from,
-            " WHERE \"",
-            key,
-            "\" IS NULL",
-        ]
-        .concat(),
+        sql!(
+            "SELECT count(*) FROM {from} WHERE {key} IS NULL",
+            from = SqlText::external(from),
+            key = quote_identifier(key)
+        ),
         Vec::new(),
         vec![RecordBatch::try_from_iter([("count_star()", count)]).unwrap()],
     );
@@ -335,5 +336,8 @@ fn with_where(select: &str, conditions: &[&str]) -> String {
     if conditions.is_empty() {
         return select.to_owned();
     }
-    format!("{select} WHERE {}", conditions.join(" AND "))
+    let conditions = conditions.iter().copied().map(SqlText::external);
+    let conditions = SqlText::join(conditions, &sql!(" AND "));
+    let select = SqlText::external(select);
+    sql!("{select} WHERE {conditions}", select, conditions).into()
 }

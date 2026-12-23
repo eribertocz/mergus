@@ -9,7 +9,7 @@ use arrow::array::{Array, AsArray};
 use arrow::datatypes::DataType;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, PortError, PostgresSource, SqlValue,
+    Database, DatabaseConnection, DatabaseLocation, PortError, PostgresSource, SqlValue, sql,
 };
 
 /// A database Mergus reads (MG-REQ-0409.4).
@@ -124,7 +124,7 @@ pub fn attach_duckdb_file(
     if let Err(error) = connection.attach_duckdb_file(location) {
         return Err(unidentified(source_name, DatabaseEngine::DuckDb, &error));
     }
-    let rows = connection.query_arrow("SELECT version()", &[])?;
+    let rows = connection.query_arrow(&sql!("SELECT version()"), &[])?;
     let version = first_text(&rows)
         .ok_or_else(|| PortError::Failed("DuckDB returned no version".to_owned()))?;
     let alias = location
@@ -161,10 +161,10 @@ pub fn attach_postgres(
     let declared = DatabaseEngine::PostgreSql;
     let params = [
         SqlValue::Text(source.alias.clone()),
-        SqlValue::Text("SELECT version()".to_owned()),
+        SqlValue::Text(sql!("SELECT version()").into()),
     ];
     let answer = connection
-        .query_arrow("SELECT * FROM postgres_query(?, ?)", &params)
+        .query_arrow(&sql!("SELECT * FROM postgres_query(?, ?)"), &params)
         .and_then(|rows| {
             first_text(&rows)
                 .ok_or_else(|| PortError::Failed("`version()` returned no text".to_owned()))

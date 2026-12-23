@@ -9,7 +9,7 @@ use arrow::array::{ArrayRef, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, SqlValue, Timestamp,
+    LoadedExtension, PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_project::{ConfigFile, Source};
 use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
@@ -30,17 +30,17 @@ struct Recording {
 }
 
 impl DatabaseConnection for Recording {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         if let Ok(mut queries) = self.queries.lock() {
-            queries.push(sql.to_owned());
+            queries.push(sql.to_string());
         }
         self.clock.advance(Duration::from_secs(1));
         self.inner.query_arrow(sql, params)

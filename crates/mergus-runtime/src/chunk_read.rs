@@ -18,7 +18,7 @@ use crate::held::Detector;
 use crate::load_error::LoadError;
 use crate::pii::TablePii;
 use crate::raw_reads::{read as read_back, rows_at};
-use crate::raw_rows::{Keys, Metadata, added_nullable, conform_added, raw_schema};
+use crate::raw_rows::{Keys, Metadata, added_nullable, conform_added, holds, raw_schema};
 use crate::unclassified::check_classified;
 use crate::{CancelToken, RawError};
 
@@ -36,8 +36,7 @@ pub(crate) fn read_chunks(
     (last, already): (Option<RecordBatch>, i64),
 ) -> Result<Progress, LoadError> {
     let load = step.load;
-    let mut progress = start(load, already);
-    let mut committed = step.resumed;
+    let (mut progress, mut committed) = (start(load, already), step.resumed);
     let metadata = step.metadata();
     let (mut first, mut queue) = (true, Ahead::default());
     loop {
@@ -53,6 +52,7 @@ pub(crate) fn read_chunks(
         progress.read += rows_in(&chunk);
         if progress.shape.is_none() {
             progress.shape = shape_of(&chunk, columns);
+            progress.held = is_held(progress.shape.as_ref(), columns);
             progress.seen = keys_of(load, progress.shape.as_ref(), last.as_ref())
                 .map_err(|error| rows_error(load, error))?;
         }
@@ -189,6 +189,7 @@ fn next_chunk(
 fn start(load: &TableLoad<'_>, already: i64) -> Progress {
     Progress {
         shape: None,
+        held: false,
         raw_version: load.raw_version.clone(),
         read: already,
         seen: BTreeSet::new(),
@@ -227,6 +228,15 @@ fn shape_of(chunk: &Chunk, current: Option<&RecordBatch>) -> Option<Shape> {
     Some((source, schema))
 }
 
+/// Whether the current table, whose columns are `current`, holds every column of `shape` with
+/// its type: a load of no changed row then has nothing to write.
+fn is_held(shape: Option<&Shape>, current: Option<&RecordBatch>) -> bool {
+    let (Some((_, schema)), Some(current)) = (shape, current) else {
+        return false;
+    };
+    holds(&current.schema(), schema)
+}
+
 /// The key of `last`, the last row a resumed load committed, in the form of the keys of the
 /// rows of `shape`.
 fn keys_of(
@@ -258,7 +268,7 @@ fn matched(
         let keys = Keys::new(schema, key).map_err(failed)?;
         let read = chunk.rows.iter().chain(&chunk.deleted);
         let keys = keys.batch(read).map_err(failed)?;
-        if keys.num_rows() > 0 {
+        if keys.num_rows() != 0 {
             let version = load.raw_version.as_ref();
             let keys = RowFilter::Keys(keys);
             let found = rows_at(stores.raw, current, version, Some(&keys))?;

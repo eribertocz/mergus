@@ -1,6 +1,7 @@
 //! The graph of models: which model reads which, in an order where every model comes after
 //! the models it reads.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{PlanError, PlanModel};
@@ -11,6 +12,9 @@ pub(crate) struct Graph<'a> {
     pub(crate) models: BTreeMap<&'a str, &'a PlanModel>,
     /// Every model name, each after the models it reads; ties in name order.
     pub(crate) order: Vec<&'a str>,
+    /// The models and inputs looked at so far (MG-REQ-1355.4).
+    #[cfg(test)]
+    pub(crate) visits: std::cell::Cell<usize>,
 }
 
 /// Where a model is in the depth-first walk.
@@ -34,6 +38,8 @@ impl<'a> Graph<'a> {
         let mut graph = Self {
             models,
             order: Vec::new(),
+            #[cfg(test)]
+            visits: std::cell::Cell::new(0),
         };
         let mut marks = BTreeMap::new();
         let names: Vec<&str> = graph.models.keys().copied().collect();
@@ -77,6 +83,8 @@ impl<'a> Graph<'a> {
         let Some(model) = self.models.get(name) else {
             return Vec::new();
         };
+        #[cfg(test)]
+        self.visits.set(self.visits.get() + 1 + model.inputs.len());
         model
             .inputs
             .iter()
@@ -85,13 +93,21 @@ impl<'a> Graph<'a> {
             .collect()
     }
 
-    /// Every model upstream of `name`, directly or not.
-    pub(crate) fn ancestors(&self, name: &str) -> BTreeSet<&'a str> {
-        let mut found = BTreeSet::new();
-        let mut pending = self.upstream(name);
-        while let Some(next) = pending.pop() {
-            if found.insert(next) {
-                pending.extend(self.upstream(next));
+    /// Every model upstream of one of `selected`, directly or not, with the first of
+    /// `selected`, in name order, that is downstream of it. The walks share what they visited:
+    /// what is upstream of a model already found was found with it (MG-REQ-1355.1).
+    pub(crate) fn first_downstream<'s>(
+        &self,
+        selected: &'s BTreeSet<String>,
+    ) -> BTreeMap<&'a str, &'s str> {
+        let mut found: BTreeMap<&'a str, &'s str> = BTreeMap::new();
+        for first in selected {
+            let mut pending = self.upstream(first);
+            while let Some(next) = pending.pop() {
+                if let Entry::Vacant(entry) = found.entry(next) {
+                    entry.insert(first);
+                    pending.extend(self.upstream(next));
+                }
             }
         }
         found

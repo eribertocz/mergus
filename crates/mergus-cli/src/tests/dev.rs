@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
@@ -16,17 +16,19 @@ use mergus_sim::{
     SimRandom,
 };
 
-use super::publish::{FakeMenura, run_on};
+use super::publish::FakeMenura;
 use super::{
-    CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, project,
+    CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, Setup,
+    project,
 };
-use crate::args::Invocation;
 use crate::dev::{Preview, dev};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::output::Output;
-use crate::preview::LastStep;
 use crate::run::Ports;
+
+mod parameters;
+use parameters::invocation;
 
 /// One step of a script: a file to save, or Ctrl-C.
 #[derive(Clone, Copy)]
@@ -35,6 +37,11 @@ enum Step {
     Delete(&'static str),
     Interrupt,
 }
+
+/// How many times a thread waits for what does not come before the test ends without it.
+const PATIENCE: u32 = 1_000_000;
+/// The most bytes `dev` prints in a test: a loop without end stops there, with an error.
+const PRINTED: usize = 1 << 12;
 
 /// A clock whose every sleep makes the next step of a script happen, and adds up the time
 /// slept since the last save.
@@ -47,6 +54,8 @@ struct Script<'a> {
     /// step happens in another thread, the one that watches during the preview.
     command: ThreadId,
     computing: &'a AtomicBool,
+    /// The sleeps of a thread that watches while no step can happen.
+    waited: AtomicU32,
 }
 
 impl Script<'_> {
@@ -84,8 +93,10 @@ impl Clock for Script<'_> {
         self.inner.sleep(duration);
         if self.command == thread::current().id() || self.computing.load(Ordering::SeqCst) {
             self.step();
-        } else {
+        } else if self.waited.fetch_add(1, Ordering::SeqCst) < PATIENCE {
             thread::yield_now();
+        } else {
+            self.cancel.cancel();
         }
     }
 }
@@ -108,11 +119,12 @@ impl Preview for Asked {
         self.asked.borrow_mut().push(model.to_owned());
         if model == "slow" {
             self.computing.store(true, Ordering::SeqCst);
-            while !ports.cancel.is_cancelled() {
-                thread::yield_now();
-            }
+            let turns = (0..PATIENCE * 10).take_while(|_| !ports.cancel.is_cancelled());
+            turns.for_each(|_| thread::yield_now());
             self.computing.store(false, Ordering::SeqCst);
-            self.asked.borrow_mut().push("cancelled".to_owned());
+            // A panic here would leave the thread that watches without its end.
+            let ended = ports.cancel.is_cancelled().then(|| "cancelled".to_owned());
+            self.asked.borrow_mut().extend(ended);
             return Ok(None);
         }
         output.report(&format!("preview of {model}\n"))?;
@@ -144,6 +156,7 @@ fn dev_showing(
         steps: Mutex::new((steps.to_vec(), 0)),
         command: thread::current().id(),
         computing,
+        waited: AtomicU32::new(0),
     };
     let environment = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None)
         .with_current_dir(ROOT)
@@ -178,29 +191,24 @@ fn dev_showing(
     watched(&ports, preview)
 }
 
-/// `mergus dev` with `args`.
-fn invocation(args: &[&str]) -> Invocation {
-    let line = [&["dev"], args].concat();
-    let line: Vec<String> = line.into_iter().map(str::to_owned).collect();
-    crate::args::parse(&line).unwrap()
-}
-
 /// Runs `dev` on `ports`: as [`dev_showing`] returns it.
 fn watched(ports: &Ports<'_>, preview: &dyn Preview) -> (String, String) {
-    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let (mut stdout, mut stderr) = ([0; PRINTED], [0; PRINTED]);
+    let (mut out, mut err) = (&mut stdout[..], &mut stderr[..]);
     let invocation = invocation(&[]);
     let mut output = Output::new(
         crate::mode::detect(false, false, ports.environment),
         false,
         (ports.clock, ports.files),
         ports.random,
-        &mut stdout,
-        &mut stderr,
+        &mut out,
+        &mut err,
     );
     dev(ports, &invocation, preview, &mut output).unwrap();
     drop(output);
-    let text = |bytes| String::from_utf8(bytes).unwrap();
-    (text(stdout), text(stderr))
+    let (out, err) = (PRINTED - out.len(), PRINTED - err.len());
+    let text = |bytes: &[u8]| std::str::from_utf8(bytes).unwrap().to_owned();
+    (text(&stdout[..out]), text(&stderr[..err]))
 }
 
 /// A project with two models, one of them published.
@@ -216,7 +224,7 @@ fn two_models() -> SimFileSystem {
 fn everything(files: &SimFileSystem, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) {
     for path in files.list_dir(dir).unwrap() {
         match files.read(&path) {
-            Ok(bytes) => found.push((path.display().to_string(), bytes)),
+            Ok(bytes) => found.push((path.display().to_string().replace('\\', "/"), bytes)),
             Err(_) => everything(files, &path, found),
         }
     }
@@ -236,6 +244,7 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
             Step::Save("models/orders.sql", "SELECT 10 AS id"),
             Step::Save("models/added.sql", "SELECT id FROM orders"),
             Step::Delete("models/added.sql"),
+            Step::Delete("models/slow.sql"),
             Step::Interrupt,
         ],
     );
@@ -243,7 +252,8 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
     assert_eq!(
         stdout,
         "2 models: no errors\n2 models: no errors\n2 models: no errors\npreview of orders\n\
-         3 models: no errors\npreview of added\n2 models: no errors\n"
+         3 models: no errors\npreview of added\n2 models: no errors\n\
+         1 model: no errors\n"
     );
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
     assert!(stderr.contains("models/orders.sql"), "{stderr}");
@@ -255,7 +265,6 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
         names,
         [
             "/work/sales/models/orders.sql",
-            "/work/sales/models/slow.sql",
             "/work/sales/notes.txt",
             "/work/sales/project.toml",
         ]
@@ -310,87 +319,52 @@ fn mg_req_1308_an_error_keeps_the_command_watching() {
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
 }
 
-/// MG-REQ-1308: a saved model shows its rows as `mergus preview` does, what the engine rejects
-/// is shown like an error of the project, and nothing is published nor left in scratch.
+/// MG-REQ-1308.2: Ctrl-C is how the command ends, so it ends well.
 #[test]
-fn mg_req_1308_a_saved_model_shows_its_rows() {
+fn mg_req_1308_2_the_command_ends_well_with_ctrl_c() {
     let files = two_models();
-    let (stdout, stderr) = dev_showing(
-        &files,
-        &[
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
-            Step::Save("models/orders.sql", "SELECT CAST('ten' AS INTEGER) AS id"),
-            Step::Save("models/orders.sql", "SELECT id + 5 AS id FROM slow"),
-            Step::Interrupt,
-        ],
-        &LastStep::new(&invocation(&[])),
-        &AtomicBool::new(false),
-    );
-    let shown = stdout.matches("model `orders`, step `_step1`: 1 row(s)");
-    assert_eq!(shown.count(), 2, "{stdout}{stderr}");
-    assert!(stdout.contains("\n10\n"), "{stdout}");
-    assert!(stdout.contains("\n7\n"), "{stdout}");
-    assert_eq!(stderr.matches("error[MG-0708]").count(), 1, "{stderr}");
-    let mut left = Vec::new();
-    everything(&files, Path::new(ROOT), &mut left);
-    let made = left.iter().map(|(name, _)| name.as_str());
-    let made: Vec<&str> = made.filter(|name| name.contains(".mergus")).collect();
-    let previews = "/work/sales/.mergus/work/previews/";
-    assert!(
-        made.iter().all(|name| name.starts_with(previews)),
-        "{made:?}"
+    let setup = Setup {
+        files: &files,
+        cwd: ROOT,
+        args: &["dev"],
+        vars: &[],
+        random: &SimRandom::new(7),
+        seed: 7,
+        terminal: false,
+        input: None,
+    };
+    let outcome = setup.run_cancelled(&*OPS_DATABASE);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    assert_eq!(outcome.stderr, "");
+}
+
+/// The file an editor keeps beside an open one is no save.
+#[test]
+fn mg_req_1308_a_hidden_file_is_no_save() {
+    let steps = [Step::Save("models/.orders.swp", "open"), Step::Interrupt];
+    let (_, stdout, stderr) = dev_while(&two_models(), &steps);
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str()),
+        ("2 models: no errors\n", "")
     );
 }
 
-/// MG-REQ-0697: `dev` computes with the value of `--param`, also after `project.toml` gives the
-/// parameter another one, and says when that value no longer fits.
+/// MG-REQ-1308: stage 4 is checked too: a gate that blocks a run blocks here.
 #[test]
-fn mg_req_0697_dev_computes_with_another_value() {
-    let files = two_models();
-    let asked = invocation(&["--param", "min_id=30"]);
-    let (stdout, stderr) = dev_showing(
-        &files,
-        &[
-            Step::Save(
-                "project.toml",
-                "name = \"sales\"\n[parameters]\nmin_id = 1\n",
-            ),
-            Step::Save("models/orders.sql", "SELECT $min_id AS id"),
-            Step::Save(
-                "project.toml",
-                "name = \"sales\"\n[parameters]\nmin_id = \"a\"\n",
-            ),
-            Step::Save("models/orders.sql", "SELECT $min_id AS other"),
-            Step::Interrupt,
-        ],
-        &LastStep::new(&asked),
-        &AtomicBool::new(false),
-    );
-    assert_eq!(stdout.matches("\n30\n").count(), 1, "{stdout}{stderr}");
-    assert!(stdout.contains("--param"), "{stdout}");
-    assert_eq!(stderr.matches("error[MG-").count(), 1, "{stderr}");
-    assert!(stderr.contains("min_id"), "{stderr}");
-}
-
-/// MG-REQ-0697.1: `dev` ends at its start when a parameter given is wrong.
-#[test]
-fn mg_req_0697_1_dev_refuses_a_wrong_parameter() {
-    let toml = "name = \"sales\"\n[parameters]\nmin_id = 1\n";
+fn mg_req_1308_a_blocking_gate_is_shown() {
+    let model = "models/gold/sales/orders.sql";
     let files = project(&[
-        ("project.toml", toml),
-        ("models/orders.sql", "SELECT 1 AS id"),
+        ("project.toml", PROJECT),
+        (
+            "sources/erp.toml",
+            "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
+             [pii]\n\"orders.email\" = { allow = true, reason = \"seen\" }\n",
+        ),
+        (model, "SELECT 1 AS id"),
     ]);
-    for (given, code) in [
-        ("min_id", "MG-1301"),
-        ("other=1", "MG-06"),
-        ("min_id=\"a\"", "MG-06"),
-    ] {
-        let database = RealDatabase::new(Path::new(""));
-        let outcome = run_on(&files, &database, 7, &["dev", "--param", given]);
-        assert_eq!(outcome.exit, 1, "{given}: {outcome:?}");
-        assert!(
-            outcome.stderr.contains(&format!("error[{code}")),
-            "{outcome:?}"
-        );
-    }
+    let saved = Step::Save(model, "SELECT email FROM raw.erp__orders");
+    let (asked, stdout, stderr) = dev_while(&files, &[saved, Step::Interrupt]);
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(stdout, "1 model: no errors\n");
+    assert_eq!(stderr.matches("error[MG-1010]").count(), 1, "{stderr}");
 }

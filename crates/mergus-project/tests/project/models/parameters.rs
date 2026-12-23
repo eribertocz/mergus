@@ -40,7 +40,7 @@ fn mg_req_0603_parameters_bound_not_substituted() {
     // DuckDB numbers them. The statement reads each instant with `CAST(… AS TIMESTAMPTZ)`, the
     // parameter still named and bound.
     assert_eq!(step.text, text);
-    assert_eq!(step.sql, PARAMETERS_SQL);
+    assert_eq!(step.sql.as_str(), PARAMETERS_SQL);
     assert_eq!(step.parameters, ["run_date", "period_start", "period_end"]);
 
     // Each run parameter has its fixed type: `$run_date` a DATE, the periods TIMESTAMPTZ.

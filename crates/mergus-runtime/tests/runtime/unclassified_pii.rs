@@ -14,7 +14,9 @@ use std::num::NonZeroU32;
 
 use mergus_adapter::VersionRef;
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, DatabaseLocation, Random, SqlValue, Timestamp};
+use mergus_ports::{
+    Database, DatabaseLocation, Random, SqlText, SqlValue, Timestamp, quote_identifier, sql,
+};
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{Stores, TableLoad, load_table};
 use mergus_security::{PII_KEY, PiiKey, SecretRef, pii_key};
@@ -209,20 +211,23 @@ fn attached(load: &Load) -> AttachedSource {
     let cache = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mergus-inv-07");
     let database = RealDatabase::new(&cache);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    connection.execute("ATTACH ':memory:' AS erp", &[]).unwrap();
+    connection
+        .execute(&sql!("ATTACH ':memory:' AS erp"), &[])
+        .unwrap();
     let columns: Vec<(&str, Looks)> = COLUMNS
         .iter()
         .copied()
         .filter(|(name, _)| load.columns.contains_key(name))
         .collect();
-    let definitions: String = columns
+    let definitions = columns
         .iter()
-        .map(|(name, _)| [", ", name, " VARCHAR"].concat())
-        .collect();
-    let create = ["CREATE TABLE erp.customers (id BIGINT", &definitions, ")"].concat();
+        .map(|(name, _)| sql!("{name} VARCHAR", name = quote_identifier(name)));
+    let definitions = std::iter::once(sql!("id BIGINT")).chain(definitions);
+    let definitions = SqlText::join(definitions, &sql!(", "));
+    let create = sql!("CREATE TABLE erp.customers ({definitions})", definitions);
     connection.execute(&create, &[]).unwrap();
-    let marks = ", ?".repeat(columns.len());
-    let insert = ["INSERT INTO erp.customers VALUES (?", &marks, ")"].concat();
+    let marks = SqlText::placeholders(columns.len() + 1);
+    let insert = sql!("INSERT INTO erp.customers VALUES ({marks})", marks);
     for id in 1..=load.rows {
         let mut params = vec![SqlValue::Integer(i64::from(id))];
         params.extend(

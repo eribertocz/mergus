@@ -6,15 +6,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use std::time::Duration;
 
 use super::RealDatabase;
 use crate::real::RealEnvironment;
 use crate::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, Extension,
-    LoadedExtension, PortError, PostgresSource, SqlValue,
+    LoadedExtension, PortError, PostgresSource, SqlText, SqlValue, sql,
 };
 
 /// A repository no extension can be downloaded from: nothing listens on port 1.
@@ -22,12 +20,7 @@ const UNREACHABLE: &str = "http://127.0.0.1:1";
 
 /// Returns a new, empty directory for one test.
 fn scratch(name: &str) -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("mergus-db-{}-{name}-{id}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::real::scratch::new_in(std::env::temp_dir(), &format!("mergus-db-{name}"))
 }
 
 /// A database caching extensions under `user_cache` and installing them from `repository`.
@@ -38,7 +31,11 @@ fn database(user_cache: &Path, repository: &str) -> RealDatabase {
 }
 
 /// Returns the one text value of `sql` with `params`.
-fn text_with(connection: &mut dyn DatabaseConnection, sql: &str, params: &[SqlValue]) -> String {
+fn text_with(
+    connection: &mut dyn DatabaseConnection,
+    sql: &SqlText,
+    params: &[SqlValue],
+) -> String {
     let batches = connection.query_arrow(sql, params).unwrap();
     let column = batches[0].column(0);
     let column = arrow::array::cast::as_string_array(column);
@@ -46,7 +43,7 @@ fn text_with(connection: &mut dyn DatabaseConnection, sql: &str, params: &[SqlVa
 }
 
 /// Returns the one text value of `sql`.
-fn text(connection: &mut dyn DatabaseConnection, sql: &str) -> String {
+fn text(connection: &mut dyn DatabaseConnection, sql: &SqlText) -> String {
     text_with(connection, sql, &[])
 }
 
@@ -65,8 +62,11 @@ fn cached_extension(
     dir: &Path,
     extension: Extension,
 ) -> PathBuf {
-    let version = text(connection, "SELECT library_version FROM pragma_version()");
-    let platform = text(connection, "SELECT platform FROM pragma_platform()");
+    let version = text(
+        connection,
+        &sql!("SELECT library_version FROM pragma_version()"),
+    );
+    let platform = text(connection, &sql!("SELECT platform FROM pragma_platform()"));
     dir.join(version).join(platform).join(file_name(extension))
 }
 
@@ -100,10 +100,12 @@ fn downloaded(extension: Extension) -> Option<(PathBuf, PathBuf)> {
 /// Checks that the registry of `connection` records the version DuckDB reports for
 /// `extension`, and only it.
 fn assert_recorded(connection: &mut dyn DatabaseConnection, extension: Extension) {
-    let sql = "SELECT extension_version FROM duckdb_extensions() \
-               WHERE extension_name = ? OR list_contains(aliases, ?)";
+    let sql = sql!(
+        "SELECT extension_version FROM duckdb_extensions() \
+               WHERE extension_name = ? OR list_contains(aliases, ?)"
+    );
     let name = SqlValue::Text(extension.name().to_owned());
-    let version = text_with(connection, sql, &[name.clone(), name]);
+    let version = text_with(connection, &sql, &[name.clone(), name]);
     assert!(!version.is_empty());
     let recorded = LoadedExtension { extension, version };
     assert_eq!(connection.loaded_extensions(), vec![recorded]);
@@ -118,13 +120,19 @@ fn attach_and_use(connection: &mut dyn DatabaseConnection, dir: &Path) {
     };
     connection.attach_ducklake(&catalog).unwrap();
     connection
-        .execute("CREATE TABLE lake.items (id BIGINT)", &[])
+        .execute(&sql!("CREATE TABLE lake.items (id BIGINT)"), &[])
         .unwrap();
     let inserted = connection
-        .execute("INSERT INTO lake.items VALUES (?)", &[SqlValue::Integer(7)])
+        .execute(
+            &sql!("INSERT INTO lake.items VALUES (?)"),
+            &[SqlValue::Integer(7)],
+        )
         .unwrap();
     assert_eq!(inserted, 1);
-    assert_eq!(text(connection, "SELECT id::VARCHAR FROM lake.items"), "7");
+    assert_eq!(
+        text(connection, &sql!("SELECT id::VARCHAR FROM lake.items")),
+        "7"
+    );
 }
 
 /// MG-REQ-0194.3: `ducklake` and `postgres`, missing and unreachable, fail with a typed error
@@ -167,10 +175,10 @@ fn mg_req_0194_ducklake_extension_pinned_and_cached() {
         "autoload_known_extensions",
         "allow_unsigned_extensions",
     ] {
-        let sql = "SELECT current_setting(?)::VARCHAR";
+        let sql = sql!("SELECT current_setting(?)::VARCHAR");
         let value = text_with(
             connection.as_mut(),
-            sql,
+            &sql,
             &[SqlValue::Text(setting.to_owned())],
         );
         assert_eq!(value, "false", "{setting}");
@@ -239,24 +247,30 @@ fn mg_req_0196_database_sources_read_by_duckdb() {
         .connect(&DatabaseLocation::File(file.clone()))
         .unwrap();
     connection
-        .execute("CREATE TABLE orders (id BIGINT)", &[])
+        .execute(&sql!("CREATE TABLE orders (id BIGINT)"), &[])
         .unwrap();
     connection
-        .execute("INSERT INTO orders VALUES (?)", &[SqlValue::Integer(42)])
+        .execute(
+            &sql!("INSERT INTO orders VALUES (?)"),
+            &[SqlValue::Integer(42)],
+        )
         .unwrap();
     drop(connection);
     let reader = database(&dir, UNREACHABLE);
     let mut connection = reader.connect(&DatabaseLocation::InMemory).unwrap();
     connection.attach_duckdb_file(&file).unwrap();
-    let id = text(connection.as_mut(), "SELECT id::VARCHAR FROM sales.orders");
+    let id = text(
+        connection.as_mut(),
+        &sql!("SELECT id::VARCHAR FROM sales.orders"),
+    );
     assert_eq!(id, "42");
-    let insert = "INSERT INTO sales.orders VALUES (1)";
-    assert!(connection.execute(insert, &[]).is_err());
+    let insert = sql!("INSERT INTO sales.orders VALUES (1)");
+    assert!(connection.execute(&insert, &[]).is_err());
     assert!(connection.loaded_extensions().is_empty());
     connection.detach("sales").unwrap();
     assert!(
         connection
-            .query_arrow("SELECT id FROM sales.orders", &[])
+            .query_arrow(&sql!("SELECT id FROM sales.orders"), &[])
             .is_err()
     );
 
@@ -294,12 +308,12 @@ fn postgres_without_server() {
         ("pg_pool_acquire_mode", "wait"),
         ("pg_statement_timeout_millis", "90000"),
     ] {
-        let sql = "SELECT current_setting(?)::VARCHAR";
+        let sql = sql!("SELECT current_setting(?)::VARCHAR");
         let params = [SqlValue::Text(setting.to_owned())];
-        assert_eq!(text_with(connection.as_mut(), sql, &params), expected);
+        assert_eq!(text_with(connection.as_mut(), &sql, &params), expected);
     }
-    let secrets = "SELECT count(*)::VARCHAR FROM duckdb_secrets()";
-    assert_eq!(text(connection.as_mut(), secrets), "0");
+    let secrets = sql!("SELECT count(*)::VARCHAR FROM duckdb_secrets()");
+    assert_eq!(text(connection.as_mut(), &secrets), "0");
     assert_recorded(connection.as_mut(), Extension::Postgres);
 }
 
@@ -310,20 +324,23 @@ fn real_database_runs_sql_and_reads_and_writes_arrow() {
     let location = DatabaseLocation::File(dir.join("main.duckdb"));
     let mut connection = database.connect(&location).unwrap();
     connection
-        .execute("CREATE TABLE items (id BIGINT, name VARCHAR)", &[])
+        .execute(&sql!("CREATE TABLE items (id BIGINT, name VARCHAR)"), &[])
         .unwrap();
     let params = [SqlValue::Integer(1), SqlValue::Text("a'b".to_owned())];
     let inserted = connection
-        .execute("INSERT INTO items VALUES (?, ?)", &params)
+        .execute(&sql!("INSERT INTO items VALUES (?, ?)"), &params)
         .unwrap();
     assert_eq!(inserted, 1);
     let batches = connection
-        .query_arrow("SELECT * FROM items WHERE id > ?", &[SqlValue::Integer(0)])
+        .query_arrow(
+            &sql!("SELECT * FROM items WHERE id > ?"),
+            &[SqlValue::Integer(0)],
+        )
         .unwrap();
     connection.append_arrow("items", &batches[0]).unwrap();
-    let count = "SELECT count(*)::VARCHAR FROM items WHERE name = ?";
+    let count = sql!("SELECT count(*)::VARCHAR FROM items WHERE name = ?");
     let text_param = [SqlValue::Text("a'b".to_owned())];
-    assert_eq!(text_with(connection.as_mut(), count, &text_param), "2");
+    assert_eq!(text_with(connection.as_mut(), &count, &text_param), "2");
 }
 
 #[test]
@@ -334,13 +351,13 @@ fn real_database_writes_parquet_with_no_network() {
     let file = dir.join("x.parquet");
     let offline = database(&dir, UNREACHABLE);
     let mut connection = offline.connect(&DatabaseLocation::InMemory).unwrap();
-    let copy = "COPY (SELECT 42 AS id) TO ? (FORMAT parquet)";
+    let copy = sql!("COPY (SELECT 42 AS id) TO ? (FORMAT parquet)");
     let path = SqlValue::Text(file.display().to_string());
     connection
-        .execute(copy, std::slice::from_ref(&path))
+        .execute(&copy, std::slice::from_ref(&path))
         .unwrap();
     assert!(file.is_file());
-    let read = "SELECT id::VARCHAR FROM read_parquet(?)";
-    assert_eq!(text_with(connection.as_mut(), read, &[path]), "42");
+    let read = sql!("SELECT id::VARCHAR FROM read_parquet(?)");
+    assert_eq!(text_with(connection.as_mut(), &read, &[path]), "42");
     assert!(connection.loaded_extensions().is_empty());
 }

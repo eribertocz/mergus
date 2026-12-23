@@ -36,6 +36,11 @@ pub(crate) struct Leaving {
 }
 
 impl Leaving {
+    /// Whether no file leaves.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.vanished.is_empty()
+    }
+
     /// The files as values of `_source_file`, `None` when no file leaves.
     pub(crate) fn files(&self) -> Result<Option<RecordBatch>, ArrowError> {
         let files: StringArray = self

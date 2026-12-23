@@ -309,14 +309,7 @@ mod tests {
     use crate::{PortError, Python, PythonTree};
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join("mergus-ports-tests")
-            .join(format!("python-{name}-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).unwrap();
-        }
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::real::scratch::new_in(std::env::temp_dir(), &format!("mergus-python-{name}"))
     }
 
     /// Writes the executable file `path` with `contents`.
