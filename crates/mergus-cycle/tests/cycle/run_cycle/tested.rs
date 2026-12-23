@@ -135,6 +135,21 @@ fn mg_req_0803_4_the_test_of_a_model_that_names_its_reader_waits_for_it() {
     assert_eq!(available.len(), planned.document().steps.len());
 }
 
+/// Neither the model itself nor one the run does not compute is waited for.
+#[test]
+fn mg_req_0803_4_a_test_waits_only_for_other_models_of_the_run() {
+    let names = [("stg_orders", "elsewhere"), ("orders_big", "orders_big")];
+    let (events, ended, _, _) = ran(&names, None);
+    assert!(matches!(ended, Ok(Executed::Finished { .. })), "{ended:?}");
+    let tests: Vec<&str> = events
+        .iter()
+        .filter_map(|event| event.strip_prefix("test "))
+        .collect();
+    assert!(tests.contains(&"stg_orders [] [] false"), "{tests:?}");
+    assert!(tests.contains(&"orders_big [] [] false"), "{tests:?}");
+    assert_eq!(tests.len(), 3);
+}
+
 #[test]
 fn mg_req_0803_3_a_result_a_test_blocks_is_not_read_and_not_reused() {
     let (events, ended, _, available) = ran(&[], Some("stg_orders"));

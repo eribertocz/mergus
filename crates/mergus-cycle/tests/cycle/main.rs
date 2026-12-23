@@ -6,6 +6,7 @@ mod diff;
 mod intermediate;
 mod port_failures;
 mod preview;
+mod prod;
 mod run_cycle;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]

@@ -28,6 +28,9 @@ const PROJECT: &str = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation =
                        [environments.staging]\ngold = { profile = \"local\", location = \"gold\" }\n\
                        [environments.dev]\ngold = { profile = \"local\", location = \"gold\" }\n";
 
+/// The manifest of `prod`, which `staging` was validated against.
+pub(crate) const PROD_MANIFEST: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
+
 /// The run that published `prod`, and the one that published `staging`.
 const PROD_RUN: &str = "0af7651916cd43dd8448eb211c80319c";
 const STAGING_RUN: &str = "1bf7651916cd43dd8448eb211c80319c";
@@ -41,7 +44,7 @@ const STAGING_HASH: &str =
 const INTEGER: &str = "{\"bits\":32,\"kind\":\"integer\",\"signed\":true}";
 
 /// The real database, or `None` outside CI when `ducklake` cannot be downloaded.
-fn database() -> Option<RealDatabase> {
+pub(crate) fn database() -> Option<RealDatabase> {
     let in_ci = RealEnvironment.var("CI").is_some();
     let database = RealDatabase::new(&RealEnvironment.cache_dir()?);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
@@ -56,7 +59,7 @@ fn database() -> Option<RealDatabase> {
 }
 
 /// A new project under the target directory of the tests.
-fn project() -> PathBuf {
+pub(crate) fn project() -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cycle-diff");
     RealFileSystem
         .write(&root.join("project.toml"), PROJECT.as_bytes())
@@ -65,7 +68,7 @@ fn project() -> PathBuf {
 }
 
 /// The DuckLake catalog of the gold of `root`, attached as `gold`, and its manifest location.
-fn gold(root: &Path) -> (DuckLakeCatalog, String) {
+pub(crate) fn gold(root: &Path) -> (DuckLakeCatalog, String) {
     let configuration = read_configuration(&RealFileSystem, root).unwrap();
     let storage = zone_storage(&configuration)
         .into_iter()
@@ -89,7 +92,7 @@ fn gold(root: &Path) -> (DuckLakeCatalog, String) {
 }
 
 /// Writes the tables of both manifests into the gold and returns its snapshot.
-fn write_tables(database: &RealDatabase, catalog: &DuckLakeCatalog) -> String {
+pub(crate) fn write_tables(database: &RealDatabase, catalog: &DuckLakeCatalog) -> String {
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     connection.attach_ducklake(catalog).unwrap();
     for statement in [
@@ -159,6 +162,7 @@ fn publish(
     let manifest: MergusManifest = serde_json::from_value(json!({
         "contract": "mergus_manifest", "contract_version": 1,
         "manifest_id": id, "environment": environment,
+        "base_manifest_id": (environment != "prod").then_some(PROD_MANIFEST),
         "schema_document_id": {"origin": "ducklake:sales", "snapshot": document},
         "state_document_id": {"origin": "ducklake:sales", "snapshot": document},
         "published_at": "2026-11-22T20:00:00.000Z", "readable_until": "2026-11-29T20:00:00.000Z",
@@ -195,12 +199,12 @@ fn entries(tables: &[(&str, char)], (location, snapshot): (&str, &str)) -> Vec<V
 }
 
 /// Publishes `prod` and `staging`: `orders` changes, `shops` is shared, `items` is new.
-fn publish_both(root: &Path, location: &str, snapshot: &str) {
+pub(crate) fn publish_both(root: &Path, location: &str, snapshot: &str) {
     let catalog = (location, snapshot);
     publish(
         root,
         "prod",
-        "00f067aa0ba902b7a3ce929d0e0e4736",
+        PROD_MANIFEST,
         PROD_RUN,
         PROD_HASH,
         "1",
@@ -307,7 +311,7 @@ fn expected() -> Value {
     json!({
         "contract": "mergus_diff",
         "contract_version": 1,
-        "from": {"environment": "prod", "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736"},
+        "from": {"environment": "prod", "manifest_id": PROD_MANIFEST},
         "to": {"environment": "staging", "manifest_id": "11f067aa0ba902b7a3ce929d0e0e4736"},
         "models": [
             {"name": "gold.sales.items", "class": "added"},

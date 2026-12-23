@@ -9,7 +9,7 @@ mod evidence;
 #[cfg(test)]
 mod files;
 #[cfg(test)]
-mod fixture;
+pub(crate) mod fixture;
 #[cfg(test)]
 mod health;
 #[cfg(test)]

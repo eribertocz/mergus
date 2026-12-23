@@ -393,3 +393,7 @@ impl PublicationChecks for ProjectChecks<'_> {
         self.catalog_documents(version, verified, tables)
     }
 }
+
+#[cfg(test)]
+#[path = "checks_tests.rs"]
+mod tests;

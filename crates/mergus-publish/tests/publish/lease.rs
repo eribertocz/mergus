@@ -212,3 +212,38 @@ fn mg_req_0734_expired_leases_wait_before_they_are_taken() {
 fn clock_now(clock: &SimClock) -> Timestamp {
     mergus_ports::Clock::now(clock)
 }
+
+/// The run lock of another machine, or of another project, proves nothing.
+#[test]
+fn mg_req_0734_4_only_a_lock_of_this_machine_and_project_proves_a_lease_dead() {
+    let files = SimFileSystem::new();
+    let clock = clock();
+    let held = acquire(store(&files), &files, &clock, "prod", taker("a1", "alpha")).unwrap();
+    let mut other = taker("reader", "alpha");
+    other.project = PathBuf::from("/other");
+    for reader in [taker("reader", "beta"), other] {
+        let runs = reader.project.join(".mergus/work/runs");
+        files.create_dir_all(&runs).unwrap();
+        files.write(&runs.join("a1.lock"), b"").unwrap();
+        let found = store(&files).read_lease(&clock, "prod").unwrap();
+        assert!(live_for_reader(&files, &reader, &found, clock_now(&clock)).is_some());
+    }
+    drop(held);
+}
+
+/// A renewal that cannot write is tried again later; the last one before the pointer moves must
+/// write.
+#[test]
+fn mg_req_0734_3_only_the_renewal_before_the_move_must_write() {
+    let files = SimFileSystem::new();
+    let clock = clock();
+    let held = acquire(store(&files), &files, &clock, "prod", taker("a1", "alpha")).unwrap();
+    let lock = Path::new(GOLD).join("catalog/envs/prod/.latest.lock");
+    let busy = files.lock(&lock).unwrap().unwrap();
+    held.renew().unwrap();
+    assert!(matches!(
+        held.renew_before_move(),
+        Err(LeaseError::Lost { .. })
+    ));
+    drop(busy);
+}

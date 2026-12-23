@@ -100,3 +100,57 @@ impl Reads<'_> {
 fn text<'v>(value: &'v Value, key: &str) -> &'v str {
     value.get(key).and_then(Value::as_str).unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_contracts::generated::mergus_manifest_v1::Table;
+    use serde_json::{Value, json};
+
+    use super::withdraw;
+
+    /// The entry of `name`, whose data last changed at the version `token`.
+    fn table(name: &str, token: &str) -> Table {
+        serde_json::from_value(json!({
+            "name": name, "physical": name, "level": "B", "engine": "ducklake",
+            "location": "/gold", "encrypted": false, "live": false, "freshness": {},
+            "data_token": token,
+            "pin": {"kind": "ducklake_snapshot", "snapshot_id": "9"},
+            "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
+            "health": {"status": "healthy"},
+        }))
+        .unwrap()
+    }
+
+    /// A state that gives `sales` and `stock` at the version 7, with a check of each and one of
+    /// `shops` that read `stock`.
+    fn state() -> Vec<u8> {
+        let read =
+            |name: &str| json!({"source": name, "version": {"origin": "o", "snapshot": "7"}});
+        let check =
+            |target: &str, source: &str| json!({"target": target, "verified": [read(source)]});
+        let state = json!({
+            "document_id": {"origin": "o", "snapshot": "9"},
+            "relations": [read("sales"), read("stock")],
+            "checks": [check("sales", "sales"), check("stock", "stock"), check("shops", "stock")],
+        });
+        serde_json::to_vec(&state).unwrap()
+    }
+
+    #[test]
+    fn mg_req_0903_only_the_evidence_of_another_version_is_withdrawn() {
+        let same = [table("sales", "7"), table("stock", "7")];
+        assert!(withdraw(&state(), &same).unwrap().is_none());
+
+        let moved = [table("sales", "7"), table("stock", "8")];
+        let left = withdraw(&state(), &moved).unwrap().unwrap();
+        let left: Value = serde_json::from_slice(&left).unwrap();
+        let names = |list: &str, key: &str| -> Vec<String> {
+            let entries = left[list].as_array().unwrap().iter();
+            entries
+                .map(|entry| entry[key].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(names("relations", "source"), ["sales"]);
+        assert_eq!(names("checks", "target"), ["sales"]);
+    }
+}

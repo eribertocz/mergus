@@ -3,7 +3,7 @@
 //! CI.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mergus_adapter_ducklake::zone_storage;
 use mergus_load::{
@@ -37,9 +37,9 @@ fn stored(dir: &Path) -> Configuration {
     project
 }
 
-/// Loads `rows` of `app.orders` as the load `id` of the project `project` at `root`.
+/// Loads `rows` of `app.orders` as the load `id`, up to the watermark `after <id>`, of the project `project` at `root`.
 #[cfg(test)]
-fn load(
+pub(super) fn load(
     database: &RealDatabase,
     (project, root): (&Configuration, &Path),
     id: &str,
@@ -52,7 +52,7 @@ fn load(
     let previous = raw.latest().unwrap();
     let marks = Watermarks {
         before: None,
-        after: None,
+        after: Some(format!("after {id}")),
         deletes_checked_at: None,
     };
     let mut load = orders(rows);
@@ -62,25 +62,36 @@ fn load(
     Ok(())
 }
 
-#[test]
-fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
+/// A new project after its load `l1`, with its database and its root; `None` outside CI when an
+/// extension is not cached and cannot be downloaded.
+#[cfg(test)]
+pub(super) fn first_load() -> Option<(RealDatabase, Configuration, PathBuf)> {
     let in_ci = RealEnvironment.var("CI").is_some();
     let Some(cache) = RealEnvironment.cache_dir() else {
         assert!(!in_ci, "no user cache directory in CI");
-        return;
+        return None;
     };
     let (database, dir) = (RealDatabase::new(&cache), scratch());
     let (project, root) = (stored(&dir), dir.join("project"));
     RealFileSystem.create_dir_all(&root).unwrap();
-    let place = (&project, root.as_path());
-    match load(&database, place, "l1", &[(1, "PE")]) {
-        Ok(()) => {}
+    match load(&database, (&project, &root), "l1", &[(1, "PE")]) {
+        Ok(()) => Some((database, project, root)),
         Err(error) if extension_unavailable(&error) => {
             assert!(!in_ci, "an extension is unavailable in CI: {error}");
-            return;
+            None
         }
         Err(error) => panic!("{error}"),
     }
+}
+
+/// What `read` finds in ops, through `database`, of the project `configuration` at `root`.
+#[cfg(test)]
+pub(super) fn with_check<T>(
+    database: &RealDatabase,
+    configuration: &Configuration,
+    root: &Path,
+    read: impl FnOnce(&TriggerCheck<'_>) -> T,
+) -> T {
     let keychain = SimKeychain::new();
     let secrets = CatalogSecrets {
         environment: &RealEnvironment,
@@ -88,16 +99,26 @@ fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
         clock: clock(),
         witness: None,
     };
-    let check = TriggerCheck {
-        database: &database,
+    read(&TriggerCheck {
+        database,
         files: &RealFileSystem,
         secrets: &secrets,
-        root: &root,
-        configuration: &project,
+        root,
+        configuration,
+    })
+}
+
+#[test]
+fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
+    let Some((database, project, root)) = first_load() else {
+        return;
     };
+    let place = (&project, root.as_path());
     let token = || {
         let inputs = BTreeSet::from(["raw.app__orders".to_owned()]);
-        let tokens = check.raw_tokens(&[], &inputs).unwrap();
+        let tokens = with_check(&database, &project, &root, |check| {
+            check.raw_tokens(&[], &inputs).unwrap()
+        });
         tokens["raw.app__orders"].clone()
     };
     assert_eq!(token().as_deref(), Some("l1"));

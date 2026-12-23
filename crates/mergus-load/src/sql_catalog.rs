@@ -31,3 +31,29 @@ impl SqlCatalog {
             })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_ports::DuckLakeCatalog;
+
+    use super::SqlCatalog;
+
+    #[test]
+    fn mg_req_0515_2_an_error_names_the_catalog_and_never_its_connection() {
+        let catalog = |metadata: &str| SqlCatalog {
+            catalog: DuckLakeCatalog {
+                alias: "raw".to_owned(),
+                metadata: metadata.to_owned(),
+                data_path: "s3://raw/".to_owned(),
+            },
+            name: "secret raw_catalog".to_owned(),
+        };
+        let connection = "host=db password=hunter2";
+        let raw = catalog(&format!("postgres:{connection}"));
+        for shown in [connection.to_owned(), format!("postgres:{connection}")] {
+            let message = raw.redact(&format!("cannot attach `{shown}`: refused"));
+            assert_eq!(message, "cannot attach `secret raw_catalog`: refused");
+        }
+        assert_eq!(catalog("").redact("refused"), "refused");
+    }
+}

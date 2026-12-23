@@ -44,3 +44,29 @@ pub(crate) fn prod_catalog<'f>(
         &resolve_location(root, &gold.location),
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use mergus_ports::FileSystem;
+    use mergus_project::read_configuration;
+    use mergus_sim::SimFileSystem;
+
+    use super::prod_catalog;
+
+    #[test]
+    fn mg_req_1206_2_the_catalog_of_prod_is_in_its_gold() {
+        let (files, root) = (SimFileSystem::new(), Path::new("/p"));
+        files.create_dir_all(root).unwrap();
+        let none = "name = \"sales\"\n".to_owned();
+        let local = format!("{none}[gold]\nprofile = \"local\"\nlocation = \"gold\"\n");
+        let found = [none, local].map(|project| {
+            let path = root.join("project.toml");
+            files.write(&path, project.as_bytes()).unwrap();
+            let configuration = read_configuration(&files, root).unwrap();
+            prod_catalog(&files, root, &configuration).is_some()
+        });
+        assert_eq!(found, [false, true]);
+    }
+}

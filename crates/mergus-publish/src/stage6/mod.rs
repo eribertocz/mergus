@@ -10,6 +10,10 @@ mod documents;
 mod duckdb_tests;
 mod freshness;
 mod gold;
+#[cfg(test)]
+mod gold_tests;
+#[cfg(test)]
+mod options_tests;
 mod outputs;
 mod partitions;
 mod pii;
