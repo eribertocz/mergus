@@ -7,7 +7,7 @@ use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
 use mergus_catalog::CatalogStore;
 use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{Database, DatabaseLocation};
+use mergus_ports::{Database, DatabaseLocation, FileSystem};
 use serde_json::Value;
 
 use super::{diagnosed, gold_project, manifest, model, passes};
@@ -125,9 +125,9 @@ fn mg_req_0803_3_a_warning_of_an_intermediate_is_told_and_the_run_goes_on() {
 #[cfg(test)]
 fn related(name: &str, reads: bool, id: u32) -> PathBuf {
     let customers = if reads {
-        format!("SELECT DISTINCT {id} AS id FROM orders")
+        ["SELECT DISTINCT ", &id.to_string(), " AS id FROM orders"].concat()
     } else {
-        format!("SELECT {id} AS id")
+        ["SELECT ", &id.to_string(), " AS id"].concat()
     };
     let root = new_project(name);
     let files = [
@@ -213,4 +213,29 @@ fn mg_req_0803_4_a_named_model_left_out_is_computed_or_read() {
     found.sort();
     let passed = |name: &str| (name.to_owned(), "passed".to_owned());
     assert_eq!(found, [passed("b"), passed("orders")]);
+}
+
+/// The result of a gold model stays in work, where a run without a gold, which tests it in
+/// stage 5, would take it: one whose tests failed in stage 6 is no result.
+#[test]
+fn mg_req_0803_3_a_result_that_failed_in_stage_6_is_never_available() {
+    if !can_publish() {
+        return;
+    }
+    let checks = CHECKS.replace("clean", "a");
+    let files = [
+        ("gold/sales/a.sql", FAILING),
+        ("gold/sales/mergus.toml", checks.as_str()),
+    ];
+    let root = gold_project("failed-before", &files);
+    let toml = root.join("project.toml");
+    let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
+    let plain = &text[..text.find("[gold]").unwrap()];
+    for text in [text.as_str(), plain, plain] {
+        write(&toml, text);
+        let (events, code, stderr) = mergus(&root, &["run", "--json"]);
+        assert_eq!(code, Some(2), "{events:#?} {stderr}");
+        assert_eq!(started(&events), ["a"], "{text}");
+        assert_eq!(results(&events), [("a".to_owned(), "failed".to_owned())]);
+    }
 }

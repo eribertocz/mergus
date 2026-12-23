@@ -15,6 +15,7 @@ mod race;
 mod raw_inputs;
 mod results;
 mod resume;
+mod same_result;
 mod scanned;
 mod stages;
 mod tested;

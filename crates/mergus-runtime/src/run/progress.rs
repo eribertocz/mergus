@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
+use mergus_quality::BLOCKED;
 
 use super::copy::Copied;
 use super::result_tests::TestOrder;
@@ -116,6 +117,18 @@ impl<'p> Progress<'p> {
                 self.failures.insert(position.unwrap_or(usize::MAX), error);
             }
         }
+    }
+
+    /// The fingerprints of the steps of `steps` that a blocking test failed.
+    pub(super) fn blocked<'s>(&self, steps: &'s [Step]) -> Vec<&'s String> {
+        let failures = self.failures.iter();
+        failures
+            .filter(|(_, failure)| {
+                matches!(failure, RunError::Step(failure) if failure.code == Some(BLOCKED))
+            })
+            .filter_map(|(position, _)| steps.get(*position))
+            .map(|step| &step.fingerprint)
+            .collect()
     }
 
     /// How stage 5 ended: the failure of the first step in plan order, so the same failures

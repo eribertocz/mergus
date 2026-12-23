@@ -126,10 +126,7 @@ fn mg_req_0705_candidates_invisible() {
         !files.exists(&stg).unwrap(),
         "an incomplete candidate is among the others"
     );
-    let staged = run
-        .scratch()
-        .join("candidates")
-        .join(fingerprint(&planned, "stg_orders"));
+    let staged = run.scratch().join("candidates").join("stg_orders");
     assert!(files.exists(&staged).unwrap());
     end(run);
     assert!(

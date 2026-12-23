@@ -85,8 +85,8 @@ impl Stage<'_> {
             // interrupted) ends the run cancelled (MG-REQ-0708) or at its wall time (0718).
             return self.failed(failure);
         }
-        self.candidates.start(&step.fingerprint)?;
-        let target = self.candidates.result_temporary(&step.fingerprint);
+        self.candidates.start(&step.model)?;
+        let target = self.candidates.result_temporary(&step.model);
         let failed = |error| RunError::work(self.root, &target, &error);
         let copied = copy_result(
             self.files,

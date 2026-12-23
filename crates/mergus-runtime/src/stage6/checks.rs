@@ -24,6 +24,7 @@ use super::record::QualityRecord;
 use super::tables::Tables;
 use super::{INTERNAL, MENURA, RunPublication, failure};
 use crate::reuse::prod_catalog;
+use crate::run::Candidates;
 use crate::{
     CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, ProjectPii, PublicationChecks,
     ReadProject, StepFailure, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources,
@@ -259,6 +260,21 @@ impl<'a> ProjectChecks<'a> {
     }
 }
 
+impl ProjectChecks<'_> {
+    /// Deletes the result in work of each model whose blocking test failed in `gate`, which is
+    /// never an available one (MG-REQ-0803.3).
+    fn discard(&self, gate: &Gate) -> Result<(), StepFailure> {
+        let tables = self.tables.planned.iter();
+        let failed: Vec<&String> = tables
+            .filter(|table| gate.failures().any(|failed| failed.model == table.model))
+            .map(|table| &table.fingerprint)
+            .collect();
+        let candidates = Candidates::new(self.ports.files, &self.read.root, self.ports.scratch);
+        crate::run::discard(&candidates, self.ports.run_id, failed)
+            .map_err(|error| failure("tests", INTERNAL, error.to_string()))
+    }
+}
+
 impl PublicationChecks for ProjectChecks<'_> {
     fn run_tests(&mut self) -> Result<Gate, StepFailure> {
         let outputs = Outputs {
@@ -268,14 +284,16 @@ impl PublicationChecks for ProjectChecks<'_> {
             sample: super::outputs::sample(self.read),
             run_time: super::outputs::run_time(self.ports.clock),
         };
-        quality::run_tests(
+        let gate = quality::run_tests(
             self.ports.database,
             self.ports.parser,
             self.read,
             self.tables,
             &outputs,
             (self.ports.cancel, &(self.ports.files, self.ports.named)),
-        )
+        )?;
+        self.discard(&gate)?;
+        Ok(gate)
     }
 
     fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure> {

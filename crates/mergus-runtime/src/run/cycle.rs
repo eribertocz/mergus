@@ -181,16 +181,17 @@ impl<'a> Run<'a> {
         &self.cancel
     }
 
-    /// Takes `plan` as the run's plan and returns it adopted, which stage 5 needs. When no other
-    /// run of the project is alive, deletes every complete candidate no step of it names whose
-    /// model is no longer in the project ([`Run::with_models`]) or has a newer one
-    /// (MG-REQ-0707.2).
+    /// Takes `plan` as the run's plan and returns it adopted, which stage 5 needs. Each result
+    /// in work it names becomes the last one of its model. When no other run of the project is
+    /// alive, deletes every complete candidate no step of it names that is the last one of no
+    /// model of the project ([`Run::with_models`]) (MG-REQ-0707.2).
     ///
     /// # Errors
     ///
     /// Fails with [`RunError::Work`] when a candidate cannot be deleted, and with
     /// [`RunError::Scratch`] when the locks of the other runs cannot be read.
     pub fn adopt<'p>(&self, plan: &'p Plan) -> Result<Adopted<'p>, RunError> {
+        self.candidates().claim(plan)?;
         if !other_run_alive(self.files, self.root, &self.run_id)? {
             let steps = plan.document().steps.iter();
             let planned = || steps.map(|step| step.model.clone()).collect();

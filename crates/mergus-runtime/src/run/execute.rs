@@ -17,6 +17,7 @@ use super::candidate::Candidates;
 use super::events::{StepEnd, StepEvents};
 use super::job::{Done, JobInputs};
 use super::limits::Meter;
+use super::owners::discard;
 use super::progress::{Job, Progress, Ran};
 use super::result_tests::{ResultTests, TestOrder};
 use super::{CancelToken, Extraction, ModelWork, RunError, Work};
@@ -155,6 +156,7 @@ impl Stage<'_> {
                 progress.record(steps, done.job.step(), done.ended);
             }
         });
+        discard(self.candidates, self.run_id, progress.blocked(steps))?;
         progress.end()
     }
 

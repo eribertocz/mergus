@@ -8,6 +8,7 @@ mod lineage;
 mod parameters;
 mod periods;
 mod results;
+mod same_sql;
 mod sequences;
 mod starts;
 mod tested;
