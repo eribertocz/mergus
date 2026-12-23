@@ -12,7 +12,7 @@ use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{
     AS_OF, Boundary, EngineError, MEMORY_BUDGET, Segment, Table, Transport, table_hash,
 };
-use mergus_ports::{CancelToken, Database, FileSystem, SqlValue};
+use mergus_ports::{CancelToken, Database, FileSystem, SqlText, SqlValue};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
 /// Runs `segment` with a cancel token that is never set.
@@ -32,10 +32,8 @@ const MACROS: [&str; 2] = [
 ];
 const CREATE_OUTPUT: &str = "CREATE TABLE \"mergus_output\" (\"id\" BIGINT, \"name\" VARCHAR)";
 const CREATE_INPUT: &str = "CREATE TABLE \"orders\" (\"id\" BIGINT, \"name\" VARCHAR)";
-const LOADED_ICU: &str =
-    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?";
 const COPY: &str = "COPY \"mergus_output\" TO ? (FORMAT parquet)";
-const SET_INPUT: &str = "SET VARIABLE mergus_input_0 = ?";
+const SET_INPUT: &str = "SET VARIABLE \"mergus_input_0\" = ?";
 const DESCRIBE_INPUT: &str = "DESCRIBE SELECT * FROM read_parquet(getvariable('mergus_input_0'))";
 const VIEW_INPUT: &str = "CREATE VIEW \"orders\" AS SELECT \"id\", \"name\" FROM \
                           read_parquet(getvariable('mergus_input_0'))";
@@ -77,7 +75,7 @@ fn table(name: &str, schema: SchemaRef, boundary: Boundary) -> Table {
 #[cfg(test)]
 fn segment(output: Boundary, inputs: Vec<Table>) -> Segment {
     Segment {
-        sql: SQL.to_owned(),
+        sql: SqlText::external(SQL),
         params: vec![SqlValue::Integer(1)],
         macros: MACROS.iter().map(|text| (*text).to_owned()).collect(),
         catalogs: Vec::new(),
@@ -95,11 +93,6 @@ fn segment(output: Boundary, inputs: Vec<Table>) -> Segment {
 fn database() -> SimDatabase {
     let database = SimDatabase::new(7, DatabaseFaults::default());
     database.record_execute(AS_OF, vec![], 0);
-    database.record_query(
-        LOADED_ICU,
-        vec![SqlValue::Text("icu_sort_key".to_owned())],
-        vec![],
-    );
     for text in MACROS {
         database.record_execute(text, vec![], 0);
     }

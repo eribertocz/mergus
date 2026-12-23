@@ -1,6 +1,7 @@
 //! The numbered migrations of the ops schema (MG-REQ-1547.1): each change to an ops table
 //! moves the `mergus_ops` version that `ops.contract` carries from one version to the next.
 
+use mergus_ports::{SqlText, sql};
 use std::cmp::Ordering;
 
 use crate::error::OpsError;
@@ -17,7 +18,7 @@ pub struct Migration {
     /// The `mergus_ops` version it leaves.
     pub to: &'static str,
     /// Its statements, on a connection that uses the schema `ops`.
-    pub statements: &'static [&'static str],
+    pub statements: &'static [SqlText],
 }
 
 /// Every migration, in order.
@@ -27,8 +28,8 @@ pub const MIGRATIONS: [Migration; 1] = [Migration {
     to: "1.1.0",
     // MG-REQ-0275: 1.1.0 appends the `environment` of `ops.alerts` and `ops.incidents`.
     statements: &[
-        r#"ALTER TABLE "alerts" ADD COLUMN IF NOT EXISTS "environment" VARCHAR"#,
-        r#"ALTER TABLE "incidents" ADD COLUMN IF NOT EXISTS "environment" VARCHAR"#,
+        sql!(r#"ALTER TABLE "alerts" ADD COLUMN IF NOT EXISTS "environment" VARCHAR"#),
+        sql!(r#"ALTER TABLE "incidents" ADD COLUMN IF NOT EXISTS "environment" VARCHAR"#),
     ],
 }];
 

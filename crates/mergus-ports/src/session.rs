@@ -5,8 +5,8 @@
 use std::fmt;
 use std::time::Duration;
 
-use crate::PortError;
 use crate::quote::quote_identifier;
+use crate::{PortError, SqlText, sql};
 
 /// A PostgreSQL source to attach read-only (MG-REQ-0196.2 and MG-REQ-0196.3).
 #[derive(Clone, PartialEq, Eq)]
@@ -208,8 +208,7 @@ pub(crate) fn secret_name(alias: &str) -> String {
 }
 
 /// Returns the statement that drops the secret of the source attached as `alias`.
-pub(crate) fn drop_secret(alias: &str) -> String {
+pub(crate) fn drop_secret(alias: &str) -> SqlText {
     let secret = quote_identifier(&secret_name(alias));
-    // sql: identifiers quoted by quote_identifier
-    format!("DROP TEMPORARY SECRET IF EXISTS {secret}")
+    sql!("DROP TEMPORARY SECRET IF EXISTS {secret}", secret)
 }

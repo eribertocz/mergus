@@ -7,8 +7,8 @@ use mergus_ports::FileSystem;
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_sim::SimFileSystem;
 
-use super::{forget_candidates, ran, step_of, with_staging, write};
-use crate::tests::publish::lake;
+use super::{forget_candidates, only_diagnostic, ran, step_of, with_staging, write};
+use crate::tests::publish::{lake, run_on};
 use crate::tests::{Outcome, ROOT};
 
 /// The project of [`with_staging`], published to `prod`, where `big_orders` reads the parameter
@@ -91,4 +91,28 @@ fn mg_req_1203_2_a_model_whose_macro_changed_is_not_read_from_prod() {
         actions(&staging, ["orders", "revenue"]),
         ["skip", "compute"]
     );
+}
+
+/// MG-REQ-0717.1: a published model left out of the selection is read from `prod` when its
+/// definition is reused, and stops the run when it is not.
+#[test]
+fn mg_req_0717_a_left_out_model_is_read_from_the_gold_of_prod() {
+    let Some((files, database)) = published("reuse-left-out") else {
+        return;
+    };
+    let args = ["run", "big_orders", "--env", "staging", "--json"];
+    let staging = ran(&files, &database, 8, &args);
+    assert_eq!(actions(&staging, ["big_orders"]), ["compute"]);
+    let ready = staging.of("plan_ready");
+    assert_eq!(ready[0]["steps"].as_array().unwrap().len(), 1);
+    assert_eq!(rows(&staging, "big_orders"), 1);
+
+    let orders = "SELECT id FROM stg_orders WHERE id > 0";
+    write(&files, "models/gold/sales/orders.sql", orders);
+    forget_candidates(&files);
+    let refused = run_on(&files, &database, 9, &args);
+    assert_eq!(refused.exit, 1, "{refused:?}");
+    let message = only_diagnostic(&refused, "MG-0720");
+    assert!(message.contains("`+big_orders`"), "{message}");
+    assert!(refused.of("step_started").is_empty(), "{refused:?}");
 }

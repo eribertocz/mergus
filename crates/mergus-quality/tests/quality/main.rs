@@ -4,6 +4,7 @@
 mod clock;
 #[cfg(test)]
 mod common;
+mod failing;
 mod incremental;
 mod lineage;
 mod patterns;

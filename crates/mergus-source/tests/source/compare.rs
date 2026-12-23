@@ -8,7 +8,7 @@ use std::sync::Arc;
 use arrow::array::{ArrayRef, AsArray, BooleanArray, Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::Int64Type;
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, DatabaseLocation, ResultColumn, Timestamp};
+use mergus_ports::{Database, DatabaseLocation, ResultColumn, SqlText, Timestamp};
 use mergus_project::{ConfigFile, Source};
 use mergus_source::{
     AttachedSource, DatabaseEngine, EngineIdentity, Found, IncrementalReader, Start,
@@ -29,7 +29,9 @@ fn attached(rows: &str) -> AttachedSource {
         "CREATE TABLE erp.sales (shop VARCHAR, id BIGINT, \"at\" TIMESTAMP)".to_owned(),
         ["INSERT INTO erp.sales VALUES ", rows].concat(),
     ] {
-        connection.execute(&statement, &[]).unwrap();
+        connection
+            .execute(&SqlText::external(statement), &[])
+            .unwrap();
     }
     AttachedSource {
         connection,

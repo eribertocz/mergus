@@ -12,7 +12,7 @@ use mergus_menura::{Check, IntegrityChecks};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     CancelToken, Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog,
-    Environment, FileSystem, PortError,
+    Environment, FileSystem, PortError, SqlText, sql,
 };
 use mergus_runtime::{
     CheckEvent, CheckSession, CheckStatus, Integrity, StepFailure, pin_sources, run_checks,
@@ -126,7 +126,7 @@ fn gold() -> Option<Box<dyn DatabaseConnection>> {
 /// The latest snapshot of `gold`.
 fn snapshot(connection: &mut dyn DatabaseConnection) -> String {
     let batches = connection
-        .query_arrow("SELECT max(snapshot_id) FROM gold.snapshots()", &[])
+        .query_arrow(&sql!("SELECT max(snapshot_id) FROM gold.snapshots()"), &[])
         .unwrap();
     let column = batches[0]
         .column(0)
@@ -155,12 +155,14 @@ fn pinned_gold() -> Option<Box<dyn DatabaseConnection>> {
         "INSERT INTO gold.t_customers VALUES (1), (2)",
         "INSERT INTO gold.t_orders VALUES (1, 1, 10), (2, 9, 20), (3, 8, 30), (4, 2, 40)",
     ] {
-        connection.execute(statement, &[]).unwrap();
+        connection
+            .execute(&SqlText::external(statement), &[])
+            .unwrap();
     }
     let version = snapshot(connection.as_mut());
     // Committed after the pinned version: the checks do not see it.
     connection
-        .execute("INSERT INTO gold.t_orders VALUES (1, 1, 50)", &[])
+        .execute(&sql!("INSERT INTO gold.t_orders VALUES (1, 1, 50)"), &[])
         .unwrap();
     let tables = [
         pinned("orders", "t_orders", &version),

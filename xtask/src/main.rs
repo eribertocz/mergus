@@ -19,6 +19,8 @@
 //! - `secrets`: no secret, secret file, build artifact, data file or commented-out code is
 //!   tracked (MG-REQ-0179).
 //! - `sql-concatenation`: no SQL text is built with formatting macros (MG-REQ-0184).
+//! - `typed-sql`: a statement is a value of `SqlText`, and one module quotes names and literals
+//!   into it (MG-REQ-0151, MG-REQ-0152).
 //! - `crate-docs`: every crate documents its one responsibility (MG-REQ-0115).
 //! - `crate-size`: no crate holds more than 10,000 lines of code (MG-REQ-0117).
 //! - `error-catalog`: every error code has a complete file in `crates/mergus-cli/errors/`, in
@@ -107,6 +109,7 @@ mod simulation;
 #[cfg(test)]
 mod single_writers;
 mod traceability;
+mod typed_sql;
 mod unsafe_code;
 mod workspace;
 
@@ -117,7 +120,7 @@ use std::process::ExitCode;
 use failure::Failure;
 
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
-     check-boundaries|language|size|secrets|sql-concatenation|crate-docs|crate-size|\
+     check-boundaries|language|size|secrets|sql-concatenation|typed-sql|crate-docs|crate-size|\
      error-catalog|license-headers|governance-files|release-trigger|test-levels|property-tests|\
      fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
@@ -193,6 +196,7 @@ fn check(command: &str) -> Result<(), Failure> {
         "size" => content::check(&root, content::SIZE),
         "secrets" => content::check(&root, content::SECRETS),
         "sql-concatenation" => content::check(&root, content::SQL_CONCATENATION),
+        "typed-sql" => content::check(&root, typed_sql::TYPED_SQL),
         "crate-docs" => crate_docs::check(&root),
         "crate-size" => crate_size::check(&root),
         "error-catalog" => error_catalog::check(&root),

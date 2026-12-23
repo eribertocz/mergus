@@ -1,7 +1,9 @@
 //! The profile of every column of a gold table, over the rows its tests read (MG-REQ-0818).
 
+use mergus_ports::{SqlText, quote_identifier, quote_qualified, sql};
+
 use super::measure::column_of;
-use super::{QualityQuery, Scope, changed, qualified};
+use super::{QualityQuery, Scope, changed};
 
 /// One column to profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,40 +67,41 @@ pub fn compile_profile(
     columns: &[ProfileColumn<'_>],
     scope: &Scope,
 ) -> QualityQuery {
-    let mut select = vec!["count(*) AS \"row_count\"".to_owned()];
+    let mut select = vec![sql!("count(*) AS \"row_count\"")];
     let mut names = vec!["row_count".to_owned()];
     for (index, column) in (1..).zip(columns) {
         let value = column_of(column.name);
-        select.push(format!(
-            "count(*) - count({value}) AS \"null_count_{index}\""
+        let name = |part: &str| quote_identifier(&format!("{part}_{index}"));
+        select.push(sql!(
+            "count(*) - count({value}) AS {name}",
+            value,
+            name = name("null_count")
         ));
-        select.push(format!(
-            "approx_count_distinct({value}) AS \"distinct_count_{index}\""
+        select.push(sql!(
+            "approx_count_distinct({value}) AS {name}",
+            value,
+            name = name("distinct_count")
         ));
-        for bound in ["min", "max"] {
+        for (bound, part) in [(sql!("min"), "min"), (sql!("max"), "max")] {
             let text = if column.min_max {
-                format!("CAST({bound}({value}) AS VARCHAR)")
+                sql!("CAST({bound}({value}) AS VARCHAR)", bound, value)
             } else {
-                "CAST(NULL AS VARCHAR)".to_owned()
+                sql!("CAST(NULL AS VARCHAR)")
             };
-            select.push(format!("{text} AS \"{bound}_{index}\""));
+            select.push(sql!("{text} AS {name}", text, name = name(part)));
         }
         names.extend(
             ["null_count", "distinct_count", "min", "max"].map(|part| format!("{part}_{index}")),
         );
     }
     let (changed, parameters) = changed(scope);
-    let mut sql = String::from("SELECT ");
-    for part in [
-        select.join(", ").as_str(),
-        " FROM (SELECT *, ",
-        &changed,
-        " AS __mergus_changed FROM ",
-        &qualified(name),
-        ") AS t WHERE t.__mergus_changed",
-    ] {
-        sql.push_str(part);
-    }
+    let sql = sql!(
+        "SELECT {select} FROM (SELECT *, {changed} AS __mergus_changed FROM {name}) AS t \
+         WHERE t.__mergus_changed",
+        select = SqlText::join(select, &sql!(", ")),
+        changed,
+        name = quote_qualified(name)
+    );
     QualityQuery {
         sql,
         parameters,

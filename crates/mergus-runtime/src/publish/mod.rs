@@ -38,6 +38,7 @@ pub use manifest::Previous;
 pub use quality::{TableTests, test_candidates};
 pub use sources::pin_sources;
 pub use stage::{Documents, GoldTable, PublicationChecks, Published, Stage6, Verified, publish};
+pub(crate) use step1::blocked;
 pub use summary::{
     BuiltSummary, SUMMARY_GRAIN, SUMMARY_MEMBER_MISSING, Summaries, SummaryPlan, SummaryRows,
 };

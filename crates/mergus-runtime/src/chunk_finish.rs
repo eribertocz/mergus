@@ -221,7 +221,7 @@ fn compared(
         .filter_map(|field| {
             Some(ResultColumn {
                 name: field.name().clone(),
-                data_type: duckdb_type(field.data_type())?,
+                data_type: duckdb_type(field.data_type())?.into(),
             })
         })
         .collect();
@@ -296,4 +296,19 @@ fn own_live(rows: &RecordBatch, load_id: &str) -> Result<RecordBatch, ArrowError
         .map(|id| Some(id == load_id))
         .collect();
     live_rows(&filter_record_batch(rows, &mask)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pages;
+
+    #[test]
+    fn mg_req_0460_the_pages_cover_every_row_and_no_more() {
+        let of = |count, rows| pages(count, rows).collect::<Vec<_>>();
+        assert_eq!(of(5, 2), [0, 2, 4]);
+        assert_eq!(of(4, 2), [0, 2]);
+        assert!(of(0, 2).is_empty());
+        // The last page of a table as long as one can be ends the pages.
+        assert_eq!(of(i64::MAX, i64::MAX - 1), [0, i64::MAX - 1]);
+    }
 }

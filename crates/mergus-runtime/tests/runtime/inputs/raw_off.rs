@@ -8,7 +8,7 @@ use std::sync::Arc;
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_adapter::StorageAdapter;
 use mergus_ports::real::{RealFileSystem, RealRandom};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, Random};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, Random, sql};
 use mergus_project::Source;
 use mergus_runtime::{
     CancelToken, Executed, InPlace, InPlaceFile, InPlaceTable, LOADS, ModelWork, Run, RunInputs,
@@ -31,12 +31,12 @@ fn erp_file(database: &dyn Database) -> PathBuf {
         .connect(&DatabaseLocation::File(path.clone()))
         .unwrap();
     file.execute(
-        "CREATE TABLE sales (sale_id BIGINT, amount BIGINT, updated_at TIMESTAMP, removed BOOLEAN)",
+        &sql!("CREATE TABLE sales (sale_id BIGINT, amount BIGINT, updated_at TIMESTAMP, removed BOOLEAN)"),
         &[],
     )
     .unwrap();
     file.execute(
-        "INSERT INTO sales VALUES (1, 10, NULL, false), (2, 20, NULL, false), (3, 30, NULL, true)",
+        &sql!("INSERT INTO sales VALUES (1, 10, NULL, false), (2, 20, NULL, false), (3, 30, NULL, true)"),
         &[],
     )
     .unwrap();
@@ -133,7 +133,7 @@ fn read_in_place<'a>(world: &'a World, path: &Path, source_table: String) -> Sql
     SqlWork {
         database: &world.database,
         files: &world.files,
-        sql: "SELECT sale_id FROM raw.erp__sales WHERE NOT removed".to_owned(),
+        sql: sql!("SELECT sale_id FROM raw.erp__sales WHERE NOT removed"),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),
@@ -174,7 +174,7 @@ fn a_source_that_cannot_be_attached_is_named_without_its_text() {
     let work = SqlWork {
         database: &world.database,
         files: &world.files,
-        sql: "SELECT 1 AS id".to_owned(),
+        sql: sql!("SELECT 1 AS id"),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),

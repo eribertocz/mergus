@@ -14,8 +14,8 @@ use duckdb::Connection;
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SessionLock, SqlValue,
-    verified_catalog,
+    Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SessionLock, SqlText, SqlValue,
+    sql, verified_catalog,
 };
 use locked::checked;
 use protection::not_loaded;
@@ -30,9 +30,16 @@ mod sandbox;
 mod sandbox_tests;
 #[cfg(test)]
 mod tests;
+mod zones;
 
 /// The host DuckDB downloads its extensions from (MG-REQ-0194.1).
 const HOST: &str = "extensions.duckdb.org";
+
+/// Whether an extension is installed, and its version.
+const STATUS: SqlText = sql!(
+    "SELECT installed, coalesce(extension_version, '') FROM duckdb_extensions() \
+     WHERE extension_name = ? OR list_contains(aliases, ?)"
+);
 
 /// How often a running statement looks at its cancel token.
 const POLL: Duration = Duration::from_millis(10);
@@ -113,6 +120,7 @@ impl Database for RealDatabase {
             DatabaseLocation::File(path) => files::read_write(config, path),
             DatabaseLocation::ReadOnly(path) => files::read_only(config, path),
         }?;
+        zones::in_utc(&connection)?;
         Ok(Box::new(RealConnection {
             connection,
             extension_dir: self.extension_dir.clone(),
@@ -126,8 +134,9 @@ impl Database for RealDatabase {
 
     /// Opens an in-memory connection limited to `location`, its configuration locked.
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        let connection = files::limited(self.config()?, location)?;
         Ok(Box::new(RealConnection {
-            connection: files::limited(self.config()?, location)?,
+            connection,
             extension_dir: self.extension_dir.clone(),
             host: self.host().to_owned(),
             loaded: Vec::new(),
@@ -144,7 +153,7 @@ impl Database for RealDatabase {
 
     /// Opens the session with the configuration of every connection, then turns external
     /// access off and locks the configuration.
-    fn run_macros(&self, script: &str) -> Result<MacroRun, PortError> {
+    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
         sandbox::run(self.config()?, script)
     }
 }
@@ -169,12 +178,9 @@ impl RealConnection {
     fn status(&self, extension: Extension) -> Result<(bool, String), PortError> {
         let name = extension.name();
         self.connection
-            .query_row(
-                "SELECT installed, coalesce(extension_version, '') FROM duckdb_extensions() \
-                 WHERE extension_name = ? OR list_contains(aliases, ?)",
-                [name, name],
-                |row| Ok((row.get::<_, bool>(0)?, row.get::<_, String>(1)?)),
-            )
+            .query_row(STATUS.as_str(), [name, name], |row| {
+                Ok((row.get::<_, bool>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(failed)
     }
 }
@@ -188,23 +194,26 @@ impl DatabaseConnection for RealConnection {
         locked::lock(&self.connection, self.spill.as_deref(), lock).map(|()| self.locked = true)
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
             connection
-                .execute(sql, duckdb::params_from_iter(params.iter().map(value)))
+                .execute(
+                    sql.as_str(),
+                    duckdb::params_from_iter(params.iter().map(value)),
+                )
                 .map_err(failed)
         })
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
-            let mut statement = connection.prepare(sql).map_err(&failed)?;
+            let mut statement = connection.prepare(sql.as_str()).map_err(&failed)?;
             let batches = statement
                 .query_arrow(duckdb::params_from_iter(params.iter().map(value)))
                 .map_err(failed)?
@@ -218,13 +227,13 @@ impl DatabaseConnection for RealConnection {
     /// returned, never a panic.
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
         let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
-            let mut statement = connection.prepare(sql).map_err(&failed)?;
+            let mut statement = connection.prepare(sql.as_str()).map_err(&failed)?;
             let batches = statement
                 .stream_arrow(duckdb::params_from_iter(params.iter().map(value)))
                 .map_err(&failed)?;
@@ -249,11 +258,17 @@ impl DatabaseConnection for RealConnection {
 
     /// Binds `sql` with `params` under `DESCRIBE`, which gives the names and types of its
     /// result and runs none of it.
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
-        // The text is a query, never a value: values are only ever bound (MG-REQ-0007).
-        let describe = format!("DESCRIBE {sql}");
-        let refused = checked(self.locked, refused);
-        let mut statement = self.connection.prepare(&describe).map_err(&refused)?;
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
+        let describe = sql!("DESCRIBE {sql}", sql);
+        let refused = checked(self.locked, unprepared);
+        let mut statement = self
+            .connection
+            .prepare(describe.as_str())
+            .map_err(&refused)?;
         statement
             .query_map(duckdb::params_from_iter(params.iter().map(value)), |row| {
                 Ok(ResultColumn {
@@ -266,6 +281,9 @@ impl DatabaseConnection for RealConnection {
     }
 
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
+        if let Some(naive) = zones::exact(batch).map_err(PortError::Failed)? {
+            return zones::append(&self.connection, table, naive).map_err(failed);
+        }
         let mut appender = self.connection.appender(table).map_err(failed)?;
         appender
             .append_record_batch(batch.clone())
@@ -275,14 +293,14 @@ impl DatabaseConnection for RealConnection {
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
         let name = extension.name();
+        let quoted = quote_identifier(name);
         let (installed, _) = self.status(extension)?;
         if !installed {
             // Made here, so that a cache that cannot be written keeps its kind.
             std::fs::create_dir_all(&self.extension_dir)
                 .map_err(|error| files::place("create", &self.extension_dir).io(&error))?;
-            // The names are those of `Extension`, never user text.
             self.connection
-                .execute_batch(&format!("INSTALL {name}"))
+                .execute_batch(sql!("INSTALL {quoted}", quoted).as_str())
                 .map_err(|_| PortError::ExtensionUnavailable {
                     extension: name.to_owned(),
                     host: self.host.clone(),
@@ -290,7 +308,7 @@ impl DatabaseConnection for RealConnection {
                 })?;
         }
         self.connection
-            .execute_batch(&format!("LOAD {name}"))
+            .execute_batch(sql!("LOAD {quoted}", quoted).as_str())
             .map_err(|error| not_loaded(extension, &self.extension_dir, error))?;
         let (_, version) = self.status(extension)?;
         self.loaded.retain(|loaded| loaded.extension != extension);
@@ -306,10 +324,12 @@ impl DatabaseConnection for RealConnection {
         let metadata = format!("ducklake:{}", verified_catalog(&catalog.metadata)?);
         self.load_extension(Extension::DuckLake)?;
         let alias = quote_identifier(&catalog.alias);
-        // sql: identifiers quoted by quote_identifier
-        let attach = format!("ATTACH ? AS {alias} (DATA_PATH ?)");
+        let attach = sql!("ATTACH ? AS {alias} (DATA_PATH ?)", alias);
         self.connection
-            .execute(&attach, [metadata.as_str(), catalog.data_path.as_str()])
+            .execute(
+                attach.as_str(),
+                [metadata.as_str(), catalog.data_path.as_str()],
+            )
             .map(|_| ())
             .map_err(failed)
     }
@@ -329,18 +349,17 @@ impl DatabaseConnection for RealConnection {
         ];
         // Data inlining stays off, so that no row is kept in the catalog instead of in an
         // encrypted data file.
-        let mut options = "DATA_PATH ?, ENCRYPTED, DATA_INLINING_ROW_LIMIT 0".to_owned();
+        let mut options = sql!("DATA_PATH ?, ENCRYPTED, DATA_INLINING_ROW_LIMIT 0");
         if access.read_only {
-            options.push_str(", READ_ONLY");
+            options.push(&sql!(", READ_ONLY"));
         }
         if let Some(snapshot) = access.snapshot {
-            options.push_str(", SNAPSHOT_VERSION ?");
+            options.push(&sql!(", SNAPSHOT_VERSION ?"));
             params.push(duckdb::types::Value::BigInt(snapshot));
         }
-        // sql: identifiers quoted by quote_identifier
-        let attach = format!("ATTACH ? AS {alias} ({options})");
+        let attach = sql!("ATTACH ? AS {alias} ({options})", alias, options);
         self.connection
-            .execute(&attach, duckdb::params_from_iter(params))
+            .execute(attach.as_str(), duckdb::params_from_iter(params))
             .map(|_| ())
             .map_err(|error| {
                 if error.to_string().contains(NOT_ENCRYPTED) {
@@ -403,8 +422,8 @@ fn value(value: &SqlValue) -> duckdb::types::Value {
         SqlValue::Double(value) => duckdb::types::Value::Double(*value),
         SqlValue::Text(value) => duckdb::types::Value::Text(value.clone()),
         SqlValue::Date(days) => duckdb::types::Value::Date32(*days),
-        // The SQL reads a `TIMESTAMPTZ` with `CAST(<parameter> AS TIMESTAMPTZ)`, as UTC (no
-        // `icu`).
+        // The SQL reads a `TIMESTAMPTZ` with `CAST(<parameter> AS TIMESTAMPTZ)`, in UTC, the
+        // zone of every session (MG-REQ-0605).
         SqlValue::Timestamp(micros) | SqlValue::TimestampTz(micros) => {
             duckdb::types::Value::Timestamp(duckdb::types::TimeUnit::Microsecond, *micros)
         }
@@ -414,14 +433,30 @@ fn value(value: &SqlValue) -> duckdb::types::Value {
     }
 }
 
-/// The kinds of DuckDB error a statement's text causes, as DuckDB starts their message.
-const REFUSALS: [&str; 3] = ["Parser Error: ", "Catalog Error: ", "Binder Error: "];
+/// The kinds of DuckDB error, as DuckDB starts their message, that the text of a query causes
+/// while DuckDB only prepares it, with no row to read: its syntax and its names, a constant that
+/// does not convert, a function of an extension Mergus does not have, or what DuckDB does not
+/// implement (MG-REQ-0605).
+const UNPREPARED: [&str; 11] = [
+    "Parser Error: ",
+    "Catalog Error: ",
+    "Binder Error: ",
+    "Conversion Error: ",
+    "Invalid Error: ",
+    "Invalid Input Error: ",
+    "Invalid type Error: ",
+    "Missing Extension Error: ",
+    "Not implemented Error: ",
+    "Out of Range Error: ",
+    "Syntax Error: ",
+];
 
-/// Converts a DuckDB error into [`PortError::Refused`] when the statement's text caused it,
-/// keeping DuckDB's message without the statement it quotes, else into [`PortError::Failed`].
-fn refused(error: duckdb::Error) -> PortError {
+/// Converts a DuckDB error of a query DuckDB only prepares into [`PortError::Refused`] when
+/// its text caused it, keeping DuckDB's message without the statement it quotes, else into
+/// [`PortError::Failed`].
+fn unprepared(error: duckdb::Error) -> PortError {
     let text = error.to_string();
-    if REFUSALS.iter().any(|kind| text.starts_with(kind)) {
+    if UNPREPARED.iter().any(|kind| text.starts_with(kind)) {
         let message = text.split("\n\nLINE ").next().unwrap_or(&text);
         PortError::Refused(message.trim_end().to_owned())
     } else {

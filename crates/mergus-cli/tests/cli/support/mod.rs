@@ -115,3 +115,20 @@ pub fn mergus(root: &Path, args: &[&str]) -> (Vec<Value>, Option<i32>, String) {
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     (events, output.code, stderr)
 }
+
+/// The text of each cell of the rows of `preview`, the result of `mergus preview --json`;
+/// `None` for a `NULL`.
+#[cfg(test)]
+pub fn texts(preview: &Value) -> Vec<Vec<Option<String>>> {
+    let rows = preview["untrusted_rows"].as_array().unwrap().iter();
+    let cells = |row: &Value| {
+        let cells = row.as_array().unwrap().iter();
+        cells
+            .map(|cell| {
+                cell.get("text")
+                    .map(|text| text.as_str().unwrap().to_owned())
+            })
+            .collect()
+    };
+    rows.map(cells).collect()
+}

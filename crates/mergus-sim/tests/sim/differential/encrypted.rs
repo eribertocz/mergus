@@ -6,7 +6,7 @@ use std::path::Path;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, PortError, PostgresSource, ResultColumn, SqlValue,
+    LoadedExtension, MacroRun, PortError, PostgresSource, ResultColumn, SqlText, SqlValue,
 };
 
 /// A [`Database`] whose connections attach every DuckLake catalog encrypted, read-write and
@@ -21,7 +21,7 @@ impl Database for Encrypted<'_> {
         Ok(Box::new(Connection(self.0.connect(location)?)))
     }
 
-    fn run_macros(&self, script: &str) -> Result<MacroRun, PortError> {
+    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
         self.0.run_macros(script)
     }
 }
@@ -34,13 +34,13 @@ impl DatabaseConnection for Connection {
         Ok(Box::new(Self(self.0.connect_again()?)))
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.0.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         self.0.query_arrow(sql, params)
@@ -48,14 +48,18 @@ impl DatabaseConnection for Connection {
 
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
         self.0.query_arrow_each(sql, params, each)
     }
 
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
         self.0.describe(sql, params)
     }
 

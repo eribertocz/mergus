@@ -75,15 +75,41 @@ fn mg_req_0746_plan_command_writes_artifact() {
 
 #[test]
 fn mg_req_0746_plan_reports_stale_upstream() {
-    // A stale model left out is reported with the selector that includes it (MG-REQ-0717).
-    let partial = mergus(&shop(), &["plan", "fact_sales"]);
-    assert!(
-        partial
-            .stdout
-            .contains("stale upstream: stg_orders; include it with `+fact_sales`\n"),
-        "{}",
-        partial.stdout
+    // A stale published model left out is reported with the selector that includes it, and
+    // the unpublished ones are planned, with who needs them (MG-REQ-0717).
+    let files = shop();
+    let path = Path::new(ROOT).join("models/top.sql");
+    files.write(&path, b"select id from fact_sales\n").unwrap();
+    let partial = mergus(&files, &["plan", "top"]);
+    assert_eq!(partial.exit, 0, "{partial:?}");
+    let printed = |outcome: &super::Outcome, text: &str| {
+        assert!(outcome.stdout.contains(text), "{}", outcome.stdout);
+    };
+    printed(
+        &partial,
+        "stale upstream: fact_sales; include it with `+top`\n",
     );
+    assert!(!partial.stdout.contains("compute stg_"), "{partial:?}");
+    let warned = mergus(&files, &["plan", "top", "--json"]);
+    let mut found = warned.of("diagnostic");
+    found.retain(|diagnostic| diagnostic["code"] == "MG-0720");
+    assert_eq!(found.len(), 1, "{warned:?}");
+    assert_eq!(found[0]["severity"], "warning");
+    let joined = mergus(&files, &["plan", "fact_sales"]);
+    printed(
+        &joined,
+        "`stg_orders` is computed too: `fact_sales` needs it and it has no current result\n",
+    );
+    assert!(
+        !joined.stdout.contains("stale upstream"),
+        "{}",
+        joined.stdout
+    );
+    // Nobody is told of a model that is selected.
+    let both = mergus(&files, &["plan", "fact_sales", "stg_orders"]);
+    printed(&both, "`stg_customers` is computed too");
+    let told = both.stdout.contains("`stg_orders` is computed too");
+    assert!(!told, "{}", both.stdout);
 }
 
 #[test]

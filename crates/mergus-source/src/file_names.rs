@@ -5,7 +5,7 @@
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::{DataType, Int64Type};
-use mergus_ports::{DatabaseConnection, SqlValue};
+use mergus_ports::{DatabaseConnection, SqlValue, sql};
 
 use crate::file_options::FileFormat;
 use crate::file_read::{Dialect, FileReadError, FileScan, malformed, read_error};
@@ -72,8 +72,7 @@ fn header(
     dialect: &Dialect,
 ) -> Result<Vec<String>, FileReadError> {
     let (from, params) = header_source(scan, dialect);
-    // sql: identifiers quoted by quote_identifier; the source binds every value
-    let sql = format!("SELECT * FROM {from} LIMIT 1");
+    let sql = sql!("SELECT * FROM {from} LIMIT 1", from);
     let batches = connection
         .query_arrow(&sql, &params)
         .map_err(|error| read_error(scan, error))?;
@@ -99,8 +98,7 @@ fn keys(
     scan: FileScan<'_>,
 ) -> Result<Vec<String>, FileReadError> {
     let (from, params) = objects_source(scan);
-    // sql: identifiers quoted by quote_identifier; the source binds every value
-    let sql = format!("SELECT json_keys(json) AS names FROM {from}");
+    let sql = sql!("SELECT json_keys(json) AS names FROM {from}", from);
     let batches = connection
         .query_arrow(&sql, &params)
         .map_err(|error| read_error(scan, error))?;
@@ -130,7 +128,7 @@ fn footer(
     let path = SqlValue::Text(scan.path.to_string_lossy().into_owned());
     let batches = connection
         .query_arrow(
-            "SELECT name, coalesce(num_children, 0) AS children FROM parquet_schema(?)",
+            &sql!("SELECT name, coalesce(num_children, 0) AS children FROM parquet_schema(?)"),
             &[path],
         )
         .map_err(|error| read_error(scan, error))?;

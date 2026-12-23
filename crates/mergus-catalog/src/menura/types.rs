@@ -195,6 +195,7 @@ fn scalar(upper: &str) -> LogicalType {
         "TIMESTAMP_MS" => timestamp(TimePrecision::Ms, false),
         "TIMESTAMP_NS" => timestamp(TimePrecision::Ns, false),
         "TIMESTAMPTZ" | "TIMESTAMP WITH TIME ZONE" => timestamp(TimePrecision::Us, true),
+        "TIMESTAMPTZ_NS" => timestamp(TimePrecision::Ns, true),
         _ => LogicalType::Unsupported,
     }
 }

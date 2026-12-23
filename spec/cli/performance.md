@@ -49,3 +49,32 @@ regresses by more than 10 % against the last release.
 - Phase: 0.12
 - Depends: MG-REQ-0279, MG-REQ-0460, MG-REQ-1342
 - Decision: 0118
+
+### MG-REQ-1355 · Work grows with the change, not with the history
+
+The work of a command MUST grow no faster than the size of the project and of the data it changes:
+
+1. MG-REQ-1355.1: `validate`, `ls`, `plan` and one turn of the scheduler visit each model and each
+   dependency a bounded number of times, whatever the depth of the graph and the number of gold
+   tables, and read and parse each file of the project once.
+2. MG-REQ-1355.2: a run reads each registry of raw and ops a bounded number of times, whatever the
+   number of its tables, and writes nothing in a registry for each unchanged table alone: what
+   has to be recorded goes in one commit.
+3. MG-REQ-1355.3: writing an audit entry reads and writes a bounded part of the log.
+4. MG-REQ-1355.4: the tests count reads, writes and visits through the ports, on two sizes of the
+   same project, never the time.
+
+- Kind: behavior
+- Verify: test `mg_req_1355_work_grows_with_the_change`
+- Phase: 0.9
+- Decision: 0163
+
+### MG-REQ-1356 · Help
+
+`mergus --help` MUST print the usage and every command, and `mergus <command> --help` the usage of
+the command and its options, each with one line that says what it does. Both exit with code 0,
+read no project and take the text from the one table of commands.
+
+- Kind: behavior
+- Verify: test `mg_req_1356_help_lists_commands_and_options`
+- Phase: 0.9

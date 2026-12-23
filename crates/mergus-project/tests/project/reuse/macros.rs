@@ -322,6 +322,20 @@ fn mg_req_0644_each_overload_parsed_in_its_form() {
 }
 
 #[test]
+fn mg_req_0644_1_a_default_value_calls_a_macro() {
+    let file = "CREATE MACRO pick(a := helper(1)) AS a;\nCREATE MACRO helper(a) AS a;\n";
+    // DuckDB gives the body of `pick` back, not the default value of `a`.
+    let macros = vec![scalar("helper", "a"), scalar("pick", "a")];
+    let parser = SimSqlParser::new();
+    parser.record_select_list("a", tree(&[]));
+    let files = [("macros/pick.sql", file)];
+    let macros = read(&files, &[(file, created(macros))], &parser).unwrap();
+    let helper = BTreeSet::from(["helper".to_owned()]);
+    assert_eq!(macros.macros["pick"].calls, helper);
+    assert_eq!(macros.macros["helper"].calls, BTreeSet::new());
+}
+
+#[test]
 fn mg_req_0374_the_body_of_a_macro_reads_only_what_a_model_may() {
     let table = |name: &str, definition: &str| CatalogMacro {
         table: true,

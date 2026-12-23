@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 
 use arrow::record_batch::RecordBatch;
 
-use crate::column::{ResultColumn, is_column_type};
+use crate::column::ResultColumn;
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
 use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
 use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
 use crate::tls::verified_connection;
-use crate::{CancelToken, Extension, LoadedExtension, PortError, SessionLock};
+use crate::{CancelToken, Extension, LoadedExtension, PortError, SessionLock, SqlText, sql};
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
 /// concatenated into the SQL text (MG-REQ-0007).
@@ -34,8 +34,8 @@ pub enum SqlValue {
     Timestamp(i64),
     /// A `TIMESTAMPTZ`: microseconds since 1970-01-01 00:00:00 UTC. The `duckdb` crate binds
     /// no `TIMESTAMPTZ`, so it is bound as the `TIMESTAMP` of that UTC instant, which the SQL
-    /// reads with `CAST(<parameter> AS TIMESTAMPTZ)`. Without the `icu` extension, which
-    /// MG-REQ-0194 does not load, DuckDB casts it as UTC: the instant is kept.
+    /// reads with `CAST(<parameter> AS TIMESTAMPTZ)`. Every session has the zone UTC
+    /// (MG-REQ-0605), so DuckDB casts it as UTC: the instant is kept.
     TimestampTz(i64),
     /// A list of values of one type. One of `TIMESTAMPTZ` is bound as one of `TIMESTAMP`,
     /// which the SQL reads with `CAST(<parameter> AS TIMESTAMPTZ[])`.
@@ -100,7 +100,7 @@ pub trait Database: Send + Sync {
     ///
     /// Fails with [`PortError::Failed`] when the session cannot be opened or its catalog
     /// cannot be read.
-    fn run_macros(&self, script: &str) -> Result<MacroRun, PortError> {
+    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
         let _ = script;
         Err(PortError::Failed(
             "this database cannot run macro files".to_owned(),
@@ -137,7 +137,7 @@ pub trait DatabaseConnection: Send {
     /// # Errors
     ///
     /// Fails with [`PortError::Failed`] when the statement fails.
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError>;
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError>;
 
     /// Runs the query `sql` with `params` bound to its parameters, and returns its rows as
     /// Arrow record batches.
@@ -147,7 +147,7 @@ pub trait DatabaseConnection: Send {
     /// Fails with [`PortError::Failed`] when the query fails.
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError>;
 
@@ -165,7 +165,7 @@ pub trait DatabaseConnection: Send {
     /// when it fails.
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
@@ -202,7 +202,11 @@ pub trait DatabaseConnection: Send {
     /// Fails with [`PortError::Refused`] when DuckDB refuses the query (a parser, catalog or
     /// binder error), and with [`PortError::Failed`] when DuckDB fails otherwise or the
     /// connection cannot describe queries.
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
         let _ = params;
         Err(PortError::Failed(format!(
             "this connection cannot describe `{sql}`"
@@ -211,7 +215,7 @@ pub trait DatabaseConnection: Send {
 
     /// Creates the empty table `table`, in the schema `schema` (created when missing) or in
     /// the main schema, with `columns`: their names quoted, their DuckDB types as written
-    /// when each is a scalar type of [`is_column_type`].
+    /// when each is a type DuckDB describes, scalar or nested.
     ///
     /// # Errors
     ///
@@ -223,27 +227,23 @@ pub trait DatabaseConnection: Send {
         table: &str,
         columns: &[ResultColumn],
     ) -> Result<(), PortError> {
-        if let Some(column) = columns
+        let columns = columns
             .iter()
-            .find(|column| !is_column_type(&column.data_type))
-        {
-            return Err(PortError::UnsupportedType(column.data_type.clone()));
-        }
+            .map(|column| {
+                let data_type = SqlText::column_type(&column.data_type)
+                    .ok_or_else(|| PortError::UnsupportedType(column.data_type.clone()))?;
+                let name = quote_identifier(&column.name);
+                Ok(sql!("{name} {data_type}", name, data_type))
+            })
+            .collect::<Result<Vec<_>, PortError>>()?;
+        let columns = SqlText::join(columns, &sql!(", "));
         let mut name = quote_identifier(table);
         if let Some(schema) = schema {
             let schema = quote_identifier(schema);
-            // sql: identifiers quoted by quote_identifier
-            self.execute(&format!("CREATE SCHEMA IF NOT EXISTS {schema}"), &[])?;
-            name = format!("{schema}.{name}");
+            self.execute(&sql!("CREATE SCHEMA IF NOT EXISTS {schema}", schema), &[])?;
+            name = sql!("{schema}.{name}", schema, name);
         }
-        // Every type is one of `is_column_type`, never other text.
-        let columns: Vec<String> = columns
-            .iter()
-            .map(|column| format!("{} {}", quote_identifier(&column.name), column.data_type))
-            .collect();
-        let columns = columns.join(", ");
-        // sql: identifiers quoted by quote_identifier
-        self.execute(&format!("CREATE TABLE {name} ({columns})"), &[])
+        self.execute(&sql!("CREATE TABLE {name} ({columns})", name, columns), &[])
             .map(|_| ())
     }
 
@@ -320,7 +320,8 @@ pub trait DatabaseConnection: Send {
             ))
         })?;
         let params = [SqlValue::Text(location.to_owned())];
-        self.execute("ATTACH ? (READ_ONLY)", &params).map(|_| ())
+        self.execute(&sql!("ATTACH ? (READ_ONLY)"), &params)
+            .map(|_| ())
     }
 
     /// Attaches the PostgreSQL source `source` read-only with the `postgres` extension
@@ -347,28 +348,33 @@ pub trait DatabaseConnection: Send {
         let timeout = i64::try_from(source.query_timeout.as_millis()).unwrap_or(i64::MAX);
         let settings = [
             (
-                "SET pg_pool_max_connections = ?",
+                sql!("SET pg_pool_max_connections = ?"),
                 SqlValue::Integer(i64::from(source.max_connections)),
             ),
             (
-                "SET pg_pool_acquire_mode = ?",
+                sql!("SET pg_pool_acquire_mode = ?"),
                 SqlValue::Text("wait".to_owned()),
             ),
             (
-                "SET pg_statement_timeout_millis = ?",
+                sql!("SET pg_statement_timeout_millis = ?"),
                 SqlValue::Integer(timeout),
             ),
         ];
         for (sql, value) in settings {
-            self.execute(sql, &[value])?;
+            self.execute(&sql, &[value])?;
         }
         let alias = quote_identifier(&source.alias);
         let secret = quote_identifier(&secret_name(&source.alias));
-        // sql: identifiers quoted by quote_identifier
-        let create = format!("CREATE TEMPORARY SECRET {secret} (TYPE postgres, URI ?)");
+        let create = sql!(
+            "CREATE TEMPORARY SECRET {secret} (TYPE postgres, URI ?)",
+            secret
+        );
         self.execute(&create, &[SqlValue::Text(connection)])?;
-        // sql: identifiers quoted by quote_identifier
-        let attach = format!("ATTACH '' AS {alias} (TYPE postgres, SECRET {secret}, READ_ONLY)");
+        let attach = sql!(
+            "ATTACH '' AS {alias} (TYPE postgres, SECRET {secret}, READ_ONLY)",
+            alias,
+            secret
+        );
         if let Err(error) = self.execute(&attach, &[]) {
             // The attach error is the one reported; the secret is dropped on a best effort.
             self.execute(&drop_secret(&source.alias), &[]).ok();
@@ -386,7 +392,7 @@ pub trait DatabaseConnection: Send {
     /// cannot be dropped.
     fn detach(&mut self, alias: &str) -> Result<(), PortError> {
         let quoted = quote_identifier(alias);
-        self.execute(&format!("DETACH {quoted}"), &[])?;
+        self.execute(&sql!("DETACH {quoted}", quoted), &[])?;
         self.execute(&drop_secret(alias), &[]).map(|_| ())
     }
 }

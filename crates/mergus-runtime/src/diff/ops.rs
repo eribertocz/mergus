@@ -7,18 +7,22 @@ use std::collections::BTreeMap;
 use arrow::array::{Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
 use mergus_ops::OpsStore;
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlText, SqlValue, sql};
 
 use super::{Compared, DiffError, DiffPorts, DiffProject, unreadable};
 
 /// The status of each test of the run bound first, by model and test; a test recorded twice
 /// keeps its last row.
-const QUALITY: &str = "SELECT model, test, status FROM quality WHERE run_id = ? \
- ORDER BY recorded_at, model, test";
+const QUALITY: SqlText = sql!(
+    "SELECT model, test, status FROM quality WHERE run_id = ? \
+ ORDER BY recorded_at, model, test"
+);
 
 /// The sum of the `duration_ms` of the steps of each model in the run bound first.
-const DURATIONS: &str = "SELECT model, CAST(sum(duration_ms) AS BIGINT) FROM steps \
- WHERE run_id = ? AND duration_ms IS NOT NULL GROUP BY model ORDER BY model";
+const DURATIONS: SqlText = sql!(
+    "SELECT model, CAST(sum(duration_ms) AS BIGINT) FROM steps \
+ WHERE run_id = ? AND duration_ms IS NOT NULL GROUP BY model ORDER BY model"
+);
 
 /// The ops rows of the runs that published the two manifests.
 #[derive(Debug, Default)]
@@ -52,15 +56,15 @@ impl OpsRuns {
         }
         let mut store = OpsStore::open(ports.ops_database, ports.files, project.ops)
             .map_err(|error| failed(error.to_string()))?;
-        let mut query = |sql: &str, run_id: &str| {
+        let mut query = |sql: &SqlText, run_id: &str| {
             store
                 .connection()
                 .query_arrow(sql, &[SqlValue::Text(run_id.to_owned())])
                 .map_err(|error| failed(error.to_string()))
         };
-        let from_quality = statuses(&query(QUALITY, &older.manifest.run_id)?);
-        let to_quality = statuses(&query(QUALITY, &newer.manifest.run_id)?);
-        let to_durations = durations(&query(DURATIONS, &newer.manifest.run_id)?);
+        let from_quality = statuses(&query(&QUALITY, &older.manifest.run_id)?);
+        let to_quality = statuses(&query(&QUALITY, &newer.manifest.run_id)?);
+        let to_durations = durations(&query(&DURATIONS, &newer.manifest.run_id)?);
         Ok(Self {
             from_quality,
             to_quality,

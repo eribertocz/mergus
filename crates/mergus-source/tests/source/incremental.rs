@@ -11,7 +11,7 @@ use arrow::array::{
 };
 use arrow::datatypes::Int64Type;
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, DatabaseLocation, SqlValue};
+use mergus_ports::{Database, DatabaseLocation, SqlValue, quote_identifier, sql};
 use mergus_project::{ConfigFile, Source};
 use mergus_sim::{DatabaseFaults, SimDatabase};
 use mergus_source::{
@@ -154,18 +154,22 @@ pub(crate) fn source_default() -> Source {
 fn mg_req_0413_watermark_text_is_duckdb_cast() {
     let database = RealDatabase::new(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")));
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    connection.execute("SET TimeZone = 'UTC'", &[]).ok();
+    connection.execute(&sql!("SET TimeZone = 'UTC'"), &[]).ok();
     for statement in [
-        "CREATE SCHEMA erp",
-        "CREATE TABLE erp.sales (sale_id BIGINT, ts TIMESTAMP, tz TIMESTAMPTZ, d DOUBLE, \
-         day DATE, amount DECIMAL(10,2), name VARCHAR, none BIGINT)",
-        "INSERT INTO erp.sales VALUES \
+        sql!("CREATE SCHEMA erp"),
+        sql!(
+            "CREATE TABLE erp.sales (sale_id BIGINT, ts TIMESTAMP, tz TIMESTAMPTZ, d DOUBLE, \
+         day DATE, amount DECIMAL(10,2), name VARCHAR, none BIGINT)"
+        ),
+        sql!(
+            "INSERT INTO erp.sales VALUES \
          (1, '2026-03-04 05:06:07.25', '2026-03-04 05:06:07.000001+00', 1e20, '2026-03-04', \
           12.50, 'abc', NULL), \
          (2, '1969-12-31 23:59:59', '2026-03-04 07:06:07+02', 0.1, '1999-01-01', 3.00, 'b', NULL), \
-         (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+         (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL)"
+        ),
     ] {
-        connection.execute(statement, &[]).unwrap();
+        connection.execute(&statement, &[]).unwrap();
     }
     let mut attached = AttachedSource {
         connection,
@@ -177,10 +181,13 @@ fn mg_req_0413_watermark_text_is_duckdb_cast() {
     };
     let rows = attached
         .connection
-        .query_arrow("SELECT * FROM erp.sales", &[])
+        .query_arrow(&sql!("SELECT * FROM erp.sales"), &[])
         .unwrap();
     for column in ["ts", "tz", "d", "day", "amount", "name", "none"] {
-        let query = ["SELECT CAST(max(", column, ") AS VARCHAR) FROM erp.sales"].concat();
+        let query = sql!(
+            "SELECT CAST(max({column}) AS VARCHAR) FROM erp.sales",
+            column = quote_identifier(column)
+        );
         let theirs = attached.connection.query_arrow(&query, &[]).unwrap();
         let theirs = theirs[0].column(0).as_string::<i32>();
         let theirs = (!theirs.is_null(0)).then(|| theirs.value(0).to_owned());

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use mergus_ports::{PortError, SqlValue};
+use mergus_ports::{PortError, SqlText, SqlValue, sql};
 use mergus_project::Source;
 
 use crate::care::{Budget, Load, SourceCare};
@@ -15,20 +15,26 @@ use crate::window::Window;
 
 /// The PostgreSQL query of the row estimate of every table of the server; `-1` when never
 /// analyzed.
-pub const PG_ESTIMATES: &str = "SELECT n.nspname::text AS schema_name, c.relname::text AS table_name, \
+pub const PG_ESTIMATES: SqlText = sql!(
+    "SELECT n.nspname::text AS schema_name, c.relname::text AS table_name, \
      c.reltuples::bigint AS estimate \
      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-     WHERE c.relkind IN ('r', 'p')";
+     WHERE c.relkind IN ('r', 'p')"
+);
 
 /// The DuckDB query of the row estimates of every table of one PostgreSQL schema, read once
 /// per source from the answer of [`PG_ESTIMATES`], with the parameters alias,
 /// [`PG_ESTIMATES`] and schema.
-pub const SCHEMA_ESTIMATES: &str = "SELECT table_name, estimate FROM postgres_query(?, ?) \
-     WHERE schema_name = ?";
+pub const SCHEMA_ESTIMATES: SqlText = sql!(
+    "SELECT table_name, estimate FROM postgres_query(?, ?) \
+     WHERE schema_name = ?"
+);
 
 /// The row estimates of every table of one schema of an attached DuckDB file.
-const DUCKDB_ESTIMATES: &str = "SELECT table_name, CAST(estimated_size AS BIGINT) \
-     FROM duckdb_tables() WHERE database_name = ? AND schema_name = ?";
+const DUCKDB_ESTIMATES: SqlText = sql!(
+    "SELECT table_name, CAST(estimated_size AS BIGINT) \
+     FROM duckdb_tables() WHERE database_name = ? AND schema_name = ?"
+);
 
 /// The schema of the tables of a DuckDB file.
 const DUCKDB_SCHEMA: &str = "main";
@@ -120,7 +126,7 @@ fn catalog(attached: &mut AttachedSource) -> Result<Catalog, PortError> {
             SCHEMA_ESTIMATES,
             vec![
                 alias,
-                SqlValue::Text(PG_ESTIMATES.to_owned()),
+                SqlValue::Text(PG_ESTIMATES.into()),
                 SqlValue::Text(SCHEMA.to_owned()),
             ],
         ),
@@ -130,7 +136,7 @@ fn catalog(attached: &mut AttachedSource) -> Result<Catalog, PortError> {
         ),
     };
     let mut estimates = BTreeMap::new();
-    for batch in &attached.connection.query_arrow(sql, &params)? {
+    for batch in &attached.connection.query_arrow(&sql, &params)? {
         for row in 0..batch.num_rows() {
             let table = text_at(batch, 0, row);
             let rows = integer_at(batch, 1, row).and_then(|rows| u64::try_from(rows).ok());

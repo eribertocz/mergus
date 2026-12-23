@@ -7,8 +7,8 @@ use std::path::Path;
 
 use common::{FILES, database, query, settings, strings, temp_root};
 use mergus_ops::{OpsSettings, OpsStore};
-use mergus_ports::FileSystem;
 use mergus_ports::SqlValue;
+use mergus_ports::{FileSystem, sql};
 use serde_json::json;
 
 /// The columns of section 2 of the contract `mergus_ops` 1.1.0, as DuckDB describes them:
@@ -62,15 +62,17 @@ fn mg_req_0275_ops_tables_match_schema() {
     let root = temp_root("schema");
     let mut store = OpsStore::open(&database(&root), &FILES, &settings(&root)).unwrap();
     for (table, columns) in CONTRACT {
-        let sql = "SELECT string_agg(column_name || ' ' || data_type || ' ' || is_nullable, ', ' \
+        let sql = sql!(
+            "SELECT string_agg(column_name || ' ' || data_type || ' ' || is_nullable, ', ' \
                    ORDER BY ordinal_position) FROM information_schema.columns \
-                   WHERE table_schema = 'ops' AND table_name = ?";
+                   WHERE table_schema = 'ops' AND table_name = ?"
+        );
         let name = [SqlValue::Text((*table).to_owned())];
-        assert_eq!(query(&mut store, sql, &name), [*columns], "ops.{table}");
+        assert_eq!(query(&mut store, &sql, &name), [*columns], "ops.{table}");
     }
     let tables = strings(
         &mut store,
-        "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'ops'",
+        &sql!("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'ops'"),
     );
     assert_eq!(tables, ["11"]);
     // The tables of the contract, as `mergus-ops` declares them, are the same.
@@ -81,7 +83,7 @@ fn mg_req_0275_ops_tables_match_schema() {
             .iter()
             .map(|column| {
                 let null = if column.nullable { "YES" } else { "NO" };
-                format!("{} {} {null}", column.name, column.sql_type())
+                format!("{} {} {null}", column.name, column.kind.sql_type())
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -128,13 +130,16 @@ fn mg_req_0278_ops_database_location() {
     assert_eq!(
         strings(
             &mut store,
-            "SELECT contract || ' ' || version FROM contract"
+            &sql!("SELECT contract || ' ' || version FROM contract")
         ),
         ["mergus_ops 1.1.0"]
     );
     drop(store);
     let mut again = OpsStore::open(&database(&root), &FILES, &local).unwrap();
-    assert_eq!(strings(&mut again, "SELECT count(*) FROM contract"), ["1"]);
+    assert_eq!(
+        strings(&mut again, &sql!("SELECT count(*) FROM contract")),
+        ["1"]
+    );
 }
 
 #[test]
@@ -144,20 +149,22 @@ fn mg_req_0275_ops_database_of_an_earlier_minor_version_is_upgraded() {
     let root = temp_root("upgrade");
     let mut store = OpsStore::open(&database(&root), &FILES, &settings(&root)).unwrap();
     for sql in [
-        "ALTER TABLE alerts DROP COLUMN environment",
-        "ALTER TABLE incidents DROP COLUMN environment",
+        sql!("ALTER TABLE alerts DROP COLUMN environment"),
+        sql!("ALTER TABLE incidents DROP COLUMN environment"),
     ] {
-        store.connection().execute(sql, &[]).unwrap();
+        store.connection().execute(&sql, &[]).unwrap();
     }
-    let sql = "UPDATE contract SET version = '1.0.0'";
-    store.connection().execute(sql, &[]).unwrap();
+    let sql = sql!("UPDATE contract SET version = '1.0.0'");
+    store.connection().execute(&sql, &[]).unwrap();
     drop(store);
     let mut store = OpsStore::open(&database(&root), &FILES, &settings(&root)).unwrap();
     assert_eq!(
-        strings(&mut store, "SELECT version FROM contract"),
+        strings(&mut store, &sql!("SELECT version FROM contract")),
         ["1.1.0"]
     );
-    let sql = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ops' \
-               AND table_name = 'incidents' ORDER BY ordinal_position DESC LIMIT 1";
-    assert_eq!(strings(&mut store, sql), ["environment"]);
+    let sql = sql!(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ops' \
+               AND table_name = 'incidents' ORDER BY ordinal_position DESC LIMIT 1"
+    );
+    assert_eq!(strings(&mut store, &sql), ["environment"]);
 }

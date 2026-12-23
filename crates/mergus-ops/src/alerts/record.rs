@@ -2,7 +2,7 @@
 //! open, and resolves the open ones the check resolves (MG-REQ-1124.5, MG-REQ-1125.2,
 //! MG-REQ-1125.3).
 
-use mergus_ports::{Random, SqlValue};
+use mergus_ports::{Random, SqlText, SqlValue, sql};
 
 use super::rows::{text, texts};
 use super::{AlertKind, Check, Incident, Resolved, kind_name, kind_of};
@@ -10,27 +10,39 @@ use crate::error::OpsError;
 use crate::store::OpsStore;
 
 /// The open incidents of an environment: id, kind, model and code.
-const OPEN: &str = "SELECT i.incident_id, a.kind, a.model, i.code FROM incidents i \
+const OPEN: SqlText = sql!(
+    "SELECT i.incident_id, a.kind, a.model, i.code FROM incidents i \
  JOIN alerts a ON a.alert_id = i.incident_id WHERE i.environment = ? AND i.state = 'open' \
- ORDER BY i.opened_at, i.incident_id";
+ ORDER BY i.opened_at, i.incident_id"
+);
 
 /// The `duration_ms` of the last 10 succeeded runs of an environment (MG-REQ-1124.2).
-const DURATIONS: &str = "SELECT CAST(duration_ms AS VARCHAR) FROM runs WHERE environment = ? \
- AND status = 'succeeded' AND duration_ms IS NOT NULL ORDER BY started_at DESC LIMIT 10";
+const DURATIONS: SqlText = sql!(
+    "SELECT CAST(duration_ms AS VARCHAR) FROM runs WHERE environment = ? \
+ AND status = 'succeeded' AND duration_ms IS NOT NULL ORDER BY started_at DESC LIMIT 10"
+);
 
-const INSERT_INCIDENT: &str = "INSERT INTO incidents (incident_id, run_id, code, cause, \
+const INSERT_INCIDENT: SqlText = sql!(
+    "INSERT INTO incidents (incident_id, run_id, code, cause, \
  affected_tables, owner, state, opened_at, resolved_at, environment) \
- VALUES (?, ?, ?, ?, ?, ?, 'open', CAST(? AS TIMESTAMP), NULL, ?)";
+ VALUES (?, ?, ?, ?, ?, ?, 'open', CAST(? AS TIMESTAMP), NULL, ?)"
+);
 
-const INSERT_ALERT: &str = "INSERT INTO alerts (alert_id, run_id, kind, model, message, \
+const INSERT_ALERT: SqlText = sql!(
+    "INSERT INTO alerts (alert_id, run_id, kind, model, message, \
  recipients, opened_at, resolved_at, environment) \
- VALUES (?, ?, ?, ?, ?, '[]', CAST(? AS TIMESTAMP), NULL, ?)";
+ VALUES (?, ?, ?, ?, ?, '[]', CAST(? AS TIMESTAMP), NULL, ?)"
+);
 
-const RESOLVE_INCIDENT: &str = "UPDATE incidents SET state = 'resolved', \
- resolved_at = CAST(? AS TIMESTAMP) WHERE incident_id = ? AND state = 'open'";
+const RESOLVE_INCIDENT: SqlText = sql!(
+    "UPDATE incidents SET state = 'resolved', \
+ resolved_at = CAST(? AS TIMESTAMP) WHERE incident_id = ? AND state = 'open'"
+);
 
-const RESOLVE_ALERT: &str = "UPDATE alerts SET resolved_at = CAST(? AS TIMESTAMP), \
- recipients = '[]' WHERE alert_id = ?";
+const RESOLVE_ALERT: SqlText = sql!(
+    "UPDATE alerts SET resolved_at = CAST(? AS TIMESTAMP), \
+ recipients = '[]' WHERE alert_id = ?"
+);
 
 /// One open incident: its id and key.
 struct Open {
@@ -48,11 +60,11 @@ pub(super) fn record(
     check: &Check<'_>,
     now: &str,
 ) -> Result<(), OpsError> {
-    store.execute("BEGIN TRANSACTION", &[])?;
+    store.execute(&sql!("BEGIN TRANSACTION"), &[])?;
     match decisions(store, random, check, now) {
-        Ok(()) => store.execute("COMMIT", &[]).map(|_| ()),
+        Ok(()) => store.execute(&sql!("COMMIT"), &[]).map(|_| ()),
         Err(error) => {
-            let _ = store.execute("ROLLBACK", &[]);
+            let _ = store.execute(&sql!("ROLLBACK"), &[]);
             Err(error)
         }
     }
@@ -87,8 +99,8 @@ fn decisions(
             .iter()
             .any(|resolve| Some(resolve.kind) == row.kind && resolve.model == row.model)
         {
-            store.execute(RESOLVE_INCIDENT, &[text(now), text(&row.id)])?;
-            store.execute(RESOLVE_ALERT, &[text(now), text(&row.id)])?;
+            store.execute(&RESOLVE_INCIDENT, &[text(now), text(&row.id)])?;
+            store.execute(&RESOLVE_ALERT, &[text(now), text(&row.id)])?;
         }
     }
     Ok(())
@@ -96,7 +108,7 @@ fn decisions(
 
 /// The open incidents of `environment`.
 fn open(store: &mut OpsStore, environment: &str) -> Result<Vec<Open>, OpsError> {
-    Ok(texts(store, OPEN, &[text(environment)])?
+    Ok(texts(store, &OPEN, &[text(environment)])?
         .into_iter()
         .map(|row| {
             let column = |index: usize| row.get(index).cloned().flatten();
@@ -139,7 +151,7 @@ fn with_duration(
 /// The longest a run of `environment` may last: twice the median `duration_ms` of its last
 /// 10 succeeded runs, with at least 3 of them; `None` with fewer (MG-REQ-1124.2).
 fn limit(store: &mut OpsStore, environment: &str) -> Result<Option<i128>, OpsError> {
-    let mut durations: Vec<i128> = texts(store, DURATIONS, &[text(environment)])?
+    let mut durations: Vec<i128> = texts(store, &DURATIONS, &[text(environment)])?
         .into_iter()
         .filter_map(|row| row.into_iter().next().flatten()?.parse().ok())
         .collect();
@@ -172,7 +184,7 @@ fn insert(
     let affected = serde_json::Value::from(incident.affected_tables.clone()).to_string();
     let owner = incident.owner.as_deref().map_or(SqlValue::Null, text);
     store.execute(
-        INSERT_INCIDENT,
+        &INSERT_INCIDENT,
         &[
             text(&id),
             text(check.run_id),
@@ -186,7 +198,7 @@ fn insert(
     )?;
     let model = incident.model().map_or(SqlValue::Null, text);
     store.execute(
-        INSERT_ALERT,
+        &INSERT_ALERT,
         &[
             text(&id),
             text(check.run_id),

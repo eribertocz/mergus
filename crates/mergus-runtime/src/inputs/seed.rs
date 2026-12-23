@@ -5,7 +5,7 @@ use std::sync::Arc;
 use arrow::array::{ArrayRef, RecordBatch, StringArray};
 use arrow::compute::concat_batches;
 use arrow::datatypes::{DataType, Field, Schema};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn};
+use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, sql};
 use mergus_project::Seed;
 
 use super::seed_csv::{Record, records};
@@ -112,7 +112,7 @@ fn cast(
         return Err(blamed(session.as_mut(), columns, records).unwrap_or_else(|| failed(error)));
     }
     let batches = session
-        .query_arrow("SELECT * FROM seed_typed", &[])
+        .query_arrow(&sql!("SELECT * FROM seed_typed"), &[])
         .map_err(failed)?;
     let Some(first) = batches.first() else {
         return Err(SeedError {
@@ -158,7 +158,7 @@ fn insert(
 ) -> Result<(), PortError> {
     session.append_arrow(TEXT, &text_batch(columns, records)?)?;
     // Both names are the constants above; DuckDB casts each text to the column's type.
-    session.execute("INSERT INTO seed_typed SELECT * FROM seed_text", &[])?;
+    session.execute(&sql!("INSERT INTO seed_typed SELECT * FROM seed_text"), &[])?;
     Ok(())
 }
 
@@ -170,7 +170,7 @@ fn blamed(
     records: &[Record],
 ) -> Option<SeedError> {
     records.iter().find_map(|record| {
-        session.execute("DELETE FROM seed_text", &[]).ok()?;
+        session.execute(&sql!("DELETE FROM seed_text"), &[]).ok()?;
         insert(session, columns, std::slice::from_ref(record))
             .err()
             .map(|error| SeedError {

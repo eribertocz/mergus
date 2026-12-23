@@ -10,6 +10,7 @@ mod in_place;
 mod locked;
 mod numbered;
 mod real;
+mod rows;
 mod sessions;
 mod values;
 mod zones;

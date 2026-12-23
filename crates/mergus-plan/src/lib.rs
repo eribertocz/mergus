@@ -66,6 +66,7 @@ mod graph;
 mod incremental;
 mod input;
 mod lineage;
+mod lineage_inputs;
 mod names;
 mod passport;
 mod period;

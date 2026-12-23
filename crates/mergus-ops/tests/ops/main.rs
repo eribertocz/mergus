@@ -15,6 +15,7 @@ mod log;
 mod migrations;
 mod report;
 mod retention;
+mod rows;
 mod run_state;
 mod status;
 mod store;

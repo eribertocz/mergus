@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealDatabase;
+use mergus_ports::{FileSystem, sql};
 
 use super::ops::{FileOps, run_full};
 use super::run::{orders, run_on_duckdb};
@@ -90,7 +90,7 @@ fn mg_req_0741_run_is_orchestrator_agnostic() {
     let outcome = run_full(&files, &args, (&ops, &database), 7);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     assert_eq!(outcome.of("run_finished").len(), 1);
-    let rows = ops.strings("SELECT kind || ' ' || model FROM alerts");
+    let rows = ops.strings(&sql!("SELECT kind || ' ' || model FROM alerts"));
     assert_eq!(rows, ["run_failed orders_bad"], "{outcome:?}");
     // Nothing of a scheduler was needed nor written.
     let schedule = Path::new(ROOT).join(".mergus/ops/schedule");

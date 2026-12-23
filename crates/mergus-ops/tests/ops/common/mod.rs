@@ -10,7 +10,7 @@ use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
 use mergus_ops::{Journal, LineKind, OpsSettings, OpsStore, clean, prepare};
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{FileSystem, Random};
+use mergus_ports::{FileSystem, Random, SqlText};
 use mergus_ports::{SqlValue, Timestamp};
 use mergus_sim::{ClockFaults, SimClock};
 use serde_json::{Value, json};
@@ -104,12 +104,12 @@ pub fn step(run: &str, model: &str, rows: i64, timestamp: &str) -> Value {
 }
 
 /// Every value of the first column of `sql` on `store`, as text, `NULL` for a null.
-pub fn strings(store: &mut OpsStore, sql: &str) -> Vec<String> {
+pub fn strings(store: &mut OpsStore, sql: &SqlText) -> Vec<String> {
     query(store, sql, &[])
 }
 
 /// Every value of the first column of `sql` with `params` on `store`, as text.
-pub fn query(store: &mut OpsStore, sql: &str, params: &[SqlValue]) -> Vec<String> {
+pub fn query(store: &mut OpsStore, sql: &SqlText, params: &[SqlValue]) -> Vec<String> {
     let batches = store.connection().query_arrow(sql, params).unwrap();
     let mut values = Vec::new();
     for batch in &batches {

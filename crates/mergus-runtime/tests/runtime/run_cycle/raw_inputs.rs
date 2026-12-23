@@ -12,7 +12,7 @@ use arrow::ipc::reader::FileReader;
 use mergus_adapter::{AdapterError, StorageAdapter, WriteMode};
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
-use mergus_ports::{Environment, FileSystem, PortError, Random, Timestamp};
+use mergus_ports::{Environment, FileSystem, PortError, Random, SqlText, Timestamp};
 use mergus_runtime::{
     CANDIDATES, CancelToken, Catalog, Clients, Executed, InPlace, ModelWork, Profile, RESULT,
     RawError, RawLoad, Run, RunError, SqlCatalog, SqlWork, StepFailure, Work, Zone, ZoneStorage,
@@ -170,7 +170,7 @@ pub(crate) fn named_work<'a>(
     let named = SqlWork {
         database,
         files,
-        sql: NAMED.to_owned(),
+        sql: SqlText::external(NAMED),
         params: Vec::new(),
         macros,
         inputs: Vec::new(),
@@ -331,7 +331,7 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
     let work = SqlWork {
         database: &database,
         files: &files,
-        sql: NAMED.to_owned(),
+        sql: SqlText::external(NAMED),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),
@@ -357,16 +357,11 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
 }
 
 /// A simulated database whose cloud raw catalog, of connection `password=hunter2`, is not
-/// encrypted, and whose sessions have no `icu` loaded.
+/// encrypted.
 #[cfg(test)]
 fn cloud_database() -> mergus_sim::SimDatabase {
     let database = mergus_sim::SimDatabase::new(1, mergus_sim::DatabaseFaults::default());
     database.record_unencrypted("postgres:password=hunter2");
-    database.record_query(
-        "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?",
-        vec![mergus_ports::SqlValue::Text("icu_sort_key".to_owned())],
-        vec![],
-    );
     database
 }
 

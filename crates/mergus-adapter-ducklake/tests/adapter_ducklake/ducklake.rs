@@ -10,7 +10,7 @@ use mergus_adapter::{AdapterError, BatchStream, Retention, StorageAdapter, Versi
 use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, SqlValue, Timestamp,
+    LoadedExtension, PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 
@@ -89,17 +89,17 @@ impl DatabaseConnection for LoggedConnection {
         }))
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.push(sql.to_owned());
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.push(sql.to_string());
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.push(sql.to_owned());
+        self.push(sql.to_string());
         self.inner.query_arrow(sql, params)
     }
 

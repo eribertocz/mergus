@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{FileSystem, ResultColumn};
+use mergus_ports::{FileSystem, ResultColumn, sql};
 use mergus_project::Source;
 use mergus_runtime::{InputPorts, RunInputs, SqlCatalog, first_stored, needed_results};
 use mergus_sim::SimRandom;
@@ -213,13 +213,13 @@ fn mg_req_0680_raw_is_described_as_the_last_loads_left_it() {
     RealFileSystem.create_dir_all(&raw).unwrap();
     let mut session = store.attach(&raw, false).unwrap();
     // Raw holds another table only.
-    let create = "CREATE TABLE raw.main.erp__orders AS SELECT 1 AS order_id";
-    session.execute(create, &[]).unwrap();
+    let create = sql!("CREATE TABLE raw.main.erp__orders AS SELECT 1 AS order_id");
+    session.execute(&create, &[]).unwrap();
     drop(session);
     assert_eq!(columns(Some(&catalog)), BTreeMap::new());
     let mut session = store.attach(&raw, false).unwrap();
-    let create = "CREATE TABLE raw.main.erp__sales AS SELECT 1::BIGINT AS sale_id";
-    session.execute(create, &[]).unwrap();
+    let create = sql!("CREATE TABLE raw.main.erp__sales AS SELECT 1::BIGINT AS sale_id");
+    session.execute(&create, &[]).unwrap();
     drop(session);
     assert_eq!(columns(None), BTreeMap::new());
     let expected = ResultColumn {

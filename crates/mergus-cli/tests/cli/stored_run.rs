@@ -7,7 +7,8 @@ use std::path::Path;
 use arrow::array::AsArray;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeAccess, Environment, FileSystem, quote_identifier,
+    Database, DatabaseLocation, DuckLakeAccess, Environment, FileSystem, SqlText, quote_identifier,
+    sql,
 };
 use mergus_project::read_configuration;
 use mergus_runtime::{Zone, raw_catalog, zone_storage};
@@ -19,7 +20,7 @@ use crate::support::{has_extensions, mergus, new_project, run, write};
 /// Every value of `query`, as text, on the raw catalog of `root` attached as `raw`: it is
 /// attached encrypted, so an unencrypted one fails.
 #[cfg(test)]
-fn in_raw(root: &Path, query: &str) -> Vec<Vec<String>> {
+fn in_raw(root: &Path, query: &SqlText) -> Vec<Vec<String>> {
     let configuration = read_configuration(&RealFileSystem, root).unwrap();
     let zones = zone_storage(&configuration);
     let raw = zones.iter().find(|zone| zone.zone == Zone::Raw).unwrap();
@@ -33,8 +34,7 @@ fn in_raw(root: &Path, query: &str) -> Vec<Vec<String>> {
     session
         .attach_ducklake_encrypted(&catalog, &access)
         .unwrap();
-    // sql: identifiers quoted by quote_identifier
-    let query = format!("SELECT CAST(COLUMNS(*) AS VARCHAR) FROM ({query})");
+    let query = sql!("SELECT CAST(COLUMNS(*) AS VARCHAR) FROM ({query})", query);
     let mut rows = Vec::new();
     for batch in session.query_arrow(&query, &[]).unwrap() {
         for row in 0..batch.num_rows() {
@@ -55,7 +55,9 @@ fn in_raw(root: &Path, query: &str) -> Vec<Vec<String>> {
 fn row(root: &Path) -> [String; 5] {
     let rows = in_raw(
         root,
-        "SELECT physical, model, environment, fingerprint, used_at FROM raw.intermediate.mergus_stored",
+        &sql!(
+            "SELECT physical, model, environment, fingerprint, used_at FROM raw.intermediate.mergus_stored"
+        ),
     );
     assert_eq!(rows.len(), 1, "{rows:?}");
     rows[0].clone().try_into().unwrap()
@@ -98,18 +100,19 @@ fn mg_req_0526_stored_intermediates_in_raw_store() {
     let ids = |table: &str| {
         in_raw(
             &root,
-            &format!(
-                // sql: identifiers quoted by quote_identifier
-                "SELECT id FROM raw.intermediate.{} ORDER BY id",
-                quote_identifier(table)
+            &sql!(
+                "SELECT id FROM raw.intermediate.{table} ORDER BY id",
+                table = quote_identifier(table)
             ),
         )
     };
     assert_eq!(ids(&table), [["7"], ["8"]]);
-    let tables = "SELECT table_name FROM duckdb_tables() WHERE database_name = 'raw' \
-                  AND schema_name = 'intermediate' ORDER BY table_name";
+    let tables = sql!(
+        "SELECT table_name FROM duckdb_tables() WHERE database_name = 'raw' \
+                  AND schema_name = 'intermediate' ORDER BY table_name"
+    );
     assert_eq!(
-        in_raw(&root, tables),
+        in_raw(&root, &tables),
         [[table.clone()], ["mergus_stored".to_owned()]]
     );
 

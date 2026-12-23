@@ -16,7 +16,7 @@ use arrow::util::display::{ArrayFormatter, FormatOptions};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealPython};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Environment, FileSystem, PortError, Python,
-    ResultColumn,
+    ResultColumn, SqlText,
 };
 use sqllogictest::{DB, DBOutput, DefaultColumnType, Runner};
 
@@ -75,8 +75,9 @@ impl DB for Results {
     type ColumnType = DefaultColumnType;
 
     fn run(&mut self, sql: &str) -> Result<DBOutput<DefaultColumnType>, PortError> {
-        let columns = self.0.describe(sql, &[])?;
-        let batches = self.0.query_arrow(sql, &[])?;
+        let sql = SqlText::external(sql);
+        let columns = self.0.describe(&sql, &[])?;
+        let batches = self.0.query_arrow(&sql, &[])?;
         Ok(DBOutput::Rows {
             types: columns
                 .iter()

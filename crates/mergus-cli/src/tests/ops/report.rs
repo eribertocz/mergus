@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use mergus_contracts::canonical_json;
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealDatabase;
+use mergus_ports::{FileSystem, sql};
 use mergus_sim::{SimEnvironment, SimRandom};
 use serde_json::{Value, json};
 
@@ -68,7 +68,7 @@ fn mg_req_1108_run_records_who_started_it() {
     );
     let run_id = events[0]["run_id"].as_str().unwrap();
     assert_eq!(
-        ops.strings("SELECT actor_id || ' ' || actor_kind FROM runs"),
+        ops.strings(&sql!("SELECT actor_id || ' ' || actor_kind FROM runs")),
         [format!("{} person", SimEnvironment::DEFAULT_ACCOUNT)]
     );
     assert_eq!(report(&files, run_id)["actor"], actor);

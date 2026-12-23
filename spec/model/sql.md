@@ -49,6 +49,33 @@ execution, never substituted as text.
 
 Mergus MUST obtain the output schema of every SQL step by preparing it in DuckDB without
 executing it.
+executing it, and carry every type of this rule through a run, a preview and gold:
+
+1. MG-REQ-0604.1: as they are: `BOOLEAN`, every integer up to 64 bits, `FLOAT`, `DOUBLE`,
+   `DECIMAL`, `VARCHAR`, `BLOB`, `DATE`, `TIME` and every `TIMESTAMP`, with or without time zone and
+   of any precision.
+2. MG-REQ-0604.2: with another type that holds the same value: `HUGEINT` and `UHUGEINT`, which `sum`
+   of an integer gives, as `DECIMAL(38,0)`; `ENUM`, `UUID` and `JSON` as `VARCHAR`; and an untyped
+   `NULL` as `INTEGER`, as DuckDB does in a table it creates. A value that does not fit fails the
+   step with `MG-0101`; it is never rounded.
+3. MG-REQ-0604.3: every other type (lists, structs, maps, `INTERVAL`, `UNION`, `BIT`, `TIME` with
+   time zone) is an error, with the next free `MG-06xx` code and exit code 1, that names the model,
+   the column and its type, and writes the change that solves it, such as `to_json(tags)`,
+   `unnest(tags)` or a cast. `validate`, `plan` and `dev` give it, not only `run`. Between two steps
+   of the same model any type is allowed.
 
 - Kind: behavior
 - Verify: test `mg_req_0604_sql_schema_by_prepare`
+- Decision: 0163
+
+### MG-REQ-0605 · Time zones work, in UTC
+
+Every DuckDB session that runs a user's query MUST hold DuckDB's `icu` extension, compiled into the
+binary, and have `TimeZone` `UTC`. So `AT TIME ZONE`, `date_trunc`, `extract` and the arithmetic
+of a `TIMESTAMP WITH TIME ZONE` give the same result on every machine, with no download. A query that
+DuckDB cannot prepare is an error of the model, with its file, never of the project's files.
+
+- Kind: behavior
+- Verify: test `mg_req_0605_time_zones_work_in_utc`
+- Phase: 0.9
+- Decision: 0163
