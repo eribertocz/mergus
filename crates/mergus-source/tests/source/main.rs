@@ -3,6 +3,7 @@
 
 mod brake;
 mod care;
+mod catalog;
 mod changes;
 mod checks;
 mod compare;

@@ -135,8 +135,6 @@ fn decimal(data_type: &str) -> Option<(i64, i64)> {
 
 #[cfg(test)]
 mod tests {
-    use mergus_ports::sql;
-
     use super::{common_type, lossless, sql_type, witness};
 
     /// The type written for `data_type`, as text.
@@ -193,7 +191,22 @@ mod tests {
         assert_eq!(common_type("DATE", "TIMESTAMP"), "TIMESTAMP");
         assert_eq!(common_type("BIGINT", "DOUBLE"), "VARCHAR");
         assert_eq!(common_type("BOOLEAN", "BIGINT"), "VARCHAR");
-        assert_eq!(witness("BIGINT"), Some(sql!("DECIMAL(38,10)")));
-        assert_eq!(witness("VARCHAR"), None);
+    }
+
+    #[test]
+    fn a_witness_keeps_what_a_cast_drops() {
+        for (data_type, kept) in [
+            ("BIGINT", Some("DECIMAL(38,10)")),
+            ("HUGEINT", None),
+            ("DECIMAL(10,2)", Some("DOUBLE")),
+            ("FLOAT", Some("DOUBLE")),
+            ("DATE", Some("TIMESTAMP")),
+            ("TIMESTAMP", Some("TIMESTAMP_NS")),
+            ("TIMESTAMP_S", Some("TIMESTAMP_NS")),
+            ("VARCHAR", None),
+        ] {
+            let written = witness(data_type).map(String::from);
+            assert_eq!(written.as_deref(), kept, "{data_type}");
+        }
     }
 }
