@@ -16,7 +16,8 @@ languages, copied into the project when used (`model/presets.md`).
 ```sql
 -- macros/finance.sql
 CREATE MACRO safe_div(a, b) AS CASE WHEN b = 0 THEN NULL ELSE a / b END;
-CREATE MACRO clean_sales(t) AS TABLE SELECT * FROM query_table(t) WHERE status <> 'VOID';
+CREATE MACRO months(first, n) AS TABLE
+  SELECT first + to_months(m::INTEGER) AS month FROM range(n) AS r(m);
 ```
 
 ### MG-REQ-0641 · Macros are DuckDB macros only
