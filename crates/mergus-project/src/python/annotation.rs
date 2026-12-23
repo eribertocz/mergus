@@ -62,25 +62,20 @@ impl Annotation {
         }
     }
 
-    /// Whether an argument with this annotation accepts what it receives, as Python's typing
-    /// rules say: a `float` accepts an `int`, an `int` a `bool` and a `date` a `datetime`, and
-    /// a list only one of its own type.
+    /// Whether an argument with this annotation receives a value of its own type, or an integer
+    /// in the place of a float; the items of a list too (MG-REQ-0695.2). Python would accept a
+    /// `bool` for an `int` and a `datetime` for a `date`, which Polars computes otherwise.
     pub(super) fn fits(self, received: Received) -> bool {
-        match (self, received) {
-            (Self::Table, Received::Table) => true,
-            (Self::Value(name), Received::Value(of)) if !of.list => {
-                let of = Name::of(of.scalar);
-                name == of
-                    || matches!(
-                        (name, of),
-                        (Name::Float, Name::Int | Name::Bool)
-                            | (Name::Int, Name::Bool)
-                            | (Name::Date, Name::Datetime)
-                    )
-            }
-            (Self::List(name), Received::Value(of)) => of.list && name == Name::of(of.scalar),
-            _ => false,
-        }
+        let (name, list) = match (self, received) {
+            (Self::Table, received) => return received == Received::Table,
+            (Self::Value(name), _) => (name, false),
+            (Self::List(name), _) => (name, true),
+        };
+        let Received::Value(of) = received else {
+            return false;
+        };
+        let given = Name::of(of.scalar);
+        list == of.list && (name == given || (name, given) == (Name::Float, Name::Int))
     }
 }
 
@@ -105,6 +100,56 @@ impl Name {
             ScalarType::Boolean => Self::Bool,
             ScalarType::Date => Self::Date,
             ScalarType::Timestamp | ScalarType::TimestampTz => Self::Datetime,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Annotation, Received};
+    use crate::{ParameterType, ScalarType};
+
+    /// The types of a parameter `annotation` fits, among all of them.
+    fn fitted(annotation: &str) -> Vec<String> {
+        let scalars = [
+            ScalarType::Text,
+            ScalarType::Integer,
+            ScalarType::Float,
+            ScalarType::Boolean,
+            ScalarType::Date,
+            ScalarType::Timestamp,
+            ScalarType::TimestampTz,
+        ];
+        let types = [false, true].into_iter().flat_map(|list| {
+            let of = move |scalar| ParameterType { scalar, list };
+            scalars.into_iter().map(of)
+        });
+        let annotation = Annotation::parse(annotation).unwrap();
+        assert_eq!(
+            annotation.fits(Received::Table),
+            annotation == Annotation::Table
+        );
+        types
+            .filter(|of| annotation.fits(Received::Value(*of)))
+            .map(|of| of.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn mg_req_0695_2_an_annotation_fits_its_own_type_and_float_an_integer() {
+        for (annotation, fits) in [
+            ("str", vec!["VARCHAR"]),
+            ("int", vec!["BIGINT"]),
+            ("float", vec!["BIGINT", "DOUBLE"]),
+            ("bool", vec!["BOOLEAN"]),
+            ("date", vec!["DATE"]),
+            ("datetime.datetime", vec!["TIMESTAMP", "TIMESTAMPTZ"]),
+            ("list[int]", vec!["BIGINT[]"]),
+            ("typing.List[float]", vec!["BIGINT[]", "DOUBLE[]"]),
+            ("list[datetime.date]", vec!["DATE[]"]),
+            ("pl.LazyFrame", vec![]),
+        ] {
+            assert_eq!(fitted(annotation), fits, "{annotation}");
         }
     }
 }

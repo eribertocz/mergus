@@ -50,7 +50,8 @@ pub struct RunParameters {
 
 impl RunParameters {
     /// The value of the run parameter `name`, when it is one.
-    fn value(&self, name: &str) -> Option<SqlValue> {
+    #[must_use]
+    pub fn value(&self, name: &str) -> Option<SqlValue> {
         match name {
             "run_date" => Some(SqlValue::Date(self.run_date)),
             "run_time" => Some(SqlValue::Timestamp(self.run_time)),

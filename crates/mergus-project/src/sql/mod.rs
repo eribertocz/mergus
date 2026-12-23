@@ -237,6 +237,19 @@ impl Position {
     }
 }
 
+/// The constructs of MG-REQ-0374 in `tree`, the tree of `text`, the body of a macro, which may
+/// call the table macros of `known`. What it names is resolved where a model calls it.
+pub(crate) fn forbidden_in(tree: &Value, text: &str, known: &KnownTables) -> Vec<String> {
+    let checked = tree::check("", text, tree, known, None);
+    let problems = checked.problems.into_iter();
+    problems
+        .filter_map(|problem| match problem {
+            ProjectError::ForbiddenSql { construct, .. } => Some(construct),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The error of MG-REQ-0374 for `construct`, at `at` of `path`.
 pub(crate) fn forbidden(path: &str, at: Position, construct: String) -> ProjectError {
     ProjectError::ForbiddenSql {

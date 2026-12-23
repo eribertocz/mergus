@@ -27,6 +27,8 @@ pub struct KnownTables {
     periods: Option<BTreeSet<String>>,
     /// The table macros of the project.
     macros: BTreeSet<String>,
+    /// Whether the macros of the project could not be read, so that a table function may be one.
+    macros_unread: bool,
     /// The text of each file of macros.
     macro_texts: Vec<String>,
 }
@@ -73,6 +75,7 @@ impl KnownTables {
             parameters: configuration.parameters.clone(),
             periods: None,
             macros: BTreeSet::new(),
+            macros_unread: false,
             macro_texts: Vec::new(),
         }
     }
@@ -97,14 +100,31 @@ impl KnownTables {
         self
     }
 
+    /// The same names, for a project whose macros have errors: a table function no model may
+    /// call is not told from one of them, whose own error says enough.
+    #[must_use]
+    pub fn with_unread_macros(mut self) -> Self {
+        self.macros_unread = true;
+        self
+    }
+
+    /// No table, and the table macros `macros`, each of which another macro may call.
+    pub(crate) fn of_macros(macros: BTreeSet<String>) -> Self {
+        Self {
+            macros,
+            ..Self::default()
+        }
+    }
+
     /// The text of each file of macros of the project.
     pub(crate) fn macro_texts(&self) -> &[String] {
         &self.macro_texts
     }
 
-    /// Whether `name`, in any case, is a table macro of the project.
+    /// Whether `name`, in any case, is a table macro of the project, or may be one of those that
+    /// could not be read.
     pub(crate) fn is_table_macro(&self, name: &str) -> bool {
-        self.macros.contains(&name.to_lowercase())
+        self.macros_unread || self.macros.contains(&name.to_lowercase())
     }
 
     /// Whether `name` is a parameter of the project or of a run.

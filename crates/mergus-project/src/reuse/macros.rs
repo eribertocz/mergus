@@ -8,7 +8,8 @@ use mergus_contracts::hash::sha256_hex;
 use mergus_ports::{CatalogMacro, Database, FileSystem, MacroRun, PortError, SqlParser};
 use serde_json::Value;
 
-use crate::{LayoutError, ProjectError};
+use crate::sql::{Position, forbidden, forbidden_in};
+use crate::{KnownTables, LayoutError, ProjectError};
 
 /// The names of Mergus's own macros, reserved like built-ins (MG-REQ-0642.4).
 const RESERVED: [&str; 1] = ["as_of"];
@@ -86,11 +87,13 @@ impl Macros {
 /// Fails with [`LayoutError::Port`] when the parser cannot be reached, or does not read
 /// `sql`.
 pub fn sql_calls(parser: &dyn SqlParser, sql: &str) -> Result<BTreeSet<String>, LayoutError> {
-    tree_calls(&parser.parse(sql)?, sql)
+    let mut calls = BTreeSet::new();
+    function_names(&read_tree(&parser.parse(sql)?, sql)?, &mut calls);
+    Ok(calls)
 }
 
-/// Returns the function names of `tree`, the parser's tree of `text`, lowercase.
-fn tree_calls(tree: &str, text: &str) -> Result<BTreeSet<String>, LayoutError> {
+/// Returns `tree`, the parser's tree of `text`, read.
+fn read_tree(tree: &str, text: &str) -> Result<Value, LayoutError> {
     let tree: Value = serde_json::from_str(tree).map_err(|error| {
         PortError::Failed(format!(
             "the SQL parser returned a tree that is not JSON: {error}"
@@ -101,26 +104,19 @@ fn tree_calls(tree: &str, text: &str) -> Result<BTreeSet<String>, LayoutError> {
             "the SQL parser does not read `{text}`"
         ))));
     }
-    let mut calls = BTreeSet::new();
-    function_names(&tree, &mut calls);
-    Ok(calls)
+    Ok(tree)
 }
 
-/// Returns the function names of the tree of one overload of a macro (MG-REQ-0644.1): of
+/// Returns the tree of the body of one overload of a macro (MG-REQ-0644.1): of
 /// `SELECT <definition>` for a scalar macro, composed by the parser port from the bound
 /// definition, and of the definition itself for a table macro.
-fn overload_calls(
-    parser: &dyn SqlParser,
-    overload: &CatalogMacro,
-) -> Result<BTreeSet<String>, LayoutError> {
-    if overload.table {
-        sql_calls(parser, &overload.definition)
+fn overload_tree(parser: &dyn SqlParser, overload: &CatalogMacro) -> Result<Value, LayoutError> {
+    let tree = if overload.table {
+        parser.parse(&overload.definition)?
     } else {
-        tree_calls(
-            &parser.parse_select_list(&overload.definition)?,
-            &overload.definition,
-        )
-    }
+        parser.parse_select_list(&overload.definition)?
+    };
+    read_tree(&tree, &overload.definition)
 }
 
 /// Adds every `function_name` under `value` to `found`, lowercase.
@@ -170,17 +166,9 @@ pub fn read_macros(
     if !read.problems.is_empty() {
         return Err(LayoutError::Invalid(read.problems));
     }
-    let names: BTreeSet<String> = read.macros.keys().cloned().collect();
-    for found in read.macros.values_mut() {
-        let mut calls = BTreeSet::new();
-        for overload in &found.overloads {
-            calls.extend(
-                overload_calls(parser, overload)?
-                    .intersection(&names)
-                    .cloned(),
-            );
-        }
-        found.calls = calls;
+    read.bodies(parser)?;
+    if !read.problems.is_empty() {
+        return Err(LayoutError::Invalid(read.problems));
     }
     Ok(Macros {
         macros: read.macros,
@@ -223,6 +211,30 @@ impl Read {
             return Ok(());
         }
         self.record((path, text), &run);
+        Ok(())
+    }
+
+    /// Reads the body of each macro: the macros it calls (MG-REQ-0644.1), and a problem for each
+    /// construct no model may use, which no macro may hide (MG-REQ-0374.2).
+    fn bodies(&mut self, parser: &dyn SqlParser) -> Result<(), LayoutError> {
+        let names: BTreeSet<String> = self.macros.keys().cloned().collect();
+        let tables = self.macros.values().filter(|found| found.table);
+        let known = KnownTables::of_macros(tables.map(|found| found.name.clone()).collect());
+        for found in self.macros.values_mut() {
+            let mut calls = BTreeSet::new();
+            for overload in &found.overloads {
+                let tree = overload_tree(parser, overload)?;
+                function_names(&tree, &mut calls);
+                // DuckDB gives the body as it writes it back: the file only has the name.
+                let at = found.text.to_ascii_lowercase().find(&found.name);
+                let at = Position::of(&found.text, at.unwrap_or(0));
+                for construct in forbidden_in(&tree, &overload.definition, &known) {
+                    let construct = format!("{construct} in the macro `{}`", found.name);
+                    self.problems.push(forbidden(&found.path, at, construct));
+                }
+            }
+            found.calls = calls.intersection(&names).cloned().collect();
+        }
         Ok(())
     }
 
