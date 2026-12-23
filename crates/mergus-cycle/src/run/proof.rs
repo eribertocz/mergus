@@ -144,8 +144,9 @@ impl Candidates<'_> {
     }
 }
 
-/// Records what stage 6 of the run `run_id` of the project at `root` said of its results: a plan
-/// may take those that passed, and no later one takes those that failed (MG-REQ-0803.3).
+/// Records what stage 6 of the run `run_id`, of the scratch directory `scratch`, of the project at
+/// `root` said of its results: a plan may take those that passed, and no later one takes those
+/// that failed (MG-REQ-0803.3).
 ///
 /// # Errors
 ///
@@ -153,10 +154,10 @@ impl Candidates<'_> {
 pub fn judge_results(
     files: &dyn FileSystem,
     root: &Path,
-    run_id: &str,
+    (run_id, scratch): (&str, &Path),
     judged: &JudgedResults<'_>,
 ) -> Result<(), RunError> {
-    let candidates = Candidates::new(files, root, root);
+    let candidates = Candidates::new(files, root, scratch);
     for (fingerprint, model) in &judged.passed {
         candidates.prove(fingerprint, model)?;
     }

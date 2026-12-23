@@ -215,7 +215,7 @@ fn publish(
         extracted: &run.extracted,
         named: &run.named,
         judge: &|judged| {
-            judge_results(ports.files, &read.root, run.run_id, judged)
+            judge_results(ports.files, &read.root, (run.run_id, run.scratch), judged)
                 .map_err(|error| error.to_string())
         },
     };

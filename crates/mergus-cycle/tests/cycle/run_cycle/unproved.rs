@@ -241,7 +241,8 @@ fn mg_req_0803_3_stage_6_proves_or_discards_the_results_it_tests() {
                 passed: passed.iter().map(|model| (&*shared, *model)).collect(),
                 failed: failed.to_vec(),
             };
-            judge_results(&files, root(), "run2", &judged).unwrap();
+            let run = ("run2", &*at(".mergus/work/runs/run2"));
+            judge_results(&files, root(), run, &judged).unwrap();
             Run::results(&files, root()).unwrap()
         };
         assert!(judge(&["orders_big"], &[]).unproved.contains(&shared));
