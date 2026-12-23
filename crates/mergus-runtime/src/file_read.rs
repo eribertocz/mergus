@@ -261,7 +261,7 @@ fn rewrite(
             table: load.table.name.clone(),
             key: repeated.key,
         })?;
-    if rows.deletes.num_rows() > 0 || read.widens || !read.again.is_empty() {
+    if rows.deletes.num_rows() != 0 || read.widens || !read.again.is_empty() {
         stage_changes(stores.raw, ctx, read, rows.deletes)?;
     }
     let current = (ctx.current.as_str(), &*ctx);

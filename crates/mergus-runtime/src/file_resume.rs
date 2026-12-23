@@ -34,7 +34,7 @@ pub(crate) fn begin(
     Read {
         schema: Some(raw_schema(source)),
         again,
-        widens: held.is_some_and(|held| held.len() < types.len()),
+        widens: held.is_some_and(|held| held.len() != types.len()),
         ..Read::default()
     }
 }

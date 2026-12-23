@@ -137,17 +137,28 @@ mod tests {
     use super::{Failed, RawRows};
     use crate::run::{InPlace, ModelWork, SqlCatalog, SqlWork, StepContext};
 
-    /// Raw with the table `orders` of the ids 1 and 2, on real files: its catalog, a session that
-    /// writes to it, and the database. `None` skips the test when the extensions of DuckDB are
-    /// not cached and cannot be downloaded, unless `CI` is set: then it fails.
-    fn raw(
-        name: &str,
-    ) -> Option<(
-        PathBuf,
-        SqlCatalog,
-        Box<dyn DatabaseConnection>,
-        RealDatabase,
-    )> {
+    /// What `run` gives with a session attached to raw for writing, closed when this returns:
+    /// Windows keeps a file a session opened for writing locked against any other.
+    fn writing<T>(
+        database: &RealDatabase,
+        catalog: &SqlCatalog,
+        run: impl FnOnce(&mut dyn DatabaseConnection) -> T,
+    ) -> T {
+        let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
+        let access = DuckLakeAccess {
+            read_only: false,
+            snapshot: None,
+        };
+        session
+            .attach_ducklake_encrypted(&catalog.catalog, &access)
+            .unwrap();
+        run(session.as_mut())
+    }
+
+    /// Raw with the table `orders` of the ids 1 and 2, on real files that no session holds: its
+    /// directory, its catalog and the database. `None` skips the test when the extensions of
+    /// DuckDB are not cached and cannot be downloaded, unless `CI` is set: then it fails.
+    fn raw(name: &str) -> Option<(PathBuf, SqlCatalog, RealDatabase)> {
         let in_ci = RealEnvironment.var("CI").is_some();
         let Some(cache) = RealEnvironment.cache_dir() else {
             assert!(!in_ci, "no user cache directory in CI");
@@ -172,21 +183,15 @@ mod tests {
             metadata: root.join("raw.ducklake").display().to_string(),
             data_path: format!("{}/", root.join("data").display()),
         };
-        let access = DuckLakeAccess {
-            read_only: false,
-            snapshot: None,
-        };
-        session
-            .attach_ducklake_encrypted(&catalog, &access)
-            .unwrap();
-        let create = "CREATE TABLE raw.orders AS SELECT range + 1 AS id, 'a' AS note, \
-                      DATE '2026-01-01' AS day FROM range(2)";
-        session.execute(create, &[]).unwrap();
+        drop(session);
         let named = SqlCatalog {
             catalog,
             name: "raw.ducklake".to_owned(),
         };
-        Some((root, named, session, database))
+        let create = "CREATE TABLE raw.orders AS SELECT range + 1 AS id, 'a' AS note, \
+                      DATE '2026-01-01' AS day FROM range(2)";
+        writing(&database, &named, |session| session.execute(create, &[])).unwrap();
+        Some((root, named, database))
     }
 
     /// The work that reads every column of `raw.orders`.
@@ -234,18 +239,17 @@ mod tests {
     /// whatever was committed since.
     #[test]
     fn mg_req_0704_both_languages_read_raw_at_the_snapshot_of_the_run() {
-        let Some((root, catalog, mut session, database)) = raw("snapshot") else {
+        let Some((root, catalog, database)) = raw("snapshot") else {
             return;
         };
-        let taken = latest(session.as_mut());
-        session
-            .execute("INSERT INTO raw.orders VALUES (3, 'b', NULL)", &[])
-            .unwrap();
+        let insert = "INSERT INTO raw.orders VALUES (3, 'b', NULL)";
+        let (taken, newest) = writing(&database, &catalog, |session| {
+            let taken = latest(session);
+            session.execute(insert, &[]).unwrap();
+            (taken, latest(session))
+        });
         let work = orders(&database, &catalog);
-        for (snapshot, expected) in [
-            (taken, vec![1, 2]),
-            (latest(session.as_mut()), vec![1, 2, 3]),
-        ] {
+        for (snapshot, expected) in [(taken, vec![1, 2]), (newest, vec![1, 2, 3])] {
             let output = root.join("result.arrow");
             let context = StepContext {
                 model: "stg",
@@ -277,7 +281,7 @@ mod tests {
     /// cannot write to raw.
     #[test]
     fn mg_req_0679_a_reading_of_raw_has_only_its_columns_and_cannot_write() {
-        let Some((root, catalog, mut session, database)) = raw("columns") else {
+        let Some((root, catalog, database)) = raw("columns") else {
             return;
         };
         let work = orders(&database, &catalog);
@@ -314,7 +318,9 @@ mod tests {
         let written = read_segment(&database, &RealFileSystem, segment, context.cancel)
             .and_then(|rows| rows.collect::<Result<Vec<_>, _>>());
         assert!(written.is_err());
-        let count = session.query_arrow("SELECT count(*) FROM raw.orders", &[]);
+        let count = writing(&database, &catalog, |session| {
+            session.query_arrow("SELECT count(*) FROM raw.orders", &[])
+        });
         assert_eq!(ids(&count.unwrap()), [2]);
     }
 
@@ -322,7 +328,7 @@ mod tests {
     /// and without the connection of the catalog; a cancellation is no failure.
     #[test]
     fn mg_req_0614_a_raw_table_that_cannot_be_read_says_why() {
-        let Some((root, catalog, _session, database)) = raw("failure") else {
+        let Some((root, catalog, database)) = raw("failure") else {
             return;
         };
         let mut work = orders(&database, &catalog);

@@ -233,3 +233,48 @@ fn mg_req_1205_dev_raw_all_rows_masked_files() {
         [pseudonym("ana"), pseudonym("ana"), pseudonym("ana")]
     );
 }
+
+/// MG-REQ-1205.4: two dates of one year are masked to one value: a key of them would be
+/// repeated, so the files are read as a table without `key`.
+#[test]
+fn mg_req_1205_4_files_with_a_masked_key_repeat_none() {
+    let mut world = World::new("pii-dev-key");
+    let secret = SecretString::from("0123456789abcdef0123456789abcdef");
+    world.pii_key = Some(PiiKey::dev(secret).unwrap());
+    world.write("a.csv", b"born,city\n1990-05-06,Lima\n1990-07-08,Cusco\n");
+    let decided = with_table(
+        json!({ "path": "*.csv", "format": "csv", "key": "born" }),
+        json!({ "orders.born": { "allow": true, "reason": "needed" } }),
+    );
+    world.load(&decided).unwrap();
+    let day = Some("1990-01-01".to_owned());
+    assert_eq!(column(&world.current(), "born"), [day.clone(), day]);
+}
+
+/// MG-REQ-1205.3 masks what is decided `allow`, and only in a `dev-*` environment: a column
+/// with `none` or with no decision passes there, and an `allow` one passes with the key of
+/// another environment.
+#[test]
+fn mg_req_1205_only_the_dev_key_masks_files() {
+    let secret = || SecretString::from("0123456789abcdef0123456789abcdef");
+    let dev = PiiKey::dev(secret()).unwrap();
+    for (key, allowed) in [
+        (dev.clone(), dev.masked_integer("42").to_string()),
+        (key(), "42".to_owned()),
+    ] {
+        let mut world = World::new("pii-only-dev");
+        world.pii_key = Some(key);
+        world.write("a.csv", b"id,small,public,plain\n1,42,43,44\n");
+        let decided = source(json!({
+            "orders.small": { "allow": true, "reason": "needed" },
+            "orders.public": { "none": true, "reason": "public" },
+        }));
+        world.load(&decided).unwrap();
+        let rows = world.current();
+        let value = |name: &str| column(&rows, name).remove(0).unwrap();
+        assert_eq!(
+            [value("small"), value("public"), value("plain")],
+            [allowed, "43".to_owned(), "44".to_owned()]
+        );
+    }
+}

@@ -78,7 +78,10 @@ Independent branches MUST run in parallel only while the resource budget allows;
 in series. Until the governor of MG-REQ-1501, each DuckDB session of a run gets an equal share,
 between the models that can run at once, of 70 % of the memory and of all the processors of the
 machine or of its container, at least one processor each; and the result of a step that does not fit
-in a share is read from disk, never copied into memory whole.
+in a share is read from disk, never copied into memory whole. The models that can run at once are
+those the plan computes and its dependencies let run together, never more than `max_parallel`: a
+run of one model, a chain of models, and what runs beside no model, such as an extraction, get the
+whole of it.
 
 - Kind: behavior
 - Verify: test `mg_req_0716_parallelism_respects_budget`
