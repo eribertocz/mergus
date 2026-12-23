@@ -1,33 +1,15 @@
 //! What `mergus preview` prints: the columns of a step, its row count and the rows asked for
 //! (MG-REQ-0680.1), as text for a person and as data (MG-REQ-0680.4).
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Preview, PreviewCell, PreviewColumn, UsedParameter,
 };
-use mergus_cycle::Page;
-use mergus_ops::{day, rfc3339};
-use mergus_ports::Timestamp;
-use mergus_project::{Parameters, RunParameters};
+use mergus_cycle::PreviewedStep;
 
 use crate::error::CliError;
 use crate::output::{Output, no_result};
-
-/// The origin of the run parameters, which Mergus sets.
-pub(crate) const MERGUS: &str = "mergus";
-
-/// A step and the rows of it to show.
-pub(crate) struct Shown {
-    /// The step.
-    pub(crate) step: String,
-    /// Its rows.
-    pub(crate) page: Page,
-    /// The parameters it was computed with (MG-REQ-0697.3).
-    pub(crate) parameters: Vec<UsedParameter>,
-}
 
 /// Reports `shown`, a step of `model`, whose first row shown is the one after `offset`.
 ///
@@ -38,7 +20,7 @@ pub(crate) fn report(
     output: &mut Output<'_>,
     model: &str,
     offset: u64,
-    shown: &Shown,
+    shown: &PreviewedStep,
 ) -> Result<(), CliError> {
     output.report(&text(model, offset, shown))?;
     let page = &shown.page;
@@ -65,49 +47,8 @@ pub(crate) fn report(
     Ok(())
 }
 
-/// The parameters `names`, each with its value and where it comes from: a run parameter's from
-/// `run`, a project's from `declared` (MG-REQ-0697.3).
-pub(crate) fn used_parameters(
-    names: &BTreeSet<String>,
-    run: &RunParameters,
-    declared: &Parameters,
-) -> Vec<UsedParameter> {
-    let used = |name: &String| {
-        let (value, origin) = match parameter_value(run, name) {
-            Some(value) => (value, MERGUS.to_owned()),
-            None => {
-                let found = declared.get(name)?;
-                (canonical_json(&found.json), found.origin.to_string())
-            }
-        };
-        let name = name.clone();
-        Some(UsedParameter {
-            name,
-            value,
-            origin,
-        })
-    };
-    names.iter().filter_map(used).collect()
-}
-
-/// The value of the run parameter `name` in `values`, as canonical JSON, when it is one.
-pub(crate) fn parameter_value(values: &RunParameters, name: &str) -> Option<String> {
-    let instant = |micros: i64| rfc3339(Timestamp::from_unix_nanos(i128::from(micros) * 1_000));
-    let text = match name {
-        "run_date" => day(Timestamp::from_unix_nanos(
-            i128::from(values.run_date) * 86_400_000_000_000,
-        )),
-        // A `TIMESTAMP`, which has no offset.
-        "run_time" => instant(values.run_time).trim_end_matches('Z').to_owned(),
-        "period_start" => instant(values.period_start),
-        "period_end" => instant(values.period_end),
-        _ => return None,
-    };
-    Some(canonical_json(&serde_json::Value::String(text)))
-}
-
 /// `shown` for a person: the step, its columns with their types, and one line per row.
-fn text(model: &str, offset: u64, shown: &Shown) -> String {
+fn text(model: &str, offset: u64, shown: &PreviewedStep) -> String {
     let page = &shown.page;
     let mut lines: Vec<Vec<String>> = vec![
         page.columns.iter().map(|it| printed(&it.name)).collect(),
@@ -151,7 +92,7 @@ fn text(model: &str, offset: u64, shown: &Shown) -> String {
 }
 
 /// The first lines of `shown`: the step, and each parameter it was computed with.
-fn heading(model: &str, shown: &Shown) -> String {
+fn heading(model: &str, shown: &PreviewedStep) -> String {
     let mut text = format!(
         "model `{model}`, step `{}`: {} row(s)\n",
         shown.step, shown.page.row_count
@@ -185,11 +126,10 @@ fn printed(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use mergus_contracts::generated::mergus_events_v1::UsedParameter;
-    use mergus_cycle::Page;
+    use mergus_cycle::{Page, PreviewedStep};
     use mergus_ports::ResultColumn;
-    use mergus_project::RunParameters;
 
-    use super::{Shown, parameter_value, text};
+    use super::text;
 
     #[test]
     fn mg_req_0680_1_a_person_reads_the_columns_their_types_and_the_rows() {
@@ -197,7 +137,8 @@ mod tests {
             name: name.to_owned(),
             data_type: data_type.to_owned(),
         };
-        let shown = Shown {
+        let shown = PreviewedStep {
+            warnings: Vec::new(),
             step: "base".to_owned(),
             page: Page {
                 columns: vec![column("id", "BIGINT"), column("name", "VARCHAR")],
@@ -222,25 +163,6 @@ mod tests {
              10     | a\\u{1b}[2J\\nb\n\
              11     | NULL\n\
              rows 11 to 12\n"
-        );
-    }
-
-    #[test]
-    fn mg_req_0680_4_parameters_are_canonical_json() {
-        let values = RunParameters {
-            run_date: 20_809,
-            ..RunParameters::default()
-        };
-        let value = |name| parameter_value(&values, name);
-        assert_eq!(value("run_date").as_deref(), Some("\"2026-12-22\""));
-        assert_eq!(
-            value("run_time").as_deref(),
-            Some("\"1970-01-01T00:00:00.000\"")
-        );
-        assert_eq!(value("min"), None);
-        assert_eq!(
-            value("period_start").as_deref(),
-            Some("\"1970-01-01T00:00:00.000Z\"")
         );
     }
 }

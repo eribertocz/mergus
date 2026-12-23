@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use mergus_adapter_ducklake::{Zone, zone_storage};
 use mergus_catalog::{CatalogStore, Lease};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{ReadPorts, ScheduleWorld, ScheduledTable, current_manifest, read_project};
+use mergus_cycle::{
+    ReadPorts, ScheduleWorld, ScheduledTable, current_manifest, read_project, seen,
+};
 use mergus_load::{ListedFile, SourceCheck};
 use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
 use mergus_ops::{OpsSettings, freshness_facts};
@@ -16,7 +18,6 @@ use mergus_publish::{
     FreshTable, Judged, Taker, fresh_tables, judge, live_for_reader, raw_tables, scratch_dir,
 };
 
-use crate::commands::environment;
 use crate::commands::ops::alerts::Alerts;
 use crate::commands::ports::Ports;
 
@@ -38,7 +39,7 @@ impl World<'_, '_> {
         let every =
             read_configuration(self.ports.files, &self.root).map_err(|error| error.to_string())?;
         let seen =
-            environment::seen(self.ports, &self.root, &every).map_err(|error| error.to_string())?;
+            seen(&self.ports.cycle(), &self.root, &every).map_err(|error| error.to_string())?;
         Ok((every, seen))
     }
 

@@ -253,7 +253,8 @@ fn modes_and_verbosity_4() {
 /// Errors of several files, interleaved, come out grouped by file in order of first
 /// appearance; errors without a file come last.
 fn interleaved_errors_are_grouped() {
-    use crate::diagnostic::{Diagnostic, Location, group};
+    use crate::diagnostic::group;
+    use mergus_contracts::{Diagnostic, Location};
     let of = |file: Option<&str>, message: &str| Diagnostic {
         code: "MG-0304",
         warning: false,

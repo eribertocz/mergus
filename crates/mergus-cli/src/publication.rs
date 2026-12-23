@@ -16,11 +16,12 @@ use mergus_publish::{
 };
 use mergus_security::PiiKey;
 
-use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
+use crate::halt::Halt;
 use crate::output::Output;
 use crate::quality::Recorder;
 use crate::run::Ports;
+use mergus_contracts::Diagnostic;
 
 /// How stage 6 ended.
 pub(crate) enum Stage6 {
@@ -40,25 +41,20 @@ pub(crate) enum Stage6 {
     Withheld(Box<Diagnostic>),
 }
 
-/// Where the run of `read` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5), or
-/// the diagnostic of a run that cannot publish, which executes nothing (MG-REQ-0719.4,
-/// MG-REQ-0719.6).
+/// Where the run of `read` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5).
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the Ossie model cannot be read.
-pub(crate) fn target(
-    ports: &Ports<'_>,
-    read: &ReadProject,
-) -> Result<Result<Option<PublishTarget>, Box<Diagnostic>>, CliError> {
-    match publication_target(ports.files, read) {
-        Ok(target) => Ok(Ok(target)),
-        Err(error @ (TargetError::NoOssieModel { .. } | TargetError::CloudGold)) => {
+/// Halts with the diagnostic of a run that cannot publish, which executes nothing
+/// (MG-REQ-0719.4, MG-REQ-0719.6), and with [`CliError::Unreadable`] when the Ossie model cannot be read.
+pub(crate) fn target(ports: &Ports<'_>, read: &ReadProject) -> Result<Option<PublishTarget>, Halt> {
+    publication_target(ports.files, read).map_err(|error| match error {
+        TargetError::NoOssieModel { .. } | TargetError::CloudGold => {
             let code = error.code().unwrap_or_default();
-            Ok(Err(Box::new(Diagnostic::of_code(code, error.to_string()))))
+            Diagnostic::of_code(code, error.to_string()).into()
         }
-        Err(error) => Err(CliError::Unreadable(error.to_string())),
-    }
+        error => CliError::Unreadable(error.to_string()).into(),
+    })
 }
 
 /// What a run gives stage 6 besides its ports.
@@ -88,7 +84,7 @@ pub(crate) struct RunContext<'a> {
 /// What a run is built from: whether the gold of its environment is `prod`'s
 /// (MG-REQ-1206.2), so that a run that reuses and computes publishes (MG-REQ-1209), and the
 /// commit it was built from (MG-REQ-1209.3).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Origin {
     shares_prod: bool,
     source_commit: Option<String>,
@@ -213,7 +209,7 @@ fn publish(
 fn moved(published: &Published, output: &mut Output<'_>) -> Stage6 {
     let manifest_id = published.manifest_id.as_str().to_owned();
     if let Err(error) = output.published(&manifest_id) {
-        return Stage6::Failed(vec![Diagnostic::of_cli(&error)]);
+        return Stage6::Failed(vec![Diagnostic::from(&error)]);
     }
     Stage6::Published {
         manifest_id,

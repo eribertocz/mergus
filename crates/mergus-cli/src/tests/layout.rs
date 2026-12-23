@@ -1,8 +1,9 @@
 //! MG-REQ-1346: where each line of an error comes from.
 
 use crate::catalog;
-use crate::diagnostic::{Diagnostic, Location};
+use crate::diagnostic::Resolved;
 use crate::layout::render;
+use mergus_contracts::{Diagnostic, Location};
 
 fn diagnostic(code: &'static str, location: Option<Location>, source: Option<&str>) -> Diagnostic {
     Diagnostic {
@@ -25,7 +26,7 @@ fn at(file: &str, line: Option<usize>, column: Option<usize>) -> Option<Location
 }
 
 fn text(diagnostic: &Diagnostic) -> String {
-    render(&diagnostic.resolve().unwrap(), false)
+    render(&Resolved::of(diagnostic).unwrap(), false)
 }
 
 #[test]

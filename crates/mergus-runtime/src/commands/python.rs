@@ -15,13 +15,13 @@ use mergus_ports::{
 use mergus_project::{Layout, ModelLanguage, read_configuration, read_layout};
 
 use crate::Outcome;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::Command;
 use crate::commands::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// The version of Mergus, which names its environment.
 const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -10,7 +10,6 @@ use mergus_upkeep::{Migrated, Rewriting, State};
 
 use crate::Outcome;
 use crate::commands::args::{self, Invocation};
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::output::Output;
@@ -18,6 +17,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{Command, DRY_RUN, ENV, FILES, RESTORE, SOURCE_ENV, TARGET_ENV};
 use crate::commands::validate::source_line;
+use mergus_contracts::Diagnostic;
 
 /// Runs `migrate` for `invocation` (MG-REQ-1553) and returns its exit code and diagnostics.
 ///
@@ -40,7 +40,7 @@ pub fn command(
             left: left.iter().map(|list| list.message.clone()).collect(),
             dry_run,
         })?;
-        let left = left.into_iter().map(Diagnostic::of_finding).collect();
+        let left = left.into_iter().collect();
         return Ok((exit::SUCCESS, left));
     }
     let state = state(ports, &root);
@@ -123,7 +123,7 @@ pub fn deprecated(ports: &Ports<'_>, command: Command) -> Vec<Diagnostic> {
     mergus_upkeep::deprecated(ports.files, ports.sql_parser, &root)
         .into_iter()
         .map(|found| {
-            let mut warning = Diagnostic::of_finding(found);
+            let mut warning = found;
             warning.source = source_line(ports.files, &root, &warning);
             warning
         })

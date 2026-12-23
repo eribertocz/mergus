@@ -13,15 +13,16 @@ use mergus_project::{PROD, read_configuration};
 use crate::args::{self, Invocation};
 use crate::commands::{DRY_RUN, SOURCE_ENV, TARGET_ENV};
 use crate::confirm::{confirm, current_line};
-use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::execution::{self, lease};
 use crate::exit;
+use crate::halt::Halt;
 use crate::output::Output;
 use crate::planning::{make, plan};
 use crate::project;
 use crate::run::Ports;
 use crate::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";
@@ -118,9 +119,9 @@ fn ask_replan(
     output: &mut Output<'_>,
     source: &Source,
 ) -> Result<Option<Ended>, CliError> {
-    let runs = match replanned(ports, source.environment(), output.run_id())? {
+    let runs = match replanned(ports, source.environment(), output.run_id()) {
         Ok(runs) => runs,
-        Err(diagnostics) => return Ok(Some((exit::SUCCESS, diagnostics))),
+        Err(halt) => return halt.ending().map(Some),
     };
     let shown = format!("Re-plan: {runs} models run before publication");
     ask(ports, invocation, output, source, shown)
@@ -149,27 +150,18 @@ fn ask(
 }
 
 /// The count of the steps of the re-plan of `environment` that are not `skip`
-/// (MG-REQ-1307.2), or the diagnostics that stop planning it, before any change.
+/// (MG-REQ-1307.2).
 ///
 /// # Errors
 ///
-/// Fails when the plan cannot be made.
-fn replanned(
-    ports: &Ports<'_>,
-    environment: &str,
-    run_id: &str,
-) -> Result<Result<usize, Vec<Diagnostic>>, CliError> {
+/// Halts with what stops planning it, before any change.
+fn replanned(ports: &Ports<'_>, environment: &str, run_id: &str) -> Result<usize, Halt> {
     let words = ["plan", "--env", environment].map(str::to_owned);
     let invocation = args::parse(&words)?;
     let on_source = ports.on_environment(environment);
-    Ok(make(&on_source, &invocation, run_id)?.map(|made| {
-        made.plan
-            .document()
-            .steps
-            .iter()
-            .filter(|step| step.action != StepAction::Skip)
-            .count()
-    }))
+    let made = make(&on_source, &invocation, run_id)?;
+    let steps = made.planned.plan.document().steps.iter();
+    Ok(steps.filter(|step| step.action != StepAction::Skip).count())
 }
 
 /// The diagnostics a promotion stopped with before any change.
@@ -267,7 +259,8 @@ fn replan(
     let on_source = ports.on_environment(environment);
     output.set_environment(environment);
     let ran = if dry_run {
-        plan(&on_source, &invocation, output).map(|diagnostics| (exit::SUCCESS, diagnostics))
+        plan(&on_source, &invocation, output)
+            .map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found)))
     } else {
         execution::run(&on_source, &invocation, output)
     };

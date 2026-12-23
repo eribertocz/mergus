@@ -5,18 +5,19 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use mergus_contracts::Diagnostic;
 use mergus_ports::FileSystem;
 use mergus_project::{DeprecatedPartition, deprecated_partitions};
 
-use crate::finding::write_or_migrate;
-use crate::{Finding, UpkeepError};
+use crate::UpkeepError;
+use crate::finding::{deprecated_form, write_or_migrate};
 
 /// The code of the warning of the deprecated form (MG-REQ-0658.2).
 const DEPRECATED: &str = "MG-0641";
 
 /// The warning of each deprecated form of the project at `root`, located at its line; none
 /// when a file cannot be read, which the command itself reports.
-pub(super) fn warnings(files: &dyn FileSystem, root: &Path) -> Vec<Finding> {
+pub(super) fn warnings(files: &dyn FileSystem, root: &Path) -> Vec<Diagnostic> {
     deprecated_partitions(files, root)
         .unwrap_or_default()
         .iter()
@@ -27,7 +28,7 @@ pub(super) fn warnings(files: &dyn FileSystem, root: &Path) -> Vec<Finding> {
             );
             let at = (found.path.as_str(), found.line);
             let form = format!("{} = \"{}\"", mergus_project::PARTITION_BY, found.by);
-            Finding::deprecated(DEPRECATED, at, message, write_or_migrate(&form))
+            deprecated_form(DEPRECATED, at, message, write_or_migrate(&form))
         })
         .collect()
 }

@@ -2,6 +2,7 @@
 //! `run` and `backfill` (MG-REQ-0008).
 
 use crate::commands::name::PRODUCT;
+use mergus_cycle::CycleError;
 use mergus_upkeep::UpkeepError;
 
 /// What to do instead of giving a secret value as an argument.
@@ -145,25 +146,6 @@ pub enum CliError {
         /// The path given.
         given: String,
     },
-    /// A word of a selection is not a selector (MG-REQ-1305).
-    #[error("`{given}` is not a selector: {reason}")]
-    InvalidSelector {
-        /// The word given.
-        given: String,
-        /// What is wrong with it.
-        reason: &'static str,
-    },
-    /// A selector or `explain` names a model or a source the project does not have
-    /// (MG-REQ-1305, MG-REQ-1352.3).
-    #[error("{kind} `{given}` does not exist{}", closest_suffix(.closest.as_deref()))]
-    UnknownName {
-        /// What the name names: `model` or `source`.
-        kind: &'static str,
-        /// The name given.
-        given: String,
-        /// The closest name of that kind (MG-REQ-0359).
-        closest: Option<String>,
-    },
     /// `explain` names a code the catalog does not have (MG-REQ-1352.3).
     #[error("error code `{given}` does not exist{}", closest_suffix(.closest.as_deref()))]
     UnknownCode {
@@ -217,10 +199,9 @@ pub enum CliError {
         /// `--to`.
         to: String,
     },
-    /// `run` and `backfill` need DuckDB, which needs a user cache directory for its
-    /// extensions (MG-REQ-0710).
-    #[error("no DuckDB is available: there is no user cache directory for its extensions")]
-    NoDatabase,
+    /// The run cycle cannot work.
+    #[error(transparent)]
+    Cycle(#[from] CycleError),
     /// The upkeep of the project stopped: its state is of another version (MG-REQ-1541), or a
     /// file of it cannot be read or written.
     #[error(transparent)]
@@ -263,8 +244,6 @@ impl CliError {
             Self::NameTaken { .. } => "MG-1306",
             Self::FileExists { .. } => "MG-1307",
             Self::Unwritable { .. } => "MG-1308",
-            Self::InvalidSelector { .. } => "MG-1309",
-            Self::UnknownName { .. } => "MG-1310",
             Self::UnknownCode { .. } => "MG-1311",
             Self::InvalidSetting { .. } => "MG-1312",
             Self::InvalidUserConfig { .. } => "MG-1313",
@@ -272,7 +251,7 @@ impl CliError {
             Self::IdempotencyClaimed { .. } => "MG-1315",
             Self::NotAProjectFile { .. } => "MG-1320",
             Self::InvalidDate { .. } | Self::InvertedBackfill { .. } => "MG-0706",
-            Self::NoDatabase => "MG-0707",
+            Self::Cycle(error) => error.code(),
             Self::Upkeep(error) => error.code(),
             Self::Python(error) => error.code(),
         }
@@ -287,10 +266,7 @@ impl CliError {
             | Self::MissingCommand { closest }
             | Self::InvalidValue { closest, .. } => Some(format!("Use `{closest}`.")),
             Self::InvalidName { suggestion, .. } => Some(format!("Use `{suggestion}`.")),
-            Self::UnknownName {
-                closest: Some(closest),
-                ..
-            } => Some(format!("Use `{closest}`.")),
+            Self::Cycle(error) => error.hint(),
             Self::UnknownCode {
                 closest: Some(closest),
                 ..
@@ -315,8 +291,6 @@ impl CliError {
             | Self::NameTaken { .. }
             | Self::FileExists { .. }
             | Self::Unwritable { .. }
-            | Self::InvalidSelector { .. }
-            | Self::UnknownName { closest: None, .. }
             | Self::UnknownCode { closest: None, .. }
             | Self::InvalidSetting { .. }
             | Self::InvalidUserConfig { .. }
@@ -324,7 +298,6 @@ impl CliError {
             | Self::IdempotencyClaimed { .. }
             | Self::InvalidDate { .. }
             | Self::InvertedBackfill { .. }
-            | Self::NoDatabase
             | Self::Upkeep(_)
             | Self::Python(_) => None,
         }

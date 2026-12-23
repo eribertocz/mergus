@@ -1,42 +1,50 @@
-// size: the works of a run and of a preview are built from the same private pieces
-//! The read project mapped onto the runtime's [`Work`]: one [`SqlWork`] per `.sql` model the
+//! The read project mapped onto the [`Work`] of a run: one [`SqlWork`] per `.sql` model the
 //! plan can compute, through `mergus-engine-duckdb`, with each output schema as DuckDB
 //! describes it against empty inputs (MG-REQ-0604), and one Polars work per `.py` model
-//! ([`crate::polars`]). A model that reads `raw.<table>` gets the raw catalog, attached
+//! ([`polars`]). A model that reads `raw.<table>` gets the raw catalog, attached
 //! encrypted and read-only at the snapshot of raw the run takes once after its extractions
 //! (MG-REQ-0704, MG-REQ-0515). The bytes the computed steps scan are measured at that
 //! snapshot (MG-REQ-0718.2).
 
+mod arrow_types;
+mod columns;
+mod in_place;
+mod inputs;
+mod numbering;
+mod polars;
+mod source;
+pub(crate) mod stored;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use arrow::datatypes::{Field, Schema, SchemaRef};
+use arrow::datatypes::SchemaRef;
 
 use mergus_adapter_ducklake::{Catalog, Zone, zone_storage};
 use mergus_contracts::generated::mergus_plan_v1::Step as PlanStep;
-use mergus_cycle::{InPlace, ModelWork, SqlInput, SqlWork, Work};
-use mergus_engine_duckdb::column_type;
 use mergus_load::{
     RAW_ALIAS, RawOffTable, RunInputs, SqlCatalog, measure_raw, raw_catalog, take_raw_snapshot,
 };
-use mergus_plan::{Numbered, Plan};
+use mergus_plan::{Instant, Numbered, Plan, PlanRequest};
 use mergus_ports::{Database, Python, ResultColumn, SqlText};
 use mergus_project::{
-    KnownTables, LayoutError, ReadModel, ReadProject, RunParameters, read_sql_step, sql_schema,
+    KnownTables, ReadModel, ReadProject, RunParameters, read_sql_step, sql_schema,
 };
 use mergus_security::{ExposeSecret, Reference};
 
-use crate::arrow_types::schema;
-use crate::diagnostic::Diagnostic;
-use crate::error::CliError;
-use crate::in_place::{in_place, read_in_place};
-use crate::numbering::{stored_columns, stored_result};
-use crate::polars::polars_work;
-use crate::run::Ports;
+pub(crate) use arrow_types::schema;
+pub(crate) use inputs::{Tokens, loaded_inputs, raw_tokens, run_inputs};
+pub(crate) use numbering::{lines, stored_columns};
+pub(crate) use polars::{polars_work, python_model, step_parameters, steps_to};
+pub use source::attach_source;
 
-/// The code of a column type a segment cannot hold exactly (MG-REQ-0604).
-pub(crate) const UNREPRESENTABLE: &str = "MG-0101";
+use crate::{
+    CycleError, CyclePorts, InPlace, ModelWork, SqlInput, SqlWork, Stop, Work, find_model,
+    secret_diagnostic,
+};
+use columns::{carried, columns_of, input_schema, of_model};
+use in_place::{in_place, read_in_place};
+use numbering::stored_result;
 
 /// The results already described: the columns of the `.sql` steps, of the raw tables and of the
 /// seeds, and the schemas of the `.py` steps, as their results are stored.
@@ -46,15 +54,32 @@ pub(crate) type Found<'f> = (
 );
 
 /// What the work of a run needs besides the project.
-pub(crate) struct Context<'a> {
-    pub(crate) ports: &'a Ports<'a>,
-    pub(crate) database: &'a dyn Database,
+pub struct WorkContext<'a> {
+    /// The ports.
+    pub ports: CyclePorts<'a>,
+    /// The DuckDB of the works, which spills into the scratch directory.
+    pub database: &'a dyn Database,
     /// The Python of the Polars steps, located once per run; `None` without a `.py` model.
-    pub(crate) python: Option<&'a dyn Python>,
+    pub python: Option<&'a dyn Python>,
     /// The run's scratch directory, where the Polars steps are planned.
-    pub(crate) scratch: PathBuf,
+    pub scratch: PathBuf,
     /// The run parameters every step binds (MG-REQ-0603).
-    pub(crate) parameters: RunParameters,
+    pub parameters: RunParameters,
+}
+
+/// The seconds of a day.
+const SECONDS_PER_DAY: i64 = 86_400;
+
+/// The run parameters: `run_time` is the instant the run of `request` starts and `run_date`
+/// its day, both in UTC (MG-REQ-0603).
+#[must_use]
+pub fn run_parameters(request: &PlanRequest) -> RunParameters {
+    let seconds = request.run_start.map_or(0, Instant::unix_seconds);
+    RunParameters {
+        run_date: i32::try_from(seconds.div_euclid(SECONDS_PER_DAY)).unwrap_or_default(),
+        run_time: seconds.saturating_mul(1_000_000),
+        ..RunParameters::default()
+    }
 }
 
 /// The works of the models of a run, described once, before anything is extracted.
@@ -83,15 +108,15 @@ pub(crate) struct Described<'w> {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Internal`] for a plan that does not fit `project`, and when a port
+/// Fails with [`CycleError::Internal`] for a plan that does not fit `project`, and when a port
 /// fails.
 pub(crate) fn work<'w, 'a: 'w>(
-    context: &Context<'a>,
+    context: &WorkContext<'a>,
     project: &ReadProject,
     plan: &Plan,
     inputs: &RunInputs<'w>,
     mut schemas: BTreeMap<String, SchemaRef>,
-) -> Result<Result<Described<'w>, Vec<Diagnostic>>, CliError> {
+) -> Result<Described<'w>, Stop> {
     let known = project.known();
     let macros = project.macros.texts();
     let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
@@ -107,17 +132,14 @@ pub(crate) fn work<'w, 'a: 'w>(
     for step in &plan.document().steps {
         let model = model_of(project, step)?;
         if model.options.path.ends_with(".py") {
-            let (work, schema) = match polars_work(
+            let (work, schema) = polars_work(
                 context,
                 project,
                 (model, None),
                 (&columns, &schemas),
                 inputs,
                 &mut raw,
-            )? {
-                Ok(planned) => planned,
-                Err(diagnostics) => return Ok(Err(diagnostics)),
-            };
+            )?;
             let result = work.result();
             let schema = stored_result(&step.model, result, &schema, &mut numbered);
             if !plan.reused(&step.model) {
@@ -126,29 +148,23 @@ pub(crate) fn work<'w, 'a: 'w>(
             schemas.insert(step.model.clone(), schema);
             continue;
         }
-        let mut sql = match described(context, &known, project, model, &columns, &schemas)? {
-            Ok(described) => described,
-            Err(diagnostics) => return Ok(Err(diagnostics)),
-        };
+        let mut sql = described(context, &known, project, model, &columns, &schemas)?;
         // The one step of a `.sql` model is named like the model (MG-REQ-0631.2).
         sql.columns = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
         if !plan.reused(&step.model) {
             let found = (&sql, (&columns, &schemas), macros.clone());
-            let work = match computed(context, project, model, inputs, found, &mut raw)? {
-                Ok(work) => work,
-                Err(diagnostic) => return Ok(Err(vec![diagnostic])),
-            };
+            let work = computed(context, project, model, inputs, found, &mut raw)?;
             models.insert(step.model.clone(), Box::new(work));
         }
         columns.insert(step.model.clone(), sql.columns);
     }
-    Ok(Ok(Described {
+    Ok(Described {
         models,
         raw,
         columns,
         schemas,
         numbered,
-    }))
+    })
 }
 
 impl<'w> Described<'w> {
@@ -156,7 +172,7 @@ impl<'w> Described<'w> {
     /// computes reads raw, the bytes these steps scan and the snapshot of raw they read.
     pub(crate) fn of_plan<'a: 'w>(
         self,
-        context: &Context<'a>,
+        context: &WorkContext<'a>,
         plan: &Plan,
         inputs: &RunInputs<'w>,
     ) -> Work<'w> {
@@ -177,51 +193,41 @@ impl<'w> Described<'w> {
 /// `columns` and `schemas`, with `macros`: the raw catalog it reads, resolved once into `raw`,
 /// and the sources it reads in place.
 pub(crate) fn computed<'a>(
-    context: &Context<'a>,
+    context: &WorkContext<'a>,
     project: &ReadProject,
     model: &ReadModel,
     inputs: &RunInputs<'_>,
     (sql, found, macros): (&SqlModel, Found<'_>, Vec<String>),
     raw: &mut Option<SqlCatalog>,
-) -> Result<Result<SqlWork<'a>, Diagnostic>, CliError> {
-    let (in_place, catalogs) = match attached(context, project, &model.inputs, inputs, raw)? {
-        Ok(attached) => attached,
-        Err(diagnostic) => return Ok(Err(diagnostic)),
-    };
-    Ok(sql_work(context, model, sql, found, macros)
-        .map(|work| SqlWork {
-            catalogs,
-            in_place,
-            ..work
-        })
-        .map_err(|diagnostic| *diagnostic))
+) -> Result<SqlWork<'a>, Stop> {
+    let (in_place, catalogs) = attached(context, project, &model.inputs, inputs, raw)?;
+    let work = sql_work(context, model, sql, found, macros)?;
+    Ok(SqlWork {
+        catalogs,
+        in_place,
+        ..work
+    })
 }
 
 /// What a segment that reads the tables `read` attaches: the sources of those `inputs` reads in
 /// place, and the raw catalog when it reads another table of raw, resolved once into `raw`. Or
 /// the diagnostic of a source or a catalog that cannot be used.
 pub(crate) fn attached(
-    context: &Context<'_>,
+    context: &WorkContext<'_>,
     project: &ReadProject,
     read: &[String],
     inputs: &RunInputs<'_>,
     raw: &mut Option<SqlCatalog>,
-) -> Result<Result<(InPlace, Vec<SqlCatalog>), Diagnostic>, CliError> {
+) -> Result<(InPlace, Vec<SqlCatalog>), Stop> {
     let off = read_in_place(read, inputs.raw_off());
-    let catalogs = match raw_catalogs(context, project, read, &off, raw)? {
-        Ok(catalogs) => catalogs,
-        Err(diagnostic) => return Ok(Err(diagnostic)),
-    };
-    in_place(context.ports, project, read, &off, catalogs)
+    let catalogs = raw_catalogs(context, project, read, &off, raw)?;
+    in_place(&context.ports, project, read, &off, catalogs)
 }
 
 /// The model of `step`.
-fn model_of<'p>(project: &'p ReadProject, step: &PlanStep) -> Result<&'p ReadModel, CliError> {
-    project
-        .models
-        .iter()
-        .find(|model| model.options.name == step.model)
-        .ok_or_else(|| CliError::Internal(format!("no model `{}`", step.model)))
+fn model_of<'p>(project: &'p ReadProject, step: &PlanStep) -> Result<&'p ReadModel, CycleError> {
+    find_model(project, &step.model)
+        .ok_or_else(|| CycleError::Internal(format!("no model `{}`", step.model)))
 }
 
 /// Whether the reference `input` names a table of raw.
@@ -235,63 +241,52 @@ pub(crate) fn is_raw(input: &str) -> bool {
 /// `raw.<table>` other than the tables `off` of sources it reads in place, resolved once into `raw` for the whole run,
 /// else none. Returns the diagnostic of a raw catalog that cannot be used.
 fn raw_catalogs(
-    context: &Context<'_>,
+    context: &WorkContext<'_>,
     project: &ReadProject,
     inputs: &[String],
     off: &[&RawOffTable],
     raw: &mut Option<SqlCatalog>,
-) -> Result<Result<Vec<SqlCatalog>, Diagnostic>, CliError> {
+) -> Result<Vec<SqlCatalog>, Stop> {
     let in_raw = |input: &String| {
         let lower = input.to_lowercase();
         is_raw(input) && !off.iter().any(|table| table.table == lower)
     };
     if !inputs.iter().any(in_raw) {
-        return Ok(Ok(Vec::new()));
+        return Ok(Vec::new());
     }
     if let Some(found) = raw {
-        return Ok(Ok(vec![found.clone()]));
+        return Ok(vec![found.clone()]);
     }
-    let found = match raw_input(context, project)? {
-        Ok(found) => found,
-        Err(diagnostic) => return Ok(Err(diagnostic)),
-    };
+    let found = raw_input(context, project)?;
     *raw = Some(found.clone());
-    Ok(Ok(vec![found]))
+    Ok(vec![found])
 }
 
 /// The raw catalog of `project`: its raw zone, with the value of its catalog secret for a
 /// `cloud` zone, resolved through `mergus-security` (MG-REQ-0515.2).
-pub(crate) fn raw_input(
-    context: &Context<'_>,
-    project: &ReadProject,
-) -> Result<Result<SqlCatalog, Diagnostic>, CliError> {
+fn raw_input(context: &WorkContext<'_>, project: &ReadProject) -> Result<SqlCatalog, Stop> {
     let storage = zone_storage(&project.configuration)
         .into_iter()
         .find(|storage| storage.zone == Zone::Raw)
-        .ok_or_else(|| CliError::Internal("the project has no raw zone".to_owned()))?;
+        .ok_or_else(|| CycleError::Internal("the project has no raw zone".to_owned()))?;
     let connection = match &storage.catalog {
         Catalog::Postgres { secret } => {
             let reference = Reference::parse(secret).ok_or_else(|| {
-                CliError::Internal(format!("`{secret}` is not a secret reference"))
+                CycleError::Internal(format!("`{secret}` is not a secret reference"))
             })?;
             let places = context.ports.secrets(&project.root);
-            match places.resolve(&reference, "raw.catalog") {
-                Ok(value) => Some(value),
-                Err(error) => return Ok(Err(Diagnostic::of_secret(&error))),
-            }
+            let value = places.resolve(&reference, "raw.catalog");
+            Some(value.map_err(|error| secret_diagnostic(&error))?)
         }
         Catalog::DuckDb { .. } | Catalog::Sqlite { .. } => None,
     };
     let connection = connection.as_ref().map(|value| value.expose_secret());
     match raw_catalog(context.ports.files, &storage, &project.root, connection) {
-        Ok(catalog) => Ok(Ok(SqlCatalog {
+        Ok(catalog) => Ok(SqlCatalog {
             catalog,
             name: storage.catalog.name().to_owned(),
-        })),
-        Err(error) => match error.code() {
-            Some(code) => Ok(Err(Diagnostic::of_code(code, error.to_string()))),
-            None => Err(CliError::Internal(error.to_string())),
-        },
+        }),
+        Err(error) => Err(Stop::of_coded(error.code(), error.to_string())),
     }
 }
 
@@ -309,21 +304,18 @@ pub(crate) struct SqlModel {
 /// exactly, and seeds, with their declared columns. Returns the diagnostic of an input DuckDB
 /// has no such type for.
 pub(crate) fn described(
-    context: &Context<'_>,
+    context: &WorkContext<'_>,
     known: &KnownTables,
     project: &ReadProject,
     model: &ReadModel,
     columns: &BTreeMap<String, Vec<ResultColumn>>,
     schemas: &BTreeMap<String, SchemaRef>,
-) -> Result<Result<SqlModel, Vec<Diagnostic>>, CliError> {
+) -> Result<SqlModel, Stop> {
     let path = &model.options.path;
     let mut inputs = BTreeMap::new();
     for input in &model.inputs {
         if let Some(schema) = schemas.get(input) {
-            match columns_of(input, schema) {
-                Ok(found) => inputs.insert(input.clone(), found),
-                Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
-            };
+            inputs.insert(input.clone(), columns_of(input, schema)?);
             continue;
         }
         let seed = project
@@ -335,89 +327,36 @@ pub(crate) fn described(
             .get(input)
             .or_else(|| seed.map(|seed| &seed.columns))
             .ok_or_else(|| {
-                CliError::Internal(format!(
+                CycleError::Internal(format!(
                     "`{path}` reads `{input}`, which raw does not hold: its source is read in place"
                 ))
             })?;
         inputs.insert(input.clone(), found.clone());
     }
     let parser = context.ports.sql_parser;
-    let step = match read_sql_step(path, model.code.as_bytes(), known, parser) {
-        Ok(step) => step,
-        Err(error) => return layout(error),
-    };
-    let described = match sql_schema(context.database, &step, &inputs) {
-        Ok(described) => described,
-        Err(error) => return layout(error),
-    };
-    Ok(Ok(SqlModel {
+    let step = read_sql_step(path, model.code.as_bytes(), known, parser)?;
+    let described = sql_schema(context.database, &step, &inputs)?;
+    Ok(SqlModel {
         params: step.bind(&context.parameters),
         parameters: step.parameters,
         sql: step.sql,
         columns: described,
-    }))
-}
-
-/// The columns of `schema`, the stored result of the Polars model `name`, as DuckDB holds them.
-fn columns_of(name: &str, schema: &Schema) -> Result<Vec<ResultColumn>, Box<Diagnostic>> {
-    let column = |field: &Arc<Field>| {
-        let data_type = field.data_type();
-        column_type(data_type)
-            .map(|data_type| ResultColumn {
-                name: field.name().clone(),
-                data_type: data_type.into(),
-            })
-            .map_err(|_| uncarried(&format!("model `{name}`"), field.name(), data_type))
-    };
-    schema.fields().iter().map(column).collect()
-}
-
-/// The diagnostic of the column `column` of `owner`, of a type a segment cannot hold exactly.
-pub(crate) fn uncarried(
-    owner: &str,
-    column: &str,
-    data_type: &dyn std::fmt::Display,
-) -> Box<Diagnostic> {
-    Box::new(Diagnostic::of_code(
-        UNREPRESENTABLE,
-        format!("{owner}: column `{column}` has type `{data_type}`, which a run cannot carry"),
-    ))
-}
-
-/// The diagnostics of `error`, or the failure of its port.
-fn layout<T>(error: LayoutError) -> Result<Result<T, Vec<Diagnostic>>, CliError> {
-    match error {
-        LayoutError::Invalid(errors) => {
-            Ok(Err(errors.iter().map(Diagnostic::of_project).collect()))
-        }
-        other => Err(CliError::Unreadable(other.to_string())),
-    }
+    })
 }
 
 /// The DuckDB work of `model`, whose inputs are the described steps of `columns` and the
 /// planned ones of `schemas`.
 fn sql_work<'a>(
-    context: &Context<'a>,
+    context: &WorkContext<'a>,
     model: &ReadModel,
     sql: &SqlModel,
-    (columns, schemas): Found<'_>,
+    found: Found<'_>,
     macros: Vec<String>,
-) -> Result<SqlWork<'a>, Box<Diagnostic>> {
-    let carried = |name: &str, found: &[ResultColumn]| {
-        schema(found).map_err(|(column, data_type)| {
-            uncarried(&format!("model `{name}`"), &column, &data_type)
-        })
-    };
+) -> Result<SqlWork<'a>, Stop> {
     let mut inputs = Vec::with_capacity(model.inputs.len());
     // A raw table is read from the raw catalog, not from a boundary.
     for input in model.inputs.iter().filter(|input| !is_raw(input)) {
-        let schema = match schemas.get(input) {
-            Some(planned) => planned.clone(),
-            None => carried(
-                input,
-                columns.get(input).map(Vec::as_slice).unwrap_or_default(),
-            )?,
-        };
+        let schema = input_schema(input, found)?;
         inputs.push(SqlInput {
             name: input.clone(),
             schema,
@@ -433,6 +372,6 @@ fn sql_work<'a>(
         catalogs: Vec::new(),
         in_place: InPlace::default(),
         inputs,
-        output: carried(&model.options.name, &sql.columns)?,
+        output: carried(&of_model(&model.options.name), &sql.columns)?,
     })
 }

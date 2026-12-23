@@ -13,15 +13,16 @@ use mergus_ports::{CancelToken, Clock};
 use watch::{POLL, Saved, Watched};
 
 use crate::args::Invocation;
-use crate::diagnostic::{Diagnostic, group};
+use crate::diagnostic::group;
 use crate::environment::undeclared;
 use crate::error::CliError;
 use crate::execution::check::check;
-use crate::exit;
+use crate::halt::Halt;
 use crate::output::Output;
 use crate::preview::LastStep;
 use crate::project;
 use crate::run::Ports;
+use mergus_contracts::Diagnostic;
 
 /// What shows the output of a model on all its rows (MG-REQ-0680).
 pub(crate) trait Preview {
@@ -40,23 +41,21 @@ pub(crate) trait Preview {
     ) -> Result<Option<Vec<Diagnostic>>, CliError>;
 }
 
-/// Runs `dev` for `invocation`, showing the last step of each saved model, or returns the
-/// diagnostic that stops it.
+/// Runs `dev` for `invocation`, showing the last step of each saved model.
 ///
 /// # Errors
 ///
-/// Fails when the project cannot be watched or the output cannot be written.
+/// Halts with a parameter it cannot use, when the project cannot be watched, and when the
+/// output cannot be written.
 pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<(u8, Vec<Diagnostic>), CliError> {
+) -> Result<Vec<Diagnostic>, Halt> {
     let preview = LastStep::new(invocation);
-    let refused = preview.refused(ports)?;
-    if refused.is_none() {
-        dev(ports, invocation, &preview, output)?;
-    }
-    Ok((exit::SUCCESS, refused.into_iter().collect()))
+    preview.check(ports)?;
+    dev(ports, invocation, &preview, output)?;
+    Ok(Vec::new())
 }
 
 /// Runs `dev` until Ctrl-C, which is how it ends: with success, whatever the project held
@@ -103,20 +102,23 @@ fn checked(
 ) -> Result<Option<BTreeMap<String, String>>, CliError> {
     let found = match undeclared(ports) {
         Ok(None) => check(ports, invocation, output.run_id()),
-        Ok(Some(diagnostic)) => Ok(Err(vec![diagnostic])),
-        Err(error) => Err(error),
+        Ok(Some(diagnostic)) => Err(diagnostic.into()),
+        Err(error) => Err(error.into()),
     };
     // Ctrl-C can stop the check itself, which then has nothing to say.
     if ports.cancel.is_cancelled() {
         return Ok(None);
     }
-    match found.unwrap_or_else(|error| Err(vec![Diagnostic::of_cli(&error)])) {
+    let diagnostics = match found {
         Ok(models) => {
             output.report(&format!("{}: no errors\n", counted(models.len())))?;
-            Ok(Some(models))
+            return Ok(Some(models));
         }
-        Err(diagnostics) => shown(diagnostics, output).map(|()| None),
-    }
+        Err(Halt::Cancelled) => return Ok(None),
+        Err(Halt::Refused(diagnostics)) => diagnostics,
+        Err(Halt::Failed(error)) => vec![Diagnostic::from(&error)],
+    };
+    shown(diagnostics, output).map(|()| None)
 }
 
 /// `count` models, in words.

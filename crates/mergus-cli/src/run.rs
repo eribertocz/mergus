@@ -5,19 +5,15 @@ use std::io::Write;
 use mergus_runtime::commands::cycle::{Ending, perform};
 
 use crate::args::{self, Invocation};
-use crate::commands::{Command, EXCLUDE, IDEMPOTENCY_KEY, PARAMETERS, SELECTION};
-use crate::diagnostic::Diagnostic;
-use crate::environment::of_environment;
+use crate::commands::{Command, IDEMPOTENCY_KEY};
 use crate::error::CliError;
-use crate::execution::found::selected;
 use crate::explain::explain;
+use crate::halt::Halt;
 use crate::mode::{colors, detect};
-use crate::models::Whole;
 use crate::output::Output;
 use crate::planning::plan;
-use crate::selection::{listed, listing};
 use crate::terminal::{Style, Terminal};
-use crate::{execution, exit, models, parameters, promote};
+use crate::{execution, exit, promote};
 
 pub(crate) use crate::ports::{Answers, Ports, SecretInput};
 
@@ -56,11 +52,11 @@ fn rest(
 ) -> Option<Result<Ending, CliError>> {
     let found = match invocation.command {
         Command::Run | Command::Backfill => return Some(execution::run(ports, invocation, output)),
-        Command::Preview => return Some(crate::preview::command(ports, invocation, output)),
-        Command::Dev => return Some(crate::dev::command(ports, invocation, output)),
         Command::Promote => return Some(promote::command(ports, invocation, output)),
-        Command::Why => return Some(crate::why::command(ports, invocation, output)),
-        Command::Ls => ls(ports, invocation, output),
+        Command::Preview => crate::preview::command(ports, invocation, output),
+        Command::Dev => crate::dev::command(ports, invocation, output),
+        Command::Why => crate::why::command(ports, invocation, output),
+        Command::Ls => crate::ls::command(ports, invocation, output),
         Command::Plan => plan(ports, invocation, output),
         Command::Explain => {
             let argument = invocation.value("argument").unwrap_or_default();
@@ -68,51 +64,5 @@ fn rest(
         }
         _ => return None,
     };
-    Some(found.map(|found| (exit::SUCCESS, found)))
-}
-
-/// `mergus ls [<selection>]`: every selected model and why (MG-REQ-1305).
-fn ls(
-    ports: &Ports<'_>,
-    invocation: &Invocation,
-    output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
-    if invocation.flag(PARAMETERS) {
-        return ls_parameters(ports, output);
-    }
-    let Whole {
-        project,
-        read,
-        warnings,
-    } = match models::read(ports, output.run_id())? {
-        Ok(whole) => whole,
-        Err(diagnostics) => return Ok(diagnostics),
-    };
-    let words = invocation.values(SELECTION);
-    let asked = (words.as_slice(), invocation.value(EXCLUDE));
-    let selected = match selected(ports, &project, &read.configuration, asked)? {
-        Ok(selected) => selected,
-        Err(diagnostics) => return Ok([warnings, diagnostics].concat()),
-    };
-    output.set_result(listed(&selected));
-    output.report(&listing(&selected)).map(|()| warnings)
-}
-
-/// `mergus ls --parameters`: every parameter a step may use, with its value for the selected
-/// environment and the models that read it (MG-REQ-0698). Without the project's Python, the
-/// `.py` models that read one are not known, which `MG-0719` says.
-fn ls_parameters(ports: &Ports<'_>, output: &mut Output<'_>) -> Result<Vec<Diagnostic>, CliError> {
-    let Whole {
-        project,
-        read,
-        warnings,
-    } = match models::read(ports, output.run_id())? {
-        Ok(whole) => whole,
-        Err(diagnostics) => return Ok(diagnostics),
-    };
-    let selected = of_environment(ports, &read.configuration)?;
-    let listed = parameters::declared_parameters(&project, &selected.parameters);
-    output.report(&parameters::text(&listed))?;
-    output.set_result(parameters::result(listed));
-    Ok(warnings)
+    Some(found.map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found))))
 }

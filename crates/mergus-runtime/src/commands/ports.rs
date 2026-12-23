@@ -4,7 +4,10 @@
 use std::cell::RefCell;
 use std::io::BufRead;
 use std::path::Path;
+use std::sync::Arc;
 
+use mergus_cycle::CyclePorts;
+use mergus_ports::real::RealClock;
 use mergus_ports::{
     CancelToken, Clock, Database, Environment, FileSystem, Keychain, Network, Process,
     PythonInstaller, Random, Spawner, SqlParser,
@@ -145,6 +148,22 @@ impl<'a> Ports<'a> {
             files: self.files,
             database: self.database,
             ops_database: self.ops_database,
+        }
+    }
+
+    /// The ports the run cycle uses, on the environment of the command.
+    pub fn cycle(&self) -> CyclePorts<'a> {
+        CyclePorts {
+            files: self.files,
+            environment: self.environment,
+            keychain: self.keychain,
+            clock: self.clock,
+            adapter_clock: Arc::new(RealClock::new()),
+            random: self.random,
+            sql_parser: self.sql_parser,
+            database: self.database,
+            witness: self.witness,
+            env: self.env,
         }
     }
 

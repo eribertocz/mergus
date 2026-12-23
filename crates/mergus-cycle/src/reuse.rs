@@ -22,6 +22,10 @@ use mergus_publish::{Previous, gold_lake};
 use mergus_security::PiiDecisions;
 use mergus_source::declared_tables;
 
+mod reused;
+
+pub use reused::{Reuse, reused};
+
 /// The code of a plan of an environment other than `prod` that would write a physical
 /// table the current `prod` manifest names (MG-REQ-1202.2).
 pub const SHARED_TABLE: &str = "MG-1202";
@@ -269,7 +273,7 @@ pub fn reused_entry<'m>(
 }
 
 /// The project as `prod` sees it, which [`read_reused`] reads the `prod` gold of.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ProdProject<'a> {
     /// The project root.
     pub root: &'a Path,

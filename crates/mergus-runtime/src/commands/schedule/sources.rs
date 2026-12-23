@@ -3,14 +3,12 @@
 //! (MG-REQ-0429), as an extraction attaches it.
 
 use std::path::Path;
-use std::sync::Arc;
 
-use mergus_load::{CatalogSecrets, ListedFile, SourceCheck, TriggerCheck, check_source};
-use mergus_ports::real::RealClock;
+use mergus_cycle::attach_source;
+use mergus_load::{ListedFile, SourceCheck, TriggerCheck, check_source};
 use mergus_project::{Configuration, Source};
 use mergus_source::{AttachedSource, SourceCare};
 
-use crate::commands::care::attach;
 use crate::commands::ports::Ports;
 
 /// Checks `source` of the project at `root`, seen by `configuration`, whose previous firing
@@ -28,14 +26,8 @@ pub fn check(
                 .to_owned(),
         );
     };
-    let secrets = CatalogSecrets {
-        environment: ports.environment,
-        keychain: ports.keychain,
-        // The DuckLake adapter of ops reads its clock only to expire snapshots, which a
-        // check never does.
-        clock: Arc::new(RealClock::new()),
-        witness: ports.witness,
-    };
+    let cycle = ports.cycle();
+    let secrets = cycle.catalog_secrets();
     let trigger = TriggerCheck {
         database,
         files: ports.files,
@@ -43,13 +35,13 @@ pub fn check(
         root,
         configuration,
     };
-    let mut attach_source = |source: &Source| -> Result<AttachedSource, String> {
+    let mut attach = |source: &Source| -> Result<AttachedSource, String> {
         let care = SourceCare::of(source, ports.env);
-        match attach(ports, ports.database, (root, source, &care)) {
+        match attach_source(&cycle, ports.database, (root, source, &care)) {
             Ok(Some(attached)) => Ok(attached),
             Ok(None) => Err(format!("source `{}` cannot be attached", source.name)),
             Err(diagnostic) => Err(diagnostic.message),
         }
     };
-    check_source(&trigger, source, previous, &mut attach_source)
+    check_source(&trigger, source, previous, &mut attach)
 }

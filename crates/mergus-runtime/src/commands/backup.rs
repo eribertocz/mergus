@@ -12,12 +12,12 @@ use mergus_upkeep::{CopyToVerify, PROJECT, plain};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::table::DIRECTORY;
 use crate::commands::validate::{source_line, stage_1};
+use mergus_contracts::Diagnostic;
 
 /// The configuration file of the copied project.
 const PROJECT_TOML: &str = "project.toml";
@@ -43,9 +43,7 @@ pub fn verify(
         .map_err(|error| CliError::Unreadable(error.to_string()))?;
     if !found {
         // Which other places the copy needs is written in that file.
-        return Ok(vec![Diagnostic::of_finding(
-            mergus_upkeep::missing_project(&manifest),
-        )]);
+        return Ok(vec![mergus_upkeep::missing_project(&manifest)]);
     }
     let scratch = temporary(ports.environment).join(format!("mergus-verify-{}", output.run_id()));
     ports
@@ -132,7 +130,7 @@ fn check(
         scratch,
     };
     let findings = mergus_upkeep::verify(ports.upkeep(), copy)?;
-    diagnostics.extend(findings.into_iter().map(Diagnostic::of_finding));
+    diagnostics.extend(findings);
     Ok(diagnostics)
 }
 

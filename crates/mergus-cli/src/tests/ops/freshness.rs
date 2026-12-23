@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use mergus_cycle::{ReadPorts, read_project};
+use mergus_cycle::{ReadPorts, read_project, seen};
 use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{CancelToken, FileSystem, SqlValue, Timestamp, sql};
@@ -14,7 +14,6 @@ use mergus_sim::{
 use serde_json::{Value, json};
 
 use super::FileOps;
-use crate::environment;
 use crate::freshness::{breaches, facts};
 use crate::run::Ports;
 use crate::tests::publish::FakeMenura;
@@ -120,7 +119,7 @@ fn judged(files: &SimFileSystem, ops: &FileOps, rows: &[Value]) -> (Vec<String>,
     let root = Path::new(ROOT);
     let mut read = read_project(&read_ports, root).unwrap();
     let every = read.configuration.clone();
-    read.configuration = environment::seen(&ports, root, &every).unwrap();
+    read.configuration = seen(&ports.cycle(), root, &every).unwrap();
     let rows: Vec<_> = rows
         .iter()
         .filter_map(|row| row.as_object().cloned())

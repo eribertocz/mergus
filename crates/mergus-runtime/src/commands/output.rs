@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use crate::commands::diagnostic::Resolved;
 use mergus_contracts::generated::mergus_events_v1::{
     Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
 };
@@ -12,12 +13,12 @@ use mergus_cycle::StepEnd;
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::ops::Ops;
 use crate::commands::run_id;
 use crate::commands::table::Command;
 use crate::{Done, Listener, Message, Outcome};
+use mergus_contracts::Diagnostic;
 
 mod finish;
 mod handover;
@@ -264,7 +265,7 @@ impl<'a> Output<'a> {
 
     /// Reports `diagnostic` and returns the exit code it calls for.
     pub fn diagnostic(&mut self, diagnostic: &Diagnostic) -> Result<u8, CliError> {
-        let resolved = diagnostic.resolve()?;
+        let resolved = Resolved::of(diagnostic)?;
         if crate::commands::confirm::REFUSALS.contains(&diagnostic.code) {
             self.refused = true;
         }
@@ -311,8 +312,8 @@ impl<'a> Output<'a> {
     /// MG-REQ-1128.3.
     pub fn internal(&mut self, error: &CliError) {
         // Nothing is left to report a failure to say it to.
-        let diagnostic = Diagnostic::of_cli(error);
-        let _ = match diagnostic.resolve() {
+        let diagnostic = Diagnostic::from(error);
+        let _ = match Resolved::of(&diagnostic) {
             Ok(resolved) => self.listener.hear(Message::Diagnostic(&resolved)),
             Err(_) => {
                 let text = format!("error[{}]: {error}\n", error.code());

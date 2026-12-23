@@ -21,12 +21,12 @@ use super::{
 };
 use crate::args::{Invocation, Verbosity};
 use crate::dev::{Preview, dev};
-use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::output::Output;
 use crate::preview::LastStep;
 use crate::run::Ports;
 use crate::terminal::{Style, Terminal};
+use mergus_contracts::Diagnostic;
 
 /// One step of a script: a file to save, or Ctrl-C.
 #[derive(Clone, Copy)]

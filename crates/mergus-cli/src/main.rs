@@ -34,39 +34,29 @@
 
 #![forbid(unsafe_code)]
 
-mod arrow_types;
-mod detector;
 mod dev;
 mod execution;
 mod explain;
 mod idempotency;
-mod in_place;
-mod inputs;
 mod layout;
+mod ls;
 mod mode;
 mod models;
-mod numbering;
 mod parameters;
-mod pii;
 mod planning;
-mod polars;
 mod preview;
 mod promote;
 mod publication;
 mod quality;
 mod run;
 mod run_report;
-mod selection;
-mod step_events;
 mod terminal;
 mod text;
 mod why;
-mod work;
 
 pub(crate) use mergus_runtime::commands::{
-    args, care, catalog, confirm, diagnostic, environment, error, exit, force_schema, freshness,
-    lease, limits, name, output, ports, project, python, settings, table as commands, time,
-    validate,
+    args, catalog, confirm, diagnostic, environment, error, exit, force_schema, freshness, halt,
+    lease, limits, name, output, ports, project, python, settings, table as commands, validate,
 };
 
 use std::io::{BufRead, IsTerminal, Read};

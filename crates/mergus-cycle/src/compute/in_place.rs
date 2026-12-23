@@ -8,17 +8,19 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use mergus_cycle::{InPlace, InPlaceFile, InPlacePostgres, InPlaceTable};
+use mergus_contracts::Diagnostic;
 use mergus_load::{RawOffTable, SqlCatalog};
 use mergus_ports::verified_connection;
 use mergus_project::{ReadProject, Source};
 use mergus_security::{ExposeSecret, Reference};
 use mergus_source::SourceCare;
 
-use crate::care::extraction_key;
-use crate::diagnostic::Diagnostic;
-use crate::error::CliError;
-use crate::run::Ports;
+use super::is_raw;
+use super::source::extraction_key;
+use crate::{
+    CycleError, CyclePorts, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Stop,
+    secret_diagnostic,
+};
 
 /// The name the raw catalog is attached as in a segment that also reads a source in place.
 pub(crate) const RAW_IN_PLACE: &str = "mergus_raw";
@@ -49,30 +51,26 @@ pub(crate) fn read_in_place<'r>(
 
 /// What a segment that reads `inputs`, the tables `off` of them in place, and the raw catalogs
 /// `catalogs`, attaches: each source of `off`, then the catalogs under [`RAW_IN_PLACE`]
-/// with each other raw table it reads as a view. Returns the diagnostic of a secret that
-/// does not resolve.
+/// with each other raw table it reads as a view.
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Internal`] for a source of `off` the project does not declare as a
+/// Stops with the diagnostic of a secret that does not resolve, and with [`CycleError::Internal`] for a source of `off` the project does not declare as a
 /// database read by DuckDB.
 pub(crate) fn in_place(
-    ports: &Ports<'_>,
+    ports: &CyclePorts<'_>,
     project: &ReadProject,
     inputs: &[String],
     off: &[&RawOffTable],
     catalogs: Vec<SqlCatalog>,
-) -> Result<Result<(InPlace, Vec<SqlCatalog>), Diagnostic>, CliError> {
+) -> Result<(InPlace, Vec<SqlCatalog>), Stop> {
     let mut attached = InPlace::default();
     let mut aliases: Vec<(String, String)> = Vec::new();
     for table in off {
         let alias = match aliases.iter().find(|(source, _)| *source == table.source) {
             Some((_, alias)) => alias.clone(),
             None => {
-                let alias = match attach(ports, project, &table.source, &mut attached)? {
-                    Ok(alias) => alias,
-                    Err(diagnostic) => return Ok(Err(diagnostic)),
-                };
+                let alias = attach(ports, project, &table.source, &mut attached)?;
                 aliases.push((table.source.clone(), alias.clone()));
                 alias
             }
@@ -84,7 +82,7 @@ pub(crate) fn in_place(
         });
     }
     if off.is_empty() {
-        return Ok(Ok((attached, catalogs)));
+        return Ok((attached, catalogs));
     }
     attached.tables.extend(raw_views(inputs, off));
     let catalogs = catalogs
@@ -94,7 +92,7 @@ pub(crate) fn in_place(
             catalog
         })
         .collect();
-    Ok(Ok((attached, catalogs)))
+    Ok((attached, catalogs))
 }
 
 /// A view of each table of the raw catalog among `inputs`, other than the tables `off`, read
@@ -104,7 +102,7 @@ fn raw_views(inputs: &[String], off: &[&RawOffTable]) -> Vec<InPlaceTable> {
     inputs
         .iter()
         .map(|input| input.to_lowercase())
-        .filter(|input| crate::work::is_raw(input) && !read.contains(input.as_str()))
+        .filter(|input| is_raw(input) && !read.contains(input.as_str()))
         .map(|input| {
             let name = unqualified(&input);
             InPlaceTable {
@@ -128,11 +126,11 @@ fn unqualified(table: &str) -> String {
 /// [`source_alias`]: a DuckDB file at its `location`, or PostgreSQL with the value of its
 /// extraction secret.
 fn attach(
-    ports: &Ports<'_>,
+    ports: &CyclePorts<'_>,
     project: &ReadProject,
     name: &str,
     attached: &mut InPlace,
-) -> Result<Result<String, Diagnostic>, CliError> {
+) -> Result<String, Stop> {
     let source = project
         .configuration
         .sources
@@ -150,38 +148,36 @@ fn attach(
             alias: alias.clone(),
             path,
         });
-        return Ok(Ok(alias));
+        return Ok(alias);
     }
-    Ok(postgres(ports, &project.root, source, attached)?.map(|()| source_alias(name)))
+    postgres(ports, &project.root, source, attached)?;
+    Ok(source_alias(name))
 }
 
 /// Adds the PostgreSQL source `source`, with the value of its extraction secret, to
 /// `attached` as [`source_alias`], named in errors after the source and the reference of its
 /// secret.
 fn postgres(
-    ports: &Ports<'_>,
+    ports: &CyclePorts<'_>,
     root: &Path,
     source: &Source,
     attached: &mut InPlace,
-) -> Result<Result<(), Diagnostic>, CliError> {
+) -> Result<(), Stop> {
     let care = SourceCare::of(source, ports.env);
     let reference = care
         .extraction_reference()
         .and_then(Reference::parse)
         .ok_or_else(|| internal(format!("source `{}` has no connection", source.name)))?;
-    let value = match ports
+    let value = ports
         .secrets(root)
         .resolve(&reference, extraction_key(&care))
-    {
-        Ok(value) => value,
-        Err(error) => return Ok(Err(Diagnostic::of_secret(&error))),
-    };
+        .map_err(|error| secret_diagnostic(&error))?;
     let connection = value.expose_secret().to_owned();
     // MG-REQ-1052.1: refused before connecting, with its own code; the port adds
     // `sslmode=verify-full` when it sets none.
     if let Err(error) = verified_connection(&connection) {
         let message = format!("source `{}`: {error}", source.name);
-        return Ok(Err(Diagnostic::of_code(UNVERIFIED_TLS, message)));
+        return Err(Diagnostic::of_code(UNVERIFIED_TLS, message).into());
     }
     let shown = format!(
         "`{}` (`{}`)",
@@ -193,10 +189,10 @@ fn postgres(
         postgres: care.postgres_source(&source_alias(&source.name), connection),
         shown,
     });
-    Ok(Ok(()))
+    Ok(())
 }
 
 /// A defect of Mergus.
-fn internal(message: String) -> CliError {
-    CliError::Internal(message)
+fn internal(message: String) -> CycleError {
+    CycleError::Internal(message)
 }

@@ -42,9 +42,11 @@
 #![forbid(unsafe_code)]
 
 mod change;
+mod compute;
 mod diff;
 mod intermediate;
 mod manifest_chain;
+mod planning;
 mod preview;
 mod problem;
 mod promote;
@@ -52,25 +54,33 @@ mod reuse;
 mod rollback;
 mod run;
 mod schedule;
+mod selection;
 mod separate;
+mod stages;
 mod steps;
+mod stop;
+mod view;
 
 pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
+pub use compute::{WorkContext, attach_source, run_parameters};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use intermediate::{IntermediatePorts, Intermediates, first_stored, needed_results};
 pub use manifest_chain::{
     BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
     stale_tables,
 };
-pub use preview::{Page, StepModels, as_text, read_page, salted};
+pub use planning::{Asked, PlannedRun, check_run, plan_run, selected};
+pub use preview::{
+    MERGUS, Page, PreviewedStep, StepModels, StepRequest, as_text, preview_step, read_page, salted,
+};
 pub use problem::StorageProblem;
 pub use promote::{
     PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit, promote,
     read_source, source_commit,
 };
 pub use reuse::{
-    MIXED_RUN, MixedRun, ProdProject, ReuseError, ReusePorts, check_shared_writes, masked_models,
-    mixed_run, prod_manifest, read_reused, reused_definitions, shares_prod_gold,
+    MIXED_RUN, MixedRun, Reuse, ReuseError, masked_models, mixed_run, prod_manifest, reused,
+    shares_prod_gold,
 };
 pub use rollback::{RollbackError, RollbackPlan, find_rollback, roll_back};
 pub use run::{
@@ -87,5 +97,9 @@ pub use schedule::{
     ScheduledTable, Scheduler, SchedulerPorts, Signals, StatusFacts, TableDecision, Tick,
     TriggerState, WhyFacts, WhyRun, due_checks, schedule_status, tick, why_document,
 };
+pub use selection::{Selected, select};
 pub use separate::check_storage;
+pub use stages::{Loads, Ran, RunProgress, Stage, run_stages};
 pub use steps::{EditedModel, edit_model_steps, save_python_model};
+pub use stop::{CycleError, Stop, project_diagnostic, secret_diagnostic, warning_diagnostic};
+pub use view::{CyclePorts, ProjectView, find_model, readers, seen};

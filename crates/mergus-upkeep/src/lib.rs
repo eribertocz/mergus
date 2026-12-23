@@ -24,7 +24,6 @@ use mergus_ports::{Database, FileSystem};
 pub use chains::{audit_chain, environment_chain};
 pub use copy::{PROJECT, missing_project, plain};
 pub use error::UpkeepError;
-pub use finding::Finding;
 pub use forms::{Rewriting, deprecated, references, rewrite};
 pub use migration::Migrated;
 pub use state::State;

@@ -1,37 +1,14 @@
-//! How a run ends: its exit code and diagnostics (MG-REQ-0709.2, MG-REQ-0719.3), and the
-//! `load` lines of its journal (MG-REQ-1102.2).
+//! How a run ends: its exit code and diagnostics (MG-REQ-0709.2, MG-REQ-0719.3).
 
 use mergus_cycle::{Executed, RunReport};
-use mergus_load::RunInputs;
 use mergus_ops::{CANCELLED, NO_GOLD};
 use mergus_plan::Plan;
 
-use super::of_run;
-use super::stages::Loads;
-use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::exit;
 use crate::output::Output;
 use crate::publication::{self, Stage6};
-
-/// Journals one `load` line per load registry row the run of `inputs` committed, and returns
-/// those rows (MG-REQ-1102.2).
-///
-/// # Errors
-///
-/// Fails with [`CliError::Internal`] when a row holds a secret value (MG-REQ-0145).
-pub(super) fn journal_loads(
-    output: &mut Output<'_>,
-    inputs: &RunInputs<'_>,
-) -> Result<Loads, CliError> {
-    let loads = inputs.committed_loads();
-    if let Some(ops) = output.ops() {
-        for row in &loads {
-            ops.row(mergus_ops::LineKind::Load, row.clone())?;
-        }
-    }
-    Ok(loads)
-}
+use mergus_contracts::Diagnostic;
 
 /// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
 /// it ran, after its human summary, which names the manifest published (MG-REQ-0719.3); the
@@ -75,12 +52,13 @@ pub(super) fn ended(
             output.report("run cancelled; nothing was published\n")?;
             (exit::CANCELLED, Vec::new())
         }
-        (Err(error), _) => (exit::SUCCESS, vec![of_run(error)?]),
+        (Err(error), _) => (exit::SUCCESS, vec![error.diagnostic()?]),
     };
     for error in &report.warnings {
-        let mut warning = of_run(error)?;
-        warning.warning = true;
-        diagnostics.push(warning);
+        diagnostics.push(Diagnostic {
+            warning: true,
+            ..error.diagnostic()?
+        });
     }
     diagnostics.extend(held);
     Ok((code, diagnostics))

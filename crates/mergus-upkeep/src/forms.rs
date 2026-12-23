@@ -10,11 +10,12 @@ mod values;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use mergus_contracts::Diagnostic;
 use mergus_ports::{FileSystem, PortError, SqlParser};
 use mergus_project::{ConfigKind, SecretForm, SecretUse, secret_references};
 
-use crate::finding::write_or_migrate;
-use crate::{Finding, UpkeepError};
+use crate::UpkeepError;
+use crate::finding::{deprecated_form, write_or_migrate};
 
 /// The code of the warning of a deprecated reference (MG-REQ-1008.2).
 const DEPRECATED: &str = "MG-1017";
@@ -51,7 +52,7 @@ pub fn references(files: &dyn FileSystem, root: &Path) -> Result<Vec<SecretUse>,
 /// `MG-0316` of a duration, window or delete column (MG-REQ-0384.4) and `MG-0807` of a list of
 /// `checks` (MG-REQ-0806.6). A file that cannot be read has none.
 #[must_use]
-pub fn deprecated(files: &dyn FileSystem, parser: &dyn SqlParser, root: &Path) -> Vec<Finding> {
+pub fn deprecated(files: &dyn FileSystem, parser: &dyn SqlParser, root: &Path) -> Vec<Diagnostic> {
     let texts = config_files(files, root).unwrap_or_default();
     let names = checks::models(files, root);
     references(files, root)
@@ -70,7 +71,7 @@ pub fn deprecated(files: &dyn FileSystem, parser: &dyn SqlParser, root: &Path) -
 }
 
 /// The warning `MG-1017` of the deprecated reference `used`.
-fn warning(used: &SecretUse) -> Finding {
+fn warning(used: &SecretUse) -> Diagnostic {
     let form = used.form.text();
     let message = format!(
         "`{}` line {}: key `{}` holds a secret reference in the deprecated string form; write \
@@ -78,7 +79,7 @@ fn warning(used: &SecretUse) -> Finding {
         used.path, used.line, used.key
     );
     let at = (used.path.as_str(), used.line);
-    Finding::deprecated(DEPRECATED, at, message, write_or_migrate(&form))
+    deprecated_form(DEPRECATED, at, message, write_or_migrate(&form))
 }
 
 /// The rewriting of the files of a project (MG-REQ-1554).
@@ -87,7 +88,7 @@ pub struct Rewriting {
     /// The path of each file that changed, or would change, sorted.
     pub changed: Vec<String>,
     /// The warning of each list of `checks` that stays as it is (MG-REQ-0806.6).
-    pub left: Vec<Finding>,
+    pub left: Vec<Diagnostic>,
 }
 
 /// Rewrites each file of the project at `root` that holds a deprecated form; with `dry_run`,
@@ -127,7 +128,7 @@ fn new_texts(
     files: &dyn FileSystem,
     parser: &dyn SqlParser,
     root: &Path,
-) -> Result<(BTreeMap<String, String>, Vec<Finding>), UpkeepError> {
+) -> Result<(BTreeMap<String, String>, Vec<Diagnostic>), UpkeepError> {
     let mut texts = partition_by::rewritten(files, root)?;
     for file in project_files(files, root)? {
         if let Some(text) = rewritten(&file) {

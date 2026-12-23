@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use mergus_contracts::Diagnostic;
 use mergus_ports::Database;
 use mergus_project::Source;
 use mergus_security::{ExposeSecret, Reference};
@@ -11,8 +12,7 @@ use mergus_source::{
     AttachedSource, ConnectError, InspectError, SourceCare, attach_duckdb_file, attach_postgres,
 };
 
-use crate::commands::diagnostic::Diagnostic;
-use crate::commands::ports::Ports;
+use crate::{CyclePorts, secret_diagnostic};
 
 /// The `engine` of a database source that is a DuckDB file.
 const DUCKDB: &str = "duckdb";
@@ -29,8 +29,8 @@ const POSTGRESQL: &str = "postgresql";
 ///
 /// Fails with the diagnostic of a secret that does not resolve, of an engine that differs
 /// from the declared one, or of a source that cannot be reached.
-pub fn attach(
-    ports: &Ports<'_>,
+pub fn attach_source(
+    ports: &CyclePorts<'_>,
     database: Option<&dyn Database>,
     (root, source, care): (&Path, &Source, &SourceCare),
 ) -> Result<Option<AttachedSource>, Box<Diagnostic>> {
@@ -65,7 +65,7 @@ pub fn attach(
         let value = ports
             .secrets(root)
             .resolve(&reference, extraction_key(care))
-            .map_err(|error| Box::new(Diagnostic::of_secret(&error)))?;
+            .map_err(|error| Box::new(secret_diagnostic(&error)))?;
         let postgres = care.postgres_source(&source.name, value.expose_secret().to_owned());
         attach_postgres(database, &source.name, &postgres)
     };
@@ -75,7 +75,7 @@ pub fn attach(
 }
 
 /// The key that holds [`SourceCare::extraction_reference`] of `care`.
-pub fn extraction_key(care: &SourceCare) -> &'static str {
+pub(super) fn extraction_key(care: &SourceCare) -> &'static str {
     if care.replica.is_some() {
         "replica"
     } else {

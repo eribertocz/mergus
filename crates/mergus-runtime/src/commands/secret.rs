@@ -1,15 +1,16 @@
 //! `mergus secret set <name>`: the value read from standard input, stored in the keychain
 //! (MG-REQ-1007).
 
+use crate::commands::diagnostic::store_diagnostic;
 use mergus_security::{SecretRef, SecretString, check, store};
 
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::Output;
 use crate::commands::ports::{Ports, SecretInput};
 use crate::commands::scaffold::valid;
 use crate::commands::table::DRY_RUN;
+use mergus_contracts::Diagnostic;
 
 /// Reads the value of the secret named by `invocation` and stores it under the service
 /// `mergus` and the account its name. With `--dry-run` it checks the name and the value the
@@ -36,7 +37,7 @@ pub fn secret_set(
     };
     Ok(match stored {
         Ok(()) => Vec::new(),
-        Err(error) => vec![Diagnostic::of_store(&error)],
+        Err(error) => vec![store_diagnostic(&error)],
     })
 }
 

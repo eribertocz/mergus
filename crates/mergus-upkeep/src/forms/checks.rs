@@ -5,13 +5,14 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::Path;
 
+use mergus_contracts::Diagnostic;
 use mergus_ports::{FileSystem, PortError, SqlParser};
 use mergus_project::{CheckList, ConfigKind, Section, check_lists, read_layout};
 use mergus_quality::{CheckContext, Rewritten, TestTables, rewrite_checks};
 
 use super::TextFile;
-use crate::finding::migrate_command;
-use crate::{Finding, UpkeepError};
+use crate::UpkeepError;
+use crate::finding::{deprecated_form, migrate_command};
 
 /// The code of the warning of a list of `checks` (MG-REQ-0806.6).
 const DEPRECATED: &str = "MG-0807";
@@ -51,7 +52,7 @@ pub(super) fn warnings(
     file: &TextFile,
     parser: &dyn SqlParser,
     models: &BTreeSet<String>,
-) -> Vec<Finding> {
+) -> Vec<Diagnostic> {
     lists(file)
         .iter()
         .map(|list| match outcome(list, parser, models) {
@@ -76,7 +77,7 @@ pub(super) fn rewritten(
     file: &mut TextFile,
     parser: &dyn SqlParser,
     models: &BTreeSet<String>,
-) -> Result<(bool, Vec<Finding>), UpkeepError> {
+) -> Result<(bool, Vec<Diagnostic>), UpkeepError> {
     let mut changed = false;
     let mut kept = Vec::new();
     // From the last one, so that the bytes of the others stay where they are.
@@ -165,16 +166,16 @@ fn named(tables: &TestTables) -> impl Iterator<Item = (&'static str, &Vec<String
 }
 
 /// The warning of `list`, which ends with `form`, with `hint`.
-fn warning(list: &CheckList, form: &str, hint: String) -> Finding {
+fn warning(list: &CheckList, form: &str, hint: String) -> Diagnostic {
     let message = format!(
         "`{}` line {}: key `{}.checks` is a list of texts, a deprecated form; {form}",
         list.path, list.line, list.model
     );
-    Finding::deprecated(DEPRECATED, (&list.path, list.line), message, hint)
+    deprecated_form(DEPRECATED, (&list.path, list.line), message, hint)
 }
 
 /// The warning of `list`, which stays as it is for `reason`.
-fn left(list: &CheckList, reason: &str) -> Finding {
+fn left(list: &CheckList, reason: &str) -> Diagnostic {
     let hint = format!(
         "`{}` leaves this list as it is; change it by hand.",
         migrate_command()

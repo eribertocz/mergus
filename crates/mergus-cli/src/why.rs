@@ -5,30 +5,29 @@
 //! no scheduler running.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-use std::sync::Arc;
 
 use mergus_catalog::rfc3339;
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_why_v1::Source;
-use mergus_cycle::{ScheduleFiles, WhyFacts, WhyRun, current_manifest, why_document};
-use mergus_load::{CatalogSecrets, TriggerCheck, last_watermarks};
+use mergus_cycle::{
+    CycleError, ProjectView, ScheduleFiles, WhyFacts, WhyRun, current_manifest, find_model,
+    why_document,
+};
+use mergus_load::{TriggerCheck, last_watermarks};
 use mergus_ops::{FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_facts, newest_run};
-use mergus_ports::real::RealClock;
-use mergus_project::{Configuration, ReadProject, closest_name};
+use mergus_project::ReadProject;
 use mergus_publish::{FreshTable, Judged, fresh_tables, judge, raw_tables};
 use mergus_runtime::Outcome;
 use serde_json::Value;
 
 use crate::args::Invocation;
 use crate::commands::MODEL;
-use crate::diagnostic::Diagnostic;
-use crate::environment;
 use crate::error::CliError;
-use crate::exit;
-use crate::models::{self, ProjectModel, Whole};
+use crate::halt::Halt;
+use crate::models::{self, Whole};
 use crate::output::Output;
 use crate::run::Ports;
+use mergus_contracts::Diagnostic;
 
 /// Runs `why` for `invocation` on the environment of `ports`, which the caller checked is
 /// declared (MG-REQ-1206.3): one `mergus_why` document alone with `--json`
@@ -36,66 +35,41 @@ use crate::run::Ports;
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::UnknownName`], naming the closest model, for an unknown model, as
+/// Halts with the closest model for an unknown model, as
 /// `explain` does (MG-REQ-1352.3), and when the project, the ops tables or the output cannot
 /// be read or written.
 pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<(u8, Vec<Diagnostic>), CliError> {
+) -> Result<Vec<Diagnostic>, Halt> {
     let name = invocation.value(MODEL).unwrap_or_default();
     let Whole {
-        project,
-        mut read,
-        warnings: diagnostics,
-    } = match models::read(ports, output.run_id())? {
-        Ok(whole) => whole,
-        Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
-    };
-    let model = project.model(name).ok_or_else(|| CliError::UnknownName {
-        kind: "model",
-        given: name.to_owned(),
-        closest: closest_name(name, project.models.iter().map(ProjectModel::name))
-            .map(str::to_owned),
+        view: ProjectView { read, every },
+        warnings,
+    } = models::read(ports, output.run_id())?;
+    let model = find_model(&read, name).ok_or_else(|| {
+        let names = read.models.iter().map(|model| model.options.name.as_str());
+        CycleError::unknown("model", name, names)
     })?;
-    let root = project.root.clone();
-    let configuration = read.configuration.clone();
-    let seen = match environment::seen(ports, &root, &configuration) {
-        Ok(seen) => seen,
-        Err(error) => return Ok((exit::SUCCESS, vec![undeclared(&error)])),
-    };
-    let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
-    read.configuration = seen.clone();
+    let settings = OpsSettings::of_project(&read.root, Some(&every.project.value));
     let facts = Facts {
-        root: &root,
-        seen: &seen,
         settings: &settings,
         read: &read,
     };
-    let document = facts.document(ports, model.name(), &model.inputs)?;
+    let document = facts.document(ports, name, &model.inputs)?;
     output.outcome(Outcome::Document(document))?;
-    Ok((exit::SUCCESS, diagnostics))
+    Ok(warnings)
 }
 
 /// The table of a model with how fresh it is, when it has `fresh`, and the freshness facts
 /// of the environment.
 type Freshness = (Option<(FreshTable, Judged)>, FreshnessFacts);
 
-/// The code of an environment that is not declared (MG-REQ-1206.3).
-const UNDECLARED: &str = "MG-1201";
-
-/// The diagnostic of an environment that is not declared.
-fn undeclared(error: &dyn std::error::Error) -> Diagnostic {
-    Diagnostic::of_code(UNDECLARED, error.to_string())
-}
-
 /// What the document of a model is made from.
 struct Facts<'f> {
-    root: &'f Path,
-    seen: &'f Configuration,
     settings: &'f OpsSettings,
-    /// The project, seen by `seen`.
+    /// The project, as its environment sees it.
     read: &'f ReadProject,
 }
 
@@ -189,20 +163,13 @@ impl Facts<'_> {
         let Some(database) = ports.database else {
             return Ok(BTreeMap::new());
         };
-        let secrets = CatalogSecrets {
-            environment: ports.environment,
-            keychain: ports.keychain,
-            // The DuckLake adapter of ops reads its clock only to expire snapshots, which a
-            // read never does.
-            clock: Arc::new(RealClock::new()),
-            witness: ports.witness,
-        };
+        let secrets = ports.cycle().catalog_secrets();
         let reader = TriggerCheck {
             database,
             files: ports.files,
             secrets: &secrets,
-            root: self.root,
-            configuration: self.seen,
+            root: &self.read.root,
+            configuration: &self.read.configuration,
         };
         last_watermarks(&reader, raw).map_err(CliError::Unreadable)
     }
@@ -210,9 +177,11 @@ impl Facts<'_> {
     /// The `data_as_of` of the table of `model` in the current manifest; `None` when the
     /// environment never published or the model has no table in it.
     fn data_as_of(&self, ports: &Ports<'_>, model: &str) -> Option<String> {
-        let manifest = current_manifest(ports.files, self.root, self.seen, ports.env)
-            .ok()
-            .flatten()?;
+        let manifest = {
+            let (root, configuration) = (&self.read.root, &self.read.configuration);
+            current_manifest(ports.files, root, configuration, ports.env).ok()
+        }
+        .flatten()?;
         let table = self
             .read
             .layout

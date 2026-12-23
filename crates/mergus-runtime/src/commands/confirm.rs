@@ -7,12 +7,12 @@ use mergus_ops::CANCELLED;
 use mergus_ports::CancelToken;
 
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::table::YES;
+use mergus_contracts::Diagnostic;
 
 /// The code of a command that cannot ask and has no `--yes` (MG-REQ-1307.4).
 const REQUIRED: &str = "MG-1317";

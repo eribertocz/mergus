@@ -7,12 +7,12 @@ use mergus_project::read_configuration;
 use mergus_upkeep::{audit_chain, environment_chain};
 
 use crate::Outcome;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// Runs `audit verify` and returns its findings. With none, it gives the length of each
 /// chain (MG-REQ-1054.5).
@@ -33,13 +33,13 @@ pub fn audit_verify(
     };
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let (entries, broken) = audit_chain(ports.files, &root, &settings.audit())?;
-    diagnostics.extend(broken.into_iter().map(Diagnostic::of_finding));
+    diagnostics.extend(broken);
     // An undeclared environment stopped the command before it ran (MG-REQ-1206.3).
     let Ok(seen) = configuration.for_environment(environment) else {
         return Ok(diagnostics);
     };
     let (length, broken) = environment_chain(ports.files, &root, &seen, environment)?;
-    diagnostics.extend(broken.into_iter().map(Diagnostic::of_finding));
+    diagnostics.extend(broken);
     if diagnostics.is_empty() {
         output.outcome(Outcome::ChainsWhole {
             entries,

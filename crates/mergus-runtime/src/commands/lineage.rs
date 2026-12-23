@@ -18,11 +18,11 @@ use mergus_project::{
 use serde_json::Value;
 
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// The positional argument: a model, with `.<column>` for one column (MG-REQ-1122.1).
 pub const TARGET: &str = "target";

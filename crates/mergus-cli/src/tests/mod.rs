@@ -13,7 +13,6 @@ mod explain;
 mod finalizer;
 mod fmt;
 mod formats;
-mod gates;
 mod guarantee;
 mod human;
 mod idempotency;

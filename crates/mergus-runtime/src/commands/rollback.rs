@@ -11,7 +11,6 @@ use mergus_project::read_configuration;
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::confirm::{Stopped, confirm, current_line};
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::lease;
@@ -20,6 +19,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{DRY_RUN, SOURCE_ENV};
 use crate::commands::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";

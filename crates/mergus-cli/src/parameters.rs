@@ -5,21 +5,17 @@ use std::fmt::Write as _;
 
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_events_v1::{CommandResult, DeclaredParameter};
-use mergus_project::{Parameters, RUN_PARAMETERS};
+use mergus_cycle::MERGUS;
+use mergus_project::{RUN_PARAMETERS, ReadProject};
 
-use crate::models::Project;
 use crate::output::no_result;
-use crate::preview::shown::MERGUS;
 
-/// Every parameter a step of `project` may use: those of a run, then `declared`, by name.
-pub(crate) fn declared_parameters(
-    project: &Project,
-    declared: &Parameters,
-) -> Vec<DeclaredParameter> {
+/// Every parameter a step of `read` may use: those of a run, then those it declares, by name.
+pub(crate) fn declared_parameters(read: &ReadProject) -> Vec<DeclaredParameter> {
     let read_by = |name: &str| {
-        let models = project.models.iter();
+        let models = read.models.iter();
         let readers = models.filter(|model| model.parameters.iter().any(|it| it == name));
-        let mut names: Vec<String> = readers.map(|model| model.name().to_owned()).collect();
+        let mut names: Vec<String> = readers.map(|model| model.options.name.clone()).collect();
         names.sort_unstable();
         names
     };
@@ -31,14 +27,18 @@ pub(crate) fn declared_parameters(
         value: None,
         description: Some(run.description.to_owned()),
     });
-    let own = declared.iter().map(|(name, found)| DeclaredParameter {
-        name: name.to_owned(),
-        r#type: found.data_type.to_string(),
-        origin: found.origin.to_string(),
-        read_by: read_by(name),
-        value: Some(canonical_json(&found.json)),
-        description: None,
-    });
+    let own = read
+        .configuration
+        .parameters
+        .iter()
+        .map(|(name, found)| DeclaredParameter {
+            name: name.to_owned(),
+            r#type: found.data_type.to_string(),
+            origin: found.origin.to_string(),
+            read_by: read_by(name),
+            value: Some(canonical_json(&found.json)),
+            description: None,
+        });
     run.chain(own).collect()
 }
 

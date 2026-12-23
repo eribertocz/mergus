@@ -13,8 +13,8 @@ use mergus_project::{Configuration, ReadProject, read_layout};
 use mergus_publish::{breaches as judged, fresh_tables, scratch_dir, with_loads};
 use serde_json::{Map, Value};
 
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::ports::Ports;
+use mergus_contracts::Diagnostic;
 
 /// The code of a project's Python that cannot be started (MG-REQ-0731.5).
 const NO_PYTHON: &str = "MG-0719";

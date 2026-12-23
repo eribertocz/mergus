@@ -9,11 +9,12 @@
 use std::path::Path;
 
 use mergus_catalog::{CatalogError, CatalogStore, STATE_VERSION, check_version, read_marker};
+use mergus_contracts::Diagnostic;
 use mergus_ops::{OpsSettings, ops_version};
 use mergus_project::Configuration;
 
 use crate::copy::Copy;
-use crate::{Finding, UpkeepError, UpkeepPorts, audit_chain, environment_chain, tables};
+use crate::{UpkeepError, UpkeepPorts, audit_chain, environment_chain, tables};
 
 /// A copy to verify.
 #[derive(Clone, Copy, Debug)]
@@ -33,7 +34,10 @@ pub struct CopyToVerify<'a> {
 /// # Errors
 ///
 /// Fails when the file system cannot tell whether a place or the ops database is there.
-pub fn verify(ports: UpkeepPorts<'_>, copy: CopyToVerify<'_>) -> Result<Vec<Finding>, UpkeepError> {
+pub fn verify(
+    ports: UpkeepPorts<'_>,
+    copy: CopyToVerify<'_>,
+) -> Result<Vec<Diagnostic>, UpkeepError> {
     let CopyToVerify {
         directory,
         configuration,
@@ -82,7 +86,7 @@ pub fn verify(ports: UpkeepPorts<'_>, copy: CopyToVerify<'_>) -> Result<Vec<Find
 }
 
 /// The findings of a chain; a chain that cannot be read is one.
-fn broken(chain: Result<(usize, Vec<Finding>), UpkeepError>) -> Vec<Finding> {
+fn broken(chain: Result<(usize, Vec<Diagnostic>), UpkeepError>) -> Vec<Diagnostic> {
     match chain {
         Ok((_, broken)) => broken,
         Err(error) => vec![(&error).into()],
@@ -96,7 +100,7 @@ fn newer_state(
     root: &Path,
     settings: &OpsSettings,
     scratch: &Path,
-) -> Result<Vec<Finding>, UpkeepError> {
+) -> Result<Vec<Diagnostic>, UpkeepError> {
     let mut found = Vec::new();
     let state = root.join(".mergus");
     let marker = read_marker(ports.files, &state).and_then(|version| match version {
@@ -126,13 +130,13 @@ fn newer_state(
         Ok(version) => version.and_then(|found| UpkeepError::newer_ops(&database, &found)),
         Err(message) => Some(UpkeepError::Unreadable(message)),
     };
-    found.extend(error.as_ref().map(Finding::from));
+    found.extend(error.as_ref().map(Diagnostic::from));
     Ok(found)
 }
 
 /// The finding of a state version this binary cannot read; `None` for an older one, which it
 /// can migrate (MG-REQ-1541.2).
-fn newer(error: &CatalogError) -> Option<Finding> {
+fn newer(error: &CatalogError) -> Option<Diagnostic> {
     match error {
         CatalogError::StateVersion { found, .. } if *found < STATE_VERSION => None,
         error => Some((&UpkeepError::from(error)).into()),

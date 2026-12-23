@@ -19,10 +19,10 @@ use serde_json::Value;
 
 use super::{Ops, shown};
 use crate::commands::catalog;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::schedule::breach_findings;
+use mergus_contracts::Diagnostic;
 
 /// The secret references of `[alerts]`: `webhook` and `signing_key`, each `None` when it is
 /// not a reference.

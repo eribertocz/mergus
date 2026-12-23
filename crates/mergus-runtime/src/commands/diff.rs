@@ -11,13 +11,13 @@ use mergus_project::{read_configuration, read_layout};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{FROM_ENV, TO_ENV};
 use crate::commands::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";

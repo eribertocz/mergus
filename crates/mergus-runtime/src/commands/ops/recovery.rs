@@ -8,8 +8,8 @@ use mergus_ports::{Database, FileSystem, Timestamp};
 use serde_json::Value;
 
 use super::{shown, warning};
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::ports::Ports;
+use mergus_contracts::Diagnostic;
 
 /// The ops settings of the project at `root`; a project whose configuration is not valid gets
 /// no retention (MG-REQ-1104.1).

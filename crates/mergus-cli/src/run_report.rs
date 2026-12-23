@@ -9,18 +9,8 @@ use mergus_contracts::generated::mergus_run_report_v1::{
 };
 use mergus_plan::{GateReport, GateResult, Plan};
 
-use crate::output::Output;
-
-/// Keeps the plan `plan` for the run report of `output` (MG-REQ-1106.2, MG-REQ-1106.3).
-pub(crate) fn keep_plan(output: &mut Output<'_>, plan: &Plan) {
-    output.planned(|planned| {
-        planned.plan_id = Some(plan.plan_id().to_owned());
-        planned.models = models(plan);
-    });
-}
-
 /// One object per step of `plan`, in plan order, without `rows` and `duration_ms`.
-fn models(plan: &Plan) -> Vec<Model> {
+pub(crate) fn models(plan: &Plan) -> Vec<Model> {
     plan.document().steps.iter().map(model).collect()
 }
 

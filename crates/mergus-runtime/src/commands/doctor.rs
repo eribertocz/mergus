@@ -8,10 +8,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::commands::diagnostic::index_diagnostic;
 use mergus_contracts::generated::mergus_events_v1::{CommandResult, SecretReference};
-use mergus_project::{
-    Configuration, Layout, ModelLanguage, closest_name, read_configuration, read_layout,
-};
+use mergus_cycle::{CycleError, attach_source, secret_diagnostic};
+use mergus_project::{Configuration, Layout, ModelLanguage, read_configuration, read_layout};
 use mergus_security::{
     KEYCHAIN_SERVICE, PiiDecisions, Reference, SecretOrigin, SecretRef, pii_key_name,
 };
@@ -19,14 +19,13 @@ use mergus_source::{InspectError, SourceCare, check_indexes};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::care::attach;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::SOURCE;
 use crate::commands::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// The keys of a source that hold a secret reference (MG-REQ-1004.1).
 const SECRET_KEYS: [&str; 2] = ["connection", "replica"];
@@ -60,7 +59,7 @@ pub fn doctor(
         let origin = match places.origin(&reference, key) {
             Ok(origin) => Some(origin),
             Err(error) => {
-                diagnostics.push(Diagnostic::of_secret(&error));
+                diagnostics.push(secret_diagnostic(&error));
                 None
             }
         };
@@ -127,20 +126,12 @@ fn indexes(
         .sources
         .iter()
         .find(|source| source.name == name)
-        .ok_or_else(|| CliError::UnknownName {
-            kind: "source",
-            given: name.to_owned(),
-            closest: closest_name(
-                name,
-                configuration
-                    .sources
-                    .iter()
-                    .map(|source| source.name.as_str()),
-            )
-            .map(str::to_owned),
+        .ok_or_else(|| {
+            let sources = configuration.sources.iter();
+            CycleError::unknown("source", name, sources.map(|source| source.name.as_str()))
         })?;
     let care = SourceCare::of(source, ports.env);
-    let mut attached = match attach(ports, ports.database, (root, source, &care)) {
+    let mut attached = match attach_source(&ports.cycle(), ports.database, (root, source, &care)) {
         Ok(Some(attached)) => attached,
         Ok(None) => return Ok(Vec::new()),
         Err(diagnostic) => return Ok(vec![*diagnostic]),
@@ -151,7 +142,7 @@ fn indexes(
     match checked {
         Ok(warnings) => Ok(warnings
             .iter()
-            .map(|warning| Diagnostic::of_index(warning, &source.file.path))
+            .map(|warning| index_diagnostic(warning, &source.file.path))
             .collect()),
         Err(error) => {
             let error = InspectError::Unreadable {

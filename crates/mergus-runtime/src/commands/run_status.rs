@@ -16,13 +16,13 @@ use mergus_project::parse_wall_time;
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::confirm::Stopped;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{RUN_ID, TIMEOUT, WAIT};
+use mergus_contracts::Diagnostic;
 
 /// The code of a run the ops directory does not know (MG-REQ-1316.2).
 const UNKNOWN: &str = "MG-1316";

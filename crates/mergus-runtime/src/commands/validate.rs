@@ -3,8 +3,11 @@
 
 use std::path::Path;
 
+use crate::commands::diagnostic::{source_diagnostic, storage_diagnostic};
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
-use mergus_cycle::{ReadError, check_storage};
+use mergus_cycle::{
+    ReadError, check_storage, project_diagnostic, secret_diagnostic, warning_diagnostic,
+};
 use mergus_ports::FileSystem;
 use mergus_project::{
     Configuration, KnownTables, Layout, LayoutError, Macros, ModelOptions, ReadProject, SecretForm,
@@ -16,11 +19,11 @@ use mergus_quality::model_tests;
 use mergus_security::Reference;
 use mergus_source::check_sources;
 
-use crate::commands::diagnostic::{Diagnostic, Location};
 use crate::commands::error::CliError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
+use mergus_contracts::{Diagnostic, Location};
 
 /// Runs stage 1 on the project found from the current directory and returns every
 /// diagnostic: those of the layout, then of the configuration, then of the folder options
@@ -84,7 +87,7 @@ fn secret_files(ports: &Ports<'_>, root: &Path) -> Result<Vec<Diagnostic>, CliEr
                     line: Some(used.line),
                     column: None,
                 }),
-                ..Diagnostic::of_secret(&error)
+                ..secret_diagnostic(&error)
             });
         }
     }
@@ -115,10 +118,10 @@ pub fn stage_1(
     if let Some(configuration) = &configuration {
         let problems = check_storage(ports.files, root, configuration)
             .map_err(|error| CliError::Unreadable(error.to_string()))?;
-        diagnostics.extend(problems.iter().map(Diagnostic::of_storage));
+        diagnostics.extend(problems.iter().map(storage_diagnostic));
         let problems = check_sources(ports.files, root, configuration)
             .map_err(|error| CliError::Unreadable(error.to_string()))?;
-        diagnostics.extend(problems.iter().map(Diagnostic::of_source));
+        diagnostics.extend(problems.iter().map(source_diagnostic));
     }
     if let (Some(layout), Some(configuration)) = (&layout, &configuration) {
         let project = (layout, configuration, options.as_deref());
@@ -154,7 +157,7 @@ pub fn known_names(
     let unread = macros.is_none();
     let macros = macros.unwrap_or_default();
     let named = parameter_name_problems(layout, configuration, &[], &macros);
-    diagnostics.extend(named.iter().map(Diagnostic::of_project));
+    diagnostics.extend(named.iter().map(project_diagnostic));
     let known = KnownTables::new(layout, configuration).with_macros(&macros);
     let known = if unread {
         known.with_unread_macros()
@@ -191,12 +194,12 @@ pub fn whole_project(
     };
     match mergus_cycle::read_project(&read_ports, root) {
         Ok(read) => {
-            diagnostics.extend(read.warnings.iter().map(Diagnostic::of_warning));
+            diagnostics.extend(read.warnings.iter().map(warning_diagnostic));
             Some(read)
         }
         Err(ReadError::Invalid(files)) => {
             for error in files.iter().flat_map(|file| &file.errors) {
-                let problem = Diagnostic::of_project(error);
+                let problem = project_diagnostic(error);
                 if !diagnostics.contains(&problem) {
                     diagnostics.push(problem);
                 }
@@ -239,7 +242,7 @@ pub fn validate_command(
 ) -> Result<Vec<Diagnostic>, CliError> {
     let begin = ports.clock.monotonic().elapsed();
     let (mut diagnostics, guarantees) = validate(ports, output.run_id())
-        .unwrap_or_else(|error| (vec![Diagnostic::of_cli(&error)], Vec::new()));
+        .unwrap_or_else(|error| (vec![Diagnostic::from(&error)], Vec::new()));
     let end = ports.clock.monotonic().elapsed();
     output.stage(1, end.saturating_sub(begin))?;
     for table in &guarantees {
@@ -353,7 +356,7 @@ pub fn collect<T>(
     match result {
         Ok(value) => Ok(Some(value)),
         Err(LayoutError::Invalid(problems)) => {
-            diagnostics.extend(problems.iter().map(Diagnostic::of_project));
+            diagnostics.extend(problems.iter().map(project_diagnostic));
             Ok(None)
         }
         Err(LayoutError::Port(error)) => Err(CliError::Unreadable(error.to_string())),

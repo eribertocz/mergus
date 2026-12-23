@@ -1,50 +1,38 @@
 //! `mergus plan [<selection>]` (MG-REQ-0746): writes the plan of the selected models to
 //! `.mergus/plans/<plan_id>.json` and executes nothing.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SourceImpact, Step as EventStep,
 };
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
+use mergus_cycle::{PlannedRun, attach_source, plan_run, warning_diagnostic};
 use mergus_load::{raw_off_sources, raw_retention, show_retention};
-use mergus_plan::{Plan, PlanRequest, RefreshError};
+use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{Configuration, ReadProject, Source};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::args::Invocation;
-use crate::care::attach;
-use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
-use crate::diagnostic::{Diagnostic, Location};
+use crate::commands::Command;
 use crate::error::CliError;
-use crate::execution::found::{missed, planned_models, selected, with_results};
-use crate::execution::gates::gold_pii;
-use crate::execution::upstream::{Requested, joined, with_unpublished};
-use crate::inputs::{extracted_first, raw_summary};
-use crate::models::{self, Opened, Project};
+use crate::execution::request::asked;
+use crate::halt::Halt;
+use crate::models::{self, Opened};
 use crate::output::{Output, no_result};
-use crate::pii;
 use crate::run::Ports;
-use crate::settings::max_parallel;
-use crate::time::run_start;
 
 /// The folder of the plans, relative to the project root.
 const PLANS: &str = ".mergus/plans";
 
 /// A plan made, with what it was made from.
 pub(crate) struct Made {
-    pub(crate) plan: Plan,
-    project: Project,
-    configuration: Configuration,
-    /// The lines of the models it computes that the selection leaves out.
-    needed: String,
-    /// The warnings of the results a run of it would miss.
-    missed: Vec<Diagnostic>,
-    /// The warnings found while reading the project.
-    diagnostics: Vec<Diagnostic>,
+    pub(crate) planned: PlannedRun,
+    /// The project, as the environment of the plan sees it.
+    read: ReadProject,
 }
 
 /// Plans the models `invocation` selects, writes the plan unless a file of that name exists,
@@ -59,144 +47,45 @@ pub(crate) fn plan(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
-    let Made {
-        plan,
-        project,
-        configuration,
-        needed,
-        missed,
-        mut diagnostics,
-    } = match make(ports, invocation, output.run_id())? {
-        Ok(made) => made,
-        Err(diagnostics) => return Ok(diagnostics),
-    };
-    let relative = write(ports.files, &project.root, &plan)?;
-    output.plan_ready(steps(&plan))?;
-    let mut text = summary(&plan, &relative);
-    text.push_str(&needed);
-    text.push_str(&raw_summary(&configuration));
-    let (impacts, warnings) = all_impacts(ports, &project.root, &configuration);
+) -> Result<Vec<Diagnostic>, Halt> {
+    let Made { planned, read } = make(ports, invocation, output.run_id())?;
+    let (plan, configuration) = (&planned.plan, &read.configuration);
+    let relative = write(ports.files, &read.root, plan)?;
+    output.plan_ready(steps(plan))?;
+    let mut text = summary(&planned, &relative);
+    text.push_str(&planned.joined);
+    text.push_str(&raw_summary(configuration));
+    let (impacts, warnings) = all_impacts(ports, &read.root, configuration);
     text.extend(impacts.iter().map(|impact| format!("{impact}\n")));
-    diagnostics.extend(warnings);
     // `promote --dry-run` plans too, and has no result of its own (MG-REQ-0265.1).
     if invocation.command == Command::Plan {
-        output.set_result(planned(&plan, relative, &configuration, &impacts));
+        output.set_result(result(plan, relative, configuration, &impacts));
     }
     output.report(&text)?;
     // Warnings of a code that is an error in a run: what `diagnostic` returns is that exit code,
     // which is not the one of a plan (MG-REQ-0717.3).
-    for warning in &missed {
+    for warning in &planned.missed {
         output.diagnostic(warning)?;
     }
-    Ok(diagnostics)
+    let of_files = read.warnings.iter().map(warning_diagnostic);
+    Ok(of_files.chain(warnings).collect())
 }
 
-/// Makes the plan of the models `invocation` selects, writing nothing; or returns the
-/// diagnostics that stop it.
+/// Makes the plan of the models `invocation` selects, writing nothing.
 ///
 /// # Errors
 ///
-/// Fails when the project cannot be read, the selection or a setting is invalid, or the plan
-/// cannot be made.
-pub(crate) fn make(
-    ports: &Ports<'_>,
-    invocation: &Invocation,
-    run_id: &str,
-) -> Result<Result<Made, Vec<Diagnostic>>, CliError> {
+/// Halts with the diagnostics that stop it, and when the project cannot be read, the selection
+/// or a setting is invalid, or the plan cannot be made.
+pub(crate) fn make(ports: &Ports<'_>, invocation: &Invocation, run_id: &str) -> Result<Made, Halt> {
     // MG-REQ-0681.1: as in a run, the first plan of a Polars step creates its environment.
-    let asked = |project: &Project, read: &ReadProject| {
-        plan_request(ports, invocation, project, &read.configuration)
-    };
-    let Opened {
-        project,
-        read,
-        asked: (asked, mut request),
-        ..
-    } = match models::open::<_, CliError>(ports, run_id, asked)? {
-        Ok(opened) => opened,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let diagnostics: Vec<Diagnostic> = read.warnings.iter().map(Diagnostic::of_warning).collect();
-    let configuration = read.configuration;
-    if let Err(diagnostics) = with_results(ports, &project, &configuration, &mut request)? {
-        return Ok(Err(diagnostics));
-    }
-    let plan = match planned_models(&project, &request)? {
-        Ok(plan) => plan,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let missed = match missed(&project, &asked, &plan, request)? {
-        Ok(missed) => missed,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let refused = match pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
-        // The run of this plan would be refused in stage 4, before anything is extracted.
-        Ok(pii) => gold_pii(&pii),
-        Err(found) => found,
-    };
-    if !refused.is_empty() {
-        return Ok(Err(refused));
-    }
-    Ok(Ok(Made {
-        needed: joined(&project, &asked, &plan),
-        missed,
-        plan,
-        project,
-        configuration,
-        diagnostics,
-    }))
-}
-
-/// The models `invocation` selects of `project`, and its plan request: these with the
-/// unpublished models they need (MG-REQ-0717.2), `max_parallel` and the run's start. Or the
-/// diagnostics of why the changed models are not known.
-///
-/// # Errors
-///
-/// Fails when the selection or a setting is invalid, or the clock cannot be read.
-fn plan_request(
-    ports: &Ports<'_>,
-    invocation: &Invocation,
-    project: &Project,
-    configuration: &Configuration,
-) -> Result<Result<Requested, Vec<Diagnostic>>, CliError> {
-    let words = invocation.values(SELECTION);
-    let words = (words.as_slice(), invocation.value(EXCLUDE));
-    let asked: BTreeSet<String> = match selected(ports, project, configuration, words)? {
-        Ok(selected) => selected.into_keys().collect(),
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let flag = invocation
-        .value(MAX_PARALLEL)
-        .map(|value| (MAX_PARALLEL, value));
-    let setting = max_parallel(flag, ports.environment, ports.files)?;
-    let names = with_unpublished(project, &asked);
-    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ports.env, names);
-    request.max_parallel = setting.value;
-    request.run_start = Some(run_start(ports.clock)?);
-    Ok(Ok((asked, request)))
-}
-
-/// One coded diagnostic per refresh error, in their order, located at the file of its model
-/// (MG-REQ-0654.1, MG-REQ-0657.2, MG-REQ-0661.1).
-pub(crate) fn refresh_diagnostics(project: &Project, errors: &[RefreshError]) -> Vec<Diagnostic> {
-    errors
-        .iter()
-        .map(|error| {
-            let mut diagnostic = Diagnostic::of_code(error.code(), error.to_string());
-            diagnostic.location = project
-                .models
-                .iter()
-                .find(|model| model.options.name == error.model())
-                .map(|model| Location {
-                    file: model.options.path.clone(),
-                    line: None,
-                    column: None,
-                });
-            diagnostic
-        })
-        .collect()
+    let Opened { view, asked, .. } =
+        models::open(ports, run_id, |view| asked(ports, invocation, view))?;
+    let planned = plan_run(&ports.cycle(), &view, asked)?;
+    Ok(Made {
+        planned,
+        read: view.read,
+    })
 }
 
 /// What reading each table of each source of `configuration` costs the source (MG-REQ-0432),
@@ -216,7 +105,7 @@ fn all_impacts(
 }
 
 /// What `mergus plan` prints about `plan`, written at `file`, as data (MG-REQ-0265.3).
-fn planned(
+fn result(
     plan: &Plan,
     file: String,
     configuration: &Configuration,
@@ -261,13 +150,14 @@ fn impacts(
         return (Vec::new(), None);
     }
     let care = SourceCare::of(source, ports.env);
-    let (mut attached, mut reason) = match attach(ports, ports.database, (root, source, &care)) {
-        Ok(attached) => (attached, None),
-        Err(diagnostic) => (
-            None,
-            Some(format!("{} {}", diagnostic.code, diagnostic.message)),
-        ),
-    };
+    let (mut attached, mut reason) =
+        match attach_source(&ports.cycle(), ports.database, (root, source, &care)) {
+            Ok(attached) => (attached, None),
+            Err(diagnostic) => (
+                None,
+                Some(format!("{} {}", diagnostic.code, diagnostic.message)),
+            ),
+        };
     let known = source_impact(attached.as_mut(), source, &care);
     if let Some(attached) = &mut attached {
         // Only the estimates are wanted; the detach is a best effort.
@@ -322,7 +212,8 @@ pub(crate) fn steps(plan: &Plan) -> Vec<EventStep> {
 /// whose sources a run extracts first (MG-REQ-0711.2), then each stale model left out with the
 /// selector that includes it (MG-REQ-0717), then each column stored under a numbered name
 /// (MG-REQ-0639.4).
-fn summary(plan: &Plan, relative: &str) -> String {
+fn summary(planned: &PlannedRun, relative: &str) -> String {
+    let plan = &planned.plan;
     let mut text = format!("plan {}: {relative}\n", plan.plan_id());
     for step in &plan.document().steps {
         // Writing to a `String` cannot fail.
@@ -334,7 +225,12 @@ fn summary(plan: &Plan, relative: &str) -> String {
             reason(step.reason)
         );
     }
-    text.push_str(&extracted_first(plan));
+    for model in &planned.extracted_first {
+        let _ = writeln!(
+            text,
+            "{model}: a run extracts its sources first and may compute it"
+        );
+    }
     for stale in &plan.document().stale_upstream {
         let _ = writeln!(
             text,
@@ -344,6 +240,21 @@ fn summary(plan: &Plan, relative: &str) -> String {
     }
     for numbered in plan.numbered() {
         let _ = writeln!(text, "{numbered}");
+    }
+    text
+}
+
+/// What `mergus plan` prints about raw for a person: one line per source with
+/// `raw = false` (MG-REQ-0517.2), then the retention raw is expired with, when a source keeps
+/// raw (MG-REQ-0516.2).
+fn raw_summary(configuration: &Configuration) -> String {
+    let mut text = String::new();
+    for source in raw_off_sources(configuration) {
+        // Writing to a `String` cannot fail.
+        let _ = writeln!(text, "source {source}: raw = false");
+    }
+    if let Some(retention) = raw_retention(configuration) {
+        let _ = writeln!(text, "raw retention: {}", show_retention(retention));
     }
     text
 }

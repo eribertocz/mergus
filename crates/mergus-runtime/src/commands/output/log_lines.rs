@@ -1,12 +1,13 @@
 //! The log lines of a command beside its events (MG-REQ-1128).
 
+use crate::commands::diagnostic::Resolved;
 use mergus_ops::{Code, Field, Level, Name, log_line, rfc3339};
 use mergus_ports::Clock;
 
 use super::{Message, Output};
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::ops::Ops;
+use mergus_contracts::Diagnostic;
 
 /// The `event` and `message` of a warning or an error (MG-REQ-1128.2).
 const DIAGNOSTIC: &str = "diagnostic";
@@ -28,7 +29,7 @@ impl Output<'_> {
     /// Reports `diagnostic` without an event: beside a document given alone (MG-REQ-1348),
     /// or after the last event. It is for a person, and one log line (MG-REQ-1128.2).
     pub fn aside(&mut self, diagnostic: &Diagnostic) -> Result<(), CliError> {
-        let resolved = diagnostic.resolve()?;
+        let resolved = Resolved::of(diagnostic)?;
         let coded = (diagnostic.code, diagnostic.warning);
         let line = diagnostic_line(self.clock, &self.run_id, coded)?;
         self.listener.hear(Message::Log(&line))?;

@@ -5,18 +5,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_contracts::generated::mergus_events_v1::{CommandResult, SelectedModel};
-use mergus_project::closest_name;
+use mergus_project::{Effective, ReadModel, ReadProject};
 
-use crate::error::CliError;
-use crate::models::Project;
-use crate::output::no_result;
+use crate::{CycleError, find_model, readers};
 
 /// The selected models, by name, each with the reasons it is selected, sorted.
-pub(crate) type Selected = BTreeMap<String, BTreeSet<String>>;
+pub type Selected = BTreeMap<String, BTreeSet<String>>;
 
 /// The project and its changed models.
-type Seen<'s> = (&'s Project, &'s BTreeSet<String>);
+type Seen<'s> = (&'s ReadProject, &'s BTreeSet<String>);
 
 /// The selector of the changed models.
 const CHANGED: &str = "changed";
@@ -54,14 +51,14 @@ pub(crate) fn asks_changed(words: &[&str], exclude: Option<&str>) -> bool {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::InvalidSelector`] for a word that is not a selector, and with
-/// [`CliError::UnknownName`] for a model or a source the project does not have.
-pub(crate) fn select(
-    project: &Project,
+/// Fails with [`CycleError::InvalidSelector`] for a word that is not a selector, and with
+/// [`CycleError::UnknownName`] for a model or a source the project does not have.
+pub fn select(
+    project: &ReadProject,
     words: &[&str],
     exclude: Option<&str>,
     changed: &BTreeSet<String>,
-) -> Result<Selected, CliError> {
+) -> Result<Selected, CycleError> {
     let project = (project, changed);
     let words = split(words);
     let mut selected = if words.is_empty() {
@@ -71,7 +68,7 @@ pub(crate) fn select(
             .iter()
             .map(|model| {
                 let reason = BTreeSet::from(["no selection: every model".to_owned()]);
-                (model.name().to_owned(), reason)
+                (model.options.name.clone(), reason)
             })
             .collect()
     } else {
@@ -85,29 +82,6 @@ pub(crate) fn select(
     Ok(selected)
 }
 
-/// The text `mergus ls` prints: one line per selected model, `<model>: <reasons>`.
-pub(crate) fn listing(selected: &Selected) -> String {
-    selected
-        .iter()
-        .map(|(name, reasons)| {
-            let reasons: Vec<&str> = reasons.iter().map(String::as_str).collect();
-            format!("{name}: {}\n", reasons.join("; "))
-        })
-        .collect()
-}
-
-/// What `mergus ls` prints, as data (MG-REQ-0265).
-pub(crate) fn listed(selected: &Selected) -> CommandResult {
-    let models = selected.iter().map(|(name, reasons)| SelectedModel {
-        name: name.clone(),
-        reasons: reasons.iter().cloned().collect(),
-    });
-    CommandResult {
-        models: Some(models.collect()),
-        ..no_result()
-    }
-}
-
 /// Every word of `words`, a quoted word split at its spaces.
 fn split<'a>(words: &[&'a str]) -> Vec<&'a str> {
     words
@@ -117,7 +91,7 @@ fn split<'a>(words: &[&'a str]) -> Vec<&'a str> {
 }
 
 /// The union of what each word selects.
-fn union(project: Seen<'_>, words: &[&str]) -> Result<Selected, CliError> {
+fn union(project: Seen<'_>, words: &[&str]) -> Result<Selected, CycleError> {
     let mut selected = Selected::new();
     for word in words {
         for (name, reasons) in intersection(project, word)? {
@@ -128,7 +102,7 @@ fn union(project: Seen<'_>, words: &[&str]) -> Result<Selected, CliError> {
 }
 
 /// The intersection of the selectors of `word`, joined by commas.
-fn intersection(project: Seen<'_>, word: &str) -> Result<Selected, CliError> {
+fn intersection(project: Seen<'_>, word: &str) -> Result<Selected, CycleError> {
     let mut parts = word.split(',');
     let first = parts.next().unwrap_or_default();
     let mut selected = matches(project, &parse(word, first)?)?;
@@ -143,8 +117,8 @@ fn intersection(project: Seen<'_>, word: &str) -> Result<Selected, CliError> {
 }
 
 /// Parses one selector of `word`.
-fn parse(word: &str, text: &str) -> Result<Selector, CliError> {
-    let invalid = |reason| CliError::InvalidSelector {
+fn parse(word: &str, text: &str) -> Result<Selector, CycleError> {
+    let invalid = |reason| CycleError::InvalidSelector {
         given: word.to_owned(),
         reason,
     };
@@ -179,7 +153,7 @@ fn parse(word: &str, text: &str) -> Result<Selector, CliError> {
 }
 
 /// The models `selector` selects, with their reasons.
-fn matches((project, changed): Seen<'_>, selector: &Selector) -> Result<Selected, CliError> {
+fn matches((project, changed): Seen<'_>, selector: &Selector) -> Result<Selected, CycleError> {
     let base = base((project, changed), &selector.method)?;
     let mut selected: Selected = base
         .iter()
@@ -206,64 +180,60 @@ fn matches((project, changed): Seen<'_>, selector: &Selector) -> Result<Selected
 fn base(
     (project, changed): Seen<'_>,
     method: &Method,
-) -> Result<BTreeMap<String, String>, CliError> {
-    let names = project.models.iter().map(|model| model.name());
-    let found: BTreeMap<String, String> = match method {
+) -> Result<BTreeMap<String, String>, CycleError> {
+    let matching = |reason: String, matches: &dyn Fn(&ReadModel) -> bool| {
+        let found = project.models.iter().filter(|model| matches(model));
+        found
+            .map(|model| (model.options.name.clone(), reason.clone()))
+            .collect()
+    };
+    Ok(match method {
         Method::Model(name) => {
-            if project.model(name).is_none() {
-                return Err(unknown("model", name, names));
+            if find_model(project, name).is_none() {
+                let names = project
+                    .models
+                    .iter()
+                    .map(|model| model.options.name.as_str());
+                return Err(CycleError::unknown("model", name, names));
             }
             BTreeMap::from([(name.clone(), "named".to_owned())])
         }
-        Method::Tag(tag) => project
-            .models
-            .iter()
-            .filter(|model| model.tags().contains(tag))
-            .map(|model| (model.name().to_owned(), format!("has tag `{tag}`")))
-            .collect(),
+        Method::Tag(tag) => matching(format!("has tag `{tag}`"), &|model| {
+            tags(model).contains(tag.as_str())
+        }),
         Method::Source(source) => {
-            if !project.sources.contains(source) {
-                return Err(unknown(
-                    "source",
-                    source,
-                    project.sources.iter().map(String::as_str),
-                ));
+            let sources = project.configuration.sources.iter();
+            let sources: BTreeSet<&str> = sources.map(|source| source.name.as_str()).collect();
+            if !sources.contains(source.as_str()) {
+                return Err(CycleError::unknown("source", source, sources.into_iter()));
             }
             let prefix = format!("raw.{source}__");
-            project
-                .models
-                .iter()
-                .filter(|model| model.inputs.iter().any(|input| input.starts_with(&prefix)))
-                .map(|model| (model.name().to_owned(), format!("reads source `{source}`")))
+            matching(format!("reads source `{source}`"), &|model| {
+                model.inputs.iter().any(|input| input.starts_with(&prefix))
+            })
+        }
+        Method::Path(path) => matching(format!("is under `{path}`"), &|model| {
+            let file = &model.options.path;
+            file == path || file.starts_with(&format!("{path}/"))
+        }),
+        Method::Changed => {
+            let reason = "changed: no result of `prod` is available";
+            let changed = changed.iter();
+            changed
+                .map(|name| (name.clone(), reason.to_owned()))
                 .collect()
         }
-        Method::Path(path) => project
-            .models
-            .iter()
-            .filter(|model| model.path() == path || model.path().starts_with(&format!("{path}/")))
-            .map(|model| (model.name().to_owned(), format!("is under `{path}`")))
-            .collect(),
-        Method::Changed => changed
-            .iter()
-            .map(|name| {
-                let reason = "changed: no result of `prod` is available";
-                (name.clone(), reason.to_owned())
-            })
-            .collect(),
-    };
-    Ok(found)
+    })
 }
 
-/// The error for a `kind` named `given` that is not among `names`.
-pub(crate) fn unknown<'a>(
-    kind: &'static str,
-    given: &str,
-    names: impl Iterator<Item = &'a str>,
-) -> CliError {
-    CliError::UnknownName {
-        kind,
-        given: given.to_owned(),
-        closest: closest_name(given, names).map(str::to_owned),
+/// The tags of `model`: the items of its effective `tags` option.
+fn tags(model: &ReadModel) -> BTreeSet<&str> {
+    match model.options.options.get("tags") {
+        Some(Effective::List(items)) => items
+            .iter()
+            .filter_map(|item| item.value.as_str())
+            .collect(),
+        _ => BTreeSet::new(),
     }
 }
 
@@ -277,24 +247,22 @@ enum Direction {
 }
 
 /// Every model reached from the model `start` going `direction`, without `start`.
-fn walk(project: &Project, start: &str, direction: Direction) -> BTreeSet<String> {
+fn walk(project: &ReadProject, start: &str, direction: Direction) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     let mut pending = vec![start.to_owned()];
     while let Some(name) = pending.pop() {
         let next: Vec<String> = match direction {
-            Direction::Up => project
-                .model(&name)
+            Direction::Up => find_model(project, &name)
                 .map(|model| {
                     model
                         .inputs
                         .iter()
-                        .filter(|input| project.model(input).is_some())
+                        .filter(|input| find_model(project, input).is_some())
                         .cloned()
                         .collect()
                 })
                 .unwrap_or_default(),
-            Direction::Down => project
-                .readers(&name)
+            Direction::Down => readers(project, &name)
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),

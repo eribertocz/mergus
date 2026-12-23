@@ -9,7 +9,7 @@ use crate::{Done, Listener, Message, Outcome};
 
 use super::args::{self, Invocation};
 use super::audit::audit_verify;
-use super::diagnostic::{Diagnostic, group};
+use super::diagnostic::group;
 use super::doctor::doctor;
 use super::environment::undeclared;
 use super::error::CliError;
@@ -26,6 +26,7 @@ use super::validate::validate_command;
 use super::{
     backup, cli_schema, diff, exit, python, rollback, run_id, run_status, schedule, status,
 };
+use mergus_contracts::Diagnostic;
 
 /// The last exit code of an internal error (MG-REQ-1128.3).
 const INTERNAL_LAST: u8 = 19;
@@ -209,7 +210,7 @@ fn drive<'a>(
 ) -> Result<u8, CliError> {
     let mut code = exit::SUCCESS;
     let diagnostics = match args::parse(arguments) {
-        Err(error) => vec![Diagnostic::of_cli(&error)],
+        Err(error) => vec![Diagnostic::from(&error)],
         Ok(invocation) if invocation.command == Command::Schema => {
             output.outcome(Outcome::Document(cli_schema::document(&invocation)?))?;
             return Ok(exit::SUCCESS);
@@ -233,7 +234,7 @@ fn drive<'a>(
                 Some(diagnostic) => vec![diagnostic],
                 None => {
                     let (ended, mut found) = dispatch(ports, &invocation, output, rest)
-                        .unwrap_or_else(|error| (exit::SUCCESS, vec![Diagnostic::of_cli(&error)]));
+                        .unwrap_or_else(|error| (exit::SUCCESS, vec![Diagnostic::from(&error)]));
                     code = ended;
                     found.extend(super::migrate::deprecated(ports, invocation.command));
                     found
@@ -297,7 +298,7 @@ fn refused(
     failure: Option<CliError>,
 ) -> Result<Option<Diagnostic>, CliError> {
     match failure {
-        Some(error) => Ok(Some(Diagnostic::of_cli(&error))),
+        Some(error) => Ok(Some(Diagnostic::from(&error))),
         None if invocation.command.has_environment() => undeclared(ports),
         None => Ok(None),
     }

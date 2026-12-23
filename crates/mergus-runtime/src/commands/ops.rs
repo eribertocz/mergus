@@ -24,11 +24,11 @@ mod recovery;
 use recovery::recovered;
 pub use recovery::settings;
 
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use alerts::Alerts;
+use mergus_contracts::Diagnostic;
 
 /// The journal and the log of one command.
 pub struct Ops<'a> {

@@ -1,56 +1,27 @@
 //! What the upkeep finds in a project.
 
 use mergus_contracts::names::BINARY;
+use mergus_contracts::{Diagnostic, Location};
 
 use crate::UpkeepError;
 
-/// One thing found in the files of a project, in its state or in a copy of them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Finding {
-    /// Its `MG-####` code.
-    pub code: &'static str,
-    /// Whether it is a warning, which stops nothing.
-    pub warning: bool,
-    /// What is found.
-    pub message: String,
-    /// The file and the line, from 1, it is at.
-    pub location: Option<(String, usize)>,
-    /// What to do, when it is more precise than the catalog of errors.
-    pub hint: Option<String>,
-}
-
-impl Finding {
-    /// The error `code`, which nothing locates.
-    pub(crate) fn error(code: &'static str, message: String) -> Self {
-        Self {
-            code,
-            warning: false,
-            message,
-            location: None,
-            hint: None,
-        }
-    }
-
-    /// The warning `code` of a deprecated form at `line` of `file`, with what to do.
-    pub(crate) fn deprecated(
-        code: &'static str,
-        (file, line): (&str, usize),
-        message: String,
-        hint: String,
-    ) -> Self {
-        Self {
-            code,
-            warning: true,
-            message,
-            location: Some((file.to_owned(), line)),
-            hint: Some(hint),
-        }
+/// The warning `code` of a deprecated form at `line` of `file`, with what to do.
+pub(crate) fn deprecated_form(
+    code: &'static str,
+    (file, line): (&str, usize),
+    message: String,
+    hint: String,
+) -> Diagnostic {
+    Diagnostic {
+        location: Some(Location::at(file, Some(line))),
+        hint: Some(hint),
+        ..Diagnostic::warning_of_code(code, message)
     }
 }
 
-impl From<&UpkeepError> for Finding {
+impl From<&UpkeepError> for Diagnostic {
     fn from(error: &UpkeepError) -> Self {
-        Self::error(error.code(), error.to_string())
+        Self::of_code(error.code(), error.to_string())
     }
 }
 

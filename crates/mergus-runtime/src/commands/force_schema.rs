@@ -5,10 +5,10 @@ use mergus_plan::GateError;
 use mergus_publish::SCHEMA_GATE_FORCED;
 
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::Output;
 use crate::commands::table::{Command, FORCE_SCHEMA, REASON};
+use mergus_contracts::Diagnostic;
 
 /// The most characters a reason may have (MG-REQ-0233.1).
 const MAX_REASON: usize = 500;

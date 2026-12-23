@@ -14,11 +14,11 @@ use mergus_ports::Timestamp;
 use mergus_project::{Configuration, read_configuration, read_layout};
 
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// The positional argument: the table audited.
 pub const TABLE: &str = "table";

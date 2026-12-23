@@ -7,14 +7,16 @@ use mergus_contracts::generated::mergus_events_v1::{
     CatalogEntry, CommandResult, EffectiveOption, ExplainedModel, Location, OptionValue,
     OptionValueOrigin,
 };
-use mergus_project::{Effective, Origin, Setting, closest_name};
+use mergus_cycle::{CycleError, find_model, readers};
+use mergus_project::{Effective, Origin, ReadModel, ReadProject, Setting, closest_name};
 
 use crate::catalog;
-use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::models::{self, Project, ProjectModel, Whole};
+use crate::halt::Halt;
+use crate::models::{self, Whole};
 use crate::output::{Output, no_result};
 use crate::run::Ports;
+use mergus_contracts::Diagnostic;
 
 /// Whether `argument` is an error code: `MG-` and exactly four ASCII digits.
 pub(crate) fn is_code(argument: &str) -> bool {
@@ -29,13 +31,12 @@ pub(crate) fn is_code(argument: &str) -> bool {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::UnknownCode`] or [`CliError::UnknownName`], naming the closest
-/// code or model (MG-REQ-1352.3), and when the project cannot be found or read.
+/// Halts with the closest code or model for one that does not exist (MG-REQ-1352.3), and when the project cannot be found or read.
 pub(crate) fn explain(
     ports: &Ports<'_>,
     argument: &str,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, Halt> {
     if is_code(argument) {
         let text = catalog::file(argument).ok_or_else(|| CliError::UnknownCode {
             given: argument.to_owned(),
@@ -48,33 +49,26 @@ pub(crate) fn explain(
             }),
             ..no_result()
         });
-        return output.report(text).map(|()| Vec::new());
+        output.report(text)?;
+        return Ok(Vec::new());
     }
-    let Whole {
-        project, warnings, ..
-    } = match models::read(ports, output.run_id())? {
-        Ok(whole) => whole,
-        Err(diagnostics) => return Ok(diagnostics),
-    };
-    let model = project
-        .model(argument)
-        .ok_or_else(|| CliError::UnknownName {
-            kind: "model",
-            given: argument.to_owned(),
-            closest: closest_name(argument, project.models.iter().map(ProjectModel::name))
-                .map(str::to_owned),
-        })?;
+    let Whole { view, warnings } = models::read(ports, output.run_id())?;
+    let read = &view.read;
+    let model = find_model(read, argument).ok_or_else(|| {
+        let names = read.models.iter().map(|model| model.options.name.as_str());
+        CycleError::unknown("model", argument, names)
+    })?;
     output.set_result(CommandResult {
-        model: Some(explained(&project, model)),
+        model: Some(explained(read, model)),
         ..no_result()
     });
-    output.report(&describe(&project, model))?;
+    output.report(&describe(read, model))?;
     Ok(warnings)
 }
 
 /// The name, identifier, file, inputs and readers of `model`, then each effective option
 /// with its value and origin (MG-REQ-1352.2).
-fn describe(project: &Project, model: &ProjectModel) -> String {
+fn describe(read: &ReadProject, model: &ReadModel) -> String {
     let list = |items: Vec<&str>| {
         if items.is_empty() {
             "none".to_owned()
@@ -84,11 +78,11 @@ fn describe(project: &Project, model: &ProjectModel) -> String {
     };
     let mut text = format!(
         "model: {}\nidentifier: {}\nfile: {}\ninputs: {}\nread by: {}\noptions:\n",
-        model.name(),
+        model.options.name,
         model.identifier.as_str(),
-        model.path(),
+        model.options.path,
         list(model.inputs.iter().map(String::as_str).collect()),
-        list(project.readers(model.name())),
+        list(readers(read, &model.options.name)),
     );
     for (name, effective) in &model.options.options {
         let value = match effective {
@@ -116,7 +110,7 @@ fn setting_text(setting: &Setting) -> String {
 }
 
 /// What [`describe`] says of `model`, as data (MG-REQ-0265.2).
-fn explained(project: &Project, model: &ProjectModel) -> ExplainedModel {
+fn explained(read: &ReadProject, model: &ReadModel) -> ExplainedModel {
     let options = model.options.options.iter().map(|(name, effective)| {
         let (list, settings) = match effective {
             Effective::Single(setting) => (false, std::slice::from_ref(setting)),
@@ -129,12 +123,11 @@ fn explained(project: &Project, model: &ProjectModel) -> ExplainedModel {
         }
     });
     ExplainedModel {
-        name: model.name().to_owned(),
+        name: model.options.name.clone(),
         identifier: model.identifier.as_str().to_owned(),
-        file: model.path().to_owned(),
+        file: model.options.path.clone(),
         inputs: model.inputs.clone(),
-        read_by: project
-            .readers(model.name())
+        read_by: readers(read, &model.options.name)
             .into_iter()
             .map(str::to_owned)
             .collect(),

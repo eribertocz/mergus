@@ -6,13 +6,12 @@
 
 use std::fmt::Write as _;
 
+use mergus_contracts::Diagnostic;
 use mergus_load::{Detected, LoadReport};
-
-use crate::diagnostic::Diagnostic;
 
 /// The report lines of the columns that passed, one each (MG-REQ-0406.3), and the warning of
 /// each column held, which does not change the exit code (MG-REQ-0406.2).
-pub(crate) fn report(detected: &Detected) -> (String, Vec<Diagnostic>) {
+pub(super) fn detected(detected: &Detected) -> (String, Vec<Diagnostic>) {
     let mut text = String::new();
     for passed in &detected.passed {
         // Writing to a `String` cannot fail.
@@ -28,7 +27,7 @@ pub(crate) fn report(detected: &Detected) -> (String, Vec<Diagnostic>) {
 
 /// The report lines of the loads, one each, and the warning of each table with very late
 /// rows, which does not change the exit code (MG-REQ-0420.2).
-pub(crate) fn loads(report: &LoadReport) -> (String, Vec<Diagnostic>) {
+pub(super) fn loads(report: &LoadReport) -> (String, Vec<Diagnostic>) {
     let mut text = String::new();
     for line in &report.lines {
         // Writing to a `String` cannot fail.

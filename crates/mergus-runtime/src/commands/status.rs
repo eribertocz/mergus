@@ -11,13 +11,13 @@ use mergus_project::{Configuration, read_configuration, read_layout};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::Command;
 use crate::commands::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// The code of an environment that never published (MG-REQ-1229).
 const NEVER_PUBLISHED: &str = "MG-1206";

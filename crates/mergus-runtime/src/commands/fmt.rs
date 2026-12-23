@@ -12,7 +12,6 @@ use mergus_project::{
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::output::Output;
@@ -20,6 +19,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{CHECK, DRY_RUN};
 use crate::commands::validate::{collect, known_names, source_line};
+use mergus_contracts::Diagnostic;
 
 /// The exit code of `--check` when a file is not in its form (MG-REQ-0699.3).
 const WOULD_CHANGE: u8 = 1;

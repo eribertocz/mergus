@@ -9,10 +9,10 @@ use mergus_project::Configuration;
 use mergus_publish::{Held, LeaseError, Taker, acquire, gold_catalog};
 
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
+use mergus_contracts::Diagnostic;
 
 /// The lease the command `invocation` of the run `run_id` takes on the environment of `ports`,
 /// in the gold at `gold` of the project at `root`; `None` without a `[gold]`
@@ -115,7 +115,7 @@ pub fn renewing<R>(held: Option<&Held<'_>>, body: impl FnOnce() -> R) -> R {
 pub fn removal(error: &LeaseError) -> Diagnostic {
     let failed = match error.code() {
         Some(code) => Diagnostic::of_code(code, error.to_string()),
-        None => Diagnostic::of_cli(&CliError::Unreadable(error.to_string())),
+        None => Diagnostic::from(&CliError::Unreadable(error.to_string())),
     };
     Diagnostic {
         warning: true,
@@ -170,12 +170,4 @@ pub fn under_lease<T>(
         return Ok(Err(Box::new(diagnostic(&error)?)));
     }
     Ok(Ok(action()))
-}
-
-/// The diagnostic of a failed run cycle; an error without a code is a defect of Mergus.
-pub fn of_run(error: &mergus_cycle::RunError) -> Result<Diagnostic, CliError> {
-    error
-        .code()
-        .map(|code| Diagnostic::of_code(code, error.to_string()))
-        .ok_or_else(|| CliError::Internal(error.to_string()))
 }

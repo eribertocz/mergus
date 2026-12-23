@@ -4,11 +4,12 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+use mergus_contracts::Diagnostic;
 use mergus_ports::FileSystem;
 use mergus_project::{Configuration, PROD};
 use serde_json::{Map, Value};
 
-use crate::{Finding, UpkeepError};
+use crate::UpkeepError;
 
 /// The name of the place of the project directory (MG-REQ-1550).
 pub const PROJECT: &str = "project";
@@ -29,12 +30,12 @@ pub(crate) struct Copy {
     /// The gold of each environment that has one in the copy.
     pub(crate) golds: BTreeMap<String, PathBuf>,
     /// The finding of each place that is not in the copy.
-    pub(crate) missing: Vec<Finding>,
+    pub(crate) missing: Vec<Diagnostic>,
 }
 
 /// The finding of the place `place` that is not in the copy, for `reason`.
-fn missing(place: &str, reason: &str) -> Finding {
-    Finding::error(
+fn missing(place: &str, reason: &str) -> Diagnostic {
+    Diagnostic::of_code(
         MISSING,
         format!("the place `{place}` is missing from the copy: {reason}"),
     )
@@ -43,7 +44,7 @@ fn missing(place: &str, reason: &str) -> Finding {
 /// The finding of a copy whose project directory lacks `project.toml`, at `manifest`: which
 /// other places the copy needs is written in that file.
 #[must_use]
-pub fn missing_project(manifest: &Path) -> Finding {
+pub fn missing_project(manifest: &Path) -> Diagnostic {
     missing(PROJECT, &format!("`{}` does not exist", manifest.display()))
 }
 
@@ -108,7 +109,7 @@ struct Walk<'a> {
     root: PathBuf,
     /// The original path of each place, and its directory in the copy.
     places: Vec<(PathBuf, PathBuf)>,
-    missing: Vec<Finding>,
+    missing: Vec<Diagnostic>,
 }
 
 impl Walk<'_> {

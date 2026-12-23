@@ -45,7 +45,8 @@ pub use machine::on_this_machine;
 pub use outcome::Outcome;
 pub use request::Request;
 
-pub use commands::diagnostic::{Diagnostic, Location, Resolved};
+pub use commands::diagnostic::Resolved;
 pub use commands::error::CliError as CommandError;
 pub use commands::table::Command;
+pub use mergus_contracts::{Diagnostic, Location};
 pub use mergus_ports::CancelToken;

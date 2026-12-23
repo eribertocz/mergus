@@ -2,11 +2,11 @@
 //! and the rewriting of `mergus migrate --project`, which keeps every other byte
 //! (MG-REQ-0384.4).
 
+use mergus_contracts::Diagnostic;
 use mergus_project::{DeprecatedValue, deprecated_values};
 
 use super::TextFile;
-use crate::Finding;
-use crate::finding::write_or_migrate;
+use crate::finding::{deprecated_form, write_or_migrate};
 
 /// The code of the warning of the deprecated forms (MG-REQ-0384.4).
 const DEPRECATED: &str = "MG-0316";
@@ -17,7 +17,7 @@ fn values(file: &TextFile) -> Vec<DeprecatedValue> {
 }
 
 /// The warning of each deprecated value of `file`, located at its line.
-pub(super) fn warnings(file: &TextFile) -> Vec<Finding> {
+pub(super) fn warnings(file: &TextFile) -> Vec<Diagnostic> {
     values(file)
         .iter()
         .map(|found| {
@@ -26,7 +26,7 @@ pub(super) fn warnings(file: &TextFile) -> Vec<Finding> {
                 found.path, found.line, found.key, found.form
             );
             let at = (found.path.as_str(), found.line);
-            Finding::deprecated(DEPRECATED, at, message, write_or_migrate(&found.form))
+            deprecated_form(DEPRECATED, at, message, write_or_migrate(&found.form))
         })
         .collect()
 }

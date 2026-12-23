@@ -18,7 +18,6 @@ pub use world::breach_findings;
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::ops::alerts::Alerts;
@@ -27,6 +26,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::Command;
 use crate::commands::validate::collect;
+use mergus_contracts::Diagnostic;
 
 /// The reason `schedule pause` gives.
 const PAUSED: &str = "paused by `mergus schedule pause`";

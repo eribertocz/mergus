@@ -1,58 +1,45 @@
-//! The plan request of `mergus run` and `mergus backfill`: the selection, the backfilled
-//! range and the run's start (MG-REQ-0655.1, MG-REQ-0657).
+//! What `mergus run`, `mergus backfill` and `mergus plan` ask of the project: the selection, the
+//! backfilled range and the most steps at once (MG-REQ-0655.1, MG-REQ-0657).
 
-use std::collections::BTreeSet;
+use mergus_cycle::{Asked, ProjectView};
+use mergus_plan::{Backfill, Instant};
 
-use mergus_plan::{Backfill, Instant, PlanRequest};
-use mergus_project::ReadProject;
-
-use super::found::selected;
-use super::upstream;
 use crate::args::Invocation;
 use crate::commands::{Command, EXCLUDE, FROM, MAX_PARALLEL, MODEL, SELECTION, TO};
-use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::models::Project;
+use crate::halt::Halt;
 use crate::run::Ports;
 use crate::settings::max_parallel;
-use crate::time::run_start;
 
-/// The models `invocation` names of `project`, read as `read`, and its plan request: these and
-/// the unpublished models they need (MG-REQ-0717.2), or the backfilled model and its range
-/// (MG-REQ-0657), `max_parallel`, and the run's start, read once (MG-REQ-0655.1). Or the
-/// diagnostics of why the changed models are not known.
-pub(super) fn request(
+/// What `invocation` asks of `view`, for a run that starts now: the models it selects, or the
+/// backfilled model and its range (MG-REQ-0657), and `max_parallel`.
+///
+/// # Errors
+///
+/// Halts when the selection, a date or a setting is invalid, and when the changed models are
+/// not known.
+pub(crate) fn asked(
     ports: &Ports<'_>,
     invocation: &Invocation,
-    project: &Project,
-    read: &ReadProject,
-) -> Result<Result<upstream::Requested, Vec<Diagnostic>>, CliError> {
-    let backfill = invocation.command == Command::Backfill;
-    let words = match invocation.value(MODEL) {
-        Some(model) if backfill => vec![model],
-        _ => invocation.values(SELECTION),
+    view: &ProjectView,
+) -> Result<Asked, Halt> {
+    let backfilled = invocation.value(MODEL);
+    let backfilled = backfilled.filter(|_| invocation.command == Command::Backfill);
+    let words = match backfilled {
+        Some(model) => vec![model],
+        None => invocation.values(SELECTION),
     };
     let excluded = invocation.value(EXCLUDE);
-    let selected = match selected(ports, project, &read.configuration, (&words, excluded))? {
-        Ok(selected) => selected,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let asked: BTreeSet<String> = selected.into_keys().collect();
-    let names = upstream::with_unpublished(project, &asked);
+    let mut asked = Asked::of(&ports.cycle(), view, &words, excluded)?;
     let flag = invocation
         .value(MAX_PARALLEL)
         .map(|value| (MAX_PARALLEL, value));
-    let setting = max_parallel(flag, ports.environment, ports.files)?;
-    let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ports.env, names);
-    request.max_parallel = setting.value;
-    let start = run_start(ports.clock)?;
-    request.run_start = Some(start);
-    if let (true, Some(model)) = (backfill, invocation.value(MODEL)) {
-        request
-            .backfill
-            .insert(model.to_owned(), range(invocation, start)?);
+    asked.request.max_parallel = max_parallel(flag, ports.environment, ports.files)?.value;
+    if let (Some(model), Some(start)) = (backfilled, asked.request.run_start) {
+        let range = range(invocation, start)?;
+        asked.request.backfill.insert(model.to_owned(), range);
     }
-    Ok(Ok((asked, request)))
+    Ok(asked)
 }
 
 /// The range of a backfill: `--from`, and `--to` or the run's start (MG-REQ-0657.1).

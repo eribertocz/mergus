@@ -2,12 +2,13 @@
 
 use std::path::Path;
 
+use mergus_contracts::{Diagnostic, Location};
 use mergus_cycle::manifest_chain;
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::Configuration;
 use mergus_security::verify_audit;
 
-use crate::{Finding, UpkeepError};
+use crate::UpkeepError;
 
 /// The code of an audit line that breaks the chain (MG-REQ-1054.4).
 const AUDIT_BROKEN: &str = "MG-1015";
@@ -26,11 +27,11 @@ pub fn environment_chain(
     root: &Path,
     seen: &Configuration,
     environment: &str,
-) -> Result<(usize, Vec<Finding>), UpkeepError> {
+) -> Result<(usize, Vec<Diagnostic>), UpkeepError> {
     let chain = manifest_chain(files, root, seen, environment)
         .map_err(|error| UpkeepError::Unreadable(error.to_string()))?;
     let broken = chain.broken.iter().map(|broken| {
-        Finding::error(
+        Diagnostic::of_code(
             MANIFEST_BROKEN,
             format!(
                 "the manifest `{}` of the environment `{environment}` breaks its hash chain: {}",
@@ -52,7 +53,7 @@ pub fn audit_chain(
     files: &dyn FileSystem,
     root: &Path,
     path: &Path,
-) -> Result<(usize, Vec<Finding>), UpkeepError> {
+) -> Result<(usize, Vec<Diagnostic>), UpkeepError> {
     let log = match files.read(path) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(PortError::NotFound(_)) => String::new(),
@@ -60,9 +61,9 @@ pub fn audit_chain(
     };
     let audit = verify_audit(&log);
     let file = relative(root, path);
-    let broken = audit.findings.iter().map(|finding| Finding {
-        location: Some((file.clone(), finding.line)),
-        ..Finding::error(
+    let broken = audit.findings.iter().map(|finding| Diagnostic {
+        location: Some(Location::at(&file, Some(finding.line))),
+        ..Diagnostic::of_code(
             AUDIT_BROKEN,
             format!(
                 "line {} of the audit log `{file}` breaks its hash chain: {}",

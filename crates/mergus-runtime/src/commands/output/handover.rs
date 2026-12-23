@@ -7,8 +7,8 @@ use mergus_cycle::{RunError, WorkZone};
 use mergus_publish::{Detached, gold_catalog};
 
 use super::Output;
-use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
+use mergus_contracts::Diagnostic;
 
 /// The lease of a command, in the gold at a location of the project at a root.
 #[derive(Debug)]
@@ -77,8 +77,9 @@ impl Output<'_> {
 /// The warning of a step of the finalizer that failed after the journal load: what it left
 /// behind (MG-REQ-0709.2).
 fn left_behind(error: &RunError) -> Diagnostic {
-    let failed = crate::commands::lease::of_run(error)
-        .unwrap_or_else(|_| Diagnostic::of_cli(&CliError::Unreadable(error.to_string())));
+    let failed = error
+        .diagnostic()
+        .unwrap_or_else(|_| Diagnostic::from(&CliError::Unreadable(error.to_string())));
     Diagnostic {
         warning: true,
         ..failed

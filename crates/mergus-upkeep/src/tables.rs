@@ -6,6 +6,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use mergus_adapter_ducklake::{Catalog, Zone, ZoneStorage, zone_storage};
+use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, Table};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem, PortError, SqlValue,
@@ -13,7 +14,7 @@ use mergus_ports::{
 };
 use mergus_project::Configuration;
 
-use crate::{Finding, UpkeepPorts};
+use crate::UpkeepPorts;
 
 /// The code of a table version that cannot be read (MG-REQ-1551.4).
 const UNREADABLE: &str = "MG-1503";
@@ -51,7 +52,7 @@ pub(crate) fn unreadable(
     seen: &Configuration,
     manifest: &MergusManifest,
     scratch: &Path,
-) -> Vec<Finding> {
+) -> Vec<Diagnostic> {
     let pinned: Vec<(&Table, &str)> = manifest
         .tables
         .iter()
@@ -62,7 +63,7 @@ pub(crate) fn unreadable(
         return Vec::new();
     }
     let finding = |table: &Table, reason: &str| {
-        Finding::error(
+        Diagnostic::of_code(
             UNREADABLE,
             format!(
                 "the manifest `{}` pins a version of the table `{}` that the copy cannot \

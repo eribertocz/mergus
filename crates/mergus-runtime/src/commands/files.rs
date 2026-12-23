@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use mergus_cycle::CycleError;
 use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlText};
 
 use crate::commands::error::CliError;
@@ -69,7 +70,7 @@ impl Plan {
     /// # Errors
     ///
     /// Fails with [`CliError::Unwritable`] for the first entry the file system or DuckDB
-    /// refuses, and with [`CliError::NoDatabase`] for a DuckDB file without `database`.
+    /// refuses, and with [`CycleError::NoDatabase`] for a DuckDB file without `database`.
     pub fn apply(
         &self,
         files: &dyn FileSystem,
@@ -87,7 +88,7 @@ impl Plan {
                     (path, result)
                 }
                 Entry::Database(path, statements) => {
-                    let database = database.ok_or(CliError::NoDatabase)?;
+                    let database = database.ok_or(CycleError::NoDatabase)?;
                     let full = self.root.join(path);
                     let parent = full.parent().unwrap_or(&self.root);
                     let result = files.create_dir_all(parent).and_then(|()| {
