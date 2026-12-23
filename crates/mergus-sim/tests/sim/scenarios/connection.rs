@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, ResultColumn, SqlValue, quote_identifier,
+    LoadedExtension, PortError, ResultColumn, SqlText, SqlValue, quote_identifier, quote_qualified,
+    sql,
 };
 
 use crate::differential::real::Real;
@@ -134,7 +135,7 @@ impl RunConnection {
 }
 
 impl DatabaseConnection for RunConnection {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         let done = locked(&self.shared).execute(&self.own(sql), params)?;
         let first = sql.split_whitespace().next().unwrap_or_default();
         if first.eq_ignore_ascii_case("BEGIN") {
@@ -150,13 +151,17 @@ impl DatabaseConnection for RunConnection {
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         locked(&self.shared).query_arrow(&self.own(sql), params)
     }
 
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
         locked(&self.shared).describe(&self.own(sql), params)
     }
 
@@ -200,8 +205,10 @@ impl Drop for RunConnection {
         let pattern = SqlValue::Text(format!("{}%", self.stage));
         let tables = connection
             .query_arrow(
-                "SELECT table_name FROM duckdb_tables() WHERE database_name = 'memory' \
-                 AND table_name LIKE ?",
+                &sql!(
+                    "SELECT table_name FROM duckdb_tables() WHERE database_name = 'memory' \
+                     AND table_name LIKE ?"
+                ),
                 &[pattern],
             )
             .unwrap_or_default();
@@ -211,8 +218,8 @@ impl Drop for RunConnection {
                 .as_any()
                 .downcast_ref::<arrow::array::StringArray>();
             for name in names.into_iter().flatten().flatten() {
-                // sql: identifiers quoted by quote_identifier
-                let drop = format!("DROP TABLE IF EXISTS {}", quote_identifier(name));
+                let name = quote_identifier(name);
+                let drop = sql!("DROP TABLE IF EXISTS {name}", name);
                 let _ = connection.execute(&drop, &[]);
             }
         }
@@ -228,21 +235,20 @@ pub fn read_tables(
     at: i64,
 ) -> Option<BTreeMap<String, Vec<i64>>> {
     let mut params = Vec::new();
-    let selects: Vec<String> = tables
+    let selects: Vec<SqlText> = tables
         .iter()
         .map(|table| {
             params.push(SqlValue::Text(table.clone()));
             params.push(SqlValue::Integer(at));
-            let target = format!("{}.{}", quote_identifier(alias), quote_identifier(table));
-            // sql: identifiers quoted by quote_identifier
-            format!("SELECT ? AS t, n FROM {target} AT (VERSION => ?)")
+            let target = quote_qualified(&[alias, table]);
+            sql!("SELECT ? AS t, n FROM {target} AT (VERSION => ?)", target)
         })
         .collect();
     if selects.is_empty() {
         return Some(BTreeMap::new());
     }
     let batches = locked(shared)
-        .query_arrow(&selects.join(" UNION ALL "), &params)
+        .query_arrow(&SqlText::join(&selects, &sql!(" UNION ALL ")), &params)
         .ok()?;
     let mut contents: BTreeMap<String, Vec<i64>> = tables
         .iter()

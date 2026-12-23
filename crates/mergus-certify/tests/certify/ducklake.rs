@@ -68,13 +68,13 @@ impl CrashingConnection {
 
 #[cfg(test)]
 impl DatabaseConnection for CrashingConnection {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.target().execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         self.target().query_arrow(sql, params)

@@ -8,7 +8,7 @@ use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
     Extension, LoadedExtension, MacroRun, PortError, PostgresSource, ResultColumn, SessionLock,
-    SqlValue,
+    SqlText, SqlValue,
 };
 
 use super::SimCrash;
@@ -61,7 +61,7 @@ impl Database for CrashingDatabase {
         )))
     }
 
-    fn run_macros(&self, script: &str) -> Result<MacroRun, PortError> {
+    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
         self.crash.enter("macros")?;
         self.inner.run_macros(script)
     }
@@ -93,33 +93,38 @@ impl DatabaseConnection for CrashingConnection {
         self.inner.lock(lock)
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         let inner = &mut self.inner;
-        self.crash
-            .write(point(sql), sql, || inner.execute(sql, params))
+        self.crash.write(point(sql.as_str()), sql.as_str(), || {
+            inner.execute(sql, params)
+        })
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.crash.enter(sql)?;
+        self.crash.enter(sql.as_str())?;
         self.inner.query_arrow(sql, params)
     }
 
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
-        self.crash.enter(sql)?;
+        self.crash.enter(sql.as_str())?;
         self.inner.query_arrow_each(sql, params, each)
     }
 
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
-        self.crash.enter(sql)?;
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
+        self.crash.enter(sql.as_str())?;
         self.inner.describe(sql, params)
     }
 
