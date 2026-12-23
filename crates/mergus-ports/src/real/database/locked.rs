@@ -169,22 +169,25 @@ mod tests {
     /// Every kind of access the locked `session` refuses, with none of DuckDB's text.
     fn refuses_the_rest(session: &mut dyn DatabaseConnection, other: &str) {
         let read = sql!("SELECT * FROM read_parquet(?)");
-        assert_eq!(refused_with(session, read, other), RefusedAccess::File);
-        let copy = "COPY (SELECT 1) TO ?";
+        assert_eq!(refused_with(session, &read, other), RefusedAccess::File);
+        let copy = sql!("COPY (SELECT 1) TO ?");
         assert_eq!(
-            refused_with(session, copy, "/nonexistent/out.csv"),
+            refused_with(session, &copy, "/nonexistent/out.csv"),
             RefusedAccess::File
         );
         let url = "https://example.com/x.parquet";
-        assert_eq!(refused_with(session, read, url), RefusedAccess::Url);
+        assert_eq!(refused_with(session, &read, url), RefusedAccess::Url);
         let s3 = "s3://bucket/x.parquet";
-        assert_eq!(refused_with(session, read, s3), RefusedAccess::Url);
-        let attach = "ATTACH ? AS other";
+        assert_eq!(refused_with(session, &read, s3), RefusedAccess::Url);
+        let attach = sql!("ATTACH ? AS other");
         let file = "/nonexistent/other.duckdb";
-        assert_eq!(refused_with(session, attach, file), RefusedAccess::File);
-        assert_eq!(refused(session, "INSTALL json"), RefusedAccess::Install);
-        let load = "LOAD '/nonexistent/x.duckdb_extension'";
-        assert_eq!(refused(session, load), RefusedAccess::Load);
+        assert_eq!(refused_with(session, &attach, file), RefusedAccess::File);
+        assert_eq!(
+            refused(session, &sql!("INSTALL json")),
+            RefusedAccess::Install
+        );
+        let load = sql!("LOAD '/nonexistent/x.duckdb_extension'");
+        assert_eq!(refused(session, &load), RefusedAccess::Load);
         for set in [
             sql!("SET threads = 1"),
             sql!("SET enable_external_access = true"),
@@ -231,12 +234,12 @@ mod tests {
         refuses_the_rest(session.as_mut(), &other);
 
         // Its temporary directory is its own, inside the spill directory.
-        let setting = "SELECT current_setting('temp_directory')::VARCHAR";
-        let temp = text(session.as_mut(), setting);
+        let setting = sql!("SELECT current_setting('temp_directory')::VARCHAR");
+        let temp = text(session.as_mut(), &setting);
         assert_eq!(Path::new(&temp).parent(), Some(spill.as_path()));
         let mut second = database.connect(&DatabaseLocation::InMemory).unwrap();
         second.lock(&SessionLock::default()).unwrap();
-        assert_ne!(text(second.as_mut(), setting), temp);
+        assert_ne!(text(second.as_mut(), &setting), temp);
     }
 
     #[test]
