@@ -1,0 +1,21 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/shown.rs
+---
+$ StepRequest { model: "larg", step: None, offset: 0, limit: 10 }
+Failed(UnknownName { kind: "model", given: "larg", closest: Some("large") })
+$ StepRequest { model: "large", step: Some("bigg"), offset: 0, limit: 10 }
+Failed(UnknownName { kind: "step", given: "bigg", closest: Some("big") })
+$ StepRequest { model: "orders", step: None, offset: 0, limit: 10 }
+refused:
+Diagnostic { code: "MG-0708", warning: false, message: "model `orders`, step `_step1`: model `orders`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Invalid Input Error: no orders", location: None, hint: None, next: [], source: None }
+
+$ StepRequest { model: "large", step: Some("big"), offset: 0, limit: 10 }
+refused:
+Diagnostic { code: "MG-0708", warning: false, message: "step failed: orders: model `orders`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Invalid Input Error: no orders", location: None, hint: None, next: [], source: None }
+
+$ StepRequest { model: "large", step: None, offset: 0, limit: 10 }
+refused:
+Diagnostic { code: "MG-0601", warning: false, message: "`models/orders.sql`: DuckDB cannot prepare the model: Binder Error: Referenced column \"nothing\" not found in FROM clause!\nCandidate bindings: \"id\"", location: Some(Location { file: "models/orders.sql", line: None, column: None }), hint: None, next: [], source: None }
+
+$ StepRequest { model: "large", step: None, offset: 0, limit: 10 }
+Cancelled

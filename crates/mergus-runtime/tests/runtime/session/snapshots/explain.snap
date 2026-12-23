@@ -1,0 +1,313 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/reading.rs
+---
+
+$ explain cities
+event {"arguments":["explain","cities"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"model":{"file":"models/cities.sql","identifier":"mdl_fdsllyueonvcsyhg","inputs":["orders"],"name":"cities","options":[{"list":false,"name":"by","values":[{"origin":"default","value":"null"}]},{"list":true,"name":"checks","values":[]},{"list":false,"name":"deletes","values":[{"origin":"default","value":"\"ignore\""}]},{"list":false,"name":"fresh","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"inherit","values":[{"origin":"default","value":"true"}]},{"list":false,"name":"key","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"lookback","values":[{"origin":"default","value":"0"}]},{"list":false,"name":"materialize","values":[{"origin":"default","value":"false"}]},{"list":false,"name":"nondeterministic","values":[{"origin":"default","value":"[]"}]},{"list":false,"name":"output","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"owner","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"partition_by","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"pii","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"publish","values":[{"origin":"convention","value":"false"}]},{"list":false,"name":"refresh","values":[{"origin":"default","value":"\"full\""}]},{"list":true,"name":"tags","values":[]},{"list":false,"name":"wall_time","values":[{"origin":"default","value":"null"}]}],"read_by":["best"]}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: Some(
+            ExplainedModel {
+                name: "cities",
+                identifier: "mdl_fdsllyueonvcsyhg",
+                file: "models/cities.sql",
+                inputs: [
+                    "orders",
+                ],
+                read_by: [
+                    "best",
+                ],
+                options: [
+                    EffectiveOption {
+                        name: "by",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "null",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "checks",
+                        list: true,
+                        values: [],
+                    },
+                    EffectiveOption {
+                        name: "deletes",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "\"ignore\"",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "fresh",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "null",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "inherit",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "true",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "key",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "null",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "lookback",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "0",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "materialize",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "false",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "nondeterministic",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "[]",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "output",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "null",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "owner",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "null",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "partition_by",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "null",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "pii",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "null",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "publish",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "false",
+                                origin: Convention,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "refresh",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "\"full\"",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                    EffectiveOption {
+                        name: "tags",
+                        list: true,
+                        values: [],
+                    },
+                    EffectiveOption {
+                        name: "wall_time",
+                        list: false,
+                        values: [
+                            OptionValue {
+                                value: "null",
+                                origin: Default,
+                                location: None,
+                            },
+                        ],
+                    },
+                ],
+            },
+        ),
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ explain MG-1301
+event {"arguments":["explain","MG-1301"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"catalog":{"code":"MG-1301","text":"# MG-1301 · Invalid command line\n\n- Exit code: 1\n- Retryable: no\n- Rules: MG-REQ-1334, MG-REQ-1324\n\n## Cause\nThe command line names an unknown command or option, gives an argument the command does not\ntake, or names no command. The error names the closest valid word.\n\n## Example\n`mergus valdate` is an unknown command; the closest command is `validate`.\n\n## Fix\nUse the valid word the message names, for example `mergus validate` instead of\n`mergus valdate`.\n"}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: Some(
+            CatalogEntry {
+                code: "MG-1301",
+                text: "# MG-1301 · Invalid command line\n\n- Exit code: 1\n- Retryable: no\n- Rules: MG-REQ-1334, MG-REQ-1324\n\n## Cause\nThe command line names an unknown command or option, gives an argument the command does not\ntake, or names no command. The error names the closest valid word.\n\n## Example\n`mergus valdate` is an unknown command; the closest command is `validate`.\n\n## Fix\nUse the valid word the message names, for example `mergus validate` instead of\n`mergus valdate`.\n",
+            },
+        ),
+        model: None,
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ explain MG-9999
+event {"arguments":["explain","MG-9999"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1311","hint":"Use the code the message suggests, as printed by the error that sent you here.","message":"error code `MG-9999` does not exist","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1311", warning: false, message: "error code `MG-9999` does not exist", location: None, hint: None, next: [], source: None }, hint: "Use the code the message suggests, as printed by the error that sent you here.", why: "`mergus explain` was given an argument of the form `MG-` and four digits that is not a code of the error catalog.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1311", warning: false, message: "error code `MG-9999` does not exist", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ explain citis
+event {"arguments":["explain","citis"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1310","hint":"Use `cities`.","message":"model `citis` does not exist; did you mean `cities`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1310", warning: false, message: "model `citis` does not exist; did you mean `cities`?", location: None, hint: Some("Use `cities`."), next: [], source: None }, hint: "Use `cities`.", why: "A selector, or `mergus explain`, names a model or a source the project does not have. The command stops before selecting or explaining anything.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1310", warning: false, message: "model `citis` does not exist; did you mean `cities`?", location: None, hint: Some("Use `cities`."), next: [], source: None }
+exit code 1
+
+$ schema explain
+document {
+  "commands": [
+    {
+      "arguments": [
+        {
+          "kind": "positional",
+          "name": "argument",
+          "repeatable": false,
+          "required": true,
+          "type": "string"
+        },
+        {
+          "default": "prod",
+          "kind": "option",
+          "name": "--env",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "kind": "option",
+          "name": "--project-file",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "kind": "flag",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "kind": "flag",
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "kind": "flag",
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "dry_run": false,
+      "exit_codes": [
+        0,
+        1,
+        10
+      ],
+      "json": true,
+      "name": "explain",
+      "summary": "Explain an error code, or a model and its effective options."
+    }
+  ],
+  "contract": "mergus_cli",
+  "contract_version": 1,
+  "mergus_version": "<version>"
+}
+exit code 0

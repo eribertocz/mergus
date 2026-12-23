@@ -1,0 +1,103 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/running.rs
+---
+
+$ run
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"},{"action":"compute","model":"sales","reason":"no_result"},{"action":"compute","model":"totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"orders","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"orders","rows":3,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"sales","sequence":5,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"sales\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"sales","rows":3,"sequence":6,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"totals","sequence":7,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"totals","rows":1,"sequence":8,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":9,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":10,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":11,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":12,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"022ab1ba804098e6cb293e6770eb3a95","sequence":13,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":14,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Ran {
+    computed: 3,
+    skipped: 0,
+    manifest_id: Some(
+        "022ab1ba804098e6cb293e6770eb3a95",
+    ),
+}
+exit code 0
+
+$ run
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"},{"action":"compute","model":"sales","reason":"no_result"},{"action":"compute","model":"totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"orders","sequence":3,"step_id":"<hash 3>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"da211e6a663bd37311aabecb86beda3f\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"orders","rows":1,"sequence":4,"status":"succeeded","step_id":"<hash 3>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"sales","sequence":5,"step_id":"<hash 4>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"sales\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"da211e6a663bd37311aabecb86beda3f\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"sales","rows":1,"sequence":6,"status":"succeeded","step_id":"<hash 4>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"totals","sequence":7,"step_id":"<hash 5>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"da211e6a663bd37311aabecb86beda3f\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"totals","rows":1,"sequence":8,"status":"succeeded","step_id":"<hash 5>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":9,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":10,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":11,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":12,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"f6d0c233a1c4cb77febe023d51d6fc53","sequence":13,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":14,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Ran {
+    computed: 3,
+    skipped: 0,
+    manifest_id: Some(
+        "f6d0c233a1c4cb77febe023d51d6fc53",
+    ),
+}
+exit code 0
+
+$ rollback prod --dry-run
+event {"actor":{"id":"sim","kind":"person"},"arguments":["rollback","prod","--dry-run"],"command":"rollback","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_rollback",
+  "contract_version": 1,
+  "dry_run": true,
+  "environment": "prod",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
+  "published_at": "2026-11-22T23:15:14.000Z",
+  "withdrawn_manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53"
+}
+exit code 0
+
+$ rollback prod
+event {"actor":{"id":"sim","kind":"person"},"arguments":["rollback","prod"],"command":"rollback","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1317","hint":"This action cannot be undone, so an agent asks its user first, then runs the command again with `--yes`.","message":"`rollback` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed","next":[["mergus","rollback","prod","--yes"]],"sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1317", warning: false, message: "`rollback` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed", location: None, hint: None, next: [["mergus", "rollback", "prod", "--yes"]], source: None }, hint: "This action cannot be undone, so an agent asks its user first, then runs the command again with `--yes`.", why: "An irreversible command, such as `promote --to prod` or `rollback`, asks the user to type the environment name before it changes anything. It cannot ask here: standard input or standard error is not a terminal, or `--json` is given, and `--yes` is not. Nothing was changed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1317", warning: false, message: "`rollback` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed", location: None, hint: None, next: [["mergus", "rollback", "prod", "--yes"]], source: None }
+exit code 1
+
+$ rollback prod
+event {"actor":{"id":"sim","kind":"person"},"arguments":["rollback","prod"],"command":"rollback","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Question("Environment: prod\nCurrent manifest: f6d0c233a1c4cb77febe023d51d6fc53 (published 2026-11-22T23:15:14.000Z)\nBack to: 022ab1ba804098e6cb293e6770eb3a95 (published 2026-11-22T23:15:14.000Z)\nType prod to continue: ")
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"022ab1ba804098e6cb293e6770eb3a95","sequence":2,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_rollback",
+  "contract_version": 1,
+  "dry_run": false,
+  "environment": "prod",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
+  "published_at": "2026-11-22T23:15:14.000Z",
+  "withdrawn_manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53"
+}
+exit code 0
+
+$ rollback prod --yes
+event {"actor":{"id":"sim","kind":"person"},"arguments":["rollback","prod","--yes"],"command":"rollback","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1211","hint":"Fix the model and publish a new manifest with `mergus run`, instead of rolling back.","message":"the environment `prod` has no previous manifest to roll back to: every manifest before `022ab1ba804098e6cb293e6770eb3a95` was withdrawn, or there is none","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1211", warning: false, message: "the environment `prod` has no previous manifest to roll back to: every manifest before `022ab1ba804098e6cb293e6770eb3a95` was withdrawn, or there is none", location: None, hint: None, next: [], source: None }, hint: "Fix the model and publish a new manifest with `mergus run`, instead of rolling back.", why: "A rollback moves the pointer of an environment to the first manifest before the current one, following `previous_manifest_id`, that has no withdrawn marker. The current manifest is the first the environment published, or every manifest before it was already withdrawn by earlier rollbacks. The message names the environment and its current manifest. Nothing was changed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1211", warning: false, message: "the environment `prod` has no previous manifest to roll back to: every manifest before `022ab1ba804098e6cb293e6770eb3a95` was withdrawn, or there is none", location: None, hint: None, next: [], source: None }
+exit code 1

@@ -1,0 +1,108 @@
+//! The commands that write the files of a project, and the secrets.
+
+use super::{Answer, Answering, Machine, ask, assert_story, flag, option, word};
+
+#[test]
+fn mg_req_1301_a_project_is_made_once() {
+    let mut machine = Machine::new(&[]);
+    ask!(machine, init, InitRequest, flag("--dry-run"));
+    ask!(machine, init, InitRequest, option("--location", "lake"));
+    ask!(machine, init, InitRequest);
+    assert_story!(machine, "init");
+}
+
+#[test]
+fn mg_req_1301_a_person_is_asked_for_what_the_words_do_not_say() {
+    let mut machine = Machine::new(&[]);
+    machine.person = Answering(Answer::Text("../bakery".to_owned()));
+    ask!(machine, init, InitRequest);
+    machine.person = Answering(Answer::Cancelled);
+    ask!(machine, init, InitRequest);
+    ask!(
+        machine,
+        init,
+        InitRequest,
+        option("--name", "bakery"),
+        flag("--demo"),
+        flag("--yes")
+    );
+    assert_story!(machine, "init_asks");
+}
+
+#[test]
+fn mg_req_1304_a_source_and_a_model_are_added_once() {
+    let mut machine = Machine::new(&[("project.toml", "name = \"shop\"\n")]);
+    ask!(
+        machine,
+        add_source,
+        AddSourceRequest,
+        word("till"),
+        flag("--dry-run")
+    );
+    ask!(machine, add_source, AddSourceRequest, word("till"));
+    ask!(machine, add_source, AddSourceRequest, word("till"));
+    ask!(machine, add_source, AddSourceRequest, word("Till 2"));
+    ask!(
+        machine,
+        new_model,
+        NewModelRequest,
+        word("sales"),
+        flag("--dry-run")
+    );
+    ask!(machine, new_model, NewModelRequest, word("sales"));
+    ask!(
+        machine,
+        new_model,
+        NewModelRequest,
+        word("sales"),
+        flag("--py")
+    );
+    ask!(
+        machine,
+        new_model,
+        NewModelRequest,
+        word("days"),
+        flag("--py"),
+        option("--gold", "trade")
+    );
+    ask!(machine, new_model, NewModelRequest, word("Sales Day"));
+    assert_story!(machine, "add");
+}
+
+#[test]
+fn mg_req_0699_the_models_take_their_canonical_form() {
+    let mut machine = Machine::new(&[
+        ("project.toml", "name = \"shop\"\n"),
+        ("models/orders.sql", "select 1 as id"),
+        ("models/broken.sql", "select from from"),
+    ]);
+    ask!(machine, fmt, FmtRequest);
+    machine.write("models/broken.sql", "SELECT id FROM orders\n");
+    ask!(machine, fmt, FmtRequest, flag("--check"));
+    ask!(machine, fmt, FmtRequest, flag("--dry-run"));
+    ask!(machine, fmt, FmtRequest);
+    ask!(machine, fmt, FmtRequest, flag("--check"));
+    assert_story!(machine, "fmt");
+}
+
+#[test]
+fn mg_req_1007_a_secret_is_kept_and_never_told() {
+    let mut machine = Machine::new(&[
+        ("project.toml", "name = \"shop\"\n"),
+        (
+            "sources/till.toml",
+            "kind = \"database\"\nengine = \"postgresql\"\n\
+             connection = { secret = \"till\" }\n[tables.sales]\n",
+        ),
+    ]);
+    ask!(machine, secret_set, SecretSetRequest, word("till"));
+    ask!(machine, doctor, DoctorRequest);
+    machine.person = Answering(Answer::Text("postgresql://till:hunter2@db/till".to_owned()));
+    ask!(machine, secret_set, SecretSetRequest, word("till"));
+    ask!(machine, doctor, DoctorRequest);
+    ask!(machine, doctor, DoctorRequest, option("--source", "tills"));
+    ask!(machine, secret_set, SecretSetRequest, word("a b"));
+    let story = machine.story();
+    assert!(!story.contains("hunter2"), "{story}");
+    assert_story!(machine, "secret");
+}

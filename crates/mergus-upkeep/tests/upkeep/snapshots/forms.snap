@@ -1,0 +1,121 @@
+---
+source: crates/mergus-upkeep/tests/upkeep/forms.rs
+---
+[
+    SecretUse {
+        path: "sources/crm.toml",
+        line: 4,
+        key: "connection",
+        form: Deprecated(
+            "crm",
+        ),
+        span: 81..93,
+    },
+    SecretUse {
+        path: "sources/till.toml",
+        line: 3,
+        key: "connection",
+        form: Name(
+            "till",
+        ),
+        span: 53..72,
+    },
+]
+Diagnostic { code: "MG-1017", warning: true, message: "`sources/crm.toml` line 4: key `connection` holds a secret reference in the deprecated string form; write `{ secret = \"crm\" }`", location: Some(Location { file: "sources/crm.toml", line: Some(4), column: None }), hint: Some("Write `{ secret = \"crm\" }`, or run `mergus migrate --project`."), next: [], source: None }
+Diagnostic { code: "MG-0641", warning: true, message: "`models/gold/trade/mergus.toml` line 2: key `days.partition_by` holds the deprecated form `<column>:<grain>`; write `date_trunc('month', day)`", location: Some(Location { file: "models/gold/trade/mergus.toml", line: Some(2), column: None }), hint: Some("Write `partition_by = \"date_trunc('month', day)\"`, or run `mergus migrate --project`."), next: [], source: None }
+Diagnostic { code: "MG-0316", warning: true, message: "`sources/crm.toml` line 5: key `window` holds a value in a deprecated form; write `{ start = 22:00:00, end = 06:00:00 }`", location: Some(Location { file: "sources/crm.toml", line: Some(5), column: None }), hint: Some("Write `{ start = 22:00:00, end = 06:00:00 }`, or run `mergus migrate --project`."), next: [], source: None }
+Diagnostic { code: "MG-0316", warning: true, message: "`sources/crm.toml` line 9: key `tables.orders.overlap` holds a value in a deprecated form; write `\"90 minutes\"`", location: Some(Location { file: "sources/crm.toml", line: Some(9), column: None }), hint: Some("Write `\"90 minutes\"`, or run `mergus migrate --project`."), next: [], source: None }
+Diagnostic { code: "MG-0316", warning: true, message: "`sources/crm.toml` line 10: key `tables.orders.deletes` holds a value in a deprecated form; write `{ column = \"gone\" }`", location: Some(Location { file: "sources/crm.toml", line: Some(10), column: None }), hint: Some("Write `{ column = \"gone\" }`, or run `mergus migrate --project`."), next: [], source: None }
+Diagnostic { code: "MG-0807", warning: true, message: "`models/mergus.toml` line 2: key `orders.checks` is a list of texts, a deprecated form; write `[orders.checks]` with `not_null = [\"id\"]` and `[orders.warnings]` with `expect = [\"id > 1\"]`", location: Some(Location { file: "models/mergus.toml", line: Some(2), column: None }), hint: Some("Run `mergus migrate --project`, which writes them."), next: [], source: None }
+Diagnostic { code: "MG-0807", warning: true, message: "`models/mergus.toml` line 7: key `others.checks` is a list of texts, a deprecated form; write `[others.checks]`, or nothing, since the list is empty", location: Some(Location { file: "models/mergus.toml", line: Some(7), column: None }), hint: Some("Run `mergus migrate --project`, which writes them."), next: [], source: None }
+Diagnostic { code: "MG-0807", warning: true, message: "`models/mergus.toml` line 9: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`", location: Some(Location { file: "models/mergus.toml", line: Some(9), column: None }), hint: Some("`mergus migrate --project` leaves this list as it is; change it by hand."), next: [], source: None }
+Diagnostic { code: "MG-0807", warning: true, message: "`models/gold/trade/mergus.toml` line 3: key `days.checks` is a list of texts, a deprecated form; an entry of it is not valid; write `[<model>.checks]` with keys such as `not_null = [\"<column>\"]`", location: Some(Location { file: "models/gold/trade/mergus.toml", line: Some(3), column: None }), hint: Some("`mergus migrate --project` leaves this list as it is; change it by hand."), next: [], source: None }
+Rewriting {
+    changed: [
+        "models/gold/trade/mergus.toml",
+        "models/mergus.toml",
+        "sources/crm.toml",
+    ],
+    left: [
+        Diagnostic {
+            code: "MG-0807",
+            warning: true,
+            message: "`models/mergus.toml` line 9: key `all.checks` is a list of texts, a deprecated form; a table cannot hold these entries together: `freshness(id, max=1d)`, `freshness(id, max=2d)`",
+            location: Some(
+                Location {
+                    file: "models/mergus.toml",
+                    line: Some(
+                        9,
+                    ),
+                    column: None,
+                },
+            ),
+            hint: Some(
+                "`mergus migrate --project` leaves this list as it is; change it by hand.",
+            ),
+            next: [],
+            source: None,
+        },
+        Diagnostic {
+            code: "MG-0807",
+            warning: true,
+            message: "`models/gold/trade/mergus.toml` line 3: key `days.checks` is a list of texts, a deprecated form; an entry of it is not valid; write `[<model>.checks]` with keys such as `not_null = [\"<column>\"]`",
+            location: Some(
+                Location {
+                    file: "models/gold/trade/mergus.toml",
+                    line: Some(
+                        3,
+                    ),
+                    column: None,
+                },
+            ),
+            hint: Some(
+                "`mergus migrate --project` leaves this list as it is; change it by hand.",
+            ),
+            next: [],
+            source: None,
+        },
+    ],
+}
+--- project.toml
+name = "shop"
+[notify]
+url = 'secret:hook'
+
+--- sources/crm.toml
+# connection = "secret:crm"
+kind = "database"
+engine = "postgresql"
+connection = { secret = "crm" }
+window = { start = 22:00:00, end = 06:00:00 }
+[tables.orders]
+key = "id"
+incremental = "at"
+overlap = "90 minutes" # late rows
+deletes = { column = "gone" }
+
+--- sources/till.toml
+kind = "database"
+engine = "postgresql"
+connection = { secret = "till" }
+
+--- sources/notes.md
+connection = "secret:notes"
+
+--- models/gold/trade/mergus.toml
+[days]
+partition_by = "date_trunc('month', day)" # by month
+checks = ["unique(day)", "nonsense("]
+
+--- models/mergus.toml
+[orders]
+
+[orders.checks]
+# the key
+not_null = ["id"]
+
+[orders.warnings]
+expect = ["id > 1"]
+[others]
+[all]
+checks = ["freshness(id, max=1d)", "freshness(id, max=2d)"]

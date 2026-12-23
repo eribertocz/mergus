@@ -1,0 +1,112 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/upkeep.rs
+---
+
+$ status
+event {"arguments":["status"],"command":"status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1504","hint":"Run `mergus migrate`, which backs up the state before it changes it, then run the command again.","message":"`/work/shop/.mergus` holds state of state version 0, older than state version 1 of this binary; run `mergus migrate` first","next":[["mergus","migrate"]],"sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1504", warning: false, message: "`/work/shop/.mergus` holds state of state version 0, older than state version 1 of this binary; run `mergus migrate` first", location: None, hint: None, next: [["mergus", "migrate"]], source: None }, hint: "Run `mergus migrate`, which backs up the state before it changes it, then run the command again.", why: "The project's state was written by an older version of Mergus: `.mergus/` or a catalog root holds state but no `state_version` file, or its file or a pending record names an older state version. The command wrote nothing: the state must be migrated first.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1504", warning: false, message: "`/work/shop/.mergus` holds state of state version 0, older than state version 1 of this binary; run `mergus migrate` first", location: None, hint: None, next: [["mergus", "migrate"]], source: None }
+exit code 1
+
+$ migrate --dry-run
+event {"arguments":["migrate","--dry-run"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+StateMigrated {
+    from: 0,
+    to: 1,
+    backup: None,
+    changed: [
+        "/work/shop/.mergus/state_version",
+        "/work/shop/gold/catalog/envs/prod/pending/r08.json",
+        "/work/shop/gold/catalog/state_version",
+    ],
+}
+exit code 0
+
+$ migrate
+event {"arguments":["migrate"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+StateMigrated {
+    from: 0,
+    to: 1,
+    backup: Some(
+        "/work/shop/.mergus/backup/state-0",
+    ),
+    changed: [
+        "/work/shop/.mergus/state_version",
+        "/work/shop/gold/catalog/envs/prod/pending/r08.json",
+        "/work/shop/gold/catalog/state_version",
+    ],
+}
+exit code 0
+--- /work/shop/gold/catalog/envs/prod/pending/r08.json
+{"manifest_id":"1111111111111111111111111111111a","run_id":"r08","state_version":1,"tables":["gold.a"]}
+--- /work/shop/gold/catalog/state_version
+{"state_version":1}
+
+$ migrate
+event {"arguments":["migrate"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+StateMigrated {
+    from: 1,
+    to: 1,
+    backup: None,
+    changed: [],
+}
+exit code 0
+
+$ migrate --rollback --dry-run
+event {"arguments":["migrate","--rollback","--dry-run"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+StateMigrated {
+    from: 1,
+    to: 0,
+    backup: None,
+    changed: [
+        "/work/shop/.mergus/state_version",
+        "/work/shop/gold/catalog/envs/prod/pending/r08.json",
+        "/work/shop/gold/catalog/state_version",
+    ],
+}
+exit code 0
+
+$ migrate --rollback
+event {"arguments":["migrate","--rollback"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+StateMigrated {
+    from: 1,
+    to: 0,
+    backup: Some(
+        "/work/shop/.mergus/backup/state-0",
+    ),
+    changed: [
+        "/work/shop/.mergus/state_version",
+        "/work/shop/gold/catalog/envs/prod/pending/r08.json",
+        "/work/shop/gold/catalog/state_version",
+    ],
+}
+exit code 0
+--- /work/shop/gold/catalog/envs/prod/pending/r08.json
+{"manifest_id":"1111111111111111111111111111111a","run_id":"r08","tables":["gold.a"]}
+--- /work/shop/gold/catalog/state_version is no more
+
+$ migrate --rollback
+event {"arguments":["migrate","--rollback"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+StateMigrated {
+    from: 1,
+    to: 1,
+    backup: None,
+    changed: [],
+}
+exit code 0
+
+$ migrate
+event {"arguments":["migrate"],"command":"migrate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1501","hint":"Run the command with the version of Mergus that wrote the state, or a newer one.","message":"`/work/shop/.mergus` holds state of state version 2, newer than state version 1 of this binary; use a newer binary","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1501", warning: false, message: "`/work/shop/.mergus` holds state of state version 2, newer than state version 1 of this binary; use a newer binary", location: None, hint: None, next: [], source: None }, hint: "Run the command with the version of Mergus that wrote the state, or a newer one.", why: "The project's state was written by a newer version of Mergus: a `state_version` file in `.mergus/` or at a catalog root, a pending record, or an ops database whose `mergus_ops` version is newer than this binary's. This binary cannot read that state, so it refused to run and wrote nothing.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1501", warning: false, message: "`/work/shop/.mergus` holds state of state version 2, newer than state version 1 of this binary; use a newer binary", location: None, hint: None, next: [], source: None }
+exit code 1

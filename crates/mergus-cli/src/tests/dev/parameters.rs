@@ -1,30 +1,26 @@
 //! The parameters given to `mergus dev` (MG-REQ-0697).
 
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 
+use mergus_ports::FileSystem;
 use mergus_ports::real::RealDatabase;
 
-use super::super::project;
 use super::super::publish::run_on;
-use super::{LastStep, Step, dev_showing, two_models};
-use crate::args::Invocation;
-
-/// `mergus dev` with `args`.
-pub(super) fn invocation(args: &[&str]) -> Invocation {
-    let line = [&["dev"], args].concat();
-    let line: Vec<String> = line.into_iter().map(str::to_owned).collect();
-    crate::args::parse(&line).unwrap()
-}
+use super::super::{ROOT, project};
+use super::{Step, dev_showing, two_models};
 
 /// MG-REQ-0697: `dev` computes with the value of `--param`, also after `project.toml` gives the
 /// parameter another one, and says when that value no longer fits.
 #[test]
 fn mg_req_0697_dev_computes_with_another_value() {
     let files = two_models();
-    let asked = invocation(&["--param", "min_id=30"]);
+    let toml = "name = \"sales\"\n[parameters]\nmin_id = 2\n";
+    files
+        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .unwrap();
     let (stdout, stderr) = dev_showing(
         &files,
+        &["--param", "min_id=30"],
         &[
             Step::Save(
                 "project.toml",
@@ -38,8 +34,6 @@ fn mg_req_0697_dev_computes_with_another_value() {
             Step::Save("models/orders.sql", "SELECT $min_id AS other"),
             Step::Interrupt,
         ],
-        &LastStep::new(&asked),
-        &AtomicBool::new(false),
     );
     assert_eq!(stdout.matches("\n30\n").count(), 1, "{stdout}{stderr}");
     assert!(stdout.contains("--param"), "{stdout}");

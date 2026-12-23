@@ -1,0 +1,135 @@
+//! What a command made, as data: an edge shows it in its own form.
+
+use std::path::PathBuf;
+
+use mergus_contracts::ValidDocument;
+use mergus_contracts::generated::mergus_events_v1::{
+    CommandResult, Planned, SecretReference, Step,
+};
+use mergus_contracts::generated::mergus_plan_v1::Stale;
+
+/// A value the project works with, and where it comes from (MG-REQ-1309).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Setting {
+    /// Its name, such as `max_parallel` or `gold.location`.
+    pub name: String,
+    /// Its value.
+    pub value: String,
+    /// Where it comes from: a flag, a variable, a file or the default.
+    pub origin: String,
+}
+
+/// What a command made.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum Outcome {
+    /// The contract document of the command: `mergus_status`, `mergus_lineage`,
+    /// `mergus_audit_at`, `mergus_diff`, `mergus_rollback`, `mergus_run_status`,
+    /// `mergus_schedule` or `mergus_cli`.
+    Document(ValidDocument),
+    /// The version of Mergus, which `--version` alone asks for (MG-REQ-1354.1).
+    Version(&'static str),
+    /// What the words `--help` or `-h` ask for (MG-REQ-1356): the arguments of a command, or the
+    /// list of the commands.
+    Help(String),
+    /// What `doctor` found (MG-REQ-1004, MG-REQ-1309); its secrets are also its `result`.
+    Examined {
+        /// The settings and the storage of the zones, as the environment sees them.
+        settings: Vec<Setting>,
+        /// Where each secret reference the sources use resolves, sorted by name.
+        secrets: Vec<SecretReference>,
+    },
+    /// What `run_finished` carries as its `result` (MG-REQ-0265).
+    Result(Box<CommandResult>),
+    /// The plan `plan` or `promote --dry-run` wrote (MG-REQ-0746), beside its `result`.
+    Planned {
+        /// Its identifier, its file, what its extractions cost and how it stores its columns.
+        plan: Box<Planned>,
+        /// What each step does and why.
+        steps: Vec<Step>,
+        /// The skipped models that a run may compute, because it extracts their sources first
+        /// (MG-REQ-0711.2).
+        extracted_first: Vec<String>,
+        /// Each stale model left out, with the selector that includes it (MG-REQ-0717).
+        stale_upstream: Vec<Stale>,
+        /// One line per model computed that was not asked for, and why (MG-REQ-0717.2).
+        joined: Vec<String>,
+    },
+    /// What `run` or `backfill` computed and published (MG-REQ-0710.3).
+    Ran {
+        /// The steps it computed.
+        computed: usize,
+        /// The steps whose results were current.
+        skipped: usize,
+        /// The manifest it published; `None` when the results stay as candidates in work.
+        manifest_id: Option<String>,
+    },
+    /// The manifest `promote` moved `prod` to (MG-REQ-1222.4).
+    Promoted {
+        /// The environment whose tables `prod` points to now.
+        environment: String,
+        /// The manifest of that environment.
+        source_manifest_id: String,
+        /// The new manifest of `prod`; `None` with `--dry-run`, which changes nothing.
+        manifest_id: Option<String>,
+        /// The tables it points to.
+        tables: usize,
+    },
+    /// What `init`, `new model` or `add source` creates, a folder with a `/` at its end,
+    /// relative to the root of the project; with `--dry-run`, what it would create.
+    Created {
+        /// The paths, in the order they are created.
+        paths: Vec<String>,
+        /// Whether nothing was written.
+        dry_run: bool,
+    },
+    /// The models `fmt` wrote in their canonical form, or would write (MG-REQ-0699).
+    Formatted {
+        /// Their paths, sorted.
+        changed: Vec<String>,
+    },
+    /// The state `migrate` brought to the version of this binary, or restored
+    /// (MG-REQ-1553.4).
+    StateMigrated {
+        /// The state version it started from.
+        from: u32,
+        /// The state version it ended at.
+        to: u32,
+        /// Where the backup is; `None` with `--dry-run` or when nothing changes.
+        backup: Option<PathBuf>,
+        /// The paths it changed, sorted.
+        changed: Vec<String>,
+    },
+    /// The files `migrate --project` rewrote (MG-REQ-1554).
+    ProjectMigrated {
+        /// Their paths, sorted.
+        changed: Vec<String>,
+        /// Why each list of `checks` stays as it is (MG-REQ-0806.6).
+        left: Vec<String>,
+        /// Whether nothing was written.
+        dry_run: bool,
+    },
+    /// The hash chains `audit verify` found whole (MG-REQ-1054.5).
+    ChainsWhole {
+        /// The entries of the audit log.
+        entries: usize,
+        /// The environment whose manifests were walked.
+        environment: String,
+        /// Its manifests.
+        manifests: usize,
+    },
+    /// The copy `backup verify` found complete (MG-REQ-1551.3).
+    BackupWhole {
+        /// The directory of the copy.
+        directory: PathBuf,
+    },
+    /// The schedule `schedule pause` or `schedule resume` changed (MG-REQ-0750.2).
+    ScheduleChanged {
+        /// The environment scheduled.
+        environment: String,
+        /// Whether it is paused now.
+        paused: bool,
+        /// What was wrong with the state it replaced.
+        warning: Option<String>,
+    },
+}

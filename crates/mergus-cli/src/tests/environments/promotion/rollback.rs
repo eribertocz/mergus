@@ -5,10 +5,10 @@ use std::path::Path;
 
 use mergus_catalog::{CatalogStore, ManifestId, Rollback, parse_rfc3339};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{find_rollback, roll_back};
 use mergus_ports::{Clock, Timestamp};
 use mergus_project::read_configuration;
 use mergus_sim::{ClockFaults, SimClock};
+use mergus_upkeep::{find_rollback, roll_back};
 use serde_json::Value;
 
 use super::super::super::{Outcome, ROOT};

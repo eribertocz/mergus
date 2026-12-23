@@ -1,0 +1,81 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/reading.rs
+---
+
+$ status
+event {"arguments":["status"],"command":"status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1206","hint":"Publish in the environment the message names first, with `mergus run --env <name>`, or `mergus run` for `prod`; or name an environment that has published.","message":"the environment `prod` never published: it has no current manifest","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1206", warning: false, message: "the environment `prod` never published: it has no current manifest", location: None, hint: None, next: [], source: None }, hint: "Publish in the environment the message names first, with `mergus run --env <name>`, or `mergus run` for `prod`; or name an environment that has published.", why: "The command reads the current manifest of an environment, the one its pointer `envs/<name>/latest` names, and that pointer does not exist: no run has published in that environment yet. The message names the environment. Nothing was changed.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1206", warning: false, message: "the environment `prod` never published: it has no current manifest", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ lineage best --upstream
+event {"arguments":["lineage","best","--upstream"],"command":"lineage","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1206","hint":"Publish in the environment the message names first, with `mergus run --env <name>`, or `mergus run` for `prod`; or name an environment that has published.","message":"the environment `prod` never published: it has no current manifest","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1206", warning: false, message: "the environment `prod` never published: it has no current manifest", location: None, hint: None, next: [], source: None }, hint: "Publish in the environment the message names first, with `mergus run --env <name>`, or `mergus run` for `prod`; or name an environment that has published.", why: "The command reads the current manifest of an environment, the one its pointer `envs/<name>/latest` names, and that pointer does not exist: no run has published in that environment yet. The message names the environment. Nothing was changed.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1206", warning: false, message: "the environment `prod` never published: it has no current manifest", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ lineage best.city --downstream
+event {"arguments":["lineage","best.city","--downstream"],"command":"lineage","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1206","hint":"Publish in the environment the message names first, with `mergus run --env <name>`, or `mergus run` for `prod`; or name an environment that has published.","message":"the environment `prod` never published: it has no current manifest","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1206", warning: false, message: "the environment `prod` never published: it has no current manifest", location: None, hint: None, next: [], source: None }, hint: "Publish in the environment the message names first, with `mergus run --env <name>`, or `mergus run` for `prod`; or name an environment that has published.", why: "The command reads the current manifest of an environment, the one its pointer `envs/<name>/latest` names, and that pointer does not exist: no run has published in that environment yet. The message names the environment. Nothing was changed.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1206", warning: false, message: "the environment `prod` never published: it has no current manifest", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ why best
+event {"arguments":["why","best"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_why",
+  "contract_version": 1,
+  "environment": "prod",
+  "model": "best",
+  "sources": []
+}
+exit code 0
+
+$ audit trade.best --at=2026-11-22T12:00:00Z
+event {"arguments":["audit","trade.best","--at=2026-11-22T12:00:00Z"],"command":"audit","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1103","hint":"Give a time after the first publication of `prod`, and a table of the manifest it then had.","message":"the environment `prod` at `2026-11-22T12:00:00Z`: its pointer named no manifest then","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1103", warning: false, message: "the environment `prod` at `2026-11-22T12:00:00Z`: its pointer named no manifest then", location: None, hint: Some("Give a time after the first publication of `prod`, and a table of the manifest it then had."), next: [], source: None }, hint: "Give a time after the first publication of `prod`, and a table of the manifest it then had.", why: "`mergus audit <table> --at <time>` found no manifest of the environment that its pointer named at that time, because the first publication came later, or the manifest it named then does not hold the table. Nothing was changed.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1103", warning: false, message: "the environment `prod` at `2026-11-22T12:00:00Z`: its pointer named no manifest then", location: None, hint: Some("Give a time after the first publication of `prod`, and a table of the manifest it then had."), next: [], source: None }
+exit code 1
+
+$ audit verify
+event {"arguments":["audit","verify"],"command":"audit verify","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+ChainsWhole {
+    entries: 0,
+    environment: "prod",
+    manifests: 0,
+}
+exit code 0
+
+$ diff prod staging
+event {"arguments":["diff","prod","staging"],"command":"diff","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1201","hint":"Use a declared name, or declare the environment in `project.toml`: `[environments.staging]` with its `gold = { profile = \"local\", location = \"...\" }`.","message":"the environment `staging` is not declared; the closest declared one is `prod`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1201", warning: false, message: "the environment `staging` is not declared; the closest declared one is `prod`", location: None, hint: None, next: [], source: None }, hint: "Use a declared name, or declare the environment in `project.toml`: `[environments.staging]` with its `gold = { profile = \"local\", location = \"...\" }`.", why: "`--env` names an environment that `project.toml` does not declare. `prod` always exists; any other environment exists only as an `[environments.<name>]` table. The message names the closest declared environment. Nothing was done.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1201", warning: false, message: "the environment `staging` is not declared; the closest declared one is `prod`", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ rollback prod --yes
+event {"actor":{"id":"sim","kind":"person"},"arguments":["rollback","prod","--yes"],"command":"rollback","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1206","hint":"Publish in the environment the message names first, with `mergus run --env <name>`, or `mergus run` for `prod`; or name an environment that has published.","message":"the environment `prod` never published: it has no current manifest","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1206", warning: false, message: "the environment `prod` never published: it has no current manifest", location: None, hint: None, next: [], source: None }, hint: "Publish in the environment the message names first, with `mergus run --env <name>`, or `mergus run` for `prod`; or name an environment that has published.", why: "The command reads the current manifest of an environment, the one its pointer `envs/<name>/latest` names, and that pointer does not exist: no run has published in that environment yet. The message names the environment. Nothing was changed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1206", warning: false, message: "the environment `prod` never published: it has no current manifest", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ run status nothing
+event {"arguments":["run","status","nothing"],"command":"run status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1316","hint":"Use the `run_id` of the `run_started` event of the run, then run the command again.","message":"no run of this project has the `run_id` `nothing`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1316", warning: false, message: "no run of this project has the `run_id` `nothing`", location: None, hint: None, next: [], source: None }, hint: "Use the `run_id` of the `run_started` event of the run, then run the command again.", why: "`mergus run status` was given a `run_id` that no run of the project has: no journal lock, run report, journal or `ops.runs` row names it, or it is not 32 lowercase hexadecimal characters. A run whose journal could not be created is unknown too.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1316", warning: false, message: "no run of this project has the `run_id` `nothing`", location: None, hint: None, next: [], source: None }
+exit code 1

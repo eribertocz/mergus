@@ -25,8 +25,7 @@
 //! points `prod` to the current manifest of an environment that writes to the `prod` store,
 //! by compare-and-swap, once [`read_source`] read it and [`check_commit`] found its commit on
 //! the promotion branch (MG-REQ-1222 to MG-REQ-1225); [`source_commit`] gives the commit a
-//! run is built from (MG-REQ-1209.3). [`roll_back`] moves the pointer of an environment back
-//! to the first earlier manifest never withdrawn, which [`find_rollback`] finds (MG-REQ-1226).
+//! run is built from (MG-REQ-1209.3).
 //!
 //! [`Intermediates`] stores the intermediates with `materialize = true` in the raw store, apart
 //! from the raw tables (MG-REQ-0526). [`StepModels`] and [`read_page`] preview a step of a
@@ -35,38 +34,53 @@
 #![forbid(unsafe_code)]
 
 mod change;
+mod compute;
 mod diff;
 mod intermediate;
+mod planning;
 mod preview;
 mod problem;
 mod promote;
 mod reuse;
-mod rollback;
 mod run;
+mod selection;
 mod separate;
+mod stages;
 mod steps;
+mod stop;
+mod view;
 
 pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
+pub use compute::{WorkContext, attach_source, run_parameters, uncarried_columns};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use intermediate::{IntermediatePorts, Intermediates, first_stored, needed_results};
-pub use preview::{Page, StepModels, as_text, read_page, salted};
+pub use planning::{Asked, PlannedRun, check_run, plan_run, selected};
+pub use preview::{
+    MERGUS, Page, PreviewedStep, StepModels, StepRequest, as_text, preview_step, read_page, salted,
+};
 pub use problem::StorageProblem;
 pub use promote::{
     PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit, promote,
     read_source, source_commit,
 };
-pub use reuse::{
-    MIXED_RUN, MixedRun, ProdProject, ReuseError, ReusePorts, check_shared_writes, masked_models,
-    mixed_run, prod_manifest, read_reused, reused_definitions, shares_prod_gold,
-};
-pub use rollback::{RollbackError, RollbackPlan, find_rollback, roll_back};
+pub use reuse::{MIXED_RUN, MixedRun, Reuse, ReuseError, masked_models, reused, shares_prod_gold};
 pub use run::{
     Adopted, CANCELLED_EXIT_CODE, COMPLETE, Executed, FileErrors, InPlace, InPlaceFile,
     InPlacePostgres, InPlaceTable, Limit, LimitStop, Limits, ModelTimeStop, ModelWork, PolarsModel,
     PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadError, ReadPorts, Run, RunError,
     RunLock, RunReport, Share, Shared, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, Work,
-    WorkZone, add_uses, discard_failed, model_wall_times, plan_models, plan_project, read_project,
-    sharing, stored_schema, with_macros,
+    WorkZone, add_uses, discard_failed, model_wall_times, plan_project, read_project, sharing,
+    with_macros, with_share,
 };
+pub use selection::{Selected, select};
 pub use separate::check_storage;
+pub use stages::{Ran, Rows, RunProgress, Stage, run_stages};
 pub use steps::{EditedModel, edit_model_steps, save_python_model};
+pub use stop::{
+    CycleError, Stop, project_diagnostic, publication_diagnostics, secret_diagnostic,
+    warning_diagnostic,
+};
+pub use view::{CyclePorts, ProjectView, named_model, readers, seen};
+
+use run::{plan_models, stored_schema};
+use view::find_model;

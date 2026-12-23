@@ -1,0 +1,88 @@
+//! What is asked of a project, and its plan, with nothing executed.
+
+use super::{Machine, assert_story};
+
+/// A project of four models, one of them gold.
+const SHOP: [(&str, &str); 6] = [
+    ("project.toml", "name = \"shop\"\n[parameters]\nleast = 2\n"),
+    (
+        "models/orders.sql",
+        "SELECT 1 AS id UNION ALL SELECT 2 UNION ALL SELECT 3\n",
+    ),
+    (
+        "models/large.sql",
+        "SELECT id FROM orders WHERE id >= $least\n",
+    ),
+    (
+        "models/gold/trade/best.sql",
+        "SELECT count(*) AS n FROM large\n",
+    ),
+    ("models/other.sql", "SELECT 7 AS id\n"),
+    (
+        "models/mergus.toml",
+        "[orders]\ntags = [\"daily\", \"base\"]\n[other]\ntags = [\"daily\"]\n",
+    ),
+];
+
+#[test]
+fn mg_req_1305_words_select_the_models_and_say_why() {
+    let mut machine = Machine::new(&SHOP);
+    machine.select(&[], None);
+    machine.select(&["+best"], None);
+    machine.select(&["orders+"], Some("best"));
+    machine.select(&["orders+1"], None);
+    machine.select(&["tag:daily", "best"], None);
+    machine.select(&["gold.trade"], None);
+    machine.select(&["changed"], None);
+    machine.run(&["orders"]);
+    machine.select(&["changed"], None);
+    machine.select(&["changed+"], Some("tag:daily"));
+    machine.select(&["odrers"], None);
+    machine.select(&["tag:dayly"], None);
+    machine.select(&["tag:"], None);
+    machine.select(&["+"], None);
+    assert_story!(machine, "selected");
+}
+
+#[test]
+fn mg_req_0717_a_plan_joins_what_a_model_needs() {
+    let mut machine = Machine::new(&SHOP);
+    machine.plan(&["best"]);
+    machine.check();
+    machine.run(&["+best"]);
+    machine.plan(&["best"]);
+    machine.write("models/orders.sql", "SELECT 5 AS id\n");
+    machine.plan(&["large"]);
+    machine.plan(&["best"]);
+    assert_story!(machine, "planned");
+}
+
+#[test]
+fn mg_req_0702_a_project_that_cannot_run_is_refused_before_it_starts() {
+    let mut machine = Machine::new(&SHOP);
+    // A type no run carries.
+    machine.write("models/other.sql", "SELECT {'a': 1}::VARIANT AS odd\n");
+    machine.plan(&["other"]);
+    machine.check();
+    machine.run(&["other"]);
+    // A refresh that cannot be planned.
+    machine.write("models/other.sql", "SELECT 7 AS id\n");
+    machine.write(
+        "models/mergus.toml",
+        "[orders]\nrefresh = \"incremental\"\n[other]\nrefresh = \"incremental\"\n",
+    );
+    machine.plan(&["orders"]);
+    machine.check();
+    // An environment that is not declared.
+    machine.write("models/mergus.toml", "");
+    machine.env = "staging";
+    machine.check();
+    // Problems of the files, all at once.
+    machine.write("models/mergus.toml", "[others]\ntags = [\"daily\"]\n");
+    machine.write("models/other.sql", "SELECT id FROM odrers\n");
+    machine.check();
+    machine.write("models/sub/orders.sql", "SELECT 1 AS id\n");
+    machine.write("models/Bad Name.sql", "SELECT 1 AS id\n");
+    machine.check();
+    assert_story!(machine, "refused");
+}

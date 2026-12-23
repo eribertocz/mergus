@@ -47,7 +47,7 @@ pub use polars_work::{
 pub use read::{ReadError, ReadPorts, read_project};
 pub use read_errors::FileErrors;
 pub use report::RunReport;
-pub use share::{Share, Shared, sharing};
+pub use share::{Share, Shared, sharing, with_share};
 pub use sql_work::{InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlInput, SqlWork};
 pub use work::{ModelWork, StepContext, Work};
 pub use work_zone::RunLock;

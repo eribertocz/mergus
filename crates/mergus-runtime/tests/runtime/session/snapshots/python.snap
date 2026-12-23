@@ -1,0 +1,145 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/reading.rs
+---
+
+$ python status
+event {"arguments":["python","status"],"command":"python status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"exists":false,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":0}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: false,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 0,
+                python_version: None,
+                polars_version: None,
+                bytes: None,
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ python install
+event {"arguments":["python","install"],"command":"python install","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"bytes":<size>,"exists":true,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":0,"polars_version":"2.2.0","python_version":"3.13.0"}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: true,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 0,
+                python_version: Some(
+                    "3.13.0",
+                ),
+                polars_version: Some(
+                    "2.2.0",
+                ),
+                bytes: Some(
+                    12,
+                ),
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ python status
+event {"arguments":["python","status"],"command":"python status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"bytes":<size>,"exists":true,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":0,"polars_version":"2.2.0","python_version":"3.13.0"}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: true,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 0,
+                python_version: Some(
+                    "3.13.0",
+                ),
+                polars_version: Some(
+                    "2.2.0",
+                ),
+                bytes: Some(
+                    12,
+                ),
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ python remove
+event {"arguments":["python","remove"],"command":"python remove","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"exists":false,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":0}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: false,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 0,
+                python_version: None,
+                polars_version: None,
+                bytes: None,
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ python remove
+event {"arguments":["python","remove"],"command":"python remove","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"exists":false,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":0}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: false,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 0,
+                python_version: None,
+                polars_version: None,
+                bytes: None,
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0

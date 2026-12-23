@@ -1,0 +1,8 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/reading.rs
+---
+
+$ dev
+event {"arguments":["dev"],"command":"dev","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+exit code 0

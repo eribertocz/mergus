@@ -1,0 +1,146 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/computed.rs
+---
+$ StepRequest { model: "orders", step: None, offset: 0, limit: 10 }
+refused:
+Diagnostic { code: "MG-0601", warning: false, message: "model `orders`: `raw.till__sales` was never loaded, and a preview loads nothing; run `mergus run orders` first", location: None, hint: None, next: [], source: None }
+
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+$ run ["orders"]
+Failed(Internal("raw.till__sales: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!\nDid you mean \"sale\"?"))
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 1
+started orders
+finished orders true
+tested Test(TestResult { model: "orders", test: "not_null = \"id\"", action: Block, failing_rows: 0, total_rows: 1, examples: Keys([]) })
+tested Test(TestResult { model: "orders", test: "unique = \"id\"", action: Block, failing_rows: 0, total_rows: 1, examples: Keys([]) })
+executed
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.till__sales"), "model": String("orders")}
+read {"column_name": String("amount"), "input_column": String("amount"), "input_table": String("raw.till__sales"), "model": String("orders")}
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}]
+$ run ["orders"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "orders": 1,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ StepRequest { model: "orders", step: None, offset: 0, limit: 10 }
+PreviewedStep {
+    step: "_step1",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "id",
+                data_type: "BIGINT",
+            },
+            ResultColumn {
+                name: "amount",
+                data_type: "BIGINT",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "2",
+                ),
+                Some(
+                    "20",
+                ),
+            ],
+        ],
+        row_count: 1,
+    },
+    parameters: [
+        UsedParameter {
+            name: "least",
+            value: "2",
+            origin: "project.toml",
+        },
+    ],
+    warnings: [],
+}
+$ StepRequest { model: "orders", step: None, offset: 0, limit: 10 }
+refused:
+Diagnostic { code: "MG-0601", warning: false, message: "model `orders`: `raw.till__sales` was never loaded, and a preview loads nothing; run `mergus run orders` first", location: None, hint: None, next: [], source: None }
+
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 2>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 1
+started orders
+finished orders true
+tested Test(TestResult { model: "orders", test: "not_null = \"id\"", action: Block, failing_rows: 0, total_rows: 1, examples: Keys([]) })
+tested Test(TestResult { model: "orders", test: "unique = \"id\"", action: Block, failing_rows: 0, total_rows: 1, examples: Keys([]) })
+executed
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.till__sales"), "model": String("orders")}
+read {"column_name": String("amount"), "input_column": String("amount"), "input_table": String("raw.till__sales"), "model": String("orders")}
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}]
+$ run ["orders"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 2>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "orders": 1,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ StepRequest { model: "orders", step: None, offset: 0, limit: 10 }
+PreviewedStep {
+    step: "_step1",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "id",
+                data_type: "BIGINT",
+            },
+            ResultColumn {
+                name: "amount",
+                data_type: "BIGINT",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "2",
+                ),
+                Some(
+                    "20",
+                ),
+            ],
+        ],
+        row_count: 1,
+    },
+    parameters: [
+        UsedParameter {
+            name: "least",
+            value: "2",
+            origin: "project.toml",
+        },
+    ],
+    warnings: [],
+}
+$ plan ["orders"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 2>", inputs: ["raw.till__sales"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+joined []
+extracted first ["orders"]

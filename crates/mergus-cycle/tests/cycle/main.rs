@@ -6,6 +6,8 @@ mod diff;
 mod intermediate;
 mod port_failures;
 mod preview;
+#[cfg(test)]
+mod project;
 mod run_cycle;
 mod spill;
 mod steps;

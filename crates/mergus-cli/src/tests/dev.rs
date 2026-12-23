@@ -1,16 +1,14 @@
 //! `mergus dev` (MG-REQ-1308) on simulated ports: each look of the command at the files is
 //! one step of a script that saves files, and ends with Ctrl-C.
-// size: every script of `dev` shares the clock and the ports of this file
 
-use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{CancelToken, Clock, FileSystem, MonotonicTime, PythonInstaller, Timestamp};
+use mergus_ports::{CancelToken, Clock, FileSystem, MonotonicTime, Timestamp};
+use mergus_runtime::{Call, Ports};
 use mergus_sim::{
     ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,
     SimRandom,
@@ -18,25 +16,16 @@ use mergus_sim::{
 
 use super::publish::{FakeMenura, run_on};
 use super::{
-    CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, Setup,
-    project,
+    CACHE_DIR, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, Setup, project,
 };
-use crate::commands::Command;
-use crate::dev::{Preview, dev};
-use crate::diagnostic::Diagnostic;
-use crate::error::CliError;
-use crate::output::Output;
-use crate::preview::LastStep;
-use crate::run::Ports;
+use crate::run::run;
 
 mod parameters;
-use parameters::invocation;
 
 /// One step of a script: a file to save, or Ctrl-C.
 #[derive(Clone, Copy)]
 enum Step {
     Save(&'static str, &'static str),
-    Delete(&'static str),
     Interrupt,
 }
 
@@ -47,10 +36,8 @@ struct Script<'a> {
     files: &'a SimFileSystem,
     cancel: CancelToken,
     steps: Mutex<(Vec<Step>, i128)>,
-    /// The thread of the command, and whether a preview computes: the only time at which a
-    /// step happens in another thread, the one that watches during the preview.
+    /// The thread of the command: no step happens in the one that watches during a preview.
     command: ThreadId,
-    computing: &'a AtomicBool,
 }
 
 impl Script<'_> {
@@ -69,7 +56,6 @@ impl Script<'_> {
                 self.files.write(&path, text.as_bytes()).unwrap();
                 self.files.set_modified(&path, at);
             }
-            Step::Delete(path) => self.files.remove_file(&Path::new(ROOT).join(path)).unwrap(),
             Step::Interrupt => self.cancel.cancel(),
         }
     }
@@ -86,7 +72,7 @@ impl Clock for Script<'_> {
         // MG-REQ-1308: a save is seen, and the project checked, within one second.
         assert!(duration <= Duration::from_millis(500), "{duration:?}");
         self.inner.sleep(duration);
-        if self.command == thread::current().id() || self.computing.load(Ordering::SeqCst) {
+        if self.command == thread::current().id() {
             self.step();
         } else {
             thread::yield_now();
@@ -94,108 +80,38 @@ impl Clock for Script<'_> {
     }
 }
 
-/// A preview that writes down what it was asked, and computes until it is cancelled when the
-/// model is `slow`.
-#[derive(Default)]
-struct Asked {
-    asked: RefCell<Vec<String>>,
-    computing: AtomicBool,
-}
-
-impl Preview for Asked {
-    fn refresh(
-        &self,
-        ports: &Ports<'_>,
-        model: &str,
-        output: &mut Output<'_>,
-    ) -> Result<Option<Vec<Diagnostic>>, CliError> {
-        self.asked.borrow_mut().push(model.to_owned());
-        if model == "slow" {
-            self.computing.store(true, Ordering::SeqCst);
-            while !ports.cancel.is_cancelled() {
-                thread::yield_now();
-            }
-            self.computing.store(false, Ordering::SeqCst);
-            self.asked.borrow_mut().push("cancelled".to_owned());
-            return Ok(None);
-        }
-        output.report(&format!("preview of {model}\n"))?;
-        Ok(Some(Vec::new()))
-    }
-}
-
-/// Runs `dev` on `files` while `steps` happen: the previews asked for, standard output and
-/// standard error.
-fn dev_while(files: &SimFileSystem, steps: &[Step]) -> (Vec<String>, String, String) {
-    let asked = Asked::default();
-    let (stdout, stderr) = dev_showing(files, steps, &asked, &asked.computing);
-    (asked.asked.into_inner(), stdout, stderr)
-}
-
-/// Runs `dev` on `files`, with the previews of `preview`, while `steps` happen, those
-/// during a preview once it is `computing`: standard output and standard error.
-fn dev_showing(
-    files: &SimFileSystem,
-    steps: &[Step],
-    preview: &dyn Preview,
-    computing: &AtomicBool,
-) -> (String, String) {
-    let cancel = CancelToken::new();
+/// Runs `mergus dev` with `args` on `files` while `steps` happen: standard output and standard
+/// error.
+fn dev_showing(files: &SimFileSystem, args: &[&str], steps: &[Step]) -> (String, String) {
+    let call = Call::default();
     let clock = Script {
         inner: SimClock::new(7, Timestamp::from_unix_nanos(START), ClockFaults::default()),
         files,
-        cancel: cancel.clone(),
+        cancel: call.cancel.clone(),
         steps: Mutex::new((steps.to_vec(), 0)),
         command: thread::current().id(),
-        computing,
     };
     let environment = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None)
+        .with_args([&["dev"], args].concat())
         .with_current_dir(ROOT)
         .with_cache_dir(CACHE_DIR);
-    let random = SimRandom::new(7);
-    let keychain = SimKeychain::new();
-    let python = SimPythonInstaller::new(files);
-    let database = RealDatabase::new(Path::new(""));
     let ports = Ports {
         environment: &environment,
         files,
         clock: &clock,
-        random: &random,
+        random: &SimRandom::new(7),
         sql_parser: &*SQL_PARSER,
-        terminal: false,
-        input: None,
-        confirmations: None,
-        stderr_terminal: false,
-        secret_input: &NoInput,
-        keychain: &keychain,
-        database: Some(&database),
-        cancel,
-        cancel_again: CancelToken::new(),
+        keychain: &SimKeychain::new(),
+        database: Some(&RealDatabase::new(Path::new(""))),
         spawner: &*SPAWNER,
-        python: &python as &dyn PythonInstaller,
+        python: &SimPythonInstaller::new(files),
         process: &FakeMenura,
         witness: None,
         ops_database: Some(&*OPS_DATABASE),
         network: &NoNetwork,
-        env: mergus_project::PROD,
     };
-    watched(&ports, preview)
-}
-
-/// Runs `dev` on `ports`: as [`dev_showing`] returns it.
-fn watched(ports: &Ports<'_>, preview: &dyn Preview) -> (String, String) {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    let invocation = invocation(&[]);
-    let mut output = Output::new(
-        crate::mode::detect(false, false, ports.environment),
-        false,
-        (ports.clock, ports.files),
-        ports.random,
-        &mut stdout,
-        &mut stderr,
-    );
-    dev(ports, &invocation, preview, &mut output).unwrap();
-    drop(output);
+    run(&ports, &call, false, (&mut stdout, &mut stderr));
     let text = |bytes| String::from_utf8(bytes).unwrap();
     (text(stdout), text(stderr))
 }
@@ -219,95 +135,6 @@ fn everything(files: &SimFileSystem, dir: &Path, found: &mut Vec<(String, Vec<u8
     }
 }
 
-#[test]
-fn mg_req_1308_dev_revalidates_and_never_publishes() {
-    let files = two_models();
-    let (asked, stdout, stderr) = dev_while(
-        &files,
-        &[
-            // Nothing to show: a file that is no model, then an error.
-            Step::Save("notes.txt", "not of the project"),
-            Step::Save("project.toml", "name = \"sales\"\n# saved\n"),
-            Step::Save("models/orders.sql", "SELEC 1 AS id"),
-            // The error is gone: the model saved is shown.
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
-            Step::Save("models/added.sql", "SELECT id FROM orders"),
-            Step::Delete("models/added.sql"),
-            Step::Delete("models/slow.sql"),
-            Step::Interrupt,
-        ],
-    );
-    assert_eq!(asked, ["orders", "added"], "{stdout}{stderr}");
-    assert_eq!(
-        stdout,
-        "2 models: no errors\n2 models: no errors\n2 models: no errors\npreview of orders\n\
-         3 models: no errors\npreview of added\n2 models: no errors\n\
-         1 model: no errors\n"
-    );
-    assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
-    assert!(stderr.contains("models/orders.sql"), "{stderr}");
-    // It never publishes, loads nothing and leaves nothing.
-    let mut left = Vec::new();
-    everything(&files, Path::new(ROOT), &mut left);
-    let names: Vec<&str> = left.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "/work/sales/models/orders.sql",
-            "/work/sales/notes.txt",
-            "/work/sales/project.toml",
-        ]
-    );
-}
-
-/// MG-REQ-1308.2: Ctrl-C cancels the preview under way and ends the command.
-#[test]
-fn mg_req_1308_2_ctrl_c_cancels_the_preview() {
-    let files = two_models();
-    let (asked, stdout, stderr) = dev_while(
-        &files,
-        &[
-            Step::Save("models/slow.sql", "SELECT 20 AS id"),
-            Step::Interrupt,
-        ],
-    );
-    assert_eq!(asked, ["slow", "cancelled"], "{stdout}{stderr}");
-    assert_eq!(stderr, "");
-}
-
-/// A save during a preview is checked at once: the preview is cancelled, and refreshed after
-/// it with what was saved.
-#[test]
-fn mg_req_1308_a_save_during_a_preview_is_checked_at_once() {
-    let files = two_models();
-    let (asked, stdout, stderr) = dev_while(
-        &files,
-        &[
-            Step::Save("models/slow.sql", "SELECT 20 AS id"),
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
-            Step::Interrupt,
-        ],
-    );
-    assert_eq!(
-        asked,
-        ["slow", "cancelled", "orders", "slow", "cancelled"],
-        "{stdout}{stderr}"
-    );
-}
-
-/// An environment the project no longer declares is an error like any other.
-#[test]
-fn mg_req_1308_an_error_keeps_the_command_watching() {
-    let files = project(&[("project.toml", "name = 1\n")]);
-    let (asked, stdout, stderr) = dev_while(
-        &files,
-        &[Step::Save("project.toml", PROJECT), Step::Interrupt],
-    );
-    assert!(asked.is_empty());
-    assert_eq!(stdout, "0 models: no errors\n");
-    assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
-}
-
 /// MG-REQ-1308: a saved model shows its rows as `mergus preview` does, what the engine rejects
 /// is shown like an error of the project, and nothing is published nor left in scratch.
 #[test]
@@ -315,14 +142,13 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
     let files = two_models();
     let (stdout, stderr) = dev_showing(
         &files,
+        &[],
         &[
             Step::Save("models/orders.sql", "SELECT 10 AS id"),
             Step::Save("models/orders.sql", "SELECT CAST('ten' AS INTEGER) AS id"),
             Step::Save("models/orders.sql", "SELECT id + 5 AS id FROM slow"),
             Step::Interrupt,
         ],
-        &LastStep::new(&invocation(&[])),
-        &AtomicBool::new(false),
     );
     let shown = stdout.matches("model `orders`, step `_step1`: 1 row(s)");
     assert_eq!(shown.count(), 2, "{stdout}{stderr}");
@@ -334,8 +160,10 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
     let made = left.iter().map(|(name, _)| name.as_str());
     let made: Vec<&str> = made.filter(|name| name.contains(".mergus")).collect();
     let previews = "/work/sales/.mergus/work/previews/";
+    let version = "/work/sales/.mergus/state_version";
     assert!(
-        made.iter().all(|name| name.starts_with(previews)),
+        made.iter()
+            .all(|name| name.starts_with(previews) || *name == version),
         "{made:?}"
     );
 }
@@ -350,14 +178,13 @@ fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
                  AT TIME ZONE 'Asia/Tokyo' AS moment";
     let (stdout, stderr) = dev_showing(
         &files,
+        &[],
         &[
             Step::Save("models/orders.sql", LIST),
             Step::Save("models/orders.sql", "SELECT to_json(['a']) AS tags"),
             Step::Save("models/orders.sql", zoned),
             Step::Interrupt,
         ],
-        &LastStep::new(&invocation(&[])),
-        &AtomicBool::new(false),
     );
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
     // The check itself refuses the list: it passes at the start and after the two others.
@@ -381,14 +208,6 @@ fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
     assert_eq!(stderr, validated.stderr);
 }
 
-/// MG-REQ-1541.2: the command opens the raw of its environment, so it checks the state version;
-/// a command that only reads the files of the project does not.
-#[test]
-fn mg_req_1541_2_dev_checks_the_state_version() {
-    assert!(Command::Dev.needs_state());
-    assert!(!Command::Validate.needs_state());
-}
-
 /// MG-REQ-1308.2: Ctrl-C is how the command ends, so it ends well.
 #[test]
 fn mg_req_1308_2_the_command_ends_well_with_ctrl_c() {
@@ -406,35 +225,4 @@ fn mg_req_1308_2_the_command_ends_well_with_ctrl_c() {
     let outcome = setup.run_cancelled(&*OPS_DATABASE);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert_eq!(outcome.stderr, "");
-}
-
-/// The file an editor keeps beside an open one is no save.
-#[test]
-fn mg_req_1308_a_hidden_file_is_no_save() {
-    let steps = [Step::Save("models/.orders.swp", "open"), Step::Interrupt];
-    let (_, stdout, stderr) = dev_while(&two_models(), &steps);
-    assert_eq!(
-        (stdout.as_str(), stderr.as_str()),
-        ("2 models: no errors\n", "")
-    );
-}
-
-/// MG-REQ-1308: stage 4 is checked too: a gate that blocks a run blocks here.
-#[test]
-fn mg_req_1308_a_blocking_gate_is_shown() {
-    let model = "models/gold/sales/orders.sql";
-    let files = project(&[
-        ("project.toml", PROJECT),
-        (
-            "sources/erp.toml",
-            "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
-             [pii]\n\"orders.email\" = { allow = true, reason = \"seen\" }\n",
-        ),
-        (model, "SELECT 1 AS id"),
-    ]);
-    let saved = Step::Save(model, "SELECT email FROM raw.erp__orders");
-    let (asked, stdout, stderr) = dev_while(&files, &[saved, Step::Interrupt]);
-    assert!(asked.is_empty(), "{asked:?}");
-    assert_eq!(stdout, "1 model: no errors\n");
-    assert_eq!(stderr.matches("error[MG-1010]").count(), 1, "{stderr}");
 }

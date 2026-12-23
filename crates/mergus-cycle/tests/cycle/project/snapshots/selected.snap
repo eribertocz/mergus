@@ -1,0 +1,122 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/planned.rs
+---
+$ words [] without None
+{
+    "best": {
+        "no selection: every model",
+    },
+    "large": {
+        "no selection: every model",
+    },
+    "orders": {
+        "no selection: every model",
+    },
+    "other": {
+        "no selection: every model",
+    },
+}
+$ words ["+best"] without None
+{
+    "best": {
+        "named",
+    },
+    "large": {
+        "upstream of `best`",
+    },
+    "orders": {
+        "upstream of `best`",
+    },
+}
+$ words ["orders+"] without Some("best")
+{
+    "large": {
+        "downstream of `orders`",
+    },
+    "orders": {
+        "named",
+    },
+}
+$ words ["orders+1"] without None
+Failed(InvalidSelector { given: "orders+1", reason: "`+` comes only first or last" })
+$ words ["tag:daily", "best"] without None
+{
+    "best": {
+        "named",
+    },
+    "orders": {
+        "has tag `daily`",
+    },
+    "other": {
+        "has tag `daily`",
+    },
+}
+$ words ["gold.trade"] without None
+Failed(UnknownName { kind: "model", given: "gold.trade", closest: None })
+$ words ["changed"] without None
+{
+    "best": {
+        "changed: no result of `prod` is available",
+    },
+    "large": {
+        "changed: no result of `prod` is available",
+    },
+    "orders": {
+        "changed: no result of `prod` is available",
+    },
+    "other": {
+        "changed: no result of `prod` is available",
+    },
+}
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 1
+started orders
+finished orders true
+executed
+loaded []
+$ run ["orders"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "orders": 3,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ words ["changed"] without None
+{
+    "best": {
+        "changed: no result of `prod` is available",
+    },
+    "large": {
+        "changed: no result of `prod` is available",
+    },
+    "other": {
+        "changed: no result of `prod` is available",
+    },
+}
+$ words ["changed+"] without Some("tag:daily")
+{
+    "best": {
+        "changed: no result of `prod` is available",
+        "downstream of `large`",
+    },
+    "large": {
+        "changed: no result of `prod` is available",
+    },
+}
+$ words ["odrers"] without None
+Failed(UnknownName { kind: "model", given: "odrers", closest: Some("orders") })
+$ words ["tag:dayly"] without None
+{}
+$ words ["tag:"] without None
+Failed(InvalidSelector { given: "tag:", reason: "the method has no value" })
+$ words ["+"] without None
+Failed(InvalidSelector { given: "+", reason: "it names no model" })
