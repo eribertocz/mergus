@@ -26,6 +26,7 @@ mod properties;
 mod properties_values;
 mod raw_off_run;
 mod released_state;
+mod secret_arguments_run;
 mod secret_run;
 mod slt;
 mod snapshots;

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use mergus_ports::FileSystem;
 use mergus_project::{
-    LayoutError, ProjectError, read_configuration, read_layout, read_model_options,
+    LayoutError, ProjectError, read_configuration, read_layout, read_model_options, secrets_of,
 };
 use mergus_sim::SimFileSystem;
 
@@ -181,4 +181,47 @@ fn mg_req_0363_folder_files_are_checked() {
     let layout = read_layout(&fs, Path::new(ROOT)).unwrap();
     let found = only_secrets(read_model_options(&fs, Path::new(ROOT), &layout)).unwrap();
     assert_eq!(found, [literal("models/sales/mergus.toml", 2, "all.token")]);
+}
+
+/// The texts to hide of an argument of the command line, with what holds it.
+#[test]
+fn mg_req_0363_the_secrets_of_an_argument() {
+    let of = |key, value: &str| secrets_of(key, value);
+    for nothing in [
+        "",
+        "PE",
+        "\"PE\"",
+        "8",
+        "https://h/a?b=c:d@e",
+        "ssh://git@h/a",
+        "a://u:@h",
+        "://u:p@h",
+        "-----BEGIN PUBLIC KEY-----",
+    ] {
+        assert_eq!(of(None, nothing), Vec::<String>::new(), "{nothing}");
+        assert_eq!(of(Some("password_age"), nothing), Vec::<String>::new());
+    }
+    assert_eq!(of(Some("api_token"), "secret:erp"), Vec::<String>::new());
+    assert_eq!(
+        of(Some("api_token"), "\"secret:erp\""),
+        Vec::<String>::new()
+    );
+    assert_eq!(of(Some("api_token"), "abc"), ["abc", "abc"]);
+    assert_eq!(of(Some("Api_Token"), "'abc'"), ["abc", "'abc'"]);
+    assert_eq!(of(Some("token"), "['a', 'b']"), ["a", "b", "['a', 'b']"]);
+    assert_eq!(
+        of(None, "see a://u:p:q@h/x or b://v:r@h"),
+        [
+            "see a://u:p:q@h/x or b://v:r@h",
+            "p:q",
+            "r",
+            "see a://u:p:q@h/x or b://v:r@h"
+        ]
+    );
+    assert_eq!(
+        of(None, "{ url = \"a:\\u002F/u:p@h\" }"),
+        ["a://u:p@h", "p", "{ url = \"a:\\u002F/u:p@h\" }"]
+    );
+    let key = ["-----BEGIN RSA ", "PRIVATE KEY-----"].concat();
+    assert_eq!(of(None, &key), [key.clone(), key]);
 }

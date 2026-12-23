@@ -43,6 +43,7 @@ impl Output<'_> {
         if self.json {
             return self.log_diagnostic(diagnostic.code, diagnostic.warning);
         }
+        let diagnostic = self.shown(diagnostic);
         let resolved = diagnostic.resolve()?;
         write(self.stderr, &render(&resolved, self.color))
     }
@@ -53,10 +54,10 @@ impl Output<'_> {
         if self.json {
             return;
         }
-        let diagnostic = Diagnostic::of_cli(error);
+        let diagnostic = self.shown(&Diagnostic::of_cli(error));
         let text = match diagnostic.resolve() {
             Ok(resolved) => render(&resolved, self.color),
-            Err(_) => format!("error[{}]: {error}\n", error.code()),
+            Err(_) => format!("error[{}]: {}\n", error.code(), diagnostic.message),
         };
         // Nothing is left to report a failure to write standard error to.
         let _ = write(self.stderr, &text);

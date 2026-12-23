@@ -25,6 +25,7 @@ use crate::run_id;
 mod finish;
 mod handover;
 mod held;
+pub(crate) mod hidden;
 mod log_lines;
 pub(crate) mod preview;
 mod result;
@@ -63,6 +64,8 @@ pub(crate) struct Output<'a> {
     handed: handover::Handed,
     /// What the command made, for `run_finished` (MG-REQ-0265).
     result: Option<CommandResult>,
+    /// The secrets of the arguments, which nothing shows (MG-REQ-1002).
+    hidden: hidden::Hidden,
 }
 
 impl<'a> Output<'a> {
@@ -95,6 +98,7 @@ impl<'a> Output<'a> {
             files,
             handed: handover::Handed::default(),
             result: None,
+            hidden: hidden::Hidden::default(),
         }
     }
 
@@ -115,7 +119,7 @@ impl<'a> Output<'a> {
 
     /// Sets the environment every event names (MG-REQ-0296.5, MG-REQ-1206.3).
     pub(crate) fn set_environment(&mut self, environment: &str) {
-        environment.clone_into(&mut self.environment);
+        self.environment = hidden::argument(environment);
     }
 
     /// Whether the run prints events (`--json`).
@@ -195,7 +199,7 @@ impl<'a> Output<'a> {
         }
         let mut event = self.event(MergusEventsType::RunStarted);
         event.command = Some(command.name().to_owned());
-        event.arguments = Some(args.to_vec());
+        event.arguments = Some(hidden::arguments(args));
         event.environment = Some(self.environment.clone());
         self.emit(&event)
     }
@@ -268,6 +272,7 @@ impl<'a> Output<'a> {
 
     /// Reports `diagnostic` and returns the exit code it calls for.
     pub(crate) fn diagnostic(&mut self, diagnostic: &Diagnostic) -> Result<u8, CliError> {
+        let diagnostic = &self.shown(diagnostic);
         let resolved = diagnostic.resolve()?;
         if crate::confirm::REFUSALS.contains(&diagnostic.code) {
             self.refused = true;

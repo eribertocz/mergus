@@ -194,6 +194,7 @@ fn once(
         stdout,
         stderr,
     );
+    output.hide(arguments);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| crate::migrate::refused(ports, arguments));
     let failed = failure.is_some();

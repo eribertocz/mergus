@@ -38,6 +38,7 @@ mod schedule;
 mod schema;
 mod schema_gate;
 mod secret;
+mod secret_arguments;
 mod secret_tables;
 mod selection;
 mod settings;
