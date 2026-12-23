@@ -247,3 +247,39 @@ fn mg_req_0716_a_failed_segment_leaves_no_input_file() {
     assert_eq!(left, [broken, source]);
     RealFileSystem.remove_dir_all(&dir).unwrap();
 }
+
+/// Each input that goes to a file has one of its own.
+#[test]
+fn mg_req_0716_two_inputs_are_read_from_their_files() {
+    let dir = scratch();
+    let (one, two) = (dir.join("one.arrow"), dir.join("two.arrow"));
+    write(&one, 20);
+    write(&two, 30);
+    let inputs = vec![
+        table("one", schema(), Transport::SharedMemory, &one),
+        table("two", schema(), Transport::SharedMemory, &two),
+    ];
+    let output = table(
+        "out",
+        schema(),
+        Transport::SharedMemory,
+        &dir.join("out.arrow"),
+    );
+    let sql = "SELECT count(*) AS id, 'one' AS text FROM one \
+               UNION ALL SELECT count(*), 'two' FROM two ORDER BY id";
+    let segment = segment(sql, inputs, output);
+    let size = RealFileSystem.entry(&one).unwrap().size;
+    let (rows, appended, _) = ran(&dir, &segment, Some(size - 1)).unwrap();
+    let mut files: Vec<DatabaseLocation> = appended.into_iter().map(|(at, _)| at).collect();
+    files.dedup();
+    let file = |index| DatabaseLocation::File(dir.join(format!("out.arrow.input-{index}.duckdb")));
+    files.sort_by_key(|at| *at == file(1));
+    files.dedup();
+    assert_eq!(files, [file(0), file(1)]);
+    let counts = rows.iter().flat_map(|batch| {
+        let counts = batch.column(0).as_any().downcast_ref::<Int64Array>();
+        counts.unwrap().values().to_vec()
+    });
+    assert_eq!(counts.collect::<Vec<_>>(), [200_000, 300_000]);
+    RealFileSystem.remove_dir_all(&dir).unwrap();
+}

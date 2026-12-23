@@ -2,8 +2,10 @@
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use arrow::array::{Array, ArrayRef, AsArray, RecordBatch, RecordBatchIterator, StringArray};
+use arrow::compute::concat_batches;
 use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, Deferred, HeldRows, PinRecipe, Retention, RowFilter,
     StorageAdapter, VersionRef, WriteMode,
@@ -34,7 +36,10 @@ impl Store {
 #[cfg(test)]
 impl StorageAdapter for Store {
     fn capabilities(&self) -> Capabilities {
-        Capabilities::default()
+        Capabilities {
+            concurrent_clients: true,
+            ..Capabilities::default()
+        }
     }
 
     fn write(&mut self, table: &str, _: WriteMode, data: BatchStream) -> Result<(), AdapterError> {
@@ -183,18 +188,27 @@ fn mg_req_1355_held_rows_read_each_table_once() {
         assert_eq!(table, "files");
     }
     assert_eq!(store.state().reads, ["loads", "files"]);
-    // Any other question is asked of the store: a key not wanted, two keys, another filter.
+    // Any other question is asked of the store: a key not wanted, two keys, a key of more
+    // columns, another filter.
     assert_eq!(ids(ask("loads", &about("old", "gone")).unwrap()), ["5"]);
     let two = RowFilter::Keys(rows(&[("erp", "orders", "2"), ("old", "gone", "5")]));
     assert_eq!(ids(ask("loads", &two).unwrap()), ["2", "5"]);
+    let same = about("erp", "orders");
+    let RowFilter::Keys(same) = same else {
+        panic!("{same:?}");
+    };
+    let two = RowFilter::Keys(concat_batches(&same.schema(), [&same, &same]).unwrap());
+    assert_eq!(ids(ask("loads", &two).unwrap()), ["2"]);
+    let more = RowFilter::Keys(rows(&[("erp", "orders", "other")]));
+    assert_eq!(ids(ask("loads", &more).unwrap()), [""; 0]);
     let load = RowFilter::Load {
         column: "id".to_owned(),
         load_id: "3".to_owned(),
     };
     assert_eq!(ids(ask("loads", &load).unwrap()), ["3"]);
-    assert_eq!(store.state().reads.len(), 5);
+    assert_eq!(store.state().reads.len(), 7);
     assert!(ask("other", &about("erp", "orders")).is_err());
-    assert_eq!(store.state().reads.len(), 6);
+    assert_eq!(store.state().reads.len(), 8);
 }
 
 #[test]
@@ -325,4 +339,29 @@ fn mg_req_1355_deferred_rows_are_nobody_elses_before_their_commit() {
     ops.flush().unwrap();
     let after = found(&ops.version().unwrap());
     assert_eq!(after, [before, vec!["7".to_owned()]].concat());
+}
+
+#[test]
+fn mg_req_1355_deferred_asks_the_rest_of_its_store() {
+    let (store, version) = filled();
+    let mut ops = Deferred::new(Box::new(store.clone()), Some(version), held());
+    assert_eq!(ops.capabilities(), store.capabilities());
+    let retention = Retention {
+        live: Vec::new(),
+        rollback_window: Duration::ZERO,
+    };
+    ops.expire(&retention).unwrap();
+    assert!(store.state().rows.is_empty());
+}
+
+#[test]
+fn mg_req_1355_a_first_question_finds_the_rows_not_committed() {
+    let (store, version) = filled();
+    let mut ops = Deferred::new(Box::new(store.clone()), Some(version.clone()), held());
+    for (table, id) in [("loads", "6"), ("other", "7")] {
+        let row = rows(&[("erp", "orders", id)]);
+        ops.write(table, WriteMode::Append, stream(row)).unwrap();
+    }
+    let found = ops.read_rows_at("loads", &version, &about("erp", "orders"));
+    assert_eq!(ids(found.unwrap()), ["2", "6"]);
 }

@@ -202,3 +202,27 @@ fn changed_while_read(world: &mut World, orders: &mergus_project::Source) {
     let again = world.load(orders).unwrap();
     assert_eq!(statuses(world, &again.load_id), ["f.csv read 1"]);
 }
+
+/// A crash between the commit of the last file and the last commit of the load: the next load
+/// reads no file again, and its rows reach the current table.
+#[test]
+fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
+    let mut world = World::new("last-commit");
+    let orders = source(json!({ "path": "**/*.csv", "format": "csv" }));
+    world.write("a.csv", b"id,amount\n1,10\n");
+    world.load(&orders).unwrap();
+    world.write("b.csv", b"id,amount\n2,20\n");
+    let commits = world.raw.commits();
+    assert!(world.load_with(&RealFileSystem, &orders, Some(1)).is_err());
+    assert_eq!(world.raw.commits(), commits + 1);
+    assert_eq!(sorted(&world.current(), "id"), ["1"]);
+
+    let resumed = world.load(&orders).unwrap();
+    assert!(resumed.resumed);
+    assert_eq!(sorted(&world.current(), "id"), ["1", "2"]);
+    assert_eq!(sorted(&world.changes(), "id"), ["1", "2"]);
+    // The next load finds nothing to do, and commits nothing.
+    let commits = world.raw.commits();
+    world.load(&orders).unwrap();
+    assert_eq!(world.raw.commits(), commits);
+}

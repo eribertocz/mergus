@@ -92,14 +92,25 @@ impl FileSystem for Counted<'_> {
     }
 }
 
-/// Runs `mergus run` on `files`, drawing identifiers from `seed`; returns how it ended and the bytes of results it read.
+/// Runs `mergus run` on `files`, drawing identifiers from `seed`; returns how it ended and the
+/// bytes of results it read.
 fn counted(files: &SimFileSystem, database: &dyn Database, seed: u64) -> (Outcome, u64) {
+    counted_as(files, database, seed, &["run", "--json"])
+}
+
+/// [`counted`] for `mergus <args>`.
+fn counted_as(
+    files: &SimFileSystem,
+    database: &dyn Database,
+    seed: u64,
+    args: &[&str],
+) -> (Outcome, u64) {
     let bytes = Bytes::default();
     let counted = Counted {
         files,
         bytes: Arc::clone(&bytes),
     };
-    let outcome = run_on(&counted, database, seed, &["run", "--json"]);
+    let outcome = run_on(&counted, database, seed, args);
     let found = outcome.of("diagnostic");
     assert_eq!(outcome.exit, 0, "{found:?} {}", outcome.stderr);
     let read = bytes.load(Ordering::Relaxed);
@@ -284,4 +295,17 @@ fn mg_req_0707_a_preview_checks_the_results_it_reads() {
         damage(&files, file);
     }
     assert_eq!(preview(15), rows);
+}
+
+#[test]
+fn mg_req_1355_a_preview_reads_only_the_results_it_needs() {
+    let files = chain(5_000);
+    counted(&files, &memory(), 16);
+    // `mid` is made from the rows of `stg`, and `top` from those of `mid` alone.
+    let mut read = Vec::new();
+    for (seed, model) in [(17, "mid"), (18, "top")] {
+        let args = ["preview", model, "--json"];
+        read.push(counted_as(&files, &memory(), seed, &args).1);
+    }
+    assert!(read[1] < read[0] + read[0] / 8, "{read:?}");
 }

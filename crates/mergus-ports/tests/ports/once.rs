@@ -124,40 +124,112 @@ fn mg_req_1355_a_file_is_read_once() {
     assert_eq!(recorded.taken(), ["a.sql"]);
 }
 
-/// What `files` and the disk hold at `path` is the same, the file read before the change.
+/// `files` and the disk hold `expected` at `path`, a file read before the change.
 #[cfg(test)]
-fn agree(files: &dyn FileSystem, path: &Path) {
-    match RealFileSystem.read(path) {
-        Ok(contents) => assert_eq!(files.read(path).unwrap(), contents, "{}", path.display()),
-        Err(_) => assert!(files.read(path).is_err(), "{}", path.display()),
-    }
+fn agree(files: &dyn FileSystem, path: &Path, expected: Option<&[u8]>) {
+    let shown = path.display();
+    assert_eq!(
+        RealFileSystem.read(path).ok().as_deref(),
+        expected,
+        "{shown}"
+    );
+    assert_eq!(files.read(path).ok().as_deref(), expected, "{shown}");
 }
 
+/// What is not the text of a file is asked of the file system each time.
 #[test]
-fn mg_req_1355_a_changed_file_is_read_again() {
-    type Change = fn(&dyn FileSystem, &Path, &Path);
-    let changes: [Change; 9] = [
+fn mg_req_1355_the_rest_is_asked_of_the_file_system() {
+    let dir = empty("once-rest");
+    let files = ReadOnce::new(&RealFileSystem, is_sql);
+    let (inner, private) = (dir.join("inner"), dir.join("private"));
+    files.create_dir_all(&inner).unwrap();
+    files.create_private_dir(&private).unwrap();
+    assert!(RealFileSystem.exists(&inner).unwrap());
+    assert!(RealFileSystem.exists(&private).unwrap());
+    assert_eq!(files.list_dir(&dir).unwrap(), [inner.clone(), private]);
+    assert!(files.exists(&inner).unwrap());
+    let missing = dir.join("missing.sql");
+    assert!(!files.exists(&missing).unwrap());
+    assert!(files.sync_file(&missing).is_err());
+    let back = inner.join("..").join("inner");
+    assert_eq!(
+        files.canonicalize(&back).unwrap(),
+        RealFileSystem.canonicalize(&inner).unwrap()
+    );
+    let lock = dir.join("lock");
+    let held = files.lock(&lock).unwrap();
+    assert!(held.is_some());
+    assert!(RealFileSystem.lock(&lock).unwrap().is_none());
+    drop(held);
+    assert!(files.lock_existing(&lock).unwrap().is_some());
+}
+
+/// A change, and what the two files then hold.
+#[cfg(test)]
+type Change = (
+    fn(&dyn FileSystem, &Path, &Path),
+    Option<&'static [u8]>,
+    Option<&'static [u8]>,
+);
+/// Each change a file system can make to `a` and `b`, which hold `a` and `b`.
+#[cfg(test)]
+const CHANGES: [Change; 9] = [
+    (
         |files, a, _| files.write(a, b"changed").unwrap(),
+        Some(b"changed"),
+        Some(b"b"),
+    ),
+    (
         |files, a, _| files.append(a, 1, b"ppended").unwrap(),
+        Some(b"appended"),
+        Some(b"b"),
+    ),
+    (
         |files, a, _| {
             let mut stream = files.create(a).unwrap();
             stream.write_all(b"streamed").unwrap();
             stream.flush().unwrap();
         },
+        Some(b"streamed"),
+        Some(b"b"),
+    ),
+    (
         |files, a, _| files.remove_file(a).unwrap(),
-        |files, a, b| files.rename(a, b).unwrap(),
+        None,
+        Some(b"b"),
+    ),
+    (|files, a, b| files.rename(a, b).unwrap(), None, Some(b"a")),
+    (
         |files, a, _| files.remove_dir_all(a.parent().unwrap()).unwrap(),
+        None,
+        None,
+    ),
+    (
         |files, a, _| {
             let dir = a.parent().unwrap();
             files.rename_dir(dir, &dir.with_extension("moved")).unwrap();
         },
+        None,
+        None,
+    ),
+    (
         |files, a, _| assert!(files.write_new(a, b"new").is_err()),
+        Some(b"a"),
+        Some(b"b"),
+    ),
+    (
         |files, a, _| {
             files.remove_file(a).unwrap();
             files.write_new(a, b"new").unwrap();
         },
-    ];
-    for (at, change) in changes.iter().enumerate() {
+        Some(b"new"),
+        Some(b"b"),
+    ),
+];
+
+#[test]
+fn mg_req_1355_a_changed_file_is_read_again() {
+    for (at, (change, of_a, of_b)) in CHANGES.iter().enumerate() {
         let dir = empty("once-change").join("models");
         RealFileSystem.create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("a.sql"), dir.join("b.sql"));
@@ -168,8 +240,8 @@ fn mg_req_1355_a_changed_file_is_read_again() {
         files.read(&a).unwrap();
         files.read(&b).unwrap();
         change(&files, &a, &b);
-        agree(&files, &a);
-        agree(&files, &b);
+        agree(&files, &a, *of_a);
+        agree(&files, &b, *of_b);
         assert!(files.list_dir(dir.parent().unwrap()).is_ok(), "change {at}");
     }
 }

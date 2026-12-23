@@ -108,3 +108,20 @@ fn mg_req_0407_3_added_column_loads() {
     assert_eq!(values(&current, "units"), [Some(10), Some(21), Some(30)]);
     assert_eq!(values(&current, "shelf")[1..], [Some(8), Some(9)]);
 }
+
+#[test]
+fn mg_req_1355_a_new_column_is_written_though_no_row_changed() {
+    let source = source();
+    let table = declared_tables(&source).remove(0);
+    let mut world = World::new();
+    let mut first = attached(&["id", "units"], &[&[1, 10], &[2, 20]]);
+    world.load(&mut first, &source, &table, None, None).unwrap();
+    // The same rows, with one more column.
+    let mut second = attached(&["id", "units", "shelf"], &[&[1, 10, 7], &[2, 20, 8]]);
+    world
+        .load(&mut second, &source, &table, None, None)
+        .unwrap();
+    let current = world.raw.latest("erp__stock");
+    assert!(current.column_by_name("shelf").is_some(), "{current:?}");
+    assert_eq!(values(&by_id(&current), "units"), [Some(10), Some(20)]);
+}
