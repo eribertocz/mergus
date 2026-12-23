@@ -56,6 +56,7 @@ fn mg_req_0719_a_run_without_its_candidate_fails() {
         breaches: &BTreeMap::new(),
         extracted: &BTreeMap::new(),
         named: &BTreeMap::new(),
+        judge: &|_| Ok(()),
     };
     let Err(PublishError::Check { step, failure }) =
         publish_run(&publication, &read, &plan, &target)

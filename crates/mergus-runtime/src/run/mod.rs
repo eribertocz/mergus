@@ -32,7 +32,6 @@ mod work_zone;
 
 pub use adopted::Adopted;
 pub use cancel::{CANCELLED_EXIT_CODE, CancelToken};
-pub(crate) use candidate::Candidates;
 pub use candidate::{CANDIDATES, COMPLETE, PREVIEWS, RESULT};
 pub use cycle::Run;
 pub use error::{RunError, StepFailure};
@@ -40,12 +39,11 @@ pub use events::{StepEnd, StepEvents};
 pub use execute::Executed;
 pub use handover::WorkZone;
 pub use limits::{Limit, LimitStop, Limits, ModelTimeStop, model_wall_times};
-pub(crate) use owners::discard;
 pub use plan::{add_uses, plan_models, plan_project, with_macros};
 pub use polars_work::{
     PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, stored_schema,
 };
-pub use proof::{Found, publishes};
+pub use proof::{Found, judge_results, publishes};
 pub use read::{ReadError, ReadModel, ReadPorts, ReadProject, read_project};
 pub use read_errors::FileErrors;
 pub use report::RunReport;

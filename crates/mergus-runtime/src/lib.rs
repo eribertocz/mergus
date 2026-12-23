@@ -248,8 +248,9 @@ pub use run::{
     PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel,
     ReadPorts, ReadProject, ResultRecord, ResultTests, ResultVerdict, Run, RunError, RunLock,
     RunReport, Share, Shared, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents,
-    StepFailure, TestedResult, Work, WorkZone, add_uses, model_wall_times, plan_models,
-    plan_project, publishes, read_project, scratch_dir, sharing, stored_schema, with_macros,
+    StepFailure, TestedResult, Work, WorkZone, add_uses, judge_results, model_wall_times,
+    plan_models, plan_project, publishes, read_project, scratch_dir, sharing, stored_schema,
+    with_macros,
 };
 pub use schedule::{
     AttachSource, Decision, DueCheck, HeldBy, InProgress, ListedFile, NOT_SCHEDULED, Pending,
@@ -264,9 +265,9 @@ pub use schema_gate::{
 };
 pub use separate::check_storage;
 pub use stage6::{
-    CLOUD_GOLD, ColumnProfile, MonitorHistory, NO_OSSIE_MODEL, NoRecorder, PublishTarget,
-    QualityRecord, QualityRecorder, ResultPorts, RunPublication, StageTests, TargetError, TestPlan,
-    publication_target, publish_run, published_results,
+    CLOUD_GOLD, ColumnProfile, JudgedResults, MonitorHistory, NO_OSSIE_MODEL, NoRecorder,
+    PublishTarget, QualityRecord, QualityRecorder, ResultPorts, RunPublication, StageTests,
+    TargetError, TestPlan, publication_target, publish_run, published_results,
 };
 pub use steps::{EditedModel, edit_model_steps, save_python_model};
 pub use unclassified::UnclassifiedPii;

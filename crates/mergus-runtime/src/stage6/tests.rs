@@ -329,6 +329,7 @@ fn mg_req_0719_a_publication_without_a_result_fails() {
         breaches: &none,
         extracted: &extracted,
         named: &BTreeMap::new(),
+        judge: &|_| Ok(()),
     };
     let ended = publish_run(
         &ports,

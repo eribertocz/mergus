@@ -23,9 +23,8 @@ use super::place::{PROD_ALIAS, Place};
 use super::quality;
 use super::record::QualityRecord;
 use super::tables::Tables;
-use super::{INTERNAL, MENURA, RunPublication, failure};
+use super::{INTERNAL, JudgedResults, MENURA, RunPublication, failure};
 use crate::reuse::prod_catalog;
-use crate::run::Candidates;
 use crate::{
     CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, ProjectPii, PublicationChecks,
     ReadProject, StepFailure, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources,
@@ -272,15 +271,14 @@ impl ProjectChecks<'_> {
         let own = tables.filter(|table| !table.copied && !table.reused);
         let (failed, passed): (Vec<_>, Vec<_>) =
             own.partition(|table| gate.failures().any(|failed| failed.model == table.model));
-        let candidates = Candidates::new(self.ports.files, &self.read.root, self.ports.scratch);
-        let mut passed = passed.iter();
-        passed
-            .try_for_each(|table| candidates.prove(&table.fingerprint, &table.model))
-            .and_then(|()| {
-                let failed = failed.iter().map(|table| &table.fingerprint);
-                crate::run::discard(&candidates, self.ports.run_id, failed)
-            })
-            .map_err(|error| failure("tests", INTERNAL, error.to_string()))
+        let judged = JudgedResults {
+            passed: passed
+                .iter()
+                .map(|table| (table.fingerprint.as_str(), table.model.as_str()))
+                .collect(),
+            failed: failed.iter().map(|table| &table.fingerprint).collect(),
+        };
+        (self.ports.judge)(&judged).map_err(|message| failure("tests", INTERNAL, message))
     }
 }
 

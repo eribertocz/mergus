@@ -121,6 +121,18 @@ pub struct RunPublication<'a> {
     pub extracted: &'a std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
     /// The result file of each model that the tests name, by model (MG-REQ-0803.4).
     pub named: &'a std::collections::BTreeMap<String, PathBuf>,
+    /// Records what the blocking tests said of the results in work (MG-REQ-0803.3), or says why
+    /// it cannot.
+    pub judge: &'a dyn Fn(&JudgedResults<'_>) -> Result<(), String>,
+}
+
+/// The results in work of a run, by what the blocking tests of its stage 6 said of them
+/// (MG-REQ-0803.3). Those it reuses from `prod` are not its own, so they are not here.
+pub struct JudgedResults<'a> {
+    /// The fingerprint and the model of each that passed them.
+    pub passed: Vec<(&'a str, &'a str)>,
+    /// The fingerprint of each that failed one.
+    pub failed: Vec<&'a String>,
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
