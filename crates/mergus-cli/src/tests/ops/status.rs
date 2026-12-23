@@ -107,6 +107,19 @@ fn mg_req_1229_never_published_environment_stops() {
     assert_eq!(human.stdout, "");
 }
 
+/// MG-REQ-1347.3: a document people read as text is an answer, which `--quiet` hides.
+#[test]
+fn mg_req_1347_3_a_quiet_status_shows_nothing() {
+    let files = files();
+    publish(&files);
+    let outcome = status(&files, &["status", "--quiet"]);
+    assert_eq!(
+        (outcome.exit, outcome.stdout.as_str()),
+        (0, ""),
+        "{outcome:?}"
+    );
+}
+
 #[test]
 fn mg_req_1121_status_lists_every_table_with_its_state() {
     let files = files();

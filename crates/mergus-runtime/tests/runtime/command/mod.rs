@@ -19,6 +19,39 @@ impl Person for Scripted {
     }
 }
 
+/// An edge that keeps the events it hears, and shows every command as `shown`.
+#[derive(Default)]
+struct Keeping<'a> {
+    /// The clock on which it takes two seconds to hear the first message.
+    slow: Option<&'a dyn mergus_ports::Clock>,
+    events: Vec<serde_json::Value>,
+    replayed: Option<Transcript>,
+}
+
+impl Listener for Keeping<'_> {
+    fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
+        if let Some(clock) = self.slow.take() {
+            clock.sleep(std::time::Duration::from_secs(2));
+        }
+        if let Message::Event(event) = message {
+            self.events.push(event.value().clone());
+        }
+        Ok(())
+    }
+
+    fn transcript(&mut self) -> Transcript {
+        Transcript {
+            stdout: "shown".to_owned(),
+            stderr: String::new(),
+        }
+    }
+
+    fn replay(&mut self, transcript: &Transcript) -> Result<(), CommandError> {
+        self.replayed = Some(transcript.clone());
+        Ok(())
+    }
+}
+
 /// `line`, split at its spaces.
 fn words(line: &str) -> Vec<String> {
     line.split(' ').map(str::to_owned).collect()
@@ -124,5 +157,36 @@ fn mg_req_0116_2_a_secret_is_given_with_or_without_a_question() {
         let request = SecretSetRequest::new(["shop_password"]).unwrap();
         let stopped = secret_set(ports, call, &request, listener).unwrap_err();
         assert_eq!(stopped.error().unwrap().code, "MG-1001");
+    });
+}
+
+#[test]
+fn mg_req_1313_a_key_keeps_what_the_edge_showed() {
+    on_a_project(|ports, call, _| {
+        let words = ["customers", "--idempotency-key", "k1"];
+        let request = NewModelRequest::new(words).unwrap();
+        let mut first = Keeping {
+            slow: Some(ports.clock),
+            ..Keeping::default()
+        };
+        let made = new_model(ports, call, &request, &mut first).unwrap();
+        assert!(made.run_id.is_some());
+        assert_eq!(first.events[1]["duration_ms"], 2000);
+
+        // Its record says when it was made, from which its 24 hours count.
+        let records = Path::new("/work/shop/.mergus/idempotency");
+        let records = ports.files.list_dir(records).unwrap();
+        let record = records
+            .iter()
+            .find(|path| path.extension().is_some_and(|it| it == "json"));
+        let record = ports.files.read(record.unwrap()).unwrap();
+        let record: serde_json::Value = serde_json::from_slice(&record).unwrap();
+        assert_eq!(record["created_unix_seconds"], 1_795_389_316_i64);
+
+        // The same call again runs nothing: the edge shows what it showed.
+        let mut second = Keeping::default();
+        let again = new_model(ports, call, &request, &mut &mut second).unwrap();
+        assert!(again.run_id.is_none() && second.events.is_empty());
+        assert_eq!(second.replayed, Some(first.transcript()));
     });
 }

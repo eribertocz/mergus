@@ -83,7 +83,7 @@ pub(crate) fn document(
 
 /// The model of each published table of the project at `root`; a layout that cannot be read
 /// names none, and each table is then its own model.
-fn published_models(ports: &Ports<'_>, root: &Path) -> BTreeMap<String, String> {
+pub(crate) fn published_models(ports: &Ports<'_>, root: &Path) -> BTreeMap<String, String> {
     read_layout(ports.files, root)
         .map(|layout| {
             layout

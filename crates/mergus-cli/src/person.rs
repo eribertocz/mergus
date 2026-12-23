@@ -16,8 +16,11 @@ impl Person for Stdin {
     /// A person answers on a terminal. The question of a confirmation must be read too, so
     /// standard error is a terminal as well (MG-REQ-1307.1).
     fn can_answer(&self, asked: Asked) -> bool {
-        std::io::stdin().is_terminal()
-            && (asked != Asked::Confirmation || std::io::stderr().is_terminal())
+        let terminals = (
+            std::io::stdin().is_terminal(),
+            std::io::stderr().is_terminal(),
+        );
+        answers(asked, terminals)
     }
 
     fn answer(&self, asked: Asked, cancel: &CancelToken) -> Answer {
@@ -31,6 +34,12 @@ impl Person for Stdin {
             Asked::Secret => all(),
         }
     }
+}
+
+/// Whether the person at the terminals `input` and `errors`, standard input and standard error,
+/// answers what is `asked`.
+fn answers(asked: Asked, (input, errors): (bool, bool)) -> bool {
+    input && (errors || asked != Asked::Confirmation)
 }
 
 /// The next line, without its line ending.
@@ -67,5 +76,20 @@ fn all() -> Answer {
     match std::io::stdin().lock().read_to_string(&mut value) {
         Ok(_) => Answer::Text(value),
         Err(_) => Answer::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Asked, answers};
+
+    #[test]
+    fn mg_req_1307_1_a_confirmation_needs_both_terminals() {
+        for asked in [Asked::Choice, Asked::Confirmation, Asked::Secret] {
+            assert!(answers(asked, (true, true)), "{asked:?}");
+            assert!(!answers(asked, (false, true)), "{asked:?}");
+            let shown = asked != Asked::Confirmation;
+            assert_eq!(answers(asked, (true, false)), shown, "{asked:?}");
+        }
     }
 }

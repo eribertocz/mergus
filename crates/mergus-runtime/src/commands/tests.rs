@@ -1,6 +1,7 @@
 //! Tests of what the commands do inside, on simulated ports.
 
 mod dev;
+mod diff;
 mod errors;
 mod freshness;
 mod grouping;
