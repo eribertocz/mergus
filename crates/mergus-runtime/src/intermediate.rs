@@ -9,21 +9,24 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use arrow::array::RecordBatchReader;
+use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_adapter::{AdapterError, BatchStream};
 use mergus_adapter_ducklake::{DuckLakeError, DuckLakeSession, IntermediateTables, StoredRow};
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_plan::{Plan, Storage, StoredTable, physical_name};
-use mergus_ports::{Clock, Database, DatabaseLocation, DuckLakeAccess, FileSystem, PortError};
+use mergus_ports::{
+    Clock, Database, DatabaseLocation, DuckLakeAccess, FileSystem, Place, PortError, PortName,
+};
 use mergus_project::{Configuration, PROD};
 use mergus_security::ExposeSecret;
 
 use crate::inputs::{connection, create_directory, written};
-use crate::raw_open::attach_kind;
+use crate::raw_open::{attach_kind_at, take_raw_snapshot};
 use crate::{
     CatalogSecrets, InputError, ModelWork, RAW_ALIAS, RawError, SqlCatalog, StepContext,
     StepFailure, Zone, ZoneStorage, raw_catalog, zone_storage,
@@ -31,6 +34,12 @@ use crate::{
 
 /// The folder of the stored tables read for the segments of a run, in its scratch directory.
 const READ: &str = "stored";
+
+/// The access that writes the catalog.
+const WRITE: DuckLakeAccess = DuckLakeAccess {
+    read_only: false,
+    snapshot: None,
+};
 
 /// What [`Intermediates::open`] reads and writes through.
 #[derive(Clone, Copy)]
@@ -50,6 +59,9 @@ pub struct Intermediates<'a> {
     zone: ZoneStorage,
     raw: SqlCatalog,
     environment: String,
+    /// The snapshot of the catalog [`Intermediates::stored`] read last: the tables it named are
+    /// read as they were in it, whatever another run stored since.
+    seen: Mutex<Option<i64>>,
     /// Held shared by each running segment, and alone by each write of the catalog.
     gate: RwLock<()>,
 }
@@ -84,12 +96,14 @@ impl<'a> Intermediates<'a> {
             zone,
             raw,
             environment: environment.to_owned(),
+            seen: Mutex::new(None),
             gate: RwLock::new(()),
         }))
     }
 
     /// The stored tables of the raw store, by name, for [`mergus_plan::PlanRequest::stored`]
     /// (MG-REQ-0526.3); none when raw was never written, and nothing of it is created.
+    /// [`Intermediates::stored_files`] reads them as they are now.
     ///
     /// # Errors
     ///
@@ -98,8 +112,13 @@ impl<'a> Intermediates<'a> {
         if !written(self.ports.files, &self.root, &self.zone.catalog) {
             return Ok(BTreeMap::new());
         }
+        // The snapshot is taken first, and the rows are those of it.
+        let Some(snapshot) = take_raw_snapshot(self.ports.database, self.raw.clone())()? else {
+            return Ok(BTreeMap::new());
+        };
+        *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(snapshot);
         let rows = self
-            .attach(true)
+            .attach(&read_at(Some(snapshot)))
             .and_then(|tables| Ok(tables.rows()?))
             .map_err(|error| self.failure(RAW_ALIAS, &error))?;
         Ok(rows
@@ -129,14 +148,15 @@ impl<'a> Intermediates<'a> {
         if names.is_empty() {
             return Ok(());
         }
-        self.attach(false)
+        self.attach(&WRITE)
             .and_then(|tables| Ok(tables.used(&names, self.ports.clock.now())?))
             .map_err(|error| self.failure(RAW_ALIAS, &error))
     }
 
     /// Reads into the run's `scratch` directory the stored table of each model of `wanted` that
     /// `plan` skips because of it (MG-REQ-0526.3), and returns each file by model. `stored` is
-    /// what the plan was made from. Writes nothing in the raw store.
+    /// what the plan was made from: the rows are those [`Intermediates::stored`] saw, although
+    /// another run replaced the table since. Writes nothing in the raw store.
     ///
     /// # Errors
     ///
@@ -155,8 +175,9 @@ impl<'a> Intermediates<'a> {
         if found.is_empty() {
             return Ok(files);
         }
+        let seen = *self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         let tables = self
-            .attach(true)
+            .attach(&read_at(seen))
             .map_err(|error| self.failure(RAW_ALIAS, &error))?;
         for (step, table) in found {
             let path = self
@@ -214,7 +235,7 @@ impl<'a> Intermediates<'a> {
     fn store(&self, context: &StepContext<'_>, target: &Target) -> Result<(), RawError> {
         let rows = ipc(self.ports.files, context.output)?;
         create_directory(&self.zone, self.ports.files, &self.root).map_err(port)?;
-        let tables = self.attach(false)?;
+        let tables = self.attach(&WRITE)?;
         tables.interrupt_on(context.cancel);
         let now = self.ports.clock.now();
         let row = StoredRow {
@@ -240,9 +261,7 @@ impl<'a> Intermediates<'a> {
         let files = self.ports.files;
         files.create_dir_all(directory).map_err(port)?;
         let path = directory.join(format!("{model}.arrow"));
-        let failed = |error: arrow::error::ArrowError| {
-            PortError::Failed(format!("`{}`: {error}", path.display()))
-        };
+        let failed = |error: ArrowError| place("write", &path).encoding(&error);
         let mut target = Some(files.create(&path).map_err(port)?);
         let mut writer = None;
         let schema = tables.read(table, &mut |batch| {
@@ -265,22 +284,14 @@ impl<'a> Intermediates<'a> {
     }
 
     /// The tables of the raw catalog, attached encrypted on a session of their own.
-    fn attach(&self, read_only: bool) -> Result<IntermediateTables, RawError> {
-        let access = DuckLakeAccess {
-            read_only,
-            snapshot: None,
-        };
+    fn attach(&self, access: &DuckLakeAccess) -> Result<IntermediateTables, RawError> {
         // DuckDB's text can hold the catalog's connection: only its kind is kept.
         let refused = |error: PortError| match error {
             PortError::UnencryptedCatalog { .. } => RawError::UnencryptedCatalog {
                 zone: Zone::Raw,
                 catalog: self.raw.name.clone(),
             },
-            other => port(PortError::Failed(format!(
-                "the raw catalog `{}` cannot be attached: {}",
-                self.raw.name,
-                attach_kind(&other)
-            ))),
+            other => port(attach_kind_at(&self.raw.name, &other)),
         };
         let mut connection = self
             .ports
@@ -288,7 +299,7 @@ impl<'a> Intermediates<'a> {
             .connect(&DatabaseLocation::InMemory)
             .map_err(refused)?;
         connection
-            .attach_ducklake_encrypted(&self.raw.catalog, &access)
+            .attach_ducklake_encrypted(&self.raw.catalog, access)
             .map_err(refused)?;
         let session = DuckLakeSession::on(connection, &self.raw.catalog.alias);
         Ok(IntermediateTables::on(session))
@@ -384,9 +395,22 @@ pub fn needed_results(plan: &Plan) -> BTreeSet<String> {
 fn ipc(files: &dyn FileSystem, path: &Path) -> Result<BatchStream, RawError> {
     let file = files.open(path).map_err(port)?;
     let reader = FileReader::try_new(file, None)
-        .map_err(|error| port(PortError::Failed(format!("`{}`: {error}", path.display()))))?;
+        .map_err(|error| port(place("read", path).decoding(&error)))?;
     let rows: Box<dyn RecordBatchReader + Send> = Box::new(reader);
     Ok(rows)
+}
+
+/// The place of `operation` on the file `path`.
+fn place(operation: &'static str, path: &Path) -> Place {
+    Place::new(PortName::FileSystem, operation, path.display().to_string())
+}
+
+/// The access that reads the catalog at `snapshot`, or as it is now.
+fn read_at(snapshot: Option<i64>) -> DuckLakeAccess {
+    DuckLakeAccess {
+        read_only: true,
+        snapshot,
+    }
 }
 
 /// The storage failure of a port.

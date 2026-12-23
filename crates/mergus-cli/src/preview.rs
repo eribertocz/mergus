@@ -48,10 +48,6 @@ use crate::work::{Context, Described, SqlModel, computed, described, is_raw, mac
 /// raw table that does not exist yet.
 const UNPREPARABLE: &str = "MG-0601";
 
-/// The code of a `.sql` step the engine rejects while it computes it, such as for a value it
-/// cannot convert.
-const REJECTED: &str = "MG-0708";
-
 /// Why a preview shows nothing.
 enum Stop {
     /// It was cancelled.
@@ -645,8 +641,7 @@ impl<'p> Preview<'p> {
             return error.into();
         };
         let is_python = self.model.options.path.ends_with(".py");
-        let code = failure.code.or((!is_python).then_some(REJECTED));
-        let Some(code) = code.filter(|_| names.contains(&failure.name)) else {
+        let Some(code) = failure.code.filter(|_| names.contains(&failure.name)) else {
             return error.into();
         };
         if is_python {
@@ -683,9 +678,14 @@ fn carried(column: &ResultColumn) -> bool {
     })
 }
 
-/// A port that failed while the project or a result was read.
+/// A port that failed while the project or a result was read, with the code of its kind when it
+/// has one (MG-REQ-0153).
 fn port(error: PortError) -> CliError {
-    CliError::Unreadable(error.to_string())
+    if error.code().is_some() {
+        CliError::Port(error)
+    } else {
+        CliError::Unreadable(error.to_string())
+    }
 }
 
 /// Why the raw store stopped the preview.

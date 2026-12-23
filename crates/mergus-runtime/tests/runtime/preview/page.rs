@@ -64,6 +64,12 @@ fn mg_req_0680_1_a_page_is_the_rows_asked_for() {
             assert_eq!((found.rows.len(), found.row_count), (0, 8));
         }
     }
+    // The recorded count is given without reading the rows after the page.
+    let files = project(&[]);
+    result(&files, &batches, false);
+    let document = b"{\"rows\": 9}";
+    files.write(&at("complete.json"), document).unwrap();
+    assert_eq!(page(&files, 0, 1).row_count, 9);
 }
 
 /// A column of a value and a `NULL`, with the type and the text DuckDB gives them.

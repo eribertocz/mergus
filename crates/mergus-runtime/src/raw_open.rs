@@ -8,8 +8,8 @@ use mergus_adapter::AdapterError;
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError, latest_snapshot};
 use mergus_ports::{
     CancelToken, Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess,
-    DuckLakeCatalog, Extension, FileSystem, LoadedExtension, PortError, ResultColumn, SessionLock,
-    SqlValue, verified_catalog,
+    DuckLakeCatalog, Extension, FileSystem, LoadedExtension, Place, PortError, PortName,
+    ResultColumn, SessionLock, SqlValue, verified_catalog,
 };
 
 use crate::{Catalog, RawError, RawSnapshot, SqlCatalog, StepFailure, Zone, ZoneStorage};
@@ -189,6 +189,24 @@ pub fn take_raw_snapshot<'a>(database: &'a dyn Database, raw: SqlCatalog) -> Raw
         latest_snapshot(session.as_mut(), &raw.catalog.alias)
             .map_err(|error| failure(RawError::Storage(error)))
     })
+}
+
+/// The failure `error` of attaching the catalog `name`, of the same kind (MG-REQ-0153), without
+/// DuckDB's text, which can hold the catalog's connection.
+pub(crate) fn attach_kind_at(name: &str, error: &PortError) -> PortError {
+    let place = Place::new(PortName::Database, "attach", name);
+    match error {
+        PortError::NotFound(_) => PortError::NotFound(place),
+        PortError::AccessDenied(_) => PortError::AccessDenied(place.because("")),
+        PortError::StorageFull(_) => PortError::StorageFull(place.because("")),
+        PortError::Unreachable(_) => PortError::Unreachable(place.because("")),
+        PortError::Undecodable(_) => PortError::Undecodable(place.because("")),
+        PortError::TimedOut { after, .. } => PortError::TimedOut {
+            place,
+            after: *after,
+        },
+        other => place.failed(attach_kind(other)),
+    }
 }
 
 /// The kind of the failure `error` of an attach, without its text.

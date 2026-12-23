@@ -2,6 +2,7 @@
 //! Each test returns at once when the `ducklake` extension is not cached and cannot be
 //! downloaded, except in CI (`CI` set), where that fails the test.
 
+mod refused;
 mod store;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,7 +52,7 @@ fn mg_req_0526_a_computed_intermediate_is_stored_then_read() {
     assert_eq!(first_stored(&plan), None);
     let files = open().stored_files(&plan, &stored, &BTreeSet::new(), &store.dir);
     assert_eq!(files.unwrap(), BTreeMap::new());
-    assert_eq!(store.values(&plan, &stored), [1, 2]);
+    assert_eq!(store.values(&open(), &plan, &stored), [1, 2]);
     assert_eq!(store.rows()[0].2, used);
     open().mark_used(&plan, &stored).unwrap();
     assert!(store.rows()[0].2 >= used + 60_000_000, "{:?}", store.rows());
@@ -65,9 +66,10 @@ fn mg_req_0526_an_empty_intermediate_keeps_its_columns() {
     let plan = store.plan("prod", &BTreeMap::new());
     let all = works(&[("base", &[]), ("codes", &[]), ("doubled", &[])]);
     store.run("prod", &plan, all).unwrap();
-    let stored = store.stored("prod");
+    let seen = store.open("prod").unwrap();
+    let stored = seen.stored().unwrap();
     assert_eq!(
-        store.values(&store.plan("prod", &stored), &stored),
+        store.values(&seen, &store.plan("prod", &stored), &stored),
         Vec::<i64>::new()
     );
 }
@@ -110,6 +112,36 @@ fn mg_req_0526_4_an_environment_replaces_only_its_own_tables() {
 }
 
 #[test]
+fn mg_req_0526_3_a_plan_reads_the_rows_it_was_made_from() {
+    let Some(store) = Store::new() else {
+        return;
+    };
+    let run = |environment: &str, value: i64| {
+        store.loads.set(store.loads.get() + 1);
+        let plan = store.plan(environment, &BTreeMap::new());
+        let all = works(&[
+            ("base", &[value]),
+            ("codes", &[value]),
+            ("doubled", &[value]),
+        ]);
+        store.run(environment, &plan, all).unwrap();
+    };
+    run("prod", 1);
+    let staging = store.open("staging").unwrap();
+    let stored = staging.stored().unwrap();
+    let plan = store.plan("staging", &stored);
+    // Another run replaces the same table before this one reads it.
+    run("prod", 2);
+    assert_eq!(store.values(&staging, &plan, &stored), [1]);
+    // A run that starts now sees the new rows.
+    let now = store.open("staging").unwrap();
+    let latest = now.stored().unwrap();
+    assert_ne!(latest, stored);
+    let plan = store.plan("staging", &latest);
+    assert_eq!(store.values(&now, &plan, &latest), [2]);
+}
+
+#[test]
 fn mg_req_0526_7_a_result_that_cannot_be_stored_fails_its_step() {
     let Some(store) = Store::new() else {
         return;
@@ -127,7 +159,7 @@ fn mg_req_0526_7_a_result_that_cannot_be_stored_fails_its_step() {
         error.contains("its result cannot be stored in `intermediate.codes__"),
         "{error}"
     );
-    assert!(error.contains("cannot be attached"), "{error}");
+    assert!(error.contains("the database cannot attach `"), "{error}");
     let failure = store.open("prod").unwrap().stored().unwrap_err();
     assert_eq!(failure.name, "raw");
     assert!(
