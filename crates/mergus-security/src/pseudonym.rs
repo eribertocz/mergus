@@ -151,13 +151,12 @@ impl PiiKey {
     #[must_use]
     pub fn masked_integer(&self, value: &str) -> i64 {
         const LIMIT: u64 = 1_000_000_000_000_000;
-        let digest = self.digest(value);
-        let first = digest
-            .iter()
-            .take(8)
-            .fold(0_u64, |number, byte| (number << 8) | u64::from(*byte));
+        let mut first = [0; 8];
+        for (byte, digested) in first.iter_mut().zip(self.digest(value)) {
+            *byte = digested;
+        }
         // Below 10^15, so it always fits.
-        i64::try_from(first % LIMIT).unwrap_or_default()
+        i64::try_from(u64::from_be_bytes(first) % LIMIT).unwrap_or_default()
     }
 
     /// The HMAC-SHA256 of the UTF-8 bytes of `text`.
