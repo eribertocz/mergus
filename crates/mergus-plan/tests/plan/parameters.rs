@@ -37,6 +37,7 @@ fn mg_req_0696_parameter_changes_refingerprint_readers_only() {
 }
 
 /// The definition hash of each of [`MODELS`] when `edit` changed the models and the request.
+#[cfg(test)]
 fn definitions(edit: impl Fn(&mut Vec<PlanModel>, &mut PlanRequest)) -> [String; 3] {
     let (mut models, mut request) = (shop(), request(&MODELS));
     edit(&mut models, &mut request);
