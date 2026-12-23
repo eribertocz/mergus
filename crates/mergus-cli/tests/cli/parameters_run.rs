@@ -296,6 +296,26 @@ fn mg_req_0698_parameters_listed() {
 }
 
 #[test]
+fn mg_req_0698_parameters_listed_without_the_python() {
+    let root = project("parameters-no-python");
+    declare(&root, "\n[python]\ninterpreter = '/no/python'\n");
+    write(&root.join("models").join("lazy.py"), POLARS);
+    // The Python that would read `lazy` is not there: a warning says it, and the parameters are
+    // listed with the SQL models that read them.
+    let (events, code, stderr) = mergus(&root, &["ls", "--parameters", "--json"]);
+    assert_eq!(code, Some(0), "{events:?}\n{stderr}");
+    let warned: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["type"] == "diagnostic")
+        .map(|event| &event["code"])
+        .collect();
+    assert_eq!(warned, ["MG-0719"], "{events:?}");
+    let result = &events.last().unwrap()["result"];
+    assert_eq!(result["parameters"][5]["name"], "min_id", "{result}");
+    assert_eq!(result["parameters"][5]["read_by"], json!(["kept"]));
+}
+
+#[test]
 fn mg_req_0698_parameters_listed_for_a_person() {
     let root = project("parameters-lines");
     // For a person, one line each; and never with a selection of models.
