@@ -3,7 +3,8 @@
 
 use super::RealDatabase;
 use crate::{
-    Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SessionLock, SqlValue,
+    Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SessionLock, SqlText,
+    SqlValue, sql,
 };
 
 /// A column named `name` of DuckDB type `data_type`.
@@ -32,25 +33,29 @@ fn connection() -> Box<dyn DatabaseConnection> {
 fn mg_req_0604_schema_without_data() {
     let mut connection = connection();
     // The statement `mergus-project` makes of its fixture `parameters`.
-    let parameters = "SELECT *, $run_date AS run_date\nFROM raw.erp__orders\n\
+    let parameters = sql!(
+        "SELECT *, $run_date AS run_date\nFROM raw.erp__orders\n\
          WHERE updated_at >= CAST($period_start AS TIMESTAMPTZ) AND updated_at < \
-         CAST($period_end AS TIMESTAMPTZ)\n";
+         CAST($period_end AS TIMESTAMPTZ)\n"
+    );
     let placeholders = [
         SqlValue::Date(0),
         SqlValue::TimestampTz(0),
         SqlValue::TimestampTz(0),
     ];
     assert_eq!(
-        connection.describe(parameters, &placeholders).unwrap(),
+        connection.describe(&parameters, &placeholders).unwrap(),
         [
             column("order_id", "BIGINT"),
             column("updated_at", "TIMESTAMP WITH TIME ZONE"),
             column("run_date", "DATE"),
         ]
     );
-    let typed = include_str!("../../../../mergus-project/tests/sql/typed.sql");
+    let typed = SqlText::external(include_str!(
+        "../../../../mergus-project/tests/sql/typed.sql"
+    ));
     assert_eq!(
-        connection.describe(typed, &[]).unwrap(),
+        connection.describe(&typed, &[]).unwrap(),
         [
             column("order_id", "INTEGER"),
             column("amount", "DECIMAL(18,3)"),
@@ -66,22 +71,24 @@ fn mg_req_0604_period_parameters_are_timestamptz() {
     assert_eq!(
         connection
             .describe(
-                "SELECT CAST($period_start AS TIMESTAMPTZ) AS p, $run_date AS d",
+                &sql!("SELECT CAST($period_start AS TIMESTAMPTZ) AS p, $run_date AS d"),
                 &placeholders
             )
             .unwrap(),
         [column("p", "TIMESTAMP WITH TIME ZONE"), column("d", "DATE")]
     );
     // The statement `mergus-project` makes of its fixture `period_output`.
-    let output = "SELECT CAST($period_start AS TIMESTAMPTZ) AS period_start, \
-         CAST($period_end AS TIMESTAMPTZ) AS period_end, $run_date AS run_date\n";
+    let output = sql!(
+        "SELECT CAST($period_start AS TIMESTAMPTZ) AS period_start, \
+         CAST($period_end AS TIMESTAMPTZ) AS period_end, $run_date AS run_date\n"
+    );
     let placeholders = [
         SqlValue::TimestampTz(0),
         SqlValue::TimestampTz(0),
         SqlValue::Date(0),
     ];
     assert_eq!(
-        connection.describe(output, &placeholders).unwrap(),
+        connection.describe(&output, &placeholders).unwrap(),
         [
             column("period_start", "TIMESTAMP WITH TIME ZONE"),
             column("period_end", "TIMESTAMP WITH TIME ZONE"),
@@ -92,7 +99,7 @@ fn mg_req_0604_period_parameters_are_timestamptz() {
     let instant = 1_764_201_600_000_001;
     let batches = connection
         .query_arrow(
-            "SELECT epoch_us(CAST($period_start AS TIMESTAMPTZ))::VARCHAR",
+            &sql!("SELECT epoch_us(CAST($period_start AS TIMESTAMPTZ))::VARCHAR"),
             &[SqlValue::TimestampTz(instant)],
         )
         .unwrap();
@@ -103,17 +110,17 @@ fn mg_req_0604_period_parameters_are_timestamptz() {
 #[test]
 fn mg_req_0604_refusal_is_not_a_failure() {
     let mut connection = connection();
-    let refused = connection.describe("SELECT nope FROM raw.erp__orders", &[]);
+    let refused = connection.describe(&sql!("SELECT nope FROM raw.erp__orders"), &[]);
     let Err(PortError::Refused(message)) = refused else {
         panic!("a binder error is a refusal: {refused:?}");
     };
     assert!(message.starts_with("Binder Error: "), "{message}");
     assert!(!message.contains("DESCRIBE"), "{message}");
     for (sql, kind) in [
-        ("SELEC 1", "Parser Error: "),
-        ("SELECT * FROM missing", "Catalog Error: "),
+        (sql!("SELEC 1"), "Parser Error: "),
+        (sql!("SELECT * FROM missing"), "Catalog Error: "),
     ] {
-        let refused = connection.describe(sql, &[]);
+        let refused = connection.describe(&sql, &[]);
         assert!(
             matches!(&refused, Err(PortError::Refused(message)) if message.starts_with(kind)),
             "{refused:?}"
@@ -139,26 +146,31 @@ fn create_empty_table_writes_only_column_types() {
         column("b \"quoted\"", "TIMESTAMP WITH TIME ZONE"),
     ];
     connection.create_empty_table(None, "t", &types).unwrap();
-    assert_eq!(connection.describe("SELECT * FROM t", &[]).unwrap(), types);
+    assert_eq!(
+        connection.describe(&sql!("SELECT * FROM t"), &[]).unwrap(),
+        types
+    );
 }
 
 #[test]
 fn mg_req_0604_describe_runs_nothing() {
     let mut connection = connection();
-    connection.execute("CREATE SEQUENCE seq", &[]).unwrap();
+    connection
+        .execute(&sql!("CREATE SEQUENCE seq"), &[])
+        .unwrap();
     assert_eq!(
         connection
-            .describe("SELECT nextval('seq') AS n", &[])
+            .describe(&sql!("SELECT nextval('seq') AS n"), &[])
             .unwrap(),
         [column("n", "BIGINT")]
     );
     let batches = connection
-        .query_arrow("SELECT nextval('seq')::VARCHAR", &[])
+        .query_arrow(&sql!("SELECT nextval('seq')::VARCHAR"), &[])
         .unwrap();
     let next = arrow::array::cast::as_string_array(batches[0].column(0));
     assert_eq!(next.value(0), "1", "the sequence did not advance");
     let empty = connection
-        .query_arrow("SELECT count(*)::VARCHAR FROM raw.erp__orders", &[])
+        .query_arrow(&sql!("SELECT count(*)::VARCHAR FROM raw.erp__orders"), &[])
         .unwrap();
     let count = arrow::array::cast::as_string_array(empty[0].column(0));
     assert_eq!(count.value(0), "0");
@@ -229,17 +241,21 @@ fn mg_req_0694_each_type_of_parameter_is_bound() {
     let mut connection = connection();
     for ((select, shown), value, data_type, written) in bound {
         let value = [value];
-        let described = connection.describe(select, &value);
+        let described = connection.describe(&SqlText::external(select), &value);
         assert_eq!(described, Ok(vec![column("a", data_type)]), "{value:?}");
-        let batches = connection.query_arrow(shown, &value).unwrap();
+        let batches = connection
+            .query_arrow(&SqlText::external(shown), &value)
+            .unwrap();
         let found = arrow::array::cast::as_string_array(batches[0].column(0));
         assert_eq!(found.value(0), written, "{value:?}");
     }
     // A list is one value of a function and a set of rows.
     let countries = [list(vec![text("PE"), text("BO")])];
-    let query = "SELECT CAST(count(*) AS VARCHAR) FROM unnest($c) AS t(c) \
-                 WHERE list_contains($c, c) AND c <> 'BO'";
-    let batches = connection.query_arrow(query, &countries).unwrap();
+    let query = sql!(
+        "SELECT CAST(count(*) AS VARCHAR) FROM unnest($c) AS t(c) \
+                 WHERE list_contains($c, c) AND c <> 'BO'"
+    );
+    let batches = connection.query_arrow(&query, &countries).unwrap();
     let found = arrow::array::cast::as_string_array(batches[0].column(0));
     assert_eq!(found.value(0), "1");
 }
@@ -248,15 +264,17 @@ fn mg_req_0694_each_type_of_parameter_is_bound() {
 fn mg_req_0643_macros_run_in_a_locked_session() {
     let mut connection = connection();
     connection.lock(&SessionLock::default()).unwrap();
-    let macros = "CREATE MACRO half(a) AS a / 2;\n\
-                  CREATE MACRO halves(n) AS TABLE SELECT half(i) AS h FROM range(n) AS t(i);\n";
-    connection.execute(macros, &[]).unwrap();
-    let ran = connection.describe("SELECT h FROM halves($n)", &[SqlValue::Integer(4)]);
+    let macros = sql!(
+        "CREATE MACRO half(a) AS a / 2;\n\
+                  CREATE MACRO halves(n) AS TABLE SELECT half(i) AS h FROM range(n) AS t(i);\n"
+    );
+    connection.execute(&macros, &[]).unwrap();
+    let ran = connection.describe(&sql!("SELECT h FROM halves($n)"), &[SqlValue::Integer(4)]);
     assert_eq!(ran, Ok(vec![column("h", "DOUBLE")]));
     // The body of a macro reads no file: the session refuses it, whatever the file holds.
-    let reads = "CREATE MACRO rows_of(f) AS TABLE SELECT * FROM read_csv(f);\n";
-    connection.execute(reads, &[]).unwrap();
-    let refused = connection.describe("SELECT * FROM rows_of('/etc/passwd')", &[]);
+    let reads = sql!("CREATE MACRO rows_of(f) AS TABLE SELECT * FROM read_csv(f);\n");
+    connection.execute(&reads, &[]).unwrap();
+    let refused = connection.describe(&sql!("SELECT * FROM rows_of('/etc/passwd')"), &[]);
     assert!(
         matches!(
             refused,

@@ -6,7 +6,7 @@ use std::path::Path;
 use mergus_cycle::{ReadPorts, read_project};
 use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{CancelToken, FileSystem, SqlValue, Timestamp};
+use mergus_ports::{CancelToken, FileSystem, SqlValue, Timestamp, sql};
 use mergus_sim::{
     ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,
     SimRandom,
@@ -55,18 +55,22 @@ fn history(files: &SimFileSystem) -> FileOps {
         ("dev-ana", "crm", "23:00:00"),
         ("prod", "erp", "23:10:00"),
     ] {
-        let run = SqlValue::Text(format!("{environment}-{source}"));
-        let at = SqlValue::Text(format!("2026-11-22 {at}+00"));
-        let ran = "INSERT INTO runs (run_id, command, environment, started_at, status) \
-                   VALUES (?, 'run', ?, CAST(? AS TIMESTAMPTZ), 'succeeded')";
-        let of = SqlValue::Text(environment.to_owned());
-        let params = [run.clone(), of, at.clone()];
-        store.connection().execute(ran, &params).unwrap();
-        let loaded = "INSERT INTO loads (run_id, source, table_name, mode, rows, status, \
-                      started_at) VALUES (?, ?, 'orders', 'full', 1, 'succeeded', \
-                      CAST(? AS TIMESTAMPTZ))";
-        let params = [run, SqlValue::Text(source.to_owned()), at];
-        store.connection().execute(loaded, &params).unwrap();
+        let at = format!("2026-11-22 {at}+00");
+        let run = format!("{environment}-{source}");
+        let text = |text: &str| SqlValue::Text(text.to_owned());
+        let (run, environment, at) = (text(&run), text(environment), text(&at));
+        let written = sql!(
+            "INSERT INTO runs (run_id, command, environment, started_at, status) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMPTZ), 'succeeded')"
+        );
+        let params = [run.clone(), environment, at.clone()];
+        store.connection().execute(&written, &params).unwrap();
+        let loaded = sql!(
+            "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at) \
+             VALUES (?, ?, 'orders', 'full', 1, 'succeeded', CAST(? AS TIMESTAMPTZ))"
+        );
+        let params = [run, text(source), at];
+        store.connection().execute(&loaded, &params).unwrap();
     }
     drop(store);
     // `ops.duckdb` is a real file of `ops`; the project's ops directory names it.

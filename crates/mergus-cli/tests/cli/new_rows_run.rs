@@ -13,7 +13,7 @@ use arrow::datatypes::{DataType, Int64Type};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, PortError, Process,
-    ProcessCommand, quote_identifier,
+    ProcessCommand, SqlText, quote_identifier, sql,
 };
 use serde_json::{Value, json};
 
@@ -103,7 +103,9 @@ pub fn in_shop(root: &Path, statements: &[&str]) {
     let file = DatabaseLocation::File(root.join("shop.duckdb"));
     let mut connection = database.connect(&file).unwrap();
     for statement in statements {
-        connection.execute(statement, &[]).unwrap();
+        connection
+            .execute(&SqlText::external(*statement), &[])
+            .unwrap();
     }
 }
 
@@ -131,16 +133,17 @@ pub fn gold_rows(root: &Path) -> Vec<(i64, i64)> {
     session.attach_ducklake(&catalog).unwrap();
     let tables = session
         .query_arrow(
-            "SELECT table_name FROM duckdb_tables() WHERE database_name = 'lake' \
-             AND table_name LIKE 'gold.sales.orders%'",
+            &sql!(
+                "SELECT table_name FROM duckdb_tables() WHERE database_name = 'lake' \
+             AND table_name LIKE 'gold.sales.orders%'"
+            ),
             &[],
         )
         .unwrap();
     let table = tables[0].column(0).as_string::<i32>().value(0).to_owned();
-    let sql = format!(
-        // sql: identifiers quoted by quote_identifier
-        "SELECT order_id, amount FROM lake.{} ORDER BY order_id",
-        quote_identifier(&table)
+    let sql = sql!(
+        "SELECT order_id, amount FROM lake.{table} ORDER BY order_id",
+        table = quote_identifier(&table)
     );
     let batches = session.query_arrow(&sql, &[]).unwrap();
     let mut rows = Vec::new();

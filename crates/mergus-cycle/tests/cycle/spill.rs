@@ -9,7 +9,8 @@ use std::sync::Mutex;
 use mergus_cycle::{Executed, Run};
 use mergus_ports::real::{RealDatabase, RealEnvironment};
 use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText,
+    sql,
 };
 use mergus_publish::scratch_dir;
 use mergus_sim::SimFileSystem;
@@ -60,7 +61,7 @@ impl FileSystem for Recording {
 
 /// The one text value of `sql`.
 #[cfg(test)]
-fn text(connection: &mut dyn DatabaseConnection, sql: &str) -> String {
+fn text(connection: &mut dyn DatabaseConnection, sql: &SqlText) -> String {
     let batches = connection.query_arrow(sql, &[]).unwrap();
     let column = arrow::array::cast::as_string_array(batches[0].column(0));
     column.value(0).to_owned()
@@ -92,7 +93,7 @@ fn mg_req_1053_spill_files_private_and_deleted() {
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     let temp = text(
         connection.as_mut(),
-        "SELECT current_setting('temp_directory')::VARCHAR",
+        &sql!("SELECT current_setting('temp_directory')::VARCHAR"),
     );
     assert_eq!(Path::new(&temp), scratch);
     drop(connection);

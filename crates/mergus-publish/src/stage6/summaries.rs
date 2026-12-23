@@ -13,7 +13,7 @@ use mergus_catalog::{
 };
 use mergus_menura::{Check, Grain, bind_summary, summary_range};
 use mergus_plan::StepFailure;
-use mergus_ports::{DatabaseConnection, PortError, quote_identifier};
+use mergus_ports::{DatabaseConnection, PortError, SqlText, quote_identifier, sql};
 use serde_json::Value;
 
 use super::checks::ProjectChecks;
@@ -253,7 +253,7 @@ impl ProjectChecks<'_> {
         }
         self.timed_on(&plan.name, |connection| {
             pin_sources(connection, GOLD_ALIAS, &pinned)?;
-            count_rows(connection, &plan.check.sql, &params)
+            count_rows(connection, &SqlText::external(&plan.check.sql), &params)
         })
     }
 
@@ -281,20 +281,21 @@ impl ProjectChecks<'_> {
 /// The build query `sql`, unchanged inside, giving exactly `columns` in order and one more,
 /// [`PRESENT`], true on each of its rows; a row whose [`PRESENT`] is false pads an empty
 /// result so that its types are known. With `empty`, it gives no row of its own.
-fn padded(sql: &str, columns: &[String], empty: bool) -> String {
-    let inner = sql.trim_end().trim_end_matches(';');
-    let selected: Vec<String> = columns
+fn padded(sql: &str, columns: &[String], empty: bool) -> SqlText {
+    let inner = SqlText::external(sql.trim_end().trim_end_matches(';'));
+    let selected = columns
         .iter()
-        .map(|column| format!("build.{}", quote_identifier(column)))
-        .collect();
+        .map(|column| sql!("build.{column}", column = quote_identifier(column)));
     let present = quote_identifier(PRESENT);
-    let limit = if empty { " LIMIT 0" } else { "" };
-    format!(
-        // sql: identifiers quoted by quote_identifier; the build query is Menura's, unchanged
-        "SELECT {}, build.{present} IS NOT NULL AS {present} FROM (SELECT 1) AS pad \
+    let limit = if empty { sql!(" LIMIT 0") } else { sql!("") };
+    sql!(
+        "SELECT {selected}, build.{present} IS NOT NULL AS {present} FROM (SELECT 1) AS pad \
          LEFT JOIN (SELECT *, TRUE AS {present} FROM ({inner}) AS summary{limit}) AS build \
          ON TRUE",
-        selected.join(", ")
+        present,
+        inner,
+        limit,
+        selected = SqlText::join(selected, &sql!(", "))
     )
 }
 
@@ -338,7 +339,10 @@ mod tests {
             &["a".to_owned(), "b".to_owned()],
             false,
         );
-        assert!(sql.contains("build.\"a\", build.\"b\""));
-        assert!(sql.contains("FROM (SELECT 1 AS b, 2 AS a) AS summary)"));
+        assert!(sql.as_str().contains("build.\"a\", build.\"b\""));
+        assert!(
+            sql.as_str()
+                .contains("FROM (SELECT 1 AS b, 2 AS a) AS summary)")
+        );
     }
 }

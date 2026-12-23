@@ -6,3 +6,5 @@ mod failures;
 mod python;
 mod python_child;
 mod sql_parser;
+mod sql_text;
+mod streaming;

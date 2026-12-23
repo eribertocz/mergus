@@ -15,7 +15,7 @@ use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError, file_bytes, latest
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem,
-    PortError, Random,
+    PortError, Random, sql,
 };
 
 /// Opens the adapter on `catalog` with the real `Database`, which installs `ducklake` into
@@ -191,7 +191,7 @@ fn mg_req_0718_delete_files_count_in_bytes_scanned() {
     // A delete of some rows of a Parquet file writes a delete file beside it.
     let mut session = session(&catalog);
     session
-        .execute("DELETE FROM lake.orders WHERE id % 7 = 0", &[])
+        .execute(&sql!("DELETE FROM lake.orders WHERE id % 7 = 0"), &[])
         .unwrap();
     let deleted = latest_snapshot(session.as_mut(), "lake").unwrap().unwrap();
     let bytes = file_bytes(session.as_mut(), "lake", "orders", deleted).unwrap();
@@ -220,9 +220,11 @@ fn mg_req_0718_table_existence_is_read_at_the_snapshot() {
     drop(adapter);
     // `orders` is dropped after the snapshot, and `customers` created after it.
     let mut session = session(&catalog);
-    session.execute("DROP TABLE lake.orders", &[]).unwrap();
     session
-        .execute("CREATE TABLE lake.customers AS SELECT 1 AS id", &[])
+        .execute(&sql!("DROP TABLE lake.orders"), &[])
+        .unwrap();
+    session
+        .execute(&sql!("CREATE TABLE lake.customers AS SELECT 1 AS id"), &[])
         .unwrap();
     let at_first = file_bytes(session.as_mut(), "lake", "orders", snapshot).unwrap();
     assert_eq!(at_first, measured);

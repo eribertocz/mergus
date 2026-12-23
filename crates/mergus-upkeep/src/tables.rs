@@ -9,7 +9,7 @@ use mergus_adapter_ducklake::{Catalog, Zone, ZoneStorage, zone_storage};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, Table};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem, PortError, SqlValue,
-    quote_identifier,
+    quote_qualified, sql,
 };
 use mergus_project::Configuration;
 
@@ -102,9 +102,8 @@ fn rows(
     let version: i64 = snapshot
         .parse()
         .map_err(|_| format!("`{snapshot}` is not a DuckLake snapshot"))?;
-    let table = format!("{GOLD}.{}", quote_identifier(physical));
-    // sql: identifiers quoted by quote_identifier
-    let sql = format!("SELECT * FROM {table} AT (VERSION => ?)");
+    let table = quote_qualified(&[GOLD, physical]);
+    let sql = sql!("SELECT * FROM {table} AT (VERSION => ?)", table);
     connection
         .query_arrow_each(&sql, &[SqlValue::Integer(version)], &mut |_| Ok(()))
         .map_err(|error| error.to_string())
@@ -168,9 +167,9 @@ fn attach(
         data_path.push('/');
     }
     // The alias is `GOLD`.
-    let sql = "ATTACH ? AS gold (DATA_PATH ?, OVERRIDE_DATA_PATH true)";
+    let sql = sql!("ATTACH ? AS gold (DATA_PATH ?, OVERRIDE_DATA_PATH true)");
     let params = [SqlValue::Text(metadata), SqlValue::Text(data_path)];
-    connection.execute(sql, &params).map(|_| ())
+    connection.execute(&sql, &params).map(|_| ())
 }
 
 /// Loads `extension` when the cache holds it; nothing is ever downloaded (MG-REQ-1551.7).
@@ -181,7 +180,7 @@ fn load_cached(
     let name = extension.name();
     let installed = connection
         .query_arrow(
-            "SELECT 1 FROM duckdb_extensions() WHERE extension_name = ? AND installed",
+            &sql!("SELECT 1 FROM duckdb_extensions() WHERE extension_name = ? AND installed"),
             &[SqlValue::Text(name.to_owned())],
         )
         .map_err(|error| error.to_string())?;

@@ -12,7 +12,7 @@ use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{AS_OF, Boundary, EngineError, Segment, Table, Transport};
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem,
-    LoadedExtension, PortError, SeekRead, SqlValue,
+    LoadedExtension, PortError, SeekRead, SqlText, SqlValue,
 };
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
@@ -52,7 +52,7 @@ fn table(name: &str, schema: SchemaRef, transport: Transport, path: &str) -> Tab
 #[cfg(test)]
 fn segment(output: Table, inputs: Vec<Table>) -> Segment {
     Segment {
-        sql: SQL.to_owned(),
+        sql: SqlText::external(SQL),
         params: vec![],
         macros: vec![MACRO.to_owned()],
         catalogs: Vec::new(),
@@ -177,7 +177,7 @@ fn mg_req_0633_output_table_is_apart_from_an_input_of_its_name() {
         "/w/i.parquet",
     );
     let path = SqlValue::Text("/w/i.parquet".to_owned());
-    database.record_execute("SET VARIABLE mergus_input_0 = ?", vec![path], 0);
+    database.record_execute("SET VARIABLE \"mergus_input_0\" = ?", vec![path], 0);
     let file = "read_parquet(getvariable('mergus_input_0'))";
     let names: ArrayRef = Arc::new(StringArray::from(vec!["id"]));
     let types: ArrayRef = Arc::new(StringArray::from(vec!["BIGINT"]));
@@ -231,8 +231,8 @@ struct Loading {
 }
 
 impl DatabaseConnection for Loading {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        if sql == "LOAD icu;" {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        if sql.as_str() == "LOAD icu;" {
             self.icu.store(true, Ordering::SeqCst);
             return Ok(0);
         }
@@ -241,10 +241,10 @@ impl DatabaseConnection for Loading {
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        if sql == LOADED_ICU && self.icu.load(Ordering::SeqCst) {
+        if sql.as_str() == LOADED_ICU && self.icu.load(Ordering::SeqCst) {
             let name: ArrayRef = Arc::new(StringArray::from(vec!["icu_sort_key"]));
             let loaded = RecordBatch::try_from_iter([("extension_name", name)])
                 .map_err(|error| PortError::Failed(error.to_string()))?;

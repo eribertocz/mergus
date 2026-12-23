@@ -14,7 +14,7 @@ use mergus_cycle::{
 use mergus_load::{Attach, InputPorts, InputStores, RunInputs};
 use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, StepFailure, evaluate};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{FileSystem, ResultColumn, Timestamp};
+use mergus_ports::{FileSystem, ResultColumn, Timestamp, sql};
 use mergus_project::{ReadProject, Source};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use mergus_source::{DEFAULT_OVERLAP, SourceCare};
@@ -190,7 +190,7 @@ impl World {
                     inner: SqlWork {
                         database: &self.database,
                         files: &self.files,
-                        sql: "SELECT 1 AS id".to_owned(),
+                        sql: sql!("SELECT 1 AS id"),
                         params: Vec::new(),
                         macros: Vec::new(),
                         inputs: Vec::new(),

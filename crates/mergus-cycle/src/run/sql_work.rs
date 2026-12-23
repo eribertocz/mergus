@@ -4,9 +4,8 @@ use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_load::SqlCatalog;
 use mergus_plan::StepFailure;
+use mergus_ports::{Database, FileSystem, PostgresSource, SqlText, SqlValue};
 use std::path::PathBuf;
-
-use mergus_ports::{Database, FileSystem, PostgresSource, SqlValue};
 
 use super::{ModelWork, StepContext};
 
@@ -76,7 +75,7 @@ pub struct SqlWork<'a> {
     /// The file system of the boundaries.
     pub files: &'a dyn FileSystem,
     /// The step's SQL.
-    pub sql: String,
+    pub sql: SqlText,
     /// The values bound to its parameters, in order (MG-REQ-0007).
     pub params: Vec<SqlValue>,
     /// The project's macro texts, in the order they are loaded.
@@ -290,7 +289,7 @@ mod tests {
 
     use arrow::datatypes::Schema;
     use mergus_load::SqlCatalog;
-    use mergus_ports::{DuckLakeCatalog, PostgresSource};
+    use mergus_ports::{DuckLakeCatalog, PostgresSource, SqlText};
     use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
     use super::{InPlace, InPlacePostgres, SqlWork, replace_word};
@@ -302,7 +301,7 @@ mod tests {
         let work = SqlWork {
             database: &database,
             files: &files,
-            sql: String::new(),
+            sql: SqlText::default(),
             params: Vec::new(),
             macros: Vec::new(),
             inputs: Vec::new(),

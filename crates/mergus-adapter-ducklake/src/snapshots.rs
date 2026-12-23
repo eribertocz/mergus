@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::Int64Type;
 use mergus_adapter::{Retention, VersionRef};
-use mergus_ports::Timestamp;
+use mergus_ports::{SqlText, Timestamp};
 
 use crate::DuckLakeError;
 
@@ -32,14 +32,14 @@ pub(crate) fn snapshot_id(version: &VersionRef) -> Option<i64> {
 pub(crate) fn int_column(
     batches: &[RecordBatch],
     index: usize,
-    sql: &str,
+    sql: &SqlText,
 ) -> Result<Vec<i64>, DuckLakeError> {
     let mut values = Vec::new();
     for batch in batches {
         let column = (index < batch.num_columns())
             .then(|| batch.column(index).as_primitive_opt::<Int64Type>())
             .flatten()
-            .ok_or_else(|| DuckLakeError::UnexpectedRows(sql.to_owned()))?;
+            .ok_or_else(|| DuckLakeError::UnexpectedRows(sql.to_string()))?;
         values.extend(column.iter().flatten());
     }
     Ok(values)
@@ -51,11 +51,14 @@ pub(crate) fn int_column(
 ///
 /// Fails with [`DuckLakeError::UnexpectedRows`] naming `sql` when the first column is not
 /// `BIGINT` or holds more than one value.
-pub(crate) fn single_int(batches: &[RecordBatch], sql: &str) -> Result<Option<i64>, DuckLakeError> {
+pub(crate) fn single_int(
+    batches: &[RecordBatch],
+    sql: &SqlText,
+) -> Result<Option<i64>, DuckLakeError> {
     match int_column(batches, 0, sql)?.as_slice() {
         [] => Ok(None),
         [value] => Ok(Some(*value)),
-        _ => Err(DuckLakeError::UnexpectedRows(sql.to_owned())),
+        _ => Err(DuckLakeError::UnexpectedRows(sql.to_string())),
     }
 }
 
@@ -67,12 +70,12 @@ pub(crate) fn single_int(batches: &[RecordBatch], sql: &str) -> Result<Option<i6
 /// columns of the same length.
 pub(crate) fn from_rows(
     batches: &[RecordBatch],
-    sql: &str,
+    sql: &SqlText,
 ) -> Result<Vec<Snapshot>, DuckLakeError> {
     let ids = int_column(batches, 0, sql)?;
     let micros = int_column(batches, 1, sql)?;
     if ids.len() != micros.len() {
-        return Err(DuckLakeError::UnexpectedRows(sql.to_owned()));
+        return Err(DuckLakeError::UnexpectedRows(sql.to_string()));
     }
     Ok(ids
         .into_iter()

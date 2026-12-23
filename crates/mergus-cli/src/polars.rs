@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use arrow::datatypes::SchemaRef;
 use mergus_cycle::{PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, SqlWork};
 use mergus_load::{RAW_ALIAS, RunInputs, SqlCatalog};
-use mergus_ports::{Python, ResultColumn, SqlValue, quote_identifier};
+use mergus_ports::{Python, ResultColumn, SqlValue, quote_identifier, sql};
 use mergus_project::{
     InputSource, LayoutError, PythonModel, PythonStep, ReadModel, ReadProject, read_python_lib,
     read_python_model,
@@ -150,8 +150,7 @@ fn raw_table<'a>(
     Ok(Ok(SqlWork {
         database: context.database,
         files: context.ports.files,
-        // sql: identifiers quoted by quote_identifier
-        sql: format!("SELECT * FROM {RAW_ALIAS}.{}", quote_identifier(table)),
+        sql: sql!("SELECT * FROM raw.{table}", table = quote_identifier(table),),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),

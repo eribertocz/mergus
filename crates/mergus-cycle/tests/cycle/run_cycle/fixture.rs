@@ -13,7 +13,7 @@ use mergus_cycle::{
 };
 use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, StepFailure, evaluate};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{FileSystem, PortError, SeekRead};
+use mergus_ports::{FileSystem, PortError, SeekRead, SqlText};
 use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 
@@ -207,7 +207,7 @@ pub fn models<'a>(
         let inner = SqlWork {
             database,
             files,
-            sql: model.code.clone(),
+            sql: SqlText::external(&model.code),
             params: Vec::new(),
             macros: Vec::new(),
             catalogs: Vec::new(),

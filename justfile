@@ -65,6 +65,11 @@ secrets:
 sql-concatenation:
     cargo xtask sql-concatenation
 
+# Fails when a statement is not a value of `SqlText`, or a name or a literal is quoted outside
+# the quoting module (MG-REQ-0151, MG-REQ-0152).
+typed-sql:
+    cargo xtask typed-sql
+
 crate-docs:
     cargo xtask crate-docs
 

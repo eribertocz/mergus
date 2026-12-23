@@ -1,6 +1,7 @@
 //! MG-REQ-1124, MG-REQ-1125: the check of alerts at the end of a run, before
 //! `run_finished`, and `[alerts]` in `project.toml`.
 
+use mergus_ports::sql;
 use std::path::Path;
 
 use mergus_ports::real::RealDatabase;
@@ -36,13 +37,13 @@ fn mg_req_1124_alert_check_ends_the_run_before_run_finished() {
     );
     assert_eq!(events[events.len() - 1]["type"], "run_finished");
     // One incident, rooted at the model that failed, recorded in `prod`.
-    let rows = ops.strings(
+    let rows = ops.strings(&sql!(
         "SELECT a.kind || ' ' || a.model || ' ' || i.environment || ' ' || a.recipients \
-         FROM alerts a JOIN incidents i ON i.incident_id = a.alert_id",
-    );
+         FROM alerts a JOIN incidents i ON i.incident_id = a.alert_id"
+    ));
     assert_eq!(rows, ["run_failed orders_bad prod []"], "{outcome:?}");
     let code = &outcome.of("diagnostic")[0]["code"];
-    let codes = ops.strings("SELECT code FROM incidents");
+    let codes = ops.strings(&sql!("SELECT code FROM incidents"));
     assert_eq!(codes, [code.as_str().unwrap()]);
 }
 
@@ -98,7 +99,7 @@ fn mg_req_0183_owner_shown_on_incident() {
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     // The incident rooted at the failed model shows the owner its folder file declares.
-    let rows = ops.strings("SELECT coalesce(owner, 'NULL') FROM incidents");
+    let rows = ops.strings(&sql!("SELECT coalesce(owner, 'NULL') FROM incidents"));
     assert_eq!(rows, ["sales-data"], "{outcome:?}");
 }
 
@@ -118,6 +119,6 @@ fn mg_req_0183_no_owner_when_none_declared() {
     let database = RealDatabase::new(Path::new("/nonexistent"));
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
-    let rows = ops.strings("SELECT coalesce(owner, 'NULL') FROM incidents");
+    let rows = ops.strings(&sql!("SELECT coalesce(owner, 'NULL') FROM incidents"));
     assert_eq!(rows, ["NULL"], "{outcome:?}");
 }

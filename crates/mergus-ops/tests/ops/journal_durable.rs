@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use common::{FILES, NOW, RUN, database, event, reopen, settings, started, step};
 use common::{strings, temp_root};
 use mergus_ops::{Journal, JournalLines, LineKind, OpsError, recover};
-use mergus_ports::{FileSystem, PortError, SeekRead, Timestamp};
+use mergus_ports::{FileSystem, PortError, SeekRead, Timestamp, sql};
 use serde_json::json;
 
 const OTHER: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -39,9 +39,15 @@ fn mg_req_1102_torn_last_line_loads() {
     assert_eq!(recovery.loaded, std::slice::from_ref(&path));
     assert!(recovery.kept.is_empty());
     let mut store = reopen(&root);
-    let runs = strings(&mut store, "SELECT run_id || ' ' || status FROM runs");
+    let runs = strings(
+        &mut store,
+        &sql!("SELECT run_id || ' ' || status FROM runs"),
+    );
     assert_eq!(runs, [format!("{OTHER} crashed")]);
-    let steps = strings(&mut store, "SELECT model || ' ' || \"rows\" FROM steps");
+    let steps = strings(
+        &mut store,
+        &sql!("SELECT model || ' ' || \"rows\" FROM steps"),
+    );
     assert_eq!(steps, ["orders 3"]);
 }
 

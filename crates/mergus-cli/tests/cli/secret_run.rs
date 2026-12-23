@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
 use mergus_ports::{
     Database, DatabaseLocation, EntryKind, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random,
+    ProcessCommand, Random, SqlText,
 };
 use mergus_security::{PII_KEY, SecretRef};
 
@@ -102,7 +102,7 @@ fn demo() -> PathBuf {
         "ALTER TABLE orders ADD COLUMN contact VARCHAR",
         "UPDATE orders SET contact = 'buyer' || id || '@example.com'",
     ] {
-        shop.execute(sql, &[]).unwrap();
+        shop.execute(&SqlText::external(sql), &[]).unwrap();
     }
     root
 }

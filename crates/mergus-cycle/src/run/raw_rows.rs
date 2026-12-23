@@ -9,10 +9,10 @@ use std::sync::Arc;
 use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{EngineError, Segment, read_segment};
 use mergus_engine_polars::{Input, Rows};
-use mergus_ports::{PortError, quote_identifier};
+use mergus_plan::StepFailure;
+use mergus_ports::{PortError, SqlText, quote_identifier, sql};
 
 use super::{SqlWork, StepContext};
-use mergus_plan::StepFailure;
 
 /// Why the rows of an input could not be read, first: the exchange with the child carries a
 /// failure of a port, which has not the code nor the words of the engine.
@@ -71,13 +71,16 @@ impl<'c> RawRows<'c> {
         let mut segment = self.segment.clone();
         let schema = segment.output.schema.project(columns);
         let schema = schema.map_err(|error| PortError::Failed(error.to_string()))?;
-        let names: Vec<String> = schema
+        let names: Vec<SqlText> = schema
             .fields()
             .iter()
             .map(|field| quote_identifier(field.name()))
             .collect();
-        // sql: identifiers quoted by quote_identifier
-        segment.sql = format!("SELECT {} FROM ({})", names.join(", "), segment.sql);
+        segment.sql = sql!(
+            "SELECT {names} FROM ({sql})",
+            names = SqlText::join(names, &sql!(", ")),
+            sql = segment.sql,
+        );
         segment.output.schema = Arc::new(schema);
         Ok(segment)
     }
@@ -128,7 +131,7 @@ mod tests {
     use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
     use mergus_ports::{
         CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess,
-        DuckLakeCatalog, Environment, Extension, FileSystem, PortError,
+        DuckLakeCatalog, Environment, Extension, FileSystem, PortError, sql,
     };
 
     use super::{Failed, RawRows};
@@ -177,9 +180,11 @@ mod tests {
         session
             .attach_ducklake_encrypted(&catalog, &access)
             .unwrap();
-        let create = "CREATE TABLE raw.orders AS SELECT range + 1 AS id, 'a' AS note, \
-                      DATE '2026-01-01' AS day FROM range(2)";
-        session.execute(create, &[]).unwrap();
+        let create = sql!(
+            "CREATE TABLE raw.orders AS SELECT range + 1 AS id, 'a' AS note, \
+             DATE '2026-01-01' AS day FROM range(2)"
+        );
+        session.execute(&create, &[]).unwrap();
         let named = SqlCatalog {
             catalog,
             name: "raw.ducklake".to_owned(),
@@ -192,7 +197,7 @@ mod tests {
         SqlWork {
             database,
             files: &RealFileSystem,
-            sql: "SELECT * FROM raw.orders".to_owned(),
+            sql: sql!("SELECT * FROM raw.orders"),
             params: Vec::new(),
             macros: Vec::new(),
             inputs: Vec::new(),
@@ -207,8 +212,8 @@ mod tests {
     }
 
     fn latest(session: &mut dyn DatabaseConnection) -> i64 {
-        let newest = "SELECT max(snapshot_id) FROM ducklake_snapshots('raw')";
-        let batches = session.query_arrow(newest, &[]).unwrap();
+        let newest = sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('raw')");
+        let batches = session.query_arrow(&newest, &[]).unwrap();
         batches[0].column(0).as_primitive::<Int64Type>().value(0)
     }
 
@@ -237,7 +242,7 @@ mod tests {
         };
         let taken = latest(session.as_mut());
         session
-            .execute("INSERT INTO raw.orders VALUES (3, 'b', NULL)", &[])
+            .execute(&sql!("INSERT INTO raw.orders VALUES (3, 'b', NULL)"), &[])
             .unwrap();
         let work = orders(&database, &catalog);
         for (snapshot, expected) in [
@@ -293,7 +298,7 @@ mod tests {
         let read = rows.projected(&[2, 0]).unwrap();
         assert_eq!(
             read.sql,
-            "SELECT \"day\", \"id\" FROM (SELECT * FROM raw.orders)"
+            sql!("SELECT \"day\", \"id\" FROM (SELECT * FROM raw.orders)")
         );
         let batches: Result<Vec<_>, _> = rows.read(&[2, 0]).unwrap().collect();
         let batches = batches.unwrap();
@@ -306,11 +311,11 @@ mod tests {
         assert!(failed.take().is_none());
 
         let mut segment = rows.projected(&[0]).unwrap();
-        "INSERT INTO raw.orders VALUES (9, 'z', NULL) RETURNING id".clone_into(&mut segment.sql);
+        segment.sql = sql!("INSERT INTO raw.orders VALUES (9, 'z', NULL) RETURNING id");
         let written = read_segment(&database, &RealFileSystem, segment, context.cancel)
             .and_then(|rows| rows.collect::<Result<Vec<_>, _>>());
         assert!(written.is_err());
-        let count = session.query_arrow("SELECT count(*) FROM raw.orders", &[]);
+        let count = session.query_arrow(&sql!("SELECT count(*) FROM raw.orders"), &[]);
         assert_eq!(ids(&count.unwrap()), [2]);
     }
 
@@ -322,7 +327,7 @@ mod tests {
             return;
         };
         let mut work = orders(&database, &catalog);
-        "SELECT * FROM raw.missing".clone_into(&mut work.sql);
+        work.sql = sql!("SELECT * FROM raw.missing");
         let (output, cancel) = (root.join("result.arrow"), CancelToken::new());
         let context = StepContext {
             model: "stg",

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use mergus_contracts::generated::mergus_alert_v1::{MergusAlert, MergusAlertEvent, Root};
 use mergus_contracts::{Contract, canonical_json, validate};
-use mergus_ports::{HttpRequest, PortError, Timestamp};
+use mergus_ports::{HttpRequest, PortError, SqlText, Timestamp, sql};
 use mergus_security::{ExposeSecret, SecretString, sign};
 
 use super::rows::{text, texts};
@@ -15,17 +15,21 @@ use crate::time::rfc3339;
 
 /// The incidents of an environment whose current event was not sent, opened or resolved
 /// after a given time, oldest event first.
-const PENDING: &str = "SELECT i.incident_id, i.run_id, a.kind, a.model, i.code, i.cause, \
+const PENDING: SqlText = sql!(
+    "SELECT i.incident_id, i.run_id, a.kind, a.model, i.code, i.cause, \
  i.affected_tables, i.owner, i.state, strftime(i.opened_at, '%Y-%m-%dT%H:%M:%S.%gZ'), \
  strftime(i.resolved_at, '%Y-%m-%dT%H:%M:%S.%gZ') FROM incidents i \
  JOIN alerts a ON a.alert_id = i.incident_id \
  WHERE i.environment = ? AND a.recipients = '[]' \
  AND coalesce(i.resolved_at, i.opened_at) > CAST(? AS TIMESTAMP) \
- ORDER BY coalesce(i.resolved_at, i.opened_at), i.incident_id";
+ ORDER BY coalesce(i.resolved_at, i.opened_at), i.incident_id"
+);
 
 /// Marks an event sent, while its incident is still in the state sent.
-const SENT: &str = "UPDATE alerts SET recipients = '[\"webhook\"]' WHERE alert_id = ? \
- AND EXISTS (SELECT 1 FROM incidents WHERE incident_id = ? AND state = ?)";
+const SENT: SqlText = sql!(
+    "UPDATE alerts SET recipients = '[\"webhook\"]' WHERE alert_id = ? \
+ AND EXISTS (SELECT 1 FROM incidents WHERE incident_id = ? AND state = ?)"
+);
 
 /// How old an event may be and still be sent (MG-REQ-1124.5).
 const MAX_AGE_NANOS: i128 = 24 * 3_600 * 1_000_000_000;
@@ -93,7 +97,7 @@ pub(super) fn send(
     let since = Timestamp::from_unix_nanos(ports.clock.now().unix_nanos() - MAX_AGE_NANOS);
     let Ok(rows) = texts(
         store,
-        PENDING,
+        &PENDING,
         &[text(check.environment), text(&rfc3339(since))],
     ) else {
         return Vec::new();
@@ -125,7 +129,7 @@ pub(super) fn send(
     }
     for event in sent {
         let params = [text(&event.id), text(&event.id), text(&event.state)];
-        if store.execute(SENT, &params).is_err() {
+        if store.execute(&SENT, &params).is_err() {
             break;
         }
     }

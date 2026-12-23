@@ -10,7 +10,7 @@ use arrow::array::RecordBatch;
 use mergus_contracts::generated::mergus_events_v1::MergusEventsSeverity;
 use mergus_menura::{Check, CheckKind, bind};
 use mergus_plan::StepFailure;
-use mergus_ports::{CancelToken, Clock, DatabaseConnection, PortError, SqlValue};
+use mergus_ports::{CancelToken, Clock, DatabaseConnection, PortError, SqlText, SqlValue};
 
 /// The code of a defect of Mergus (MG-1304).
 const INTERNAL: &str = "MG-1304";
@@ -218,7 +218,9 @@ pub fn run_checks(
         };
         let params = bind(&check.parameters)
             .map_err(|error| failed(format!("internal error: the check {error}")))?;
-        let counted = timed(session, |db| count_rows(db, &check.sql, &params));
+        let counted = timed(session, |db| {
+            count_rows(db, &SqlText::external(&check.sql), &params)
+        });
         match counted {
             Ok(failing_rows) => {
                 let result = CheckResult {
@@ -305,7 +307,7 @@ pub(crate) fn timed<T>(
 /// The number of rows the query returns, counted batch by batch: no row is kept.
 pub(crate) fn count_rows(
     connection: &mut dyn DatabaseConnection,
-    sql: &str,
+    sql: &SqlText,
     params: &[SqlValue],
 ) -> Result<i64, PortError> {
     let mut rows: usize = 0;

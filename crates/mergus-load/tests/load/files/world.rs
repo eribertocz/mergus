@@ -13,7 +13,9 @@ use arrow::datatypes::DataType;
 use mergus_adapter::VersionRef;
 use mergus_load::{FileLoad, FileLoadError, FileOutcome, FilePorts, Stores, load_files};
 use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, Random, SqlValue, Timestamp};
+use mergus_ports::{
+    Clock, Database, DatabaseLocation, FileSystem, Random, SqlText, SqlValue, Timestamp,
+};
 use mergus_project::{ConfigFile, Source};
 use mergus_security::PiiKey;
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
@@ -105,7 +107,9 @@ impl World {
                     SqlValue::Text(self.location().join(file).to_string_lossy().into_owned())
                 })
                 .collect();
-            connection.execute(sql, &params).unwrap();
+            connection
+                .execute(&SqlText::external(*sql), &params)
+                .unwrap();
         }
     }
 

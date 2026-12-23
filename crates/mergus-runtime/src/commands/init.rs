@@ -2,6 +2,7 @@
 //! (MG-REQ-1301, MG-REQ-1349); with `--demo`, a project with sample data that a run
 //! extracts, transforms, publishes and validates against Menura (MG-REQ-1302).
 
+use mergus_ports::{SqlText, sql};
 use mergus_project::ConfigKind;
 
 use crate::commands::args::Invocation;
@@ -101,10 +102,14 @@ fn entries(name: &str, profile: &str, location: &str, demo: bool) -> Vec<Entry> 
 const DEMO_DATABASE: &str = "data/shop.duckdb";
 
 /// The sample data: the table `orders` of the demo's source, 1000 rows over 90 days.
-const DEMO_DATA: [&str; 2] = [
-    "CREATE TABLE orders (id BIGINT NOT NULL, ordered_on DATE NOT NULL, amount DECIMAL(18,2) NOT NULL)",
-    "INSERT INTO orders SELECT i, DATE '2026-01-01' + CAST(i % 90 AS INTEGER), \
-     CAST((i * 37) % 500 AS DECIMAL(18,2)) / 4 + 1 FROM range(1, 1001) AS t(i)",
+const DEMO_DATA: [SqlText; 2] = [
+    sql!(
+        "CREATE TABLE orders (id BIGINT NOT NULL, ordered_on DATE NOT NULL, amount DECIMAL(18,2) NOT NULL)"
+    ),
+    sql!(
+        "INSERT INTO orders SELECT i, DATE '2026-01-01' + CAST(i % 90 AS INTEGER), \
+     CAST((i * 37) % 500 AS DECIMAL(18,2)) / 4 + 1 FROM range(1, 1001) AS t(i)"
+    ),
 ];
 
 /// The files of the demo: the source, a transformation, a gold model and the Ossie model
@@ -129,10 +134,7 @@ const DEMO_FILES: [(&str, &str); 5] = [
 
 /// The entries `--demo` adds: the sample data and [`DEMO_FILES`].
 fn demo_entries() -> Vec<Entry> {
-    let data = Entry::Database(
-        DEMO_DATABASE.to_owned(),
-        DEMO_DATA.iter().map(|sql| (*sql).to_owned()).collect(),
-    );
+    let data = Entry::Database(DEMO_DATABASE.to_owned(), DEMO_DATA.to_vec());
     std::iter::once(data)
         .chain(
             DEMO_FILES

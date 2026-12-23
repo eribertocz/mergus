@@ -12,7 +12,7 @@ use mergus_menura::Check;
 use mergus_ports::real::{RealClock, RealDatabase};
 use mergus_ports::{
     CancelToken, Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
-    LoadedExtension, MonotonicTime, PortError, SqlValue, Timestamp,
+    LoadedExtension, MonotonicTime, PortError, SqlText, SqlValue, Timestamp, sql,
 };
 use mergus_publish::{CHECK_OMITTED, CHECK_TIME_LIMIT, CheckStatus, Integrity, OmitCause};
 use mergus_sim::SimClock;
@@ -33,16 +33,16 @@ impl DatabaseConnection for Slow {
         self.token = cancel.clone();
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        if sql.contains("slow") {
+        if sql.as_str().contains("slow") {
             self.running.store(true, Ordering::SeqCst);
             while !self.token.is_cancelled() {
                 RealClock::new().sleep(Duration::from_millis(1));
@@ -101,7 +101,7 @@ fn slow() -> (Slow, Gated) {
         .connect(&DatabaseLocation::InMemory)
         .unwrap();
     inner
-        .execute("CREATE TABLE orders (id BIGINT)", &[])
+        .execute(&sql!("CREATE TABLE orders (id BIGINT)"), &[])
         .unwrap();
     let running = Arc::new(AtomicBool::new(false));
     let connection = Slow {

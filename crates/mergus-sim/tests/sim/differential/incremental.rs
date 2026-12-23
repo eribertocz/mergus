@@ -12,7 +12,9 @@ use mergus_adapter::StorageAdapter;
 use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_load::{Stores, TableLoad, load_table};
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{Database, DatabaseLocation, DuckLakeCatalog, FileSystem, SqlValue, Timestamp};
+use mergus_ports::{
+    Database, DatabaseLocation, DuckLakeCatalog, FileSystem, SqlValue, Timestamp, sql,
+};
 use mergus_project::{ConfigFile, Source, toml_to_json};
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
 use mergus_source::{DeclaredTable, attach_duckdb_file, declared_tables};
@@ -114,8 +116,10 @@ fn store(database: &dyn Database, file: &Path, rows: &BTreeMap<i64, Row>) {
         .unwrap();
     session
         .execute(
-            "CREATE TABLE IF NOT EXISTS sales \
-             (sale_id BIGINT PRIMARY KEY, amount BIGINT, updated_at TIMESTAMP)",
+            &sql!(
+                "CREATE TABLE IF NOT EXISTS sales \
+             (sale_id BIGINT PRIMARY KEY, amount BIGINT, updated_at TIMESTAMP)"
+            ),
             &[],
         )
         .unwrap();
@@ -128,7 +132,7 @@ fn store(database: &dyn Database, file: &Path, rows: &BTreeMap<i64, Row>) {
         ];
         session
             .execute(
-                "INSERT OR REPLACE INTO sales VALUES (?, ?, make_timestamp(?))",
+                &sql!("INSERT OR REPLACE INTO sales VALUES (?, ?, make_timestamp(?))"),
                 &params,
             )
             .unwrap();

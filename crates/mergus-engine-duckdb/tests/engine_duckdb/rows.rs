@@ -12,13 +12,13 @@ use mergus_engine_duckdb::{
     Boundary, EngineError, Segment, SegmentRows, Table, Transport, read_segment,
 };
 use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem};
-use mergus_ports::{CancelToken, Clock};
+use mergus_ports::{CancelToken, Clock, SqlText};
 
 /// The segment `sql` of the model `ids`, whose one column `id` is of the type `data_type`.
 #[cfg(test)]
 fn segment(sql: &str, data_type: DataType) -> Segment {
     Segment {
-        sql: sql.to_owned(),
+        sql: SqlText::external(sql),
         params: Vec::new(),
         macros: Vec::new(),
         catalogs: Vec::new(),

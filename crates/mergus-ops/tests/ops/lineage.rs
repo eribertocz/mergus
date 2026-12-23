@@ -9,7 +9,7 @@ use std::path::Path;
 use common::{FILES, database, reopen, settings, temp_root};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{Direction, OpsStore, Traced, lineage};
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlValue, sql};
 use serde_json::{Value, json};
 
 /// The run that published the manifest; it rebuilt `orders` and `scores`.
@@ -89,8 +89,10 @@ fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, pub
     ];
     store
         .execute(
-            "INSERT INTO runs (run_id, command, environment, started_at, status, manifest_id) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), 'succeeded', ?)",
+            &sql!(
+                "INSERT INTO runs (run_id, command, environment, started_at, status, manifest_id) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), 'succeeded', ?)"
+            ),
             &params,
         )
         .unwrap();
@@ -109,7 +111,7 @@ fn edge(store: &mut OpsStore, run: &str, model: (&str, Option<&str>), input: (&s
     ];
     store
         .execute(
-            "INSERT INTO lineage VALUES (?, ?, ?, ?, ?, CAST('2026-11-22 10:00:00' AS TIMESTAMP))",
+            &sql!("INSERT INTO lineage VALUES (?, ?, ?, ?, ?, CAST('2026-11-22 10:00:00' AS TIMESTAMP))"),
             &params,
         )
         .unwrap();
@@ -135,9 +137,11 @@ fn load(
     ];
     store
         .execute(
-            "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
+            &sql!(
+                "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
              finished_at) SELECT ?, ?, ?, 'full', ?, ?, f, f \
-             FROM (SELECT CAST(? AS TIMESTAMP) AS f)",
+             FROM (SELECT CAST(? AS TIMESTAMP) AS f)"
+            ),
             &params,
         )
         .unwrap();

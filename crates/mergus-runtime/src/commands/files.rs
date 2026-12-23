@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{Database, DatabaseLocation, FileSystem};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlText};
 
 use crate::commands::error::CliError;
 
@@ -16,7 +16,7 @@ pub enum Entry {
     File(String, String),
     /// A DuckDB file built by these statements; its missing parent folders are created with
     /// it.
-    Database(String, Vec<String>),
+    Database(String, Vec<SqlText>),
 }
 
 /// What a command creates under `root`, in order.

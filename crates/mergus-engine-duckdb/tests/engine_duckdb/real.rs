@@ -12,7 +12,9 @@ use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, Random, SqlValue};
+use mergus_ports::{
+    CancelToken, Database, DatabaseLocation, FileSystem, Random, SqlText, SqlValue, sql,
+};
 
 const MADRID: &str = "Europe/Madrid";
 const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
@@ -69,7 +71,7 @@ fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -> Ta
 #[cfg(test)]
 fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
     Segment {
-        sql: sql.to_owned(),
+        sql: SqlText::external(sql),
         params: vec![],
         macros: vec![MACRO.to_owned()],
         catalogs: Vec::new(),
@@ -189,7 +191,9 @@ fn mg_req_0180_sessions_have_no_icu_on_duckdb() {
     let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
     let loaded = session
         .query_arrow(
-            "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?",
+            &sql!(
+                "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?"
+            ),
             &[SqlValue::Text("icu".to_owned())],
         )
         .unwrap();
@@ -227,7 +231,7 @@ fn mg_req_0633_duckdb_streams_a_result_in_several_batches() {
     let mut rows = 0;
     session
         .query_arrow_each(
-            "SELECT range AS id FROM range(?)",
+            &sql!("SELECT range AS id FROM range(?)"),
             &[SqlValue::Integer(10_000)],
             &mut |batch| {
                 calls += 1;

@@ -85,7 +85,7 @@ fn mg_req_0604_step_duckdb_refuses_is_mg_0601() {
 #[test]
 fn mg_req_0604_period_parameters_are_timestamptz() {
     let step = read_sql_step(PATH, sql("period_output").as_bytes(), &known(), &parser()).unwrap();
-    assert_eq!(step.sql, PERIOD_OUTPUT_SQL);
+    assert_eq!(step.sql.as_str(), PERIOD_OUTPUT_SQL);
     assert_eq!(step.parameters, ["period_start", "period_end", "run_date"]);
     // Recorded from the real database: the instants are TIMESTAMPTZ, the run date a DATE.
     let columns = vec![

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use mergus_load::LoadOutcome;
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, Random, SqlValue};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, Random, SqlText, SqlValue, sql};
 use mergus_project::{Source, read_configuration};
 use mergus_sim::SimFileSystem;
 use mergus_source::{AttachedSource, attach_duckdb_file, check_sources, declared_tables};
@@ -35,7 +35,7 @@ fn mg_req_0305_column_names_as_the_table_gives_them() {
     // Row 3 changes and row 4 is new: the second load reads from `10:00 − 1h`.
     file.insert(&[(4, 40, 11)]);
     file.execute(
-        "UPDATE sales SET amount = 31, \"Fecha Modificación\" = ? WHERE \"Sale ID\" = 3",
+        &sql!("UPDATE sales SET amount = 31, \"Fecha Modificación\" = ? WHERE \"Sale ID\" = 3"),
         &[SqlValue::Text("2026-01-01 11:00:00".to_owned())],
     );
     let second = load(&mut world, &file, &source, &table, None, None).unwrap();
@@ -120,15 +120,17 @@ impl DuckDbFile {
             path: root.join("erp.duckdb"),
         };
         file.execute(
-            "CREATE TABLE sales (\"Sale ID\" BIGINT, amount BIGINT, \
-             \"Fecha Modificación\" TIMESTAMP)",
+            &sql!(
+                "CREATE TABLE sales (\"Sale ID\" BIGINT, amount BIGINT, \
+             \"Fecha Modificación\" TIMESTAMP)"
+            ),
             &[],
         );
         file
     }
 
     /// Runs `sql` with `params` on the file, in a connection closed before it returns.
-    fn execute(&self, sql: &str, params: &[SqlValue]) {
+    fn execute(&self, sql: &SqlText, params: &[SqlValue]) {
         let mut connection = self
             .database
             .connect(&DatabaseLocation::File(self.path.clone()))
@@ -141,7 +143,7 @@ impl DuckDbFile {
         for (id, amount, hour) in rows {
             let at = DAY_ONE + hour * HOUR;
             self.execute(
-                "INSERT INTO sales VALUES (?, ?, make_timestamp(?))",
+                &sql!("INSERT INTO sales VALUES (?, ?, make_timestamp(?))"),
                 &[
                     SqlValue::Integer(*id),
                     SqlValue::Integer(*amount),

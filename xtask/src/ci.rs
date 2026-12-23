@@ -13,7 +13,7 @@ use crate::failure::Failure;
 use crate::{cargo, ci_parts, simulation, traceability, workspace};
 
 /// The steps, in the order they run.
-pub(crate) const STEPS: [&str; 26] = [
+pub(crate) const STEPS: [&str; 27] = [
     "fmt",
     "contracts-generated",
     "schema-documented",
@@ -27,6 +27,7 @@ pub(crate) const STEPS: [&str; 26] = [
     "size",
     "secrets",
     "sql-concatenation",
+    "typed-sql",
     "doctests",
     "crate-docs",
     "error-catalog",
@@ -242,6 +243,19 @@ mod tests {
         let root = workspace::root().unwrap();
         let justfile = workspace::read(&root.join("justfile")).unwrap();
         assert!(justfile.contains("\nerror-catalog:\n    cargo xtask error-catalog\n"));
+    }
+
+    #[test]
+    fn mg_req_0151_mg_req_0152_ci_runs_the_typed_sql_check() {
+        let position = |step: &str| STEPS.iter().position(|other| *other == step);
+        assert_eq!(
+            position("typed-sql"),
+            position("sql-concatenation").map(|index| index + 1)
+        );
+        assert!(crate::check("typed-sql").is_ok());
+        let root = workspace::root().unwrap();
+        let justfile = workspace::read(&root.join("justfile")).unwrap();
+        assert!(justfile.contains("\ntyped-sql:\n    cargo xtask typed-sql\n"));
     }
 
     #[test]

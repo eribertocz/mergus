@@ -11,7 +11,7 @@ use mergus_adapter_ducklake::{DuckLakeSession, Encrypted};
 use mergus_contracts::generated::mergus_diff_v1::{Rows, Sum, TableRows};
 use mergus_contracts::generated::mergus_manifest_v1::{PinKind, Table};
 use mergus_contracts::names::catalog::{KIND, LOGICAL_TYPE, NAME, kind};
-use mergus_ports::{Database, SqlValue, quote_identifier};
+use mergus_ports::{Database, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
 use mergus_publish::gold_lake;
 use serde_json::Value;
 
@@ -166,21 +166,18 @@ impl<'a> Reader<'a> {
             ))
         })?;
         let session = self.session()?;
-        let mut selected = vec!["count(*)".to_owned()];
+        let mut selected = vec![sql!("count(*)")];
         selected.extend(
             summed
                 .iter()
-                .map(|column| format!("CAST(sum({}) AS VARCHAR)", quote_identifier(column))),
+                .map(|column| quote_identifier(column))
+                .map(|column| sql!("CAST(sum({column}) AS VARCHAR)", column)),
         );
-        let target = format!(
-            "{}.{}",
-            quote_identifier(session.alias()),
-            quote_identifier(&table.physical)
-        );
-        let query = format!(
-            // sql: identifiers quoted by quote_identifier
-            "SELECT {} FROM {target} AT (VERSION => ?)",
-            selected.join(", ")
+        let target = quote_qualified(&[session.alias(), &table.physical]);
+        let query = sql!(
+            "SELECT {selected} FROM {target} AT (VERSION => ?)",
+            target,
+            selected = SqlText::join(selected, &sql!(", "))
         );
         let batches = session
             .connection()

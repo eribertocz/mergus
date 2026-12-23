@@ -3,17 +3,18 @@
 
 use std::path::{Path, PathBuf};
 
-use arrow::datatypes::{Schema, SchemaRef};
+use arrow::datatypes::SchemaRef;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    FileSystem, PortError, PostgresSource, SessionLock, SqlValue,
+    FileSystem, PortError, PostgresSource, SessionLock, SqlText, SqlValue, quote_identifier,
+    quote_literal, sql,
 };
 
 use crate::checks::{declared, described, without_icu};
 use crate::error::{refused, rejected};
-use crate::exact::{Zones, conform, duckdb_type, unrepresentable};
+use crate::exact::{Zones, conform};
 use crate::history::AS_OF;
-use crate::output::{write_parquet, write_shared};
+use crate::output::{create_table, write_parquet, write_shared};
 use crate::transport::{open_arrow, place, unreadable};
 use crate::{Boundary, EngineError, Transport};
 
@@ -21,7 +22,7 @@ use crate::{Boundary, EngineError, Transport};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
     /// The step's SQL.
-    pub sql: String,
+    pub sql: SqlText,
     /// The values bound to its parameters, in order (MG-REQ-0007).
     pub params: Vec<SqlValue>,
     /// The text of each of the project's macro files, in the order they are loaded.
@@ -142,7 +143,7 @@ pub(crate) fn locked_session(
             .map_err(|error| not_attached(&format!("catalog `{}`", catalog.alias), &error))?;
     }
     attach_in_place(session.as_mut(), segment)?;
-    session.execute(AS_OF, &[])?;
+    session.execute(&AS_OF, &[])?;
     let mut lock = SessionLock::default();
     for input in &segment.inputs {
         if input.boundary.transport == Transport::Parquet
@@ -185,14 +186,14 @@ pub(crate) fn prepare(
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
     for text in &segment.macros {
-        session.execute(text, &[])?;
+        session.execute(&SqlText::external(text), &[])?;
     }
     without_icu(session)?;
     for (index, input) in segment.inputs.iter().enumerate() {
         open_input(session, files, index, input, cancel)?;
     }
     let output = &segment.output;
-    let describe = format!("DESCRIBE {}", segment.sql);
+    let describe = sql!("DESCRIBE {query}", query = segment.sql);
     let result = ("the step's result", true);
     // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
     // DuckDB rejecting that SQL.
@@ -231,15 +232,19 @@ fn attach_in_place(
     if segment.in_place.is_empty() {
         return Ok(());
     }
-    session.execute("CREATE SCHEMA raw", &[])?;
+    session.execute(&sql!("CREATE SCHEMA raw"), &[])?;
     for (name, alias, table) in &segment.in_place {
         let (name, alias, table) = (
             quote_identifier(name),
             quote_identifier(alias),
             quote_identifier(table),
         );
-        // sql: identifiers quoted by quote_identifier
-        let view = format!("CREATE VIEW raw.{name} AS SELECT * FROM {alias}.{table}");
+        let view = sql!(
+            "CREATE VIEW raw.{name} AS SELECT * FROM {alias}.{table}",
+            name,
+            alias,
+            table
+        );
         session.execute(&view, &[])?;
     }
     Ok(())
@@ -257,8 +262,10 @@ fn attach_file(
             path.display()
         ))
     })?;
-    // sql: identifiers quoted by quote_identifier
-    let attach = format!("ATTACH ? AS {} (READ_ONLY)", quote_identifier(alias));
+    let attach = sql!(
+        "ATTACH ? AS {alias} (READ_ONLY)",
+        alias = quote_identifier(alias)
+    );
     session
         .execute(&attach, &[SqlValue::Text(path.to_owned())])
         .map(|_| ())
@@ -319,46 +326,30 @@ fn open_input(
         }
         Transport::Parquet => {
             let variable = format!("mergus_input_{index}");
-            let set = format!("SET VARIABLE {variable} = ?");
+            let set = sql!(
+                "SET VARIABLE {name} = ?",
+                name = quote_identifier(&variable)
+            );
             session.execute(&set, &[path_value(&input.boundary)?])?;
-            let file = format!("read_parquet(getvariable('{variable}'))");
-            let describe = format!("DESCRIBE SELECT * FROM {file}");
+            let file = sql!(
+                "read_parquet(getvariable({name}))",
+                name = quote_literal(&variable)
+            );
+            let describe = sql!("DESCRIBE SELECT * FROM {file}", file);
             described(session, &describe, &[], input, ("the Parquet file", false))?;
             let name = quote_identifier(&input.name);
-            let columns = input
-                .schema
-                .fields()
-                .iter()
-                .map(|field| quote_identifier(field.name()))
-                .collect::<Vec<_>>()
-                .join(", ");
-            // sql: identifiers quoted by quote_identifier
-            let view = format!("CREATE VIEW {name} AS SELECT {columns} FROM {file}");
+            let fields = input.schema.fields().iter();
+            let columns = fields.map(|field| quote_identifier(field.name()));
+            let columns = SqlText::join(columns, &sql!(", "));
+            let view = sql!(
+                "CREATE VIEW {name} AS SELECT {columns} FROM {file}",
+                name,
+                columns,
+                file
+            );
             session.execute(&view, &[])?;
         }
     }
-    Ok(())
-}
-
-/// Creates the table `table` with the columns of `schema`, each in the DuckDB type that holds
-/// it exactly. `label` names the input or output in errors.
-pub(crate) fn create_table(
-    session: &mut dyn DatabaseConnection,
-    label: &str,
-    table: &str,
-    schema: &Schema,
-) -> Result<(), EngineError> {
-    let mut columns = Vec::with_capacity(schema.fields().len());
-    for field in schema.fields() {
-        let data_type = duckdb_type(field.data_type())
-            .map_err(|reason| unrepresentable(label, field.name(), reason))?;
-        columns.push(format!("{} {data_type}", quote_identifier(field.name())));
-    }
-    let table = quote_identifier(table);
-    let columns = columns.join(", ");
-    // sql: identifiers quoted by quote_identifier
-    let create = format!("CREATE TABLE {table} ({columns})");
-    session.execute(&create, &[])?;
     Ok(())
 }
 
@@ -373,9 +364,6 @@ pub(crate) fn path_value(boundary: &Boundary) -> Result<SqlValue, EngineError> {
             source: place("read", &boundary.path).failed("the path is not valid Unicode"),
         })
 }
-
-/// The one quoting function of DuckDB identifiers, from the ports.
-pub(crate) use mergus_ports::quote_identifier;
 
 #[cfg(test)]
 mod tests {

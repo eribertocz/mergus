@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use mergus_cycle::{Run, RunError, Work};
 use mergus_load::{CatalogSecrets, InputPorts, RunInputs};
 use mergus_plan::StepFailure;
-use mergus_ports::{CancelToken, Clock, Database, DatabaseLocation, FileSystem, Timestamp};
+use mergus_ports::{
+    CancelToken, Clock, Database, DatabaseLocation, FileSystem, SqlText, Timestamp,
+};
 use mergus_project::Source;
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain};
 use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity, SourceCare};
@@ -47,7 +49,7 @@ fn attached(database: &dyn Database) -> AttachedSource {
         "CREATE TABLE erp.orders (id BIGINT, amount BIGINT)",
         "INSERT INTO erp.orders VALUES (7, 70)",
     ] {
-        connection.execute(sql, &[]).unwrap();
+        connection.execute(&SqlText::external(sql), &[]).unwrap();
     }
     AttachedSource {
         connection,

@@ -118,7 +118,7 @@ pub(super) fn load(
                 .ok_or_else(|| PortError::UnsupportedType(field.data_type().to_string()))?;
             Ok(ResultColumn {
                 name: field.name().clone(),
-                data_type: data_type.to_owned(),
+                data_type: data_type.to_string(),
             })
         })
         .collect::<Result<Vec<_>, PortError>>()?;

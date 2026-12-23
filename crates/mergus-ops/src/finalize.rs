@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{Database, FileSystem, PortError, Timestamp};
+use mergus_ports::{Database, FileSystem, PortError, Timestamp, sql};
 use serde_json::Value;
 
 use crate::error::OpsError;
@@ -137,11 +137,11 @@ fn read(files: &dyn FileSystem, path: &Path) -> Result<JournalLines, OpsError> {
 
 /// Loads `journal` in one transaction, rolled back when it fails.
 fn transaction(store: &mut OpsStore, journal: &JournalLines) -> Result<(), OpsError> {
-    store.execute("BEGIN TRANSACTION", &[])?;
+    store.execute(&sql!("BEGIN TRANSACTION"), &[])?;
     match insert(store, journal) {
-        Ok(()) => store.execute("COMMIT", &[]).map(|_| ()),
+        Ok(()) => store.execute(&sql!("COMMIT"), &[]).map(|_| ()),
         Err(error) => {
-            let _ = store.execute("ROLLBACK", &[]);
+            let _ = store.execute(&sql!("ROLLBACK"), &[]);
             Err(error)
         }
     }
@@ -174,7 +174,7 @@ pub fn prepare(
     let mut lines = read(files, journal)?;
     lines.lines.extend(pending.iter().cloned());
     let mut store = OpsStore::open(database, files, settings)?;
-    store.execute("BEGIN TRANSACTION", &[])?;
+    store.execute(&sql!("BEGIN TRANSACTION"), &[])?;
     let loaded = insert(&mut store, &lines).and_then(|()| match settings.retention {
         Some(retention) => retention::apply(&mut store, retention, now),
         None => Ok(Vec::new()),
@@ -182,7 +182,7 @@ pub fn prepare(
     match loaded {
         Ok(expired) => Ok(Prepared { store, expired }),
         Err(error) => {
-            let _ = store.execute("ROLLBACK", &[]);
+            let _ = store.execute(&sql!("ROLLBACK"), &[]);
             Err(error)
         }
     }
@@ -195,7 +195,7 @@ impl Prepared {
     ///
     /// Fails with [`OpsError::Database`] when the commit fails; nothing is written then.
     pub fn commit(mut self) -> Result<Vec<String>, OpsError> {
-        self.store.execute("COMMIT", &[])?;
+        self.store.execute(&sql!("COMMIT"), &[])?;
         Ok(self.expired)
     }
 }

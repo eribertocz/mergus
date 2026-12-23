@@ -215,7 +215,8 @@ impl Outputs<'_> {
             .iter()
             .map(|field| ProfileColumn {
                 name: field.name(),
-                min_max: storage_type(field.data_type()).is_some_and(has_min_max)
+                min_max: storage_type(field.data_type())
+                    .is_some_and(|name| has_min_max(name.as_str()))
                     && self.labels(model, field.name()).is_empty(),
             })
             .collect();

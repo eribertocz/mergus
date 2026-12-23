@@ -18,7 +18,7 @@ use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, Extension, FileSystem, PortError,
-    Random, SqlValue, Timestamp,
+    Random, SqlText, SqlValue, Timestamp, sql,
 };
 use mergus_project::read_configuration;
 use serde_json::{Value, json};
@@ -105,11 +105,13 @@ fn write_tables(database: &RealDatabase, catalog: &DuckLakeCatalog) -> String {
         "CREATE TABLE gold.\"gold.sales.shops__cccc\" AS SELECT 1 AS id",
         "CREATE TABLE gold.\"gold.sales.items__dddd\" AS SELECT 7 AS id",
     ] {
-        connection.execute(statement, &[]).unwrap();
+        connection
+            .execute(&SqlText::external(statement), &[])
+            .unwrap();
     }
     let batches = connection
         .query_arrow(
-            "SELECT max(snapshot_id) FROM ducklake_snapshots('gold')",
+            &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('gold')"),
             &[],
         )
         .unwrap();
@@ -248,8 +250,10 @@ fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
         let values = [text(run), text(model), text(test), text(status)];
         store
             .execute(
-                "INSERT INTO quality VALUES (?, ?, ?, 'test', ?, NULL, NULL, \
-                 TIMESTAMP '2026-11-22 20:00:00')",
+                &sql!(
+                    "INSERT INTO quality VALUES (?, ?, ?, 'test', ?, NULL, NULL, \
+                 TIMESTAMP '2026-11-22 20:00:00')"
+                ),
                 &values,
             )
             .unwrap();
@@ -263,9 +267,11 @@ fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
         ];
         store
             .execute(
-                "INSERT INTO steps (run_id, step_id, model, engine, status, duration_ms, \
+                &sql!(
+                    "INSERT INTO steps (run_id, step_id, model, engine, status, duration_ms, \
                  started_at) VALUES (?, ?, ?, 'duckdb', 'success', ?, \
-                 TIMESTAMP '2026-11-22 20:00:00')",
+                 TIMESTAMP '2026-11-22 20:00:00')"
+                ),
                 &values,
             )
             .unwrap();

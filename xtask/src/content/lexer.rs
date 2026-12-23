@@ -17,7 +17,7 @@ pub(crate) enum Kind {
 /// A token and the line it starts on, starting at 1.
 #[derive(Debug)]
 pub(crate) struct Token {
-    /// What the token is.
+    /// What it is.
     pub(crate) kind: Kind,
     /// The line it starts on.
     pub(crate) line: usize,

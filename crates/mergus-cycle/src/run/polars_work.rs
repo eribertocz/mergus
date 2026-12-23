@@ -10,6 +10,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// A `.py` model of Polars steps, and what they read.
+use super::raw_rows::{Failed, RawRows};
+use super::{ModelWork, SqlWork, StepContext};
 use arrow::array::RecordBatch;
 use arrow::datatypes::{Field, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
@@ -18,12 +21,8 @@ use mergus_engine_polars::{Input, Output, PolarsError, Rows, execute_model, plan
 pub use mergus_engine_polars::{
     Model as PolarsModel, Parameter as PolarsParameter, Source as PolarsSource, Step as PolarsStep,
 };
-/// A `.py` model of Polars steps, and what they read.
 use mergus_plan::{StepFailure, stored_names};
 use mergus_ports::{CancelToken, FileSystem, Place, PortError, PortName, Python};
-
-use super::raw_rows::{Failed, RawRows};
-use super::{ModelWork, SqlWork, StepContext};
 
 /// A `.py` model of Polars steps, run by [`execute_model`] in one child.
 pub struct PolarsWork<'a> {

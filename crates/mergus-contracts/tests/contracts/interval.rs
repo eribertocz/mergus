@@ -2,15 +2,15 @@
 
 use mergus_contracts::time::{Interval, Unit};
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlValue};
+use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlValue, sql};
 use proptest::prelude::*;
 
 /// Whether DuckDB casts `text` to an `INTERVAL` of `seconds`: the row it inserts then.
 #[cfg(test)]
 fn duckdb(connection: &mut dyn DatabaseConnection, text: &str, seconds: i64) -> bool {
-    let sql = "INSERT INTO read SELECT 1 WHERE epoch(CAST(? AS INTERVAL)) = ?";
+    let sql = sql!("INSERT INTO read SELECT 1 WHERE epoch(CAST(? AS INTERVAL)) = ?");
     let values = [SqlValue::Text(text.to_owned()), SqlValue::Integer(seconds)];
-    connection.execute(sql, &values).unwrap() == 1
+    connection.execute(&sql, &values).unwrap() == 1
 }
 
 #[test]
@@ -27,7 +27,7 @@ fn intervals_are_those_of_duckdb() {
     let database = RealDatabase::new(&cache);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     connection
-        .execute("CREATE TABLE read (found INTEGER)", &[])
+        .execute(&sql!("CREATE TABLE read (found INTEGER)"), &[])
         .unwrap();
     for (text, seconds, compact) in [
         ("6 hours", 21_600, "6h"),

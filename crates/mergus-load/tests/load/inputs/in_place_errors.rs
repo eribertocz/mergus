@@ -14,7 +14,7 @@ use mergus_plan::StepFailure;
 use mergus_ports::real::{RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{
     CancelToken, Database, DatabaseLocation, Environment, Extension, FileSystem, PortError,
-    PostgresSource, Random,
+    PostgresSource, Random, sql,
 };
 
 use crate::inputs::world::{self, World};
@@ -34,7 +34,7 @@ fn erp_file(database: &dyn Database) -> PathBuf {
     let mut file = database
         .connect(&DatabaseLocation::File(path.clone()))
         .unwrap();
-    file.execute("CREATE TABLE sales (sale_id BIGINT)", &[])
+    file.execute(&sql!("CREATE TABLE sales (sale_id BIGINT)"), &[])
         .unwrap();
     path
 }
@@ -74,7 +74,7 @@ fn failure(world: &World, in_place: InPlace) -> StepFailure {
     let work = SqlWork {
         database: &world.database,
         files: &world.files,
-        sql: "SELECT sale_id FROM raw.erp__sales".to_owned(),
+        sql: sql!("SELECT sale_id FROM raw.erp__sales"),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),

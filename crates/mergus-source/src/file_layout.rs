@@ -3,7 +3,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use mergus_ports::{DatabaseConnection, FileSystem, Place, PortError, PortName};
+use mergus_ports::{DatabaseConnection, FileSystem, Place, PortError, PortName, sql};
 
 use crate::file_read::{FileReadError, FileScan, read_error};
 use crate::file_sql::source;
@@ -23,8 +23,7 @@ pub fn json_layout(
     for json_array in [false, true] {
         let scan = FileScan { json_array, ..scan };
         let (from, params) = source(scan, None, None);
-        // sql: identifiers quoted by quote_identifier; the source binds every value
-        let all = format!("SELECT * FROM {from}");
+        let all = sql!("SELECT * FROM {from}", from);
         match connection.describe(&all, &params) {
             Ok(_) => return Ok(json_array),
             Err(error) => {

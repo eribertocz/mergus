@@ -20,7 +20,7 @@ use mergus_load::{
 };
 use mergus_plan::StepFailure;
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, Environment, FileSystem, PortError, Random, Timestamp};
+use mergus_ports::{CancelToken, Environment, FileSystem, PortError, Random, SqlText, Timestamp};
 use mergus_publish::{CANDIDATES, RESULT};
 use mergus_sim::SimFileSystem;
 use mergus_source::DeclaredTable;
@@ -174,7 +174,7 @@ pub(crate) fn named_work<'a>(
     let named = SqlWork {
         database,
         files,
-        sql: NAMED.to_owned(),
+        sql: SqlText::external(NAMED),
         params: Vec::new(),
         macros,
         inputs: Vec::new(),
@@ -335,7 +335,7 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
     let work = SqlWork {
         database: &database,
         files: &files,
-        sql: NAMED.to_owned(),
+        sql: SqlText::external(NAMED),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),
