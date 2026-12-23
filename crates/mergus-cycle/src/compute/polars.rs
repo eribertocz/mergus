@@ -14,7 +14,7 @@ use mergus_project::{
     read_python_model,
 };
 
-use super::columns::{carried, input_schema};
+use super::columns::{input_schema, raw_schema};
 use super::{Found, WorkContext, attached, is_raw};
 use crate::{
     CycleError, PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, SqlWork, Stop,
@@ -124,7 +124,7 @@ fn raw_table<'a>(
             "raw has no columns of `{name}`, which a step reads"
         ))
     })?;
-    let output = carried(&format!("`{name}`"), found)?;
+    let output = raw_schema(name, found)?;
     let read = [name.to_owned()];
     let (in_place, catalogs) = attached(context, project, &read, inputs, raw)?;
     let table = name.split_once('.').map_or(name, |(_, table)| table);

@@ -6,7 +6,8 @@ use std::path::Path;
 use crate::commands::diagnostic::{source_diagnostic, storage_diagnostic};
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_cycle::{
-    ReadError, check_storage, project_diagnostic, secret_diagnostic, warning_diagnostic,
+    ProjectView, ReadError, check_storage, project_diagnostic, secret_diagnostic,
+    uncarried_columns, warning_diagnostic,
 };
 use mergus_ports::FileSystem;
 use mergus_project::{
@@ -36,6 +37,7 @@ use mergus_contracts::{Diagnostic, Location};
 /// are checked only when the layout is valid, since they name its models; the storage and the
 /// sources only when the configuration is valid; the `.sql` models only when both are, since the
 /// configuration declares the tables they may read.
+/// When none of them is an error, the columns no run carries are looked for (MG-REQ-0604.3).
 /// Each diagnostic with a line carries the text of that line when its file can be read.
 /// When none of them is an error, it also returns the guarantee of each gold table, in model
 /// order (MG-REQ-0522.1).
@@ -53,10 +55,12 @@ pub(crate) fn validate(
     if configuration.is_some() {
         diagnostics.extend(secret_files(ports, &root)?);
         if let Some(read) = whole_project(ports, &root, run_id, &mut diagnostics)
-            // MG-REQ-1323: `MG-0718` needs a clean project.
+            // MG-REQ-1323, MG-REQ-0604.3: `MG-0718` and the types of the columns need a clean
+            // project.
             && diagnostics.iter().all(|found| found.warning)
         {
             diagnostics.extend(fresh_without_raw(&read));
+            diagnostics.extend(uncarried(ports, read)?);
         }
     }
     for diagnostic in &mut diagnostics {
@@ -68,6 +72,16 @@ pub(crate) fn validate(
         _ => Vec::new(),
     };
     Ok((diagnostics, guarantees))
+}
+
+/// The diagnostics of the columns of `read`, whose configuration is that of every environment,
+/// that no run of its environment can carry (MG-REQ-0604.3).
+fn uncarried(ports: &Ports<'_>, read: ReadProject) -> Result<Vec<Diagnostic>, CommandError> {
+    let ports = &ports.cycle();
+    // The environment was checked before the command started (MG-REQ-1206.3).
+    let view =
+        ProjectView::of(ports, read).map_err(|error| CommandError::Internal(error.to_string()))?;
+    Ok(uncarried_columns(ports, &view.read, false))
 }
 
 /// The diagnostic of each secret file the project at `root` names that gives no value, at

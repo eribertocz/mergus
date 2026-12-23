@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use duckdb::{Config, Connection};
 
-use super::failed;
+use super::{failed, zones};
 use crate::{CatalogMacro, MacroRun, PortError, SqlText, sql};
 
 /// The built-in functions: the `internal = true` rows of `duckdb_functions()`
@@ -51,11 +51,12 @@ const MACROS: SqlText = sql!(
 /// Runs `script` in a fresh session opened with `config`, external access off and the
 /// configuration locked, and returns what the session shows.
 pub(super) fn run(config: Config, script: &SqlText) -> Result<MacroRun, PortError> {
-    let config = config
-        .enable_external_access(false)
-        .and_then(|config| config.with("lock_configuration", "true"))
-        .map_err(failed)?;
+    let config = config.enable_external_access(false).map_err(failed)?;
     let connection = Connection::open_in_memory_with_flags(config).map_err(failed)?;
+    zones::in_utc(&connection)?;
+    connection
+        .execute_batch(sql!("SET lock_configuration = true").as_str())
+        .map_err(failed)?;
     let builtins = texts(&connection, &BUILTINS)?;
     let before = catalog(&connection)?;
     let refused = connection

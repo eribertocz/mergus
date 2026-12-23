@@ -3,8 +3,21 @@
 use std::path::PathBuf;
 
 use mergus_contracts::ValidDocument;
-use mergus_contracts::generated::mergus_events_v1::{CommandResult, Planned, Step};
+use mergus_contracts::generated::mergus_events_v1::{
+    CommandResult, Planned, SecretReference, Step,
+};
 use mergus_contracts::generated::mergus_plan_v1::Stale;
+
+/// A value the project works with, and where it comes from (MG-REQ-1309).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Setting {
+    /// Its name, such as `max_parallel` or `gold.location`.
+    pub name: String,
+    /// Its value.
+    pub value: String,
+    /// Where it comes from: a flag, a variable, a file or the default.
+    pub origin: String,
+}
 
 /// What a command made.
 #[derive(Clone, Debug)]
@@ -16,6 +29,16 @@ pub enum Outcome {
     Document(ValidDocument),
     /// The version of Mergus, which `--version` alone asks for (MG-REQ-1354.1).
     Version(&'static str),
+    /// What the words `--help` or `-h` ask for (MG-REQ-1356): the arguments of a command, or the
+    /// list of the commands.
+    Help(String),
+    /// What `doctor` found (MG-REQ-1004, MG-REQ-1309); its secrets are also its `result`.
+    Examined {
+        /// The settings and the storage of the zones, as the environment sees them.
+        settings: Vec<Setting>,
+        /// Where each secret reference the sources use resolves, sorted by name.
+        secrets: Vec<SecretReference>,
+    },
     /// What `run_finished` carries as its `result` (MG-REQ-0265).
     Result(Box<CommandResult>),
     /// The plan `plan` or `promote --dry-run` wrote (MG-REQ-0746), beside its `result`.

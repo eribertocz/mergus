@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use crate::column::is_column_type;
+use crate::types::is_type;
 
 /// The text of an SQL statement, or of a part of one: the only text that reaches a database
 /// (MG-REQ-0151). It is built from:
@@ -34,11 +34,11 @@ impl SqlText {
         Self(Cow::Owned(text.into()))
     }
 
-    /// Returns the DuckDB type `name`, as DuckDB names it, when it is a scalar type of
-    /// [`is_column_type`], and `None` for any other text.
+    /// Returns the DuckDB type `name` when it is a type DuckDB describes, scalar or nested, as
+    /// it writes it, and `None` for any other text.
     #[must_use]
     pub fn column_type(name: &str) -> Option<Self> {
-        is_column_type(name).then(|| Self::external(name))
+        is_type(name).then(|| Self::external(name))
     }
 
     /// Returns `count` placeholders of bound parameters: `?, ?, ?`.

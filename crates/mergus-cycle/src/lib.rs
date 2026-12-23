@@ -58,7 +58,7 @@ mod stop;
 mod view;
 
 pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
-pub use compute::{WorkContext, attach_source, run_parameters};
+pub use compute::{WorkContext, attach_source, run_parameters, uncarried_columns};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use intermediate::{IntermediatePorts, Intermediates, first_stored, needed_results};
 pub use planning::{Asked, PlannedRun, check_run, plan_run, selected};

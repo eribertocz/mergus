@@ -2323,6 +2323,7 @@ dependencies = [
 name = "mergus-runtime"
 version = "0.8.0"
 dependencies = [
+ "insta",
  "mergus-adapter-ducklake",
  "mergus-catalog",
  "mergus-contracts",

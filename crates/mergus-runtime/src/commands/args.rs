@@ -2,6 +2,7 @@
 
 mod checks;
 mod global;
+mod help;
 
 use mergus_project::closest_name;
 
@@ -10,6 +11,7 @@ use crate::commands::table::{Argument, Command, JSON, Kind, NAMES, QUIET, VERBOS
 use checks::{check_value, exclusive};
 pub use global::Presentation;
 pub(crate) use global::wants_version;
+pub(crate) use help::help;
 
 /// The commands in the order they are suggested when nothing is closer.
 const SUGGESTED: [&str; 13] = [

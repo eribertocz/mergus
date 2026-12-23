@@ -102,7 +102,7 @@ pub use read::{ReadModel, ReadProject};
 pub use reuse::{LARGE_SEED_BYTES, Macro, Macros, Seed, Seeds, read_macros, read_seeds, sql_calls};
 pub use sql::{
     DeprecatedPartition, KnownTables, ModelReads, PARTITION_BY, PartitionBy, RunParameters,
-    SqlStep, StepEdit, StepHeader, StepPlace, WrittenStep, canonical_sql, check_sql,
+    SchemaSession, SqlStep, StepEdit, StepHeader, StepPlace, WrittenStep, canonical_sql, check_sql,
     check_sql_models, deprecated_partitions, edit_sql_steps, read_model_reads, read_sql_step,
     read_sql_steps, sql_schema,
 };

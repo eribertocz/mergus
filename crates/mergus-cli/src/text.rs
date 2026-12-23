@@ -20,13 +20,18 @@ use mergus_contracts::generated::mergus_events_v1::{
 use serde_json::Value;
 
 use mergus_contracts::names::BINARY;
-use mergus_runtime::{Command, Outcome};
+use mergus_runtime::{Command, Outcome, Setting};
 
 /// What a person reads of `outcome`, made by `command`.
 pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String {
     match outcome {
         Outcome::Document(document) => of_document(document.value()),
         Outcome::Result(result) => of_result(command, result),
+        Outcome::Examined { settings, secrets } => settings
+            .iter()
+            .map(setting)
+            .chain(secrets.iter().map(secret))
+            .collect(),
         Outcome::Planned {
             plan,
             steps,
@@ -179,9 +184,6 @@ fn of_result(command: Option<Command>, result: &CommandResult) -> String {
     if let Some(parameters) = &result.parameters {
         return listing::parameters(parameters);
     }
-    if let Some(secrets) = &result.secrets {
-        return secrets.iter().map(secret).collect();
-    }
     if let Some(python) = &result.python {
         let mut text = match command {
             Some(Command::PythonRemove) => removed(python.polars_models),
@@ -191,6 +193,11 @@ fn of_result(command: Option<Command>, result: &CommandResult) -> String {
         return text;
     }
     String::new()
+}
+
+/// A value the project works with: `<name>: <value> (<origin>)` (MG-REQ-1309).
+fn setting(setting: &Setting) -> String {
+    format!("{}: {} ({})\n", setting.name, setting.value, setting.origin)
 }
 
 /// Where a secret reference resolves: `<name>: environment <variable>`, `<name>: keychain

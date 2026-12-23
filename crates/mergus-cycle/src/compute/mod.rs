@@ -6,7 +6,6 @@
 //! (MG-REQ-0704, MG-REQ-0515). The bytes the computed steps scan are measured at that
 //! snapshot (MG-REQ-0718.2).
 
-mod arrow_types;
 mod columns;
 mod in_place;
 mod inputs;
@@ -14,6 +13,7 @@ mod numbering;
 mod polars;
 mod source;
 pub(crate) mod stored;
+mod uncarried;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -32,17 +32,18 @@ use mergus_project::{
 };
 use mergus_security::{ExposeSecret, Reference};
 
-pub(crate) use arrow_types::schema;
+pub(crate) use columns::carried;
 pub(crate) use inputs::{Tokens, loaded_inputs, raw_tokens, run_inputs};
 pub(crate) use numbering::stored_columns;
 pub(crate) use polars::{polars_work, python_model, step_parameters, steps_to};
 pub use source::attach_source;
+pub use uncarried::uncarried_columns;
 
 use crate::{
     CycleError, CyclePorts, InPlace, ModelWork, SqlInput, SqlWork, Stop, Work, find_model,
     secret_diagnostic,
 };
-use columns::{carried, columns_of, input_schema, of_model};
+use columns::{columns_of, declared, input_schema};
 use in_place::{in_place, read_in_place};
 use numbering::stored_result;
 
@@ -150,7 +151,8 @@ pub(crate) fn work<'w, 'a: 'w>(
         }
         let mut sql = described(context, &known, project, model, &columns, &schemas)?;
         // The one step of a `.sql` model is named like the model (MG-REQ-0631.2).
-        sql.columns = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
+        let stored = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
+        sql.columns = carried(model, stored)?;
         if !plan.reused(&step.model) {
             let found = (&sql, (&columns, &schemas), macros.clone());
             let work = computed(context, project, model, inputs, found, &mut raw)?;
@@ -372,7 +374,7 @@ fn sql_work<'a>(
         catalogs: Vec::new(),
         in_place: InPlace::default(),
         inputs,
-        output: carried(&of_model(&model.options.name), &sql.columns)?,
+        output: declared(&model.options.name, &sql.columns)?,
     })
 }
 

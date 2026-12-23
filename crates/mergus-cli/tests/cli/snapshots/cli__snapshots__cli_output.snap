@@ -70,7 +70,7 @@ $ mergus status
 exit code 1
 error[MG-1206]: the environment `prod` never published: it has no current manifest
    = why: The command reads the current manifest of an environment, the one its pointer `envs/<name>/latest` names, and that pointer does not exist: no run has published in that environment yet. The message names the environment. Nothing was changed.
-   = fix: Publish in the environment first, with `mergus run --env staging`, or name an environment that has published.
+   = fix: Publish in the environment the message names first, with `mergus run --env <name>`, or `mergus run` for `prod`; or name an environment that has published.
    = more: mergus explain MG-1206
 
 

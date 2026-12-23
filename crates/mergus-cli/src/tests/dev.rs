@@ -14,7 +14,7 @@ use mergus_sim::{
     SimRandom,
 };
 
-use super::publish::FakeMenura;
+use super::publish::{FakeMenura, run_on};
 use super::{
     CACHE_DIR, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, Setup, project,
 };
@@ -166,6 +166,46 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
             .all(|name| name.starts_with(previews) || *name == version),
         "{made:?}"
     );
+}
+
+/// MG-REQ-0604.3, MG-REQ-0605: a saved model whose result has a type no run carries is refused
+/// with the message `validate` gives, before any preview, and a time zone works.
+#[test]
+fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
+    const LIST: &str = "SELECT ['a'] AS tags";
+    let files = two_models();
+    let zoned = "SELECT date_trunc('day', TIMESTAMPTZ '2026-07-01 23:30:00+00') \
+                 AT TIME ZONE 'Asia/Tokyo' AS moment";
+    let (stdout, stderr) = dev_showing(
+        &files,
+        &[],
+        &[
+            Step::Save("models/orders.sql", LIST),
+            Step::Save("models/orders.sql", "SELECT to_json(['a']) AS tags"),
+            Step::Save("models/orders.sql", zoned),
+            Step::Interrupt,
+        ],
+    );
+    assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
+    // The check itself refuses the list: it passes at the start and after the two others.
+    assert_eq!(stdout.matches(": no errors").count(), 3, "{stdout}");
+    assert!(stdout.contains("[\"a\"]"), "{stdout}");
+    assert!(stdout.contains("2026-07-01 09:00:00"), "{stdout}");
+    let files = project(&[
+        ("project.toml", PROJECT),
+        ("models/orders.sql", LIST),
+        ("models/slow.sql", "SELECT 2 AS id"),
+    ]);
+    let database = RealDatabase::new(Path::new(""));
+    let validated = run_on(&files, &database, 7, &["validate"]);
+    assert_eq!(validated.exit, 1, "{validated:?}");
+    assert!(
+        validated.stderr.starts_with("error[MG-0657]"),
+        "{validated:?}"
+    );
+    let file = "\n  --> models/orders.sql\n";
+    assert!(validated.stderr.contains(file), "{validated:?}");
+    assert_eq!(stderr, validated.stderr);
 }
 
 /// MG-REQ-1308.2: Ctrl-C is how the command ends, so it ends well.

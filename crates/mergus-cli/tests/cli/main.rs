@@ -6,6 +6,7 @@ mod containers;
 mod corpus;
 mod demo_run;
 mod dev_raw_run;
+mod first_steps_run;
 mod freshness_run;
 mod held_run;
 mod installer;
@@ -38,5 +39,7 @@ mod state;
 mod stored_run;
 #[cfg(test)]
 mod support;
+mod types_run;
 mod upstream_run;
 mod value_run;
+mod zones_run;

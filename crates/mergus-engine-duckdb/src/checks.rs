@@ -1,22 +1,15 @@
 //! The checks of a segment before it reads or writes a row: declared schemas DuckDB can hold
-//! exactly, described columns of the declared types, and a session without `icu`
-//! (MG-REQ-0180).
+//! exactly, and described columns of the declared types (MG-REQ-0180).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::AsArray;
-use mergus_ports::{DatabaseConnection, SqlText, SqlValue, sql};
+use mergus_ports::types::{self, Carried};
+use mergus_ports::{DatabaseConnection, SqlText, SqlValue};
 
 use crate::exact::{duckdb_type, unrepresentable};
 use crate::stored::declared_names;
 use crate::{EngineError, Table};
-
-/// The statement that lists `icu_sort_key`, a function only the `icu` extension defines, so
-/// that it lists a row when `icu` is loaded: with it, DuckDB would give a `TIMESTAMPTZ` back
-/// in the session's zone, which can be the host's, instead of UTC. It reads the catalog, not
-/// the extension directory, which a locked session cannot read (MG-REQ-0134).
-pub(crate) const LOADED_ICU: SqlText =
-    sql!("SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?");
 
 /// Checks that every column of `table` has a DuckDB type that holds it exactly, and that no
 /// two columns share a name.
@@ -33,30 +26,20 @@ pub(crate) fn declared(table: &Table) -> Result<(), EngineError> {
     Ok(())
 }
 
-/// Fails with [`EngineError::ZoneExtensionLoaded`] when the session has loaded `icu`.
-pub(crate) fn without_icu(session: &mut dyn DatabaseConnection) -> Result<(), EngineError> {
-    let icu = [SqlValue::Text("icu_sort_key".to_owned())];
-    let loaded = session.query_arrow(&LOADED_ICU, &icu)?;
-    if loaded.iter().any(|batch| batch.num_rows() > 0) {
-        return Err(EngineError::ZoneExtensionLoaded);
-    }
-    Ok(())
-}
-
 /// Checks that the statement `describe`, a `DESCRIBE` run with `params`, gives every declared
 /// column of `table` in the DuckDB type of its declared type, or, with `widen`, in a type
 /// every value of which the declared type holds exactly ([`widens`]); the rows are then
 /// converted, value by value, when they are read. Columns described with two names equal
 /// letter case aside, as many as the declared ones, are taken in order under the declared
 /// names (MG-REQ-0639). `source` names what is described in errors, such as "the Parquet
-/// file".
+/// file". Returns the DuckDB type of each column, by its declared name.
 pub(crate) fn described(
     session: &mut dyn DatabaseConnection,
     describe: &SqlText,
     params: &[SqlValue],
     table: &Table,
     (source, widen): (&str, bool),
-) -> Result<(), EngineError> {
+) -> Result<BTreeMap<String, String>, EngineError> {
     let mut found = Vec::new();
     for batch in &session.query_arrow(describe, params)? {
         let text = |name: &str| batch.column_by_name(name)?.as_string_opt::<i32>().cloned();
@@ -86,14 +69,18 @@ pub(crate) fn described(
         };
         return Err(unrepresentable(&table.name, field.name(), reason));
     }
-    Ok(())
+    Ok(found.into_iter().collect())
 }
 
 /// Returns whether every value of the DuckDB type `actual` is held exactly by the DuckDB type
 /// `declared`: an integer by a wider integer (an unsigned one by a strictly wider signed one),
-/// `FLOAT` by `DOUBLE`, and `DECIMAL(p,s)` by `DECIMAL(p',s)` with `p' >= p`. Any other pair,
-/// a narrowing or a change of scale among them, does not widen.
+/// `FLOAT` by `DOUBLE`, `DECIMAL(p,s)` by `DECIMAL(p',s)` with `p' >= p`, and a type a run
+/// holds as another one by that one (MG-REQ-0604.2), its values checked when they are read.
+/// Any other pair, a narrowing or a change of scale among them, does not widen.
 pub(crate) fn widens(actual: &str, declared: &str) -> bool {
+    if matches!(types::carried(actual), Carried::As(held) if held == declared) {
+        return true;
+    }
     if let (Some(from), Some(to)) = (integer(actual), integer(declared)) {
         return match (from, to) {
             ((false, from), (false, to)) | ((true, from), (true, to)) => to >= from,
@@ -146,6 +133,19 @@ mod tests {
         assert!(widens("UINTEGER", "UBIGINT"));
         assert!(widens("DECIMAL(10,2)", "DECIMAL(14,2)"));
         assert!(widens("FLOAT", "DOUBLE"));
+    }
+
+    #[test]
+    fn mg_req_0604_a_type_widens_to_the_one_a_run_holds_it_in() {
+        assert!(widens("HUGEINT", "DECIMAL(38,0)"));
+        assert!(widens("UHUGEINT", "DECIMAL(38,0)"));
+        assert!(widens("UUID", "VARCHAR"));
+        assert!(widens("JSON", "VARCHAR"));
+        assert!(widens("ENUM('a', 'b')", "VARCHAR"));
+        assert!(widens("\"NULL\"", "INTEGER"));
+        assert!(!widens("HUGEINT", "BIGINT"));
+        assert!(!widens("UUID", "BLOB"));
+        assert!(!widens("INTEGER[]", "VARCHAR"));
     }
 
     #[test]

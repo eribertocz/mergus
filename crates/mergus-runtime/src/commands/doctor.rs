@@ -1,5 +1,6 @@
-//! `mergus doctor` (MG-REQ-1004): for each secret reference of the sources, and `pii_key` when
-//! a `[pii]` decision pseudonymizes (MG-REQ-1033.1), which link of the resolution chain
+//! `mergus doctor` (MG-REQ-1004): each setting and where its value comes from
+//! (MG-REQ-1309); for each secret reference of the sources, and `pii_key` when a `[pii]`
+//! decision pseudonymizes (MG-REQ-1033.1), which link of the resolution chain
 //! answers (MG-REQ-1001), and never its value. When the project has a `.py` model, it reports
 //! a machine that cannot confine its child (MG-REQ-0688.5). With `--source <name>`, it
 //! also warns for each key or incremental column of that source without an index
@@ -9,6 +10,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::commands::diagnostic::index_diagnostic;
+use mergus_adapter_ducklake::{Profile, ZoneStorage, zone_storage};
 use mergus_contracts::generated::mergus_events_v1::{CommandResult, SecretReference};
 use mergus_cycle::{CycleError, attach_source, secret_diagnostic};
 use mergus_project::{Configuration, Layout, ModelLanguage, read_configuration, read_layout};
@@ -16,21 +18,24 @@ use mergus_security::{
     KEYCHAIN_SERVICE, PiiDecisions, Reference, SecretOrigin, SecretRef, pii_key_name,
 };
 use mergus_source::{InspectError, SourceCare, check_indexes};
+use serde_json::Value;
 
-use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use crate::commands::table::SOURCE;
+use crate::commands::settings::{Origin, max_parallel};
+use crate::commands::table::{ENV, SOURCE};
 use crate::commands::validate::collect;
+use crate::{Outcome, Setting};
 use mergus_contracts::Diagnostic;
 
 /// The keys of a source that hold a secret reference (MG-REQ-1004.1).
 const SECRET_KEYS: [&str; 2] = ["connection", "replica"];
 
-/// Gives where each secret reference the sources use resolves, sorted by name
+/// Gives the value of each setting and of the storage of the zones, with its origin
+/// (MG-REQ-1309), then where each secret reference the sources use resolves, sorted by name
 /// (MG-REQ-1004.1). A file has no name: it is named `<source>.<key>`
 /// (MG-REQ-1008.4). Each missing reference is returned as its diagnostic, every one
 /// in the same pass (MG-REQ-1004.3). With `--source`, the index warnings of that source
@@ -53,6 +58,7 @@ pub(crate) fn doctor(
     else {
         return Ok(diagnostics);
     };
+    let settings = settings(ports, invocation, &root, &configuration)?;
     let mut secrets = Vec::new();
     let places = ports.secrets(&root);
     for (name, (reference, key)) in references(ports.env, &configuration) {
@@ -65,10 +71,11 @@ pub(crate) fn doctor(
         };
         secrets.push(secret(name, origin));
     }
-    output.outcome(Outcome::Result(Box::new(CommandResult {
-        secrets: Some(secrets),
+    output.set_result(CommandResult {
+        secrets: Some(secrets.clone()),
         ..no_result()
-    })))?;
+    });
+    output.outcome(Outcome::Examined { settings, secrets })?;
     if let Some(layout) = collect(read_layout(ports.files, &root), &mut diagnostics)? {
         diagnostics.extend(confinement(ports, &layout)?);
     }
@@ -76,6 +83,87 @@ pub(crate) fn doctor(
         diagnostics.extend(indexes(ports, &root, &configuration, name)?);
     }
     Ok(diagnostics)
+}
+
+/// Each value the project at `root` works with, and its origin: the environment,
+/// `max_parallel`, and the profile, the location and the catalog of each zone, as the
+/// environment sees them (MG-REQ-1309). A catalog on a server is named by the reference of its
+/// secret.
+fn settings(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    root: &Path,
+    configuration: &Configuration,
+) -> Result<Vec<Setting>, CommandError> {
+    let given = invocation.value(ENV).map(|_| Origin::Flag(ENV));
+    let environment = given.unwrap_or(Origin::Default);
+    let parallel = max_parallel(None, ports.environment, ports.files)?;
+    let mut settings = vec![
+        setting("environment", ports.env, &environment.describe()),
+        setting(
+            "max_parallel",
+            &parallel.value.to_string(),
+            &parallel.origin.describe(),
+        ),
+    ];
+    let seen = mergus_cycle::seen(&ports.cycle(), root, configuration)
+        .map_err(|error| CommandError::Internal(error.to_string()))?;
+    for storage in zone_storage(&seen) {
+        settings.extend(of_zone(ports.env, (configuration, &seen), &storage));
+    }
+    Ok(settings)
+}
+
+/// The profile, the location and the catalog of the zone `storage` of the environment `name`,
+/// and their origin in `configuration`, which the environment sees as `seen`.
+fn of_zone(
+    name: &str,
+    (configuration, seen): (&Configuration, &Configuration),
+    storage: &ZoneStorage,
+) -> [Setting; 3] {
+    let zone = storage.zone.name();
+    let (table, origin) = declared(name, configuration, zone);
+    let is_own = seen.project.value.get(zone) != Some(table);
+    let origin = if is_own {
+        format!("the environment `{name}`")
+    } else {
+        origin
+    };
+    let profile = match storage.profile {
+        Profile::Local => "local",
+        Profile::Shared => "shared",
+        Profile::Cloud => "cloud",
+    };
+    let is_written = !is_own && table.get("catalog").is_some();
+    let default = Origin::Default.describe();
+    let catalog = if is_written { &origin } else { &default };
+    [
+        setting(&format!("{zone}.profile"), profile, &origin),
+        setting(&format!("{zone}.location"), &storage.location, &origin),
+        setting(&format!("{zone}.catalog"), storage.catalog.name(), catalog),
+    ]
+}
+
+/// The setting `name`, whose `value` comes from `origin`.
+fn setting(name: &str, value: &str, origin: &str) -> Setting {
+    Setting {
+        name: name.to_owned(),
+        value: value.to_owned(),
+        origin: origin.to_owned(),
+    }
+}
+
+/// The table of `zone` that `project.toml` gives the environment `name`, and which section of
+/// the file it is: that of the environment before the project's.
+fn declared<'c>(name: &str, configuration: &'c Configuration, zone: &str) -> (&'c Value, String) {
+    let project = &configuration.project;
+    let file = format!("`{}`", project.path);
+    let sections = project.value.get("environments");
+    let own = sections.and_then(|sections| sections.get(name)?.get(zone));
+    match own {
+        Some(table) => (table, format!("`[environments.{name}]` of {file}")),
+        None => (project.value.get(zone).unwrap_or(&Value::Null), file),
+    }
 }
 
 /// Where the secret `name` resolves, as data, never its value (MG-REQ-0265).

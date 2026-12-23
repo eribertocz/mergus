@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use mergus_ports::{
-    Database, DatabaseLocation, PortError, ResultColumn, SessionLock, SqlParser, SqlText, SqlValue,
+    Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SessionLock,
+    SqlParser, SqlText, SqlValue,
 };
 
 use super::tree::Rewrite;
@@ -138,31 +139,66 @@ pub fn sql_schema(
     step: &SqlStep,
     inputs: &BTreeMap<String, Vec<ResultColumn>>,
 ) -> Result<Vec<ResultColumn>, LayoutError> {
-    let mut connection = database.connect(&DatabaseLocation::InMemory)?;
-    // The body of a macro may name a file, which a session that runs a step may not read
-    // (MG-REQ-0134).
-    connection.lock(&SessionLock::default())?;
-    for text in &step.macros {
-        connection.execute(&SqlText::external(text), &[])?;
-    }
+    let mut session = SchemaSession::open(database, &step.macros)?;
     for (reference, columns) in inputs {
+        session.add(reference, columns)?;
+    }
+    session.describe(step)
+}
+
+/// The session [`sql_schema`] describes a step in, for the steps of a whole project: it holds
+/// no data.
+pub struct SchemaSession {
+    connection: Box<dyn DatabaseConnection>,
+}
+
+impl SchemaSession {
+    /// A new in-memory connection of `database`, locked as the one that runs a step
+    /// (MG-REQ-0134), with `macros`, the text of each file of macros (MG-REQ-0643).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the connection does.
+    pub fn open(database: &dyn Database, macros: &[String]) -> Result<Self, PortError> {
+        let mut connection = database.connect(&DatabaseLocation::InMemory)?;
+        // The body of a macro may name a file, which a session that runs a step may not read
+        // (MG-REQ-0134).
+        connection.lock(&SessionLock::default())?;
+        for text in macros {
+            connection.execute(&SqlText::external(text), &[])?;
+        }
+        Ok(Self { connection })
+    }
+
+    /// Adds the empty table `reference`, `<model>` or `raw.<table>`, with its `columns`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the connection does, or a column has no type of DuckDB.
+    pub fn add(&mut self, reference: &str, columns: &[ResultColumn]) -> Result<(), PortError> {
         let (schema, table) = reference
             .split_once('.')
-            .map_or((None, reference.as_str()), |(schema, table)| {
-                (Some(schema), table)
-            });
-        connection.create_empty_table(schema, table, columns)?;
+            .map_or((None, reference), |(schema, table)| (Some(schema), table));
+        self.connection.create_empty_table(schema, table, columns)
     }
-    let placeholders = step.bind(&RunParameters::default());
-    let message = match connection.describe(&step.sql, &placeholders) {
-        Ok(columns) => return Ok(columns),
-        Err(PortError::Refused(message)) => message,
-        Err(refused @ PortError::LockRefused { .. }) => refused.to_string(),
-        Err(other) => return Err(LayoutError::Port(other)),
-    };
-    let path = step.path.clone();
-    Err(LayoutError::Invalid(vec![ProjectError::UnpreparableSql {
-        path,
-        message,
-    }]))
+
+    /// The columns of the result of `step` against the tables added.
+    ///
+    /// # Errors
+    ///
+    /// As [`sql_schema`].
+    pub fn describe(&mut self, step: &SqlStep) -> Result<Vec<ResultColumn>, LayoutError> {
+        let placeholders = step.bind(&RunParameters::default());
+        let message = match self.connection.describe(&step.sql, &placeholders) {
+            Ok(columns) => return Ok(columns),
+            Err(PortError::Refused(message)) => message,
+            Err(refused @ PortError::LockRefused { .. }) => refused.to_string(),
+            Err(other) => return Err(LayoutError::Port(other)),
+        };
+        let path = step.path.clone();
+        Err(LayoutError::Invalid(vec![ProjectError::UnpreparableSql {
+            path,
+            message,
+        }]))
+    }
 }

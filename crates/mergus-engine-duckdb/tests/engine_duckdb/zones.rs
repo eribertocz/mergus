@@ -10,12 +10,10 @@ use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{AS_OF, Boundary, Segment, Table, Transport, column_type, run_segment};
-use mergus_ports::{CancelToken, FileSystem, SqlText, SqlValue};
+use mergus_ports::{CancelToken, FileSystem, SqlText};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
 const MADRID: &str = "Europe/Madrid";
-const LOADED_ICU: &str =
-    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?";
 const SQL: &str = "SELECT at FROM events";
 
 #[cfg(test)]
@@ -59,8 +57,6 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
     files.create_dir_all(Path::new("/work")).unwrap();
     let database = SimDatabase::new(7, DatabaseFaults::default());
     database.record_execute(AS_OF, vec![], 0);
-    let icu = vec![SqlValue::Text("icu_sort_key".to_owned())];
-    database.record_query(LOADED_ICU, icu, vec![]);
     let names: ArrayRef = Arc::new(StringArray::from(vec!["at"]));
     let types: ArrayRef = Arc::new(StringArray::from(vec!["TIMESTAMP WITH TIME ZONE"]));
     let description = RecordBatch::try_from_iter([("column_name", names), ("column_type", types)]);

@@ -187,11 +187,14 @@ impl Stop {
 }
 
 /// The diagnostic of a problem of the project, located at its file and, when the problem names
-/// one, its line.
+/// them, its line and its column (MG-REQ-1346.2).
 #[must_use]
 pub fn project_diagnostic(error: &ProjectError) -> Diagnostic {
     Diagnostic {
-        location: Some(Location::at(error.path(), error.line())),
+        location: Some(Location {
+            column: error.column(),
+            ..Location::at(error.path(), error.line())
+        }),
         hint: project_hint(error.code()).map(str::to_owned),
         ..Diagnostic::of_code(error.code(), error.to_string())
     }

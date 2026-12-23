@@ -4,7 +4,7 @@ use super::{GLOBAL, Verbosity, parse};
 use crate::commands::table::{IDEMPOTENCY_KEY, JSON};
 
 /// The flag that prints the version (MG-REQ-1354.1).
-const VERSION: &str = "--version";
+pub(super) const VERSION: &str = "--version";
 
 /// Returns whether `args` ask for the version: `--version` without a command
 /// (MG-REQ-1354.1).

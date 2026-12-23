@@ -1,6 +1,6 @@
 //! The benchmarks of the targets of `cli/performance.md` (MG-REQ-0109, MG-REQ-1341): each
 //! starts the real binary, as a user does. `cargo xtask benchmarks` compares them with the
-//! base of a pull request. Those of `--help` and of completions come with these commands.
+//! base of a pull request. That of completions comes with its command.
 
 use std::path::{Path, PathBuf};
 
@@ -27,6 +27,13 @@ fn validate_200_models(bencher: Bencher<'_, '_>) {
     let written = write_project(&root);
     assert!(written.is_ok(), "cannot write the project: {written:?}");
     bencher.bench(|| succeeds(&root, "validate"));
+}
+
+/// `mergus --help`, in a folder without a project.
+#[divan::bench(sample_count = 40, sample_size = 1)]
+fn help(bencher: Bencher<'_, '_>) {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    bencher.bench(|| succeeds(&root, "--help"));
 }
 
 /// Runs the binary with one argument in `root`. A command that fails is not what is measured.

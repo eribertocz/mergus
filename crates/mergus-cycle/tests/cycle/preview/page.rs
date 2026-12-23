@@ -109,7 +109,7 @@ fn scalars() -> Vec<Form> {
         ),
         (
             Arc::new(TimestampNanosecondArray::from(vec![Some(1_000), None])),
-            "TIMESTAMP",
+            "TIMESTAMP_NS",
             "1970-01-01 00:00:00.000001",
         ),
         (

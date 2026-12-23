@@ -37,7 +37,7 @@ pub use ended::{Done, Stopped};
 pub use entries::*;
 pub use listener::{Listener, Message, Transcript};
 pub use machine::on_this_machine;
-pub use outcome::Outcome;
+pub use outcome::{Outcome, Setting};
 pub use request::Request;
 
 pub use commands::args::{Presentation, Verbosity};

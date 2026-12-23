@@ -62,10 +62,15 @@ impl Ended {
 /// arguments (MG-REQ-1313). The journal lock of the command is released last, after its
 /// idempotency result (MG-REQ-1102.6). With `--project-file` it works on the project of that
 /// file, or stops with `MG-1320` (MG-REQ-1354.2). `--version` alone says the version
-/// (MG-REQ-1354.1).
+/// (MG-REQ-1354.1), and `--help` what the binary or a command accepts (MG-REQ-1356).
 pub(crate) fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Listener) -> Done {
-    if args::wants_version(words) {
-        return version(listener);
+    let asked = if args::wants_version(words) {
+        Some(Outcome::Version(VERSION))
+    } else {
+        args::help(words).map(Outcome::Help)
+    };
+    if let Some(asked) = asked {
+        return only(asked, listener);
     }
     let parsed = args::parse(words).ok();
     let given = parsed.as_ref().and_then(|it| it.value(PROJECT_FILE));
@@ -87,14 +92,14 @@ pub(crate) fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Li
     }
 }
 
-/// Says the version, which reads nothing and has no event (MG-REQ-1354.1).
-fn version(listener: &mut dyn Listener) -> Done {
-    let version = Outcome::Version(VERSION);
+/// Says only `outcome`, the version or the help, which read nothing and have no event
+/// (MG-REQ-1354.1).
+fn only(outcome: Outcome, listener: &mut dyn Listener) -> Done {
     let mut done = Done::default();
-    if listener.hear(Message::Outcome(&version)).is_err() {
+    if listener.hear(Message::Outcome(&outcome)).is_err() {
         done.exit_code = exit::INTERNAL;
     }
-    done.outcome = Some(version);
+    done.outcome = Some(outcome);
     done
 }
 

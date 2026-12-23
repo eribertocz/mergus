@@ -459,6 +459,8 @@ fn plain(data_type: &DataType) -> DataType {
         Arc::new(item.with_data_type(plain(field.data_type())))
     };
     match data_type {
+        other if column_type(other).is_ok() => other.clone(),
+        // An instant DuckDB has no type for, in seconds or milliseconds.
         DataType::Timestamp(_, zone) => DataType::Timestamp(TimeUnit::Microsecond, zone.clone()),
         DataType::Time32(_) | DataType::Time64(_) => DataType::Time64(TimeUnit::Microsecond),
         DataType::Null => DataType::Int32,
@@ -467,7 +469,6 @@ fn plain(data_type: &DataType) -> DataType {
         | DataType::ListView(field)
         | DataType::FixedSizeList(field, _) => DataType::List(item(field)),
         DataType::Struct(fields) => DataType::Struct(fields.iter().map(item).collect()),
-        other if column_type(other).is_ok() => other.clone(),
         _ => DataType::Utf8,
     }
 }
@@ -489,7 +490,6 @@ fn engine_type(data_type: &DataType) -> SqlText {
                 fields = SqlText::join(fields, &sql!(", "))
             )
         }
-        DataType::Time64(_) => sql!("TIME"),
         other => column_type(other).unwrap_or_else(|_| sql!("VARCHAR")),
     }
 }

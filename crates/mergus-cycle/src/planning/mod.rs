@@ -18,7 +18,7 @@ use mergus_project::{ReadModel, ReadProject};
 pub(crate) use gates::{blocked, gates};
 pub(crate) use upstream::{Left, joined, results, schemas};
 
-use crate::compute::{Tokens, is_raw, raw_tokens, stored};
+use crate::compute::{Tokens, is_raw, raw_tokens, stored, uncarried_columns};
 use crate::reuse::{Reuse, reused};
 use crate::selection::{Selected, asks_changed, select};
 use crate::{CycleError, CyclePorts, ProjectView, Run, Stop, find_model, plan_project};
@@ -127,9 +127,9 @@ pub(crate) fn last_tokens(ports: &CyclePorts<'_>, read: &ReadProject) -> Result<
     raw_tokens(ports, read, inputs(read))
 }
 
-/// No version of any raw table of `read`, for the plan of a run that stops at stage 4 because
-/// they cannot be read; it executes nothing.
-fn unknown_tokens(read: &ReadProject) -> Tokens {
+/// No version of any raw table of `read`, for a plan that executes nothing: that of a run that
+/// stops at stage 4 because they cannot be read, or one made only to know the types of raw.
+pub(crate) fn unknown_tokens(read: &ReadProject) -> Tokens {
     inputs(read)
         .filter(|input| is_raw(input))
         .map(|input| (input.clone(), None))
@@ -230,8 +230,9 @@ pub struct PlannedRun {
 ///
 /// # Errors
 ///
-/// Stops with why the results cannot be read, a refresh that cannot be planned, or a column of
-/// personal data that reaches gold (MG-REQ-1036.1): the run of this plan would be refused in
+/// Stops with why the results cannot be read, a refresh that cannot be planned, a column of
+/// personal data that reaches gold (MG-REQ-1036.1), or one of a type no run carries
+/// (MG-REQ-0604.3): the run of this plan would be refused in
 /// stage 4, before anything is extracted.
 pub fn plan_run(
     ports: &CyclePorts<'_>,
@@ -252,6 +253,7 @@ pub fn plan_run(
     if !refused.is_empty() {
         return Err(refused.into());
     }
+    none_uncarried(ports, read)?;
     Ok(PlannedRun {
         joined: joined(read, &models, &plan),
         extracted_first: extracted_first(&plan),
@@ -297,6 +299,16 @@ fn extracted_first(plan: &Plan) -> Vec<String> {
     found
 }
 
+/// Stops with the columns of `read` whose type no run carries, before anything is extracted
+/// (MG-REQ-0604.3).
+fn none_uncarried(ports: &CyclePorts<'_>, read: &ReadProject) -> Result<(), Stop> {
+    let refused = uncarried_columns(ports, read, true);
+    if refused.is_empty() {
+        return Ok(());
+    }
+    Err(refused.into())
+}
+
 /// Stages 1 to 4 alone, executing and keeping nothing: what `mergus dev` runs after each save
 /// (MG-REQ-1308). Checks the run of `request` for `view` and returns the name of each model by its file. No lock is taken, no source read and nothing
 /// published.
@@ -319,6 +331,7 @@ pub fn check_run(
     let shared = |plan: &Plan| not_shared(reuse.as_ref(), ports.env, plan);
     let (_, (), gates) = plan_and_gates(ports, read, given, shared)?;
     gates.clear().map_err(|found| blocked(found.errors()))?;
+    none_uncarried(ports, read)?;
     match unread {
         Some(stop) => Err(stop),
         None => {

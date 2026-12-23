@@ -194,9 +194,13 @@ impl Listener for Terminal<'_> {
             let name = event.value()["command"].as_str().unwrap_or_default();
             self.command = Command::named(name);
         }
-        // `--version` prints the same line in every style (MG-REQ-1354.1).
-        if let Message::Outcome(Outcome::Version(version)) = message {
-            return write(&mut self.stdout, &format!("{BINARY} {version}\n"));
+        // `--version` and `--help` print the same text in every style (MG-REQ-1354.1).
+        match message {
+            Message::Outcome(Outcome::Version(version)) => {
+                return write(&mut self.stdout, &format!("{BINARY} {version}\n"));
+            }
+            Message::Outcome(Outcome::Help(text)) => return write(&mut self.stdout, text),
+            _ => {}
         }
         if self.style.mode == Mode::Events {
             self.program(&message)

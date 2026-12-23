@@ -61,6 +61,13 @@ fn doctor(args: &[&str], replica: bool) -> Outcome {
     .run_on(&keychain, &NoInput)
 }
 
+/// The lines of the secret references `outcome` shows: those of the settings, before them, end
+/// with their origin in parentheses (MG-REQ-1309).
+fn secrets(outcome: &Outcome) -> String {
+    let lines = outcome.stdout.split_inclusive('\n');
+    lines.skip_while(|line| line.ends_with(")\n")).collect()
+}
+
 /// Fails when `outcome` shows a value, or any part of one (MG-REQ-1004.2).
 fn assert_no_value(outcome: &Outcome) {
     for value in [FROM_ENVIRONMENT, FROM_KEYCHAIN, "pg-replica-Kd2m"] {
@@ -83,7 +90,7 @@ fn every_reference_once_with_its_origin() {
     let found = doctor(&["doctor"], true);
     assert_eq!(found.exit, 0, "{found:?}");
     assert_eq!(
-        found.stdout,
+        secrets(&found),
         format!(
             "crm: keychain mergus/crm\nerp: environment {}\nerp_replica: environment {}\n",
             variable("erp"),
@@ -99,7 +106,7 @@ fn missing_reference_is_an_error() {
     let missing = doctor(&["doctor"], false);
     assert_eq!(missing.exit, 1, "{missing:?}");
     assert_eq!(
-        missing.stdout,
+        secrets(&missing),
         format!(
             "crm: keychain mergus/crm\nerp: environment {}\nerp_replica: missing\n",
             variable("erp")
@@ -204,10 +211,13 @@ fn mg_req_1033_4_doctor_lists_the_dev_key() {
     for decision in [allow, "\"pseudonymize\""] {
         let found = doctor_decided(decision, &dev, &both);
         assert_eq!(found.exit, 0, "{found:?}");
-        assert_eq!(found.stdout, "pii_key_dev: keychain mergus/pii_key_dev\n");
+        assert_eq!(
+            secrets(&found),
+            "pii_key_dev: keychain mergus/pii_key_dev\n"
+        );
         let missing = doctor_decided(decision, &dev, &both[..1]);
         assert_eq!(missing.exit, 1, "{missing:?}");
-        assert_eq!(missing.stdout, "pii_key_dev: missing\n");
+        assert_eq!(secrets(&missing), "pii_key_dev: missing\n");
         assert!(
             missing.stderr.starts_with("error[MG-1003]")
                 && missing.stderr.contains("mergus secret set pii_key_dev"),
@@ -224,11 +234,11 @@ fn mg_req_1033_doctor_lists_pii_key() {
     // MG-REQ-1033.1: a project that pseudonymizes lists `pii_key` with its origin.
     let found = doctor_pii(true);
     assert_eq!(found.exit, 0, "{found:?}");
-    assert_eq!(found.stdout, "pii_key: keychain mergus/pii_key\n");
+    assert_eq!(secrets(&found), "pii_key: keychain mergus/pii_key\n");
     assert!(!found.stdout.contains("0123456789abcdef"));
     let missing = doctor_pii(false);
     assert_eq!(missing.exit, 1, "{missing:?}");
-    assert_eq!(missing.stdout, "pii_key: missing\n");
+    assert_eq!(secrets(&missing), "pii_key: missing\n");
     assert!(
         missing.stderr.starts_with("error[MG-1003]")
             && missing.stderr.contains("mergus secret set pii_key"),
