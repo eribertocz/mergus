@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use mergus_ports::FileSystem;
 use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{Process, ProcessCommand};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::polars_run::polars_python;
 use crate::support::{has_extensions, mergus, new_project, texts, write};
@@ -141,8 +141,12 @@ fn mg_req_0526_a_python_model_of_any_zone_or_without_rows_is_stored() {
         let computed = events
             .iter()
             .filter(|event| event["type"] == "step_finished");
-        let computed: Vec<&Value> = computed.map(|event| &event["model"]).collect();
-        assert_eq!(computed, [&json!("zoned")]);
+        let mut computed: Vec<&str> = computed
+            .filter_map(|event| event["model"].as_str())
+            .collect();
+        computed.sort_unstable();
+        // Its two readers, whose results went with the work directory, and not `visits`.
+        assert_eq!(computed, ["counted", "zoned"]);
         let again = preview(&root, "zoned");
         assert_eq!(again["untrusted_rows"], first["untrusted_rows"]);
         assert_eq!(again["columns"], first["columns"]);
