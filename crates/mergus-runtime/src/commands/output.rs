@@ -12,12 +12,12 @@ use mergus_cycle::StepEnd;
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 
-use crate::command::{Done, Listener, Message, Outcome};
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::ops::Ops;
 use crate::commands::run_id;
 use crate::commands::table::Command;
+use crate::{Done, Listener, Message, Outcome};
 
 mod finish;
 mod handover;

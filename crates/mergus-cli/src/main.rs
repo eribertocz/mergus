@@ -74,7 +74,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use mergus_runtime::command::{CancelToken, on_this_machine};
+use mergus_runtime::{CancelToken, on_this_machine};
 
 /// Standard input, locked for each read (MG-REQ-1007).
 struct Stdin;

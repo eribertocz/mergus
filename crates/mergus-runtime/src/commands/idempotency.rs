@@ -12,7 +12,7 @@ use mergus_contracts::hash::sha256_hex;
 use mergus_ports::{PortError, Random};
 use serde_json::{Value, json};
 
-use crate::command::Transcript;
+use crate::Transcript;
 use crate::commands::args::Invocation;
 use crate::commands::error::CliError;
 use crate::commands::exit;

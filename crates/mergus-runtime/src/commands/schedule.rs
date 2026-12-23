@@ -16,7 +16,7 @@ use mergus_project::{Configuration, read_configuration};
 use world::World;
 pub use world::breach_findings;
 
-use crate::command::Outcome;
+use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;

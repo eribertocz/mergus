@@ -54,7 +54,7 @@ impl<'a> Ports<'a> {
     /// ```
     /// use std::io::Write as _;
     ///
-    /// use mergus_runtime::command::on_this_machine;
+    /// use mergus_runtime::on_this_machine;
     ///
     /// let mut answer = Vec::new();
     /// on_this_machine(|ports| ports.guarded("the answer", &mut answer).write_all(b"done"))
@@ -110,7 +110,7 @@ pub enum Answer {
 /// # Examples
 ///
 /// ```
-/// use mergus_runtime::command::{Answer, Asked, CancelToken, Person};
+/// use mergus_runtime::{Answer, Asked, CancelToken, Person};
 ///
 /// /// The word a request over HTTP carries.
 /// struct Word(String);

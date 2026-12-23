@@ -15,7 +15,7 @@ use crate::exit;
 use crate::idempotency::Tee;
 use crate::layout::render;
 use crate::mode::Mode;
-use mergus_runtime::command::{Listener, Message, Outcome, Transcript};
+use mergus_runtime::{Listener, Message, Outcome, Transcript};
 
 /// How a command shows what it says.
 #[derive(Clone, Copy, Debug)]

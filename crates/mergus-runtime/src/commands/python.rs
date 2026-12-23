@@ -14,7 +14,7 @@ use mergus_ports::{
 };
 use mergus_project::{Layout, ModelLanguage, read_configuration, read_layout};
 
-use crate::command::Outcome;
+use crate::Outcome;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::output::{Output, no_result};

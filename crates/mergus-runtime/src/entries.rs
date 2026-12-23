@@ -42,7 +42,7 @@ pub fn perform(
 /// Declares, for each command, its request and its function, whose documentation is given.
 macro_rules! commands {
     ($($(#[$documentation:meta])* pub fn $function:ident($request:ident) is $command:ident;)*) => {
-        use $crate::command::{
+        use $crate::{
             Call, Command, CommandError, Done, Listener, Ports, Request, Stopped, perform, request,
         };
 

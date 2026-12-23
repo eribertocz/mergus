@@ -17,7 +17,7 @@ use mergus_security::{
 };
 use mergus_source::{InspectError, SourceCare, check_indexes};
 
-use crate::command::Outcome;
+use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::care::attach;
 use crate::commands::diagnostic::Diagnostic;

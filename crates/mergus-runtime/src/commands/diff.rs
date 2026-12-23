@@ -9,7 +9,7 @@ use mergus_cycle::{DiffError, DiffPorts, DiffProject, diff};
 use mergus_ops::OpsSettings;
 use mergus_project::{read_configuration, read_layout};
 
-use crate::command::Outcome;
+use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;

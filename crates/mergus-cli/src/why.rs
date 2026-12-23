@@ -31,7 +31,7 @@ use crate::models::{self, ProjectModel};
 use crate::output::Output;
 use crate::run::Ports;
 use crate::validate::collect;
-use mergus_runtime::command::Outcome;
+use mergus_runtime::Outcome;
 
 /// Runs `why` for `invocation` on the environment of `ports`, which the caller checked is
 /// declared (MG-REQ-1206.3): one `mergus_why` document alone with `--json`

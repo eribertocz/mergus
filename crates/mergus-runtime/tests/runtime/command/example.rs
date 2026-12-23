@@ -1,7 +1,7 @@
 // What the examples of `mergus_runtime::command` share: a small project on simulated ports.
 
 #[allow(unused_imports)]
-use mergus_runtime::command::*;
+use mergus_runtime::*;
 #[allow(unused_imports)]
 use std::path::Path;
 

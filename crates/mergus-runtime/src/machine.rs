@@ -20,7 +20,7 @@ use crate::commands::project::{self, ProjectEnvironment};
 /// # Examples
 ///
 /// ```
-/// use mergus_runtime::command::on_this_machine;
+/// use mergus_runtime::on_this_machine;
 ///
 /// let here = on_this_machine(|ports| ports.environment.current_dir()).unwrap();
 /// assert_eq!(here, std::env::current_dir().unwrap());

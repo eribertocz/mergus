@@ -9,7 +9,7 @@ use crate::commands::args;
 /// # Examples
 ///
 /// ```
-/// use mergus_runtime::command::{Command, Request, RollbackRequest};
+/// use mergus_runtime::{Command, Request, RollbackRequest};
 ///
 /// let request = RollbackRequest::new(["prod", "--yes"]).unwrap();
 /// assert_eq!(request.words(), ["rollback", "prod", "--yes"]);

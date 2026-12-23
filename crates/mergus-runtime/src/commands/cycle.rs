@@ -5,7 +5,7 @@ use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ops::JournalLock;
 use mergus_ports::FileSystem;
 
-use crate::command::{Done, Listener, Message, Outcome};
+use crate::{Done, Listener, Message, Outcome};
 
 use super::args::{self, Invocation};
 use super::audit::audit_verify;

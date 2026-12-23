@@ -47,7 +47,7 @@ pub enum Message<'m> {
 /// # Examples
 ///
 /// ```
-/// use mergus_runtime::command::{CommandError, Listener, Message, Transcript};
+/// use mergus_runtime::{CommandError, Listener, Message, Transcript};
 ///
 /// /// Keeps each event as a line of JSON.
 /// #[derive(Default)]
