@@ -240,3 +240,48 @@ pub(crate) fn raw_columns(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_project::ConfigFile;
+    use mergus_security::SecretString;
+
+    use super::*;
+
+    /// MG-REQ-1205.3: a model is described with the type raw holds an `allow` column in: any
+    /// integer is a `BIGINT` where the key masks, and keeps its type everywhere else.
+    #[test]
+    fn mg_req_1205_3_an_allowed_integer_is_described_as_raw_holds_it() {
+        let value = serde_json::json!({
+            "kind": "database",
+            "tables": { "sales": {} },
+            "pii": { "sales.floor": { "allow": true, "reason": "needed" } },
+        });
+        let source = Source {
+            name: "erp".to_owned(),
+            file: ConfigFile {
+                path: "sources/erp.toml".to_owned(),
+                canonical: value.to_string(),
+                value,
+            },
+        };
+        let secret = || SecretString::from("0123456789abcdef0123456789abcdef");
+        let types = |key: Option<PiiKey>| {
+            let columns = ["floor", "size"].map(|name| ResultColumn {
+                name: name.to_owned(),
+                data_type: "SMALLINT".to_owned(),
+            });
+            let found = raw_columns(&source, "sales", columns.to_vec(), key.as_ref());
+            found
+                .into_iter()
+                .map(|column| column.data_type)
+                .collect::<Vec<_>>()
+        };
+        let dev = PiiKey::dev(secret()).unwrap();
+        assert_eq!(types(Some(dev)), ["BIGINT", "SMALLINT"]);
+        let prod = PiiKey::new(secret()).unwrap();
+        for key in [Some(prod), None] {
+            assert_eq!(types(key), ["SMALLINT", "SMALLINT"]);
+        }
+    }
+}
