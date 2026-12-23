@@ -310,7 +310,13 @@ fn dispatch(
         Command::Why => crate::why::command(ports, invocation, output),
         Command::Fmt => crate::fmt::command(ports, invocation, output),
         Command::Migrate => crate::migrate::command(ports, invocation, output),
-        _ => execute(ports, invocation, output).map(|found| (exit::SUCCESS, found)),
+        // MG-REQ-0708: a plan may create the Python environment, which Ctrl-C stops.
+        _ => match execute(ports, invocation, output) {
+            Err(_) if invocation.command == Command::Plan && ports.cancel.is_cancelled() => {
+                Ok((exit::CANCELLED, Vec::new()))
+            }
+            found => found.map(|found| (exit::SUCCESS, found)),
+        },
     }
 }
 

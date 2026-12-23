@@ -23,8 +23,16 @@ const CONFIGURED: &str = "name = \"sales\"\n[python]\ninterpreter = \"tools/pyth
 impl Setup<'_> {
     /// Runs the binary on simulated ports, a DuckDB in memory and the Pythons of `python`.
     fn run_with_python(&self, python: &dyn PythonInstaller) -> Outcome {
+        self.run_cancelled_by(python, mergus_runtime::CancelToken::new())
+    }
+
+    /// As [`Setup::run_with_python`], with `cancel` as the token of the command.
+    fn run_cancelled_by(
+        &self,
+        python: &dyn PythonInstaller,
+        cancel: mergus_runtime::CancelToken,
+    ) -> Outcome {
         let database = RealDatabase::new(Path::new("/nonexistent"));
-        let cancel = mergus_runtime::CancelToken::new();
         let children = (
             &super::publish::FakeMenura as &dyn mergus_ports::Process,
             python,
@@ -179,6 +187,49 @@ fn mg_req_0681_5_a_failed_creation_is_typed_and_leaves_nothing() {
     }
     // Nothing is left that stops the next creation.
     assert_eq!(mergus(&files, &python, &["python", "install"]).exit, 0);
+}
+
+/// MG-REQ-0708: Ctrl-C while the environment is created cancels the command, whatever the
+/// creation failed with; without it, each command fails with the error of the creation.
+#[test]
+fn mg_req_0708_a_cancelled_creation_cancels_the_command() {
+    let files = project(&[("project.toml", PROJECT), POLARS]);
+    let python = SimPythonInstaller::new(&files);
+    for args in [
+        &["run", "--json"][..],
+        &["plan", "--json"],
+        &["preview", "orders", "--json"],
+    ] {
+        for cancelled in [true, false] {
+            python.fail(PythonInstallError::Unreachable {
+                host: "github.com".to_owned(),
+                detail: "the download stopped".to_owned(),
+            });
+            let cancel = mergus_runtime::CancelToken::new();
+            if cancelled {
+                cancel.cancel();
+            }
+            let random = SimRandom::new(7);
+            let setup = Setup {
+                files: &files,
+                cwd: ROOT,
+                args,
+                vars: &[],
+                random: &random,
+                seed: 7,
+                input: None,
+                terminal: false,
+            };
+            let outcome = setup.run_cancelled_by(&python, cancel);
+            if cancelled {
+                assert_eq!(outcome.exit, 7, "{args:?}: {outcome:?}");
+                assert!(outcome.of("diagnostic").is_empty(), "{outcome:?}");
+            } else {
+                assert_eq!(outcome.exit, 1, "{args:?}: {outcome:?}");
+                assert_eq!(diagnostic(&outcome).0, "MG-0642", "{args:?}");
+            }
+        }
+    }
 }
 
 #[test]
