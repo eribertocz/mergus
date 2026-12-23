@@ -190,7 +190,7 @@ pub fn models<'a>(
         let name = model.options.name.as_str();
         let (inputs, output) = match name {
             "stg_orders" => (Vec::new(), schema("id", DataType::Int32)),
-            "orders_big" => (vec![stg.clone()], schema("id", DataType::Int32)),
+            "orders_big" | "orders_same" => (vec![stg.clone()], schema("id", DataType::Int32)),
             _ => (vec![stg.clone()], schema("n", DataType::Int64)),
         };
         let inner = SqlWork {

@@ -63,11 +63,18 @@ pub(super) fn read(
     root: &Path,
     fingerprint: &str,
 ) -> Result<Rows, PortError> {
-    let path = result(root, fingerprint);
+    read_file(files, &result(root, fingerprint))
+}
+
+/// Reads the rows of the result file `path`.
+///
+/// # Errors
+///
+/// Fails with [`PortError::Failed`] when the file cannot be read or is not Arrow IPC.
+pub(super) fn read_file(files: &dyn FileSystem, path: &Path) -> Result<Rows, PortError> {
     let failed =
         |reason: String| PortError::Failed(format!("the candidate `{}`: {reason}", path.display()));
-    let reader =
-        FileReader::try_new(files.open(&path)?, None).map_err(|e| failed(e.to_string()))?;
+    let reader = FileReader::try_new(files.open(path)?, None).map_err(|e| failed(e.to_string()))?;
     let schema = reader.schema();
     let batches = reader
         .collect::<Result<Vec<_>, _>>()

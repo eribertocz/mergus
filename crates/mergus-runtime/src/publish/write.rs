@@ -69,8 +69,8 @@ pub(super) fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), P
 }
 
 /// Step 6: stores the new `catalog_schema`, then the `catalog_state`. A document already
-/// stored with the same bytes is kept: a publication that wrote no table keeps the previous
-/// snapshot.
+/// stored with the same bytes is kept: a publication that changed nothing keeps the previous
+/// snapshot (MG-REQ-0211.2).
 pub(super) fn write_documents(
     catalog: &CatalogStore<'_>,
     witness: Option<&Witness>,
@@ -98,6 +98,26 @@ pub(super) fn write_documents(
         &documents.state,
     )
     .map_err(failed)
+}
+
+/// Whether each document of `documents` is the one stored under its identifier, or none is
+/// stored there (MG-REQ-0211.2).
+pub(super) fn fits(
+    catalog: &CatalogStore<'_>,
+    documents: &Documents,
+) -> Result<bool, PublishError> {
+    let schema = documents.schema.as_deref();
+    let schema = schema.map(|bytes| (DocumentKind::Schema, &documents.schema_document_id, bytes));
+    let state = documents.state.as_slice();
+    let state = (DocumentKind::State, &documents.state_document_id, state);
+    for (kind, id, bytes) in schema.into_iter().chain([state]) {
+        match catalog.read_document(kind, id) {
+            Ok(stored) if stored != bytes => return Ok(false),
+            Ok(_) | Err(CatalogError::NotFound { .. }) => {}
+            Err(error) => return Err(PublishError::catalog(PublicationStep::Documents)(error)),
+        }
+    }
+    Ok(true)
 }
 
 /// INV-06 asserted at runtime (MG-REQ-0145): `bytes`, about to be written as `output`,

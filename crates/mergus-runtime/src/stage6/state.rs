@@ -28,7 +28,11 @@ impl ProjectChecks<'_> {
         connection.interrupt_on(self.ports.cancel);
         let partitioned = self.partitioned(connection.as_mut(), version, tables, &previous)?;
         let built = &verified.summaries.built;
-        let (schema_id, schema) = if built.is_empty() {
+        // The schema step 3 read, unless the documents have a later snapshot than it: that of the
+        // summaries, or their own (MG-REQ-0211.2).
+        let same =
+            verified.schema.is_none() || verified.schema_document_id.snapshot == version.as_str();
+        let (schema_id, schema) = if built.is_empty() && same {
             (verified.schema_document_id.clone(), verified.schema.clone())
         } else {
             let names: Vec<&str> = built.iter().map(|b| b.plan.name.as_str()).collect();
@@ -37,11 +41,13 @@ impl ProjectChecks<'_> {
         };
         let builds = summary_builds(verified, &previous);
         let withdrawn = &verified.summaries.withdrawn;
-        let listed: Vec<Table> = tables
+        let mut listed: Vec<Table> = tables
             .iter()
             .filter(|table| !withdrawn.contains(&table.name))
             .cloned()
             .collect();
+        // As in the `catalog_schema`, the order never depends on what a run computed.
+        listed.sort_by(|left, right| left.name.cmp(&right.name));
         let parts = StateParts {
             results: &verified.integrity.results,
             partitioned: &partitioned,

@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, parameter_entry};
-use mergus_project::Parameters;
+use mergus_project::{Parameters, RUN_PARAMETERS, RunParameter};
+use serde_json::Value;
 
 use super::ReadProject;
 
@@ -34,8 +35,10 @@ pub fn with_macros(inputs: &[String], macros: &BTreeMap<String, String>) -> Vec<
 }
 
 /// Gives `request` what the fingerprint of the model `name` takes besides its tables: the
-/// hashes of its `macros` (MG-REQ-0644.2) and the type and value of each of `parameters` it
-/// `reads` (MG-REQ-0696). A run parameter is not one of the project's, so it never enters.
+/// hashes of its `macros` (MG-REQ-0644.2), the type and value of each of `parameters` it
+/// `reads` (MG-REQ-0696), and those of `$run_time` and `$run_date` when it reads them, from the
+/// start of the run (MG-REQ-0711). The period of an incremental model computed whole is every
+/// instant (MG-REQ-0652.6), the same in every run, so it enters no fingerprint.
 pub fn add_uses(
     request: &mut PlanRequest,
     name: &str,
@@ -54,6 +57,21 @@ pub fn add_uses(
     let read: BTreeMap<_, _> = reads.iter().filter_map(entry).collect();
     if !read.is_empty() {
         request.parameters.insert(name.to_owned(), read);
+    }
+    let of_run = |parameter: &&RunParameter| reads.iter().any(|name| name == parameter.name);
+    let values = |parameter: &RunParameter| {
+        let value = match parameter.name {
+            "run_date" => request.run_date().into(),
+            "run_time" => request.run_time().into(),
+            _ => return None,
+        };
+        let entry = parameter_entry(&parameter.data_type.to_string(), &value);
+        Some((parameter.name.to_owned(), entry))
+    };
+    let run = RUN_PARAMETERS.iter().filter(of_run).filter_map(values);
+    let run: BTreeMap<String, Value> = run.collect();
+    if !run.is_empty() {
+        request.run_parameters.insert(name.to_owned(), run);
     }
 }
 

@@ -278,6 +278,20 @@ pub(crate) fn read_at(target: &SqlText) -> SqlText {
     sql!("SELECT * FROM {target} AT (VERSION => ?)", target)
 }
 
+/// The schema that [`empty_schema`] creates and drops.
+const EMPTY_SCHEMA: &str = "mergus_snapshot";
+
+/// The statements that make a snapshot of the catalog `alias` without changing a table: they
+/// create an empty schema and drop it, after one that an interrupted run left.
+pub(crate) fn empty_schema(alias: &str) -> [SqlText; 3] {
+    let schema = qualified(alias, EMPTY_SCHEMA);
+    [
+        sql!("DROP SCHEMA IF EXISTS {schema}", schema),
+        sql!("CREATE SCHEMA {schema}", schema),
+        sql!("DROP SCHEMA {schema}", schema),
+    ]
+}
+
 /// The schema of the raw catalog that holds the stored intermediates (MG-REQ-0526).
 pub(crate) const INTERMEDIATE_SCHEMA: &str = "intermediate";
 /// The table of that schema with one row per stored intermediate (MG-REQ-0526.2).

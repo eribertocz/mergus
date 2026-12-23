@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
+use mergus_catalog::{CatalogStore, DocumentKind};
 use mergus_ports::FileSystem;
+use serde_json::Value;
 
 use super::super::super::ROOT;
 use super::super::super::publish::MODEL_HASH;
@@ -44,6 +46,41 @@ fn mg_req_1224_model_and_data_promoted_together() {
     assert_eq!(promoted.schema_document_id, staging.schema_document_id);
     assert_eq!(promoted.state_document_id, staging.state_document_id);
     assert_eq!(promoted.tables, staging.tables);
+}
+
+/// Whether the column `id` of the table `table` may be null, in the `catalog_schema` that the
+/// manifest of `environment` names.
+#[cfg(test)]
+fn nullable(world: &World, environment: &str, table: &str) -> Value {
+    let id = world.manifest(environment).schema_document_id;
+    let catalog = CatalogStore::local(&world.files, &world.gold);
+    let bytes = catalog.read_document(DocumentKind::Schema, &id).unwrap();
+    let schema: Value = serde_json::from_slice(&bytes).unwrap();
+    let mut relations = schema["relations"].as_array().unwrap().iter();
+    let relation = relations.find(|it| it["source"] == table).unwrap();
+    let mut columns = relation["columns"].as_array().unwrap().iter();
+    let column = columns.find(|it| it["name"] == "id").unwrap();
+    column["nullable"].clone()
+}
+
+#[test]
+fn mg_req_0216_a_promoted_table_keeps_its_nullability() {
+    let Some(world) = World::new("nullable") else {
+        return;
+    };
+    let options = "models/gold/sales/mergus.toml";
+    let held = world.files.read(&Path::new(ROOT).join(options)).unwrap();
+    let held = String::from_utf8(held).unwrap();
+    let checks = "[orders]\nchecks = { not_null = [\"id\"] }\n\n";
+    write(&world.files, options, &[checks, &held].concat());
+    world.ran(7, &["run", "--json"]);
+    // `staging` computes `big_orders` alone and copies the entry of `orders`.
+    world.changed("staging", 2, 8);
+    world.ran(9, &PROMOTE);
+    for environment in ["staging", "prod"] {
+        assert_eq!(nullable(&world, environment, "gold.sales.orders"), false);
+        assert_eq!(nullable(&world, environment, "gold.sales.big_orders"), true);
+    }
 }
 
 #[test]

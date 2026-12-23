@@ -233,6 +233,7 @@ fn with_checks<T>(
         environment: "dev",
         prod: None,
         shares_prod: false,
+        every: None,
         source_commit: None,
         mergus_version: "0.8.0",
         scratch: Path::new("unused"),
@@ -243,6 +244,7 @@ fn with_checks<T>(
         lease: None,
         breaches: &BTreeMap::new(),
         extracted: &BTreeMap::new(),
+        named: &BTreeMap::new(),
     };
     let (read, model) = (project(), Path::new("unused"));
     let catalog = CatalogStore::local(&RealFileSystem, Path::new(&lake.location));
@@ -266,6 +268,7 @@ fn mg_req_0237_6_a_summary_check_reads_the_version_it_verifies() {
             previous: None,
             copied: false,
             reused: false,
+            fingerprint: "sha256:0".to_owned(),
         }],
         kept: Vec::new(),
         levels: BTreeMap::new(),

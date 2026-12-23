@@ -2,6 +2,8 @@
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
 
+use super::ResultRecord;
+
 /// How a computed step ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepEnd {
@@ -22,6 +24,11 @@ pub trait StepEvents {
 
     /// The computed `step`, reported started before, has ended as `end` says.
     fn finished(&mut self, step: &Step, end: &StepEnd);
+
+    /// The tests of a computed step gave `record` (MG-REQ-0803.3), after the step ended.
+    fn tested(&mut self, record: &ResultRecord) {
+        let _ = record;
+    }
 }
 
 /// Reports nothing.

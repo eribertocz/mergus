@@ -8,7 +8,7 @@ use mergus_ports::{DatabaseConnection, SqlValue};
 use mergus_project::{Effective, LayoutError, ModelOptions, Origin, Publication, Setting};
 use mergus_quality::{
     Action, CheckContext, CheckEntry, ReadError, Relation, Rewritten, Scope, Test, TestTables,
-    compile, model_tests, read_checks, rewrite_checks,
+    compile, model_tests, named_models, read_checks, rewrite_checks,
 };
 use serde_json::{Value, json};
 
@@ -363,4 +363,26 @@ fn mg_req_0806_4_range_and_expect_fail_the_same_rows() {
             );
         }
     }
+}
+
+/// MG-REQ-0803.4: a test names the model of its `relationship`, as a text or as a table, among
+/// the models of the project; the model itself, one the project lacks and a test that is not
+/// valid name none.
+#[test]
+fn mg_req_0803_4_the_models_the_tests_of_a_model_name() {
+    let models = common::models();
+    let named = |checks: &[Value], warnings: &[Value]| {
+        let found = named_models(&model(checks, warnings), &models);
+        found.into_iter().collect::<Vec<_>>()
+    };
+    let text = |other: &str| json!(format!("relationship(customer, {other}.id)"));
+    let table = |other: &str| json!({ "relationship": { "customer": format!("{other}.id") } });
+    for written in [text, table] {
+        assert_eq!(named(&[written("customers")], &[]), ["customers"]);
+        assert_eq!(named(&[], &[written("customers")]), ["customers"]);
+        assert!(named(&[written("orders")], &[]).is_empty());
+        assert!(named(&[written("nothing")], &[]).is_empty());
+    }
+    let others = [json!("not_null(customer)"), json!("no("), json!(1)];
+    assert!(named(&others, &[json!({ "not_null": "customer" })]).is_empty());
 }
