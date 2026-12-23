@@ -10,6 +10,7 @@ mod held;
 mod names;
 mod pii;
 mod registry;
+mod resume;
 mod rows;
 mod trigger;
 mod types;
