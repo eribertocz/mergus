@@ -208,7 +208,7 @@ impl ParameterValueError {
 }
 
 /// The parameters of a project, by name, each with the value a run uses: that of
-/// `[parameters]`, or of the environment [`Parameters::for_environment`] selects.
+/// `[parameters]`, or of the environment [`crate::Configuration::for_environment`] selects.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parameters {
     selected: BTreeMap<String, Parameter>,

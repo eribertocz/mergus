@@ -38,7 +38,7 @@ impl PlanModel {
     /// Builds the model from what `mergus-project` read: its effective options, its
     /// identifier, its code (the [`crate::sql_code`] of a `.sql` model's tree, a `.py` model's
     /// text) and its resolved references
-    /// ([`mergus_project::read_sql_references`]; none for a Python model). A `.sql` model is
+    /// ([`mergus_project::read_model_reads`]; none for a Python model). A `.sql` model is
     /// one DuckDB step named like the model (MG-REQ-0631.2); a Python model gets no step here.
     #[must_use]
     pub fn from_project(
