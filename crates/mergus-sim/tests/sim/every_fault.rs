@@ -212,6 +212,7 @@ fn source_faults() {
         let mut reader = connector.open("orders")?;
         let mut read = Vec::new();
         while let Some(batch) = reader.next_batch()? {
+            assert!(read.len() < 10, "the source does not end");
             read.push(String::from_utf8(batch).unwrap());
         }
         Ok::<_, PortError>(read)
