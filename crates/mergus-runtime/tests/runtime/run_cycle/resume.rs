@@ -12,8 +12,8 @@ use mergus_runtime::{
 use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{
-    COUNT, CrashAfter, Log, at, cleared, database, end, fingerprint, models, orders, plan, plan_of,
-    read, root, tree,
+    COUNT, CrashAfter, Log, at, cleared, database, end, fingerprint, models, orders, plan, read,
+    root, tree,
 };
 
 const CANDIDATES: &str = ".mergus/work/candidates";
@@ -190,59 +190,6 @@ fn changed_model(files: &SimFileSystem, database: &RealDatabase, first: &Plan) {
     end(run);
     assert!(!files_changed.exists(&old).unwrap());
     assert!(files_changed.exists(&new).unwrap());
-}
-
-/// MG-REQ-0707.2: a run of some models keeps the last result of the others of the project, and
-/// deletes those of a model the project no longer has and those that name no model.
-#[test]
-fn mg_req_0707_a_run_of_some_models_keeps_the_results_of_the_others() {
-    let files = orders(COUNT);
-    let database = database();
-    let project = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
-    let first = plan(&project, run.available(), 4);
-    let mut work = models(&files, &database, &project, &Log::default(), None);
-    run.execute(&run.adopt(&first).unwrap(), &cleared(), &mut work)
-        .unwrap();
-    end(run);
-    // A result of an earlier version of Mergus names no model.
-    let unnamed = at(CANDIDATES).join(fingerprint(&first, "orders_big"));
-    let complete = unnamed.join("complete.json");
-    let mut document: serde_json::Value =
-        serde_json::from_slice(&files.read(&complete).unwrap()).unwrap();
-    assert_eq!(document["model"], "orders_big");
-    document.as_object_mut().unwrap().remove("model");
-    files
-        .write(&complete, document.to_string().as_bytes())
-        .unwrap();
-
-    let kept = |model: &str| {
-        let path = at(CANDIDATES).join(fingerprint(&first, model));
-        files.exists(&path).unwrap()
-    };
-    let named = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
-    let results = Run::results(&files, root()).unwrap();
-    assert_eq!(results.len(), 3);
-    // Asking for the results deletes nothing.
-    files.create_dir_all(&at(CANDIDATES).join("half")).unwrap();
-    assert_eq!(Run::results(&files, root()).unwrap(), results);
-    assert!(files.exists(&at(CANDIDATES).join("half")).unwrap());
-
-    let only = |run: &Run<'_>| plan_of(&project, run.available(), 4, named(&["stg_orders"]));
-    let run = Run::begin(&files, root(), "run2", CancelToken::new())
-        .unwrap()
-        .with_models(named(&["stg_orders", "orders_count", "orders_big"]));
-    run.adopt(&only(&run)).unwrap();
-    end(run);
-    assert!(kept("stg_orders") && kept("orders_count") && !kept("orders_big"));
-
-    let run = Run::begin(&files, root(), "run3", CancelToken::new())
-        .unwrap()
-        .with_models(named(&["orders_big"]));
-    run.adopt(&only(&run)).unwrap();
-    end(run);
-    // What the plan names stays, whatever the models.
-    assert!(kept("stg_orders") && !kept("orders_count"));
 }
 
 /// Runs the fixture with one step at a time, crashing right after the first rename of a

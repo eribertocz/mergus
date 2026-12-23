@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use arrow::ipc::reader::FileReader;
 use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError, Timestamp};
 
@@ -102,21 +103,40 @@ impl<'a> Candidates<'a> {
     /// `result.arrow` (MG-REQ-0707.1). A `complete.json` that cannot be parsed or records no
     /// checksum, or a missing `result.arrow`, makes it unverified.
     pub(crate) fn is_verified(&self, fingerprint: &str) -> Result<bool, RunError> {
-        let complete = self.dir(fingerprint).join(COMPLETE);
-        let document = match self.files.read(&complete) {
-            Ok(document) => document,
-            Err(PortError::NotFound(_)) => return Ok(false),
-            Err(error) => return Err(RunError::work(self.root, &complete, &error)),
-        };
-        let recorded = serde_json::from_slice::<serde_json::Value>(&document)
-            .ok()
-            .and_then(|document| document.get("checksum")?.as_str().map(str::to_owned));
-        let Some(recorded) = recorded else {
+        let Some(recorded) = self.recorded(fingerprint)? else {
             return Ok(false);
         };
         let result = self.result(fingerprint);
         match checksum::of_file(self.files, &result) {
             Ok(actual) => Ok(actual == recorded),
+            Err(PortError::NotFound(_)) => Ok(false),
+            Err(error) => Err(RunError::work(self.root, &result, &error)),
+        }
+    }
+
+    /// The checksum the `complete.json` of the candidate of `fingerprint` records; `None` when
+    /// it is not there or not whole.
+    fn recorded(&self, fingerprint: &str) -> Result<Option<String>, RunError> {
+        let complete = self.dir(fingerprint).join(COMPLETE);
+        let document = match self.files.read(&complete) {
+            Ok(document) => document,
+            Err(PortError::NotFound(_)) => return Ok(None),
+            Err(error) => return Err(RunError::work(self.root, &complete, &error)),
+        };
+        Ok(serde_json::from_slice::<serde_json::Value>(&document)
+            .ok()
+            .and_then(|document| document.get("checksum")?.as_str().map(str::to_owned)))
+    }
+
+    /// Whether the candidate of `fingerprint` is complete and its result file opens: its end,
+    /// the footer of the Arrow file, is read, and none of its rows (MG-REQ-0707.1).
+    fn opens(&self, fingerprint: &str) -> Result<bool, RunError> {
+        if self.recorded(fingerprint)?.is_none() {
+            return Ok(false);
+        }
+        let result = self.result(fingerprint);
+        match self.files.open(&result) {
+            Ok(rows) => Ok(FileReader::try_new(rows, None).is_ok()),
             Err(PortError::NotFound(_)) => Ok(false),
             Err(error) => Err(RunError::work(self.root, &result, &error)),
         }
@@ -174,16 +194,16 @@ impl<'a> Candidates<'a> {
         Ok(complete)
     }
 
-    /// The fingerprints of the complete candidates whose rows match their checksum, deleting
-    /// nothing: what a run that starts now would find.
-    pub(crate) fn verified(&self) -> Result<BTreeSet<String>, RunError> {
-        let mut verified = BTreeSet::new();
+    /// The fingerprints of the complete candidates whose result file opens, deleting nothing and
+    /// reading no rows: the results `plan` and `ls` take as available (MG-REQ-0707.1).
+    pub(crate) fn opening(&self) -> Result<BTreeSet<String>, RunError> {
+        let mut opening = BTreeSet::new();
         for fingerprint in self.fingerprints()? {
-            if self.is_verified(&fingerprint)? {
-                verified.insert(fingerprint);
+            if self.opens(&fingerprint)? {
+                opening.insert(fingerprint);
             }
         }
-        Ok(verified)
+        Ok(opening)
     }
 
     /// Deletes every candidate that no step of `plan` names and whose model is not one of

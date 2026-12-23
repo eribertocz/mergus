@@ -144,13 +144,14 @@ impl<'a> Run<'a> {
 
     /// The fingerprints of the results a run of the project at `root` that starts now would find
     /// in work, deleting nothing and taking no lock: what makes a plan the one of that run
-    /// (MG-REQ-0712). Reads the rows of every complete candidate.
+    /// (MG-REQ-0712). No row is read, so a result whose rows were damaged counts
+    /// (MG-REQ-0707.1).
     ///
     /// # Errors
     ///
     /// Fails with [`RunError::Work`] when the work zone cannot be read.
     pub fn results(files: &dyn FileSystem, root: &Path) -> Result<BTreeSet<String>, RunError> {
-        Candidates::new(files, root, root).verified()
+        Candidates::new(files, root, root).opening()
     }
 
     /// The run of the project of `models`: [`Run::adopt`] keeps the last result of each of them
