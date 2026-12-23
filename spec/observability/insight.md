@@ -68,9 +68,11 @@ MVP; Polars steps have table lineage in the MVP and column lineage later.
    `contract_version`, `environment`, `manifest_id`, `direction`, `root`, `nodes` (each
    {`id`, `kind` `model` or `raw`, `name`, `column`, `version`, `note`}) and `edges` (each
    {`from`, `to`}), sorted by `id`.
+6. MG-REQ-1122.6: every run writes the `ops.lineage` rows of each model it computes: one per column
+   and input column its parse gives, or one without columns per input table when it gives none.
 
 - Kind: behavior
-- Decision: 0105
+- Decision: 0105, 0163
 - Verify: test `mg_req_1122_lineage_with_versions`
 
 ### MG-REQ-1123 · Audit in time

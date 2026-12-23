@@ -1,7 +1,7 @@
 ---
 id: ops-recovery
 title: Recovery ladder, backups and objectives
-crate: mergus-runtime
+crate: mergus-upkeep
 phase: "0.12"
 status: draft
 depends_on: [contracts-manifest, environments-promotion]
