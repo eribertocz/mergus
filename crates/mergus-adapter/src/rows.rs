@@ -47,6 +47,26 @@ impl RowFilter {
     ///
     /// Returns [`AdapterError::Arrow`] when the keys cannot be compared; the stream fails when
     /// it lacks a column of the filter.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use arrow::array::{ArrayRef, RecordBatch, RecordBatchIterator, StringArray};
+    /// use mergus_adapter::RowFilter;
+    ///
+    /// let loads: ArrayRef = Arc::new(StringArray::from(vec!["l1", "l2", "l3"]));
+    /// let batch = RecordBatch::try_from_iter([("load", loads)])?;
+    /// let schema = batch.schema();
+    /// let stream = Box::new(RecordBatchIterator::new([Ok(batch)], schema));
+    ///
+    /// let after = RowFilter::LoadsAfter {
+    ///     column: "load".to_owned(),
+    ///     load_id: "l1".to_owned(),
+    /// };
+    /// let kept = after.select(stream)?.collect::<Result<Vec<_>, _>>()?;
+    /// assert_eq!(kept.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn select(&self, stream: BatchStream) -> Result<BatchStream, AdapterError> {
         let keep = match self {
             Self::Load { column, load_id } => Keep::Load(column.clone(), load_id.clone(), false),

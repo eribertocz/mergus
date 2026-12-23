@@ -13,6 +13,16 @@ use crate::validate::Violation;
 /// Returns the fields an event of `kind` requires besides the common ones
 /// (`contracts/events.md` section 1). A diagnostic's `location` is absent when the cause has
 /// no location (MG-REQ-0296.4), so it is not listed.
+///
+/// ```
+/// use mergus_contracts::generated::mergus_events_v1::MergusEventsType;
+/// use mergus_contracts::required_fields;
+///
+/// assert_eq!(
+///     required_fields(MergusEventsType::Published),
+///     ["environment", "manifest_id"]
+/// );
+/// ```
 #[must_use]
 pub fn required_fields(kind: MergusEventsType) -> &'static [&'static str] {
     match kind {
@@ -35,6 +45,29 @@ pub fn required_fields(kind: MergusEventsType) -> &'static [&'static str] {
 ///
 /// Fails as [`validate`] does, and with [`EmitError::Invalid`] listing every required field
 /// of its type the event lacks and what is wrong with its `result`.
+///
+/// ```
+/// use mergus_contracts::generated::mergus_events_v1::MergusEvents;
+/// use mergus_contracts::{read, validate_event};
+/// use serde_json::json;
+///
+/// let mut event: MergusEvents = read(&json!({
+///     "contract": "mergus_events",
+///     "contract_version": 1,
+///     "type": "published",
+///     "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+///     "sequence": 1,
+///     "timestamp": "2026-01-15T10:00:00.000Z",
+///     "environment": "prod",
+///     "manifest_id": "m1",
+/// }))?;
+/// assert!(validate_event(&event).is_ok());
+///
+/// // Its type requires the manifest.
+/// event.manifest_id = None;
+/// assert!(validate_event(&event).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn validate_event(event: &MergusEvents) -> Result<ValidDocument, EmitError> {
     let valid = validate(event)?;
     let mut violations: Vec<Violation> = required_fields(event.r#type)

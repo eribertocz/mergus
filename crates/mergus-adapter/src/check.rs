@@ -53,6 +53,20 @@ impl fmt::Display for Requirement {
 ///
 /// Returns a [`CapabilityError`] naming every requirement not declared, in the order of
 /// `needs`.
+///
+/// ```
+/// use mergus_adapter::{Capabilities, Requirement, WriteMode, check_capabilities};
+///
+/// let declared = Capabilities {
+///     write_modes: vec![WriteMode::Append],
+///     ..Capabilities::default()
+/// };
+/// let append = Requirement::WriteMode(WriteMode::Append);
+/// assert!(check_capabilities(&declared, &[append.clone()]).is_ok());
+///
+/// let refused = check_capabilities(&declared, &[append, Requirement::Versioning]).unwrap_err();
+/// assert_eq!(refused.missing, [Requirement::Versioning]);
+/// ```
 pub fn check_capabilities(
     capabilities: &Capabilities,
     needs: &[Requirement],

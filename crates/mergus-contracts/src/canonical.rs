@@ -17,6 +17,13 @@ const SMALL_LIMIT: i32 = -6;
 ///
 /// Numbers are read as IEEE 754 doubles first, as the RFC requires, so an integer beyond
 /// 2^53 is written as the double closest to it.
+///
+/// ```
+/// use mergus_contracts::canonical_json;
+/// use serde_json::json;
+///
+/// assert_eq!(canonical_json(&json!({"b": 1.0, "a": [true]})), r#"{"a":[true],"b":1}"#);
+/// ```
 pub fn canonical_json(value: &Value) -> String {
     let mut out = String::new();
     write_value(value, &mut out);
