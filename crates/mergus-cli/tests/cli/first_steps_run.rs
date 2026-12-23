@@ -8,7 +8,8 @@
 use std::path::{Path, PathBuf};
 
 use mergus_ports::FileSystem;
-use mergus_ports::real::RealFileSystem;
+use mergus_ports::real::{RealFileSystem, RealProcess};
+use mergus_ports::{Process, ProcessCommand};
 use serde_json::{Value, json};
 
 use crate::polars_run::polars_python;
@@ -154,5 +155,42 @@ fn mg_req_0526_a_python_model_of_any_zone_or_without_rows_is_stored() {
             assert_eq!(row[0].as_deref(), Some("19:00 -05"));
             assert_eq!(row[1].as_deref(), Some("2026-01-01 00:00:00+00"));
         }
+    }
+}
+
+/// The exit code and the standard output of `mergus <args>` in a folder without a project.
+fn printed(args: &[&str]) -> (Option<i32>, String) {
+    let command = ProcessCommand {
+        program: env!("CARGO_BIN_EXE_mergus").to_owned(),
+        args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        current_dir: Some(PathBuf::from(env!("CARGO_TARGET_TMPDIR"))),
+        env: Vec::new(),
+        clear_env: false,
+    };
+    let output = RealProcess.run(&command).unwrap();
+    (output.code, String::from_utf8(output.stdout).unwrap())
+}
+
+/// MG-REQ-1356: the help is the table of the commands, for the binary and for one command.
+#[test]
+fn mg_req_1356_help_lists_commands_and_options() {
+    let (code, text) = printed(&["--help"]);
+    assert_eq!(code, Some(0));
+    for command in ["run", "new model", "add source", "python install"] {
+        let line = format!("\n  {command:<15}  ");
+        assert!(text.contains(&line), "{command}: {text}");
+    }
+    for args in [&["run", "--help"][..], &["run", "-h"], &["--help", "run"]] {
+        let (code, text) = printed(args);
+        assert_eq!(code, Some(0), "{args:?}");
+        assert!(text.starts_with("Usage: mergus run "), "{text}");
+        for option in [
+            "--env <value>",
+            "--max-parallel <number>",
+            "--exclude <selection>",
+        ] {
+            assert!(text.contains(&format!("\n  {option}")), "{option}: {text}");
+        }
+        assert!(text.contains("Default: `prod`."), "{text}");
     }
 }

@@ -308,7 +308,7 @@ mod tests {
     use mergus_ports::FileSystem;
     use mergus_ports::real::RealFileSystem;
 
-    use super::{FILES, entries, entry};
+    use super::{FILES, entries, entry, file};
 
     #[test]
     fn mg_req_0721_missing_secret_is_a_security_failure() {
@@ -316,6 +316,20 @@ mod tests {
         let missing = entry("MG-0701").unwrap();
         assert_eq!(missing.exit_code, 6);
         assert!(!missing.retryable);
+    }
+
+    #[test]
+    fn mg_req_0359_the_fix_of_an_error_is_the_one_of_its_message() {
+        let menura = file("MG-0206").unwrap();
+        let pinned = format!("--tag v{} ", mergus_contracts::names::MENURA_VERSION);
+        assert!(menura.contains(&pinned), "{menura}");
+        let reused = file("MG-1205").unwrap();
+        assert!(reused.contains("phase 0.13"), "{reused}");
+        let unpublished = entry("MG-1206").unwrap().hint;
+        assert!(!unpublished.contains("staging"), "{unpublished}");
+        let raised = entry("MG-0627").unwrap().hint;
+        assert!(raised.contains("ColumnNotFoundError"), "{raised}");
+        assert!(!raised.contains("LazyFrame"), "{raised}");
     }
 
     #[test]
