@@ -11,6 +11,7 @@ use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
 use super::freshness::members;
+use super::pii::labels;
 use super::tables::{tables, written_results};
 use crate::{ReadPorts, ReadProject, plan_project, read_project};
 
@@ -140,6 +141,22 @@ fn mg_req_1201_a_publication_reads_no_result_of_a_reused_model() {
         let start = ((None, Some(&prod)), shares_prod);
         assert_eq!(written_results(&read, &reuses, start), BTreeSet::new());
     }
+}
+
+/// A gold model whose columns cannot be read is not passed unchecked; one of `prod` was checked.
+#[test]
+fn mg_req_1036_2_a_gold_model_is_checked_by_its_columns() {
+    let files = SimFileSystem::new();
+    let read = project(&files);
+    let parser = RealSqlParser::new();
+    let error = |plan: &Plan| {
+        let labels = labels(&files, &parser, &read, plan);
+        labels.err().map(|error| error.to_string())
+    };
+    // No result is there.
+    let kept = error(&plan(&read, &["one", "two"], &["one"])).unwrap();
+    assert!(kept.contains("the candidate `"), "{kept}");
+    assert_eq!(error(&plan(&read, &[], &["one", "two"])), None);
 }
 
 #[test]
