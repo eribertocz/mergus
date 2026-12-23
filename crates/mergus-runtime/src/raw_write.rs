@@ -7,7 +7,7 @@ use arrow::compute::{concat_batches, filter_record_batch};
 use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
 use arrow::row::OwnedRow;
-use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{BatchStream, RowFilter, StorageAdapter, VersionRef, WriteMode};
 use mergus_ports::Timestamp;
 use mergus_source::DeclaredTable;
 
@@ -35,15 +35,19 @@ pub struct RawLoad {
     pub deleted: Vec<RecordBatch>,
 }
 
-/// The two raw tables of a load, ready to write.
+/// What a load writes to its two raw tables.
 struct Tables {
+    /// The rows to append to `__changes`.
     changes: RecordBatch,
+    /// The rows of the current table: the load's.
     current: RecordBatch,
+    /// The keys whose current rows leave; `None` for a table without `key`, replaced whole.
+    replaced: Option<RecordBatch>,
 }
 
 /// Writes `load` into its raw tables through `adapter`, in one commit (MG-REQ-0518.1): its rows
-/// are appended to `raw.<source>__<table>__changes` and `raw.<source>__<table>` is replaced by
-/// the current rows. Both keep the source's columns with their native types (MG-REQ-0511),
+/// are appended to `raw.<source>__<table>__changes` and `raw.<source>__<table>` keeps the
+/// current rows. Both keep the source's columns with their native types (MG-REQ-0511),
 /// followed by `_load_id`, `_extracted_at`, `_deleted` and `_deleted_at` (MG-REQ-0512).
 ///
 /// For a table with `key`, the current rows are those of the current table at `previous`,
@@ -73,7 +77,14 @@ pub fn write_raw(
         WriteMode::Append,
         stream(tables.changes),
     )?;
-    adapter.write(&current_table, WriteMode::Replace, stream(tables.current))?;
+    let current = stream(tables.current);
+    match tables.replaced {
+        Some(keys) => {
+            let key = &load.table.key;
+            adapter.write_rows(&current_table, previous, key, stream(keys), current)?;
+        }
+        None => adapter.write(&current_table, WriteMode::Replace, current)?,
+    }
     Ok(adapter.commit()?)
 }
 
@@ -118,28 +129,41 @@ fn tables(
         return Ok(Tables {
             changes: loaded.clone(),
             current: loaded,
+            replaced: None,
         });
     }
     let keys = Keys::new(&schema, &load.table.key).map_err(rows)?;
     let returned = unique_keys(&keys, &loaded, load)?;
+    let deleted = keys.batch(&load.deleted).map_err(rows)?;
     let before = match previous {
-        Some(version) => read(adapter, current_table, version, &schema)?,
-        None => RecordBatch::new_empty(schema.clone()),
+        Some(version) if deleted.num_rows() > 0 => {
+            let deleted = RowFilter::Keys(deleted.clone());
+            read(adapter, current_table, version, &deleted, &schema)?
+        }
+        _ => RecordBatch::new_empty(schema.clone()),
     };
-    let deleted = keys.set(&load.deleted).map_err(rows)?;
-    let before_keys = keys.of(&before).map_err(rows)?;
-    let mask = |keep: &dyn Fn(&OwnedRow) -> bool| -> BooleanArray {
-        before_keys.iter().map(|key| Some(keep(key))).collect()
-    };
-    let kept = mask(&|key| !returned.contains(key) && !deleted.contains(key));
-    let gone = mask(&|key| !returned.contains(key) && deleted.contains(key));
-    let kept = filter_record_batch(&before, &kept).map_err(rows)?;
-    let gone = filter_record_batch(&before, &gone).map_err(rows)?;
+    let gone = without(&keys, &before, &returned).map_err(rows)?;
     let gone = with_metadata(&gone, count, &schema, &metadata, true).map_err(rows)?;
+    let touched = [keys.batch([&loaded]).map_err(rows)?, deleted];
     Ok(Tables {
         changes: concat_batches(&schema, &[loaded.clone(), gone]).map_err(rows)?,
-        current: concat_batches(&schema, &[kept, loaded]).map_err(rows)?,
+        current: loaded,
+        replaced: Some(concat_batches(&keys.schema(), &touched).map_err(rows)?),
     })
+}
+
+/// The rows of `before` whose key is not one of `returned`.
+fn without(
+    keys: &Keys,
+    before: &RecordBatch,
+    returned: &BTreeSet<OwnedRow>,
+) -> Result<RecordBatch, ArrowError> {
+    let gone: BooleanArray = keys
+        .of(before)?
+        .iter()
+        .map(|key| Some(!returned.contains(key)))
+        .collect();
+    filter_record_batch(before, &gone)
 }
 
 /// The keys of `loaded`, which must all differ (MG-REQ-0518.3).
@@ -165,11 +189,12 @@ fn unique_keys(
     Ok(seen)
 }
 
-/// The rows of `table` at `version`, with the columns of `schema`.
+/// The rows of `table` at `version` that `selected` selects, with the columns of `schema`.
 fn read(
     adapter: &dyn StorageAdapter,
     table: &str,
     version: &VersionRef,
+    selected: &RowFilter,
     schema: &SchemaRef,
 ) -> Result<RecordBatch, RawError> {
     let rows = |error: ArrowError| RawError::Rows {
@@ -177,7 +202,7 @@ fn read(
         error,
     };
     let mut batches = Vec::new();
-    for batch in adapter.read_at(table, version)? {
+    for batch in adapter.read_rows_at(table, version, selected)? {
         batches.push(conform(&batch.map_err(rows)?, schema).map_err(rows)?);
     }
     concat_batches(schema, &batches).map_err(rows)

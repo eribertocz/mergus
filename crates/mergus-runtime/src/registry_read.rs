@@ -11,6 +11,7 @@ use mergus_adapter::{AdapterError, StorageAdapter, VersionRef};
 use mergus_ports::Timestamp;
 
 use crate::RawError;
+use crate::raw_reads::of_table;
 use crate::registry::{LOADS, micros, utc};
 
 /// The last recorded load of a table.
@@ -73,7 +74,9 @@ pub fn table_loads(
 ) -> Result<TableLoads, RawError> {
     let mut loads = TableLoads::default();
     let mut last: Option<(i64, LastLoad)> = None;
-    for batch in ops.read_at(LOADS, version).map_err(RawError::Registry)? {
+    let of_table = of_table(source, table).map_err(unreadable)?;
+    let rows = ops.read_rows_at(LOADS, version, &of_table);
+    for batch in rows.map_err(RawError::Registry)? {
         let batch = batch.map_err(unreadable)?;
         let text = |name: &str| {
             batch
@@ -81,19 +84,10 @@ pub fn table_loads(
                 .and_then(|column| column.as_string_opt::<i32>().cloned())
                 .ok_or_else(|| missing(name))
         };
-        let (sources, tables, ids, marks, results) = (
-            text("source")?,
-            text("table")?,
-            text("load_id")?,
-            text("watermark_after")?,
-            text("result")?,
-        );
+        let (ids, marks, results) = (text("load_id")?, text("watermark_after")?, text("result")?);
         let started = times(&batch, "started_at")?.ok_or_else(|| missing("started_at"))?;
         let checked = times(&batch, "deletes_checked_at")?;
         for index in 0..batch.num_rows() {
-            if sources.value(index) != source || tables.value(index) != table {
-                continue;
-            }
             let row = LastLoad {
                 load_id: ids.value(index).to_owned(),
                 watermark_after: (!marks.is_null(index)).then(|| marks.value(index).to_owned()),

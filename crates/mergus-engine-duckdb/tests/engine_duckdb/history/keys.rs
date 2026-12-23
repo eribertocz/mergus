@@ -2,7 +2,7 @@
 //! repeated key is reported by its column and count, never its value (MG-REQ-1103).
 
 use mergus_engine_duckdb::{Deletes, EngineError, HistoryInput, apply_history};
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlValue, sql};
 
 use super::{
     APRIL, CURRENT, END, MARCH, ON_MARCH, history, input, segment_city, session, version, versions,
@@ -40,7 +40,11 @@ fn mg_req_0663_null_key_fails_and_writes_nothing() {
     let error = apply_history(session.as_mut(), &run).unwrap_err();
     assert!(matches!(&error, EngineError::HistoryNullKey { key, .. } if key == "id"));
     assert_eq!(error.code(), Some("MG-0610"));
-    assert!(session.query_arrow("SELECT * FROM dim", &[]).is_err());
+    assert!(
+        session
+            .query_arrow(&sql!("SELECT * FROM dim"), &[])
+            .is_err()
+    );
 }
 
 #[test]
@@ -74,14 +78,14 @@ fn mg_req_1103_log_api_rejects_row_values() {
     let mut session = session();
     session
         .execute(
-            "CREATE TABLE src (id VARCHAR, segment VARCHAR, city VARCHAR)",
+            &sql!("CREATE TABLE src (id VARCHAR, segment VARCHAR, city VARCHAR)"),
             &[],
         )
         .unwrap();
     for value in values {
-        let insert = "INSERT INTO src VALUES (?, 'a', 'x'), (?, 'b', 'y')";
+        let insert = sql!("INSERT INTO src VALUES (?, 'a', 'x'), (?, 'b', 'y')");
         let row = SqlValue::Text(value.to_owned());
-        session.execute(insert, &[row.clone(), row]).unwrap();
+        session.execute(&insert, &[row.clone(), row]).unwrap();
     }
     let run = history(segment_city(), Deletes::Close, HistoryInput::Other, MARCH);
     let error = apply_history(session.as_mut(), &run).unwrap_err();

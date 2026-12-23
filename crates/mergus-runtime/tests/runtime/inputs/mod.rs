@@ -11,7 +11,7 @@ mod report;
 mod scanned;
 mod seeds;
 mod shared;
-mod world;
+pub(crate) mod world;
 
 use std::sync::{Arc, Mutex};
 

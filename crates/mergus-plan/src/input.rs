@@ -38,7 +38,7 @@ impl PlanModel {
     /// Builds the model from what `mergus-project` read: its effective options, its
     /// identifier, its code (the [`crate::sql_code`] of a `.sql` model's tree, a `.py` model's
     /// text) and its resolved references
-    /// ([`mergus_project::read_sql_references`]; none for a Python model). A `.sql` model is
+    /// ([`mergus_project::read_model_reads`]; none for a Python model). A `.sql` model is
     /// one DuckDB step named like the model (MG-REQ-0631.2); a Python model gets no step here.
     #[must_use]
     pub fn from_project(
@@ -127,6 +127,15 @@ pub struct PlanRequest {
     /// The definition hash of each model whose result the environment reads from `prod`, by
     /// model name: a model whose own definition equals it is skipped (MG-REQ-1203.2).
     pub reuse: BTreeMap<String, String>,
+    /// The stored intermediates of the raw store, by the name of their table, which is the
+    /// [`crate::physical_name`] of the model (MG-REQ-0526.1).
+    pub stored: BTreeMap<String, StoredTable>,
+    /// Whether the steps computed store their intermediates; `mergus preview` stores none, so a
+    /// result in work is enough for it (MG-REQ-0680).
+    pub stores: bool,
+    /// The project parameters each model reads, by model name, each by its name to its
+    /// [`crate::parameter_entry`] (MG-REQ-0696); a model that reads none has no entry.
+    pub parameters: BTreeMap<String, BTreeMap<String, Value>>,
     /// The version of each input that is not a model, by input name: the raw token of a raw
     /// table (`raw.<table>`), `None` before its first load, the hash of a seed or of a macro
     /// (MG-REQ-0711.1). An input with no entry stops the plan (MG-REQ-0711.3).
@@ -150,6 +159,16 @@ pub struct PlanRequest {
     pub history_rebuild_confirmed: bool,
 }
 
+/// What the planner needs of the row of one stored intermediate (MG-REQ-0526.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredTable {
+    /// The fingerprint of the model its rows are the result of.
+    pub fingerprint: String,
+    /// Whether the environment of the plan never replaces it: the row names another one, and
+    /// this one is not `prod` (MG-REQ-0526.4).
+    pub kept: bool,
+}
+
 /// The range of `mergus backfill <model> --from <date> [--to <date>]` (MG-REQ-0657.1). The
 /// plan widens it to whole periods of the model's grain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,8 +181,8 @@ pub struct Backfill {
 
 impl PlanRequest {
     /// A request for `selected` with the default `max_parallel`, no available result, no
-    /// reused definition, no input version, no engine version, no row estimate, no affected period, no run start,
-    /// no backfill, and no history rebuild confirmed.
+    /// reused definition, no stored intermediate, no parameter, no input version, no engine
+    /// version, no row estimate, no affected period, no run start, no backfill, and no history rebuild confirmed.
     #[must_use]
     pub fn new(mergus_version: &str, environment: &str, selected: BTreeSet<String>) -> Self {
         Self {
@@ -173,6 +192,9 @@ impl PlanRequest {
             selected,
             available: BTreeSet::new(),
             reuse: BTreeMap::new(),
+            stored: BTreeMap::new(),
+            stores: true,
+            parameters: BTreeMap::new(),
             versions: BTreeMap::new(),
             engines: BTreeMap::new(),
             affected: BTreeMap::new(),

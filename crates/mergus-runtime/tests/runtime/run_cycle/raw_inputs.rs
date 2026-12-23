@@ -12,7 +12,7 @@ use arrow::ipc::reader::FileReader;
 use mergus_adapter::{AdapterError, StorageAdapter, WriteMode};
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
-use mergus_ports::{Environment, FileSystem, PortError, Random, Timestamp};
+use mergus_ports::{Environment, FileSystem, PortError, Random, SqlText, Timestamp};
 use mergus_runtime::{
     CANDIDATES, CancelToken, Catalog, Clients, Executed, InPlace, ModelWork, Profile, RESULT,
     RawError, RawLoad, Run, RunError, SqlCatalog, SqlWork, StepFailure, Work, Zone, ZoneStorage,
@@ -170,7 +170,7 @@ pub(crate) fn named_work<'a>(
     let named = SqlWork {
         database,
         files,
-        sql: NAMED.to_owned(),
+        sql: SqlText::external(NAMED),
         params: Vec::new(),
         macros,
         inputs: Vec::new(),
@@ -331,7 +331,7 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
     let work = SqlWork {
         database: &database,
         files: &files,
-        sql: NAMED.to_owned(),
+        sql: SqlText::external(NAMED),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),

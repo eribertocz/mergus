@@ -4,8 +4,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mergus_ports::ResultColumn;
+use mergus_ports::{
+    Database, DatabaseLocation, DuckLakeAccess, PortError, ResultColumn, SqlValue,
+    quote_identifier, sql,
+};
 use mergus_project::Source;
+use mergus_security::PiiKey;
 use mergus_source::{AttachedSource, DeclaredTable, RawNames, source_columns};
 
 use super::planned::{Item, file_location};
@@ -13,7 +17,7 @@ use super::{InputError, InputPorts, InputStores};
 use crate::file_describe::file_columns;
 use crate::file_rows::FILE_COLUMNS;
 use crate::raw_rows::METADATA;
-use crate::{FileLoad, FilePorts, StepFailure, Stores};
+use crate::{FileLoad, FilePorts, SqlCatalog, StepFailure, Stores};
 
 /// The DuckDB types of the metadata columns of a raw table, in the order of
 /// [`METADATA`] (MG-REQ-0512).
@@ -28,11 +32,13 @@ const METADATA_TYPES: [&str; 4] = [
 /// its source columns (MG-REQ-0457).
 const FILE_TYPES: [&str; 2] = ["VARCHAR", "BIGINT"];
 
-/// The columns of the table of `item` in `attached`, with the metadata columns when `raw`.
+/// The columns of the table of `item` in `attached`, with the metadata columns when `raw`,
+/// which a run writes with the pseudonym key `key`.
 pub(super) fn described(
     attached: &mut AttachedSource,
     item: &Item<'_>,
     raw: bool,
+    key: Option<&PiiKey>,
 ) -> Result<Vec<ResultColumn>, InputError> {
     let Item::Table { source, table, .. } = item else {
         return Ok(Vec::new());
@@ -53,7 +59,7 @@ pub(super) fn described(
         .collect();
     if raw {
         // MG-REQ-1031.3: raw holds no blocked column, and pseudonyms as `VARCHAR`.
-        columns = numbered(crate::pii::raw_columns(source, &table.name, columns));
+        columns = numbered(crate::pii::raw_columns(source, &table.name, columns, key));
         columns.extend(typed(&METADATA, &METADATA_TYPES));
     }
     Ok(columns)
@@ -133,4 +139,43 @@ pub(super) fn described_files(
     columns.extend(typed(&FILE_COLUMNS, &FILE_TYPES));
     columns.extend(typed(&METADATA, &METADATA_TYPES));
     Ok(columns)
+}
+
+/// The columns of each of `tables`, lowercase names `raw.<table>`, that the raw catalog `raw`
+/// holds: a table never loaded is left out.
+pub(super) fn raw_columns(
+    database: &dyn Database,
+    raw: &SqlCatalog,
+    tables: &[String],
+) -> Result<BTreeMap<String, Vec<ResultColumn>>, PortError> {
+    let mut session = database.connect(&DatabaseLocation::InMemory)?;
+    let access = DuckLakeAccess {
+        read_only: true,
+        snapshot: None,
+    };
+    session.attach_ducklake_encrypted(&raw.catalog, &access)?;
+    let alias = &raw.catalog.alias;
+    let mut found = BTreeMap::new();
+    for table in tables {
+        let name = table
+            .split_once('.')
+            .map_or(table.as_str(), |(_, name)| name);
+        let held = session.query_arrow(
+            &sql!(
+                "SELECT 1 FROM information_schema.tables \
+             WHERE table_catalog = ? AND table_schema = 'main' AND lower(table_name) = ?"
+            ),
+            &[
+                SqlValue::Text(alias.clone()),
+                SqlValue::Text(name.to_owned()),
+            ],
+        )?;
+        if held.iter().all(|batch| batch.num_rows() == 0) {
+            continue;
+        }
+        let (alias, name) = (quote_identifier(alias), quote_identifier(name));
+        let query = sql!("SELECT * FROM {alias}.main.{name}", alias, name);
+        found.insert(table.clone(), session.describe(&query, &[])?);
+    }
+    Ok(found)
 }

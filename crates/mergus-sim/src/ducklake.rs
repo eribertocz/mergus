@@ -117,6 +117,16 @@ impl DuckLakeConnection {
 }
 
 impl DatabaseConnection for DuckLakeConnection {
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self {
+            inner: self.inner.connect_again()?,
+            faults: self.faults,
+            rng: Arc::clone(&self.rng),
+            injected: Arc::clone(&self.injected),
+            attached: self.attached.clone(),
+        }))
+    }
+
     fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.catalog(sql.as_str(), false)?;
         self.inner.execute(sql, params)

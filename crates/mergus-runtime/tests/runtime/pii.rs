@@ -15,7 +15,7 @@ use mergus_adapter::VersionRef;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, SqlValue, Timestamp,
+    PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{LoadError, LoadOutcome, Stores, TableLoad, load_table};
@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use memory::Memory;
 
 /// A key of 32 bytes.
-const KEY: &str = "0123456789abcdef0123456789abcdef";
+pub const KEY: &str = "0123456789abcdef0123456789abcdef";
 
 /// A connection that records every statement sent to the source.
 struct Recording {
@@ -37,16 +37,16 @@ struct Recording {
 
 #[cfg(test)]
 impl DatabaseConnection for Recording {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.sent.lock().unwrap().push(sql.to_owned());
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.sent.lock().unwrap().push(sql.to_string());
         self.inner.execute(sql, params)
     }
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.sent.lock().unwrap().push(sql.to_owned());
+        self.sent.lock().unwrap().push(sql.to_string());
         self.inner.query_arrow(sql, params)
     }
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
@@ -65,7 +65,7 @@ impl DatabaseConnection for Recording {
 
 #[cfg(test)]
 /// The source `erp` declaring `customers`, keyed by `id`, with the decisions `pii`.
-fn source(pii: Value) -> Source {
+pub fn source(pii: Value) -> Source {
     let value = json!({
         "kind": "database",
         "engine": "duckdb",
@@ -100,7 +100,7 @@ fn attached(changes: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
          (3, 'bob@example.com', NULL, 'new', '87654321', DATE '2025-12-01', 'Quito')",
     ];
     for sql in setup.iter().chain(changes) {
-        connection.execute(sql, &[]).unwrap();
+        connection.execute(&SqlText::external(*sql), &[]).unwrap();
     }
     let sent = Arc::new(Mutex::new(Vec::new()));
     let recording = Recording {
@@ -121,8 +121,8 @@ fn attached(changes: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
 #[cfg(test)]
 /// Raw and ops in memory, kept across loads.
 #[derive(Default)]
-struct World {
-    raw: Memory,
+pub struct World {
+    pub raw: Memory,
     ops: Memory,
 }
 
@@ -130,7 +130,7 @@ struct World {
 impl World {
     /// Loads `customers` of `source` with `key`, from the source after `changes`, by chunks of
     /// `chunk` rows when given; the process crashes after `crash` commits of raw when given.
-    fn load(
+    pub fn load(
         &mut self,
         source: &Source,
         key: Option<&PiiKey>,
@@ -169,14 +169,14 @@ impl World {
     }
 
     /// The current rows of `customers` in raw.
-    fn current(&self) -> RecordBatch {
+    pub fn current(&self) -> RecordBatch {
         self.raw.latest("erp__customers")
     }
 }
 
 #[cfg(test)]
 /// The values of column `name` of `batch` as text, NULL as `None`, by `id`.
-fn column(batch: &RecordBatch, name: &str) -> Vec<Option<String>> {
+pub fn column(batch: &RecordBatch, name: &str) -> Vec<Option<String>> {
     let ids = cast(batch.column_by_name("id").unwrap(), &DataType::Int64).unwrap();
     let ids = ids.as_primitive::<arrow::datatypes::Int64Type>();
     let values = cast(

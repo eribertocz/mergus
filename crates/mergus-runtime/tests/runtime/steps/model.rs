@@ -10,7 +10,7 @@ use mergus_ports::{
 };
 use mergus_project::{
     KnownTables, LayoutError, ModelLanguage, PythonLib, WrittenStep, read_configuration,
-    read_layout, read_python_model, read_python_steps, read_sql_references, read_sql_step,
+    read_layout, read_model_reads, read_python_model, read_python_steps, read_sql_step,
     read_sql_steps, sql_schema,
 };
 use mergus_sim::SimPython;
@@ -39,6 +39,7 @@ fn function(name: &str, parameter: Option<&str>, line: u32) -> PythonFunction {
         kind: PythonParameterKind::Positional,
         line,
         column: 5,
+        annotation: None,
     });
     PythonFunction {
         name: name.to_owned(),
@@ -239,7 +240,7 @@ fn mg_req_0674_parameters_bound_and_schema_prepared() {
     assert_eq!(read.parameters, ["run_date", "period_end"]);
     assert_eq!(read.text, text);
     assert_eq!(
-        read.sql,
+        read.sql.as_str(),
         step(
             "SELECT $run_date AS day, amount FROM raw.erp__sales WHERE sold_at < \
              CAST($period_end AS TIMESTAMPTZ)"
@@ -336,16 +337,12 @@ fn mg_req_0676_4_closest_known_name_suggested() {
 fn mg_req_0676_5_references_of_every_step() {
     // The references are the models, with the raw tables, that the steps name.
     let (files, root) = (project(READS), Path::new(ROOT));
-    let references = read_sql_references(
-        &files,
-        root,
-        &read_layout(&files, root).unwrap(),
-        &read_configuration(&files, root).unwrap(),
-        &RealSqlParser::new(),
-    )
-    .unwrap();
+    let layout = read_layout(&files, root).unwrap();
+    let known = KnownTables::new(&layout, &read_configuration(&files, root).unwrap());
+    let parser = RealSqlParser::new();
+    let reads = read_model_reads(&files, root, &layout, &known, &parser, &[]).unwrap();
     assert_eq!(
-        references["fact_sales"],
+        reads["fact_sales"].tables,
         [
             "raw.erp__sales",
             "raw.erp__stores",

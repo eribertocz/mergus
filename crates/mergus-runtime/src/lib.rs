@@ -100,16 +100,20 @@
 //! [`RunInputs::open`] prepares what stage 5 extracts before any segment: the tables and seeds
 //! the plan reads, from raw and ops opened with [`open_raw`] and [`open_ops`], with the
 //! columns each gives the models that read it (MG-REQ-0704, MG-REQ-0645, MG-REQ-0517).
+//! [`Intermediates`] stores the intermediates with `materialize = true` in the raw store, apart
+//! from the raw tables (MG-REQ-0526).
 
 #![forbid(unsafe_code)]
 
 mod change;
+mod chunk_finish;
 mod chunk_load;
 mod chunk_names;
 mod chunk_read;
 mod chunk_rows;
 mod chunk_step;
 mod diff;
+mod encrypted;
 mod file_current;
 mod file_describe;
 mod file_error;
@@ -124,21 +128,27 @@ mod file_resume;
 mod file_rows;
 mod file_sample;
 mod file_step;
+mod file_types;
+mod file_write;
 mod freshness;
 mod held;
 mod inputs;
+mod intermediate;
 mod leak;
 mod lease;
 mod load_error;
 mod manifest_chain;
+mod mask;
 mod pii;
 mod pii_labels;
+mod preview;
 mod problem;
 mod promote;
 mod publish;
 mod raw_error;
 mod raw_load;
 mod raw_open;
+mod raw_reads;
 mod raw_rows;
 mod raw_scan;
 mod raw_write;
@@ -172,6 +182,7 @@ pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
 };
+pub use intermediate::{IntermediatePorts, Intermediates, first_stored, needed_results};
 pub use lease::{
     Detached, GRACE, Held, LEASE_HELD, LEASE_LOST, LEASE_TERM, LeaseError, PointerLease,
     RENEW_EVERY, Taker, acquire, gold_catalog, live_for_reader,
@@ -181,11 +192,13 @@ pub use manifest_chain::{
     BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
     stale_tables,
 };
+pub use mergus_engine_duckdb::column_type;
 /// The allowlisted environment of the Python child of a run (MG-REQ-0688.4), which the
 /// caller locates the interpreter with.
 pub use mergus_engine_polars::child_environment;
 pub use mergus_quality::{CheckContext, Rewritten, TestTables, model_tests, rewrite_checks};
 pub use pii_labels::{PiiModel, ProjectPii};
+pub use preview::{Page, StepModels, as_text, read_page, salted};
 pub use problem::StorageProblem;
 pub use promote::{
     NEVER_PUBLISHED, NOT_ON_BRANCH, NOT_PROD_STORE, PROD_MOVED_AGAIN, PromoteError, PromotePorts,
@@ -214,13 +227,13 @@ pub use registry::{
 };
 pub use registry_read::{LastLoad, TableLoads, table_loads};
 pub use retention::{
-    DEFAULT_RETENTION, expire_raw, keeps_raw, raw_off_sources, raw_retention, show_retention,
-    source_retention,
+    DEFAULT_RETENTION, expire_intermediates, expire_raw, keeps_raw, raw_off_sources, raw_retention,
+    show_retention, source_retention,
 };
 pub use reuse::{
     MIXED_RUN, MixedRun, PROD_UNREADABLE, ProdProject, ReuseError, ReusePorts, SHARED_TABLE,
-    check_shared_writes, mixed_run, prod_manifest, read_reused, reused_definitions, reused_entry,
-    shares_prod_gold,
+    check_shared_writes, masked_models, mixed_run, prod_manifest, read_reused, reused_definitions,
+    reused_entry, shares_prod_gold,
 };
 pub use rollback::{
     NO_PREVIOUS_MANIFEST, PREVIOUS_EXPIRED, ROLLBACK_MOVED, RollbackError, RollbackPlan,
@@ -229,11 +242,11 @@ pub use rollback::{
 pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,
     Extraction, FileErrors, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Limit, LimitStop,
-    Limits, ModelTimeStop, ModelWork, PolarsModel, PolarsParameter, PolarsSource, PolarsStep,
-    PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel, ReadPorts, ReadProject, Run,
-    RunError, RunLock, RunReport, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents,
-    StepFailure, Work, WorkZone, model_wall_times, plan_models, plan_project, read_project,
-    scratch_dir, stored_schema,
+    Limits, ModelTimeStop, ModelWork, PREVIEWS, PolarsModel, PolarsParameter, PolarsSource,
+    PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel, ReadPorts,
+    ReadProject, Run, RunError, RunLock, RunReport, SqlCatalog, SqlInput, SqlWork, StepContext,
+    StepEnd, StepEvents, StepFailure, Work, WorkZone, add_uses, model_wall_times, plan_models,
+    plan_project, read_project, scratch_dir, stored_schema, with_macros,
 };
 pub use schedule::{
     AttachSource, Decision, DueCheck, HeldBy, InProgress, ListedFile, NOT_SCHEDULED, Pending,

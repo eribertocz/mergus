@@ -68,7 +68,7 @@ pub fn give_back(shared: &Shared) {
 
 /// Whether `shared` has no database attached but its own and no table.
 pub fn clean(shared: &Shared) -> bool {
-    let count = |sql: &str| {
+    let count = |sql: &SqlText| {
         let batches = locked(shared).query_arrow(sql, &[]).ok()?;
         let batch = batches.first()?;
         batch
@@ -78,11 +78,11 @@ pub fn clean(shared: &Shared) -> bool {
             .iter()
             .next()?
     };
-    let attached = count(
+    let attached = count(&sql!(
         "SELECT count(*)::BIGINT FROM duckdb_databases() \
-         WHERE NOT internal AND database_name <> 'memory'",
-    );
-    let tables = count("SELECT count(*)::BIGINT FROM duckdb_tables()");
+         WHERE NOT internal AND database_name <> 'memory'"
+    ));
+    let tables = count(&sql!("SELECT count(*)::BIGINT FROM duckdb_tables()"));
     attached == Some(0) && tables == Some(0)
 }
 
@@ -135,9 +135,20 @@ impl RunConnection {
 }
 
 impl DatabaseConnection for RunConnection {
+    /// Another connection of the run, whose own staging tables, if any, go with it alone.
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self {
+            shared: Arc::clone(&self.shared),
+            alias: self.alias.clone(),
+            stage: format!("reader_{}", self.stage),
+            transaction: false,
+        }))
+    }
+
     fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
-        let done = locked(&self.shared).execute(&self.own(sql), params)?;
-        let first = sql.split_whitespace().next().unwrap_or_default();
+        let done =
+            locked(&self.shared).execute(&SqlText::external(self.own(sql.as_str())), params)?;
+        let first = sql.as_str().split_whitespace().next().unwrap_or_default();
         if first.eq_ignore_ascii_case("BEGIN") {
             self.transaction = true;
         } else if ["COMMIT", "ROLLBACK", "END"]
@@ -154,7 +165,7 @@ impl DatabaseConnection for RunConnection {
         sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        locked(&self.shared).query_arrow(&self.own(sql), params)
+        locked(&self.shared).query_arrow(&SqlText::external(self.own(sql.as_str())), params)
     }
 
     fn describe(
@@ -162,7 +173,7 @@ impl DatabaseConnection for RunConnection {
         sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<ResultColumn>, PortError> {
-        locked(&self.shared).describe(&self.own(sql), params)
+        locked(&self.shared).describe(&SqlText::external(self.own(sql.as_str())), params)
     }
 
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
@@ -200,7 +211,7 @@ impl Drop for RunConnection {
     fn drop(&mut self) {
         let mut connection = locked(&self.shared);
         if self.transaction {
-            let _ = connection.execute("ROLLBACK", &[]);
+            let _ = connection.execute(&sql!("ROLLBACK"), &[]);
         }
         let pattern = SqlValue::Text(format!("{}%", self.stage));
         let tables = connection

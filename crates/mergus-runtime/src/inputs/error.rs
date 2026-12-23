@@ -17,6 +17,13 @@ pub enum InputError {
     /// this zone (MG-REQ-0704.2).
     #[error("the plan reads raw tables or seeds, and `project.toml` declares no `[{0}]`")]
     NoZone(Zone),
+    /// The plan computes an intermediate with `materialize = true`, which lives in the raw
+    /// store, and `project.toml` declares none (MG-REQ-0526).
+    #[error(
+        "model `{0}` has `materialize = true`, which stores it in raw, and `project.toml` declares \
+         no `[raw]`"
+    )]
+    NoStore(String),
     /// The secret of a `cloud` catalog does not resolve.
     #[error(transparent)]
     Secret(SecretError),
@@ -42,7 +49,7 @@ impl InputError {
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
-            Self::NoZone(_) => Some(NO_ZONE),
+            Self::NoZone(_) | Self::NoStore(_) => Some(NO_ZONE),
             Self::Secret(error) => Some(error.code()),
             Self::PiiKey(error) => Some(error.code()),
             Self::Pii(problem) => Some(problem.code()),

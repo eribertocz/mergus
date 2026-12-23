@@ -267,6 +267,13 @@ struct SimConnection {
 }
 
 impl DatabaseConnection for SimConnection {
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self {
+            shared: Arc::clone(&self.shared),
+            loaded: self.loaded.clone(),
+        }))
+    }
+
     /// Fails with [`PortError::NotFound`] when the recorded result is rows, not a count.
     fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         lock(&self.shared.executed).push((sql.to_string(), params.to_vec()));

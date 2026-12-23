@@ -140,13 +140,7 @@ fn mg_req_0420_run_reports_very_late_rows() {
     for rows in runs {
         let mut attach = |_: &Source, care: &SourceCare| {
             let chunk = care.budget().chunk_rows.get();
-            Ok(fixture::attach(
-                rows,
-                Some(chunk),
-                DEFAULT_OVERLAP,
-                None,
-                &all,
-            ))
+            Ok(fixture::attach(rows, Some(chunk), DEFAULT_OVERLAP, &all))
         };
         let inputs = world.inputs_with(&project, &plan, &mut attach);
         reports.push(extracted(&inputs));

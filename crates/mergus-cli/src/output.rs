@@ -26,10 +26,11 @@ mod finish;
 mod handover;
 mod held;
 mod log_lines;
+pub(crate) mod preview;
 mod result;
 
 pub(crate) use log_lines::{diagnostic_line, log_internal};
-pub(crate) use result::no_result;
+pub(crate) use result::{no_result, parameters};
 
 /// The output of one command run.
 pub(crate) struct Output<'a> {

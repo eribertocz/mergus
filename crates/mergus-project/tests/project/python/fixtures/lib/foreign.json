@@ -1,0 +1,1 @@
+{"calls":[],"functions":[],"imports":[{"alias":null,"column":1,"level":0,"line":1,"module":"math","name":null},{"alias":null,"column":1,"level":0,"line":2,"module":"rates","name":null},{"alias":null,"column":1,"level":0,"line":3,"module":"scipy.stats","name":null},{"alias":"sibling","column":1,"level":1,"line":4,"module":null,"name":"rates"}],"version":1}

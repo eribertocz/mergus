@@ -6,21 +6,23 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ops::OpsSettings;
+use mergus_ops::{FreshnessFacts, OpsSettings};
 use mergus_plan::{Instant, PlanRequest};
 use mergus_ports::{Database, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
     Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, child_environment,
-    read_project, scratch_dir,
+    read_project, scratch_dir, with_loads,
 };
 
+pub(crate) mod check;
 mod finish;
 pub(crate) mod gates;
 pub(crate) mod lease;
 mod request;
-mod reuse;
+pub(crate) mod reuse;
 mod stages;
+pub(crate) mod stored;
 
 use finish::ended;
 use reuse::{Reuse, prod_of};
@@ -28,6 +30,7 @@ use stages::{Staged, stages};
 
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
+use crate::environment;
 use crate::error::CliError;
 use crate::exit;
 use crate::freshness;
@@ -98,7 +101,15 @@ pub(crate) fn run(
         held,
         gold,
     };
-    execute(ports, invocation, (begun, cycle, database), output)
+    execute(ports, invocation, (begun, cycle, database), output).map(|ended| warned(ended, &read))
+}
+
+/// `ended` with the warnings of the files of `read`: the Python functions applied to rows never
+/// fail the run (MG-REQ-0689).
+fn warned(ended: (u8, Vec<Diagnostic>), read: &ReadProject) -> (u8, Vec<Diagnostic>) {
+    let (code, mut diagnostics) = ended;
+    diagnostics.extend(read.warnings.iter().map(Diagnostic::of_warning));
+    (code, diagnostics)
 }
 
 /// What a run has once its run lock and its lease are taken.
@@ -151,6 +162,7 @@ fn execute<'s>(
         let settings = OpsSettings::of_project(&read.root, Some(&read.configuration.project.value));
         let breaches = freshness::breaches(ports, read, &settings, &loads);
         run.breaches = Some(&breaches);
+        run.extracted = with_loads(FreshnessFacts::default(), &loads).last_checked;
         let stage6 =
             publication::after_stage5(ports, &run, read, &plan, begun.target, &outcome, output);
         Ok::<_, CliError>(Ok((plan, outcome, stage6, warned)))
@@ -195,7 +207,7 @@ fn begin<'a>(
 ///
 /// Fails with [`CliError::Python`] when no Python can run the steps, or when Ctrl-C ended the
 /// creation of the environment, which ends the run as cancelled (MG-REQ-0710.2).
-fn interpreter(
+pub(crate) fn interpreter(
     ports: &Ports<'_>,
     project: &Project,
     run_id: &str,
@@ -241,8 +253,7 @@ fn read_stage(
     match read_project(&read_ports, root) {
         Ok(mut read) => {
             let original = read.configuration.clone();
-            read.configuration = original
-                .for_environment(ports.env)
+            read.configuration = environment::seen(ports, root, &original)
                 .map_err(|error| CliError::Internal(error.to_string()))?;
             let target = match publication::target(ports, &read)? {
                 Ok(target) => target,
@@ -268,14 +279,13 @@ pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
         .ok_or_else(|| CliError::Internal(error.to_string()))
 }
 
-/// The run parameters: `$run_date` is the day the run of `request` starts.
-fn parameters(request: &PlanRequest) -> RunParameters {
-    let days = request
-        .run_start
-        .map_or(0, Instant::unix_seconds)
-        .div_euclid(SECONDS_PER_DAY);
+/// The run parameters: `run_time` is the instant the run of `request` starts and `run_date`
+/// its day, both in UTC (MG-REQ-0603).
+pub(crate) fn parameters(request: &PlanRequest) -> RunParameters {
+    let seconds = request.run_start.map_or(0, Instant::unix_seconds);
     RunParameters {
-        run_date: i32::try_from(days).unwrap_or_default(),
+        run_date: i32::try_from(seconds.div_euclid(SECONDS_PER_DAY)).unwrap_or_default(),
+        run_time: seconds.saturating_mul(1_000_000),
         ..RunParameters::default()
     }
 }

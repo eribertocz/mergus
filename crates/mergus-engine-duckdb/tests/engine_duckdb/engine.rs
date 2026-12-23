@@ -12,7 +12,7 @@ use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{
     AS_OF, Boundary, EngineError, MEMORY_BUDGET, Segment, Table, Transport, table_hash,
 };
-use mergus_ports::{CancelToken, Database, FileSystem, SqlValue};
+use mergus_ports::{CancelToken, Database, FileSystem, SqlText, SqlValue};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
 /// Runs `segment` with a cancel token that is never set.
@@ -77,7 +77,7 @@ fn table(name: &str, schema: SchemaRef, boundary: Boundary) -> Table {
 #[cfg(test)]
 fn segment(output: Boundary, inputs: Vec<Table>) -> Segment {
     Segment {
-        sql: SQL.to_owned(),
+        sql: SqlText::external(SQL),
         params: vec![SqlValue::Integer(1)],
         macros: MACROS.iter().map(|text| (*text).to_owned()).collect(),
         catalogs: Vec::new(),

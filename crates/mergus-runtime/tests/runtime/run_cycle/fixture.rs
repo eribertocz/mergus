@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, evaluate};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{FileSystem, PortError, SeekRead};
+use mergus_ports::{FileSystem, PortError, SeekRead, SqlText};
 use mergus_runtime::{
     Executed, InPlace, ModelWork, ReadPorts, ReadProject, Run, SqlInput, SqlWork, StepContext,
     StepFailure, Work, plan_project, read_project,
@@ -185,7 +185,7 @@ pub fn models<'a>(
         let inner = SqlWork {
             database,
             files,
-            sql: model.code.clone(),
+            sql: SqlText::external(&model.code),
             params: Vec::new(),
             macros: Vec::new(),
             catalogs: Vec::new(),

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
 use mergus_ports::{
     Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random,
+    ProcessCommand, Random, SqlText,
 };
 
 /// Whether the DuckDB extensions a run loads are cached or can be downloaded. `false` skips
@@ -76,7 +76,7 @@ fn mg_req_0406_run_reports_held_columns() {
         "ALTER TABLE orders ADD COLUMN contact VARCHAR",
         "UPDATE orders SET contact = 'buyer' || id || '@example.com'",
     ] {
-        shop.execute(sql, &[]).unwrap();
+        shop.execute(&SqlText::external(sql), &[]).unwrap();
     }
     drop(shop);
     let (code, stdout, stderr) = mergus(&root, &["run"]);

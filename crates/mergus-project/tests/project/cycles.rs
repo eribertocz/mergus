@@ -8,9 +8,8 @@ use mergus_ports::FileSystem;
 use std::collections::BTreeMap;
 
 use mergus_project::{
-    ConfigFile, Configuration, InputSource, Layout, LayoutError, Model, ModelLanguage,
-    ProjectError, Publication, PythonModel, PythonStep, StepEngine, StepInput,
-    read_model_references,
+    ConfigFile, Configuration, InputSource, KnownTables, Layout, LayoutError, Model, ModelLanguage,
+    Parameters, ProjectError, Publication, PythonModel, PythonStep, StepInput, read_model_reads,
 };
 use mergus_sim::{SimFileSystem, SimSqlParser};
 use serde_json::{Value, json};
@@ -30,7 +29,6 @@ fn python(name: &str, inputs: &[(&str, usize)]) -> PythonModel {
         steps: vec![PythonStep {
             name: name.to_owned(),
             line: 1,
-            engine: StepEngine::Polars,
             inputs: inputs
                 .iter()
                 .map(|(model, line)| StepInput {
@@ -41,6 +39,7 @@ fn python(name: &str, inputs: &[(&str, usize)]) -> PythonModel {
                 .collect(),
         }],
         lib_inputs: BTreeMap::new(),
+        warnings: Vec::new(),
     }
 }
 
@@ -122,9 +121,11 @@ fn read_with(models: &[(&str, &str)], python: &[PythonModel]) -> Result<Vec<Stri
             value,
         },
         sources: Vec::new(),
+        parameters: Parameters::default(),
     };
     let root = Path::new("/project");
-    let found = read_model_references(&fs, root, &layout, &configuration, &parser, python)?;
+    let known = KnownTables::new(&layout, &configuration);
+    let found = read_model_reads(&fs, root, &layout, &known, &parser, python)?;
     Ok(found.into_keys().collect())
 }
 

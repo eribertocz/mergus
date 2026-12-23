@@ -13,7 +13,7 @@ use mergus_project::{
     Configuration, Layout, ModelLanguage, closest_name, read_configuration, read_layout,
 };
 use mergus_security::{
-    KEYCHAIN_SERVICE, PII_KEY, PiiDecisions, Reference, SecretOrigin, SecretRef,
+    KEYCHAIN_SERVICE, PiiDecisions, Reference, SecretOrigin, SecretRef, pii_key_name,
 };
 use mergus_source::{InspectError, SourceCare, check_indexes};
 
@@ -57,7 +57,7 @@ pub(crate) fn doctor(
     let mut report = String::new();
     let mut secrets = Vec::new();
     let places = ports.secrets(&root);
-    for (name, (reference, key)) in references(&configuration) {
+    for (name, (reference, key)) in references(ports.env, &configuration) {
         let origin = match places.origin(&reference, key) {
             Ok(origin) => Some(origin),
             Err(error) => {
@@ -146,7 +146,7 @@ fn indexes(
             .map(str::to_owned),
         })?;
     let care = SourceCare::of(source, ports.env);
-    let mut attached = match attach(ports, root, source, &care) {
+    let mut attached = match attach(ports, ports.database, (root, source, &care)) {
         Ok(Some(attached)) => attached,
         Ok(None) => return Ok(Vec::new()),
         Err(diagnostic) => return Ok(vec![*diagnostic]),
@@ -170,9 +170,12 @@ fn indexes(
 }
 
 /// Every secret reference the sources of `configuration` use, once each, by what names it, and
-/// the key that holds it, with `pii_key` when a `[pii]` decision pseudonymizes
-/// (MG-REQ-1033.1).
-fn references(configuration: &Configuration) -> BTreeMap<String, (Reference, &'static str)> {
+/// the key that holds it, with the pseudonym key of `environment` when a `[pii]` decision needs
+/// it (MG-REQ-1033.1, MG-REQ-1033.4).
+fn references(
+    environment: &str,
+    configuration: &Configuration,
+) -> BTreeMap<String, (Reference, &'static str)> {
     let mut found = BTreeMap::new();
     for source in &configuration.sources {
         for key in SECRET_KEYS {
@@ -187,12 +190,13 @@ fn references(configuration: &Configuration) -> BTreeMap<String, (Reference, &'s
             found.insert(name, (reference, key));
         }
     }
-    let pseudonymizes = configuration
+    let needed = configuration
         .sources
         .iter()
-        .any(|source| PiiDecisions::of(source).pseudonymizes());
-    if pseudonymizes && let Some(secret) = SecretRef::from_name(PII_KEY) {
-        found.insert(PII_KEY.to_owned(), (Reference::Name(secret), PII_KEY));
+        .any(|source| PiiDecisions::of(source).needs_key(environment));
+    let key = pii_key_name(environment);
+    if needed && let Some(secret) = SecretRef::from_name(key) {
+        found.insert(key.to_owned(), (Reference::Name(secret), key));
     }
     found
 }

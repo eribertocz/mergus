@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError,
+    quote_identifier, sql,
 };
 
 use crate::exact::{Zones, conform, nullable};
-use crate::segment::{create_table, path_value, quote_identifier, rejected, unless_cancelled};
+use crate::segment::{create_table, path_value, rejected, unless_cancelled};
 use crate::stored::stored_batch;
 use crate::transport::ArrowSink;
 use crate::{EngineError, Segment};
@@ -139,8 +140,7 @@ fn gather_and_copy(
     unless_cancelled(cancel)?;
     let path = path_value(&output.boundary)?;
     let quoted = quote_identifier(OUTPUT_TABLE);
-    // sql: identifiers quoted by quote_identifier
-    let copy = format!("COPY {quoted} TO ? (FORMAT parquet)");
+    let copy = sql!("COPY {quoted} TO ? (FORMAT parquet)", quoted);
     gathered.execute(&copy, &[path])?;
     Ok(())
 }

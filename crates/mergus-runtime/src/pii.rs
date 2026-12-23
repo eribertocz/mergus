@@ -14,6 +14,7 @@ use mergus_source::{Chunk, ColumnChange, SchemaChange, SourceColumn};
 
 use crate::file_rows::duckdb_type;
 use crate::load_error::LoadError;
+use crate::mask::Mask;
 use crate::raw_rows::METADATA;
 
 /// The decisions of one table, with the key of its pseudonyms.
@@ -22,6 +23,10 @@ pub(crate) struct TablePii<'a> {
     table: String,
     decisions: BTreeMap<String, PiiDecision>,
     key: Option<&'a PiiKey>,
+    /// The mask of each `allow` column in a `dev-*` environment, by its name in the source.
+    masks: BTreeMap<String, Mask>,
+    /// The name in the source of each column raw holds under another name (MG-REQ-0408).
+    renamed: BTreeMap<String, String>,
 }
 
 impl<'a> TablePii<'a> {
@@ -48,7 +53,26 @@ impl<'a> TablePii<'a> {
             table: table.to_owned(),
             decisions,
             key,
+            masks: BTreeMap::new(),
+            renamed: BTreeMap::new(),
         })
+    }
+
+    /// Takes the DuckDB types of `columns`, those of the source, which say how each `allow`
+    /// column is masked when the key is that of a `dev-*` environment (MG-REQ-1205.3).
+    pub(crate) fn mask(&mut self, columns: &[SourceColumn]) {
+        if self.key.is_some_and(PiiKey::masks) {
+            self.masks = columns
+                .iter()
+                .filter(|column| self.decisions.get(&column.name) == Some(&PiiDecision::Allow))
+                .map(|column| (column.name.clone(), Mask::of(&column.data_type)))
+                .collect();
+        }
+    }
+
+    /// Takes the columns raw holds under another name: each raw name, then the source's.
+    pub(crate) fn rename(&mut self, renamed: BTreeMap<String, String>) {
+        self.renamed = renamed;
     }
 
     /// The decisions, by column.
@@ -61,9 +85,16 @@ impl<'a> TablePii<'a> {
         self.decided(|decision| decision == PiiDecision::Block)
     }
 
-    /// The columns read as text to be pseudonymized.
-    pub(crate) fn pseudonymized(&self) -> Vec<String> {
-        self.decided(|decision| matches!(decision, PiiDecision::Pseudonymize(_)))
+    /// The columns read as text: those to be pseudonymized, and the integers to be masked, of
+    /// any size.
+    pub(crate) fn as_text(&self) -> Vec<String> {
+        let mut columns = self.decided(|decision| matches!(decision, PiiDecision::Pseudonymize(_)));
+        let integers = self
+            .masks
+            .iter()
+            .filter(|(_, mask)| **mask == Mask::Integer);
+        columns.extend(integers.map(|(column, _)| column.clone()));
+        columns
     }
 
     fn decided(&self, wanted: impl Fn(PiiDecision) -> bool) -> Vec<String> {
@@ -101,7 +132,7 @@ impl<'a> TablePii<'a> {
                 changes: vec![ColumnChange {
                     column: missing.clone(),
                     old_type: duckdb_type(field.data_type())
-                        .unwrap_or_else(|| field.data_type().to_string()),
+                        .map_or_else(|| field.data_type().to_string(), String::from),
                     new_type: None,
                 }],
             }));
@@ -113,7 +144,8 @@ impl<'a> TablePii<'a> {
         })
     }
 
-    /// `chunk` with its blocked columns dropped and its pseudonymized ones replaced.
+    /// `chunk` with its blocked columns dropped, and its pseudonymized and masked ones
+    /// replaced.
     pub(crate) fn chunk(&self, chunk: Chunk) -> Result<Chunk, ArrowError> {
         if self.decisions.is_empty() {
             return Ok(chunk);
@@ -135,13 +167,26 @@ impl<'a> TablePii<'a> {
         })
     }
 
-    /// `batch` with its blocked columns dropped and each pseudonymized column, read as
-    /// DuckDB's `VARCHAR`, replaced by the pseudonyms of its values (MG-REQ-1033).
+    /// `batch` with its blocked columns dropped, each pseudonymized column, read as DuckDB's
+    /// `VARCHAR`, replaced by the pseudonyms of its values (MG-REQ-1033), and in a `dev-*`
+    /// environment each `allow` one masked (MG-REQ-1205.3).
     fn batch(&self, batch: &RecordBatch) -> Result<RecordBatch, ArrowError> {
         let mut fields = Vec::new();
         let mut columns: Vec<ArrayRef> = Vec::new();
         for (field, column) in batch.schema().fields().iter().zip(batch.columns()) {
-            match self.decisions.get(field.name()) {
+            let name = self.renamed.get(field.name()).unwrap_or(field.name());
+            match self.decisions.get(name) {
+                Some(PiiDecision::Allow) if let Some(key) = self.key.filter(|key| key.masks()) => {
+                    // A column of no known type is NULL, never passed unmasked.
+                    let mask = self.masks.get(name).copied().unwrap_or(Mask::Null);
+                    let masked = mask.apply(key, column)?;
+                    fields.push(Arc::new(Field::new(
+                        field.name(),
+                        masked.data_type().clone(),
+                        true,
+                    )));
+                    columns.push(masked);
+                }
                 Some(PiiDecision::Block) => {}
                 Some(PiiDecision::Pseudonymize(form)) => {
                     let (Some(key), Some(text)) = (self.key, column.as_string_opt::<i32>()) else {
@@ -168,12 +213,15 @@ impl<'a> TablePii<'a> {
 }
 
 /// The columns of a raw table of `table` of `source`, as the source gives `columns`: without
-/// its blocked columns, and its pseudonymized ones as `VARCHAR` (MG-REQ-1031.3).
+/// its blocked columns, its pseudonymized ones as `VARCHAR` (MG-REQ-1031.3) and, when `key` is
+/// that of a `dev-*` environment, its `allow` ones as they are masked (MG-REQ-1205.3).
 pub(crate) fn raw_columns(
     source: &Source,
     table: &str,
     columns: Vec<ResultColumn>,
+    key: Option<&PiiKey>,
 ) -> Vec<ResultColumn> {
+    let masks = key.is_some_and(PiiKey::masks);
     let decisions = PiiDecisions::of(source).table(table);
     columns
         .into_iter()
@@ -183,6 +231,10 @@ pub(crate) fn raw_columns(
             Some(PiiDecision::Pseudonymize(_)) => Some(ResultColumn {
                 name: column.name,
                 data_type: "VARCHAR".to_owned(),
+            }),
+            Some(PiiDecision::Allow) if masks => Some(ResultColumn {
+                data_type: Mask::raw_type(&column.data_type),
+                name: column.name,
             }),
             _ => Some(column),
         })

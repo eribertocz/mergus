@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use mergus_ports::{EntryKind, FileSystem};
+use mergus_ports::{EntryKind, FileSystem, SqlValue};
 
 use crate::PolarsError;
 
@@ -17,7 +17,7 @@ const LIB: &str = "lib";
 const COMPILED: &str = "__pycache__";
 
 /// A `.py` model whose steps Polars runs, in one child (MG-REQ-0679).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     /// The model, as errors name it.
     pub name: String,
@@ -32,7 +32,7 @@ pub struct Model {
 }
 
 /// A step: a function of the model's file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Step {
     /// The function's name.
     pub name: String,
@@ -41,7 +41,7 @@ pub struct Step {
 }
 
 /// One parameter of a [`Step`], passed as a keyword argument.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Parameter {
     /// The parameter's name.
     pub name: String,
@@ -50,12 +50,16 @@ pub struct Parameter {
 }
 
 /// What a [`Parameter`] reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Source {
     /// Another step of the same file, earlier in [`Model::steps`].
     Step(String),
     /// An input of the model, by its name, such as another model of the project.
     Input(String),
+    /// A parameter of the project or of the run, by its value: the function receives a `str`,
+    /// an `int`, a `float`, a `bool`, a `datetime.date`, a `datetime.datetime`, in UTC for an
+    /// instant, or a `list` of one of them (MG-REQ-0695).
+    Value(SqlValue),
 }
 
 /// Returns the working directory of `model` in the run whose work directory is `work_dir`:

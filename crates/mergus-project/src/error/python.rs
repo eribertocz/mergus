@@ -1,4 +1,4 @@
-//! The problems of a `.py` model (MG-REQ-0612 to MG-REQ-0616).
+//! The problems of a `.py` model (MG-REQ-0612 to MG-REQ-0616, MG-REQ-0687).
 
 use super::format::{cycle_names, hint};
 
@@ -19,8 +19,39 @@ pub enum PythonModelError {
         /// The line of its `def`.
         line: usize,
     },
-    /// A step returns neither a string literal nor a Polars expression, has no `return`, or
-    /// mixes both kinds (MG-REQ-0613.2).
+    /// A step returns SQL as a string literal (MG-REQ-0687.1).
+    #[error(
+        "`{path}` line {line}: step `{step}` returns SQL, and a `.py` model is Polars only; \
+         write that query as a `.sql` model, and read that model here"
+    )]
+    SqlStep {
+        /// The path of the model.
+        path: String,
+        /// The name of the step.
+        step: String,
+        /// The line of its first `return`.
+        line: usize,
+    },
+    /// A model or `lib` module imports something that is not `polars`, the standard library
+    /// or a `lib` module (MG-REQ-0687.2).
+    #[error(
+        "`{path}` line {line} column {column}: module `{module}` cannot be imported; {}",
+        import_fix(.instead.as_deref())
+    )]
+    ForeignImport {
+        /// The path of the file.
+        path: String,
+        /// The line of the import.
+        line: usize,
+        /// The column of the import.
+        column: usize,
+        /// The module, as written.
+        module: String,
+        /// The module of `lib/` the statement means, which it can import by name.
+        instead: Option<String>,
+    },
+    /// A step returns no Polars expression, has no `return`, or mixes SQL and Polars
+    /// (MG-REQ-0613.2).
     #[error("`{path}` line {line}: step `{step}` {problem}")]
     InvalidReturn {
         /// The path of the model.
@@ -32,10 +63,10 @@ pub enum PythonModelError {
         /// What the step returns, and what it should return instead.
         problem: String,
     },
-    /// A parameter names no step of the file, model, raw table or seed (MG-REQ-0614.1).
+    /// A parameter names no parameter of the project, step of the file, model, raw table or seed (MG-REQ-0614.1).
     #[error(
         "`{path}` line {line} column {column}: parameter `{parameter}` of step `{step}` is not \
-         a step of this file, a model, a raw table or a seed{}",
+         a parameter, a step of this file, a model, a raw table or a seed{}",
         hint(suggestion.as_deref())
     )]
     UnresolvedParameter {
@@ -148,6 +179,8 @@ impl PythonModelError {
             Self::EagerCall { .. } => "MG-0624",
             Self::PositionalOnlyParameter { .. } => "MG-0625",
             Self::PythonSyntax { .. } => "MG-0626",
+            Self::SqlStep { .. } => "MG-0644",
+            Self::ForeignImport { .. } => "MG-0645",
         }
     }
 
@@ -163,6 +196,8 @@ impl PythonModelError {
             | Self::MissingResult { path, .. }
             | Self::PositionalOnlyParameter { path, .. }
             | Self::PythonSyntax { path, .. }
+            | Self::SqlStep { path, .. }
+            | Self::ForeignImport { path, .. }
             | Self::EagerCall { path, .. } => path,
         }
     }
@@ -177,6 +212,8 @@ impl PythonModelError {
             | Self::VariadicParameter { line, .. }
             | Self::StepCycle { line, .. }
             | Self::PositionalOnlyParameter { line, .. }
+            | Self::SqlStep { line, .. }
+            | Self::ForeignImport { line, .. }
             | Self::EagerCall { line, .. } => Some(*line),
             Self::PythonSyntax { line, .. } => *line,
             Self::MissingResult { .. } => None,
@@ -190,10 +227,22 @@ impl PythonModelError {
             Self::UnresolvedParameter { column, .. }
             | Self::VariadicParameter { column, .. }
             | Self::PositionalOnlyParameter { column, .. }
+            | Self::ForeignImport { column, .. }
             | Self::EagerCall { column, .. } => Some(*column),
             Self::PythonSyntax { column, .. } => *column,
             _ => None,
         }
+    }
+}
+
+/// What to write in place of an import that is not allowed: `instead`, a module of `lib/`, when
+/// the statement means one.
+fn import_fix(instead: Option<&str>) -> String {
+    match instead {
+        Some(module) => format!("a module of `lib/` is imported by name: write `import {module}`"),
+        None => "import only `polars`, the standard library of Python and the modules of `lib/`, \
+                 by name"
+            .to_owned(),
     }
 }
 

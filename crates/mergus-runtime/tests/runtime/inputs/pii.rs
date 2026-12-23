@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mergus_ports::{Clock, Database, DatabaseLocation, Timestamp};
+use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, SqlText, Timestamp};
 use mergus_project::Source;
 use mergus_runtime::{
     CancelToken, CatalogSecrets, InputPorts, Run, RunError, RunInputs, StepFailure, Work,
@@ -47,7 +47,7 @@ fn attached(database: &dyn Database) -> AttachedSource {
         "CREATE TABLE erp.orders (id BIGINT, amount BIGINT)",
         "INSERT INTO erp.orders VALUES (7, 70)",
     ] {
-        connection.execute(sql, &[]).unwrap();
+        connection.execute(&SqlText::external(sql), &[]).unwrap();
     }
     AttachedSource {
         connection,
@@ -147,4 +147,19 @@ fn mg_req_1033_run_resolves_pii_key_before_any_source() {
     // MG-REQ-1031.4 and MG-REQ-1031.5 are checked first, the same way.
     let world = self::world("\"customers.id\" = \"block\"\n");
     assert_eq!(open(&world, &SimKeychain::new()), (Some("MG-1006"), 0));
+}
+
+#[test]
+fn mg_req_0515_2_a_refused_catalog_creates_no_directory() {
+    let world = world("\"customers.phone\" = \"block\"\n");
+    let zone =
+        |name: &str, at: &str| format!("[{name}]\nprofile = \"local\"\nlocation = \"{at}\"\n");
+    let (raw, ops) = (zone("raw", "/p/lake/raw"), zone("ops", "/lake/ops"));
+    let toml = format!("name = \"sales\"\n{raw}{ops}");
+    world
+        .files
+        .write(&world::at("project.toml"), toml.as_bytes())
+        .unwrap();
+    assert_eq!(open(&world, &SimKeychain::new()), (Some("MG-0502"), 0));
+    assert!(!world.files.exists(&world::at("lake/raw")).unwrap());
 }

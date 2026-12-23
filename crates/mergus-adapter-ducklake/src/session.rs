@@ -29,10 +29,16 @@ impl DuckLakeSession {
             .connect(&DatabaseLocation::InMemory)
             .map_err(port)?;
         connection.attach_ducklake(catalog).map_err(port)?;
-        Ok(Self {
+        Ok(Self::on(connection, &catalog.alias))
+    }
+
+    /// The session of `connection`, where a catalog is already attached as `alias`.
+    #[must_use]
+    pub fn on(connection: Box<dyn DatabaseConnection>, alias: &str) -> Self {
+        Self {
             connection: Arc::new(Mutex::new(connection)),
-            alias: catalog.alias.clone(),
-        })
+            alias: alias.to_owned(),
+        }
     }
 
     /// The connection, borrowed until the guard is dropped.

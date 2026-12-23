@@ -10,7 +10,8 @@ use mergus_engine_duckdb::{
     AS_OF, Boundary, EngineError, Segment, Table, Transport, run_segment, table_hash,
 };
 use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlValue,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText,
+    SqlValue,
 };
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
@@ -75,7 +76,7 @@ fn segment() -> Segment {
         path: PathBuf::from("/zone/work/a.parquet"),
     };
     Segment {
-        sql: SQL.to_owned(),
+        sql: SqlText::external(SQL),
         params: vec![],
         macros: MACROS.iter().map(|text| (*text).to_owned()).collect(),
         catalogs: Vec::new(),
@@ -128,7 +129,8 @@ fn mg_req_0643_macros_loaded_in_each_session() {
         *database.locations.lock().unwrap(),
         [expected.clone(), expected].concat()
     );
-    let session = [AS_OF, MACROS[0], MACROS[1], CREATE_OUTPUT, COPY];
+    let as_of = AS_OF;
+    let session = [as_of.as_str(), MACROS[0], MACROS[1], CREATE_OUTPUT, COPY];
     let expected: Vec<String> = session
         .iter()
         .chain(session.iter())

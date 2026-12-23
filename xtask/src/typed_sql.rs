@@ -33,12 +33,16 @@ const HIDDEN: [&str; 2] = ["constant", "compose"];
 
 /// The files outside tests that call `SqlText::external`, each with the text it wraps
 /// (MG-REQ-0151.3).
-const EXTERNAL: [(&str, &str); 7] = [
+const EXTERNAL: [(&str, &str); 11] = [
     (
         TYPE,
         "a type DuckDB named, checked against its scalar types",
     ),
     (QUOTE, "the quoted names and literals"),
+    (
+        "crates/mergus-engine-duckdb/src/segment.rs",
+        "a macro file of the project",
+    ),
     (
         "crates/mergus-project/src/reuse/macros.rs",
         "a macro file of the project, for the sandboxed session",
@@ -58,6 +62,18 @@ const EXTERNAL: [(&str, &str); 7] = [
     (
         "crates/mergus-source/src/file_types.rs",
         "a type DuckDB named, checked to be one type",
+    ),
+    (
+        "crates/mergus-runtime/src/preview.rs",
+        "the text and the columns of the steps of a model",
+    ),
+    (
+        "crates/mergus-runtime/src/publish/integrity.rs",
+        "a check of Menura's compile manifest",
+    ),
+    (
+        "crates/mergus-runtime/src/stage6/summaries.rs",
+        "the build and the check of a summary of Menura",
     ),
 ];
 

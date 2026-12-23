@@ -9,7 +9,7 @@ use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use arrow::ipc::reader::FileReader;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, Random};
+use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, Random, SqlText, sql};
 
 /// A new, empty directory under the target directory of the tests.
 #[cfg(test)]
@@ -24,7 +24,7 @@ fn scratch() -> PathBuf {
 
 /// A DuckDB file at `path`, made by `create`.
 #[cfg(test)]
-fn duckdb_file(database: &RealDatabase, path: &Path, create: &str) {
+fn duckdb_file(database: &RealDatabase, path: &Path, create: &SqlText) {
     let mut file = database
         .connect(&DatabaseLocation::File(path.to_path_buf()))
         .unwrap();
@@ -42,7 +42,7 @@ fn segment(
 ) -> Segment {
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
     Segment {
-        sql: sql.to_owned(),
+        sql: SqlText::external(sql),
         params: Vec::new(),
         macros: Vec::new(),
         catalogs: Vec::new(),
@@ -93,10 +93,10 @@ fn mg_req_0517_source_read_in_place_as_its_raw_name() {
     duckdb_file(
         &database,
         &erp,
-        "CREATE TABLE sales AS SELECT * FROM (VALUES (1), (2)) t(id)",
+        &sql!("CREATE TABLE sales AS SELECT * FROM (VALUES (1), (2)) t(id)"),
     );
-    let codes = "CREATE TABLE seed__codes AS SELECT * FROM (VALUES (2), (3)) t(id)";
-    duckdb_file(&database, &lake, codes);
+    let codes = sql!("CREATE TABLE seed__codes AS SELECT * FROM (VALUES (2), (3)) t(id)");
+    duckdb_file(&database, &lake, &codes);
     let files = vec![
         file("erp", erp.clone()),
         ("lake".to_owned(), lake.clone(), "`lake`".to_owned()),
@@ -135,12 +135,12 @@ fn files_with_the_same_stem_are_attached_under_their_aliases() {
     duckdb_file(
         &database,
         &east,
-        "CREATE TABLE sales AS SELECT 1::BIGINT AS id",
+        &sql!("CREATE TABLE sales AS SELECT 1::BIGINT AS id"),
     );
     duckdb_file(
         &database,
         &west,
-        "CREATE TABLE sales AS SELECT 2::BIGINT AS id",
+        &sql!("CREATE TABLE sales AS SELECT 2::BIGINT AS id"),
     );
     let files = vec![
         ("a_east".to_owned(), east, "`east`".to_owned()),

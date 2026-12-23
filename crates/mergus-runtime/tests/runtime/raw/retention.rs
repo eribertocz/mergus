@@ -1,12 +1,18 @@
 //! Tests of the immutable versions of raw (MG-REQ-0513) and of its retention (MG-REQ-0516).
 
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
-use mergus_adapter::{Retention, VersionRef, WriteMode};
-use mergus_project::{ConfigFile, Configuration, Source};
+use arrow::array::{ArrayRef, Int64Array, RecordBatch, RecordBatchIterator};
+use mergus_adapter::{AdapterError, Retention, VersionRef, WriteMode};
+use mergus_adapter_ducklake::{DuckLakeError, DuckLakeSession, IntermediateTables, StoredRow};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::{Clock, DuckLakeCatalog, Environment, FileSystem, PortError, Random, Timestamp};
+use mergus_project::{ConfigFile, Configuration, Parameters, Source};
 use mergus_runtime::{
-    DEFAULT_RETENTION, expire_raw, load_raw, raw_retention, show_retention, source_retention,
-    write_raw,
+    DEFAULT_RETENTION, expire_intermediates, expire_raw, load_raw, raw_retention, show_retention,
+    source_retention, write_raw,
 };
 use serde_json::{Value, json};
 
@@ -37,6 +43,7 @@ pub(super) fn configuration(sources: &[(&str, Value)]) -> Configuration {
                 file: file(&format!("sources/{name}.toml"), value.clone()),
             })
             .collect(),
+        parameters: Parameters::default(),
     }
 }
 
@@ -155,4 +162,79 @@ fn mg_req_0516_raw_retention_default_and_override() {
     assert_eq!(show_retention(45 * DAY), "45d");
     assert_eq!(show_retention(Duration::from_secs(12 * 3_600)), "12h");
     assert_eq!(show_retention(Duration::from_secs(90 * 60)), "90m");
+}
+
+/// A raw catalog of its own on the real DuckDB; `None` when the `ducklake` extension is not
+/// cached and cannot be downloaded, except in CI, where that fails the test.
+#[cfg(test)]
+fn real_tables() -> Option<IntermediateTables> {
+    let in_ci = RealEnvironment.var("CI").is_some();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "mergus-retention-{:016x}",
+        RealRandom::new().next_u64()
+    ));
+    RealFileSystem.create_dir_all(&dir).unwrap();
+    let catalog = DuckLakeCatalog {
+        alias: "raw".to_owned(),
+        metadata: dir.join("raw.ducklake").display().to_string(),
+        data_path: format!("{}/", dir.join("data").display()),
+    };
+    let database = RealDatabase::new(&RealEnvironment.cache_dir()?);
+    match DuckLakeSession::open(&database, &catalog) {
+        Ok(session) => Some(IntermediateTables::on(session)),
+        Err(error) => {
+            let missing = matches!(&error, AdapterError::Storage(error) if matches!(
+                error.downcast_ref::<DuckLakeError>(),
+                Some(DuckLakeError::Port(PortError::ExtensionUnavailable { .. }))
+            ));
+            assert!(missing && !in_ci, "{error}");
+            None
+        }
+    }
+}
+
+#[test]
+fn mg_req_0526_5_intermediates_unused_for_30_days_are_dropped() {
+    let Some(tables) = real_tables() else {
+        return;
+    };
+    let clock = clock_at(FIRST_AT);
+    let now = clock.now().unix_nanos();
+    let month = i128::try_from(DEFAULT_RETENTION.as_nanos()).unwrap();
+    let second = 1_000_000_000;
+    for (name, unused) in [
+        ("fresh", 0),
+        ("month", month - second),
+        ("older", month + second),
+    ] {
+        let used = Timestamp::from_unix_nanos(now - unused);
+        let row = StoredRow {
+            physical: format!("{name}__0a1b2c3d"),
+            model: name.to_owned(),
+            fingerprint: "aaaa".to_owned(),
+            environment: "prod".to_owned(),
+            // A table written long ago stays while it is used.
+            written_at: Timestamp::from_unix_nanos(now - 2 * month),
+            used_at: used,
+        };
+        let column: ArrayRef = Arc::new(Int64Array::from(vec![1]));
+        let batch = RecordBatch::try_from_iter([("id", column)]).unwrap();
+        let schema = batch.schema();
+        let rows = Box::new(RecordBatchIterator::new([Ok(batch)], schema));
+        assert!(tables.replace(&row, &|_: &str| true, rows).unwrap());
+    }
+    // The clock moves a little at each reading: the margin of a second covers it.
+    let dropped = expire_intermediates(&tables, &clock).unwrap();
+    assert_eq!(dropped, ["older__0a1b2c3d"]);
+    let kept: Vec<String> = tables
+        .rows()
+        .unwrap()
+        .into_iter()
+        .map(|row| row.model)
+        .collect();
+    assert_eq!(kept, ["fresh", "month"]);
+    assert_eq!(
+        expire_intermediates(&tables, &clock).unwrap(),
+        Vec::<String>::new()
+    );
 }

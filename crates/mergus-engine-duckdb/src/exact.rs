@@ -1,6 +1,7 @@
 //! Exact values: a table reaches DuckDB, and leaves it, in the types its schema declares, or
 //! the step fails (MG-REQ-0180).
 
+use mergus_ports::{SqlText, quote_integer, sql};
 use std::sync::Arc;
 
 use arrow::array::{Array, ArrayRef, make_array};
@@ -22,34 +23,36 @@ pub(crate) enum Zones {
 
 /// Returns the type DuckDB describes for the column that holds every value of `data_type`
 /// exactly, or why there is none.
-pub(crate) fn duckdb_type(data_type: &DataType) -> Result<String, String> {
+pub(crate) fn duckdb_type(data_type: &DataType) -> Result<SqlText, String> {
     let name = match data_type {
-        DataType::Boolean => "BOOLEAN",
-        DataType::Int8 => "TINYINT",
-        DataType::Int16 => "SMALLINT",
-        DataType::Int32 => "INTEGER",
-        DataType::Int64 => "BIGINT",
-        DataType::UInt8 => "UTINYINT",
-        DataType::UInt16 => "USMALLINT",
-        DataType::UInt32 => "UINTEGER",
-        DataType::UInt64 => "UBIGINT",
-        DataType::Float32 => "FLOAT",
-        DataType::Float64 => "DOUBLE",
-        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => "VARCHAR",
-        DataType::Binary | DataType::LargeBinary | DataType::BinaryView => "BLOB",
-        DataType::Date32 => "DATE",
-        DataType::Timestamp(TimeUnit::Microsecond, None) => "TIMESTAMP",
-        DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => "TIMESTAMP WITH TIME ZONE",
-        DataType::Decimal128(precision, scale) if *precision <= 38 && *scale >= 0 => {
-            return Ok(format!("DECIMAL({precision},{scale})"));
-        }
+        DataType::Boolean => sql!("BOOLEAN"),
+        DataType::Int8 => sql!("TINYINT"),
+        DataType::Int16 => sql!("SMALLINT"),
+        DataType::Int32 => sql!("INTEGER"),
+        DataType::Int64 => sql!("BIGINT"),
+        DataType::UInt8 => sql!("UTINYINT"),
+        DataType::UInt16 => sql!("USMALLINT"),
+        DataType::UInt32 => sql!("UINTEGER"),
+        DataType::UInt64 => sql!("UBIGINT"),
+        DataType::Float32 => sql!("FLOAT"),
+        DataType::Float64 => sql!("DOUBLE"),
+        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => sql!("VARCHAR"),
+        DataType::Binary | DataType::LargeBinary | DataType::BinaryView => sql!("BLOB"),
+        DataType::Date32 => sql!("DATE"),
+        DataType::Timestamp(TimeUnit::Microsecond, None) => sql!("TIMESTAMP"),
+        DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => sql!("TIMESTAMP WITH TIME ZONE"),
+        DataType::Decimal128(precision, scale) if *precision <= 38 && *scale >= 0 => sql!(
+            "DECIMAL({precision},{scale})",
+            precision = quote_integer(usize::from(*precision)),
+            scale = quote_integer(usize::from(scale.unsigned_abs()))
+        ),
         other => {
             return Err(format!(
                 "DuckDB has no exact type for the Arrow type {other}"
             ));
         }
     };
-    Ok(name.to_owned())
+    Ok(name)
 }
 
 /// Returns `batch` with each column in the type `schema` declares for it, matched by name.

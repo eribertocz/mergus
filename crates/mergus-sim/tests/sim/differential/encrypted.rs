@@ -6,7 +6,7 @@ use std::path::Path;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, PortError, PostgresSource, ResultColumn, SqlValue,
+    LoadedExtension, MacroRun, PortError, PostgresSource, ResultColumn, SqlText, SqlValue,
 };
 
 /// A [`Database`] whose connections attach every DuckLake catalog encrypted, read-write and
@@ -30,6 +30,10 @@ impl Database for Encrypted<'_> {
 struct Connection(Box<dyn DatabaseConnection>);
 
 impl DatabaseConnection for Connection {
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self(self.0.connect_again()?)))
+    }
+
     fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.0.execute(sql, params)
     }

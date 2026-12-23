@@ -3,14 +3,25 @@
 //! of such a result are taken in output order and stored under the declared names, which
 //! number the later ones.
 
+use mergus_ports::SqlText;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use arrow::datatypes::{Field, Schema};
+use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 
 use crate::EngineError;
-use crate::exact::unrepresentable;
+use crate::exact::{duckdb_type, unrepresentable};
+
+/// The DuckDB type of the column that holds every value of `data_type` exactly, which is what a
+/// result carried from one segment to another needs (MG-REQ-0604).
+///
+/// # Errors
+///
+/// Fails with why DuckDB has none.
+pub fn column_type(data_type: &DataType) -> Result<SqlText, String> {
+    duckdb_type(data_type)
+}
 
 /// The declared names of `schema`, in order, when `names`, the columns of a result in output
 /// order, hold two names equal letter case aside and are as many as the declared columns;

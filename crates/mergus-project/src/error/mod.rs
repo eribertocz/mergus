@@ -8,11 +8,13 @@ use mergus_ports::PortError;
 
 mod access;
 mod edit;
+mod parameters;
 mod python;
 mod steps;
 mod warning;
 
 pub use edit::{StepEditError, StepEditRefusal};
+pub use parameters::ParameterError;
 pub use python::PythonModelError;
 pub use steps::StepError;
 pub use warning::ProjectWarning;
@@ -319,21 +321,6 @@ pub enum ProjectError {
         /// What DuckDB reports.
         message: String,
     },
-    /// A `.sql` model names a parameter that is not a run parameter (MG-REQ-0603).
-    #[error(
-        "`{path}` line {line} column {column}: parameter `${name}` is not a run parameter; use \
-         `$run_date`, `$period_start` or `$period_end`"
-    )]
-    UnknownParameter {
-        /// The path of the model.
-        path: String,
-        /// The line of the parameter, from 1.
-        line: usize,
-        /// The column of the parameter, from 1.
-        column: usize,
-        /// The name of the parameter, without its `$`.
-        name: String,
-    },
     /// A `.sql` model has a positional parameter (MG-REQ-0603).
     #[error(
         "`{path}` line {line} column {column}: parameter `{written}` is positional; run \
@@ -429,6 +416,9 @@ pub enum ProjectError {
         /// The type given.
         type_name: String,
     },
+    /// A problem of a parameter (MG-REQ-0693 to MG-REQ-0695).
+    #[error(transparent)]
+    Parameter(#[from] Box<ParameterError>),
     /// A problem of the steps of a model (MG-REQ-0671, MG-REQ-0672, MG-REQ-0676).
     #[error(transparent)]
     Step(#[from] StepError),

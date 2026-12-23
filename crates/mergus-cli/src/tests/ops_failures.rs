@@ -7,7 +7,7 @@ use arrow::record_batch::RecordBatch;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, FileSystem,
-    LoadedExtension, PortError, ResultColumn, SqlValue,
+    LoadedExtension, PortError, ResultColumn, SqlText, SqlValue, sql,
 };
 use serde_json::Value;
 
@@ -32,8 +32,12 @@ impl Database for Failing {
 }
 
 impl DatabaseConnection for FailingConnection {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        if sql.contains(self.1) {
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self(self.0.connect_again()?, self.1)))
+    }
+
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        if sql.as_str().contains(self.1) {
             return Err(PortError::Failed("No space left on device".to_owned()));
         }
         self.0.execute(sql, params)
@@ -41,13 +45,17 @@ impl DatabaseConnection for FailingConnection {
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         self.0.query_arrow(sql, params)
     }
 
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
         self.0.describe(sql, params)
     }
 
@@ -144,7 +152,10 @@ fn mg_req_0277_failed_commit_warns_before_run_finished() {
     let later = run_full(&files, &["run"], (&ops, &database), 8);
     assert_eq!(later.exit, 0, "{later:?}");
     assert_eq!(journals(&files), Vec::<PathBuf>::new());
-    assert_eq!(ops.strings("SELECT code FROM incidents"), ["MG-1101"]);
+    assert_eq!(
+        ops.strings(&sql!("SELECT code FROM incidents")),
+        ["MG-1101"]
+    );
 }
 
 #[test]

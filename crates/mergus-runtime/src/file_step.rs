@@ -1,25 +1,27 @@
 //! The load id, start and mode of a file load, the unfinished load it resumes
 //! (MG-REQ-0453.4), and its failure (MG-REQ-0514.1).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use arrow::array::{Array, AsArray, RecordBatch};
-use arrow::compute::cast;
-use arrow::datatypes::{DataType, TimeUnit, TimestampMicrosecondType};
-use mergus_adapter::VersionRef;
+use mergus_adapter::{BatchStream, VersionRef};
 use mergus_ports::Timestamp;
 use mergus_source::RawColumn;
 
+use crate::chunk_rows::{extracted_at, load_ids};
 use crate::file_current::texts;
 use crate::file_error::FileLoadError;
 use crate::file_load::FileLoad;
 use crate::file_names::stage_names;
 use crate::file_registry::{FileRecord, stage_files};
 use crate::file_rows::FILE_COLUMNS;
-use crate::raw_rows::{METADATA, Metadata};
+use crate::raw_reads::read;
+use crate::raw_rows::Metadata;
 use crate::registry::checked_record_load;
 use crate::registry::micros;
 use crate::{LoadMode, LoadRecord, LoadResult, RawError, Stores};
+
+/// The files whose rows a load committed, with the number of their rows.
+pub(crate) type Committed = BTreeMap<String, i64>;
 
 /// A load of `__changes` with no row in `ops.loads`, and the files it committed.
 #[derive(Clone, Debug)]
@@ -28,8 +30,8 @@ pub(crate) struct Resume {
     pub(crate) load_id: String,
     /// Its `_extracted_at`.
     pub(crate) extracted_at: Timestamp,
-    /// The files whose rows it committed.
-    pub(crate) files: BTreeSet<String>,
+    /// The files whose rows it committed, with the number of their rows.
+    pub(crate) files: Committed,
 }
 
 /// The identity of one file load.
@@ -46,21 +48,22 @@ pub(crate) struct FileStep {
     /// Its mode (MG-REQ-0453.6).
     pub(crate) mode: LoadMode,
     /// The files an unfinished load it resumes committed; `None` for a new load.
-    pub(crate) resumed: Option<BTreeSet<String>>,
+    pub(crate) resumed: Option<Committed>,
 }
 
 impl FileStep {
-    /// The step of `load`: the unfinished load `resume` with its id and start, else a new one.
+    /// The step of `load`: the unfinished load `resume` with its id and start, else a new one,
+    /// after `last`, the last recorded load of the table.
     pub(crate) fn new(
         stores: &Stores<'_>,
         load: &FileLoad<'_>,
         mode: LoadMode,
-        resume: Option<Resume>,
+        (resume, last): (Option<Resume>, &str),
     ) -> Self {
         let (load_id, extracted_at, resumed) = match resume {
             Some(resume) => (resume.load_id, resume.extracted_at, Some(resume.files)),
             None => (
-                crate::new_load_id(stores.clock, stores.random),
+                crate::registry::load_id_after(stores.clock, stores.random, last),
                 stores.clock.now(),
                 None,
             ),
@@ -119,55 +122,37 @@ impl FileStep {
     }
 }
 
-/// The latest load of `history` with no row in `ops.loads`, by `_extracted_at` then load id,
-/// with the files it committed (MG-REQ-0418.2).
+/// The latest load of `rows`, those of `__changes` after the last recorded load, with no row
+/// in `ops.loads`, by `_extracted_at` then load id, with the files it committed
+/// (MG-REQ-0418.2).
 pub(crate) fn unfinished(
-    history: &RecordBatch,
+    rows: BatchStream,
     recorded: &BTreeSet<String>,
 ) -> Result<Option<Resume>, RawError> {
-    let rows = |error| RawError::Rows {
+    let failed = |error| RawError::Rows {
         table: "__changes".to_owned(),
         error,
     };
-    let ids = texts(history, METADATA[0]).map_err(rows)?;
-    let files = texts(history, FILE_COLUMNS[0]).map_err(rows)?;
-    let at = history
-        .column_by_name(METADATA[1])
-        .map(|column| cast(column, &DataType::Timestamp(TimeUnit::Microsecond, None)))
-        .transpose()
-        .map_err(rows)?;
-    let at = at
-        .as_ref()
-        .map(|at| at.as_primitive::<TimestampMicrosecondType>().clone());
-    let mut latest: Option<(i64, String)> = None;
-    for (index, id) in ids.iter().enumerate() {
-        let Some(id) = id.as_ref().filter(|id| !recorded.contains(*id)) else {
-            continue;
-        };
-        let when = at
-            .as_ref()
-            .filter(|at| !at.is_null(index))
-            .map_or(i64::MIN, |at| at.value(index));
-        if latest
-            .as_ref()
-            .is_none_or(|known| (when, id) > (known.0, &known.1))
-        {
-            latest = Some((when, id.clone()));
+    let mut loads: BTreeMap<(i64, String), Committed> = BTreeMap::new();
+    for batch in rows {
+        let batch = read(batch)?;
+        let ids = load_ids(&batch).map_err(failed)?;
+        let files = texts(&batch, FILE_COLUMNS[0]).map_err(failed)?;
+        let at = extracted_at(&batch).map_err(failed)?;
+        for (row, (id, file)) in ids.into_iter().zip(files).enumerate() {
+            if recorded.contains(&id) {
+                continue;
+            }
+            let committed = loads.entry((at[row], id)).or_default();
+            if let Some(file) = file {
+                *committed.entry(file).or_default() += 1;
+            }
         }
     }
-    let Some((when, load_id)) = latest else {
-        return Ok(None);
-    };
-    let committed = ids
-        .iter()
-        .zip(&files)
-        .filter(|(id, _)| id.as_deref() == Some(load_id.as_str()))
-        .filter_map(|(_, file)| file.clone())
-        .collect();
-    Ok(Some(Resume {
+    Ok(loads.pop_last().map(|((micros, load_id), files)| Resume {
         load_id,
-        extracted_at: Timestamp::from_unix_nanos(i128::from(when) * 1_000),
-        files: committed,
+        extracted_at: Timestamp::from_unix_nanos(i128::from(micros) * 1_000),
+        files,
     }))
 }
 

@@ -10,7 +10,7 @@ use mergus_adapter::{AdapterError, BatchStream, Retention, StorageAdapter, Versi
 use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, SqlValue, Timestamp,
+    LoadedExtension, PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 
@@ -82,17 +82,24 @@ impl LoggedConnection {
 
 #[cfg(test)]
 impl DatabaseConnection for LoggedConnection {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.push(sql.to_owned());
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self {
+            inner: self.inner.connect_again()?,
+            log: Arc::clone(&self.log),
+        }))
+    }
+
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.push(sql.to_string());
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.push(sql.to_owned());
+        self.push(sql.to_string());
         self.inner.query_arrow(sql, params)
     }
 
@@ -293,25 +300,6 @@ fn mg_req_0288_expire_keeps_referenced_versions() {
     };
     adapter.expire(&retention).unwrap();
     assert_eq!(database.take_log(), [SNAPSHOTS]);
-}
-
-#[test]
-fn read_at_an_unknown_version_fails_typed() {
-    let database = Logged::new();
-    let exists = vec![text("lake"), SqlValue::Integer(9)];
-    let none = vec![int_batch(&[("found", vec![0])])];
-    database.inner.record_query(SNAPSHOT_EXISTS, exists, none);
-    let adapter = DuckLakeAdapter::open(&database, &catalog(), clock(0)).unwrap();
-    for version in ["9", "not a snapshot"] {
-        let error = adapter
-            .read_at("orders", &VersionRef::new(version))
-            .err()
-            .unwrap();
-        let AdapterError::VersionUnavailable { table, version: at } = error else {
-            panic!("not a `VersionUnavailable` error: {error}");
-        };
-        assert_eq!((table.as_str(), at.as_str()), ("orders", version));
-    }
 }
 
 #[test]

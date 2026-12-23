@@ -183,6 +183,17 @@ fn mg_req_0704_raw_without_a_zone_is_a_validation_error() {
 }
 
 #[test]
+fn mg_req_0680_a_preview_needs_no_raw_zone_when_nothing_reads_it() {
+    let ops_only = "name = \"sales\"\n[ops]\nprofile = \"local\"\nlocation = \"/srv/ops\"\n";
+    let files = project(&[
+        ("project.toml", ops_only),
+        ("models/one.sql", "SELECT 1 AS id"),
+    ]);
+    let outcome = run_on_duckdb(&files, &["preview", "one", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+}
+
+#[test]
 fn mg_req_0704_a_source_no_model_reads_is_not_extracted() {
     // A source no selected model reads needs no extraction: the run executes.
     let files = project(&[

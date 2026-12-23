@@ -3,6 +3,7 @@
 //! `mg_req_0604_schema_without_data` in `mergus-ports`).
 
 mod parameters;
+mod project_parameters;
 mod schema;
 
 use std::collections::BTreeMap;
@@ -10,8 +11,8 @@ use std::path::Path;
 
 use mergus_ports::FileSystem;
 use mergus_project::{
-    ConfigFile, Configuration, KnownTables, Layout, LayoutError, Model, ModelLanguage, Publication,
-    Source, read_sql_references, read_sql_step,
+    ConfigFile, Configuration, KnownTables, Layout, LayoutError, Model, ModelLanguage, Parameters,
+    Publication, Source, read_model_reads, read_sql_step,
 };
 use mergus_sim::{SimFileSystem, SimSqlParser};
 use serde_json::{Value, json};
@@ -44,9 +45,11 @@ const FIXTURES: &[(&str, &str, &str)] = &[
     fixture!("period_output"),
     fixture!("positional"),
     fixture!("pragma"),
+    fixture!("project_parameters"),
     fixture!("set"),
     fixture!("shadowing_cte"),
     fixture!("source_table"),
+    fixture!("table_macro"),
     fixture!("two_statements"),
     fixture!("typed"),
     fixture!("unknown_parameter"),
@@ -101,6 +104,7 @@ fn project() -> (Layout, Configuration) {
             name: "erp".to_owned(),
             file: config("sources/erp.toml", json!({"tables": {"orders": {}}})),
         }],
+        parameters: Parameters::default(),
     };
     (layout, configuration)
 }
@@ -152,13 +156,11 @@ fn references(models: &[(&str, &str)]) -> Result<BTreeMap<String, Vec<String>>, 
         fs.write(&full, sql(fixture).as_bytes())?;
         layout.models.push(model(name, &path));
     }
-    read_sql_references(
-        &fs,
-        Path::new("/project"),
-        &layout,
-        &configuration,
-        &parser(),
-    )
+    let known = KnownTables::new(&layout, &configuration);
+    let root = Path::new("/project");
+    let reads = read_model_reads(&fs, root, &layout, &known, &parser(), &[])?;
+    let tables = reads.into_iter().map(|(name, reads)| (name, reads.tables));
+    Ok(tables.collect())
 }
 
 #[test]

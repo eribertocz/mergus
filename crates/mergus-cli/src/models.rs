@@ -1,21 +1,22 @@
 //! The models of the project as `ls`, `explain` and `plan` need them: their options, their
 //! identifier, their code and the tables they read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use mergus_plan::{PlanModel, PlanRequest};
 use mergus_ports::FileSystem;
 use mergus_project::{
     Configuration, Effective, Identifier, Identifiers, Layout, LayoutError, ModelOptions,
-    read_configuration, read_layout, read_model_options, read_renames, read_sql_references,
+    read_configuration, read_layout, read_model_options, read_model_reads, read_renames,
 };
-use mergus_runtime::{model_code, model_tests};
+use mergus_runtime::{add_uses, model_code, model_tests, with_macros};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::project;
 use crate::run::Ports;
-use crate::validate::collect;
+use crate::validate::{collect, known_names, whole_project};
 
 /// One model of the project.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +35,11 @@ pub(crate) struct ProjectModel {
     /// The tables it reads, resolved (MG-REQ-0373): a model bare, a raw table as
     /// `raw.<table>`.
     pub(crate) inputs: Vec<String>,
+    /// The parameters it reads, of the project and of the run, sorted; none known for a `.py`
+    /// model until [`Project::read_whole`].
+    pub(crate) parameters: Vec<String>,
+    /// `macro:<name>` to the hash of each macro it uses (MG-REQ-0644.2).
+    pub(crate) macros: BTreeMap<String, String>,
 }
 
 impl ProjectModel {
@@ -76,6 +82,43 @@ impl Project {
         self.models.iter().find(|model| model.name() == name)
     }
 
+    /// Reads the project whole with [`whole_project`], which adds what it finds to
+    /// `diagnostics`, and gives each `.py` model the parameters it reads.
+    pub(crate) fn read_whole(
+        &mut self,
+        ports: &Ports<'_>,
+        run_id: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        let read = whole_project(ports, &self.root, run_id, diagnostics);
+        for found in read.into_iter().flat_map(|read| read.models) {
+            let name = &found.options.name;
+            if let Some(model) = self.models.iter_mut().find(|it| it.options.name == *name) {
+                model.parameters = found.parameters;
+            }
+        }
+    }
+
+    /// The models as `mergus-plan` plans them.
+    pub(crate) fn planned_models(&self) -> Vec<PlanModel> {
+        let planned = |model: &ProjectModel| {
+            let inputs = with_macros(&model.inputs, &model.macros);
+            let code = &model.definition_code;
+            PlanModel::from_project(&model.options, &model.identifier, code, &inputs)
+                .with_tests(&model.tests)
+        };
+        self.models.iter().map(planned).collect()
+    }
+
+    /// Gives `request` the hashes of the macros and the values in `configuration` of the
+    /// parameters each model uses (MG-REQ-0644.2, MG-REQ-0696).
+    pub(crate) fn add_uses(&self, request: &mut PlanRequest, configuration: &Configuration) {
+        for model in &self.models {
+            let reads = (model.parameters.as_slice(), &configuration.parameters);
+            add_uses(request, model.name(), &model.macros, reads);
+        }
+    }
+
     /// The names of the models that read the model `name`, sorted.
     pub(crate) fn readers(&self, name: &str) -> Vec<&str> {
         let mut readers: Vec<&str> = self
@@ -107,17 +150,15 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
         return Ok(Err(diagnostics));
     };
     let options = collect(read_options(ports, &root, &layout), &mut diagnostics)?;
-    let references = collect(
-        read_sql_references(
-            ports.files,
-            &root,
-            &layout,
-            &configuration,
-            ports.sql_parser,
-        ),
-        &mut diagnostics,
-    )?;
-    let (Some((options, tests)), Some(references)) = (options, references) else {
+    let found = options.as_ref().map(|(options, _)| options.as_slice());
+    let project = (&layout, &configuration, found);
+    let (known, macros) = known_names(ports, &root, project, &mut diagnostics)?;
+    let reads = read_model_reads(ports.files, &root, &layout, &known, ports.sql_parser, &[]);
+    let reads = collect(reads, &mut diagnostics)?;
+    if !diagnostics.is_empty() {
+        return Ok(Err(diagnostics));
+    }
+    let (Some((options, tests)), Some(mut reads)) = (options, reads) else {
         return Ok(Err(diagnostics));
     };
     let mut identifiers = Identifiers::new(&renames);
@@ -125,14 +166,16 @@ pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>
     for (options, tests) in options.into_iter().zip(tests) {
         let identifier = identifiers.model(&options.name, &options.path);
         let (code, definition_code) = read_code(ports, &root, &options.path)?;
-        let inputs = references.get(&options.name).cloned().unwrap_or_default();
+        let read = reads.remove(&options.name).unwrap_or_default();
         models.push(ProjectModel {
             options,
             identifier,
             code,
             definition_code,
             tests,
-            inputs,
+            inputs: read.tables,
+            parameters: read.parameters,
+            macros: macros.fingerprint_inputs(&read.calls),
         });
     }
     if let Err(problems) = identifiers.finish() {

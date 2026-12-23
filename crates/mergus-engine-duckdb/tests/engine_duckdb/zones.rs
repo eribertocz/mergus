@@ -9,8 +9,8 @@ use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
-use mergus_engine_duckdb::{AS_OF, Boundary, Segment, Table, Transport, run_segment};
-use mergus_ports::{CancelToken, FileSystem, SqlValue};
+use mergus_engine_duckdb::{AS_OF, Boundary, Segment, Table, Transport, column_type, run_segment};
+use mergus_ports::{CancelToken, FileSystem, SqlText, SqlValue};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
 const MADRID: &str = "Europe/Madrid";
@@ -73,7 +73,7 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
     output.name = "out".to_owned();
     output.boundary = shared("/work/out.arrow");
     let mut segment = Segment {
-        sql: SQL.to_owned(),
+        sql: SqlText::external(SQL),
         params: vec![],
         macros: vec![],
         catalogs: Vec::new(),
@@ -102,4 +102,20 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
     let batches: Vec<RecordBatch> = reader.map(|batch| batch.unwrap()).collect();
     assert_eq!(schema.field(0).data_type(), &zoned);
     assert_eq!(batches, vec![instants(MADRID)]);
+}
+
+#[test]
+fn mg_req_0680_1_a_column_has_the_type_a_boundary_gives_it() {
+    let zoned = DataType::Timestamp(TimeUnit::Microsecond, Some(MADRID.into()));
+    let named = column_type(&zoned);
+    assert_eq!(
+        named.as_ref().map(SqlText::as_str),
+        Ok("TIMESTAMP WITH TIME ZONE")
+    );
+    assert_eq!(
+        column_type(&DataType::Int64).as_ref().map(SqlText::as_str),
+        Ok("BIGINT")
+    );
+    // A type that no boundary carries has none.
+    assert!(column_type(&DataType::Duration(TimeUnit::Second)).is_err());
 }

@@ -1,6 +1,6 @@
 def other():
-    return "SELECT 1"
+    return _frame(1)
 
 
 def _nameless():
-    return "SELECT 2"
+    return _frame(2)

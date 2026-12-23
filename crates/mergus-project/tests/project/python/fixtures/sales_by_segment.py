@@ -2,9 +2,9 @@ import polars as pl
 
 
 def joined(fact_sales, erp__rates, seed__countries):
-    return """
-        SELECT f.*, r.rate FROM fact_sales f JOIN erp__rates r USING (date)
-    """
+    return (
+        fact_sales.join(erp__rates, on="date").select("segment", "amount", "rate")
+    )
 
 
 def _rate(frame):
@@ -15,7 +15,7 @@ def _rate(frame):
 
 
 def sales_by_segment(in_usd):
-    return "SELECT segment, SUM(amount_usd) AS total_usd FROM in_usd GROUP BY ALL"
+    return in_usd.group_by("segment").agg(pl.col("amount_usd").sum().alias("total_usd"))
 
 
 def in_usd(joined):

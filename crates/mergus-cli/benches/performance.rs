@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 use divan::Bencher;
 use mergus_ports::real::{RealFileSystem, RealProcess};
-use mergus_ports::{FileSystem, PortError, Process, ProcessCommand};
+use mergus_ports::{
+    FileSystem, PortError, Process, ProcessCommand, SqlText, quote_identifier, sql,
+};
 
 /// The models of the project that `validate` reads.
 const MODELS: usize = 200;
@@ -51,7 +53,7 @@ fn write_project(root: &Path) -> Result<(), PortError> {
     RealFileSystem.write(&root.join("project.toml"), b"name = \"benchmark\"\n")?;
     for model in 0..MODELS {
         let path = models.join(format!("{}.sql", name(model)));
-        RealFileSystem.write(&path, sql(model).as_bytes())?;
+        RealFileSystem.write(&path, sql(model).as_str().as_bytes())?;
     }
     Ok(())
 }
@@ -63,20 +65,22 @@ fn name(model: usize) -> String {
 }
 
 /// The SQL of a model.
-fn sql(model: usize) -> String {
+fn sql(model: usize) -> SqlText {
     let Some(first) = model.checked_sub(LAYER) else {
-        return "SELECT id::BIGINT AS id, amount, ordered_on\nFROM (\n    VALUES\n        \
+        return sql!(
+            "SELECT id::BIGINT AS id, amount, ordered_on\nFROM (\n    VALUES\n        \
                 (1, 10.50::DECIMAL(9, 2), DATE '2026-01-05')\n) AS orders \
                 (id, amount, ordered_on)\n"
-            .to_owned();
+        );
     };
     let second = first / LAYER * LAYER + (first + 1) % LAYER;
-    let [first, second] = [first, second].map(name);
-    format!(
-        // sql: identifiers quoted by name, whose names need no quotes: letters, digits and `_`
+    let [first, second] = [first, second].map(|model| quote_identifier(&name(model)));
+    sql!(
         "WITH recent AS (\n    SELECT *\n    FROM {second}\n    WHERE ordered_on >= DATE \
          '2026-01-01'\n)\n\nSELECT\n    {first}.id,\n    max({first}.ordered_on) AS \
          ordered_on,\n    sum(coalesce({first}.amount, 0) + recent.amount)::DECIMAL(18, 2) AS \
-         amount\nFROM {first}\nJOIN recent ON recent.id = {first}.id\nGROUP BY {first}.id\n"
+         amount\nFROM {first}\nJOIN recent ON recent.id = {first}.id\nGROUP BY {first}.id\n",
+        second,
+        first
     )
 }

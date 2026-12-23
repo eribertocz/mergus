@@ -106,7 +106,7 @@ fn arguments(command: Command, args: &[String], words: &[usize]) -> Result<Invoc
     while let Some(argument) = rest.next() {
         if argument.starts_with('-') {
             let (spec, value) = dashed(command, argument, &mut rest)?;
-            if given.iter().any(|(name, _)| *name == spec.name) {
+            if !spec.repeatable && given.iter().any(|(name, _)| *name == spec.name) {
                 if spec.kind == Kind::Flag {
                     continue;
                 }
@@ -332,6 +332,7 @@ fn check_value(command: Command, name: &str, value: &str) -> Result<(), CliError
 /// (MG-REQ-1122.1), or `run status` has `--timeout` without `--wait` (MG-REQ-1316.6).
 fn exclusive(invocation: &Invocation) -> Result<(), CliError> {
     let pairs: &[(&'static str, &'static str)] = match invocation.command {
+        Command::Ls => &commands::LISTED_ALONE,
         Command::NewModel => &[("--sql", "--py")],
         Command::Lineage => &[(crate::lineage::UPSTREAM, crate::lineage::DOWNSTREAM)],
         Command::Schema => &[("--all", "command")],

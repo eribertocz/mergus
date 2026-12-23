@@ -1,6 +1,6 @@
 import polars as pl
 from rates import RATE
-from . import ignored
+import math
 
 
 def in_usd(frame):

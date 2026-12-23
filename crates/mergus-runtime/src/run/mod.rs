@@ -23,14 +23,14 @@ mod work;
 mod work_zone;
 
 pub use cancel::{CANCELLED_EXIT_CODE, CancelToken};
-pub use candidate::{CANDIDATES, COMPLETE, RESULT};
+pub use candidate::{CANDIDATES, COMPLETE, PREVIEWS, RESULT};
 pub use cycle::{Adopted, Run};
 pub use error::{RunError, StepFailure};
 pub use events::{StepEnd, StepEvents};
 pub use execute::Executed;
 pub use handover::WorkZone;
 pub use limits::{Limit, LimitStop, Limits, ModelTimeStop, model_wall_times};
-pub use plan::{plan_models, plan_project};
+pub use plan::{add_uses, plan_models, plan_project, with_macros};
 pub use polars_work::{
     PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, stored_schema,
 };

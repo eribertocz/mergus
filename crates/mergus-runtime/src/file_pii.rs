@@ -13,6 +13,8 @@ use mergus_security::{NormalForm, PiiDecision, PiiDecisions, PiiKey, detect_name
 
 use crate::file_error::FileLoadError;
 use crate::file_load::FileLoad;
+use crate::file_rows::RawTypes;
+use crate::mask::Mask;
 
 /// A pseudonymized column of a file: its raw name and the form its values are normalized by.
 pub(crate) type Pseudonymized = (String, Option<NormalForm>);
@@ -102,6 +104,41 @@ impl<'a> FilePii<'a> {
             Some(PiiDecision::Pseudonymize(form)) => Some(*form),
             _ => None,
         }
+    }
+
+    /// Whether the raw column `name` is decided `allow` and the key is that of a `dev-*`
+    /// environment, which masks it (MG-REQ-1205.3).
+    pub(crate) fn masks(&self, name: &str) -> bool {
+        self.decisions.get(name) == Some(&PiiDecision::Allow) && self.key.is_some_and(PiiKey::masks)
+    }
+
+    /// `batch`, whose columns are named by their raw names, with each column of `masked`
+    /// masked by its type in `types`, the raw types (MG-REQ-1205.3).
+    pub(crate) fn masked<'m>(
+        &self,
+        batch: &RecordBatch,
+        masked: impl Iterator<Item = &'m String> + Clone,
+        types: &RawTypes,
+    ) -> Result<RecordBatch, ArrowError> {
+        let mut fields = Vec::new();
+        let mut arrays: Vec<ArrayRef> = Vec::new();
+        for (field, column) in batch.schema().fields().iter().zip(batch.columns()) {
+            let known = types.iter().find(|(raw, _)| raw == field.name());
+            let (Some((_, data_type)), Some(key), true) = (
+                known,
+                self.key,
+                masked.clone().any(|raw| raw == field.name()),
+            ) else {
+                fields.push(Arc::clone(field));
+                arrays.push(Arc::clone(column));
+                continue;
+            };
+            let column = Mask::of(data_type).apply(key, column)?;
+            let data_type = column.data_type().clone();
+            fields.push(Arc::new(Field::new(field.name(), data_type, true)));
+            arrays.push(column);
+        }
+        RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays)
     }
 
     /// Checks that `file`, whose raw column names are `names`, has every decided column

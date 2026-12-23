@@ -241,6 +241,18 @@ impl DatabaseConnection for RealConnection {
         })
     }
 
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self {
+            connection: self.connection.try_clone().map_err(failed)?,
+            extension_dir: self.extension_dir.clone(),
+            host: self.host.clone(),
+            loaded: self.loaded.clone(),
+            cancel: self.cancel.clone(),
+            spill: self.spill.clone(),
+            locked: self.locked,
+        }))
+    }
+
     /// Binds `sql` with `params` under `DESCRIBE`, which gives the names and types of its
     /// result and runs none of it.
     fn describe(
@@ -404,9 +416,13 @@ fn value(value: &SqlValue) -> duckdb::types::Value {
         SqlValue::Double(value) => duckdb::types::Value::Double(*value),
         SqlValue::Text(value) => duckdb::types::Value::Text(value.clone()),
         SqlValue::Date(days) => duckdb::types::Value::Date32(*days),
-        // The SQL reads it with `CAST(<parameter> AS TIMESTAMPTZ)`, as UTC (no `icu`).
-        SqlValue::TimestampTz(micros) => {
+        // The SQL reads a `TIMESTAMPTZ` with `CAST(<parameter> AS TIMESTAMPTZ)`, as UTC (no
+        // `icu`).
+        SqlValue::Timestamp(micros) | SqlValue::TimestampTz(micros) => {
             duckdb::types::Value::Timestamp(duckdb::types::TimeUnit::Microsecond, *micros)
+        }
+        SqlValue::List(items) => {
+            duckdb::types::Value::List(items.iter().map(self::value).collect())
         }
     }
 }

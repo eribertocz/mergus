@@ -7,7 +7,8 @@ use mergus_adapter_ducklake::DuckLakeSession;
 use mergus_ports::DuckLakeCatalog;
 
 use super::{PublishTarget, RunPublication, resolve};
-use crate::raw_open::{Encrypted, is_unencrypted};
+use crate::encrypted::Encrypted;
+use crate::raw_open::is_unencrypted;
 use crate::{Catalog, PublicationStep, PublishError, RawError, Zone, ZoneStorage};
 
 /// The name the gold catalog is attached as.
@@ -129,7 +130,7 @@ mod tests {
     use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
     use mergus_ports::{
         Database, DatabaseConnection, DatabaseLocation, Environment, Extension, FileSystem,
-        PortError, SqlValue,
+        PortError, SqlValue, sql,
     };
 
     use super::{catalog, manifest_location};
@@ -187,17 +188,20 @@ mod tests {
             .unwrap();
         writer.attach_ducklake(&lake).unwrap();
         writer
-            .execute("CREATE TABLE gold.t AS SELECT * FROM range(3) AS r(n)", &[])
+            .execute(
+                &sql!("CREATE TABLE gold.t AS SELECT * FROM range(3) AS r(n)"),
+                &[],
+            )
             .unwrap();
         drop(writer);
 
         let mut consumer = connection(Extension::DuckLake).unwrap();
         let attach = [SqlValue::Text(location), SqlValue::Text(lake.data_path)];
         consumer
-            .execute("ATTACH ? AS consumer (DATA_PATH ?)", &attach)
+            .execute(&sql!("ATTACH ? AS consumer (DATA_PATH ?)"), &attach)
             .unwrap();
         let batches = consumer
-            .query_arrow("SELECT count(*) FROM consumer.t", &[])
+            .query_arrow(&sql!("SELECT count(*) FROM consumer.t"), &[])
             .unwrap();
         let count = batches[0].column(0).as_primitive::<Int64Type>().value(0);
         assert_eq!(count, 3);

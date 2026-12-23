@@ -6,6 +6,7 @@ mod contract;
 mod damaged;
 mod isolation;
 mod loading;
+mod parameters;
 mod plain;
 mod planning;
 mod streaming;

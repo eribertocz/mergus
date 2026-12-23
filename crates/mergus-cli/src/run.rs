@@ -6,26 +6,29 @@ use std::io::Write;
 use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ops::JournalLock;
 use mergus_ports::FileSystem;
+use mergus_project::read_configuration;
 
 use crate::args::{self, Invocation};
 use crate::audit::audit_verify;
-use crate::commands::{Command, DRY_RUN, ENV, EXCLUDE, IDEMPOTENCY_KEY, PROJECT_FILE, SELECTION};
+use crate::commands::{
+    Command, DRY_RUN, ENV, EXCLUDE, IDEMPOTENCY_KEY, PARAMETERS, PROJECT_FILE, SELECTION,
+};
 use crate::diagnostic::{Diagnostic, group};
 use crate::doctor::doctor;
-use crate::environment::undeclared;
+use crate::environment::{of_environment, undeclared};
 use crate::error::CliError;
 use crate::explain::explain;
 use crate::idempotency::{self, Found, Tee};
 use crate::init::{init, next_steps};
 use crate::mode::{colors, detect};
 use crate::ops::Ops;
-use crate::output::{Output, diagnostic_line, log_internal};
+use crate::output::{Output, diagnostic_line, log_internal, parameters};
 use crate::planning::plan;
 use crate::project::{self, ProjectEnvironment};
 use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
 use crate::selection::{listed, listing, select};
-use crate::validate::validate_command;
+use crate::validate::{collect, validate_command};
 use crate::{
     backup, cli_schema, diff, execution, exit, models, promote, python, rollback, run_id,
     run_status, schedule, status,
@@ -290,6 +293,15 @@ fn dispatch(
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
     match invocation.command {
         Command::Run | Command::Backfill => execution::run(ports, invocation, output),
+        Command::Preview => crate::preview::command(ports, invocation, output),
+        Command::Dev => {
+            let preview = crate::preview::LastStep::new(invocation);
+            if let Some(refused) = preview.refused(ports)? {
+                return Ok((exit::SUCCESS, vec![refused]));
+            }
+            crate::dev::dev(ports, invocation, &preview, output)
+                .map(|()| (exit::SUCCESS, Vec::new()))
+        }
         Command::Promote => promote::command(ports, invocation, output),
         Command::Rollback => rollback::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
@@ -362,8 +374,8 @@ fn execute(
         Command::Init => init(ports, invocation, output)?,
         Command::NewModel => new_model(ports, invocation)?,
         Command::AddSource => add_source(ports, invocation)?,
-        // `schema`, `run`, `backfill`, `promote`, `rollback`, `run status` and `schedule` are
-        // run by [`drive`] and [`dispatch`].
+        // `schema`, `run`, `backfill`, `preview`, `dev`, `promote`, `rollback`, `run status` and
+        // `schedule` are run by [`drive`] and [`dispatch`].
         command => {
             return Err(CliError::Internal(format!(
                 "`{}` is not run here",
@@ -388,6 +400,9 @@ fn ls(
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CliError> {
+    if invocation.flag(PARAMETERS) {
+        return ls_parameters(ports, output);
+    }
     let project = match models::read(ports)? {
         Ok(project) => project,
         Err(diagnostics) => return Ok(diagnostics),
@@ -399,4 +414,29 @@ fn ls(
     )?;
     output.set_result(listed(&selected));
     output.report(&listing(&selected)).map(|()| Vec::new())
+}
+
+/// `mergus ls --parameters`: every parameter a step may use, with its value for the selected
+/// environment and the models that read it (MG-REQ-0698). Without the project's Python, the
+/// `.py` models that read one are not known, which `MG-0719` says.
+fn ls_parameters(ports: &Ports<'_>, output: &mut Output<'_>) -> Result<Vec<Diagnostic>, CliError> {
+    let mut project = match models::read(ports)? {
+        Ok(project) => project,
+        Err(diagnostics) => return Ok(diagnostics),
+    };
+    let mut diagnostics = Vec::new();
+    let read = read_configuration(ports.files, &project.root);
+    let Some(configuration) = collect(read, &mut diagnostics)? else {
+        return Ok(diagnostics);
+    };
+    let run_id = output.run_id().to_owned();
+    project.read_whole(ports, &run_id, &mut diagnostics);
+    if diagnostics.iter().any(|found| !found.warning) {
+        return Ok(diagnostics);
+    }
+    let selected = of_environment(ports, &configuration)?;
+    let listed = parameters::declared_parameters(&project, &selected.parameters);
+    output.report(&parameters::text(&listed))?;
+    output.set_result(parameters::result(listed));
+    Ok(diagnostics)
 }

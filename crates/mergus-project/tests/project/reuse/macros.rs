@@ -320,3 +320,54 @@ fn mg_req_0644_each_overload_parsed_in_its_form() {
     assert_eq!(pick.overloads.len(), 2);
     assert_eq!(pick.calls, BTreeSet::from(["helper".to_owned()]));
 }
+
+#[test]
+fn mg_req_0374_the_body_of_a_macro_reads_only_what_a_model_may() {
+    let table = |name: &str, definition: &str| CatalogMacro {
+        table: true,
+        ..scalar(name, definition)
+    };
+    // The nodes DuckDB gives for a call in `FROM` and for a file read by its name.
+    let from = |node: &str| {
+        format!(
+            r#"{{"error":false,"statements":[{{"node":{{"type":"SELECT_NODE","from_table":{node}}}}}]}}"#
+        )
+    };
+    let call = |name: &str| {
+        let function = format!(r#"{{"class":"FUNCTION","function_name":"{name}","children":[]}}"#);
+        from(&format!(
+            r#"{{"type":"TABLE_FUNCTION","function":{function}}}"#
+        ))
+    };
+    let file = from(r#"{"type":"BASE_TABLE","schema_name":"","table_name":"a.csv"}"#);
+    let bodies = [
+        ("rows", "FROM read_csv('a.csv')", call("read_csv")),
+        ("named", "FROM 'a.csv'", file),
+        ("nested", "FROM range_of(1)", call("range_of")),
+        ("range_of", "FROM range(1)", call("range")),
+    ];
+    let parser = SimSqlParser::new();
+    parser.record_select_list("getenv('HOME')", tree(&["getenv"]));
+    let mut macros = vec![scalar("home", "getenv('HOME')")];
+    for (name, body, parsed) in &bodies {
+        parser.record(*body, parsed.as_str());
+        macros.push(table(name, body));
+    }
+    let text = "-- What the\nCREATE MACRO Home() AS getenv('HOME'), rows() AS TABLE FROM read_csv('a.csv'), \
+                named() AS TABLE FROM 'a.csv';";
+    let files = [("macros/files.sql", text)];
+    let found = problems!(read(&files, &[(text, created(macros))], &parser));
+    let places: Vec<_> = found
+        .iter()
+        .map(|problem| (problem.code(), problem.line()))
+        .collect();
+    assert_eq!(places, [("MG-0314", Some(2)); 3], "{found:?}");
+    let messages: Vec<String> = found.iter().map(ToString::to_string).collect();
+    for (message, part) in messages.iter().zip([
+        "column 14: function `getenv` in the macro `home`",
+        "in the macro `named`",
+        "table function `read_csv` in the macro `rows`",
+    ]) {
+        assert!(message.contains(part), "{part}: {message}");
+    }
+}

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, FileSystem, Random};
+use mergus_ports::{CancelToken, FileSystem, Random, sql};
 
 #[test]
 fn mg_req_0134_a_value_the_sql_cannot_convert_is_mg_0708() {
@@ -21,8 +21,7 @@ fn mg_req_0134_a_value_the_sql_cannot_convert_is_mg_0708() {
         let path = dir.join(file);
         let segment = Segment {
             // The types are right: DuckDB fails only once it reads the third row.
-            sql: "SELECT value::BIGINT AS id FROM (VALUES ('1'), ('2'), ('x')) AS v (value)"
-                .to_owned(),
+            sql: sql!("SELECT value::BIGINT AS id FROM (VALUES ('1'), ('2'), ('x')) AS v (value)"),
             params: Vec::new(),
             macros: Vec::new(),
             catalogs: Vec::new(),

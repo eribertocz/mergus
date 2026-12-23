@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use mergus_adapter_ducklake::DuckLakeError;
 use mergus_plan::Plan;
-use mergus_ports::{Clock, Environment, FileSystem, Keychain};
+use mergus_ports::{Clock, Environment, FileSystem, Keychain, PortError};
 use mergus_security::{
     ExposeSecret, PiiKey, Reference, SecretPlaces, SecretString, Witness, run_pii_key,
 };
@@ -72,6 +72,7 @@ impl<'a> RunInputs<'a> {
             return Err(InputError::Pii(Box::new(problem)));
         }
         let pii_key = run_pii_key(
+            ports.environment,
             &project.configuration.sources,
             secrets.environment,
             secrets.keychain,
@@ -97,11 +98,12 @@ fn stores<'a>(
             .ok_or(InputError::NoZone(wanted))
     };
     let (raw_zone, ops_zone) = (zone(Zone::Raw)?, zone(Zone::Ops)?);
-    let database = ports.database;
-    let root = project.root.as_path();
+    let (database, root) = (ports.database, project.root.as_path());
     let clock = || Arc::clone(&secrets.clock);
-    create_directory(raw_zone, ports.files, root)?;
-    create_directory(ops_zone, ports.files, root)?;
+    let port = |error| InputError::Raw(RawError::Storage(DuckLakeError::Port(error).into()));
+    for zone in [raw_zone, ops_zone] {
+        create_directory(zone, ports.files, root).map_err(port)?;
+    }
     let value = connection(raw_zone, secrets, ports.files, root)?;
     let raw = open_raw(
         database,
@@ -136,19 +138,19 @@ fn stores<'a>(
 /// Creates the directory of the catalog of `storage` when it is a local file, which DuckDB
 /// does not create: with only `location` set, the first run finds none (MG-REQ-1550). A
 /// catalog that opening refuses, inside `root`, creates nothing (MG-REQ-0515.2).
-fn create_directory(
+pub(crate) fn create_directory(
     storage: &ZoneStorage,
     files: &dyn FileSystem,
     root: &Path,
-) -> Result<(), InputError> {
+) -> Result<(), PortError> {
     let (Catalog::DuckDb { file } | Catalog::Sqlite { file }) = &storage.catalog else {
         return Ok(());
     };
     let path = root.join(file);
     match path.parent() {
-        Some(directory) if raw_catalog(files, storage, root, None).is_ok() => files
-            .create_dir_all(directory)
-            .map_err(|error| InputError::Raw(RawError::Storage(DuckLakeError::Port(error).into()))),
+        Some(directory) if raw_catalog(files, storage, root, None).is_ok() => {
+            files.create_dir_all(directory)
+        }
         _ => Ok(()),
     }
 }

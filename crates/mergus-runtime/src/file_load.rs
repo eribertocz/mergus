@@ -1,5 +1,5 @@
 //! A load of one file table: each file read is one commit to `__changes`, the last commit
-//! rewrites the current table by file, and only then are the load's `ops.loads` row and its
+//! changes the current table by file, and only then are the load's `ops.loads` row and its
 //! `ops.load_files` rows written (MG-REQ-0453 to MG-REQ-0459).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,7 +14,6 @@ use mergus_source::{
     DeclaredTable, FileTable, RawColumn, RawNames, Renumbered, file_options, list_files,
 };
 
-use crate::chunk_rows::read_or_none;
 use crate::file_error::FileLoadError;
 use crate::file_names::recorded_names;
 use crate::file_pii::FilePii;
@@ -24,6 +23,8 @@ use crate::file_registry::{FileRecord, PathState, recorded_files};
 use crate::file_rows::{FILE_COLUMNS, RawTypes, held_types};
 use crate::file_step::{FileStep, fail, unfinished};
 use crate::held::{HeldColumn, PassedColumn};
+use crate::mask::read_whole;
+use crate::raw_reads::{after_load, columns_at, rows_at};
 use crate::raw_rows::METADATA;
 use crate::registry_read::{TableLoads, table_loads};
 use crate::{LoadMode, RAW_ALIAS, RawError, Stores};
@@ -106,7 +107,8 @@ pub struct FileOutcome {
 ///   was read fails the table with `MG-0416` before its rows are committed (MG-REQ-0453.5).
 /// - Files are read by DuckDB, strictly, through a connection limited to the location
 ///   (MG-REQ-0454); types are inferred on the first load and held after (MG-REQ-0456).
-/// - The last commit rewrites the current table by file (MG-REQ-0457).
+/// - The last commit changes the current table by file (MG-REQ-0457): only the rows of the
+///   files the load read or that left, or of their keys (MG-REQ-0460.4).
 /// - The `[pii]` decisions of the table apply from the first load (MG-REQ-1031): a blocked
 ///   column is not read and is absent from raw, a pseudonymized one is read as `VARCHAR` and
 ///   replaced by its pseudonyms with `load.pii_key` (MG-REQ-1033) before raw is written. A
@@ -129,6 +131,11 @@ pub fn load_files(
     ports: FilePorts<'_>,
     load: &FileLoad<'_>,
 ) -> Result<FileOutcome, FileLoadError> {
+    let whole = read_whole(load.source, load.table, load.pii_key);
+    let load = &FileLoad {
+        table: whole.as_ref().unwrap_or(load.table),
+        ..load.clone()
+    };
     let options =
         file_options(load.source, &load.table.name).ok_or_else(|| FileLoadError::NotFiles {
             source_name: load.source.name.clone(),
@@ -136,22 +143,18 @@ pub fn load_files(
         })?;
     let names = load.table.raw(&load.source.name);
     let changes = in_catalog(&names.changes);
-    let loads = match &load.ops_version {
-        Some(version) => registry(stores.ops, version, load)?,
-        None => TableLoads::default(),
-    };
+    let ops = load.ops_version.as_ref();
+    let loads = ops.map_or(Ok(TableLoads::default()), |version| {
+        registry(stores.ops, version, load)
+    })?;
     let (states, recorded) = recorded(stores, load, &loads)?;
-    let history = read_or_none(stores.raw, &changes, load.raw_version.as_ref())?;
-    let resume = match &history {
-        Some(history) => unfinished(history, &loads.recorded)?,
-        None => None,
-    };
-    let mode = if loads.ok.is_empty() {
-        LoadMode::Full
-    } else {
-        LoadMode::Incremental
-    };
-    let step = FileStep::new(stores, load, mode, resume);
+    // Its columns only: the rows are read by load and by file (MG-REQ-0460).
+    let version = load.raw_version.as_ref();
+    let history = columns_at(stores.raw, &changes, version)?;
+    let last = loads.recorded.last().cloned().unwrap_or_default();
+    let resume = rows_at(stores.raw, &changes, version, Some(&after_load(&last)))?
+        .map_or(Ok(None), |rows| unfinished(rows, &loads.recorded))?;
+    let step = FileStep::new(stores, load, mode_after(&loads), (resume, &last));
     let pii = match FilePii::of(load) {
         Ok(pii) => pii.with_existing(history.as_ref().map(raw_columns)),
         Err(error) => return Err(fail(stores, &step, false, error)),
@@ -170,6 +173,15 @@ pub fn load_files(
     match run(stores, ports, &mut ctx, (&states, &recorded), history) {
         Ok(outcome) => Ok(outcome),
         Err(error) => Err(fail(stores, &step, ctx.committed, error)),
+    }
+}
+
+/// The mode of the load after `loads`: full until one ended well.
+fn mode_after(loads: &TableLoads) -> LoadMode {
+    if loads.ok.is_empty() {
+        LoadMode::Full
+    } else {
+        LoadMode::Incremental
     }
 }
 

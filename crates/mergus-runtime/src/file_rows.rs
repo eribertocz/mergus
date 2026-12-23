@@ -7,7 +7,7 @@ use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray, new_null_arra
 use arrow::compute::{cast, concat_batches};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
 use arrow::error::ArrowError;
-use mergus_ports::{DatabaseConnection, PortError, quote_identifier};
+use mergus_ports::{DatabaseConnection, PortError, SqlText, quote_identifier, quote_integer, sql};
 use mergus_source::sql_type;
 
 use crate::raw_rows::{METADATA, Metadata, raw_schema, with_metadata};
@@ -31,13 +31,16 @@ pub(crate) fn source_schema(
         for (name, data_type) in types {
             let data_type = sql_type(data_type)
                 .ok_or_else(|| PortError::Refused(format!("`{data_type}` is not a DuckDB type")))?;
-            columns.push(format!(
-                "CAST(NULL AS {data_type}) AS {}",
-                quote_identifier(name)
+            columns.push(sql!(
+                "CAST(NULL AS {data_type}) AS {name}",
+                data_type,
+                name = quote_identifier(name)
             ));
         }
-        // sql: identifiers quoted by quote_identifier; types checked by sql_type
-        let sql = format!("SELECT {}", columns.join(", "));
+        let sql = sql!(
+            "SELECT {columns}",
+            columns = SqlText::join(columns, &sql!(", "))
+        );
         let batches = connection.query_arrow(&sql, &[])?;
         let batch = batches
             .first()
@@ -111,7 +114,7 @@ pub(crate) fn held_types(history: &RecordBatch) -> Result<RawTypes, ArrowError> 
                 field.data_type()
             ))
         })?;
-        types.push((name.to_owned(), data_type));
+        types.push((name.to_owned(), data_type.into()));
     }
     Ok(types)
 }
@@ -137,52 +140,58 @@ pub(crate) fn widened(
 }
 
 /// The DuckDB type of the Arrow type DuckDB gives it, for the types raw holds.
-pub(crate) fn duckdb_type(data_type: &DataType) -> Option<String> {
+pub(crate) fn duckdb_type(data_type: &DataType) -> Option<SqlText> {
     Some(match data_type {
-        DataType::Boolean => "BOOLEAN".to_owned(),
-        DataType::Int8 => "TINYINT".to_owned(),
-        DataType::Int16 => "SMALLINT".to_owned(),
-        DataType::Int32 => "INTEGER".to_owned(),
-        DataType::Int64 => "BIGINT".to_owned(),
-        DataType::UInt8 => "UTINYINT".to_owned(),
-        DataType::UInt16 => "USMALLINT".to_owned(),
-        DataType::UInt32 => "UINTEGER".to_owned(),
-        DataType::UInt64 => "UBIGINT".to_owned(),
-        DataType::Float32 => "FLOAT".to_owned(),
-        DataType::Float64 => "DOUBLE".to_owned(),
-        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => "VARCHAR".to_owned(),
-        DataType::Binary | DataType::LargeBinary | DataType::BinaryView => "BLOB".to_owned(),
-        DataType::Date32 => "DATE".to_owned(),
-        DataType::Time64(_) => "TIME".to_owned(),
+        DataType::Boolean => sql!("BOOLEAN"),
+        DataType::Int8 => sql!("TINYINT"),
+        DataType::Int16 => sql!("SMALLINT"),
+        DataType::Int32 => sql!("INTEGER"),
+        DataType::Int64 => sql!("BIGINT"),
+        DataType::UInt8 => sql!("UTINYINT"),
+        DataType::UInt16 => sql!("USMALLINT"),
+        DataType::UInt32 => sql!("UINTEGER"),
+        DataType::UInt64 => sql!("UBIGINT"),
+        DataType::Float32 => sql!("FLOAT"),
+        DataType::Float64 => sql!("DOUBLE"),
+        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => sql!("VARCHAR"),
+        DataType::Binary | DataType::LargeBinary | DataType::BinaryView => sql!("BLOB"),
+        DataType::Date32 => sql!("DATE"),
+        DataType::Time64(_) => sql!("TIME"),
         DataType::Timestamp(unit, zone) => timestamp(*unit, zone.is_some()),
-        DataType::Decimal128(precision, scale) => format!("DECIMAL({precision},{scale})"),
-        DataType::Interval(_) => "INTERVAL".to_owned(),
+        DataType::Decimal128(precision, scale) => sql!(
+            "DECIMAL({precision},{scale})",
+            precision = quote_integer(usize::from(*precision)),
+            scale = quote_integer(usize::try_from(*scale).ok()?)
+        ),
+        DataType::Interval(_) => sql!("INTERVAL"),
         DataType::List(item) | DataType::LargeList(item) => {
-            format!("{}[]", duckdb_type(item.data_type())?)
+            sql!("{item}[]", item = duckdb_type(item.data_type())?)
         }
         DataType::Struct(fields) => {
             let mut members = Vec::new();
             for field in fields {
-                members.push(format!(
-                    "{} {}",
-                    quote_identifier(field.name()),
-                    duckdb_type(field.data_type())?
+                members.push(sql!(
+                    "{name} {member}",
+                    name = quote_identifier(field.name()),
+                    member = duckdb_type(field.data_type())?
                 ));
             }
-            format!("STRUCT({})", members.join(", "))
+            sql!(
+                "STRUCT({members})",
+                members = SqlText::join(members, &sql!(", "))
+            )
         }
         _ => return None,
     })
 }
 
 /// The DuckDB timestamp type of `unit`, with a time zone or not.
-fn timestamp(unit: TimeUnit, zoned: bool) -> String {
+fn timestamp(unit: TimeUnit, zoned: bool) -> SqlText {
     match (unit, zoned) {
-        (_, true) => "TIMESTAMP WITH TIME ZONE",
-        (TimeUnit::Second, false) => "TIMESTAMP_S",
-        (TimeUnit::Millisecond, false) => "TIMESTAMP_MS",
-        (TimeUnit::Microsecond, false) => "TIMESTAMP",
-        (TimeUnit::Nanosecond, false) => "TIMESTAMP_NS",
+        (_, true) => sql!("TIMESTAMP WITH TIME ZONE"),
+        (TimeUnit::Second, false) => sql!("TIMESTAMP_S"),
+        (TimeUnit::Millisecond, false) => sql!("TIMESTAMP_MS"),
+        (TimeUnit::Microsecond, false) => sql!("TIMESTAMP"),
+        (TimeUnit::Nanosecond, false) => sql!("TIMESTAMP_NS"),
     }
-    .to_owned()
 }

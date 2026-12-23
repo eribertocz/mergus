@@ -3,7 +3,8 @@
 
 use super::RealDatabase;
 use crate::{
-    Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SqlText, SqlValue, sql,
+    Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SessionLock, SqlText,
+    SqlValue, sql,
 };
 
 /// A column named `name` of DuckDB type `data_type`.
@@ -173,4 +174,112 @@ fn mg_req_0604_describe_runs_nothing() {
         .unwrap();
     let count = arrow::array::cast::as_string_array(empty[0].column(0));
     assert_eq!(count.value(0), "0");
+}
+
+/// A statement that reads the parameter `a`, and one that reads it as text.
+const PLAIN: (&str, &str) = ("SELECT $a AS a", "SELECT CAST($a AS VARCHAR)");
+/// The two of an instant, which the statement casts.
+const INSTANT: (&str, &str) = (
+    "SELECT CAST($a AS TIMESTAMPTZ) AS a",
+    "SELECT CAST(CAST($a AS TIMESTAMPTZ) AS VARCHAR)",
+);
+/// The two of a list of instants.
+const INSTANTS: (&str, &str) = (
+    "SELECT CAST($a AS TIMESTAMPTZ[]) AS a",
+    "SELECT CAST(CAST($a AS TIMESTAMPTZ[]) AS VARCHAR)",
+);
+
+#[test]
+// size: one table: each type of parameter as DuckDB binds it
+fn mg_req_0694_each_type_of_parameter_is_bound() {
+    let text = |text: &str| SqlValue::Text(text.to_owned());
+    let list = SqlValue::List;
+    // The statement `mergus-project` makes of each type, and the type DuckDB gives it.
+    let bound = [
+        (PLAIN, text("PE"), "VARCHAR", "PE"),
+        (PLAIN, SqlValue::Integer(1000), "BIGINT", "1000"),
+        (PLAIN, SqlValue::Double(0.5), "DOUBLE", "0.5"),
+        (PLAIN, SqlValue::Boolean(true), "BOOLEAN", "true"),
+        (PLAIN, SqlValue::Date(20_544), "DATE", "2026-04-01"),
+        (
+            PLAIN,
+            SqlValue::Timestamp(20_544 * 86_400_000_000 + 1),
+            "TIMESTAMP",
+            "2026-04-01 00:00:00.000001",
+        ),
+        (
+            INSTANT,
+            SqlValue::TimestampTz(20_544 * 86_400_000_000),
+            "TIMESTAMP WITH TIME ZONE",
+            "2026-04-01 00:00:00+00",
+        ),
+        (
+            PLAIN,
+            list(vec![text("PE"), text("BO")]),
+            "VARCHAR[]",
+            "[PE, BO]",
+        ),
+        (
+            PLAIN,
+            list(vec![SqlValue::Integer(1), SqlValue::Integer(2)]),
+            "BIGINT[]",
+            "[1, 2]",
+        ),
+        (
+            PLAIN,
+            list(vec![SqlValue::Date(20_544)]),
+            "DATE[]",
+            "[2026-04-01]",
+        ),
+        (
+            INSTANTS,
+            list(vec![SqlValue::TimestampTz(20_544 * 86_400_000_000)]),
+            "TIMESTAMP WITH TIME ZONE[]",
+            "['2026-04-01 00:00:00+00']",
+        ),
+    ];
+    let mut connection = connection();
+    for ((select, shown), value, data_type, written) in bound {
+        let value = [value];
+        let described = connection.describe(&SqlText::external(select), &value);
+        assert_eq!(described, Ok(vec![column("a", data_type)]), "{value:?}");
+        let batches = connection
+            .query_arrow(&SqlText::external(shown), &value)
+            .unwrap();
+        let found = arrow::array::cast::as_string_array(batches[0].column(0));
+        assert_eq!(found.value(0), written, "{value:?}");
+    }
+    // A list is one value of a function and a set of rows.
+    let countries = [list(vec![text("PE"), text("BO")])];
+    let query = sql!(
+        "SELECT CAST(count(*) AS VARCHAR) FROM unnest($c) AS t(c) \
+                 WHERE list_contains($c, c) AND c <> 'BO'"
+    );
+    let batches = connection.query_arrow(&query, &countries).unwrap();
+    let found = arrow::array::cast::as_string_array(batches[0].column(0));
+    assert_eq!(found.value(0), "1");
+}
+
+#[test]
+fn mg_req_0643_macros_run_in_a_locked_session() {
+    let mut connection = connection();
+    connection.lock(&SessionLock::default()).unwrap();
+    let macros = sql!(
+        "CREATE MACRO half(a) AS a / 2;\n\
+                  CREATE MACRO halves(n) AS TABLE SELECT half(i) AS h FROM range(n) AS t(i);\n"
+    );
+    connection.execute(&macros, &[]).unwrap();
+    let ran = connection.describe(&sql!("SELECT h FROM halves($n)"), &[SqlValue::Integer(4)]);
+    assert_eq!(ran, Ok(vec![column("h", "DOUBLE")]));
+    // The body of a macro reads no file: the session refuses it, whatever the file holds.
+    let reads = sql!("CREATE MACRO rows_of(f) AS TABLE SELECT * FROM read_csv(f);\n");
+    connection.execute(&reads, &[]).unwrap();
+    let refused = connection.describe(&sql!("SELECT * FROM rows_of('/etc/passwd')"), &[]);
+    assert!(
+        matches!(
+            refused,
+            Err(PortError::LockRefused { .. } | PortError::Refused(_))
+        ),
+        "{refused:?}"
+    );
 }

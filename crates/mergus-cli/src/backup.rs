@@ -18,7 +18,7 @@ use mergus_ops::migrations::compare;
 use mergus_ops::ops_version;
 use mergus_ops::tables::CONTRACT_VERSION;
 use mergus_ports::Environment;
-use mergus_project::{ConfigFile, Configuration, toml_to_json};
+use mergus_project::{ConfigFile, Configuration, Parameters, toml_to_json};
 
 use crate::args::Invocation;
 use crate::audit::{audit_findings, manifest_findings};
@@ -184,6 +184,7 @@ fn written(ports: &Ports<'_>, root: &Path) -> Option<Configuration> {
     Some(Configuration {
         project,
         sources: Vec::new(),
+        parameters: Parameters::default(),
     })
 }
 

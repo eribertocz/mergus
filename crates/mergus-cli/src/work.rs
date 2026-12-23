@@ -1,3 +1,4 @@
+// size: the works of a run and of a preview are built from the same private pieces
 //! The read project mapped onto the runtime's [`Work`]: one [`SqlWork`] per `.sql` model the
 //! plan can compute, through `mergus-engine-duckdb`, with each output schema as DuckDB
 //! describes it against empty inputs (MG-REQ-0604), and one Polars work per `.py` model
@@ -6,15 +7,15 @@
 //! (MG-REQ-0704, MG-REQ-0515). The bytes the computed steps scan are measured at that
 //! snapshot (MG-REQ-0718.2).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
 
 use mergus_contracts::generated::mergus_plan_v1::Step as PlanStep;
 use mergus_plan::{Numbered, Plan};
-use mergus_ports::{Database, Python, ResultColumn};
-use mergus_project::{KnownTables, LayoutError, Macros, RunParameters, read_sql_step, sql_schema};
+use mergus_ports::{Database, Python, ResultColumn, SqlText};
+use mergus_project::{KnownTables, LayoutError, RunParameters, read_sql_step, sql_schema};
 use mergus_runtime::{
     Catalog, InPlace, ModelWork, RAW_ALIAS, RawOffTable, ReadModel, ReadProject, RunInputs,
     SqlCatalog, SqlInput, SqlWork, Work, Zone, measure_raw, raw_catalog, take_raw_snapshot,
@@ -48,13 +49,18 @@ pub(crate) struct Context<'a> {
 /// The works of the models of a run, described once, before anything is extracted.
 pub(crate) struct Described<'w> {
     /// The work of each model the run can compute.
-    models: BTreeMap<String, Box<dyn ModelWork + 'w>>,
+    pub(crate) models: BTreeMap<String, Box<dyn ModelWork + 'w>>,
     /// The raw catalog the models read, when one does.
-    raw: Option<SqlCatalog>,
+    pub(crate) raw: Option<SqlCatalog>,
+    /// The columns of the result of each `.sql` model, and of each raw table and seed.
+    pub(crate) columns: BTreeMap<String, Vec<ResultColumn>>,
+    /// The schema of the result of each `.py` model.
+    pub(crate) schemas: BTreeMap<String, SchemaRef>,
     /// The columns of the models' results stored under a numbered name.
     pub(crate) numbered: Vec<Numbered>,
 }
 
+// size: one walk over the plan: each model described with the columns of those before it
 /// The work of every step of `plan` that is not reused from another environment, whose raw
 /// tables and seeds `inputs` extracts first, and the columns of the models' results stored
 /// under a numbered name, in the order of the plan (MG-REQ-0639). A step `plan` skips has its
@@ -66,16 +72,15 @@ pub(crate) struct Described<'w> {
 /// # Errors
 ///
 /// Fails with [`CliError::Internal`], naming what is missing, for a plan the run cannot
-/// execute yet: a `.sql` model that reads a `.py` one, or a `.py` model with a step that
-/// returns SQL; and when a port fails.
+/// execute yet, a `.sql` model that reads a `.py` one; and when a port fails.
 pub(crate) fn work<'w, 'a: 'w>(
     context: &Context<'a>,
     project: &ReadProject,
     plan: &Plan,
     inputs: &RunInputs<'w>,
 ) -> Result<Result<Described<'w>, Vec<Diagnostic>>, CliError> {
-    let known = KnownTables::new(&project.layout, &project.configuration);
-    let macros = macro_texts(context.ports, project)?;
+    let known = project.known();
+    let macros = project.macros.texts();
     let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
     let mut schemas: BTreeMap<String, SchemaRef> = BTreeMap::new();
     let mut models: BTreeMap<String, Box<dyn ModelWork + 'w>> = BTreeMap::new();
@@ -84,10 +89,11 @@ pub(crate) fn work<'w, 'a: 'w>(
     for step in &plan.document().steps {
         let model = model_of(project, step)?;
         if model.options.path.ends_with(".py") {
-            let (work, schema) = match polars_work(context, project, model, &columns, &schemas)? {
-                Ok(planned) => planned,
-                Err(diagnostics) => return Ok(Err(diagnostics)),
-            };
+            let (work, schema) =
+                match polars_work(context, project, (model, None), &columns, &schemas)? {
+                    Ok(planned) => planned,
+                    Err(diagnostics) => return Ok(Err(diagnostics)),
+                };
             let result = work.result();
             let schema = stored_result(&step.model, result, &schema, &mut numbered);
             if !plan.reused(&step.model) {
@@ -115,6 +121,8 @@ pub(crate) fn work<'w, 'a: 'w>(
     Ok(Ok(Described {
         models,
         raw,
+        columns,
+        schemas,
         numbered,
     }))
 }
@@ -144,7 +152,7 @@ impl<'w> Described<'w> {
 /// The DuckDB work of the `.sql` model `model`, described as `sql` against
 /// `columns`, with `macros`: the raw catalog it reads, resolved once into `raw`, and the
 /// sources it reads in place.
-fn computed<'a>(
+pub(crate) fn computed<'a>(
     context: &Context<'a>,
     project: &ReadProject,
     model: &ReadModel,
@@ -216,7 +224,7 @@ fn raw_catalogs(
 
 /// The raw catalog of `project`: its raw zone, with the value of its catalog secret for a
 /// `cloud` zone, resolved through `mergus-security` (MG-REQ-0515.2).
-fn raw_input(
+pub(crate) fn raw_input(
     context: &Context<'_>,
     project: &ReadProject,
 ) -> Result<Result<SqlCatalog, Diagnostic>, CliError> {
@@ -251,15 +259,17 @@ fn raw_input(
 }
 
 /// A `.sql` model read as a step, with the columns of its result.
-struct SqlModel {
-    sql: String,
+pub(crate) struct SqlModel {
+    sql: SqlText,
     params: Vec<mergus_ports::SqlValue>,
-    columns: Vec<ResultColumn>,
+    /// The names of the parameters it reads, of the project and of the run.
+    pub(crate) parameters: Vec<String>,
+    pub(crate) columns: Vec<ResultColumn>,
 }
 
 /// Reads `model` as a step and describes its result against the columns of its inputs:
 /// steps already described, and seeds, with their declared columns.
-fn described(
+pub(crate) fn described(
     context: &Context<'_>,
     known: &KnownTables,
     project: &ReadProject,
@@ -301,6 +311,7 @@ fn described(
     };
     Ok(Ok(SqlModel {
         params: step.bind(&context.parameters),
+        parameters: step.parameters,
         sql: step.sql,
         columns: described,
     }))
@@ -353,43 +364,4 @@ fn sql_work<'a>(
         inputs,
         output: carried(&model.options.name, &sql.columns)?,
     })
-}
-
-/// The text of every macro file of the project, each after the macros it calls.
-fn macro_texts(ports: &Ports<'_>, project: &ReadProject) -> Result<Vec<String>, CliError> {
-    let mut texts = Vec::new();
-    let mut done = BTreeSet::new();
-    for name in project.macros.macros.keys() {
-        load(ports, project, &project.macros, name, &mut done, &mut texts)?;
-    }
-    Ok(texts)
-}
-
-/// Appends the text of macro `name` to `texts`, after the macros it calls.
-fn load(
-    ports: &Ports<'_>,
-    project: &ReadProject,
-    macros: &Macros,
-    name: &str,
-    done: &mut BTreeSet<String>,
-    texts: &mut Vec<String>,
-) -> Result<(), CliError> {
-    let Some(found) = macros.macros.get(name) else {
-        return Ok(());
-    };
-    if !done.insert(name.to_owned()) {
-        return Ok(());
-    }
-    for called in &found.calls {
-        load(ports, project, macros, called, done, texts)?;
-    }
-    let bytes = ports
-        .files
-        .read(&project.root.join(&found.path))
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    if !texts.contains(&text) {
-        texts.push(text);
-    }
-    Ok(())
 }

@@ -110,7 +110,7 @@ pub(crate) fn check(
 }
 
 /// Whether `problem` is one of the schema about the value of `key`, or of a key inside it.
-fn is_about(problem: &ProjectError, key: &str) -> bool {
+pub(super) fn is_about(problem: &ProjectError, key: &str) -> bool {
     let inside = |found: &str| {
         found
             .strip_prefix(key)
