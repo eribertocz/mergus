@@ -10,8 +10,8 @@ use super::{PROJECT, ROOT, exists, mergus, mergus_in, project, text};
 const PYTHON: &str = "import polars as pl\n\
                       \n\
                       \n\
-                      def orders() -> pl.DataFrame:\n    \
-                      return pl.DataFrame({\"id\": [1]})\n";
+                      def orders() -> pl.LazyFrame:\n    \
+                      return pl.LazyFrame({\"id\": [1]})\n";
 
 /// The source `crm` of MG-REQ-1350.2.
 const SOURCE: &str = "#:schema https://mergus.dev/schemas/source.schema.json\n\
