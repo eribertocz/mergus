@@ -121,9 +121,10 @@ impl Candidates<'_> {
     }
 
     /// Puts the rows of `staged`, a complete candidate that passed the tests of stage 5, over
-    /// those of the candidate of `fingerprint` that failed them, then deletes its mark. Each file is replaced
-    /// by one rename, so that the run that reads the old rows keeps whole ones, and the mark
-    /// goes last, so that a crash leaves a result no plan takes.
+    /// those of the candidate of `fingerprint` that failed them, then deletes its mark. Each
+    /// file is replaced by one rename, so that the run that reads the old rows keeps whole
+    /// ones, and the mark goes last, so that a crash leaves a result no plan takes.
+    ///
     /// The blocking tests of `model` are still to run on them when they are `left` to stage 6.
     pub(super) fn replace_failed(
         &self,

@@ -2,13 +2,14 @@
 //! and what the next results of the same fingerprint do to them.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_ports::FileSystem;
 use mergus_runtime::{
     CancelToken, Found, ResultTests, ResultVerdict, Run, StepFailure, TestedResult,
 };
-use mergus_sim::SimFileSystem;
+use mergus_sim::{CrashingFileSystem, SimCrash, SimFileSystem};
 
 use crate::run_cycle::fixture::{
     BIG, Log, STG, at, cleared, database, end, fingerprint, models, plan, project, read, root,
@@ -158,4 +159,42 @@ fn mg_req_0803_3_only_the_run_that_tests_a_result_takes_it_unproved() {
     assert_eq!(skipped(&[orders], &[stg], true), [orders]);
     assert_eq!(skipped(&[], &[stg, orders], true), Vec::<String>::new());
     assert_eq!(skipped(&[stg, orders], &[], false), [stg, orders]);
+}
+
+/// How many calls of the file system the run of the crashes makes, at most.
+const CALLS: u64 = 1_000;
+
+/// A model never owns a result whose tests are left before the mark that says so is there: a
+/// crash at any call leaves none that a plan takes as proved.
+#[test]
+fn mg_req_0803_3_a_crash_never_leaves_a_result_without_its_mark() {
+    let tests = Left {
+        left: &["orders_big", "orders_same"],
+        blocks: None,
+    };
+    let database = database();
+    let mut owned = 0;
+    let whole = (0..CALLS).find(|step| {
+        let files = Arc::new(both());
+        let crash = Arc::new(SimCrash::at(*step));
+        let dying = CrashingFileSystem::new(files.clone(), Arc::clone(&crash));
+        let project = read(files.as_ref());
+        let planned = plan(&project, &BTreeSet::new(), 1);
+        if let Ok(run) = Run::begin(&dying, root(), "run1", CancelToken::new()) {
+            let mut work = models(files.as_ref(), &database, &project, &Log::default(), None);
+            if let Ok(adopted) = run.adopt(&planned) {
+                let _ = run.execute(&adopted.with_tests(&tests), &cleared(), &mut work);
+            }
+        }
+        let candidate = at(".mergus/work/candidates").join(fingerprint(&planned, "orders_big"));
+        for model in tests.left {
+            if files.exists(&candidate.join("models").join(model)).unwrap() {
+                owned += 1;
+                let mark = candidate.join("unproved").join(model);
+                assert!(files.exists(&mark).unwrap(), "{model} at step {step}");
+            }
+        }
+        !crash.crashed()
+    });
+    assert!(whole.is_some() && owned > 2, "{whole:?} {owned}");
 }
