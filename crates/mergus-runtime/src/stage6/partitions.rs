@@ -11,7 +11,7 @@ use mergus_ports::{DatabaseConnection, SqlValue, quote_identifier};
 use mergus_project::{Effective, PartitionBy};
 use serde_json::Value;
 
-use super::gold::GOLD_ALIAS;
+use super::place::Place;
 use crate::ReadProject;
 
 /// The `partition_by` of the model `model` of `read`: its column and its grain.
@@ -34,8 +34,8 @@ pub(super) fn partition_by(read: &ReadProject, model: &str) -> Option<(String, G
 
 /// One gold table, partitioned by `column` at `grain`.
 pub(super) struct Partitioned<'a> {
-    /// Its table in the gold catalog.
-    pub(super) physical: &'a str,
+    /// Where it is read.
+    pub(super) place: Place<'a>,
     /// The partition column.
     pub(super) column: &'a str,
     /// The grain of its periods.
@@ -111,11 +111,7 @@ fn period_counts(
     version: &VersionRef,
 ) -> Result<Vec<(String, u64)>, String> {
     let period = period_expression(table);
-    let source = format!(
-        "{}.{}",
-        quote_identifier(GOLD_ALIAS),
-        quote_identifier(table.physical)
-    );
+    let (source, version) = (table.place.relation(), table.place.at(version));
     let snapshot: i64 = version
         .as_str()
         .parse()
@@ -130,7 +126,7 @@ fn period_counts(
         .map_err(|error| {
             format!(
                 "the periods of `{}` cannot be read: {error}",
-                table.physical
+                table.place.physical
             )
         })?;
     read_counts(&batches)
@@ -188,6 +184,7 @@ mod tests {
 
     use arrow::array::AsArray;
 
+    use super::super::place::Place;
     use super::{Partitioned, partitioning};
 
     /// A connection with a DuckLake catalog attached as `gold`, or `None` outside CI when the
@@ -260,7 +257,7 @@ mod tests {
         let connection = connection.as_mut();
         let at = sales(connection);
         let table = |column, grain, token, written, previous| Partitioned {
-            physical: "gold.s.t",
+            place: Place::own("gold.s.t"),
             column,
             grain,
             token,

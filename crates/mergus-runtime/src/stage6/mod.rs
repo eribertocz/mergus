@@ -11,6 +11,7 @@ mod gold;
 mod outputs;
 mod partitions;
 mod pii;
+mod place;
 mod quality;
 mod record;
 mod results;
@@ -46,6 +47,7 @@ use crate::{
     StepFailure, publish,
 };
 use checks::ProjectChecks;
+use place::ProdGold;
 
 /// The ports and settings of the publication of one run.
 pub struct RunPublication<'a> {
@@ -133,18 +135,18 @@ pub fn publish_run(
     plan: &Plan,
     target: &PublishTarget,
 ) -> Result<Option<Published>, PublishError> {
-    let gold_dir = resolve(&read.root, &target.gold.location);
-    let location = gold_dir.display().to_string();
+    let (gold_dir, location) = gold_place(&read.root, target);
     let catalog = CatalogStore::local(ports.files, &gold_dir);
-    let previous = Previous::read(&catalog, ports.environment)?;
+    let lake = gold::catalog(&read.root, &target.gold)
+        .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
+    let of_prod = ProdGold::of(ports, &read.root, &lake);
+    let previous = previous_of(ports, &catalog, of_prod.as_ref())?;
     let manifest = previous.as_ref().map(Previous::manifest);
-    let manifests = ((manifest, ports.prod), ports.shares_prod);
+    let manifests = ((manifest, ports.prod), ports.shares_prod, of_prod.as_ref());
     let tables = tables::tables(ports.files, read, plan, manifests).map_err(unusable)?;
     definitions::check_definitions(&catalog, ports.environment, &tables)?;
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
-    let lake = gold::catalog(&read.root, &target.gold)
-        .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
-    let gold = gold::open(ports, &location, lake, target)?;
+    let gold = gold::open(ports, &location, lake, (target, &tables, of_prod.as_ref()))?;
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let stage = Stage6 {
         catalog: &catalog,
@@ -162,7 +164,7 @@ pub fn publish_run(
         cancel: ports.cancel,
         witness: ports.witness,
         copied: tables.copied(),
-        data_paths: gold::data_paths(&gold.catalog),
+        data_paths: gold.data_paths.clone(),
         reused: tables.reused(),
         base_manifest_id: ports.prod.map(|prod| prod.manifest_id.as_str()),
         source_commit: ports.source_commit,
@@ -176,6 +178,23 @@ pub fn publish_run(
     let mut gold_tables = tables.gold(&at, target.encrypted, &fresh);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
     publish(&stage, &mut adapter, gold_tables, &mut checks)
+}
+
+/// The directory of the gold of `target`, for the project at `root`, and its name in a message.
+fn gold_place(root: &Path, target: &PublishTarget) -> (PathBuf, String) {
+    let directory = resolve(root, &target.gold.location);
+    let location = directory.display().to_string();
+    (directory, location)
+}
+
+/// The current manifest of the environment in `catalog`, whose copies are in the gold `prod`.
+fn previous_of(
+    ports: &RunPublication<'_>,
+    catalog: &CatalogStore<'_>,
+    prod: Option<&ProdGold>,
+) -> Result<Option<Previous>, PublishError> {
+    let previous = Previous::read(catalog, ports.environment)?;
+    Ok(previous.map(|previous| previous.beside(prod.map(ProdGold::at))))
 }
 
 /// The rollback window of the environment (MG-REQ-0904).

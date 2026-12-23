@@ -42,7 +42,7 @@ pub(super) fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), P
         now,
     } = body;
     let manifest = manifest(stage, manifest_id, previous, documents, tables, now)?;
-    check_complete(&manifest, expected, version)?;
+    check_complete(&manifest, (expected, &stage.copied), version)?;
     let sealed = mergus_catalog::seal(manifest, previous.map(Previous::hash))
         .map_err(PublishError::chain(PublicationStep::Manifest))?;
     check_secrets(stage.witness, "the manifest", sealed.bytes())?;

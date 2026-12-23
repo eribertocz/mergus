@@ -10,7 +10,7 @@ const PIN_VARIABLE: &str = "mergus_pin_";
 /// Makes each table of `tables` readable on `connection` by its logical `name`, at its pinned
 /// `version`, from the DuckLake catalog attached as `alias` (MG-REQ-0234.3, MG-REQ-0249): a
 /// temporary view over the physical table at that snapshot, whose version is a bound session
-/// variable. The SQL and the parameters of the checks are not changed.
+/// variable, named after `alias` so that the views of two catalogs stay apart. The SQL and the parameters of the checks are not changed.
 ///
 /// # Errors
 ///
@@ -29,7 +29,7 @@ pub fn pin_sources(
                 table.name
             ))
         })?;
-        let variable = format!("{PIN_VARIABLE}{index}");
+        let variable = format!("{PIN_VARIABLE}{alias}_{index}");
         let name = quote_identifier(&variable);
         // sql: identifiers quoted by quote_identifier
         let set = format!("SET VARIABLE {name} = ?");

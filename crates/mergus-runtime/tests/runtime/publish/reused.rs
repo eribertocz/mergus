@@ -2,7 +2,7 @@
 //! it reuses next to the tables it computed, pinned at its one new snapshot, and says what it
 //! was built from.
 
-use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, TableLevel};
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, TableLevel};
 use mergus_runtime::{GoldTable, PublicationStep, PublishError, publish};
 use mergus_sim::SimRandom;
 
@@ -93,4 +93,56 @@ fn mg_req_1209_reused_table_written_by_prod_stops_the_run() {
     assert!(error.to_string().contains("`b`"), "{error}");
     assert_eq!(catalog.latest("staging").unwrap(), None);
     assert!(!log.entries().contains(&"integrity".to_owned()));
+}
+
+/// `a`, computed by this run, and `b`, copied from the `prod` manifest of another gold, where
+/// its version is `version` and its pin the snapshot 7.
+fn beside(version: &str) -> Vec<GoldTable> {
+    let mut tables = tables();
+    let copy = &mut tables[1].entry;
+    copy.location = "/prod/lake/".to_owned();
+    copy.data_version = Some(version.to_owned());
+    copy.pin.kind = PinKind::DucklakeSnapshot;
+    copy.pin.snapshot_id = Some("7".to_owned());
+    tables
+}
+
+/// INV-01 holds each table at its own version: the committed one, or for a copy of another gold
+/// the one its entry pins (MG-REQ-1202.1, MG-REQ-0258.4).
+#[test]
+fn mg_req_1202_1_a_copy_of_another_gold_keeps_its_pin() {
+    let publish = |tables: Vec<GoldTable>, copied: &[&str]| {
+        let log = Log::default();
+        let files = Files::new(&log);
+        let catalog = catalog(&files);
+        let levels = levels(&["a", "b"]);
+        let (clock, random) = (clock(), SimRandom::new(3));
+        let mut stage = stage(&catalog, &levels, &clock, &random);
+        stage.environment = "dev-ana";
+        stage.previous = None;
+        stage.copied = copied.iter().map(|name| (*name).to_owned()).collect();
+        let (mut gold, mut checks) = (Gold::new(&log), Checks::new(&log));
+        done(publish(&stage, &mut gold, tables, &mut checks)).map(|published| {
+            let bytes = catalog.read_manifest(&published.manifest_id).unwrap();
+            serde_json::from_slice::<MergusManifest>(&bytes).unwrap()
+        })
+    };
+    let manifest = publish(beside("7"), &["b"]).unwrap();
+    assert_eq!(manifest.tables[1], beside("7")[1].entry);
+    let catalogs = manifest.catalogs.iter();
+    let catalogs: Vec<_> = catalogs
+        .map(|it| (it.location.as_str(), it.snapshot_id.as_str()))
+        .collect();
+    let committed = manifest.tables[0].pin.snapshot_id.as_deref().unwrap();
+    assert_ne!(committed, "7");
+    assert_eq!(catalogs, [("/gold/lake/", committed), ("/prod/lake/", "7")]);
+
+    // A copy read at another version than its pin, and one that pins nothing.
+    let mut unpinned = beside("7");
+    unpinned[1].entry.pin.kind = PinKind::Live;
+    unpinned[1].entry.pin.snapshot_id = None;
+    for tables in [beside("6"), unpinned] {
+        let error = publish(tables, &["b"]).unwrap_err().to_string();
+        assert!(error.contains("the table `b` is not read at"), "{error}");
+    }
 }

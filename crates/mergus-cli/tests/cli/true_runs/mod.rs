@@ -3,6 +3,7 @@
 //! tests skip when the DuckDB extensions are not cached and cannot be downloaded, or when
 //! Menura is not on `PATH`, and `CI` is unset; in CI they fail instead.
 
+mod dev_gold;
 mod documents;
 mod lineage;
 mod parameters;

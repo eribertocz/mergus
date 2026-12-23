@@ -7,11 +7,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mergus_adapter::VersionRef;
-use mergus_catalog::{CatalogStore, DocumentId, PinnedTable, SchemaRelation, copy_hash};
+use mergus_catalog::{CatalogStore, DocumentId, SchemaRelation, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_menura::{Check, IntegrityChecks, IntegrityInputs, Menura};
 use mergus_plan::GateError;
-use mergus_ports::DatabaseConnection;
+use mergus_ports::{DatabaseConnection, PortError};
 use mergus_quality::Gate;
 use serde_json::Value;
 
@@ -19,6 +19,7 @@ use super::candidate::Rows;
 use super::documents::{self, Schema};
 use super::gold::{GOLD_ALIAS, GoldLake};
 use super::outputs::Outputs;
+use super::place::{PROD_ALIAS, Place};
 use super::quality;
 use super::record::QualityRecord;
 use super::tables::Tables;
@@ -39,8 +40,8 @@ const SCHEMA_FILE: &str = "catalog_schema.json";
 pub(super) struct Relation<'t> {
     /// Its logical name, the relation's `source`.
     pub(super) name: &'t str,
-    /// Its table in the gold catalog.
-    pub(super) physical: &'t str,
+    /// Where it is read.
+    pub(super) place: Place<'t>,
     /// The columns a blocking `not_null` test names.
     pub(super) not_null: BTreeSet<String>,
     /// The rows of its candidate, when this run writes it.
@@ -123,14 +124,14 @@ impl<'a> ProjectChecks<'a> {
             };
             relations.push(Relation {
                 name: &table.name,
-                physical: table.stored(),
+                place: table.place(),
                 not_null,
                 rows: table.rows.as_ref(),
             });
         }
         relations.extend(self.tables.kept.iter().map(|table| Relation {
             name: &table.name,
-            physical: &table.physical,
+            place: Place::own(&table.physical),
             not_null: never_null(&current, &table.name),
             rows: None,
         }));
@@ -162,17 +163,17 @@ impl<'a> ProjectChecks<'a> {
         let summaries = extra
             .iter()
             .filter(|name| !relations.iter().any(|relation| relation.name == **name));
-        let summaries: Vec<(&str, &str, BTreeSet<String>)> = summaries
-            .map(|name| (*name, *name, BTreeSet::new()))
+        let summaries: Vec<(&str, Place<'_>, BTreeSet<String>)> = summaries
+            .map(|name| (*name, Place::own(name), BTreeSet::new()))
             .collect();
         let all = relations
             .into_iter()
-            .map(|relation| (relation.name, relation.physical, relation.not_null))
+            .map(|relation| (relation.name, relation.place, relation.not_null))
             .chain(summaries);
-        let mut all: Vec<(&str, &str, BTreeSet<String>)> = all.collect();
+        let mut all: Vec<(&str, Place<'_>, BTreeSet<String>)> = all.collect();
         all.sort_by_key(|(name, ..)| *name);
-        for (name, physical, not_null) in all {
-            let columns = documents::gold_columns(connection, physical, Some(version))
+        for (name, place, not_null) in all {
+            let columns = documents::gold_columns(connection, place, Some(version))
                 .map_err(|message| self.storage("catalog_schema", "be described", &message))?;
             described.push(SchemaRelation {
                 source: name.to_owned(),
@@ -240,23 +241,25 @@ impl<'a> ProjectChecks<'a> {
             })
     }
 
-    /// Every gold table, readable at `version` by its logical name.
-    pub(super) fn pinned(&self, version: &VersionRef) -> Vec<PinnedTable> {
-        let planned = self.tables.planned.iter().map(|t| (&t.name, t.stored()));
-        let kept = self
-            .tables
-            .kept
-            .iter()
-            .map(|t| (&t.name, t.physical.as_str()));
-        planned
-            .chain(kept)
-            .map(|(name, physical)| PinnedTable {
-                name: name.clone(),
-                location: self.gold.catalog.data_path.clone(),
-                table: physical.to_owned(),
-                version: version.clone(),
-            })
-            .collect()
+    /// Makes every gold table, and the summary `extra`, readable on `connection` by its logical
+    /// name at the version the manifest pins it at when it publishes `version`
+    /// (MG-REQ-0234.3).
+    pub(super) fn pin(
+        &self,
+        connection: &mut dyn DatabaseConnection,
+        version: &VersionRef,
+        extra: Option<&str>,
+    ) -> Result<(), PortError> {
+        let mut places = self.tables.places();
+        if let Some(name) = extra {
+            places.entry(name).or_insert_with(|| Place::own(name));
+        }
+        let (own, of_prod) = places
+            .into_iter()
+            .map(|(name, place)| place.table(name, version))
+            .partition::<Vec<_>, _>(|table| table.location == GOLD_ALIAS);
+        pin_sources(connection, GOLD_ALIAS, &own)?;
+        pin_sources(connection, PROD_ALIAS, &of_prod)
     }
 }
 
@@ -331,7 +334,7 @@ impl PublicationChecks for ProjectChecks<'_> {
         let checks = generated
             .checks()
             .map_err(|error| unreadable(error.to_string()))?;
-        pin_sources(connection.as_mut(), GOLD_ALIAS, &self.pinned(version))
+        self.pin(connection.as_mut(), version, None)
             .map_err(|error| self.storage(GOLD_ALIAS, "pin the versions", &error.to_string()))?;
         let mut session = CheckSession {
             connection: connection.as_mut(),

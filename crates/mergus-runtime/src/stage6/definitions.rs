@@ -102,7 +102,7 @@ fn conflict(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
     use std::sync::Arc;
 
@@ -172,15 +172,15 @@ mod tests {
                 previous: None,
                 copied: false,
                 reused: false,
+                elsewhere: false,
             }],
             kept: Vec::new(),
             levels: BTreeMap::new(),
+            crossed: BTreeSet::new(),
             lineage: BTreeMap::new(),
         };
-        let stored = |definition| {
-            let manifest = manifest(physical, Some(definition));
-            Some(serde_json::to_vec(&manifest).unwrap())
-        };
+        let stored =
+            |definition| Some(serde_json::to_vec(&manifest(physical, Some(definition))).unwrap());
         for (bytes, code) in [
             (stored("aaaaaaaa1"), None),
             (stored("aaaaaaaa2"), Some("MG-1204")),

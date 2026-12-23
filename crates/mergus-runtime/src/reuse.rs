@@ -118,7 +118,7 @@ impl ReuseError {
 
 /// The gold of `prod` of `configuration`: `[environments.prod].gold`, else `[gold]`
 /// (MG-REQ-1206.2); `None` when it has none.
-fn prod_gold(configuration: &Configuration) -> Option<ZoneStorage> {
+pub(crate) fn prod_gold(configuration: &Configuration) -> Option<ZoneStorage> {
     let configuration = configuration.for_environment(PROD).ok()?;
     zone_storage(&configuration)
         .into_iter()

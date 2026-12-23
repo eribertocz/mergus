@@ -2,6 +2,8 @@
 //! complete and whose data was committed. A violation stops the publication before the
 //! manifest is written, and is reported as an internal error (`architecture/invariants.md`).
 
+use std::collections::BTreeSet;
+
 use mergus_adapter::VersionRef;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, Table, TableLevel};
 
@@ -12,15 +14,17 @@ const INV_01: &str = "INV-01";
 
 /// Checks that `manifest` is complete for the publication of `expected`, the logical names
 /// of the tables of the plan in order, at the committed `version`: it has one entry per
-/// table of the plan, and every table and catalog read at a version is read at `version`.
-/// Its validity against the schema is checked when it is sealed.
+/// table of the plan, every table is read at `version`, or, for one of `copied` from another
+/// gold, at the snapshot its entry pins (MG-REQ-1202.1), and every catalog at the version of
+/// each of its tables (MG-REQ-0258.4). Its validity against the schema is checked when it is
+/// sealed.
 ///
 /// # Errors
 ///
 /// Fails with [`PublishError::Invariant`] when it is not.
 pub(super) fn check_complete(
     manifest: &MergusManifest,
-    expected: &[String],
+    (expected, copied): (&[String], &BTreeSet<String>),
     version: &VersionRef,
 ) -> Result<(), PublishError> {
     let names: Vec<&str> = manifest
@@ -33,28 +37,29 @@ pub(super) fn check_complete(
             "the manifest has the tables {names:?}, the plan {expected:?}"
         )));
     }
-    let committed = Some(version.as_str());
-    if let Some(table) = manifest
-        .tables
-        .iter()
-        .find(|table| !read_at(table, committed))
-    {
+    let held = |table: &Table| match table.pin.snapshot_id.clone() {
+        Some(pinned) if copied.contains(&table.name) => pinned,
+        _ => version.as_str().to_owned(),
+    };
+    let mut tables = manifest.tables.iter();
+    if let Some(table) = tables.find(|table| !read_at(table, Some(&held(table)))) {
         return Err(broken(format!(
             "the table `{}` is not read at the committed version `{}`",
             table.name,
-            version.as_str()
+            held(table)
         )));
     }
-    if let Some(catalog) = manifest
-        .catalogs
-        .iter()
-        .find(|catalog| Some(catalog.snapshot_id.as_str()) != committed)
-    {
-        return Err(broken(format!(
-            "the catalog `{}` is not read at the committed version `{}`",
-            catalog.location,
-            version.as_str()
-        )));
+    for catalog in &manifest.catalogs {
+        let tables = manifest.tables.iter();
+        let mut tables = tables.filter(|table| table.location == catalog.location);
+        let expected = tables.clone().next().map(held);
+        if expected.is_none() || !tables.all(|table| held(table) == catalog.snapshot_id) {
+            return Err(broken(format!(
+                "the catalog `{}` is not read at the committed version `{}`",
+                catalog.location,
+                expected.as_deref().unwrap_or(version.as_str())
+            )));
+        }
     }
     Ok(())
 }
