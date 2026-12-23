@@ -219,6 +219,34 @@ fn mg_req_1202_1_an_encrypted_gold_of_prod_is_read() {
     copies(&root, &["a", "b"]);
 }
 
+/// The rows of a table of `dev-ana` alone are checked against the table of `prod` they name
+/// (MG-REQ-0234.3).
+#[test]
+fn mg_req_0234_3_an_own_table_is_checked_against_a_copied_one() {
+    if !can_publish() {
+        return;
+    }
+    let root = project("dev-gold-own");
+    passes(&root, PROD);
+    for (parent, found) in [("5", ("failed", 1)), ("1", ("passed", 0))] {
+        let child = ["SELECT 11 AS id, ", parent, " AS a_id"].concat();
+        write(&model(&root, "gold/sales/b.sql"), &child);
+        // The run that computes `b` publishes nothing yet (`MG-1205`); the next one, its result.
+        let events = passes(&root, DEV);
+        assert!(
+            diagnosed(&events, "warning")
+                .iter()
+                .any(|it| it.0 == "MG-1205")
+        );
+        for _ in 0..2 {
+            assert_eq!(orphans(&passes(&root, DEV)), found);
+            copies(&root, &["a"]);
+            let (dev, prod) = (of_dev(&root), manifest(&root));
+            assert_ne!(entry(&dev, "b").location, entry(&prod, "b").location);
+        }
+    }
+}
+
 /// The copy of a table `prod` no longer has, whose result is in work, becomes a table of the
 /// gold of `dev-ana`.
 #[test]
