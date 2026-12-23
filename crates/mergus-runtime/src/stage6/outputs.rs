@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_adapter_ducklake::storage_type;
-use mergus_ports::DatabaseConnection;
+use mergus_ports::{Clock, DatabaseConnection};
 use mergus_quality::{
-    Gate, Monitor, ProfileColumn, QualityQuery, Scope, TestResult, compile_profile, compile_sample,
-    freshness, has_min_max, profile_scope, volume,
+    DEFAULT_FAILING_ROWS_SAMPLE, Gate, Monitor, ProfileColumn, QualityQuery, Scope, TestResult,
+    compile_profile, compile_sample, freshness, has_min_max, profile_scope, volume,
 };
 use mergus_security::{PiiKey, PiiLabel, TableLabels};
 use serde_json::{Map, Value};
@@ -18,7 +18,7 @@ use super::candidate::Rows;
 use super::record::{ColumnProfile, QualityRecord, QualityRecorder};
 use super::tables::PlanTable;
 use super::{INTERNAL, failure};
-use crate::{GOLD_STORAGE, ProjectPii, StepFailure, TableTests, test_candidates};
+use crate::{GOLD_STORAGE, ProjectPii, ReadProject, StepFailure, TableTests, test_candidates};
 
 /// What the quality outputs of a run need besides the session of its tests.
 pub(super) struct Outputs<'a> {
@@ -32,6 +32,18 @@ pub(super) struct Outputs<'a> {
     pub(super) sample: u32,
     /// The run's start time, in microseconds since 1970-01-01 00:00:00 UTC.
     pub(super) run_time: i64,
+}
+
+/// The most failing rows the project of `read` samples per test (MG-REQ-0815.1).
+pub(super) fn sample(read: &ReadProject) -> u32 {
+    let declared = read.configuration.failing_rows_sample();
+    declared.unwrap_or(DEFAULT_FAILING_ROWS_SAMPLE)
+}
+
+/// The time `clock` gives, in microseconds since 1970-01-01 00:00:00 UTC.
+pub(super) fn run_time(clock: &dyn Clock) -> i64 {
+    let nanos = clock.now().unix_nanos();
+    i64::try_from(nanos.div_euclid(1_000)).unwrap_or(i64::MAX)
 }
 
 impl Outputs<'_> {

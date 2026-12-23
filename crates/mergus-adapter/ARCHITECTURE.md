@@ -13,6 +13,8 @@
 | `Retention` | The live versions and the rollback window `expire` must keep |
 | `Requirement`, `check_capabilities` | What a run needs, and the check of MG-REQ-0287 |
 | `AdapterError`, `CapabilityError` | The failure of an operation; the undeclared needs |
+| `HeldRows` | The rows of some tables about some keys, read once (MG-REQ-1355.2) |
+| `Deferred` | An adapter whose appends wait for one commit (MG-REQ-1355.2) |
 
 ## Data flow
 

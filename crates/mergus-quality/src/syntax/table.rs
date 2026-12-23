@@ -1,6 +1,8 @@
 //! One test of the tables `[<model>.checks]` and `[<model>.warnings]` (MG-REQ-0806): the table
 //! of that test alone, such as `{ "not_null": "*_id" }`, as `mergus-project` reads it.
 
+use std::collections::BTreeSet;
+
 use mergus_contracts::time::Interval;
 use mergus_ports::PortError;
 use serde_json::Value;
@@ -56,7 +58,7 @@ pub(crate) fn parse(
     let Some(item) = &item else {
         return Ok(Err(malformed("it is not one test".to_owned())));
     };
-    let test = match build(item, context) {
+    let test = match build(item, context.models) {
         Ok(Test::Expr { sql, .. }) => match expression(&entry, &sql, context, &malformed)? {
             Ok(test) => test,
             Err(error) => return Ok(Err(error)),
@@ -67,8 +69,17 @@ pub(crate) fn parse(
     Ok(Ok(Check { action, test }))
 }
 
-/// The test of `item`, its SQL not yet checked, or what is wrong with it.
-fn build(item: &Item, context: &CheckContext<'_>) -> Result<Test, String> {
+/// The model of `models` that the test `value` names: that of its `relationship`.
+pub(crate) fn named(value: &Value, models: &BTreeSet<String>) -> Option<String> {
+    match build(&Item::of_value(value)?, models) {
+        Ok(Test::Relationship { model, .. }) => Some(model),
+        _ => None,
+    }
+}
+
+/// The test of `item`, its SQL not yet checked, or what is wrong with it; the models of the
+/// project are `models`.
+fn build(item: &Item, models: &BTreeSet<String>) -> Result<Test, String> {
     let column = || Written::Word(item.column.clone().unwrap_or_default());
     let build = |test: &str, arguments: Vec<(Option<&str>, Written)>| {
         let arguments: Vec<Argument> = arguments
@@ -78,7 +89,7 @@ fn build(item: &Item, context: &CheckContext<'_>) -> Result<Test, String> {
                 value,
             })
             .collect();
-        builders::build(test, &arguments, context.models)
+        builders::build(test, &arguments, models)
     };
     match (item.test.as_str(), &item.value) {
         ("not_null", Value::String(pattern)) if !pattern.is_empty() => Ok(Test::NotNull {

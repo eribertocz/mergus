@@ -4,13 +4,13 @@
 use std::collections::BTreeMap;
 
 use mergus_adapter::VersionRef;
-use mergus_catalog::DocumentId;
+use mergus_catalog::{DocumentId, DocumentKind};
 use mergus_contracts::names::{MENURA_CATALOG_STATE, MENURA_CATALOG_STATE_VERSION};
 use mergus_runtime::{PublicationStep, PublishError};
 use serde_json::{Value, json};
 
 use super::World;
-use super::fixture::written;
+use super::fixture::{catalog, written};
 
 /// A `catalog_state` of no relation with the contract `contract`.
 fn state(contract: &str) -> Value {
@@ -76,6 +76,33 @@ fn mg_req_0210_state_breaking_cat8_is_not_published() {
         Some("documents")
     );
     assert_eq!(world.latest(), None);
+}
+
+/// MG-REQ-0211.2: a publication whose version already has other documents, of either kind, gives
+/// its own a version of their own and leaves the others as they are; one whose documents are the
+/// ones stored uses its version.
+#[test]
+fn mg_req_0211_documents_never_replace_others_of_their_version() {
+    let (id, schema, state) = documents(&VersionRef::new("1"), None);
+    let stored = [
+        (DocumentKind::Schema, schema.clone(), "1"),
+        (DocumentKind::State, state.clone(), "1"),
+        (DocumentKind::Schema, b"{}".to_vec(), "2"),
+        (DocumentKind::State, b"{}".to_vec(), "2"),
+    ];
+    for (kind, bytes, version) in stored {
+        let mut world = World::new();
+        catalog(&world.files)
+            .write_document(kind, &id, &bytes)
+            .unwrap();
+        world.publish(vec![written("a"), written("b")]).unwrap();
+        let manifest = world.manifest(&world.latest().unwrap());
+        assert_eq!(manifest.state_document_id.snapshot.as_str(), version);
+        let left = catalog(&world.files).read_document(kind, &id).unwrap();
+        assert_eq!(left, bytes, "{kind:?}");
+        let commits = world.entries().iter().filter(|it| *it == "commit").count();
+        assert_eq!(commits.to_string(), version, "{kind:?}");
+    }
 }
 
 /// The identifier of the documents of `version`, a `catalog_schema` of no relation, valid

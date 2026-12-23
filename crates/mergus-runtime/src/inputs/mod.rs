@@ -20,6 +20,7 @@ mod load;
 mod open;
 mod planned;
 mod recording;
+mod registries;
 mod seed;
 mod seed_csv;
 mod tokens;
@@ -29,7 +30,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::rc::Rc;
 
-use mergus_adapter::{StorageAdapter, VersionRef};
+use mergus_adapter::{Deferred, StorageAdapter, VersionRef};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, FileSystem, Random, ResultColumn};
@@ -46,9 +47,11 @@ pub use open::CatalogSecrets;
 pub(crate) use open::{connection, create_directory};
 
 use described::{described, described_files, raw_columns};
-use load::Loader;
+use load::{Loader, RunStores};
 pub(crate) use planned::file_location;
 use planned::{Item, planned};
+pub(crate) use registries::Registries;
+use registries::registries;
 pub(crate) use tokens::written;
 
 /// What the loads of a run report besides the PII detector.
@@ -108,6 +111,20 @@ pub struct RawOffTable {
     pub source_table: String,
 }
 
+/// `stores` as the loads of `items` use them.
+fn run_stores<'a>(stores: InputStores<'a>, items: &[Item<'_>]) -> RunStores<'a> {
+    let registries = registries(items.iter().map(Item::recorded).collect());
+    RunStores {
+        raw: stores.raw,
+        ops: Deferred::new(stores.ops, stores.ops_version, registries),
+        committed: recording::Committed::default(),
+        raw_version: stores.raw_version,
+        pii_key: stores.pii_key,
+        witness: stores.witness,
+        resumed: false,
+    }
+}
+
 /// Attaches one source read-only, with the care the environment puts on it.
 pub type Attach<'f> = dyn FnMut(&Source, &SourceCare) -> Result<AttachedSource, StepFailure> + 'f;
 
@@ -138,13 +155,14 @@ impl<'a> RunInputs<'a> {
         ports: &InputPorts<'a>,
         project: &'a ReadProject,
         plan: &Plan,
-        mut stores: InputStores<'a>,
+        stores: InputStores<'a>,
         attach: &mut Attach<'_>,
     ) -> Result<Self, InputError> {
         let items = planned(project, plan);
+        let mut stores = run_stores(stores, &items);
+        let committed = recording::Committed::clone(&stores.committed);
         let mut attached: BTreeMap<String, AttachedSource> = BTreeMap::new();
-        let mut columns = BTreeMap::new();
-        let mut raw_off = Vec::new();
+        let (mut columns, mut raw_off) = (BTreeMap::new(), Vec::new());
         for item in &items {
             let found = match item {
                 Item::Seed(seed) => seed.columns.clone(),
@@ -173,15 +191,14 @@ impl<'a> RunInputs<'a> {
             columns.extend(item.names().into_iter().map(|name| (name, found.clone())));
         }
         let loader = Loader::new(*ports, &project.root, stores, attached);
-        let (detected, report) = (Rc::clone(&loader.detected), Rc::clone(&loader.report));
         Ok(Self {
             items,
             columns,
             raw_off,
-            committed: std::sync::Arc::clone(&loader.committed),
+            committed,
+            detected: Rc::clone(&loader.detected),
+            report: Rc::clone(&loader.report),
             loader: Some(Rc::new(RefCell::new(Some(loader)))),
-            detected,
-            report,
         })
     }
 
@@ -302,7 +319,7 @@ impl<'a> RunInputs<'a> {
                 let extraction: Extraction<'a> = Box::new(move |cancel| {
                     let mut held = loader.borrow_mut();
                     let loaded = match held.as_mut() {
-                        Some(open) => open.load(&item, cancel),
+                        Some(open) => open.load(&item, cancel, index == last),
                         None => Err(StepFailure {
                             name: item.table(),
                             code: None,
@@ -335,9 +352,16 @@ impl<'a> RunInputs<'a> {
     }
 
     /// The `ops.loads` row of each load registry row the extractions committed so far, in
-    /// order, without its `run_id` (MG-REQ-1102.2).
+    /// order, without its `run_id` (MG-REQ-1102.2). When the extractions stopped before the last
+    /// one, the rows of the loads that changed nothing are committed first (MG-REQ-1355.2); they
+    /// are left out when they cannot be.
     #[must_use]
     pub fn committed_loads(&self) -> Vec<serde_json::Map<String, serde_json::Value>> {
+        if let Some(Ok(mut held)) = self.loader.as_ref().map(|loader| loader.try_borrow_mut())
+            && let Some(open) = held.as_mut()
+        {
+            open.flush().ok();
+        }
         self.committed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

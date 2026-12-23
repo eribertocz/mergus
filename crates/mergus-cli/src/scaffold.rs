@@ -87,11 +87,12 @@ pub(crate) fn valid<'a>(kind: &'static str, name: &'a str) -> Result<&'a str, Cl
     }
 }
 
-/// A Python model: one function named `name` returning a one-column Polars data frame.
+/// A Python model: one function named `name` returning a one-column Polars lazy frame, as a
+/// step must (MG-REQ-0617).
 fn python(name: &str) -> String {
     format!(
-        "import polars as pl\n\n\ndef {name}() -> pl.DataFrame:\n    \
-         return pl.DataFrame({{\"id\": [1]}})\n"
+        "import polars as pl\n\n\ndef {name}() -> pl.LazyFrame:\n    \
+         return pl.LazyFrame({{\"id\": [1]}})\n"
     )
 }
 

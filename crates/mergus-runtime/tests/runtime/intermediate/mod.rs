@@ -4,6 +4,7 @@
 
 mod refused;
 mod store;
+mod watermarks;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;

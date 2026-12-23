@@ -5,8 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow::array::{ArrayRef, Decimal128Array, Int64Array, TimestampMicrosecondArray};
-use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
+use arrow::array::{
+    Array, ArrayRef, AsArray, Decimal128Array, Int64Array, TimestampMicrosecondArray,
+};
+use arrow::datatypes::{DataType, Decimal128Type, Field, Schema, SchemaRef, TimeUnit};
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
@@ -19,7 +21,7 @@ const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
 
 /// Returns a new, empty directory under the target directory of the tests.
 #[cfg(test)]
-fn scratch() -> PathBuf {
+pub fn scratch() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "mergus-engine-duckdb-{:016x}",
         RealRandom::new().next_u64()
@@ -54,7 +56,7 @@ fn events() -> RecordBatch {
 }
 
 #[cfg(test)]
-fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -> Table {
+pub fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -> Table {
     let boundary = Boundary {
         transport,
         path: path.to_path_buf(),
@@ -67,7 +69,7 @@ fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -> Ta
 }
 
 #[cfg(test)]
-fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
+pub fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
     Segment {
         sql: sql.to_owned(),
         params: vec![],
@@ -83,7 +85,7 @@ fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
 }
 
 #[cfg(test)]
-fn read_ipc(path: &Path) -> (SchemaRef, Vec<RecordBatch>) {
+pub fn read_ipc(path: &Path) -> (SchemaRef, Vec<RecordBatch>) {
     let bytes = RealFileSystem.read(path).unwrap();
     let reader = FileReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
     let schema = reader.schema();
@@ -182,18 +184,69 @@ fn mg_req_0180_parquet_input_of_another_type_fails_on_duckdb() {
     assert!(!RealFileSystem.exists(&out).unwrap());
 }
 
-#[test]
-fn mg_req_0180_sessions_have_no_icu_on_duckdb() {
+/// The rows of `sql`, a query of the one column `n`, held as `held`, or why it failed.
+#[cfg(test)]
+fn held(sql: &str, held: DataType) -> Result<ArrayRef, EngineError> {
     let dir = scratch();
-    let database = RealDatabase::new(&dir.join("cache"));
-    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    let loaded = session
-        .query_arrow(
-            "SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name = ?",
-            &[SqlValue::Text("icu".to_owned())],
-        )
-        .unwrap();
-    assert!(loaded.iter().all(|batch| batch.num_rows() == 0));
+    let out = dir.join("held.arrow");
+    let schema = Arc::new(Schema::new(vec![Field::new("n", held, true)]));
+    let output = table("held", schema, Transport::SharedMemory, &out);
+    run(&dir, &segment(sql, vec![], output))?;
+    let (_, batches) = read_ipc(&out);
+    assert_eq!(batches.len(), 1);
+    Ok(Arc::clone(batches[0].column(0)))
+}
+
+/// MG-REQ-0604.2: a 128-bit integer is held as a decimal of 38 digits, exactly, or fails.
+#[test]
+fn mg_req_0604_2_an_integer_of_more_than_38_digits_fails() {
+    let decimal = DataType::Decimal128(38, 0);
+    let most = "9".repeat(38);
+    for (value, data_type) in [
+        (most.clone(), "HUGEINT"),
+        (format!("-{most}"), "HUGEINT"),
+        (most.clone(), "UHUGEINT"),
+    ] {
+        // sql: identifiers quoted by no function: each is a constant of this test
+        let sql = format!("SELECT '{value}'::{data_type} AS n");
+        let found = held(&sql, decimal.clone()).unwrap();
+        let found = found.as_primitive::<Decimal128Type>();
+        assert_eq!(found.value(0).to_string(), value);
+    }
+    let one_more = format!("1{}", "0".repeat(38));
+    for (value, data_type) in [
+        (one_more.clone(), "HUGEINT"),
+        (format!("-{one_more}"), "HUGEINT"),
+        (one_more, "UHUGEINT"),
+        // What Arrow takes for -1.
+        (u128::MAX.to_string(), "UHUGEINT"),
+    ] {
+        // sql: identifiers quoted by no function: each is a constant of this test
+        let sql = format!("SELECT NULL::{data_type} AS n UNION ALL SELECT '{value}'::{data_type}");
+        let error = held(&sql, decimal.clone()).unwrap_err();
+        assert_eq!(error.code(), Some("MG-0101"));
+        let expected = format!(
+            "table `held`, column `n`: the {data_type} value {value} has more than 38 digits, \
+             the most a run holds"
+        );
+        assert_eq!(error.to_string(), expected);
+    }
+}
+
+#[test]
+fn mg_req_0604_2_text_and_untyped_nulls_are_held_on_duckdb() {
+    let id = "00000000-0000-0000-0000-0000000000ff";
+    for (sql, expected) in [
+        // sql: identifiers quoted by no function: each is a constant of this test
+        (format!("SELECT '{id}'::UUID AS n"), id),
+        ("SELECT '{\"a\": 1}'::JSON AS n".to_owned(), "{\"a\": 1}"),
+        ("SELECT 'b'::ENUM('a', 'b') AS n".to_owned(), "b"),
+    ] {
+        let found = held(&sql, DataType::Utf8).unwrap();
+        assert_eq!(found.as_string::<i32>().value(0), expected);
+    }
+    let found = held("SELECT NULL AS n", DataType::Int32).unwrap();
+    assert_eq!((found.len(), found.null_count()), (1, 1));
 }
 
 #[test]

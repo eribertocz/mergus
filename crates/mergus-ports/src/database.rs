@@ -1,3 +1,4 @@
+// size: one port: every operation of a connection and of the DuckDB that opens it, with its rule
 //! The `Database` port: in-process DuckDB connections that run SQL, read and write Arrow,
 //! attach DuckLake catalogs (MG-REQ-0194) and attach database sources read-only
 //! (MG-REQ-0196).
@@ -6,13 +7,16 @@ use std::path::{Path, PathBuf};
 
 use arrow::record_batch::RecordBatch;
 
-use crate::column::{ResultColumn, is_column_type};
+use crate::column::ResultColumn;
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
 use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
 use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
 use crate::tls::verified_connection;
-use crate::{CancelToken, Extension, LoadedExtension, PortError, SessionLock};
+use crate::types::is_type;
+use crate::{
+    CancelToken, Extension, LoadedExtension, PortError, Resources, SessionLimit, SessionLock,
+};
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
 /// concatenated into the SQL text (MG-REQ-0007).
@@ -34,8 +38,8 @@ pub enum SqlValue {
     Timestamp(i64),
     /// A `TIMESTAMPTZ`: microseconds since 1970-01-01 00:00:00 UTC. The `duckdb` crate binds
     /// no `TIMESTAMPTZ`, so it is bound as the `TIMESTAMP` of that UTC instant, which the SQL
-    /// reads with `CAST(<parameter> AS TIMESTAMPTZ)`. Without the `icu` extension, which
-    /// MG-REQ-0194 does not load, DuckDB casts it as UTC: the instant is kept.
+    /// reads with `CAST(<parameter> AS TIMESTAMPTZ)`. Every session has the zone UTC
+    /// (MG-REQ-0605), so DuckDB casts it as UTC: the instant is kept.
     TimestampTz(i64),
     /// A list of values of one type. One of `TIMESTAMPTZ` is bound as one of `TIMESTAMP`,
     /// which the SQL reads with `CAST(<parameter> AS TIMESTAMPTZ[])`.
@@ -85,6 +89,30 @@ pub trait Database: Send + Sync {
     /// returns `None`: a database that never spills to disk.
     fn spilling_to(&self, dir: &Path) -> Option<Box<dyn Database>> {
         let _ = dir;
+        None
+    }
+
+    /// The memory and the processors its sessions can use: those of the machine, or of the
+    /// container the process runs in when it has less (MG-REQ-0716). The default returns
+    /// `None`: a database whose sessions have no limit to share.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Failed`] when they cannot be found.
+    fn resources(&self) -> Result<Option<Resources>, PortError> {
+        Ok(None)
+    }
+
+    /// Returns this database with every connection it opens limited to `limit`
+    /// (MG-REQ-0716). The default returns `None`: a database without
+    /// [`Database::resources`].
+    fn limited_to(&self, limit: SessionLimit) -> Option<Box<dyn Database>> {
+        let _ = limit;
+        None
+    }
+
+    /// The limit of every connection it opens, when [`Database::limited_to`] set one.
+    fn session_limit(&self) -> Option<SessionLimit> {
         None
     }
 
@@ -211,7 +239,7 @@ pub trait DatabaseConnection: Send {
 
     /// Creates the empty table `table`, in the schema `schema` (created when missing) or in
     /// the main schema, with `columns`: their names quoted, their DuckDB types as written
-    /// when each is a scalar type of [`is_column_type`].
+    /// when each is a type DuckDB describes, scalar or nested.
     ///
     /// # Errors
     ///
@@ -223,10 +251,7 @@ pub trait DatabaseConnection: Send {
         table: &str,
         columns: &[ResultColumn],
     ) -> Result<(), PortError> {
-        if let Some(column) = columns
-            .iter()
-            .find(|column| !is_column_type(&column.data_type))
-        {
+        if let Some(column) = columns.iter().find(|column| !is_type(&column.data_type)) {
             return Err(PortError::UnsupportedType(column.data_type.clone()));
         }
         let mut name = quote_identifier(table);
@@ -236,7 +261,7 @@ pub trait DatabaseConnection: Send {
             self.execute(&format!("CREATE SCHEMA IF NOT EXISTS {schema}"), &[])?;
             name = format!("{schema}.{name}");
         }
-        // Every type is one of `is_column_type`, never other text.
+        // Every type is one of `is_type`, never other text.
         let columns: Vec<String> = columns
             .iter()
             .map(|column| format!("{} {}", quote_identifier(&column.name), column.data_type))

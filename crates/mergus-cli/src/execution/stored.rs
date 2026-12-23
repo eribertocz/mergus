@@ -1,7 +1,7 @@
 //! The stored intermediates of a run (MG-REQ-0526): read for its plan, given to the models that
 //! read them, and written as its steps end.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use mergus_plan::{Plan, PlanRequest, StoredTable};
@@ -94,12 +94,13 @@ pub(crate) fn tables(
     }
 }
 
-/// `adopted` with the stored tables its computed steps read, copied into `scratch`, each
-/// marked as used now (MG-REQ-0526.3); `request` is what the plan was made from. Fails when the
-/// plan stores a model and there is no `store`.
+/// `adopted` with the stored tables its computed steps read, and those of `tested`, which the
+/// tests of the run name (MG-REQ-0803.4), copied into `scratch`, each marked as used now
+/// (MG-REQ-0526.3); `request` is what the plan was made from. Fails when the plan stores a model
+/// and there is no `store`.
 pub(super) fn given<'p>(
     store: Option<&Intermediates<'_>>,
-    request: &PlanRequest,
+    (request, tested): (&PlanRequest, &BTreeSet<String>),
     adopted: Adopted<'p>,
     scratch: &Path,
 ) -> Result<Result<Adopted<'p>, Diagnostic>, CliError> {
@@ -110,7 +111,8 @@ pub(super) fn given<'p>(
         };
     };
     let plan: &Plan = adopted.plan();
-    let wanted = needed_results(plan);
+    let mut wanted = needed_results(plan);
+    wanted.extend(tested.iter().cloned());
     let read = store
         .stored_files(plan, &request.stored, &wanted, scratch)
         .and_then(|files| store.mark_used(plan, &request.stored).map(|()| files));

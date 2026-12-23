@@ -1,6 +1,6 @@
 //! What a run in an environment other than `prod` reuses from `prod` (MG-REQ-1203).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -58,12 +58,13 @@ impl<'a> Reuse<'a> {
             .map(|error| Diagnostic::of_code(error.code(), error.to_string()))
     }
 
-    /// The pinned result of each reused model of `plan` that a computed step reads, written
-    /// into the run's `scratch` directory (MG-REQ-1203.2), or the `MG-1203` diagnostic.
+    /// The pinned result of each reused model of `plan` that a computed step reads, or that is
+    /// in `tested`, those the tests of the run name, written into the run's `scratch` directory
+    /// (MG-REQ-1203.2, MG-REQ-0803.4), or the `MG-1203` diagnostic.
     pub(crate) fn pinned(
         &self,
         context: &Context<'_>,
-        plan: &Plan,
+        (plan, tested): (&Plan, &BTreeSet<String>),
         scratch: &Path,
     ) -> Result<BTreeMap<String, PathBuf>, Box<Diagnostic>> {
         let ports = ReusePorts {
@@ -73,7 +74,7 @@ impl<'a> Reuse<'a> {
             // read never does.
             clock: Arc::new(RealClock::new()),
         };
-        read_reused(&ports, self.project, plan, self.prod, scratch)
+        read_reused(&ports, self.project, plan, (self.prod, tested), scratch)
             .map_err(|error| Box::new(Diagnostic::of_code(error.code(), error.to_string())))
     }
 }
@@ -154,12 +155,13 @@ fn keep_own<'m>(
 }
 
 /// `plan` adopted by `cycle` (MG-REQ-0707.2), with the pinned result of each model it reuses
-/// from `prod` that a computed step reads (MG-REQ-1203.2); or the diagnostics of a failure.
+/// from `prod` that a computed step reads (MG-REQ-1203.2) or that is in `tested`; or the
+/// diagnostics of a failure.
 pub(super) fn adopt<'p>(
     context: &Context<'_>,
     cycle: &Run<'_>,
     reuse: Option<&Reuse<'_>>,
-    plan: &'p Plan,
+    (plan, tested): (&'p Plan, &BTreeSet<String>),
 ) -> Result<Result<Adopted<'p>, Vec<Diagnostic>>, CliError> {
     let adopted = match cycle.adopt(plan) {
         Ok(adopted) => adopted,
@@ -169,7 +171,7 @@ pub(super) fn adopt<'p>(
         return Ok(Ok(adopted));
     };
     Ok(reuse
-        .pinned(context, plan, cycle.scratch())
+        .pinned(context, (plan, tested), cycle.scratch())
         .map(|pinned| adopted.with_pinned(pinned))
         .map_err(|diagnostic| vec![*diagnostic]))
 }

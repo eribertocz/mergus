@@ -32,8 +32,6 @@ const MACROS: [&str; 2] = [
 ];
 const CREATE_OUTPUT: &str = "CREATE TABLE \"mergus_output\" (\"id\" BIGINT, \"name\" VARCHAR)";
 const CREATE_INPUT: &str = "CREATE TABLE \"orders\" (\"id\" BIGINT, \"name\" VARCHAR)";
-const LOADED_ICU: &str =
-    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?";
 const COPY: &str = "COPY \"mergus_output\" TO ? (FORMAT parquet)";
 const SET_INPUT: &str = "SET VARIABLE mergus_input_0 = ?";
 const DESCRIBE_INPUT: &str = "DESCRIBE SELECT * FROM read_parquet(getvariable('mergus_input_0'))";
@@ -95,11 +93,6 @@ fn segment(output: Boundary, inputs: Vec<Table>) -> Segment {
 fn database() -> SimDatabase {
     let database = SimDatabase::new(7, DatabaseFaults::default());
     database.record_execute(AS_OF, vec![], 0);
-    database.record_query(
-        LOADED_ICU,
-        vec![SqlValue::Text("icu_sort_key".to_owned())],
-        vec![],
-    );
     for text in MACROS {
         database.record_execute(text, vec![], 0);
     }
@@ -176,8 +169,12 @@ fn parquet_input(database: &SimDatabase, columns: &[(&str, &str)]) -> Table {
 
 #[test]
 fn mg_req_0633_transport_falls_back_to_parquet() {
-    assert_eq!(Transport::for_size(MEMORY_BUDGET), Transport::SharedMemory);
-    assert_eq!(Transport::for_size(MEMORY_BUDGET + 1), Transport::Parquet);
+    assert_eq!(
+        Transport::for_size(MEMORY_BUDGET, MEMORY_BUDGET),
+        Transport::SharedMemory
+    );
+    let over = Transport::for_size(MEMORY_BUDGET + 1, MEMORY_BUDGET);
+    assert_eq!(over, Transport::Parquet);
 
     let files = work();
     let database = database();

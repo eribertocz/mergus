@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem;
+use mergus_ports::{Database, FileSystem, SessionLimit};
 
 use super::{CancelToken, RunError, StepFailure};
 
@@ -26,6 +26,21 @@ pub struct StepContext<'a> {
     /// The snapshot of raw that every segment of the run reads, taken once after the
     /// extractions (MG-REQ-0704); `None` when the run reads no raw or raw has no commit yet.
     pub raw_snapshot: Option<i64>,
+    /// The limit of each DuckDB session the work opens: the share of one model
+    /// (MG-REQ-0716); `None` leaves its database as it is.
+    pub session: Option<SessionLimit>,
+}
+
+impl StepContext<'_> {
+    /// What `work` gives on `database` with each session limited to [`StepContext::session`].
+    pub(crate) fn on<T>(
+        &self,
+        database: &dyn Database,
+        work: impl FnOnce(&dyn Database) -> T,
+    ) -> T {
+        let limited = self.session.and_then(|limit| database.limited_to(limit));
+        work(limited.as_deref().unwrap_or(database))
+    }
 }
 
 /// The work of one model: runs its segments and leaves its rows at
@@ -37,6 +52,18 @@ pub trait ModelWork: Send + Sync {
     ///
     /// Fails with the [`StepFailure`] of the engine.
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure>;
+
+    /// Stores the rows [`ModelWork::run`] left at [`StepContext::output`] where the model keeps
+    /// them besides its candidate, once they passed its tests (MG-REQ-0803.3). The default
+    /// stores nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the [`StepFailure`] of the store.
+    fn keep(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
+        let _ = context;
+        Ok(())
+    }
 }
 
 /// One extraction, run before any segment (MG-REQ-0704): typically the chunk load of one

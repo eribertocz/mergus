@@ -164,6 +164,7 @@ mod tests {
                 name: "gold.orders".to_owned(),
                 physical: physical.to_owned(),
                 definition: "aaaaaaaa1".to_owned(),
+                fingerprint: "f1".to_owned(),
                 rows: Some(Rows {
                     schema: Arc::new(Schema::empty()),
                     batches: Vec::new(),

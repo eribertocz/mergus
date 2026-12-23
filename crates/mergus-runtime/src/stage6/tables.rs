@@ -1,7 +1,7 @@
 //! The tables of stage 6 (MG-REQ-0719.1): the gold models of the plan, each at its published
 //! name, from its candidate, in the physical table of its definition (MG-REQ-1201); the
 //! entries of the `prod` manifest an environment reuses, copied unchanged (MG-REQ-1202.1);
-//! and every other gold table the current manifest names, kept.
+//! and every other gold table the current manifest names, kept while the project has its model.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,6 +31,8 @@ pub(super) struct PlanTable {
     pub(super) physical: String,
     /// Its definition hash (MG-REQ-1201.1).
     pub(super) definition: String,
+    /// The fingerprint of its step, the result the table is to hold (MG-REQ-0712).
+    pub(super) fingerprint: String,
     /// The rows of its candidate; `None` when this run does not write it.
     pub(super) rows: Option<Rows>,
     /// Its entry in the current manifest; for a reused model, its entry in the `prod`
@@ -47,7 +49,8 @@ pub(super) struct PlanTable {
 pub(super) struct Tables {
     /// The gold models of the plan, in plan order.
     pub(super) planned: Vec<PlanTable>,
-    /// The gold tables of the current manifest that the plan does not compute, kept.
+    /// The gold tables of the current manifest that the plan does not compute, kept: those of
+    /// the other models of the project, and the summaries.
     pub(super) kept: Vec<Table>,
     /// The level of each table, by model.
     pub(super) levels: BTreeMap<String, TableLevel>,
@@ -65,7 +68,9 @@ pub(super) type Start<'m> = (Manifests<'m>, bool);
 
 /// The tables of the plan of `read` in gold `storage`, given the `manifests`. A gold model is
 /// written when its step computed it, or the previous manifest does not map its name to its
-/// physical table and definition (MG-REQ-1201.5); a reused one is the `prod` entry.
+/// physical table and definition (MG-REQ-1201.5) or its table holds another result, that of an
+/// earlier run, as after one that failed before it published or a rollback (MG-REQ-0712); a
+/// reused one is the `prod` entry.
 ///
 /// # Errors
 ///
@@ -79,11 +84,17 @@ pub(super) fn tables(
     let previous = manifests.0;
     let planned = planned(files, read, plan, (manifests, shares_prod))?;
     let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
+    let models: BTreeSet<String> = published_names(read).into_values().collect();
     let kept: Vec<Table> = previous
         .map(|manifest| manifest.tables.as_slice())
         .unwrap_or_default()
         .iter()
         .filter(|table| !names.contains(table.name.as_str()))
+        .filter(|table| {
+            // A model the project no longer has leaves the publication (MG-REQ-0211.2); a
+            // summary has no definition, and no model of the project (MG-REQ-0237).
+            table.definition.is_none() || models.contains(&table.name)
+        })
         .cloned()
         .collect();
     let mut levels = plan_levels(plan, &gold_capabilities());
@@ -100,7 +111,7 @@ pub(super) fn tables(
 }
 
 /// The published name of each gold model of `read`, by model.
-fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
+pub(super) fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
     read.layout
         .models
         .iter()
@@ -108,9 +119,15 @@ fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
         .collect()
 }
 
-/// The gold models of `plan`, each with the rows of its candidate when it is written. A
-/// reused model's `prod` entry is copied unchanged, or, when the gold is `prod`'s, pinned at
-/// the new snapshot (MG-REQ-1209.1).
+/// One gold model of a plan, before its candidate is read.
+struct Chosen {
+    /// It, without its rows.
+    table: PlanTable,
+    /// Whether this publication writes its candidate.
+    write: bool,
+}
+
+/// The gold models of `plan`, each with the rows of its candidate when it is written.
 ///
 /// # Errors
 ///
@@ -119,13 +136,51 @@ fn planned(
     files: &dyn FileSystem,
     read: &ReadProject,
     plan: &Plan,
-    ((previous, prod), shares_prod): Start<'_>,
+    start: Start<'_>,
 ) -> Result<Vec<PlanTable>, PortError> {
+    let with_rows = |mut chosen: Chosen| {
+        if chosen.write {
+            let rows = candidate::read(files, &read.root, &chosen.table.fingerprint)?;
+            chosen.table.rows = Some(rows);
+        }
+        Ok(chosen.table)
+    };
+    let chosen = chosen(read, plan, start).into_iter();
+    chosen.map(with_rows).collect()
+}
+
+/// The fingerprint of each skipped step of `plan` whose result a publication from `start` writes
+/// in gold, and so reads.
+pub(super) fn written_results(
+    read: &ReadProject,
+    plan: &Plan,
+    start: Start<'_>,
+) -> BTreeSet<String> {
+    let steps = plan.document().steps.iter();
+    let skipped: BTreeSet<&str> = steps
+        .filter(|step| step.action == StepAction::Skip)
+        .map(|step| step.fingerprint.as_str())
+        .collect();
+    chosen(read, plan, start)
+        .into_iter()
+        .filter(|chosen| chosen.write && skipped.contains(chosen.table.fingerprint.as_str()))
+        .map(|chosen| chosen.table.fingerprint)
+        .collect()
+}
+
+/// The gold models of `plan`, and which of them a publication from the manifests writes. A
+/// reused model's `prod` entry is copied unchanged, or, when the gold is `prod`'s, pinned at
+/// the new snapshot (MG-REQ-1209.1).
+fn chosen(
+    read: &ReadProject,
+    plan: &Plan,
+    ((previous, prod), shares_prod): Start<'_>,
+) -> Vec<Chosen> {
     let published = published_names(read);
     let named = |manifest: Option<&MergusManifest>, name: &str| {
         manifest.and_then(|m| m.tables.iter().find(|t| t.name == name).cloned())
     };
-    let mut planned = Vec::new();
+    let mut found = Vec::new();
     for step in &plan.document().steps {
         if plan.storage(&step.model) != Some(Storage::Published) {
             continue;
@@ -141,24 +196,25 @@ fn planned(
         let from_prod = reused.is_some();
         let previous = reused.or_else(|| named(previous, name));
         let same = previous.as_ref().is_some_and(|entry| {
-            entry.physical == physical && entry.definition.as_deref() == Some(definition)
+            entry.physical == physical
+                && entry.definition.as_deref() == Some(definition)
+                && entry.fingerprint.as_ref() == Some(&step.fingerprint)
         });
         let write = !from_prod && (step.action == StepAction::Compute || !same);
-        let rows = write
-            .then(|| candidate::read(files, &read.root, &step.fingerprint))
-            .transpose()?;
-        planned.push(PlanTable {
+        let table = PlanTable {
             model: step.model.clone(),
             name: name.clone(),
             physical,
             definition: definition.to_owned(),
-            rows,
+            fingerprint: step.fingerprint.clone(),
+            rows: None,
             previous,
             copied: from_prod && !shares_prod,
             reused: from_prod && shares_prod,
-        });
+        };
+        found.push(Chosen { table, write });
     }
-    Ok(planned)
+    found
 }
 
 /// The direct upstream models of each model of `plan`.
@@ -259,6 +315,7 @@ impl Tables {
             let write = table.rows.as_ref().map(|rows| {
                 entry.physical.clone_from(&table.physical);
                 entry.definition = Some(table.definition.clone());
+                entry.fingerprint = Some(table.fingerprint.clone());
                 entry.row_count = Some(rows.count());
                 (WriteMode::Replace, rows.stream())
             });
@@ -293,6 +350,7 @@ fn new_entry(name: &str, location: &str) -> Table {
         name: name.to_owned(),
         physical: name.to_owned(),
         definition: None,
+        fingerprint: None,
         level: TableLevel::A,
         engine: ENGINE.to_owned(),
         location: location.to_owned(),

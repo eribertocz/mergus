@@ -3,6 +3,7 @@
 
 mod account;
 mod failures;
+mod once;
 mod python;
 mod python_child;
 mod sql_parser;

@@ -287,3 +287,30 @@ fn mg_req_0518_key_repeated_across_chunks_fails_the_load() {
     assert_eq!(versions(&world.changes(&table)), versions(&world.current()));
     assert!(versions(&world.every_change()).contains(&(1, 999, false)));
 }
+
+/// A resumed load knows the last key it committed: a source that returns it again repeats a key,
+/// as in a load no crash interrupted (MG-REQ-0418.2, MG-REQ-0518.3).
+#[test]
+fn mg_req_0518_key_repeated_after_a_resume_fails_the_load() {
+    let source = source(json!({ "deletes": "none" }));
+    let table = declared(&source);
+    let mut world = World::new();
+    let data = rows(4, 10);
+    let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
+    world
+        .load(&mut attached, &source, &table, Some(2), Some(1))
+        .unwrap_err();
+    let after =
+        "SELECT * FROM \"erp\".\"sales\" WHERE \"sale_id\" > ? ORDER BY \"sale_id\" LIMIT ?";
+    let again = vec![crate::incremental::fixture::batch(&[
+        row(2, 20, Some(10)),
+        row(3, 30, Some(10)),
+    ])];
+    let bound = vec![SqlValue::Integer(2), SqlValue::Integer(2)];
+    let answers = vec![(after.to_owned(), bound, again)];
+    let mut attached = attach_with(&data, Some(2), DEFAULT_OVERLAP, &ALL, answers);
+    let error = world
+        .load(&mut attached, &source, &table, Some(2), None)
+        .unwrap_err();
+    assert_eq!(error.code(), Some("MG-0504"), "{error}");
+}

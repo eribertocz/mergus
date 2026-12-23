@@ -8,7 +8,7 @@ use std::path::Path;
 
 use duckdb::{AccessMode, Config, Connection};
 
-use super::failed;
+use super::{failed, zones};
 use crate::{Place, PortError, PortName};
 
 /// What every DuckDB file holds after its checksum of 8 bytes.
@@ -29,6 +29,7 @@ pub(super) fn limited(config: Config, location: &Path) -> Result<Connection, Por
     })?;
     let directory = format!("{}/", directory.trim_end_matches('/'));
     let connection = Connection::open_in_memory_with_flags(config).map_err(failed)?;
+    zones::in_utc(&connection)?;
     connection
         .execute("SET allowed_directories = [?]", [directory.as_str()])
         .map_err(failed)?;
