@@ -87,6 +87,9 @@ impl Candidates<'_> {
 
     /// Records that the candidate of `fingerprint` is now the last result of `model` too. One
     /// that another run deleted meanwhile stays deleted.
+    ///
+    /// The time of the file is what says so, and Windows leaves that of an empty file written
+    /// again without a byte: the file holds the name of the model.
     pub(super) fn add_model(&self, fingerprint: &str, model: &str) -> Result<(), RunError> {
         if !self.is_complete(fingerprint)? {
             return Ok(());
@@ -94,7 +97,9 @@ impl Candidates<'_> {
         let dir = self.dir(fingerprint).join(MODELS);
         self.files.create_dir_all(&dir).map_err(self.failed(&dir))?;
         let file = dir.join(model);
-        self.files.write(&file, b"").map_err(self.failed(&file))
+        self.files
+            .write(&file, model.as_bytes())
+            .map_err(self.failed(&file))
     }
 
     /// Whether a blocking test of the candidate of `fingerprint` failed.
