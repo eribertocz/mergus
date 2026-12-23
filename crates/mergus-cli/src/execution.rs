@@ -10,8 +10,8 @@ use mergus_plan::{Instant, PlanRequest};
 use mergus_ports::{Database, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
-    Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, child_environment,
-    read_project, scratch_dir,
+    Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, Shared,
+    child_environment, read_project, scratch_dir, sharing,
 };
 
 pub(crate) mod check;
@@ -127,6 +127,23 @@ struct Begun<'s> {
     gold: Option<&'s str>,
 }
 
+/// The database of `shared`, whose sessions each get their share of the machine, and `cycle`
+/// with no more models at once than there are shares (MG-REQ-0716); both as they are without
+/// one.
+fn with_share<'s>(
+    shared: Option<&'s Shared>,
+    database: &'s dyn Database,
+    cycle: Run<'s>,
+) -> (&'s dyn Database, Run<'s>) {
+    match shared {
+        Some(shared) => (
+            shared.database.as_ref(),
+            cycle.with_models_at_once(shared.share.models),
+        ),
+        None => (database, cycle),
+    }
+}
+
 /// Stages 2 to 6 of `begun` in its run cycle `cycle`, under its lease renewed every 30
 /// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's scratch directory.
 fn execute<'s>(
@@ -138,6 +155,8 @@ fn execute<'s>(
     // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
+    let shared = sharing(database, begun.request.max_parallel).map_err(CliError::Port)?;
+    let (database, cycle) = with_share(shared.as_ref(), database, cycle);
     let context = Context {
         ports,
         database,
@@ -145,8 +164,7 @@ fn execute<'s>(
         scratch: cycle.scratch().to_path_buf(),
         parameters: parameters(begun.request),
     };
-    let stage = (&context, &cycle, begun.reuse);
-    let held = begun.held.as_ref();
+    let (stage, held) = ((&context, &cycle, begun.reuse), begun.held.as_ref());
     let renewed = lease::renewing(held, || {
         let (plan, outcome, warned, loads) =
             match stages(stage, begun.project, begun.read, begun.request, output)? {

@@ -1,6 +1,7 @@
 //! Tests of the binary, run on the simulated ports of `mergus-sim`.
 
 mod alerts;
+mod budget;
 mod care;
 mod contract;
 mod dev;

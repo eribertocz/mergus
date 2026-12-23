@@ -26,6 +26,7 @@ mod python;
 mod python_installer;
 mod quote;
 mod random;
+mod resources;
 mod session;
 mod source;
 mod spawn;
@@ -63,6 +64,7 @@ pub use python::{
 pub use python_installer::{PythonInstallError, PythonInstaller, PythonVersions};
 pub use quote::quote_identifier;
 pub use random::Random;
+pub use resources::{Resources, SessionLimit};
 pub use session::PostgresSource;
 pub use source::{SourceConnector, SourceReader};
 pub use spawn::{Child, Spawner};

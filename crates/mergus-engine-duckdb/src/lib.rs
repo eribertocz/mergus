@@ -19,6 +19,7 @@ mod hash;
 mod history;
 mod history_apply;
 mod history_sql;
+mod input;
 mod output;
 mod segment;
 mod stored;

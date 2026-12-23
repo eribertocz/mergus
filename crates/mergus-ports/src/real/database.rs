@@ -1,7 +1,8 @@
 //! In-process DuckDB with the `ducklake`, `postgres` and `httpfs` extensions pinned and cached
 //! (MG-REQ-0194), which attaches database sources read-only (MG-REQ-0196).
 
-// size: where the cache and the relative paths of DuckDB start is decided with its other paths
+// size: where the cache and the relative paths of DuckDB start is decided with its other paths, and
+// the limits of a connection with its other settings
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -14,8 +15,8 @@ use duckdb::Connection;
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, LoadedExtension, MacroRun, PortError, ResultColumn, SessionLock, SqlValue,
-    verified_catalog,
+    Extension, LoadedExtension, MacroRun, PortError, Resources, ResultColumn, SessionLimit,
+    SessionLock, SqlValue, verified_catalog,
 };
 use locked::checked;
 use protection::not_loaded;
@@ -25,6 +26,7 @@ mod describe_tests;
 mod files;
 mod locked;
 mod protection;
+mod resources;
 mod sandbox;
 #[cfg(test)]
 mod sandbox_tests;
@@ -49,6 +51,9 @@ pub struct RealDatabase {
     repository: Option<String>,
     /// DuckDB's temporary directory; DuckDB's default when `None` (MG-REQ-1053.2).
     temp_directory: Option<PathBuf>,
+    /// The memory and threads of each connection; DuckDB's defaults when `None`
+    /// (MG-REQ-0716).
+    limit: Option<SessionLimit>,
 }
 
 impl RealDatabase {
@@ -79,6 +84,7 @@ impl RealDatabase {
             extension_dir: cache.join("duckdb").join("extensions"),
             repository: None,
             temp_directory: None,
+            limit: None,
         }
     }
 
@@ -140,6 +146,21 @@ impl Database for RealDatabase {
     /// Returns a copy of this database whose connections spill to `dir`.
     fn spilling_to(&self, dir: &Path) -> Option<Box<dyn Database>> {
         Some(Box::new(self.spilling_into(dir)))
+    }
+
+    fn resources(&self) -> Result<Option<Resources>, PortError> {
+        self.found().map(Some)
+    }
+
+    fn limited_to(&self, limit: SessionLimit) -> Option<Box<dyn Database>> {
+        Some(Box::new(Self {
+            limit: Some(limit),
+            ..self.clone()
+        }))
+    }
+
+    fn session_limit(&self) -> Option<SessionLimit> {
+        self.limit
     }
 
     /// Opens the session with the configuration of every connection, then turns external

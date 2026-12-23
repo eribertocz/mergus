@@ -150,7 +150,7 @@ fn gather_and_copy(
 ///
 /// Fails with [`EngineError::Scratch`] when one exists and cannot be removed, so that a stale
 /// or locked scratch file is reported as itself.
-fn remove(files: &dyn FileSystem, path: &Path) -> Result<(), EngineError> {
+pub(crate) fn remove(files: &dyn FileSystem, path: &Path) -> Result<(), EngineError> {
     let with = |suffix: &str| {
         let mut name = path.as_os_str().to_os_string();
         name.push(suffix);

@@ -1,8 +1,10 @@
+// size: one run cycle: each stage in the order it runs, on the same private state
 //! One run cycle: its scratch directory and candidates from start to end (MG-REQ-0503,
 //! MG-REQ-0705, MG-REQ-0707, MG-REQ-0708), its limits (MG-REQ-0718) and its finalizer
 //! (MG-REQ-0709).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -58,6 +60,8 @@ pub struct Run<'a> {
     lock: Option<FileLock>,
     available: BTreeSet<String>,
     model_wall_times: BTreeMap<String, Duration>,
+    /// How many models run at once at most, when fewer than the plan's `max_parallel`.
+    pub(super) models_at_once: Option<NonZeroU32>,
 }
 
 impl<'a> Run<'a> {
@@ -150,6 +154,7 @@ impl<'a> Run<'a> {
             lock: Some(lock),
             available,
             model_wall_times: BTreeMap::new(),
+            models_at_once: None,
         })
     }
 
@@ -343,6 +348,7 @@ impl<'a> Run<'a> {
                 engines,
                 meter: &self.meter,
                 model_wall_times: &self.model_wall_times,
+                models_at_once: self.models_at_once,
                 pinned: &adopted.pinned,
             };
             stage.execute(plan, work, events)

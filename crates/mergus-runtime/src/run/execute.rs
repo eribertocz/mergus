@@ -1,3 +1,4 @@
+// size: the scheduling of the steps and what each one ends with, on the same private state
 //! Stage 5: executes the approved plan exactly (MG-REQ-0704). Extractions run first, in
 //! order, then the snapshot of raw every segment reads is taken once; then each computed
 //! step starts once every step it reads has finished, with at most the plan's
@@ -6,6 +7,7 @@
 //! before each segment (MG-REQ-0718.2); the deadline also stops the work in flight.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -18,6 +20,7 @@ use super::candidate::Candidates;
 use super::copy::{Copied, copy_result};
 use super::events::{StepEnd, StepEvents};
 use super::limits::Meter;
+use super::share::models_at_once;
 use super::work::step_scratch;
 use super::{CancelToken, Extraction, ModelWork, RunError, StepContext, Work};
 
@@ -60,6 +63,8 @@ pub(crate) struct Stage<'a> {
     pub(crate) meter: &'a Meter<'a>,
     /// The `wall_time` of each model that declares one (MG-REQ-0739.2).
     pub(crate) model_wall_times: &'a BTreeMap<String, std::time::Duration>,
+    /// How many models the machine lets run at once, when it was asked (MG-REQ-0716).
+    pub(crate) models_at_once: Option<NonZeroU32>,
     /// The result file of each skipped model read pinned, used when it has no complete
     /// candidate (MG-REQ-1203.2).
     pub(crate) pinned: &'a BTreeMap<String, PathBuf>,
@@ -113,9 +118,7 @@ impl Stage<'_> {
                 return Err(RunError::NoWork(step.model.clone()));
             }
         }
-        let limit = usize::try_from(plan.document().max_parallel)
-            .unwrap_or(1)
-            .max(1);
+        let limit = models_at_once(plan.document().max_parallel, self.models_at_once);
         self.schedule(steps, &work.models, limit, snapshot, events)
     }
 

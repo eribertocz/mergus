@@ -19,7 +19,7 @@ const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
 
 /// Returns a new, empty directory under the target directory of the tests.
 #[cfg(test)]
-fn scratch() -> PathBuf {
+pub fn scratch() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "mergus-engine-duckdb-{:016x}",
         RealRandom::new().next_u64()
@@ -54,7 +54,7 @@ fn events() -> RecordBatch {
 }
 
 #[cfg(test)]
-fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -> Table {
+pub fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -> Table {
     let boundary = Boundary {
         transport,
         path: path.to_path_buf(),
@@ -67,7 +67,7 @@ fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -> Ta
 }
 
 #[cfg(test)]
-fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
+pub fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
     Segment {
         sql: sql.to_owned(),
         params: vec![],
@@ -83,7 +83,7 @@ fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
 }
 
 #[cfg(test)]
-fn read_ipc(path: &Path) -> (SchemaRef, Vec<RecordBatch>) {
+pub fn read_ipc(path: &Path) -> (SchemaRef, Vec<RecordBatch>) {
     let bytes = RealFileSystem.read(path).unwrap();
     let reader = FileReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
     let schema = reader.schema();

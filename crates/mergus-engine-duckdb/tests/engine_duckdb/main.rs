@@ -11,5 +11,6 @@ mod locked;
 mod numbered;
 mod real;
 mod sessions;
+mod shares;
 mod values;
 mod zones;
