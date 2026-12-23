@@ -43,6 +43,8 @@ Stage 6: judge the candidates and publish gold, catalog and manifest.
   checked at the pointer, and taken over only when its holder is dead (MG-REQ-0734).
 - Judges the freshness of each gold table with `judge` (MG-REQ-0731) and stores it in the
   manifest.
+- Reads the current manifest of an environment with `current_manifest` (MG-REQ-1229), and walks
+  the chain of its manifests with `manifest_chain` (MG-REQ-1054.3).
 - Labels the columns that carry PII with `ProjectPii`, by lineage and by detection
   (MG-REQ-1035).
 - Keeps every version the manifests of the rollback window reference with `expire_gold`

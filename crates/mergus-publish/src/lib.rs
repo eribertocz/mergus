@@ -34,6 +34,9 @@
 //! [`FreshTable`] (MG-REQ-0731), and [`ProjectPii`] labels the columns that carry PII
 //! (MG-REQ-1035).
 //!
+//! [`manifest_chain`] walks the manifest chain of an environment for `mergus audit verify`
+//! (MG-REQ-1054.3); [`current_manifest`] reads the manifest its pointer names (MG-REQ-1229).
+//!
 //! The candidates are read where the run cycle leaves them: [`CANDIDATES`], [`RESULT`] and
 //! [`RUNS`], under the project root through [`work_path`] and [`scratch_dir`].
 
@@ -41,6 +44,7 @@
 
 mod freshness;
 mod lease;
+mod manifest_chain;
 mod pii_labels;
 mod publish;
 mod schema_gate;
@@ -54,6 +58,10 @@ pub use freshness::{
 pub use lease::{
     Detached, Held, LEASE_HELD, LEASE_LOST, LeaseError, PointerLease, Taker, acquire, gold_catalog,
     live_for_reader,
+};
+pub use manifest_chain::{
+    BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
+    stale_tables,
 };
 pub use pii_labels::{PiiModel, ProjectPii};
 pub use publish::{

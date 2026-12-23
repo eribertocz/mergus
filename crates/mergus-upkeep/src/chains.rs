@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use mergus_contracts::{Diagnostic, Location};
-use mergus_cycle::manifest_chain;
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::Configuration;
+use mergus_publish::manifest_chain;
 use mergus_security::verify_audit;
 
 use crate::UpkeepError;

@@ -5,7 +5,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use mergus_cycle::current_manifest;
 use mergus_ops::alerts::{
     ALERT_NOT_SENT, AlertPorts, AlertSecret, Check, RunFacts, Webhook, check, run_findings,
 };
@@ -13,7 +12,7 @@ use mergus_ops::{JournalLines, LOAD_FAILED, LineKind, OpsSettings, freshness_fac
 use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, Environment, FileSystem, Keychain, Network, Random};
 use mergus_project::{Effective, ReadProject, SecretForm};
-use mergus_publish::{FreshTable, fresh_tables, judge, with_loads};
+use mergus_publish::{FreshTable, current_manifest, fresh_tables, judge, with_loads};
 use mergus_security::{Reference, SecretPlaces, Witness};
 use serde_json::Value;
 

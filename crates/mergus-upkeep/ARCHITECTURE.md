@@ -11,7 +11,6 @@
 | `references` | Every secret reference of the files, with its form |
 | `audit_chain`, `environment_chain` | The walks of the hash chains |
 | `verify`, `CopyToVerify` | The check of a stopped copy |
-| `Finding` | One thing found: code, message, location and hint |
 | `UpkeepError` | Why the upkeep stopped, with its code |
 
 ## Data flow
@@ -33,5 +32,5 @@
 - `mergus-adapter-ducklake`: where each zone of a project keeps its catalog.
 - `mergus-project`, `mergus-quality`: the forms of the files, and the checks as tables.
 - `mergus-security`: the chain of the audit lines.
-- `mergus-contracts`, `mergus-ports`: the manifest, and every effect.
+- `mergus-contracts`, `mergus-ports`: the manifest and each `Diagnostic`, and every effect.
 - `serde_json`, `thiserror`: the documents, and `UpkeepError`.

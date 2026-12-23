@@ -1,6 +1,5 @@
-//! One run cycle: its scratch directory and candidates from start to end (MG-REQ-0503,
-//! MG-REQ-0705, MG-REQ-0707, MG-REQ-0708), its limits (MG-REQ-0718) and its finalizer
-//! (MG-REQ-0709).
+//! One run cycle: its scratch directory and candidates (MG-REQ-0503, MG-REQ-0705, MG-REQ-0707,
+//! MG-REQ-0708), its limits (MG-REQ-0718) and its finalizer (MG-REQ-0709).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -261,9 +260,8 @@ impl<'a> Run<'a> {
     }
 
     /// The first part of stage 5: runs `extractions` in order, once stage 4 cleared the plan,
-    /// within the run's limits. The plan is then made once more with the raw tokens they
-    /// leave, before [`Run::execute`] runs its steps (MG-REQ-0704.3). Returns
-    /// [`Executed::Cancelled`] when the run was cancelled, `None` when every one ran.
+    /// within the run's limits. The plan is then made again with the raw tokens they leave,
+    /// before [`Run::execute`] (MG-REQ-0704.3). `None` when all ran, else [`Executed::Cancelled`].
     ///
     /// # Errors
     ///

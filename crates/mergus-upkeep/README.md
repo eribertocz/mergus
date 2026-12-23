@@ -21,6 +21,6 @@ Back up, verify and migrate the state of a project.
 ## What it does not
 
 - It does not make the copy: the user copies the places of the project.
-- It decides no exit code and prints nothing: `mergus-runtime` turns each `Finding` and
-  `UpkeepError` into a diagnostic.
+- It decides no exit code and prints nothing: what it finds are the `Diagnostic` of the
+  contracts, which `mergus-runtime` reports.
 - It asks no confirmation: the command API does before it calls.

@@ -77,7 +77,7 @@ pub fn verify(
         )));
         // The walk of the chain reports a manifest that is missing or cannot be read.
         if let Ok(Some(manifest)) =
-            mergus_cycle::current_manifest(ports.files, root, &seen, &environment)
+            mergus_publish::current_manifest(ports.files, root, &seen, &environment)
         {
             findings.extend(tables::unreadable(ports, &seen, &manifest, scratch));
         }

@@ -10,13 +10,12 @@ use mergus_catalog::rfc3339;
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_why_v1::Source;
 use mergus_cycle::{
-    CycleError, ProjectView, ScheduleFiles, WhyFacts, WhyRun, current_manifest, find_model,
-    why_document,
+    CycleError, ProjectView, ScheduleFiles, WhyFacts, WhyRun, find_model, why_document,
 };
 use mergus_load::{TriggerCheck, last_watermarks};
 use mergus_ops::{FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_facts, newest_run};
 use mergus_project::ReadProject;
-use mergus_publish::{FreshTable, Judged, fresh_tables, judge, raw_tables};
+use mergus_publish::{FreshTable, Judged, current_manifest, fresh_tables, judge, raw_tables};
 use mergus_runtime::Outcome;
 use serde_json::Value;
 

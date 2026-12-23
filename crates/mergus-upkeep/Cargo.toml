@@ -11,9 +11,9 @@ description = "Back up, verify and migrate the state of a project."
 mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
 mergus-catalog = { path = "../mergus-catalog" }
 mergus-contracts = { path = "../mergus-contracts" }
-mergus-cycle = { path = "../mergus-cycle" }
 mergus-ops = { path = "../mergus-ops" }
 mergus-ports = { path = "../mergus-ports" }
+mergus-publish = { path = "../mergus-publish" }
 mergus-project = { path = "../mergus-project" }
 mergus-quality = { path = "../mergus-quality" }
 mergus-security = { path = "../mergus-security" }
