@@ -71,7 +71,7 @@ fn with_source(root: &Path) {
 
 /// The directory of raw and ops of `dev-ana` for the project at `root` (MG-REQ-1205.1).
 #[cfg(test)]
-fn own(root: &Path) -> PathBuf {
+pub fn own(root: &Path) -> PathBuf {
     let hash = sha256_hex(root.as_os_str().as_encoded_bytes());
     let dev = RealEnvironment.cache_dir().unwrap().join("mergus/dev");
     dev.join(&hash[..16]).join("dev-ana")

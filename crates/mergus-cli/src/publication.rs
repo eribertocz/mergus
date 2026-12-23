@@ -80,8 +80,8 @@ pub(crate) struct RunContext<'a> {
     pub(crate) lease: Option<&'a dyn mergus_runtime::PointerLease>,
     /// The reason of each table in breach at publication (MG-REQ-0732.2); `None` for none.
     pub(crate) breaches: Option<&'a std::collections::BTreeMap<String, String>>,
-    /// The `_extracted_at` of the newest load the run made of each raw table
-    /// (MG-REQ-0259.1).
+    /// The `_extracted_at` of the newest load of each raw table, by this run or an earlier one
+    /// of its environment (MG-REQ-0259.1).
     pub(crate) extracted: std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
 }
 

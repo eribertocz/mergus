@@ -74,7 +74,8 @@ fn mg_req_1205_1_dev_has_its_own_raw_and_ops() {
         assert_eq!(is_dev(name), dev, "{name}");
     }
     let toml = "name = \"sales\"\n[raw]\nprofile = \"cloud\"\nlocation = \"s3://b/raw\"\n\
-                catalog = \"secret:raw_catalog\"\n[gold]\nprofile = \"local\"\nlocation = \"/g\"\n";
+                catalog = \"secret:raw_catalog\"\n[ops]\nprofile = \"local\"\nlocation = \"/o\"\n\
+                failing_rows_sample = 0\n[gold]\nprofile = \"local\"\nlocation = \"/g\"\n";
     let configuration = read(toml).unwrap();
     let own = configuration
         .clone()
@@ -86,7 +87,7 @@ fn mg_req_1205_1_dev_has_its_own_raw_and_ops() {
     );
     assert_eq!(
         zone("ops"),
-        json!({"profile": "local", "location": "/cache/dev-ana/ops"})
+        json!({"profile": "local", "location": "/cache/dev-ana/ops", "failing_rows_sample": 0})
     );
     assert_eq!(zone("gold"), configuration.project.value["gold"]);
     let none = configuration.with_own_raw(None);
