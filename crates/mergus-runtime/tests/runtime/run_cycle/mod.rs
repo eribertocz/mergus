@@ -19,3 +19,4 @@ mod same_result;
 mod scanned;
 mod stages;
 mod tested;
+mod uses;

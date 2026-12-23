@@ -1,6 +1,7 @@
 //! One segment: a DuckDB session that loads the project's macros, opens its inputs, runs the
 //! step's SQL and leaves its rows at its output boundary.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::{Schema, SchemaRef};
@@ -9,11 +10,11 @@ use mergus_ports::{
     FileSystem, PortError, PostgresSource, SessionLock, SqlValue,
 };
 
-use crate::checks::{declared, described, without_icu};
+use crate::checks::{declared, described};
 use crate::error::{refused, rejected};
-use crate::exact::{Zones, conform, duckdb_type, unrepresentable};
+use crate::exact::{conform, duckdb_type, unrepresentable};
 use crate::history::AS_OF;
-use crate::output::{write_parquet, write_shared};
+use crate::output::{StepResult, write_parquet, write_shared};
 use crate::transport::{open_arrow, place, unreadable};
 use crate::{Boundary, EngineError, Transport};
 
@@ -67,11 +68,10 @@ pub struct Table {
 /// to the declared output schema and writes them with the transport the plan recorded
 /// (MG-REQ-0633).
 ///
-/// Every declared schema is checked first. The session must not have `icu` loaded, so that
-/// DuckDB gives zoned timestamps back in UTC: it is checked when the session opens, after the
-/// macros and before the result is read. The step's result is described before it runs, and
+/// Every declared schema is checked first. The step's result is described before it runs, and
 /// every declared column must have its declared type, or a type it widens exactly, even when
-/// there are no rows.
+/// there are no rows. A type a run holds as another one, such as `HUGEINT` as `DECIMAL(38,0)`,
+/// widens to it, and each of its values must fit (MG-REQ-0604.2).
 ///
 /// A shared-memory input is read as Arrow, conformed to its schema and appended to a table of
 /// its name. A Parquet input is described first, every declared column must have its declared
@@ -80,9 +80,8 @@ pub struct Table {
 /// backed by a scratch file next to it, then written by DuckDB's `COPY`. Either way the rows
 /// are streamed out of DuckDB one batch at a time, so Rust never holds more than one batch. Both keep the
 /// declared columns when there are no rows, and the declared time zones: DuckDB keeps only the
-/// instant of a `TIMESTAMPTZ` and, without the `icu` extension, which the port never loads,
-/// gives it back in UTC whatever the host's zone; the declared zone is put back on the same
-/// instants.
+/// instant of a `TIMESTAMPTZ` and gives it back in UTC, the zone of every session of the port
+/// (MG-REQ-0605); the declared zone is put back on the same instants.
 ///
 /// `cancel` is checked before the session opens, between the batches of each shared-memory
 /// input it appends and between the batches of the output it streams, and every statement of
@@ -96,8 +95,7 @@ pub struct Table {
 /// DuckDB cannot hold exactly or a column twice, before the session opens; when a Parquet
 /// input or the step's result, as DuckDB describes them, lacks a declared column or has it in
 /// another type, whatever the number of rows; or when a value cannot be represented exactly
-/// in its declared type, before anything is written. Fails with
-/// [`EngineError::ZoneExtensionLoaded`] (`MG-0102`) when the session has `icu` loaded;
+/// in its declared type, before anything is written. Fails
 /// with [`EngineError::DuckDbFileNotAttached`] or [`EngineError::PostgresNotAttached`] when
 /// a source it reads in place cannot be attached;
 /// with [`EngineError::Sql`] (`MG-0708`) when DuckDB rejects the step's SQL or fails to
@@ -131,7 +129,6 @@ pub(crate) fn locked_session(
 ) -> Result<Box<dyn DatabaseConnection>, EngineError> {
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
     session.interrupt_on(cancel);
-    without_icu(session.as_mut())?;
     let access = DuckLakeAccess {
         read_only: true,
         snapshot: segment.snapshot,
@@ -169,25 +166,29 @@ fn run_locked(
     segment: &Segment,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
-    prepare(session, files, segment, cancel)?;
+    let result = StepResult {
+        segment,
+        types: prepare(session, files, segment, cancel)?,
+        cancel,
+    };
     match segment.output.boundary.transport {
-        Transport::SharedMemory => write_shared(session, files, segment, cancel),
-        Transport::Parquet => write_parquet(session, database, files, segment, cancel),
+        Transport::SharedMemory => write_shared(session, files, &result),
+        Transport::Parquet => write_parquet(session, database, files, &result),
     }
 }
 
 /// Runs the macros of `segment` in its locked `session`, opens its inputs and checks the
-/// described result of its SQL against its output: what comes before its rows are read.
+/// described result of its SQL against its output: what comes before its rows are read. Returns
+/// the DuckDB type of each column of the result, by its declared name.
 pub(crate) fn prepare(
     session: &mut dyn DatabaseConnection,
     files: &dyn FileSystem,
     segment: &Segment,
     cancel: &CancelToken,
-) -> Result<(), EngineError> {
+) -> Result<BTreeMap<String, String>, EngineError> {
     for text in &segment.macros {
         session.execute(text, &[])?;
     }
-    without_icu(session)?;
     for (index, input) in segment.inputs.iter().enumerate() {
         open_input(session, files, index, input, cancel)?;
     }
@@ -197,8 +198,7 @@ pub(crate) fn prepare(
     // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
     // DuckDB rejecting that SQL.
     described(session, &describe, &segment.params, output, result)
-        .map_err(|error| rejected(&output.name, error))?;
-    without_icu(session)
+        .map_err(|error| rejected(&output.name, error))
 }
 
 /// Attaches each source `segment` reads in place read-only, then makes each table it reads
@@ -313,7 +313,7 @@ fn open_input(
             for batch in reader {
                 unless_cancelled(cancel)?;
                 let batch = batch.map_err(|error| unreadable(path, &error))?;
-                let batch = conform(&input.name, &batch, &input.schema, Zones::Keep)?;
+                let batch = conform(&input.name, &batch, &input.schema)?;
                 session.append_arrow(&input.name, &batch)?;
             }
         }

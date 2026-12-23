@@ -23,7 +23,7 @@ pub(crate) mod lease;
 mod lineage;
 mod request;
 pub(crate) mod reuse;
-mod stages;
+pub(crate) mod stages;
 pub(crate) mod stored;
 mod tested;
 pub(crate) mod upstream;

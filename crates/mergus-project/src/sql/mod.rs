@@ -32,7 +32,7 @@ pub use edit::{StepEdit, StepPlace, canonical_sql, edit_sql_steps, read_sql_step
 pub use known::KnownTables;
 pub(crate) use known::ParameterPlace;
 pub use partition_by::{DeprecatedPartition, PARTITION_BY, PartitionBy, deprecated_partitions};
-pub use step::{RunParameters, SqlStep, read_sql_step, sql_schema};
+pub use step::{RunParameters, SchemaSession, SqlStep, read_sql_step, sql_schema};
 pub use steps::{StepHeader, WrittenStep};
 
 use crate::{

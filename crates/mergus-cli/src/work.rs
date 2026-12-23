@@ -24,7 +24,7 @@ use mergus_runtime::{
 };
 use mergus_security::{ExposeSecret, Reference};
 
-use crate::arrow_types::schema;
+use crate::arrow_types::{carried, schema};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::in_place::{in_place, read_in_place};
@@ -128,7 +128,11 @@ pub(crate) fn work<'w, 'a: 'w>(
             Err(diagnostics) => return Ok(Err(diagnostics)),
         };
         // The one step of a `.sql` model is named like the model (MG-REQ-0631.2).
-        sql.columns = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
+        let stored = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
+        sql.columns = match carried(model, stored) {
+            Ok(columns) => columns,
+            Err(diagnostics) => return Ok(Err(diagnostics)),
+        };
         if !plan.reused(&step.model) {
             let found = (&sql, (&columns, &schemas), macros.clone());
             let work = match computed(context, project, model, inputs, found, &mut raw)? {
@@ -185,13 +189,11 @@ pub(crate) fn computed<'a>(
         Ok(attached) => attached,
         Err(diagnostic) => return Ok(Err(diagnostic)),
     };
-    Ok(sql_work(context, model, sql, found, macros)
-        .map(|work| SqlWork {
-            catalogs,
-            in_place,
-            ..work
-        })
-        .map_err(|diagnostic| *diagnostic))
+    Ok(Ok(SqlWork {
+        catalogs,
+        in_place,
+        ..sql_work(context, model, sql, found, macros)?
+    }))
 }
 
 /// What a segment that reads the tables `read` attaches: the sources of those `inputs` reads in
@@ -399,10 +401,12 @@ fn sql_work<'a>(
     sql: &SqlModel,
     (columns, schemas): Found<'_>,
     macros: Vec<String>,
-) -> Result<SqlWork<'a>, Box<Diagnostic>> {
-    let carried = |name: &str, found: &[ResultColumn]| {
+) -> Result<SqlWork<'a>, CliError> {
+    let declared = |name: &str, found: &[ResultColumn]| {
         schema(found).map_err(|(column, data_type)| {
-            uncarried(&format!("model `{name}`"), &column, &data_type)
+            CliError::Internal(format!(
+                "column `{column}` of `{name}` has type `{data_type}`, which no check refused"
+            ))
         })
     };
     let mut inputs = Vec::with_capacity(model.inputs.len());
@@ -410,7 +414,7 @@ fn sql_work<'a>(
     for input in model.inputs.iter().filter(|input| !is_raw(input)) {
         let schema = match schemas.get(input) {
             Some(planned) => planned.clone(),
-            None => carried(
+            None => declared(
                 input,
                 columns.get(input).map(Vec::as_slice).unwrap_or_default(),
             )?,
@@ -430,6 +434,6 @@ fn sql_work<'a>(
         catalogs: Vec::new(),
         in_place: InPlace::default(),
         inputs,
-        output: carried(&model.options.name, &sql.columns)?,
+        output: declared(&model.options.name, &sql.columns)?,
     })
 }

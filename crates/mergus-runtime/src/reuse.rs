@@ -55,7 +55,7 @@ impl MixedRun {
                 .join(", ")
         };
         format!(
-            "the run reuses the `prod` entries of {} and computes {}; until phase 0.8 such a run \
+            "the run reuses the `prod` entries of {} and computes {}; until phase 0.13 such a run \
              publishes nothing: its results stay as candidates in work",
             names(&self.reused),
             names(&self.computed)

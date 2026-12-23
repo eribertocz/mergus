@@ -1,6 +1,7 @@
 //! The command line (MG-REQ-0297), read against the table of [`crate::commands`].
 
 mod global;
+mod help;
 
 use mergus_project::closest_name;
 
@@ -8,6 +9,7 @@ use crate::commands::{self, Argument, Command, JSON, Kind, NAMES, QUIET, TIMEOUT
 use crate::error::CliError;
 use crate::mode::Verbosity;
 pub(crate) use global::{wants_json, wants_version};
+pub(crate) use help::help;
 
 /// The commands in the order they are suggested when nothing is closer.
 const SUGGESTED: [&str; 13] = [

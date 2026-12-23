@@ -81,8 +81,8 @@ pub(crate) fn polars_work<'a>(
 /// raw among them.
 type Read<'a> = (BTreeMap<String, SchemaRef>, BTreeMap<String, SqlWork<'a>>);
 
-/// What `steps` read: the results `found`, and the tables of `inputs`. Or the diagnostic of an
-/// input no run carries or of a store that cannot be used.
+/// What `steps` read: the results `found`, and the tables of `inputs`. Or the diagnostic of a
+/// table of raw no run carries or of a store that cannot be used.
 fn read_by<'a>(
     steps: &[PolarsStep],
     (context, project): (&Context<'a>, &ReadProject),
@@ -109,10 +109,7 @@ fn read_by<'a>(
             tables.insert(name.clone(), table);
             schema
         } else {
-            match input_schema(name, found) {
-                Ok(schema) => schema,
-                Err(diagnostic) => return Ok(Err(diagnostic)),
-            }
+            input_schema(name, found)?
         };
         schemas.insert(name.clone(), schema);
     }
@@ -267,13 +264,16 @@ fn visit(
 }
 
 /// The schema of the model `name`, a `.py` step planned or a `.sql` step described.
-fn input_schema(name: &str, (columns, schemas): Found<'_>) -> Result<SchemaRef, Box<Diagnostic>> {
+fn input_schema(name: &str, (columns, schemas): Found<'_>) -> Result<SchemaRef, CliError> {
     if let Some(found) = schemas.get(name) {
         return Ok(found.clone());
     }
     let found = columns.get(name).map(Vec::as_slice).unwrap_or_default();
-    schema(found)
-        .map_err(|(column, data_type)| uncarried(&format!("model `{name}`"), &column, &data_type))
+    schema(found).map_err(|(column, data_type)| {
+        CliError::Internal(format!(
+            "column `{column}` of `{name}` has type `{data_type}`, which no check refused"
+        ))
+    })
 }
 
 /// `relative`, a path separated by `/`, under `root`.

@@ -52,6 +52,7 @@ fn mg_req_0634_lossy_boundary_blocks() {
         "tags VARCHAR[]",
         "nested STRUCT(a UHUGEINT, b VARCHAR)",
         "odd GEOMETRY",
+        "either UNION(a INTEGER)",
     ]);
     let errors = type_passport(&[model]);
     let found: Vec<(&str, Option<&str>, Option<&str>)> = errors
@@ -60,7 +61,7 @@ fn mg_req_0634_lossy_boundary_blocks() {
         .collect();
     assert_eq!(
         found,
-        vec![("MG-0702", Some("stg_orders"), Some("load")); 4]
+        vec![("MG-0702", Some("stg_orders"), Some("load")); 5]
     );
     let messages: Vec<&str> = errors.iter().map(|error| error.message.as_str()).collect();
     for (at, (column, data_type)) in [
@@ -68,6 +69,7 @@ fn mg_req_0634_lossy_boundary_blocks() {
         ("wait", "INTERVAL"),
         ("nested", "STRUCT(a UHUGEINT, b VARCHAR)"),
         ("odd", "GEOMETRY"),
+        ("either", "UNION(a INTEGER)"),
     ]
     .into_iter()
     .enumerate()

@@ -317,9 +317,9 @@ pub(super) fn tokens(
     raw_tokens(ports, place, &read.seeds.seeds, inputs(read))
 }
 
-/// No version of any raw table of `read`, for the plan of a run that stops at stage 4 because
-/// they cannot be read; it executes nothing.
-pub(super) fn unknown(read: &ReadProject) -> Tokens {
+/// No version of any raw table of `read`, for a plan that executes nothing: that of a run that
+/// stops at stage 4 because they cannot be read, or one made only to know the types of raw.
+pub(crate) fn unknown(read: &ReadProject) -> Tokens {
     inputs(read)
         .filter(|input| is_raw(input))
         .map(|input| (input.clone(), None))

@@ -1,0 +1,542 @@
+---
+source: crates/mergus-cli/src/args/help.rs
+expression: whole
+---
+Usage: mergus <command> [<arguments>]
+
+Commands:
+  add source       Create a source file that references its connection as a secret.
+  audit            Show the manifest, version, quality and source loads a table had at a time.
+  audit verify     Verify the hash chains of the audit log and of the manifests of an environment.
+  backfill         Recompute the periods of a model in a date range.
+  backup verify    Check a copy of the project and its stores made while nothing was running.
+  dev              Watch the project: after each save, check it and show the rows of the saved models; publish nothing.
+  diff             Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost.
+  doctor           Show the origin of each setting and where each secret reference resolves, never its value; with `--source`, check the indexes of that source.
+  explain          Explain an error code, or a model and its effective options.
+  fmt              Write every SQL model of the project in its one canonical form.
+  init             Create a project in the current folder.
+  lineage          Show the lineage of a model or a column, with the version each node came from.
+  ls               List the selected models and why each one is selected; with `--parameters`, the parameters a step may use.
+  migrate          Migrate the state to this binary's version, or roll it back; with `--project`, rewrite deprecated forms in the project's files.
+  new model        Create a model file with a minimal example.
+  plan             Write the plan of the selected models; execute nothing.
+  preview          Show the rows of a step of a model, computed in work on all the rows of its inputs; publish nothing.
+  promote          Point `prod` to the current manifest of an environment that writes to the `prod` store.
+  python install   Create the managed Python environment of the Polars steps, so that later work needs no network.
+  python remove    Delete the managed Python environment and the downloaded `uv`.
+  python status    Show the managed Python environment: its path, its versions, its size and the models that need it.
+  rollback         Move an environment back to its previous manifest.
+  run              Compute the selected models, test them and publish their gold tables.
+  run status       Show how a run goes, or wait for its end.
+  schedule         Run the schedule of an environment: start its runs when data must be fresh or a trigger fires.
+  schedule pause   Stop starting scheduled runs until `schedule resume`.
+  schedule resume  Start scheduled runs again after a pause or the emergency brake.
+  schedule status  Show what the schedule will do next and why.
+  schema           Print the description of a command, or of every command, in JSON.
+  secret set       Store a secret read from standard input in the keychain.
+  status           Show each table of the current manifest as healthy, warning or failing, with why.
+  validate         Check the layout and the configuration of the project.
+  why              Explain the last decision about a model: ran, skipped, failed or waiting, and why.
+
+Run `mergus <command> --help` for the arguments of one, or `mergus --version` for the version.
+
+----
+Usage: mergus add source <name> [<options>]
+
+Create a source file that references its connection as a secret.
+
+Arguments:
+  <name>  The name of the source. Required.
+
+Options:
+  --dry-run                  Show what would change; write nothing.
+  --idempotency-key <value>  Run at most once for this key and these arguments.
+  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --json                     Print events in JSON.
+  --quiet                    Show only errors.
+  --verbose                  Add a line per stage.
+
+----
+Usage: mergus audit <table> --at <value> [<options>]
+
+Show the manifest, version, quality and source loads a table had at a time.
+
+Arguments:
+  <table>  The published table, `gold.<schema>.<table>`. Required.
+
+Options:
+  --at <value>            The time to audit, with its offset, such as `2026-01-31T23:59:59Z`. Required.
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus audit verify [<options>]
+
+Verify the hash chains of the audit log and of the manifests of an environment.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus backfill <model> --from <value> [<options>]
+
+Recompute the periods of a model in a date range.
+
+Arguments:
+  <model>  The name of the model. Required.
+
+Options:
+  --from <value>                The first date to compute, `YYYY-MM-DD`. Required.
+  --to <value>                  The last date to compute, `YYYY-MM-DD`.
+  --max-parallel <number>       The most steps to run at the same time. Default: `4`.
+  --max-wall-time <value>       Stop the run after this time, such as `30m` or `2h`.
+  --max-rows-written <number>   Stop the run when it writes more rows.
+  --max-bytes-scanned <number>  Stop the run when it scans more bytes of raw.
+  --env <value>                 The environment to work on. Default: `prod`.
+  --idempotency-key <value>     Run at most once for this key and these arguments.
+  --retries-left <number>       The retries that follow this run.
+  --project-file <value>        The `project.toml` to use instead of the one found from here.
+  --json                        Print events in JSON.
+  --quiet                       Show only errors.
+  --verbose                     Add a line per stage.
+
+----
+Usage: mergus backup verify <directory> [<options>]
+
+Check a copy of the project and its stores made while nothing was running.
+
+Arguments:
+  <directory>  The folder of the copy. Required.
+
+Options:
+  --json     Print events in JSON.
+  --quiet    Show only errors.
+  --verbose  Add a line per stage.
+
+----
+Usage: mergus dev [<options>]
+
+Watch the project: after each save, check it and show the rows of the saved models; publish nothing.
+
+Options:
+  --param <value>         Another value of a parameter of the project, `<name>=<value>`.
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus diff <from> <to> [<options>]
+
+Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost.
+
+Arguments:
+  <from>  The environment to compare from. Required.
+  <to>    The environment to compare to. Required.
+
+Options:
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus doctor [<options>]
+
+Show the origin of each setting and where each secret reference resolves, never its value; with `--source`, check the indexes of that source.
+
+Options:
+  --source <value>        The source whose indexes to check.
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus explain <argument> [<options>]
+
+Explain an error code, or a model and its effective options.
+
+Arguments:
+  <argument>  An error code, or the name of a model. Required.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus fmt [<options>]
+
+Write every SQL model of the project in its one canonical form.
+
+Options:
+  --check                 Fail when a file would change; write nothing.
+  --dry-run               Show what would change; write nothing.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus init [<options>]
+
+Create a project in the current folder.
+
+Options:
+  --name <value>             The name of the project; the folder's by default.
+  --profile <local>          Where the zones are stored. Default: `local`.
+  --location <value>         The folder or the prefix of gold. Default: `gold`.
+  --demo                     Add a small source and models that run.
+  --yes                      Do not ask for confirmation.
+  --dry-run                  Show what would change; write nothing.
+  --idempotency-key <value>  Run at most once for this key and these arguments.
+  --json                     Print events in JSON.
+  --quiet                    Show only errors.
+  --verbose                  Add a line per stage.
+
+----
+Usage: mergus lineage <target> [<options>]
+
+Show the lineage of a model or a column, with the version each node came from.
+
+Arguments:
+  <target>  A model, or `<model>.<column>`. Required.
+
+Options:
+  --upstream              Show what it is computed from.
+  --downstream            Show what is computed from it.
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus ls [<selection>...] [<options>]
+
+List the selected models and why each one is selected; with `--parameters`, the parameters a step may use.
+
+Arguments:
+  <selection>...  The models to select: names, `tag:<tag>`, `path:<path>`; all by default.
+
+Options:
+  --exclude <selection>   The models to leave out of the selection.
+  --parameters            List the parameters a step may use instead of the models.
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus migrate [<options>]
+
+Migrate the state to this binary's version, or roll it back; with `--project`, rewrite deprecated forms in the project's files.
+
+Options:
+  --project               Rewrite the deprecated forms in the project's files instead of the state.
+  --rollback              Restore the newest backup of the state.
+  --dry-run               Show what would change; write nothing.
+  --yes                   Do not ask for confirmation.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus new model <name> [<options>]
+
+Create a model file with a minimal example.
+
+Arguments:
+  <name>  The name of the model. Required.
+
+Options:
+  --sql                      Write a SQL model, as without it.
+  --py                       Write a Polars model.
+  --gold <value>             The gold schema to publish the model in.
+  --dry-run                  Show what would change; write nothing.
+  --idempotency-key <value>  Run at most once for this key and these arguments.
+  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --json                     Print events in JSON.
+  --quiet                    Show only errors.
+  --verbose                  Add a line per stage.
+
+----
+Usage: mergus plan [<selection>...] [<options>]
+
+Write the plan of the selected models; execute nothing.
+
+Arguments:
+  <selection>...  The models to select: names, `tag:<tag>`, `path:<path>`; all by default.
+
+Options:
+  --exclude <selection>    The models to leave out of the selection.
+  --max-parallel <number>  The most steps to run at the same time. Default: `4`.
+  --env <value>            The environment to work on. Default: `prod`.
+  --project-file <value>   The `project.toml` to use instead of the one found from here.
+  --json                   Print events in JSON.
+  --quiet                  Show only errors.
+  --verbose                Add a line per stage.
+
+----
+Usage: mergus preview <model> [<options>]
+
+Show the rows of a step of a model, computed in work on all the rows of its inputs; publish nothing.
+
+Arguments:
+  <model>  The name of the model. Required.
+
+Options:
+  --step <value>          The step to show; the last one by default.
+  --limit <number>        The most rows to show. Default: `100`.
+  --offset <number>       The rows to skip before the first one shown. Default: `0`.
+  --param <value>         Another value of a parameter of the project, `<name>=<value>`.
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus promote <environment> --to <value> [<options>]
+
+Point `prod` to the current manifest of an environment that writes to the `prod` store.
+
+Arguments:
+  <environment>  The environment whose manifest `prod` gets. Required.
+
+Options:
+  --to <value>               The environment promoted to. Required.
+  --dry-run                  Show what would change; write nothing.
+  --yes                      Do not ask for confirmation.
+  --idempotency-key <value>  Run at most once for this key and these arguments.
+  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --json                     Print events in JSON.
+  --quiet                    Show only errors.
+  --verbose                  Add a line per stage.
+
+----
+Usage: mergus python install [<options>]
+
+Create the managed Python environment of the Polars steps, so that later work needs no network.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus python remove [<options>]
+
+Delete the managed Python environment and the downloaded `uv`.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus python status [<options>]
+
+Show the managed Python environment: its path, its versions, its size and the models that need it.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus rollback <environment> [<options>]
+
+Move an environment back to its previous manifest.
+
+Arguments:
+  <environment>  The environment to move back. Required.
+
+Options:
+  --dry-run                  Show what would change; write nothing.
+  --yes                      Do not ask for confirmation.
+  --idempotency-key <value>  Run at most once for this key and these arguments.
+  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --json                     Print events in JSON.
+  --quiet                    Show only errors.
+  --verbose                  Add a line per stage.
+
+----
+Usage: mergus run [<selection>...] [<options>]
+
+Compute the selected models, test them and publish their gold tables.
+
+Arguments:
+  <selection>...  The models to select: names, `tag:<tag>`, `path:<path>`; all by default.
+
+Options:
+  --exclude <selection>         The models to leave out of the selection.
+  --max-parallel <number>       The most steps to run at the same time. Default: `4`.
+  --max-wall-time <value>       Stop the run after this time, such as `30m` or `2h`.
+  --max-rows-written <number>   Stop the run when it writes more rows.
+  --max-bytes-scanned <number>  Stop the run when it scans more bytes of raw.
+  --env <value>                 The environment to work on. Default: `prod`.
+  --idempotency-key <value>     Run at most once for this key and these arguments.
+  --retries-left <number>       The retries that follow this run.
+  --force-schema                Publish despite the schema gate; needs `--reason`.
+  --reason <value>              Why the schema gate is forced.
+  --project-file <value>        The `project.toml` to use instead of the one found from here.
+  --json                        Print events in JSON.
+  --quiet                       Show only errors.
+  --verbose                     Add a line per stage.
+
+----
+Usage: mergus run status <run_id> [<options>]
+
+Show how a run goes, or wait for its end.
+
+Arguments:
+  <run_id>  The run to show. Required.
+
+Options:
+  --wait                  Wait for the end of the run.
+  --timeout <value>       How long to wait, such as `30s`, `10m` or `2h`. Default: `10m`.
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus schedule [<options>]
+
+Run the schedule of an environment: start its runs when data must be fresh or a trigger fires.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus schedule pause [<options>]
+
+Stop starting scheduled runs until `schedule resume`.
+
+Options:
+  --env <value>              The environment to work on. Default: `prod`.
+  --idempotency-key <value>  Run at most once for this key and these arguments.
+  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --json                     Print events in JSON.
+  --quiet                    Show only errors.
+  --verbose                  Add a line per stage.
+
+----
+Usage: mergus schedule resume [<options>]
+
+Start scheduled runs again after a pause or the emergency brake.
+
+Options:
+  --env <value>              The environment to work on. Default: `prod`.
+  --idempotency-key <value>  Run at most once for this key and these arguments.
+  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --json                     Print events in JSON.
+  --quiet                    Show only errors.
+  --verbose                  Add a line per stage.
+
+----
+Usage: mergus schedule status [<options>]
+
+Show what the schedule will do next and why.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus schema [<command>] [<options>]
+
+Print the description of a command, or of every command, in JSON.
+
+Arguments:
+  <command>  The name of a command.
+
+Options:
+  --all      Print every command.
+  --json     Print events in JSON.
+  --quiet    Show only errors.
+  --verbose  Add a line per stage.
+
+----
+Usage: mergus secret set <name> [<options>]
+
+Store a secret read from standard input in the keychain.
+
+Arguments:
+  <name>  The name of the secret. Required.
+
+Options:
+  --dry-run                  Show what would change; write nothing.
+  --idempotency-key <value>  Run at most once for this key and these arguments.
+  --json                     Print events in JSON.
+  --quiet                    Show only errors.
+  --verbose                  Add a line per stage.
+
+----
+Usage: mergus status [<options>]
+
+Show each table of the current manifest as healthy, warning or failing, with why.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus validate [<options>]
+
+Check the layout and the configuration of the project.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus why <model> [<options>]
+
+Explain the last decision about a model: ran, skipped, failed or waiting, and why.
+
+Arguments:
+  <model>  The name of the model. Required.
+
+Options:
+  --env <value>           The environment to work on. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.

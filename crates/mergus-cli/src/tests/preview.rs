@@ -61,7 +61,7 @@ fn mg_req_0680_1_the_result_of_the_model_has_the_types_of_a_run() {
         let outcome = run_on_duckdb(&files, args);
         assert_eq!(outcome.exit, 1, "{outcome:?}");
         let found = outcome.of("diagnostic");
-        assert_eq!(found[0]["code"], "MG-0101", "{outcome:?}");
+        assert_eq!(found[0]["code"], "MG-0657", "{outcome:?}");
     }
 }
 
