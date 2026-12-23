@@ -55,3 +55,18 @@ fn mg_req_1349_1_a_person_at_a_terminal_is_asked() {
     assert!(project.contains("name = \"shop\""), "{project}");
     assert!(project.contains("location = \"my_gold\""), "{project}");
 }
+
+/// Lines that no person types answer no question: every default is taken.
+#[test]
+fn mg_req_1349_1_without_a_terminal_nothing_is_asked() {
+    let empty = new_project("unasked").with_file_name("empty");
+    write(&empty.join("notes.txt"), "none");
+    let init = format!("printf 'shop\\n\\nmy_gold\\n' | '{MERGUS}' init 2>&1");
+    let output = ran("sh", &["-c", &init], &empty);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.code, Some(0), "{text}");
+    assert!(!text.contains("Project name"), "{text}");
+    let project = RealFileSystem.read(&empty.join("project.toml")).unwrap();
+    let project = String::from_utf8(project).unwrap();
+    assert!(project.contains("name = \"empty\""), "{project}");
+}
