@@ -68,3 +68,13 @@ The work of a command MUST grow no faster than the size of the project and of th
 - Verify: test `mg_req_1355_work_grows_with_the_change`
 - Phase: 0.9
 - Decision: 0163
+
+### MG-REQ-1356 · Help
+
+`mergus --help` MUST print the usage and every command, and `mergus <command> --help` the usage of
+the command and its options, each with one line that says what it does. Both exit with code 0,
+read no project and take the text from the one table of commands.
+
+- Kind: behavior
+- Verify: test `mg_req_1356_help_lists_commands_and_options`
+- Phase: 0.9
