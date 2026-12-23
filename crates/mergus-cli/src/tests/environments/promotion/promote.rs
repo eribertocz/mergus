@@ -5,9 +5,9 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_cycle::{PromotePorts, PromoteProject, Promotion, promote, read_source};
 use mergus_ports::Timestamp;
 use mergus_project::read_configuration;
-use mergus_runtime::{PromotePorts, PromoteProject, Promotion, promote, read_source};
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
 
 use super::super::super::ROOT;

@@ -1,8 +1,8 @@
 //! `mergus run --force-schema --reason <text>`: publishing despite the schema gate, its
 //! findings reported as warnings followed by the reason (MG-REQ-0233).
 
-use crate::SCHEMA_GATE_FORCED;
 use mergus_plan::GateError;
+use mergus_publish::SCHEMA_GATE_FORCED;
 
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;

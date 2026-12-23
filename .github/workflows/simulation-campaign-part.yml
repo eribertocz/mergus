@@ -65,7 +65,8 @@ jobs:
         # MG-REQ-0129.2: the release build that `cargo xtask simulation --minutes` runs.
         run: |
           cargo test --locked --release --package mergus-sim --test sim --no-run
-          cargo test --locked --release --package mergus-runtime --test runtime --no-run
+          cargo test --locked --release --package mergus-load --test load --no-run
+          cargo test --locked --release --package mergus-cycle --test cycle --no-run
       - name: Run new seeds until 288 minutes are simulated
         id: simulate
         shell: bash

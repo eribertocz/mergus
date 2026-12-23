@@ -5,7 +5,7 @@
 mod sources;
 mod world;
 
-use crate::{
+use mergus_cycle::{
     NOT_SCHEDULED, SCHEDULED, ScheduleError, ScheduleFiles, ScheduleOutput, ScheduleWorld,
     Scheduler, SchedulerPorts, Signals, StatusFacts, schedule_status,
 };
@@ -210,7 +210,7 @@ fn signals(ports: &Ports<'_>) -> Signals {
     let signals = Signals {
         interrupt: ports.cancel.clone(),
         interrupt_again: ports.cancel_again.clone(),
-        terminate: crate::CancelToken::new(),
+        terminate: mergus_ports::CancelToken::new(),
     };
     ports.spawner.on_termination(signals.terminate.clone());
     signals

@@ -5,10 +5,9 @@ use std::cell::RefCell;
 use std::io::BufRead;
 use std::path::Path;
 
-use crate::CancelToken;
 use mergus_ports::{
-    Clock, Database, Environment, FileSystem, Keychain, Network, Process, PythonInstaller, Random,
-    Spawner, SqlParser,
+    CancelToken, Clock, Database, Environment, FileSystem, Keychain, Network, Process,
+    PythonInstaller, Random, Spawner, SqlParser,
 };
 use mergus_security::{SecretPlaces, Witness};
 

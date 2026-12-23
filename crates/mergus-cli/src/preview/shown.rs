@@ -8,10 +8,10 @@ use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Preview, PreviewCell, PreviewColumn, UsedParameter,
 };
+use mergus_cycle::Page;
 use mergus_ops::{day, rfc3339};
 use mergus_ports::Timestamp;
 use mergus_project::{Parameters, RunParameters};
-use mergus_runtime::Page;
 
 use crate::error::CliError;
 use crate::output::{Output, no_result};
@@ -185,9 +185,9 @@ fn printed(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use mergus_contracts::generated::mergus_events_v1::UsedParameter;
+    use mergus_cycle::Page;
     use mergus_ports::ResultColumn;
     use mergus_project::RunParameters;
-    use mergus_runtime::Page;
 
     use super::{Shown, parameter_value, text};
 

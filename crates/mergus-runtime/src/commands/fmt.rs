@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::model_code;
+use mergus_cycle::model_code;
 use mergus_ports::PortError;
 use mergus_project::{
     Layout, LayoutError, ModelLanguage, canonical_sql, check_sql_models, read_configuration,

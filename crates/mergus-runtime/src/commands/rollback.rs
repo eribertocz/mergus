@@ -3,9 +3,9 @@
 //! withdrawn and the user confirmed (MG-REQ-1307); with `--json`, one `mergus_rollback`
 //! document is printed alone (MG-REQ-0261.1).
 
-use crate::{RollbackError, RollbackPlan, find_rollback, roll_back};
 use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
 use mergus_contracts::{Contract, validate};
+use mergus_cycle::{RollbackError, RollbackPlan, find_rollback, roll_back};
 use mergus_project::read_configuration;
 
 use crate::command::Outcome;

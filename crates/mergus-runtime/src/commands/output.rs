@@ -4,11 +4,11 @@
 
 use std::time::Duration;
 
-use crate::StepEnd;
 use mergus_contracts::generated::mergus_events_v1::{
     Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
 };
 use mergus_contracts::{Contract, validate_event};
+use mergus_cycle::StepEnd;
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 

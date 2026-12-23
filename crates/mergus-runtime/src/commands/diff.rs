@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::{DiffError, DiffPorts, DiffProject, diff};
 use mergus_contracts::ValidDocument;
+use mergus_cycle::{DiffError, DiffPorts, DiffProject, diff};
 use mergus_ops::OpsSettings;
 use mergus_project::{read_configuration, read_layout};
 

@@ -31,7 +31,7 @@ pub use machine::on_this_machine;
 pub use outcome::Outcome;
 pub use request::Request;
 
-pub use crate::CancelToken;
 pub use crate::commands::diagnostic::{Diagnostic, Location, Resolved};
 pub use crate::commands::error::CliError as CommandError;
 pub use crate::commands::table::Command;
+pub use mergus_ports::CancelToken;

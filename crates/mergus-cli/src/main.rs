@@ -18,7 +18,7 @@
 //! `ls` and `plan` read the project ([`models`]) and select models ([`selection`]); `plan`
 //! resolves its settings ([`settings`]) and writes the plan of `mergus-plan` ([`planning`]).
 //! `explain` prints an error code's catalog file or a model's options ([`explain`]).
-//! `run` and `backfill` drive the run cycle of `mergus-runtime` into candidates in work
+//! `run` and `backfill` drive the run cycle of `mergus-cycle` into candidates in work
 //! ([`execution`], [`work`], [`polars`]). A command that changes state, given
 //! `--idempotency-key`, runs once per key and arguments ([`idempotency`]).
 //! `doctor` shows which link of the resolution chain answers for each secret reference of the

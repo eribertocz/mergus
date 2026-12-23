@@ -20,6 +20,7 @@
 //!   tracked (MG-REQ-0179).
 //! - `sql-concatenation`: no SQL text is built with formatting macros (MG-REQ-0184).
 //! - `crate-docs`: every crate documents its one responsibility (MG-REQ-0115).
+//! - `crate-size`: no crate holds more than 10,000 lines of code (MG-REQ-0117).
 //! - `error-catalog`: every error code has a complete file in `crates/mergus-cli/errors/`, in
 //!   the range of its rules and emitted by a test, and the codes of an area have no gap
 //!   (MG-REQ-1335).
@@ -84,6 +85,7 @@ mod content;
 mod contracts;
 mod coverage;
 mod crate_docs;
+mod crate_size;
 mod doctests;
 mod error_catalog;
 mod failure;
@@ -118,8 +120,8 @@ use std::process::ExitCode;
 use failure::Failure;
 
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
-     check-boundaries|language|size|secrets|sql-concatenation|crate-docs|doctests|error-catalog|\
-     license-headers|governance-files|release-trigger|test-levels|property-tests|\
+     check-boundaries|language|size|secrets|sql-concatenation|crate-docs|crate-size|doctests|\
+     error-catalog|license-headers|governance-files|release-trigger|test-levels|property-tests|\
      fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
@@ -195,6 +197,7 @@ fn check(command: &str) -> Result<(), Failure> {
         "secrets" => content::check(&root, content::SECRETS),
         "sql-concatenation" => content::check(&root, content::SQL_CONCATENATION),
         "crate-docs" => crate_docs::check(&root),
+        "crate-size" => crate_size::check(&root),
         "doctests" => doctests::check(&root),
         "error-catalog" => error_catalog::check(&root),
         "license-headers" => license::check(&root),

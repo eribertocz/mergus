@@ -53,7 +53,7 @@ const SPLIT_STEPS: [&str; 3] = ["test", "simulation", "traceability"];
 const SIMULATION_PARTS: [(&str, &[usize]); 5] = [
     ("simulation-1", &[7]),
     ("simulation-2", &[6]),
-    ("simulation-3", &[9, 4, 0]),
+    ("simulation-3", &[9, 4, 0, 11]),
     ("simulation-4", &[3, 1, 5]),
     ("simulation-5", &[10, 8, 2]),
 ];

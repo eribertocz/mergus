@@ -68,6 +68,10 @@ sql-concatenation:
 crate-docs:
     cargo xtask crate-docs
 
+# Fails when a crate holds more than 10,000 lines of code (MG-REQ-0117).
+crate-size:
+    cargo xtask crate-size
+
 # Fails when an entry point of the command API or of a contract has no example that runs
 # (MG-REQ-0106).
 doctests:

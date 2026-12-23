@@ -3,7 +3,6 @@
 
 use mergus_contracts::generated::mergus_events_v1::{MergusEvents, MergusEventsType};
 use mergus_contracts::validate_event;
-
 use mergus_ops::JournalLock;
 
 use super::{Message, Output};

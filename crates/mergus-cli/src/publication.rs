@@ -6,13 +6,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
+use mergus_cycle::{Executed, MIXED_RUN, RunError, mixed_run, shares_prod_gold, source_commit};
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
-use mergus_project::Configuration;
-use mergus_runtime::{
-    Executed, MIXED_RUN, PublishError, PublishTarget, Published, ReadProject, RunError,
-    RunPublication, TargetError, mixed_run, publication_target, publish_run, shares_prod_gold,
-    source_commit,
+use mergus_project::{Configuration, ReadProject};
+use mergus_publish::{
+    PublishError, PublishTarget, Published, RunPublication, TargetError, publication_target,
+    publish_run,
 };
 use mergus_security::PiiKey;
 
@@ -77,7 +77,7 @@ pub(crate) struct RunContext<'a> {
     /// What the run is built from (MG-REQ-1209).
     pub(crate) origin: Origin,
     /// The publisher lease the run holds (MG-REQ-0734); `None` when it takes none.
-    pub(crate) lease: Option<&'a dyn mergus_runtime::PointerLease>,
+    pub(crate) lease: Option<&'a dyn mergus_publish::PointerLease>,
     /// The reason of each table in breach at publication (MG-REQ-0732.2); `None` for none.
     pub(crate) breaches: Option<&'a std::collections::BTreeMap<String, String>>,
     /// The `_extracted_at` of the newest load of each raw table, by this run or an earlier one

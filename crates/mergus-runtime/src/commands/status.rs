@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::{ReadPorts, current_manifest, read_project};
 use mergus_contracts::ValidDocument;
+use mergus_cycle::{ReadPorts, current_manifest, read_project};
 use mergus_ops::{Checked, OpsSettings};
 use mergus_project::{Configuration, read_configuration, read_layout};
 

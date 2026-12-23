@@ -3,12 +3,11 @@
 use std::io::Write;
 
 use mergus_ports::{
-    Clock, Database, Environment, FileSystem, Keychain, Network, Process, PythonInstaller, Random,
-    Spawner, SqlParser,
+    CancelToken, Clock, Database, Environment, FileSystem, Keychain, Network, Process,
+    PythonInstaller, Random, Spawner, SqlParser,
 };
 use mergus_security::Witness;
 
-use crate::CancelToken;
 use crate::commands::confirm::{Confirmations, Typed};
 use crate::commands::ports::{self, Answers, SecretInput};
 

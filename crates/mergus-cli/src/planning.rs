@@ -9,10 +9,10 @@ use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SourceImpact, Step as EventStep,
 };
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
+use mergus_load::{raw_off_sources, raw_retention, show_retention};
 use mergus_plan::{Plan, PlanError, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{Configuration, Source, read_configuration};
-use mergus_runtime::{raw_off_sources, raw_retention, show_retention};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::args::Invocation;

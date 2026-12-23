@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::manifest_chain;
+use mergus_cycle::manifest_chain;
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::Configuration;
 use mergus_security::verify_audit;

@@ -60,7 +60,7 @@ fn mg_req_0120_upward_same_layer_and_cyclic_dependencies_fail() {
             "MG-REQ-0126.2: `mergus-ports` (layer 0) depends on `mergus-contracts` (layer 0)",
             "MG-REQ-0126.2: `mergus-project` (layer 1) depends on `mergus-plan` (layer 2)",
             "MG-REQ-0126.2: `mergus-quality` (layer 3) depends on `mergus-catalog` (layer 3)",
-            "MG-REQ-0126.2: `mergus-sim` (layer test) depends on `mergus-cli` (layer 5)",
+            "MG-REQ-0126.2: `mergus-sim` (layer test) depends on `mergus-cli` (layer 7)",
             "MG-REQ-0126.2: dependency cycle `mergus-ops` -> `mergus-security` -> `mergus-ops`",
         ]
     );
@@ -74,6 +74,32 @@ fn mg_req_0120_layer_3_may_depend_on_the_adapter_contract() {
     assert!(!allows("mergus-adapter", "mergus-adapter"));
     assert!(!allows("mergus-adapter-ducklake", "mergus-catalog"));
     assert!(!allows("mergus-quality", "mergus-adapter-ducklake"));
+}
+
+#[test]
+fn mg_req_0120_load_and_publish_meet_only_in_the_cycle() {
+    let allows = |from: &str, to: &str| layer_allows(find(from).unwrap(), find(to).unwrap());
+    assert!(!allows("mergus-load", "mergus-publish"));
+    assert!(!allows("mergus-publish", "mergus-load"));
+    for upper in ["mergus-cycle", "mergus-upkeep"] {
+        assert!(allows(upper, "mergus-load"), "{upper}");
+        assert!(allows(upper, "mergus-publish"), "{upper}");
+        assert!(allows("mergus-runtime", upper), "{upper}");
+        assert!(!allows("mergus-publish", upper), "{upper}");
+    }
+    assert!(!allows("mergus-cycle", "mergus-upkeep"));
+}
+
+#[test]
+fn mg_req_0120_the_edges_are_the_top_layer() {
+    let allows = |from: &str, to: &str| layer_allows(find(from).unwrap(), find(to).unwrap());
+    for edge in ["mergus-cli", "mergus-py", "mergus-mcp", "mergus-http"] {
+        assert!(allows(edge, "mergus-runtime"), "{edge}");
+        assert!(!allows("mergus-runtime", edge), "{edge}");
+        assert!(!allows(edge, "mergus-cli"), "{edge}");
+        assert!(!allows("mergus-testkit", edge), "{edge}");
+    }
+    assert!(allows("mergus-sim", "mergus-runtime"));
 }
 
 #[test]
@@ -105,16 +131,18 @@ fn mg_req_0121_real_ports_outside_the_wiring_crates_fail() {
         [
             "MG-REQ-0126.5: `mergus-ports` enables feature `real` in its default features",
             "MG-REQ-0126.5: `mergus-catalog` enables feature `real` of `mergus-ports`",
+            "MG-REQ-0126.5: `mergus-cycle` enables feature `real` of `mergus-ports`",
             "MG-REQ-0126.5: `mergus-quality` enables feature `real` of `mergus-ports`",
         ]
     );
 }
 
 #[test]
-fn mg_req_0121_plan_reaching_an_engine_or_the_runtime_fails() {
+fn mg_req_0121_plan_reaching_an_engine_the_cycle_or_the_runtime_fails() {
     assert_eq!(
         problems_of("planning", "MG-REQ-0126.6"),
         [
+            "MG-REQ-0126.6: `mergus-plan` depends on `mergus-cycle` (`mergus-plan` -> `mergus-project` -> `mergus-cycle`)",
             "MG-REQ-0126.6: `mergus-plan` depends on `mergus-engine-duckdb` (`mergus-plan` -> `mergus-engine-duckdb`)",
             "MG-REQ-0126.6: `mergus-plan` depends on `mergus-runtime` (`mergus-plan` -> `mergus-project` -> `mergus-runtime`)",
         ]

@@ -1,0 +1,43 @@
+//! The run cycle: stage 1 reads, stages 2 to 4 plan and gate, stage 5 executes within the
+//! run's limits, all through ports, with the work zone and the candidates kept as MG-REQ-0503
+//! and MG-REQ-0705 say, and the finalizer at the end (MG-REQ-0709, MG-REQ-0718).
+
+mod cancel;
+mod candidate;
+mod checksum;
+mod copy;
+mod cycle;
+mod deadline;
+mod error;
+mod events;
+mod execute;
+mod extract;
+mod handover;
+mod limits;
+mod plan;
+mod polars_work;
+mod read;
+mod read_errors;
+mod report;
+mod sql_work;
+mod work;
+mod work_zone;
+
+pub use cancel::CANCELLED_EXIT_CODE;
+pub use candidate::COMPLETE;
+pub use cycle::{Adopted, Run};
+pub use error::RunError;
+pub use events::{StepEnd, StepEvents};
+pub use execute::Executed;
+pub use handover::WorkZone;
+pub use limits::{Limit, LimitStop, Limits, ModelTimeStop, model_wall_times};
+pub use plan::{add_uses, plan_models, plan_project, with_macros};
+pub use polars_work::{
+    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, stored_schema,
+};
+pub use read::{ReadError, ReadPorts, read_project};
+pub use read_errors::FileErrors;
+pub use report::RunReport;
+pub use sql_work::{InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlInput, SqlWork};
+pub use work::{ModelWork, StepContext, Work};
+pub use work_zone::RunLock;

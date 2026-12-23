@@ -1,10 +1,10 @@
 //! Stages 2 to 5 of a run inside its run cycle: the plan, the gates, the inputs, the work and
 //! its execution (MG-REQ-0710.1, MG-REQ-0704).
 
+use mergus_cycle::{Executed, Intermediates, Run, RunError, plan_project};
+use mergus_load::RunInputs;
 use mergus_plan::{Cleared, Plan, PlanError, PlanRequest};
-use mergus_runtime::{
-    Executed, Intermediates, ReadProject, Run, RunError, RunInputs, plan_project,
-};
+use mergus_project::ReadProject;
 
 use super::reuse::{Reuse, adopt};
 use super::{finish, gates, stored};

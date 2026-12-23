@@ -1,9 +1,10 @@
 //! How a run ends: its exit code and diagnostics (MG-REQ-0709.2, MG-REQ-0719.3), and the
 //! `load` lines of its journal (MG-REQ-1102.2).
 
+use mergus_cycle::{Executed, RunReport};
+use mergus_load::RunInputs;
 use mergus_ops::{CANCELLED, NO_GOLD};
 use mergus_plan::Plan;
-use mergus_runtime::{Executed, RunInputs, RunReport};
 
 use super::of_run;
 use super::stages::Loads;

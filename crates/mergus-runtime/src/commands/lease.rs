@@ -3,8 +3,10 @@
 
 use std::path::Path;
 
-use crate::{Held, LeaseError, RunLock, Taker, Zone, acquire, gold_catalog, zone_storage};
+use mergus_adapter_ducklake::{Zone, zone_storage};
+use mergus_cycle::RunLock;
 use mergus_project::Configuration;
+use mergus_publish::{Held, LeaseError, Taker, acquire, gold_catalog};
 
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
@@ -157,7 +159,9 @@ pub fn under_lease<T>(
     if let Some(lock) = lock {
         output.keep_zone(lock.hand_over());
     }
-    let renewed = held.as_ref().map(crate::PointerLease::renew_before_move);
+    let renewed = held
+        .as_ref()
+        .map(mergus_publish::PointerLease::renew_before_move);
     let gold = gold_of(configuration);
     if let (Some(held), Some(gold)) = (held, gold) {
         output.keep_lease((root.to_path_buf(), gold), held.detach());
@@ -169,7 +173,7 @@ pub fn under_lease<T>(
 }
 
 /// The diagnostic of a failed run cycle; an error without a code is a defect of Mergus.
-pub fn of_run(error: &crate::RunError) -> Result<Diagnostic, CliError> {
+pub fn of_run(error: &mergus_cycle::RunError) -> Result<Diagnostic, CliError> {
     error
         .code()
         .map(|code| Diagnostic::of_code(code, error.to_string()))

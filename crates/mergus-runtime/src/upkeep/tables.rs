@@ -5,7 +5,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::{Catalog, Zone, ZoneStorage, zone_storage};
+use mergus_adapter_ducklake::{Catalog, Zone, ZoneStorage, zone_storage};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, Table};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem, PortError, SqlValue,

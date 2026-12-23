@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::{Profile, Zone, zone_storage};
+use mergus_adapter_ducklake::{Profile, Zone, zone_storage};
 use mergus_catalog::{
     CatalogError, CatalogStore, STATE_FILE, STATE_VERSION, StateFound, read_marker,
 };

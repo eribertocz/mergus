@@ -3,8 +3,8 @@
 //! change and asks the user to type the environment name; without a terminal it requires
 //! `--yes`.
 
-use crate::CancelToken;
 use mergus_ops::CANCELLED;
+use mergus_ports::CancelToken;
 
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;

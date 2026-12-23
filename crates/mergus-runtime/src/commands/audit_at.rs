@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::{Profile, Zone, zone_storage};
+use mergus_adapter_ducklake::{Profile, Zone, zone_storage};
 use mergus_catalog::{CatalogStore, ManifestAt, parse_rfc3339};
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;

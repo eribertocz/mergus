@@ -60,6 +60,9 @@
 //! [`read_python_lib`] reads `lib/*.py` the same way, and [`PythonLib::fingerprint_inputs`]
 //! gives the `lib` modules a model imports, directly or through each other (MG-REQ-0618);
 //! nothing else but `polars` and the standard library is imported (MG-REQ-0687.2).
+//!
+//! A [`ReadProject`] is the whole project once stage 1 of a run read it: the layout, the
+//! configuration, the macros, the seeds and each [`ReadModel`] (MG-REQ-0701).
 
 #![forbid(unsafe_code)]
 
@@ -70,6 +73,7 @@ mod layout;
 mod names;
 mod objects;
 mod python;
+mod read;
 mod reuse;
 mod sql;
 
@@ -94,6 +98,7 @@ pub use python::{
     InputSource, PythonLib, PythonLibModule, PythonModel, PythonStep, StepInput, read_python_lib,
     read_python_model, read_python_steps,
 };
+pub use read::{ReadModel, ReadProject};
 pub use reuse::{LARGE_SEED_BYTES, Macro, Macros, Seed, Seeds, read_macros, read_seeds, sql_calls};
 pub use sql::{
     DeprecatedPartition, KnownTables, ModelReads, PARTITION_BY, PartitionBy, RunParameters,

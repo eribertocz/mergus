@@ -4,8 +4,7 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::FileSystem;
-use mergus_runtime::CancelToken;
+use mergus_ports::{CancelToken, FileSystem};
 use serde_json::Value;
 
 use super::super::super::{Outcome, ROOT};

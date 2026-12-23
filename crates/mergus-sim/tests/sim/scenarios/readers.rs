@@ -11,7 +11,7 @@ use std::time::Duration;
 use mergus_adapter::StorageAdapter;
 use mergus_catalog::ReadError;
 use mergus_ports::{Clock, Random};
-use mergus_runtime::expire_gold;
+use mergus_publish::expire_gold;
 use mergus_sim::{ClockFaults, FaultClass, Rate, Reached, Scenario, SimCrash, Violation};
 
 use crate::scenarios::files::RunFiles;

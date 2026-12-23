@@ -13,7 +13,7 @@ use mergus_adapter::WriteMode;
 use mergus_catalog::{ManifestId, verify_chain};
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_contracts::validate_manifest;
-use mergus_runtime::PublicationStep;
+use mergus_publish::PublicationStep;
 use mergus_sim::{CrashPoint, CrashTiming, SimCrash};
 
 use crate::scenarios::PUBLICATION;
