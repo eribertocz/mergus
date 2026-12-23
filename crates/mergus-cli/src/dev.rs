@@ -19,27 +19,10 @@ use crate::error::CliError;
 use crate::execution::check::check;
 use crate::halt::Halt;
 use crate::output::Output;
-use crate::preview::LastStep;
+use crate::preview::{LastStep, Refresh};
 use crate::project;
 use crate::run::Ports;
 use mergus_contracts::Diagnostic;
-
-/// What shows the output of a model on all its rows (MG-REQ-0680).
-pub(crate) trait Preview {
-    /// Computes the last step of `model` in work and shows it, until the cancel token of
-    /// `ports` is set: then it shows nothing and returns `None`. Either way it leaves no
-    /// scratch (MG-REQ-1308.2). Returns the diagnostics of the preview otherwise.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the project cannot be read, or the output cannot be written.
-    fn refresh(
-        &self,
-        ports: &Ports<'_>,
-        model: &str,
-        output: &mut Output<'_>,
-    ) -> Result<Option<Vec<Diagnostic>>, CliError>;
-}
 
 /// Runs `dev` for `invocation`, showing the last step of each saved model.
 ///
@@ -68,7 +51,7 @@ pub(crate) fn command(
 pub(crate) fn dev(
     ports: &Ports<'_>,
     invocation: &Invocation,
-    preview: &dyn Preview,
+    preview: &dyn Refresh,
     output: &mut Output<'_>,
 ) -> Result<(), CliError> {
     let root = project::find(ports.environment, ports.files)?;
@@ -111,7 +94,7 @@ fn checked(
     }
     let diagnostics = match found {
         Ok(models) => {
-            output.report(&format!("{}: no errors\n", counted(models.len())))?;
+            output.progress(&format!("{}: no errors", counted(models.len())))?;
             return Ok(Some(models));
         }
         Err(Halt::Cancelled) => return Ok(None),
@@ -143,7 +126,7 @@ fn shown(diagnostics: Vec<Diagnostic>, output: &mut Output<'_>) -> Result<(), Cl
 fn show(
     ports: &Ports<'_>,
     (watched, models): (&Watched<'_>, &BTreeMap<String, String>),
-    preview: &dyn Preview,
+    preview: &dyn Refresh,
     waiting: &mut BTreeSet<String>,
     output: &mut Output<'_>,
 ) -> Result<(), CliError> {

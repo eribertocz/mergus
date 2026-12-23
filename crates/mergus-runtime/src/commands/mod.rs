@@ -34,6 +34,7 @@ pub mod ops;
 pub mod output;
 pub mod plan;
 pub mod ports;
+pub mod preview;
 pub mod project;
 pub mod python;
 pub mod rollback;

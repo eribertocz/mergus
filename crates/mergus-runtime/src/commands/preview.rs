@@ -1,20 +1,22 @@
 //! `mergus preview <model> [--step <name>]` (MG-REQ-0680): a step on all the rows of its inputs.
 
-mod shown;
-
 use mergus_contracts::Diagnostic;
-use mergus_cycle::{CycleError, StepRequest, preview_step};
+use mergus_contracts::generated::mergus_events_v1::{
+    CommandResult, Preview, PreviewCell, PreviewColumn,
+};
+use mergus_cycle::{CycleError, PreviewedStep, StepRequest, preview_step};
 use mergus_project::{Parameters, read_configuration};
 
-use crate::args::Invocation;
-use crate::commands::{LIMIT, MODEL, OFFSET, PARAM, STEP};
-use crate::error::CliError;
-use crate::halt::Halt;
-use crate::limits::count;
-use crate::models::{self, Opened};
-use crate::output::Output;
-use crate::project;
-use crate::run::Ports;
+use crate::Outcome;
+use crate::commands::args::Invocation;
+use crate::commands::error::CliError;
+use crate::commands::halt::Halt;
+use crate::commands::limits::count;
+use crate::commands::models::{self, Opened};
+use crate::commands::output::{Output, no_result};
+use crate::commands::ports::Ports;
+use crate::commands::project;
+use crate::commands::table::{LIMIT, MODEL, OFFSET, PARAM, STEP};
 
 /// Shows the step `invocation` names, the last one of its model by default, and returns the
 /// warnings.
@@ -23,7 +25,7 @@ use crate::run::Ports;
 ///
 /// Halts when cancelled, when the project cannot be found or read, it has no such model or step, no DuckDB is
 /// available, or the rows cannot be reported.
-pub(crate) fn command(
+pub fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
@@ -39,15 +41,32 @@ pub(crate) fn command(
     shown(ports, &asked, &given, output)
 }
 
+/// What shows the output of a model on all its rows (MG-REQ-0680).
+pub trait Refresh {
+    /// Computes the last step of `model` in work and shows it, until the cancel token of
+    /// `ports` is set: then it shows nothing and returns `None`. Either way it leaves no
+    /// scratch (MG-REQ-1308.2). Returns the diagnostics of the preview otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the project cannot be read, or the output cannot be written.
+    fn refresh(
+        &self,
+        ports: &Ports<'_>,
+        model: &str,
+        output: &mut Output<'_>,
+    ) -> Result<Option<Vec<Diagnostic>>, CliError>;
+}
+
 /// The preview `mergus dev` refreshes (MG-REQ-1308): the last step of a model, as `mergus
 /// preview <model>` shows it, with the parameters `--param` gave (MG-REQ-0697).
-pub(crate) struct LastStep<'a> {
+pub struct LastStep<'a> {
     given: Vec<&'a str>,
 }
 
 impl<'a> LastStep<'a> {
     /// The preview of `invocation`.
-    pub(crate) fn new(invocation: &'a Invocation) -> Self {
+    pub fn new(invocation: &'a Invocation) -> Self {
         Self {
             given: invocation.values(PARAM),
         }
@@ -59,7 +78,7 @@ impl<'a> LastStep<'a> {
     /// # Errors
     ///
     /// Halts with a parameter it cannot use, and when the project cannot be found.
-    pub(crate) fn check(&self, ports: &Ports<'_>) -> Result<(), Halt> {
+    pub fn check(&self, ports: &Ports<'_>) -> Result<(), Halt> {
         let root = project::find(ports.environment, ports.files)?;
         let Ok(configuration) = read_configuration(ports.files, &root) else {
             return Ok(());
@@ -71,7 +90,7 @@ impl<'a> LastStep<'a> {
     }
 }
 
-impl crate::dev::Preview for LastStep<'_> {
+impl Refresh for LastStep<'_> {
     fn refresh(
         &self,
         ports: &Ports<'_>,
@@ -117,9 +136,34 @@ fn shown(
     let parameters = std::mem::take(&mut view.read.configuration.parameters);
     view.read.configuration.parameters = parameters_with(parameters, given)?;
     let run = (run_id.as_str(), &ports.cancel);
-    let found = preview_step(&ports.cycle(), &view, python.as_deref(), run, asked)?;
-    shown::report(output, asked.model, asked.offset, &found)?;
-    Ok(found.warnings)
+    let mut found = preview_step(&ports.cycle(), &view, python.as_deref(), run, asked)?;
+    let warnings = std::mem::take(&mut found.warnings);
+    output.outcome(Outcome::Result(Box::new(CommandResult {
+        preview: Some(result(asked, found)),
+        ..no_result()
+    })))?;
+    Ok(warnings)
+}
+
+/// What `run_finished` says of `found`, the step `asked` for (MG-REQ-0680.4).
+fn result(asked: &StepRequest<'_>, found: PreviewedStep) -> Preview {
+    let columns = found.page.columns.into_iter().map(|column| PreviewColumn {
+        name: column.name,
+        r#type: column.data_type,
+    });
+    let cells = |row: Vec<Option<String>>| {
+        let cells = row.into_iter();
+        cells.map(|text| PreviewCell { text }).collect()
+    };
+    Preview {
+        model: asked.model.to_owned(),
+        step: found.step,
+        columns: columns.collect(),
+        row_count: i64::try_from(found.page.row_count).unwrap_or(i64::MAX),
+        offset: i64::try_from(asked.offset).unwrap_or(i64::MAX),
+        untrusted_rows: found.page.rows.into_iter().map(cells).collect(),
+        parameters: found.parameters,
+    }
 }
 
 /// The code of an invalid command line (MG-REQ-0297).

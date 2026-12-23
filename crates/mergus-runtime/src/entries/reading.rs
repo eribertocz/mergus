@@ -61,4 +61,25 @@ commands! {
     /// # }) }
     /// ```
     pub fn plan(PlanRequest) is Plan;
+
+    /// Computes a step of a model on all the rows of its inputs and gives some of its rows
+    /// (MG-REQ-0680).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = PreviewRequest::new(["orders", "--limit", "5"]).unwrap();
+    /// let done = preview(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
+    /// let shown = result.preview.unwrap();
+    /// assert_eq!((shown.row_count, shown.untrusted_rows[0][0].text.as_deref()), (1, Some("1")));
+    /// # }) }
+    /// ```
+    pub fn preview(PreviewRequest) is Preview;
 }

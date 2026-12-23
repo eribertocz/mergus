@@ -25,8 +25,8 @@ use super::secret::secret_set;
 use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FILE};
 use super::validate::validate_command;
 use super::{
-    backup, cli_schema, diff, exit, explain, ls, plan, python, rollback, run_id, run_status,
-    schedule, status, why,
+    backup, cli_schema, diff, exit, explain, ls, plan, preview, python, rollback, run_id,
+    run_status, schedule, status, why,
 };
 use mergus_contracts::Diagnostic;
 
@@ -274,6 +274,7 @@ fn dispatch(
                 Command::Ls => ls::command(ports, invocation, output),
                 Command::Explain => explain::command(ports, invocation, output),
                 Command::Plan => plan::command(ports, invocation, output),
+                Command::Preview => preview::command(ports, invocation, output),
                 Command::Why => why::command(ports, invocation, output),
                 _ => execute(ports, invocation, output).map_err(Halt::from),
             };

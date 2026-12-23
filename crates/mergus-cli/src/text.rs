@@ -6,6 +6,7 @@ mod explained;
 mod lineage;
 mod listing;
 mod plan;
+mod preview;
 mod schedule;
 mod status;
 mod why;
@@ -120,6 +121,9 @@ fn of_document(document: &Value) -> String {
 fn of_result(command: Option<Command>, result: &CommandResult) -> String {
     if let Some(models) = &result.models {
         return listing::models(models);
+    }
+    if let Some(shown) = &result.preview {
+        return preview::lines(shown);
     }
     if let Some(entry) = &result.catalog {
         return entry.text.clone();

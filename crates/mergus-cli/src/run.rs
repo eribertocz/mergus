@@ -51,7 +51,6 @@ fn rest(
     let found = match invocation.command {
         Command::Run | Command::Backfill => return Some(execution::run(ports, invocation, output)),
         Command::Promote => return Some(promote::command(ports, invocation, output)),
-        Command::Preview => crate::preview::command(ports, invocation, output),
         Command::Dev => crate::dev::command(ports, invocation, output),
         _ => return None,
     };

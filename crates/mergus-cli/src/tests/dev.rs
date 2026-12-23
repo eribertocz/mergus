@@ -20,10 +20,10 @@ use super::{
     CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, project,
 };
 use crate::args::{Invocation, Verbosity};
-use crate::dev::{Preview, dev};
+use crate::dev::dev;
 use crate::error::CliError;
 use crate::output::Output;
-use crate::preview::LastStep;
+use crate::preview::{LastStep, Refresh};
 use crate::run::Ports;
 use crate::terminal::{Style, Terminal};
 use mergus_contracts::Diagnostic;
@@ -98,7 +98,7 @@ struct Asked {
     computing: AtomicBool,
 }
 
-impl Preview for Asked {
+impl Refresh for Asked {
     fn refresh(
         &self,
         ports: &Ports<'_>,
@@ -133,7 +133,7 @@ fn dev_while(files: &SimFileSystem, steps: &[Step]) -> (Vec<String>, String, Str
 fn dev_showing(
     files: &SimFileSystem,
     steps: &[Step],
-    preview: &dyn Preview,
+    preview: &dyn Refresh,
     computing: &AtomicBool,
 ) -> (String, String) {
     let cancel = CancelToken::new();
@@ -186,7 +186,7 @@ fn invocation(args: &[&str]) -> Invocation {
 }
 
 /// Runs `dev` on `ports`: as [`dev_showing`] returns it.
-fn watched(ports: &Ports<'_>, preview: &dyn Preview) -> (String, String) {
+fn watched(ports: &Ports<'_>, preview: &dyn Refresh) -> (String, String) {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let invocation = invocation(&[]);
     let style = Style {
