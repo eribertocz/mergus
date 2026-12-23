@@ -198,3 +198,30 @@ impl EngineError {
         }
     }
 }
+
+/// The failure `error` of a statement that runs the step's SQL: [`EngineError::Sql`] for
+/// `model` when DuckDB refuses its text or fails to compute its rows (MG-REQ-0710.2,
+/// MG-REQ-0134.1), else `error`.
+pub(crate) fn rejected(model: &str, error: EngineError) -> EngineError {
+    match error {
+        EngineError::Port(PortError::Refused(message) | PortError::Failed(message)) => {
+            EngineError::Sql {
+                model: model.to_owned(),
+                message,
+            }
+        }
+        other => other,
+    }
+}
+
+/// The failure `error` of a locked session: an access it refused to a text of the project is
+/// [`EngineError::Locked`] for `model` (MG-REQ-0134.1), else `error`.
+pub(crate) fn refused(model: &str, error: EngineError) -> EngineError {
+    match error {
+        EngineError::Port(PortError::LockRefused { access }) => EngineError::Locked {
+            model: model.to_owned(),
+            access,
+        },
+        other => other,
+    }
+}

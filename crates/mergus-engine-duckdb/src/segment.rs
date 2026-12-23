@@ -1,6 +1,7 @@
 //! One segment: a DuckDB session that loads the project's macros, opens its inputs, runs the
 //! step's SQL and leaves its rows at its output boundary.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::{Schema, SchemaRef};
@@ -10,6 +11,7 @@ use mergus_ports::{
 };
 
 use crate::checks::{declared, described};
+use crate::error::{refused, rejected};
 use crate::exact::{conform, duckdb_type, unrepresentable};
 use crate::history::AS_OF;
 use crate::output::{StepResult, write_parquet, write_shared};
@@ -113,19 +115,14 @@ pub fn run_segment(
     }
     unless_cancelled(cancel)?;
     let mut session = locked_session(database, segment, cancel)?;
-    run_locked(session.as_mut(), database, files, segment, cancel).map_err(|error| match error {
-        EngineError::Port(PortError::LockRefused { access }) => EngineError::Locked {
-            model: segment.output.name.clone(),
-            access,
-        },
-        other => other,
-    })
+    run_locked(session.as_mut(), database, files, segment, cancel)
+        .map_err(|error| refused(&segment.output.name, error))
 }
 
 /// Opens the session of `segment` on `database`, attaches what it reads, and locks it before
 /// any project text: it may still read its Parquet inputs, with the same path text it reads
 /// them by, and under the data path of each catalog (MG-REQ-0134.3).
-fn locked_session(
+pub(crate) fn locked_session(
     database: &dyn Database,
     segment: &Segment,
     cancel: &CancelToken,
@@ -169,6 +166,26 @@ fn run_locked(
     segment: &Segment,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
+    let result = StepResult {
+        segment,
+        types: prepare(session, files, segment, cancel)?,
+        cancel,
+    };
+    match segment.output.boundary.transport {
+        Transport::SharedMemory => write_shared(session, files, &result),
+        Transport::Parquet => write_parquet(session, database, files, &result),
+    }
+}
+
+/// Runs the macros of `segment` in its locked `session`, opens its inputs and checks the
+/// described result of its SQL against its output: what comes before its rows are read. Returns
+/// the DuckDB type of each column of the result, by its declared name.
+pub(crate) fn prepare(
+    session: &mut dyn DatabaseConnection,
+    files: &dyn FileSystem,
+    segment: &Segment,
+    cancel: &CancelToken,
+) -> Result<BTreeMap<String, String>, EngineError> {
     for text in &segment.macros {
         session.execute(text, &[])?;
     }
@@ -180,17 +197,8 @@ fn run_locked(
     let result = ("the step's result", true);
     // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
     // DuckDB rejecting that SQL.
-    let types = described(session, &describe, &segment.params, output, result)
-        .map_err(|error| rejected(&output.name, error))?;
-    let result = StepResult {
-        segment,
-        types,
-        cancel,
-    };
-    match output.boundary.transport {
-        Transport::SharedMemory => write_shared(session, files, &result),
-        Transport::Parquet => write_parquet(session, database, files, &result),
-    }
+    described(session, &describe, &segment.params, output, result)
+        .map_err(|error| rejected(&output.name, error))
 }
 
 /// Attaches each source `segment` reads in place read-only, then makes each table it reads
@@ -277,21 +285,6 @@ fn not_attached(what: &str, error: &PortError) -> EngineError {
         name: what.to_owned(),
         reason: reason(error).to_owned(),
         code: error.kind_code(),
-    }
-}
-
-/// The failure `error` of a statement that runs the step's SQL: [`EngineError::Sql`] for
-/// `model` when DuckDB refuses its text or fails to compute its rows (MG-REQ-0710.2,
-/// MG-REQ-0134.1), else `error`.
-pub(crate) fn rejected(model: &str, error: EngineError) -> EngineError {
-    match error {
-        EngineError::Port(PortError::Refused(message) | PortError::Failed(message)) => {
-            EngineError::Sql {
-                model: model.to_owned(),
-                message,
-            }
-        }
-        other => other,
     }
 }
 

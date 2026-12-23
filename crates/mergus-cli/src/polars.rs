@@ -6,37 +6,40 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
-use mergus_ports::{Python, ResultColumn, SqlValue};
+use mergus_ports::{Python, ResultColumn, SqlValue, quote_identifier};
 use mergus_project::{
     InputSource, LayoutError, PythonModel, PythonStep, read_python_lib, read_python_model,
 };
 use mergus_runtime::{
-    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadModel, ReadProject,
+    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, RAW_ALIAS, ReadModel,
+    ReadProject, RunInputs, SqlCatalog, SqlWork,
 };
 
 use crate::arrow_types::schema;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::work::Context;
+use crate::work::{Context, Found, attached, is_raw, uncarried};
 
 /// The folder of the project's own Python modules.
 const LIB: &str = "lib";
 
 /// The Polars work of the `.py` `model` up to its step `step`, its result when `None`, and the
 /// schema of what that step returns, planned in a fresh
-/// directory under the run's scratch directory. `columns` are the described `.sql` steps and
-/// `schemas` the planned `.py` ones, which its inputs are.
+/// directory under the run's scratch directory. Its inputs are the steps `found`, and the raw
+/// tables, seeds and tables read in place of `inputs`, each read by a DuckDB segment of its
+/// own; the raw catalog is resolved once into `raw`.
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Internal`], naming what is missing, for a model the run cannot
-/// execute yet: one that reads `raw.<table>` (#316); and when a port fails.
+/// Fails with [`CliError::Internal`] when no Python was located or `model` has no such step,
+/// and when a port fails.
 pub(crate) fn polars_work<'a>(
     context: &Context<'a>,
     project: &ReadProject,
     (model, step): (&ReadModel, Option<&str>),
-    columns: &BTreeMap<String, Vec<ResultColumn>>,
-    schemas: &BTreeMap<String, SchemaRef>,
+    found: Found<'_>,
+    inputs: &RunInputs<'_>,
+    raw: &mut Option<SqlCatalog>,
 ) -> Result<Result<(PolarsWork<'a>, SchemaRef), Vec<Diagnostic>>, CliError> {
     let path = &model.options.path;
     let python = context.python.ok_or_else(|| {
@@ -49,14 +52,10 @@ pub(crate) fn polars_work<'a>(
         Err(error) => return layout(error),
     };
     let steps = steps(context, project, &read, step)?;
-    let mut inputs = BTreeMap::new();
-    for step in &steps {
-        for input in &step.parameters {
-            if let PolarsSource::Input(name) = &input.source {
-                inputs.insert(name.clone(), input_schema(name, columns, schemas)?);
-            }
-        }
-    }
+    let (schemas, tables) = match read_by(&steps, (context, project), found, inputs, raw)? {
+        Ok(read) => read,
+        Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
+    };
     let work = PolarsWork {
         python,
         files: context.ports.files,
@@ -66,7 +65,8 @@ pub(crate) fn polars_work<'a>(
             lib: project.root.join(LIB),
             steps,
         },
-        schemas: inputs,
+        schemas,
+        raw: tables,
     };
     match work.describe(&context.scratch.join("plan")) {
         Ok(schema) => Ok(Ok((work, schema))),
@@ -75,6 +75,88 @@ pub(crate) fn polars_work<'a>(
             None => Err(CliError::Internal(failure.to_string())),
         },
     }
+}
+
+/// What Polars steps read: the schema of each input, by name, and the segment of each table of
+/// raw among them.
+type Read<'a> = (BTreeMap<String, SchemaRef>, BTreeMap<String, SqlWork<'a>>);
+
+/// What `steps` read: the results `found`, and the tables of `inputs`. Or the diagnostic of an
+/// input no run carries or of a store that cannot be used.
+fn read_by<'a>(
+    steps: &[PolarsStep],
+    (context, project): (&Context<'a>, &ReadProject),
+    found: Found<'_>,
+    inputs: &RunInputs<'_>,
+    raw: &mut Option<SqlCatalog>,
+) -> Result<Result<Read<'a>, Box<Diagnostic>>, CliError> {
+    let names: BTreeSet<&String> = steps
+        .iter()
+        .flat_map(|step| &step.parameters)
+        .filter_map(|parameter| match &parameter.source {
+            PolarsSource::Input(name) => Some(name),
+            _ => None,
+        })
+        .collect();
+    let (mut schemas, mut tables) = (BTreeMap::new(), BTreeMap::new());
+    for name in names {
+        let schema = if is_raw(name) {
+            let table = match raw_table(context, project, name, found.0, inputs, raw)? {
+                Ok(table) => table,
+                Err(diagnostic) => return Ok(Err(diagnostic)),
+            };
+            let schema = table.output.clone();
+            tables.insert(name.clone(), table);
+            schema
+        } else {
+            input_schema(name, found)?
+        };
+        schemas.insert(name.clone(), schema);
+    }
+    Ok(Ok((schemas, tables)))
+}
+
+/// The segment that reads every column of `name`, a raw table, a seed or a table read in place,
+/// of the columns `columns` gives it (MG-REQ-0614). Or the diagnostic of a column no run
+/// carries, or of a store that cannot be used.
+fn raw_table<'a>(
+    context: &Context<'a>,
+    project: &ReadProject,
+    name: &str,
+    columns: &BTreeMap<String, Vec<ResultColumn>>,
+    inputs: &RunInputs<'_>,
+    raw: &mut Option<SqlCatalog>,
+) -> Result<Result<SqlWork<'a>, Box<Diagnostic>>, CliError> {
+    // Raw is keyed by the lowercase name.
+    let found = columns.get(&name.to_lowercase()).ok_or_else(|| {
+        CliError::Internal(format!(
+            "raw has no columns of `{name}`, which a step reads"
+        ))
+    })?;
+    let output = match schema(found) {
+        Ok(output) => output,
+        Err((column, data_type)) => {
+            return Ok(Err(uncarried(&format!("`{name}`"), &column, &data_type)));
+        }
+    };
+    let read = [name.to_owned()];
+    let (in_place, catalogs) = match attached(context, project, &read, inputs, raw)? {
+        Ok(attached) => attached,
+        Err(diagnostic) => return Ok(Err(Box::new(diagnostic))),
+    };
+    let table = name.split_once('.').map_or(name, |(_, table)| table);
+    Ok(Ok(SqlWork {
+        database: context.database,
+        files: context.ports.files,
+        // sql: identifiers quoted by quote_identifier
+        sql: format!("SELECT * FROM {RAW_ALIAS}.{}", quote_identifier(table)),
+        params: Vec::new(),
+        macros: Vec::new(),
+        inputs: Vec::new(),
+        catalogs,
+        in_place,
+        output,
+    }))
 }
 
 /// Reads `model` again as a `.py` model, with the project's `lib`.
@@ -97,7 +179,7 @@ pub(crate) fn python_model(
 ///
 /// # Errors
 ///
-/// Fails when `model` has no such step, or reads what a Polars step does not read yet.
+/// Fails when `model` has no such step.
 pub(crate) fn steps(
     context: &Context<'_>,
     project: &ReadProject,
@@ -167,12 +249,7 @@ fn visit(
                 })?;
                 PolarsSource::Value(value)
             }
-            InputSource::Raw(table) => {
-                return Err(CliError::Internal(format!(
-                    "`{}` reads the raw input `raw.{table}`, which a Polars step does not read yet (#316)",
-                    model.path
-                )));
-            }
+            InputSource::Raw(table) => PolarsSource::Input(format!("{RAW_ALIAS}.{table}")),
         };
         parameters.push(PolarsParameter {
             name: input.parameter.clone(),
@@ -187,11 +264,7 @@ fn visit(
 }
 
 /// The schema of the model `name`, a `.py` step planned or a `.sql` step described.
-fn input_schema(
-    name: &str,
-    columns: &BTreeMap<String, Vec<ResultColumn>>,
-    schemas: &BTreeMap<String, SchemaRef>,
-) -> Result<SchemaRef, CliError> {
+fn input_schema(name: &str, (columns, schemas): Found<'_>) -> Result<SchemaRef, CliError> {
     if let Some(found) = schemas.get(name) {
         return Ok(found.clone());
     }

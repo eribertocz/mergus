@@ -1,8 +1,9 @@
 //! The error catalog of `errors/`, compiled into the binary: the exit code, whether it is
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
+// size: one line per code of the catalog, in one table
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 213] = [
+const FILES: [(&str, &str); 214] = [
     ("MG-0101", include_str!("../errors/MG-0101.md")),
     ("MG-0103", include_str!("../errors/MG-0103.md")),
     ("MG-0104", include_str!("../errors/MG-0104.md")),
@@ -142,6 +143,7 @@ const FILES: [(&str, &str); 213] = [
     ("MG-0717", include_str!("../errors/MG-0717.md")),
     ("MG-0718", include_str!("../errors/MG-0718.md")),
     ("MG-0719", include_str!("../errors/MG-0719.md")),
+    ("MG-0720", include_str!("../errors/MG-0720.md")),
     ("MG-0801", include_str!("../errors/MG-0801.md")),
     ("MG-0802", include_str!("../errors/MG-0802.md")),
     ("MG-0803", include_str!("../errors/MG-0803.md")),

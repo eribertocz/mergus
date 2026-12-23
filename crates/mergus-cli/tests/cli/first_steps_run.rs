@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 use mergus_ports::FileSystem;
 use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{Process, ProcessCommand};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::polars_run::polars_python;
-use crate::support::{has_extensions, mergus, new_project, run, texts, write};
+use crate::support::{has_extensions, mergus, new_project, texts, write};
 
 /// A new project, its Python the interpreter that imports `polars`; `None` skips the test.
 fn python_project(name: &str) -> Option<PathBuf> {
@@ -122,13 +122,9 @@ fn mg_req_0526_a_python_model_of_any_zone_or_without_rows_is_stored() {
             &models.join("counted.sql"),
             "SELECT count(*) AS n FROM visits",
         );
-        let (events, code, stderr) = run(&root, &["visits+"]);
-        // A `.sql` model cannot read a `.py` one yet.
-        assert_eq!(code, Some(10), "{events:?}\n{stderr}");
-        RealFileSystem
-            .remove_file(&models.join("counted.sql"))
-            .unwrap();
         succeeds(&root, &["run", "--json"]);
+        let counted = texts(&preview(&root, "counted"));
+        assert_eq!(counted, [[Some(rows.to_owned())]]);
         let first = preview(&root, "zoned");
         // Only the stored table is left of `visits`.
         let work = root.join(".mergus").join("work");
@@ -145,8 +141,12 @@ fn mg_req_0526_a_python_model_of_any_zone_or_without_rows_is_stored() {
         let computed = events
             .iter()
             .filter(|event| event["type"] == "step_finished");
-        let computed: Vec<&Value> = computed.map(|event| &event["model"]).collect();
-        assert_eq!(computed, [&json!("zoned")]);
+        let mut computed: Vec<&str> = computed
+            .filter_map(|event| event["model"].as_str())
+            .collect();
+        computed.sort_unstable();
+        // Its two readers, whose results went with the work directory, and not `visits`.
+        assert_eq!(computed, ["counted", "zoned"]);
         let again = preview(&root, "zoned");
         assert_eq!(again["untrusted_rows"], first["untrusted_rows"]);
         assert_eq!(again["columns"], first["columns"]);

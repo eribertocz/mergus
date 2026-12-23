@@ -19,7 +19,9 @@ mod new_rows_run;
 mod numbered_run;
 mod parameters_run;
 mod pii_gate_run;
+mod polars_inputs_run;
 mod polars_only_run;
+mod polars_plan_run;
 mod polars_run;
 mod port_failures;
 mod preview_run;
@@ -36,5 +38,6 @@ mod stored_run;
 #[cfg(test)]
 mod support;
 mod types_run;
+mod upstream_run;
 mod value_run;
 mod zones_run;

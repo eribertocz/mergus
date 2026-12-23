@@ -1,22 +1,22 @@
-//! The models of the project as `ls`, `explain` and `plan` need them: their options, their
-//! identifier, their code and the tables they read.
+//! The project read whole, once per command, and its models as the commands need them: their
+//! options, their identifier, their code and the tables they read.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use mergus_plan::{PlanModel, PlanRequest};
-use mergus_ports::FileSystem;
-use mergus_project::{
-    Configuration, Effective, Identifier, Identifiers, Layout, LayoutError, ModelOptions,
-    read_configuration, read_layout, read_model_options, read_model_reads, read_renames,
+use mergus_ports::Python;
+use mergus_project::{Configuration, Effective, Identifier, LayoutError, ModelOptions};
+use mergus_runtime::{
+    ReadError, ReadModel, ReadPorts, ReadProject, add_uses, read_project, with_macros,
 };
-use mergus_runtime::{ReadProject, add_uses, model_code, model_tests, with_macros};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
+use crate::execution::interpreter;
+use crate::freshness::project_python;
 use crate::project;
 use crate::run::Ports;
-use crate::validate::{collect, known_names, whole_project};
 
 /// One model of the project.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,11 +35,12 @@ pub(crate) struct ProjectModel {
     /// The tables it reads, resolved (MG-REQ-0373): a model bare, a raw table as
     /// `raw.<table>`.
     pub(crate) inputs: Vec<String>,
-    /// The parameters it reads, of the project and of the run, sorted; none known for a `.py`
-    /// model until [`Project::read_whole`].
+    /// The parameters it reads, of the project and of the run, sorted.
     pub(crate) parameters: Vec<String>,
     /// `macro:<name>` to the hash of each macro it uses (MG-REQ-0644.2).
     pub(crate) macros: BTreeMap<String, String>,
+    /// Whether it is published in gold (MG-REQ-0103).
+    pub(crate) published: bool,
 }
 
 impl ProjectModel {
@@ -65,7 +66,7 @@ impl ProjectModel {
     }
 }
 
-/// The project read for `ls`, `explain` and `plan`.
+/// The project as the commands need it, from a [`ReadProject`].
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Project {
     /// The root of the project.
@@ -82,22 +83,32 @@ impl Project {
         self.models.iter().find(|model| model.name() == name)
     }
 
-    /// Reads the project whole with [`whole_project`], which adds what it finds to
-    /// `diagnostics`, and gives each `.py` model the parameters it reads. Returns it.
-    pub(crate) fn read_whole(
-        &mut self,
-        ports: &Ports<'_>,
-        run_id: &str,
-        diagnostics: &mut Vec<Diagnostic>,
-    ) -> Option<ReadProject> {
-        let read = whole_project(ports, &self.root, run_id, diagnostics);
-        for found in read.iter().flat_map(|read| &read.models) {
-            let name = &found.options.name;
-            if let Some(model) = self.models.iter_mut().find(|it| it.options.name == *name) {
-                model.parameters.clone_from(&found.parameters);
-            }
+    /// The project of `read`, one reading for every command: its plan, its selections and what
+    /// they show follow its `.py` models as its `.sql` ones.
+    pub(crate) fn of(read: &ReadProject) -> Self {
+        let gold: BTreeSet<&str> = read
+            .layout
+            .models
+            .iter()
+            .filter(|model| model.published_name().is_some())
+            .map(|model| model.name.as_str())
+            .collect();
+        let model = |model: &ReadModel| ProjectModel {
+            options: model.options.clone(),
+            identifier: model.identifier.clone(),
+            code: model.code.clone(),
+            definition_code: model.definition_code.clone(),
+            tests: model.tests.clone(),
+            inputs: model.inputs.clone(),
+            parameters: model.parameters.clone(),
+            macros: model.macros.clone(),
+            published: gold.contains(model.options.name.as_str()),
+        };
+        Self {
+            root: read.root.clone(),
+            sources: source_names(&read.configuration),
+            models: read.models.iter().map(model).collect(),
         }
-        read
     }
 
     /// The models as `mergus-plan` plans them.
@@ -133,88 +144,135 @@ impl Project {
     }
 }
 
-/// Reads the project found from the current directory: its layout, its configuration, the
-/// options, identifiers and references of its models.
+/// A project read whole.
+pub(crate) struct Whole {
+    pub(crate) project: Project,
+    /// What it was made from, with the configuration of every environment.
+    pub(crate) read: ReadProject,
+    /// The warnings of the reading.
+    pub(crate) warnings: Vec<Diagnostic>,
+}
+
+/// Reads the project found from the current directory whole, its `.py` models with the
+/// project's Python, for the command `run_id`, which only reads: it creates no environment
+/// (MG-REQ-0681.1). Without a Python that can be used, the warning `MG-0719` comes first and
+/// what the `.py` models read is unknown. The Python functions its models apply to rows are
+/// warnings too (MG-REQ-0689).
 ///
 /// # Errors
 ///
-/// Returns the diagnostics of every problem of `mergus validate` found on the way, as
-/// `Ok(Err(..))`; fails when the project cannot be found or read.
-pub(crate) fn read(ports: &Ports<'_>) -> Result<Result<Project, Vec<Diagnostic>>, CliError> {
+/// Returns every problem of the project as `Ok(Err(..))`; fails when it cannot be found or
+/// read.
+pub(crate) fn read(
+    ports: &Ports<'_>,
+    run_id: &str,
+) -> Result<Result<Whole, Vec<Diagnostic>>, CliError> {
     let root = project::find(ports.environment, ports.files)?;
-    let mut diagnostics = Vec::new();
-    let layout = collect(read_layout(ports.files, &root), &mut diagnostics)?;
-    let configuration = collect(read_configuration(ports.files, &root), &mut diagnostics)?;
-    let renames = collect(read_renames(ports.files, &root), &mut diagnostics)?;
-    let (Some(layout), Some(configuration), Some(renames)) = (layout, configuration, renames)
-    else {
-        return Ok(Err(diagnostics));
-    };
-    let options = collect(read_options(ports, &root, &layout), &mut diagnostics)?;
-    let found = options.as_ref().map(|(options, _)| options.as_slice());
-    let project = (&layout, &configuration, found);
-    let (known, macros) = known_names(ports, &root, project, &mut diagnostics)?;
-    let reads = read_model_reads(ports.files, &root, &layout, &known, ports.sql_parser, &[]);
-    let reads = collect(reads, &mut diagnostics)?;
-    if !diagnostics.is_empty() {
-        return Ok(Err(diagnostics));
+    let mut warnings = Vec::new();
+    let python = project_python(ports, &root, run_id)
+        .map_err(|warning| warnings.push(*warning))
+        .ok()
+        .flatten();
+    match read_with(ports, &root, python.as_deref())? {
+        Ok(read) => {
+            warnings.extend(read.warnings.iter().map(Diagnostic::of_warning));
+            Ok(Ok(Whole {
+                project: Project::of(&read),
+                read,
+                warnings,
+            }))
+        }
+        Err(problems) => {
+            warnings.extend(problems);
+            Ok(Err(warnings))
+        }
     }
-    let (Some((options, tests)), Some(mut reads)) = (options, reads) else {
-        return Ok(Err(diagnostics));
-    };
-    let mut identifiers = Identifiers::new(&renames);
-    let mut models = Vec::with_capacity(options.len());
-    for (options, tests) in options.into_iter().zip(tests) {
-        let identifier = identifiers.model(&options.name, &options.path);
-        let (code, definition_code) = read_code(ports, &root, &options.path)?;
-        let read = reads.remove(&options.name).unwrap_or_default();
-        models.push(ProjectModel {
-            options,
-            identifier,
-            code,
-            definition_code,
-            tests,
-            inputs: read.tables,
-            parameters: read.parameters,
-            macros: macros.fingerprint_inputs(&read.calls),
-        });
-    }
-    if let Err(problems) = identifiers.finish() {
-        return Ok(Err(problems.iter().map(Diagnostic::of_project).collect()));
-    }
-    Ok(Ok(Project {
-        root,
-        sources: source_names(&configuration),
-        models,
-    }))
 }
 
-/// The options of each model of `layout`, and the texts of its tests (MG-REQ-0806.8).
+/// Stage 1 of the project at `root`, every error at once (MG-REQ-0702), its `.py` models with
+/// `python`; without it, what they read is unknown.
 ///
 /// # Errors
 ///
-/// Fails with every problem of the folder files, or with those of the tests.
-fn read_options(
+/// Returns every problem of the project as `Ok(Err(..))`; fails when it cannot be read.
+pub(crate) fn read_with(
     ports: &Ports<'_>,
-    root: &std::path::Path,
-    layout: &Layout,
-) -> Result<(Vec<ModelOptions>, Vec<Vec<String>>), LayoutError> {
-    let options = read_model_options(ports.files, root, layout)?;
-    let tests = model_tests(&options, ports.sql_parser)?;
-    Ok((options, tests))
+    root: &Path,
+    python: Option<&dyn Python>,
+) -> Result<Result<ReadProject, Vec<Diagnostic>>, CliError> {
+    let read_ports = ReadPorts {
+        files: ports.files,
+        parser: ports.sql_parser,
+        python,
+        database: ports.database,
+    };
+    match read_project(&read_ports, root) {
+        Ok(read) => Ok(Ok(read)),
+        Err(ReadError::Invalid(files)) => {
+            let errors = files.iter().flat_map(|file| &file.errors);
+            Ok(Err(errors.map(Diagnostic::of_project).collect()))
+        }
+        Err(ReadError::Unreadable(error @ LayoutError::Schema(_))) => {
+            Err(CliError::Internal(error.to_string()))
+        }
+        Err(ReadError::Unreadable(error)) => Err(CliError::Unreadable(error.to_string())),
+    }
 }
 
-/// The text of the model file at `path`, relative to `root`, and the code its hashes take
-/// (MG-REQ-1204.1, MG-REQ-1204.2).
-fn read_code(
+/// A project read whole by a command that executes its steps.
+pub(crate) struct Opened<T> {
+    pub(crate) project: Project,
+    pub(crate) read: ReadProject,
+    /// The Python of its Polars steps, `None` without a `.py` model.
+    pub(crate) python: Option<Box<dyn Python>>,
+    /// What the command asked of the project.
+    pub(crate) asked: T,
+}
+
+/// Reads the project found from the current directory whole, for the command `run_id`, which
+/// plans or executes its steps, and what it asks of it with `ask`, such as its selection. A project with
+/// a `.py` model is read first without Python, so that what is wrong already, in it or in what
+/// is asked, stops the command before an environment is created (MG-REQ-0681.1); a project
+/// without one starts no Python.
+///
+/// # Errors
+///
+/// Returns every problem of the project, or of what is asked, as `Ok(Err(..))`; fails when it
+/// cannot be found or read, when `ask` fails, and when no Python can run its Polars steps.
+pub(crate) fn open<T, E: From<CliError>>(
     ports: &Ports<'_>,
-    root: &std::path::Path,
-    path: &str,
-) -> Result<(String, String), CliError> {
-    let code = read_text(ports.files, root, path)?;
-    let definition_code = model_code(ports.sql_parser, path, &code)
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
-    Ok((code, definition_code))
+    run_id: &str,
+    ask: impl Fn(&Project, &ReadProject) -> Result<Result<T, Vec<Diagnostic>>, E>,
+) -> Result<Result<Opened<T>, Vec<Diagnostic>>, E> {
+    let root = project::find(ports.environment, ports.files)?;
+    let mut read = match read_with(ports, &root, None)? {
+        Ok(read) => read,
+        Err(problems) => return Ok(Err(problems)),
+    };
+    let mut project = Project::of(&read);
+    let mut asked = match ask(&project, &read)? {
+        Ok(asked) => asked,
+        Err(problems) => return Ok(Err(problems)),
+    };
+    let python = interpreter(ports, &project, run_id)?;
+    if let Some(python) = &python {
+        read = match read_with(ports, &root, Some(python.as_ref()))? {
+            Ok(read) => read,
+            Err(problems) => return Ok(Err(problems)),
+        };
+        project = Project::of(&read);
+        // The models a `.py` model reads are known only now.
+        asked = match ask(&project, &read)? {
+            Ok(asked) => asked,
+            Err(problems) => return Ok(Err(problems)),
+        };
+    }
+    Ok(Ok(Opened {
+        project,
+        read,
+        python,
+        asked,
+    }))
 }
 
 /// The names of the sources of `configuration`, sorted.
@@ -226,16 +284,4 @@ fn source_names(configuration: &Configuration) -> Vec<String> {
         .collect();
     names.sort();
     names
-}
-
-/// The text of the file at `path`, relative to `root`.
-fn read_text(
-    files: &dyn FileSystem,
-    root: &std::path::Path,
-    path: &str,
-) -> Result<String, CliError> {
-    let bytes = files
-        .read(&root.join(path))
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
-    String::from_utf8(bytes).map_err(|_| CliError::Unreadable(format!("`{path}` is not UTF-8")))
 }

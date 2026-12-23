@@ -61,7 +61,7 @@ pub(crate) struct Stage<'a> {
     /// The `wall_time` of each model that declares one (MG-REQ-0739.2).
     pub(crate) model_wall_times: &'a BTreeMap<String, std::time::Duration>,
     /// The result file of each skipped model read pinned, used when it has no complete
-    /// candidate (MG-REQ-1203.2).
+    /// candidate (MG-REQ-1203.2), and of each model read that the plan leaves out.
     pub(crate) pinned: &'a BTreeMap<String, PathBuf>,
 }
 
@@ -187,12 +187,13 @@ impl Stage<'_> {
 
     /// The progress before any computed step runs: `skip` steps are finished, with the
     /// candidate they name as their result when it is complete (MG-REQ-0704.1), else with
-    /// their pinned result when they have one (MG-REQ-1203.2).
+    /// their pinned result when they have one (MG-REQ-1203.2), as each model the plan leaves
+    /// out (MG-REQ-0717.1).
     fn progress<'p>(&self, steps: &'p [Step]) -> Result<Progress<'p>, RunError> {
         let mut progress = Progress {
             pending: Vec::new(),
             finished: BTreeSet::new(),
-            results: BTreeMap::new(),
+            results: self.pinned.clone(),
             rows: BTreeMap::new(),
             running: 0,
             failures: BTreeMap::new(),
@@ -205,8 +206,6 @@ impl Stage<'_> {
                     if self.candidates.is_complete(&step.fingerprint)? {
                         let result = self.candidates.result(&step.fingerprint);
                         progress.results.insert(step.model.clone(), result);
-                    } else if let Some(pinned) = self.pinned.get(&step.model) {
-                        progress.results.insert(step.model.clone(), pinned.clone());
                     }
                     progress.finished.insert(step.model.clone());
                 }
@@ -264,7 +263,7 @@ impl Stage<'_> {
             return halted((self.cancel, self.engines), self.meter).map(|_| None);
         };
         self.candidates
-            .complete(&step.fingerprint, self.run_id, &copied)?;
+            .complete((&step.model, &step.fingerprint), self.run_id, &copied)?;
         Ok(Some(copied))
     }
 }
