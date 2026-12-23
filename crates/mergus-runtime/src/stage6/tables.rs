@@ -31,6 +31,8 @@ pub(super) struct PlanTable {
     pub(super) physical: String,
     /// Its definition hash (MG-REQ-1201.1).
     pub(super) definition: String,
+    /// The fingerprint of its step, the result the table is to hold (MG-REQ-0712).
+    pub(super) fingerprint: String,
     /// The rows of its candidate; `None` when this run does not write it.
     pub(super) rows: Option<Rows>,
     /// Its entry in the current manifest; for a reused model, its entry in the `prod`
@@ -66,7 +68,9 @@ pub(super) type Start<'m> = (Manifests<'m>, bool);
 
 /// The tables of the plan of `read` in gold `storage`, given the `manifests`. A gold model is
 /// written when its step computed it, or the previous manifest does not map its name to its
-/// physical table and definition (MG-REQ-1201.5); a reused one is the `prod` entry.
+/// physical table and definition (MG-REQ-1201.5) or its table holds another result, that of an
+/// earlier run, as after one that failed before it published or a rollback (MG-REQ-0712); a
+/// reused one is the `prod` entry.
 ///
 /// # Errors
 ///
@@ -148,7 +152,9 @@ fn planned(
         let from_prod = reused.is_some();
         let previous = reused.or_else(|| named(previous, name));
         let same = previous.as_ref().is_some_and(|entry| {
-            entry.physical == physical && entry.definition.as_deref() == Some(definition)
+            entry.physical == physical
+                && entry.definition.as_deref() == Some(definition)
+                && entry.fingerprint.as_ref() == Some(&step.fingerprint)
         });
         let write = !from_prod && (step.action == StepAction::Compute || !same);
         let rows = write
@@ -159,6 +165,7 @@ fn planned(
             name: name.clone(),
             physical,
             definition: definition.to_owned(),
+            fingerprint: step.fingerprint.clone(),
             rows,
             previous,
             copied: from_prod && !shares_prod,
@@ -266,6 +273,7 @@ impl Tables {
             let write = table.rows.as_ref().map(|rows| {
                 entry.physical.clone_from(&table.physical);
                 entry.definition = Some(table.definition.clone());
+                entry.fingerprint = Some(table.fingerprint.clone());
                 entry.row_count = Some(rows.count());
                 (WriteMode::Replace, rows.stream())
             });
@@ -300,6 +308,7 @@ fn new_entry(name: &str, location: &str) -> Table {
         name: name.to_owned(),
         physical: name.to_owned(),
         definition: None,
+        fingerprint: None,
         level: TableLevel::A,
         engine: ENGINE.to_owned(),
         location: location.to_owned(),

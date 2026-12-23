@@ -7,6 +7,7 @@ mod documents;
 mod lineage;
 mod parameters;
 mod periods;
+mod results;
 mod starts;
 
 use std::collections::BTreeMap;
@@ -61,6 +62,22 @@ fn gold_project(name: &str, models: &[(&str, &str)]) -> PathBuf {
 fn model(root: &Path, path: &str) -> PathBuf {
     path.split('/')
         .fold(root.join("models"), |path, part| path.join(part))
+}
+
+/// The diagnostics of `events` with their severity, by code.
+#[cfg(test)]
+fn diagnosed<'e>(events: &'e [Value], severity: &str) -> Vec<(&'e str, &'e str)> {
+    let found = events
+        .iter()
+        .filter(|it| it["type"] == "diagnostic" && it["severity"] == severity);
+    found
+        .map(|it| {
+            (
+                it["code"].as_str().unwrap(),
+                it["message"].as_str().unwrap(),
+            )
+        })
+        .collect()
 }
 
 /// The events of the command `args`, which must end with exit code 0.

@@ -170,6 +170,7 @@ fn table() -> Table {
         name: "orders".to_owned(),
         physical: "gold.orders".to_owned(),
         definition: None,
+        fingerprint: None,
         level: TableLevel::A,
         engine: "ducklake".to_owned(),
         location: "s3://lake/gold/".to_owned(),
