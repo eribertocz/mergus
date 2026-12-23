@@ -2,7 +2,7 @@
 //! committed gold tables, kept when its structure did not change, and the `catalog_state`
 //! with the integrity checks that ran.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_adapter::VersionRef;
 use mergus_catalog::{
@@ -12,6 +12,7 @@ use mergus_catalog::{
 };
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
+use mergus_contracts::names::catalog::{COLUMNS, NAME, NULLABLE, RELATIONS, SOURCE};
 use mergus_ports::{DatabaseConnection, SqlValue, quote_identifier};
 use serde_json::Value;
 
@@ -164,6 +165,26 @@ pub(super) fn previous_schema(
     let bytes = catalog.read_document(DocumentKind::Schema, &id).ok()?;
     let document = serde_json::from_slice(&bytes).ok()?;
     Some((id, document))
+}
+
+/// The elements of the list `key` of `value`.
+fn members<'v>(value: &'v Value, key: &str) -> impl Iterator<Item = &'v Value> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+/// The columns that the relation `name` of the `catalog_schema` `document` declares never null
+/// (MG-REQ-0216.3).
+pub(super) fn never_null(document: &Value, name: &str) -> BTreeSet<String> {
+    members(document, RELATIONS)
+        .filter(|relation| relation.get(SOURCE).and_then(Value::as_str) == Some(name))
+        .flat_map(|relation| members(relation, COLUMNS))
+        .filter(|column| column.get(NULLABLE) == Some(&Value::Bool(false)))
+        .filter_map(|column| column.get(NAME).and_then(Value::as_str).map(str::to_owned))
+        .collect()
 }
 
 /// The `aggregate_build` of each summary of `parts`, whose tokens take the origin of `id`;

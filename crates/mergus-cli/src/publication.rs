@@ -91,6 +91,8 @@ pub(crate) struct RunContext<'a> {
 #[derive(Default)]
 pub(crate) struct Origin {
     shares_prod: bool,
+    /// The configuration of every environment.
+    every: Option<Configuration>,
     source_commit: Option<String>,
 }
 
@@ -100,6 +102,7 @@ impl Origin {
     pub(crate) fn of(ports: &Ports<'_>, every: &Configuration, root: &Path) -> Self {
         Self {
             shares_prod: shares_prod_gold(every, ports.env),
+            every: Some(every.clone()),
             source_commit: source_commit(ports.process, root),
         }
     }
@@ -190,6 +193,7 @@ fn publish(
         environment: ports.env,
         prod: run.prod,
         shares_prod: run.origin.shares_prod,
+        every: run.origin.every.as_ref(),
         source_commit: run.origin.source_commit.as_deref(),
         mergus_version: env!("CARGO_PKG_VERSION"),
         scratch: run.scratch,

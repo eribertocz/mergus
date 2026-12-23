@@ -125,6 +125,17 @@ fn prod_gold(configuration: &Configuration) -> Option<ZoneStorage> {
         .find(|storage| storage.zone == Zone::Gold)
 }
 
+/// The catalog of the `prod` gold of the project at `root` with `configuration`, whatever
+/// environment is selected; `None` when `prod` has no gold.
+pub(crate) fn prod_catalog<'f>(
+    files: &'f dyn FileSystem,
+    root: &Path,
+    configuration: &Configuration,
+) -> Option<CatalogStore<'f>> {
+    let gold = prod_gold(configuration)?;
+    Some(CatalogStore::local(files, &resolve(root, &gold.location)))
+}
+
 /// Whether the gold of `environment` of `configuration` is `prod`'s (MG-REQ-1206.2): an
 /// environment other than `prod` that then publishes into the `prod` store (MG-REQ-1209).
 /// `false` for `prod` itself, and for an environment without a gold.

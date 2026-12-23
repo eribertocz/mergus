@@ -1,7 +1,7 @@
 //! The tables of stage 6 (MG-REQ-0719.1): the gold models of the plan, each at its published
 //! name, from its candidate, in the physical table of its definition (MG-REQ-1201); the
 //! entries of the `prod` manifest an environment reuses, copied unchanged (MG-REQ-1202.1);
-//! and every other gold table the current manifest names, kept.
+//! and every other gold table the current manifest names, kept while the project has its model.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,7 +47,8 @@ pub(super) struct PlanTable {
 pub(super) struct Tables {
     /// The gold models of the plan, in plan order.
     pub(super) planned: Vec<PlanTable>,
-    /// The gold tables of the current manifest that the plan does not compute, kept.
+    /// The gold tables of the current manifest that the plan does not compute, kept: those of
+    /// the other models of the project, and the summaries.
     pub(super) kept: Vec<Table>,
     /// The level of each table, by model.
     pub(super) levels: BTreeMap<String, TableLevel>,
@@ -79,11 +80,17 @@ pub(super) fn tables(
     let previous = manifests.0;
     let planned = planned(files, read, plan, (manifests, shares_prod))?;
     let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
+    let models: BTreeSet<String> = published_names(read).into_values().collect();
     let kept: Vec<Table> = previous
         .map(|manifest| manifest.tables.as_slice())
         .unwrap_or_default()
         .iter()
         .filter(|table| !names.contains(table.name.as_str()))
+        .filter(|table| {
+            // A model the project no longer has leaves the publication (MG-REQ-0211.2); a
+            // summary has no definition, and no model of the project (MG-REQ-0237).
+            table.definition.is_none() || models.contains(&table.name)
+        })
         .cloned()
         .collect();
     let mut levels = plan_levels(plan, &gold_capabilities());
