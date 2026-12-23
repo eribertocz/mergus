@@ -7,7 +7,7 @@ use std::path::Path;
 
 use mergus_ports::{FileSystem, PortError, SqlParser};
 use mergus_project::{CheckList, ConfigKind, Section, check_lists, read_layout};
-use mergus_runtime::{CheckContext, Rewritten, TestTables, rewrite_checks};
+use mergus_quality::{CheckContext, Rewritten, TestTables, rewrite_checks};
 
 use super::secret_reference::TextFile;
 use crate::diagnostic::{Diagnostic, Location};

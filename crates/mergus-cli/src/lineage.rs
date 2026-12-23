@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use mergus_adapter_ducklake::{Zone, zone_storage};
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
@@ -13,7 +14,7 @@ use mergus_ops::{Direction, OpsSettings, Traced};
 use mergus_project::{
     Configuration, Layout, ModelLanguage, closest_name, read_configuration, read_layout,
 };
-use mergus_runtime::{Zone, current_manifest, zone_storage};
+use mergus_publish::current_manifest;
 use serde_json::Value;
 
 use crate::args::Invocation;

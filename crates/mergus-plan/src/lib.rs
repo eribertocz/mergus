@@ -50,6 +50,8 @@
 //! input columns each output column references (MG-REQ-1035.2), or none resolved
 //! (MG-REQ-1035.3).
 //!
+//! A step of the plan that fails is a [`StepFailure`], whichever crate runs it.
+//!
 //! The crate is pure: it performs no I/O (MG-REQ-0004).
 
 #![forbid(unsafe_code)]
@@ -72,6 +74,7 @@ mod passport;
 mod period;
 mod refresh;
 mod segment;
+mod step_failure;
 mod types;
 
 pub use build::{Plan, plan};
@@ -95,3 +98,4 @@ pub use refresh::{By, Deletes, Refresh, Storage, refresh, storage};
 pub use segment::{
     ColumnRead, Crossing, CrossingColumn, Engine, Fused, ModelStep, OutputColumn, Segments, segment,
 };
+pub use step_failure::StepFailure;

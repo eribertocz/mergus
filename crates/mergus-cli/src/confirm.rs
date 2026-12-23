@@ -4,7 +4,7 @@
 //! `--yes`.
 
 use mergus_ops::CANCELLED;
-use mergus_runtime::CancelToken;
+use mergus_ports::CancelToken;
 
 use crate::args::Invocation;
 use crate::commands::YES;

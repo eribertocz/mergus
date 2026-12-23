@@ -6,10 +6,9 @@ use std::io::BufRead;
 use std::path::Path;
 
 use mergus_ports::{
-    Clock, Database, Environment, FileSystem, Keychain, Network, Process, PythonInstaller, Random,
-    Spawner, SqlParser,
+    CancelToken, Clock, Database, Environment, FileSystem, Keychain, Network, Process,
+    PythonInstaller, Random, Spawner, SqlParser,
 };
-use mergus_runtime::CancelToken;
 use mergus_security::{SecretPlaces, Witness};
 
 use crate::confirm::Confirmations;

@@ -3,9 +3,9 @@
 
 #![cfg(test)]
 
+use mergus_adapter_ducklake::Profile;
 use mergus_catalog::parse_rfc3339;
 use mergus_ops::{LineKind, rfc3339};
-use mergus_runtime::Profile;
 use mergus_security::{Reference, SecretRef};
 use mergus_source::{Dialect, Load, Mode, SourceKind, Temporal, Window};
 use proptest::prelude::*;

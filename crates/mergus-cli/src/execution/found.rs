@@ -4,9 +4,9 @@
 use std::collections::BTreeSet;
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
+use mergus_cycle::Run;
 use mergus_plan::{Plan, PlanError, PlanRequest};
 use mergus_project::Configuration;
-use mergus_runtime::Run;
 
 use super::reuse::reused;
 use super::upstream::{left_out, stale};

@@ -1,7 +1,7 @@
 //! MG-REQ-0452: `mergus run`, the real binary on real files, loads the file sources of the
 //! project into raw before its models read them, and reports the lines of their loads. A
 //! DuckDB source cannot hold two columns equal but for letter case, so MG-REQ-0408 is tested
-//! on the inputs of a run, in `mergus-runtime`, from a simulated source. The test skips when
+//! on the inputs of a run, in `mergus-cycle`, from a simulated source. The test skips when
 //! the DuckDB extensions the run loads are not cached and cannot be downloaded and `CI` is
 //! unset; in CI it fails instead.
 

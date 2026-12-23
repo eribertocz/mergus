@@ -1,0 +1,14 @@
+//! The integration tests of `mergus-load`, in one test binary so that each system links
+//! one program for the crate (MG-REQ-0136.9).
+
+mod encryption;
+mod files;
+mod held;
+mod incremental;
+mod inputs;
+mod pii;
+mod pii_dev;
+mod raw;
+mod raw_symlink;
+mod simulation;
+mod unclassified_pii;

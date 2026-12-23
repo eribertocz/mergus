@@ -6,13 +6,13 @@ mod human;
 mod sources;
 mod world;
 
-use mergus_ops::OpsSettings;
-use mergus_ops::alerts::{AlertKind, Findings, Resolved};
-use mergus_project::{Configuration, read_configuration};
-use mergus_runtime::{
+use mergus_cycle::{
     NOT_SCHEDULED, SCHEDULED, ScheduleError, ScheduleFiles, ScheduleOutput, ScheduleWorld,
     Scheduler, SchedulerPorts, Signals, StatusFacts, schedule_status,
 };
+use mergus_ops::OpsSettings;
+use mergus_ops::alerts::{AlertKind, Findings, Resolved};
+use mergus_project::{Configuration, read_configuration};
 
 use world::World;
 pub(crate) use world::breach_findings;
@@ -216,7 +216,7 @@ fn signals(ports: &Ports<'_>) -> Signals {
     let signals = Signals {
         interrupt: ports.cancel.clone(),
         interrupt_again: ports.cancel_again.clone(),
-        terminate: mergus_runtime::CancelToken::new(),
+        terminate: mergus_ports::CancelToken::new(),
     };
     ports.spawner.on_termination(signals.terminate.clone());
     signals

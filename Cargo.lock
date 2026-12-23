@@ -2051,6 +2051,7 @@ dependencies = [
  "mergus-adapter",
  "mergus-contracts",
  "mergus-ports",
+ "mergus-project",
  "mergus-sim",
  "serde_json",
  "thiserror",
@@ -2092,15 +2093,20 @@ dependencies = [
  "divan",
  "flate2",
  "insta",
+ "mergus-adapter-ducklake",
  "mergus-catalog",
  "mergus-contracts",
+ "mergus-cycle",
+ "mergus-engine-duckdb",
  "mergus-engine-polars",
+ "mergus-load",
  "mergus-menura",
  "mergus-ops",
  "mergus-plan",
  "mergus-ports",
  "mergus-project",
- "mergus-runtime",
+ "mergus-publish",
+ "mergus-quality",
  "mergus-security",
  "mergus-sim",
  "mergus-source",
@@ -2135,6 +2141,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "mergus-cycle"
+version = "0.8.0"
+dependencies = [
+ "arrow",
+ "jiff",
+ "mergus-adapter",
+ "mergus-adapter-ducklake",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-engine-duckdb",
+ "mergus-engine-polars",
+ "mergus-load",
+ "mergus-ops",
+ "mergus-plan",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-publish",
+ "mergus-quality",
+ "mergus-security",
+ "mergus-sim",
+ "mergus-source",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "mergus-engine-duckdb"
 version = "0.8.0"
 dependencies = [
@@ -2155,6 +2187,27 @@ dependencies = [
  "mergus-security",
  "mergus-sim",
  "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mergus-load"
+version = "0.8.0"
+dependencies = [
+ "arrow",
+ "mergus-adapter",
+ "mergus-adapter-ducklake",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-cycle",
+ "mergus-ops",
+ "mergus-plan",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-security",
+ "mergus-sim",
+ "mergus-source",
  "serde_json",
  "thiserror",
 ]
@@ -2234,30 +2287,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "mergus-quality"
+name = "mergus-publish"
 version = "0.8.0"
 dependencies = [
  "arrow",
- "mergus-contracts",
- "mergus-ports",
- "mergus-project",
- "proptest",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "mergus-runtime"
-version = "0.8.0"
-dependencies = [
- "arrow",
- "jiff",
  "mergus-adapter",
  "mergus-adapter-ducklake",
  "mergus-catalog",
  "mergus-contracts",
- "mergus-engine-duckdb",
- "mergus-engine-polars",
+ "mergus-cycle",
  "mergus-menura",
  "mergus-ops",
  "mergus-plan",
@@ -2266,7 +2304,19 @@ dependencies = [
  "mergus-quality",
  "mergus-security",
  "mergus-sim",
- "mergus-source",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mergus-quality"
+version = "0.8.0"
+dependencies = [
+ "arrow",
+ "mergus-contracts",
+ "mergus-ports",
+ "mergus-project",
+ "proptest",
  "serde_json",
  "thiserror",
 ]
@@ -2296,14 +2346,16 @@ dependencies = [
  "mergus-adapter-ducklake",
  "mergus-catalog",
  "mergus-contracts",
+ "mergus-cycle",
  "mergus-engine-duckdb",
  "mergus-engine-polars",
+ "mergus-load",
  "mergus-ops",
  "mergus-plan",
  "mergus-ports",
  "mergus-project",
+ "mergus-publish",
  "mergus-quality",
- "mergus-runtime",
  "mergus-security",
  "mergus-source",
  "serde_json",

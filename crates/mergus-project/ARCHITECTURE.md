@@ -27,6 +27,7 @@
 | `StepEngine`, `StepInput`, `InputSource` | The engine of a step, and what each parameter reads: a step, a model or a raw table |
 | `PythonModelError` | A problem of a `.py` model, `MG-0618` to `MG-0626`, inside `ProjectError::Python` |
 | `PythonLib`, `PythonLibModule` | The modules of `lib/`: path, hash and the `lib` modules each imports |
+| `ReadProject`, `ReadModel` | The whole project as stage 1 of a run gives it, and one model of it |
 | `Identifiers` | Gives each object its identifier and collects the ones given twice |
 
 Functions: `read_layout`, `read_configuration`, `read_model_options`, `is_valid_name`, `suggest_valid_name`, `closest_name`, `read_renames`, `derive_identifier`, `read_sql_references`, `read_macros`, `sql_calls`, `read_seeds`, `read_python_model` and `read_python_lib`.

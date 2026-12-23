@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::thread;
 
 use mergus_ports::Random;
-use mergus_runtime::{PublishError, Published};
+use mergus_publish::{PublishError, Published};
 use mergus_sim::{FaultClass, Reached, Scenario, SimCrash, Simulator, Violation};
 
 use crate::scenarios::files::RunFiles;

@@ -2,7 +2,7 @@
 //! findings reported as warnings followed by the reason (MG-REQ-0233).
 
 use mergus_plan::GateError;
-use mergus_runtime::SCHEMA_GATE_FORCED;
+use mergus_publish::SCHEMA_GATE_FORCED;
 
 use crate::args::Invocation;
 use crate::commands::{Command, FORCE_SCHEMA, REASON};

@@ -1,0 +1,154 @@
+//! MG-REQ-0731 and MG-REQ-0732: the age of a gold table, when it is due and when it is in
+//! breach.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::time::Duration;
+
+use mergus_cycle::{ReadPorts, read_project};
+use mergus_ops::FreshnessFacts;
+use mergus_ports::real::RealSqlParser;
+use mergus_ports::{FileSystem, Timestamp};
+use mergus_publish::{fresh_duration, fresh_tables, fresh_without_raw, judge};
+use mergus_sim::SimFileSystem;
+
+const HOUR: i128 = 3_600_000_000_000;
+const T: i128 = 1_800_000_000_000_000_000;
+
+#[cfg(test)]
+fn project() -> SimFileSystem {
+    let files = SimFileSystem::new();
+    for (path, text) in [
+        ("project.toml", "name = \"sales\"\n"),
+        (
+            "sources/erp.toml",
+            "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.orders]\nincremental = \"at\"\n[tables.items]\n",
+        ),
+        (
+            "sources/crm.toml",
+            "kind = \"database\"\nmode = \"connect\"\nengine = \"postgresql\"\nconnection = \"secret:crm\"\n[tables.leads]\n",
+        ),
+        ("models/stg_orders.sql", "SELECT * FROM raw.erp__orders"),
+        ("models/stg_items.sql", "SELECT * FROM raw.erp__items"),
+        (
+            "models/gold/sales/orders.sql",
+            "SELECT o.* FROM stg_orders o JOIN stg_items i ON true",
+        ),
+        (
+            "models/gold/sales/totals.sql",
+            "SELECT count(*) AS n FROM orders",
+        ),
+        ("models/gold/sales/calendar.sql", "SELECT 1 AS day"),
+        (
+            "models/gold/sales/mergus.toml",
+            "[orders]\nfresh = \"6h\"\nowner = \"ana\"\n[calendar]\nfresh = \"1d\"\n",
+        ),
+    ] {
+        let path = Path::new("/p").join(path);
+        files.create_dir_all(path.parent().unwrap()).unwrap();
+        files.write(&path, text.as_bytes()).unwrap();
+    }
+    files
+}
+
+#[cfg(test)]
+fn at(hours: i128) -> Timestamp {
+    Timestamp::from_unix_nanos(T + hours * HOUR)
+}
+
+#[cfg(test)]
+fn checked(pairs: &[(&str, i128)]) -> FreshnessFacts {
+    FreshnessFacts {
+        last_checked: pairs
+            .iter()
+            .map(|(table, hours)| (("erp".to_owned(), (*table).to_owned()), at(*hours)))
+            .collect::<BTreeMap<_, _>>(),
+        expected: None,
+    }
+}
+
+// size: each case of MG-REQ-0731.1 to .3 on one project, in order
+#[test]
+fn mg_req_0731_fresh_runs_only_with_new_data() {
+    let files = project();
+    let parser = RealSqlParser::new();
+    let ports = ReadPorts {
+        files: &files,
+        parser: &parser,
+        python: None,
+        database: None,
+    };
+    let read = read_project(&ports, Path::new("/p")).unwrap();
+    let tables = fresh_tables(&read);
+    let names: Vec<&str> = tables.iter().map(|table| table.model.as_str()).collect();
+    assert_eq!(names, ["calendar", "orders"]);
+    let orders = &tables[1];
+    assert_eq!(orders.table, "gold.sales.orders");
+    assert_eq!(orders.fresh, Duration::from_secs(6 * 3600));
+    assert_eq!(orders.owner.as_deref(), Some("ana"));
+    let raw: Vec<_> = orders.raw.iter().map(|(s, t)| format!("{s}.{t}")).collect();
+    assert_eq!(raw, ["erp.items", "erp.orders"]);
+    assert_eq!(
+        orders.downstream.iter().collect::<Vec<_>>(),
+        ["gold.sales.totals"]
+    );
+    // MG-REQ-0731.3: `calendar` reads no raw table: never due, never in breach, MG-0718.
+    assert!(tables[0].raw.is_empty());
+    let calendar = judge(&tables[0], &FreshnessFacts::default(), at(100));
+    assert!(!calendar.due && !calendar.breach && calendar.due_at.is_none());
+    assert_eq!(
+        fresh_without_raw(&read),
+        [(
+            "calendar".to_owned(),
+            "models/gold/sales/calendar.sql".to_owned()
+        )]
+    );
+    // MG-REQ-0731.2: a raw table never checked makes it due at once.
+    let never = judge(orders, &checked(&[("orders", 0)]), at(1));
+    assert!(never.due && !never.breach);
+    assert_eq!(never.age, None);
+    // The age is from the oldest check; due at fresh minus a tenth of fresh.
+    let facts = checked(&[("orders", 0), ("items", 1)]);
+    let early = judge(orders, &facts, at(5));
+    assert_eq!(early.checked_at, Some(at(0)));
+    assert_eq!(early.age, Some(Duration::from_secs(5 * 3600)));
+    assert_eq!(
+        early.due_at,
+        Some(Timestamp::from_unix_nanos(
+            T + 6 * HOUR - 36 * 60_000_000_000
+        ))
+    );
+    assert!(!early.due);
+    assert!(judge(orders, &facts, at(6)).due);
+    // With at least 3 runs, the expected duration is their median.
+    let measured = FreshnessFacts {
+        expected: Some(Duration::from_secs(3600)),
+        ..facts.clone()
+    };
+    assert_eq!(judge(orders, &measured, at(0)).due_at, Some(at(5)));
+    // A new check that brought no rows still makes the data fresh: nothing is due.
+    let rechecked = checked(&[("orders", 5), ("items", 5)]);
+    assert!(!judge(orders, &rechecked, at(6)).due);
+    assert_eq!(fresh_duration("90m"), Some(Duration::from_secs(5400)));
+    assert_eq!(fresh_duration("2d"), Some(Duration::from_secs(172_800)));
+    assert_eq!(fresh_duration("6s"), None);
+}
+
+#[test]
+fn mg_req_0732_freshness_breach_recorded() {
+    let files = project();
+    let parser = RealSqlParser::new();
+    let ports = ReadPorts {
+        files: &files,
+        parser: &parser,
+        python: None,
+        database: None,
+    };
+    let read = read_project(&ports, Path::new("/p")).unwrap();
+    let tables = fresh_tables(&read);
+    let orders = &tables[1];
+    let facts = checked(&[("orders", 0), ("items", 0)]);
+    assert!(!judge(orders, &facts, at(6)).breach);
+    let late = judge(orders, &facts, Timestamp::from_unix_nanos(T + 6 * HOUR + 1));
+    assert!(late.breach && late.due);
+}

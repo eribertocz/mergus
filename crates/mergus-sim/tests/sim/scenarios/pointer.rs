@@ -12,7 +12,7 @@ use std::sync::Arc;
 use mergus_adapter::WriteMode;
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_ports::Random;
-use mergus_runtime::{PublicationStep, PublishError, Published};
+use mergus_publish::{PublicationStep, PublishError, Published};
 use mergus_sim::{FaultClass, Rate, Reached, Scenario, SimCrash, Violation};
 
 use crate::scenarios::files::RunFiles;

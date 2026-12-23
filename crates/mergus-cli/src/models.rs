@@ -4,11 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use mergus_cycle::{ReadError, ReadPorts, add_uses, read_project, with_macros};
 use mergus_plan::{PlanModel, PlanRequest};
 use mergus_ports::Python;
-use mergus_project::{Configuration, Effective, Identifier, LayoutError, ModelOptions};
-use mergus_runtime::{
-    ReadError, ReadModel, ReadPorts, ReadProject, add_uses, read_project, with_macros,
+use mergus_project::{
+    Configuration, Effective, Identifier, LayoutError, ModelOptions, ReadModel, ReadProject,
 };
 
 use crate::diagnostic::Diagnostic;
@@ -28,7 +28,7 @@ pub(crate) struct ProjectModel {
     /// The text of its file.
     pub(crate) code: String,
     /// The code its fingerprint and definition hash take: the
-    /// [`mergus_runtime::model_code`] of its file (MG-REQ-1204.1, MG-REQ-1204.2).
+    /// [`mergus_cycle::model_code`] of its file (MG-REQ-1204.1, MG-REQ-1204.2).
     pub(crate) definition_code: String,
     /// The texts of its tests its fingerprint and definition hash take (MG-REQ-0806.8).
     pub(crate) tests: Vec<String>,

@@ -5,8 +5,8 @@
 
 use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
 use mergus_contracts::{Contract, validate};
+use mergus_cycle::{RollbackError, RollbackPlan, find_rollback, roll_back};
 use mergus_project::read_configuration;
-use mergus_runtime::{RollbackError, RollbackPlan, find_rollback, roll_back};
 
 use crate::args::Invocation;
 use crate::commands::{DRY_RUN, SOURCE_ENV};
