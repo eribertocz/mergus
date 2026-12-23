@@ -13,7 +13,7 @@ use mergus_ports::{Process, ProcessCommand};
 use serde_json::{Value, json};
 
 use crate::polars_run::polars_python;
-use crate::support::{has_extensions, mergus, new_project, run, texts, write};
+use crate::support::{has_extensions, mergus, new_project, texts, write};
 
 /// A new project, its Python the interpreter that imports `polars`; `None` skips the test.
 fn python_project(name: &str) -> Option<PathBuf> {
@@ -122,9 +122,7 @@ fn mg_req_0526_a_python_model_of_any_zone_or_without_rows_is_stored() {
             &models.join("counted.sql"),
             "SELECT count(*) AS n FROM visits",
         );
-        let (events, code, stderr) = run(&root, &["visits+"]);
-        // A `.sql` model cannot read a `.py` one yet.
-        assert_eq!(code, Some(10), "{events:?}\n{stderr}");
+        succeeds(&root, &["run", "--json", "visits+"]);
         RealFileSystem
             .remove_file(&models.join("counted.sql"))
             .unwrap();
