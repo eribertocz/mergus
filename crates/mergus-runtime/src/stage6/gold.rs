@@ -11,7 +11,7 @@ use super::tables::{PlanTable, Tables};
 use super::{PublishTarget, RunPublication, resolve};
 use crate::encrypted::Encrypted;
 use crate::raw_open::is_unencrypted;
-use crate::{Catalog, PublicationStep, PublishError, RawError, Zone, ZoneStorage};
+use crate::{Catalog, PublicationStep, PublishError, ZoneStorage};
 
 /// The name the gold catalog is attached as: never `gold`, the first part of the name of each
 /// gold table, which the integrity checks read (MG-REQ-0234.3).
@@ -115,10 +115,9 @@ pub(super) fn open(
     };
     let session = session.map_err(|error| {
         if target.encrypted && is_unencrypted(&error) {
-            PublishError::Unencrypted(Box::new(RawError::UnencryptedCatalog {
-                zone: Zone::Gold,
+            PublishError::Unencrypted {
                 catalog: target.gold.catalog.name().to_owned(),
-            }))
+            }
         } else {
             PublishError::gold(location, step, "be attached")(error)
         }

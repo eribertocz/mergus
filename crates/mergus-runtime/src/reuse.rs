@@ -79,18 +79,23 @@ pub fn mixed_run(plan: &Plan) -> Option<MixedRun> {
     (!reused.is_empty() && !computed.is_empty()).then_some(MixedRun { reused, computed })
 }
 
+/// The `prod` gold location, its pointer, its manifest or a pinned table cannot be read
+/// (MG-REQ-1203.3): the code [`PROD_UNREADABLE`].
+#[derive(Debug, thiserror::Error)]
+#[error("the `prod` gold location `{location}` cannot be read: {reason}")]
+pub struct ProdUnreadable {
+    /// The `prod` gold location.
+    pub location: String,
+    /// Why.
+    pub reason: String,
+}
+
 /// Why reusing `prod` failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ReuseError {
-    /// The `prod` gold location, its pointer, its manifest or a pinned table cannot be read
-    /// (MG-REQ-1203.3).
-    #[error("the `prod` gold location `{location}` cannot be read: {reason}")]
-    ProdUnreadable {
-        /// The `prod` gold location.
-        location: String,
-        /// Why.
-        reason: String,
-    },
+    /// `prod` cannot be read.
+    #[error(transparent)]
+    ProdUnreadable(#[from] ProdUnreadable),
     /// The plan would write a physical table of the current `prod` manifest
     /// (MG-REQ-1202.2).
     #[error(
@@ -110,7 +115,7 @@ impl ReuseError {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::ProdUnreadable { .. } => PROD_UNREADABLE,
+            Self::ProdUnreadable(_) => PROD_UNREADABLE,
             Self::SharedTable { .. } => SHARED_TABLE,
         }
     }
@@ -171,7 +176,7 @@ pub fn prod_manifest(
     };
     let directory = resolve(root, &gold.location);
     let catalog = CatalogStore::local(files, &directory);
-    let previous = Previous::read(&catalog, PROD).map_err(|error| ReuseError::ProdUnreadable {
+    let previous = Previous::read(&catalog, PROD).map_err(|error| ProdUnreadable {
         location: gold.location.clone(),
         reason: error.to_string(),
     })?;
@@ -329,9 +334,11 @@ pub fn read_reused(
     let (Some(gold), false) = (prod_gold(project.configuration), wanted.is_empty()) else {
         return Ok(BTreeMap::new());
     };
-    let unreadable = |reason: String| ReuseError::ProdUnreadable {
-        location: gold.location.clone(),
-        reason,
+    let unreadable = |reason: String| {
+        ReuseError::from(ProdUnreadable {
+            location: gold.location.clone(),
+            reason,
+        })
     };
     let adapter = prod_adapter(ports, project, &gold).map_err(&unreadable)?;
     let store = CatalogStore::local(ports.files, &resolve(project.root, &gold.location));

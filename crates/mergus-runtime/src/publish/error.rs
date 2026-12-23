@@ -13,6 +13,9 @@ use crate::StepFailure;
 /// document Mergus built that does not match Menura's schema (MG-1304).
 const INTERNAL: &str = "MG-1304";
 
+/// The code of a gold catalog that exists unencrypted (MG-REQ-1053.1).
+const UNENCRYPTED: &str = "MG-0503";
+
 /// The code of gold storage that cannot be opened, read or written: exit code 3, retryable
 /// (MG-REQ-0905.1).
 pub const GOLD_STORAGE: &str = "MG-0902";
@@ -132,8 +135,14 @@ pub enum PublishError {
     },
     /// `[gold]` sets `encrypted = true` and the gold catalog exists unencrypted: it is
     /// refused as raw is (MG-REQ-1053.1).
-    #[error("publication stopped at the commit: {0}")]
-    Unencrypted(Box<crate::RawError>),
+    #[error(
+        "publication stopped at the commit: the gold catalog `{catalog}` is not encrypted; \
+         Mergus never writes gold unencrypted"
+    )]
+    Unencrypted {
+        /// The catalog: its file, or the secret reference of its connection.
+        catalog: String,
+    },
     /// A pin recipe or the catalogs of the tables were refused.
     #[error("publication stopped at the tokens: {0}")]
     Pin(#[from] PinError),
@@ -246,7 +255,7 @@ impl PublishError {
             | Self::Storage { step, .. }
             | Self::Chain { step, .. }
             | Self::Catalog { step, .. } => Some(*step),
-            Self::Unencrypted(_) => Some(PublicationStep::Commit),
+            Self::Unencrypted { .. } => Some(PublicationStep::Commit),
             Self::Lease(_) => Some(PublicationStep::Pointer),
             Self::Pin(_) | Self::Token(_) | Self::NoToken { .. } => Some(PublicationStep::Tokens),
             Self::Invariant { .. } => Some(PublicationStep::Manifest),
@@ -270,7 +279,7 @@ impl PublishError {
                 .unwrap_or(INTERNAL),
             Self::Gold { .. } | Self::Storage { .. } => GOLD_STORAGE,
             Self::UnstorableType { .. } => UNSTORABLE_TYPE,
-            Self::Unencrypted(source) => source.code().unwrap_or(INTERNAL),
+            Self::Unencrypted { .. } => UNENCRYPTED,
             Self::Chain { source, .. } => chain_code(source),
             Self::StateRule(source) => source.code().unwrap_or(INTERNAL),
             Self::Catalog { source, .. } => catalog_code(source),
