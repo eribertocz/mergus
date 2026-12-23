@@ -189,6 +189,24 @@ pub(crate) const REAL_PORTS_USERS: [&str; 4] = [
     "mergus-testkit",
 ];
 
+/// The layer of the edges: the crates that translate between Mergus and who calls it.
+pub(crate) const EDGE_LAYER: Layer = Layer::Number(5);
+
+/// The members an edge may link (MG-REQ-0116.3).
+pub(crate) const LINKED_BY_EDGES: [&str; 3] =
+    ["mergus-runtime", "mergus-contracts", "mergus-ports"];
+
+/// The members `mergus-cli` still links while its commands move behind the command API, one
+/// commit each: the list only gets shorter, and it goes with the last command (#810).
+pub(crate) const STILL_LINKED_BY_CLI: [&str; 6] = [
+    "mergus-catalog",
+    "mergus-ops",
+    "mergus-plan",
+    "mergus-project",
+    "mergus-security",
+    "mergus-source",
+];
+
 /// Returns the row of the crate table for `name`, or `None`.
 pub(crate) fn find(name: &str) -> Option<&'static Crate> {
     CRATES.iter().find(|row| row.name == name)

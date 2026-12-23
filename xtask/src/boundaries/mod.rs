@@ -12,7 +12,10 @@ use std::path::Path;
 
 use crate::failure::Failure;
 use crate::metadata::{self, Dependency, Kind, Package, Workspace};
-use crates::{Layer, REAL_PORTS_USERS, SHARED_LAYER_3, TEST_CRATES};
+use crates::{
+    EDGE_LAYER, LINKED_BY_EDGES, Layer, REAL_PORTS_USERS, SHARED_LAYER_3, STILL_LINKED_BY_CLI,
+    TEST_CRATES,
+};
 
 /// Checks the boundaries of the workspace that contains `dir`.
 ///
@@ -36,6 +39,7 @@ pub(crate) fn problems(workspace: &Workspace) -> Vec<String> {
     keyring(workspace, &mut problems);
     confinement(workspace, &mut problems);
     test_crates(workspace, &mut problems);
+    edges(workspace, &STILL_LINKED_BY_CLI, &mut problems);
     problems
 }
 
@@ -278,6 +282,34 @@ fn test_crates(workspace: &Workspace, problems: &mut Vec<String>) {
                 problems.push(format!(
                     "MG-REQ-0126.8: `{}` depends on `{}` outside `[dev-dependencies]`",
                     member.name, dependency.name
+                ));
+            }
+        }
+    }
+}
+
+/// MG-REQ-0126.9: an edge links only `mergus-runtime`, whose command API is its one way to
+/// reach Mergus, `mergus-contracts` and `mergus-ports`. The members in `moving` are the ones
+/// `mergus-cli` still links while its commands move.
+fn edges(workspace: &Workspace, moving: &[&str], problems: &mut Vec<String>) {
+    for member in &workspace.members {
+        if !crates::find(&member.name).is_some_and(|row| row.layer == EDGE_LAYER) {
+            continue;
+        }
+        let linked: BTreeSet<&str> = linked_members(workspace, member)
+            .map(|target| target.name.as_str())
+            .collect();
+        let moving = if member.name == "mergus-cli" {
+            moving
+        } else {
+            &[]
+        };
+        for target in &linked {
+            if !LINKED_BY_EDGES.contains(target) && !moving.contains(target) {
+                problems.push(format!(
+                    "MG-REQ-0126.9: `{}` depends on `{target}`; an edge depends only on \
+                     `mergus-runtime`, `mergus-contracts` and `mergus-ports`",
+                    member.name
                 ));
             }
         }

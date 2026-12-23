@@ -23,6 +23,8 @@
 //! - `error-catalog`: every error code has a complete file in `crates/mergus-cli/errors/`, in
 //!   the range of its rules and emitted by a test, and the codes of an area have no gap
 //!   (MG-REQ-1335).
+//! - `doctests`: every public function and trait of the command API and of the contracts has
+//!   an example that runs (MG-REQ-0106).
 //! - `license-headers`: every member declares its license in `Cargo.toml` (MG-REQ-1747).
 //! - `governance-files`: the governance documents exist and are not empty (MG-REQ-1749).
 //! - `release-trigger`: only a workflow triggered by a push of tags matching `v*` grants
@@ -82,6 +84,7 @@ mod content;
 mod contracts;
 mod coverage;
 mod crate_docs;
+mod doctests;
 mod error_catalog;
 mod failure;
 mod governance_files;
@@ -115,7 +118,7 @@ use std::process::ExitCode;
 use failure::Failure;
 
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
-     check-boundaries|language|size|secrets|sql-concatenation|crate-docs|error-catalog|\
+     check-boundaries|language|size|secrets|sql-concatenation|crate-docs|doctests|error-catalog|\
      license-headers|governance-files|release-trigger|test-levels|property-tests|\
      fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
@@ -192,6 +195,7 @@ fn check(command: &str) -> Result<(), Failure> {
         "secrets" => content::check(&root, content::SECRETS),
         "sql-concatenation" => content::check(&root, content::SQL_CONCATENATION),
         "crate-docs" => crate_docs::check(&root),
+        "doctests" => doctests::check(&root),
         "error-catalog" => error_catalog::check(&root),
         "license-headers" => license::check(&root),
         "governance-files" => governance_files::check(&root),

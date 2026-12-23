@@ -68,6 +68,11 @@ sql-concatenation:
 crate-docs:
     cargo xtask crate-docs
 
+# Fails when an entry point of the command API or of a contract has no example that runs
+# (MG-REQ-0106).
+doctests:
+    cargo xtask doctests
+
 # Fails when the error catalog of `crates/mergus-cli/errors/` is incomplete, or a code in the
 # code has no file (MG-REQ-1335).
 error-catalog:

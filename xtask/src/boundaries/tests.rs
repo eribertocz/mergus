@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use super::crates::find;
-use super::{layer_allows, problems};
+use super::crates::{STILL_LINKED_BY_CLI, find};
+use super::{edges, layer_allows, problems};
 use crate::metadata;
 use crate::workspace;
 
@@ -162,4 +162,48 @@ fn mg_req_0124_test_crates_outside_dev_dependencies_fail() {
             "MG-REQ-0126.8: `mergus-runtime` depends on `mergus-testkit` outside `[dev-dependencies]`",
         ]
     );
+}
+
+/// Runs MG-REQ-0126.9 on the workspace in `dir`, with no member still allowed.
+fn edge_problems(dir: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    edges(&metadata::read(dir).unwrap(), &[], &mut problems);
+    problems
+}
+
+/// The problem of the edge `edge` that depends on `target`.
+fn behind(edge: &str, target: &str) -> String {
+    format!(
+        "MG-REQ-0126.9: `{edge}` depends on `{target}`; an edge depends only on \
+         `mergus-runtime`, `mergus-contracts` and `mergus-ports`"
+    )
+}
+
+#[test]
+fn mg_req_0116_edges_depend_only_on_the_command_api() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/boundaries/edges");
+    assert_eq!(
+        edge_problems(&dir),
+        [
+            behind("mergus-cli", "mergus-project"),
+            behind("mergus-py", "mergus-cli"),
+            behind("mergus-py", "mergus-plan"),
+        ]
+    );
+    // `mergus-project` is on the list of the members the CLI still links; the list lets no
+    // other edge through.
+    assert_eq!(
+        problems_of("edges", "MG-REQ-0126.9"),
+        [
+            behind("mergus-py", "mergus-cli"),
+            behind("mergus-py", "mergus-plan")
+        ]
+    );
+}
+
+/// The list holds what the CLI links and nothing more, so that it only gets shorter.
+#[test]
+fn mg_req_0126_the_cli_links_every_member_still_allowed() {
+    let still = STILL_LINKED_BY_CLI.map(|target| behind("mergus-cli", target));
+    assert_eq!(edge_problems(&workspace::root().unwrap()), still);
 }
