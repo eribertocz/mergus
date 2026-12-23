@@ -51,7 +51,8 @@ impl Setting {
 impl Drop for Setting {
     fn drop(&mut self) {
         if let Some(root) = self.dir.parent() {
-            let _ = std::fs::remove_dir_all(root);
+            let removed = std::fs::remove_dir_all(root);
+            assert!(removed.is_ok() || std::thread::panicking(), "{removed:?}");
         }
     }
 }
