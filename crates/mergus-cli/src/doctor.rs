@@ -10,10 +10,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_events_v1::{CommandResult, SecretReference};
+use mergus_cycle::{Profile, zone_storage};
 use mergus_project::{
     Configuration, Layout, ModelLanguage, closest_name, read_configuration, read_layout,
 };
-use mergus_runtime::{Profile, zone_storage};
 use mergus_security::{
     KEYCHAIN_SERVICE, PiiDecisions, Reference, SecretOrigin, SecretRef, pii_key_name,
 };

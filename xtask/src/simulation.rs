@@ -39,12 +39,12 @@ const BATCH: u64 = 2_000;
 /// A group of scenarios run by one test process, as `(package, test target, tests)`. Each
 /// crate has one integration test binary, so a test names its module (MG-REQ-0136.9).
 pub(crate) type Scenario = (&'static str, &'static str, &'static [&'static str]);
-/// The scenarios, each run by a test process of its own; those of `mergus-runtime` share one.
+/// The scenarios, each run by a test process of its own; those of `mergus-cycle` share one.
 /// `cargo xtask ci --part` gives them to its simulation parts by index.
 pub(crate) const SCENARIOS: [Scenario; 11] = [
     (
-        "mergus-runtime",
-        "runtime",
+        "mergus-cycle",
+        "cycle",
         &[
             "incremental::simulation::mg_req_0143_resume_is_exactly_once_under_the_simulator",
             "unclassified_pii::mg_req_0146_unclassified_pii_blocked",

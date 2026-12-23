@@ -1,6 +1,6 @@
 //! MG-REQ-1004: `mergus doctor` shows where each secret reference resolves, never its value.
 
-use mergus_runtime::CancelToken;
+use mergus_cycle::CancelToken;
 use mergus_security::SecretRef;
 use mergus_sim::{DatabaseFaults, SimDatabase, SimKeychain, SimProcess, SimRandom};
 

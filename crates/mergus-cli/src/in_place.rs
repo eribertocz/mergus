@@ -8,11 +8,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use mergus_ports::verified_connection;
-use mergus_project::Source;
-use mergus_runtime::{
+use mergus_cycle::{
     InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, RawOffTable, ReadProject, SqlCatalog,
 };
+use mergus_ports::verified_connection;
+use mergus_project::Source;
 use mergus_security::{ExposeSecret, Reference};
 use mergus_source::SourceCare;
 

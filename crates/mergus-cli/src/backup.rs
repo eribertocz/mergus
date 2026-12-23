@@ -197,7 +197,7 @@ fn pinned(
     environment: &str,
     scratch: &Path,
 ) -> Vec<Diagnostic> {
-    match mergus_runtime::current_manifest(ports.files, root, seen, environment) {
+    match mergus_cycle::current_manifest(ports.files, root, seen, environment) {
         Ok(Some(manifest)) => tables::unreadable(ports, seen, &manifest, scratch),
         // The walk of the chain reports a manifest that is missing or cannot be read.
         Ok(None) | Err(_) => Vec::new(),

@@ -24,7 +24,7 @@ impl Typing {
 }
 
 impl Confirmations for Typing {
-    fn answer(&self, cancel: &mergus_runtime::CancelToken) -> Typed {
+    fn answer(&self, cancel: &mergus_cycle::CancelToken) -> Typed {
         if cancel.is_cancelled() {
             return Typed::Cancelled;
         }

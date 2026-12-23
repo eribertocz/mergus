@@ -3,12 +3,12 @@
 
 use std::path::Path;
 
+use mergus_cycle::model_code;
 use mergus_ports::PortError;
 use mergus_project::{
     Layout, LayoutError, ModelLanguage, canonical_sql, check_sql_models, read_configuration,
     read_layout, read_model_options, read_sql_steps,
 };
-use mergus_runtime::model_code;
 use serde_json::json;
 
 use crate::args::Invocation;

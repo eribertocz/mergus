@@ -1,8 +1,8 @@
 //! MG-REQ-0905: every failure of stage 6 ends the run with its own code and the exit code of
 //! the table; a cancelled publication exits with code 7.
 
+use mergus_cycle::CancelToken;
 use mergus_ports::{FileSystem as _, PortError, Process, ProcessCommand, ProcessOutput};
-use mergus_runtime::CancelToken;
 use mergus_sim::SimRandom;
 
 use super::publish::{FakeMenura, lake, published, publishing, run_on};

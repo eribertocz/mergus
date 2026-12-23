@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
+use mergus_cycle::{Held, LeaseError, RunLock, Taker, Zone, acquire, gold_catalog, zone_storage};
 use mergus_project::Configuration;
-use mergus_runtime::{Held, LeaseError, RunLock, Taker, Zone, acquire, gold_catalog, zone_storage};
 
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
@@ -159,7 +159,7 @@ pub(crate) fn under_lease<T>(
     }
     let renewed = held
         .as_ref()
-        .map(mergus_runtime::PointerLease::renew_before_move);
+        .map(mergus_cycle::PointerLease::renew_before_move);
     let gold = gold_of(configuration);
     if let (Some(held), Some(gold)) = (held, gold) {
         output.keep_lease((root.to_path_buf(), gold), held.detach());

@@ -27,7 +27,7 @@ mergus-catalog = { path = "../crates/mergus-catalog" }
 mergus-contracts = { path = "../crates/mergus-contracts" }
 mergus-ops = { path = "../crates/mergus-ops" }
 mergus-plan = { path = "../crates/mergus-plan" }
-mergus-runtime = { path = "../crates/mergus-runtime" }
+mergus-cycle = { path = "../crates/mergus-cycle" }
 mergus-security = { path = "../crates/mergus-security" }
 mergus-source = { path = "../crates/mergus-source" }
 rpassword = "7.5.5"

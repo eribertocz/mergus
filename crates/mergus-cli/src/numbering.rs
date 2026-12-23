@@ -5,9 +5,9 @@
 use arrow::datatypes::SchemaRef;
 use std::fmt::Write as _;
 
+use mergus_cycle::stored_schema;
 use mergus_plan::{Numbered, renumbered, stored_names};
 use mergus_ports::ResultColumn;
-use mergus_runtime::stored_schema;
 
 /// `columns`, the result of the step `step` of `model` as DuckDB describes it, under their
 /// stored names; the columns of it stored under a numbered name are added to `numbered`.

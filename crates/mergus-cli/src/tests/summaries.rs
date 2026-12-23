@@ -8,9 +8,9 @@ use std::sync::Mutex;
 
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
+use mergus_cycle::CancelToken;
 use mergus_ports::real::{RealClock, RealDatabase};
 use mergus_ports::{FileSystem, PortError, Process, ProcessCommand, ProcessOutput};
-use mergus_runtime::CancelToken;
 use mergus_sim::{SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom};
 use serde_json::{Value, json};
 

@@ -2,8 +2,8 @@
 //! (MG-REQ-0718.1): a wall time is a positive integer and `s`, `m` or `h`; rows and bytes are
 //! positive integers.
 
+use mergus_cycle::Limits;
 use mergus_project::{Configuration, parse_positive as positive, parse_wall_time as wall_time};
-use mergus_runtime::Limits;
 
 use crate::args::Invocation;
 use crate::commands::{LIMIT, LIMITS, OFFSET, RETRIES_LEFT};
