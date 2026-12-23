@@ -169,6 +169,7 @@ fn mg_req_0131_sources_change_fail_or_return_partial_data_mid_extraction() {
         let mut reader = connector.open("orders").unwrap();
         let mut batches = Vec::new();
         while let Some(batch) = reader.next_batch()? {
+            assert!(batches.len() < 10, "the source does not end");
             batches.push(String::from_utf8(batch).unwrap());
         }
         Ok::<_, PortError>(batches)
