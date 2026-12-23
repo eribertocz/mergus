@@ -124,7 +124,7 @@ pub(crate) fn unfinished(
                 live: false,
             });
             known.live |= !deleted[row];
-            if key > known.largest {
+            if key.cmp(&known.largest).is_gt() {
                 known.last = batch.slice(row, 1);
                 known.largest = key;
             }
@@ -177,7 +177,7 @@ pub(crate) fn finalized(
     };
     let mut found = false;
     for batch in rows {
-        found |= read(batch)?.num_rows() > 0;
+        found |= read(batch)?.num_rows() != 0;
         if found {
             break;
         }

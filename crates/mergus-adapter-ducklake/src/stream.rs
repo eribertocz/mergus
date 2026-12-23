@@ -76,10 +76,15 @@ impl Rows {
         Stream { rows: self, schema }
     }
 
-    /// The next batch of the query, `None` once it ended, after which nothing is received.
+    /// The next batch of the query, `None` once it ended. After its end or its first error
+    /// nothing is received.
     fn receive(&mut self) -> Option<Result<RecordBatch, PortError>> {
-        match self.rest.as_ref()?.recv() {
-            Ok(Ok(batch)) => Some(Ok(batch)),
+        let rest = self.rest.take()?;
+        match rest.recv() {
+            Ok(Ok(batch)) => {
+                self.rest = Some(rest);
+                Some(Ok(batch))
+            }
             Ok(Err(error)) => {
                 self.close();
                 Some(Err(error))

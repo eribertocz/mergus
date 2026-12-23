@@ -367,3 +367,6 @@ fn new_entry(name: &str, location: &str) -> Table {
         pii: None,
     }
 }
+
+#[cfg(test)]
+mod tests;
