@@ -91,10 +91,14 @@ impl Project {
         diagnostics: &mut Vec<Diagnostic>,
     ) {
         let read = whole_project(ports, &self.root, run_id, diagnostics);
-        for found in read.into_iter().flat_map(|read| read.models) {
-            let name = &found.options.name;
-            if let Some(model) = self.models.iter_mut().find(|it| it.options.name == *name) {
-                model.parameters = found.parameters;
+        let mut parameters: BTreeMap<String, Vec<String>> = read
+            .into_iter()
+            .flat_map(|read| read.models)
+            .map(|found| (found.options.name, found.parameters))
+            .collect();
+        for model in &mut self.models {
+            if let Some(found) = parameters.remove(&model.options.name) {
+                model.parameters = found;
             }
         }
     }

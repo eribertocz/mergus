@@ -15,8 +15,8 @@ use mergus_ops::{FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_fac
 use mergus_ports::real::RealClock;
 use mergus_project::{Configuration, closest_name, read_configuration};
 use mergus_runtime::{
-    CatalogSecrets, FreshTable, Judged, ReadPorts, ReadProject, ScheduleFiles, TriggerCheck,
-    WhyFacts, WhyRun, current_manifest, fresh_tables, judge, last_watermarks, raw_tables,
+    CatalogSecrets, FreshTable, Judged, Lineage, ReadPorts, ReadProject, ScheduleFiles,
+    TriggerCheck, WhyFacts, WhyRun, current_manifest, fresh_tables, judge, last_watermarks,
     read_project, why_document,
 };
 use serde_json::Value;
@@ -195,15 +195,15 @@ impl Facts<'_> {
         let Some(read) = self.read else {
             return Ok(Vec::new());
         };
-        let raw = raw_tables(read, model);
+        let raw = Lineage::new(read).raw(model);
         let watermarks = self.watermarks(ports, &raw)?;
         Ok(raw
-            .into_iter()
+            .iter()
             .map(|key| Source {
-                loaded_at: facts.last_checked.get(&key).copied().map(rfc3339),
-                watermark_after: watermarks.get(&key).cloned(),
-                source: key.0,
-                table: key.1,
+                loaded_at: facts.last_checked.get(key).copied().map(rfc3339),
+                watermark_after: watermarks.get(key).cloned(),
+                source: key.0.clone(),
+                table: key.1.clone(),
             })
             .collect())
     }

@@ -1,6 +1,7 @@
 //! MG-REQ-0735 and MG-REQ-0748.3: what one tick decides.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use mergus_ports::Timestamp;
@@ -49,8 +50,8 @@ fn table(model: &str, due: bool) -> (FreshTable, Judged) {
             table: format!("gold.sales.{model}"),
             fresh_text: "6h".to_owned(),
             fresh: Duration::from_secs(6 * 3600),
-            raw: BTreeSet::from([("erp".to_owned(), model.to_owned())]),
-            downstream: BTreeSet::new(),
+            raw: Arc::new(BTreeSet::from([("erp".to_owned(), model.to_owned())])),
+            readers: Arc::default(),
             owner: None,
         },
         Judged {

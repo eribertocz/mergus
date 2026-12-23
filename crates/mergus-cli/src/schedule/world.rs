@@ -10,9 +10,9 @@ use mergus_ops::{OpsSettings, freshness_facts};
 use mergus_ports::{Python, Timestamp};
 use mergus_project::{Configuration, Schedule, read_configuration};
 use mergus_runtime::{
-    FreshTable, Judged, ListedFile, ReadPorts, ReadProject, ScheduleWorld, ScheduledTable,
-    SourceCheck, Taker, Zone, current_manifest, fresh_tables, judge, live_for_reader, raw_tables,
-    read_project, scratch_dir, zone_storage,
+    FreshTable, Judged, Lineage, ListedFile, ReadPorts, ReadProject, ScheduleWorld, ScheduledTable,
+    SourceCheck, Taker, Zone, current_manifest, fresh_tables, judge, live_for_reader, read_project,
+    scratch_dir, zone_storage,
 };
 
 use crate::environment;
@@ -184,6 +184,7 @@ impl ScheduleWorld for World<'_, '_> {
 
     fn gold_tables(&self) -> Result<Vec<ScheduledTable>, String> {
         let (read, _) = self.read()?;
+        let lineage = Lineage::new(&read);
         Ok(read
             .layout
             .models
@@ -191,9 +192,10 @@ impl ScheduleWorld for World<'_, '_> {
             .filter(|model| model.published_name().is_some())
             .map(|model| ScheduledTable {
                 model: model.name.clone(),
-                sources: raw_tables(&read, &model.name)
-                    .into_iter()
-                    .map(|(source, _)| source)
+                sources: lineage
+                    .raw(&model.name)
+                    .iter()
+                    .map(|(source, _)| source.clone())
                     .collect(),
             })
             .collect())
@@ -229,10 +231,9 @@ pub(crate) fn breach_findings(
             let affected = std::iter::once(table.table.clone())
                 .chain(
                     table
-                        .downstream
-                        .iter()
-                        .filter(|name| published.contains(name.as_str()))
-                        .cloned(),
+                        .downstream()
+                        .into_iter()
+                        .filter(|name| published.contains(name.as_str())),
                 )
                 .collect();
             Incident::coded(

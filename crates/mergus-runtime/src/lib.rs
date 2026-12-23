@@ -175,8 +175,8 @@ pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
 pub use file_names::RAW_COLUMNS;
 pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
 pub use freshness::{
-    FRESH_WITHOUT_RAW, FreshTable, Judged, add, breaches, fresh_duration, fresh_tables,
-    fresh_without_raw, judge, raw_tables, with_loads,
+    FRESH_WITHOUT_RAW, FreshTable, Judged, Lineage, Readers, add, breaches, fresh_duration,
+    fresh_tables, fresh_without_raw, judge, with_loads,
 };
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
