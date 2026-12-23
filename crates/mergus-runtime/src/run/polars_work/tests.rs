@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow::array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray};
-use arrow::datatypes::{DataType, Field, Schema};
+use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use mergus_engine_polars::{Input, Output};
 use mergus_ports::{CancelToken, FileSystem, PortError};
 use mergus_sim::{SimFileSystem, SimPython};
@@ -66,6 +66,12 @@ fn mg_req_0180_a_stored_result_is_read_in_its_zone() {
     assert_eq!(input.schema(), planned.schema());
     let read: Result<Vec<_>, _> = input.read(&[0, 1]).unwrap().collect();
     assert_eq!(read.unwrap(), [planned]);
+
+    // Only the zone is another: with another unit the values would be other instants.
+    let unit = DataType::Timestamp(TimeUnit::Millisecond, Some("America/Lima".into()));
+    let other = Schema::new(vec![Field::new("at", unit, true)]);
+    let input = ResultFile::new(&files, path).unwrap().planned_as(&other);
+    assert_eq!(input.schema(), stored.schema());
 }
 
 /// MG-REQ-0153.4: an input that cannot be read keeps its kind and names its file.

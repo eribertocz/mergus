@@ -6,10 +6,10 @@ use arrow::array::{ArrayRef, AsArray, TimestampNanosecondArray};
 use arrow::record_batch::RecordBatch;
 
 use crate::real::RealDatabase;
-use crate::{Database, DatabaseLocation, SessionLock, SqlValue};
+use crate::{Database, DatabaseConnection, DatabaseLocation, SessionLock, SqlValue};
 
 /// The text of the one value of `sql`.
-fn text(connection: &mut dyn crate::DatabaseConnection, sql: &str) -> String {
+fn text(connection: &mut dyn DatabaseConnection, sql: &str) -> String {
     let batches = connection.query_arrow(sql, &[]).unwrap();
     batches[0].column(0).as_string::<i32>().value(0).to_owned()
 }
@@ -25,17 +25,23 @@ fn mg_req_0605_every_connection_is_in_utc() {
             .connect(&DatabaseLocation::File(file.clone()))
             .unwrap(),
     );
-    let locations = [
-        DatabaseLocation::InMemory,
-        DatabaseLocation::File(file.clone()),
-        DatabaseLocation::ReadOnly(file),
+    // One after the other: on Windows two connections cannot hold one file.
+    let open: [&dyn Fn() -> Box<dyn DatabaseConnection>; 4] = [
+        &|| database.connect(&DatabaseLocation::InMemory).unwrap(),
+        &|| {
+            database
+                .connect(&DatabaseLocation::File(file.clone()))
+                .unwrap()
+        },
+        &|| {
+            database
+                .connect(&DatabaseLocation::ReadOnly(file.clone()))
+                .unwrap()
+        },
+        &|| database.connect_files(&dir).unwrap(),
     ];
-    let mut connections = Vec::new();
-    for location in &locations {
-        connections.push(database.connect(location).unwrap());
-    }
-    connections.push(database.connect_files(&dir).unwrap());
-    for connection in &mut connections {
+    for connect in open {
+        let mut connection = connect();
         let connection = connection.as_mut();
         let zone = text(connection, "SELECT current_setting('TimeZone')");
         assert_eq!(zone, "UTC");
