@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mergus_ports::{Clock, ObjectStore, PortError};
+use mergus_ports::{Clock, ObjectStore, Place, PortError, PortName};
 
 use crate::SimClock;
 use crate::fault::FaultClass;
@@ -73,7 +73,12 @@ impl SimObjectStore {
     }
 
     /// Draws the latency and error faults of one call of `operation` on `key`.
-    fn enter(&self, state: &mut State, operation: &str, key: &str) -> Result<(), PortError> {
+    fn enter(
+        &self,
+        state: &mut State,
+        operation: &'static str,
+        key: &str,
+    ) -> Result<(), PortError> {
         let faults = state.faults;
         if state.rng.hits(faults.latency) {
             self.clock.sleep(faults.latency_duration);
@@ -81,12 +86,17 @@ impl SimObjectStore {
         }
         if state.rng.hits(faults.error) {
             state.injected.insert(FaultClass::ObjectStoreError);
-            return Err(PortError::Failed(format!(
-                "simulated object-store error on {operation} `{key}`"
-            )));
+            return Err(PortError::Unreachable(
+                place(operation, key).because("simulated object-store error"),
+            ));
         }
         Ok(())
     }
+}
+
+/// The place of `operation` on `key`.
+fn place(operation: &'static str, key: &str) -> Place {
+    Place::new(PortName::ObjectStore, operation, key)
 }
 
 impl ObjectStore for SimObjectStore {
@@ -99,7 +109,7 @@ impl ObjectStore for SimObjectStore {
             .objects
             .get(key)
             .cloned()
-            .ok_or_else(|| PortError::NotFound(key.to_owned()))?;
+            .ok_or_else(|| PortError::NotFound(place("get", key)))?;
         if partial && !bytes.is_empty() {
             state
                 .injected
@@ -127,7 +137,7 @@ impl ObjectStore for SimObjectStore {
     /// conditional write is never lost.
     fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
         let mut state = lock(&self.state);
-        self.enter(&mut state, "put_if", key)?;
+        self.enter(&mut state, "put", key)?;
         if state.objects.get(key).map(Vec::as_slice) != expected {
             return Err(PortError::Conflict(key.to_owned()));
         }
@@ -142,7 +152,7 @@ impl ObjectStore for SimObjectStore {
             .objects
             .remove(key)
             .map(|_| ())
-            .ok_or_else(|| PortError::NotFound(key.to_owned()))
+            .ok_or_else(|| PortError::NotFound(place("delete", key)))
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<String>, PortError> {

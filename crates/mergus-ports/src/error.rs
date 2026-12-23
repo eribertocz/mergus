@@ -3,15 +3,28 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::RefusedAccess;
+use crate::{Cause, Place, RefusedAccess};
 
-/// A failure reported by a port.
+/// A failure reported by a port. A failure of a known kind carries it (MG-REQ-0153), and
+/// [`PortError::code`] gives the code of that kind.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PortError {
-    /// The file, object, source, host or program does not exist.
-    #[error("`{0}` was not found")]
-    NotFound(String),
-    /// The operation failed.
+    /// The file, object, directory or program does not exist.
+    #[error("`{}` was not found: {}", .0.target, .0.cannot())]
+    NotFound(Place),
+    /// A source or a storage cannot be reached.
+    #[error("`{}` cannot be reached: {}{}", .0.place.target, .0.place.cannot(), .0.shown())]
+    Unreachable(Cause),
+    /// The disk or the quota is full.
+    #[error("the disk or the quota is full: {}{}", .0.place, .0.shown())]
+    StorageFull(Cause),
+    /// Access was denied.
+    #[error("access to `{}` was denied: {}{}", .0.place.target, .0.place.cannot(), .0.shown())]
+    AccessDenied(Cause),
+    /// A file or an object cannot be decoded.
+    #[error("`{}` cannot be decoded: {}{}", .0.place.target, .0.place.cannot(), .0.shown())]
+    Undecodable(Cause),
+    /// The operation failed, and its cause is of none of the known kinds.
     #[error("{0}")]
     Failed(String),
     /// A conditional write was refused, and nothing was written: the file or object already
@@ -93,13 +106,14 @@ pub enum PortError {
         /// The interpreters tried, in order.
         searched: Vec<String>,
     },
-    /// A program did not finish in time and was killed.
-    #[error("`{program}` did not finish within {after:?} and was stopped")]
+    /// An operation did not finish in time.
+    #[error("{}", timed_out(place, *after))]
     TimedOut {
-        /// The program.
-        program: String,
-        /// The limit it reached.
-        after: Duration,
+        /// Where it timed out: the target is the program or the host.
+        place: Place,
+        /// The limit it reached and was stopped at; `None` when the operating system set the
+        /// limit.
+        after: Option<Duration>,
     },
     /// A Python file is not valid Python. The message is the interpreter's; lines and columns
     /// start at 1, and a column counts characters.
@@ -131,8 +145,10 @@ pub enum PortError {
 }
 
 impl PortError {
-    /// Returns the `MG-####` code of an error the user can fix in the project
-    /// (MG-REQ-0008); `None` for the others, which the caller reports with its own code.
+    /// Returns the `MG-####` code of an error the user can fix (MG-REQ-0008), that of its kind
+    /// for a failure of a known kind (MG-REQ-0153); `None` for the others, which the caller
+    /// reports with its own code. A code another rule gives to the failure wins
+    /// (MG-REQ-0153.2).
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
@@ -141,17 +157,43 @@ impl PortError {
             Self::ExtensionRejected { .. } => Some("MG-1014"),
             Self::LockRefused { .. } => Some("MG-0103"),
             Self::Unconfined(_) => Some("MG-0649"),
-            Self::NotFound(_)
+            _ => self.kind_code(),
+        }
+    }
+
+    /// Returns the `MG-####` code of the kind of the failure, one of the six of MG-REQ-0153;
+    /// `None` for a failure of another kind. A caller whose rule gives the failure a code of
+    /// its own uses it to keep that code (MG-REQ-0153.2).
+    #[must_use]
+    pub fn kind_code(&self) -> Option<&'static str> {
+        match self {
+            Self::Unreachable(_) | Self::ExtensionUnavailable { .. } => Some("MG-0104"),
+            Self::TimedOut { .. } => Some("MG-0105"),
+            Self::StorageFull(_) => Some("MG-0106"),
+            Self::AccessDenied(_) => Some("MG-0107"),
+            Self::NotFound(_) | Self::PythonNotFound { .. } => Some("MG-0108"),
+            Self::Undecodable(_) => Some("MG-0109"),
+            Self::SessionParameterSet { .. }
+            | Self::UnverifiedTls { .. }
+            | Self::ExtensionRejected { .. }
+            | Self::LockRefused { .. }
+            | Self::Unconfined(_)
             | Self::Failed(_)
             | Self::Conflict(_)
             | Self::Refused(_)
             | Self::UnsupportedType(_)
-            | Self::ExtensionUnavailable { .. }
             | Self::UnencryptedCatalog { .. }
-            | Self::PythonNotFound { .. }
-            | Self::TimedOut { .. }
             | Self::PythonSyntax { .. }
             | Self::Cancelled => None,
         }
     }
+}
+
+/// The message of [`PortError::TimedOut`].
+fn timed_out(place: &Place, after: Option<Duration>) -> String {
+    let limit = after.map_or_else(
+        || "took too long".to_owned(),
+        |after| format!("did not finish within {after:?} and was stopped"),
+    );
+    format!("`{}` {limit}: {}", place.target, place.cannot())
 }

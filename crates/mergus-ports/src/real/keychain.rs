@@ -2,7 +2,7 @@
 
 use keyring::{Entry, Error};
 
-use crate::{Keychain, PortError};
+use crate::{Keychain, Place, PortError, PortName};
 
 /// The keychain of the operating system: Keychain Services on macOS, Credential Manager on
 /// Windows and the Secret Service elsewhere.
@@ -27,7 +27,7 @@ impl Keychain for RealKeychain {
     fn delete(&self, service: &str, account: &str) -> Result<(), PortError> {
         match entry(service, account)?.delete_credential() {
             Ok(()) => Ok(()),
-            Err(Error::NoEntry) => Err(PortError::NotFound(shown(service, account))),
+            Err(Error::NoEntry) => Err(PortError::NotFound(place("delete", service, account))),
             Err(error) => Err(failed("delete", service, account, &error)),
         }
     }
@@ -38,31 +38,54 @@ fn entry(service: &str, account: &str) -> Result<Entry, PortError> {
     Entry::new(service, account).map_err(|error| failed("open", service, account, &error))
 }
 
-/// Shows an entry by its service and account.
-fn shown(service: &str, account: &str) -> String {
-    format!("the keychain entry of service `{service}` and account `{account}`")
+/// The place of `operation` on an entry, shown by its service and account.
+fn place(operation: &'static str, service: &str, account: &str) -> Place {
+    let entry = format!("the keychain entry of service `{service}` and account `{account}`");
+    Place::new(PortName::Keychain, operation, entry)
 }
 
 /// Converts a `keyring` error into a [`PortError`]. Only the kind of the error is kept: a
 /// `keyring` error can carry the bytes of an entry, which must never be shown (MG-REQ-1002).
-fn failed(action: &str, service: &str, account: &str, error: &Error) -> PortError {
-    let reason = match error {
-        Error::NoStorageAccess(_) | Error::PlatformFailure(_) => "the keychain cannot be reached",
-        Error::BadEncoding(_) => "the value is not valid text",
-        _ => "the keychain refused the operation",
-    };
-    PortError::Failed(format!(
-        "cannot {action} {}: {reason}",
-        shown(service, account)
-    ))
+fn failed(operation: &'static str, service: &str, account: &str, error: &Error) -> PortError {
+    let place = place(operation, service, account);
+    match error {
+        Error::NoStorageAccess(_) | Error::PlatformFailure(_) => {
+            PortError::Unreachable(place.because("the keychain cannot be reached"))
+        }
+        Error::BadEncoding(_) => {
+            PortError::Undecodable(place.because("the value is not valid text"))
+        }
+        _ => place.failed("the keychain refused the operation"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::RealKeychain;
+    use keyring::Error;
+
+    use super::{RealKeychain, failed};
     use crate::{Keychain, PortError};
 
-    /// A machine without a keychain fails with `Failed`; one with a keychain has no entry for
+    #[test]
+    fn mg_req_0153_a_keychain_failure_has_the_kind_of_its_error() {
+        let failure = |error: &Error| failed("read", "mergus", "warehouse", error);
+        for error in [
+            Error::NoStorageAccess("locked".into()),
+            Error::PlatformFailure("no service".into()),
+        ] {
+            assert_eq!(failure(&error).code(), Some("MG-0104"));
+        }
+        // The bytes of the entry are never shown (MG-REQ-1002).
+        let undecodable = failure(&Error::BadEncoding(b"hunter2\xff".to_vec()));
+        assert_eq!(undecodable.code(), Some("MG-0109"));
+        assert!(!format!("{undecodable:?} {undecodable}").contains("hunter2"));
+        let other = failure(&Error::Invalid("account".into(), "empty".into()));
+        assert_eq!(other.code(), None);
+        let place = "the keychain entry of service `mergus` and account `warehouse`";
+        assert!(other.to_string().contains(place), "{other}");
+    }
+
+    /// A machine without a keychain fails with `Unreachable`; one with a keychain has no entry for
     /// this account. Either way nothing is written.
     #[test]
     fn real_keychain_reports_a_missing_entry_or_an_unreachable_keychain() {
@@ -70,7 +93,7 @@ mod tests {
         let account = "mergus_ports_test_missing_entry";
         match keychain.get("mergus-ports-test", account) {
             Ok(value) => assert_eq!(value, None),
-            Err(error) => assert!(matches!(error, PortError::Failed(_)), "{error:?}"),
+            Err(error) => assert!(matches!(error, PortError::Unreachable(_)), "{error:?}"),
         }
         assert!(keychain.delete("mergus-ports-test", account).is_err());
     }

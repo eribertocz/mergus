@@ -11,7 +11,9 @@ use mergus_contracts::names::{
 };
 use mergus_menura::{Document, Menura, MenuraError, install_command, read_output};
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{FileSystem, PortError, Process, ProcessCommand, ProcessOutput};
+use mergus_ports::{
+    FileSystem, Place, PortError, PortName, Process, ProcessCommand, ProcessOutput,
+};
 use mergus_sim::SimEnvironment;
 use serde_json::json;
 
@@ -57,9 +59,9 @@ impl Process for FakeMenura {
         if let Ok(mut runs) = self.runs.lock() {
             runs.push(command.clone());
         }
-        self.output
-            .clone()
-            .ok_or_else(|| PortError::NotFound(command.program.clone()))
+        self.output.clone().ok_or_else(|| {
+            PortError::NotFound(Place::new(PortName::Process, "run", &command.program))
+        })
     }
 }
 

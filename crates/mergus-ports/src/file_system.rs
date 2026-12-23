@@ -3,7 +3,7 @@
 use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use crate::{PortError, Timestamp};
+use crate::{Place, PortError, PortName, Timestamp};
 
 /// A file opened for streaming reads: [`Read`] and [`Seek`], sendable to another thread.
 pub trait SeekRead: Read + Seek + Send {}
@@ -63,7 +63,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the file does not exist, and with
-    /// [`PortError::Failed`] when it cannot be read.
+    /// a [`PortError`] of its kind when it cannot be read.
     fn read(&self, path: &Path) -> Result<Vec<u8>, PortError>;
 
     /// Opens the file at `path` for reading as a stream, so that it can be read piece by piece
@@ -75,7 +75,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the file does not exist, and with
-    /// [`PortError::Failed`] when it cannot be opened.
+    /// a [`PortError`] of its kind when it cannot be opened.
     fn open(&self, path: &Path) -> Result<Box<dyn SeekRead>, PortError> {
         Ok(Box::new(Cursor::new(self.read(path)?)))
     }
@@ -89,7 +89,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the parent directory does not exist, and with
-    /// [`PortError::Failed`] when the file cannot be created.
+    /// a [`PortError`] of its kind when the file cannot be created.
     fn create(&self, path: &Path) -> Result<Box<dyn Write + Send>, PortError> {
         Err(PortError::Failed(format!(
             "this file system cannot create `{}` as a stream",
@@ -108,7 +108,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the file does not exist, and with
-    /// [`PortError::Failed`] when it cannot be flushed.
+    /// a [`PortError`] of its kind when it cannot be flushed.
     fn sync_file(&self, path: &Path) -> Result<(), PortError> {
         let _ = path;
         Ok(())
@@ -120,7 +120,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the parent directory does not exist, and with
-    /// [`PortError::Failed`] when the file cannot be written.
+    /// a [`PortError`] of its kind when the file cannot be written.
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError>;
 
     /// Creates the file at `path` with `contents` only when nothing exists at `path`, in one
@@ -134,7 +134,7 @@ pub trait FileSystem: Send + Sync {
     ///
     /// Fails with [`PortError::Conflict`] when something exists at `path`, which is left as
     /// it is, with [`PortError::NotFound`] when the parent directory does not exist, and with
-    /// [`PortError::Failed`] when the file cannot be written.
+    /// a [`PortError`] of its kind when the file cannot be written.
     fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         let _ = contents;
         Err(PortError::Failed(format!(
@@ -155,7 +155,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the parent directory does not exist, and with
-    /// [`PortError::Failed`] when the file cannot be opened or locked.
+    /// a [`PortError`] of its kind when the file cannot be opened or locked.
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
         let _ = path;
         Ok(Some(FileLock::new(Box::new(()))))
@@ -170,10 +170,11 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when no file exists at `path`, and with
-    /// [`PortError::Failed`] when it cannot be opened or locked.
+    /// a [`PortError`] of its kind when it cannot be opened or locked.
     fn lock_existing(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
         if !self.exists(path)? {
-            return Err(PortError::NotFound(path.display().to_string()));
+            let place = Place::new(PortName::FileSystem, "lock", path.display().to_string());
+            return Err(PortError::NotFound(place));
         }
         self.lock(path)
     }
@@ -183,7 +184,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the file does not exist, and with
-    /// [`PortError::Failed`] when it cannot be removed.
+    /// a [`PortError`] of its kind when it cannot be removed.
     fn remove_file(&self, path: &Path) -> Result<(), PortError>;
 
     /// Removes the directory at `path` with everything in it.
@@ -193,7 +194,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the directory does not exist, and with
-    /// [`PortError::Failed`] when it cannot be removed.
+    /// a [`PortError`] of its kind when it cannot be removed.
     fn remove_dir_all(&self, path: &Path) -> Result<(), PortError> {
         Err(PortError::Failed(format!(
             "this file system cannot remove the directory `{}`",
@@ -211,7 +212,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when `from` or the parent of `to` does not exist,
-    /// and with [`PortError::Failed`] when the file cannot be moved.
+    /// and with a [`PortError`] of its kind when the file cannot be moved.
     fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
         Err(PortError::Failed(format!(
             "this file system cannot rename `{}` to `{}`",
@@ -230,7 +231,7 @@ pub trait FileSystem: Send + Sync {
     ///
     /// Fails with [`PortError::Conflict`] when something exists at `to`, which is left as it
     /// is, with [`PortError::NotFound`] when `from` or the parent of `to` does not exist, and
-    /// with [`PortError::Failed`] when the directory cannot be moved.
+    /// with a [`PortError`] of its kind when the directory cannot be moved.
     fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
         Err(PortError::Failed(format!(
             "this file system cannot rename the directory `{}` to `{}`",
@@ -244,7 +245,7 @@ pub trait FileSystem: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when a directory cannot be created.
+    /// Fails with a [`PortError`] of its kind when a directory cannot be created.
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError>;
 
     /// Creates the directory at `path`, and every missing parent, readable and writable only
@@ -253,7 +254,7 @@ pub trait FileSystem: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the directory cannot be created or limited.
+    /// Fails with a [`PortError`] of its kind when the directory cannot be created or limited.
     fn create_private_dir(&self, path: &Path) -> Result<(), PortError> {
         self.create_dir_all(path)
     }
@@ -263,14 +264,14 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when the directory does not exist, and with
-    /// [`PortError::Failed`] when it cannot be read.
+    /// a [`PortError`] of its kind when it cannot be read.
     fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError>;
 
     /// Returns whether a file or directory exists at `path`.
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the answer cannot be known.
+    /// Fails with a [`PortError`] of its kind when the answer cannot be known.
     fn exists(&self, path: &Path) -> Result<bool, PortError>;
 
     /// Returns the absolute form of the existing `path`, with every symbolic link resolved
@@ -282,7 +283,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when nothing exists at `path`, and with
-    /// [`PortError::Failed`] when it cannot be resolved.
+    /// a [`PortError`] of its kind when it cannot be resolved.
     fn canonicalize(&self, path: &Path) -> Result<PathBuf, PortError> {
         Ok(path.to_path_buf())
     }
@@ -295,7 +296,7 @@ pub trait FileSystem: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when nothing exists at `path`, and with
-    /// [`PortError::Failed`] when the entry cannot be read.
+    /// a [`PortError`] of its kind when the entry cannot be read.
     fn entry(&self, path: &Path) -> Result<Entry, PortError> {
         Err(PortError::Failed(format!(
             "this file system cannot describe `{}`",

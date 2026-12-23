@@ -13,6 +13,7 @@ mod lease_races;
 mod menura_contract;
 mod pii;
 mod pii_labels;
+mod port_failures;
 mod profiles;
 mod publish;
 mod raw;

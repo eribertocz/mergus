@@ -13,7 +13,7 @@ pub trait Keychain: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the keychain cannot be reached or the entry
+    /// Fails with a [`PortError`] of its kind when the keychain cannot be reached or the entry
     /// cannot be read.
     fn get(&self, service: &str, account: &str) -> Result<Option<String>, PortError>;
 
@@ -21,7 +21,7 @@ pub trait Keychain: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails with [`PortError::Failed`] when the keychain cannot be reached or the entry
+    /// Fails with a [`PortError`] of its kind when the keychain cannot be reached or the entry
     /// cannot be written.
     fn set(&self, service: &str, account: &str, value: &str) -> Result<(), PortError>;
 
@@ -30,7 +30,7 @@ pub trait Keychain: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when there is no such entry, and with
-    /// [`PortError::Failed`] when the keychain cannot be reached or the entry cannot be
+    /// a [`PortError`] of its kind when the keychain cannot be reached or the entry cannot be
     /// deleted.
     fn delete(&self, service: &str, account: &str) -> Result<(), PortError>;
 }

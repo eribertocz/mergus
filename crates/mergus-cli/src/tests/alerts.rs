@@ -22,8 +22,8 @@ fn mg_req_1124_alert_check_ends_the_run_before_run_finished() {
     let ops = FileOps::new();
     let database = RealDatabase::new(Path::new("/nonexistent"));
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
-    // The step's DuckDB error is internal: exit code 10, which opens `run_failed`.
-    assert_eq!(outcome.exit, 10, "{outcome:?}");
+    // The step's SQL fails on a value: exit code 1, which opens `run_failed`.
+    assert_eq!(outcome.exit, 1, "{outcome:?}");
     // The webhook's secret resolves to nothing: the event waits, and its warning comes just
     // before `run_finished`.
     let events = outcome.events();
@@ -96,7 +96,7 @@ fn mg_req_0183_owner_shown_on_incident() {
     let ops = FileOps::new();
     let database = RealDatabase::new(Path::new("/nonexistent"));
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
-    assert_eq!(outcome.exit, 10, "{outcome:?}");
+    assert_eq!(outcome.exit, 1, "{outcome:?}");
     // The incident rooted at the failed model shows the owner its folder file declares.
     let rows = ops.strings("SELECT coalesce(owner, 'NULL') FROM incidents");
     assert_eq!(rows, ["sales-data"], "{outcome:?}");
@@ -117,7 +117,7 @@ fn mg_req_0183_no_owner_when_none_declared() {
     let ops = FileOps::new();
     let database = RealDatabase::new(Path::new("/nonexistent"));
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
-    assert_eq!(outcome.exit, 10, "{outcome:?}");
+    assert_eq!(outcome.exit, 1, "{outcome:?}");
     let rows = ops.strings("SELECT coalesce(owner, 'NULL') FROM incidents");
     assert_eq!(rows, ["NULL"], "{outcome:?}");
 }

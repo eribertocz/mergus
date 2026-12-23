@@ -20,7 +20,7 @@ pub use mergus_engine_polars::{
     Model as PolarsModel, Parameter as PolarsParameter, Source as PolarsSource, Step as PolarsStep,
 };
 use mergus_plan::stored_names;
-use mergus_ports::{CancelToken, FileSystem, PortError, Python};
+use mergus_ports::{CancelToken, FileSystem, Place, PortError, PortName, Python};
 
 use super::{ModelWork, StepContext, StepFailure};
 
@@ -91,8 +91,8 @@ impl PolarsWork<'_> {
                 .inputs
                 .get(name)
                 .ok_or_else(|| self.internal(&format!("no result for `{name}`")))?;
-            let input = ResultFile::new(self.files, path)
-                .map_err(|error| self.internal(&error.to_string()))?;
+            let input =
+                ResultFile::new(self.files, path).map_err(|error| self.failure(&error.into()))?;
             inputs.insert(name.clone(), Box::new(input));
         }
         Ok(inputs)
@@ -117,15 +117,13 @@ impl ModelWork for PolarsWork<'_> {
             context.cancel,
         )
         .map_err(|error| self.failure(&error))?;
-        output
-            .finish()
-            .map_err(|error| self.internal(&error.to_string()))
+        output.finish().map_err(|error| self.failure(&error.into()))
     }
 }
 
-/// The error of the Arrow IPC file `path`.
-fn damaged(path: &Path, error: &dyn std::fmt::Display) -> PortError {
-    PortError::Failed(format!("`{}`: {error}", path.display()))
+/// The place of `operation` on the Arrow IPC file `path`.
+fn at(operation: &'static str, path: &Path) -> Place {
+    Place::new(PortName::FileSystem, operation, path.display().to_string())
 }
 
 /// The result file of a model, an input of another one.
@@ -137,8 +135,8 @@ struct ResultFile<'a> {
 
 impl<'a> ResultFile<'a> {
     fn new(files: &'a dyn FileSystem, path: &Path) -> Result<Self, PortError> {
-        let reader =
-            FileReader::try_new(files.open(path)?, None).map_err(|error| damaged(path, &error))?;
+        let reader = FileReader::try_new(files.open(path)?, None)
+            .map_err(|error| at("read", path).decoding(&error))?;
         Ok(Self {
             files,
             path: path.to_path_buf(),
@@ -155,9 +153,9 @@ impl Input for ResultFile<'_> {
     fn read(&self, columns: &[usize]) -> Result<Rows<'_>, PortError> {
         let stream = self.files.open(&self.path)?;
         let reader = FileReader::try_new(stream, Some(columns.to_vec()))
-            .map_err(|error| damaged(&self.path, &error))?;
+            .map_err(|error| at("read", &self.path).decoding(&error))?;
         Ok(Box::new(reader.map(|batch| {
-            batch.map_err(|error| damaged(&self.path, &error))
+            batch.map_err(|error| at("read", &self.path).decoding(&error))
         })))
     }
 }
@@ -173,11 +171,15 @@ struct StoredResult<'a> {
 impl StoredResult<'_> {
     /// Ends the file.
     fn finish(self) -> Result<(), PortError> {
-        let failed = |error: &dyn std::fmt::Display| damaged(self.path, error);
-        let mut writer = self.writer.ok_or_else(|| failed(&"it was not written"))?;
-        writer.finish().map_err(|error| failed(&error))?;
-        let mut stream = writer.into_inner().map_err(|error| failed(&error))?;
-        stream.flush().map_err(|error| failed(&error))
+        let place = || at("write", self.path);
+        let mut writer = self
+            .writer
+            .ok_or_else(|| place().failed("it was not written"))?;
+        writer.finish().map_err(|error| place().encoding(&error))?;
+        let mut stream = writer
+            .into_inner()
+            .map_err(|error| place().encoding(&error))?;
+        stream.flush().map_err(|error| place().io(&error))
     }
 }
 
@@ -185,7 +187,7 @@ impl Output for StoredResult<'_> {
     fn start(&mut self, schema: &SchemaRef) -> Result<(), PortError> {
         let stream = self.files.create(self.path)?;
         let writer = FileWriter::try_new(stream, &stored_schema(schema))
-            .map_err(|error| damaged(self.path, &error))?;
+            .map_err(|error| at("write", self.path).encoding(&error))?;
         self.writer = Some(writer);
         Ok(())
     }
@@ -195,11 +197,11 @@ impl Output for StoredResult<'_> {
         let writer = self
             .writer
             .as_mut()
-            .ok_or_else(|| damaged(path, &"it has rows before its schema"))?;
+            .ok_or_else(|| at("write", path).failed("it has rows before its schema"))?;
         let schema = writer.schema().clone();
         RecordBatch::try_new(schema, batch.columns().to_vec())
             .and_then(|batch| writer.write(&batch))
-            .map_err(|error| damaged(path, &error))
+            .map_err(|error| at("write", path).encoding(&error))
     }
 }
 
@@ -225,9 +227,81 @@ pub fn stored_schema(schema: &Schema) -> SchemaRef {
 
 #[cfg(test)]
 mod tests {
-    use arrow::datatypes::{DataType, Field, Schema};
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
-    use super::stored_schema;
+    use arrow::array::{Int64Array, RecordBatch};
+    use arrow::datatypes::{DataType, Field, Schema};
+    use mergus_engine_polars::{Input, Output};
+    use mergus_ports::{CancelToken, FileSystem, PortError};
+    use mergus_sim::{SimFileSystem, SimPython};
+
+    use super::{PolarsModel, PolarsWork, ResultFile, StepContext, StoredResult, stored_schema};
+
+    /// The result of a model is a file that the next model reads.
+    #[test]
+    fn mg_req_0679_a_polars_result_is_the_input_of_the_next_model() {
+        let files = SimFileSystem::new();
+        let path = Path::new("/result.arrow");
+        let result = || StoredResult {
+            files: &files,
+            path,
+            writer: None,
+        };
+        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
+        let ids = Arc::new(Int64Array::from(vec![1, 2]));
+        let batch = RecordBatch::try_new(schema.clone(), vec![ids]).unwrap();
+        let mut output = result();
+        output.start(&schema).unwrap();
+        output.write(&batch).unwrap();
+        output.finish().unwrap();
+        let input = ResultFile::new(&files, path).unwrap();
+        let rows: Result<Vec<_>, _> = input.read(&[0]).unwrap().collect();
+        assert_eq!(rows.unwrap(), std::slice::from_ref(&batch));
+
+        // Without its schema no rows are written, and no file ends.
+        assert!(result().write(&batch).is_err());
+        assert!(result().finish().is_err());
+    }
+
+    /// MG-REQ-0153.4: an input that cannot be read keeps its kind and names its file.
+    #[test]
+    fn mg_req_0153_an_input_that_is_missing_or_damaged_keeps_its_kind() {
+        let files = SimFileSystem::new();
+        let path = PathBuf::from("/stg.arrow");
+        let work = PolarsWork {
+            python: &SimPython::new(),
+            files: &files,
+            model: PolarsModel {
+                name: "orders".to_owned(),
+                module: PathBuf::from("/orders.py"),
+                lib: PathBuf::from("/lib"),
+                steps: Vec::new(),
+            },
+            schemas: BTreeMap::from([("stg".to_owned(), Arc::new(Schema::empty()))]),
+        };
+        let failure = |inputs: &BTreeMap<String, PathBuf>| {
+            let context = StepContext {
+                model: "orders",
+                inputs,
+                output: Path::new("/result.arrow"),
+                scratch: Path::new("/scratch"),
+                cancel: &CancelToken::new(),
+                raw_snapshot: None,
+            };
+            work.inputs(&context).err().unwrap()
+        };
+        assert_eq!(failure(&BTreeMap::new()).code, None);
+        let inputs = BTreeMap::from([("stg".to_owned(), path.clone())]);
+        let missing = failure(&inputs);
+        assert_eq!(missing.code, Some("MG-0108"));
+        assert!(missing.message.contains("/stg.arrow"), "{missing:?}");
+        files.write(&path, b"no rows").unwrap();
+        assert_eq!(failure(&inputs).code, Some("MG-0109"));
+        let opened = ResultFile::new(&files, &path).err();
+        assert!(matches!(opened, Some(PortError::Undecodable(_))));
+    }
 
     #[test]
     fn mg_req_0639_a_polars_result_is_stored_under_numbered_names() {

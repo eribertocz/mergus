@@ -7,7 +7,7 @@ use crate::alerts::common::alerts::{
     Bench, HOST, URL, failed_run, findings, kinds, pair, warning, webhook,
 };
 use mergus_ops::alerts::{AlertSecret, Findings, Webhook};
-use mergus_ports::{Clock, PortError};
+use mergus_ports::{Clock, Place, PortError, PortName};
 use mergus_security::SecretString;
 
 #[cfg(test)]
@@ -42,8 +42,8 @@ fn mg_req_1124_timeouts_and_statuses() {
     let hook = webhook(URL, None);
     // A connection error and a timeout are tried again; a redirect or a 4xx is not.
     let timed_out = PortError::TimedOut {
-        program: "hooks.example.com".to_owned(),
-        after: Duration::from_secs(10),
+        place: Place::new(PortName::Network, "send a request to", "hooks.example.com"),
+        after: Some(Duration::from_secs(10)),
     };
     let lost = PortError::Failed("refused".to_owned());
     bench.answer(vec![Err(lost.clone()), Err(lost), Err(timed_out)]);
@@ -116,8 +116,8 @@ fn mg_req_1124_one_check_sends_for_30_seconds_in_all() {
     bench.check("prod", findings(&other, 1, 10), None);
     let timed_out = || {
         Err(PortError::TimedOut {
-            program: "hooks.example.com".to_owned(),
-            after: Duration::from_secs(10),
+            place: Place::new(PortName::Network, "send a request to", "hooks.example.com"),
+            after: Some(Duration::from_secs(10)),
         })
     };
     bench.answer(vec![timed_out(), timed_out(), timed_out()]);
