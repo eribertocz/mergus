@@ -56,9 +56,9 @@ fn visit<'a>(
     done.insert(&member.name);
 }
 
-/// MG-REQ-0126.6: `mergus-plan` reaches no engine, source or adapter crate and not
-/// `mergus-runtime`, through a direct normal or build dependency followed by normal
-/// dependencies.
+/// MG-REQ-0126.6: `mergus-plan` reaches no engine, source or adapter crate, nor
+/// `mergus-cycle` or `mergus-runtime`, through a direct normal or build dependency followed by
+/// normal dependencies.
 pub(super) fn planning(workspace: &Workspace, problems: &mut Vec<String>) {
     let Some(plan) = workspace.member("mergus-plan") else {
         return;
