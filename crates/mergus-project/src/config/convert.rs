@@ -250,7 +250,7 @@ impl Walk<'_> {
 }
 
 /// Writes a TOML date or time in the RFC 3339 form of MG-REQ-0365.
-fn rfc3339(datetime: &Datetime) -> String {
+pub(super) fn rfc3339(datetime: &Datetime) -> String {
     let mut out = String::new();
     if let Some(date) = datetime.date {
         let _ = write!(out, "{:04}-{:02}-{:02}", date.year, date.month, date.day);

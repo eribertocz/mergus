@@ -280,14 +280,29 @@ pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
         .ok_or_else(|| CliError::Internal(error.to_string()))
 }
 
-/// The run parameters: `$run_date` is the day the run of `request` starts.
+/// The run parameters: `run_time` is the instant the run of `request` starts and `run_date`
+/// its day, both in UTC (MG-REQ-0603).
 pub(crate) fn parameters(request: &PlanRequest) -> RunParameters {
-    let days = request
-        .run_start
-        .map_or(0, Instant::unix_seconds)
-        .div_euclid(SECONDS_PER_DAY);
+    let seconds = request.run_start.map_or(0, Instant::unix_seconds);
     RunParameters {
-        run_date: i32::try_from(days).unwrap_or_default(),
+        run_date: i32::try_from(seconds.div_euclid(SECONDS_PER_DAY)).unwrap_or_default(),
+        run_time: seconds.saturating_mul(1_000_000),
         ..RunParameters::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    #[test]
+    fn mg_req_0603_the_run_parameters_are_the_start_of_the_run() {
+        let mut request = PlanRequest::new("0.5.0", "staging", BTreeSet::new());
+        request.run_start = Instant::from_unix_seconds(20_809 * SECONDS_PER_DAY + 3_723);
+        let values = parameters(&request);
+        assert_eq!(values.run_date, 20_809);
+        assert_eq!(values.run_time, (20_809 * 86_400 + 3_723) * 1_000_000);
     }
 }

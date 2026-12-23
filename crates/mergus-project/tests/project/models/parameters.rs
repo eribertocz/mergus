@@ -46,6 +46,7 @@ fn mg_req_0603_parameters_bound_not_substituted() {
     // Each run parameter has its fixed type: `$run_date` a DATE, the periods TIMESTAMPTZ.
     let run = RunParameters {
         run_date: 20_419,
+        run_time: 1_764_244_800_000_000,
         period_start: 1_764_201_600_000_000,
         period_end: 1_764_288_000_000_000,
     };
@@ -76,11 +77,10 @@ fn mg_req_0603_parameters_bound_not_substituted() {
 
 #[test]
 fn mg_req_0603_only_the_run_parameters_by_name() {
-    // A name other than `run_date`, `period_start` and `period_end` is MG-0602, at the
-    // parameter.
+    // A name that is no parameter of the run or of the project is MG-0654, at the parameter.
     assert_eq!(
         problems("unknown_parameter"),
-        [("MG-0602", Some(3), Some(16))]
+        [("MG-0654", Some(3), Some(16))]
     );
     // A positional parameter, `?` or `$1`, is MG-0603, at the parameter.
     assert_eq!(problems("positional"), [("MG-0603", Some(3), Some(18))]);

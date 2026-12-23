@@ -245,8 +245,8 @@ pub use run::{
     Limits, ModelTimeStop, ModelWork, PREVIEWS, PolarsModel, PolarsParameter, PolarsSource,
     PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel, ReadPorts,
     ReadProject, Run, RunError, RunLock, RunReport, SqlCatalog, SqlInput, SqlWork, StepContext,
-    StepEnd, StepEvents, StepFailure, Work, WorkZone, model_wall_times, plan_models, plan_project,
-    read_project, scratch_dir, stored_schema,
+    StepEnd, StepEvents, StepFailure, Work, WorkZone, add_uses, model_wall_times, plan_models,
+    plan_project, read_project, scratch_dir, stored_schema, with_macros,
 };
 pub use schedule::{
     AttachSource, Decision, DueCheck, HeldBy, InProgress, ListedFile, NOT_SCHEDULED, Pending,

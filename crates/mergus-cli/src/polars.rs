@@ -6,10 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
-use mergus_ports::{Python, ResultColumn};
+use mergus_ports::{Python, ResultColumn, SqlValue};
 use mergus_project::{
-    InputSource, KnownTables, LayoutError, PythonModel, PythonStep, read_python_lib,
-    read_python_model,
+    InputSource, LayoutError, PythonModel, PythonStep, read_python_lib, read_python_model,
 };
 use mergus_runtime::{
     PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadModel, ReadProject,
@@ -49,7 +48,7 @@ pub(crate) fn polars_work<'a>(
         Ok(read) => read,
         Err(error) => return layout(error),
     };
-    let steps = steps(&read, step)?;
+    let steps = steps(context, project, &read, step)?;
     let mut inputs = BTreeMap::new();
     for step in &steps {
         for input in &step.parameters {
@@ -90,7 +89,7 @@ pub(crate) fn python_model(
 ) -> Result<PythonModel, LayoutError> {
     let files = context.ports.files;
     let lib = read_python_lib(files, &project.root, python)?;
-    let known = KnownTables::new(&project.layout, &project.configuration);
+    let known = project.known();
     let path = &model.options.path;
     read_python_model(path, model.code.as_bytes(), &known, &lib, python)
 }
@@ -98,7 +97,22 @@ pub(crate) fn python_model(
 /// The steps the step `name` of `model`, its result when `None`, reads, directly or through
 /// other steps, each after the steps it reads, in the order of their parameters; that step is
 /// the last.
-fn steps(model: &PythonModel, name: Option<&str>) -> Result<Vec<PolarsStep>, CliError> {
+///
+/// # Errors
+///
+/// Fails when `model` has no such step, or reads what a Polars step does not read yet.
+pub(crate) fn steps(
+    context: &Context<'_>,
+    project: &ReadProject,
+    model: &PythonModel,
+    name: Option<&str>,
+) -> Result<Vec<PolarsStep>, CliError> {
+    let declared = &project.configuration.parameters;
+    // MG-REQ-0695.1: the values reach the child with its inputs.
+    let value = |name: &str| {
+        let run = context.parameters.value(name);
+        run.or_else(|| Some(declared.get(name)?.sql.clone()))
+    };
     let found = match name {
         Some(name) => model.steps.iter().find(|step| step.name == name),
         None => model.result(),
@@ -109,13 +123,27 @@ fn steps(model: &PythonModel, name: Option<&str>) -> Result<Vec<PolarsStep>, Cli
     })?;
     let mut ordered = Vec::new();
     let mut seen = BTreeSet::new();
-    visit(model, result, &mut seen, &mut ordered)?;
+    visit((model, &value), result, &mut seen, &mut ordered)?;
     Ok(ordered)
 }
 
-/// Appends `step` to `ordered` after the steps it reads.
+/// The names of the parameters `steps` read, of the project and of the run: an argument has the
+/// name of its parameter (MG-REQ-0695).
+pub(crate) fn parameters(steps: &[PolarsStep]) -> BTreeSet<String> {
+    let arguments = steps.iter().flat_map(|step| &step.parameters);
+    arguments
+        .filter(|it| matches!(it.source, PolarsSource::Value(_)))
+        .map(|it| it.name.clone())
+        .collect()
+}
+
+/// The value of a parameter, by name.
+type ValueOf<'a> = dyn Fn(&str) -> Option<SqlValue> + 'a;
+
+/// Appends `step` of `model` to `ordered` after the steps it reads, with the `value` of each
+/// parameter.
 fn visit(
-    model: &PythonModel,
+    (model, value): (&PythonModel, &ValueOf<'_>),
     step: &PythonStep,
     seen: &mut BTreeSet<String>,
     ordered: &mut Vec<PolarsStep>,
@@ -131,10 +159,17 @@ fn visit(
                 let read = read.ok_or_else(|| {
                     CliError::Internal(format!("`{}` has no step `{name}`", model.path))
                 })?;
-                visit(model, read, seen, ordered)?;
+                visit((model, value), read, seen, ordered)?;
                 PolarsSource::Step(name.clone())
             }
             InputSource::Model(name) => PolarsSource::Input(name.clone()),
+            InputSource::Parameter(name) => {
+                let value = value(name).ok_or_else(|| {
+                    let path = &model.path;
+                    CliError::Internal(format!("`{path}`: no value of `{name}`"))
+                })?;
+                PolarsSource::Value(value)
+            }
             InputSource::Raw(table) => {
                 return Err(CliError::Internal(format!(
                     "`{}` reads the raw input `raw.{table}`, which a Polars step does not read yet (#316)",

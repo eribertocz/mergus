@@ -403,9 +403,13 @@ fn value(value: &SqlValue) -> duckdb::types::Value {
         SqlValue::Double(value) => duckdb::types::Value::Double(*value),
         SqlValue::Text(value) => duckdb::types::Value::Text(value.clone()),
         SqlValue::Date(days) => duckdb::types::Value::Date32(*days),
-        // The SQL reads it with `CAST(<parameter> AS TIMESTAMPTZ)`, as UTC (no `icu`).
-        SqlValue::TimestampTz(micros) => {
+        // The SQL reads a `TIMESTAMPTZ` with `CAST(<parameter> AS TIMESTAMPTZ)`, as UTC (no
+        // `icu`).
+        SqlValue::Timestamp(micros) | SqlValue::TimestampTz(micros) => {
             duckdb::types::Value::Timestamp(duckdb::types::TimeUnit::Microsecond, *micros)
+        }
+        SqlValue::List(items) => {
+            duckdb::types::Value::List(items.iter().map(self::value).collect())
         }
     }
 }

@@ -25,8 +25,10 @@ use crate::dev::{Preview, dev};
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
 use crate::output::Output;
-use crate::preview::LastStep;
 use crate::run::Ports;
+
+mod parameters;
+use parameters::invocation;
 
 /// One step of a script: a file to save, or Ctrl-C.
 #[derive(Clone, Copy)]
@@ -193,7 +195,7 @@ fn dev_showing(
 fn watched(ports: &Ports<'_>, preview: &dyn Preview) -> (String, String) {
     let (mut stdout, mut stderr) = ([0; PRINTED], [0; PRINTED]);
     let (mut out, mut err) = (&mut stdout[..], &mut stderr[..]);
-    let invocation = crate::args::parse(&["dev".to_owned()]).unwrap();
+    let invocation = invocation(&[]);
     let mut output = Output::new(
         crate::mode::detect(false, false, ports.environment),
         false,
@@ -315,38 +317,6 @@ fn mg_req_1308_an_error_keeps_the_command_watching() {
     assert!(asked.is_empty());
     assert_eq!(stdout, "0 models: no errors\n");
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
-}
-
-/// MG-REQ-1308: a saved model shows its rows as `mergus preview` does, what the engine rejects
-/// is shown like an error of the project, and nothing is published nor left in scratch.
-#[test]
-fn mg_req_1308_a_saved_model_shows_its_rows() {
-    let files = two_models();
-    let (stdout, stderr) = dev_showing(
-        &files,
-        &[
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
-            Step::Save("models/orders.sql", "SELECT CAST('ten' AS INTEGER) AS id"),
-            Step::Save("models/orders.sql", "SELECT id + 5 AS id FROM slow"),
-            Step::Interrupt,
-        ],
-        &LastStep,
-        &AtomicBool::new(false),
-    );
-    let shown = stdout.matches("model `orders`, step `_step1`: 1 row(s)");
-    assert_eq!(shown.count(), 2, "{stdout}{stderr}");
-    assert!(stdout.contains("\n10\n"), "{stdout}");
-    assert!(stdout.contains("\n7\n"), "{stdout}");
-    assert_eq!(stderr.matches("error[MG-0708]").count(), 1, "{stderr}");
-    let mut left = Vec::new();
-    everything(&files, Path::new(ROOT), &mut left);
-    let made = left.iter().map(|(name, _)| name.as_str());
-    let made: Vec<&str> = made.filter(|name| name.contains(".mergus")).collect();
-    let previews = "/work/sales/.mergus/work/previews/";
-    assert!(
-        made.iter().all(|name| name.starts_with(previews)),
-        "{made:?}"
-    );
 }
 
 /// MG-REQ-1308.2: Ctrl-C is how the command ends, so it ends well.

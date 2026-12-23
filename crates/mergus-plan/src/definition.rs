@@ -1,11 +1,13 @@
 //! Definition hashes and physical table names (MG-REQ-1201).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_contracts::canonical_json;
 use mergus_contracts::hash::sha256_hex;
 use serde_json::{Map, Value};
 
+use crate::PlanRequest;
+use crate::build::MACRO_INPUT;
 use crate::graph::Graph;
 use crate::period::hashed;
 
@@ -25,9 +27,14 @@ pub fn physical_name(logical: &str, definition: &str) -> String {
 /// The definition hash of every model of `graph`, upstream models first (MG-REQ-1201.1): the
 /// lowercase hexadecimal SHA-256 of the canonical JSON of the object `code`, `config` and
 /// `output_contract`, as in its fingerprint, and `upstream`, each upstream model's name to its
-/// definition hash. Raw tables, macros, data versions, parameters and engine versions never
-/// enter it.
-pub(crate) fn definitions<'a>(graph: &Graph<'a>) -> BTreeMap<&'a str, String> {
+/// definition hash. A model that has any also gives `parameters`, its project parameters as in
+/// its fingerprint, and `macros`, the name of each macro it uses to its hash, both from
+/// `request`: another environment then computes it with its own. Raw tables, data versions, run
+/// parameters and engine versions never enter it.
+pub(crate) fn definitions<'a>(
+    graph: &Graph<'a>,
+    request: &PlanRequest,
+) -> BTreeMap<&'a str, String> {
     let mut found: BTreeMap<&str, String> = BTreeMap::new();
     for name in &graph.order {
         let Some(model) = graph.models.get(name) else {
@@ -51,8 +58,26 @@ pub(crate) fn definitions<'a>(graph: &Graph<'a>) -> BTreeMap<&'a str, String> {
         object.insert("config".to_owned(), Value::Object(config));
         object.insert("output_contract".to_owned(), Value::Null);
         object.insert("upstream".to_owned(), Value::Object(upstream));
+        if let Some(parameters) = request.parameters.get(&model.name) {
+            let parameters = parameters.clone().into_iter().collect();
+            object.insert("parameters".to_owned(), Value::Object(parameters));
+        }
+        let macros = macros(&model.inputs, request);
+        if !macros.is_empty() {
+            object.insert("macros".to_owned(), Value::Object(macros));
+        }
         let hash = sha256_hex(canonical_json(&Value::Object(object)).as_bytes());
         found.insert(name, hash);
     }
     found
+}
+
+/// The name of each macro among `inputs` to the hash `request` gives it.
+fn macros(inputs: &BTreeSet<String>, request: &PlanRequest) -> Map<String, Value> {
+    let hash = |input: &String| {
+        let name = input.strip_prefix(MACRO_INPUT)?;
+        let hash = request.versions.get(input)?.as_deref()?;
+        Some((name.to_owned(), Value::from(hash)))
+    };
+    inputs.iter().filter_map(hash).collect()
 }

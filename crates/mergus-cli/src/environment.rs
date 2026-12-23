@@ -101,3 +101,18 @@ pub(crate) fn undeclared(ports: &Ports<'_>) -> Result<Option<Diagnostic>, CliErr
         .err()
         .map(|error| Diagnostic::of_code(UNDECLARED, error.to_string())))
 }
+
+/// `configuration` as the environment of `ports` sees it, which was checked before the command
+/// started (MG-REQ-1206.3).
+///
+/// # Errors
+///
+/// Fails when the project does not declare that environment.
+pub(crate) fn of_environment(
+    ports: &Ports<'_>,
+    configuration: &Configuration,
+) -> Result<Configuration, CliError> {
+    configuration
+        .for_environment(ports.env)
+        .map_err(|error| CliError::Internal(error.to_string()))
+}

@@ -135,6 +135,8 @@ impl<'a> StepModels<'a> {
             definition_code: model_code(parser, &self.model.options.path, &code)?,
             code,
             inputs: self.inputs(position, &inline),
+            parameters: self.model.parameters.clone(),
+            macros: self.model.macros.clone(),
             tests: Vec::new(),
         };
         Ok(Some(model))

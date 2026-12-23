@@ -1,5 +1,5 @@
 //! The environments of `project.toml` (MG-REQ-1206): `prod`, which always exists, and each
-//! `[environments.<name>]`, which overrides only the gold zone in this phase.
+//! `[environments.<name>]`, which overrides the gold zone and the values of the parameters.
 
 use std::path::Path;
 
@@ -80,7 +80,8 @@ impl Configuration {
 
     /// The configuration seen from the environment `name`: its `[gold]` is the environment's
     /// own gold, or, for `prod` without one, `[gold]` (MG-REQ-1206.2). Another environment
-    /// without a gold has none. Nothing else changes (MG-REQ-1206.1, MG-REQ-1206.4).
+    /// without a gold has none. A parameter has the environment's value when it gives one
+    /// (MG-REQ-0693.4). Nothing else changes (MG-REQ-1206.1, MG-REQ-1206.4).
     ///
     /// # Errors
     ///
@@ -105,6 +106,7 @@ impl Configuration {
             .and_then(|environment| environment.get(GOLD))
             .cloned();
         let mut selected = self.clone();
+        selected.parameters = self.parameters.for_environment(name);
         if let Value::Object(project) = &mut selected.project.value {
             match own {
                 Some(gold) => {

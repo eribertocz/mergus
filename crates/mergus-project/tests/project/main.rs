@@ -14,6 +14,7 @@ mod models;
 mod names;
 mod ops_retention;
 mod ops_sample;
+mod parameters;
 mod properties;
 mod python;
 mod python_interpreter;

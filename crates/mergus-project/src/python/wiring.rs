@@ -1,12 +1,15 @@
-//! Parameter names wire the steps (MG-REQ-0614).
+//! Parameter names wire the steps (MG-REQ-0614) and give them the parameters of the project
+//! and of the run (MG-REQ-0695).
 
 use std::collections::BTreeSet;
 
 use mergus_ports::{PythonFunction, PythonParameter, PythonParameterKind};
 
+use super::annotation::{Annotation, Received};
 use super::{InputSource, PythonStep, StepInput, to_usize};
 use crate::names::closest_within;
-use crate::{KnownTables, PythonModelError};
+use crate::sql::ParameterPlace;
+use crate::{KnownTables, ParameterError, ProjectError, PythonModelError};
 
 /// The farthest a known name may be from an unresolved one to be suggested (MG-REQ-0614.1).
 const SUGGESTION_LIMIT: usize = 3;
@@ -31,7 +34,7 @@ pub(super) fn wire(
     names: &Names<'_>,
     functions: &[&PythonFunction],
     steps: &mut [PythonStep],
-    problems: &mut Vec<PythonModelError>,
+    problems: &mut Vec<ProjectError>,
 ) {
     let all: BTreeSet<&str> = functions.iter().map(|f| f.name.as_str()).collect();
     let mut edges: Vec<Vec<usize>> = Vec::with_capacity(functions.len());
@@ -56,38 +59,42 @@ pub(super) fn wire(
     for cycle in cycles(&edges) {
         let steps: Vec<String> = cycle.iter().map(|&i| functions[i].name.clone()).collect();
         let line = cycle.first().map_or(0, |&i| to_usize(functions[i].line));
-        problems.push(PythonModelError::StepCycle {
-            path: path.to_owned(),
-            steps,
-            line,
-        });
+        let path = path.to_owned();
+        problems.push(PythonModelError::StepCycle { path, steps, line }.into());
     }
 }
 
 /// The input of `parameter` of the step `function`, none when it names a rejected step, or
-/// why it has none (MG-REQ-0614.1, MG-REQ-0614.2). `steps` names every step of the file.
+/// why it has none or its annotation is wrong (MG-REQ-0614.1, MG-REQ-0614.2, MG-REQ-0695).
+/// `steps` names every step of the file.
 fn input(
     path: &str,
     names: &Names<'_>,
     steps: &BTreeSet<&str>,
     function: &PythonFunction,
     parameter: &PythonParameter,
-) -> Result<Option<StepInput>, PythonModelError> {
+) -> Result<Option<StepInput>, ProjectError> {
     if let Some(problem) = kind_problem(path, function, parameter) {
-        return Err(problem);
+        return Err(problem.into());
+    }
+    if names.known.is_parameter(&parameter.name) {
+        return value(path, names, function, parameter).map(Some);
     }
     if names.rejected.contains(parameter.name.as_str()) {
         return Ok(None);
     }
     let candidates = candidates(names, steps, &function.name);
     if let Some(source) = resolve(&parameter.name, &candidates) {
+        annotated(path, function, parameter, Received::Table)?;
         return Ok(Some(StepInput {
             parameter: parameter.name.clone(),
             line: to_usize(parameter.line),
             source,
         }));
     }
-    let suggestion = closest_within(&parameter.name, candidates.all(), SUGGESTION_LIMIT);
+    let mut known = candidates.all();
+    known.extend(names.known.parameters_of(path));
+    let suggestion = closest_within(&parameter.name, known, SUGGESTION_LIMIT);
     Err(PythonModelError::UnresolvedParameter {
         path: path.to_owned(),
         step: function.name.clone(),
@@ -95,7 +102,60 @@ fn input(
         line: to_usize(parameter.line),
         column: to_usize(parameter.column),
         suggestion: suggestion.map(str::to_owned),
+    }
+    .into())
+}
+
+/// The input of `parameter` of the step `function`, named like a parameter of the project or of
+/// a run, whose value it receives (MG-REQ-0695).
+fn value(
+    path: &str,
+    names: &Names<'_>,
+    function: &PythonFunction,
+    parameter: &PythonParameter,
+) -> Result<StepInput, ProjectError> {
+    let name = &parameter.name;
+    let place = ParameterPlace {
+        path,
+        step: &function.name,
+        line: to_usize(parameter.line),
+        column: to_usize(parameter.column),
+        mark: "",
+    };
+    let received = names.known.parameter(name, &place)?;
+    annotated(path, function, parameter, Received::Value(received))?;
+    Ok(StepInput {
+        parameter: name.clone(),
+        line: place.line,
+        source: InputSource::Parameter(name.clone()),
     })
+}
+
+/// Checks that the annotation of `parameter` of the step `function`, when it is one Mergus
+/// checks, fits what the argument receives (MG-REQ-0695.2).
+fn annotated(
+    path: &str,
+    function: &PythonFunction,
+    parameter: &PythonParameter,
+    received: Received,
+) -> Result<(), Box<ParameterError>> {
+    let Some(written) = &parameter.annotation else {
+        return Ok(());
+    };
+    match Annotation::parse(written) {
+        Some(annotation) if !annotation.fits(received) => {
+            Err(Box::new(ParameterError::Annotation {
+                path: path.to_owned(),
+                step: function.name.clone(),
+                argument: parameter.name.clone(),
+                line: to_usize(parameter.line),
+                column: to_usize(parameter.column),
+                annotation: written.clone(),
+                received: received.python(),
+            }))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The problem of `parameter` of the step `function` when its kind takes no input by

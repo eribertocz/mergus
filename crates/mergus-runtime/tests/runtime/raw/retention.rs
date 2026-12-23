@@ -9,7 +9,7 @@ use mergus_adapter::{AdapterError, Retention, VersionRef, WriteMode};
 use mergus_adapter_ducklake::{DuckLakeError, DuckLakeSession, IntermediateTables, StoredRow};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{Clock, DuckLakeCatalog, Environment, FileSystem, PortError, Random, Timestamp};
-use mergus_project::{ConfigFile, Configuration, Source};
+use mergus_project::{ConfigFile, Configuration, Parameters, Source};
 use mergus_runtime::{
     DEFAULT_RETENTION, expire_intermediates, expire_raw, load_raw, raw_retention, show_retention,
     source_retention, write_raw,
@@ -43,6 +43,7 @@ pub(super) fn configuration(sources: &[(&str, Value)]) -> Configuration {
                 file: file(&format!("sources/{name}.toml"), value.clone()),
             })
             .collect(),
+        parameters: Parameters::default(),
     }
 }
 

@@ -9,7 +9,7 @@ use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SourceImpact, Step as EventStep,
 };
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, RefreshError};
+use mergus_plan::{Plan, PlanError, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{Configuration, Source, read_configuration};
 use mergus_runtime::{raw_off_sources, raw_retention, show_retention};
@@ -19,6 +19,7 @@ use crate::args::Invocation;
 use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
+use crate::environment::of_environment;
 use crate::error::CliError;
 use crate::execution::reuse::reused;
 use crate::execution::stored;
@@ -30,7 +31,7 @@ use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
 use crate::time::run_start;
-use crate::validate::{collect, whole_project};
+use crate::validate::collect;
 
 /// The folder of the plans, relative to the project root.
 const PLANS: &str = ".mergus/plans";
@@ -93,7 +94,7 @@ pub(crate) fn make(
     invocation: &Invocation,
     run_id: &str,
 ) -> Result<Result<Made, Vec<Diagnostic>>, CliError> {
-    let project = match models::read(ports)? {
+    let mut project = match models::read(ports)? {
         Ok(project) => project,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
@@ -104,7 +105,7 @@ pub(crate) fn make(
     };
     let mut request = plan_request(ports, invocation, &project)?;
     // MG-REQ-0687, MG-REQ-0689: the `.py` models, read as `validate` does.
-    whole_project(ports, &project.root, run_id, &mut diagnostics);
+    project.read_whole(ports, run_id, &mut diagnostics);
     if diagnostics.iter().any(|found| !found.warning) {
         return Ok(Err(diagnostics));
     }
@@ -121,7 +122,8 @@ pub(crate) fn make(
         Ok(stored) => request.stored = stored,
         Err(diagnostic) => return Ok(Err(vec![diagnostic])),
     }
-    let plan = match mergus_plan::plan(&planned_models(&project), &request) {
+    project.add_uses(&mut request, &of_environment(ports, &configuration)?);
+    let plan = match mergus_plan::plan(&project.planned_models(), &request) {
         Ok(plan) => plan,
         Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(&project, &errors))),
         Err(error) => return Err(CliError::Internal(error.to_string())),
@@ -181,23 +183,6 @@ pub(crate) fn refresh_diagnostics(project: &Project, errors: &[RefreshError]) ->
                     column: None,
                 });
             diagnostic
-        })
-        .collect()
-}
-
-/// The models of `project` as `mergus-plan` plans them.
-fn planned_models(project: &Project) -> Vec<PlanModel> {
-    project
-        .models
-        .iter()
-        .map(|model| {
-            PlanModel::from_project(
-                &model.options,
-                &model.identifier,
-                &model.definition_code,
-                &model.inputs,
-            )
-            .with_tests(&model.tests)
         })
         .collect()
 }
