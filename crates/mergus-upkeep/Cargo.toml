@@ -1,0 +1,24 @@
+[package]
+name = "mergus-upkeep"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Back up, verify and migrate the state of a project."
+
+[dependencies]
+mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
+mergus-catalog = { path = "../mergus-catalog" }
+mergus-contracts = { path = "../mergus-contracts" }
+mergus-cycle = { path = "../mergus-cycle" }
+mergus-ops = { path = "../mergus-ops" }
+mergus-ports = { path = "../mergus-ports" }
+mergus-project = { path = "../mergus-project" }
+mergus-quality = { path = "../mergus-quality" }
+mergus-security = { path = "../mergus-security" }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+
+[lints]
+workspace = true

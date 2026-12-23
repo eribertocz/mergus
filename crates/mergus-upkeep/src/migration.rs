@@ -9,8 +9,8 @@ use mergus_ops::OpsStore;
 use mergus_ops::migrations::compare;
 use mergus_ops::tables::CONTRACT_VERSION;
 
-use super::state::{State, older_only};
-use super::{UpkeepError, saved};
+use crate::state::{State, older_only};
+use crate::{UpkeepError, saved};
 
 /// What a migration of the state did, or would do (MG-REQ-1553.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,9 +27,9 @@ pub struct Migrated {
 
 /// One planned change of a migration: the store it is in, `None` for `.mergus/`, and the
 /// file.
-pub(super) struct Change<'s, 'a> {
-    pub(super) store: Option<&'s CatalogStore<'a>>,
-    pub(super) rewrite: Rewrite,
+pub(crate) struct Change<'s, 'a> {
+    pub(crate) store: Option<&'s CatalogStore<'a>>,
+    pub(crate) rewrite: Rewrite,
 }
 
 /// What a migration changes: the state version it starts from, the files it writes, in

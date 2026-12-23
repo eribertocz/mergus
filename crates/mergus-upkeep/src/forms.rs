@@ -13,8 +13,8 @@ use std::path::Path;
 use mergus_ports::{FileSystem, PortError, SqlParser};
 use mergus_project::{ConfigKind, SecretForm, SecretUse, secret_references};
 
-use super::finding::write_or_migrate;
-use super::{Finding, UpkeepError};
+use crate::finding::write_or_migrate;
+use crate::{Finding, UpkeepError};
 
 /// The code of the warning of a deprecated reference (MG-REQ-1008.2).
 const DEPRECATED: &str = "MG-1017";
@@ -28,11 +28,11 @@ struct ProjectFile {
 }
 
 /// A text file of the project, such as a folder `mergus.toml`.
-pub(super) struct TextFile {
+pub(crate) struct TextFile {
     /// Its path, relative to the project root, with `/`.
-    pub(super) path: String,
-    pub(super) kind: ConfigKind,
-    pub(super) text: String,
+    pub(crate) path: String,
+    pub(crate) kind: ConfigKind,
+    pub(crate) text: String,
 }
 
 /// Every secret reference of the project at `root`, in `project.toml`, then in each source

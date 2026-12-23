@@ -1,11 +1,12 @@
-//! The upkeep of a project: the version of its state and its migration, the rewriting of its
-//! files in a deprecated form, its hash chains, and the check of a copy of its places.
+//! Back up, verify and migrate the state of a project.
 //!
 //! [`State`] holds the state roots of a project, checks and marks their version
 //! (MG-REQ-1541), migrates them after a backup and restores the newest backup (MG-REQ-1553).
 //! [`deprecated`] finds each deprecated form of the files of a project and [`rewrite`] writes
 //! the new one (MG-REQ-1554). [`audit_chain`] and [`environment_chain`] walk the hash chains
 //! (MG-REQ-1054). [`verify`] checks a copy made while Mergus was stopped (MG-REQ-1551).
+
+#![forbid(unsafe_code)]
 
 mod chains;
 mod copy;

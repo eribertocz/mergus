@@ -2341,6 +2341,7 @@ dependencies = [
  "mergus-security",
  "mergus-sim",
  "mergus-source",
+ "mergus-upkeep",
  "serde_json",
  "thiserror",
 ]
@@ -2394,6 +2395,23 @@ dependencies = [
  "mergus-ports",
  "mergus-project",
  "mergus-sim",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mergus-upkeep"
+version = "0.8.0"
+dependencies = [
+ "mergus-adapter-ducklake",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-cycle",
+ "mergus-ops",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-quality",
+ "mergus-security",
  "serde_json",
  "thiserror",
 ]

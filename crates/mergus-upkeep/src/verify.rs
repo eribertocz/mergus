@@ -12,8 +12,8 @@ use mergus_catalog::{CatalogError, CatalogStore, STATE_VERSION, check_version, r
 use mergus_ops::{OpsSettings, ops_version};
 use mergus_project::Configuration;
 
-use super::copy::Copy;
-use super::{Finding, UpkeepError, UpkeepPorts, audit_chain, environment_chain, tables};
+use crate::copy::Copy;
+use crate::{Finding, UpkeepError, UpkeepPorts, audit_chain, environment_chain, tables};
 
 /// A copy to verify.
 #[derive(Clone, Copy, Debug)]
@@ -39,7 +39,7 @@ pub fn verify(ports: UpkeepPorts<'_>, copy: CopyToVerify<'_>) -> Result<Vec<Find
         configuration,
         scratch,
     } = copy;
-    let root = &directory.join(super::PROJECT);
+    let root = &directory.join(crate::PROJECT);
     let Copy {
         configuration,
         golds,

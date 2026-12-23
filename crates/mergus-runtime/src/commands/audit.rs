@@ -4,6 +4,7 @@
 
 use mergus_ops::OpsSettings;
 use mergus_project::read_configuration;
+use mergus_upkeep::{audit_chain, environment_chain};
 
 use crate::Outcome;
 use crate::commands::diagnostic::Diagnostic;
@@ -12,7 +13,6 @@ use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::validate::collect;
-use crate::upkeep::{audit_chain, environment_chain};
 
 /// Runs `audit verify` and returns its findings. With none, it gives the length of each
 /// chain (MG-REQ-1054.5).

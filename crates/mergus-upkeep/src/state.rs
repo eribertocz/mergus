@@ -11,7 +11,7 @@ use mergus_catalog::{
 use mergus_ops::{OpsSettings, ops_version};
 use mergus_project::read_configuration;
 
-use super::{UpkeepError, UpkeepPorts};
+use crate::{UpkeepError, UpkeepPorts};
 
 /// The directory of the state under the project root.
 const STATE_DIR: &str = ".mergus";
@@ -24,13 +24,13 @@ const STATE_ENTRIES: [&str; 1] = ["work"];
 /// The state roots of a project: `.mergus/`, the ops database and each local catalog root
 /// (MG-REQ-1553.1). A `cloud` gold cannot be read by this release.
 pub struct State<'a> {
-    pub(super) ports: UpkeepPorts<'a>,
+    pub(crate) ports: UpkeepPorts<'a>,
     /// `.mergus/` under the project root.
-    pub(super) dir: PathBuf,
+    pub(crate) dir: PathBuf,
     /// The ops directory and its database.
-    pub(super) ops: OpsSettings,
+    pub(crate) ops: OpsSettings,
     /// Each local catalog root, with the environments whose gold it is.
-    pub(super) catalogs: Vec<(CatalogStore<'a>, Vec<String>)>,
+    pub(crate) catalogs: Vec<(CatalogStore<'a>, Vec<String>)>,
 }
 
 impl<'a> State<'a> {
@@ -72,7 +72,7 @@ impl<'a> State<'a> {
     }
 
     /// The state version of `.mergus/`.
-    pub(super) fn local(&self) -> Result<StateFound, UpkeepError> {
+    pub(crate) fn local(&self) -> Result<StateFound, UpkeepError> {
         let files = self.ports.files;
         if let Some(version) =
             read_marker(files, &self.dir).map_err(|error| UpkeepError::from(&error))?
@@ -93,7 +93,7 @@ impl<'a> State<'a> {
 
     /// The `mergus_ops` version of the ops database, `None` when it does not exist or cannot
     /// be opened now, which the command itself reports.
-    pub(super) fn ops_version(&self) -> Option<String> {
+    pub(crate) fn ops_version(&self) -> Option<String> {
         let database = self.ports.ops_database?;
         ops_version(database, self.ports.files, &self.ops)
             .ok()
@@ -154,7 +154,7 @@ impl<'a> State<'a> {
 }
 
 /// Lets older state pass, which a migration migrates, and refuses newer state.
-pub(super) fn older_only(error: &CatalogError) -> Result<(), UpkeepError> {
+pub(crate) fn older_only(error: &CatalogError) -> Result<(), UpkeepError> {
     match error {
         CatalogError::StateVersion { found, binary, .. } if found < binary => Ok(()),
         error => Err(error.into()),

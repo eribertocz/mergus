@@ -7,7 +7,7 @@ use mergus_ports::{FileSystem, PortError};
 use mergus_project::Configuration;
 use mergus_security::verify_audit;
 
-use super::{Finding, UpkeepError};
+use crate::{Finding, UpkeepError};
 
 /// The code of an audit line that breaks the chain (MG-REQ-1054.4).
 const AUDIT_BROKEN: &str = "MG-1015";

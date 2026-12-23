@@ -2,12 +2,13 @@
 //! while Mergus was stopped, and changes nothing (MG-REQ-1551).
 //!
 //! The copy holds one directory per place, named `project`, `raw`, `gold` and `ops`
-//! (MG-REQ-1550). [`upkeep::verify`] checks everything but the files of the project.
+//! (MG-REQ-1550). [`mergus_upkeep::verify`] checks everything but the files of the project.
 
 use std::path::{Path, PathBuf};
 
 use mergus_ports::Environment;
 use mergus_project::{ConfigFile, Configuration, Parameters, toml_to_json};
+use mergus_upkeep::{CopyToVerify, PROJECT, plain};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
@@ -17,7 +18,6 @@ use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::table::DIRECTORY;
 use crate::commands::validate::{source_line, stage_1};
-use crate::upkeep::{self, CopyToVerify, PROJECT, plain};
 
 /// The configuration file of the copied project.
 const PROJECT_TOML: &str = "project.toml";
@@ -43,9 +43,9 @@ pub fn verify(
         .map_err(|error| CliError::Unreadable(error.to_string()))?;
     if !found {
         // Which other places the copy needs is written in that file.
-        return Ok(vec![Diagnostic::of_finding(upkeep::missing_project(
-            &manifest,
-        ))]);
+        return Ok(vec![Diagnostic::of_finding(
+            mergus_upkeep::missing_project(&manifest),
+        )]);
     }
     let scratch = temporary(ports.environment).join(format!("mergus-verify-{}", output.run_id()));
     ports
@@ -131,7 +131,7 @@ fn check(
         configuration: &configuration,
         scratch,
     };
-    let findings = upkeep::verify(ports.upkeep(), copy)?;
+    let findings = mergus_upkeep::verify(ports.upkeep(), copy)?;
     diagnostics.extend(findings.into_iter().map(Diagnostic::of_finding));
     Ok(diagnostics)
 }

@@ -62,12 +62,12 @@ impl UpkeepError {
     }
 
     /// The file or directory `path` cannot be read.
-    pub(super) fn unreadable(path: &Path, error: &impl Display) -> Self {
+    pub(crate) fn unreadable(path: &Path, error: &impl Display) -> Self {
         Self::Unreadable(format!("`{}`: {error}", path.display()))
     }
 
     /// The file or directory `path` cannot be written.
-    pub(super) fn unwritable(path: &Path, error: &impl Display) -> Self {
+    pub(crate) fn unwritable(path: &Path, error: &impl Display) -> Self {
         Self::Unwritable {
             path: path.display().to_string(),
             message: error.to_string(),
@@ -76,7 +76,7 @@ impl UpkeepError {
 
     /// The ops database `database` is of the `mergus_ops` version `found`, when that is newer
     /// than the one of the binary.
-    pub(super) fn newer_ops(database: &Path, found: &str) -> Option<Self> {
+    pub(crate) fn newer_ops(database: &Path, found: &str) -> Option<Self> {
         (compare(found, CONTRACT_VERSION) == Some(Ordering::Greater)).then(|| Self::Newer {
             path: database.display().to_string(),
             found: format!("mergus_ops {found}"),

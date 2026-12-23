@@ -13,7 +13,7 @@ use mergus_ports::{
 };
 use mergus_project::Configuration;
 
-use super::{Finding, UpkeepPorts};
+use crate::{Finding, UpkeepPorts};
 
 /// The code of a table version that cannot be read (MG-REQ-1551.4).
 const UNREADABLE: &str = "MG-1503";
@@ -46,7 +46,7 @@ const BESIDE: [&str; 2] = [".wal", "-wal"];
 
 /// The finding of each table that `manifest`, the current one of an environment whose
 /// configuration is `seen`, pins at a version the copy cannot read.
-pub(super) fn unreadable(
+pub(crate) fn unreadable(
     ports: UpkeepPorts<'_>,
     seen: &Configuration,
     manifest: &MergusManifest,
@@ -202,7 +202,7 @@ fn load_cached(
 /// # Errors
 ///
 /// Fails when a file cannot be read or written.
-pub(super) fn duplicate(
+pub(crate) fn duplicate(
     files: &dyn FileSystem,
     path: &Path,
     directory: &Path,

@@ -5,10 +5,10 @@ use mergus_cycle::StorageProblem;
 use mergus_project::{ProjectError, ProjectWarning};
 use mergus_security::{SecretError, StoreError};
 use mergus_source::{IndexWarning, Severity, SourceProblem};
+use mergus_upkeep::Finding;
 
 use crate::commands::catalog::{self, Entry};
 use crate::commands::error::CliError;
-use crate::upkeep::Finding;
 
 /// Where the cause of a diagnostic is: a file relative to the project root, with `/`, then a
 /// line and a column from 1 when they are known (MG-REQ-0296.4).

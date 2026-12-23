@@ -36,7 +36,6 @@ mod listener;
 mod machine;
 mod outcome;
 mod request;
-mod upkeep;
 
 pub use call::{Answer, Asked, Call, Person, Ports};
 pub use ended::{Done, Stopped};

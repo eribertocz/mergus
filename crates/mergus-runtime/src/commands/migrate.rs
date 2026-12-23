@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use mergus_project::PROD;
+use mergus_upkeep::{Migrated, Rewriting, State};
 
 use crate::Outcome;
 use crate::commands::args::{self, Invocation};
@@ -17,7 +18,6 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{Command, DRY_RUN, ENV, FILES, RESTORE, SOURCE_ENV, TARGET_ENV};
 use crate::commands::validate::source_line;
-use crate::upkeep::{self, Migrated, Rewriting, State};
 
 /// Runs `migrate` for `invocation` (MG-REQ-1553) and returns its exit code and diagnostics.
 ///
@@ -34,7 +34,7 @@ pub fn command(
     let dry_run = invocation.flag(DRY_RUN);
     if invocation.flag(FILES) {
         let Rewriting { changed, left } =
-            upkeep::rewrite(ports.files, ports.sql_parser, &root, dry_run)?;
+            mergus_upkeep::rewrite(ports.files, ports.sql_parser, &root, dry_run)?;
         output.outcome(Outcome::ProjectMigrated {
             changed,
             left: left.iter().map(|list| list.message.clone()).collect(),
@@ -120,7 +120,7 @@ pub fn deprecated(ports: &Ports<'_>, command: Command) -> Vec<Diagnostic> {
     let Ok(root) = project::find(ports.environment, ports.files) else {
         return Vec::new();
     };
-    upkeep::deprecated(ports.files, ports.sql_parser, &root)
+    mergus_upkeep::deprecated(ports.files, ports.sql_parser, &root)
         .into_iter()
         .map(|found| {
             let mut warning = Diagnostic::of_finding(found);

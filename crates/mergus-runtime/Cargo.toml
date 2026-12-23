@@ -22,6 +22,7 @@ mergus-publish = { path = "../mergus-publish" }
 mergus-quality = { path = "../mergus-quality" }
 mergus-security = { path = "../mergus-security" }
 mergus-source = { path = "../mergus-source" }
+mergus-upkeep = { path = "../mergus-upkeep" }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
 

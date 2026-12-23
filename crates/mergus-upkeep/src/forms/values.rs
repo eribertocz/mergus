@@ -5,8 +5,8 @@
 use mergus_project::{DeprecatedValue, deprecated_values};
 
 use super::TextFile;
-use crate::upkeep::Finding;
-use crate::upkeep::finding::write_or_migrate;
+use crate::Finding;
+use crate::finding::write_or_migrate;
 
 /// The code of the warning of the deprecated forms (MG-REQ-0384.4).
 const DEPRECATED: &str = "MG-0316";

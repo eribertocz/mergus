@@ -6,12 +6,12 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use mergus_ports::{Environment, FileSystem, Place, PortError, PortName};
+use mergus_upkeep::plain;
 
 use crate::commands::args;
 use crate::commands::backup;
 use crate::commands::error::CliError;
 use crate::commands::table::{Command, PROJECT_FILE};
-use crate::upkeep::plain;
 
 /// The name of the file that makes a directory a project.
 const PROJECT_TOML: &str = "project.toml";

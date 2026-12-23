@@ -8,8 +8,8 @@ use std::path::Path;
 use mergus_ports::FileSystem;
 use mergus_project::{DeprecatedPartition, deprecated_partitions};
 
-use crate::upkeep::finding::write_or_migrate;
-use crate::upkeep::{Finding, UpkeepError};
+use crate::finding::write_or_migrate;
+use crate::{Finding, UpkeepError};
 
 /// The code of the warning of the deprecated form (MG-REQ-0658.2).
 const DEPRECATED: &str = "MG-0641";

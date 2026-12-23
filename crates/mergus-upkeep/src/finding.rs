@@ -2,7 +2,7 @@
 
 use mergus_contracts::names::BINARY;
 
-use super::UpkeepError;
+use crate::UpkeepError;
 
 /// One thing found in the files of a project, in its state or in a copy of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub struct Finding {
 
 impl Finding {
     /// The error `code`, which nothing locates.
-    pub(super) fn error(code: &'static str, message: String) -> Self {
+    pub(crate) fn error(code: &'static str, message: String) -> Self {
         Self {
             code,
             warning: false,
@@ -32,7 +32,7 @@ impl Finding {
     }
 
     /// The warning `code` of a deprecated form at `line` of `file`, with what to do.
-    pub(super) fn deprecated(
+    pub(crate) fn deprecated(
         code: &'static str,
         (file, line): (&str, usize),
         message: String,
@@ -55,11 +55,11 @@ impl From<&UpkeepError> for Finding {
 }
 
 /// The hint that writes `form`, by hand or with the command that does it.
-pub(super) fn write_or_migrate(form: &str) -> String {
+pub(crate) fn write_or_migrate(form: &str) -> String {
     format!("Write `{form}`, or run `{}`.", migrate_command())
 }
 
 /// The command that rewrites every deprecated form (MG-REQ-1554).
-pub(super) fn migrate_command() -> String {
+pub(crate) fn migrate_command() -> String {
     format!("{BINARY} migrate --project")
 }

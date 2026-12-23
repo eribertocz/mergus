@@ -10,8 +10,8 @@ use mergus_project::{CheckList, ConfigKind, Section, check_lists, read_layout};
 use mergus_quality::{CheckContext, Rewritten, TestTables, rewrite_checks};
 
 use super::TextFile;
-use crate::upkeep::finding::migrate_command;
-use crate::upkeep::{Finding, UpkeepError};
+use crate::finding::migrate_command;
+use crate::{Finding, UpkeepError};
 
 /// The code of the warning of a list of `checks` (MG-REQ-0806.6).
 const DEPRECATED: &str = "MG-0807";

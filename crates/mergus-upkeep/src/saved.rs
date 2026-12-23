@@ -13,8 +13,8 @@ use mergus_catalog::STATE_VERSION;
 use mergus_ports::{FileSystem, PortError};
 use serde_json::{Value, json};
 
-use super::migration::{Change, Migrated};
-use super::{State, UpkeepError};
+use crate::migration::{Change, Migrated};
+use crate::{State, UpkeepError};
 
 /// The directory of the backups in `.mergus/`.
 const BACKUPS: &str = "backup";
@@ -45,7 +45,7 @@ type Entry = (String, Option<String>);
 ///
 /// Fails with [`UpkeepError::Unwritable`] when the backup cannot be written, and with
 /// [`UpkeepError::Unreadable`] when the ops database or the backup there cannot be read.
-pub(super) fn save(
+pub(crate) fn save(
     state: &State<'_>,
     from: u32,
     changes: &[Change<'_, '_>],

@@ -10,9 +10,9 @@ use mergus_ports::{
     PythonInstaller, Random, Spawner, SqlParser,
 };
 use mergus_security::{SecretPlaces, Witness};
+use mergus_upkeep::UpkeepPorts;
 
 use crate::commands::confirm::Confirmations;
-use crate::upkeep::UpkeepPorts;
 
 /// What the user types on a terminal, one line at a time.
 pub trait Answers {

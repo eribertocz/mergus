@@ -14,7 +14,6 @@
 | `Outcome` | What a command made: a contract document, or a typed value |
 | `Done`, `Stopped` | How a command ended: its run, exit code, outcome and diagnostics |
 | `commands` | The commands themselves, and what they share; private once `mergus-cli` is an edge |
-| `upkeep` | The backup, its check and the migration of the state |
 
 ## Data flow
 
@@ -39,7 +38,7 @@ before stays journaled, and the journal lock is released.
 
 - `mergus-contracts`: the events and documents, and their validation.
 - `mergus-ports`: every effect of a command; `real` for the machine it runs on.
-- `mergus-cycle`, `mergus-publish`, `mergus-load`: the work of the commands.
+- `mergus-cycle`, `mergus-publish`, `mergus-load`, `mergus-upkeep`: the work of the commands.
 - `mergus-project`, `mergus-plan`, `mergus-source`, `mergus-quality`: the checks and types of a
   project.
 - `mergus-ops`: the journal, the log, the health of the tables and the alerts.

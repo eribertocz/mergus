@@ -8,7 +8,7 @@ use mergus_ports::FileSystem;
 use mergus_project::{Configuration, PROD};
 use serde_json::{Map, Value};
 
-use super::{Finding, UpkeepError};
+use crate::{Finding, UpkeepError};
 
 /// The name of the place of the project directory (MG-REQ-1550).
 pub const PROJECT: &str = "project";
@@ -23,13 +23,13 @@ const PATHS: [&str; 2] = ["catalog", "data_path"];
 const MISSING: &str = "MG-1502";
 
 /// A copy whose configuration names only paths of the copy.
-pub(super) struct Copy {
+pub(crate) struct Copy {
     /// The configuration, each location its directory in the copy.
-    pub(super) configuration: Configuration,
+    pub(crate) configuration: Configuration,
     /// The gold of each environment that has one in the copy.
-    pub(super) golds: BTreeMap<String, PathBuf>,
+    pub(crate) golds: BTreeMap<String, PathBuf>,
     /// The finding of each place that is not in the copy.
-    pub(super) missing: Vec<Finding>,
+    pub(crate) missing: Vec<Finding>,
 }
 
 /// The finding of the place `place` that is not in the copy, for `reason`.
@@ -54,7 +54,7 @@ impl Copy {
     ///
     /// Fails with [`UpkeepError::Unreadable`] when the file system cannot tell whether a place
     /// is there.
-    pub(super) fn of(
+    pub(crate) fn of(
         files: &dyn FileSystem,
         directory: &Path,
         configuration: &Configuration,

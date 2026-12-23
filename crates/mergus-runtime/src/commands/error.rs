@@ -2,7 +2,7 @@
 //! `run` and `backfill` (MG-REQ-0008).
 
 use crate::commands::name::PRODUCT;
-use crate::upkeep::UpkeepError;
+use mergus_upkeep::UpkeepError;
 
 /// What to do instead of giving a secret value as an argument.
 const SECRET_HINT: &str = "Give only the name, and write the value on standard input.";
@@ -224,7 +224,7 @@ pub enum CliError {
     /// The upkeep of the project stopped: its state is of another version (MG-REQ-1541), or a
     /// file of it cannot be read or written.
     #[error(transparent)]
-    Upkeep(#[from] crate::upkeep::UpkeepError),
+    Upkeep(#[from] mergus_upkeep::UpkeepError),
     /// The Python of the Polars steps cannot be used (MG-REQ-0681.5, MG-REQ-0682).
     #[error(transparent)]
     Python(#[from] crate::commands::python::PythonError),
