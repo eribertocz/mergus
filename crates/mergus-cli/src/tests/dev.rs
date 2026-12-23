@@ -210,7 +210,7 @@ fn two_models() -> SimFileSystem {
 fn everything(files: &SimFileSystem, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) {
     for path in files.list_dir(dir).unwrap() {
         match files.read(&path) {
-            Ok(bytes) => found.push((path.display().to_string(), bytes)),
+            Ok(bytes) => found.push((path.display().to_string().replace('\\', "/"), bytes)),
             Err(_) => everything(files, &path, found),
         }
     }
