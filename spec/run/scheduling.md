@@ -1,7 +1,7 @@
 ---
 id: run-scheduling
 title: Freshness, triggers, the publisher lease and coalescing
-crate: mergus-runtime
+crate: mergus-cycle
 phase: "0.8"
 status: draft
 depends_on: [run-stages, run-plan, project-project-toml, observability-insight]
