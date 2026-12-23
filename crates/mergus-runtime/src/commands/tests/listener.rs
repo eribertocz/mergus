@@ -50,6 +50,8 @@ fn left_after(leaves: usize) -> bool {
         assert_eq!(ended.is_err(), left.get(), "{leaves}: {ended:?}");
         if let Err(stopped) = ended {
             assert_eq!(stopped.0.exit_code, 10, "{leaves}");
+            let error = stopped.0.diagnostics.last().unwrap();
+            assert_eq!(error.code, "MG-1304", "{leaves}");
         }
         let root = Path::new("/work/shop");
         let settings = OpsSettings::of_project(root, None);

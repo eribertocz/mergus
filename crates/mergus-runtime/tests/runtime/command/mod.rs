@@ -95,6 +95,18 @@ fn mg_req_0116_a_function_and_its_words_give_the_same_events_and_result() {
 }
 
 #[test]
+fn mg_req_1354_1_the_version_is_a_command_of_no_project() {
+    on_a_project(|ports, call, listener| {
+        for line in ["--version", "--json --version"] {
+            let done = perform(ports, call, &words(line), listener).unwrap();
+            assert!(matches!(done.outcome, Some(Outcome::Version(_))), "{line}");
+        }
+        assert!(perform(ports, call, &words("ls --version"), listener).is_err());
+        assert!(listener.0.len() == 2, "{:?}", listener.0);
+    });
+}
+
+#[test]
 fn mg_req_0116_1_a_request_names_only_its_command() {
     let other = ScheduleRequest::new(["pause"]).unwrap_err();
     assert_eq!(other.code(), "MG-1301");
@@ -187,6 +199,14 @@ fn mg_req_1313_a_key_keeps_what_the_edge_showed() {
         let mut second = Keeping::default();
         let again = new_model(ports, call, &request, &mut &mut second).unwrap();
         assert!(again.run_id.is_none() && second.events.is_empty());
-        assert_eq!(second.replayed, Some(first.transcript()));
+        assert_eq!(second.replayed, Some(Listener::transcript(&mut &mut first)));
+
+        // It does so for 24 hours, and then runs again: here, on the model that exists.
+        let day = std::time::Duration::from_secs(24 * 3600);
+        ports.clock.sleep(day);
+        assert!(new_model(ports, call, &request, &mut second).is_ok());
+        ports.clock.sleep(std::time::Duration::from_secs(1));
+        let stopped = new_model(ports, call, &request, &mut second).unwrap_err();
+        assert!(stopped.error().unwrap().message.contains("customers"));
     });
 }

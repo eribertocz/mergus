@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use mergus_contracts::generated::mergus_events_v1::DeclaredParameter;
 use mergus_runtime::Outcome;
 use serde_json::{Value, json};
 
@@ -195,5 +196,21 @@ fn mg_req_0740_3_a_decision_says_only_the_facts_it_has() {
          error: MG-0601\nheld by: r0\ndue at: then\nfresh: 1h\nage: 60s\ndata as of: before\n\
          source erp.orders: loaded at noon, watermark after 7\n\
          source crm.shops: loaded at never, watermark after none\n"
+    );
+}
+
+#[test]
+fn mg_req_0698_a_parameter_says_its_value_and_its_readers() {
+    let declared = |value: Option<&str>, read_by: &[&str]| -> DeclaredParameter {
+        serde_json::from_value(json!({
+            "name": "min", "type": "BIGINT", "value": value, "origin": "project.toml",
+            "description": "the least", "read_by": read_by,
+        }))
+        .unwrap()
+    };
+    assert_eq!(
+        super::listing::parameters(&[declared(Some("1"), &["a", "b"]), declared(None, &[])]),
+        "min BIGINT = 1 (project.toml); read by a, b\n\
+         min BIGINT: the least (project.toml); read by no model\n"
     );
 }
