@@ -18,11 +18,8 @@ use crate::{Command, ConfinementError, unix};
 
 /// The newest Landlock this crate knows; what an older kernel lacks is left out, and the
 /// seccomp filter refuses the parts that matter: truncating a file (Landlock 3), and signals to
-/// other processes ([`SIGNALS`]).
+/// other processes (Landlock 6).
 const NEWEST: ABI = ABI::V6;
-
-/// The first version of Landlock that keeps signals inside the child.
-const SIGNALS: libc::c_long = 6;
 
 /// The libraries of the system, which it needs to start any program, and its data.
 const SYSTEM: [&str; 13] = [
@@ -92,7 +89,7 @@ fn missing(mechanism: &'static str, error: &dyn std::fmt::Display) -> Confinemen
 pub(crate) fn spawn(command: &Command) -> Result<ConfinedChild, ConfinementError> {
     let version = version()?;
     let rules = rules(command)?;
-    let mut program = filter::program(version < SIGNALS);
+    let mut program = filter::program(version);
     let mut child = StdCommand::new(&command.program);
     child.args(&command.args);
     // SAFETY: between the fork and the exec the closure only makes system calls with values

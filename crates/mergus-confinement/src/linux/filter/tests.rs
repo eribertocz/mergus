@@ -6,8 +6,8 @@ use super::{ARCH, ARCHITECTURE, NUMBER, REFUSE, RETURN, SIGNALS, own, program, w
 const ALLOW: u32 = libc::SECCOMP_RET_ALLOW;
 
 /// What the filter of this process answers to the call `number` with `arguments`.
-fn answer(signals: bool, number: i64, arguments: [u32; 2]) -> u32 {
-    let mut program = program(signals);
+fn answer(landlock: libc::c_long, number: i64, arguments: [u32; 2]) -> u32 {
+    let mut program = program(landlock);
     own(&mut program);
     let (mut place, mut loaded) = (0, 0);
     // Every jump goes forward, so no filter takes more steps than it has.
@@ -34,29 +34,29 @@ fn answer(signals: bool, number: i64, arguments: [u32; 2]) -> u32 {
 #[test]
 fn mg_req_0688_signals_are_refused_where_landlock_lets_them() {
     for number in SIGNALS {
-        assert_eq!(answer(true, number, [0; 2]), REFUSE, "{number}");
-        assert_eq!(answer(false, number, [0; 2]), ALLOW);
+        assert_eq!(answer(5, number, [0; 2]), REFUSE, "{number}");
+        assert_eq!(answer(6, number, [0; 2]), ALLOW);
     }
-    assert_eq!(answer(true, libc::SYS_read, [0; 2]), ALLOW);
+    assert_eq!(answer(5, libc::SYS_read, [0; 2]), ALLOW);
 }
 
 #[test]
 fn mg_req_0688_only_the_requests_that_change_a_file_are_refused() {
     for request in super::CHANGES {
-        assert_eq!(answer(false, libc::SYS_ioctl, [0, request]), REFUSE);
+        assert_eq!(answer(6, libc::SYS_ioctl, [0, request]), REFUSE);
     }
     // `FIONREAD`, which reading a pipe uses.
-    assert_eq!(answer(false, libc::SYS_ioctl, [0, 0x541B]), ALLOW);
+    assert_eq!(answer(6, libc::SYS_ioctl, [0, 0x541B]), ALLOW);
 }
 
 #[test]
 fn mg_req_0688_9_a_file_signals_no_process_and_watches_no_directory() {
     for request in super::FILE_SIGNALS {
-        assert_eq!(answer(false, libc::SYS_fcntl, [0, request]), REFUSE);
+        assert_eq!(answer(6, libc::SYS_fcntl, [0, request]), REFUSE);
     }
     for request in [libc::F_GETFL, libc::F_SETFL, libc::F_DUPFD_CLOEXEC] {
         let request = request.cast_unsigned();
-        assert_eq!(answer(false, libc::SYS_fcntl, [0, request]), ALLOW);
+        assert_eq!(answer(6, libc::SYS_fcntl, [0, request]), ALLOW);
     }
 }
 
@@ -66,22 +66,22 @@ fn mg_req_0688_9_a_process_is_changed_only_by_itself() {
     let others = [1, own + 1, own - 1, u32::MAX, super::OWN];
     for number in super::ON_A_PROCESS {
         for process in [0, own] {
-            assert_eq!(answer(false, number, [process, 1]), ALLOW, "{number}");
+            assert_eq!(answer(6, number, [process, 1]), ALLOW, "{number}");
         }
         for process in others {
-            assert_eq!(answer(false, number, [process, 0]), REFUSE, "{number}");
+            assert_eq!(answer(6, number, [process, 0]), REFUSE, "{number}");
         }
     }
     for (number, one_process) in super::PRIORITIES {
         for process in [0, own] {
-            assert_eq!(answer(false, number, [one_process, process]), ALLOW);
+            assert_eq!(answer(6, number, [one_process, process]), ALLOW);
             // A group and a user.
             for other in [one_process + 1, one_process + 2] {
-                assert_eq!(answer(false, number, [other, process]), REFUSE);
+                assert_eq!(answer(6, number, [other, process]), REFUSE);
             }
         }
         for process in others {
-            assert_eq!(answer(false, number, [one_process, process]), REFUSE);
+            assert_eq!(answer(6, number, [one_process, process]), REFUSE);
         }
     }
 }

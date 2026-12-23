@@ -73,8 +73,10 @@ const SETXATTRAT: i64 = 463;
 const REMOVEXATTRAT: i64 = 466;
 const FILE_SETATTR: i64 = 469;
 
-/// The calls that signal another process, refused when Landlock does not: before its version 6
-/// it has no scope for signals.
+/// The first version of Landlock that keeps signals inside the child.
+const SIGNAL_SCOPE: libc::c_long = 6;
+
+/// The calls that signal another process, refused when Landlock does not keep them inside.
 const SIGNALS: [i64; 6] = [
     libc::SYS_kill,
     libc::SYS_tkill,
@@ -175,8 +177,8 @@ const fn op(code: u16, k: u32, yes: u8, no: u8) -> sock_filter {
     }
 }
 
-/// The filter; `signals` is whether it refuses every signal.
-pub(super) fn program(signals: bool) -> Vec<sock_filter> {
+/// The filter for a kernel whose Landlock has the version `landlock`.
+pub(super) fn program(landlock: libc::c_long) -> Vec<sock_filter> {
     let mut program = vec![
         op(LOAD, ARCH, 0, 0),
         op(EQUAL, ARCHITECTURE, 1, 0),
@@ -187,7 +189,7 @@ pub(super) fn program(signals: bool) -> Vec<sock_filter> {
         program.push(op(AT_LEAST, X32, 0, 1));
         program.push(op(RETURN, REFUSE, 0, 0));
     }
-    let signals = SIGNALS.into_iter().filter(|_| signals);
+    let signals = SIGNALS.into_iter().filter(|_| landlock < SIGNAL_SCOPE);
     for number in REFUSED.into_iter().chain(OLDER).chain(signals) {
         program.push(op(EQUAL, word(number), 0, 1));
         program.push(op(RETURN, REFUSE, 0, 0));
