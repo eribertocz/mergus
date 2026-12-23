@@ -1,4 +1,4 @@
-//! MG-REQ-0259 through the real binary: the manifest of a run says when the data of each table
+//! MG-REQ-0259 and MG-REQ-0384 through the real binary: the manifest of a run says when the data of each table
 //! it wrote was extracted and its target, and a table a later publication keeps stays at its
 //! data, `stale` once it is older than its target. The test skips when Menura or the DuckDB
 //! extensions are not available and `CI` is unset; in CI it fails instead.
