@@ -236,7 +236,8 @@ impl<'a> Intermediates<'a> {
     fn store(&self, context: &StepContext<'_>, target: &Target) -> Result<(), RawError> {
         let rows = ipc(self.ports.files, context.output)?;
         create_directory(&self.zone, self.ports.files, &self.root).map_err(port)?;
-        let tables = self.attach(&WRITE)?;
+        let attach = |database: &dyn Database| self.attach_on(database, &WRITE);
+        let tables = context.on(self.ports.database, attach)?;
         tables.interrupt_on(context.cancel);
         let now = self.ports.clock.now();
         let row = StoredRow {
@@ -286,6 +287,15 @@ impl<'a> Intermediates<'a> {
 
     /// The tables of the raw catalog, attached encrypted on a session of their own.
     fn attach(&self, access: &DuckLakeAccess) -> Result<IntermediateTables, RawError> {
+        self.attach_on(self.ports.database, access)
+    }
+
+    /// [`Intermediates::attach`], the session opened on `database`.
+    fn attach_on(
+        &self,
+        database: &dyn Database,
+        access: &DuckLakeAccess,
+    ) -> Result<IntermediateTables, RawError> {
         // DuckDB's text can hold the catalog's connection: only its kind is kept.
         let refused = |error: PortError| match error {
             PortError::UnencryptedCatalog { .. } => RawError::UnencryptedCatalog {
@@ -294,9 +304,7 @@ impl<'a> Intermediates<'a> {
             },
             other => port(not_attached(&self.raw.name, &other)),
         };
-        let mut connection = self
-            .ports
-            .database
+        let mut connection = database
             .connect(&DatabaseLocation::InMemory)
             .map_err(refused)?;
         connection

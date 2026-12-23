@@ -140,10 +140,9 @@ impl<'s> Begun<'s> {
     }
 }
 
-/// The database of `shared`, whose sessions each get their share of the machine, and `cycle`
-/// with no more models at once than there are shares (MG-REQ-0716); both as they are without
-/// one.
-fn with_share<'s>(
+/// The database of `shared`, for what runs beside no model, and `cycle` with its models sharing
+/// the machine (MG-REQ-0716); both as they are without one.
+pub(crate) fn with_share<'s>(
     shared: Option<&'s Shared>,
     database: &'s dyn Database,
     cycle: Run<'s>,
@@ -151,7 +150,7 @@ fn with_share<'s>(
     match shared {
         Some(shared) => (
             shared.database.as_ref(),
-            cycle.with_models_at_once(shared.share.models),
+            cycle.with_resources(shared.resources),
         ),
         None => (database, cycle),
     }
@@ -168,7 +167,7 @@ fn execute<'s>(
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
-    let shared = sharing(database, begun.request.max_parallel).map_err(CliError::Port)?;
+    let shared = sharing(database).map_err(CliError::Port)?;
     let (database, cycle) = with_share(shared.as_ref(), database, cycle);
     let context = Context {
         ports,

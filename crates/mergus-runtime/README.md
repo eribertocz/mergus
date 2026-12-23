@@ -68,14 +68,13 @@ Run cycle and scheduling; wires ports to crates.
   None of them reads or writes table data.
 - `Run` keeps the work zone of a run. `Run::begin` deletes every scratch directory left in
   `.mergus/work/runs/`, creates `.mergus/work/runs/<run_id>/` and deletes incomplete
-  candidates; the complete ones are the plan's available results, so their steps are `skip`
-  with `result_available` (MG-REQ-0503.1, MG-REQ-0707.1). `Run::verify` checks the rows of
-  those a computed step, a test or the publication reads, before any is read. `Run::adopt` deletes the complete
-  candidates the plan does not name (MG-REQ-0707.2) and returns the `Adopted` plan stage 5
-  needs.
+  candidates; the complete ones are the plan's available results, whose steps are `skip`
+  (MG-REQ-0503.1). `Run::verify` checks the rows of those that are read (MG-REQ-0707.1).
+  `Run::adopt` deletes the complete candidates the plan does not name (MG-REQ-0707.2) and
+  returns the `Adopted` plan stage 5 needs.
 - `Run::execute`, stage 5, runs the extractions in order, then each computed step once every
-  step it reads has finished, at most the plan's `max_parallel` at once; a `skip` step runs
-  nothing and its input is its candidate (MG-REQ-0704). Each step runs its `ModelWork`, such
+  step it reads has finished, at most the plan's `max_parallel` at once, sharing the
+  machine (MG-REQ-0716); a `skip` step's result is its candidate (MG-REQ-0704). Each step runs its `ModelWork`, such
   as `SqlWork`, one DuckDB segment, into its scratch directory; the rows are then copied into
   `.mergus/work/candidates/<fingerprint>/result.arrow.tmp` and renamed to `result.arrow`, and
   the candidate is complete once `complete.json`, with its fingerprint, run id and rows, is

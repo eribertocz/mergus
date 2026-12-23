@@ -20,7 +20,7 @@ use mergus_project::{
 use mergus_runtime::{
     Executed, ModelWork, Page, ReadModel, ReadProject, Run, RunError, RunInputs, SqlCatalog,
     StepFailure, StepModels, Work, as_text, column_type, needed_results, plan_project, read_page,
-    salted, take_raw_snapshot,
+    salted, sharing, take_raw_snapshot,
 };
 
 use crate::args::Invocation;
@@ -30,7 +30,7 @@ use crate::diagnostic::Diagnostic;
 use crate::environment;
 use crate::error::CliError;
 use crate::execution::reuse::{Reuse, prod_of};
-use crate::execution::{of_run, parameters as run_parameters, stored};
+use crate::execution::{of_run, parameters as run_parameters, stored, with_share};
 use crate::exit;
 use crate::inputs::{loaded_inputs, raw_tokens};
 use crate::limits::count;
@@ -208,10 +208,13 @@ fn shown(
     let cycle = Run::begin_preview(ports.files, &project.root, &run_id, cancel, name)?;
     // MG-REQ-1053.2: DuckDB spills into the private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
+    let database = spilling.as_deref().unwrap_or(database);
+    let shared = sharing(database).map_err(CliError::Port)?;
+    let (database, cycle) = with_share(shared.as_ref(), database, cycle);
     let mut preview = Preview {
         context: Context {
             ports,
-            database: spilling.as_deref().unwrap_or(database),
+            database,
             python: python.as_deref(),
             scratch: cycle.scratch().to_path_buf(),
             parameters: run_parameters(&request),

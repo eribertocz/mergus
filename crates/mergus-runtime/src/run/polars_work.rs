@@ -306,6 +306,7 @@ mod tests {
                 scratch: Path::new("/scratch"),
                 cancel: &CancelToken::new(),
                 raw_snapshot: None,
+                session: None,
             };
             work.inputs(&context, &Failed::default()).err().unwrap()
         };

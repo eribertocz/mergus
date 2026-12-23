@@ -4,12 +4,11 @@
 //! (MG-REQ-0709).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mergus_plan::{Cleared, Plan};
-use mergus_ports::{Clock, FileLock, FileSystem};
+use mergus_ports::{Clock, FileLock, FileSystem, Resources};
 
 use super::adopted::Adopted;
 use super::candidate::{CANDIDATES, Candidates, PREVIEWS};
@@ -39,8 +38,8 @@ pub struct Run<'a> {
     /// The models of the project, whose results it keeps; `None` keeps those of its plan.
     models: Option<BTreeSet<String>>,
     model_wall_times: BTreeMap<String, Duration>,
-    /// How many models run at once at most, when fewer than the plan's `max_parallel`.
-    pub(super) models_at_once: Option<NonZeroU32>,
+    /// What its models share, when the database has limits (MG-REQ-0716).
+    pub(super) resources: Option<Resources>,
 }
 
 impl<'a> Run<'a> {
@@ -134,7 +133,7 @@ impl<'a> Run<'a> {
             available,
             models: None,
             model_wall_times: BTreeMap::new(),
-            models_at_once: None,
+            resources: None,
         })
     }
 
@@ -371,7 +370,7 @@ impl<'a> Run<'a> {
                 engines,
                 meter: &self.meter,
                 model_wall_times: &self.model_wall_times,
-                models_at_once: self.models_at_once,
+                resources: self.resources,
                 pinned: adopted.pinned(),
             };
             stage.execute(plan, work, events)

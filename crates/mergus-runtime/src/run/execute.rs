@@ -7,7 +7,6 @@
 //! before each segment (MG-REQ-0718.2); the deadline also stops the work in flight.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU32;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -15,12 +14,13 @@ use std::thread;
 
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_plan::Plan;
+use mergus_ports::{Resources, SessionLimit};
 
 use super::candidate::Candidates;
 use super::copy::{Copied, copy_result};
 use super::events::{StepEnd, StepEvents};
 use super::limits::Meter;
-use super::share::models_at_once;
+use super::share::share_of;
 use super::work::step_scratch;
 use super::{CancelToken, Extraction, ModelWork, RunError, StepContext, Work};
 
@@ -63,8 +63,8 @@ pub(crate) struct Stage<'a> {
     pub(crate) meter: &'a Meter<'a>,
     /// The `wall_time` of each model that declares one (MG-REQ-0739.2).
     pub(crate) model_wall_times: &'a BTreeMap<String, std::time::Duration>,
-    /// How many models the machine lets run at once, when it was asked (MG-REQ-0716).
-    pub(crate) models_at_once: Option<NonZeroU32>,
+    /// What the models share, when the database has limits (MG-REQ-0716).
+    pub(crate) resources: Option<Resources>,
     /// The result file of each skipped model read pinned, used when it has no complete
     /// candidate (MG-REQ-1203.2), and of each model read that the plan leaves out.
     pub(crate) pinned: &'a BTreeMap<String, PathBuf>,
@@ -118,17 +118,17 @@ impl Stage<'_> {
                 return Err(RunError::NoWork(step.model.clone()));
             }
         }
-        let limit = models_at_once(plan.document().max_parallel, self.models_at_once);
-        self.schedule(steps, &work.models, limit, snapshot, events)
+        let share = share_of(steps, plan.document().max_parallel, self.resources);
+        self.schedule(steps, &work.models, share, snapshot, events)
     }
 
-    /// Runs the computed steps in dependency order, at most `limit` at once, each reading
-    /// raw at `snapshot`.
+    /// Runs the computed steps in dependency order, at most `limit` at once, each with its
+    /// sessions limited to `session` and reading raw at `snapshot`.
     fn schedule(
         &self,
         steps: &[Step],
         models: &BTreeMap<String, Box<dyn ModelWork + '_>>,
-        limit: usize,
+        (limit, session): (usize, Option<SessionLimit>),
         snapshot: Option<i64>,
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
@@ -152,7 +152,7 @@ impl Stage<'_> {
                     events.started(step);
                     scope.spawn(move || {
                         // The receiver lives until every thread is done.
-                        let done = self.guarded(step, work, &inputs, snapshot);
+                        let done = self.guarded(step, work, &inputs, (snapshot, session));
                         let _ = sender.send((step.model.clone(), done));
                     });
                 }
@@ -178,11 +178,11 @@ impl Stage<'_> {
         step: &Step,
         work: Option<&dyn ModelWork>,
         inputs: &BTreeMap<String, PathBuf>,
-        snapshot: Option<i64>,
+        reads: (Option<i64>, Option<SessionLimit>),
     ) -> Result<Option<Copied>, RunError> {
         let run = || {
             work.ok_or_else(|| RunError::NoWork(step.model.clone()))
-                .and_then(|work| self.run_step(step, work, inputs, snapshot))
+                .and_then(|work| self.run_step(step, work, inputs, reads))
         };
         panic::catch_unwind(AssertUnwindSafe(run))
             .unwrap_or_else(|_| Err(RunError::Panicked(step.model.clone())))
@@ -225,7 +225,7 @@ impl Stage<'_> {
         step: &Step,
         work: &dyn ModelWork,
         inputs: &BTreeMap<String, PathBuf>,
-        snapshot: Option<i64>,
+        (snapshot, session): (Option<i64>, Option<SessionLimit>),
     ) -> Result<Option<Copied>, RunError> {
         if self.cancel.is_cancelled() {
             return Ok(None);
@@ -242,6 +242,7 @@ impl Stage<'_> {
             scratch: &scratch,
             cancel: self.engines,
             raw_snapshot: snapshot,
+            session,
         };
         if let Err(failure) = work.run(&context) {
             // A step stopped by the token (a Polars child killed, a DuckDB statement
