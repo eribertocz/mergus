@@ -1,6 +1,7 @@
 //! Tests of the real `SqlParser` (MG-REQ-0193): it gives the trees recorded in
 //! `crates/mergus-project/tests/sql/`, which the simulated parser replays, and executes nothing.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -78,6 +79,18 @@ fn mg_req_0193_sql_parsed_without_execution() {
             json(tree).unwrap(),
             "fixture `{name}`"
         );
+    }
+
+    // The texts of the tests of steps and of column lineage, each with its tree. The failure of a
+    // new text recorded as `null` shows its tree.
+    for trees in [
+        include_str!("../../../mergus-plan/tests/sql/trees.json"),
+        include_str!("../../../mergus-project/tests/sql/steps.json"),
+    ] {
+        let trees: BTreeMap<String, serde_json::Value> = serde_json::from_str(trees).unwrap();
+        for (sql, tree) in trees {
+            assert_eq!(json(&parser.parse(&sql).unwrap()).unwrap(), tree, "{sql}");
+        }
     }
 
     // Integration tests run in the crate's directory: an executed `COPY` would create

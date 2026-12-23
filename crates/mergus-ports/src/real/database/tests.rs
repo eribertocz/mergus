@@ -11,8 +11,8 @@ use std::time::Duration;
 use super::RealDatabase;
 use crate::real::RealEnvironment;
 use crate::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, Extension,
-    LoadedExtension, PortError, PostgresSource, SqlText, SqlValue, sql,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment,
+    Extension, LoadedExtension, PortError, PostgresSource, SqlText, SqlValue, sql,
 };
 
 /// A repository no extension can be downloaded from: nothing listens on port 1.
@@ -341,6 +341,38 @@ fn real_database_runs_sql_and_reads_and_writes_arrow() {
     let count = sql!("SELECT count(*)::VARCHAR FROM items WHERE name = ?");
     let text_param = [SqlValue::Text("a'b".to_owned())];
     assert_eq!(text_with(connection.as_mut(), &count, &text_param), "2");
+}
+
+#[test]
+fn mg_req_0708_1_a_running_statement_is_interrupted() {
+    let database = RealDatabase::new(&scratch("cancel"));
+    let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+    let cancel = CancelToken::new();
+    connection.interrupt_on(&cancel);
+    // A statement that fails before the token is set keeps its own error.
+    let error = connection.execute(&sql!("SELECT * FROM nowhere"), &[]);
+    assert!(matches!(error, Err(PortError::Failed(_))), "{error:?}");
+    let setter = cancel.clone();
+    let watcher = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        setter.cancel();
+    });
+    let forever = sql!(
+        "SELECT count(*) FROM range(1000000) a, range(1000000) b WHERE a.range + b.range = -1"
+    );
+    assert_eq!(
+        connection.query_arrow(&forever, &[]).unwrap_err(),
+        PortError::Cancelled
+    );
+    watcher.join().unwrap();
+    // Once it is set, nothing runs.
+    assert_eq!(
+        connection.execute(&sql!("CREATE TABLE made (id BIGINT)"), &[]),
+        Err(PortError::Cancelled)
+    );
+    let made = sql!("SELECT count(*)::VARCHAR FROM duckdb_tables()");
+    connection.interrupt_on(&CancelToken::new());
+    assert_eq!(text(connection.as_mut(), &made), "0");
 }
 
 #[test]
