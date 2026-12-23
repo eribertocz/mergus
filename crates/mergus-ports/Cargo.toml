@@ -20,8 +20,9 @@ arrow = { version = "60.2.0", default-features = false }
 # `real` (MG-REQ-0133); only this crate may depend on `duckdb` (MG-REQ-0194). DuckDB v2.0.1,
 # which supports DuckLake. `appender-arrow` appends Arrow record batches. `parquet` links
 # DuckDB's Parquet support statically, so DuckLake can write its data files; a statically
-# linked extension is neither installed nor loaded.
-duckdb = { version = "=1.20001.0", default-features = false, features = ["bundled", "json", "appender-arrow", "parquet"], optional = true }
+# linked extension is neither installed nor loaded. `bundled-icu` links the time zones the same
+# way (MG-REQ-0605).
+duckdb = { version = "=1.20001.0", default-features = false, features = ["bundled", "bundled-icu", "json", "appender-arrow", "parquet"], optional = true }
 # MG-REQ-0681.2: the real `PythonInstaller` checks the SHA-256 of the archive of the `uv`
 # release and takes `uv` out of it: a `.tar.gz`, or a `.zip` on Windows, whose files `flate2`
 # inflates. Only under the feature `real` (MG-REQ-0133).

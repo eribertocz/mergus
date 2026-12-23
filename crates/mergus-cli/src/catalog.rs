@@ -1,10 +1,10 @@
 //! The error catalog of `errors/`, compiled into the binary: the exit code, whether it is
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
+// size: one line per code of the catalog, in one table
 
 /// The text of every catalog file, by code.
 const FILES: [(&str, &str); 214] = [
     ("MG-0101", include_str!("../errors/MG-0101.md")),
-    ("MG-0102", include_str!("../errors/MG-0102.md")),
     ("MG-0103", include_str!("../errors/MG-0103.md")),
     ("MG-0104", include_str!("../errors/MG-0104.md")),
     ("MG-0105", include_str!("../errors/MG-0105.md")),
@@ -123,6 +123,7 @@ const FILES: [(&str, &str); 214] = [
     ("MG-0654", include_str!("../errors/MG-0654.md")),
     ("MG-0655", include_str!("../errors/MG-0655.md")),
     ("MG-0656", include_str!("../errors/MG-0656.md")),
+    ("MG-0657", include_str!("../errors/MG-0657.md")),
     ("MG-0701", include_str!("../errors/MG-0701.md")),
     ("MG-0702", include_str!("../errors/MG-0702.md")),
     ("MG-0703", include_str!("../errors/MG-0703.md")),
@@ -309,7 +310,7 @@ mod tests {
     use mergus_ports::FileSystem;
     use mergus_ports::real::RealFileSystem;
 
-    use super::{FILES, entries, entry};
+    use super::{FILES, entries, entry, file};
 
     #[test]
     fn mg_req_0721_missing_secret_is_a_security_failure() {
@@ -317,6 +318,20 @@ mod tests {
         let missing = entry("MG-0701").unwrap();
         assert_eq!(missing.exit_code, 6);
         assert!(!missing.retryable);
+    }
+
+    #[test]
+    fn mg_req_0359_the_fix_of_an_error_is_the_one_of_its_message() {
+        let menura = file("MG-0206").unwrap();
+        let pinned = format!("--tag v{} ", mergus_contracts::names::MENURA_VERSION);
+        assert!(menura.contains(&pinned), "{menura}");
+        let reused = file("MG-1205").unwrap();
+        assert!(reused.contains("phase 0.13"), "{reused}");
+        let unpublished = entry("MG-1206").unwrap().hint;
+        assert!(!unpublished.contains("staging"), "{unpublished}");
+        let raised = entry("MG-0627").unwrap().hint;
+        assert!(raised.contains("ColumnNotFoundError"), "{raised}");
+        assert!(!raised.contains("LazyFrame"), "{raised}");
     }
 
     #[test]

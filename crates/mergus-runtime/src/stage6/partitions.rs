@@ -11,7 +11,6 @@ use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, quot
 use mergus_project::{Effective, PartitionBy};
 use serde_json::Value;
 
-use super::documents;
 use super::gold::GOLD_ALIAS;
 use crate::ReadProject;
 
@@ -111,7 +110,7 @@ fn period_counts(
     table: &Partitioned<'_>,
     version: &VersionRef,
 ) -> Result<Vec<(String, u64)>, String> {
-    let period = period_expression(connection, table, version)?;
+    let period = period_expression(table);
     let source = quote_qualified(&[GOLD_ALIAS, table.physical]);
     let snapshot: i64 = version
         .as_str()
@@ -134,27 +133,11 @@ fn period_counts(
     read_counts(&batches)
 }
 
-/// The expression of the canonical period of the partition column of `table`, in UTC.
-fn period_expression(
-    connection: &mut dyn DatabaseConnection,
-    table: &Partitioned<'_>,
-    version: &VersionRef,
-) -> Result<SqlText, String> {
-    let columns = documents::gold_columns(connection, table.physical, Some(version))?;
-    let zoned = columns.iter().any(|column| {
-        column.name == table.column && {
-            let storage = column.storage_type.to_ascii_uppercase();
-            storage.contains("WITH TIME ZONE") || storage == "TIMESTAMPTZ"
-        }
-    });
-    let column = quote_identifier(table.column);
-    let value = if zoned {
-        // The instant in UTC, without the `icu` extension.
-        sql!("make_timestamp(epoch_us({column}))", column)
-    } else {
-        column
-    };
-    Ok(match table.grain {
+/// The expression of the canonical period of the partition column of `table`, in UTC, the zone
+/// of every session (MG-REQ-0605).
+fn period_expression(table: &Partitioned<'_>) -> SqlText {
+    let value = quote_identifier(table.column);
+    match table.grain {
         Grain::Day => sql!("strftime({value}, '%Y-%m-%d')", value),
         Grain::Week => sql!("strftime({value}, '%G-W%V')", value),
         Grain::Month => sql!("strftime({value}, '%Y-%m')", value),
@@ -165,7 +148,7 @@ fn period_expression(
             )
         }
         Grain::Year => sql!("strftime({value}, '%Y')", value),
-    })
+    }
 }
 
 /// The periods and their row counts of `batches`, the result of the query of

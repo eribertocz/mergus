@@ -30,6 +30,7 @@ mod sandbox;
 mod sandbox_tests;
 #[cfg(test)]
 mod tests;
+mod zones;
 
 /// The host DuckDB downloads its extensions from (MG-REQ-0194.1).
 const HOST: &str = "extensions.duckdb.org";
@@ -119,6 +120,7 @@ impl Database for RealDatabase {
             DatabaseLocation::File(path) => files::read_write(config, path),
             DatabaseLocation::ReadOnly(path) => files::read_only(config, path),
         }?;
+        zones::in_utc(&connection)?;
         Ok(Box::new(RealConnection {
             connection,
             extension_dir: self.extension_dir.clone(),
@@ -132,8 +134,9 @@ impl Database for RealDatabase {
 
     /// Opens an in-memory connection limited to `location`, its configuration locked.
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        let connection = files::limited(self.config()?, location)?;
         Ok(Box::new(RealConnection {
-            connection: files::limited(self.config()?, location)?,
+            connection,
             extension_dir: self.extension_dir.clone(),
             host: self.host().to_owned(),
             loaded: Vec::new(),
@@ -261,7 +264,7 @@ impl DatabaseConnection for RealConnection {
         params: &[SqlValue],
     ) -> Result<Vec<ResultColumn>, PortError> {
         let describe = sql!("DESCRIBE {sql}", sql);
-        let refused = checked(self.locked, refused);
+        let refused = checked(self.locked, unprepared);
         let mut statement = self
             .connection
             .prepare(describe.as_str())
@@ -278,6 +281,9 @@ impl DatabaseConnection for RealConnection {
     }
 
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
+        if let Some(naive) = zones::exact(batch).map_err(PortError::Failed)? {
+            return zones::append(&self.connection, table, naive).map_err(failed);
+        }
         let mut appender = self.connection.appender(table).map_err(failed)?;
         appender
             .append_record_batch(batch.clone())
@@ -416,8 +422,8 @@ fn value(value: &SqlValue) -> duckdb::types::Value {
         SqlValue::Double(value) => duckdb::types::Value::Double(*value),
         SqlValue::Text(value) => duckdb::types::Value::Text(value.clone()),
         SqlValue::Date(days) => duckdb::types::Value::Date32(*days),
-        // The SQL reads a `TIMESTAMPTZ` with `CAST(<parameter> AS TIMESTAMPTZ)`, as UTC (no
-        // `icu`).
+        // The SQL reads a `TIMESTAMPTZ` with `CAST(<parameter> AS TIMESTAMPTZ)`, in UTC, the
+        // zone of every session (MG-REQ-0605).
         SqlValue::Timestamp(micros) | SqlValue::TimestampTz(micros) => {
             duckdb::types::Value::Timestamp(duckdb::types::TimeUnit::Microsecond, *micros)
         }
@@ -427,14 +433,30 @@ fn value(value: &SqlValue) -> duckdb::types::Value {
     }
 }
 
-/// The kinds of DuckDB error a statement's text causes, as DuckDB starts their message.
-const REFUSALS: [&str; 3] = ["Parser Error: ", "Catalog Error: ", "Binder Error: "];
+/// The kinds of DuckDB error, as DuckDB starts their message, that the text of a query causes
+/// while DuckDB only prepares it, with no row to read: its syntax and its names, a constant that
+/// does not convert, a function of an extension Mergus does not have, or what DuckDB does not
+/// implement (MG-REQ-0605).
+const UNPREPARED: [&str; 11] = [
+    "Parser Error: ",
+    "Catalog Error: ",
+    "Binder Error: ",
+    "Conversion Error: ",
+    "Invalid Error: ",
+    "Invalid Input Error: ",
+    "Invalid type Error: ",
+    "Missing Extension Error: ",
+    "Not implemented Error: ",
+    "Out of Range Error: ",
+    "Syntax Error: ",
+];
 
-/// Converts a DuckDB error into [`PortError::Refused`] when the statement's text caused it,
-/// keeping DuckDB's message without the statement it quotes, else into [`PortError::Failed`].
-fn refused(error: duckdb::Error) -> PortError {
+/// Converts a DuckDB error of a query DuckDB only prepares into [`PortError::Refused`] when
+/// its text caused it, keeping DuckDB's message without the statement it quotes, else into
+/// [`PortError::Failed`].
+fn unprepared(error: duckdb::Error) -> PortError {
     let text = error.to_string();
-    if REFUSALS.iter().any(|kind| text.starts_with(kind)) {
+    if UNPREPARED.iter().any(|kind| text.starts_with(kind)) {
         let message = text.split("\n\nLINE ").next().unwrap_or(&text);
         PortError::Refused(message.trim_end().to_owned())
     } else {

@@ -21,7 +21,7 @@ pub(crate) mod gates;
 pub(crate) mod lease;
 mod request;
 pub(crate) mod reuse;
-mod stages;
+pub(crate) mod stages;
 pub(crate) mod stored;
 pub(crate) mod upstream;
 

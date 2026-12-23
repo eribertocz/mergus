@@ -31,7 +31,7 @@ pub(crate) enum Origin {
 
 impl Origin {
     /// How a message names the origin.
-    fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> String {
         match self {
             Self::Flag(flag) => format!("the flag `{flag}`"),
             Self::Variable(name) => format!("the variable `{name}`"),

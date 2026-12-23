@@ -61,10 +61,12 @@ fn mg_req_0151_texts_join() {
 }
 
 #[test]
-fn mg_req_0151_only_a_scalar_type_is_a_column_type() {
+fn mg_req_0151_only_a_type_of_duckdb_is_a_column_type() {
     let decimal = SqlText::column_type("DECIMAL(18,3)");
     assert_eq!(decimal, Some(sql!("DECIMAL(18,3)")));
-    for refused in ["INTEGER); DROP TABLE x; --", "integer", "VARCHAR[]", ""] {
+    let list = SqlText::column_type("VARCHAR[]");
+    assert_eq!(list, Some(sql!("VARCHAR[]")));
+    for refused in ["INTEGER); DROP TABLE x; --", "integer", "x[]", ""] {
         assert_eq!(SqlText::column_type(refused), None, "{refused}");
     }
 }

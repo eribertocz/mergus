@@ -27,4 +27,4 @@ pub use error::DuckLakeError;
 pub use files::file_bytes;
 pub use intermediate::{IntermediateTables, StoredRow};
 pub use session::DuckLakeSession;
-pub use sql::storage_type;
+pub use sql::{in_utc, storage_type};

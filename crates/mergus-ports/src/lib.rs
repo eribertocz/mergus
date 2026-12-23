@@ -32,6 +32,7 @@ mod spawn;
 mod sql_parser;
 mod sql_text;
 mod tls;
+pub mod types;
 
 #[cfg(feature = "real")]
 #[allow(

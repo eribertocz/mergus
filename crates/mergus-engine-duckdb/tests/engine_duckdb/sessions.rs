@@ -21,8 +21,6 @@ const MACROS: [&str; 2] = [
     "CREATE MACRO clean(t) AS TABLE SELECT * FROM query_table(t) WHERE status <> 'VOID';",
 ];
 const CREATE_OUTPUT: &str = "CREATE TABLE \"mergus_output\" (\"id\" BIGINT)";
-const LOADED_ICU: &str =
-    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?";
 const COPY: &str = "COPY \"mergus_output\" TO ? (FORMAT parquet)";
 
 /// The answer of `DESCRIBE` for these columns and DuckDB types.
@@ -45,11 +43,6 @@ fn describe(columns: &[(&str, &str)]) -> Vec<RecordBatch> {
 fn database() -> SimDatabase {
     let database = SimDatabase::new(7, DatabaseFaults::default());
     database.record_execute(AS_OF, vec![], 0);
-    database.record_query(
-        LOADED_ICU,
-        vec![SqlValue::Text("icu_sort_key".to_owned())],
-        vec![],
-    );
     for text in MACROS {
         database.record_execute(text, vec![], 0);
     }

@@ -724,7 +724,7 @@ impl Command {
             Self::AuditVerify => {
                 "Verify the hash chains of the audit log and of the manifests of an environment."
             }
-            Self::Backfill => "Recompute the periods of a model in a date range into work.",
+            Self::Backfill => "Recompute the periods of a model in a date range.",
             Self::BackupVerify => {
                 "Check a copy of the project and its stores made while nothing was running."
             }
@@ -735,7 +735,7 @@ impl Command {
                 "Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost."
             }
             Self::Doctor => {
-                "Show where each secret reference resolves, never its value; with `--source`, check the indexes of that source."
+                "Show the origin of each setting and where each secret reference resolves, never its value; with `--source`, check the indexes of that source."
             }
             Self::Explain => "Explain an error code, or a model and its effective options.",
             Self::Fmt => "Write every SQL model of the project in its one canonical form.",
@@ -765,7 +765,7 @@ impl Command {
                 "Show the managed Python environment: its path, its versions, its size and the models that need it."
             }
             Self::Rollback => "Move an environment back to its previous manifest.",
-            Self::Run => "Plan and execute the selected models into work; publish nothing.",
+            Self::Run => "Compute the selected models, test them and publish their gold tables.",
             Self::RunStatus => "Show how a run goes, or wait for its end.",
             Self::Schedule => {
                 "Run the schedule of an environment: start its runs when data must be fresh or a trigger fires."
@@ -784,6 +784,78 @@ impl Command {
             Self::Why => {
                 "Explain the last decision about a model: ran, skipped, failed or waiting, and why."
             }
+        }
+    }
+
+    // size: one sentence per argument, in one table
+    /// What the argument `name` of the command is for, in one sentence; empty for a name it
+    /// does not accept (MG-REQ-1356).
+    pub(crate) fn purpose(self, name: &str) -> &'static str {
+        let [wall_time, rows, bytes] = LIMITS;
+        match (self, name) {
+            _ if name == wall_time => "Stop the run after this time, such as `30m` or `2h`.",
+            _ if name == rows => "Stop the run when it writes more rows.",
+            _ if name == bytes => "Stop the run when it scans more bytes of raw.",
+            (Self::Promote, TARGET_ENV) => "The environment promoted to.",
+            (Self::AddSource, "name") => "The name of the source.",
+            (Self::NewModel, "name") => "The name of the model.",
+            (Self::SecretSet, "name") => "The name of the secret.",
+            (Self::Promote, SOURCE_ENV) => "The environment whose manifest `prod` gets.",
+            (Self::Rollback, SOURCE_ENV) => "The environment to move back.",
+            (Self::Migrate, FILES) => {
+                "Rewrite the deprecated forms in the project's files instead of the state."
+            }
+            (Self::Migrate, RESTORE) => "Restore the newest backup of the state.",
+            (Self::Preview, LIMIT) => "The most rows to show.",
+            (_, "--all") => "Print every command.",
+            (_, "--gold") => "The gold schema to publish the model in.",
+            (_, "--location") => "The folder or the prefix of gold.",
+            (_, "--name") => "The name of the project; the folder's by default.",
+            (_, "--profile") => "Where the zones are stored.",
+            (_, "--py") => "Write a Polars model.",
+            (_, "--sql") => "Write a SQL model, as without it.",
+            (_, "argument") => "An error code, or the name of a model.",
+            (_, "command") => "The name of a command.",
+            (_, CHECK) => "Fail when a file would change; write nothing.",
+            (_, DIRECTORY) => "The folder of the copy.",
+            (_, DRY_RUN) => "Show what would change; write nothing.",
+            (_, ENV) => "The environment to work on.",
+            (_, EXCLUDE) => "The models to leave out of the selection.",
+            (_, FORCE_SCHEMA) => "Publish despite the schema gate; needs `--reason`.",
+            (_, FROM) => "The first date to compute, `YYYY-MM-DD`.",
+            (_, FROM_ENV) => "The environment to compare from.",
+            (_, IDEMPOTENCY_KEY) => "Run at most once for this key and these arguments.",
+            (_, JSON) => "Print events in JSON.",
+            (_, MAX_PARALLEL) => "The most steps to run at the same time.",
+            (_, MODEL) => "The name of the model.",
+            (_, OFFSET) => "The rows to skip before the first one shown.",
+            (_, PARAM) => "Another value of a parameter of the project, `<name>=<value>`.",
+            (_, PARAMETERS) => "List the parameters a step may use instead of the models.",
+            (_, PROJECT_FILE) => "The `project.toml` to use instead of the one found from here.",
+            (_, QUIET) => "Show only errors.",
+            (_, REASON) => "Why the schema gate is forced.",
+            (_, RETRIES_LEFT) => "The retries that follow this run.",
+            (_, RUN_ID) => "The run to show.",
+            (_, SELECTION) => {
+                "The models to select: names, `tag:<tag>`, `path:<path>`; all by default."
+            }
+            (_, SOURCE) => "The source whose indexes to check.",
+            (_, STEP) => "The step to show; the last one by default.",
+            (_, TIMEOUT) => "How long to wait, such as `30s`, `10m` or `2h`.",
+            (_, TO) => "The last date to compute, `YYYY-MM-DD`.",
+            (_, TO_ENV) => "The environment to compare to.",
+            (_, VERBOSE) => "Add a line per stage.",
+            (_, WAIT) => "Wait for the end of the run.",
+            (_, YES) => "Do not ask for confirmation.",
+            (_, crate::audit_at::AT) => {
+                "The time to audit, with its offset, such as `2026-01-31T23:59:59Z`."
+            }
+            (_, crate::audit_at::TABLE) => "The published table, `gold.<schema>.<table>`.",
+            (_, crate::init::DEMO) => "Add a small source and models that run.",
+            (_, crate::lineage::DOWNSTREAM) => "Show what is computed from it.",
+            (_, crate::lineage::TARGET) => "A model, or `<model>.<column>`.",
+            (_, crate::lineage::UPSTREAM) => "Show what it is computed from.",
+            _ => "",
         }
     }
 

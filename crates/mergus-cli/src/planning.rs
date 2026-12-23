@@ -16,6 +16,7 @@ use mergus_runtime::{ReadProject, raw_off_sources, raw_retention, show_retention
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::args::Invocation;
+use crate::arrow_types::uncarried_columns;
 use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
@@ -118,8 +119,7 @@ pub(crate) fn make(
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     let diagnostics: Vec<Diagnostic> = read.warnings.iter().map(Diagnostic::of_warning).collect();
-    let configuration = read.configuration;
-    if let Err(diagnostics) = with_results(ports, &project, &configuration, &mut request)? {
+    if let Err(diagnostics) = with_results(ports, &project, &read.configuration, &mut request)? {
         return Ok(Err(diagnostics));
     }
     let plan = match planned_models(&project, &request)? {
@@ -130,11 +130,7 @@ pub(crate) fn make(
         Ok(missed) => missed,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
-    let refused = match pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
-        // The run of this plan would be refused in stage 4, before anything is extracted.
-        Ok(pii) => gold_pii(&pii),
-        Err(found) => found,
-    };
+    let refused = refused_columns(ports, &project, &read)?;
     if !refused.is_empty() {
         return Ok(Err(refused));
     }
@@ -143,9 +139,27 @@ pub(crate) fn make(
         missed,
         plan,
         project,
-        configuration,
+        configuration: read.configuration,
         diagnostics,
     }))
+}
+
+/// The diagnostics of the columns a run refuses, before anything is extracted: a personal datum
+/// without a decision, else, in the project `read`, a type no run carries (MG-REQ-0604.3).
+fn refused_columns(
+    ports: &Ports<'_>,
+    project: &Project,
+    read: &ReadProject,
+) -> Result<Vec<Diagnostic>, CliError> {
+    let refused = match pii::of_project(ports.sql_parser, project, &read.configuration.sources)? {
+        // The run of this plan would be refused in stage 4.
+        Ok(pii) => gold_pii(&pii),
+        Err(found) => found,
+    };
+    if refused.is_empty() {
+        return Ok(uncarried_columns(ports, read, true));
+    }
+    Ok(refused)
 }
 
 /// The models `invocation` selects of `project`, and its plan request: these with the

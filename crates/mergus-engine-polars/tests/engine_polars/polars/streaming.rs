@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use arrow::array::{Array, Float64Array, RecordBatch, StringViewArray};
+use arrow::array::{Array, Float64Array, RecordBatch, StringArray};
 use arrow::datatypes::SchemaRef;
 use mergus_engine_polars::{
     Input, Model, Parameter, Planned, PolarsError, Rows, Source, StepFailure, execute_model,
@@ -261,7 +261,7 @@ fn mg_req_0679_a_categorical_result_arrives_as_text() {
     let inputs = [("joined", &joined)];
     let output = execute(&python, &RealFileSystem, &kinds, &inputs, &work).unwrap();
     assert_eq!(output.schema.unwrap(), planned.schema);
-    let texts: Vec<&StringViewArray> = output
+    let texts: Vec<&StringArray> = output
         .batches
         .iter()
         .filter_map(|batch| batch.column(0).as_any().downcast_ref())
