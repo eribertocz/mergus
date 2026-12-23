@@ -312,21 +312,6 @@ impl<'a> Output<'a> {
         Ok(())
     }
 
-    /// Reports an internal error that the output itself cannot carry; nothing with `--json`,
-    /// where the log line of [`Output::log_internal`] reports it (MG-REQ-1128.3).
-    pub(crate) fn internal(&mut self, error: &CliError) {
-        if self.json {
-            return;
-        }
-        let diagnostic = Diagnostic::of_cli(error);
-        let text = match diagnostic.resolve() {
-            Ok(resolved) => render(&resolved, self.color),
-            Err(_) => format!("error[{}]: {error}\n", error.code()),
-        };
-        // Nothing is left to report a failure to write standard error to.
-        let _ = write(self.stderr, &text);
-    }
-
     /// An event of `kind` with the common fields, the next sequence number and the time now.
     pub(crate) fn event(&mut self, kind: MergusEventsType) -> MergusEvents {
         self.sequence += 1;
