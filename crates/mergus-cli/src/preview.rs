@@ -14,8 +14,8 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, PlanError, PlanRequest};
 use mergus_ports::{PortError, ResultColumn};
 use mergus_project::{
-    KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication, StepHeader,
-    WrittenStep, read_configuration, read_sql_steps,
+    KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication, WrittenStep,
+    read_configuration, read_sql_steps,
 };
 use mergus_runtime::{
     Executed, ModelWork, Page, ReadModel, ReadProject, Run, RunError, RunInputs, SqlCatalog,
@@ -378,7 +378,7 @@ impl<'p> Preview<'p> {
     /// The steps of the `.sql` model up to `step`, each a segment of its own; a step whose
     /// result cannot leave the engine is computed again in each one that reads it.
     fn sql(&self, step: Option<&str>) -> Result<Steps<'p>, Stop> {
-        let written = self.written(step)?;
+        let written = self.written()?;
         let names = || written.iter().map(|step| step.name.as_str());
         let target = match step {
             Some(step) => names()
@@ -504,24 +504,16 @@ impl<'p> Preview<'p> {
         Ok(sql)
     }
 
-    /// The steps of the `.sql` model. A model that is not a list of steps, such as one that
-    /// starts with `WITH RECURSIVE`, is shown whole when no `step` is asked for.
-    fn written(&self, step: Option<&str>) -> Result<Vec<WrittenStep>, Stop> {
-        let options = &self.model.options;
-        match read_sql_steps(&options.path, &self.model.code) {
-            Ok(steps) => Ok(steps),
-            Err(_) if step.is_none() => Ok(vec![WrittenStep {
-                name: options.name.clone(),
-                language: ModelLanguage::Sql,
-                title: None,
-                text: self.model.code.clone(),
-                header: StepHeader::default(),
-            }]),
-            Err(LayoutError::Invalid(errors)) => Err(Stop::Refused(
-                errors.iter().map(Diagnostic::of_project).collect(),
-            )),
-            Err(error) => Err(CliError::Unreadable(error.to_string()).into()),
-        }
+    /// The steps of the `.sql` model.
+    fn written(&self) -> Result<Vec<WrittenStep>, Stop> {
+        // Reading the project already refused a model that has none, or that starts with
+        // `WITH RECURSIVE`.
+        read_sql_steps(&self.model.options.path, &self.model.code).map_err(|error| match error {
+            LayoutError::Invalid(errors) => {
+                Stop::Refused(errors.iter().map(Diagnostic::of_project).collect())
+            }
+            error => CliError::Unreadable(error.to_string()).into(),
+        })
     }
 
     /// `message`, of the step `step` of the model (MG-REQ-0680.2).
@@ -701,14 +693,10 @@ impl<'p> Preview<'p> {
             None => self.cycle.result(&found.fingerprint),
         };
         let database = self.context.database;
-        let computes = planned
-            .iter()
-            .any(|step| step.action == StepAction::Compute);
-        let raw = steps.raw.filter(|_| computes);
         let mut work = Work {
             extractions: Vec::new(),
             bytes_scanned: None,
-            raw_snapshot: raw.map(|raw| take_raw_snapshot(database, raw)),
+            raw_snapshot: (steps.raw).map(|raw| take_raw_snapshot(database, raw)),
             models: steps.works,
         };
         let adopted = Run::keeping(plan).with_pinned(pinned);

@@ -235,22 +235,51 @@ mod tests {
     }
 
     #[test]
+    fn mg_req_0680_1_a_person_reads_which_rows_are_shown() {
+        let shown = |rows: usize, row_count| Shown {
+            step: "base".to_owned(),
+            page: Page {
+                columns: vec![ResultColumn {
+                    name: "id".to_owned(),
+                    data_type: "BIGINT".to_owned(),
+                }],
+                rows: vec![vec![Some("1".to_owned())]; rows],
+                row_count,
+            },
+            parameters: Vec::new(),
+        };
+        let last = |offset, shown: &Shown| {
+            let text = text("orders", offset, shown);
+            text.lines().last().unwrap().to_owned()
+        };
+        assert_eq!(last(0, &shown(2, 2)), "1");
+        assert_eq!(last(0, &shown(2, 3)), "rows 1 to 2");
+        assert_eq!(last(9, &shown(0, 3)), "no row shown after 9");
+    }
+
+    #[test]
     fn mg_req_0680_4_parameters_are_canonical_json() {
         let values = RunParameters {
             run_date: 20_809,
-            ..RunParameters::default()
+            run_time: 1_797_903_000_000_000,
+            period_start: 1_797_903_000_500_000,
+            period_end: 1_797_906_600_000_000,
         };
         let value = |name| parameter_value(&values, name);
         assert_eq!(value("run_date").as_deref(), Some("\"2026-12-22\""));
         assert_eq!(
             value("run_time").as_deref(),
-            Some("\"1970-01-01T00:00:00.000\"")
+            Some("\"2026-12-22T01:30:00.000\"")
         );
-        assert_eq!(value("min"), None);
         assert_eq!(
             value("period_start").as_deref(),
-            Some("\"1970-01-01T00:00:00.000Z\"")
+            Some("\"2026-12-22T01:30:00.500Z\"")
         );
+        assert_eq!(
+            value("period_end").as_deref(),
+            Some("\"2026-12-22T02:30:00.000Z\"")
+        );
+        assert_eq!(value("min"), None);
         let values = RunParameters {
             period_end: 253_402_300_799_999_999,
             ..values

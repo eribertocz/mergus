@@ -328,3 +328,19 @@ pub(crate) fn parameters(request: &PlanRequest) -> RunParameters {
         period_end: LAST_INSTANT,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_plan::Instant;
+
+    use super::*;
+
+    #[test]
+    fn mg_req_0603_the_run_parameters_are_the_start_of_the_run() {
+        let mut request = PlanRequest::new("0.5.0", "staging", BTreeSet::new());
+        request.run_start = Instant::from_unix_seconds(20_809 * 86_400 + 3_723);
+        let values = parameters(&request);
+        assert_eq!(values.run_date, 20_809);
+        assert_eq!(values.run_time, (20_809 * 86_400 + 3_723) * 1_000_000);
+    }
+}

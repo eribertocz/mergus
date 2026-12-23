@@ -1,7 +1,7 @@
 //! MG-REQ-1201, MG-REQ-1202 and MG-REQ-1203: physical tables per definition and reuse from
 //! `prod`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
@@ -68,10 +68,14 @@ fn write(files: &SimFileSystem, path: &str, text: &str) {
     files.write(&path, text.as_bytes()).unwrap();
 }
 
+/// The directory of the candidates of the work zone.
+fn candidates() -> PathBuf {
+    Path::new(ROOT).join(".mergus/work/candidates")
+}
+
 /// Deletes every candidate of the work zone, so that a skipped model has no result in work.
 fn forget_candidates(files: &SimFileSystem) {
-    let candidates = Path::new(ROOT).join(".mergus/work/candidates");
-    for entry in files.list_dir(&candidates).unwrap() {
+    for entry in files.list_dir(&candidates()).unwrap() {
         files.remove_dir_all(&entry).unwrap();
     }
 }
@@ -259,8 +263,31 @@ fn mg_req_1203_unchanged_models_read_from_prod() {
         manifest_of(&files, &gold, "prod").unwrap().manifest_id,
         published.manifest_id
     );
-    let candidates = Path::new(ROOT).join(".mergus/work/candidates");
-    assert!(!files.list_dir(&candidates).unwrap().is_empty());
+    assert!(!files.list_dir(&candidates()).unwrap().is_empty());
+    only_dev_computes_what_prod_has(&files, &database);
+}
+
+/// A model `prod` has with the same definition, computed into a gold of its own: only a `dev-*`
+/// environment may (MG-REQ-1202.2).
+fn only_dev_computes_what_prod_has(files: &SimFileSystem, database: &RealDatabase) {
+    let path = Path::new(ROOT).join("project.toml");
+    let toml = String::from_utf8(files.read(&path).unwrap()).unwrap();
+    let own = "[environments.dev-ana]\n";
+    write(files, "project.toml", &format!("{toml}{own}"));
+    let backfill = |env| {
+        let from = ["backfill", "daily", "--from", "2026-01-01"];
+        let args = [&from[..], &["--env", env, "--json"]].concat();
+        run_on(files, database, 9, &args)
+    };
+    only_diagnostic(&backfill("staging"), "MG-1202");
+    let dev = backfill("dev-ana");
+    assert_eq!(step_of(&dev, "daily").0, "compute");
+    assert!(
+        dev.of("diagnostic")
+            .iter()
+            .all(|found| found["code"] != "MG-1202"),
+        "{dev:?}"
+    );
 }
 
 /// MG-REQ-1203.3: while `prod` has never published, an environment computes every model.

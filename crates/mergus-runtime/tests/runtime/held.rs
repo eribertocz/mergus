@@ -326,3 +326,20 @@ fn mg_req_0406_6_flagged_deletes_column_stops_the_table() {
     let table = json!({ "key": "id", "deletes": "column:phone_removed" });
     required_column_stops_the_table(table, &setup, "phone_removed", "phone");
 }
+
+/// MG-REQ-0460.1: a sample that takes more than four chunks, the last one empty here, holds
+/// none of them: they are read
+/// again, and every row loads once.
+#[test]
+fn mg_req_0460_1_a_long_sample_is_read_again() {
+    let create = "CREATE TABLE erp.customers (id BIGINT, city VARCHAR)";
+    for (rows, reads) in [(3, 1), (4, 2)] {
+        let insert = format!("INSERT INTO erp.customers SELECT i, 'Lima' FROM range({rows}) t(i)");
+        let mut world = World::default();
+        let (_, sent) = world.load(&source(json!({})), &[create, &insert], Some(1));
+        let first = sent.iter().find(|sql| sql.contains("LIMIT")).unwrap();
+        let found = sent.iter().filter(|sql| *sql == first).count();
+        assert_eq!(found, reads, "{rows} rows: {sent:#?}");
+        assert_eq!(world.raw.latest("erp__customers").num_rows(), rows);
+    }
+}
