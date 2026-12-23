@@ -16,7 +16,7 @@ use mergus_ports::{FileSystem, PortError};
 
 use super::candidate::{self, Rows};
 use super::freshness::{self, Members};
-use super::place::{Place, ProdGold, left_out};
+use super::place::{Place, ProdGold, crossed, left_out};
 use crate::{GoldTable, ReadProject, gold_capabilities, plan_levels};
 
 /// The engine of every gold table: the DuckLake adapter.
@@ -115,12 +115,8 @@ pub(super) fn tables(
     for table in &kept {
         levels.insert(table.name.clone(), table.level);
     }
-    let was = |name: &str| {
-        let mut before = previous.into_iter().flat_map(|manifest| &manifest.tables);
-        before.any(|table| table.name == name && gold.is_some_and(|gold| gold.holds(table)))
-    };
-    let crossed = planned.iter().filter(|it| it.elsewhere != was(&it.name));
-    let crossed = crossed.map(|table| table.name.clone()).collect();
+    let before = previous.map_or(&[][..], |manifest| manifest.tables.as_slice());
+    let crossed = crossed(&planned, before, gold);
     let lineage = lineage(plan);
     Ok(Tables {
         planned,

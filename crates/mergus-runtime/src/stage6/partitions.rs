@@ -187,8 +187,8 @@ mod tests {
     use super::super::place::Place;
     use super::{Partitioned, partitioning};
 
-    /// A connection with a DuckLake catalog attached as [`GOLD_ALIAS`], or `None` outside CI when the
-    /// `ducklake` extension cannot be downloaded.
+    /// A connection with a gold catalog attached, or `None` outside CI when the `ducklake`
+    /// extension cannot be downloaded.
     fn gold() -> Option<Box<dyn DatabaseConnection>> {
         let in_ci = RealEnvironment.var("CI").is_some();
         let cache = RealEnvironment.cache_dir()?;

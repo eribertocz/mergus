@@ -2,6 +2,7 @@
 //! publishes, or, for an entry copied from the `prod` manifest of another gold, in the gold of
 //! `prod` at the pin of the entry (MG-REQ-1202.1, MG-REQ-0234.3).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_adapter::VersionRef;
@@ -189,8 +190,24 @@ pub(super) fn left_out(
         .collect()
 }
 
+/// The names of `planned` that are in `gold`, the one of `prod`, when `before`, the tables of the
+/// current manifest, reads them in the gold published to, and the reverse.
+pub(super) fn crossed(
+    planned: &[PlanTable],
+    before: &[Table],
+    gold: Option<&ProdGold>,
+) -> BTreeSet<String> {
+    let was = |name: &str| {
+        let mut before = before.iter();
+        before.any(|table| table.name == name && gold.is_some_and(|gold| gold.holds(table)))
+    };
+    let crossed = planned.iter().filter(|it| it.elsewhere != was(&it.name));
+    crossed.map(|table| table.name.clone()).collect()
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
 
     use mergus_adapter::VersionRef;
@@ -200,7 +217,89 @@ mod tests {
         Database, DatabaseLocation, DuckLakeCatalog, Environment, Extension, FileSystem, PortError,
     };
 
-    use super::{PROD_ALIAS, Place, ProdGold};
+    use super::{GOLD_ALIAS, PROD_ALIAS, Place, ProdGold, Table, crossed};
+    use crate::stage6::tables::{PlanTable, Tables};
+
+    /// The entry of `name`, whose table is `physical` at the snapshot 7 of the gold at
+    /// `location`.
+    fn entry(name: &str, physical: &str, location: &str) -> Table {
+        serde_json::from_value(serde_json::json!({
+            "name": name, "physical": physical, "level": "B",
+            "engine": "ducklake", "location": location, "encrypted": false,
+            "live": false, "freshness": {},
+            "pin": {"kind": "ducklake_snapshot", "snapshot_id": "7"},
+            "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
+            "health": {"status": "healthy"},
+        }))
+        .unwrap()
+    }
+
+    /// The table `name` of a plan that does not write it, which keeps `previous`.
+    fn kept(name: &str, previous: Option<Table>, elsewhere: bool) -> PlanTable {
+        PlanTable {
+            model: name.to_owned(),
+            name: name.to_owned(),
+            physical: [name, "__new"].concat(),
+            definition: "d".to_owned(),
+            fingerprint: "f".to_owned(),
+            rows: None,
+            previous,
+            copied: elsewhere,
+            reused: false,
+            elsewhere,
+        }
+    }
+
+    /// MG-REQ-1202.1: the tokens of a table are compared only while it stays in one gold.
+    #[test]
+    fn mg_req_1202_1_a_table_that_changes_gold_is_told() {
+        let prod = ProdGold {
+            location: "gold".to_owned(),
+            catalog: DuckLakeCatalog {
+                alias: PROD_ALIAS.to_owned(),
+                metadata: "/prod.ducklake".to_owned(),
+                data_path: "/data/".to_owned(),
+            },
+        };
+        let at = prod.at();
+        let before = [
+            entry("a", "a", "/own"),
+            entry("b", "b", &at),
+            entry("c", "c", "/own"),
+            entry("d", "d", &at),
+        ];
+        let planned = [("a", true), ("b", false), ("c", false), ("d", true)];
+        let planned = planned.map(|(name, elsewhere)| kept(name, None, elsewhere));
+        let told = |gold| crossed(&planned[..], &before, gold);
+        assert_eq!(told(Some(&prod)), ["a", "b"].map(str::to_owned).into());
+        let own = planned.map(|table| PlanTable {
+            elsewhere: false,
+            ..table
+        });
+        assert_eq!(crossed(&own, &before, None), BTreeSet::new());
+    }
+
+    /// MG-REQ-0234.3: a table that is not written is read where its entry says.
+    #[test]
+    fn mg_req_0234_3_a_table_is_read_where_its_entry_is() {
+        let own = kept("own", Some(entry("own", "own__old", "/own")), false);
+        let copy = kept("copy", Some(entry("copy", "copy__old", "/prod")), true);
+        let tables = Tables {
+            planned: vec![kept("new", None, false), own, copy],
+            kept: Vec::new(),
+            levels: BTreeMap::new(),
+            crossed: BTreeSet::new(),
+            lineage: BTreeMap::new(),
+        };
+        let place = |name| {
+            let place = tables.place(name);
+            (place.alias, place.physical, place.pin)
+        };
+        assert_eq!(place("new"), (GOLD_ALIAS, "new__new", None));
+        assert_eq!(place("own"), (GOLD_ALIAS, "own__old", None));
+        assert_eq!(place("copy"), (PROD_ALIAS, "copy__old", Some("7")));
+        assert_eq!(place("summary"), (GOLD_ALIAS, "summary", None));
+    }
 
     /// The database of the tests, and a gold of `prod` in `root` that holds the table `t` at its
     /// snapshot 1; `None` outside CI when the DuckLake extension cannot be downloaded.
