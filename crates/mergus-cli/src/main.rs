@@ -36,7 +36,6 @@
 
 mod dev;
 mod execution;
-mod explain;
 mod idempotency;
 mod layout;
 mod mode;
@@ -49,11 +48,10 @@ mod run;
 mod run_report;
 mod terminal;
 mod text;
-mod why;
 
 pub(crate) use mergus_runtime::commands::{
     args, catalog, confirm, diagnostic, environment, error, exit, force_schema, freshness, halt,
-    lease, limits, ls, models, name, output, ports, project, python, settings, table as commands,
+    lease, limits, models, name, output, ports, project, python, settings, table as commands,
     validate,
 };
 

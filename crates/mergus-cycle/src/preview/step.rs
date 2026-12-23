@@ -31,8 +31,8 @@ use crate::compute::{
 use crate::planning::{last_tokens, request as plan_request, unplanned};
 use crate::{
     CycleError, CyclePorts, Executed, ModelWork, ProjectView, Reuse, Run, RunError, Stop, Work,
-    find_model, needed_results, plan_project, project_diagnostic, reused, run_parameters,
-    warning_diagnostic,
+    find_model, named_model, needed_results, plan_project, project_diagnostic, reused,
+    run_parameters, warning_diagnostic,
 };
 
 /// The code of a `.sql` step the engine cannot prepare (MG-REQ-0604), such as one that reads a
@@ -64,10 +64,7 @@ impl StepRequest<'_> {
         ports: &CyclePorts<'p>,
         read: &'p ReadProject,
     ) -> Result<(&'p ReadModel, &'p dyn Database), CycleError> {
-        let model = find_model(read, self.model).ok_or_else(|| {
-            let names = read.models.iter().map(|model| model.options.name.as_str());
-            CycleError::unknown("model", self.model, names)
-        })?;
+        let model = named_model(read, self.model)?;
         Ok((model, ports.needed_database()?))
     }
 }

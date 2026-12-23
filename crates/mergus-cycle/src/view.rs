@@ -111,6 +111,18 @@ pub fn find_model<'p>(read: &'p ReadProject, name: &str) -> Option<&'p ReadModel
     read.models.iter().find(|model| model.options.name == name)
 }
 
+/// The model of `read` that a person names `name`.
+///
+/// # Errors
+///
+/// Fails with the closest name when there is none (MG-REQ-1352.3).
+pub fn named_model<'p>(read: &'p ReadProject, name: &str) -> Result<&'p ReadModel, CycleError> {
+    find_model(read, name).ok_or_else(|| {
+        let names = read.models.iter().map(|model| model.options.name.as_str());
+        CycleError::unknown("model", name, names)
+    })
+}
+
 /// The names of the models of `read` that read the model `name`, sorted.
 #[must_use]
 pub fn readers<'p>(read: &'p ReadProject, name: &str) -> Vec<&'p str> {

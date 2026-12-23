@@ -2,10 +2,12 @@
 
 mod audit_at;
 mod diff;
+mod explained;
 mod lineage;
 mod listing;
 mod schedule;
 mod status;
+mod why;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -93,7 +95,7 @@ fn of_document(document: &Value) -> String {
         "mergus_diff" => diff::lines(document),
         "mergus_rollback" => rollback(document),
         "mergus_run_status" => run_status(document),
-        "mergus_why" => crate::why::lines(document),
+        "mergus_why" => why::lines(document),
         "mergus_schedule" => schedule::lines(document),
         _ => format!("{document}\n"),
     }
@@ -103,6 +105,12 @@ fn of_document(document: &Value) -> String {
 fn of_result(command: Option<Command>, result: &CommandResult) -> String {
     if let Some(models) = &result.models {
         return listing::models(models);
+    }
+    if let Some(entry) = &result.catalog {
+        return entry.text.clone();
+    }
+    if let Some(model) = &result.model {
+        return explained::lines(model);
     }
     if let Some(parameters) = &result.parameters {
         return listing::parameters(parameters);

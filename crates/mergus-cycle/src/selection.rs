@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_project::{Effective, ReadModel, ReadProject};
 
-use crate::{CycleError, find_model, readers};
+use crate::{CycleError, find_model, named_model, readers};
 
 /// The selected models, by name, each with the reasons it is selected, sorted.
 pub type Selected = BTreeMap<String, BTreeSet<String>>;
@@ -189,13 +189,7 @@ fn base(
     };
     Ok(match method {
         Method::Model(name) => {
-            if find_model(project, name).is_none() {
-                let names = project
-                    .models
-                    .iter()
-                    .map(|model| model.options.name.as_str());
-                return Err(CycleError::unknown("model", name, names));
-            }
+            named_model(project, name)?;
             BTreeMap::from([(name.clone(), "named".to_owned())])
         }
         Method::Tag(tag) => matching(format!("has tag `{tag}`"), &|model| {

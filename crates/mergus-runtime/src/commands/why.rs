@@ -6,26 +6,24 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::Outcome;
 use mergus_catalog::rfc3339;
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_why_v1::Source;
-use mergus_cycle::{
-    CycleError, ProjectView, ScheduleFiles, WhyFacts, WhyRun, find_model, why_document,
-};
+use mergus_cycle::{ProjectView, ScheduleFiles, WhyFacts, WhyRun, named_model, why_document};
 use mergus_load::{TriggerCheck, last_watermarks};
 use mergus_ops::{FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_facts, newest_run};
 use mergus_project::ReadProject;
 use mergus_publish::{FreshTable, Judged, current_manifest, fresh_tables, judge, raw_tables};
-use mergus_runtime::Outcome;
 use serde_json::Value;
 
-use crate::args::Invocation;
-use crate::commands::MODEL;
-use crate::error::CliError;
-use crate::halt::Halt;
-use crate::models::{self, Whole};
-use crate::output::Output;
-use crate::run::Ports;
+use crate::commands::args::Invocation;
+use crate::commands::error::CliError;
+use crate::commands::halt::Halt;
+use crate::commands::models::{self, Whole};
+use crate::commands::output::Output;
+use crate::commands::ports::Ports;
+use crate::commands::table::MODEL;
 use mergus_contracts::Diagnostic;
 
 /// Runs `why` for `invocation` on the environment of `ports`, which the caller checked is
@@ -37,7 +35,7 @@ use mergus_contracts::Diagnostic;
 /// Halts with the closest model for an unknown model, as
 /// `explain` does (MG-REQ-1352.3), and when the project, the ops tables or the output cannot
 /// be read or written.
-pub(crate) fn command(
+pub fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
@@ -47,10 +45,7 @@ pub(crate) fn command(
         view: ProjectView { read, every },
         warnings,
     } = models::read(ports, output.run_id())?;
-    let model = find_model(&read, name).ok_or_else(|| {
-        let names = read.models.iter().map(|model| model.options.name.as_str());
-        CycleError::unknown("model", name, names)
-    })?;
+    let model = named_model(&read, name)?;
     let settings = OpsSettings::of_project(&read.root, Some(&every.project.value));
     let facts = Facts {
         settings: &settings,
@@ -196,65 +191,4 @@ impl Facts<'_> {
             .data_as_of
             .clone()
     }
-}
-
-/// The human output of the document `value`: one line per fact it has.
-pub(crate) fn lines(value: &Value) -> String {
-    let text = |key: &str| value.get(key).and_then(Value::as_str);
-    let list = |key: &str| {
-        value.get(key).and_then(Value::as_array).map(|items| {
-            let items: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
-            if items.is_empty() {
-                "none".to_owned()
-            } else {
-                items.join(", ")
-            }
-        })
-    };
-    let mut lines = vec![format!("model: {}", text("model").unwrap_or_default())];
-    let mut push = |label: &str, found: Option<String>| {
-        if let Some(found) = found {
-            lines.push(format!("{label}: {found}"));
-        }
-    };
-    push(
-        "decision",
-        Some(text("decision").unwrap_or("none").to_owned()),
-    );
-    push("run", text("run_id").map(str::to_owned));
-    push("reasons", list("reasons"));
-    push("changed inputs", list("changed_inputs"));
-    push("error", text("error_code").map(str::to_owned));
-    push("held by", text("held_by").map(str::to_owned));
-    push("due at", text("due_at").map(str::to_owned));
-    push("fresh", text("fresh").map(str::to_owned));
-    push(
-        "age",
-        value
-            .get("age_seconds")
-            .and_then(Value::as_i64)
-            .map(|age| format!("{age}s")),
-    );
-    push("data as of", text("data_as_of").map(str::to_owned));
-    lines.extend(source_lines(value));
-    let mut text = lines.join("\n");
-    text.push('\n');
-    text
-}
-
-/// One line per raw table of the document `value`.
-fn source_lines(value: &Value) -> Vec<String> {
-    let sources = value["sources"].as_array().into_iter().flatten();
-    sources
-        .map(|source| {
-            let field = |key: &str| source[key].as_str().unwrap_or("never");
-            format!(
-                "source {}.{}: loaded at {}, watermark after {}",
-                field("source"),
-                field("table"),
-                field("loaded_at"),
-                source["watermark_after"].as_str().unwrap_or("none"),
-            )
-        })
-        .collect()
 }

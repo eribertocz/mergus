@@ -94,4 +94,4 @@ pub use separate::check_storage;
 pub use stages::{Loads, Ran, RunProgress, Stage, run_stages};
 pub use steps::{EditedModel, edit_model_steps, save_python_model};
 pub use stop::{CycleError, Stop, project_diagnostic, secret_diagnostic, warning_diagnostic};
-pub use view::{CyclePorts, ProjectView, find_model, readers, seen};
+pub use view::{CyclePorts, ProjectView, find_model, named_model, readers, seen};

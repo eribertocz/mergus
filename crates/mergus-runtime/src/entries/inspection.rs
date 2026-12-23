@@ -133,4 +133,23 @@ commands! {
     /// # }) }
     /// ```
     pub fn migrate(MigrateRequest) is Migrate;
+
+    /// Says why the scheduler ran a model, or did not (MG-REQ-0740).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = WhyRequest::new(["orders"]).unwrap();
+    /// let done = why(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::Document(document)) = done.outcome else { panic!() };
+    /// assert_eq!(document.value()["model"], "orders");
+    /// # }) }
+    /// ```
+    pub fn why(WhyRequest) is Why;
 }

@@ -22,4 +22,24 @@ commands! {
     /// # }) }
     /// ```
     pub fn ls(LsRequest) is Ls;
+
+    /// Explains a code of the error catalog, or a model with its options
+    /// (MG-REQ-1310, MG-REQ-1352).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = ExplainRequest::new(["MG-1310"]).unwrap();
+    /// let done = explain(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
+    /// assert_eq!(result.catalog.unwrap().code, "MG-1310");
+    /// # }) }
+    /// ```
+    pub fn explain(ExplainRequest) is Explain;
 }

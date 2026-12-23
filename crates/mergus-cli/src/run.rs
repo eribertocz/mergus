@@ -7,7 +7,6 @@ use mergus_runtime::commands::cycle::{Ending, perform};
 use crate::args::{self, Invocation};
 use crate::commands::{Command, IDEMPOTENCY_KEY};
 use crate::error::CliError;
-use crate::explain::explain;
 use crate::halt::Halt;
 use crate::mode::{colors, detect};
 use crate::output::Output;
@@ -55,12 +54,7 @@ fn rest(
         Command::Promote => return Some(promote::command(ports, invocation, output)),
         Command::Preview => crate::preview::command(ports, invocation, output),
         Command::Dev => crate::dev::command(ports, invocation, output),
-        Command::Why => crate::why::command(ports, invocation, output),
         Command::Plan => plan(ports, invocation, output),
-        Command::Explain => {
-            let argument = invocation.value("argument").unwrap_or_default();
-            explain(ports, argument, output)
-        }
         _ => return None,
     };
     Some(found.map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found))))
