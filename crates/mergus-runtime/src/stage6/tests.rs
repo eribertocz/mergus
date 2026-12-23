@@ -2,17 +2,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
 
+use arrow::array::{Int64Array, RecordBatch};
+use arrow::ipc::writer::FileWriter;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_plan::{Plan, PlanRequest};
-use mergus_ports::real::RealSqlParser;
+use mergus_ports::real::{RealClock, RealDatabase, RealSqlParser};
 use mergus_ports::{FileSystem as _, Timestamp};
 use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
 use super::freshness::members;
 use super::tables::{tables, written_results};
-use crate::{ReadPorts, ReadProject, plan_project, read_project};
+use super::{ResultPorts, StageTests, TestPlan};
+use crate::{
+    CancelToken, ReadPorts, ReadProject, ResultTests as _, TestedResult, plan_project, read_project,
+};
 
 /// The project of two gold models that read `raw.erp__orders` and nothing.
 fn project(files: &SimFileSystem) -> ReadProject {
@@ -27,7 +33,7 @@ fn project(files: &SimFileSystem) -> ReadProject {
     let one = "SELECT count(*) AS n FROM raw.erp__orders";
     write("models/gold/sales/one.sql", one);
     write("models/gold/sales/two.sql", "SELECT 2 AS n");
-    let options = "[one]\nfresh = \"6h\"\n";
+    let options = "[one]\nfresh = \"6h\"\nchecks = { not_null = [\"n\"] }\n";
     write("models/gold/sales/mergus.toml", options);
     let parser = RealSqlParser::new();
     let ports = ReadPorts {
@@ -157,4 +163,44 @@ fn mg_req_0259_the_freshness_of_each_gold_table() {
         found,
         [(Some("1970-01-01T00:00:00.000Z"), Some("6h")), (None, None)]
     );
+}
+
+/// MG-REQ-0803.3: the rows stage 5 computed decide whether a blocking test of them passes.
+#[test]
+fn mg_req_0803_3_a_result_of_stage_5_is_tested_on_its_rows() {
+    let files = SimFileSystem::new();
+    let read = project(&files);
+    let (database, parser) = (RealDatabase::new(Path::new("/none")), RealSqlParser::new());
+    let clock = RealClock::new();
+    let ports = ResultPorts {
+        files: &files,
+        database: &database,
+        parser: &parser,
+        clock: &clock,
+        pii_key: None,
+    };
+    let computes = plan(&read, &["two"], &[]);
+    let tests = StageTests::new(ports, &read, &computes, &TestPlan::default()).unwrap();
+    let rows = Path::new("/p/rows.arrow");
+    let (named, later, cancel) = (BTreeMap::new(), BTreeSet::new(), CancelToken::new());
+    for (last, blocks) in [(Some(2), false), (None, true)] {
+        let numbers = Arc::new(Int64Array::from(vec![Some(1), last]));
+        let batch = RecordBatch::try_from_iter([("n", numbers as _)]).unwrap();
+        let mut writer = FileWriter::try_new(files.create(rows).unwrap(), &batch.schema()).unwrap();
+        writer.write(&batch).unwrap();
+        writer.finish().unwrap();
+        drop(writer);
+        let verdict = tests.run(&TestedResult {
+            model: "one",
+            rows,
+            named: &named,
+            later: &later,
+            last: false,
+            cancel: &cancel,
+            session: None,
+        });
+        let blocked = verdict.unwrap().blocked;
+        let code = blocked.and_then(|failure| failure.code);
+        assert_eq!(code, blocks.then_some("MG-0804"));
+    }
 }
