@@ -3,14 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use arrow::array::AsArray;
-use arrow::datatypes::Int64Type;
 use mergus_catalog::CatalogStore;
-use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{Database, DatabaseLocation, FileSystem};
+use mergus_ports::FileSystem;
+use mergus_ports::real::RealFileSystem;
 use serde_json::Value;
 
-use super::{diagnosed, gold_project, manifest, model, passes};
+use super::{counted, diagnosed, gold_project, manifest, model, passes};
 use crate::new_rows_run::{actions, can_publish};
 use crate::support::{has_extensions, mergus, new_project, write};
 
@@ -58,14 +56,9 @@ fn started(events: &[Value]) -> Vec<&str> {
 /// The `ops.quality` rows of `root` of the model `clean`: the status and the failing rows.
 #[cfg(test)]
 fn journaled(root: &Path) -> usize {
-    let path = root.join("lake").join("ops").join("ops.duckdb");
-    let database = RealDatabase::new(&root.join("cache"));
-    let mut connection = database.connect(&DatabaseLocation::File(path)).unwrap();
     let query = "SELECT count(*) AS found FROM ops.ops.quality WHERE model = 'clean' \
                  AND kind = 'test' AND failing_rows = 1";
-    let batches = connection.query_arrow(query, &[]).unwrap();
-    let found = batches[0].column(0).as_primitive::<Int64Type>().value(0);
-    usize::try_from(found).unwrap()
+    counted(root, query)
 }
 
 #[test]
@@ -213,6 +206,36 @@ fn mg_req_0803_4_a_named_model_left_out_is_computed_or_read() {
     found.sort();
     let passed = |name: &str| (name.to_owned(), "passed".to_owned());
     assert_eq!(found, [passed("b"), passed("orders")]);
+}
+
+/// The unpublished model a gold test names is read from the result this run computed, then, once
+/// that one left the work zone, from the raw store.
+#[test]
+fn mg_req_0803_4_a_gold_test_reads_the_unpublished_model_it_names() {
+    if !can_publish() || !has_extensions() {
+        return;
+    }
+    let files = [
+        ("customers.sql", "SELECT 7 AS id"),
+        ("mergus.toml", "[customers]\nmaterialize = true\n"),
+        ("gold/sales/a.sql", "SELECT 7 AS id"),
+        (
+            "gold/sales/mergus.toml",
+            "[a]\nchecks = { relationship = { id = \"customers.id\" } }\n",
+        ),
+    ];
+    let root = gold_project("named-unpublished", &files);
+    let passed = [("a".to_owned(), "passed".to_owned())];
+    let events = passes(&root, &["run", "--json"]);
+    assert_eq!(results(&events), passed);
+    assert!(started(&events).contains(&"customers"), "{events:#?}");
+
+    let work = root.join(".mergus").join("work").join("candidates");
+    RealFileSystem.remove_dir_all(&work).unwrap();
+    write(&model(&root, "gold/sales/a.sql"), "SELECT 3 + 4 AS id");
+    let events = passes(&root, &["run", "--json"]);
+    assert_eq!(results(&events), passed);
+    assert_eq!(started(&events), ["a"]);
 }
 
 /// The result of a gold model stays in work, where a run without a gold, which tests it in

@@ -16,10 +16,12 @@ mod tested;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use arrow::array::AsArray;
+use arrow::datatypes::Int64Type;
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::FileSystem;
-use mergus_ports::real::RealFileSystem;
+use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::{Database, DatabaseLocation, FileSystem};
 use serde_json::Value;
 
 use crate::support::{mergus, new_project, write};
@@ -135,4 +137,15 @@ fn documents(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         }
     }
     found
+}
+
+/// The one number `query` gives in the operational state of `root`.
+#[cfg(test)]
+fn counted(root: &Path, query: &str) -> usize {
+    let path = root.join("lake").join("ops").join("ops.duckdb");
+    let database = RealDatabase::new(&root.join("cache"));
+    let mut connection = database.connect(&DatabaseLocation::File(path)).unwrap();
+    let batches = connection.query_arrow(query, &[]).unwrap();
+    let found = batches[0].column(0).as_primitive::<Int64Type>().value(0);
+    usize::try_from(found).unwrap()
 }
