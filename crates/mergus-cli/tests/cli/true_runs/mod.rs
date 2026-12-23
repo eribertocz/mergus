@@ -12,6 +12,7 @@ mod same_sql;
 mod sequences;
 mod starts;
 mod tested;
+mod unproved;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

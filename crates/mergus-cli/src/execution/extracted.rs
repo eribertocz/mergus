@@ -59,7 +59,7 @@ fn plan_again(
         Ok(tokens) => tokens,
         Err(diagnostic) => return Ok(Err(vec![diagnostic])),
     };
-    let plan = match plan(project, read, request, stage.1, output)? {
+    let plan = match plan((project, read), (request, *publishing), stage.1, output)? {
         Ok(plan) => plan,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };

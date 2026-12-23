@@ -47,6 +47,11 @@ impl<'s> Publishing<'s> {
             .map_err(|error| publication::failed(&error))
     }
 
+    /// Whether the run of `plan` publishes.
+    pub(super) fn publishes(&self, plan: &Plan) -> bool {
+        self.target.is_some() && !publication::withheld(plan, self.prod, self.origin)
+    }
+
     /// `tests` for `plan`: those of a run that publishes nothing when it withholds it.
     pub(super) fn of_plan(&self, tests: &TestPlan, plan: &Plan) -> TestPlan {
         let tests = tests.clone();

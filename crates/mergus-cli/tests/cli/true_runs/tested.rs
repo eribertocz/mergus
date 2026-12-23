@@ -36,7 +36,7 @@ fn projects(name: &str, options: &str) -> Vec<(PathBuf, bool)> {
 
 /// The model and the status of each test of `events`.
 #[cfg(test)]
-fn results(events: &[Value]) -> Vec<(String, String)> {
+pub(super) fn results(events: &[Value]) -> Vec<(String, String)> {
     let text = |value: &Value| value.as_str().unwrap().to_owned();
     events
         .iter()
@@ -48,7 +48,7 @@ fn results(events: &[Value]) -> Vec<(String, String)> {
 
 /// The names of the models whose step started in `events`.
 #[cfg(test)]
-fn started(events: &[Value]) -> Vec<&str> {
+pub(super) fn started(events: &[Value]) -> Vec<&str> {
     let steps = events.iter().filter(|it| it["type"] == "step_started");
     steps.map(|it| it["model"].as_str().unwrap()).collect()
 }

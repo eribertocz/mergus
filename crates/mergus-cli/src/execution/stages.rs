@@ -79,7 +79,13 @@ pub(super) fn stages(
         Ok(store) => store,
         Err(diagnostic) => return Ok(Staged::Refused(vec![diagnostic])),
     };
-    let checked = checked(stage, project, (read, store.as_ref()), &mut request, output)?;
+    let checked = checked(
+        stage,
+        project,
+        (read, store.as_ref()),
+        (&mut request, publishing),
+        output,
+    )?;
     let (plan, cleared) = match checked {
         Ok(checked) => checked,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
@@ -154,7 +160,7 @@ fn checked(
     (context, cycle, reuse): StageContext<'_, '_>,
     project: &Project,
     (read, store): (&ReadProject, Option<&Intermediates<'_>>),
-    request: &mut PlanRequest,
+    (request, publishing): (&mut PlanRequest, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Result<(Plan, Cleared), Vec<Diagnostic>>, CliError> {
     // Why the tokens of the last loads, or the stored intermediates, cannot be read is said
@@ -175,7 +181,7 @@ fn checked(
             Err(failure) => unread = Some(stored::of_failure(failure)?),
         }
     }
-    let plan = match plan(project, read, request, cycle, output)? {
+    let plan = match plan((project, read), (request, publishing), cycle, output)? {
         Ok(plan) => plan,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
@@ -329,13 +335,16 @@ pub(crate) fn unknown(read: &ReadProject) -> Tokens {
 /// Stage 3: the plan of `request`, kept for the run report (MG-REQ-1106.3), or the
 /// diagnostics of a refresh that cannot be planned.
 pub(super) fn plan(
-    project: &Project,
-    read: &ReadProject,
-    request: &PlanRequest,
+    (project, read): (&Project, &ReadProject),
+    (request, publishing): (&PlanRequest, Publishing<'_>),
     cycle: &Run<'_>,
     output: &mut Output<'_>,
 ) -> Result<Result<Plan, Vec<Diagnostic>>, CliError> {
-    match plan_project(read, request, cycle.available()) {
+    let publishes = |plan: &Plan| publishing.publishes(plan);
+    let made = cycle.found().plan(publishes, |available| {
+        plan_project(read, request, available)
+    });
+    match made {
         Ok(plan) => {
             run_report::keep_plan(output, &plan);
             if let Some(ops) = output.ops() {

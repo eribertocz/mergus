@@ -33,7 +33,7 @@ fn finished() -> (SimFileSystem, ReadProject, Plan) {
 fn mg_req_0707_a_plan_finds_whole_results_and_deletes_nothing() {
     let (files, _, first) = finished();
     let results = Run::results(&files, root()).unwrap();
-    assert_eq!(results.len(), 3);
+    assert_eq!(results.proved.len(), 3);
     // Asking for the results deletes nothing.
     files.create_dir_all(&at(CANDIDATES).join("half")).unwrap();
     assert_eq!(Run::results(&files, root()).unwrap(), results);
@@ -49,8 +49,8 @@ fn mg_req_0707_a_plan_finds_whole_results_and_deletes_nothing() {
         let whole = files.read(&path).unwrap();
         files.write(&path, &whole[..whole.len() - damaged]).unwrap();
         let found = Run::results(&files, root()).unwrap();
-        assert_eq!(found.len(), 2, "{}", path.display());
-        assert!(!found.contains(&fingerprint(&first, "stg_orders")));
+        assert_eq!(found.proved.len(), 2, "{}", path.display());
+        assert!(!found.proved.contains(&fingerprint(&first, "stg_orders")));
         files.remove_file(&path).unwrap();
         assert_eq!(Run::results(&files, root()).unwrap(), found);
         files.write(&path, &whole).unwrap();

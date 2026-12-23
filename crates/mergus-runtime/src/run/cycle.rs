@@ -15,6 +15,7 @@ use super::deadline::watched;
 use super::events::{NoEvents, StepEvents};
 use super::execute::{Stage, extract};
 use super::limits::Meter;
+use super::proof::Found;
 use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch, under};
 use super::{CancelToken, Executed, Extraction, Limits, RunError, RunReport, Work, WorkZone};
 
@@ -33,7 +34,7 @@ pub struct Run<'a> {
     /// Where the results are kept: the candidates, or those of the previews of one model.
     results: PathBuf,
     lock: Option<FileLock>,
-    available: BTreeSet<String>,
+    pub(super) found: Found,
     /// The models of the project, whose results it keeps; `None` keeps those of its plan.
     models: Option<BTreeSet<String>>,
     model_wall_times: BTreeMap<String, Duration>,
@@ -108,8 +109,9 @@ impl<'a> Run<'a> {
     ) -> Result<Self, RunError> {
         let (scratch, lock) = open_scratch(files, root, run_id)?;
         let kept = Candidates::at((files, root), &scratch, results.clone());
-        let available = match kept.prune_unverified() {
-            Ok(available) => available,
+        let found = kept.prune_unverified().and_then(|all| kept.found(all));
+        let found = match found {
+            Ok(found) => found,
             Err(error) => {
                 // No run exists to finalize: remove the scratch directory and release the
                 // lock here. The start's own error is the one reported.
@@ -127,7 +129,7 @@ impl<'a> Run<'a> {
             scratch,
             results,
             lock: Some(lock),
-            available,
+            found,
             models: None,
             model_wall_times: BTreeMap::new(),
         })
@@ -142,18 +144,6 @@ impl<'a> Run<'a> {
         self
     }
 
-    /// The fingerprints of the results a run of the project at `root` that starts now would find
-    /// in work, deleting nothing and taking no lock: what makes a plan the one of that run
-    /// (MG-REQ-0712). No row is read, so a result whose rows were damaged counts
-    /// (MG-REQ-0707.1).
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`RunError::Work`] when the work zone cannot be read.
-    pub fn results(files: &dyn FileSystem, root: &Path) -> Result<BTreeSet<String>, RunError> {
-        Candidates::new(files, root, root).opening()
-    }
-
     /// The run of the project of `models`: [`Run::adopt`] keeps the last result of each of them
     /// its plan leaves out (MG-REQ-0707.2).
     #[must_use]
@@ -162,11 +152,11 @@ impl<'a> Run<'a> {
         self
     }
 
-    /// The fingerprints of the complete candidates, for the plan's available results
-    /// (MG-REQ-0707.1).
+    /// The fingerprints of the complete candidates whose blocking tests passed, for the plan's
+    /// available results (MG-REQ-0707.1).
     #[must_use]
     pub fn available(&self) -> &BTreeSet<String> {
-        &self.available
+        &self.found.proved
     }
 
     /// The run's scratch directory.

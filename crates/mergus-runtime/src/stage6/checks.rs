@@ -262,15 +262,21 @@ impl<'a> ProjectChecks<'a> {
 
 impl ProjectChecks<'_> {
     /// Deletes the result in work of each model whose blocking test failed in `gate`, which is
-    /// never an available one (MG-REQ-0803.3).
-    fn discard(&self, gate: &Gate) -> Result<(), StepFailure> {
+    /// never an available one, and records that those of the others passed (MG-REQ-0803.3).
+    fn judge(&self, gate: &Gate) -> Result<(), StepFailure> {
         let tables = self.tables.planned.iter();
-        let failed: Vec<&String> = tables
-            .filter(|table| gate.failures().any(|failed| failed.model == table.model))
-            .map(|table| &table.fingerprint)
-            .collect();
+        // The results of the tables of `prod` it reuses are not those of this run.
+        let own = tables.filter(|table| !table.copied && !table.reused);
+        let (failed, passed): (Vec<_>, Vec<_>) =
+            own.partition(|table| gate.failures().any(|failed| failed.model == table.model));
         let candidates = Candidates::new(self.ports.files, &self.read.root, self.ports.scratch);
-        crate::run::discard(&candidates, self.ports.run_id, failed)
+        let mut passed = passed.iter();
+        passed
+            .try_for_each(|table| candidates.prove(&table.fingerprint, &table.model))
+            .and_then(|()| {
+                let failed = failed.iter().map(|table| &table.fingerprint);
+                crate::run::discard(&candidates, self.ports.run_id, failed)
+            })
             .map_err(|error| failure("tests", INTERNAL, error.to_string()))
     }
 }
@@ -292,7 +298,7 @@ impl PublicationChecks for ProjectChecks<'_> {
             &outputs,
             (self.ports.cancel, &(self.ports.files, self.ports.named)),
         )?;
-        self.discard(&gate)?;
+        self.judge(&gate)?;
         Ok(gate)
     }
 

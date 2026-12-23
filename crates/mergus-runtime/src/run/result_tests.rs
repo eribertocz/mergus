@@ -71,6 +71,9 @@ pub trait ResultTests: Send + Sync {
     /// The other models the tests of `model` name; none for a model stage 5 does not test.
     fn named(&self, model: &str) -> BTreeSet<String>;
 
+    /// Whether the result of `model` has blocking tests that stage 6 runs, not stage 5.
+    fn left(&self, model: &str) -> bool;
+
     /// Runs the tests of `tested`.
     ///
     /// # Errors

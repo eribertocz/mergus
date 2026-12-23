@@ -54,7 +54,7 @@ impl Candidates<'_> {
 
     /// The models of the candidate of `fingerprint`: the one that completed it and those added
     /// to it since; `None` when it is not complete, or its tests failed.
-    fn owners(&self, fingerprint: &str) -> Result<Option<Owners>, RunError> {
+    pub(super) fn owners(&self, fingerprint: &str) -> Result<Option<Owners>, RunError> {
         if self.is_failed(fingerprint)? {
             return Ok(None);
         }
@@ -103,14 +103,16 @@ impl Candidates<'_> {
         self.files.exists(&mark).map_err(self.failed(&mark))
     }
 
-    /// Whether the candidate of `fingerprint` is complete and none of its blocking tests failed:
-    /// a result a plan may take.
+    /// Whether the candidate of `fingerprint` is complete and its blocking tests passed: a result
+    /// every plan may take.
     pub(super) fn is_available(&self, fingerprint: &str) -> Result<bool, RunError> {
-        Ok(self.is_complete(fingerprint)? && !self.is_failed(fingerprint)?)
+        Ok(self.is_complete(fingerprint)?
+            && !self.is_failed(fingerprint)?
+            && !self.is_unproved(fingerprint)?)
     }
 
     /// Marks the candidate of `fingerprint`, when it has one, as one whose tests failed.
-    fn fail(&self, fingerprint: &str) -> Result<(), RunError> {
+    pub(super) fn fail(&self, fingerprint: &str) -> Result<(), RunError> {
         if !self.is_complete(fingerprint)? {
             return Ok(());
         }
@@ -118,17 +120,27 @@ impl Candidates<'_> {
         self.files.write(&mark, b"").map_err(self.failed(&mark))
     }
 
-    /// Puts the rows of `staged`, a complete candidate that passed its tests, over those of the
-    /// candidate of `fingerprint` that failed them, then deletes its mark. Each file is replaced
+    /// Puts the rows of `staged`, a complete candidate that passed the tests of stage 5, over
+    /// those of the candidate of `fingerprint` that failed them, then deletes its mark. Each file is replaced
     /// by one rename, so that the run that reads the old rows keeps whole ones, and the mark
     /// goes last, so that a crash leaves a result no plan takes.
-    pub(super) fn replace_failed(&self, staged: &Path, fingerprint: &str) -> Result<(), RunError> {
+    /// The blocking tests of `model` are still to run on them when they are `left` to stage 6.
+    pub(super) fn replace_failed(
+        &self,
+        staged: &Path,
+        (model, fingerprint, left): (&str, &str, bool),
+    ) -> Result<(), RunError> {
         let dir = self.dir(fingerprint);
         for file in [RESULT, COMPLETE] {
             let to = dir.join(file);
             self.files
                 .rename(&staged.join(file), &to)
                 .map_err(self.failed(&to))?;
+        }
+        if left {
+            self.mark(&dir, model)?;
+        } else {
+            self.prove(fingerprint, model)?;
         }
         let mark = dir.join(FAILED);
         match self.files.remove_file(&mark) {
