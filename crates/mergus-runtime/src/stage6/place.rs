@@ -18,7 +18,7 @@ use crate::reuse::prod_gold;
 use crate::{PublicationStep, PublishError, ReadProject, ReuseError};
 
 /// The name the gold of `prod` is attached as, when it is not the one published to.
-pub(super) const PROD_ALIAS: &str = "prod_gold";
+pub(super) const PROD_ALIAS: &str = "mergus_prod_gold";
 
 /// Where one gold table is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,7 +220,7 @@ mod tests {
             data_path: [root.join("data").to_str().unwrap(), "/"].concat(),
         };
         writer.attach_ducklake(&catalog).unwrap();
-        let create = "CREATE TABLE prod_gold.t AS SELECT 1 AS n";
+        let create = "CREATE TABLE mergus_prod_gold.t AS SELECT 1 AS n";
         writer.execute(create, &[]).unwrap();
         let location = "gold".to_owned();
         Some((database, ProdGold { location, catalog }))
@@ -247,10 +247,10 @@ mod tests {
         prod.attach(&session, [place(Some("1"))].into_iter())
             .unwrap();
         for write in [
-            "INSERT INTO prod_gold.t VALUES (2)",
-            "DELETE FROM prod_gold.t",
-            "DROP TABLE prod_gold.t",
-            "CREATE TABLE prod_gold.u AS SELECT 1 AS n",
+            "INSERT INTO mergus_prod_gold.t VALUES (2)",
+            "DELETE FROM mergus_prod_gold.t",
+            "DROP TABLE mergus_prod_gold.t",
+            "CREATE TABLE mergus_prod_gold.u AS SELECT 1 AS n",
         ] {
             let error = session.connection().execute(write, &[]).unwrap_err();
             assert!(error.to_string().contains("read-only"), "{write}: {error}");
@@ -258,7 +258,7 @@ mod tests {
         // One it pins at a snapshot that does not hold it.
         session
             .connection()
-            .execute("DETACH prod_gold", &[])
+            .execute("DETACH mergus_prod_gold", &[])
             .unwrap();
         let missing = prod.attach(&session, [place(Some("0"))].into_iter());
         let error = missing.unwrap_err().to_string();

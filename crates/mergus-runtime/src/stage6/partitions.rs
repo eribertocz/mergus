@@ -187,7 +187,7 @@ mod tests {
     use super::super::place::Place;
     use super::{Partitioned, partitioning};
 
-    /// A connection with a DuckLake catalog attached as `gold`, or `None` outside CI when the
+    /// A connection with a DuckLake catalog attached as [`GOLD_ALIAS`], or `None` outside CI when the
     /// `ducklake` extension cannot be downloaded.
     fn gold() -> Option<Box<dyn DatabaseConnection>> {
         let in_ci = RealEnvironment.var("CI").is_some();
@@ -200,7 +200,7 @@ mod tests {
             .connect(&DatabaseLocation::InMemory)
             .unwrap();
         let catalog = DuckLakeCatalog {
-            alias: "gold".to_owned(),
+            alias: "mergus_gold".to_owned(),
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
         };
@@ -217,7 +217,7 @@ mod tests {
     fn snapshot(connection: &mut dyn DatabaseConnection) -> VersionRef {
         let batches = connection
             .query_arrow(
-                "SELECT max(snapshot_id) FROM ducklake_snapshots('gold')",
+                "SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_gold')",
                 &[],
             )
             .unwrap();
@@ -239,7 +239,7 @@ mod tests {
     fn sales(connection: &mut dyn DatabaseConnection) -> VersionRef {
         connection
             .execute(
-                "CREATE TABLE gold.\"gold.s.t\" AS SELECT * FROM (VALUES \
+                "CREATE TABLE mergus_gold.\"gold.s.t\" AS SELECT * FROM (VALUES \
                  (DATE '2026-01-30', TIMESTAMPTZ '2026-01-26 00:30:00+00'), \
                  (DATE '2026-01-31', TIMESTAMPTZ '2026-02-01 23:30:00+00'), \
                  (DATE '2026-01-31', NULL)) AS rows(sold_on, sold_at)",

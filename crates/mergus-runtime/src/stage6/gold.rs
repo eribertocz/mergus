@@ -13,8 +13,9 @@ use crate::encrypted::Encrypted;
 use crate::raw_open::is_unencrypted;
 use crate::{Catalog, PublicationStep, PublishError, RawError, Zone, ZoneStorage};
 
-/// The name the gold catalog is attached as.
-pub(super) const GOLD_ALIAS: &str = "gold";
+/// The name the gold catalog is attached as: never `gold`, the first part of the name of each
+/// gold table, which the integrity checks read (MG-REQ-0234.3).
+pub(super) const GOLD_ALIAS: &str = "mergus_gold";
 
 /// The DuckLake catalog of the gold `storage` of the project at `root`: a relative catalog
 /// file or data path is under `root`.
@@ -203,7 +204,10 @@ mod tests {
             .unwrap();
         writer.attach_ducklake(&lake).unwrap();
         writer
-            .execute("CREATE TABLE gold.t AS SELECT * FROM range(3) AS r(n)", &[])
+            .execute(
+                "CREATE TABLE mergus_gold.t AS SELECT * FROM range(3) AS r(n)",
+                &[],
+            )
             .unwrap();
         drop(writer);
 

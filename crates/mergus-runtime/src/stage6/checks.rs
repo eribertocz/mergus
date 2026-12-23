@@ -335,7 +335,7 @@ impl PublicationChecks for ProjectChecks<'_> {
             .checks()
             .map_err(|error| unreadable(error.to_string()))?;
         self.pin(connection.as_mut(), version, None)
-            .map_err(|error| self.storage(GOLD_ALIAS, "pin the versions", &error.to_string()))?;
+            .map_err(|error| self.storage("gold", "pin the versions", &error.to_string()))?;
         let mut session = CheckSession {
             connection: connection.as_mut(),
             clock: self.ports.clock,
