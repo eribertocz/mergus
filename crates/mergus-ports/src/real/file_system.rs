@@ -62,7 +62,7 @@ impl FileSystem for RealFileSystem {
         let failed = at("append", path);
         let mut file = fs::OpenOptions::new()
             .write(true)
-            .create(length == 0)
+            .create(may_be_new(length))
             .truncate(false)
             .open(path)
             .map_err(&failed)?;
@@ -74,7 +74,7 @@ impl FileSystem for RealFileSystem {
             .and_then(|_| file.write_all(contents))
             .and_then(|()| file.sync_all())
             .map_err(&failed)?;
-        if length == 0 {
+        if may_be_new(length) {
             sync_directory(path)?;
         }
         Ok(())
@@ -170,6 +170,12 @@ impl FileSystem for RealFileSystem {
     }
 }
 
+/// Whether a file of which an append keeps `length` bytes may be a new one: the append then
+/// creates it when it is missing, and flushes its directory, or a power cut could lose it.
+fn may_be_new(length: u64) -> bool {
+    length == 0
+}
+
 /// A temporary path next to `path` that no other call of this process uses:
 /// `.<name>.<process>.<count>.new`.
 fn temporary(path: &Path) -> Result<PathBuf, PortError> {
@@ -232,7 +238,7 @@ fn write_synced(path: &Path, contents: &[u8]) -> io::Result<()> {
 mod tests {
     use std::path::PathBuf;
 
-    use super::RealFileSystem;
+    use super::{RealFileSystem, may_be_new};
     use crate::{FileSystem, PortError};
 
     fn scratch(name: &str) -> PathBuf {
@@ -265,6 +271,15 @@ mod tests {
             fs.read(&dir.join("a.txt")),
             Err(PortError::NotFound(_))
         ));
+    }
+
+    /// MG-REQ-1355: an append flushes the directory of a file it may have created, and of no
+    /// other.
+    #[test]
+    fn mg_req_1355_only_an_append_that_keeps_nothing_may_make_a_file() {
+        assert!(may_be_new(0));
+        assert!(!may_be_new(1));
+        assert!(!may_be_new(u64::MAX));
     }
 
     #[test]
