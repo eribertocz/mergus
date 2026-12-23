@@ -335,8 +335,7 @@ mod tests {
 
     #[test]
     fn mg_req_0803_blocked_publication_exits_2() {
-        // A failing blocking test ends the run with exit code 2; running again with the same
-        // data fails the same way.
+        // A failing blocking test ends the run with 2; the same data fails the same way again.
         let blocked = entry("MG-0804").unwrap();
         assert_eq!(blocked.exit_code, 2);
         assert!(!blocked.retryable);
