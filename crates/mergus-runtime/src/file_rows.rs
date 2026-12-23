@@ -195,3 +195,59 @@ fn timestamp(unit: TimeUnit, zoned: bool) -> SqlText {
         (TimeUnit::Nanosecond, false) => sql!("TIMESTAMP_NS"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use arrow::datatypes::{DataType, Field};
+    use mergus_ports::real::RealDatabase;
+    use mergus_ports::{Database, DatabaseLocation, SqlText, sql};
+
+    use super::duckdb_type;
+
+    /// Each type DuckDB can give raw is named as DuckDB names it, so that a column read back
+    /// from raw keeps its type (MG-REQ-0456.3).
+    #[test]
+    fn mg_req_0456_3_every_type_is_named_as_duckdb_names_it() {
+        let cache = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/file-rows");
+        let database = RealDatabase::new(&cache);
+        let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+        let types = [
+            sql!("BOOLEAN"),
+            sql!("TINYINT"),
+            sql!("SMALLINT"),
+            sql!("INTEGER"),
+            sql!("BIGINT"),
+            sql!("UTINYINT"),
+            sql!("USMALLINT"),
+            sql!("UINTEGER"),
+            sql!("UBIGINT"),
+            sql!("FLOAT"),
+            sql!("DOUBLE"),
+            sql!("VARCHAR"),
+            sql!("BLOB"),
+            sql!("DATE"),
+            sql!("TIME"),
+            sql!("INTERVAL"),
+            sql!("TIMESTAMP WITH TIME ZONE"),
+            sql!("TIMESTAMP_S"),
+            sql!("TIMESTAMP_MS"),
+            sql!("TIMESTAMP"),
+            sql!("TIMESTAMP_NS"),
+            sql!("DECIMAL(18,3)"),
+            sql!("INTEGER[]"),
+            sql!("STRUCT(\"a b\" INTEGER, \"c\" VARCHAR[])"),
+        ];
+        for data_type in types {
+            let query = sql!("SELECT CAST(NULL AS {data_type}) AS c", data_type);
+            let rows = connection.query_arrow(&query, &[]).unwrap();
+            let named = duckdb_type(rows[0].schema().field(0).data_type());
+            assert_eq!(named, Some(data_type));
+        }
+        assert_eq!(duckdb_type(&DataType::Null), None);
+        let unnamed = Field::new("item", DataType::Null, true);
+        assert_eq!(duckdb_type(&DataType::List(unnamed.into())), None);
+        assert_eq!(duckdb_type(&DataType::Decimal128(10, -2)), None::<SqlText>);
+    }
+}
