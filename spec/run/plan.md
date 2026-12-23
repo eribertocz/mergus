@@ -90,7 +90,7 @@ and propose the selector that includes it. A run MUST NOT compute a model from a
 3. MG-REQ-0717.3: one that has none and is published stops the run before anything is computed, with
    the next free `MG-07xx` code and exit code 1, naming it and the selector that includes it, such as
    `+orders`. `plan` gives it as a warning.
-4. MG-REQ-0717.4: `backfill` and `run --dry-run` follow the same points.
+4. MG-REQ-0717.4: `backfill` follows the same points.
 
 - Kind: behavior
 - Verify: test `mg_req_0717_stale_upstream_reported`
