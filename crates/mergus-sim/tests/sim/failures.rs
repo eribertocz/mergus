@@ -5,13 +5,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mergus_ports::{
-    EntryKind, Environment, FileSystem, HttpRequest, HttpResponse, Keychain, Network, ObjectStore,
-    PortError, Process, ProcessCommand, SourceConnector, Spawner, SqlParser, Timestamp,
+    Database, DatabaseLocation, EntryKind, Environment, Extension, FileSystem, HttpRequest,
+    HttpResponse, Keychain, Network, ObjectStore, PortError, Process, ProcessCommand,
+    SourceConnector, Spawner, SqlParser, Timestamp,
 };
 use mergus_sim::{
-    ClockFaults, FileSystemFaults, NetworkFaults, ObjectStoreFaults, Rate, SimClock,
-    SimEnvironment, SimFileSystem, SimKeychain, SimNetwork, SimObjectStore, SimProcess,
-    SimSourceConnector, SimSpawner, SimSqlParser, SourceFaults,
+    ClockFaults, DatabaseFaults, FileSystemFaults, NetworkFaults, ObjectStoreFaults, Rate,
+    SimClock, SimDatabase, SimEnvironment, SimFileSystem, SimKeychain, SimNetwork, SimObjectStore,
+    SimProcess, SimSourceConnector, SimSpawner, SimSqlParser, SourceFaults,
 };
 
 /// Checks that `error` has `code` and that its message holds each of `named`.
@@ -201,4 +202,16 @@ fn mg_req_0153_sim_programs_and_entries_are_missing() {
     check(&parsed, missing, &["a + 1"]);
     parser.record_select_list("a + 1", "{}");
     assert_eq!(parser.parse_select_list("a + 1").unwrap(), "{}");
+}
+
+#[test]
+fn mg_req_0153_a_sim_database_loads_only_recorded_extensions() {
+    let database = SimDatabase::new(1, DatabaseFaults::default());
+    let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+    let missing = connection.load_extension(Extension::DuckLake).unwrap_err();
+    let name = Extension::DuckLake.name();
+    check(&missing, Some("MG-0108"), &["the database", name]);
+    database.record_extension(Extension::DuckLake, "1.0");
+    connection.load_extension(Extension::DuckLake).unwrap();
+    assert_eq!(connection.loaded_extensions().len(), 1);
 }
