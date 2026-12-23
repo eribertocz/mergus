@@ -7,6 +7,7 @@
 
 #![cfg(test)]
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
@@ -135,7 +136,7 @@ fn mg_req_1036_1_run_refuses_gold_pii_in_stage4() {
 
 /// The gold model `orders`, whose code is each one below, publishes the column `amount` of the
 /// raw table under the name beside it. No run publishes it: the gate of stage 4, or the one of
-/// stage 6 for a code that does not show what it reads, asks for its entry.
+/// stage 6 for a code that is not followed, asks for its entry.
 #[test]
 fn mg_req_1036_1_a_gold_column_keeps_the_labels_of_what_it_reads() {
     if !ready() {
@@ -178,5 +179,102 @@ fn mg_req_1036_1_a_gold_column_keeps_the_labels_of_what_it_reads() {
         assert!(stderr.contains("MG-1010"), "{code}: {stderr}");
         let entry = format!("pii = {{ {published} = {{ allow = true, reason = \"<why>\" }} }}");
         assert!(stderr.contains(&entry), "{code}: {stderr}");
+    }
+}
+
+/// Whether Menura, which stage 6 asks about the gold schema, is found. `false` skips the test,
+/// unless `CI` is set: then it fails.
+fn has_menura() -> bool {
+    let menura = ProcessCommand {
+        program: "menura".to_owned(),
+        args: Vec::new(),
+        current_dir: None,
+        env: Vec::new(),
+        clear_env: false,
+    };
+    let found = !matches!(RealProcess.run(&menura), Err(PortError::NotFound(_)));
+    assert!(
+        found || RealEnvironment.var("CI").is_none(),
+        "Menura is missing in CI"
+    );
+    found
+}
+
+/// The entries `pii = { <column> = { <decision> = true, ... } }` of `stderr`, one per column.
+fn entries(stderr: &str, decision: &str) -> BTreeSet<String> {
+    let end = format!(" = {{ {decision} = true, reason = \"<why>\" }} }}");
+    let texts = stderr.split("pii = { ").skip(1);
+    texts
+        .filter_map(|text| Some(text.split_once(&end)?.0))
+        .filter(|column| !column.contains(' '))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Following the lines of the error publishes: `allow` for the personal column, `none` for the
+/// others.
+#[test]
+fn mg_req_1036_2_the_lines_of_the_error_publish_the_model() {
+    if !ready() || !has_menura() {
+        return;
+    }
+    let root = demo_with_gold();
+    let model = root.join("models").join("gold").join("sales");
+    let code = "SELECT id, ordered_on, amount, (SELECT count(*) FROM raw.shop__orders) AS n \
+                FROM raw.shop__orders\n";
+    RealFileSystem
+        .write(&model.join("orders.sql"), code.as_bytes())
+        .unwrap();
+    let (status, stdout, stderr) = mergus(&root, &["run"]);
+    assert_eq!(status, Some(1), "{stdout}\n{stderr}");
+    assert!(
+        stderr.contains("does not follow a subquery in the select list"),
+        "{stderr}"
+    );
+    let columns: BTreeSet<String> = ["amount", "id", "n", "ordered_on"]
+        .map(str::to_owned)
+        .into();
+    assert_eq!(entries(&stderr, "allow"), columns, "{stderr}");
+    assert_eq!(entries(&stderr, "none"), columns, "{stderr}");
+
+    let decided = |column: &String| {
+        let decision = if column == "amount" { "allow" } else { "none" };
+        format!("{column} = {{ {decision} = true, reason = \"a test\" }}")
+    };
+    let entries: Vec<String> = columns.iter().map(decided).collect();
+    orders_pii(&root, &format!("{{ {} }}", entries.join(", ")));
+    let (status, stdout, stderr) = mergus(&root, &["run"]);
+    assert_eq!(status, Some(0), "{stdout}\n{stderr}");
+}
+
+/// A gold `*` over a model whose code is not followed is refused before anything is published.
+#[test]
+fn mg_req_1036_2_a_star_over_a_model_that_is_not_followed_is_refused() {
+    if !ready() {
+        return;
+    }
+    let root = demo_with_gold();
+    let models = root.join("models");
+    for (path, code) in [
+        (
+            models.join("stg_orders.sql"),
+            "SELECT id, ordered_on, amount, (SELECT 1) AS n FROM raw.shop__orders\n",
+        ),
+        (
+            models.join("gold").join("sales").join("orders.sql"),
+            "SELECT * FROM stg_orders\n",
+        ),
+    ] {
+        RealFileSystem.write(&path, code.as_bytes()).unwrap();
+    }
+    // The second run computes nothing: both results are there.
+    for _ in 0..2 {
+        let (status, stdout, stderr) = mergus(&root, &["run"]);
+        assert_eq!(status, Some(1), "{stdout}\n{stderr}");
+        assert!(
+            stderr.contains("does not follow a `*` over `stg_orders`"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("the gold column `amount`"), "{stderr}");
     }
 }

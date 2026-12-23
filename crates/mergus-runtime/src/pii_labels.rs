@@ -222,9 +222,14 @@ fn may_number(labels: &TableLabels, error: &PiiOptionError) -> bool {
 /// `.sql` model, [`ColumnLineage::Opaque`] for a Python model (MG-REQ-1035.3).
 fn lineage(parser: &dyn SqlParser, path: &str, code: &str) -> Result<ColumnLineage, PortError> {
     if !path.ends_with(".sql") {
-        return Ok(ColumnLineage::Opaque);
+        return Ok(ColumnLineage::Opaque {
+            part: Some("the code of a Python model"),
+        });
     }
     let tree = parser.parse(code)?;
-    Ok(serde_json::from_str::<Value>(&tree)
-        .map_or(ColumnLineage::Opaque, |tree| column_lineage(&tree)))
+    Ok(
+        serde_json::from_str::<Value>(&tree).map_or(ColumnLineage::Opaque { part: None }, |tree| {
+            column_lineage(&tree)
+        }),
+    )
 }

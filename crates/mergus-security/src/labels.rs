@@ -28,6 +28,9 @@ pub struct TableLabels {
     repeated: BTreeMap<String, Repeated>,
     /// Whether its parse names every output column (MG-REQ-1035.7); a raw table is.
     resolved: bool,
+    /// The part of its code that is not followed, in words, when it is not resolved and the
+    /// parse can tell (MG-REQ-1036.2).
+    unfollowed: Option<String>,
 }
 
 /// What a name that may be repeated gives the columns stored as `<name>_<n>`.
@@ -217,16 +220,17 @@ fn raw_labels(sources: &[Source]) -> BTreeMap<String, TableLabels> {
 fn model_labels(model: &LabelModel<'_>, tables: &BTreeMap<String, TableLabels>) -> TableLabels {
     let empty = TableLabels::default();
     let input = |name: &str| tables.get(name).unwrap_or(&empty);
-    let mut labels = match model.lineage {
+    let found = match model.lineage {
         ColumnLineage::Resolved(entries) => resolved(entries, &input),
-        ColumnLineage::Opaque => None,
-    }
-    .unwrap_or_else(|| TableLabels {
+        ColumnLineage::Opaque { part } => Err(part.map(str::to_owned)),
+    };
+    let mut labels = found.unwrap_or_else(|unfollowed| TableLabels {
         rest: model
             .inputs
             .iter()
             .flat_map(|name| input(name).every())
             .collect(),
+        unfollowed,
         ..TableLabels::default()
     });
     if let Some(columns) = model.columns
@@ -247,12 +251,13 @@ fn model_labels(model: &LabelModel<'_>, tables: &BTreeMap<String, TableLabels>) 
     labels
 }
 
-/// The labels of a resolved model, or `None` when a `*` passes a table whose columns are not
-/// all named, which leaves the model's columns unnamed.
+/// The labels of a resolved model. When a `*` passes a labelled table whose columns are not all
+/// named, which leaves the model's columns unnamed, the part that is not followed: also once
+/// stage 5 computed the columns of that table, as stage 4 could not check them.
 fn resolved<'a>(
     entries: &[LineageEntry],
     input: &impl Fn(&str) -> &'a TableLabels,
-) -> Option<TableLabels> {
+) -> Result<TableLabels, Option<String>> {
     let mut labels = TableLabels {
         resolved: true,
         ..TableLabels::default()
@@ -281,8 +286,10 @@ fn resolved<'a>(
                 except,
             } => {
                 let passed = input(table);
-                if !passed.rest.is_empty() {
-                    return None;
+                if !passed.resolved && !passed.every().is_empty() {
+                    return Err(Some(format!(
+                        "a `*` over `{table}`, whose own code is not followed"
+                    )));
                 }
                 for (column, found) in passed.labelled() {
                     if !except.contains(&column) {
@@ -295,7 +302,7 @@ fn resolved<'a>(
         }
     }
     repeat(&mut labels, entries);
-    Some(labels)
+    Ok(labels)
 }
 
 /// Adds to `labels`, those of `entries`, the labelled columns that may be stored under a
@@ -342,21 +349,45 @@ pub fn gold_gate<'a>(
         .filter(|column| {
             labels.of(column).contains(&PiiLabel::Pii) && !allowed.contains(&column.to_lowercase())
         })
-        .map(|column| GateError {
-            gate: Gate::Pii,
-            code: GOLD_PII,
-            model: Some(model.to_owned()),
-            step: None,
-            message: if labels.is_resolved() {
-                format!("the gold column `{column}` is labelled `pii` and is not allowed")
-            } else {
-                format!(
-                    "the gold column `{column}` is labelled `pii` and is not allowed: the code of \
-                     the model does not show which columns it comes from, so it takes the labels of \
-                     every input; a SQL query that names each column it reads shows it"
-                )
-            },
-            fix: format!("pii = {{ {column} = {{ allow = true, reason = \"<why>\" }} }}"),
+        .map(|column| {
+            let (message, fix) = refusal(labels, column);
+            GateError {
+                gate: Gate::Pii,
+                code: GOLD_PII,
+                model: Some(model.to_owned()),
+                step: None,
+                message,
+                fix,
+            }
         })
         .collect()
+}
+
+/// The message and the fix of the error of the gold column `column` of `labels`: for a model that
+/// is not resolved, they also say which part is not followed, and what to do about a column
+/// that is not personal (MG-REQ-1036.2).
+fn refusal(labels: &TableLabels, column: &str) -> (String, String) {
+    let message = format!("the gold column `{column}` is labelled `pii` and is not allowed");
+    let entry = |decision: &str| {
+        format!("pii = {{ {column} = {{ {decision} = true, reason = \"<why>\" }} }}")
+    };
+    let allow = entry("allow");
+    if labels.resolved {
+        return (message, allow);
+    }
+    let part = labels
+        .unfollowed
+        .as_deref()
+        .unwrap_or("a part of its query");
+    (
+        format!(
+            "{message}: Mergus does not follow {part}, so every column of the model takes the \
+             labels of all that it reads"
+        ),
+        format!(
+            "{allow}; or, if the column is not personal, {}, or name the column by its table in \
+             a query that Mergus follows",
+            entry("none")
+        ),
+    )
 }

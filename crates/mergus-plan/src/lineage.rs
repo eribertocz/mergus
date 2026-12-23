@@ -4,6 +4,7 @@
 mod expression;
 mod relation;
 mod star;
+mod unfollowed;
 
 use std::collections::BTreeSet;
 
@@ -50,7 +51,11 @@ pub enum ColumnLineage {
     Resolved(Vec<LineageEntry>),
     /// A Python model, or a SQL model whose parse does not resolve an output column: every
     /// output column takes every input column (MG-REQ-1035.3).
-    Opaque,
+    Opaque {
+        /// The part of its code that is not followed, in words, when the parse can tell
+        /// (MG-REQ-1036.2).
+        part: Option<&'static str>,
+    },
 }
 
 /// The column lineage of the SQL model whose tree, the JSON of `json_serialize_sql`, is
@@ -62,19 +67,22 @@ pub enum ColumnLineage {
 #[must_use]
 pub fn column_lineage(tree: &Value) -> ColumnLineage {
     if tree.get("error").and_then(Value::as_bool) != Some(false) {
-        return ColumnLineage::Opaque;
+        return ColumnLineage::Opaque { part: None };
     }
     let statements = tree
         .get("statements")
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
     let [statement] = statements else {
-        return ColumnLineage::Opaque;
+        return ColumnLineage::Opaque { part: None };
     };
-    statement
-        .get("node")
-        .and_then(|node| query(node, &[], None))
-        .map_or(ColumnLineage::Opaque, ColumnLineage::Resolved)
+    let node = statement.get("node");
+    match node.and_then(|node| query(node, &[], None)) {
+        Some(entries) => ColumnLineage::Resolved(entries),
+        None => ColumnLineage::Opaque {
+            part: node.and_then(unfollowed::part),
+        },
+    }
 }
 
 /// A common table expression visible at a node: its name, lowercase, and its entries.

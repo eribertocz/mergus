@@ -175,12 +175,12 @@ fn labels(
     });
     let (names, marked) = run(session, query);
     columns.insert("gold".to_owned(), names.clone());
-    let pii = ProjectPii::of(&project, &[source()], parser, &columns)
-        .unwrap()
-        .unwrap();
+    let project = |columns| ProjectPii::of(&project, &[source()], parser, columns).unwrap();
+    let pii = project(&columns).unwrap();
     let member = pii.member("gold", &names).unwrap_or_default();
-    let labelled: BTreeSet<String> = member.iter().map(|it| it.column.to_lowercase()).collect();
-    let mut gate = pii.gold_gate();
+    let labelled = member.iter().map(|it| it.column.to_lowercase()).collect();
+    // Stage 4 knows no column that stage 5 computes.
+    let mut gate = project(&BTreeMap::new()).unwrap().gold_gate();
     gate.extend(pii.stage6_errors(&columns).1);
     Seen {
         names: names.iter().map(|name| name.to_lowercase()).collect(),

@@ -5,6 +5,8 @@
 
 #![cfg(test)]
 
+mod unfollowed;
+
 use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_manifest_v1::{PiiColumn, PiiColumnLabelsItem};
@@ -280,26 +282,4 @@ fn mg_req_1035_7_an_entry_may_name_a_numbered_column() {
         assert_eq!(stage2(&pii), before, "{column}");
         assert_eq!(stage6(&pii), after, "{column}");
     }
-}
-
-/// The error of a column that takes the labels of every input says how to have it followed.
-#[test]
-fn mg_req_1036_2_an_error_says_when_a_column_is_not_followed() {
-    let inputs = vec!["raw.erp__customers".to_owned()];
-    let columns = BTreeMap::from([("customers".to_owned(), vec!["doc".to_owned()])]);
-    let customers = options("customers", "models/gold/crm/customers.sql", Value::Null);
-    let model = PiiModel {
-        options: &customers,
-        code: "SELECT c AS doc FROM raw.erp__customers AS c",
-        inputs: &inputs,
-    };
-    let parser = RealSqlParser::new();
-    let pii = ProjectPii::of(&[model], &[source()], &parser, &columns).unwrap();
-    let gate = pii.unwrap().stage6_errors(&columns).1;
-    assert_eq!(codes(&gate, |error| error.code), ["MG-1010"]);
-    assert!(
-        gate[0].message.contains("names each column it reads"),
-        "{}",
-        gate[0].message
-    );
 }

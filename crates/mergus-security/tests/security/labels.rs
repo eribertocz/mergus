@@ -146,7 +146,7 @@ fn chain() -> BTreeMap<String, TableLabels> {
         Model {
             name: "scored",
             inputs: vec!["stg_customers".to_owned()],
-            lineage: ColumnLineage::Opaque,
+            lineage: ColumnLineage::Opaque { part: None },
             pii: ModelPii::default(),
             columns: Some(vec!["score".to_owned()]),
         },
