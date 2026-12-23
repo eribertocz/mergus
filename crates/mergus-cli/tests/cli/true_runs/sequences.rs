@@ -71,10 +71,11 @@ fn store(root: &Path, texts: &Texts) {
             }
             continue;
         };
+        let text = text.to_string();
         let sql = match name {
-            "clean" => format!("SELECT {text} AS id, NULL::INT AS x"),
-            "c" => format!("SELECT {text} AS id"),
-            _ => format!("SELECT id, x + {text} AS x FROM clean"),
+            "clean" => ["SELECT ", &text, " AS id, NULL::INT AS x"].concat(),
+            "c" => ["SELECT ", &text, " AS id"].concat(),
+            _ => ["SELECT id, x + ", &text, " AS x FROM clean"].concat(),
         };
         write(&path, &sql);
         if name != "clean" {

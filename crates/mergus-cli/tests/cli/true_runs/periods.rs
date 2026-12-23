@@ -1,7 +1,7 @@
 //! MG-REQ-0652: an incremental model computed whole keeps every row of the filter on its
 //! period, in SQL and in Python, in `run`, in `backfill` and in a preview.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
@@ -83,11 +83,9 @@ fn every_row(root: &Path, command: &[&str]) {
     );
 }
 
-#[test]
-fn mg_req_0652_a_model_computed_whole_keeps_every_row() {
-    if !can_publish() {
-        return;
-    }
+/// The project of [`MODELS`], with the Python that has Polars; `None` when there is none.
+#[cfg(test)]
+fn periods() -> Option<PathBuf> {
     let models = [
         ("events.sql", EVENTS),
         ("gold/sales/by_day.sql", BY_DAY),
@@ -96,50 +94,60 @@ fn mg_req_0652_a_model_computed_whole_keeps_every_row() {
         ("gold/sales/mergus.toml", OPTIONS),
     ];
     let root = gold_project("whole-periods", &models);
-    let ossie = root.join("ossie").join("shop.yaml");
-    let text = String::from_utf8(RealFileSystem.read(&ossie).unwrap()).unwrap();
-    write(
-        &ossie,
-        &text
-            .replace("name: a\n", "name: by_day\n")
-            .replace("sales.a\n", "sales.by_day\n"),
-    );
-    let Some(interpreter) = polars_python(&root) else {
+    changed(&root.join("ossie").join("shop.yaml"), |text| {
+        text.replace("name: a\n", "name: by_day\n")
+            .replace("sales.a\n", "sales.by_day\n")
+    });
+    let interpreter = polars_python(&root)?;
+    changed(&root.join("project.toml"), |text| {
+        format!("{text}\n[python]\ninterpreter = '{interpreter}'\n")
+    });
+    Some(root)
+}
+
+/// Writes the text of the file `path` again, as `change` makes it.
+#[cfg(test)]
+fn changed(path: &Path, change: impl FnOnce(&str) -> String) {
+    let text = String::from_utf8(RealFileSystem.read(path).unwrap()).unwrap();
+    write(path, &change(&text));
+}
+
+/// Asserts that a preview of the model `name` of `root` has every row, and says its period.
+#[cfg(test)]
+fn previewed(root: &Path, name: &str) {
+    let events = passes(root, &["preview", name, "--json"]);
+    let preview = &events.last().unwrap()["result"]["preview"];
+    assert_eq!(preview["row_count"], 4, "{name}: {preview}");
+    let shown = |parameter: &str| -> Value {
+        let used = preview["parameters"].as_array().unwrap();
+        let found = used.iter().find(|used| used["name"] == parameter);
+        serde_json::from_str(found.unwrap()["value"].as_str().unwrap()).unwrap()
+    };
+    assert_eq!(shown("period_start"), "0001-01-01T00:00:00.000Z", "{name}");
+    assert_eq!(shown("period_end"), "9999-12-31T23:59:59.999999Z", "{name}");
+}
+
+#[test]
+fn mg_req_0652_a_model_computed_whole_keeps_every_row() {
+    if !can_publish() {
+        return;
+    }
+    let Some(root) = periods() else {
         return;
     };
-    let toml = root.join("project.toml");
-    let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    write(
-        &toml,
-        &format!("{text}\n[python]\ninterpreter = '{interpreter}'\n"),
-    );
     for name in MODELS {
-        let events = passes(&root, &["preview", name, "--json"]);
-        let preview = &events.last().unwrap()["result"]["preview"];
-        assert_eq!(preview["row_count"], 4, "{name}: {preview}");
-        let shown = |parameter: &str| -> Value {
-            let used = preview["parameters"].as_array().unwrap();
-            let found = used.iter().find(|used| used["name"] == parameter);
-            serde_json::from_str(found.unwrap()["value"].as_str().unwrap()).unwrap()
-        };
-        assert_eq!(shown("period_start"), "0001-01-01T00:00:00.000Z", "{name}");
-        assert_eq!(shown("period_end"), "9999-12-31T23:59:59.999999Z", "{name}");
+        previewed(&root, name);
     }
     passes(&root, &["run", "--json"]);
     every_row(&root, &["run"]);
     // The code changes, so that the backfill computes each model again.
     for name in MODELS {
-        let file = match name {
-            "by_python" => model(&root, "gold/sales/by_python.py"),
-            name => model(&root, &format!("gold/sales/{name}.sql")),
-        };
-        let text = String::from_utf8(RealFileSystem.read(&file).unwrap()).unwrap();
-        write(
-            &file,
-            &text
-                .replace("id", "id AS id")
-                .replace("\"id AS id\"", "pl.col(\"id\")"),
-        );
+        let extension = if name == "by_python" { "py" } else { "sql" };
+        let file = model(&root, &format!("gold/sales/{name}.{extension}"));
+        changed(&file, |text| {
+            text.replace("id", "id AS id")
+                .replace("\"id AS id\"", "pl.col(\"id\")")
+        });
         let command = ["backfill", name, "--from", "2026-01-01", "--json"];
         let events = passes(&root, &command);
         let computed = events
