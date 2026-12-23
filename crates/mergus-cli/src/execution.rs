@@ -304,13 +304,23 @@ pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
         .ok_or_else(|| CliError::Internal(error.to_string()))
 }
 
+/// 0001-01-01T00:00:00Z, the first instant a `TIMESTAMPTZ` of a Polars step can have: the
+/// `period_start` of a model computed whole (MG-REQ-0652.6).
+const FIRST_INSTANT: i64 = -62_135_596_800_000_000;
+
+/// 9999-12-31T23:59:59.999999Z, the last one: the `period_end` of a model computed whole
+/// (MG-REQ-0652.6).
+const LAST_INSTANT: i64 = 253_402_300_799_999_999;
+
 /// The run parameters: `run_time` is the instant the run of `request` starts and `run_date`
-/// its day, both in UTC (MG-REQ-0603).
+/// its day, both in UTC (MG-REQ-0603). A run computes every incremental model whole, so its
+/// period is every instant (MG-REQ-0652.6).
 pub(crate) fn parameters(request: &PlanRequest) -> RunParameters {
     let seconds = request.run_start.map_or(0, Instant::unix_seconds);
     RunParameters {
         run_date: i32::try_from(seconds.div_euclid(SECONDS_PER_DAY)).unwrap_or_default(),
         run_time: seconds.saturating_mul(1_000_000),
-        ..RunParameters::default()
+        period_start: FIRST_INSTANT,
+        period_end: LAST_INSTANT,
     }
 }

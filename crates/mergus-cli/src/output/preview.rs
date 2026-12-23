@@ -94,7 +94,14 @@ pub(crate) fn used_parameters(
 
 /// The value of the run parameter `name` in `values`, as canonical JSON, when it is one.
 pub(crate) fn parameter_value(values: &RunParameters, name: &str) -> Option<String> {
-    let instant = |micros: i64| rfc3339(Timestamp::from_unix_nanos(i128::from(micros) * 1_000));
+    let instant = |micros: i64| {
+        let text = rfc3339(Timestamp::from_unix_nanos(i128::from(micros) * 1_000));
+        // The text has milliseconds: the microseconds left are said too, never cut.
+        match (micros.rem_euclid(1_000), text.strip_suffix('Z')) {
+            (left @ 1.., Some(whole)) => format!("{whole}{left:03}Z"),
+            _ => text,
+        }
+    };
     let text = match name {
         "run_date" => day(Timestamp::from_unix_nanos(
             i128::from(values.run_date) * 86_400_000_000_000,
@@ -243,6 +250,14 @@ mod tests {
         assert_eq!(
             value("period_start").as_deref(),
             Some("\"1970-01-01T00:00:00.000Z\"")
+        );
+        let values = RunParameters {
+            period_end: 253_402_300_799_999_999,
+            ..values
+        };
+        assert_eq!(
+            parameter_value(&values, "period_end").as_deref(),
+            Some("\"9999-12-31T23:59:59.999999Z\"")
         );
     }
 }
