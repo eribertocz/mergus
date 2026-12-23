@@ -14,17 +14,17 @@ use mergus_ports::Timestamp;
 use mergus_project::{Configuration, read_configuration, read_layout};
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::validate::collect;
 use mergus_contracts::Diagnostic;
 
 /// The positional argument: the table audited.
-pub const TABLE: &str = "table";
+pub(crate) const TABLE: &str = "table";
 
 /// The option that gives the time, RFC 3339 with an offset (MG-REQ-1123.1).
-pub const AT: &str = "--at";
+pub(crate) const AT: &str = "--at";
 
 /// The code of a time at which the pointer named no manifest that names the table
 /// (MG-REQ-1123.2).
@@ -32,7 +32,7 @@ const NO_MANIFEST: &str = "MG-1103";
 
 /// The instant `text` names when it is RFC 3339 with an offset, `Z` or `±HH:MM`, such as
 /// `2026-11-22T10:00:00+01:00`; `None` otherwise (MG-REQ-1123.1).
-pub fn instant(text: &str) -> Option<Timestamp> {
+pub(crate) fn instant(text: &str) -> Option<Timestamp> {
     let (local, offset_nanos) = if let Some(local) = text.strip_suffix(['Z', 'z']) {
         (local, 0)
     } else {
@@ -67,18 +67,18 @@ pub fn instant(text: &str) -> Option<Timestamp> {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the project, the manifests, their withdrawn
-/// markers or the ops tables cannot be read, and with [`CliError::Internal`] without an ops
+/// Fails with [`CommandError::Unreadable`] when the project, the manifests, their withdrawn
+/// markers or the ops tables cannot be read, and with [`CommandError::Internal`] without an ops
 /// database.
-pub fn document(
+pub(crate) fn document(
     ports: &Ports<'_>,
     invocation: &Invocation,
-) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CliError> {
+) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CommandError> {
     let environment = ports.env;
     let table = invocation.value(TABLE).unwrap_or_default();
     let given = invocation.value(AT).unwrap_or_default();
     let at = instant(given)
-        .ok_or_else(|| CliError::Internal(format!("`{given}` is not a time of `{AT}`")))?;
+        .ok_or_else(|| CommandError::Internal(format!("`{given}` is not a time of `{AT}`")))?;
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -112,10 +112,10 @@ pub fn document(
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let database = ports
         .ops_database
-        .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     mergus_ops::audit_at(database, ports.files, &settings, &audited)
         .map(Ok)
-        .map_err(|error| CliError::Unreadable(error.to_string()))
+        .map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
 /// The model of each published table of the project at `root`, by the table's name; a
@@ -152,7 +152,7 @@ fn manifest_at(
     root: &Path,
     configuration: &Configuration,
     at: Timestamp,
-) -> Result<Option<(MergusManifest, bool)>, CliError> {
+) -> Result<Option<(MergusManifest, bool)>, CommandError> {
     let Some(gold) = zone_storage(configuration)
         .into_iter()
         .find(|storage| storage.zone == Zone::Gold)
@@ -190,6 +190,6 @@ fn absolute(root: &Path, location: &str) -> PathBuf {
 }
 
 /// The error of manifests that cannot be read.
-fn unreadable(reason: &str) -> CliError {
-    CliError::Unreadable(format!("the manifests of the environment: {reason}"))
+fn unreadable(reason: &str) -> CommandError {
+    CommandError::Unreadable(format!("the manifests of the environment: {reason}"))
 }

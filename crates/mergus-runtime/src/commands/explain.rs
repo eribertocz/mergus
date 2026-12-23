@@ -11,7 +11,7 @@ use mergus_project::{Effective, Origin, ReadModel, ReadProject, Setting, closest
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::catalog;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
 use crate::commands::models::{self, Whole};
 use crate::commands::output::{Output, no_result};
@@ -32,14 +32,14 @@ fn is_code(argument: &str) -> bool {
 ///
 /// Halts with the closest code or model for one that does not exist (MG-REQ-1352.3), and
 /// when the project cannot be found or read.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, Halt> {
     let argument = invocation.value("argument").unwrap_or_default();
     if is_code(argument) {
-        let text = catalog::file(argument).ok_or_else(|| CliError::UnknownCode {
+        let text = catalog::file(argument).ok_or_else(|| CommandError::UnknownCode {
             given: argument.to_owned(),
             closest: closest_name(argument, catalog::codes()),
         })?;

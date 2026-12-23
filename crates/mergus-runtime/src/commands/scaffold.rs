@@ -7,7 +7,7 @@ use mergus_ports::FileSystem;
 use mergus_project::{ConfigKind, SecretForm, is_valid_name, suggest_valid_name};
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::files::{Entry, Plan};
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -22,7 +22,7 @@ const SQL: &str = "SELECT 1 AS id\n";
 ///
 /// Fails when no project is found, when the name or the schema is not valid, when the file
 /// exists or another model has the name.
-pub fn new_model(ports: &Ports<'_>, invocation: &Invocation) -> Result<Plan, CliError> {
+pub(crate) fn new_model(ports: &Ports<'_>, invocation: &Invocation) -> Result<Plan, CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let name = valid("model", invocation.value("name").unwrap_or_default())?;
     let folder = match invocation.value("--gold") {
@@ -41,7 +41,7 @@ pub fn new_model(ports: &Ports<'_>, invocation: &Invocation) -> Result<Plan, Cli
     };
     plan.check(ports.files)?;
     if let Some(path) = model_named(ports.files, &plan.root, name)? {
-        return Err(CliError::NameTaken {
+        return Err(CommandError::NameTaken {
             name: name.to_owned(),
             path,
         });
@@ -54,7 +54,7 @@ pub fn new_model(ports: &Ports<'_>, invocation: &Invocation) -> Result<Plan, Cli
 /// # Errors
 ///
 /// Fails when no project is found, when the name is not valid or the file exists.
-pub fn add_source(ports: &Ports<'_>, invocation: &Invocation) -> Result<Plan, CliError> {
+pub(crate) fn add_source(ports: &Ports<'_>, invocation: &Invocation) -> Result<Plan, CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let name = valid("source", invocation.value("name").unwrap_or_default())?;
     let text = format!(
@@ -74,12 +74,12 @@ pub fn add_source(ports: &Ports<'_>, invocation: &Invocation) -> Result<Plan, Cl
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::InvalidName`], suggesting a valid name.
-pub fn valid<'a>(kind: &'static str, name: &'a str) -> Result<&'a str, CliError> {
+/// Fails with [`CommandError::InvalidName`], suggesting a valid name.
+pub(crate) fn valid<'a>(kind: &'static str, name: &'a str) -> Result<&'a str, CommandError> {
     if is_valid_name(name) {
         Ok(name)
     } else {
-        Err(CliError::InvalidName {
+        Err(CommandError::InvalidName {
             kind,
             name: name.to_owned(),
             suggestion: suggest_valid_name(name),
@@ -101,8 +101,8 @@ fn model_named(
     files: &dyn FileSystem,
     root: &Path,
     name: &str,
-) -> Result<Option<String>, CliError> {
-    let unreadable = |error: mergus_ports::PortError| CliError::Unreadable(error.to_string());
+) -> Result<Option<String>, CommandError> {
+    let unreadable = |error: mergus_ports::PortError| CommandError::Unreadable(error.to_string());
     let models = root.join("models");
     if !files.exists(&models).map_err(unreadable)? {
         return Ok(None);

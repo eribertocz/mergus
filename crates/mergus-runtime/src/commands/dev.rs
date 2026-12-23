@@ -15,7 +15,7 @@ use watch::{POLL, Saved, Watched};
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::group;
 use crate::commands::environment::undeclared;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
@@ -30,7 +30,7 @@ use mergus_contracts::Diagnostic;
 ///
 /// Halts with a parameter it cannot use, when the project cannot be watched, and when the
 /// output cannot be written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
@@ -48,12 +48,12 @@ pub fn command(
 /// # Errors
 ///
 /// Fails when there is no project, or the output cannot be written.
-pub fn dev(
+pub(crate) fn dev(
     ports: &Ports<'_>,
     invocation: &Invocation,
     preview: &dyn Refresh,
     output: &mut Output<'_>,
-) -> Result<(), CliError> {
+) -> Result<(), CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut watched = Watched::new(ports.files, &root);
     // The models saved whose output was not shown yet, by their files.
@@ -82,7 +82,7 @@ fn checked(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Option<BTreeMap<String, String>>, CliError> {
+) -> Result<Option<BTreeMap<String, String>>, CommandError> {
     let found = match undeclared(ports) {
         Ok(None) => check(ports, invocation, output.run_id()),
         Ok(Some(diagnostic)) => Err(diagnostic.into()),
@@ -113,7 +113,7 @@ fn counted(count: usize) -> String {
 }
 
 /// Shows `diagnostics`, grouped by file (MG-REQ-1323), without ending the command.
-fn shown(diagnostics: Vec<Diagnostic>, output: &mut Output<'_>) -> Result<(), CliError> {
+fn shown(diagnostics: Vec<Diagnostic>, output: &mut Output<'_>) -> Result<(), CommandError> {
     for diagnostic in &group(diagnostics) {
         output.diagnostic(diagnostic)?;
     }
@@ -129,7 +129,7 @@ fn show(
     preview: &dyn Refresh,
     waiting: &mut BTreeSet<String>,
     output: &mut Output<'_>,
-) -> Result<(), CliError> {
+) -> Result<(), CommandError> {
     while let Some(file) = waiting.first().cloned() {
         let stop = CancelToken::new();
         let stopping = ports.with_cancel(stop.clone());

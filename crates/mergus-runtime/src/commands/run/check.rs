@@ -18,7 +18,7 @@ use crate::commands::ports::Ports;
 ///
 /// Halts with every diagnostic of the stage that stops the run, and when the project cannot be
 /// read, or no DuckDB or Python is available.
-pub fn check(
+pub(crate) fn check(
     ports: &Ports<'_>,
     invocation: &Invocation,
     run_id: &str,

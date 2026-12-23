@@ -24,7 +24,7 @@ const NO_PYTHON: &str = "MG-0719";
 /// they never create the managed environment (MG-REQ-0681.1). When there is no Python to use,
 /// the warning `MG-0719` says why: the tables whose lineage passes through a `.py` model are
 /// then not judged (MG-REQ-0731.5).
-pub fn project_python(
+pub(crate) fn project_python(
     ports: &Ports<'_>,
     root: &Path,
     run_id: &str,
@@ -57,7 +57,7 @@ pub fn project_python(
 /// `every` is the configuration of the project at `root` as `project.toml` declares it: a
 /// `dev-*` environment has its own registry of loads, but its run history is in the ops
 /// directory of the project (MG-REQ-1205.1).
-pub fn facts(
+pub(crate) fn facts(
     ports: &Ports<'_>,
     (root, every): (&Path, &Configuration),
     rows: &[Map<String, Value>],
@@ -72,7 +72,7 @@ pub fn facts(
 
 /// The reason of each table of `read` in breach now, by published name (MG-REQ-0732.1),
 /// judged from `facts`.
-pub fn breaches(
+pub(crate) fn breaches(
     ports: &Ports<'_>,
     read: &ReadProject,
     facts: &FreshnessFacts,

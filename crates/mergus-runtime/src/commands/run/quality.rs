@@ -10,7 +10,7 @@ use mergus_plan::GateError;
 use mergus_publish::{ColumnProfile, MonitorHistory, QualityRecord, QualityRecorder, SchemaForce};
 use serde_json::{Map, Value, json};
 
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 
 /// The recorder of the quality outputs of a run, which reports them on its output, and of
@@ -43,7 +43,7 @@ impl<'o, 'a> Recorder<'o, 'a> {
         (model, test, kind): (&str, &str, &str),
         status: &str,
         (failing_rows, measured): (i64, Option<i64>),
-    ) -> Result<(), CliError> {
+    ) -> Result<(), CommandError> {
         let mut event = output.event(MergusEventsType::QualityResult);
         event.model = Some(model.to_owned());
         event.test = Some(test.to_owned());
@@ -62,7 +62,7 @@ impl<'o, 'a> Recorder<'o, 'a> {
     }
 
     /// Reports `record` on `output`.
-    fn report(output: &mut Output<'_>, record: QualityRecord<'_>) -> Result<(), CliError> {
+    fn report(output: &mut Output<'_>, record: QualityRecord<'_>) -> Result<(), CommandError> {
         match record {
             QualityRecord::Test(result) => {
                 let status = result.outcome().as_str();
@@ -151,7 +151,7 @@ fn journal(
     output: &mut Output<'_>,
     kind: LineKind,
     row: Map<String, Value>,
-) -> Result<(), CliError> {
+) -> Result<(), CommandError> {
     match output.ops() {
         Some(ops) => ops.row(kind, row),
         None => Ok(()),

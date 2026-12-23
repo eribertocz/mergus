@@ -11,9 +11,10 @@
 | `Call` | What one call has of its own: its two cancel tokens and the person who answers |
 | `Person`, `Asked`, `Answer` | Who answers a question, what is asked, and the answer |
 | `Listener`, `Message`, `Transcript` | Who hears the command, what it hears, and what an idempotency key keeps |
+| `Presentation`, `Verbosity` | How the words of a command line ask an edge to show the command |
 | `Outcome` | What a command made: a contract document, or a typed value |
 | `Done`, `Stopped` | How a command ended: its run, exit code, outcome and diagnostics |
-| `commands` | The commands themselves, and what they share; private once `mergus-cli` is an edge |
+| `commands` | The commands themselves, and what they share; private |
 
 ## Data flow
 

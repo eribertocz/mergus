@@ -12,7 +12,7 @@ use mergus_publish::current_manifest;
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -30,13 +30,13 @@ const NEVER_PUBLISHED: &str = "MG-1206";
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the project, the manifest or the ops tables cannot
-/// be read, and with [`CliError::Internal`] without an ops database.
-pub fn document(
+/// Fails with [`CommandError::Unreadable`] when the project, the manifest or the ops tables cannot
+/// be read, and with [`CommandError::Internal`] without an ops database.
+pub(crate) fn document(
     ports: &Ports<'_>,
     run_id: &str,
     warnings: &mut Vec<Diagnostic>,
-) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CliError> {
+) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CommandError> {
     let environment = ports.env;
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
@@ -48,7 +48,7 @@ pub fn document(
         return Ok(Err(diagnostics));
     };
     let manifest = current_manifest(ports.files, &root, &seen, environment)
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
     let Some(manifest) = manifest else {
         return Ok(Err(vec![Diagnostic::of_code(
             NEVER_PUBLISHED,
@@ -69,7 +69,7 @@ pub fn document(
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let database = ports
         .ops_database
-        .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let now = ports.clock.now();
     let breaches = breaches(ports, (&root, run_id), (&seen, &configuration), warnings);
     let checked = Checked {
@@ -80,7 +80,7 @@ pub fn document(
     };
     mergus_ops::status(database, ports.files, &settings, &checked)
         .map(Ok)
-        .map_err(|error| CliError::Unreadable(error.to_string()))
+        .map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
 /// The reason of each table in breach now (MG-REQ-1121.2, MG-REQ-0732.1): a table is then
@@ -124,11 +124,11 @@ fn database_of<'p>(ports: &'p Ports<'_>) -> Option<&'p dyn mergus_ports::Databas
 ///
 /// Fails as [`document`], [`super::lineage::document`] and [`super::audit_at::document`] do,
 /// and when the output cannot be written.
-pub fn report(
+pub(crate) fn report(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let run_id = output.run_id().to_owned();
     let mut warnings = Vec::new();
     let document = match invocation.command {

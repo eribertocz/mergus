@@ -9,7 +9,7 @@ use mergus_project::{Parameters, read_configuration};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
 use crate::commands::limits::count;
 use crate::commands::models::{self, Opened};
@@ -25,7 +25,7 @@ use crate::commands::table::{LIMIT, MODEL, OFFSET, PARAM, STEP};
 ///
 /// Halts when cancelled, when the project cannot be found or read, it has no such model or step, no DuckDB is
 /// available, or the rows cannot be reported.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
@@ -42,7 +42,7 @@ pub fn command(
 }
 
 /// What shows the output of a model on all its rows (MG-REQ-0680).
-pub trait Refresh {
+pub(crate) trait Refresh {
     /// Computes the last step of `model` in work and shows it, until the cancel token of
     /// `ports` is set: then it shows nothing and returns `None`. Either way it leaves no
     /// scratch (MG-REQ-1308.2). Returns the diagnostics of the preview otherwise.
@@ -55,18 +55,18 @@ pub trait Refresh {
         ports: &Ports<'_>,
         model: &str,
         output: &mut Output<'_>,
-    ) -> Result<Option<Vec<Diagnostic>>, CliError>;
+    ) -> Result<Option<Vec<Diagnostic>>, CommandError>;
 }
 
 /// The preview `mergus dev` refreshes (MG-REQ-1308): the last step of a model, as `mergus
 /// preview <model>` shows it, with the parameters `--param` gave (MG-REQ-0697).
-pub struct LastStep<'a> {
+pub(crate) struct LastStep<'a> {
     given: Vec<&'a str>,
 }
 
 impl<'a> LastStep<'a> {
     /// The preview of `invocation`.
-    pub fn new(invocation: &'a Invocation) -> Self {
+    pub(crate) fn new(invocation: &'a Invocation) -> Self {
         Self {
             given: invocation.values(PARAM),
         }
@@ -78,7 +78,7 @@ impl<'a> LastStep<'a> {
     /// # Errors
     ///
     /// Halts with a parameter it cannot use, and when the project cannot be found.
-    pub fn check(&self, ports: &Ports<'_>) -> Result<(), Halt> {
+    pub(crate) fn check(&self, ports: &Ports<'_>) -> Result<(), Halt> {
         let root = project::find(ports.environment, ports.files)?;
         let Ok(configuration) = read_configuration(ports.files, &root) else {
             return Ok(());
@@ -96,7 +96,7 @@ impl Refresh for LastStep<'_> {
         ports: &Ports<'_>,
         model: &str,
         output: &mut Output<'_>,
-    ) -> Result<Option<Vec<Diagnostic>>, CliError> {
+    ) -> Result<Option<Vec<Diagnostic>>, CommandError> {
         let asked = StepRequest {
             model,
             step: None,
@@ -108,7 +108,7 @@ impl Refresh for LastStep<'_> {
             Err(Halt::Cancelled) => Ok(None),
             // The output that cannot be written, or a defect of Mergus: nothing to watch for.
             Err(Halt::Failed(
-                error @ (CliError::Internal(_) | CliError::Cycle(CycleError::Internal(_))),
+                error @ (CommandError::Internal(_) | CommandError::Cycle(CycleError::Internal(_))),
             )) => Err(error),
             Err(Halt::Failed(error)) => Ok(Some(vec![Diagnostic::from(&error)])),
         }

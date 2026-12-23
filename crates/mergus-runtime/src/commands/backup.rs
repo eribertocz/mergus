@@ -12,7 +12,7 @@ use mergus_upkeep::{CopyToVerify, PROJECT, plain};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::table::DIRECTORY;
@@ -29,18 +29,18 @@ const PROJECT_TOML: &str = "project.toml";
 ///
 /// Fails when the current directory or the copied project cannot be read, or the system's
 /// temporary directory cannot be written.
-pub fn verify(
+pub(crate) fn verify(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let directory = directory_of(ports.environment, invocation)?;
     let root = directory.join(PROJECT);
     let manifest = root.join(PROJECT_TOML);
     let found = ports
         .files
         .exists(&manifest)
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
     if !found {
         // Which other places the copy needs is written in that file.
         return Ok(vec![mergus_upkeep::missing_project(&manifest)]);
@@ -49,14 +49,14 @@ pub fn verify(
     ports
         .files
         .create_private_dir(&scratch)
-        .map_err(|error| CliError::Unwritable {
+        .map_err(|error| CommandError::Unwritable {
             path: scratch.display().to_string(),
             message: error.to_string(),
         })?;
     let checked = check(ports, &directory, &root, &scratch);
     let emptied = ports.files.remove_dir_all(&scratch);
     let mut diagnostics = checked?;
-    emptied.map_err(|error| CliError::Unwritable {
+    emptied.map_err(|error| CommandError::Unwritable {
         path: scratch.display().to_string(),
         message: error.to_string(),
     })?;
@@ -74,11 +74,11 @@ pub fn verify(
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the current directory cannot be read.
-pub fn project_of(
+/// Fails with [`CommandError::Unreadable`] when the current directory cannot be read.
+pub(crate) fn project_of(
     environment: &dyn Environment,
     invocation: &Invocation,
-) -> Result<PathBuf, CliError> {
+) -> Result<PathBuf, CommandError> {
     directory_of(environment, invocation).map(|directory| directory.join(PROJECT))
 }
 
@@ -99,7 +99,7 @@ fn temporary(environment: &dyn Environment) -> PathBuf {
 fn directory_of(
     environment: &dyn Environment,
     invocation: &Invocation,
-) -> Result<PathBuf, CliError> {
+) -> Result<PathBuf, CommandError> {
     let given = Path::new(invocation.value(DIRECTORY).unwrap_or_default());
     if given.is_absolute() {
         return Ok(plain(given));
@@ -107,7 +107,7 @@ fn directory_of(
     environment
         .current_dir()
         .map(|current| plain(&current.join(given)))
-        .map_err(|error| CliError::Unreadable(error.to_string()))
+        .map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
 /// Every finding of the copy in `directory`, whose project is at `root`; what DuckDB opens is
@@ -117,7 +117,7 @@ fn check(
     directory: &Path,
     root: &Path,
     scratch: &Path,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let mut diagnostics = Vec::new();
     let (_, configuration) = stage_1(ports, root, &mut diagnostics)?;
     // What stage 1 refuses hides no other finding, as long as the file is TOML.

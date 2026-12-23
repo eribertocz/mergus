@@ -19,13 +19,13 @@ mod publication;
 mod quality;
 mod report;
 
-pub use check::check;
+pub(crate) use check::check;
 use finish::ended;
 use progress::Progress;
 
 use crate::commands::args::Invocation;
 use crate::commands::asked::asked;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::freshness;
 use crate::commands::halt::Halt;
 use crate::commands::lease;
@@ -44,11 +44,11 @@ use publication::{Origin, RunContext, Stage6};
 ///
 /// Fails when the project cannot be found or read, an argument is invalid, no DuckDB is
 /// available, or the run cannot be reported.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Ending, CliError> {
+) -> Result<Ending, CommandError> {
     let stage1 = match stage1(ports, invocation, output.run_id()) {
         Err(Halt::Failed(_)) if ports.cancel.is_cancelled() => return Halt::Cancelled.ending(),
         stage1 => stage1,

@@ -6,15 +6,15 @@ use mergus_cycle::Limits;
 use mergus_project::{Configuration, parse_positive as positive, parse_wall_time as wall_time};
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::table::{LIMIT, LIMITS, OFFSET, RETRIES_LEFT};
 
 /// Fails when `value`, given to the limit option `name`, is not in its format.
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::InvalidLimit`], an invalid command line (MG-REQ-0297).
-pub fn check(name: &'static str, value: &str) -> Result<(), CliError> {
+/// Fails with [`CommandError::InvalidLimit`], an invalid command line (MG-REQ-0297).
+pub(crate) fn check(name: &'static str, value: &str) -> Result<(), CommandError> {
     let valid = if [RETRIES_LEFT, LIMIT, OFFSET].contains(&name) {
         count(value).is_some()
     } else if name == LIMITS[0] {
@@ -27,7 +27,7 @@ pub fn check(name: &'static str, value: &str) -> Result<(), CliError> {
     if valid {
         Ok(())
     } else {
-        Err(CliError::InvalidLimit {
+        Err(CommandError::InvalidLimit {
             option: name,
             given: value.to_owned(),
         })
@@ -36,7 +36,7 @@ pub fn check(name: &'static str, value: &str) -> Result<(), CliError> {
 
 /// The limits the flags of `invocation` set, each the smaller of the flag and of `file`,
 /// the `[limits]` of `project.toml`, when both are set (MG-REQ-0718.1).
-pub fn of(invocation: &Invocation, file: Limits) -> Limits {
+pub(crate) fn of(invocation: &Invocation, file: Limits) -> Limits {
     Limits {
         wall_time: smaller(
             invocation.value(LIMITS[0]).and_then(wall_time),
@@ -54,7 +54,7 @@ pub fn of(invocation: &Invocation, file: Limits) -> Limits {
 }
 
 /// The `[limits]` of `project.toml`, which its schema has checked (MG-REQ-0718.1).
-pub fn of_project(configuration: &Configuration) -> Limits {
+pub(crate) fn of_project(configuration: &Configuration) -> Limits {
     let limits = configuration.limits();
     Limits {
         wall_time: limits.wall_time,
@@ -65,7 +65,7 @@ pub fn of_project(configuration: &Configuration) -> Limits {
 
 /// The value of `--retries-left` (MG-REQ-0736.2), `--limit` or `--offset` (MG-REQ-0680.1): an
 /// integer from 0, in decimal digits.
-pub fn count(value: &str) -> Option<u64> {
+pub(crate) fn count(value: &str) -> Option<u64> {
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
@@ -74,7 +74,7 @@ pub fn count(value: &str) -> Option<u64> {
 
 /// The retries that follow the run of `invocation`: `--retries-left`, 0 when not given
 /// (MG-REQ-0736.2).
-pub fn retries_of(invocation: &Invocation) -> u64 {
+pub(crate) fn retries_of(invocation: &Invocation) -> u64 {
     invocation
         .value(RETRIES_LEFT)
         .and_then(count)
@@ -94,7 +94,7 @@ mod tests {
 
     use mergus_project::{parse_positive as positive, parse_wall_time as wall_time};
 
-    use crate::commands::error::CliError;
+    use crate::commands::error::CommandError;
     use crate::commands::table::{LIMIT, LIMITS, OFFSET, RETRIES_LEFT};
 
     #[test]
@@ -133,7 +133,7 @@ mod tests {
             (crate::commands::audit_at::AT, "RFC 3339"),
         ];
         for (option, part) in options {
-            let error = CliError::InvalidLimit {
+            let error = CommandError::InvalidLimit {
                 option,
                 given: "x".to_owned(),
             };

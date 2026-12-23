@@ -14,7 +14,7 @@ use mergus_ports::MonotonicTime;
 use mergus_project::{ReadModel, ReadProject};
 
 use super::report;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::plan::steps;
 
@@ -38,7 +38,7 @@ pub(super) struct Progress<'o, 'a> {
     started: BTreeMap<String, MonotonicTime>,
     /// The first failure to write a step event; the run goes on, and reports it once its steps
     /// ended.
-    failed: Option<CliError>,
+    failed: Option<CommandError>,
 }
 
 impl<'o, 'a> Progress<'o, 'a> {
@@ -52,7 +52,7 @@ impl<'o, 'a> Progress<'o, 'a> {
         }
     }
 
-    fn keep(&mut self, written: Result<(), CliError>) {
+    fn keep(&mut self, written: Result<(), CommandError>) {
         if let (Err(error), None) = (written, &self.failed) {
             self.failed = Some(error);
         }
@@ -60,10 +60,10 @@ impl<'o, 'a> Progress<'o, 'a> {
 }
 
 /// `error` of the output as the run cycle carries it.
-fn unwritten(error: CliError) -> CycleError {
+fn unwritten(error: CommandError) -> CycleError {
     match error {
-        CliError::Cycle(error) => error,
-        CliError::Internal(message) => CycleError::Internal(message),
+        CommandError::Cycle(error) => error,
+        CommandError::Internal(message) => CycleError::Internal(message),
         error => CycleError::Internal(error.to_string()),
     }
 }

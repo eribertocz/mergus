@@ -18,7 +18,7 @@ use mergus_publish::{FreshTable, Judged, current_manifest, fresh_tables, judge, 
 use serde_json::Value;
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
 use crate::commands::models::{self, Whole};
 use crate::commands::output::Output;
@@ -35,7 +35,7 @@ use mergus_contracts::Diagnostic;
 /// Halts with the closest model for an unknown model, as
 /// `explain` does (MG-REQ-1352.3), and when the project, the ops tables or the output cannot
 /// be read or written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
@@ -74,8 +74,8 @@ impl Facts<'_> {
         ports: &Ports<'_>,
         model: &str,
         inputs: &[String],
-    ) -> Result<ValidDocument, CliError> {
-        let unreadable = |error: String| CliError::Unreadable(error);
+    ) -> Result<ValidDocument, CommandError> {
+        let unreadable = |error: String| CommandError::Unreadable(error);
         let files = ScheduleFiles::new(&self.settings.dir, ports.env);
         let state = files
             .read(ports.files)
@@ -100,7 +100,7 @@ impl Facts<'_> {
             sources: self.sources(ports, model, &freshness)?,
             data_as_of: self.data_as_of(ports, model),
         };
-        why_document(&facts).map_err(CliError::Internal)
+        why_document(&facts).map_err(CommandError::Internal)
     }
 
     /// The run report of `run`, when it was written.
@@ -111,10 +111,10 @@ impl Facts<'_> {
 
     /// The freshness facts of the environment, and the table of `model` with how fresh it
     /// is when it has `fresh` (MG-REQ-0740.2).
-    fn fresh(&self, ports: &Ports<'_>, model: &str) -> Result<Freshness, CliError> {
+    fn fresh(&self, ports: &Ports<'_>, model: &str) -> Result<Freshness, CommandError> {
         let facts = match ports.ops_database {
             Some(database) => freshness_facts(database, ports.files, self.settings, ports.env)
-                .map_err(|error| CliError::Unreadable(error.to_string()))?,
+                .map_err(|error| CommandError::Unreadable(error.to_string()))?,
             None => FreshnessFacts::default(),
         };
         let mut tables = fresh_tables(self.read).into_iter();
@@ -133,7 +133,7 @@ impl Facts<'_> {
         ports: &Ports<'_>,
         model: &str,
         facts: &FreshnessFacts,
-    ) -> Result<Vec<Source>, CliError> {
+    ) -> Result<Vec<Source>, CommandError> {
         let raw = raw_tables(self.read, model);
         let watermarks = self.watermarks(ports, &raw)?;
         Ok(raw
@@ -153,7 +153,7 @@ impl Facts<'_> {
         &self,
         ports: &Ports<'_>,
         raw: &BTreeSet<RawTable>,
-    ) -> Result<BTreeMap<RawTable, String>, CliError> {
+    ) -> Result<BTreeMap<RawTable, String>, CommandError> {
         let Some(database) = ports.database else {
             return Ok(BTreeMap::new());
         };
@@ -165,7 +165,7 @@ impl Facts<'_> {
             root: &self.read.root,
             configuration: &self.read.configuration,
         };
-        last_watermarks(&reader, raw).map_err(CliError::Unreadable)
+        last_watermarks(&reader, raw).map_err(CommandError::Unreadable)
     }
 
     /// The `data_as_of` of the table of `model` in the current manifest; `None` when the

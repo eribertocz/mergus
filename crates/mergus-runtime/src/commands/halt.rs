@@ -4,18 +4,18 @@ use mergus_contracts::Diagnostic;
 use mergus_cycle::{CycleError, Stop};
 
 use super::cycle::Ending;
-use super::error::CliError;
+use super::error::CommandError;
 use super::exit;
 
 /// Why a command ends early.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Halt {
+pub(crate) enum Halt {
     /// Its cancel token was set (MG-REQ-0710.2).
     Cancelled,
     /// The project, or what is asked of it, has these problems.
     Refused(Vec<Diagnostic>),
     /// It cannot work.
-    Failed(CliError),
+    Failed(CommandError),
 }
 
 impl Halt {
@@ -25,7 +25,7 @@ impl Halt {
     /// # Errors
     ///
     /// Fails with the error of a command that cannot work.
-    pub fn ending(self) -> Result<Ending, CliError> {
+    pub(crate) fn ending(self) -> Result<Ending, CommandError> {
         match self {
             Self::Cancelled => Ok((exit::CANCELLED, Vec::new())),
             Self::Refused(diagnostics) => Ok((exit::SUCCESS, diagnostics)),
@@ -44,8 +44,8 @@ impl From<Stop> for Halt {
     }
 }
 
-impl From<CliError> for Halt {
-    fn from(error: CliError) -> Self {
+impl From<CommandError> for Halt {
+    fn from(error: CommandError) -> Self {
         Self::Failed(error)
     }
 }

@@ -21,8 +21,6 @@ pub enum Message<'m> {
     Log(&'m str),
     /// What the command made.
     Outcome(&'m Outcome),
-    /// The result of the command, as text for a person.
-    Text(&'m str),
     /// One line for a person, after the diagnostics.
     Note(&'m str),
     /// What the person who answers reads.

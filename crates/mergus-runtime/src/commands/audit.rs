@@ -7,7 +7,7 @@ use mergus_project::read_configuration;
 use mergus_upkeep::{audit_chain, environment_chain};
 
 use crate::Outcome;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -19,11 +19,11 @@ use mergus_contracts::Diagnostic;
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the audit log or the manifests cannot be read.
-pub fn audit_verify(
+/// Fails with [`CommandError::Unreadable`] when the audit log or the manifests cannot be read.
+pub(crate) fn audit_verify(
     ports: &Ports<'_>,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let environment = ports.env;
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();

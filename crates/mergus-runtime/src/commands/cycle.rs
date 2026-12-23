@@ -7,15 +7,16 @@ use mergus_ports::FileSystem;
 
 use crate::{Done, Listener, Message, Outcome};
 
-use super::args::{self, Invocation};
+use super::args::{self, Invocation, Presentation};
 use super::audit::audit_verify;
 use super::diagnostic::group;
 use super::doctor::doctor;
 use super::environment::undeclared;
-use super::error::CliError;
+use super::error::CommandError;
 use super::halt::Halt;
 use super::idempotency::{self, Found};
 use super::init::init;
+use super::name::VERSION;
 use super::ops::Ops;
 use super::output::{Output, diagnostic_line, internal_line};
 use super::ports::Ports;
@@ -34,7 +35,7 @@ use mergus_contracts::Diagnostic;
 const INTERNAL_LAST: u8 = 19;
 
 /// The exit code of a command and the diagnostics it ends with.
-pub type Ending = (u8, Vec<Diagnostic>);
+pub(crate) type Ending = (u8, Vec<Diagnostic>);
 
 /// How one call of a command ended.
 struct Ended {
@@ -60,8 +61,12 @@ impl Ended {
 /// (MG-REQ-0262). A command given `--idempotency-key` runs at most once per key and
 /// arguments (MG-REQ-1313). The journal lock of the command is released last, after its
 /// idempotency result (MG-REQ-1102.6). With `--project-file` it works on the project of that
-/// file, or stops with `MG-1320` (MG-REQ-1354.2).
-pub fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Listener) -> Done {
+/// file, or stops with `MG-1320` (MG-REQ-1354.2). `--version` alone says the version
+/// (MG-REQ-1354.1).
+pub(crate) fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Listener) -> Done {
+    if args::wants_version(words) {
+        return version(listener);
+    }
     let parsed = args::parse(words).ok();
     let given = parsed.as_ref().and_then(|it| it.value(PROJECT_FILE));
     let Some(given) = given else {
@@ -80,6 +85,17 @@ pub fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Listener)
         Some(_) => once(ports, words, refused, listener).release(ports.files),
         None => in_project(ports, (words, parsed), listener),
     }
+}
+
+/// Says the version, which reads nothing and has no event (MG-REQ-1354.1).
+fn version(listener: &mut dyn Listener) -> Done {
+    let version = Outcome::Version(VERSION);
+    let mut done = Done::default();
+    if listener.hear(Message::Outcome(&version)).is_err() {
+        done.exit_code = exit::INTERNAL;
+    }
+    done.outcome = Some(version);
+    done
 }
 
 /// Performs the command of `words`, `parsed` when they are valid, on the project found from
@@ -130,7 +146,7 @@ fn in_project(
 /// Says the failure to keep or release the record of a keyed call, if any, and as a log line
 /// (MG-REQ-1128.2), then releases the journal lock of `ended` and returns what the caller gets.
 fn finish(
-    settled: Result<(), CliError>,
+    settled: Result<(), CommandError>,
     mut ended: Ended,
     ports: &Ports<'_>,
     listener: &mut dyn Listener,
@@ -153,12 +169,12 @@ fn finish(
 fn once(
     ports: &Ports<'_>,
     words: &[String],
-    failure: Option<CliError>,
+    failure: Option<CommandError>,
     listener: &mut dyn Listener,
 ) -> Ended {
     let mut output = Output::new(
         Box::new(listener),
-        args::wants_json(words),
+        Presentation::of(words).json,
         (ports.clock, ports.files),
         ports.random,
     );
@@ -195,9 +211,9 @@ fn log_if_internal(code: u8, output: &mut Output<'_>) {
 fn drive<'a>(
     ports: &Ports<'a>,
     arguments: &[String],
-    failure: Option<CliError>,
+    failure: Option<CommandError>,
     output: &mut Output<'a>,
-) -> Result<u8, CliError> {
+) -> Result<u8, CommandError> {
     let mut code = exit::SUCCESS;
     let diagnostics = match args::parse(arguments) {
         Err(error) => vec![Diagnostic::from(&error)],
@@ -246,7 +262,7 @@ fn dispatch(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Ending, CliError> {
+) -> Result<Ending, CommandError> {
     match invocation.command {
         Command::Promote => promote::command(ports, invocation, output),
         Command::Run | Command::Backfill => run::command(ports, invocation, output),
@@ -275,13 +291,12 @@ fn dispatch(
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Internal`] when the system cannot say: a run with no actor is not
+/// Fails with [`CommandError::Internal`] when the system cannot say: a run with no actor is not
 /// possible.
-fn actor(ports: &Ports<'_>) -> Result<Actor, CliError> {
-    let id = ports
-        .environment
-        .account()
-        .map_err(|error| CliError::Internal(format!("who started the run is unknown: {error}")))?;
+fn actor(ports: &Ports<'_>) -> Result<Actor, CommandError> {
+    let id = ports.environment.account().map_err(|error| {
+        CommandError::Internal(format!("who started the run is unknown: {error}"))
+    })?;
     Ok(Actor {
         id,
         kind: ActorKind::Person,
@@ -294,8 +309,8 @@ fn actor(ports: &Ports<'_>) -> Result<Actor, CliError> {
 fn refused(
     ports: &Ports<'_>,
     invocation: &Invocation,
-    failure: Option<CliError>,
-) -> Result<Option<Diagnostic>, CliError> {
+    failure: Option<CommandError>,
+) -> Result<Option<Diagnostic>, CommandError> {
     match failure {
         Some(error) => Ok(Some(Diagnostic::from(&error))),
         None if invocation.command.has_environment() => undeclared(ports),
@@ -308,7 +323,7 @@ fn execute(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let plan = match invocation.command {
         Command::PythonInstall | Command::PythonRemove | Command::PythonStatus => {
             return python::command(ports, invocation.command, output);
@@ -327,7 +342,7 @@ fn execute(
         Command::AddSource => add_source(ports, invocation)?,
         // `schema` and the others are performed by [`drive`] and [`dispatch`].
         command => {
-            return Err(CliError::Internal(format!(
+            return Err(CommandError::Internal(format!(
                 "`{}` is not run here",
                 command.name()
             )));

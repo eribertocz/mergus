@@ -9,17 +9,17 @@ use mergus_ports::Python;
 use mergus_project::ReadProject;
 use mergus_publish::scratch_dir;
 
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::freshness::project_python;
 use crate::commands::halt::Halt;
 use crate::commands::ports::Ports;
 use crate::commands::{project, python};
 
 /// A project read whole by a command that only reads.
-pub struct Whole {
-    pub view: ProjectView,
+pub(crate) struct Whole {
+    pub(crate) view: ProjectView,
     /// The warnings of the reading.
-    pub warnings: Vec<Diagnostic>,
+    pub(crate) warnings: Vec<Diagnostic>,
 }
 
 /// Reads the project found from the current directory whole, its `.py` models with the
@@ -31,7 +31,7 @@ pub struct Whole {
 /// # Errors
 ///
 /// Halts with every problem of the project, and when it cannot be found or read.
-pub fn read(ports: &Ports<'_>, run_id: &str) -> Result<Whole, Halt> {
+pub(crate) fn read(ports: &Ports<'_>, run_id: &str) -> Result<Whole, Halt> {
     let root = project::find(ports.environment, ports.files)?;
     let mut warnings = Vec::new();
     let python = project_python(ports, &root, run_id)
@@ -73,12 +73,12 @@ fn read_with(
 }
 
 /// A project read whole by a command that executes its steps.
-pub struct Opened<T> {
-    pub view: ProjectView,
+pub(crate) struct Opened<T> {
+    pub(crate) view: ProjectView,
     /// The Python of its Polars steps, `None` without a `.py` model.
-    pub python: Option<Box<dyn Python>>,
+    pub(crate) python: Option<Box<dyn Python>>,
     /// What the command asked of the project.
-    pub asked: T,
+    pub(crate) asked: T,
 }
 
 /// Reads the project found from the current directory whole, for the command `run_id`, which
@@ -91,7 +91,7 @@ pub struct Opened<T> {
 ///
 /// Halts with every problem of the project, with what `ask` halts with, when the project cannot
 /// be found or read, and when no Python can run its Polars steps.
-pub fn open<T>(
+pub(crate) fn open<T>(
     ports: &Ports<'_>,
     run_id: &str,
     ask: impl Fn(&ProjectView) -> Result<T, Halt>,
@@ -119,13 +119,13 @@ pub fn open<T>(
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Python`] when no Python can run the steps, or when Ctrl-C ended the
+/// Fails with [`CommandError::Python`] when no Python can run the steps, or when Ctrl-C ended the
 /// creation of the environment, which ends the run as cancelled (MG-REQ-0710.2).
 fn interpreter(
     ports: &Ports<'_>,
     read: &ReadProject,
     run_id: &str,
-) -> Result<Option<Box<dyn Python>>, CliError> {
+) -> Result<Option<Box<dyn Python>>, CommandError> {
     let is_python = |path: &str| path.ends_with(".py");
     if !read
         .models

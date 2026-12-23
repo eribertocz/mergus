@@ -7,7 +7,7 @@ use mergus_security::StoreError;
 use mergus_source::{IndexWarning, Severity, SourceProblem};
 
 use crate::commands::catalog::{self, Entry};
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 
 /// What to do when the keychain of this platform cannot be written (MG-REQ-1007.4).
 const KEYCHAIN_HINT: &str = if cfg!(target_os = "macos") {
@@ -21,10 +21,13 @@ const KEYCHAIN_HINT: &str = if cfg!(target_os = "macos") {
 /// A diagnostic with what the catalog says about its code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resolved<'a> {
+    /// The diagnostic.
     pub diagnostic: &'a Diagnostic,
+    /// What to do about it: its own hint, or that of the catalog.
     pub hint: String,
     /// Why the error matters: the cause of the catalog (MG-REQ-1346.3).
     pub why: String,
+    /// The exit code of a command that ends with it.
     pub exit_code: u8,
 }
 
@@ -33,8 +36,19 @@ impl<'a> Resolved<'a> {
     ///
     /// # Errors
     ///
-    /// Fails with [`CliError::Internal`] when the code has no catalog entry.
-    pub fn of(diagnostic: &'a Diagnostic) -> Result<Self, CliError> {
+    /// Fails with [`CommandError::Internal`] when the code has no catalog entry.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_runtime::{Diagnostic, Resolved};
+    ///
+    /// let diagnostic = Diagnostic::of_code("MG-0304", "unknown key `nmae`".to_owned());
+    /// let resolved = Resolved::of(&diagnostic).unwrap();
+    /// assert_eq!(resolved.exit_code, 1);
+    /// assert!(!resolved.why.is_empty());
+    /// ```
+    pub fn of(diagnostic: &'a Diagnostic) -> Result<Self, CommandError> {
         let Entry {
             hint,
             exit_code,
@@ -42,7 +56,7 @@ impl<'a> Resolved<'a> {
             ..
         } = catalog::entry(diagnostic.code).ok_or_else(|| {
             let code = diagnostic.code;
-            CliError::Internal(format!("{code} has no entry in the error catalog"))
+            CommandError::Internal(format!("{code} has no entry in the error catalog"))
         })?;
         Ok(Self {
             diagnostic,
@@ -53,8 +67,8 @@ impl<'a> Resolved<'a> {
     }
 }
 
-impl From<&CliError> for Diagnostic {
-    fn from(error: &CliError) -> Self {
+impl From<&CommandError> for Diagnostic {
+    fn from(error: &CommandError) -> Self {
         Self {
             hint: error.hint(),
             next: error.next(),
@@ -107,7 +121,7 @@ pub(super) fn index_diagnostic(warning: &IndexWarning, path: &str) -> Diagnostic
 
 /// Orders `diagnostics` by file, the files in the order they first appear, keeping the order
 /// within a file; diagnostics without a location come last (MG-REQ-1323).
-pub fn group(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+pub(crate) fn group(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     let mut files: Vec<Option<String>> = Vec::new();
     for diagnostic in &diagnostics {
         let file = diagnostic.location.as_ref().map(|at| at.file.clone());

@@ -5,7 +5,7 @@ use mergus_ops::{Code, Field, Level, Name, log_line, rfc3339};
 use mergus_ports::Clock;
 
 use super::{Message, Output};
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::ops::Ops;
 use mergus_contracts::Diagnostic;
 
@@ -18,7 +18,7 @@ const INTERNAL_ERROR: &str = "internal_error";
 impl Output<'_> {
     /// Gives the lines the command wrote to its log file since the last call
     /// (MG-REQ-1128.1).
-    pub(super) fn echo_log(&mut self) -> Result<(), CliError> {
+    pub(super) fn echo_log(&mut self) -> Result<(), CommandError> {
         let lines = self.ops.as_mut().map(Ops::take_log_lines);
         lines
             .unwrap_or_default()
@@ -28,7 +28,7 @@ impl Output<'_> {
 
     /// Reports `diagnostic` without an event: beside a document given alone (MG-REQ-1348),
     /// or after the last event. It is for a person, and one log line (MG-REQ-1128.2).
-    pub fn aside(&mut self, diagnostic: &Diagnostic) -> Result<(), CliError> {
+    pub(crate) fn aside(&mut self, diagnostic: &Diagnostic) -> Result<(), CommandError> {
         let resolved = Resolved::of(diagnostic)?;
         let coded = (diagnostic.code, diagnostic.warning);
         let line = diagnostic_line(self.clock, &self.run_id, coded)?;
@@ -37,7 +37,7 @@ impl Output<'_> {
     }
 
     /// Gives the log line of an internal error, before the command ends (MG-REQ-1128.3).
-    pub fn log_internal(&mut self) {
+    pub(crate) fn log_internal(&mut self) {
         if let Ok(line) = internal_line(self.clock, &self.run_id) {
             // Nothing is left to report a failure to say it to.
             let _ = self.listener.hear(Message::Log(&line));
@@ -47,12 +47,12 @@ impl Output<'_> {
 
 /// The log line of the diagnostic `code` of the command `run_id`, a warning or an error
 /// (MG-REQ-1128.2).
-pub fn diagnostic_line(
+pub(crate) fn diagnostic_line(
     clock: &dyn Clock,
     run_id: &str,
     (code, warning): (&str, bool),
-) -> Result<String, CliError> {
-    let refused = |error: mergus_ops::OpsError| CliError::Internal(error.to_string());
+) -> Result<String, CommandError> {
+    let refused = |error: mergus_ops::OpsError| CommandError::Internal(error.to_string());
     let field = (
         Name::new("code").map_err(refused)?,
         Field::Code(Code::new(code).map_err(refused)?),
@@ -62,7 +62,7 @@ pub fn diagnostic_line(
 }
 
 /// The log line of an internal error of the command `run_id` (MG-REQ-1128.3).
-pub fn internal_line(clock: &dyn Clock, run_id: &str) -> Result<String, CliError> {
+pub(crate) fn internal_line(clock: &dyn Clock, run_id: &str) -> Result<String, CommandError> {
     line(clock, run_id, Level::Error, INTERNAL_ERROR, &[])
 }
 
@@ -73,8 +73,8 @@ fn line(
     level: Level,
     event: &str,
     fields: &[(Name, Field)],
-) -> Result<String, CliError> {
-    let event = Name::new(event).map_err(|error| CliError::Internal(error.to_string()))?;
+) -> Result<String, CommandError> {
+    let event = Name::new(event).map_err(|error| CommandError::Internal(error.to_string()))?;
     Ok(log_line(
         run_id,
         &rfc3339(clock.now()),

@@ -232,7 +232,7 @@ fn mg_req_1313_crash_after_effect_does_not_repeat() {
 fn mg_req_1313_run_streams_its_events_with_a_key() {
     // Each write reaches the output at once, and is kept for the record.
     let mut out = Vec::new();
-    let mut tee = Tee::new(&mut out);
+    let mut tee = Tee::new(&mut out, true);
     tee.write_all(b"{\"type\":\"run_started\"}\n").unwrap();
     tee.write_all(b"{\"type\":\"plan_ready\"}\n").unwrap();
     let copy = tee.copy;

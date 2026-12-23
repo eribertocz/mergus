@@ -13,7 +13,7 @@ use mergus_project::{PROD, read_configuration};
 use crate::Outcome;
 use crate::commands::args::{self, Invocation};
 use crate::commands::confirm::{confirm, current_line};
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::halt::Halt;
 use crate::commands::name::VERSION;
@@ -37,11 +37,11 @@ type Ended = (u8, Vec<Diagnostic>);
 /// # Errors
 ///
 /// Fails when the project cannot be found or read, or the output cannot be written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Ended, CliError> {
+) -> Result<Ended, CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -92,7 +92,7 @@ fn checked_instant(
     output: &mut Output<'_>,
     project: PromoteProject<'_>,
     source: &Source,
-) -> Result<Ended, CliError> {
+) -> Result<Ended, CommandError> {
     let commit = source.manifest().source_commit.as_deref();
     let branch = project.configuration.promotion_branch();
     if let Err(error) = check_commit(ports.process, project.root, commit, branch) {
@@ -120,7 +120,7 @@ fn ask_replan(
     invocation: &Invocation,
     output: &mut Output<'_>,
     source: &Source,
-) -> Result<Option<Ended>, CliError> {
+) -> Result<Option<Ended>, CommandError> {
     let runs = match replanned(ports, source.environment(), output.run_id()) {
         Ok(runs) => runs,
         Err(halt) => return halt.ending().map(Some),
@@ -138,7 +138,7 @@ fn ask(
     output: &mut Output<'_>,
     source: &Source,
     kind: String,
-) -> Result<Option<Ended>, CliError> {
+) -> Result<Option<Ended>, CommandError> {
     let current = source.prod_id().zip(source.prod_published_at());
     let manifest = source.manifest();
     let lines = [
@@ -170,14 +170,14 @@ fn replanned(ports: &Ports<'_>, environment: &str, run_id: &str) -> Result<usize
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the `prod` store cannot be used.
-fn stopped(error: &PromoteError) -> Result<Ended, CliError> {
+/// Fails with [`CommandError::Unreadable`] when the `prod` store cannot be used.
+fn stopped(error: &PromoteError) -> Result<Ended, CommandError> {
     match error.code() {
         Some(code) => Ok((
             exit::SUCCESS,
             vec![Diagnostic::of_code(code, error.to_string())],
         )),
-        None => Err(CliError::Unreadable(error.to_string())),
+        None => Err(CommandError::Unreadable(error.to_string())),
     }
 }
 
@@ -188,15 +188,11 @@ fn instant(
     source: &Source,
     dry_run: bool,
     output: &mut Output<'_>,
-) -> Result<Ended, CliError> {
+) -> Result<Ended, CommandError> {
     if dry_run {
         let manifest = source.manifest();
-        output.outcome(Outcome::Promoted {
-            environment: source.environment().to_owned(),
-            source_manifest_id: manifest.manifest_id.clone(),
-            manifest_id: None,
-            tables: manifest.tables.len(),
-        })?;
+        let of_source = manifest.manifest_id.clone();
+        output.outcome(moved(source, of_source, None, manifest.tables.len()))?;
         return Ok((exit::SUCCESS, Vec::new()));
     }
     let promote_ports = PromotePorts {
@@ -213,7 +209,7 @@ fn instant(
     let prod = project
         .configuration
         .for_environment(PROD)
-        .map_err(|error| CliError::Internal(error.to_string()))?;
+        .map_err(|error| CommandError::Internal(error.to_string()))?;
     let holder = ("promote", PROD, run_id.as_str());
     let promoted = lease::under_lease(ports, holder, (project.root, &prod), output, || {
         promote(promote_ports, project, source, promotion)
@@ -221,16 +217,23 @@ fn instant(
     match promoted {
         Ok(Ok(promoted)) => {
             output.published(&promoted.manifest_id)?;
-            output.outcome(Outcome::Promoted {
-                environment: source.environment().to_owned(),
-                source_manifest_id: promoted.source_manifest_id,
-                manifest_id: Some(promoted.manifest_id),
-                tables: promoted.tables,
-            })?;
+            let (of_source, of_prod) = (promoted.source_manifest_id, promoted.manifest_id);
+            output.outcome(moved(source, of_source, Some(of_prod), promoted.tables))?;
             Ok((exit::SUCCESS, Vec::new()))
         }
         Ok(Err(error)) => stopped(&error),
         Err(diagnostic) => Ok((exit::SUCCESS, vec![*diagnostic])),
+    }
+}
+
+/// `prod` moved to the `tables` tables of the manifest `of_source` of `source`, as its manifest
+/// `of_prod`; it did not move with `None`.
+fn moved(source: &Source, of_source: String, of_prod: Option<String>, tables: usize) -> Outcome {
+    Outcome::Promoted {
+        environment: source.environment().to_owned(),
+        source_manifest_id: of_source,
+        manifest_id: of_prod,
+        tables,
     }
 }
 
@@ -259,7 +262,7 @@ fn replan(
     environment: &str,
     dry_run: bool,
     output: &mut Output<'_>,
-) -> Result<Ended, CliError> {
+) -> Result<Ended, CommandError> {
     let command = if dry_run { "plan" } else { "run" };
     let words = [command, "--env", environment].map(str::to_owned);
     let invocation = args::parse(&words)?;

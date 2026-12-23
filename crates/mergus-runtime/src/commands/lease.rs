@@ -9,7 +9,7 @@ use mergus_project::Configuration;
 use mergus_publish::{Held, LeaseError, Taker, acquire, gold_catalog};
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use mergus_contracts::Diagnostic;
@@ -21,21 +21,21 @@ use mergus_contracts::Diagnostic;
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the lease cannot be read or written.
-pub fn take<'a>(
+/// Fails with [`CommandError::Unreadable`] when the lease cannot be read or written.
+pub(crate) fn take<'a>(
     ports: &'a Ports<'_>,
     invocation: &Invocation,
     root: &Path,
     gold: Option<&str>,
     run_id: &str,
-) -> Result<Result<Option<Held<'a>>, Box<Diagnostic>>, CliError> {
+) -> Result<Result<Option<Held<'a>>, Box<Diagnostic>>, CommandError> {
     let command = invocation.command.name();
     take_on(ports, (command, ports.env, run_id), root, gold)
 }
 
 /// The run lock of a command, `None` when it holds it already, and its lease, `None` without
 /// a `[gold]`.
-pub type Locked<'a> = (Option<RunLock<'a>>, Option<Held<'a>>);
+pub(crate) type Locked<'a> = (Option<RunLock<'a>>, Option<Held<'a>>);
 
 /// The run lock and the lease of `command`, run `run_id`, which moves the pointer of
 /// `environment`, whose configuration is `configuration` (MG-REQ-0734.1): `promote` and
@@ -46,13 +46,13 @@ pub type Locked<'a> = (Option<RunLock<'a>>, Option<Held<'a>>);
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the lease cannot be read or written.
-pub fn lock_and_take<'a>(
+/// Fails with [`CommandError::Unreadable`] when the lease cannot be read or written.
+pub(crate) fn lock_and_take<'a>(
     ports: &'a Ports<'_>,
     (command, environment, run_id): (&str, &str, &str),
     (root, locked): (&Path, bool),
     configuration: &Configuration,
-) -> Result<Result<Locked<'a>, Box<Diagnostic>>, CliError> {
+) -> Result<Result<Locked<'a>, Box<Diagnostic>>, CommandError> {
     let lock = if locked {
         None
     } else {
@@ -61,7 +61,7 @@ pub fn lock_and_take<'a>(
             Err(error) => {
                 let code = error
                     .code()
-                    .ok_or_else(|| CliError::Internal(error.to_string()))?;
+                    .ok_or_else(|| CommandError::Internal(error.to_string()))?;
                 return Ok(Err(Box::new(Diagnostic::of_code(code, error.to_string()))));
             }
         }
@@ -84,7 +84,7 @@ fn take_on<'a>(
     (command, environment, run_id): (&str, &str, &str),
     root: &Path,
     gold: Option<&str>,
-) -> Result<Result<Option<Held<'a>>, Box<Diagnostic>>, CliError> {
+) -> Result<Result<Option<Held<'a>>, Box<Diagnostic>>, CommandError> {
     let Some(gold) = gold else {
         return Ok(Ok(None));
     };
@@ -103,7 +103,7 @@ fn take_on<'a>(
 }
 
 /// Runs `body` while the lease, if any, is renewed every 30 seconds (MG-REQ-0734.3).
-pub fn renewing<R>(held: Option<&Held<'_>>, body: impl FnOnce() -> R) -> R {
+pub(crate) fn renewing<R>(held: Option<&Held<'_>>, body: impl FnOnce() -> R) -> R {
     match held {
         Some(held) => held.renewing(body),
         None => body(),
@@ -112,10 +112,10 @@ pub fn renewing<R>(held: Option<&Held<'_>>, body: impl FnOnce() -> R) -> R {
 
 /// The warning of a lease that could not be removed, with the code of what failed: the run
 /// did not lose its lease, and the lease left behind expires (MG-REQ-0734.4).
-pub fn removal(error: &LeaseError) -> Diagnostic {
+pub(crate) fn removal(error: &LeaseError) -> Diagnostic {
     let failed = match error.code() {
         Some(code) => Diagnostic::of_code(code, error.to_string()),
-        None => Diagnostic::from(&CliError::Unreadable(error.to_string())),
+        None => Diagnostic::from(&CommandError::Unreadable(error.to_string())),
     };
     Diagnostic {
         warning: true,
@@ -127,12 +127,12 @@ pub fn removal(error: &LeaseError) -> Diagnostic {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the catalog failed.
-pub fn diagnostic(error: &LeaseError) -> Result<Diagnostic, CliError> {
+/// Fails with [`CommandError::Unreadable`] when the catalog failed.
+pub(crate) fn diagnostic(error: &LeaseError) -> Result<Diagnostic, CommandError> {
     error
         .code()
         .map(|code| Diagnostic::of_code(code, error.to_string()))
-        .ok_or_else(|| CliError::Unreadable(error.to_string()))
+        .ok_or_else(|| CommandError::Unreadable(error.to_string()))
 }
 
 /// Runs `action`, which moves the pointer of `environment`, under the run lock and the lease
@@ -143,14 +143,14 @@ pub fn diagnostic(error: &LeaseError) -> Result<Diagnostic, CliError> {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the lease cannot be read or written.
-pub fn under_lease<T>(
+/// Fails with [`CommandError::Unreadable`] when the lease cannot be read or written.
+pub(crate) fn under_lease<T>(
     ports: &Ports<'_>,
     holder: (&str, &str, &str),
     (root, configuration): (&Path, &Configuration),
     output: &mut Output<'_>,
     action: impl FnOnce() -> T,
-) -> Result<Result<T, Box<Diagnostic>>, CliError> {
+) -> Result<Result<T, Box<Diagnostic>>, CommandError> {
     let locked = output.holds_run_lock();
     let (lock, held) = match lock_and_take(ports, holder, (root, locked), configuration)? {
         Ok(taken) => taken,
@@ -170,4 +170,19 @@ pub fn under_lease<T>(
         return Ok(Err(Box::new(diagnostic(&error)?)));
     }
     Ok(Ok(action()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn mg_req_0734_a_failed_removal_warns_with_its_own_code() {
+        let error = mergus_publish::LeaseError::Catalog(mergus_catalog::CatalogError::Port {
+            key: "/gold/catalog/envs/prod/.lease".to_owned(),
+            source: mergus_ports::PortError::Failed("disk gone".to_owned()),
+        });
+        let warning = super::removal(&error);
+        assert!(warning.warning);
+        assert_eq!(warning.code, "MG-1303");
+        assert_ne!(warning.code, mergus_publish::LEASE_LOST);
+    }
 }

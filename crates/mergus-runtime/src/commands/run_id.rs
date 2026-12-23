@@ -4,7 +4,7 @@ use mergus_ports::Random;
 
 /// A W3C trace id drawn from `random`: 32 lowercase hexadecimal characters, never all zero
 /// (MG-REQ-0296.1).
-pub fn draw(random: &dyn Random) -> String {
+pub(crate) fn draw(random: &dyn Random) -> String {
     let mut bytes = [0_u8; 16];
     for _ in 0..8 {
         random.fill(&mut bytes);

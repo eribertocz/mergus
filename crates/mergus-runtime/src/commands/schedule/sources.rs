@@ -13,7 +13,7 @@ use crate::commands::ports::Ports;
 
 /// Checks `source` of the project at `root`, seen by `configuration`, whose previous firing
 /// listed `previous`.
-pub fn check(
+pub(crate) fn check(
     ports: &Ports<'_>,
     root: &Path,
     configuration: &Configuration,

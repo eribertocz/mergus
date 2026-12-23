@@ -16,7 +16,7 @@ use mergus_project::parse_wall_time;
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::confirm::Stopped;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
@@ -57,11 +57,11 @@ enum Read {
 ///
 /// Fails when the project cannot be found, a file of the ops directory or `ops.duckdb`
 /// cannot be read, or the output cannot be written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Stopped, CliError> {
+) -> Result<Stopped, CommandError> {
     let run_id = invocation.value(RUN_ID).unwrap_or_default();
     if !is_run_id(run_id) {
         return Ok((exit::SUCCESS, vec![unknown(run_id)]));
@@ -70,7 +70,7 @@ pub fn command(
     let settings = crate::commands::ops::settings(ports, &root);
     let database = ports
         .ops_database
-        .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let wait = invocation.flag(WAIT);
     let timeout = invocation
         .value(TIMEOUT)
@@ -120,7 +120,7 @@ impl Reading<'_, '_> {
     /// Reads the state of the run. A busy `ops.duckdb` is read again each second until the
     /// deadline with `--wait`, otherwise once more after one second, then stops the command
     /// with `MG-1319` (MG-REQ-1316.3).
-    fn read(&self) -> Result<Read, CliError> {
+    fn read(&self) -> Result<Read, CommandError> {
         let mut again = true;
         loop {
             match run_state(self.ports.files, self.database, self.settings, self.run_id) {
@@ -153,7 +153,7 @@ impl Reading<'_, '_> {
                         return Ok(Read::Stop((exit::CANCELLED, Vec::new())));
                     }
                 }
-                Err(error) => return Err(CliError::Unreadable(error.to_string())),
+                Err(error) => return Err(CommandError::Unreadable(error.to_string())),
             }
         }
     }
@@ -220,9 +220,13 @@ fn exit_code(state: &RunState) -> Option<i64> {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Internal`] when the state or its report does not match the schema.
-fn document(run_id: &str, state: &RunState, timed_out: bool) -> Result<ValidDocument, CliError> {
-    let internal = |message: String| CliError::Internal(message);
+/// Fails with [`CommandError::Internal`] when the state or its report does not match the schema.
+fn document(
+    run_id: &str,
+    state: &RunState,
+    timed_out: bool,
+) -> Result<ValidDocument, CommandError> {
+    let internal = |message: String| CommandError::Internal(message);
     let status = match state.status.as_str() {
         "running" => MergusRunStatusStatus::Running,
         "crashed" => MergusRunStatusStatus::Crashed,

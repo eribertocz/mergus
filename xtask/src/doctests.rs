@@ -18,10 +18,6 @@ const DOCUMENTED: [&str; 3] = [
     "crates/mergus-runtime/src",
 ];
 
-/// The commands behind the command API, no entry points: `mergus-cli` still reaches them, so
-/// they are public until its last command moves (#810).
-const COMMANDS: &str = "crates/mergus-runtime/src/commands/";
-
 /// How a public function or trait starts.
 const STARTS: [&str; 4] = ["pub fn ", "pub const fn ", "pub async fn ", "pub trait "];
 
@@ -47,9 +43,6 @@ fn problems(root: &Path) -> Result<Vec<String>, Failure> {
     for directory in DOCUMENTED {
         for path in workspace::rust_files(&root.join(directory))? {
             let shown = workspace::show(root, &path);
-            if shown.starts_with(COMMANDS) {
-                continue;
-            }
             for (line, name) in without_example(&workspace::read(&path)?) {
                 problems.push(format!(
                     "MG-REQ-0106: {shown}: line {line}: `{name}` has no example that runs"

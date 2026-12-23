@@ -7,18 +7,18 @@ use std::path::PathBuf;
 use mergus_ports::{Environment, FileSystem, PortError};
 use mergus_project::toml_to_json;
 
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::name::{PRODUCT, env_prefix};
 
 /// The key of `max_parallel` in the user configuration file.
 const MAX_PARALLEL_KEY: &str = "max_parallel";
 
 /// The default `max_parallel` (MG-REQ-1351).
-pub const DEFAULT_MAX_PARALLEL: NonZeroU32 = NonZeroU32::MIN.saturating_add(3);
+pub(crate) const DEFAULT_MAX_PARALLEL: NonZeroU32 = NonZeroU32::MIN.saturating_add(3);
 
 /// Where the value of a setting comes from (MG-REQ-1309).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Origin {
+pub(crate) enum Origin {
     /// The flag of the command line.
     Flag(&'static str),
     /// An environment variable.
@@ -43,23 +43,23 @@ impl Origin {
 
 /// The value of `max_parallel` and where it comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MaxParallel {
-    pub value: NonZeroU32,
-    pub origin: Origin,
+pub(crate) struct MaxParallel {
+    pub(crate) value: NonZeroU32,
+    pub(crate) origin: Origin,
 }
 
 /// Resolves `max_parallel`: `flag` is the value of `--max-parallel` when it is given.
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::InvalidSetting`] when the first level that sets it gives a value
-/// that is not an integer from 1, and with [`CliError::InvalidUserConfig`] when the user
+/// Fails with [`CommandError::InvalidSetting`] when the first level that sets it gives a value
+/// that is not an integer from 1, and with [`CommandError::InvalidUserConfig`] when the user
 /// configuration file is not TOML or has an unknown key, whatever level wins.
-pub fn max_parallel(
+pub(crate) fn max_parallel(
     flag: Option<(&'static str, &str)>,
     environment: &dyn Environment,
     files: &dyn FileSystem,
-) -> Result<MaxParallel, CliError> {
+) -> Result<MaxParallel, CommandError> {
     let file = user_file(environment, files)?;
     let variable = format!("{}MAX_PARALLEL", env_prefix());
     let (text, origin) = if let Some((name, value)) = flag {
@@ -77,7 +77,7 @@ pub fn max_parallel(
     let value = text
         .trim()
         .parse::<NonZeroU32>()
-        .map_err(|_| CliError::InvalidSetting {
+        .map_err(|_| CommandError::InvalidSetting {
             origin: origin.describe(),
             given: text.clone(),
         })?;
@@ -89,7 +89,7 @@ pub fn max_parallel(
 fn user_file(
     environment: &dyn Environment,
     files: &dyn FileSystem,
-) -> Result<Option<(String, PathBuf)>, CliError> {
+) -> Result<Option<(String, PathBuf)>, CommandError> {
     let Some(directory) = environment.config_dir() else {
         return Ok(None);
     };
@@ -97,9 +97,9 @@ fn user_file(
     let bytes = match files.read(&path) {
         Ok(bytes) => bytes,
         Err(PortError::NotFound(_)) => return Ok(None),
-        Err(error) => return Err(CliError::Unreadable(error.to_string())),
+        Err(error) => return Err(CommandError::Unreadable(error.to_string())),
     };
-    let invalid = |message: String| CliError::InvalidUserConfig {
+    let invalid = |message: String| CommandError::InvalidUserConfig {
         path: path.display().to_string(),
         message,
     };

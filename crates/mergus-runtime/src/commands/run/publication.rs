@@ -19,7 +19,7 @@ use mergus_publish::{
 use mergus_security::PiiKey;
 
 use super::quality::Recorder;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
 use crate::commands::name::VERSION;
 use crate::commands::output::Output;
@@ -56,7 +56,7 @@ pub(super) fn target(ports: &Ports<'_>, read: &ReadProject) -> Result<Option<Pub
             let code = error.code().unwrap_or_default();
             Diagnostic::of_code(code, error.to_string()).into()
         }
-        error => CliError::Unreadable(error.to_string()).into(),
+        error => CommandError::Unreadable(error.to_string()).into(),
     })
 }
 

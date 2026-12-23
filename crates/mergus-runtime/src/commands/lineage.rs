@@ -18,20 +18,20 @@ use mergus_publish::current_manifest;
 use serde_json::Value;
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::validate::collect;
 use mergus_contracts::Diagnostic;
 
 /// The positional argument: a model, with `.<column>` for one column (MG-REQ-1122.1).
-pub const TARGET: &str = "target";
+pub(crate) const TARGET: &str = "target";
 
 /// The flag that walks to the inputs.
-pub const UPSTREAM: &str = "--upstream";
+pub(crate) const UPSTREAM: &str = "--upstream";
 
 /// The flag that walks to the outputs.
-pub const DOWNSTREAM: &str = "--downstream";
+pub(crate) const DOWNSTREAM: &str = "--downstream";
 
 /// The code of an unknown model or column (MG-REQ-1122.1).
 const UNKNOWN: &str = "MG-1102";
@@ -47,12 +47,12 @@ const NEVER_PUBLISHED: &str = "MG-1206";
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the project, the manifest, its `catalog_schema` or
-/// the ops tables cannot be read, and with [`CliError::Internal`] without an ops database.
-pub fn document(
+/// Fails with [`CommandError::Unreadable`] when the project, the manifest, its `catalog_schema` or
+/// the ops tables cannot be read, and with [`CommandError::Internal`] without an ops database.
+pub(crate) fn document(
     ports: &Ports<'_>,
     invocation: &Invocation,
-) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CliError> {
+) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -117,10 +117,10 @@ fn target<'i>(
 
 /// The current manifest of the environment, or `MG-1206` when it never published
 /// (MG-REQ-1229).
-fn current(read: &Read<'_>) -> Result<Result<MergusManifest, Vec<Diagnostic>>, CliError> {
+fn current(read: &Read<'_>) -> Result<Result<MergusManifest, Vec<Diagnostic>>, CommandError> {
     let env = read.ports.env;
     let manifest = current_manifest(read.ports.files, read.root, read.configuration, env)
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
     Ok(manifest.ok_or_else(|| {
         vec![Diagnostic::of_code(
             NEVER_PUBLISHED,
@@ -145,7 +145,7 @@ fn unknown_column(
     manifest: &MergusManifest,
     model: &str,
     column: &str,
-) -> Result<Option<Diagnostic>, CliError> {
+) -> Result<Option<Diagnostic>, CommandError> {
     let models = published(read.layout);
     let table = models.iter().find(|(_, name)| name.as_str() == model);
     let table = table.map_or(model, |(table, _)| table.as_str());
@@ -169,7 +169,7 @@ fn walk(
     manifest: &MergusManifest,
     (model, column): (&str, Option<&str>),
     direction: Direction,
-) -> Result<ValidDocument, CliError> {
+) -> Result<ValidDocument, CommandError> {
     let models = published(read.layout);
     let polars: BTreeSet<String> = read
         .layout
@@ -190,9 +190,9 @@ fn walk(
     let database = read
         .ports
         .ops_database
-        .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     mergus_ops::lineage(database, read.ports.files, &settings, &traced)
-        .map_err(|error| CliError::Unreadable(error.to_string()))
+        .map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
 /// The model of each published table of `layout`, by the table's name.
@@ -210,11 +210,11 @@ fn schema_columns(
     read: &Read<'_>,
     manifest: &MergusManifest,
     table: &str,
-) -> Result<Vec<String>, CliError> {
+) -> Result<Vec<String>, CommandError> {
     let gold = zone_storage(read.configuration)
         .into_iter()
         .find(|storage| storage.zone == Zone::Gold)
-        .ok_or_else(|| CliError::Internal("the project has no gold zone".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal("the project has no gold zone".to_owned()))?;
     let location = Path::new(&gold.location);
     let location = if location.is_absolute() {
         location.to_path_buf()
@@ -226,7 +226,7 @@ fn schema_columns(
         snapshot: manifest.schema_document_id.snapshot.clone(),
     };
     let unreadable = |reason: String| {
-        CliError::Unreadable(format!(
+        CommandError::Unreadable(format!(
             "the `catalog_schema` of the current manifest: {reason}"
         ))
     };

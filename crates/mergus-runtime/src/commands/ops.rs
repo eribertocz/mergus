@@ -2,7 +2,7 @@
 //! journals other runs left, and the finalizer's load of its own journal (MG-REQ-1101 to
 //! MG-REQ-1104, MG-REQ-0277, MG-REQ-0278).
 
-pub mod alerts;
+pub(crate) mod alerts;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -22,16 +22,16 @@ mod log_lines;
 mod recovery;
 
 use recovery::recovered;
-pub use recovery::settings;
+pub(crate) use recovery::settings;
 
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use alerts::Alerts;
 use mergus_contracts::Diagnostic;
 
 /// The journal and the log of one command.
-pub struct Ops<'a> {
+pub(crate) struct Ops<'a> {
     files: &'a dyn FileSystem,
     database: Option<&'a dyn Database>,
     clock: &'a dyn Clock,
@@ -70,7 +70,7 @@ impl<'a> Ops<'a> {
     /// (MG-REQ-1102.5). A project whose configuration is not valid gets no retention
     /// (MG-REQ-1104.1). State of another state version gets no ops: the command writes
     /// nothing (MG-REQ-1541.2).
-    pub fn open(ports: &Ports<'a>, run_id: &str) -> Option<Self> {
+    pub(crate) fn open(ports: &Ports<'a>, run_id: &str) -> Option<Self> {
         let root = project::find(ports.environment, ports.files).ok()?;
         if !crate::commands::migrate::current(ports, &root) {
             return None;
@@ -115,12 +115,12 @@ impl<'a> Ops<'a> {
     }
 
     /// Keeps, for the run report, what the run takes from its plan and stage 4.
-    pub fn planned(&mut self) -> &mut Planned {
+    pub(crate) fn planned(&mut self) -> &mut Planned {
         &mut self.planned
     }
 
     /// The warnings of opening, once.
-    pub fn take_warnings(&mut self) -> Vec<Diagnostic> {
+    pub(crate) fn take_warnings(&mut self) -> Vec<Diagnostic> {
         std::mem::take(&mut self.warnings)
     }
 
@@ -128,8 +128,8 @@ impl<'a> Ops<'a> {
     ///
     /// # Errors
     ///
-    /// Fails with [`CliError::Internal`] when the event holds a secret value (MG-REQ-0145).
-    pub fn event(&mut self, event: &Value) -> Result<(), CliError> {
+    /// Fails with [`CommandError::Internal`] when the event holds a secret value (MG-REQ-0145).
+    pub(crate) fn event(&mut self, event: &Value) -> Result<(), CommandError> {
         if event["type"] == "run_started" {
             self.started_at = event["timestamp"].as_str().map(str::to_owned);
             event["command"]
@@ -150,7 +150,7 @@ impl<'a> Ops<'a> {
     }
 
     /// Appends the `ops.steps` row of the `step_finished` event `event`, and logs it.
-    fn step(&mut self, event: &Value) -> Result<(), CliError> {
+    fn step(&mut self, event: &Value) -> Result<(), CommandError> {
         let step_id = event["step_id"].as_str().unwrap_or_default();
         let (engine, started_at) = self.steps.remove(step_id).unwrap_or_default();
         let row = json!({
@@ -196,8 +196,12 @@ impl<'a> Ops<'a> {
     ///
     /// # Errors
     ///
-    /// Fails with [`CliError::Internal`] when the row holds a secret value (MG-REQ-0145).
-    pub fn row(&mut self, kind: LineKind, mut row: Map<String, Value>) -> Result<(), CliError> {
+    /// Fails with [`CommandError::Internal`] when the row holds a secret value (MG-REQ-0145).
+    pub(crate) fn row(
+        &mut self,
+        kind: LineKind,
+        mut row: Map<String, Value>,
+    ) -> Result<(), CommandError> {
         row.insert("run_id".to_owned(), json!(self.run_id));
         row.insert("recorded_at".to_owned(), json!(rfc3339(self.clock.now())));
         self.append(kind, &Value::Object(row))
@@ -205,7 +209,7 @@ impl<'a> Ops<'a> {
 
     /// The monitor history of `model` in the ops tables, for this run (MG-REQ-0817); empty
     /// when the ops database cannot be read, which never blocks a run (MG-REQ-0277).
-    pub fn history(&self, model: &str) -> MonitorHistory {
+    pub(crate) fn history(&self, model: &str) -> MonitorHistory {
         let (Some(database), Some(started_at)) = (self.database, self.started_at.as_deref()) else {
             return MonitorHistory::default();
         };
@@ -213,13 +217,13 @@ impl<'a> Ops<'a> {
     }
 
     /// Appends one line, or remembers why the journal cannot be written.
-    fn append(&mut self, kind: LineKind, data: &Value) -> Result<(), CliError> {
+    fn append(&mut self, kind: LineKind, data: &Value) -> Result<(), CommandError> {
         let Some(journal) = self.journal.as_mut() else {
             return Ok(());
         };
         match journal.append(kind, data) {
             Ok(()) => Ok(()),
-            Err(OpsError::SecretLeak(leak)) => Err(CliError::Internal(leak)),
+            Err(OpsError::SecretLeak(leak)) => Err(CommandError::Internal(leak)),
             Err(error) => {
                 self.broken.get_or_insert(error.to_string());
                 Ok(())
@@ -235,7 +239,7 @@ impl<'a> Ops<'a> {
     ///
     /// Fails with the cause when the journal cannot be loaded or the load committed; the
     /// journal is kept (MG-REQ-0277.1).
-    pub fn load(&mut self, finished: &Value) -> Result<Vec<String>, String> {
+    pub(crate) fn load(&mut self, finished: &Value) -> Result<Vec<String>, String> {
         if let Some(cause) = &self.broken {
             return Err(cause.clone());
         }
@@ -268,7 +272,7 @@ impl<'a> Ops<'a> {
     /// of the journal (MG-REQ-1106.1), then deletes the journal, and the details of
     /// `expired`, only when it was `loaded` and the report written (MG-REQ-1102.6). Returns
     /// the lock of the journal, which the caller releases last.
-    pub fn close(&mut self, loaded: Option<&[String]>) -> Option<JournalLock> {
+    pub(crate) fn close(&mut self, loaded: Option<&[String]>) -> Option<JournalLock> {
         if let Some(journal) = self.journal.take() {
             let reported = self.report(journal.path()).is_ok();
             let path = journal.close();
@@ -287,13 +291,13 @@ impl<'a> Ops<'a> {
     ///
     /// # Errors
     ///
-    /// Fails with [`CliError::Internal`] when the entry holds a secret value (MG-REQ-0145).
-    pub fn audit(
+    /// Fails with [`CommandError::Internal`] when the entry holds a secret value (MG-REQ-0145).
+    pub(crate) fn audit(
         &self,
         code: u8,
         environment: &str,
         actor: Option<&Actor>,
-    ) -> Result<Option<Diagnostic>, CliError> {
+    ) -> Result<Option<Diagnostic>, CommandError> {
         let actor = actor.and_then(|actor| serde_json::to_value(actor).ok());
         if self.journal.is_none() {
             return Ok(None);
@@ -309,7 +313,7 @@ impl<'a> Ops<'a> {
         };
         match append_audit(self.files, &self.settings, &entry, self.witness, self.clock) {
             Ok(()) => Ok(None),
-            Err(OpsError::SecretLeak(leak)) => Err(CliError::Internal(leak)),
+            Err(OpsError::SecretLeak(leak)) => Err(CommandError::Internal(leak)),
             Err(error) => Ok(Some(warning(format!(
                 "the audit log `{}` was not appended to: {error}",
                 shown(&self.settings.audit())
@@ -330,7 +334,7 @@ impl<'a> Ops<'a> {
     }
 
     /// The warning `MG-1101` of a journal kept because of `cause` (MG-REQ-0277.1).
-    pub fn kept(&self, cause: &str) -> Diagnostic {
+    pub(crate) fn kept(&self, cause: &str) -> Diagnostic {
         warning(format!(
             "the journal `{}` was kept: {cause}",
             shown(&self.settings.journal(&self.run_id))
@@ -338,7 +342,7 @@ impl<'a> Ops<'a> {
     }
 
     /// Appends the incident of a journal not loaded (MG-REQ-0277.2), naming `cause`.
-    pub fn incident(&mut self, cause: &str) -> Result<(), CliError> {
+    pub(crate) fn incident(&mut self, cause: &str) -> Result<(), CommandError> {
         let Some(journal) = self.journal.as_ref() else {
             return Ok(());
         };

@@ -235,24 +235,6 @@ pub(crate) const EDGE_LAYER: Layer = Layer::Number(7);
 pub(crate) const LINKED_BY_EDGES: [&str; 3] =
     ["mergus-runtime", "mergus-contracts", "mergus-ports"];
 
-/// The members `mergus-cli` still links while its commands move behind the command API, one
-/// commit each: the list only gets shorter, and it goes with the last command (#810).
-pub(crate) const STILL_LINKED_BY_CLI: [&str; 13] = [
-    "mergus-adapter-ducklake",
-    "mergus-catalog",
-    "mergus-cycle",
-    "mergus-engine-duckdb",
-    "mergus-engine-polars",
-    "mergus-load",
-    "mergus-ops",
-    "mergus-plan",
-    "mergus-project",
-    "mergus-publish",
-    "mergus-quality",
-    "mergus-security",
-    "mergus-source",
-];
-
 /// Returns the row of the crate table for `name`, or `None`.
 pub(crate) fn find(name: &str) -> Option<&'static Crate> {
     CRATES.iter().find(|row| row.name == name)

@@ -6,14 +6,14 @@
 use mergus_contracts::names::BINARY;
 
 /// The product name, as the binary, help, completions and messages show it.
-pub const PRODUCT: &str = BINARY;
+pub(crate) const PRODUCT: &str = BINARY;
 
 /// The version of Mergus, which names the environment of its Python and what it writes.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The prefix of every environment variable Mergus reads: the product name in upper case,
 /// then `_`.
-pub fn env_prefix() -> String {
+pub(crate) fn env_prefix() -> String {
     format!("{}_", PRODUCT.to_ascii_uppercase())
 }
 

@@ -6,16 +6,16 @@
 use std::io::Write;
 
 use mergus_contracts::ValidDocument;
-use mergus_runtime::{Listener, Message, Outcome, Transcript};
+use mergus_contracts::names::BINARY;
+use mergus_ports::Environment;
+use mergus_runtime::{
+    Command, CommandError, Listener, Message, Outcome, Presentation, Transcript, Verbosity,
+};
 use serde_json::{Value, json};
 
-use crate::args::Verbosity;
-use crate::commands::Command;
-use crate::error::CliError;
-use crate::exit;
 use crate::idempotency::Tee;
 use crate::layout::render;
-use crate::mode::Mode;
+use crate::mode::{Mode, colors, detect};
 
 /// How a command shows what it says.
 #[derive(Clone, Copy, Debug)]
@@ -28,6 +28,21 @@ pub(crate) struct Style {
     pub(crate) verbosity: Verbosity,
     /// Whether a transcript is kept, for the record of an idempotency key (MG-REQ-1313).
     pub(crate) recorded: bool,
+}
+
+impl Style {
+    /// The style `words` ask for, standard output being a `terminal` or not, with the variables
+    /// of `environment`.
+    pub(crate) fn of(words: &[String], terminal: bool, environment: &dyn Environment) -> Self {
+        let asked = Presentation::of(words);
+        let mode = detect(asked.json, terminal, environment);
+        Self {
+            mode,
+            color: colors(mode, environment),
+            verbosity: asked.verbosity,
+            recorded: asked.recorded,
+        }
+    }
 }
 
 /// Standard output and standard error, as a command writes them in one style.
@@ -58,8 +73,8 @@ impl<'a> Terminal<'a> {
     pub(crate) fn new(style: Style, stdout: &'a mut dyn Write, stderr: &'a mut dyn Write) -> Self {
         Self {
             style,
-            stdout: Tee::keeping(stdout, style.recorded),
-            stderr: Tee::keeping(stderr, style.recorded),
+            stdout: Tee::new(stdout, style.recorded),
+            stderr: Tee::new(stderr, style.recorded),
             held: None,
             command: None,
         }
@@ -67,7 +82,7 @@ impl<'a> Terminal<'a> {
 
     /// Prints `event` as one line of standard output, or holds it back when its command
     /// prints one document, until `run_finished` says how it ended.
-    fn event(&mut self, event: &Value) -> Result<(), CliError> {
+    fn event(&mut self, event: &Value) -> Result<(), CommandError> {
         if event["type"] == "run_started" && self.command.is_some_and(prints_one_document) {
             self.held = Some(Held::default());
         }
@@ -77,14 +92,14 @@ impl<'a> Terminal<'a> {
         };
         held.events.push(line);
         if event["type"] == "run_finished" {
-            self.release(event["exit_code"] == exit::SUCCESS)?;
+            self.release(event["exit_code"] == 0)?;
         }
         Ok(())
     }
 
     /// Prints what was held: the document alone when the command `succeeded` and has one,
     /// otherwise every event held.
-    fn release(&mut self, succeeded: bool) -> Result<(), CliError> {
+    fn release(&mut self, succeeded: bool) -> Result<(), CommandError> {
         let Some(held) = self.held.take().filter(|held| !held.silent) else {
             return Ok(());
         };
@@ -99,7 +114,7 @@ impl<'a> Terminal<'a> {
 
     /// Prints `document` alone, as one line of standard output (MG-REQ-1348), once the
     /// command that holds its events back ends with success.
-    fn document(&mut self, document: &Value) -> Result<(), CliError> {
+    fn document(&mut self, document: &Value) -> Result<(), CommandError> {
         let line = format!("{document}\n");
         match self.held.as_mut() {
             Some(held) => {
@@ -122,7 +137,7 @@ impl<'a> Terminal<'a> {
 
     /// Hears `message` with `--json`: standard output holds only events and documents
     /// (MG-REQ-0261), standard error only log lines (MG-REQ-1128.4).
-    fn program(&mut self, message: &Message<'_>) -> Result<(), CliError> {
+    fn program(&mut self, message: &Message<'_>) -> Result<(), CommandError> {
         match message {
             Message::Event(event) => self.event(event.value()),
             Message::Log(line) => write(&mut self.stderr, &format!("{line}\n")),
@@ -146,7 +161,7 @@ impl<'a> Terminal<'a> {
 
     /// Hears `message` without `--json`: `--quiet` shows only errors and `--verbose` adds a
     /// line per stage (MG-REQ-1347.3).
-    fn person(&mut self, message: &Message<'_>) -> Result<(), CliError> {
+    fn person(&mut self, message: &Message<'_>) -> Result<(), CommandError> {
         let quiet = self.style.verbosity == Verbosity::Quiet;
         match message {
             Message::Diagnostic(resolved) => {
@@ -160,7 +175,6 @@ impl<'a> Terminal<'a> {
                 &mut self.stdout,
                 &crate::text::of_outcome(self.command, outcome),
             ),
-            Message::Text(text) if !quiet => write(&mut self.stdout, text),
             Message::Progress(line) if !quiet => write(&mut self.stdout, &format!("{line}\n")),
             Message::Note(line) if !quiet => write(&mut self.stderr, &format!("{line}\n")),
             Message::Stage { number, duration } if self.style.verbosity == Verbosity::Verbose => {
@@ -173,12 +187,16 @@ impl<'a> Terminal<'a> {
 }
 
 impl Listener for Terminal<'_> {
-    fn hear(&mut self, message: Message<'_>) -> Result<(), CliError> {
+    fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
         if let Message::Event(event) = message
             && event.value()["type"] == "run_started"
         {
             let name = event.value()["command"].as_str().unwrap_or_default();
-            self.command = crate::commands::lookup(name);
+            self.command = Command::named(name);
+        }
+        // `--version` prints the same line in every style (MG-REQ-1354.1).
+        if let Message::Outcome(Outcome::Version(version)) = message {
+            return write(&mut self.stdout, &format!("{BINARY} {version}\n"));
         }
         if self.style.mode == Mode::Events {
             self.program(&message)
@@ -195,7 +213,7 @@ impl Listener for Terminal<'_> {
         }
     }
 
-    fn replay(&mut self, transcript: &Transcript) -> Result<(), CliError> {
+    fn replay(&mut self, transcript: &Transcript) -> Result<(), CommandError> {
         write(&mut self.stdout, &transcript.stdout)?;
         write(&mut self.stderr, &transcript.stderr)
     }
@@ -253,10 +271,10 @@ fn for_programs(document: &ValidDocument) -> bool {
     document.value()["contract"] == "mergus_cli"
 }
 
-fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
+fn write(out: &mut dyn Write, text: &str) -> Result<(), CommandError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
-        .map_err(|error| CliError::Internal(format!("the output cannot be written: {error}")))
+        .map_err(|error| CommandError::Internal(format!("the output cannot be written: {error}")))
 }
 
 #[cfg(test)]

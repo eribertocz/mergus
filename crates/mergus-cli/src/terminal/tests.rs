@@ -1,11 +1,11 @@
 //! What each style shows of what a command says (MG-REQ-0261, MG-REQ-1347.3).
 
-use mergus_runtime::{Listener, Message, Outcome};
+use mergus_runtime::{
+    Call, Command, Listener, Message, Outcome, Verbosity, on_this_machine, perform,
+};
 use serde_json::json;
 
 use super::{Style, Terminal};
-use crate::args::{Verbosity, parse};
-use crate::commands::Command;
 use crate::mode::Mode;
 
 /// The standard output and the standard error of what `says` tells a terminal of `mode` and
@@ -29,8 +29,17 @@ fn shown(
 /// The document of `mergus schema init`, which only programs read.
 fn schema() -> Outcome {
     let words = ["schema", "init"].map(str::to_owned);
-    let document = mergus_runtime::commands::cli_schema::document(&parse(&words).unwrap());
-    Outcome::Document(document.unwrap())
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let style = Style {
+        mode: Mode::Plain,
+        color: false,
+        verbosity: Verbosity::Normal,
+        recorded: false,
+    };
+    let mut terminal = Terminal::new(style, &mut stdout, &mut stderr);
+    let done =
+        on_this_machine(|ports| perform(ports, &Call::default(), &words, &mut terminal).unwrap());
+    done.outcome.unwrap()
 }
 
 #[test]
@@ -40,14 +49,13 @@ fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     };
     let says = |terminal: &mut Terminal<'_>| {
         terminal.hear(Message::Outcome(&formatted)).unwrap();
-        terminal.hear(Message::Text("text\n")).unwrap();
         terminal.hear(Message::Progress("decision")).unwrap();
         terminal.hear(Message::Note("note")).unwrap();
     };
     let quiet = shown((Mode::Plain, Verbosity::Quiet), says);
     assert_eq!(quiet, (String::new(), String::new()));
     let normal = shown((Mode::Plain, Verbosity::Normal), says);
-    let stdout = "models/a.sql\ntext\ndecision\n".to_owned();
+    let stdout = "models/a.sql\ndecision\n".to_owned();
     assert_eq!(normal, (stdout, "note\n".to_owned()));
 
     let says = |terminal: &mut Terminal<'_>| {

@@ -8,7 +8,7 @@ use mergus_plan::Plan;
 use super::publication::Stage6;
 use crate::Outcome;
 use crate::commands::cycle::Ending;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::output::Output;
 use mergus_contracts::Diagnostic;
@@ -23,7 +23,7 @@ pub(super) fn ended(
     plan: &Plan,
     (stage6, held): (Option<Stage6>, Vec<Diagnostic>),
     output: &mut Output<'_>,
-) -> Result<Ending, CliError> {
+) -> Result<Ending, CommandError> {
     let (code, mut diagnostics) = match (&report.outcome, stage6) {
         (Ok(Executed::Finished { .. }), None) => {
             output.planned(|planned| planned.not_published = Some(NO_GOLD.to_owned()));

@@ -12,20 +12,12 @@ pub(crate) struct Tee<'a> {
 }
 
 impl<'a> Tee<'a> {
-    /// A writer to `out`, with an empty copy.
-    pub(crate) fn new(out: &'a mut dyn Write) -> Self {
+    /// A writer to `out` that keeps a copy only when `keeps` is true.
+    pub(crate) fn new(out: &'a mut dyn Write, keeps: bool) -> Self {
         Self {
             out,
             copy: Vec::new(),
-            keeps: true,
-        }
-    }
-
-    /// A writer to `out` that keeps a copy only when `keeps` is true.
-    pub(crate) fn keeping(out: &'a mut dyn Write, keeps: bool) -> Self {
-        Self {
             keeps,
-            ..Self::new(out)
         }
     }
 }

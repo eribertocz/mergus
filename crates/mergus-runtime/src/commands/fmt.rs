@@ -12,7 +12,7 @@ use mergus_project::{
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
@@ -31,14 +31,14 @@ const WOULD_CHANGE: u8 = 1;
 /// Fails when `--check` and `--dry-run` come together, the project cannot be found, a file
 /// cannot be read or written, or a new text does not read back as the same model
 /// (MG-REQ-0677.7).
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<(u8, Vec<Diagnostic>), CliError> {
+) -> Result<(u8, Vec<Diagnostic>), CommandError> {
     let (check, dry_run) = (invocation.flag(CHECK), invocation.flag(DRY_RUN));
     if check && dry_run {
-        return Err(CliError::ConflictingOptions {
+        return Err(CommandError::ConflictingOptions {
             first: CHECK,
             second: DRY_RUN,
         });
@@ -54,7 +54,7 @@ pub fn command(
         for (path, text) in &changed {
             let file = root.join(path);
             let written = ports.files.write(&file, text.as_bytes());
-            written.map_err(|error| CliError::Unwritable {
+            written.map_err(|error| CommandError::Unwritable {
                 path: file.display().to_string(),
                 message: error.to_string(),
             })?;
@@ -70,7 +70,7 @@ pub fn command(
 /// The layout of the project at `root` when its `.sql` models have no error, otherwise every
 /// error `validate` reports for them (MG-REQ-0699.1). The layout and the configuration give the
 /// names a model may read, so their errors come first.
-fn valid(ports: &Ports<'_>, root: &Path) -> Result<Result<Layout, Vec<Diagnostic>>, CliError> {
+fn valid(ports: &Ports<'_>, root: &Path) -> Result<Result<Layout, Vec<Diagnostic>>, CommandError> {
     let mut found = Vec::new();
     let layout = collect(read_layout(ports.files, root), &mut found)?;
     let configuration = collect(read_configuration(ports.files, root), &mut found)?;
@@ -99,26 +99,26 @@ fn changed(
     ports: &Ports<'_>,
     root: &Path,
     layout: &Layout,
-) -> Result<Vec<(String, String)>, CliError> {
+) -> Result<Vec<(String, String)>, CommandError> {
     let mut changed = Vec::new();
     for model in &layout.models {
         if model.language != ModelLanguage::Sql {
             continue;
         }
         let read = ports.files.read(&root.join(&model.path));
-        let bytes = read.map_err(|error| CliError::Unreadable(error.to_string()))?;
+        let bytes = read.map_err(|error| CommandError::Unreadable(error.to_string()))?;
         let text = String::from_utf8_lossy(&bytes).into_owned();
         let steps = read_sql_steps(&model.path, &text).map_err(internal)?;
         let written = canonical_sql(&model.path, &steps).map_err(internal)?;
         if written == text {
             continue;
         }
-        let code = |text: &str| -> Result<String, CliError> {
+        let code = |text: &str| -> Result<String, CommandError> {
             model_code(ports.sql_parser, &model.path, text)
-                .map_err(|error: PortError| CliError::Unreadable(error.to_string()))
+                .map_err(|error: PortError| CommandError::Unreadable(error.to_string()))
         };
         if code(&text)? != code(&written)? {
-            return Err(CliError::Internal(format!(
+            return Err(CommandError::Internal(format!(
                 "the canonical form of `{}` is not the same model; nothing was written",
                 model.path
             )));
@@ -130,6 +130,6 @@ fn changed(
 }
 
 /// The internal error of a checked model whose steps cannot be read or do not read back.
-fn internal(error: LayoutError) -> CliError {
-    CliError::Internal(error.to_string())
+fn internal(error: LayoutError) -> CommandError {
+    CommandError::Internal(error.to_string())
 }

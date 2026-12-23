@@ -23,7 +23,7 @@ pub struct Done {
 /// code 7 and may have no error (MG-REQ-0710.2). It may have made something all the same, such
 /// as the files `fmt --check` would write.
 #[derive(Clone, Debug)]
-pub struct Stopped(pub Done);
+pub struct Stopped(pub Box<Done>);
 
 impl Stopped {
     /// The error it stopped with: the first one reported.
@@ -65,7 +65,7 @@ impl Done {
         if self.exit_code == crate::commands::exit::SUCCESS {
             Ok(self)
         } else {
-            Err(Stopped(self))
+            Err(Stopped(Box::new(self)))
         }
     }
 }

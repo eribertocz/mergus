@@ -10,7 +10,7 @@ use mergus_upkeep::plain;
 
 use crate::commands::args;
 use crate::commands::backup;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::table::{Command, PROJECT_FILE};
 
 /// The name of the file that makes a directory a project.
@@ -20,21 +20,24 @@ const PROJECT_TOML: &str = "project.toml";
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::ProjectNotFound`] when no directory holds `project.toml`, and with
-/// [`CliError::Unreadable`] when the current directory or a directory cannot be read.
-pub fn find(environment: &dyn Environment, files: &dyn FileSystem) -> Result<PathBuf, CliError> {
+/// Fails with [`CommandError::ProjectNotFound`] when no directory holds `project.toml`, and with
+/// [`CommandError::Unreadable`] when the current directory or a directory cannot be read.
+pub(crate) fn find(
+    environment: &dyn Environment,
+    files: &dyn FileSystem,
+) -> Result<PathBuf, CommandError> {
     let start = environment
         .current_dir()
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
     for directory in start.ancestors() {
         let found = files
             .exists(&directory.join(PROJECT_TOML))
-            .map_err(|error| CliError::Unreadable(error.to_string()))?;
+            .map_err(|error| CommandError::Unreadable(error.to_string()))?;
         if found {
             return Ok(directory.to_path_buf());
         }
     }
-    Err(CliError::ProjectNotFound {
+    Err(CommandError::ProjectNotFound {
         start: start.display().to_string(),
     })
 }
@@ -44,15 +47,15 @@ pub fn find(environment: &dyn Environment, files: &dyn FileSystem) -> Result<Pat
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::NotAProjectFile`] when `given` is not an existing file named
-/// `project.toml`, and with [`CliError::Unreadable`] when that cannot be known.
-pub fn of_file(
+/// Fails with [`CommandError::NotAProjectFile`] when `given` is not an existing file named
+/// `project.toml`, and with [`CommandError::Unreadable`] when that cannot be known.
+pub(crate) fn of_file(
     environment: &dyn Environment,
     files: &dyn FileSystem,
     given: &str,
-) -> Result<PathBuf, CliError> {
-    let unreadable = |error: PortError| CliError::Unreadable(error.to_string());
-    let refused = || CliError::NotAProjectFile {
+) -> Result<PathBuf, CommandError> {
+    let unreadable = |error: PortError| CommandError::Unreadable(error.to_string());
+    let refused = || CommandError::NotAProjectFile {
         given: given.to_owned(),
     };
     let path = if Path::new(given).is_absolute() {
@@ -72,11 +75,11 @@ pub fn of_file(
 
 /// An environment whose current directory is the one of `--project-file`, so that every
 /// command finds that project at once, without walking (MG-REQ-1354.2).
-pub struct ProjectEnvironment<'a> {
-    pub inner: &'a dyn Environment,
+pub(crate) struct ProjectEnvironment<'a> {
+    pub(crate) inner: &'a dyn Environment,
     /// The directory of the project, or `None` when the file given is not one: no other
     /// project is found in its place.
-    pub root: Option<PathBuf>,
+    pub(crate) root: Option<PathBuf>,
 }
 
 impl Environment for ProjectEnvironment<'_> {
@@ -113,7 +116,7 @@ impl Environment for ProjectEnvironment<'_> {
 
 /// The directory of the project of the command, whose relative locations and `[cache]` start
 /// there, before the command runs; `None` when it has none, which the command itself reports.
-pub fn of_command(environment: &dyn Environment, files: &dyn FileSystem) -> Option<PathBuf> {
+pub(crate) fn of_command(environment: &dyn Environment, files: &dyn FileSystem) -> Option<PathBuf> {
     let invocation = args::parse(&environment.args()).ok()?;
     // MG-REQ-1551.7: a copy is read with the cache its own project sets.
     if invocation.command == Command::BackupVerify {
@@ -128,7 +131,7 @@ pub fn of_command(environment: &dyn Environment, files: &dyn FileSystem) -> Opti
 /// The directory `[cache] location` of the project at `root` sets, relative to it, which
 /// replaces `mergus/` under the user cache directory (MG-REQ-1550.2); `None` when it sets
 /// none. A `project.toml` that cannot be read sets none: the command itself reports it.
-pub fn cache_of(files: &dyn FileSystem, root: &Path) -> Option<PathBuf> {
+pub(crate) fn cache_of(files: &dyn FileSystem, root: &Path) -> Option<PathBuf> {
     let text = String::from_utf8(files.read(&root.join(PROJECT_TOML)).ok()?).ok()?;
     let project = mergus_project::toml_to_json(PROJECT_TOML, &text).ok()?;
     let location = project.get("cache")?.get("location")?.as_str()?;

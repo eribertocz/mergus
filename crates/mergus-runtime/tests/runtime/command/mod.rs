@@ -78,7 +78,7 @@ fn mg_req_0116_1_a_stopped_command_gives_its_first_error() {
         assert_eq!(stopped.to_string(), format!("MG-1301: {}", error.message));
         assert!(stopped.0.run_id.is_some());
     });
-    let cancelled = Stopped(Done::default());
+    let cancelled = Stopped(Box::default());
     assert!(cancelled.error().is_none());
     assert_eq!(cancelled.to_string(), "the command ended with exit code 0");
 }

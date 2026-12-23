@@ -10,7 +10,7 @@ use mergus_upkeep::{Migrated, Rewriting, State};
 
 use crate::Outcome;
 use crate::commands::args::{self, Invocation};
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
@@ -25,11 +25,11 @@ use mergus_contracts::Diagnostic;
 ///
 /// Fails when the project cannot be found, the state is newer than the binary or cannot be
 /// read or written, or the output cannot be written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<(u8, Vec<Diagnostic>), CliError> {
+) -> Result<(u8, Vec<Diagnostic>), CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let dry_run = invocation.flag(DRY_RUN);
     if invocation.flag(FILES) {
@@ -67,7 +67,7 @@ pub fn command(
 /// the state is not of the binary's version (MG-REQ-1541.2, MG-REQ-1541.3); `None` when it
 /// goes on. When it goes on, the roots it may write are marked with the state version if they
 /// hold no state yet (MG-REQ-1541.1).
-pub fn refused(ports: &Ports<'_>, arguments: &[String]) -> Option<CliError> {
+pub(crate) fn refused(ports: &Ports<'_>, arguments: &[String]) -> Option<CommandError> {
     let invocation = args::parse(arguments).ok()?;
     if !invocation.command.needs_state() {
         return None;
@@ -82,7 +82,7 @@ pub fn refused(ports: &Ports<'_>, arguments: &[String]) -> Option<CliError> {
             Ok(())
         }
     });
-    marked.err().map(CliError::from)
+    marked.err().map(CommandError::from)
 }
 
 /// The environment whose catalog root the command of `invocation` may write.
@@ -97,7 +97,7 @@ fn written_environment(invocation: &Invocation) -> &str {
 
 /// Whether the state of the project at `root` is of the binary's version, so that a command
 /// may write its journal there.
-pub fn current(ports: &Ports<'_>, root: &Path) -> bool {
+pub(crate) fn current(ports: &Ports<'_>, root: &Path) -> bool {
     state(ports, root).check().is_ok()
 }
 
@@ -110,7 +110,7 @@ fn state<'a>(ports: &Ports<'a>, root: &Path) -> State<'a> {
 /// The warning of each deprecated form of the project of `command`, with the text of its
 /// line; none for a command that does not give them, or when the project cannot be read,
 /// which the command itself reports.
-pub fn deprecated(ports: &Ports<'_>, command: Command) -> Vec<Diagnostic> {
+pub(crate) fn deprecated(ports: &Ports<'_>, command: Command) -> Vec<Diagnostic> {
     if !matches!(
         command,
         Command::Validate | Command::Plan | Command::Run | Command::Backfill

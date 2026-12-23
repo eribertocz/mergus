@@ -5,9 +5,8 @@ mod inspection;
 mod reading;
 mod running;
 
-use super::call::Asking;
 use super::{Call, Done, Listener, Ports, Stopped};
-use crate::commands::cycle;
+use crate::commands::{cycle, ports as commands_ports};
 
 /// Performs the command that `words` name, as a person writes them in a terminal without the
 /// name of the binary: for an edge whose caller names the command. Words that are no command
@@ -36,8 +35,7 @@ pub fn perform(
     words: &[String],
     listener: &mut dyn Listener,
 ) -> Result<Done, Stopped> {
-    let asking = Asking(call.person);
-    cycle::perform(&asking.ports(ports, call), words, listener).or_stopped()
+    cycle::perform(&commands_ports::Ports::new(ports, call), words, listener).or_stopped()
 }
 
 /// Declares, for each command, its request and its function, whose documentation is given.

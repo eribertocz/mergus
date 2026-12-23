@@ -5,7 +5,7 @@ use mergus_plan::GateError;
 use mergus_publish::SCHEMA_GATE_FORCED;
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::table::{Command, FORCE_SCHEMA, REASON};
 use mergus_contracts::Diagnostic;
@@ -19,10 +19,10 @@ const MAX_REASON: usize = 500;
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::MissingArgument`] or [`CliError::InvalidReason`], an invalid
+/// Fails with [`CommandError::MissingArgument`] or [`CommandError::InvalidReason`], an invalid
 /// command line (MG-REQ-0297).
-pub fn check(invocation: &Invocation) -> Result<(), CliError> {
-    let missing = |argument| CliError::MissingArgument {
+pub(crate) fn check(invocation: &Invocation) -> Result<(), CommandError> {
+    let missing = |argument| CommandError::MissingArgument {
         argument,
         command: Command::Run.name(),
     };
@@ -32,7 +32,7 @@ pub fn check(invocation: &Invocation) -> Result<(), CliError> {
         (false, Some(_)) => Err(missing(FORCE_SCHEMA)),
         (true, Some(reason)) => {
             if reason.trim().is_empty() || reason.chars().count() > MAX_REASON {
-                Err(CliError::InvalidReason { limit: MAX_REASON })
+                Err(CommandError::InvalidReason { limit: MAX_REASON })
             } else {
                 Ok(())
             }
@@ -41,7 +41,7 @@ pub fn check(invocation: &Invocation) -> Result<(), CliError> {
 }
 
 /// The reason `invocation` forces the schema gate with; `None` when it does not force it.
-pub fn reason(invocation: &Invocation) -> Option<&str> {
+pub(crate) fn reason(invocation: &Invocation) -> Option<&str> {
     invocation
         .flag(FORCE_SCHEMA)
         .then(|| invocation.value(REASON))
@@ -55,11 +55,11 @@ pub fn reason(invocation: &Invocation) -> Option<&str> {
 /// # Errors
 ///
 /// Fails when a warning cannot be emitted or journaled.
-pub fn report(
+pub(crate) fn report(
     output: &mut Output<'_>,
     findings: &[GateError],
     reason: &str,
-) -> Result<(), CliError> {
+) -> Result<(), CommandError> {
     for finding in findings {
         let warning = Diagnostic::warning_of_code(finding.code, finding.to_string());
         output.diagnostic(&warning)?;

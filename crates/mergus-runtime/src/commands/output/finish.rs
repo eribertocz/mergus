@@ -6,7 +6,7 @@ use mergus_contracts::validate_event;
 use mergus_ops::JournalLock;
 
 use super::{Message, Output};
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::exit;
 
 impl Output<'_> {
@@ -18,7 +18,7 @@ impl Output<'_> {
     /// commits, or, when it cannot, journals the warning `MG-1101`, its incident and then
     /// `run_finished`; it writes the report, deletes a loaded journal, then gives
     /// `run_finished` to the edge. It keeps the journal lock for the caller to release last.
-    pub fn finished(&mut self, code: u8) -> Result<(), CliError> {
+    pub(crate) fn finished(&mut self, code: u8) -> Result<(), CommandError> {
         let duration_ms = self.audit_and_alerts(code)?;
         let event = self.run_finished(code, duration_ms)?;
         self.load_and_print(code, (event, duration_ms))
@@ -26,7 +26,7 @@ impl Output<'_> {
 
     /// The audit entry and the check of alerts, which come before `run_finished`; returns
     /// the duration `run_finished` reports.
-    fn audit_and_alerts(&mut self, code: u8) -> Result<i64, CliError> {
+    fn audit_and_alerts(&mut self, code: u8) -> Result<i64, CommandError> {
         let (environment, actor) = (&self.environment, self.actor.as_ref());
         let audited = self
             .ops
@@ -54,14 +54,14 @@ impl Output<'_> {
         &mut self,
         code: u8,
         (event, duration_ms): (MergusEvents, i64),
-    ) -> Result<(), CliError> {
+    ) -> Result<(), CommandError> {
         let Some(mut ops) = self.ops.take() else {
             let left = self.hand_over_done();
             self.emit(&event)?;
             return self.left_behind(&left);
         };
         let valid =
-            validate_event(&event).map_err(|error| CliError::Internal(error.to_string()))?;
+            validate_event(&event).map_err(|error| CommandError::Internal(error.to_string()))?;
         let printed = match ops.load(valid.value()) {
             Ok(expired) => {
                 self.journal_lock = ops.close(Some(&expired));
@@ -76,7 +76,7 @@ impl Output<'_> {
                 self.diagnostic(&warning)?;
                 let event = self.run_finished(code, duration_ms)?;
                 let valid = validate_event(&event)
-                    .map_err(|error| CliError::Internal(error.to_string()))?;
+                    .map_err(|error| CommandError::Internal(error.to_string()))?;
                 if let Some(mut ops) = self.ops.take() {
                     ops.event(valid.value())?;
                     self.journal_lock = ops.close(None);
@@ -91,16 +91,18 @@ impl Output<'_> {
 
     /// The lock of the journal of the run, once its finalizer ended: the caller releases it
     /// last, after the idempotency result (MG-REQ-1102.6).
-    pub fn take_journal_lock(&mut self) -> Option<JournalLock> {
+    pub(crate) fn take_journal_lock(&mut self) -> Option<JournalLock> {
         self.journal_lock.take()
     }
 
     /// The `run_finished` event of exit `code`, after `duration_ms`.
-    fn run_finished(&mut self, code: u8, duration_ms: i64) -> Result<MergusEvents, CliError> {
+    fn run_finished(&mut self, code: u8, duration_ms: i64) -> Result<MergusEvents, CommandError> {
         // A run cancelled by Ctrl-C resumes from its candidates when run again (MG-REQ-0707).
         let retryable = exit::retryable(code)
             .or((code == exit::CANCELLED).then_some(true))
-            .ok_or_else(|| CliError::Internal(format!("exit code {code} is not in the table")))?;
+            .ok_or_else(|| {
+                CommandError::Internal(format!("exit code {code} is not in the table"))
+            })?;
         let mut event = self.event(MergusEventsType::RunFinished);
         event.status = Some(
             if code == exit::SUCCESS {

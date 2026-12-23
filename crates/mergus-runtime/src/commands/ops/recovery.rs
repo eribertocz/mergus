@@ -13,7 +13,7 @@ use mergus_contracts::Diagnostic;
 
 /// The ops settings of the project at `root`; a project whose configuration is not valid gets
 /// no retention (MG-REQ-1104.1).
-pub fn settings(ports: &Ports<'_>, root: &Path) -> OpsSettings {
+pub(crate) fn settings(ports: &Ports<'_>, root: &Path) -> OpsSettings {
     let project = project_toml(ports, root);
     let settings = OpsSettings::of_project(root, project.as_ref());
     if mergus_project::read_configuration(ports.files, root).is_err() {

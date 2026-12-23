@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::Transcript;
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -29,20 +29,20 @@ const LIFETIME_SECONDS: i64 = 24 * 3600;
 
 /// One call's result, as its record keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Kept {
+pub(crate) struct Kept {
     /// What its edge showed.
-    pub transcript: Transcript,
+    pub(crate) transcript: Transcript,
     /// Its exit code.
-    pub exit_code: u8,
+    pub(crate) exit_code: u8,
 }
 
 /// What a key found before the command runs.
-pub enum Found {
+pub(crate) enum Found {
     /// The record of the same arguments: its result is the answer.
     Replay(Kept),
     /// A live record of other arguments (MG-1314), or a key held by a call still running
     /// (MG-1315): the command must fail and do nothing.
-    Refused(CliError),
+    Refused(CommandError),
     /// No live record: this call created the record of the key, a claim with no result, and
     /// keeps its result at the claim's path.
     Claimed(Claim),
@@ -50,9 +50,9 @@ pub enum Found {
 
 /// A key this call claimed: its record exists, with no result yet. A call that dies before
 /// it ends leaves the claim, so that a retry has no second effect (MG-REQ-1313.2).
-pub struct Claim {
+pub(crate) struct Claim {
     /// The path of the record.
-    pub path: PathBuf,
+    pub(crate) path: PathBuf,
 }
 
 /// Looks up the key of `invocation`, which the caller checked is given, and claims it when no
@@ -60,10 +60,10 @@ pub struct Claim {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the current directory or the record cannot be
-/// read, and with [`CliError::Unwritable`] when the lock cannot be taken or the claim cannot
+/// Fails with [`CommandError::Unreadable`] when the current directory or the record cannot be
+/// read, and with [`CommandError::Unwritable`] when the lock cannot be taken or the claim cannot
 /// be written.
-pub fn find(ports: &Ports<'_>, invocation: &Invocation) -> Result<Found, CliError> {
+pub(crate) fn find(ports: &Ports<'_>, invocation: &Invocation) -> Result<Found, CommandError> {
     let key = invocation.value(IDEMPOTENCY_KEY).unwrap_or_default();
     let hash = sha256_hex(key.as_bytes());
     let folder = folder(ports)?;
@@ -74,7 +74,7 @@ pub fn find(ports: &Ports<'_>, invocation: &Invocation) -> Result<Found, CliErro
         .create_dir_all(&folder)
         .map_err(|error| unwritable(&lock_path, &error))?;
     let claimed = || {
-        Found::Refused(CliError::IdempotencyClaimed {
+        Found::Refused(CommandError::IdempotencyClaimed {
             key: key.to_owned(),
         })
     };
@@ -88,7 +88,7 @@ pub fn find(ports: &Ports<'_>, invocation: &Invocation) -> Result<Found, CliErro
     let bytes = match ports.files.read(&path) {
         Ok(bytes) => Some(bytes),
         Err(PortError::NotFound(_)) => None,
-        Err(error) => return Err(CliError::Unreadable(error.to_string())),
+        Err(error) => return Err(CommandError::Unreadable(error.to_string())),
     };
     if let Some(record) = bytes.as_deref().and_then(|bytes| live(ports, bytes)) {
         return Ok(answer(&record, invocation, key));
@@ -111,9 +111,9 @@ pub fn find(ports: &Ports<'_>, invocation: &Invocation) -> Result<Found, CliErro
 fn answer(record: &Value, invocation: &Invocation, key: &str) -> Found {
     let key = key.to_owned();
     if record["arguments"].as_str() != Some(arguments_hash(invocation).as_str()) {
-        Found::Refused(CliError::IdempotencyConflict { key })
+        Found::Refused(CommandError::IdempotencyConflict { key })
     } else if record.get("exit_code").is_none() {
-        Found::Refused(CliError::IdempotencyClaimed { key })
+        Found::Refused(CommandError::IdempotencyClaimed { key })
     } else {
         Found::Replay(kept(record))
     }
@@ -124,12 +124,12 @@ fn answer(record: &Value, invocation: &Invocation, key: &str) -> Found {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unwritable`] when the record cannot be written.
+/// Fails with [`CommandError::Unwritable`] when the record cannot be written.
 fn claim(
     ports: &Ports<'_>,
     invocation: &Invocation,
     path: PathBuf,
-) -> Result<Option<Claim>, CliError> {
+) -> Result<Option<Claim>, CommandError> {
     let record = json!({
         "arguments": arguments_hash(invocation),
         "created_unix_seconds": now_seconds(ports),
@@ -149,8 +149,8 @@ fn claim(
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unwritable`] when the claim cannot be removed.
-pub fn release(ports: &Ports<'_>, claim: &Claim) -> Result<(), CliError> {
+/// Fails with [`CommandError::Unwritable`] when the claim cannot be removed.
+pub(crate) fn release(ports: &Ports<'_>, claim: &Claim) -> Result<(), CommandError> {
     ports
         .files
         .remove_file(&claim.path)
@@ -176,7 +176,7 @@ fn kept(record: &Value) -> Kept {
 /// Whether the result of a call that ended with `exit_code` is kept: a retryable one, 3, 4 or
 /// 7, is not, so that a retry runs the command again (MG-REQ-1313.3). Nor is a refused
 /// confirmation, which the caller knows from its codes.
-pub fn is_kept(exit_code: u8) -> bool {
+pub(crate) fn is_kept(exit_code: u8) -> bool {
     !matches!(exit_code, 3 | 4 | exit::CANCELLED)
 }
 
@@ -201,13 +201,13 @@ fn sibling(path: &Path, random: &dyn Random, suffix: &str) -> PathBuf {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unwritable`] when the record cannot be written.
-pub fn keep(
+/// Fails with [`CommandError::Unwritable`] when the record cannot be written.
+pub(crate) fn keep(
     ports: &Ports<'_>,
     invocation: &Invocation,
     path: &Path,
     kept: &Kept,
-) -> Result<(), CliError> {
+) -> Result<(), CommandError> {
     let record = json!({
         "arguments": arguments_hash(invocation),
         "created_unix_seconds": now_seconds(ports),
@@ -228,13 +228,13 @@ pub fn keep(
 
 /// The folder of the records: under the project root, or under the current directory when
 /// there is no project yet, as for `init`.
-fn folder(ports: &Ports<'_>) -> Result<PathBuf, CliError> {
+fn folder(ports: &Ports<'_>) -> Result<PathBuf, CommandError> {
     let root = match project::find(ports.environment, ports.files) {
         Ok(root) => root,
-        Err(CliError::ProjectNotFound { .. }) => ports
+        Err(CommandError::ProjectNotFound { .. }) => ports
             .environment
             .current_dir()
-            .map_err(|error| CliError::Unreadable(error.to_string()))?,
+            .map_err(|error| CommandError::Unreadable(error.to_string()))?,
         Err(error) => return Err(error),
     };
     Ok(FOLDER.split('/').fold(root, |path, part| path.join(part)))
@@ -265,8 +265,8 @@ fn now_seconds(ports: &Ports<'_>) -> i64 {
 }
 
 /// The failure to write the record at `path`.
-fn unwritable(path: &Path, error: &PortError) -> CliError {
-    CliError::Unwritable {
+fn unwritable(path: &Path, error: &PortError) -> CommandError {
+    CommandError::Unwritable {
         path: format!("{FOLDER}/{}", file_name(path)),
         message: error.to_string(),
     }

@@ -5,7 +5,7 @@ use mergus_contracts::generated::mergus_events_v1::CommandResult;
 use super::Output;
 
 /// A result without any member, for a command to set its own.
-pub fn no_result() -> CommandResult {
+pub(crate) fn no_result() -> CommandResult {
     CommandResult {
         models: None,
         catalog: None,
@@ -21,7 +21,7 @@ pub fn no_result() -> CommandResult {
 impl Output<'_> {
     /// Keeps `result` for `run_finished`, whatever the exit code (MG-REQ-0265.1). Only
     /// commands that write no journal have one (MG-REQ-0265.6).
-    pub fn set_result(&mut self, result: CommandResult) {
+    pub(crate) fn set_result(&mut self, result: CommandResult) {
         self.result = Some(result);
     }
 }

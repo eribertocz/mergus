@@ -19,7 +19,7 @@ use mergus_quality::model_tests;
 use mergus_security::Reference;
 use mergus_source::check_sources;
 
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -43,10 +43,10 @@ use mergus_contracts::{Diagnostic, Location};
 /// # Errors
 ///
 /// Fails when the project cannot be found or read, or a bundled schema is broken.
-pub fn validate(
+pub(crate) fn validate(
     ports: &Ports<'_>,
     run_id: &str,
-) -> Result<(Vec<Diagnostic>, Vec<GoldGuarantee>), CliError> {
+) -> Result<(Vec<Diagnostic>, Vec<GoldGuarantee>), CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let (layout, configuration) = stage_1(ports, &root, &mut diagnostics)?;
@@ -72,7 +72,7 @@ pub fn validate(
 
 /// The diagnostic of each secret file the project at `root` names that gives no value, at
 /// the line of its reference (MG-REQ-1354.3). The value read is dropped at once.
-fn secret_files(ports: &Ports<'_>, root: &Path) -> Result<Vec<Diagnostic>, CliError> {
+fn secret_files(ports: &Ports<'_>, root: &Path) -> Result<Vec<Diagnostic>, CommandError> {
     let places = ports.secrets(root);
     let mut found = Vec::new();
     for used in mergus_upkeep::references(ports.files, root)? {
@@ -101,11 +101,11 @@ fn secret_files(ports: &Ports<'_>, root: &Path) -> Result<Vec<Diagnostic>, CliEr
 /// # Errors
 ///
 /// Fails when a file of the project cannot be read, or a bundled schema is broken.
-pub fn stage_1(
+pub(crate) fn stage_1(
     ports: &Ports<'_>,
     root: &Path,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Result<(Option<Layout>, Option<Configuration>), CliError> {
+) -> Result<(Option<Layout>, Option<Configuration>), CommandError> {
     let layout = collect(read_layout(ports.files, root), diagnostics)?;
     let configuration = collect(read_configuration(ports.files, root), diagnostics)?;
     let mut options = None;
@@ -117,10 +117,10 @@ pub fn stage_1(
     }
     if let Some(configuration) = &configuration {
         let problems = check_storage(ports.files, root, configuration)
-            .map_err(|error| CliError::Unreadable(error.to_string()))?;
+            .map_err(|error| CommandError::Unreadable(error.to_string()))?;
         diagnostics.extend(problems.iter().map(storage_diagnostic));
         let problems = check_sources(ports.files, root, configuration)
-            .map_err(|error| CliError::Unreadable(error.to_string()))?;
+            .map_err(|error| CommandError::Unreadable(error.to_string()))?;
         diagnostics.extend(problems.iter().map(source_diagnostic));
     }
     if let (Some(layout), Some(configuration)) = (&layout, &configuration) {
@@ -141,12 +141,12 @@ pub fn stage_1(
 /// # Errors
 ///
 /// Fails when a file of the project cannot be read or the session does not start.
-pub fn known_names(
+pub(crate) fn known_names(
     ports: &Ports<'_>,
     root: &Path,
     (layout, configuration, options): (&Layout, &Configuration, Option<&[ModelOptions]>),
     diagnostics: &mut Vec<Diagnostic>,
-) -> Result<(KnownTables, Macros), CliError> {
+) -> Result<(KnownTables, Macros), CommandError> {
     let macros = match ports.database {
         Some(database) => {
             let read = read_macros(ports.files, root, database, ports.sql_parser);
@@ -176,7 +176,7 @@ pub fn known_names(
 /// `lib/` among them (MG-REQ-0687). When it reads, adds the Python functions its models apply
 /// to rows (MG-REQ-0689), and returns the project. When the Python cannot be started, the
 /// warning `MG-0719` comes first, and the `.py` models are not read (MG-REQ-0731.5).
-pub fn whole_project(
+pub(crate) fn whole_project(
     ports: &Ports<'_>,
     root: &Path,
     run_id: &str,
@@ -236,10 +236,10 @@ fn fresh_without_raw(read: &ReadProject) -> impl Iterator<Item = Diagnostic> {
 /// `mergus validate`: the diagnostics of stage 1, then the guarantee of each gold table, as
 /// a line after the diagnostics or, with `--json`, as a warning when it is not Verified
 /// (MG-REQ-0522).
-pub fn validate_command(
+pub(crate) fn validate_command(
     ports: &Ports<'_>,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let begin = ports.clock.monotonic().elapsed();
     let (mut diagnostics, guarantees) = validate(ports, output.run_id())
         .unwrap_or_else(|error| (vec![Diagnostic::from(&error)], Vec::new()));
@@ -260,7 +260,7 @@ const NOT_VERIFIED: &str = "MG-0509";
 
 /// The guarantee of one gold table (MG-REQ-0522).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GoldGuarantee {
+pub(crate) struct GoldGuarantee {
     /// The published name, `gold.<schema>.<table>`.
     table: String,
     /// The file of its model, relative to the project root.
@@ -271,7 +271,7 @@ pub struct GoldGuarantee {
 
 impl GoldGuarantee {
     /// The guarantee of `table`, computed by `file`, at `level`.
-    pub fn new(table: &str, file: &str, level: TableLevel) -> Self {
+    pub(crate) fn new(table: &str, file: &str, level: TableLevel) -> Self {
         Self {
             table: table.to_owned(),
             file: file.to_owned(),
@@ -282,7 +282,7 @@ impl GoldGuarantee {
 
     /// `guarantee <table>: <Guarantee> (level <level>)`, and `: <reason>` when it is not
     /// Verified (MG-REQ-0522.2, MG-REQ-0522.3).
-    pub fn line(&self) -> String {
+    pub(crate) fn line(&self) -> String {
         let line = format!(
             "guarantee {}: {} (level {})",
             self.table,
@@ -297,7 +297,7 @@ impl GoldGuarantee {
 
     /// The warning of `--json` for a table that is not Verified, located at the first line of
     /// its model; `None` for a Verified table (MG-REQ-0522.4).
-    pub fn warning(&self) -> Option<Diagnostic> {
+    pub(crate) fn warning(&self) -> Option<Diagnostic> {
         self.guarantee.reason()?;
         Some(Diagnostic {
             location: Some(Location {
@@ -338,7 +338,11 @@ fn level_name(level: TableLevel) -> &'static str {
 
 /// The text of the line of the location of `diagnostic`, without its line ending; `None`
 /// when it has no line or its file cannot be read as UTF-8.
-pub fn source_line(files: &dyn FileSystem, root: &Path, diagnostic: &Diagnostic) -> Option<String> {
+pub(crate) fn source_line(
+    files: &dyn FileSystem,
+    root: &Path,
+    diagnostic: &Diagnostic,
+) -> Option<String> {
     let at = diagnostic.location.as_ref()?;
     let line = at.line?;
     let bytes = files.read(&root.join(&at.file)).ok()?;
@@ -349,17 +353,17 @@ pub fn source_line(files: &dyn FileSystem, root: &Path, diagnostic: &Diagnostic)
 }
 
 /// Returns the value of a check, or adds its problems to `diagnostics`.
-pub fn collect<T>(
+pub(crate) fn collect<T>(
     result: Result<T, LayoutError>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Result<Option<T>, CliError> {
+) -> Result<Option<T>, CommandError> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(LayoutError::Invalid(problems)) => {
             diagnostics.extend(problems.iter().map(project_diagnostic));
             Ok(None)
         }
-        Err(LayoutError::Port(error)) => Err(CliError::Unreadable(error.to_string())),
-        Err(error @ LayoutError::Schema(_)) => Err(CliError::Internal(error.to_string())),
+        Err(LayoutError::Port(error)) => Err(CommandError::Unreadable(error.to_string())),
+        Err(error @ LayoutError::Schema(_)) => Err(CommandError::Internal(error.to_string())),
     }
 }

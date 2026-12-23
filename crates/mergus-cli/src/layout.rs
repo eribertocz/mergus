@@ -2,8 +2,8 @@
 
 use std::fmt::Write;
 
-use crate::diagnostic::Resolved;
-use crate::name::PRODUCT;
+use mergus_contracts::names::BINARY;
+use mergus_runtime::Resolved;
 
 /// The ANSI sequences of the colored layout.
 const RED: &str = "\u{1b}[1;31m";
@@ -62,7 +62,7 @@ pub(crate) fn render(resolved: &Resolved<'_>, color: bool) -> String {
     let equals = paint.on(BLUE, &format!("{pad} ="));
     let _ = writeln!(text, "{equals} why: {}", resolved.why);
     let _ = writeln!(text, "{equals} fix: {}", resolved.hint);
-    let _ = writeln!(text, "{equals} more: {PRODUCT} explain {}", diagnostic.code);
+    let _ = writeln!(text, "{equals} more: {BINARY} explain {}", diagnostic.code);
     text.push('\n');
     text
 }
@@ -81,10 +81,10 @@ fn underline_indent(source: &str, column: Option<usize>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::PRODUCT;
+    use super::BINARY;
 
     #[test]
     fn binary_target_is_named_after_the_product() {
-        assert!(env!("CARGO_BIN_NAME").eq(PRODUCT));
+        assert!(env!("CARGO_BIN_NAME").eq(BINARY));
     }
 }

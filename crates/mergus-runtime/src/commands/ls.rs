@@ -23,7 +23,7 @@ use crate::commands::table::{EXCLUDE, PARAMETERS, SELECTION};
 ///
 /// Halts with every problem of the project, when the selection is invalid, and when the output
 /// cannot be written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,

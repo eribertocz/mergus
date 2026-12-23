@@ -11,7 +11,7 @@ use mergus_project::read_configuration;
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::confirm::{Stopped, confirm, current_line};
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::lease;
 use crate::commands::output::Output;
@@ -31,11 +31,11 @@ const UNDECLARED: &str = "MG-1201";
 ///
 /// Fails when the project cannot be found or read, its gold cannot be used, or the output
 /// cannot be written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Stopped, CliError> {
+) -> Result<Stopped, CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -100,14 +100,14 @@ fn question(plan: &RollbackPlan) -> [String; 3] {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the store cannot be used.
-fn stopped(error: &RollbackError) -> Result<Stopped, CliError> {
+/// Fails with [`CommandError::Unreadable`] when the store cannot be used.
+fn stopped(error: &RollbackError) -> Result<Stopped, CommandError> {
     match error.code() {
         Some(code) => Ok((
             exit::SUCCESS,
             vec![Diagnostic::of_code(code, error.to_string())],
         )),
-        None => Err(CliError::Unreadable(error.to_string())),
+        None => Err(CommandError::Unreadable(error.to_string())),
     }
 }
 
@@ -115,11 +115,11 @@ fn stopped(error: &RollbackError) -> Result<Stopped, CliError> {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Internal`] when the document does not match its schema.
+/// Fails with [`CommandError::Internal`] when the document does not match its schema.
 fn document(
     plan: &RollbackPlan,
     dry_run: bool,
-) -> Result<mergus_contracts::ValidDocument, CliError> {
+) -> Result<mergus_contracts::ValidDocument, CommandError> {
     let document = MergusRollback {
         contract: MergusRollback::NAME.to_owned(),
         contract_version: i64::from(MergusRollback::VERSION),
@@ -129,5 +129,5 @@ fn document(
         published_at: plan.published_at().to_owned(),
         dry_run,
     };
-    validate(&document).map_err(|error| CliError::Internal(error.to_string()))
+    validate(&document).map_err(|error| CommandError::Internal(error.to_string()))
 }

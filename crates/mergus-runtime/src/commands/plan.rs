@@ -18,7 +18,7 @@ use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, sou
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::asked::asked;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
 use crate::commands::models::{self, Opened};
 use crate::commands::output::{Output, no_result};
@@ -29,8 +29,8 @@ use crate::commands::table::Command;
 const PLANS: &str = ".mergus/plans";
 
 /// A plan made, with what it was made from.
-pub struct Made {
-    pub planned: PlannedRun,
+pub(crate) struct Made {
+    pub(crate) planned: PlannedRun,
     /// The project, as the environment of the plan sees it.
     read: ReadProject,
 }
@@ -43,7 +43,7 @@ pub struct Made {
 ///
 /// Fails when the project cannot be read, the selection or a setting is invalid, the plan
 /// cannot be made, or its file cannot be written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
@@ -83,7 +83,7 @@ pub fn command(
 ///
 /// Halts with the diagnostics that stop it, and when the project cannot be read, the selection
 /// or a setting is invalid, or the plan cannot be made.
-pub fn make(ports: &Ports<'_>, invocation: &Invocation, run_id: &str) -> Result<Made, Halt> {
+pub(crate) fn make(ports: &Ports<'_>, invocation: &Invocation, run_id: &str) -> Result<Made, Halt> {
     // MG-REQ-0681.1: as in a run, the first plan of a Polars step creates its environment.
     let Opened { view, asked, .. } =
         models::open(ports, run_id, |view| asked(ports, invocation, view))?;
@@ -181,10 +181,10 @@ fn impacts(
 
 /// Writes `plan` to `.mergus/plans/<plan_id>.json` under `root`, unless a file of that name
 /// exists, and returns that path relative to `root`.
-fn write(files: &dyn FileSystem, root: &Path, plan: &Plan) -> Result<String, CliError> {
+fn write(files: &dyn FileSystem, root: &Path, plan: &Plan) -> Result<String, CommandError> {
     let relative = format!("{PLANS}/{}.json", plan.plan_id());
     let path = root.join(&relative);
-    let unwritable = |error: PortError| CliError::Unwritable {
+    let unwritable = |error: PortError| CommandError::Unwritable {
         path: relative.clone(),
         message: error.to_string(),
     };
@@ -198,7 +198,7 @@ fn write(files: &dyn FileSystem, root: &Path, plan: &Plan) -> Result<String, Cli
 }
 
 /// The steps of `plan` as the `plan_ready` event carries them.
-pub fn steps(plan: &Plan) -> Vec<EventStep> {
+pub(crate) fn steps(plan: &Plan) -> Vec<EventStep> {
     plan.document()
         .steps
         .iter()

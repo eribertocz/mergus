@@ -14,6 +14,8 @@ pub enum Outcome {
     /// `mergus_audit_at`, `mergus_diff`, `mergus_rollback`, `mergus_run_status`,
     /// `mergus_schedule` or `mergus_cli`.
     Document(ValidDocument),
+    /// The version of Mergus, which `--version` alone asks for (MG-REQ-1354.1).
+    Version(&'static str),
     /// What `run_finished` carries as its `result` (MG-REQ-0265).
     Result(Box<CommandResult>),
     /// The plan `plan` or `promote --dry-run` wrote (MG-REQ-0746), beside its `result`.

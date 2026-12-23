@@ -3,8 +3,8 @@
 
 use mergus_ports::{Place, PortError, PortName};
 
-use crate::catalog;
-use crate::python::failed;
+use crate::commands::catalog;
+use crate::commands::python::failed;
 
 fn place() -> Place {
     Place::new(PortName::FileSystem, "read", "/data/orders.arrow")

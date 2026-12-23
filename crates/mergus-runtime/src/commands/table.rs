@@ -3,54 +3,54 @@
 // size: every command and its arguments are defined once, here (MG-REQ-0263, MG-REQ-1348)
 
 /// The option that asks for events on standard output.
-pub const JSON: &str = "--json";
+pub(crate) const JSON: &str = "--json";
 
 /// The option that shows only errors.
-pub const QUIET: &str = "--quiet";
+pub(crate) const QUIET: &str = "--quiet";
 
 /// The option that adds a line per stage.
-pub const VERBOSE: &str = "--verbose";
+pub(crate) const VERBOSE: &str = "--verbose";
 
 /// The option that lists the files a command would write and writes none (MG-REQ-1350.3).
-pub const DRY_RUN: &str = "--dry-run";
+pub(crate) const DRY_RUN: &str = "--dry-run";
 
 /// The flag of `fmt` that fails when a file would change, and writes none (MG-REQ-0699.3).
-pub const CHECK: &str = "--check";
+pub(crate) const CHECK: &str = "--check";
 
 /// The option that removes models from a selection (MG-REQ-1305).
-pub const EXCLUDE: &str = "--exclude";
+pub(crate) const EXCLUDE: &str = "--exclude";
 
 /// The option that sets `max_parallel` (MG-REQ-1351).
-pub const MAX_PARALLEL: &str = "--max-parallel";
+pub(crate) const MAX_PARALLEL: &str = "--max-parallel";
 
 /// The option that names the source whose indexes `doctor` checks (MG-REQ-0431).
-pub const SOURCE: &str = "--source";
+pub(crate) const SOURCE: &str = "--source";
 
 /// The option that selects the environment of a command that reads `project.toml`
 /// (MG-REQ-1206.3).
-pub const ENV: &str = "--env";
+pub(crate) const ENV: &str = "--env";
 
 /// The option that names the `project.toml` of the project a command reads (MG-REQ-1354.2).
-pub const PROJECT_FILE: &str = "--project-file";
+pub(crate) const PROJECT_FILE: &str = "--project-file";
 
 /// The flag of `migrate` that rewrites the project's files instead of its state
 /// (MG-REQ-1554).
-pub const FILES: &str = "--project";
+pub(crate) const FILES: &str = "--project";
 
 /// The copy `backup verify` checks (MG-REQ-1551).
-pub const DIRECTORY: &str = "directory";
+pub(crate) const DIRECTORY: &str = "directory";
 
 /// The option that makes a command that changes state idempotent (MG-REQ-1313).
-pub const IDEMPOTENCY_KEY: &str = "--idempotency-key";
+pub(crate) const IDEMPOTENCY_KEY: &str = "--idempotency-key";
 
 /// The flag of `run` that publishes despite the schema gate (MG-REQ-0233).
-pub const FORCE_SCHEMA: &str = "--force-schema";
+pub(crate) const FORCE_SCHEMA: &str = "--force-schema";
 
 /// The option of `run` that gives why `--force-schema` is used (MG-REQ-0233).
-pub const REASON: &str = "--reason";
+pub(crate) const REASON: &str = "--reason";
 
 /// The run limits of MG-REQ-0710.1 and MG-REQ-0718.1.
-pub const LIMITS: [&str; 3] = [
+pub(crate) const LIMITS: [&str; 3] = [
     "--max-wall-time",
     "--max-rows-written",
     "--max-bytes-scanned",
@@ -58,53 +58,53 @@ pub const LIMITS: [&str; 3] = [
 
 /// The option of `run` and `backfill` that tells how many retries follow the run
 /// (MG-REQ-0736.2): an integer from 0.
-pub const RETRIES_LEFT: &str = "--retries-left";
+pub(crate) const RETRIES_LEFT: &str = "--retries-left";
 
 /// The model a backfill recomputes, and its first and last dates (MG-REQ-0657).
-pub const MODEL: &str = "model";
+pub(crate) const MODEL: &str = "model";
 /// The step `preview` shows, how many of its rows, and how many it skips before them
 /// (MG-REQ-0680).
-pub const STEP: &str = "--step";
+pub(crate) const STEP: &str = "--step";
 /// The most rows `preview` shows: an integer from 0.
-pub const LIMIT: &str = "--limit";
+pub(crate) const LIMIT: &str = "--limit";
 /// The rows `preview` skips before the first one it shows: an integer from 0.
-pub const OFFSET: &str = "--offset";
+pub(crate) const OFFSET: &str = "--offset";
 /// Another value of a project parameter, `<name>=<value>` (MG-REQ-0697).
-pub const PARAM: &str = "--param";
+pub(crate) const PARAM: &str = "--param";
 /// The flag of `ls` that lists the parameters (MG-REQ-0698).
-pub const PARAMETERS: &str = "--parameters";
+pub(crate) const PARAMETERS: &str = "--parameters";
 /// What `--parameters`, which lists every parameter whatever the models selected, excludes.
-pub const LISTED_ALONE: [(&str, &str); 2] = [(PARAMETERS, SELECTION), (PARAMETERS, EXCLUDE)];
+pub(crate) const LISTED_ALONE: [(&str, &str); 2] = [(PARAMETERS, SELECTION), (PARAMETERS, EXCLUDE)];
 /// The first date of a backfill.
-pub const FROM: &str = "--from";
+pub(crate) const FROM: &str = "--from";
 /// The last date of a backfill.
-pub const TO: &str = "--to";
+pub(crate) const TO: &str = "--to";
 
 /// The environment `diff` compares from, and the one it compares to (MG-REQ-1221.1).
-pub const FROM_ENV: &str = "from";
+pub(crate) const FROM_ENV: &str = "from";
 /// The environment `diff` compares to.
-pub const TO_ENV: &str = "to";
+pub(crate) const TO_ENV: &str = "to";
 
 /// The environment `promote` promotes (MG-REQ-1222).
-pub const SOURCE_ENV: &str = "environment";
+pub(crate) const SOURCE_ENV: &str = "environment";
 /// The environment `promote` promotes to: only `prod` (MG-REQ-1222.1).
-pub const TARGET_ENV: &str = "--to";
+pub(crate) const TARGET_ENV: &str = "--to";
 
 /// The flag of an irreversible command that does not ask for confirmation (MG-REQ-1307.5).
-pub const YES: &str = "--yes";
+pub(crate) const YES: &str = "--yes";
 
 /// The run whose status `run status` shows (MG-REQ-1316.1).
-pub const RUN_ID: &str = "run_id";
+pub(crate) const RUN_ID: &str = "run_id";
 /// The flag of `run status` that waits for the end of the run (MG-REQ-1316.6).
-pub const WAIT: &str = "--wait";
+pub(crate) const WAIT: &str = "--wait";
 /// How long `run status --wait` waits (MG-REQ-1316.6).
-pub const TIMEOUT: &str = "--timeout";
+pub(crate) const TIMEOUT: &str = "--timeout";
 
 /// The flag of `migrate` that restores the newest backup of the state (MG-REQ-1553.3).
-pub const RESTORE: &str = "--rollback";
+pub(crate) const RESTORE: &str = "--rollback";
 
 /// The positional words of a selection (MG-REQ-1305).
-pub const SELECTION: &str = "selection";
+pub(crate) const SELECTION: &str = "selection";
 
 /// The exit codes every command may end with: success, a project error, an internal error.
 const EXIT_CODES: [u8; 3] = [0, 1, 10];
@@ -204,7 +204,7 @@ pub enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub const ALL: [Command; 33] = [
+pub(crate) const ALL: [Command; 33] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -241,7 +241,7 @@ pub const ALL: [Command; 33] = [
 ];
 
 /// The names of every command, sorted.
-pub const NAMES: [&str; 33] = [
+pub(crate) const NAMES: [&str; 33] = [
     "add source",
     "audit",
     "audit verify",
@@ -279,7 +279,7 @@ pub const NAMES: [&str; 33] = [
 
 /// How an argument is given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
+pub(crate) enum Kind {
     /// A word without dashes, by position.
     Positional,
     /// `--name value` or `--name=value`.
@@ -290,7 +290,7 @@ pub enum Kind {
 
 /// The type of the value of an argument.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Type {
+pub(crate) enum Type {
     /// Any text.
     String,
     /// An integer.
@@ -303,18 +303,18 @@ pub enum Type {
 
 /// One argument a command accepts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Argument {
+pub(crate) struct Argument {
     /// The name: `--name` for an option or a flag, the bare word for a positional argument.
-    pub name: &'static str,
-    pub kind: Kind,
-    pub r#type: Type,
-    pub required: bool,
+    pub(crate) name: &'static str,
+    pub(crate) kind: Kind,
+    pub(crate) r#type: Type,
+    pub(crate) required: bool,
     /// Whether the argument may be given more than once.
-    pub repeatable: bool,
+    pub(crate) repeatable: bool,
     /// The value used when the argument is not given.
-    pub default: Option<&'static str>,
+    pub(crate) default: Option<&'static str>,
     /// The only values allowed; empty when any value is.
-    pub values: &'static [&'static str],
+    pub(crate) values: &'static [&'static str],
 }
 
 const fn flag(name: &'static str) -> Argument {
@@ -363,7 +363,7 @@ const ENVIRONMENT: Argument = option(ENV, Some(mergus_project::PROD));
 const PROJECT: Argument = option(PROJECT_FILE, None);
 
 /// The profiles `init` offers in phase 0.2 (MG-REQ-1349.1).
-pub const PROFILES: [&str; 1] = ["local"];
+pub(crate) const PROFILES: [&str; 1] = ["local"];
 
 /// The idempotency key of a command that changes state (MG-REQ-1313).
 const KEY: Argument = option(IDEMPOTENCY_KEY, None);
@@ -704,8 +704,23 @@ const SCHEMA: [Argument; 5] = [
 ];
 
 impl Command {
+    /// The command named `name`, as `run_started` names it: its words separated by one space.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_runtime::Command;
+    ///
+    /// assert_eq!(Command::named("run status"), Some(Command::RunStatus));
+    /// assert_eq!(Command::named("runn"), None);
+    /// ```
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        ALL.into_iter().find(|command| command.name() == name)
+    }
+
     /// The name of the command, as typed, its words separated by one space.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         let index = ALL.iter().position(|command| *command == self);
         index
             .and_then(|index| NAMES.get(index))
@@ -715,7 +730,7 @@ impl Command {
 
     /// What the command does, in one sentence.
     // size: one sentence per command, in one table
-    pub fn summary(self) -> &'static str {
+    pub(crate) fn summary(self) -> &'static str {
         match self {
             Self::AddSource => "Create a source file that references its connection as a secret.",
             Self::Audit => {
@@ -788,7 +803,7 @@ impl Command {
     }
 
     /// Every argument the command accepts, positional arguments first.
-    pub fn arguments(self) -> &'static [Argument] {
+    pub(crate) fn arguments(self) -> &'static [Argument] {
         match self {
             Self::AddSource => &ADD_SOURCE,
             Self::Audit => &AUDIT,
@@ -823,7 +838,7 @@ impl Command {
     }
 
     /// The exit codes the command may end with.
-    pub fn exit_codes(self) -> &'static [u8] {
+    pub(crate) fn exit_codes(self) -> &'static [u8] {
         match self {
             Self::Run | Self::Backfill => &RUN_EXIT_CODES,
             Self::AuditVerify | Self::BackupVerify => &AUDIT_EXIT_CODES,
@@ -837,13 +852,13 @@ impl Command {
 
     /// Whether `--json` makes the command print events; `schema` prints its document alone
     /// (MG-REQ-0261.1).
-    pub fn json(self) -> bool {
+    pub(crate) fn json(self) -> bool {
         self != Self::Schema
     }
 
     /// Whether the command writes a journal and is in `ops.runs`: `run`, `backfill`
     /// (MG-REQ-1102.1), `promote` (MG-REQ-1222.4) and `rollback` (MG-REQ-1226.6).
-    pub fn journals(self) -> bool {
+    pub(crate) fn journals(self) -> bool {
         matches!(
             self,
             Self::Run | Self::Backfill | Self::Promote | Self::Rollback
@@ -854,7 +869,7 @@ impl Command {
     /// that the state version is checked before it runs (MG-REQ-1541.2); `schema`,
     /// `validate`, `explain`, `migrate` and the commands that only read or write project
     /// files do not check it.
-    pub fn needs_state(self) -> bool {
+    pub(crate) fn needs_state(self) -> bool {
         matches!(
             self,
             Self::Audit
@@ -876,7 +891,7 @@ impl Command {
 
     /// Whether the command may write to `.mergus/work/` or a catalog root, which it marks
     /// with the state version when they hold no state yet (MG-REQ-1541.1).
-    pub fn writes_catalog(self) -> bool {
+    pub(crate) fn writes_catalog(self) -> bool {
         matches!(
             self,
             Self::Backfill | Self::Dev | Self::Preview | Self::Promote | Self::Rollback | Self::Run
@@ -884,7 +899,7 @@ impl Command {
     }
 
     /// Whether the command is `schedule` or one of its subcommands (MG-REQ-0748.1).
-    pub fn schedules(self) -> bool {
+    pub(crate) fn schedules(self) -> bool {
         matches!(
             self,
             Self::Schedule | Self::SchedulePause | Self::ScheduleResume | Self::ScheduleStatus
@@ -892,19 +907,14 @@ impl Command {
     }
 
     /// Whether the command reads `project.toml`, and so takes `--env` (MG-REQ-1206.3).
-    pub fn has_environment(self) -> bool {
+    pub(crate) fn has_environment(self) -> bool {
         self.arguments().iter().any(|argument| argument.name == ENV)
     }
 
     /// Whether the command accepts `--dry-run`.
-    pub fn dry_run(self) -> bool {
+    pub(crate) fn dry_run(self) -> bool {
         self.arguments()
             .iter()
             .any(|argument| argument.name == DRY_RUN)
     }
-}
-
-/// The command named `name`, its words separated by one space.
-pub fn lookup(name: &str) -> Option<Command> {
-    ALL.into_iter().find(|command| command.name() == name)
 }

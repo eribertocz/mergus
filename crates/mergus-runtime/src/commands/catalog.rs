@@ -51,29 +51,29 @@ const FILES: [(&str, &str); 214] = files![
 
 /// What the catalog says about one code.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
+pub(crate) struct Entry {
     /// The `MG-####` code.
-    pub code: &'static str,
+    pub(crate) code: &'static str,
     /// The exit code of a command that ends with this error.
-    pub exit_code: u8,
+    pub(crate) exit_code: u8,
     /// Whether running the command again may succeed.
-    pub retryable: bool,
+    pub(crate) retryable: bool,
     /// The first sentence of the `Fix` section: what to do next.
-    pub hint: String,
+    pub(crate) hint: String,
     /// The first paragraph of the `Cause` section, on one line: why the error matters
     /// (MG-REQ-1346.3).
-    pub cause: String,
+    pub(crate) cause: String,
 }
 
 /// Returns the catalog entry of `code`, or `None` when it has no well-formed file.
-pub fn entry(code: &str) -> Option<Entry> {
+pub(crate) fn entry(code: &str) -> Option<Entry> {
     let (code, text) = FILES.iter().find(|(known, _)| *known == code)?;
     parse(code, text)
 }
 
 /// Returns the English title of `code`, the text after ` · ` on the first line of its file,
 /// or `None` when the code has no file (MG-REQ-1125.1).
-pub fn title(code: &str) -> Option<String> {
+pub(crate) fn title(code: &str) -> Option<String> {
     let text = file(code)?;
     let (_, title) = text.lines().next()?.split_once(" · ")?;
     Some(title.trim().to_owned())
@@ -81,7 +81,7 @@ pub fn title(code: &str) -> Option<String> {
 
 /// Returns the text of the catalog file of `code`, or `None` when the code has none
 /// (MG-REQ-1352.3).
-pub fn file(code: &str) -> Option<&'static str> {
+pub(crate) fn file(code: &str) -> Option<&'static str> {
     FILES
         .iter()
         .find(|(known, _)| *known == code)
@@ -89,12 +89,13 @@ pub fn file(code: &str) -> Option<&'static str> {
 }
 
 /// Returns every code of the catalog, sorted.
-pub fn codes() -> impl Iterator<Item = &'static str> {
+pub(crate) fn codes() -> impl Iterator<Item = &'static str> {
     FILES.iter().map(|(code, _)| *code)
 }
 
 /// Returns every entry of the catalog, `None` for a file that is not well formed.
-pub fn entries() -> Vec<Option<Entry>> {
+#[cfg(test)]
+pub(crate) fn entries() -> Vec<Option<Entry>> {
     FILES.iter().map(|(code, text)| parse(code, text)).collect()
 }
 

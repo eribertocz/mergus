@@ -3,7 +3,7 @@
 
 use mergus_project::read_configuration;
 
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use mergus_contracts::Diagnostic;
@@ -17,11 +17,11 @@ const UNDECLARED: &str = "MG-1201";
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when a directory cannot be read.
-pub fn undeclared(ports: &Ports<'_>) -> Result<Option<Diagnostic>, CliError> {
+/// Fails with [`CommandError::Unreadable`] when a directory cannot be read.
+pub(crate) fn undeclared(ports: &Ports<'_>) -> Result<Option<Diagnostic>, CommandError> {
     let root = match project::find(ports.environment, ports.files) {
         Ok(root) => root,
-        Err(CliError::ProjectNotFound { .. }) => return Ok(None),
+        Err(CommandError::ProjectNotFound { .. }) => return Ok(None),
         Err(error) => return Err(error),
     };
     let Ok(configuration) = read_configuration(ports.files, &root) else {

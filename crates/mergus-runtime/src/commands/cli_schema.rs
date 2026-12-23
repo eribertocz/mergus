@@ -7,18 +7,18 @@ use mergus_contracts::generated::mergus_cli_v1::{
 use mergus_contracts::{Contract, ValidDocument, validate};
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::name::VERSION;
-use crate::commands::table::{self, ALL, Command, Kind, Type};
+use crate::commands::table::{ALL, Command, Kind, Type};
 
 /// The document `mergus schema` prints: the command it names, or every command with
 /// `--all`, sorted by name.
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Internal`] when the document does not match its contract.
-pub fn document(invocation: &Invocation) -> Result<ValidDocument, CliError> {
-    let chosen: Vec<Command> = match invocation.value("command").and_then(table::lookup) {
+/// Fails with [`CommandError::Internal`] when the document does not match its contract.
+pub(crate) fn document(invocation: &Invocation) -> Result<ValidDocument, CommandError> {
+    let chosen: Vec<Command> = match invocation.value("command").and_then(Command::named) {
         Some(command) => vec![command],
         None => ALL.to_vec(),
     };
@@ -28,7 +28,7 @@ pub fn document(invocation: &Invocation) -> Result<ValidDocument, CliError> {
         mergus_version: VERSION.to_owned(),
         commands: chosen.into_iter().map(describe).collect(),
     };
-    validate(&document).map_err(|error| CliError::Internal(error.to_string()))
+    validate(&document).map_err(|error| CommandError::Internal(error.to_string()))
 }
 
 fn describe(command: Command) -> Described {

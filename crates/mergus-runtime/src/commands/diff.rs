@@ -11,7 +11,7 @@ use mergus_project::{read_configuration, read_layout};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -32,13 +32,13 @@ const NEVER_PUBLISHED: &str = "MG-1206";
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Unreadable`] when the project, a manifest, a pinned table or the
-/// ops tables cannot be read, and with [`CliError::Internal`] without a database.
-pub fn document(
+/// Fails with [`CommandError::Unreadable`] when the project, a manifest, a pinned table or the
+/// ops tables cannot be read, and with [`CommandError::Internal`] without a database.
+pub(crate) fn document(
     ports: &Ports<'_>,
     from: &str,
     to: &str,
-) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CliError> {
+) -> Result<Result<ValidDocument, Vec<Diagnostic>>, CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -54,7 +54,7 @@ pub fn document(
         return Ok(Err(undeclared));
     }
     let models = published_models(ports, &root);
-    let missing = |what: &str| CliError::Internal(format!("no database {what}"));
+    let missing = |what: &str| CommandError::Internal(format!("no database {what}"));
     let diff_ports = DiffPorts {
         files: ports.files,
         database: ports.database.ok_or_else(|| missing("attaches the gold"))?,
@@ -75,7 +75,9 @@ pub fn document(
             NEVER_PUBLISHED,
             error.to_string(),
         )])),
-        Err(error @ DiffError::Unreadable { .. }) => Err(CliError::Unreadable(error.to_string())),
+        Err(error @ DiffError::Unreadable { .. }) => {
+            Err(CommandError::Unreadable(error.to_string()))
+        }
     }
 }
 
@@ -99,11 +101,11 @@ fn published_models(ports: &Ports<'_>, root: &Path) -> BTreeMap<String, String> 
 /// # Errors
 ///
 /// Fails as [`document`] does, and when the output cannot be written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let from = invocation.value(FROM_ENV).unwrap_or_default();
     let to = invocation.value(TO_ENV).unwrap_or_default();
     match document(ports, from, to)? {

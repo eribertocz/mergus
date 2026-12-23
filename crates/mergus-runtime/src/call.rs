@@ -8,9 +8,6 @@ use mergus_ports::{
 };
 use mergus_security::Witness;
 
-use crate::commands::confirm::{Confirmations, Typed};
-use crate::commands::ports::{self, Answers, SecretInput};
-
 /// The machine a command works on.
 #[derive(Clone, Copy)]
 pub struct Ports<'a> {
@@ -85,7 +82,7 @@ pub struct Call<'a> {
 /// What a command asks a person for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Asked {
-    /// A choice that has a default (MG-REQ-1349.1).
+    /// A choice that has a default, which no answer takes (MG-REQ-1349.1).
     Choice,
     /// The word that confirms a change that cannot be undone (MG-REQ-1307).
     Confirmation,
@@ -102,6 +99,16 @@ pub enum Answer {
     Nothing,
     /// The command was cancelled first.
     Cancelled,
+}
+
+impl Answer {
+    /// Its text, empty when there is none.
+    pub(crate) fn text(self) -> String {
+        match self {
+            Self::Text(text) => text,
+            Self::Nothing | Self::Cancelled => String::new(),
+        }
+    }
 }
 
 /// Who answers what a command asks. The command says when it asks and which answer is right;
@@ -138,88 +145,4 @@ pub trait Person {
     ///
     /// [`Message::Question`]: super::Message::Question
     fn answer(&self, asked: Asked, cancel: &CancelToken) -> Answer;
-}
-
-/// The person of a call, as the commands ask it.
-pub(super) struct Asking<'a>(pub(super) Option<&'a dyn Person>);
-
-impl Asking<'_> {
-    /// The answer to `asked`.
-    fn answer(&self, asked: Asked, cancel: &CancelToken) -> Answer {
-        self.0
-            .map_or(Answer::Nothing, |person| person.answer(asked, cancel))
-    }
-
-    /// The text of the answer to `asked`, when there is one.
-    fn text(&self, asked: Asked) -> Option<String> {
-        match self.answer(asked, &CancelToken::new()) {
-            Answer::Text(text) => Some(text),
-            Answer::Nothing | Answer::Cancelled => None,
-        }
-    }
-
-    /// Whether the person can answer `asked`.
-    fn can_answer(&self, asked: Asked) -> bool {
-        self.0.is_some_and(|person| person.can_answer(asked))
-    }
-
-    /// The ports of the commands for `machine`, cancelled by `call`.
-    pub(super) fn ports<'p>(&'p self, machine: &Ports<'p>, call: &Call<'_>) -> ports::Ports<'p> {
-        let confirms = self.can_answer(Asked::Confirmation);
-        ports::Ports {
-            environment: machine.environment,
-            files: machine.files,
-            clock: machine.clock,
-            random: machine.random,
-            sql_parser: machine.sql_parser,
-            terminal: false,
-            input: self
-                .can_answer(Asked::Choice)
-                .then_some(self as &dyn Answers),
-            confirmations: confirms.then_some(self as &dyn Confirmations),
-            stderr_terminal: confirms,
-            secret_input: self,
-            keychain: machine.keychain,
-            database: machine.database,
-            cancel: call.cancel.clone(),
-            cancel_again: call.cancel_again.clone(),
-            spawner: machine.spawner,
-            python: machine.python,
-            process: machine.process,
-            witness: machine.witness,
-            ops_database: machine.ops_database,
-            network: machine.network,
-            env: mergus_project::PROD,
-        }
-    }
-}
-
-impl Answers for Asking<'_> {
-    fn line(&self) -> Option<String> {
-        self.text(Asked::Choice)
-    }
-}
-
-impl Confirmations for Asking<'_> {
-    fn answer(&self, cancel: &CancelToken) -> Typed {
-        match Asking::answer(self, Asked::Confirmation, cancel) {
-            Answer::Text(line) => Typed::Line(line),
-            Answer::Nothing => Typed::End,
-            Answer::Cancelled => Typed::Cancelled,
-        }
-    }
-}
-
-impl SecretInput for Asking<'_> {
-    fn is_terminal(&self) -> bool {
-        self.can_answer(Asked::Secret)
-    }
-
-    fn hidden_line(&self) -> Option<String> {
-        self.text(Asked::Secret)
-    }
-
-    fn all(&self) -> Option<String> {
-        self.text(Asked::Secret)
-    }
 }

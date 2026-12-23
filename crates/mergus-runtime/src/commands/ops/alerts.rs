@@ -28,7 +28,7 @@ use mergus_contracts::Diagnostic;
 type Declared = (Option<Reference>, Option<Option<Reference>>);
 
 /// What the check of a run needs beside its journal.
-pub struct Alerts<'a> {
+pub(crate) struct Alerts<'a> {
     network: &'a dyn Network,
     random: &'a dyn Random,
     environment: &'a dyn Environment,
@@ -66,14 +66,14 @@ struct Place<'p> {
 impl Ops<'_> {
     /// Keeps the model graph of `plan` and the owners of its models in `read` for the check
     /// of alerts.
-    pub fn keep_models(&mut self, plan: &Plan, read: &ReadProject) {
+    pub(crate) fn keep_models(&mut self, plan: &Plan, read: &ReadProject) {
         self.alerts.keep(plan, read);
     }
 
     /// The ops of a run followed by `retries_left` retries, from `--retries-left`, for the
     /// check of alerts (MG-REQ-0736.2).
     #[must_use]
-    pub fn with_retries_left(mut self, retries_left: u64) -> Self {
+    pub(crate) fn with_retries_left(mut self, retries_left: u64) -> Self {
         self.alerts.retries_left = retries_left;
         self
     }
@@ -81,7 +81,7 @@ impl Ops<'_> {
     /// The check of alerts at the end of a `run` or `backfill` on `environment`, which ends
     /// with exit `code` after `duration_ms`, before `run_finished` (MG-REQ-1124.6): its
     /// warnings. Nothing without a journal or a database to read it into.
-    pub fn alerts(&self, code: u8, environment: &str, duration_ms: i64) -> Vec<Diagnostic> {
+    pub(crate) fn alerts(&self, code: u8, environment: &str, duration_ms: i64) -> Vec<Diagnostic> {
         let (Some(database), Some(journal), None) =
             (self.database, self.journal.as_ref(), self.broken.as_ref())
         else {
@@ -111,7 +111,7 @@ impl Ops<'_> {
 impl<'a> Alerts<'a> {
     /// The alerts of the project whose `project.toml` is `project`, whose references are read
     /// in any form: the project may not have been validated.
-    pub fn of_project(ports: &Ports<'a>, project: Option<&Value>) -> Self {
+    pub(crate) fn of_project(ports: &Ports<'a>, project: Option<&Value>) -> Self {
         let text =
             |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
         let declared = project
@@ -275,7 +275,7 @@ impl<'a> Alerts<'a> {
     ///
     /// Fails with what is wrong when the ops database cannot record them; nothing is recorded
     /// then, and the next check tries again.
-    pub fn record(
+    pub(crate) fn record(
         &self,
         ports: &Ports<'_>,
         settings: &OpsSettings,

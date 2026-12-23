@@ -15,7 +15,7 @@ use mergus_ports::{
 use mergus_project::{Layout, ModelLanguage, read_configuration, read_layout};
 
 use crate::Outcome;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::name::VERSION;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
@@ -90,7 +90,7 @@ pub enum PythonError {
 
 impl PythonError {
     /// The `MG-06xx` code of the error.
-    pub fn code(&self) -> &'static str {
+    pub(crate) fn code(&self) -> &'static str {
         match self {
             Self::NotCreated { .. } | Self::NoCache | Self::NotInstalled(_) => "MG-0642",
             Self::Mismatch { .. } => "MG-0643",
@@ -154,8 +154,12 @@ type Variables = Vec<(String, String)>;
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Python`] when neither can be used.
-pub fn ready(ports: &Ports<'_>, root: &Path, env: Variables) -> Result<Box<dyn Python>, CliError> {
+/// Fails with [`CommandError::Python`] when neither can be used.
+pub(crate) fn ready(
+    ports: &Ports<'_>,
+    root: &Path,
+    env: Variables,
+) -> Result<Box<dyn Python>, CommandError> {
     if let Some(interpreter) = configured(ports, root, &env)? {
         return open(ports, &interpreter, env);
     }
@@ -169,11 +173,11 @@ pub fn ready(ports: &Ports<'_>, root: &Path, env: Variables) -> Result<Box<dyn P
 /// # Errors
 ///
 /// Fails as [`ready`] does, and when the managed environment would have to be created.
-pub fn existing(
+pub(crate) fn existing(
     ports: &Ports<'_>,
     root: &Path,
     env: Variables,
-) -> Result<Box<dyn Python>, CliError> {
+) -> Result<Box<dyn Python>, CommandError> {
     if let Some(interpreter) = configured(ports, root, &env)? {
         return open(ports, &interpreter, env);
     }
@@ -186,10 +190,10 @@ pub fn existing(
 }
 
 /// The error of a port failure: with no code, a defect of Mergus (MG-REQ-0153.3).
-pub fn failed(error: PortError) -> CliError {
+pub(crate) fn failed(error: PortError) -> CommandError {
     match error.code() {
-        Some(_) => CliError::Port(error),
-        None => CliError::Internal(error.to_string()),
+        Some(_) => CommandError::Port(error),
+        None => CommandError::Internal(error.to_string()),
     }
 }
 
@@ -197,7 +201,7 @@ fn open(
     ports: &Ports<'_>,
     interpreter: &Path,
     env: Variables,
-) -> Result<Box<dyn Python>, CliError> {
+) -> Result<Box<dyn Python>, CommandError> {
     ports.python.open(interpreter, env).map_err(failed)
 }
 
@@ -207,9 +211,9 @@ fn configured(
     ports: &Ports<'_>,
     root: &Path,
     env: &[(String, String)],
-) -> Result<Option<PathBuf>, CliError> {
+) -> Result<Option<PathBuf>, CommandError> {
     let configuration = read_configuration(ports.files, root)
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
     let Some(given) = configuration.python_interpreter() else {
         return Ok(None);
     };
@@ -351,7 +355,7 @@ fn delete(files: &dyn FileSystem, path: &Path) -> Result<(), PortError> {
 }
 
 /// The number of `.py` models of `layout`, each of which has a Polars step.
-pub fn polars_models(layout: &Layout) -> usize {
+pub(crate) fn polars_models(layout: &Layout) -> usize {
     let python = |model: &&mergus_project::Model| model.language == ModelLanguage::Python;
     layout.models.iter().filter(python).count()
 }
@@ -363,14 +367,14 @@ pub fn polars_models(layout: &Layout) -> usize {
 ///
 /// Returns the diagnostics of the layout when it is not valid; fails when the environment
 /// cannot be created or removed.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     command: Command,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let root = match project::find(ports.environment, ports.files) {
         Ok(root) => Some(root),
-        Err(CliError::ProjectNotFound { .. }) => None,
+        Err(CommandError::ProjectNotFound { .. }) => None,
         Err(error) => return Err(error),
     };
     let mut diagnostics = Vec::new();
@@ -397,14 +401,14 @@ pub fn command(
 }
 
 /// Deletes the environment at `place` and the downloaded `uv` (MG-REQ-0683.3).
-fn remove(ports: &Ports<'_>, place: &Place) -> Result<(), CliError> {
+fn remove(ports: &Ports<'_>, place: &Place) -> Result<(), CommandError> {
     let found = [place.directory.clone(), place.uv()]
         .into_iter()
         .filter(|path| ports.files.exists(path).unwrap_or(true))
         .collect::<Vec<_>>();
     if !found.is_empty() {
         let environments = place.environments();
-        let unwritable = |path: &Path, error: &PortError| CliError::Unwritable {
+        let unwritable = |path: &Path, error: &PortError| CommandError::Unwritable {
             path: path.display().to_string(),
             message: error.to_string(),
         };

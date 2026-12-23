@@ -21,15 +21,15 @@ use crate::commands::ops::alerts::Alerts;
 use crate::commands::ports::Ports;
 
 /// The world of the scheduler of the environment of `ports`, for the project at `root`.
-pub struct World<'p, 'a> {
-    pub ports: &'p Ports<'a>,
-    pub root: PathBuf,
+pub(crate) struct World<'p, 'a> {
+    pub(crate) ports: &'p Ports<'a>,
+    pub(crate) root: PathBuf,
     /// The Python of the project's `.py` models, located once; `None` reads none.
-    pub python: Option<Box<dyn Python>>,
+    pub(crate) python: Option<Box<dyn Python>>,
     /// This machine.
-    pub host: String,
+    pub(crate) host: String,
     /// The `run_id` of the scheduler's own invocation.
-    pub run_id: String,
+    pub(crate) run_id: String,
 }
 
 impl World<'_, '_> {
@@ -213,7 +213,7 @@ impl ScheduleWorld for World<'_, '_> {
 /// The incidents of `breached` and the resolutions of `fresh` (MG-REQ-0732, MG-REQ-1125.1):
 /// a `freshness_breach` rooted at the table, affecting it and its downstream tables in the
 /// current manifest `manifest`.
-pub fn breach_findings(
+pub(crate) fn breach_findings(
     manifest: &MergusManifest,
     breached: &[&FreshTable],
     fresh: &[&FreshTable],

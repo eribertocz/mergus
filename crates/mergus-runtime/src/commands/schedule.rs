@@ -14,11 +14,11 @@ use mergus_ops::alerts::{AlertKind, Findings, Resolved};
 use mergus_project::{Configuration, read_configuration};
 
 use world::World;
-pub use world::breach_findings;
+pub(crate) use world::breach_findings;
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::ops::alerts::Alerts;
 use crate::commands::output::Output;
@@ -40,11 +40,11 @@ type Ended = (u8, Vec<Diagnostic>);
 /// # Errors
 ///
 /// Fails when the project cannot be found or read, or the output cannot be written.
-pub fn command(
+pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Ended, CliError> {
+) -> Result<Ended, CommandError> {
     // MG-REQ-0748.1 and MG-REQ-1227: only `prod` and `staging` are scheduled.
     if !SCHEDULED.contains(&ports.env) {
         let message = format!(
@@ -88,7 +88,7 @@ fn python(
     ports: &Ports<'_>,
     root: &std::path::Path,
     output: &mut Output<'_>,
-) -> Result<Option<Box<dyn mergus_ports::Python>>, CliError> {
+) -> Result<Option<Box<dyn mergus_ports::Python>>, CommandError> {
     match crate::commands::freshness::project_python(ports, root, output.run_id()) {
         Ok(python) => Ok(python),
         Err(warning) => output.aside(&warning).map(|()| None),
@@ -101,8 +101,8 @@ fn status(
     world: &World<'_, '_>,
     files: &ScheduleFiles,
     output: &mut Output<'_>,
-) -> Result<Ended, CliError> {
-    let unreadable = |error: String| CliError::Unreadable(error);
+) -> Result<Ended, CommandError> {
+    let unreadable = |error: String| CommandError::Unreadable(error);
     let state = files
         .read(ports.files)
         .map_err(|error| unreadable(error.to_string()))?;
@@ -120,7 +120,7 @@ fn status(
         fresh: &fresh,
         now,
     };
-    let document = schedule_status(&facts).map_err(CliError::Internal)?;
+    let document = schedule_status(&facts).map_err(CommandError::Internal)?;
     output.outcome(Outcome::Document(document))?;
     Ok((exit::SUCCESS, Vec::new()))
 }
@@ -132,7 +132,7 @@ fn change(
     files: &ScheduleFiles,
     paused: bool,
     output: &mut Output<'_>,
-) -> Result<(), CliError> {
+) -> Result<(), CommandError> {
     let changed = files.update(ports.files, ports.clock, |state| {
         state.paused = paused;
         if paused {
@@ -143,7 +143,7 @@ fn change(
             state.brake_unrecorded = false;
         }
     });
-    let ((), warning) = changed.map_err(|error| CliError::Unreadable(error.to_string()))?;
+    let ((), warning) = changed.map_err(|error| CommandError::Unreadable(error.to_string()))?;
     output.outcome(Outcome::ScheduleChanged {
         environment: ports.env.to_owned(),
         paused,
@@ -159,7 +159,7 @@ fn resume(
     settings: &OpsSettings,
     files: &ScheduleFiles,
     output: &mut Output<'_>,
-) -> Result<Ended, CliError> {
+) -> Result<Ended, CommandError> {
     change(ports, files, false, output)?;
     let findings = Findings {
         opened: Vec::new(),
@@ -187,7 +187,7 @@ fn resume(
 /// (MG-REQ-0748.5).
 struct Printing<'o, 'a> {
     output: &'o mut Output<'a>,
-    failed: Option<CliError>,
+    failed: Option<CommandError>,
 }
 
 impl ScheduleOutput for Printing<'_, '_> {
@@ -222,7 +222,7 @@ fn run(
     world: World<'_, '_>,
     files: ScheduleFiles,
     output: &mut Output<'_>,
-) -> Result<Ended, CliError> {
+) -> Result<Ended, CommandError> {
     let signals = signals(ports);
     let scheduler = Scheduler {
         ports: SchedulerPorts {
@@ -257,6 +257,6 @@ fn run(
                 vec![Diagnostic::of_code(code, error.to_string())],
             ))
         }
-        Err(error) => Err(CliError::Unreadable(error.to_string())),
+        Err(error) => Err(CommandError::Unreadable(error.to_string())),
     }
 }

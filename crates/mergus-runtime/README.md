@@ -25,5 +25,3 @@ The command API: one typed function for every command.
 - It prints nothing and reads no terminal: an edge shows what its listener hears.
 - It holds no rule of the domain: `mergus-cycle` runs models, `mergus-publish` publishes and
   the lower crates check, plan and compute.
-- `run`, `backfill`, `promote`, `plan`, `preview`, `dev`, `ls`, `why` and `explain` are still
-  in `mergus-cli`.

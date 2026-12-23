@@ -19,7 +19,7 @@ use mergus_source::{InspectError, SourceCare, check_indexes};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -42,11 +42,11 @@ const SECRET_KEYS: [&str; 2] = ["connection", "replica"];
 ///
 /// Returns the diagnostics of the configuration when it is not valid; fails when the project
 /// cannot be found or read, or `--source` names no source of the project.
-pub fn doctor(
+pub(crate) fn doctor(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -97,7 +97,7 @@ fn secret(name: String, origin: Option<SecretOrigin>) -> SecretReference {
 
 /// The diagnostic of a machine that cannot confine the child of the `.py` models of `layout`,
 /// if it has any: a run would stop with it (MG-REQ-0688.5).
-fn confinement(ports: &Ports<'_>, layout: &Layout) -> Result<Option<Diagnostic>, CliError> {
+fn confinement(ports: &Ports<'_>, layout: &Layout) -> Result<Option<Diagnostic>, CommandError> {
     let has_python = layout
         .models
         .iter()
@@ -109,7 +109,7 @@ fn confinement(ports: &Ports<'_>, layout: &Layout) -> Result<Option<Diagnostic>,
         Ok(()) => Ok(None),
         Err(error) => match error.code() {
             Some(code) => Ok(Some(Diagnostic::of_code(code, error.to_string()))),
-            None => Err(CliError::Unreadable(error.to_string())),
+            None => Err(CommandError::Unreadable(error.to_string())),
         },
     }
 }
@@ -121,7 +121,7 @@ fn indexes(
     root: &Path,
     configuration: &Configuration,
     name: &str,
-) -> Result<Vec<Diagnostic>, CliError> {
+) -> Result<Vec<Diagnostic>, CommandError> {
     let source = configuration
         .sources
         .iter()

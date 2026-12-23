@@ -5,8 +5,9 @@
 use mergus_ports::{SqlText, sql};
 use mergus_project::ConfigKind;
 
+use crate::Asked;
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::files::{Entry, Plan, toml_string};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
@@ -14,7 +15,7 @@ use crate::commands::scaffold::valid;
 use crate::commands::table::PROFILES;
 
 /// The flag that adds the demo's sample project (MG-REQ-1302).
-pub const DEMO: &str = "--demo";
+pub(crate) const DEMO: &str = "--demo";
 
 /// The default gold location (MG-REQ-1349.1).
 const LOCATION: &str = "gold";
@@ -32,39 +33,40 @@ const GITIGNORE: &str = ".mergus/\n";
 ///
 /// Fails when the current folder cannot be known, when an answer is not valid, and when
 /// `project.toml` or `.gitignore` exists.
-pub fn init(
+pub(crate) fn init(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-) -> Result<Plan, CliError> {
+) -> Result<Plan, CommandError> {
     let root = ports
         .environment
         .current_dir()
-        .map_err(|error| CliError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
     let folder = root
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let asks = !invocation.flag("--yes") && !output.json();
-    let input = ports.input.filter(|_| asks);
-    let mut answer = |option: &str, question: &str, default: &str| -> Result<String, CliError> {
-        if let Some(given) = invocation.value(option) {
-            return Ok(given.to_owned());
-        }
-        let Some(input) = input else {
-            return Ok(default.to_owned());
+    let person = ports.who_answers(Asked::Choice).filter(|_| asks);
+    let mut answer =
+        |option: &str, question: &str, default: &str| -> Result<String, CommandError> {
+            if let Some(given) = invocation.value(option) {
+                return Ok(given.to_owned());
+            }
+            let Some(person) = person else {
+                return Ok(default.to_owned());
+            };
+            output.ask(&format!("{question} [{default}]: "))?;
+            let typed = person.answer(Asked::Choice, &ports.cancel).text();
+            let typed = typed.trim();
+            Ok(if typed.is_empty() { default } else { typed }.to_owned())
         };
-        output.ask(&format!("{question} [{default}]: "))?;
-        let typed = input.line().unwrap_or_default();
-        let typed = typed.trim();
-        Ok(if typed.is_empty() { default } else { typed }.to_owned())
-    };
     let name = answer("--name", "Project name", &default_name(&folder))?;
     let profile = answer("--profile", "Storage profile", PROFILES[0])?;
     let location = answer("--location", "Gold location", LOCATION)?;
     valid("project", &name)?;
     if !PROFILES.contains(&profile.as_str()) {
-        return Err(CliError::InvalidValue {
+        return Err(CommandError::InvalidValue {
             argument: "--profile",
             given: profile,
             closest: PROFILES[0],

@@ -2097,7 +2097,6 @@ dependencies = [
  "mergus-catalog",
  "mergus-contracts",
  "mergus-cycle",
- "mergus-engine-duckdb",
  "mergus-engine-polars",
  "mergus-load",
  "mergus-menura",
@@ -2106,7 +2105,6 @@ dependencies = [
  "mergus-ports",
  "mergus-project",
  "mergus-publish",
- "mergus-quality",
  "mergus-runtime",
  "mergus-security",
  "mergus-sim",
@@ -2116,7 +2114,6 @@ dependencies = [
  "serde_json",
  "sqllogictest",
  "tar",
- "thiserror",
 ]
 
 [[package]]

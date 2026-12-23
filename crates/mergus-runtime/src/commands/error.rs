@@ -10,7 +10,8 @@ const SECRET_HINT: &str = "Give only the name, and write the value on standard i
 
 /// A failure of the binary, outside the checks of the crates it calls.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum CliError {
+#[non_exhaustive]
+pub enum CommandError {
     /// The command line names an unknown command (MG-REQ-0297).
     #[error("unknown command `{given}`; did you mean `{closest}`?")]
     UnknownCommand {
@@ -220,8 +221,17 @@ pub enum CliError {
     Internal(String),
 }
 
-impl CliError {
+impl CommandError {
     /// Returns the `MG-####` code of the error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_runtime::CommandError;
+    ///
+    /// assert_eq!(CommandError::Internal("the socket closed".to_owned()).code(), "MG-1304");
+    /// ```
+    #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
             Self::UnknownCommand { .. }
@@ -259,7 +269,7 @@ impl CliError {
 
     /// Returns the hint of the error when it is more precise than the catalog's: for an
     /// invalid command line, the valid word to use (MG-REQ-0297).
-    pub fn hint(&self) -> Option<String> {
+    pub(crate) fn hint(&self) -> Option<String> {
         match self {
             Self::UnknownCommand { closest, .. }
             | Self::UnknownOption { closest, .. }
@@ -304,7 +314,7 @@ impl CliError {
     }
 
     /// Returns the invocations that address the error (MG-REQ-1334).
-    pub fn next(&self) -> Vec<Vec<String>> {
+    pub(crate) fn next(&self) -> Vec<Vec<String>> {
         match self {
             Self::ProjectNotFound { .. } => {
                 vec![vec![PRODUCT.to_owned(), "init".to_owned()]]

@@ -5,7 +5,7 @@ use mergus_cycle::{Asked, ProjectView};
 use mergus_plan::{Backfill, Instant};
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
 use crate::commands::ports::Ports;
 use crate::commands::settings::max_parallel;
@@ -18,7 +18,7 @@ use crate::commands::table::{Command, EXCLUDE, FROM, MAX_PARALLEL, MODEL, SELECT
 ///
 /// Halts when the selection, a date or a setting is invalid, and when the changed models are
 /// not known.
-pub fn asked(
+pub(crate) fn asked(
     ports: &Ports<'_>,
     invocation: &Invocation,
     view: &ProjectView,
@@ -43,7 +43,7 @@ pub fn asked(
 }
 
 /// The range of a backfill: `--from`, and `--to` or the run's start (MG-REQ-0657.1).
-fn range(invocation: &Invocation, start: Instant) -> Result<Backfill, CliError> {
+fn range(invocation: &Invocation, start: Instant) -> Result<Backfill, CommandError> {
     let from_text = invocation.value(FROM).unwrap_or_default();
     let from = date(FROM, from_text)?;
     let to = match invocation.value(TO) {
@@ -51,7 +51,7 @@ fn range(invocation: &Invocation, start: Instant) -> Result<Backfill, CliError> 
         None => start,
     };
     if to < from {
-        return Err(CliError::InvertedBackfill {
+        return Err(CommandError::InvertedBackfill {
             from: from_text.to_owned(),
             to: invocation.value(TO).unwrap_or_default().to_owned(),
         });
@@ -60,8 +60,8 @@ fn range(invocation: &Invocation, start: Instant) -> Result<Backfill, CliError> 
 }
 
 /// The date `YYYY-MM-DD` given to `option`.
-fn date(option: &'static str, given: &str) -> Result<Instant, CliError> {
-    let invalid = || CliError::InvalidDate {
+fn date(option: &'static str, given: &str) -> Result<Instant, CommandError> {
+    let invalid = || CommandError::InvalidDate {
         option,
         given: given.to_owned(),
     };

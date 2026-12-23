@@ -19,9 +19,8 @@ use mergus_contracts::generated::mergus_events_v1::{
 };
 use serde_json::Value;
 
-use crate::commands::Command;
-use crate::name::PRODUCT;
-use mergus_runtime::Outcome;
+use mergus_contracts::names::BINARY;
+use mergus_runtime::{Command, Outcome};
 
 /// What a person reads of `outcome`, made by `command`.
 pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String {
@@ -57,6 +56,13 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
             manifest_id.as_deref(),
             *tables,
         ),
+        _ => of_change(command, outcome),
+    }
+}
+
+/// What a person reads of `outcome`, the files or the state `command` changed.
+fn of_change(command: Option<Command>, outcome: &Outcome) -> String {
+    match outcome {
         Outcome::Created { paths, dry_run } => match (dry_run, command) {
             (true, _) => lines(paths),
             (false, Some(Command::Init)) => next_steps(),
@@ -238,7 +244,7 @@ fn next_steps() -> String {
     ["new model first_model", "validate", "plan"]
         .iter()
         .fold("Next steps:\n".to_owned(), |text, step| {
-            format!("{text}  {PRODUCT} {step}\n")
+            format!("{text}  {BINARY} {step}\n")
         })
 }
 

@@ -19,17 +19,12 @@
 
 #![forbid(unsafe_code)]
 
+// The examples and the unit tests share one project, which names the crate as its users do.
+#[cfg(test)]
+extern crate self as mergus_runtime;
+
 mod call;
-#[doc(hidden)]
-#[allow(
-    missing_docs,
-    clippy::missing_errors_doc,
-    clippy::missing_panics_doc,
-    clippy::must_use_candidate,
-    reason = "MG-REQ-0116: `mergus-cli` still reaches what is not behind the command API yet; \
-              the last command that moves makes this module private (#810)"
-)]
-pub mod commands;
+mod commands;
 mod ended;
 mod entries;
 mod listener;
@@ -45,8 +40,9 @@ pub use machine::on_this_machine;
 pub use outcome::Outcome;
 pub use request::Request;
 
+pub use commands::args::{Presentation, Verbosity};
 pub use commands::diagnostic::Resolved;
-pub use commands::error::CliError as CommandError;
+pub use commands::error::CommandError;
 pub use commands::table::Command;
 pub use mergus_contracts::{Diagnostic, Location};
 pub use mergus_ports::CancelToken;

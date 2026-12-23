@@ -7,7 +7,7 @@ use mergus_cycle::{RunError, WorkZone};
 use mergus_publish::{Detached, gold_catalog};
 
 use super::Output;
-use crate::commands::error::CliError;
+use crate::commands::error::CommandError;
 use mergus_contracts::Diagnostic;
 
 /// The lease of a command, in the gold at a location of the project at a root.
@@ -20,7 +20,7 @@ struct KeptLease {
 
 /// What the finalizer removes after the report.
 #[derive(Debug, Default)]
-pub struct Handed {
+pub(crate) struct Handed {
     leases: Vec<KeptLease>,
     zones: Vec<WorkZone>,
 }
@@ -28,7 +28,7 @@ pub struct Handed {
 impl Output<'_> {
     /// Hands the lease of the command, in the gold at `location` of the project at `root`,
     /// to the finalizer.
-    pub fn keep_lease(&mut self, (root, location): (PathBuf, String), lease: Detached) {
+    pub(crate) fn keep_lease(&mut self, (root, location): (PathBuf, String), lease: Detached) {
         self.handed.leases.push(KeptLease {
             root,
             location,
@@ -37,13 +37,13 @@ impl Output<'_> {
     }
 
     /// Hands the scratch directory and the run lock of the command to the finalizer.
-    pub fn keep_zone(&mut self, zone: WorkZone) {
+    pub(crate) fn keep_zone(&mut self, zone: WorkZone) {
         self.handed.zones.push(zone);
     }
 
     /// Whether the command holds a run lock already: it ran a run, whose lock its
     /// finalizer releases.
-    pub fn holds_run_lock(&self) -> bool {
+    pub(crate) fn holds_run_lock(&self) -> bool {
         !self.handed.zones.is_empty()
     }
 
@@ -69,7 +69,7 @@ impl Output<'_> {
     /// Prints the warnings `left` for a person on standard error, with or without `--json`:
     /// after the journal load they are no event, since the stream ends with `run_finished`
     /// (MG-REQ-0709.2, MG-REQ-0260).
-    pub(super) fn left_behind(&mut self, left: &[Diagnostic]) -> Result<(), CliError> {
+    pub(super) fn left_behind(&mut self, left: &[Diagnostic]) -> Result<(), CommandError> {
         left.iter().try_for_each(|warning| self.aside(warning))
     }
 }
@@ -79,7 +79,7 @@ impl Output<'_> {
 fn left_behind(error: &RunError) -> Diagnostic {
     let failed = error
         .diagnostic()
-        .unwrap_or_else(|_| Diagnostic::from(&CliError::Unreadable(error.to_string())));
+        .unwrap_or_else(|_| Diagnostic::from(&CommandError::Unreadable(error.to_string())));
     Diagnostic {
         warning: true,
         ..failed
