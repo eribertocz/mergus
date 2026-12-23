@@ -37,6 +37,9 @@ enum Step {
     Interrupt,
 }
 
+/// How many steps a script takes at most, those after its end included.
+const PATIENCE: i128 = 1_000;
+
 /// A clock whose every sleep makes the next step of a script happen, and adds up the time
 /// slept since the last save.
 struct Script<'a> {
@@ -54,8 +57,13 @@ impl Script<'_> {
     fn step(&self) {
         let mut state = self.steps.lock().unwrap();
         if state.0.is_empty() {
-            // A script that forgets its end does not hang the test.
+            // Neither a script that forgets its end nor a preview that nothing cancels hangs
+            // the test.
             self.cancel.cancel();
+            state.1 += 1;
+            if state.1 > PATIENCE {
+                self.computing.store(false, Ordering::SeqCst);
+            }
             return;
         }
         state.1 += 1;
@@ -110,6 +118,10 @@ impl Preview for Asked {
         if model == "slow" {
             self.computing.store(true, Ordering::SeqCst);
             while !ports.cancel.is_cancelled() {
+                if !self.computing.load(Ordering::SeqCst) {
+                    self.asked.borrow_mut().push("never cancelled".to_owned());
+                    return Ok(Some(Vec::new()));
+                }
                 thread::yield_now();
             }
             self.computing.store(false, Ordering::SeqCst);

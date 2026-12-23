@@ -66,8 +66,11 @@ pub(crate) fn dev(
                 show(ports, (&watched, &models), preview, &mut waiting, output)?;
             }
         }
+        if ports.cancel.is_cancelled() {
+            break;
+        }
         saved = watched.saved();
-        if saved.is_none() && !ports.cancel.is_cancelled() {
+        if saved.is_none() {
             ports.clock.sleep(POLL);
         }
     }

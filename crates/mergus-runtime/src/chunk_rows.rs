@@ -177,7 +177,7 @@ pub(crate) fn finalized(
     };
     let mut found = false;
     for batch in rows {
-        found |= read(batch)?.num_rows() > 0;
+        found |= read(batch)?.num_rows() != 0;
         if found {
             break;
         }
