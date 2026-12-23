@@ -79,19 +79,6 @@ pub fn mixed_run(plan: &Plan) -> Option<MixedRun> {
     (!reused.is_empty() && !computed.is_empty()).then_some(MixedRun { reused, computed })
 }
 
-/// Whether the run of `plan` in `environment` of `configuration`, that of every environment,
-/// publishes: it has a gold, and is no [`MixedRun`] unless that gold is `prod`'s
-/// (MG-REQ-0719.5, MG-REQ-1203.5).
-#[must_use]
-pub fn publishes(configuration: &Configuration, environment: &str, plan: &Plan) -> bool {
-    let Ok(selected) = configuration.for_environment(environment) else {
-        return false;
-    };
-    let zones = zone_storage(&selected);
-    zones.iter().any(|storage| storage.zone == Zone::Gold)
-        && (shares_prod_gold(configuration, environment) || mixed_run(plan).is_none())
-}
-
 /// Why reusing `prod` failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ReuseError {

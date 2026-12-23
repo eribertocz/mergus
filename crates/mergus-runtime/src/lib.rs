@@ -234,8 +234,8 @@ pub use retention::{
 };
 pub use reuse::{
     MIXED_RUN, MixedRun, PROD_UNREADABLE, ProdProject, ReuseError, ReusePorts, SHARED_TABLE,
-    check_shared_writes, masked_models, mixed_run, prod_manifest, publishes, read_reused,
-    reused_definitions, reused_entry, shares_prod_gold,
+    check_shared_writes, masked_models, mixed_run, prod_manifest, read_reused, reused_definitions,
+    reused_entry, shares_prod_gold,
 };
 pub use rollback::{
     NO_PREVIOUS_MANIFEST, PREVIOUS_EXPIRED, ROLLBACK_MOVED, RollbackError, RollbackPlan,
@@ -248,7 +248,7 @@ pub use run::{
     PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel,
     ReadPorts, ReadProject, ResultRecord, ResultTests, ResultVerdict, Run, RunError, RunLock,
     RunReport, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure,
-    TestedResult, Work, WorkZone, add_uses, model_wall_times, plan_models, plan_project,
+    TestedResult, Work, WorkZone, add_uses, model_wall_times, plan_models, plan_project, publishes,
     read_project, scratch_dir, stored_schema, with_macros,
 };
 pub use schedule::{

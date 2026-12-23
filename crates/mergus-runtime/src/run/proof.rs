@@ -7,9 +7,11 @@ use std::path::Path;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, Storage};
 use mergus_ports::{FileSystem, PortError};
+use mergus_project::Configuration;
 
 use super::candidate::Candidates;
 use super::{Run, RunError};
+use crate::{Zone, mixed_run, shares_prod_gold, zone_storage};
 
 /// The folder of a candidate with one file per model whose blocking tests are left to stage 6
 /// and did not pass on it yet: two models with the same fingerprint have one candidate. One of
@@ -53,6 +55,19 @@ impl Found {
         }
         make(&self.proved)
     }
+}
+
+/// Whether the run of `plan` in `environment` of `configuration`, that of every environment,
+/// publishes: it has a gold, and is no [`crate::MixedRun`] unless that gold is `prod`'s
+/// (MG-REQ-0719.5, MG-REQ-1203.5).
+#[must_use]
+pub fn publishes(configuration: &Configuration, environment: &str, plan: &Plan) -> bool {
+    let Ok(selected) = configuration.for_environment(environment) else {
+        return false;
+    };
+    let zones = zone_storage(&selected);
+    zones.iter().any(|storage| storage.zone == Zone::Gold)
+        && (shares_prod_gold(configuration, environment) || mixed_run(plan).is_none())
 }
 
 impl Run<'_> {

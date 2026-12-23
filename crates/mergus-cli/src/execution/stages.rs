@@ -79,13 +79,8 @@ pub(super) fn stages(
         Ok(store) => store,
         Err(diagnostic) => return Ok(Staged::Refused(vec![diagnostic])),
     };
-    let checked = checked(
-        stage,
-        project,
-        (read, store.as_ref()),
-        (&mut request, publishing),
-        output,
-    )?;
+    let sources = (project, read, store.as_ref());
+    let checked = checked(stage, sources, (&mut request, publishing), output)?;
     let (plan, cleared) = match checked {
         Ok(checked) => checked,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
@@ -95,8 +90,7 @@ pub(super) fn stages(
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
     let made = (&request, &plan, &publishing.of_plan(&tests, &plan));
-    let none = BTreeMap::new();
-    let left = match upstream::results(stage, (project, read, asked), made, &none)? {
+    let left = match upstream::results(stage, (project, read, asked), made, &Left::new())? {
         Ok(left) => left,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
@@ -158,8 +152,7 @@ fn staged(
 /// the proof that it passed the gates; or the diagnostics that refuse it.
 fn checked(
     (context, cycle, reuse): StageContext<'_, '_>,
-    project: &Project,
-    (read, store): (&ReadProject, Option<&Intermediates<'_>>),
+    (project, read, store): (&Project, &ReadProject, Option<&Intermediates<'_>>),
     (request, publishing): (&mut PlanRequest, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Result<(Plan, Cleared), Vec<Diagnostic>>, CliError> {

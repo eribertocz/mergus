@@ -239,33 +239,24 @@ fn mg_req_0803_3_a_failed_result_that_another_run_may_read_is_marked() {
     let dir = failed("run2");
     assert!(files.exists(&dir.join("result.arrow")).unwrap());
     let fingerprint = dir.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(
-        !Run::results(&files, root())
+    let found = || {
+        Run::results(&files, root())
             .unwrap()
             .proved
             .contains(&fingerprint)
-    );
+    };
+    assert!(!found());
     let preview = Run::begin(&files, root(), "run3", CancelToken::new()).unwrap();
     assert_eq!(preview.candidate(&fingerprint).unwrap(), None);
     end(preview);
     // The next run computes both again, and one fails again.
     assert_eq!(failed("run4"), dir);
-    assert!(
-        !Run::results(&files, root())
-            .unwrap()
-            .proved
-            .contains(&fingerprint)
-    );
+    assert!(!found());
 
     // Rows that passed the tests replace the ones that failed.
     let (ended, _) = ran(&files, "run5", ("orders_same", false));
     assert!(matches!(ended, Ok(Executed::Finished { .. })), "{ended:?}");
-    assert!(
-        Run::results(&files, root())
-            .unwrap()
-            .proved
-            .contains(&fingerprint)
-    );
+    assert!(found());
     assert_eq!(of_run(&dir), "run5");
     let there = ["stg_orders", "orders_big", "orders_same"];
     let project = read(&files);

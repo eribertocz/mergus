@@ -44,7 +44,7 @@ pub use plan::{add_uses, plan_models, plan_project, with_macros};
 pub use polars_work::{
     PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, stored_schema,
 };
-pub use proof::Found;
+pub use proof::{Found, publishes};
 pub use read::{ReadError, ReadModel, ReadPorts, ReadProject, read_project};
 pub use read_errors::FileErrors;
 pub use report::RunReport;
