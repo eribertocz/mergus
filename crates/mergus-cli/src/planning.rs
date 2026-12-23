@@ -21,7 +21,7 @@ use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
-use crate::execution::found::{missed, planned_models, selected, with_results};
+use crate::execution::found::{missed, planned_run, selected, with_results};
 use crate::execution::gates::gold_pii;
 use crate::execution::upstream::{Requested, joined, with_unpublished};
 use crate::inputs::{extracted_first, raw_summary};
@@ -119,10 +119,12 @@ pub(crate) fn make(
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     let diagnostics: Vec<Diagnostic> = read.warnings.iter().map(Diagnostic::of_warning).collect();
-    if let Err(diagnostics) = with_results(ports, &project, &read.configuration, &mut request)? {
-        return Ok(Err(diagnostics));
-    }
-    let plan = match planned_models(&project, &request)? {
+    let every = &read.configuration;
+    let found = match with_results(ports, &project, every, &mut request)? {
+        Ok(found) => found,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    let plan = match planned_run(ports, (&project, every), (&request, &found))? {
         Ok(plan) => plan,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };

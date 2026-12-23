@@ -243,13 +243,13 @@ pub use rollback::{
 };
 pub use run::{
     Adopted, BytesScanned, CANCELLED_EXIT_CODE, CANDIDATES, COMPLETE, CancelToken, Executed,
-    Extraction, FileErrors, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Limit, LimitStop,
-    Limits, ModelTimeStop, ModelWork, PREVIEWS, PolarsModel, PolarsParameter, PolarsSource,
-    PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel, ReadPorts,
-    ReadProject, ResultRecord, ResultTests, ResultVerdict, Run, RunError, RunLock, RunReport,
-    Share, Shared, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure,
-    TestedResult, Work, WorkZone, add_uses, model_wall_times, plan_models, plan_project,
-    read_project, scratch_dir, sharing, stored_schema, with_macros,
+    Extraction, FileErrors, Found, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Limit,
+    LimitStop, Limits, ModelTimeStop, ModelWork, PREVIEWS, PolarsModel, PolarsParameter,
+    PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel,
+    ReadPorts, ReadProject, ResultRecord, ResultTests, ResultVerdict, Run, RunError, RunLock,
+    RunReport, Share, Shared, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents,
+    StepFailure, TestedResult, Work, WorkZone, add_uses, model_wall_times, plan_models,
+    plan_project, publishes, read_project, scratch_dir, sharing, stored_schema, with_macros,
 };
 pub use schedule::{
     AttachSource, Decision, DueCheck, HeldBy, InProgress, ListedFile, NOT_SCHEDULED, Pending,

@@ -8,7 +8,7 @@ use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_plan::{Plan, Storage};
 use mergus_ports::{Database, DatabaseLocation, FileSystem, PortError, SessionLock, SqlParser};
-use mergus_quality::{CheckEntry, Gate, Relation, Scope, named_models};
+use mergus_quality::{Action, CheckEntry, Gate, Relation, Scope, named_models};
 use mergus_security::PiiKey;
 
 use super::candidate;
@@ -140,6 +140,8 @@ struct Tested {
 pub struct StageTests<'a> {
     ports: ResultPorts<'a>,
     models: BTreeMap<String, Tested>,
+    /// The computed models whose blocking tests stage 6 runs.
+    left: BTreeSet<String>,
     labels: Option<ProjectPii>,
     sample: u32,
     run_time: i64,
@@ -158,14 +160,20 @@ impl<'a> StageTests<'a> {
         plan: &Plan,
         tests: &TestPlan,
     ) -> Result<Self, StepFailure> {
-        let mut models = BTreeMap::new();
+        let (mut models, mut left) = (BTreeMap::new(), BTreeSet::new());
         for step in &plan.document().steps {
             let model = &step.model;
-            if step.action != StepAction::Compute || tests.in_stage6(plan, model) {
+            if step.action != StepAction::Compute {
                 continue;
             }
             let entries = checks(ports.parser, read, model)
                 .map_err(|message| failure(model, INTERNAL, message))?;
+            if tests.in_stage6(plan, model) {
+                if entries.iter().any(|it| it.check.action == Action::Block) {
+                    left.insert(model.clone());
+                }
+                continue;
+            }
             if entries.is_empty() {
                 continue;
             }
@@ -181,6 +189,7 @@ impl<'a> StageTests<'a> {
         Ok(Self {
             ports,
             models,
+            left,
             labels,
             sample: outputs::sample(read),
             run_time,
@@ -242,6 +251,10 @@ impl ResultTests for StageTests<'_> {
             .filter(|name| *name != model)
             .map(str::to_owned)
             .collect()
+    }
+
+    fn left(&self, model: &str) -> bool {
+        self.left.contains(model)
     }
 
     fn run(&self, tested: &TestedResult<'_>) -> Result<ResultVerdict, StepFailure> {

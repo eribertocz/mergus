@@ -118,7 +118,7 @@ impl ReuseError {
 
 /// The gold of `prod` of `configuration`: `[environments.prod].gold`, else `[gold]`
 /// (MG-REQ-1206.2); `None` when it has none.
-fn prod_gold(configuration: &Configuration) -> Option<ZoneStorage> {
+pub(crate) fn prod_gold(configuration: &Configuration) -> Option<ZoneStorage> {
     let configuration = configuration.for_environment(PROD).ok()?;
     zone_storage(&configuration)
         .into_iter()
@@ -201,9 +201,9 @@ pub fn reused_definitions(layout: &Layout, prod: &MergusManifest) -> BTreeMap<St
         .collect()
 }
 
-/// Those of `models`, each with the tables it reads, that a `dev-*` environment never reuses from `prod`: those that read,
-/// directly or through other models, a raw table with a column decided `pseudonymize` or
-/// `allow` in `sources`, whose values its own raw holds under its own key (MG-REQ-1203.6).
+/// Those of `models`, each with the tables it reads, that a `dev-*` environment never reuses
+/// from `prod`: those that read, directly or through other models, a raw table with a column
+/// decided `pseudonymize` or `allow` in `sources`, whose values its own raw holds under its own key (MG-REQ-1203.6).
 #[must_use]
 pub fn masked_models(models: &[(&str, &[String])], sources: &[Source]) -> BTreeSet<String> {
     let mut masked: BTreeSet<String> = BTreeSet::new();

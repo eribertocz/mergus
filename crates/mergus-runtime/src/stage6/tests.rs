@@ -14,8 +14,8 @@ use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
 use super::freshness::members;
-use super::tables::{tables, written_results};
-use super::{ResultPorts, StageTests, TestPlan};
+use super::tables::tables;
+use super::{ResultPorts, StageTests, TestPlan, written_results};
 use crate::{
     CancelToken, ReadPorts, ReadProject, ResultTests as _, TestedResult, plan_project, read_project,
 };
@@ -104,7 +104,7 @@ fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
     let one = BTreeSet::from([fingerprint(&skips_one, "one")]);
     // Nothing published: `two`, which the run computes, is written too and is no kept result.
     let written = |plan: &Plan, previous: Option<&MergusManifest>| {
-        written_results(&read, plan, ((previous, None), false))
+        written_results(&read, plan, ((previous, None), false, None))
     };
     assert_eq!(written(&skips_one, None), one);
 
@@ -125,7 +125,13 @@ fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
 
     // Both are kept and published: both are in the publication, and neither has rows.
     let skips = plan(&read, &["one", "two"], &[]);
-    let found = tables(&files, &read, &skips, ((Some(&published), None), false)).unwrap();
+    let found = tables(
+        &files,
+        &read,
+        &skips,
+        ((Some(&published), None), false, None),
+    )
+    .unwrap();
     let models = found.planned.iter();
     let models: Vec<(&str, bool)> = models
         .map(|table| (table.model.as_str(), table.rows.is_some()))
@@ -143,7 +149,7 @@ fn mg_req_1201_a_publication_reads_no_result_of_a_reused_model() {
     other["physical"] = json!("other__1");
     let prod = manifest(&[other]);
     for shares_prod in [false, true] {
-        let start = ((None, Some(&prod)), shares_prod);
+        let start = ((None, Some(&prod)), shares_prod, None);
         assert_eq!(written_results(&read, &reuses, start), BTreeSet::new());
     }
 }
