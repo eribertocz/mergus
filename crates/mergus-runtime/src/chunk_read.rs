@@ -258,7 +258,7 @@ fn matched(
         let keys = Keys::new(schema, key).map_err(failed)?;
         let read = chunk.rows.iter().chain(&chunk.deleted);
         let keys = keys.batch(read).map_err(failed)?;
-        if keys.num_rows() > 0 {
+        if keys.num_rows() != 0 {
             let version = load.raw_version.as_ref();
             let keys = RowFilter::Keys(keys);
             let found = rows_at(stores.raw, current, version, Some(&keys))?;
