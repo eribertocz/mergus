@@ -12,6 +12,7 @@ use mergus_runtime::{
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain};
 
 use super::store::Store;
+use crate::inputs::world::ERP;
 
 /// The load of `table` at `second` that reached `watermark`.
 #[cfg(test)]
@@ -57,6 +58,7 @@ fn record(reader: &TriggerCheck<'_>) {
         load("sales", 2, Some("new")),
         load("sales", 1, Some("old")),
         load("stock", 1, Some("7")),
+        load("whole", 4, None),
         load("whole", 1, None),
         load("other", 3, Some("not asked")),
     ] {
@@ -64,8 +66,10 @@ fn record(reader: &TriggerCheck<'_>) {
     }
 }
 
-#[test]
-fn mg_req_0740_the_last_watermark_of_each_raw_table() {
+/// Gives `check` what reads the ops zone of a project, declared and never committed, whose source
+/// `erp` has the tables `whole` and `fresh`, without a key; nothing without `ducklake`.
+#[cfg(test)]
+fn with_ops(check: impl FnOnce(&TriggerCheck<'_>)) {
     let Some(store) = Store::new() else {
         return;
     };
@@ -74,6 +78,8 @@ fn mg_req_0740_the_last_watermark_of_each_raw_table() {
     let ops = folder.display().to_string();
     let toml = format!("name = \"sales\"\n[ops]\nprofile = \"local\"\nlocation = '{ops}'\n");
     store.write("project.toml", &toml);
+    let source = format!("{ERP}\n[tables.whole]\n\n[tables.fresh]\n");
+    store.write("sources/erp.toml", &source);
     let read = store.read();
     let (environment, keychain) = (
         SimEnvironment::new([] as [(&str, &str); 0], None),
@@ -85,21 +91,46 @@ fn mg_req_0740_the_last_watermark_of_each_raw_table() {
         clock: clock(),
         witness: None,
     };
-    let reader = TriggerCheck {
+    check(&TriggerCheck {
         database: &store.database,
         files: &RealFileSystem,
         secrets: &secrets,
         root: &read.root,
         configuration: &read.configuration,
-    };
-    let key = |table: &str| ("erp".to_owned(), table.to_owned());
-    let asked = BTreeSet::from(["sales", "stock", "whole", "never"].map(key));
-    // Never committed: none.
-    assert_eq!(last_watermarks(&reader, &asked).unwrap(), BTreeMap::new());
+    });
+}
 
-    record(&reader);
-    let found = last_watermarks(&reader, &asked).unwrap();
-    let expected = [("sales", "new"), ("stock", "7")];
-    let expected = expected.map(|(table, value)| (key(table), value.to_owned()));
-    assert_eq!(found, BTreeMap::from(expected));
+#[test]
+fn mg_req_0740_the_last_watermark_of_each_raw_table() {
+    with_ops(|reader| {
+        let key = |table: &str| ("erp".to_owned(), table.to_owned());
+        let asked = BTreeSet::from(["sales", "stock", "whole", "never"].map(key));
+        // Never committed: none.
+        assert_eq!(last_watermarks(reader, &asked).unwrap(), BTreeMap::new());
+
+        record(reader);
+        let found = last_watermarks(reader, &asked).unwrap();
+        let expected = [("sales", "new"), ("stock", "7")];
+        let expected = expected.map(|(table, value)| (key(table), value.to_owned()));
+        assert_eq!(found, BTreeMap::from(expected));
+    });
+}
+
+/// The token of a table without a key is its last load; one never loaded has none, and a name
+/// the project does not declare is not there (MG-REQ-0711.1).
+#[test]
+fn mg_req_1355_the_raw_tokens_of_a_real_registry() {
+    with_ops(|reader| {
+        record(reader);
+        let asked = ["raw.erp__whole", "raw.erp__fresh", "raw.erp__unknown"];
+        let asked = BTreeSet::from(asked.map(str::to_owned));
+        let expected = [
+            ("raw.erp__fresh".to_owned(), None),
+            ("raw.erp__whole".to_owned(), Some("4".to_owned())),
+        ];
+        assert_eq!(
+            reader.raw_tokens(&[], &asked).unwrap(),
+            BTreeMap::from(expected)
+        );
+    });
 }
