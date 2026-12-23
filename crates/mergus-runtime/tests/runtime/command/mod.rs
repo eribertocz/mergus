@@ -101,6 +101,11 @@ fn mg_req_1354_1_the_version_is_a_command_of_no_project() {
             let done = perform(ports, call, &words(line), listener).unwrap();
             assert!(matches!(done.outcome, Some(Outcome::Version(_))), "{line}");
         }
+        let done = perform(ports, call, &words("run --help"), listener).unwrap();
+        let Some(Outcome::Help(help)) = done.outcome else {
+            panic!("no help");
+        };
+        assert!(help.starts_with("Usage: mergus run "), "{help}");
         assert!(perform(ports, call, &words("ls --version"), listener).is_err());
         assert!(listener.0.len() == 2, "{:?}", listener.0);
     });
@@ -208,5 +213,26 @@ fn mg_req_1313_a_key_keeps_what_the_edge_showed() {
         ports.clock.sleep(std::time::Duration::from_secs(1));
         let stopped = new_model(ports, call, &request, &mut second).unwrap_err();
         assert!(stopped.error().unwrap().message.contains("customers"));
+    });
+}
+
+#[test]
+fn mg_req_1316_6_words_that_need_others_say_which() {
+    on_a_project(|ports, call, listener| {
+        for (line, needs) in [
+            ("run status r --timeout 1s", "--wait"),
+            ("lineage orders", "--upstream"),
+            ("schema", "command"),
+        ] {
+            let stopped = perform(ports, call, &words(line), listener).unwrap_err();
+            let error = stopped.error().unwrap();
+            assert!(error.message.contains(needs), "{line}: {}", error.message);
+        }
+        // A run status without `--timeout`, or with both, and another command are whole.
+        for line in ["run status r", "run status r --wait --timeout 1s", "ls"] {
+            let ended = perform(ports, call, &words(line), listener);
+            let code = ended.err().and_then(|it| Some(it.error()?.code.to_owned()));
+            assert_ne!(code.as_deref(), Some("MG-1301"), "{line}");
+        }
     });
 }
