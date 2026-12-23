@@ -272,3 +272,54 @@ fn mg_req_0803_3_a_marked_result_is_deleted_once_no_other_run_is_alive() {
         assert!(!files.exists(&dir).unwrap(), "{selected:?}");
     }
 }
+
+/// A step whose result is marked while the run that took it reads it keeps those rows, unless it
+/// has a pinned result, which a candidate without the mark goes before.
+#[test]
+fn mg_req_0803_3_a_marked_result_gives_way_to_a_pinned_one_only() {
+    for (marked, pinned, expected) in [
+        (false, false, 2),
+        (false, true, 2),
+        (true, false, 2),
+        (true, true, 1),
+    ] {
+        let files = project(&[
+            ("project.toml", "name = \"sales\"\n"),
+            ("models/stg_orders.sql", STG),
+            ("models/orders_big.sql", BIG),
+            (
+                "models/orders_same.sql",
+                "SELECT id FROM stg_orders WHERE id > 2",
+            ),
+        ]);
+        let (database, read) = (database(), read(&files));
+        let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+        let first = plan(&read, run.available(), 1);
+        let mut work = models(&files, &database, &read, &Log::default(), None);
+        let adopted = run.adopt(&first).unwrap();
+        run.execute(&adopted, &cleared(), &mut work).unwrap();
+        end(run);
+
+        let candidates = at(".mergus/work/candidates");
+        let of = |model: &str| candidates.join(fingerprint(&first, model));
+        files.remove_dir_all(&of("orders_big")).unwrap();
+        let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+        let planned = plan(&read, run.available(), 1);
+        let mut adopted = run.adopt(&planned).unwrap();
+        if marked {
+            files.write(&of("stg_orders").join("failed"), b"").unwrap();
+        }
+        if pinned {
+            // The one row of `orders_same` tells the pinned result from the candidate.
+            let file = of("orders_same").join("result.arrow");
+            adopted = adopted.with_pinned([("stg_orders".to_owned(), file)].into());
+        }
+        let mut work = models(&files, &database, &read, &Log::default(), None);
+        let ended = run.execute(&adopted, &cleared(), &mut work).unwrap();
+        let Executed::Finished { rows } = ended else {
+            panic!("{ended:?}");
+        };
+        assert_eq!(rows.get("orders_big"), Some(&expected), "{marked} {pinned}");
+        end(run);
+    }
+}
