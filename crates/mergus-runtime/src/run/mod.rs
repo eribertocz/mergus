@@ -15,6 +15,7 @@ mod handover;
 mod limits;
 mod plan;
 mod polars_work;
+mod raw_rows;
 mod read;
 mod read_errors;
 mod report;

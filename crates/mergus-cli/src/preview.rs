@@ -12,15 +12,15 @@ use std::path::PathBuf;
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, PlanError, PlanRequest};
-use mergus_ports::{Database, PortError, Python, ResultColumn};
+use mergus_ports::{PortError, ResultColumn};
 use mergus_project::{
-    Configuration, KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication,
-    StepHeader, WrittenStep, read_configuration, read_sql_steps,
+    KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication, StepHeader,
+    WrittenStep, read_configuration, read_sql_steps,
 };
 use mergus_runtime::{
-    Executed, ModelWork, Page, ReadError, ReadModel, ReadPorts, ReadProject, Run, RunError,
-    RunInputs, SqlCatalog, StepFailure, StepModels, Work, as_text, column_type, needed_results,
-    plan_project, read_page, read_project, salted, take_raw_snapshot,
+    Executed, ModelWork, Page, ReadModel, ReadProject, Run, RunError, RunInputs, SqlCatalog,
+    StepFailure, StepModels, Work, as_text, column_type, needed_results, plan_project, read_page,
+    salted, take_raw_snapshot,
 };
 
 use crate::args::Invocation;
@@ -30,11 +30,11 @@ use crate::diagnostic::Diagnostic;
 use crate::environment;
 use crate::error::CliError;
 use crate::execution::reuse::{Reuse, prod_of};
-use crate::execution::{interpreter, of_run, parameters as run_parameters, stored};
+use crate::execution::{of_run, parameters as run_parameters, stored};
 use crate::exit;
 use crate::inputs::{loaded_inputs, raw_tokens};
 use crate::limits::count;
-use crate::models::{self, Project};
+use crate::models::{self, Opened, Project};
 use crate::numbering::stored_columns;
 use crate::output::Output;
 use crate::output::preview::{Shown, parameter_value, used_parameters};
@@ -177,18 +177,27 @@ fn shown(
     rows: (u64, u64),
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, Stop> {
-    let project = valid(models::read(ports))?;
-    if project.model(name).is_none() {
-        let names = project.models.iter().map(|model| model.name());
-        return Err(unknown("model", name, names).into());
-    }
-    let database = ports.database.ok_or(CliError::NoDatabase)?;
     let run_id = output.run_id().to_owned();
-    let python = match interpreter(ports, &project, &run_id) {
-        Err(_) if ports.cancel.is_cancelled() => return Err(Stop::Cancelled),
-        python => python?,
+    let asked = |project: &Project| {
+        if project.model(name).is_none() {
+            let names = project.models.iter().map(|model| model.name());
+            return Err(Stop::from(unknown("model", name, names)));
+        }
+        Ok(ports.database.ok_or(CliError::NoDatabase)?)
     };
-    let (mut read, original) = read(ports, database, python.as_deref(), &project)?;
+    let opened = match models::open(ports, &run_id, asked) {
+        Err(_) if ports.cancel.is_cancelled() => return Err(Stop::Cancelled),
+        opened => opened?,
+    };
+    let Opened {
+        project,
+        mut read,
+        python,
+        asked: database,
+    } = opened.map_err(Stop::Refused)?;
+    let original = read.configuration.clone();
+    read.configuration = environment::seen(ports, &project.root, &original)
+        .map_err(|error| CliError::Internal(error.to_string()))?;
     read.configuration.parameters =
         parameters_with(read.configuration.parameters, given).map_err(|found| *found)?;
     let mut request = request(ports, &read)?;
@@ -253,33 +262,6 @@ fn parameters_with(
 
 /// The rows `--limit` shows when it is not given (MG-REQ-0680.1).
 const DEFAULT_LIMIT: u64 = 100;
-
-/// Stage 1 of a run, every error at once (MG-REQ-0702): `project` as the environment of
-/// `ports` sees it, and the configuration of every environment.
-fn read(
-    ports: &Ports<'_>,
-    database: &dyn Database,
-    python: Option<&dyn Python>,
-    project: &Project,
-) -> Result<(ReadProject, Configuration), Stop> {
-    let read_ports = ReadPorts {
-        files: ports.files,
-        parser: ports.sql_parser,
-        python,
-        database: Some(database),
-    };
-    let mut read = read_project(&read_ports, &project.root).map_err(|error| match error {
-        ReadError::Invalid(files) => {
-            let errors = files.iter().flat_map(|file| &file.errors);
-            Stop::Refused(errors.map(Diagnostic::of_project).collect())
-        }
-        ReadError::Unreadable(error) => CliError::Unreadable(error.to_string()).into(),
-    })?;
-    let original = read.configuration.clone();
-    read.configuration = environment::seen(ports, &project.root, &original)
-        .map_err(|error| CliError::Internal(error.to_string()))?;
-    Ok((read, original))
-}
 
 /// The plan request of a preview of `read`, with the raw tokens of the last loads
 /// (MG-REQ-0711.1): nothing is extracted, and no intermediate is stored.
@@ -369,23 +351,22 @@ impl<'p> Preview<'p> {
         salt.push(format!("step {step}"));
         let model = salted(model, &salt);
         let Upstream {
-            mut models, found, ..
+            mut models,
+            found,
+            inputs,
         } = self.upstream(std::slice::from_ref(&model))?;
         let shown = (self.model, Some(step));
-        let (work, _) = valid(polars_work(
-            &self.context,
-            self.read,
-            shown,
-            &found.columns,
-            &found.schemas,
-        ))?;
+        let results = (&found.columns, &found.schemas);
+        let mut raw = found.raw;
+        let planned = polars_work(&self.context, self.read, shown, results, &inputs, &mut raw);
+        let (work, _) = valid(planned)?;
         let mut works = found.models;
         works.insert(step.to_owned(), Box::new(work));
         models.push(model);
         Ok(Steps {
             models,
             works,
-            raw: found.raw,
+            raw,
             target: (step.to_owned(), step.to_owned()),
             columns: None,
             text: false,
@@ -469,7 +450,7 @@ impl<'p> Preview<'p> {
         // model (MG-REQ-0696, MG-REQ-0644).
         model.parameters.clone_from(&sql.parameters);
         let model = salted(model, &self.salt(&sql.parameters));
-        let given = (&sql, &from.columns, from.macros.clone());
+        let given = (&sql, (&from.columns, &from.schemas), from.macros.clone());
         let raw = &mut steps.raw;
         let segment = computed(&self.context, self.read, &model, &from.inputs, given, raw)??;
         let name = model.options.name.clone();

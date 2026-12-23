@@ -1,0 +1,125 @@
+//! MG-REQ-0679.3 on the real DuckDB: the rows of a segment given to its caller one batch at a
+//! time, in no file, by a query that waits for whoever reads them.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use arrow::array::AsArray;
+use arrow::datatypes::{DataType, Field, Int64Type, Schema};
+use mergus_engine_duckdb::{
+    Boundary, EngineError, Segment, SegmentRows, Table, Transport, read_segment,
+};
+use mergus_ports::CancelToken;
+use mergus_ports::real::{RealDatabase, RealFileSystem};
+
+/// The segment `sql` of the model `ids`, whose one column `id` is of the type `data_type`.
+#[cfg(test)]
+fn segment(sql: &str, data_type: DataType) -> Segment {
+    Segment {
+        sql: sql.to_owned(),
+        params: Vec::new(),
+        macros: Vec::new(),
+        catalogs: Vec::new(),
+        snapshot: None,
+        duckdb_files: Vec::new(),
+        postgres: Vec::new(),
+        in_place: Vec::new(),
+        inputs: Vec::new(),
+        output: Table {
+            name: "ids".to_owned(),
+            schema: Arc::new(Schema::new(vec![Field::new("id", data_type, true)])),
+            boundary: Boundary {
+                transport: Transport::SharedMemory,
+                // No file can be created there: the rows must not need one.
+                path: PathBuf::from("/nonexistent/ids.arrow"),
+            },
+        },
+    }
+}
+
+/// The rows of `segment`, on a database of its own.
+#[cfg(test)]
+fn read(segment: Segment, cancel: &CancelToken) -> Result<SegmentRows, EngineError> {
+    let cache = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("segment-rows");
+    read_segment(&RealDatabase::new(&cache), &RealFileSystem, segment, cancel)
+}
+
+/// More rows than any test reads: only a query that waits for its reader ends in time.
+const ENDLESS: &str = "SELECT range AS id FROM range(1000000000000)";
+
+#[test]
+fn mg_req_0679_rows_of_a_segment_come_in_batches_and_no_file() {
+    let ids = segment("SELECT range AS id FROM range(10000)", DataType::Int64);
+    let mut next = 0;
+    let mut batches = 0;
+    for batch in read(ids, &CancelToken::new()).unwrap() {
+        let batch = batch.unwrap();
+        for id in batch.column(0).as_primitive::<Int64Type>().values() {
+            assert_eq!(*id, next);
+            next += 1;
+        }
+        batches += 1;
+    }
+    assert_eq!(next, 10_000);
+    assert!(batches > 1, "{batches}");
+
+    let none = segment("SELECT range AS id FROM range(0)", DataType::Int64);
+    let mut rows = read(none, &CancelToken::new()).unwrap();
+    // Ended, it stays so.
+    for _ in 0..2 {
+        assert!(
+            rows.next()
+                .is_none_or(|batch| batch.unwrap().num_rows() == 0)
+        );
+    }
+}
+
+#[test]
+fn mg_req_0679_a_reader_that_stops_ends_the_query() {
+    let mut rows = read(segment(ENDLESS, DataType::Int64), &CancelToken::new()).unwrap();
+    assert!(rows.next().unwrap().unwrap().num_rows() > 0);
+    drop(rows);
+    // Also one that read nothing.
+    drop(read(segment(ENDLESS, DataType::Int64), &CancelToken::new()).unwrap());
+}
+
+#[test]
+fn mg_req_0708_a_cancelled_reading_stops() {
+    let cancel = CancelToken::new();
+    let mut rows = read(segment(ENDLESS, DataType::Int64), &cancel).unwrap();
+    assert!(rows.next().unwrap().is_ok());
+    cancel.cancel();
+    // At most the batch the query waited with comes before the end.
+    let last = rows.by_ref().take(10).find_map(Result::err);
+    assert!(matches!(last, Some(EngineError::Cancelled)), "{last:?}");
+    assert!(rows.next().is_none());
+    // A set token opens no session.
+    let refused = read(segment(ENDLESS, DataType::Int64), &cancel);
+    assert!(matches!(refused.err(), Some(EngineError::Cancelled)));
+}
+
+#[test]
+fn mg_req_0180_rows_of_another_type_than_declared_are_refused_before_any() {
+    let error = read(segment(ENDLESS, DataType::Int32), &CancelToken::new());
+    assert_eq!(error.err().and_then(|error| error.code()), Some("MG-0101"));
+    // A type DuckDB holds no value of exactly is refused before the session opens.
+    let nested = DataType::Time64(arrow::datatypes::TimeUnit::Microsecond);
+    let error = read(segment(ENDLESS, nested), &CancelToken::new());
+    assert_eq!(error.err().and_then(|error| error.code()), Some("MG-0101"));
+}
+
+#[test]
+fn mg_req_0134_a_reading_fails_as_a_segment_does() {
+    // DuckDB finds out while it computes the rows: the failure is the last item.
+    let late = "SELECT CASE WHEN range < 5000 THEN range \
+                ELSE CAST('x' || range AS BIGINT) END AS id FROM range(10000)";
+    let mut rows = read(segment(late, DataType::Int64), &CancelToken::new()).unwrap();
+    let error = rows.by_ref().take(100).find_map(Result::err).unwrap();
+    assert_eq!(error.code(), Some("MG-0708"), "{error}");
+    assert!(error.to_string().contains("model `ids`"), "{error}");
+    assert!(rows.next().is_none());
+    // The session is locked before the text runs.
+    let file = "SELECT 1::BIGINT AS id FROM read_text('/etc/hostname')";
+    let error = read(segment(file, DataType::Int64), &CancelToken::new());
+    assert_eq!(error.err().and_then(|error| error.code()), Some("MG-0103"));
+}

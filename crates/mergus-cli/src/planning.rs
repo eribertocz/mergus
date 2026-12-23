@@ -11,7 +11,7 @@ use mergus_contracts::generated::mergus_events_v1::{
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
 use mergus_plan::{Plan, PlanError, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
-use mergus_project::{Configuration, Source, read_configuration};
+use mergus_project::{Configuration, Source};
 use mergus_runtime::{raw_off_sources, raw_retention, show_retention};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
@@ -21,17 +21,17 @@ use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::environment::of_environment;
 use crate::error::CliError;
+use crate::execution::gates::gold_pii;
 use crate::execution::reuse::reused;
 use crate::execution::stored;
 use crate::inputs::{extracted_first, last_tokens, raw_summary};
-use crate::models::{self, Project};
+use crate::models::{self, Project, Whole};
 use crate::output::{Output, no_result};
 use crate::pii;
 use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
 use crate::time::run_start;
-use crate::validate::collect;
 
 /// The folder of the plans, relative to the project root.
 const PLANS: &str = ".mergus/plans";
@@ -41,7 +41,7 @@ pub(crate) struct Made {
     pub(crate) plan: Plan,
     project: Project,
     configuration: Configuration,
-    /// The warnings found while reading the configuration.
+    /// The warnings found while reading the project.
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -94,21 +94,17 @@ pub(crate) fn make(
     invocation: &Invocation,
     run_id: &str,
 ) -> Result<Result<Made, Vec<Diagnostic>>, CliError> {
-    let mut project = match models::read(ports)? {
-        Ok(project) => project,
+    // MG-REQ-0687, MG-REQ-0689: the `.py` models, read as `validate` does.
+    let Whole {
+        project,
+        read,
+        warnings: diagnostics,
+    } = match models::read(ports, run_id)? {
+        Ok(whole) => whole,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
-    let mut diagnostics = Vec::new();
-    let read = read_configuration(ports.files, &project.root);
-    let Some(configuration) = collect(read, &mut diagnostics)? else {
-        return Ok(Err(diagnostics));
-    };
+    let configuration = read.configuration;
     let mut request = plan_request(ports, invocation, &project)?;
-    // MG-REQ-0687, MG-REQ-0689: the `.py` models, read as `validate` does.
-    project.read_whole(ports, run_id, &mut diagnostics);
-    if diagnostics.iter().any(|found| !found.warning) {
-        return Ok(Err(diagnostics));
-    }
     match reused(ports, &project, &configuration)? {
         Ok(reuse) => request.reuse = reuse,
         Err(diagnostics) => return Ok(Err(diagnostics)),
@@ -128,8 +124,13 @@ pub(crate) fn make(
         Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(&project, &errors))),
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
-    if let Err(found) = pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
-        return Ok(Err(found));
+    let refused = match pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
+        // The run of this plan would be refused in stage 4, before anything is extracted.
+        Ok(pii) => gold_pii(&pii),
+        Err(found) => found,
+    };
+    if !refused.is_empty() {
+        return Ok(Err(refused));
     }
     Ok(Ok(Made {
         plan,
