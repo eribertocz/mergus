@@ -78,7 +78,8 @@ commands! {
     /// ```
     pub fn secret_set(SecretSetRequest) is SecretSet;
 
-    /// Says where each secret reference of the sources resolves (MG-REQ-1004).
+    /// Says the origin of each setting (MG-REQ-1309) and where each secret reference of the
+    /// sources resolves (MG-REQ-1004).
     ///
     /// # Errors
     ///
@@ -91,7 +92,9 @@ commands! {
     /// # fn main() { on_a_project(|ports, call, listener| {
     /// let request = DoctorRequest::new([""; 0]).unwrap();
     /// let done = doctor(ports, call, &request, listener).unwrap();
-    /// assert!(matches!(done.outcome, Some(Outcome::Result(_))));
+    /// let Some(Outcome::Examined { settings, secrets }) = done.outcome else { panic!() };
+    /// assert_eq!((settings[0].name.as_str(), settings[0].value.as_str()), ("environment", "prod"));
+    /// assert!(secrets.is_empty());
     /// # }) }
     /// ```
     pub fn doctor(DoctorRequest) is Doctor;
