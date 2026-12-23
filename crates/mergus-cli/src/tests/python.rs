@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileSystem, PythonInstallError, PythonInstaller, PythonVersions};
+use mergus_runtime::CancelToken;
 use mergus_sim::{SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom};
 use serde_json::{Value, json};
 
@@ -23,8 +24,12 @@ const CONFIGURED: &str = "name = \"sales\"\n[python]\ninterpreter = \"tools/pyth
 impl Setup<'_> {
     /// Runs the binary on simulated ports, a DuckDB in memory and the Pythons of `python`.
     fn run_with_python(&self, python: &dyn PythonInstaller) -> Outcome {
+        self.run_with_python_until(python, CancelToken::new())
+    }
+
+    /// [`Setup::run_with_python`], with `cancel` as the token of the run.
+    fn run_with_python_until(&self, python: &dyn PythonInstaller, cancel: CancelToken) -> Outcome {
         let database = RealDatabase::new(Path::new("/nonexistent"));
-        let cancel = mergus_runtime::CancelToken::new();
         let children = (
             &super::publish::FakeMenura as &dyn mergus_ports::Process,
             python,
@@ -171,6 +176,37 @@ fn mg_req_0681_5_a_failed_creation_is_typed_and_leaves_nothing() {
     }
     // Nothing is left that stops the next creation.
     assert_eq!(mergus(&files, &python, &["python", "install"]).exit, 0);
+}
+
+#[test]
+fn mg_req_0680_a_preview_says_why_there_is_no_python_unless_it_is_cancelled() {
+    let files = project(&[("project.toml", PROJECT), POLARS]);
+    let python = SimPythonInstaller::new(&files);
+    let random = SimRandom::new(7);
+    let setup = Setup {
+        files: &files,
+        cwd: ROOT,
+        args: &["preview", "orders", "--json"],
+        vars: &[],
+        random: &random,
+        seed: 7,
+        input: None,
+        terminal: false,
+    };
+    let unreachable = || PythonInstallError::Unreachable {
+        host: "github.com".to_owned(),
+        detail: "connection refused".to_owned(),
+    };
+    python.fail(unreachable());
+    let failed = setup.run_with_python(&python);
+    assert_eq!(failed.exit, 1, "{failed:?}");
+    assert_eq!(diagnostic(&failed).0, "MG-0642");
+
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    python.fail(unreachable());
+    let cancelled = setup.run_with_python_until(&python, cancel);
+    assert_eq!(cancelled.exit, 7, "{cancelled:?}");
 }
 
 #[test]
