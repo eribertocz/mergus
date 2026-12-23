@@ -135,12 +135,12 @@ fn tables(
     let keys = Keys::new(&schema, &load.table.key).map_err(rows)?;
     let returned = unique_keys(&keys, &loaded, load)?;
     let deleted = keys.batch(&load.deleted).map_err(rows)?;
-    let before = match previous {
-        Some(version) if deleted.num_rows() > 0 => {
+    let before = match previous.filter(|_| deleted.num_rows() != 0) {
+        Some(version) => {
             let deleted = RowFilter::Keys(deleted.clone());
             read(adapter, current_table, version, &deleted, &schema)?
         }
-        _ => RecordBatch::new_empty(schema.clone()),
+        None => RecordBatch::new_empty(schema.clone()),
     };
     let gone = without(&keys, &before, &returned).map_err(rows)?;
     let gone = with_metadata(&gone, count, &schema, &metadata, true).map_err(rows)?;

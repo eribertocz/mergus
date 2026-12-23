@@ -137,8 +137,9 @@ fn mg_req_1309_doctor_shows_each_value_and_its_origin() {
     let default = "prod (the default)";
     assert_eq!(doctor(&[], &[], None), first(default, "4 (the default)"));
     let file = Some("max_parallel = 3\n");
-    let from_file = "3 (`/home/ana/.config/mergus/config.toml`)";
-    assert_eq!(doctor(&[], &[], file), first(default, from_file));
+    let path = Path::new(CONFIG_DIR).join("mergus").join("config.toml");
+    let from_file = format!("3 (`{}`)", path.display());
+    assert_eq!(doctor(&[], &[], file), first(default, &from_file));
     let variable = [("MERGUS_MAX_PARALLEL", "2")];
     let from_variable = "2 (the variable `MERGUS_MAX_PARALLEL`)";
     assert_eq!(doctor(&[], &variable, file), first(default, from_variable));

@@ -280,10 +280,7 @@ fn typed_project(python: Option<&str>) -> PathBuf {
     let root = new_project("types");
     let file = root.join("project.toml");
     let mut project = String::from_utf8(RealFileSystem.read(&file).unwrap()).unwrap();
-    let lake = root.join("gold").display().to_string();
-    project.push_str(&format!(
-        "\n[gold]\nprofile = \"local\"\nlocation = '{lake}'\n"
-    ));
+    project.push_str("\n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n");
     if let Some(python) = python {
         project.push_str(&format!("\n[python]\ninterpreter = '{python}'\n"));
         write(&gold(&root, "from_py.py"), &from_py());
