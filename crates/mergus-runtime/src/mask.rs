@@ -237,6 +237,26 @@ mod tests {
         );
     }
 
+    /// A timestamp of any unit becomes January 1 of its year at midnight.
+    #[test]
+    fn mg_req_1205_3_every_unit_of_a_timestamp_is_floored() {
+        // 2026-07-01 12:00:00 and 2026-01-01, in seconds.
+        let (at, year) = (1_782_907_200, 1_767_225_600);
+        for (unit, a_second) in [
+            (TimeUnit::Second, 1),
+            (TimeUnit::Millisecond, 1_000),
+            (TimeUnit::Microsecond, 1_000_000),
+            (TimeUnit::Nanosecond, 1_000_000_000),
+        ] {
+            let of_unit = |seconds: i64| {
+                let values = arrow::array::Int64Array::from(vec![seconds * a_second]);
+                cast(&values, &DataType::Timestamp(unit, None)).unwrap()
+            };
+            let masked = Mask::Year.apply(&key(), &of_unit(at)).unwrap();
+            assert_eq!(&masked, &of_unit(year), "{unit:?}");
+        }
+    }
+
     #[test]
     fn mg_req_1205_3_every_integer_type_is_masked_as_one() {
         for data_type in INTEGERS {
