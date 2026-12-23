@@ -70,10 +70,10 @@ The same project and the same input versions MUST produce a byte-identical plan.
 ### MG-REQ-0716 · Parallelism within the budget
 
 Independent branches MUST run in parallel only while the resource budget allows; otherwise
-in series. Until the governor of MG-REQ-1501, each DuckDB session of a run gets an equal share of 70 %
-of the memory of the machine, or of its container, and of its processors, between the models that can
-run at once; and the result of a step that does not fit in a share is read from its file, never
-copied into memory whole.
+in series. Until the governor of MG-REQ-1501, each DuckDB session of a run gets an equal share,
+between the models that can run at once, of 70 % of the memory and of all the processors of the
+machine or of its container, at least one processor each; and the result of a step that does not fit
+in a share is read from disk, never copied into memory whole.
 
 - Kind: behavior
 - Verify: test `mg_req_0716_parallelism_respects_budget`
@@ -90,7 +90,7 @@ and propose the selector that includes it. A run MUST NOT compute a model from a
 3. MG-REQ-0717.3: one that has none and is published stops the run before anything is computed, with
    the next free `MG-07xx` code and exit code 1, naming it and the selector that includes it, such as
    `+orders`. `plan` gives it as a warning.
-4. MG-REQ-0717.4: `backfill` and `run --dry-run` follow the same points.
+4. MG-REQ-0717.4: `backfill` follows the same points.
 
 - Kind: behavior
 - Verify: test `mg_req_0717_stale_upstream_reported`
