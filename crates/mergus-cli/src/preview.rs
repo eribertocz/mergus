@@ -603,14 +603,10 @@ impl<'p> Preview<'p> {
             None => self.cycle.result(&found.fingerprint),
         };
         let database = self.context.database;
-        let computes = planned
-            .iter()
-            .any(|step| step.action == StepAction::Compute);
-        let raw = steps.raw.filter(|_| computes);
         let mut work = Work {
             extractions: Vec::new(),
             bytes_scanned: None,
-            raw_snapshot: raw.map(|raw| take_raw_snapshot(database, raw)),
+            raw_snapshot: (steps.raw).map(|raw| take_raw_snapshot(database, raw)),
             models: steps.works,
         };
         let adopted = Run::keeping(plan).with_pinned(pinned);
