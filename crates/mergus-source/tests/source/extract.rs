@@ -205,6 +205,28 @@ fn mg_req_0404_identifiers_quoted() {
 }
 
 #[test]
+fn mg_req_0408_each_column_read_under_its_raw_name() {
+    let database = sim();
+    let sql = "SELECT \"a\", CAST(\"B\" AS VARCHAR) AS \"b_1\", \"C\" AS \"c_1\", \
+               CAST(\"d\" AS VARCHAR) AS \"d\" FROM \"erp\".\"sales\"";
+    database.record_query(sql, Vec::new(), ids(&[1]));
+    let (mut attached, _) = attach(&database).unwrap();
+    let texts = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+    let named = |name: &str, raw: &str| (name.to_owned(), raw.to_owned());
+    let options = ReadOptions {
+        projection: Projection::Text {
+            columns: texts(&["a", "B", "C", "d"]),
+            as_text: texts(&["B", "d"]),
+            raw_names: vec![named("B", "b_1"), named("C", "c_1")],
+        },
+        ..whole()
+    };
+    let sales = table("sales", &[], None);
+    let read: Result<Vec<_>, _> = read_table(&mut attached, &sales, &options).collect();
+    assert_eq!(read.unwrap().len(), 1);
+}
+
+#[test]
 fn mg_req_0411_full_load_without_incremental() {
     let database = sim();
     database.record_query(
