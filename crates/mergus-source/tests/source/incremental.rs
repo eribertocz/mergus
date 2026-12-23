@@ -21,7 +21,7 @@ use mergus_source::{
 use serde_json::{Value, json};
 
 #[cfg(test)]
-fn source(table: Value, overlap: Option<&str>) -> Source {
+pub(crate) fn source(table: Value, overlap: Option<&str>) -> Source {
     let mut value = json!({ "kind": "database", "engine": "duckdb", "tables": { "sales": table } });
     if let Some(overlap) = overlap {
         value["overlap"] = json!(overlap);
@@ -37,7 +37,7 @@ fn source(table: Value, overlap: Option<&str>) -> Source {
 }
 
 #[cfg(test)]
-fn attach(database: &SimDatabase) -> AttachedSource {
+pub(crate) fn attach(database: &SimDatabase) -> AttachedSource {
     AttachedSource {
         connection: database.connect(&DatabaseLocation::InMemory).unwrap(),
         alias: "erp".to_owned(),
@@ -50,7 +50,7 @@ fn attach(database: &SimDatabase) -> AttachedSource {
 
 #[cfg(test)]
 /// A simulated source whose `sales` has the columns `columns`, `(name, DuckDB type)`.
-fn describe(columns: &[(&str, &str)]) -> SimDatabase {
+pub(crate) fn describe(columns: &[(&str, &str)]) -> SimDatabase {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     let names: ArrayRef = Arc::new(StringArray::from_iter_values(columns.iter().map(|c| c.0)));
     let types: ArrayRef = Arc::new(StringArray::from_iter_values(columns.iter().map(|c| c.1)));
@@ -76,7 +76,7 @@ fn ids(values: &[i64]) -> RecordBatch {
 }
 
 #[cfg(test)]
-fn declared(source: &Source) -> DeclaredTable {
+pub(crate) fn declared(source: &Source) -> DeclaredTable {
     declared_tables(source).remove(0)
 }
 
@@ -143,7 +143,7 @@ fn mg_req_0412_table_overlap_wins() {
 }
 
 #[cfg(test)]
-fn source_default() -> Source {
+pub(crate) fn source_default() -> Source {
     source(json!({ "key": "id" }), None)
 }
 
@@ -275,7 +275,7 @@ fn mg_req_0415_delete_column_splits_rows() {
 }
 
 #[cfg(test)]
-fn source_flag() -> Source {
+pub(crate) fn source_flag() -> Source {
     source(
         json!({ "key": "sale_id", "deletes": "column:removed" }),
         None,
@@ -350,86 +350,4 @@ fn mg_req_0418_resumed_read_starts_after_key() {
         chunk.rows[0].column(0).as_primitive::<Int64Type>().values(),
         &[8]
     );
-}
-
-/// MG-REQ-1205.4: a table read whole has no key to compare or to window, and keeps its
-/// delete column, whose rows are left out.
-#[test]
-fn mg_req_1205_4_a_table_read_whole_compares_nothing() {
-    let database = describe(&[("sale_id", "BIGINT"), ("mark", "DATE")]);
-    let mut attached = attach(&database);
-    let mut deletes = |deletes: &str, window: Option<&str>| {
-        let mut table = json!({ "key": "sale_id", "incremental": "mark", "deletes": deletes });
-        if let Some(window) = window {
-            table["delete_window"] = json!(window);
-        }
-        let source = source(table, None);
-        let start = Start {
-            whole: true,
-            ..Start::default()
-        };
-        let table = declared(&source);
-        let reader = IncrementalReader::open(&mut attached, &source, &table, start).unwrap();
-        (
-            reader.options().deletes.clone(),
-            reader.options().delete_window,
-        )
-    };
-    assert_eq!(deletes("compare", Some("7d")), (DeletePolicy::None, None));
-    let column = DeletePolicy::Column("mark".to_owned());
-    assert_eq!(deletes("column:mark", None), (column, None));
-}
-
-#[test]
-fn mg_req_0415_a_delete_column_must_exist() {
-    let source = source_flag();
-    let database = describe(&[("sale_id", "BIGINT")]);
-    let mut attached = attach(&database);
-    let table = declared(&source);
-    let error =
-        IncrementalReader::open(&mut attached, &source, &table, Start::default()).unwrap_err();
-    assert!(
-        matches!(&error, mergus_source::ExtractError::MissingDeleteColumn { column, .. }
-            if column == "removed"),
-        "{error}"
-    );
-}
-
-/// MG-REQ-0460.1: one row for each batch is enough for the watermark of all of them.
-#[test]
-fn mg_req_0412_1_the_highest_row_of_each_batch_gives_the_watermark() {
-    let marks = |values: Vec<Option<i64>>| {
-        let column: ArrayRef = Arc::new(Int64Array::from(values));
-        RecordBatch::try_from_iter([("mark", column)]).unwrap()
-    };
-    let database = describe(&[("sale_id", "BIGINT"), ("mark", "BIGINT")]);
-    let mut attached = attach(&database);
-    let with_mark = source(json!({ "key": "sale_id", "incremental": "mark" }), None);
-    let table = declared(&with_mark);
-    let reader =
-        IncrementalReader::open(&mut attached, &with_mark, &table, Start::default()).unwrap();
-    let mut highest = None;
-    for (batch, found) in [
-        (vec![None], None),
-        (vec![Some(3), Some(7), None], Some(7)),
-        (vec![Some(5)], Some(7)),
-        (vec![None], Some(7)),
-        (vec![Some(9), Some(1)], Some(9)),
-    ] {
-        highest = reader.highest(highest, &marks(batch)).unwrap();
-        assert_eq!(highest, found.map(|mark| marks(vec![Some(mark)])));
-    }
-    let without = source_default();
-    let database = describe(&[("id", "BIGINT")]);
-    let nulls: ArrayRef = Arc::new(Int64Array::from(vec![0]));
-    database.record_query(
-        "SELECT count(*) FROM \"erp\".\"sales\" WHERE \"id\" IS NULL",
-        Vec::new(),
-        vec![RecordBatch::try_from_iter([("count_star()", nulls)]).unwrap()],
-    );
-    let mut attached = attach(&database);
-    let table = declared(&without);
-    let reader =
-        IncrementalReader::open(&mut attached, &without, &table, Start::default()).unwrap();
-    assert_eq!(reader.highest(None, &marks(vec![Some(1)])).unwrap(), None);
 }

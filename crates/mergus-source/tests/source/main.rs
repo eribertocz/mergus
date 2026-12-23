@@ -10,6 +10,7 @@ mod engine;
 mod extract;
 mod files;
 mod incremental;
+mod marks_and_deletes;
 mod newer;
 mod null_keys;
 mod pii_checks;
