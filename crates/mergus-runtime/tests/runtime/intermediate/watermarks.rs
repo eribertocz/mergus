@@ -116,16 +116,18 @@ fn mg_req_0740_the_last_watermark_of_each_raw_table() {
     });
 }
 
-/// The token of a table without a key is its last load; one never loaded has none, and a name
-/// the project does not declare is not there (MG-REQ-0711.1).
+/// The token of a table without a key is its last load, and that of `sales`, which has one, its
+/// last load with rows in raw, here none; a table never loaded has none, and a name the project
+/// does not declare is not there (MG-REQ-0711.1).
 #[test]
 fn mg_req_1355_the_raw_tokens_of_a_real_registry() {
     with_ops(|reader| {
         record(reader);
-        let asked = ["raw.erp__whole", "raw.erp__fresh", "raw.erp__unknown"];
-        let asked = BTreeSet::from(asked.map(str::to_owned));
+        let asked = ["whole", "fresh", "sales", "unknown"].map(|table| format!("raw.erp__{table}"));
+        let asked = BTreeSet::from(asked);
         let expected = [
             ("raw.erp__fresh".to_owned(), None),
+            ("raw.erp__sales".to_owned(), None),
             ("raw.erp__whole".to_owned(), Some("4".to_owned())),
         ];
         assert_eq!(

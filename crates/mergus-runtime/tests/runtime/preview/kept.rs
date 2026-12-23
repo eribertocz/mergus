@@ -1,6 +1,6 @@
 //! The results a preview keeps, and the candidates of the runs it reads.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -118,4 +118,25 @@ fn mg_req_0680_a_preview_reads_the_candidates_of_the_runs() {
     end(run);
     // A result that is not complete is not deleted either: it is not the preview's.
     assert_eq!(kept(&files, ".mergus/work/candidates"), ["aa", "bb", "dd"]);
+}
+
+#[test]
+fn mg_req_0707_a_run_deletes_only_the_damaged_results_it_reads() {
+    const CANDIDATES: &str = ".mergus/work/candidates";
+    let files = project(&[]);
+    for name in ["aa", "bb", "cc"] {
+        leave(&files, &format!("{CANDIDATES}/{name}"), name);
+    }
+    for name in ["bb", "cc"] {
+        let result = at(&format!("{CANDIDATES}/{name}/result.arrow"));
+        files.write(&result, &arrow("other")).unwrap();
+    }
+    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    // Their ends open: the run takes the three.
+    assert_eq!(run.available().len(), 3);
+    let read = BTreeSet::from(["aa", "bb", "missing"].map(str::to_owned));
+    let damaged = run.verify(&read).unwrap();
+    assert_eq!(damaged, BTreeSet::from(["bb".to_owned()]));
+    assert_eq!(kept(&files, CANDIDATES), ["aa", "cc"]);
+    end(run);
 }

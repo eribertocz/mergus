@@ -28,6 +28,9 @@ use crate::{
     raw_catalog, zone_storage,
 };
 
+#[cfg(test)]
+mod tests;
+
 /// How the loads of a table tell whether they changed it.
 #[derive(Clone, Copy)]
 enum Told {
