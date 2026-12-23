@@ -37,10 +37,15 @@ version of its output contract:
 ### MG-REQ-0712 · Skip unchanged work
 
 A model whose fingerprint equals that of an available result (in gold or work) MUST be
-skipped and its result reused.
+skipped and its result reused. A published model that is skipped while its gold table does not
+hold that result, as after a run that failed before publishing or after a rollback, MUST be
+published from it: a run never leaves old rows as if they were current. For this, each table entry
+of the manifest has the optional member `fingerprint`, that of the result it holds (`mergus_manifest`
+1.5.0); an entry without it counts as another result.
 
 - Kind: behavior
 - Verify: test `mg_req_0712_unchanged_model_skipped`
+- Decision: 0164
 
 ### MG-REQ-0713 · Plan decisions
 
@@ -73,7 +78,10 @@ Independent branches MUST run in parallel only while the resource budget allows;
 in series. Until the governor of MG-REQ-1501, each DuckDB session of a run gets an equal share,
 between the models that can run at once, of 70 % of the memory and of all the processors of the
 machine or of its container, at least one processor each; and the result of a step that does not fit
-in a share is read from disk, never copied into memory whole.
+in a share is read from disk, never copied into memory whole. The models that can run at once are
+those the plan computes and its dependencies let run together, never more than `max_parallel`: a
+run of one model, a chain of models, and what runs beside no model, such as an extraction, get the
+whole of it.
 
 - Kind: behavior
 - Verify: test `mg_req_0716_parallelism_respects_budget`

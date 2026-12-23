@@ -210,15 +210,16 @@ pub fn masked_models(models: &[(&str, &[String])], sources: &[Source]) -> BTreeS
     loop {
         let reads =
             |input: &String| masked.contains(&input.to_lowercase()) || own.contains(input.as_str());
-        let found: Vec<String> = models
+        let found: BTreeSet<String> = models
             .iter()
-            .filter(|(name, inputs)| !own.contains(*name) && inputs.iter().any(reads))
+            .filter(|(_, inputs)| inputs.iter().any(reads))
             .map(|(name, _)| (*name).to_owned())
             .collect();
-        if found.is_empty() {
+        // Each round holds what the one before held.
+        if found.len() == own.len() {
             return own;
         }
-        own.extend(found);
+        own = found;
     }
 }
 
