@@ -230,11 +230,15 @@ pub(super) fn install(program: &[sock_filter]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::{ABSENT, NO_SUCH_CALL, OLDER, REFUSED};
     use super::{ANY_BIT, AT_LEAST, EQUAL, LOAD, argument};
     use super::{ARCH, ARCHITECTURE, NUMBER, REFUSE, RETURN, SIGNALS, program, word};
 
-    /// What the filter answers to the call `number` with `second` as its second argument.
-    fn answer(signals: bool, number: i64, second: u32) -> u32 {
+    /// The answer of a call that goes on.
+    const ALLOW: u32 = libc::SECCOMP_RET_ALLOW;
+
+    /// What `program(signals)` answers to the call `number` of `architecture` with `arguments`.
+    fn run(signals: bool, architecture: u32, number: u32, arguments: [u32; 3]) -> u32 {
         let program = program(signals);
         let (mut place, mut loaded) = (0, 0);
         loop {
@@ -242,16 +246,83 @@ mod tests {
             let jump = |holds: bool| usize::from(if holds { step.jt } else { step.jf });
             place += 1;
             match step.code {
-                LOAD if step.k == ARCH => loaded = ARCHITECTURE,
-                LOAD if step.k == NUMBER => loaded = word(number),
-                LOAD if step.k == argument(1) => loaded = second,
-                LOAD => loaded = 0,
+                LOAD if step.k == ARCH => loaded = architecture,
+                LOAD if step.k == NUMBER => loaded = number,
+                LOAD => {
+                    let place = (0..3).find(|place| step.k == argument(*place));
+                    loaded = arguments[usize::try_from(place.unwrap()).unwrap()];
+                }
                 EQUAL => place += jump(loaded == step.k),
                 AT_LEAST => place += jump(loaded >= step.k),
                 ANY_BIT => place += jump(loaded & step.k != 0),
                 RETURN => return step.k,
                 other => panic!("operation {other}"),
             }
+        }
+    }
+
+    /// What the filter answers to the call `number` with `arguments`.
+    fn called(number: i64, arguments: [u32; 3]) -> u32 {
+        run(false, ARCHITECTURE, word(number), arguments)
+    }
+
+    /// What the filter answers to the call `number` with `second` as its second argument.
+    fn answer(signals: bool, number: i64, second: u32) -> u32 {
+        run(signals, ARCHITECTURE, word(number), [0, second, 0])
+    }
+
+    #[test]
+    fn mg_req_0688_every_call_of_the_list_is_refused_whatever_its_arguments() {
+        for number in REFUSED.into_iter().chain(OLDER) {
+            for arguments in [[0; 3], [u32::MAX; 3]] {
+                assert_eq!(called(number, arguments), REFUSE, "{number}");
+            }
+        }
+        for number in ABSENT {
+            assert_eq!(called(number, [0; 3]), NO_SUCH_CALL, "{number}");
+        }
+        for number in [libc::SYS_read, libc::SYS_write, libc::SYS_mmap] {
+            assert_eq!(called(number, [u32::MAX; 3]), ALLOW, "{number}");
+        }
+    }
+
+    #[test]
+    fn mg_req_0688_a_call_with_the_numbers_of_another_architecture_is_not_run() {
+        let read = word(libc::SYS_read);
+        assert_eq!(
+            run(false, !ARCHITECTURE, read, [0; 3]),
+            libc::SECCOMP_RET_KILL_PROCESS
+        );
+        #[cfg(target_arch = "x86_64")]
+        for number in [super::X32, super::X32 + read] {
+            assert_eq!(run(false, ARCHITECTURE, number, [0; 3]), REFUSE);
+        }
+    }
+
+    #[test]
+    fn mg_req_0688_a_thread_starts_and_a_process_does_not() {
+        let thread = (libc::CLONE_VM | libc::CLONE_THREAD).cast_unsigned();
+        assert_eq!(called(libc::SYS_clone, [thread, 0, 0]), ALLOW);
+        for flags in [0, libc::CLONE_VM.cast_unsigned()] {
+            assert_eq!(called(libc::SYS_clone, [flags, thread, thread]), REFUSE);
+        }
+    }
+
+    #[test]
+    fn mg_req_0688_a_file_opened_to_read_is_not_cut() {
+        let cut = |access: i32| (access | libc::O_TRUNC).cast_unsigned();
+        let opened = |flags: u32| {
+            #[cfg(target_arch = "x86_64")]
+            assert_eq!(
+                called(libc::SYS_open, [0, flags, 0]),
+                called(libc::SYS_openat, [0, 0, flags])
+            );
+            called(libc::SYS_openat, [0, 0, flags])
+        };
+        assert_eq!(opened(cut(libc::O_RDONLY)), REFUSE);
+        // Landlock sees these itself.
+        for flags in [cut(libc::O_WRONLY), cut(libc::O_RDWR), 0] {
+            assert_eq!(opened(flags), ALLOW, "{flags}");
         }
     }
 

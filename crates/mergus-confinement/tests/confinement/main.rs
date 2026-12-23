@@ -155,8 +155,28 @@ fn mg_req_0688_no_other_process_is_read() {
     let setting = setting("proc");
     let own = "/proc/self/environ";
     assert_eq!(outcome(&setting, "read", own), "ok");
+    assert_eq!(outcome(&setting, "list", "/proc/self"), "ok");
     let ours = format!("/proc/{}/environ", std::process::id());
     assert_eq!(outcome(&setting, "read", &ours), "PermissionDenied");
+}
+
+/// A descriptor of a store stays readable whatever the rules say.
+#[cfg(target_os = "linux")]
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "MG-REQ-0170: the standard library opens no descriptor that a child inherits"
+)]
+fn mg_req_0688_no_open_file_of_mergus_reaches_the_child() {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let setting = setting("descriptor");
+    let secret = std::fs::File::open(setting.outside.join("secret.txt")).unwrap();
+    // SAFETY: the descriptor is open. The child gives no file of its own a number from 500.
+    let copy = unsafe { libc::fcntl(secret.as_raw_fd(), libc::F_DUPFD, 500) };
+    // SAFETY: the new descriptor is owned here only.
+    let shared = unsafe { OwnedFd::from_raw_fd(copy) };
+    let seen = outcome(&setting, "descriptor", &shared.as_raw_fd().to_string());
+    assert_eq!(seen, "NotFound");
 }
 
 #[test]

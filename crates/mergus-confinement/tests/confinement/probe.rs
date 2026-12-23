@@ -56,21 +56,28 @@ fn attempt(name: &str, target: &str) -> io::Result<String> {
             let names: Vec<String> = std::env::vars().map(|(name, _)| name + "=").collect();
             return Ok(names.join(" "));
         }
-        "places" => {
-            let mut places = Vec::new();
-            for name in ["LOCALAPPDATA", "TEMP", "TMP"] {
-                let place = std::env::var(name).map_err(io::Error::other)?;
-                fs::write(std::path::Path::new(&place).join("probe.txt"), name)?;
-                places.push(place);
-            }
-            return Ok(places.join("|"));
-        }
+        "places" => return places(),
         #[cfg(target_os = "linux")]
         "attribute" => attribute(target)?,
+        #[cfg(target_os = "linux")]
+        "descriptor" => {
+            fs::symlink_metadata(format!("/proc/self/fd/{target}"))?;
+        }
         "wait" => drop(io::stdin().read(&mut [0])?),
         other => return Err(io::Error::other(format!("no probe `{other}`"))),
     }
     Ok("ok".to_owned())
+}
+
+/// Writes a file in each place of its own the child has, and returns them.
+fn places() -> io::Result<String> {
+    let mut places = Vec::new();
+    for name in ["LOCALAPPDATA", "TEMP", "TMP"] {
+        let place = std::env::var(name).map_err(io::Error::other)?;
+        fs::write(std::path::Path::new(&place).join("probe.txt"), name)?;
+        places.push(place);
+    }
+    Ok(places.join("|"))
 }
 
 /// Sets, or else removes, an attribute of the file at `target`, opened to read only: enough for
