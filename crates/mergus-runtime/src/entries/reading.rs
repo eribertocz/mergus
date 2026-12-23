@@ -1,0 +1,25 @@
+//! The commands that read the project and compute what they show, publishing nothing.
+
+use super::commands;
+
+commands! {
+    /// Lists the selected models and why each one is (MG-REQ-1305), or every parameter a step
+    /// may use (MG-REQ-0698).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = LsRequest::new(["orders"]).unwrap();
+    /// let done = ls(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
+    /// assert_eq!(result.models.unwrap()[0].name, "orders");
+    /// # }) }
+    /// ```
+    pub fn ls(LsRequest) is Ls;
+}

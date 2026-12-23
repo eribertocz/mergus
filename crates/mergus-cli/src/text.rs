@@ -3,6 +3,7 @@
 mod audit_at;
 mod diff;
 mod lineage;
+mod listing;
 mod schedule;
 mod status;
 
@@ -100,6 +101,12 @@ fn of_document(document: &Value) -> String {
 
 /// The lines of `result`, made by `command`.
 fn of_result(command: Option<Command>, result: &CommandResult) -> String {
+    if let Some(models) = &result.models {
+        return listing::models(models);
+    }
+    if let Some(parameters) = &result.parameters {
+        return listing::parameters(parameters);
+    }
     if let Some(secrets) = &result.secrets {
         return secrets.iter().map(secret).collect();
     }

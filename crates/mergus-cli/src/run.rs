@@ -56,7 +56,6 @@ fn rest(
         Command::Preview => crate::preview::command(ports, invocation, output),
         Command::Dev => crate::dev::command(ports, invocation, output),
         Command::Why => crate::why::command(ports, invocation, output),
-        Command::Ls => crate::ls::command(ports, invocation, output),
         Command::Plan => plan(ports, invocation, output),
         Command::Explain => {
             let argument = invocation.value("argument").unwrap_or_default();

@@ -13,6 +13,7 @@ use super::diagnostic::group;
 use super::doctor::doctor;
 use super::environment::undeclared;
 use super::error::CliError;
+use super::halt::Halt;
 use super::idempotency::{self, Found};
 use super::init::init;
 use super::ops::Ops;
@@ -24,7 +25,7 @@ use super::secret::secret_set;
 use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FILE};
 use super::validate::validate_command;
 use super::{
-    backup, cli_schema, diff, exit, python, rollback, run_id, run_status, schedule, status,
+    backup, cli_schema, diff, exit, ls, python, rollback, run_id, run_status, schedule, status,
 };
 use mergus_contracts::Diagnostic;
 
@@ -267,7 +268,13 @@ fn dispatch(
         command if command.schedules() => schedule::command(ports, invocation, output),
         Command::Fmt => super::fmt::command(ports, invocation, output),
         Command::Migrate => super::migrate::command(ports, invocation, output),
-        _ => execute(ports, invocation, output).map(|found| (exit::SUCCESS, found)),
+        _ => {
+            let found = match invocation.command {
+                Command::Ls => ls::command(ports, invocation, output),
+                _ => execute(ports, invocation, output).map_err(Halt::from),
+            };
+            found.map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found)))
+        }
     }
 }
 

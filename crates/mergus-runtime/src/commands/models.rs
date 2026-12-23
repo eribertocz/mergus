@@ -9,17 +9,17 @@ use mergus_ports::Python;
 use mergus_project::ReadProject;
 use mergus_publish::scratch_dir;
 
-use crate::error::CliError;
-use crate::freshness::project_python;
-use crate::halt::Halt;
-use crate::run::Ports;
-use crate::{project, python};
+use crate::commands::error::CliError;
+use crate::commands::freshness::project_python;
+use crate::commands::halt::Halt;
+use crate::commands::ports::Ports;
+use crate::commands::{project, python};
 
 /// A project read whole by a command that only reads.
-pub(crate) struct Whole {
-    pub(crate) view: ProjectView,
+pub struct Whole {
+    pub view: ProjectView,
     /// The warnings of the reading.
-    pub(crate) warnings: Vec<Diagnostic>,
+    pub warnings: Vec<Diagnostic>,
 }
 
 /// Reads the project found from the current directory whole, its `.py` models with the
@@ -31,7 +31,7 @@ pub(crate) struct Whole {
 /// # Errors
 ///
 /// Halts with every problem of the project, and when it cannot be found or read.
-pub(crate) fn read(ports: &Ports<'_>, run_id: &str) -> Result<Whole, Halt> {
+pub fn read(ports: &Ports<'_>, run_id: &str) -> Result<Whole, Halt> {
     let root = project::find(ports.environment, ports.files)?;
     let mut warnings = Vec::new();
     let python = project_python(ports, &root, run_id)
@@ -73,12 +73,12 @@ fn read_with(
 }
 
 /// A project read whole by a command that executes its steps.
-pub(crate) struct Opened<T> {
-    pub(crate) view: ProjectView,
+pub struct Opened<T> {
+    pub view: ProjectView,
     /// The Python of its Polars steps, `None` without a `.py` model.
-    pub(crate) python: Option<Box<dyn Python>>,
+    pub python: Option<Box<dyn Python>>,
     /// What the command asked of the project.
-    pub(crate) asked: T,
+    pub asked: T,
 }
 
 /// Reads the project found from the current directory whole, for the command `run_id`, which
@@ -91,7 +91,7 @@ pub(crate) struct Opened<T> {
 ///
 /// Halts with every problem of the project, with what `ask` halts with, when the project cannot
 /// be found or read, and when no Python can run its Polars steps.
-pub(crate) fn open<T>(
+pub fn open<T>(
     ports: &Ports<'_>,
     run_id: &str,
     ask: impl Fn(&ProjectView) -> Result<T, Halt>,

@@ -39,10 +39,7 @@ mod execution;
 mod explain;
 mod idempotency;
 mod layout;
-mod ls;
 mod mode;
-mod models;
-mod parameters;
 mod planning;
 mod preview;
 mod promote;
@@ -56,7 +53,8 @@ mod why;
 
 pub(crate) use mergus_runtime::commands::{
     args, catalog, confirm, diagnostic, environment, error, exit, force_schema, freshness, halt,
-    lease, limits, name, output, ports, project, python, settings, table as commands, validate,
+    lease, limits, ls, models, name, output, ports, project, python, settings, table as commands,
+    validate,
 };
 
 use std::io::{BufRead, IsTerminal, Read};
