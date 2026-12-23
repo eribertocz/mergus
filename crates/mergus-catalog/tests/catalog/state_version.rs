@@ -6,13 +6,14 @@
 use crate::common;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::{manifest_id, objects};
 use mergus_catalog::{
-    CatalogError, CatalogStore, Pending, STATE_VERSION, StateFound, marker, parse_marker,
-    read_marker, write_marker,
+    CatalogError, CatalogStore, Pending, STATE_VERSION, StateFound, create_marker, marker,
+    parse_marker, read_marker, write_marker,
 };
-use mergus_ports::{FileSystem, ObjectStore};
+use mergus_ports::{FileSystem, ObjectStore, PortError};
 use mergus_sim::SimFileSystem;
 
 const RUN: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -175,4 +176,102 @@ fn mg_req_1541_object_store_catalog_root_is_checked() {
         .put("lake/gold/catalog/state_version", &marker(1))
         .unwrap();
     store.check_state().unwrap();
+}
+
+/// A file system where another command marks the catalog root of `/gold` and writes state
+/// there right after the first look at its marker found none.
+struct Raced {
+    fs: SimFileSystem,
+    looked: AtomicBool,
+}
+
+impl FileSystem for Raced {
+    fn read(&self, file: &Path) -> Result<Vec<u8>, PortError> {
+        let found = self.fs.read(file);
+        if file.ends_with("state_version") && !self.looked.swap(true, Ordering::SeqCst) {
+            let root = path(&["catalog"]);
+            create_marker(&self.fs, &root).unwrap();
+            self.fs.create_dir_all(&root.join("envs")).unwrap();
+            self.fs.write(&root.join("envs").join("lock"), b"").unwrap();
+        }
+        found
+    }
+
+    fn write(&self, file: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.fs.write(file, contents)
+    }
+
+    fn write_new(&self, file: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.fs.write_new(file, contents)
+    }
+
+    fn remove_file(&self, file: &Path) -> Result<(), PortError> {
+        self.fs.remove_file(file)
+    }
+
+    fn create_dir_all(&self, directory: &Path) -> Result<(), PortError> {
+        self.fs.create_dir_all(directory)
+    }
+
+    fn list_dir(&self, directory: &Path) -> Result<Vec<PathBuf>, PortError> {
+        self.fs.list_dir(directory)
+    }
+
+    fn exists(&self, file: &Path) -> Result<bool, PortError> {
+        self.fs.exists(file)
+    }
+}
+
+#[test]
+fn mg_req_1541_state_another_command_marks_meanwhile_is_not_of_0_8() {
+    let raced = Raced {
+        fs: SimFileSystem::new(),
+        looked: AtomicBool::new(false),
+    };
+    let store = CatalogStore::local(&raced, Path::new("/gold"));
+    assert_eq!(
+        store.state_version().unwrap(),
+        StateFound::Version(STATE_VERSION)
+    );
+}
+
+#[test]
+fn mg_req_1541_commands_that_start_together_share_the_marker() {
+    let fs = SimFileSystem::new();
+    let dir = Path::new("/project/.mergus");
+    create_marker(&fs, dir).unwrap();
+    create_marker(&fs, dir).unwrap();
+    assert_eq!(read_marker(&fs, dir).unwrap(), Some(STATE_VERSION));
+    // Any other failure is told.
+    let error = create_marker(&NoWrites(fs), Path::new("/other")).unwrap_err();
+    assert!(matches!(error, CatalogError::Port { .. }), "{error}");
+}
+
+/// A file system that creates no file.
+struct NoWrites(SimFileSystem);
+
+impl FileSystem for NoWrites {
+    fn read(&self, file: &Path) -> Result<Vec<u8>, PortError> {
+        self.0.read(file)
+    }
+
+    fn write(&self, _: &Path, _: &[u8]) -> Result<(), PortError> {
+        Err(PortError::Failed("no write".to_owned()))
+    }
+
+    fn remove_file(&self, file: &Path) -> Result<(), PortError> {
+        self.0.remove_file(file)
+    }
+
+    fn create_dir_all(&self, directory: &Path) -> Result<(), PortError> {
+        self.0.create_dir_all(directory)
+    }
+
+    fn list_dir(&self, directory: &Path) -> Result<Vec<PathBuf>, PortError> {
+        self.0.list_dir(directory)
+    }
+
+    fn exists(&self, file: &Path) -> Result<bool, PortError> {
+        self.0.exists(file)
+    }
 }

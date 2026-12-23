@@ -94,8 +94,8 @@ pub use pin::{PinError, PinnedTable, check_catalogs, ducklake_catalogs, pin, pin
 pub use pointer::Publication;
 pub use read::ReadError;
 pub use state_version::{
-    Rewrite, STATE_FILE, STATE_VERSION, StateFound, check_version, marker, parse_marker,
-    read_marker, write_marker,
+    Rewrite, STATE_FILE, STATE_VERSION, StateFound, check_version, create_marker, marker,
+    parse_marker, read_marker, write_marker,
 };
 pub use store::CatalogStore;
 pub use time::{DEFAULT_ROLLBACK_WINDOW, parse_rfc3339, readable_until, rfc3339};
