@@ -191,3 +191,23 @@ fn mg_req_0124_test_crates_outside_dev_dependencies_fail() {
         ]
     );
 }
+
+/// The problem of the edge `edge` that depends on `target`.
+fn behind(edge: &str, target: &str) -> String {
+    format!(
+        "MG-REQ-0126.9: `{edge}` depends on `{target}`; an edge depends only on \
+         `mergus-runtime`, `mergus-contracts` and `mergus-ports`"
+    )
+}
+
+#[test]
+fn mg_req_0116_edges_depend_only_on_the_command_api() {
+    assert_eq!(
+        problems_of("edges", "MG-REQ-0126.9"),
+        [
+            behind("mergus-cli", "mergus-project"),
+            behind("mergus-py", "mergus-cli"),
+            behind("mergus-py", "mergus-plan"),
+        ]
+    );
+}
