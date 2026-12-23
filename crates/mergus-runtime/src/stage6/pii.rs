@@ -4,15 +4,15 @@
 
 use std::collections::BTreeMap;
 
-use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::{FileSystem, SqlParser};
 
 use super::candidate;
 use crate::{GoldTable, ProjectPii, PublicationStep, PublishError, ReadProject, StepFailure};
 
-/// The labels of the project of `read`, with the real output columns of each model `plan`
-/// computed, read from its candidate.
+/// The labels of the project of `read`, with the real output columns of each model of `plan`,
+/// read from its candidate: of a skipped one too, which an earlier run may have computed and
+/// refused here. A model reused from `prod` has no candidate; `prod` checked it.
 ///
 /// # Errors
 ///
@@ -29,7 +29,6 @@ pub(super) fn labels(
         .document()
         .steps
         .iter()
-        .filter(|step| step.action == StepAction::Compute)
         .filter_map(|step| {
             let columns = candidate::columns(files, &read.root, &step.fingerprint).ok()?;
             Some((step.model.clone(), columns))
