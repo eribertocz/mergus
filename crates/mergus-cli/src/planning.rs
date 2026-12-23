@@ -53,7 +53,7 @@ pub(crate) fn plan(
     let relative = write(ports.files, &read.root, plan)?;
     output.plan_ready(steps(plan))?;
     let mut text = summary(&planned, &relative);
-    text.push_str(&planned.joined);
+    text.extend(planned.joined.iter().map(|line| format!("{line}\n")));
     text.push_str(&raw_summary(configuration));
     let (impacts, warnings) = all_impacts(ports, &read.root, configuration);
     text.extend(impacts.iter().map(|impact| format!("{impact}\n")));

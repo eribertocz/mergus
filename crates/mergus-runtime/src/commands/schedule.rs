@@ -192,7 +192,7 @@ struct Printing<'o, 'a> {
 
 impl ScheduleOutput for Printing<'_, '_> {
     fn decision(&mut self, line: &str) {
-        if let Err(error) = self.output.decision(line) {
+        if let Err(error) = self.output.progress(line) {
             self.failed.get_or_insert(error);
         }
     }

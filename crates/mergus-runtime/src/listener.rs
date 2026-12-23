@@ -29,8 +29,9 @@ pub enum Message<'m> {
     Question(&'m str),
     /// One line of the event stream of a run `schedule` started, as it is (MG-REQ-0748.5).
     Relayed(&'m str),
-    /// A decision of the scheduler (MG-REQ-0748.5).
-    Decision(&'m str),
+    /// One line of what happened while the command goes on: what a run found, or a decision of
+    /// the scheduler (MG-REQ-0748.5).
+    Progress(&'m str),
     /// The relayed events are all the command has to show: its own stay in its journal.
     OnlyRelayed,
     /// A stage of the run ended.

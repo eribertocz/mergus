@@ -3,7 +3,6 @@
 //! `mergus-plan` numbers it, so that DuckDB tells the columns apart.
 
 use arrow::datatypes::SchemaRef;
-use std::fmt::Write as _;
 
 use mergus_plan::{Numbered, renumbered, stored_names};
 use mergus_ports::ResultColumn;
@@ -44,15 +43,4 @@ pub(crate) fn stored_result(
         .collect();
     numbered.extend(renumbered(model, step, &names));
     stored_schema(schema)
-}
-
-/// What the run report says of the columns `numbered` stored under a numbered name: one line
-/// each (MG-REQ-0639.4).
-pub(crate) fn lines(numbered: &[Numbered]) -> String {
-    let mut text = String::new();
-    for line in numbered {
-        // Writing to a `String` cannot fail.
-        let _ = writeln!(text, "{line}");
-    }
-    text
 }

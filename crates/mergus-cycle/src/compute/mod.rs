@@ -34,7 +34,7 @@ use mergus_security::{ExposeSecret, Reference};
 
 pub(crate) use arrow_types::schema;
 pub(crate) use inputs::{Tokens, loaded_inputs, raw_tokens, run_inputs};
-pub(crate) use numbering::{lines, stored_columns};
+pub(crate) use numbering::stored_columns;
 pub(crate) use polars::{polars_work, python_model, step_parameters, steps_to};
 pub use source::attach_source;
 

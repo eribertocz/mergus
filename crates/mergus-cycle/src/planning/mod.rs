@@ -217,7 +217,7 @@ pub struct PlannedRun {
     /// The plan.
     pub plan: Plan,
     /// One line per model it computes that the command does not name (MG-REQ-0717.2).
-    pub joined: String,
+    pub joined: Vec<String>,
     /// The models whose sources a run extracts first, so that it may compute them though the
     /// plan skips them (MG-REQ-0711.2).
     pub extracted_first: Vec<String>,

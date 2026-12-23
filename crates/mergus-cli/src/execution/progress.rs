@@ -106,8 +106,8 @@ impl RunProgress for Progress<'_, '_> {
         Ok(())
     }
 
-    fn note(&mut self, text: &str) -> Result<(), CycleError> {
-        self.output.report(text).map_err(unwritten)
+    fn note(&mut self, line: &str) -> Result<(), CycleError> {
+        self.output.progress(line).map_err(unwritten)
     }
 }
 

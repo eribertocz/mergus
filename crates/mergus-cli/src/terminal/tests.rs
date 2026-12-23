@@ -41,7 +41,7 @@ fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     let says = |terminal: &mut Terminal<'_>| {
         terminal.hear(Message::Outcome(&formatted)).unwrap();
         terminal.hear(Message::Text("text\n")).unwrap();
-        terminal.hear(Message::Decision("decision")).unwrap();
+        terminal.hear(Message::Progress("decision")).unwrap();
         terminal.hear(Message::Note("note")).unwrap();
     };
     let quiet = shown((Mode::Plain, Verbosity::Quiet), says);

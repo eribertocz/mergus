@@ -10,7 +10,7 @@ use mergus_load::RunInputs;
 use mergus_plan::{Cleared, GateReport, Plan, PlanRequest};
 use mergus_project::ReadProject;
 
-use crate::compute::{Described, WorkContext, lines, run_inputs, stored, work};
+use crate::compute::{Described, WorkContext, run_inputs, stored, work};
 use crate::planning::{
     Left, blocked, give_tokens, joined, last_tokens, not_shared, plan, plan_and_gates, results,
     schemas,
@@ -52,12 +52,12 @@ pub trait RunProgress: StepEvents {
     /// Fails when they cannot be journaled.
     fn loaded(&mut self, loads: &Loads) -> Result<(), CycleError>;
 
-    /// `text`, whole lines for the run report; nothing for an empty text.
+    /// `line`, one thing the run found.
     ///
     /// # Errors
     ///
     /// Fails when it cannot be said.
-    fn note(&mut self, text: &str) -> Result<(), CycleError>;
+    fn note(&mut self, line: &str) -> Result<(), CycleError>;
 }
 
 /// What stages 2 to 5 work with.
@@ -140,9 +140,9 @@ fn told<P: RunProgress>(
     let loads = inputs.committed_loads();
     progress.loaded(&loads)?;
     let (lines, late) = extracted::loads(&inputs.reported());
-    progress.note(&lines)?;
+    say(progress, &lines)?;
     let (passed, mut warnings) = extracted::detected(&inputs.detected());
-    progress.note(&passed)?;
+    say(progress, &passed)?;
     warnings.extend(late);
     match ended {
         Ok((plan, outcome)) => Ok(Ran {
@@ -156,6 +156,13 @@ fn told<P: RunProgress>(
             Err(diagnostics.into())
         }
     }
+}
+
+/// Says each of `lines`.
+fn say<P: RunProgress>(progress: &mut P, lines: &[impl ToString]) -> Result<(), CycleError> {
+    lines
+        .iter()
+        .try_for_each(|line| progress.note(&line.to_string()))
 }
 
 /// Stages 3 and 4: the first plan of `request`, given the raw tokens of the last loads, and
@@ -244,8 +251,8 @@ fn stage5<'w, 'a: 'w, P: RunProgress>(
     let adopted = stored::given(store.as_ref(), &request, adopted, cycle.scratch())?;
     let adopted = adopted.with_pinned(left);
     progress.executing(&plan)?;
-    progress.note(&joined(stage.read, stage.asked, &plan))?;
-    progress.note(&lines(&described.numbered))?;
+    say(progress, &joined(stage.read, stage.asked, &plan))?;
+    say(progress, &described.numbered)?;
     let mut work = described.of_plan(context, &plan, inputs);
     if let Some(store) = store {
         work.models = store.storing(&plan, work.models);

@@ -161,7 +161,7 @@ impl<'a> Terminal<'a> {
                 &crate::text::of_outcome(self.command, outcome),
             ),
             Message::Text(text) if !quiet => write(&mut self.stdout, text),
-            Message::Decision(line) if !quiet => write(&mut self.stdout, &format!("{line}\n")),
+            Message::Progress(line) if !quiet => write(&mut self.stdout, &format!("{line}\n")),
             Message::Note(line) if !quiet => write(&mut self.stderr, &format!("{line}\n")),
             Message::Stage { number, duration } if self.style.verbosity == Verbosity::Verbose => {
                 let line = format!("stage {number}: {} ms\n", duration.as_millis());

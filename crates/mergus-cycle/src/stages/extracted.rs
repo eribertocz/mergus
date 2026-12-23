@@ -4,39 +4,29 @@
 //! matches (MG-REQ-0452.5), and an `MG-0412` warning per table with very late rows
 //! (MG-REQ-0420).
 
-use std::fmt::Write as _;
-
 use mergus_contracts::Diagnostic;
 use mergus_load::{Detected, LoadReport};
 
 /// The report lines of the columns that passed, one each (MG-REQ-0406.3), and the warning of
 /// each column held, which does not change the exit code (MG-REQ-0406.2).
-pub(super) fn detected(detected: &Detected) -> (String, Vec<Diagnostic>) {
-    let mut text = String::new();
-    for passed in &detected.passed {
-        // Writing to a `String` cannot fail.
-        let _ = writeln!(text, "{passed}");
-    }
+pub(super) fn detected(detected: &Detected) -> (Vec<String>, Vec<Diagnostic>) {
+    let lines = detected.passed.iter().map(ToString::to_string).collect();
     let warnings = detected
         .held
         .iter()
         .map(|held| Diagnostic::warning_of_code(held.code(), held.to_string()))
         .collect();
-    (text, warnings)
+    (lines, warnings)
 }
 
 /// The report lines of the loads, one each, and the warning of each table with very late
 /// rows, which does not change the exit code (MG-REQ-0420.2).
-pub(super) fn loads(report: &LoadReport) -> (String, Vec<Diagnostic>) {
-    let mut text = String::new();
-    for line in &report.lines {
-        // Writing to a `String` cannot fail.
-        let _ = writeln!(text, "{line}");
-    }
+pub(super) fn loads(report: &LoadReport) -> (Vec<String>, Vec<Diagnostic>) {
+    let lines = report.lines.iter().map(ToString::to_string).collect();
     let warnings = report
         .late
         .iter()
         .map(|late| Diagnostic::warning_of_code(late.code(), late.to_string()))
         .collect();
-    (text, warnings)
+    (lines, warnings)
 }

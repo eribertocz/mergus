@@ -3,7 +3,6 @@
 //! current result, and a run that finds none stops.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
@@ -77,22 +76,20 @@ fn steps(plan: &Plan) -> impl Iterator<Item = &str> {
 
 /// One line per model `plan` computes that `asked` leaves out, with the model of `asked` that
 /// needs it (MG-REQ-0717.2).
-pub(crate) fn joined(project: &ReadProject, asked: &BTreeSet<String>, plan: &Plan) -> String {
-    let mut text = String::new();
+pub(crate) fn joined(project: &ReadProject, asked: &BTreeSet<String>, plan: &Plan) -> Vec<String> {
+    let mut lines = Vec::new();
     for step in &plan.document().steps {
         if step.action == StepAction::Skip || asked.contains(&step.model) {
             continue;
         }
         if let Some(reader) = needing(project, plan, asked, &step.model) {
-            // Writing to a `String` cannot fail.
-            let _ = writeln!(
-                text,
+            lines.push(format!(
                 "`{}` is computed too: `{reader}` needs it and it has no current result",
                 step.model
-            );
+            ));
         }
     }
-    text
+    lines
 }
 
 /// The models of `project` that the steps of `plan` read and that are not in it: published ones.

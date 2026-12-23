@@ -162,9 +162,9 @@ impl<'a> Output<'a> {
         self.listener.hear(Message::OnlyRelayed)
     }
 
-    /// Says `line`, a decision of the scheduler (MG-REQ-0748.5).
-    pub fn decision(&mut self, line: &str) -> Result<(), CliError> {
-        self.listener.hear(Message::Decision(line))
+    /// Says `line`, what happened while the command goes on.
+    pub fn progress(&mut self, line: &str) -> Result<(), CliError> {
+        self.listener.hear(Message::Progress(line))
     }
 
     /// Relays `line`, one line of the event stream of a run `schedule` started, as it is
