@@ -10,6 +10,7 @@ use mergus_ports::{
 };
 
 use crate::checks::{declared, described, without_icu};
+use crate::error::{refused, rejected};
 use crate::exact::{duckdb_type, unrepresentable};
 use crate::history::AS_OF;
 use crate::input::{Held, open_inputs};
@@ -119,26 +120,19 @@ pub fn run_segment(
     }
     unless_cancelled(cancel)?;
     let held = Held::gather(database, files, segment, cancel)?;
-    let ran = locked_session(database, segment, &held, cancel)
-        .and_then(|mut session| {
-            run_locked(session.as_mut(), (database, files), segment, &held, cancel)
-        })
-        .map_err(|error| match error {
-            EngineError::Port(PortError::LockRefused { access }) => EngineError::Locked {
-                model: segment.output.name.clone(),
-                access,
-            },
-            other => other,
-        });
+    let ran = locked_session(database, segment, &held, cancel).and_then(|mut session| {
+        run_locked(session.as_mut(), (database, files), segment, &held, cancel)
+    });
     let removed = held.remove(files);
     // A failure of the segment is the one reported.
-    ran.and(removed)
+    ran.map_err(|error| refused(&segment.output.name, error))
+        .and(removed)
 }
 
 /// Opens the session of `segment` on `database`, attaches what it reads, and locks it before
 /// any project text: it may still read its Parquet inputs, with the same path text it reads
 /// them by, and under the data path of each catalog (MG-REQ-0134.3).
-fn locked_session(
+pub(crate) fn locked_session(
     database: &dyn Database,
     segment: &Segment,
     held: &Held,
@@ -185,6 +179,21 @@ fn run_locked(
     held: &Held,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
+    prepare(session, files, (segment, held), cancel)?;
+    match segment.output.boundary.transport {
+        Transport::SharedMemory => write_shared(session, files, segment, cancel),
+        Transport::Parquet => write_parquet(session, database, files, segment, cancel),
+    }
+}
+
+/// Runs the macros of `segment` in its locked `session`, opens its inputs and checks the
+/// described result of its SQL against its output: what comes before its rows are read.
+pub(crate) fn prepare(
+    session: &mut dyn DatabaseConnection,
+    files: &dyn FileSystem,
+    (segment, held): (&Segment, &Held),
+    cancel: &CancelToken,
+) -> Result<(), EngineError> {
     for text in &segment.macros {
         session.execute(text, &[])?;
     }
@@ -197,11 +206,7 @@ fn run_locked(
     // DuckDB rejecting that SQL.
     described(session, &describe, &segment.params, output, result)
         .map_err(|error| rejected(&output.name, error))?;
-    without_icu(session)?;
-    match output.boundary.transport {
-        Transport::SharedMemory => write_shared(session, files, segment, cancel),
-        Transport::Parquet => write_parquet(session, database, files, segment, cancel),
-    }
+    without_icu(session)
 }
 
 /// Attaches each source `segment` reads in place read-only, then makes each table it reads
@@ -288,21 +293,6 @@ fn not_attached(what: &str, error: &PortError) -> EngineError {
         name: what.to_owned(),
         reason: reason(error).to_owned(),
         code: error.kind_code(),
-    }
-}
-
-/// The failure `error` of a statement that runs the step's SQL: [`EngineError::Sql`] for
-/// `model` when DuckDB refuses its text or fails to compute its rows (MG-REQ-0710.2,
-/// MG-REQ-0134.1), else `error`.
-pub(crate) fn rejected(model: &str, error: EngineError) -> EngineError {
-    match error {
-        EngineError::Port(PortError::Refused(message) | PortError::Failed(message)) => {
-            EngineError::Sql {
-                model: model.to_owned(),
-                message,
-            }
-        }
-        other => other,
     }
 }
 
