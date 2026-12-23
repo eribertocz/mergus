@@ -333,3 +333,16 @@ fn mg_req_0803_3_a_marked_result_gives_way_to_a_pinned_one_only() {
         end(run);
     }
 }
+
+/// The time of the file of a model says since when the candidate is its last result. Windows
+/// leaves the time of an empty file written again without a byte, so the file has some.
+#[test]
+fn mg_req_0707_2_the_file_of_a_model_is_never_empty() {
+    for second in BOTH {
+        let (files, _, planned) = finished(second);
+        let shared = fingerprint(&planned, second);
+        let candidate = at(".mergus/work/candidates").join(shared);
+        let written = files.read(&candidate.join("models").join(second)).unwrap();
+        assert_eq!(written, second.as_bytes());
+    }
+}
