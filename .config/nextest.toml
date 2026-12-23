@@ -1,3 +1,11 @@
 # Every test runs, so that one failure does not hide another: any failure still fails the run.
 [profile.default]
 fail-fast = false
+
+# The tests of a mutant, which the first failure ends: the unit tests go first, because they are
+# the fast ones.
+[profile.mutants]
+
+[[profile.mutants.overrides]]
+filter = "kind(lib) | kind(bin)"
+priority = 100
