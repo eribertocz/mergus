@@ -12,3 +12,4 @@ mod row_forms;
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;
 mod streaming;
+mod zones;

@@ -6,9 +6,10 @@ use std::path::Path;
 
 use mergus_plan::Plan;
 use mergus_ports::{PortError, Timestamp};
+use mergus_publish::RESULT;
 
 use super::RunError;
-use super::candidate::{COMPLETE, Candidates, RESULT};
+use super::candidate::{COMPLETE, Candidates};
 use super::work_zone::other_run_alive;
 
 /// The folder of a candidate with one file per model, besides that of its `complete.json`, whose

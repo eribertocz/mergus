@@ -10,19 +10,20 @@ use arrow::datatypes::Int64Type;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_cycle::{
-    CancelToken, CatalogSecrets, Executed, IntermediatePorts, Intermediates, ModelWork, ReadPorts,
-    ReadProject, Run, RunError, StepContext, StepFailure, Work, plan_project, read_project,
+    Executed, IntermediatePorts, Intermediates, ModelWork, ReadPorts, Run, RunError, StepContext,
+    Work, plan_project, read_project,
 };
-use mergus_plan::{Plan, PlanRequest, StoredTable};
+use mergus_load::CatalogSecrets;
+use mergus_plan::{Plan, PlanRequest, StepFailure, StoredTable};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealSqlParser};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Environment,
-    FileSystem, PortError, Timestamp, sql,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
+    Environment, FileSystem, PortError, Timestamp, sql,
 };
+use mergus_project::ReadProject;
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain};
 
-use crate::inputs::world::ERP;
-use crate::run_cycle::fixture::cleared;
+use crate::run_cycle::fixture::{ERP, cleared};
 
 /// A project with a raw store outside it, and what its runs read and write through.
 pub struct Store {

@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use mergus_cycle::{
-    ReadError, ReadModel, ReadPorts, ReadProject, add_uses, read_project, with_macros,
-};
+use mergus_cycle::{ReadError, ReadPorts, add_uses, read_project, with_macros};
 use mergus_plan::{PlanModel, PlanRequest};
 use mergus_ports::Python;
-use mergus_project::{Configuration, Effective, Identifier, LayoutError, ModelOptions};
+use mergus_project::{
+    Configuration, Effective, Identifier, LayoutError, ModelOptions, ReadModel, ReadProject,
+};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;

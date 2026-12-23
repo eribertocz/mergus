@@ -3,10 +3,10 @@
 
 use std::path::Path;
 
-use mergus_cycle::{CancelToken, ReadPorts, read_project};
+use mergus_cycle::{ReadPorts, read_project};
 use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, FileSystem, SqlValue, Timestamp, sql};
+use mergus_ports::{CancelToken, Database, FileSystem, SqlValue, Timestamp, sql};
 use mergus_security::{PII_KEY_DEV, SecretRef};
 use mergus_sim::{
     ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,

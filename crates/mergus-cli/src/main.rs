@@ -105,12 +105,11 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use mergus_cycle::CancelToken;
 use mergus_ports::real::{
     RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealNetwork,
     RealProcess, RealPythonInstaller, RealRandom, RealSpawner, RealSqlParser,
 };
-use mergus_ports::{Database, Environment};
+use mergus_ports::{CancelToken, Database, Environment};
 use mergus_security::Witness;
 
 /// Standard input, locked for each read (MG-REQ-1007).

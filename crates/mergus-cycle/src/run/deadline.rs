@@ -6,7 +6,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use super::CancelToken;
+use mergus_ports::CancelToken;
+
 use super::limits::Meter;
 
 /// How often the watcher looks at the clock and the run's token.

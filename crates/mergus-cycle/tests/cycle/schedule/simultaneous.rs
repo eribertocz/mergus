@@ -15,8 +15,8 @@ use mergus_ports::{Clock, Random, Timestamp};
 use mergus_project::{Schedule, Trigger};
 use mergus_sim::{ClockFaults, FaultClass, Reached, Scenario, SimClock, SimTriggers, Violation};
 
+use super::simulation::{Campaign, simulate};
 use super::world::cron;
-use crate::simulation::{Campaign, simulate};
 
 /// The scenario of simultaneous triggers.
 const CAMPAIGN: Campaign = Campaign {

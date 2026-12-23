@@ -10,12 +10,11 @@ use std::time::Duration;
 
 use mergus_catalog::CatalogStore;
 use mergus_ports::{ObjectStore, Random};
+use mergus_publish::{PublishError, Published};
 use mergus_sim::{
     CrashPoint, CrashingObjectStore, FaultClass, ObjectStoreFaults, Rate, Reached, Scenario,
     SimCrash, SimObjectStore, Violation,
 };
-
-use mergus_cycle::{PublishError, Published};
 
 use crate::scenarios::pointer::{
     Fault, Publication, checks_of, draw_fault, draw_writes, gold_faults, moved_on,

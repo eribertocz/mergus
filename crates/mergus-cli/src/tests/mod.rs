@@ -170,7 +170,7 @@ impl Setup<'_> {
     /// Runs the binary on simulated ports and `database`, its cancel token set before it
     /// starts, as if Ctrl-C came at once.
     pub(crate) fn run_cancelled(&self, database: &dyn Database) -> Outcome {
-        let cancel = mergus_cycle::CancelToken::new();
+        let cancel = mergus_ports::CancelToken::new();
         cancel.cancel();
         self.run_with(None, &SimKeychain::new(), &NoInput, Some(database), cancel)
     }
@@ -181,7 +181,7 @@ impl Setup<'_> {
         &self,
         database: &dyn Database,
         process: &dyn mergus_ports::Process,
-        cancel: mergus_cycle::CancelToken,
+        cancel: mergus_ports::CancelToken,
     ) -> Outcome {
         let keychain = SimKeychain::new();
         self.run_ports(None, &keychain, &NoInput, Some(database), cancel, process)
@@ -194,7 +194,7 @@ impl Setup<'_> {
         stdin: &dyn SecretInput,
         database: Option<&dyn Database>,
     ) -> Outcome {
-        let cancel = mergus_cycle::CancelToken::new();
+        let cancel = mergus_ports::CancelToken::new();
         self.run_with(config_dir, keychain, stdin, database, cancel)
     }
 
@@ -204,7 +204,7 @@ impl Setup<'_> {
         keychain: &dyn Keychain,
         stdin: &dyn SecretInput,
         database: Option<&dyn Database>,
-        cancel: mergus_cycle::CancelToken,
+        cancel: mergus_ports::CancelToken,
     ) -> Outcome {
         let process = publish::FakeMenura;
         self.run_ports(config_dir, keychain, stdin, database, cancel, &process)
@@ -216,7 +216,7 @@ impl Setup<'_> {
         ops: &dyn Database,
         database: &dyn Database,
     ) -> Outcome {
-        let cancel = mergus_cycle::CancelToken::new();
+        let cancel = mergus_ports::CancelToken::new();
         let process = publish::FakeMenura;
         let keychain = SimKeychain::new();
         let database = Some(database);
@@ -234,7 +234,7 @@ impl Setup<'_> {
         keychain: &dyn Keychain,
         stdin: &dyn SecretInput,
         database: Option<&dyn Database>,
-        cancel: mergus_cycle::CancelToken,
+        cancel: mergus_ports::CancelToken,
         process: &dyn mergus_ports::Process,
     ) -> Outcome {
         let (keys, ops) = (keychain, &*OPS_DATABASE);
@@ -249,7 +249,7 @@ impl Setup<'_> {
         config_dir: Option<&str>,
         (keychain, stdin): (&dyn Keychain, &dyn SecretInput),
         database: Option<&dyn Database>,
-        cancel: mergus_cycle::CancelToken,
+        cancel: mergus_ports::CancelToken,
         (process, python): (&dyn mergus_ports::Process, &dyn PythonInstaller),
         ops: &dyn Database,
     ) -> Outcome {
@@ -279,7 +279,7 @@ impl Setup<'_> {
             keychain,
             database,
             cancel,
-            cancel_again: mergus_cycle::CancelToken::new(),
+            cancel_again: mergus_ports::CancelToken::new(),
             spawner: &*SPAWNER,
             python,
             process,

@@ -4,8 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use mergus_plan::Plan;
-
-use super::ResultTests;
+use mergus_publish::ResultTests;
 
 /// A plan whose obsolete candidates [`super::Run::adopt`] deleted: the only way to stage 5.
 pub struct Adopted<'p> {

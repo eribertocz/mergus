@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use mergus_load::ListedFile;
 use mergus_ports::{Clock, FileSystem, PortError, Timestamp};
 
 use super::ScheduleError;
@@ -31,17 +32,6 @@ pub struct InProgress {
     pub selection: Vec<String>,
     /// The retries that follow it, its `--retries-left` (MG-REQ-0736.2).
     pub retries_left: u32,
-}
-
-/// One file of the listing of a files source (MG-REQ-0733.4).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ListedFile {
-    /// Its path.
-    pub path: String,
-    /// Its size in bytes.
-    pub size: u64,
-    /// Its modification time.
-    pub modified: String,
 }
 
 /// What the scheduler remembers of one trigger.

@@ -2,10 +2,11 @@
 
 use std::path::Path;
 
+use mergus_adapter_ducklake::{Catalog, Profile, Zone, ZoneStorage, zone_storage};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{Configuration, key_line};
 
-use crate::{Catalog, Profile, StorageProblem, Zone, ZoneStorage, zone_storage};
+use crate::StorageProblem;
 
 /// Checks that raw and gold of `configuration`, a project at `root`, are separate stores
 /// (MG-REQ-0501): with `local` or `shared` their locations differ and neither lies inside the

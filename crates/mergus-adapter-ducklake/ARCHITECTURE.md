@@ -6,6 +6,14 @@
 |---|---|
 | `DuckLakeAdapter` | The `StorageAdapter` over one attached DuckLake catalog |
 | `DuckLakeError` | Why the storage failed, carried by `AdapterError::Storage` |
+| `zone_storage` | The `ZoneStorage` of each zone of a `Configuration` |
+| `ZoneStorage` | A zone's profile, location, catalog, data path and clients |
+| `Zone` | `raw`, `gold` or `ops` |
+| `Profile` | `local`, `shared` or `cloud` |
+| `Catalog` | A DuckDB file, a SQLite file or a PostgreSQL secret; its attach string and extension |
+| `Clients` | One process, several local processes, or several remote clients |
+| `resolve_location` | A location of the project, under its root when relative |
+| `Encrypted`, `is_unencrypted` | A `Database` that attaches every catalog encrypted, and its refusal |
 
 ## Data flow
 
@@ -26,12 +34,15 @@
    (MG-REQ-0279).
 6. `expire` lists the snapshots and their times, keeps the newest, the live ones and those
    younger than the rollback window by the `Clock` port, and expires the rest.
+7. `zone_storage` takes raw, gold and ops in that order and fills in the defaults of the
+   profile, then the overrides `catalog` and `data_path`; only a valid configuration is used.
 
 ## Dependencies
 
 - `mergus-adapter`: the trait and its types.
 - `mergus-ports`: the `Database` and `Clock` ports.
 - `mergus-contracts`: `canonical_json` for the pin recipe.
+- `mergus-project`: the `Configuration` of the zones.
 - `serde_json`: the pin recipe object.
 - `arrow`, without default features: record batches and data types.
 - `thiserror`: derives `DuckLakeError`.

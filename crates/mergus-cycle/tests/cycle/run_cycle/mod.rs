@@ -11,6 +11,8 @@ pub(crate) mod fixture;
 mod limits;
 mod live;
 mod model_time;
+#[path = "../../../../mergus-load/tests/load/raw/on_disk.rs"]
+mod on_disk;
 mod race;
 pub(crate) mod raw_inputs;
 mod results;

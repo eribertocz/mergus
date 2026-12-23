@@ -34,6 +34,6 @@ Bridge to Menura contracts.
 
 - It never imports Menura crates and never installs Menura (MG-REQ-0299.3).
 - It does not store `integrity_checks`, run them or build summaries: it reads their checks
-  (`IntegrityChecks::checks`) and binds their parameters (`bind`), and `mergus-cycle` runs
+  (`IntegrityChecks::checks`) and binds their parameters (`bind`), and `mergus-publish` runs
   them. Nothing calls the version probe from `mergus run` yet.
 - It does not emit `catalog_schema` or `catalog_state`.

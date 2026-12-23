@@ -9,9 +9,7 @@ use std::collections::BTreeMap;
 
 use mergus_contracts::time::Interval;
 use mergus_ports::{Clock, MonotonicTime};
-use mergus_project::Effective;
-
-use super::ReadProject;
+use mergus_project::{Effective, ReadProject};
 
 /// The limits of a run: the smaller of `[limits]` in `project.toml` and the `--max-*` flags,
 /// which the caller resolves (MG-REQ-0718.1). `None` sets no limit.

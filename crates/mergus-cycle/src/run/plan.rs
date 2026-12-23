@@ -4,10 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, parameter_entry};
-use mergus_project::{Parameters, RUN_PARAMETERS, RunParameter};
+use mergus_project::{Parameters, RUN_PARAMETERS, ReadProject, RunParameter};
 use serde_json::Value;
-
-use super::ReadProject;
 
 /// The models of `project` as `mergus-plan` plans them.
 #[must_use]

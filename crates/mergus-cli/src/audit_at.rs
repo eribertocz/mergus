@@ -5,10 +5,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use mergus_adapter_ducklake::{Profile, Zone, zone_storage};
 use mergus_catalog::{CatalogStore, ManifestAt, parse_rfc3339};
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{Profile, Zone, zone_storage};
 use mergus_ops::{Audited, OpsSettings};
 use mergus_ports::Timestamp;
 use mergus_project::{Configuration, closest_name, read_configuration, read_layout};

@@ -171,7 +171,7 @@ impl World {
 
     /// Runs `mergus <args>`, drawing identifiers from `seed`.
     pub(super) fn run(&self, seed: u64, args: &[&str]) -> Outcome {
-        self.typed(seed, args, None, mergus_cycle::CancelToken::new())
+        self.typed(seed, args, None, mergus_ports::CancelToken::new())
     }
 
     /// [`World::run`] where, when `typed` is given, standard input and the outputs are
@@ -181,7 +181,7 @@ impl World {
         seed: u64,
         args: &[&str],
         typed: Option<&str>,
-        cancel: mergus_cycle::CancelToken,
+        cancel: mergus_ports::CancelToken,
     ) -> Outcome {
         self.on(seed, args, (typed, typed.is_some()), cancel)
     }
@@ -192,7 +192,7 @@ impl World {
         seed: u64,
         args: &[&str],
         (typed, terminal): (Option<&str>, bool),
-        cancel: mergus_cycle::CancelToken,
+        cancel: mergus_ports::CancelToken,
     ) -> Outcome {
         let random = SimRandom::new(seed);
         Setup {

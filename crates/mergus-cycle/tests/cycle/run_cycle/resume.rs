@@ -3,12 +3,10 @@
 use std::sync::atomic::AtomicBool;
 
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_cycle::{
-    CANCELLED_EXIT_CODE, CancelToken, Executed, ModelWork, Run, StepContext, StepFailure,
-};
-use mergus_plan::Plan;
+use mergus_cycle::{CANCELLED_EXIT_CODE, Executed, ModelWork, Run, StepContext};
+use mergus_plan::{Plan, StepFailure};
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{FileSystem, Timestamp};
+use mergus_ports::{CancelToken, FileSystem, Timestamp};
 use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{

@@ -4,16 +4,15 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
-use mergus_cycle::{
-    Guarantee, ReadError, ReadProject, TableMode, check_storage, gold_capabilities, guarantee,
-    model_tests, table_level,
-};
+use mergus_cycle::{ReadError, check_storage};
 use mergus_ports::FileSystem;
 use mergus_project::{
-    Configuration, KnownTables, Layout, LayoutError, Macros, ModelOptions, SecretForm,
+    Configuration, KnownTables, Layout, LayoutError, Macros, ModelOptions, ReadProject, SecretForm,
     check_sql_models, parameter_name_problems, read_configuration, read_layout, read_macros,
     read_model_options,
 };
+use mergus_publish::{Guarantee, TableMode, gold_capabilities, guarantee, table_level};
+use mergus_quality::model_tests;
 use mergus_security::Reference;
 use mergus_source::check_sources;
 
@@ -217,7 +216,7 @@ pub(crate) fn whole_project(
 /// The warning `MG-0718` of each gold model of `read` with `fresh` that reads no raw table,
 /// located at its file (MG-REQ-0731.3).
 fn fresh_without_raw(read: &ReadProject) -> impl Iterator<Item = Diagnostic> {
-    mergus_cycle::fresh_without_raw(read)
+    mergus_publish::fresh_without_raw(read)
         .into_iter()
         .map(|(model, path)| Diagnostic {
             location: Some(Location {
@@ -226,7 +225,7 @@ fn fresh_without_raw(read: &ReadProject) -> impl Iterator<Item = Diagnostic> {
                 column: None,
             }),
             ..Diagnostic::warning_of_code(
-                mergus_cycle::FRESH_WITHOUT_RAW,
+                mergus_publish::FRESH_WITHOUT_RAW,
                 format!(
                     "model `{model}` has `fresh` and reads no raw table, so the target has no \
                      effect: it is never due and never in breach"

@@ -17,21 +17,22 @@ use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_adapter::{AdapterError, BatchStream};
-use mergus_adapter_ducklake::{DuckLakeError, DuckLakeSession, IntermediateTables, StoredRow};
+use mergus_adapter_ducklake::{
+    DuckLakeError, DuckLakeSession, IntermediateTables, StoredRow, Zone, ZoneStorage, zone_storage,
+};
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
-use mergus_plan::{Plan, Storage, StoredTable, physical_name};
+use mergus_load::{
+    CatalogSecrets, InputError, RAW_ALIAS, RawError, SqlCatalog, attach_kind, catalog_connection,
+    create_catalog_directory, raw_catalog, take_raw_snapshot, written,
+};
+use mergus_plan::{Plan, StepFailure, Storage, StoredTable, physical_name};
 use mergus_ports::{
     Clock, Database, DatabaseLocation, DuckLakeAccess, FileSystem, Place, PortError, PortName,
 };
 use mergus_project::{Configuration, PROD};
 use mergus_security::ExposeSecret;
 
-use crate::inputs::{connection, create_directory, written};
-use crate::raw_open::{attach_kind, take_raw_snapshot};
-use crate::{
-    CatalogSecrets, InputError, ModelWork, RAW_ALIAS, RawError, SqlCatalog, StepContext,
-    StepFailure, Zone, ZoneStorage, raw_catalog, zone_storage,
-};
+use crate::{ModelWork, StepContext};
 
 /// The folder of the stored tables read for the segments of a run, in its scratch directory.
 const READ: &str = "stored";
@@ -85,7 +86,7 @@ impl<'a> Intermediates<'a> {
         let Some(zone) = zones.into_iter().find(|zone| zone.zone == Zone::Raw) else {
             return Ok(None);
         };
-        let secret = connection(&zone, secrets, ports.files, root)?;
+        let secret = catalog_connection(&zone, secrets, ports.files, root)?;
         let value = secret.as_ref().map(ExposeSecret::expose_secret);
         let raw = SqlCatalog {
             catalog: raw_catalog(ports.files, &zone, root, value).map_err(InputError::Raw)?,
@@ -235,7 +236,7 @@ impl<'a> Intermediates<'a> {
     /// (MG-REQ-0526.2, MG-REQ-0526.4).
     fn store(&self, context: &StepContext<'_>, target: &Target) -> Result<(), RawError> {
         let rows = ipc(self.ports.files, context.output)?;
-        create_directory(&self.zone, self.ports.files, &self.root).map_err(port)?;
+        create_catalog_directory(&self.zone, self.ports.files, &self.root).map_err(port)?;
         let attach = |database: &dyn Database| self.attach_on(database, &WRITE);
         let tables = context.on(self.ports.database, attach)?;
         tables.interrupt_on(context.cancel);

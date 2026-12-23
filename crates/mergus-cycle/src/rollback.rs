@@ -5,14 +5,14 @@
 
 use std::path::Path;
 
+use mergus_adapter_ducklake::{Profile, Zone, resolve_location, zone_storage};
 use mergus_catalog::{CatalogError, CatalogStore, ManifestId, Rollback, parse_rfc3339};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::{Clock, FileSystem, Timestamp};
 use mergus_project::Configuration;
+use mergus_publish::Previous;
 
 use crate::promote::NEVER_PUBLISHED;
-use crate::stage6::resolve;
-use crate::{Previous, Profile, Zone, zone_storage};
 
 /// The code of an environment with no earlier manifest that was never withdrawn
 /// (MG-REQ-1226.1).
@@ -157,7 +157,10 @@ fn gold_store<'f>(
             &"the manifests of a `cloud` gold cannot be read by this release",
         ));
     }
-    Ok(CatalogStore::local(files, &resolve(root, &gold.location)))
+    Ok(CatalogStore::local(
+        files,
+        &resolve_location(root, &gold.location),
+    ))
 }
 
 /// A store that cannot be used.

@@ -3,11 +3,11 @@
 
 use mergus_ports::Timestamp;
 use mergus_project::Schedule;
+use mergus_publish::{FreshTable, Judged};
 
 use super::decision::ScheduledTable;
 use super::driver::{ScheduleOutput, Scheduler};
 use super::{ScheduleError, outcome};
-use crate::{FreshTable, Judged};
 
 impl Scheduler<'_> {
     /// Each gold table with `fresh`, judged at `now`; none, with a line, when they cannot be

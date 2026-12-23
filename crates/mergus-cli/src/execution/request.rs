@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use mergus_cycle::ReadProject;
 use mergus_plan::{Backfill, Instant, PlanRequest};
+use mergus_project::ReadProject;
 
 use super::found::selected;
 use super::upstream;

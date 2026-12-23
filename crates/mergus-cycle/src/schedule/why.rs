@@ -9,10 +9,10 @@ use mergus_contracts::generated::mergus_why_v1::{
 use mergus_contracts::{Contract, ValidDocument, validate};
 use mergus_ops::NewestRun;
 use mergus_ports::Timestamp;
+use mergus_publish::{FreshTable, Judged};
 use serde_json::Value;
 
 use super::decision::{HeldBy, TableDecision};
-use crate::{FreshTable, Judged};
 
 /// The reason of a run the schedule did not start (MG-REQ-0740.1).
 pub const MANUAL: &str = "manual";

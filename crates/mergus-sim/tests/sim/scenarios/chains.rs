@@ -7,10 +7,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mergus_cycle::manifest_chain;
 use mergus_ops::{AuditEntry, OpsSettings, append_audit};
 use mergus_ports::{Clock, FileSystem, PortError};
 use mergus_project::{Configuration, read_configuration};
+use mergus_publish::manifest_chain;
 use mergus_security::verify_audit;
 use mergus_sim::{FaultClass, Reached, Scenario, Violation};
 

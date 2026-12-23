@@ -1,8 +1,7 @@
 //! What stage 5 reports of each computed step as it runs (MG-REQ-0710.2).
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
-
-use super::ResultRecord;
+use mergus_publish::ResultRecord;
 
 /// How a computed step ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

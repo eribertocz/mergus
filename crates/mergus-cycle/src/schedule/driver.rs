@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use mergus_load::SourceCheck;
 use mergus_ports::{
     CancelToken, Child, Clock, FileLock, FileSystem, ProcessCommand, Random, Spawner, Timestamp,
 };
@@ -17,7 +18,7 @@ use super::decision::{TableDecision, ran};
 use super::outcome;
 use super::state::{InProgress, ScheduleFiles, ScheduleState};
 use super::tick::{Tick, due_checks, tick};
-use super::{ScheduleError, ScheduleWorld, SourceCheck};
+use super::{ScheduleError, ScheduleWorld};
 
 /// How often the loop looks at its child and its signals.
 const POLL: Duration = Duration::from_millis(200);

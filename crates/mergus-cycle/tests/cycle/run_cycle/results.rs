@@ -7,9 +7,10 @@ use std::path::Path;
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
 use arrow::ipc::reader::FileReader;
-use mergus_cycle::{CancelToken, ReadProject, Run};
+use mergus_cycle::Run;
 use mergus_plan::Plan;
-use mergus_ports::FileSystem;
+use mergus_ports::{CancelToken, FileSystem};
+use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{

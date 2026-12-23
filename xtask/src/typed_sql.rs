@@ -64,15 +64,15 @@ const EXTERNAL: [(&str, &str); 11] = [
         "a type DuckDB named, checked to be one type",
     ),
     (
-        "crates/mergus-runtime/src/preview.rs",
+        "crates/mergus-cycle/src/preview.rs",
         "the text and the columns of the steps of a model",
     ),
     (
-        "crates/mergus-runtime/src/publish/integrity.rs",
+        "crates/mergus-publish/src/publish/integrity.rs",
         "a check of Menura's compile manifest",
     ),
     (
-        "crates/mergus-runtime/src/stage6/summaries.rs",
+        "crates/mergus-publish/src/stage6/summaries.rs",
         "the build and the check of a summary of Menura",
     ),
 ];

@@ -2,8 +2,8 @@
 //! (MG-REQ-0710.2).
 
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
-use mergus_cycle::{CancelToken, Run, StepEnd, StepEvents};
-use mergus_ports::FileSystem;
+use mergus_cycle::{Run, StepEnd, StepEvents};
+use mergus_ports::{CancelToken, FileSystem};
 
 use crate::run_cycle::fixture::{
     COUNT, Log, at, cleared, database, end, models, orders, plan, read, root,
@@ -53,7 +53,7 @@ fn mg_req_0710_step_events_of_computed_steps_only() {
     for (fingerprint, bytes) in &recorded.1 {
         let result = at(".mergus/work/candidates")
             .join(fingerprint)
-            .join(mergus_cycle::RESULT);
+            .join(mergus_publish::RESULT);
         let size = u64::try_from(files.read(&result).unwrap().len()).unwrap();
         assert_eq!(*bytes, size, "{fingerprint}");
     }

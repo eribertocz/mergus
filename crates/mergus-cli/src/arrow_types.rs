@@ -7,11 +7,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use arrow::datatypes::{Field, Schema, SchemaRef};
-use mergus_cycle::{Catalog, ReadModel, ReadProject, Zone, keeps_raw, plan_project, zone_storage};
+use mergus_adapter_ducklake::{Catalog, Zone, zone_storage};
+use mergus_cycle::plan_project;
+use mergus_load::keeps_raw;
 use mergus_plan::PlanRequest;
 use mergus_ports::ResultColumn;
 use mergus_ports::types::{change, held};
-use mergus_project::{Configuration, RunParameters, SchemaSession, read_sql_step};
+use mergus_project::{
+    Configuration, ReadModel, ReadProject, RunParameters, SchemaSession, read_sql_step,
+};
 
 use crate::diagnostic::{Diagnostic, Location};
 use crate::environment;

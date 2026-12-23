@@ -9,6 +9,7 @@ mod sections;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use mergus_adapter_ducklake::{Profile, Zone, ZoneStorage, resolve_location, zone_storage};
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_diff_v1::{MergusDiff, SchemaGate, Side};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
@@ -17,9 +18,6 @@ use mergus_ops::OpsSettings;
 use mergus_ports::{Database, FileSystem};
 use mergus_project::Configuration;
 use serde_json::Value;
-
-use crate::stage6::resolve;
-use crate::{Profile, Zone, ZoneStorage, zone_storage};
 
 /// What `mergus diff` reads through.
 #[derive(Clone, Copy)]
@@ -163,8 +161,8 @@ fn compared(
             "the manifests of a `cloud` gold cannot be read by this release",
         ));
     }
-    let store = CatalogStore::local(files, &resolve(project.root, &gold.location));
-    let current = crate::Previous::read(&store, environment)
+    let store = CatalogStore::local(files, &resolve_location(project.root, &gold.location));
+    let current = mergus_publish::Previous::read(&store, environment)
         .map_err(|error| failed(&error.to_string()))?
         .ok_or_else(never)?;
     let manifest = current.manifest().clone();

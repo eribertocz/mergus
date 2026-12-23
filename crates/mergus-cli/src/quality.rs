@@ -5,9 +5,9 @@
 use std::cell::RefCell;
 
 use mergus_contracts::generated::mergus_events_v1::MergusEventsType;
-use mergus_cycle::{ColumnProfile, MonitorHistory, QualityRecord, QualityRecorder, SchemaForce};
 use mergus_ops::LineKind;
 use mergus_plan::GateError;
+use mergus_publish::{ColumnProfile, MonitorHistory, QualityRecord, QualityRecorder, SchemaForce};
 use serde_json::{Map, Value, json};
 
 use crate::error::CliError;

@@ -6,10 +6,11 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use mergus_cycle::{
-    CancelToken, Limit, Limits, ModelTimeStop, ModelWork, Run, RunError, RunReport, StepContext,
-    StepFailure, model_wall_times,
+    Limit, Limits, ModelTimeStop, ModelWork, Run, RunError, RunReport, StepContext,
+    model_wall_times,
 };
-use mergus_ports::Timestamp;
+use mergus_plan::StepFailure;
+use mergus_ports::{CancelToken, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
 use crate::run_cycle::finalizer::only_stg_kept;
