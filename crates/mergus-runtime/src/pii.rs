@@ -248,24 +248,45 @@ mod tests {
 
     use super::*;
 
-    /// MG-REQ-1205.3: a model is described with the type raw holds an `allow` column in: any
-    /// integer is a `BIGINT` where the key masks, and keeps its type everywhere else.
-    #[test]
-    fn mg_req_1205_3_an_allowed_integer_is_described_as_raw_holds_it() {
-        let value = serde_json::json!({
-            "kind": "database",
-            "tables": { "sales": {} },
-            "pii": { "sales.floor": { "allow": true, "reason": "needed" } },
-        });
-        let source = Source {
+    /// A source whose table `sales` has `decision` for its column `floor`.
+    fn source(decision: serde_json::Value) -> Source {
+        let mut value = serde_json::json!({ "kind": "database", "tables": { "sales": {} } });
+        value["pii"]["sales.floor"] = decision;
+        Source {
             name: "erp".to_owned(),
             file: ConfigFile {
                 path: "sources/erp.toml".to_owned(),
                 canonical: value.to_string(),
                 value,
             },
-        };
-        let secret = || SecretString::from("0123456789abcdef0123456789abcdef");
+        }
+    }
+
+    fn secret() -> SecretString {
+        SecretString::from("0123456789abcdef0123456789abcdef")
+    }
+
+    /// The decision of a column holds also when raw has it under another name (MG-REQ-0408).
+    #[test]
+    fn mg_req_1031_a_renamed_column_keeps_its_decision() {
+        let source = source("pseudonymize".into());
+        let key = PiiKey::new(secret()).unwrap();
+        let mut pii = TablePii::of(&source, "sales", Some(&key)).unwrap();
+        pii.rename([("floor_2".to_owned(), "floor".to_owned())].into());
+        let text: ArrayRef = Arc::new(StringArray::from(vec!["first"]));
+        let names = [("floor_2", text.clone()), ("other", text)];
+        let batch = RecordBatch::try_from_iter(names).unwrap();
+        let masked = pii.batch(&batch).unwrap();
+        let value = |column: usize| masked.column(column).as_string::<i32>().value(0).to_owned();
+        assert_eq!(Some(value(0)), key.pseudonym(None, Some("first")));
+        assert_eq!(value(1), "first");
+    }
+
+    /// MG-REQ-1205.3: a model is described with the type raw holds an `allow` column in: any
+    /// integer is a `BIGINT` where the key masks, and keeps its type everywhere else.
+    #[test]
+    fn mg_req_1205_3_an_allowed_integer_is_described_as_raw_holds_it() {
+        let source = source(serde_json::json!({ "allow": true, "reason": "needed" }));
         let types = |key: Option<PiiKey>| {
             let columns = ["floor", "size"].map(|name| ResultColumn {
                 name: name.to_owned(),
