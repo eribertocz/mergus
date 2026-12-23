@@ -88,7 +88,7 @@ fn mg_req_0741_run_is_orchestrator_agnostic() {
     // run's own failure alerts with no scheduler (MG-REQ-0741.1).
     let args = ["run", "--json", "--retries-left", "2"];
     let outcome = run_full(&files, &args, (&ops, &database), 7);
-    assert_eq!(outcome.exit, 10, "{outcome:?}");
+    assert_eq!(outcome.exit, 1, "{outcome:?}");
     assert_eq!(outcome.of("run_finished").len(), 1);
     let rows = ops.strings("SELECT kind || ' ' || model FROM alerts");
     assert_eq!(rows, ["run_failed orders_bad"], "{outcome:?}");

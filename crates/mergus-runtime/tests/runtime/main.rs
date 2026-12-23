@@ -15,6 +15,7 @@ mod menura_contract;
 mod pii;
 mod pii_dev;
 mod pii_labels;
+mod port_failures;
 mod preview;
 mod profiles;
 mod publish;

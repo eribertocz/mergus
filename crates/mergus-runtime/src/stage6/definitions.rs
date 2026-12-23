@@ -15,7 +15,7 @@ use crate::{PublicationStep, PublishError};
 /// (MG-REQ-1201.4).
 pub(super) const DEFINITION_CONFLICT: &str = "MG-1204";
 
-/// The code of a defect of Mergus, here a manifest of the chain that cannot be read.
+/// The code of a defect of Mergus, here a manifest of the chain that is not one.
 const INTERNAL: &str = "MG-1304";
 
 /// Checks the tables written by `tables` against every manifest of `environment` in
@@ -24,8 +24,9 @@ const INTERNAL: &str = "MG-1304";
 /// # Errors
 ///
 /// Fails with an `MG-1204` failure of step 1, naming the model, the physical table and both
-/// definitions, for the first conflict found; with an `MG-1304` failure when a manifest of
-/// the chain cannot be read.
+/// definitions, for the first conflict found; with the code of the catalog store, `MG-0902`
+/// for a file, when a manifest of the chain cannot be read; and with an `MG-1304` failure
+/// when it is not a manifest.
 pub(super) fn check_definitions(
     catalog: &CatalogStore<'_>,
     environment: &str,
@@ -48,14 +49,14 @@ pub(super) fn check_definitions(
     let mut seen = BTreeSet::new();
     let mut next = catalog
         .latest(environment)
-        .map_err(|error| unreadable(error.to_string()))?;
+        .map_err(PublishError::catalog(PublicationStep::Tests))?;
     while let Some(id) = next {
         if !seen.insert(id.clone()) {
             break;
         }
         let bytes = catalog
             .read_manifest(&id)
-            .map_err(|error| unreadable(error.to_string()))?;
+            .map_err(PublishError::catalog(PublicationStep::Tests))?;
         let manifest: MergusManifest = serde_json::from_slice(&bytes)
             .map_err(|error| unreadable(format!("the manifest `{id}`: {error}")))?;
         conflict(&manifest, &written)?;
@@ -102,10 +103,18 @@ fn conflict(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::path::Path;
+    use std::sync::Arc;
 
+    use arrow::datatypes::Schema;
+    use mergus_catalog::{CatalogStore, ManifestId};
     use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+    use mergus_ports::FileSystem;
+    use mergus_sim::SimFileSystem;
 
-    use super::conflict;
+    use super::{check_definitions, conflict};
+    use crate::stage6::candidate::Rows;
+    use crate::stage6::tables::{PlanTable, Tables};
 
     /// A manifest whose one table `gold.orders`, stored as `physical`, has `definition`.
     fn manifest(physical: &str, definition: Option<&str>) -> MergusManifest {
@@ -142,5 +151,57 @@ mod tests {
         assert!(message.contains("aaaaaaaa2"), "{message}");
         assert!(conflict(&manifest(physical, Some("aaaaaaaa1")), &written).is_ok());
         assert!(conflict(&manifest("gold.orders", None), &written).is_ok());
+    }
+
+    /// Every manifest of the environment is read: one that another definition conflicts with,
+    /// one that is not stored, and one that is not a manifest.
+    #[test]
+    fn mg_req_1201_4_each_manifest_of_the_chain_is_checked() {
+        let physical = "gold.orders__aaaaaaaa";
+        let tables = Tables {
+            planned: vec![PlanTable {
+                model: "orders".to_owned(),
+                name: "gold.orders".to_owned(),
+                physical: physical.to_owned(),
+                definition: "aaaaaaaa1".to_owned(),
+                rows: Some(Rows {
+                    schema: Arc::new(Schema::empty()),
+                    batches: Vec::new(),
+                }),
+                previous: None,
+                copied: false,
+                reused: false,
+            }],
+            kept: Vec::new(),
+            levels: BTreeMap::new(),
+            lineage: BTreeMap::new(),
+        };
+        let stored = |definition| {
+            let manifest = manifest(physical, Some(definition));
+            Some(serde_json::to_vec(&manifest).unwrap())
+        };
+        for (bytes, code) in [
+            (stored("aaaaaaaa1"), None),
+            (stored("aaaaaaaa2"), Some("MG-1204")),
+            (Some(b"{}".to_vec()), Some("MG-1304")),
+            (None, Some("MG-0902")),
+        ] {
+            let files = SimFileSystem::new();
+            let environment = Path::new("/gold/catalog/envs/prod");
+            files.create_dir_all(environment).unwrap();
+            let id = ManifestId::parse(&"a1".repeat(16)).unwrap();
+            let pointer = serde_json::json!({
+                "manifest_id": id.as_str(), "moved_at": "2026-12-01T00:00:00.000Z",
+            });
+            files
+                .write(&environment.join("latest"), pointer.to_string().as_bytes())
+                .unwrap();
+            let catalog = CatalogStore::local(&files, Path::new("/gold"));
+            if let Some(bytes) = bytes {
+                catalog.write_manifest(&id, &bytes).unwrap();
+            }
+            let checked = check_definitions(&catalog, "prod", &tables);
+            assert_eq!(checked.err().map(|error| error.code()), code);
+        }
     }
 }

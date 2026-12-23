@@ -7,7 +7,7 @@ use arrow::record_batch::RecordBatch;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, FileSystem,
-    LoadedExtension, PortError, SqlValue,
+    LoadedExtension, PortError, ResultColumn, SqlValue,
 };
 use serde_json::Value;
 
@@ -17,26 +17,27 @@ use super::publish::{lake, published, publishing};
 use super::run::orders;
 use super::{Outcome, ROOT};
 
-/// An ops database whose transactions cannot be committed, as on a full disk.
-struct NoCommit(RealDatabase);
+/// A database in memory that fails each statement that holds the text, with no kind: an ops
+/// database whose transactions cannot be committed, for `COMMIT`.
+pub(super) struct Failing(pub(super) RealDatabase, pub(super) &'static str);
 
-/// A connection of [`NoCommit`].
-struct NoCommitConnection(Box<dyn DatabaseConnection>);
+/// A connection of [`Failing`].
+struct FailingConnection(Box<dyn DatabaseConnection>, &'static str);
 
-impl Database for NoCommit {
+impl Database for Failing {
     fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
         let inner = self.0.connect(&DatabaseLocation::InMemory)?;
-        Ok(Box::new(NoCommitConnection(inner)))
+        Ok(Box::new(FailingConnection(inner, self.1)))
     }
 }
 
-impl DatabaseConnection for NoCommitConnection {
+impl DatabaseConnection for FailingConnection {
     fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Ok(Box::new(Self(self.0.connect_again()?)))
+        Ok(Box::new(Self(self.0.connect_again()?, self.1)))
     }
 
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        if sql == "COMMIT" {
+        if sql.contains(self.1) {
             return Err(PortError::Failed("No space left on device".to_owned()));
         }
         self.0.execute(sql, params)
@@ -48,6 +49,10 @@ impl DatabaseConnection for NoCommitConnection {
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         self.0.query_arrow(sql, params)
+    }
+
+    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
+        self.0.describe(sql, params)
     }
 
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
@@ -124,7 +129,10 @@ fn mg_req_0277_failed_commit_warns_before_run_finished() {
     let outcome = run_full(
         &files,
         &["run", "--json"],
-        (&NoCommit(RealDatabase::new(Path::new(""))), &database),
+        (
+            &Failing(RealDatabase::new(Path::new("")), "COMMIT"),
+            &database,
+        ),
         7,
     );
     warned_before_finished(&outcome);

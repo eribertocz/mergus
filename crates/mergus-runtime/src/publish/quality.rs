@@ -37,7 +37,8 @@ pub struct TableTests<'a> {
 ///
 /// Fails when a query cannot be compiled or run; the failure names the model. A query the
 /// locked session refuses fails with `MG-0103`, naming the model and the kind of access
-/// (MG-REQ-0134.1), never as a failed test.
+/// (MG-REQ-0134.1), and one DuckDB cannot compute with `MG-0808` (MG-REQ-0806.9), never as a
+/// failed test.
 pub fn test_candidates(
     connection: &mut dyn DatabaseConnection,
     tables: &[TableTests<'_>],
@@ -98,23 +99,29 @@ enum QueryError {
 
 impl QueryError {
     /// Its message for the tests of `model`: for a query the locked session refused, the
-    /// model and the kind of access, never DuckDB's text (MG-REQ-0134.1).
+    /// model and the kind of access, never DuckDB's text (MG-REQ-0134.1); for one DuckDB
+    /// cannot compute, the model and DuckDB's message (MG-REQ-0806.9).
     fn message(&self, model: &str) -> String {
         match self {
             Self::Port(PortError::LockRefused { access }) => format!(
                 "the tests of model `{model}`: a project text was refused by the locked run \
                  session: {access}"
             ),
+            Self::Port(PortError::Failed(text) | PortError::Refused(text)) => {
+                format!("the tests of model `{model}` cannot be computed: {text}")
+            }
             _ => self.to_string(),
         }
     }
 
-    /// Its code: the locked session refusing a query is `MG-0103` (MG-REQ-0134.1); the
-    /// DuckDB session of the tests failing otherwise is a failure of stage 6's storage
+    /// Its code: the locked session refusing a query is `MG-0103` (MG-REQ-0134.1); a
+    /// query DuckDB cannot compute is `MG-0808` (MG-REQ-0806.9); the DuckDB session of the
+    /// tests failing with a kind the port gives is a failure of stage 6's storage
     /// (MG-REQ-0905.1); a query Mergus built wrong is a defect of Mergus.
     fn code(&self) -> &'static str {
         match self {
             Self::Port(PortError::LockRefused { .. }) => LOCK_REFUSED,
+            Self::Port(PortError::Failed(_) | PortError::Refused(_)) => NOT_COMPUTED,
             Self::Port(_) => GOLD_STORAGE,
             Self::Compile(_) | Self::Shape(_) => INTERNAL,
         }
@@ -123,6 +130,9 @@ impl QueryError {
 
 /// The code of a project text the locked run session refused (MG-REQ-0134.1).
 const LOCK_REFUSED: &str = "MG-0103";
+
+/// The code of a test DuckDB cannot compute (MG-REQ-0806.9).
+const NOT_COMPUTED: &str = "MG-0808";
 
 /// The code of a defect of Mergus (MG-1304).
 const INTERNAL: &str = "MG-1304";

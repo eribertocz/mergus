@@ -4,12 +4,16 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use super::port_error;
-use crate::{CancelToken, Child, PortError, ProcessCommand, Spawner};
+use crate::{CancelToken, Child, Place, PortError, PortName, ProcessCommand, Spawner};
 
 /// Starts child processes of the operating system.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RealSpawner;
+
+/// Gives the port error of an I/O error of `operation` on `target`.
+fn at(operation: &'static str, target: &str) -> impl Fn(std::io::Error) -> PortError {
+    move |error| Place::new(PortName::Process, operation, target).io(&error)
+}
 
 /// A child process of the operating system.
 struct RealChild {
@@ -32,9 +36,7 @@ impl Spawner for RealSpawner {
             child.current_dir(dir);
         }
         own_group(&mut child);
-        let child = child
-            .spawn()
-            .map_err(|error| port_error(&command.program, &error))?;
+        let child = child.spawn().map_err(at("start", &command.program))?;
         Ok(Box::new(RealChild { child }))
     }
 
@@ -43,8 +45,7 @@ impl Spawner for RealSpawner {
     }
 
     fn current_exe(&self) -> Result<PathBuf, PortError> {
-        std::env::current_exe()
-            .map_err(|error| PortError::Failed(format!("the executable of this process: {error}")))
+        std::env::current_exe().map_err(at("find", "the executable of this process"))
     }
 
     fn on_termination(&self, token: CancelToken) {
@@ -68,7 +69,7 @@ impl Child for RealChild {
         self.child
             .try_wait()
             .map(|status| status.map(|status| status.code()))
-            .map_err(|error| PortError::Failed(format!("child process: {error}")))
+            .map_err(at("wait for", "a child process"))
     }
 
     fn interrupt(&mut self) -> Result<(), PortError> {
@@ -76,9 +77,7 @@ impl Child for RealChild {
     }
 
     fn kill(&mut self) -> Result<(), PortError> {
-        self.child
-            .kill()
-            .map_err(|error| PortError::Failed(format!("child process: {error}")))
+        self.child.kill().map_err(at("stop", "a child process"))
     }
 }
 
@@ -105,19 +104,17 @@ fn own_group(command: &mut Command) {
 fn interrupt_group(child: &mut std::process::Child) -> Result<(), PortError> {
     use nix::sys::signal::{Signal, killpg};
     use nix::unistd::Pid;
+    let place = || Place::new(PortName::Process, "interrupt", "a child process");
     let group = i32::try_from(child.id())
-        .map_err(|_| PortError::Failed(format!("process id {}", child.id())))?;
-    killpg(Pid::from_raw(group), Signal::SIGINT)
-        .map_err(|error| PortError::Failed(format!("SIGINT to process group {group}: {error}")))
+        .map_err(|_| place().failed(format!("process id {}", child.id())))?;
+    killpg(Pid::from_raw(group), Signal::SIGINT).map_err(|error| place().io(&error.into()))
 }
 
 /// Windows sends the Ctrl-Break event only through `GenerateConsoleCtrlEvent`, which has no
 /// safe binding, and this crate has no `unsafe` (MG-REQ-0009): the child is ended instead.
 #[cfg(windows)]
 fn interrupt_group(child: &mut std::process::Child) -> Result<(), PortError> {
-    child
-        .kill()
-        .map_err(|error| PortError::Failed(format!("child process: {error}")))
+    child.kill().map_err(at("stop", "a child process"))
 }
 
 /// Cancels `token` on SIGTERM.
@@ -135,6 +132,7 @@ fn watch_termination(_token: &CancelToken) {}
 #[cfg(all(test, unix))]
 mod tests {
     use std::io::Read;
+    use std::time::{Duration, Instant};
 
     use super::RealSpawner;
     use crate::{ProcessCommand, Spawner};
@@ -147,14 +145,17 @@ mod tests {
         }
     }
 
-    /// Waits for the child to end and returns its exit code.
+    /// Waits for the child to end, at most 20 seconds, and returns its exit code.
+    #[cfg(test)]
     fn wait(child: &mut dyn crate::Child) -> Option<i32> {
-        loop {
-            if let Ok(Some(code)) = child.try_wait() {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            if let Some(code) = child.try_wait().unwrap() {
                 return code;
             }
             std::thread::yield_now();
         }
+        panic!("the child did not end");
     }
 
     #[test]
@@ -175,7 +176,9 @@ mod tests {
 
     #[test]
     fn real_spawner_interrupts_the_group_of_the_child() {
-        let script = "trap 'echo stopped; exit 7' INT; echo ready; while true; do sleep 0.05; done";
+        // It ends by itself, after 5 seconds or more, when no signal comes.
+        let script = "trap 'echo stopped; exit 7' INT; echo ready; \
+                      for i in $(seq 100); do sleep 0.05; done";
         let mut child = RealSpawner.spawn(&shell(script)).unwrap();
         let mut stdout = child.take_stdout().unwrap();
         let mut ready = [0_u8; 6];
@@ -185,6 +188,13 @@ mod tests {
         stdout.read_to_string(&mut rest).unwrap();
         assert_eq!(rest, "stopped\n");
         assert_eq!(wait(child.as_mut()), Some(7));
+    }
+
+    #[test]
+    fn real_spawner_stops_a_child() {
+        let mut child = RealSpawner.spawn(&shell("exec sleep 5")).unwrap();
+        child.kill().unwrap();
+        assert_eq!(wait(child.as_mut()), None);
     }
 
     #[test]

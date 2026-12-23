@@ -164,6 +164,15 @@ impl Store {
 
     /// The raw store of the project, seen from `environment`.
     pub fn open(&self, environment: &str) -> Option<Intermediates<'_>> {
+        self.open_on(&self.database, environment)
+    }
+
+    /// [`Store::open`], through `database`.
+    pub fn open_on<'a>(
+        &'a self,
+        database: &'a dyn Database,
+        environment: &str,
+    ) -> Option<Intermediates<'a>> {
         let (variables, keychain) = (
             SimEnvironment::new([] as [(&str, &str); 0], None),
             SimKeychain::new(),
@@ -179,7 +188,7 @@ impl Store {
             witness: None,
         };
         let ports = IntermediatePorts {
-            database: &self.database,
+            database,
             files: &RealFileSystem,
             clock: &self.clock,
         };
@@ -245,10 +254,14 @@ impl Store {
         rows
     }
 
-    /// The values `plan`, made from `stored`, reads from the store for the model `codes`.
-    pub fn values(&self, plan: &Plan, stored: &BTreeMap<String, StoredTable>) -> Vec<i64> {
+    /// The values `plan`, made from the tables `stored` of `store`, reads for the model `codes`.
+    pub fn values(
+        &self,
+        store: &Intermediates<'_>,
+        plan: &Plan,
+        stored: &BTreeMap<String, StoredTable>,
+    ) -> Vec<i64> {
         let wanted = BTreeSet::from(["codes".to_owned()]);
-        let store = self.open("prod").unwrap();
         let files = store
             .stored_files(plan, stored, &wanted, &self.dir)
             .unwrap();

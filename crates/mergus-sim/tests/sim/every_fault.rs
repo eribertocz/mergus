@@ -24,7 +24,11 @@ fn clock(seed: u64, faults: ClockFaults) -> Arc<SimClock> {
 
 #[cfg(test)]
 fn is_simulated(result: &Result<impl std::fmt::Debug, PortError>, what: &str) -> bool {
-    matches!(result, Err(PortError::Failed(message)) if message.starts_with(what))
+    match result {
+        Err(PortError::Failed(message)) => message.starts_with(what),
+        Err(PortError::Unreachable(cause)) => cause.detail.starts_with(what),
+        _ => false,
+    }
 }
 
 /// Writes `a`, `b` and `c`, one step each, and returns which writes the crash let through.

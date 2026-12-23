@@ -99,8 +99,8 @@ pub enum FileLoadError {
 }
 
 impl FileLoadError {
-    /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a port failure, a
-    /// failure of the registry or a cancellation.
+    /// Returns the `MG-####` code of the error (MG-REQ-0008); that of its port error
+    /// for a port failure (MG-REQ-0153), `None` when it has none and for a cancellation.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
@@ -114,7 +114,8 @@ impl FileLoadError {
             Self::RequiredColumn(error) => Some(error.code()),
             Self::Unclassified(error) => Some(error.code()),
             Self::Raw(error) => error.code(),
-            Self::NotFiles { .. } | Self::Port(_) | Self::Cancelled => None,
+            Self::Port(error) => error.code(),
+            Self::NotFiles { .. } | Self::Cancelled => None,
         }
     }
 }

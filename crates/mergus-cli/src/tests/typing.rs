@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Connection, Database, HttpRequest, HttpResponse, Network, PortError};
+use mergus_ports::{
+    Connection, Database, HttpRequest, HttpResponse, Network, Place, PortError, PortName,
+};
 
 use crate::confirm::{Confirmations, Typed};
 use crate::run::SecretInput;
@@ -51,12 +53,14 @@ impl SecretInput for NoInput {
 pub(crate) struct NoNetwork;
 
 impl Network for NoNetwork {
-    fn http(&self, request: &HttpRequest) -> Result<HttpResponse, PortError> {
-        Err(PortError::NotFound(request.url.clone()))
+    fn http(&self, _: &HttpRequest) -> Result<HttpResponse, PortError> {
+        let place = Place::new(PortName::Network, "send a request to", "a host");
+        Err(PortError::Unreachable(place.because("no network")))
     }
 
     fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
-        Err(PortError::NotFound(host.to_owned()))
+        let place = Place::new(PortName::Network, "connect to", host);
+        Err(PortError::Unreachable(place.because("no network")))
     }
 }
 

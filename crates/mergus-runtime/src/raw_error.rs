@@ -83,8 +83,9 @@ pub enum RawError {
 }
 
 impl RawError {
-    /// Returns the `MG-####` code of the error (MG-REQ-0008), or `None` for a failure of the
-    /// load registry, which cannot record itself.
+    /// Returns the `MG-####` code of the error (MG-REQ-0008). A failure of the load
+    /// registry, which cannot record itself, has that of the port error that caused it, or
+    /// `None` when there is none (MG-REQ-0153).
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
@@ -100,7 +101,19 @@ impl RawError {
             Self::Storage(_) => Some("MG-0506"),
             Self::MissingConnection { .. } => Some("MG-0507"),
             Self::UnverifiedTls { .. } => Some("MG-1013"),
-            Self::Registry(_) => None,
+            Self::Registry(error) => port_code(error),
         }
     }
+}
+
+/// The code of the port error that caused `error`, when one with a code did.
+fn port_code(error: &AdapterError) -> Option<&'static str> {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(error) = cause {
+        if let Some(port) = error.downcast_ref::<PortError>() {
+            return port.code();
+        }
+        cause = error.source();
+    }
+    None
 }

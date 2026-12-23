@@ -85,9 +85,11 @@ pub(crate) fn extraction_key(care: &SourceCare) -> &'static str {
 
 /// The diagnostic of a source that could not be attached: `MG-0404` for another engine, the
 /// port's own code when it has one, such as `MG-1013` for a connection that does not verify
-/// TLS (MG-REQ-1052.1), and `MG-0408` when it cannot be reached (MG-REQ-0008).
+/// TLS (MG-REQ-1052.1), and `MG-0408` when it cannot be reached, whatever the kind of the port
+/// failure (MG-REQ-0008, MG-REQ-0153.2).
 fn of_connect(source_name: &str, error: &ConnectError) -> Diagnostic {
     let code = match error {
+        ConnectError::Port(port) if port.kind_code().is_some() => None,
         ConnectError::Port(port) => port.code(),
         ConnectError::EngineMismatch { .. } => error.code(),
     };
@@ -99,6 +101,34 @@ fn of_connect(source_name: &str, error: &ConnectError) -> Diagnostic {
                 detail: error.to_string(),
             };
             Diagnostic::of_code(error.code(), error.to_string())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mergus_ports::{Place, PortError, PortName};
+    use mergus_source::ConnectError;
+
+    use super::of_connect;
+
+    #[test]
+    fn mg_req_0153_2_a_source_that_cannot_be_attached_keeps_its_codes() {
+        let place = || Place::new(PortName::Database, "attach", "db.example");
+        let unverified = PortError::UnverifiedTls {
+            connection: "db.example".to_owned(),
+            sslmode: "require".to_owned(),
+        };
+        let codes = [
+            (
+                PortError::Unreachable(place().because("refused")),
+                "MG-0408",
+            ),
+            (place().failed("refused"), "MG-0408"),
+            (unverified, "MG-1013"),
+        ];
+        for (error, code) in codes {
+            assert_eq!(of_connect("erp", &ConnectError::Port(error)).code, code);
         }
     }
 }

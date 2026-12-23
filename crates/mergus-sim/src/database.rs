@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, PortError, ResultColumn, SqlValue,
+    LoadedExtension, MacroRun, Place, PortError, PortName, ResultColumn, SqlValue,
 };
 
 use crate::rng::{Rate, SimRng, lock};
@@ -71,7 +71,7 @@ impl Shared {
             .iter()
             .find(|(recorded, bound, _)| recorded == sql && bound.as_slice() == params)
             .map(|(_, _, answer)| answer.clone())
-            .ok_or_else(|| PortError::NotFound(format!("a recorded result for `{sql}`")))
+            .ok_or_else(|| unrecorded(format!("a recorded result for `{sql}`")))
     }
 }
 
@@ -256,7 +256,7 @@ impl Database for SimDatabase {
         lock(&self.shared.macro_runs)
             .get(script)
             .cloned()
-            .ok_or_else(|| PortError::NotFound(format!("a recorded macro run for `{script}`")))
+            .ok_or_else(|| unrecorded(format!("a recorded macro run for `{script}`")))
     }
 }
 
@@ -279,7 +279,7 @@ impl DatabaseConnection for SimConnection {
         lock(&self.shared.executed).push((sql.to_owned(), params.to_vec()));
         match self.shared.answer(sql, params)? {
             Answer::Changed(changed) => Ok(changed),
-            Answer::Rows(_) => Err(PortError::NotFound(format!("a recorded count for `{sql}`"))),
+            Answer::Rows(_) => Err(unrecorded(format!("a recorded count for `{sql}`"))),
         }
     }
 
@@ -292,7 +292,7 @@ impl DatabaseConnection for SimConnection {
         lock(&self.shared.queried).push((sql.to_owned(), params.to_vec()));
         match self.shared.answer(sql, params)? {
             Answer::Rows(rows) => Ok(rows),
-            Answer::Changed(_) => Err(PortError::NotFound(format!("recorded rows for `{sql}`"))),
+            Answer::Changed(_) => Err(unrecorded(format!("recorded rows for `{sql}`"))),
         }
     }
 
@@ -318,11 +318,7 @@ impl DatabaseConnection for SimConnection {
             .iter()
             .find(|(recorded, bound, _)| recorded == sql && bound.as_slice() == params)
             .map(|(_, _, answer)| answer.clone().map_err(PortError::Refused))
-            .unwrap_or_else(|| {
-                Err(PortError::NotFound(format!(
-                    "a recorded schema for `{sql}`"
-                )))
-            })
+            .unwrap_or_else(|| Err(unrecorded(format!("a recorded schema for `{sql}`"))))
     }
 
     fn create_empty_table(
@@ -378,9 +374,7 @@ impl DatabaseConnection for SimConnection {
         let version = lock(&self.shared.extensions)
             .get(&extension)
             .cloned()
-            .ok_or_else(|| {
-                PortError::NotFound(format!("a recorded version of `{}`", extension.name()))
-            })?;
+            .ok_or_else(|| unrecorded(format!("a recorded version of `{}`", extension.name())))?;
         self.loaded.retain(|loaded| loaded.extension != extension);
         self.loaded.push(LoadedExtension { extension, version });
         Ok(())
@@ -389,4 +383,9 @@ impl DatabaseConnection for SimConnection {
     fn loaded_extensions(&self) -> Vec<LoadedExtension> {
         self.loaded.clone()
     }
+}
+
+/// The failure of a call the test did not record.
+fn unrecorded(what: String) -> PortError {
+    PortError::NotFound(Place::new(PortName::Database, "answer from", what))
 }

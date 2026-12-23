@@ -28,7 +28,8 @@ pub enum EngineError {
     )]
     ZoneExtensionLoaded,
     /// DuckDB rejected the step's SQL when the segment ran it: a parser, catalog or binder
-    /// error in its text (MG-REQ-0710.2). No output was written.
+    /// error in its text (MG-REQ-0710.2), or an error while it computed the rows
+    /// (MG-REQ-0134.1). No output was written.
     #[error("model `{model}`: DuckDB rejected its SQL: {message}")]
     Sql {
         /// The model, the name of the segment's output.
@@ -47,22 +48,22 @@ pub enum EngineError {
         /// The kind of access refused.
         access: RefusedAccess,
     },
-    /// A boundary file cannot be encoded or decoded as Arrow IPC.
-    #[error("the boundary `{path}` is not a readable Arrow IPC file: {reason}")]
+    /// A boundary file cannot be written or read as Arrow IPC.
+    #[error("the boundary `{path}` is not a readable Arrow IPC file: {source}")]
     Boundary {
         /// The file, in the run's work directory.
         path: String,
-        /// What went wrong.
-        reason: String,
+        /// What went wrong, with its kind (MG-REQ-0153).
+        source: PortError,
     },
     /// A scratch database of a Parquet output, its write-ahead log or its spill directory
     /// exists and cannot be removed, for example because another process holds it.
-    #[error("the scratch database `{path}` cannot be removed: {reason}")]
+    #[error("the scratch database `{path}` cannot be removed: {source}")]
     Scratch {
         /// The file or directory.
         path: String,
-        /// What went wrong.
-        reason: String,
+        /// What the file system reported.
+        source: PortError,
     },
     /// A value of a table cannot be displayed for its hash (MG-REQ-0638).
     #[error("a value cannot be displayed for the table hash: {reason}")]
@@ -138,6 +139,16 @@ pub enum EngineError {
         /// The kind of the failure, never DuckDB's text, which can hold its connection.
         reason: String,
     },
+    /// A catalog the segment reads cannot be attached read-only.
+    #[error("{name} cannot be attached read-only: the database cannot attach it: {reason}")]
+    CatalogNotAttached {
+        /// The catalog, by its alias.
+        name: String,
+        /// The kind of the failure, never DuckDB's text, which can hold its connection.
+        reason: String,
+        /// The code of that kind (MG-REQ-0153); `None` when it is of none.
+        code: Option<&'static str>,
+    },
     /// A history run failed with `error`, and its `ROLLBACK` failed too with `rollback`.
     #[error("{error}; the rollback failed too: {rollback}")]
     RolledBack {
@@ -168,11 +179,10 @@ impl From<PortError> for EngineError {
 }
 
 impl EngineError {
-    /// Returns the `MG-####` code of the error (MG-REQ-0008); `None` for a port failure,
-    /// which the caller reports with the code of its port error, for a boundary the run
-    /// itself wrote or read, for a source read in place that cannot be attached, which the
-    /// caller reports with the code of its extraction, and for a cancellation, which is not a
-    /// failure.
+    /// Returns the `MG-####` code of the error (MG-REQ-0008), that of its port error for a
+    /// port failure (MG-REQ-0153); `None` for a port failure of no known kind, for a source
+    /// read in place that cannot be attached, which the caller reports with the code of its
+    /// extraction, and for a cancellation, which is not a failure.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
@@ -185,13 +195,14 @@ impl EngineError {
             Self::HistoryByType { .. } => Some("MG-0609"),
             Self::HistoryNullKey { .. } => Some("MG-0610"),
             Self::RolledBack { error, .. } => error.code(),
-            Self::Boundary { .. }
-            | Self::Scratch { .. }
-            | Self::Hash { .. }
+            Self::Boundary { source, .. } | Self::Scratch { source, .. } | Self::Port(source) => {
+                source.code()
+            }
+            Self::CatalogNotAttached { code, .. } => *code,
+            Self::Hash { .. }
             | Self::DuckDbFileNotAttached { .. }
             | Self::PostgresNotAttached { .. }
-            | Self::Cancelled
-            | Self::Port(_) => None,
+            | Self::Cancelled => None,
         }
     }
 }

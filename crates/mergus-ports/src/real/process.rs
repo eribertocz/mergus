@@ -2,8 +2,8 @@
 
 use std::process::Command;
 
-use super::{confinement, port_error};
-use crate::{PortError, Process, ProcessCommand, ProcessOutput};
+use super::confinement;
+use crate::{Place, PortError, PortName, Process, ProcessCommand, ProcessOutput};
 
 /// Runs child processes of the operating system.
 #[derive(Clone, Copy, Debug, Default)]
@@ -22,7 +22,7 @@ impl Process for RealProcess {
         }
         let output = child
             .output()
-            .map_err(|error| port_error(&command.program, &error))?;
+            .map_err(|error| Place::new(PortName::Process, "run", &command.program).io(&error))?;
         Ok(ProcessOutput {
             code: output.status.code(),
             stdout: output.stdout,

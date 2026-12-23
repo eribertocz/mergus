@@ -94,6 +94,9 @@ mod tests {
 
     use mergus_project::{parse_positive as positive, parse_wall_time as wall_time};
 
+    use crate::commands::{LIMIT, LIMITS, OFFSET, RETRIES_LEFT};
+    use crate::error::CliError;
+
     #[test]
     fn mg_req_0718_limit_formats() {
         assert_eq!(wall_time("90s"), Some(Duration::from_secs(90)));
@@ -105,6 +108,37 @@ mod tests {
         assert_eq!(positive("1000"), Some(1000));
         for invalid in ["", "0", "-1", "1e3", "12x"] {
             assert_eq!(positive(invalid), None, "{invalid}");
+        }
+    }
+
+    #[test]
+    fn mg_req_0736_2_the_retries_left_are_those_given() {
+        let retries = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+            super::retries_of(&crate::args::parse(&args).unwrap())
+        };
+        assert_eq!(retries(&["run", "--retries-left", "2"]), 2);
+        assert_eq!(retries(&["run"]), 0);
+    }
+
+    #[test]
+    fn mg_req_0718_1_the_hint_of_a_limit_says_what_it_takes() {
+        let options = [
+            (LIMITS[0], "`30m`"),
+            (LIMITS[1], "`1000`"),
+            (LIMITS[2], "`1000`"),
+            (RETRIES_LEFT, "from 0"),
+            (LIMIT, "from 0"),
+            (OFFSET, "from 0"),
+            (crate::audit_at::AT, "RFC 3339"),
+        ];
+        for (option, part) in options {
+            let error = CliError::InvalidLimit {
+                option,
+                given: "x".to_owned(),
+            };
+            let hint = error.hint().unwrap();
+            assert!(hint.contains(part), "{option}: {hint}");
         }
     }
 }

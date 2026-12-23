@@ -67,8 +67,7 @@ impl RealDatabase {
     ///
     /// Fails when `root` is not a directory that can be entered.
     pub fn resolve_from(root: &Path) -> Result<(), PortError> {
-        std::env::set_current_dir(root)
-            .map_err(|error| crate::real::port_error(&root.display().to_string(), &error))
+        std::env::set_current_dir(root).map_err(|error| files::place("enter", root).io(&error))
     }
 
     /// Returns a database that caches its extensions under `cache`, the directory `[cache]`
@@ -111,9 +110,7 @@ impl Database for RealDatabase {
             DatabaseLocation::InMemory => {
                 Connection::open_in_memory_with_flags(config).map_err(failed)
             }
-            DatabaseLocation::File(path) => {
-                Connection::open_with_flags(path, config).map_err(failed)
-            }
+            DatabaseLocation::File(path) => files::read_write(config, path),
             DatabaseLocation::ReadOnly(path) => files::read_only(config, path),
         }?;
         Ok(Box::new(RealConnection {
@@ -280,6 +277,9 @@ impl DatabaseConnection for RealConnection {
         let name = extension.name();
         let (installed, _) = self.status(extension)?;
         if !installed {
+            // Made here, so that a cache that cannot be written keeps its kind.
+            std::fs::create_dir_all(&self.extension_dir)
+                .map_err(|error| files::place("create", &self.extension_dir).io(&error))?;
             // The names are those of `Extension`, never user text.
             self.connection
                 .execute_batch(&format!("INSTALL {name}"))
@@ -427,5 +427,7 @@ fn refused(error: duckdb::Error) -> PortError {
 
 /// Converts a DuckDB error into a [`PortError`].
 fn failed(error: duckdb::Error) -> PortError {
-    PortError::Failed(format!("DuckDB failed: {error}"))
+    PortError::Failed(format!(
+        "the database cannot run a statement: DuckDB failed: {error}"
+    ))
 }

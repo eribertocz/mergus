@@ -2,8 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::port_error;
-use crate::{Environment, PortError};
+use crate::{Environment, Place, PortError, PortName};
 
 /// The command line, current directory and variables of this process.
 #[derive(Clone, Copy, Debug, Default)]
@@ -18,7 +17,9 @@ impl Environment for RealEnvironment {
     }
 
     fn current_dir(&self) -> Result<PathBuf, PortError> {
-        std::env::current_dir().map_err(|error| port_error("the current directory", &error))
+        std::env::current_dir().map_err(|error| {
+            Place::new(PortName::Environment, "read", "the current directory").io(&error)
+        })
     }
 
     fn var(&self, name: &str) -> Option<String> {
@@ -74,7 +75,12 @@ impl Environment for RealEnvironment {
                 .map(|uid| (**uid).to_string())
         });
         sid.map(|sid| format!("sid:{sid}")).ok_or_else(|| {
-            PortError::Failed("the SID of the process token cannot be read".to_owned())
+            Place::new(
+                PortName::Environment,
+                "read",
+                "the SID of the process token",
+            )
+            .failed("the system does not say it")
         })
     }
 

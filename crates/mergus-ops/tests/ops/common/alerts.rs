@@ -10,7 +10,9 @@ use mergus_ops::alerts::{
     AlertPorts, AlertSecret, AlertWarning, Check, Findings, RunFacts, Webhook, check, run_findings,
 };
 use mergus_ops::{JournalLines, LineKind, OpsStore};
-use mergus_ports::{Connection, HttpRequest, HttpResponse, Network, PortError, SqlValue};
+use mergus_ports::{
+    Connection, HttpRequest, HttpResponse, Network, Place, PortError, PortName, SqlValue,
+};
 use mergus_security::SecretString;
 use mergus_sim::{SimClock, SimRandom};
 use serde_json::{Value, json};
@@ -61,7 +63,8 @@ impl Network for Receiver {
     }
 
     fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
-        Err(PortError::NotFound(host.to_owned()))
+        let place = Place::new(PortName::Network, "connect to", host);
+        Err(PortError::Unreachable(place.because("no network")))
     }
 }
 

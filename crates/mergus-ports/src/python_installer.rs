@@ -71,7 +71,7 @@ pub trait PythonInstaller: Send + Sync {
     /// # Errors
     ///
     /// Fails with [`PortError::NotFound`] when there is no such interpreter, and with
-    /// [`PortError::Failed`] when it cannot run or cannot import `polars`.
+    /// a [`PortError`] of its kind when it cannot run or cannot import `polars`.
     fn versions(
         &self,
         interpreter: &Path,
