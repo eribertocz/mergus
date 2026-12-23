@@ -19,6 +19,7 @@ mod world;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{Entry, FileSystem, PortError, SeekRead};
@@ -208,6 +209,8 @@ fn changed_while_read(world: &mut World, orders: &mergus_project::Source) {
 #[test]
 fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
     let mut world = World::new("last-commit");
+    // Later than the files are written: a file the cut load committed was not modified since.
+    world.clock.advance(Duration::from_secs(20 * 365 * 86_400));
     let orders = source(json!({ "path": "**/*.csv", "format": "csv" }));
     world.write("a.csv", b"id,amount\n1,10\n");
     world.load(&orders).unwrap();

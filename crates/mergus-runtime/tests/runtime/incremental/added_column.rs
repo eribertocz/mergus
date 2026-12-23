@@ -34,6 +34,16 @@ fn source() -> Source {
 #[cfg(test)]
 /// The source table `stock` whose `BIGINT` columns are `names`, holding `rows`.
 fn attached(names: &[&str], rows: &[&[i64]]) -> AttachedSource {
+    let rows: Vec<Vec<Option<i64>>> = rows
+        .iter()
+        .map(|row| row.iter().copied().map(Some).collect())
+        .collect();
+    attached_with(names, &rows)
+}
+
+#[cfg(test)]
+/// [`attached`] with NULLs.
+fn attached_with(names: &[&str], rows: &[Vec<Option<i64>>]) -> AttachedSource {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     let text = |values: Vec<&str>| Arc::new(StringArray::from(values)) as ArrayRef;
     let described = RecordBatch::try_from_iter([
@@ -116,8 +126,9 @@ fn mg_req_1355_a_new_column_is_written_though_no_row_changed() {
     let mut world = World::new();
     let mut first = attached(&["id", "units"], &[&[1, 10], &[2, 20]]);
     world.load(&mut first, &source, &table, None, None).unwrap();
-    // The same rows, with one more column.
-    let mut second = attached(&["id", "units", "shelf"], &[&[1, 10, 7], &[2, 20, 8]]);
+    // The same rows, with one more column that has no value yet.
+    let rows = [vec![Some(1), Some(10), None], vec![Some(2), Some(20), None]];
+    let mut second = attached_with(&["id", "units", "shelf"], &rows);
     world
         .load(&mut second, &source, &table, None, None)
         .unwrap();
