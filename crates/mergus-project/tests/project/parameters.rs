@@ -36,7 +36,7 @@ pub(crate) const TYPED: &str = "[parameters]\n\
     rate = 0.5\n\
     only_paid = true\n\
     since = 2026-04-01\n\
-    local = 2026-04-01T08:30:00.25\n\
+    local = 2026-04-01T08:30:15.25\n\
     cutoff = 2026-04-01T05:00:00-05:00\n\
     countries = [\"PE\", \"BO\"]\n\
     days = [2026-04-01, 2026-05-01]\n\
@@ -83,7 +83,7 @@ fn mg_req_0693_project_parameters_typed() {
     let parameters = typed();
     let text = |text: &str| SqlValue::Text(text.to_owned());
     let hour = 3_600_000_000;
-    let local = MIDNIGHT + 8 * hour + hour / 2 + 250_000;
+    let local = MIDNIGHT + 8 * hour + hour / 2 + 15_250_000;
     let expected = [
         ("label", "VARCHAR", "str", text("PE"), json!("PE")),
         (
@@ -113,7 +113,7 @@ fn mg_req_0693_project_parameters_typed() {
             "TIMESTAMP",
             "datetime.datetime",
             SqlValue::Timestamp(local),
-            json!("2026-04-01T08:30:00.25"),
+            json!("2026-04-01T08:30:15.25"),
         ),
         (
             "cutoff",
@@ -188,6 +188,10 @@ fn mg_req_0693_environment_gives_its_values() {
             ("MG-0652", Some(7), key("threshold")),
         ]
     );
+    // A declaration with an error is the only problem, not also the values given to it.
+    let invalid = "[parameters]\ncountry = []\n[environments.dev.parameters]\ncountry = \"BO\"\n";
+    let expected = ("MG-0650", Some(3), "parameters.country".to_owned());
+    assert_eq!(problems(invalid), [expected]);
     let undeclared = "[parameters]\ncountry = \"PE\"\n\
                       [environments.dev.parameters]\ncountri = \"BO\"\n";
     let undeclared = message(undeclared);
@@ -260,6 +264,16 @@ fn mg_req_0697_param_value_is_a_toml_literal_of_the_type() {
     );
     assert!(bare.to_string().contains("quotes"), "{bare}");
     assert!(!bare.to_string().contains("BO"), "{bare}");
+    // MG-REQ-0320: nor a secret written as it is, alone or in a list; its value is not shown.
+    let secret = ["postgres://reader", ":", "hidden", "@db/sales"].concat();
+    for (name, text) in [
+        ("label", format!("\"{secret}\"")),
+        ("countries", format!("[\"PE\", \"{secret}\"]")),
+    ] {
+        let secret = refused(name, &text).to_string();
+        assert!(secret.contains("never a secret"), "{name}: {secret}");
+        assert!(!secret.contains("hidden"), "{name}: {secret}");
+    }
     // A run gives its own parameters.
     let run = refused("run_date", "2026-04-01");
     assert_eq!(run.code(), "MG-0656");
