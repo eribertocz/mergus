@@ -10,7 +10,7 @@ use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{Audited, OpsSettings};
 use mergus_ports::Timestamp;
-use mergus_project::{Configuration, read_configuration, read_layout};
+use mergus_project::{Configuration, closest_name, read_configuration, read_layout};
 use mergus_runtime::{Profile, Zone, zone_storage};
 use serde_json::Value;
 
@@ -98,11 +98,7 @@ pub(crate) fn document(
         return Ok(Err(vec![no_manifest(environment, given, why)]));
     };
     let Some(entry) = manifest.tables.iter().find(|entry| entry.name == table) else {
-        let reason = format!(
-            "the manifest `{}` it named then has no table `{table}`",
-            manifest.manifest_id
-        );
-        return Ok(Err(vec![no_manifest(environment, given, &reason)]));
+        return Ok(Err(vec![no_table(&manifest, table, (environment, given))]));
     };
     let models = published_models(ports, &root);
     let model = models.get(table).map_or(table, String::as_str);
@@ -120,6 +116,25 @@ pub(crate) fn document(
     mergus_ops::audit_at(database, ports.files, &settings, &audited)
         .map(Ok)
         .map_err(|error| CliError::Unreadable(error.to_string()))
+}
+
+/// The diagnostic of `table`, which is not one of `manifest`, the one `environment` had at
+/// the time `given`: the closest name when there is one (MG-REQ-0359).
+fn no_table(
+    manifest: &MergusManifest,
+    table: &str,
+    (environment, given): (&str, &str),
+) -> Diagnostic {
+    let reason = format!(
+        "the manifest `{}` it named then has no table `{table}`",
+        manifest.manifest_id
+    );
+    let mut diagnostic = no_manifest(environment, given, &reason);
+    let names = manifest.tables.iter().map(|entry| entry.name.as_str());
+    if let Some(closest) = closest_name(table, names) {
+        diagnostic.hint = Some(format!("Use `{closest}`."));
+    }
+    diagnostic
 }
 
 /// The model of each published table of the project at `root`, by the table's name; a

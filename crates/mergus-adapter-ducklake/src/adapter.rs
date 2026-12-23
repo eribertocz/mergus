@@ -338,6 +338,17 @@ impl StorageAdapter for DuckLakeAdapter {
         Ok(VersionRef::new(self.newest()?.to_string()))
     }
 
+    /// DuckLake makes no snapshot of a transaction that changes nothing, and a comment needs a
+    /// table, which a gold of copied entries lacks: an empty schema is created and dropped,
+    /// each in a snapshot, so that nothing is left of it. A run stopped between the two left
+    /// the schema, which the next one drops.
+    fn snapshot(&mut self) -> Result<VersionRef, AdapterError> {
+        for statement in sql::empty_schema(self.alias_name()) {
+            self.execute(&statement)?;
+        }
+        Ok(VersionRef::new(self.newest()?.to_string()))
+    }
+
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
         let unknown = || DuckLakeError::UnknownVersion(version.clone());
         let id = snapshot_id(version).ok_or_else(unknown)?;

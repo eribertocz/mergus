@@ -11,7 +11,7 @@ use mergus_ports::{CancelToken, Database, FileSystem, PortError};
 use crate::checks::declared;
 use crate::error::refused;
 use crate::input::Held;
-use crate::output::stream;
+use crate::output::{StepResult, stream};
 use crate::segment::{locked_session, prepare, unless_cancelled};
 use crate::{EngineError, Segment};
 
@@ -53,7 +53,7 @@ pub fn read_segment(
     // It writes no file: what it reads is attached, in place.
     let held = Held::default();
     let mut session = locked_session(database, &segment, &held, cancel)?;
-    prepare(session.as_mut(), files, (&segment, &held), cancel)
+    let types = prepare(session.as_mut(), files, (&segment, &held), cancel)
         .map_err(|error| refused(&segment.output.name, error))?;
     let stop = CancelToken::new();
     session.interrupt_on(&stop);
@@ -63,7 +63,12 @@ pub fn read_segment(
     let query = Builder::new()
         .name("mergus-segment-rows".to_owned())
         .spawn(move || {
-            let read = stream(session.as_mut(), &segment, &watched, &mut |batch| {
+            let result = StepResult {
+                segment: &segment,
+                types,
+                cancel: &watched,
+            };
+            let read = stream(session.as_mut(), &result, &mut |batch| {
                 let given = sender.send(Ok(batch.clone()));
                 given.map_err(|_| PortError::Failed("the reader stopped".to_owned()).into())
             });

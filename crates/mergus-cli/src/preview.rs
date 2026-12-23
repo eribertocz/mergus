@@ -12,19 +12,20 @@ use std::path::PathBuf;
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, PlanError, PlanRequest};
+use mergus_ports::types::{self, Carried};
 use mergus_ports::{PortError, ResultColumn};
 use mergus_project::{
-    KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication, StepHeader,
-    WrittenStep, read_configuration, read_sql_steps,
+    KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication, WrittenStep,
+    read_configuration, read_sql_steps,
 };
 use mergus_runtime::{
     Executed, ModelWork, Page, ReadModel, ReadProject, Run, RunError, RunInputs, SqlCatalog,
-    StepFailure, StepModels, Work, as_text, column_type, needed_results, plan_project, read_page,
-    salted, sharing, take_raw_snapshot,
+    StepFailure, StepModels, Work, as_text, needed_results, plan_project, read_page, salted,
+    sharing, take_raw_snapshot,
 };
 
 use crate::args::Invocation;
-use crate::arrow_types::schema;
+use crate::arrow_types::carried;
 use crate::commands::{LIMIT, MODEL, OFFSET, PARAM, STEP};
 use crate::diagnostic::Diagnostic;
 use crate::environment;
@@ -381,7 +382,7 @@ impl<'p> Preview<'p> {
     /// The steps of the `.sql` model up to `step`, each a segment of its own; a step whose
     /// result cannot leave the engine is computed again in each one that reads it.
     fn sql(&self, step: Option<&str>) -> Result<Steps<'p>, Stop> {
-        let written = self.written(step)?;
+        let written = self.written()?;
         let names = || written.iter().map(|step| step.name.as_str());
         let target = match step {
             Some(step) => names()
@@ -438,14 +439,16 @@ impl<'p> Preview<'p> {
             return Ok(());
         };
         let mut sql = self.described((&model, shown), from, steps)?;
+        if is_last {
+            sql.columns = carried(&model, sql.columns).map_err(Stop::Refused)?;
+        }
         let types = sql.columns.clone();
-        // MG-0101 stays for the result of the model, where a run gives it.
-        if !is_last && !types.iter().all(carried) {
+        if !types.iter().all(crosses) {
             split.hold(position);
             if !is_target {
                 return Ok(());
             }
-            model = as_text(&model, &types, &carried, parser).map_err(port)?;
+            model = as_text(&model, &types, &crosses, parser).map_err(port)?;
             sql = self.described((&model, shown), from, steps)?;
             steps.text = true;
         }
@@ -507,24 +510,16 @@ impl<'p> Preview<'p> {
         Ok(sql)
     }
 
-    /// The steps of the `.sql` model. A model that is not a list of steps, such as one that
-    /// starts with `WITH RECURSIVE`, is shown whole when no `step` is asked for.
-    fn written(&self, step: Option<&str>) -> Result<Vec<WrittenStep>, Stop> {
-        let options = &self.model.options;
-        match read_sql_steps(&options.path, &self.model.code) {
-            Ok(steps) => Ok(steps),
-            Err(_) if step.is_none() => Ok(vec![WrittenStep {
-                name: options.name.clone(),
-                language: ModelLanguage::Sql,
-                title: None,
-                text: self.model.code.clone(),
-                header: StepHeader::default(),
-            }]),
-            Err(LayoutError::Invalid(errors)) => Err(Stop::Refused(
-                errors.iter().map(Diagnostic::of_project).collect(),
-            )),
-            Err(error) => Err(CliError::Unreadable(error.to_string()).into()),
-        }
+    /// The steps of the `.sql` model.
+    fn written(&self) -> Result<Vec<WrittenStep>, Stop> {
+        // Reading the project already refused a model that has none, or that starts with
+        // `WITH RECURSIVE`.
+        read_sql_steps(&self.model.options.path, &self.model.code).map_err(|error| match error {
+            LayoutError::Invalid(errors) => {
+                Stop::Refused(errors.iter().map(Diagnostic::of_project).collect())
+            }
+            error => CliError::Unreadable(error.to_string()).into(),
+        })
     }
 
     /// `message`, of the step `step` of the model (MG-REQ-0680.2).
@@ -644,7 +639,7 @@ impl<'p> Preview<'p> {
             }
         }
         if let Some(reuse) = &self.reuse {
-            let read = reuse.pinned(&self.context, &plan, scratch);
+            let read = reuse.pinned(&self.context, (&plan, &BTreeSet::new()), scratch);
             for (model, file) in read.map_err(|found| *found)? {
                 pinned.entry(model).or_insert(file);
             }
@@ -741,14 +736,10 @@ impl<'p> Preview<'p> {
             None => self.cycle.result(&found.fingerprint),
         };
         let database = self.context.database;
-        let computes = planned
-            .iter()
-            .any(|step| step.action == StepAction::Compute);
-        let raw = steps.raw.filter(|_| computes);
         let mut work = Work {
             extractions: Vec::new(),
             bytes_scanned: None,
-            raw_snapshot: raw.map(|raw| take_raw_snapshot(database, raw)),
+            raw_snapshot: (steps.raw).map(|raw| take_raw_snapshot(database, raw)),
             models: steps.works,
         };
         let adopted = Run::keeping(plan).with_pinned(pinned);
@@ -801,11 +792,8 @@ struct Read<'w> {
 }
 
 /// Whether the values of `column` leave the engine exactly, so that its step can be kept.
-fn carried(column: &ResultColumn) -> bool {
-    schema(std::slice::from_ref(column)).is_ok_and(|schema| {
-        let mut fields = schema.fields().iter();
-        fields.all(|field| column_type(field.data_type()).is_ok())
-    })
+fn crosses(column: &ResultColumn) -> bool {
+    matches!(types::carried(&column.data_type), Carried::Same(_))
 }
 
 /// A port that failed while the project or a result was read, with the code of its kind when it

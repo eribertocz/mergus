@@ -54,7 +54,7 @@ pub(crate) struct Resolved<'a> {
 
 impl Diagnostic {
     /// The diagnostic of a problem of the project, located at its file and, when the problem
-    /// names one, its line.
+    /// names them, its line and its column (MG-REQ-1346.2).
     pub(crate) fn of_project(error: &ProjectError) -> Self {
         Self {
             code: error.code(),
@@ -63,7 +63,7 @@ impl Diagnostic {
             location: Some(Location {
                 file: error.path().to_owned(),
                 line: error.line(),
-                column: None,
+                column: error.column(),
             }),
             hint: project_hint(error.code()).map(str::to_owned),
             next: Vec::new(),

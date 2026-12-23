@@ -13,6 +13,7 @@ mod partitions;
 mod pii;
 mod quality;
 mod record;
+mod results;
 mod schema;
 mod state;
 mod summaries;
@@ -34,8 +35,10 @@ use mergus_plan::Plan;
 use mergus_ports::{
     CancelToken, Clock, Database, Environment, FileSystem, Process, Random, SqlParser,
 };
+use mergus_project::Configuration;
 
 pub use record::{ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
+pub use results::{ResultPorts, StageTests, TestPlan};
 pub use target::{CLOUD_GOLD, NO_OSSIE_MODEL, PublishTarget, TargetError, publication_target};
 
 pub(crate) use gold::catalog as gold_catalog;
@@ -78,6 +81,9 @@ pub struct RunPublication<'a> {
     /// Whether the gold of the environment is `prod`'s (MG-REQ-1206.2): the entries of `prod`
     /// it reuses are then pinned at its new snapshot (MG-REQ-1209.1).
     pub shares_prod: bool,
+    /// The configuration of every environment, as `project.toml` declares it, where the gold of
+    /// `prod` is found; `None` for a run that copies no entry of `prod`.
+    pub every: Option<&'a Configuration>,
     /// The commit the run was built from, as [`crate::source_commit`] found it when the run
     /// planned (MG-REQ-1209.3).
     pub source_commit: Option<&'a str>,
@@ -107,6 +113,8 @@ pub struct RunPublication<'a> {
     /// The `_extracted_at` of the newest load the run made of each raw table, which the
     /// `data_as_of` of the tables it writes comes from (MG-REQ-0259.1).
     pub extracted: &'a std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
+    /// The result file of each model that the tests name, by model (MG-REQ-0803.4).
+    pub named: &'a std::collections::BTreeMap<String, PathBuf>,
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,

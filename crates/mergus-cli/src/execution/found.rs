@@ -30,7 +30,7 @@ pub(crate) fn missed(
     plan: &Plan,
     mut request: PlanRequest,
 ) -> Result<Result<Vec<Diagnostic>, Vec<Diagnostic>>, CliError> {
-    let left = left_out(project, plan);
+    let left = left_out(project, plan, &|step| step.action == StepAction::Compute);
     if left.is_empty() {
         return Ok(Ok(Vec::new()));
     }

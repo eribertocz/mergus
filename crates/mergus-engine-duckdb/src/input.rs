@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use mergus_ports::{CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem};
 
 use crate::checks::described;
-use crate::exact::{Zones, conform};
+use crate::exact::conform;
 use crate::output::remove;
 use crate::segment::{attach_file, create_table, path_value, quote_identifier, unless_cancelled};
 use crate::transport::{open_arrow, unreadable};
@@ -117,7 +117,7 @@ fn append(
     for batch in reader {
         unless_cancelled(cancel)?;
         let batch = batch.map_err(|error| unreadable(path, &error))?;
-        let batch = conform(&input.name, &batch, &input.schema, Zones::Keep)?;
+        let batch = conform(&input.name, &batch, &input.schema)?;
         session.append_arrow(table, &batch)?;
     }
     Ok(())

@@ -20,7 +20,7 @@ use crate::{Action, Check, CheckError, TESTS, Test};
 pub use glob::matches_column;
 pub(crate) use item::texts;
 use lexer::Token;
-pub(crate) use table::{parse as parse_table, text as table_text};
+pub(crate) use table::{named as named_by_table, parse as parse_table, text as table_text};
 pub use tables::{Rewritten, TestTables, rewrite_checks};
 
 /// The general form of an entry.
@@ -105,6 +105,15 @@ fn expression(
         Err(Refusal::OutsideRow(construct)) => Err(CheckError::OutsideRow { entry, construct }),
         Err(Refusal::Clock(function)) => Err(CheckError::NonDeterministic { entry, function }),
     })
+}
+
+/// The model of `models` that the entry `entry` names: that of its `relationship`.
+pub(crate) fn named(entry: &str, models: &BTreeSet<String>) -> Option<String> {
+    let (_, test, arguments) = tokens(entry).ok()?;
+    match builders::build(test, &arguments, models) {
+        Ok(Test::Relationship { model, .. }) => Some(model),
+        _ => None,
+    }
 }
 
 /// Splits an entry into its action, its test and its arguments.

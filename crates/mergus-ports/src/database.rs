@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 
 use arrow::record_batch::RecordBatch;
 
-use crate::column::{ResultColumn, is_column_type};
+use crate::column::ResultColumn;
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
 use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
 use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
 use crate::tls::verified_connection;
+use crate::types::is_type;
 use crate::{
     CancelToken, Extension, LoadedExtension, PortError, Resources, SessionLimit, SessionLock,
 };
@@ -37,8 +38,8 @@ pub enum SqlValue {
     Timestamp(i64),
     /// A `TIMESTAMPTZ`: microseconds since 1970-01-01 00:00:00 UTC. The `duckdb` crate binds
     /// no `TIMESTAMPTZ`, so it is bound as the `TIMESTAMP` of that UTC instant, which the SQL
-    /// reads with `CAST(<parameter> AS TIMESTAMPTZ)`. Without the `icu` extension, which
-    /// MG-REQ-0194 does not load, DuckDB casts it as UTC: the instant is kept.
+    /// reads with `CAST(<parameter> AS TIMESTAMPTZ)`. Every session has the zone UTC
+    /// (MG-REQ-0605), so DuckDB casts it as UTC: the instant is kept.
     TimestampTz(i64),
     /// A list of values of one type. One of `TIMESTAMPTZ` is bound as one of `TIMESTAMP`,
     /// which the SQL reads with `CAST(<parameter> AS TIMESTAMPTZ[])`.
@@ -238,7 +239,7 @@ pub trait DatabaseConnection: Send {
 
     /// Creates the empty table `table`, in the schema `schema` (created when missing) or in
     /// the main schema, with `columns`: their names quoted, their DuckDB types as written
-    /// when each is a scalar type of [`is_column_type`].
+    /// when each is a type DuckDB describes, scalar or nested.
     ///
     /// # Errors
     ///
@@ -250,10 +251,7 @@ pub trait DatabaseConnection: Send {
         table: &str,
         columns: &[ResultColumn],
     ) -> Result<(), PortError> {
-        if let Some(column) = columns
-            .iter()
-            .find(|column| !is_column_type(&column.data_type))
-        {
+        if let Some(column) = columns.iter().find(|column| !is_type(&column.data_type)) {
             return Err(PortError::UnsupportedType(column.data_type.clone()));
         }
         let mut name = quote_identifier(table);
@@ -263,7 +261,7 @@ pub trait DatabaseConnection: Send {
             self.execute(&format!("CREATE SCHEMA IF NOT EXISTS {schema}"), &[])?;
             name = format!("{schema}.{name}");
         }
-        // Every type is one of `is_column_type`, never other text.
+        // Every type is one of `is_type`, never other text.
         let columns: Vec<String> = columns
             .iter()
             .map(|column| format!("{} {}", quote_identifier(&column.name), column.data_type))

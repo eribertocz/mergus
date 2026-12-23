@@ -1,20 +1,18 @@
 //! Stage 6 of `mergus run` and `mergus backfill` (MG-REQ-0719): whether the run publishes,
 //! checked before anything is executed, and the publication once stage 5 has no failed step.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
 use mergus_project::Configuration;
 use mergus_runtime::{
     Executed, MIXED_RUN, PublishError, PublishTarget, Published, ReadProject, RunError,
-    RunPublication, TargetError, mixed_run, publication_target, publish_run, published_results,
-    shares_prod_gold, source_commit,
+    RunPublication, TargetError, mixed_run, publication_target, publish_run, shares_prod_gold,
+    source_commit,
 };
 use mergus_security::PiiKey;
 
@@ -85,6 +83,8 @@ pub(crate) struct RunContext<'a> {
     /// The `_extracted_at` of the newest load of each raw table, by this run or an earlier one
     /// of its environment (MG-REQ-0259.1).
     pub(crate) extracted: std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
+    /// The result file of each model the tests name (MG-REQ-0803.4).
+    pub(crate) named: std::collections::BTreeMap<String, std::path::PathBuf>,
 }
 
 /// What a run is built from: whether the gold of its environment is `prod`'s
@@ -93,6 +93,8 @@ pub(crate) struct RunContext<'a> {
 #[derive(Default)]
 pub(crate) struct Origin {
     pub(crate) shares_prod: bool,
+    /// The configuration of every environment.
+    every: Option<Configuration>,
     source_commit: Option<String>,
 }
 
@@ -102,6 +104,7 @@ impl Origin {
     pub(crate) fn of(ports: &Ports<'_>, every: &Configuration, root: &Path) -> Self {
         Self {
             shares_prod: shares_prod_gold(every, ports.env),
+            every: Some(every.clone()),
             source_commit: source_commit(ports.process, root),
         }
     }
@@ -126,43 +129,15 @@ impl<'a> RunContext<'a> {
             lease: None,
             breaches: None,
             extracted: std::collections::BTreeMap::new(),
+            named: std::collections::BTreeMap::new(),
         }
     }
 }
 
-/// Where a run publishes, and what it starts from.
-#[derive(Clone, Copy)]
-pub(crate) struct Publishing<'a> {
-    /// Its gold; `None` when it publishes nothing.
-    pub(crate) target: Option<&'a PublishTarget>,
-    /// The current `prod` manifest, for an environment other than `prod`.
-    pub(crate) prod: Option<&'a MergusManifest>,
-    /// Whether the gold of its environment is `prod`'s (MG-REQ-1206.2).
-    pub(crate) shares_prod: bool,
-}
-
-impl Publishing<'_> {
-    /// Whether stage 6 is withheld for `plan` (MG-REQ-1203.5).
-    fn withholds(&self, plan: &Plan) -> bool {
-        self.prod.is_some() && !self.shares_prod && mixed_run(plan).is_some()
-    }
-
-    /// The fingerprint of each result kept in work that stage 6 of `plan` reads
-    /// (MG-REQ-0707.1).
-    pub(crate) fn reads(
-        &self,
-        ports: &Ports<'_>,
-        read: &ReadProject,
-        plan: &Plan,
-    ) -> BTreeSet<String> {
-        match self.target {
-            Some(target) if !self.withholds(plan) => {
-                let start = (self.prod, self.shares_prod);
-                published_results(ports.files, (read, plan), target, ports.env, start)
-            }
-            _ => BTreeSet::new(),
-        }
-    }
+/// Whether the run of `plan`, of `origin`, publishes nothing because it reuses `prod` entries,
+/// which it does with a `prod` manifest, and computes gold models (MG-REQ-1203.5).
+pub(crate) fn withheld(plan: &Plan, prod: bool, origin: &Origin) -> bool {
+    prod && !origin.shares_prod && mixed_run(plan).is_some()
 }
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
@@ -181,13 +156,8 @@ pub(crate) fn after_stage5(
     outcome: &Result<Executed, RunError>,
     output: &mut Output<'_>,
 ) -> Option<Stage6> {
-    let publishing = Publishing {
-        target,
-        prod: run.prod,
-        shares_prod: run.origin.shares_prod,
-    };
     match (outcome, target) {
-        (Ok(Executed::Finished { .. }), _) if publishing.withholds(plan) => {
+        (Ok(Executed::Finished { .. }), _) if withheld(plan, run.prod.is_some(), &run.origin) => {
             let message = mixed_run(plan)
                 .map(|mixed| mixed.message())
                 .unwrap_or_default();
@@ -230,6 +200,7 @@ fn publish(
         environment: ports.env,
         prod: run.prod,
         shares_prod: run.origin.shares_prod,
+        every: run.origin.every.as_ref(),
         source_commit: run.origin.source_commit.as_deref(),
         mergus_version: env!("CARGO_PKG_VERSION"),
         scratch: run.scratch,
@@ -240,6 +211,7 @@ fn publish(
         lease: run.lease,
         breaches: run.breaches.unwrap_or(&no_breach),
         extracted: &run.extracted,
+        named: &run.named,
     };
     match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => moved(&published, output),
@@ -268,7 +240,7 @@ fn moved(published: &Published, output: &mut Output<'_>) -> Stage6 {
 /// The key of the pseudonyms of a sampled `pii` value (MG-REQ-0815.4), resolved only when a
 /// source of `read` has `[pii]` decisions, which every `pii` label comes from; `None` when it
 /// does not resolve.
-fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
+pub(crate) fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
     let labelled = read
         .configuration
         .sources
@@ -281,7 +253,7 @@ fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
 
 /// The diagnostics of a failed stage 6: one per error of a blocked schema gate
 /// (MG-REQ-0232.1), else one with the error's code (MG-REQ-0905).
-fn failed(error: &PublishError) -> Vec<Diagnostic> {
+pub(crate) fn failed(error: &PublishError) -> Vec<Diagnostic> {
     if let PublishError::SchemaGate(errors) = error {
         return errors
             .iter()

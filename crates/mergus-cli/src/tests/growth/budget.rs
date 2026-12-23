@@ -11,7 +11,7 @@ use mergus_ports::{
 use mergus_runtime::Share;
 use mergus_sim::{SimFileSystem, SimRandom};
 
-use super::{PROJECT, ROOT, Setup, project};
+use crate::tests::{PROJECT, ROOT, Setup, project};
 
 /// The limit of each session opened, `None` for one without limit.
 type Opened = Arc<Mutex<Vec<Option<SessionLimit>>>>;

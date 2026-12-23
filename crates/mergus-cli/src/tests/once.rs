@@ -20,7 +20,13 @@ thread_local! {
 }
 
 /// The real parser, which counts what it parses.
-pub(crate) struct Counting(pub(crate) RealSqlParser);
+pub(crate) struct Counting(RealSqlParser);
+
+impl Counting {
+    pub(crate) fn new() -> Self {
+        Self(RealSqlParser::new())
+    }
+}
 
 impl SqlParser for Counting {
     fn parse(&self, sql: &str) -> Result<String, PortError> {

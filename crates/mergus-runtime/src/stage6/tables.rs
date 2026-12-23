@@ -1,7 +1,7 @@
 //! The tables of stage 6 (MG-REQ-0719.1): the gold models of the plan, each at its published
 //! name, from its candidate, in the physical table of its definition (MG-REQ-1201); the
 //! entries of the `prod` manifest an environment reuses, copied unchanged (MG-REQ-1202.1);
-//! and every other gold table the current manifest names, kept.
+//! and every other gold table the current manifest names, kept while the project has its model.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,6 +31,8 @@ pub(super) struct PlanTable {
     pub(super) physical: String,
     /// Its definition hash (MG-REQ-1201.1).
     pub(super) definition: String,
+    /// The fingerprint of its step, the result the table is to hold (MG-REQ-0712).
+    pub(super) fingerprint: String,
     /// The rows of its candidate; `None` when this run does not write it.
     pub(super) rows: Option<Rows>,
     /// Its entry in the current manifest; for a reused model, its entry in the `prod`
@@ -47,7 +49,8 @@ pub(super) struct PlanTable {
 pub(super) struct Tables {
     /// The gold models of the plan, in plan order.
     pub(super) planned: Vec<PlanTable>,
-    /// The gold tables of the current manifest that the plan does not compute, kept.
+    /// The gold tables of the current manifest that the plan does not compute, kept: those of
+    /// the other models of the project, and the summaries.
     pub(super) kept: Vec<Table>,
     /// The level of each table, by model.
     pub(super) levels: BTreeMap<String, TableLevel>,
@@ -65,7 +68,9 @@ pub(super) type Start<'m> = (Manifests<'m>, bool);
 
 /// The tables of the plan of `read` in gold `storage`, given the `manifests`. A gold model is
 /// written when its step computed it, or the previous manifest does not map its name to its
-/// physical table and definition (MG-REQ-1201.5); a reused one is the `prod` entry.
+/// physical table and definition (MG-REQ-1201.5) or its table holds another result, that of an
+/// earlier run, as after one that failed before it published or a rollback (MG-REQ-0712); a
+/// reused one is the `prod` entry.
 ///
 /// # Errors
 ///
@@ -79,11 +84,17 @@ pub(super) fn tables(
     let previous = manifests.0;
     let planned = planned(files, read, plan, (manifests, shares_prod))?;
     let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
+    let models: BTreeSet<String> = published_names(read).into_values().collect();
     let kept: Vec<Table> = previous
         .map(|manifest| manifest.tables.as_slice())
         .unwrap_or_default()
         .iter()
         .filter(|table| !names.contains(table.name.as_str()))
+        .filter(|table| {
+            // A model the project no longer has leaves the publication (MG-REQ-0211.2); a
+            // summary has no definition, and no model of the project (MG-REQ-0237).
+            table.definition.is_none() || models.contains(&table.name)
+        })
         .cloned()
         .collect();
     let mut levels = plan_levels(plan, &gold_capabilities());
@@ -100,7 +111,7 @@ pub(super) fn tables(
 }
 
 /// The published name of each gold model of `read`, by model.
-fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
+pub(super) fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
     read.layout
         .models
         .iter()
@@ -112,8 +123,6 @@ fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
 struct Chosen {
     /// It, without its rows.
     table: PlanTable,
-    /// The fingerprint of its step.
-    fingerprint: String,
     /// Whether this publication writes its candidate.
     write: bool,
 }
@@ -131,7 +140,7 @@ fn planned(
 ) -> Result<Vec<PlanTable>, PortError> {
     let with_rows = |mut chosen: Chosen| {
         if chosen.write {
-            let rows = candidate::read(files, &read.root, &chosen.fingerprint)?;
+            let rows = candidate::read(files, &read.root, &chosen.table.fingerprint)?;
             chosen.table.rows = Some(rows);
         }
         Ok(chosen.table)
@@ -154,8 +163,8 @@ pub(super) fn written_results(
         .collect();
     chosen(read, plan, start)
         .into_iter()
-        .filter(|chosen| chosen.write && skipped.contains(chosen.fingerprint.as_str()))
-        .map(|chosen| chosen.fingerprint)
+        .filter(|chosen| chosen.write && skipped.contains(chosen.table.fingerprint.as_str()))
+        .map(|chosen| chosen.table.fingerprint)
         .collect()
 }
 
@@ -187,7 +196,9 @@ fn chosen(
         let from_prod = reused.is_some();
         let previous = reused.or_else(|| named(previous, name));
         let same = previous.as_ref().is_some_and(|entry| {
-            entry.physical == physical && entry.definition.as_deref() == Some(definition)
+            entry.physical == physical
+                && entry.definition.as_deref() == Some(definition)
+                && entry.fingerprint.as_ref() == Some(&step.fingerprint)
         });
         let write = !from_prod && (step.action == StepAction::Compute || !same);
         let table = PlanTable {
@@ -195,16 +206,13 @@ fn chosen(
             name: name.clone(),
             physical,
             definition: definition.to_owned(),
+            fingerprint: step.fingerprint.clone(),
             rows: None,
             previous,
             copied: from_prod && !shares_prod,
             reused: from_prod && shares_prod,
         };
-        found.push(Chosen {
-            table,
-            fingerprint: step.fingerprint.clone(),
-            write,
-        });
+        found.push(Chosen { table, write });
     }
     found
 }
@@ -307,6 +315,7 @@ impl Tables {
             let write = table.rows.as_ref().map(|rows| {
                 entry.physical.clone_from(&table.physical);
                 entry.definition = Some(table.definition.clone());
+                entry.fingerprint = Some(table.fingerprint.clone());
                 entry.row_count = Some(rows.count());
                 (WriteMode::Replace, rows.stream())
             });
@@ -341,6 +350,7 @@ fn new_entry(name: &str, location: &str) -> Table {
         name: name.to_owned(),
         physical: name.to_owned(),
         definition: None,
+        fingerprint: None,
         level: TableLevel::A,
         engine: ENGINE.to_owned(),
         location: location.to_owned(),

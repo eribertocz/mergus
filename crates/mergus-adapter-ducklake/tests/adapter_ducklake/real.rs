@@ -307,3 +307,47 @@ fn mg_req_0285_1_write_adds_missing_columns() {
     let fourth = adapter.commit().unwrap();
     assert_eq!(notes(&adapter, &fourth), [(5, None)]);
 }
+
+/// The names of the schemas of `catalog` that DuckLake did not make itself.
+#[cfg(test)]
+fn schemas(catalog: &DuckLakeCatalog) -> i64 {
+    let query = "SELECT count(*) AS found FROM duckdb_schemas() \
+                 WHERE database_name = 'lake' AND schema_name = 'mergus_snapshot'";
+    let batches = session(catalog).query_arrow(query, &[]).unwrap();
+    batches[0].column(0).as_primitive::<Int64Type>().value(0)
+}
+
+#[test]
+fn mg_req_0211_2_a_snapshot_of_its_own_is_new_and_changes_nothing() {
+    let dir = scratch();
+    let catalog = DuckLakeCatalog {
+        alias: "lake".to_owned(),
+        metadata: dir.join("metadata.ducklake").display().to_string(),
+        data_path: dir.join("data").display().to_string(),
+    };
+    let Some(mut adapter) = open(&catalog) else {
+        return;
+    };
+    adapter
+        .write("orders", WriteMode::Append, orders(vec![1, 2]))
+        .unwrap();
+    let first = adapter.commit().unwrap();
+    // A commit of nothing returns the version there is, which another run may have published.
+    assert_eq!(adapter.commit().unwrap(), first);
+    let second = adapter.snapshot().unwrap();
+    let third = adapter.snapshot().unwrap();
+    assert!(first != second && second != third && first != third);
+    assert_eq!(ids(&adapter, &third), [1, 2]);
+    drop(adapter);
+    assert_eq!(schemas(&catalog), 0);
+
+    // What a run stopped between the two statements left is dropped.
+    session(&catalog)
+        .execute("CREATE SCHEMA lake.mergus_snapshot", &[])
+        .unwrap();
+    assert_eq!(schemas(&catalog), 1);
+    let mut adapter = open(&catalog).unwrap();
+    adapter.snapshot().unwrap();
+    drop(adapter);
+    assert_eq!(schemas(&catalog), 0);
+}

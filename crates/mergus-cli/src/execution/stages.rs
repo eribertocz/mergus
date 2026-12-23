@@ -3,15 +3,17 @@
 
 use std::collections::BTreeSet;
 
-use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Cleared, Plan, PlanError, PlanRequest};
 use mergus_runtime::{
-    Executed, Intermediates, ReadProject, Run, RunError, RunInputs, needed_results, plan_project,
+    Adopted, Executed, Intermediates, ReadProject, Run, RunError, RunInputs, TestPlan, Work,
+    plan_project,
 };
 
+use super::extracted::{Ended, extracted};
 use super::reuse::{Reuse, adopt};
-use super::upstream::Left;
-use super::{finish, gates, of_run, stored, upstream};
+use super::tested::{self, Publishing};
+use super::upstream::{Files, Left};
+use super::{finish, gates, lineage, stored, upstream};
 use crate::detector;
 use crate::diagnostic::Diagnostic;
 use crate::environment;
@@ -22,7 +24,6 @@ use crate::numbering::lines;
 use crate::output::Output;
 use crate::pii;
 use crate::planning::{refresh_diagnostics, steps};
-use crate::publication::Publishing;
 use crate::run::Ports;
 use crate::run_report;
 use crate::step_events::{Events, engines};
@@ -36,15 +37,21 @@ pub(super) enum Staged {
     /// The run was refused, with these diagnostics: by stages 2 to 4, when nothing was
     /// executed, or once its sources were extracted, before any segment.
     Refused(Vec<Diagnostic>),
-    /// Stage 5 ran the plan, with this outcome, the warnings of the columns the PII detector
-    /// held (MG-REQ-0406.2) and of very late rows (MG-REQ-0420.2), and the `ops.loads` rows of
-    /// its loads (MG-REQ-1102.2).
-    Ran(
-        Box<Plan>,
-        Result<Executed, RunError>,
-        Vec<Diagnostic>,
-        Loads,
-    ),
+    /// Stage 5 ran a plan.
+    Ran(Box<Ran>),
+}
+
+/// What stage 5 did.
+pub(super) struct Ran {
+    pub(super) plan: Plan,
+    pub(super) outcome: Result<Executed, RunError>,
+    /// The warnings of the columns the PII detector held (MG-REQ-0406.2) and of very late rows
+    /// (MG-REQ-0420.2).
+    pub(super) warned: Vec<Diagnostic>,
+    /// The `ops.loads` rows of its loads (MG-REQ-1102.2).
+    pub(super) loads: Loads,
+    /// The result file of each model the tests name (MG-REQ-0803.4).
+    pub(super) named: Files,
 }
 
 /// The context of stages 2 to 5: the run's work context, its cycle, which the caller
@@ -62,15 +69,12 @@ pub(super) type Asked<'s> = (&'s Project, &'s ReadProject, &'s BTreeSet<String>)
 pub(super) fn stages(
     stage: StageContext<'_, '_>,
     (project, read, asked): Asked<'_>,
-    request: &PlanRequest,
-    publishing: Publishing<'_>,
+    (request, publishing): (&PlanRequest, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Staged, CliError> {
-    let context = stage.0;
-    let mut request = request.clone();
-    request
-        .available
-        .extend(stage.1.available().iter().cloned());
+    let (context, mut request) = (stage.0, request.clone());
+    let available = stage.1.available().iter().cloned();
+    request.available.extend(available);
     environment::prepare_own_raw(context.ports, &read.root)?;
     let store = match stored::of_project(context, read)? {
         Ok(store) => store,
@@ -81,9 +85,12 @@ pub(super) fn stages(
         Ok(checked) => checked,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let made = (&request, &plan);
-    let none = Left::default();
-    let left = match upstream::results(stage, (project, read, asked), made, &none)? {
+    let tests = match publishing.tests(context.ports, read) {
+        Ok(tests) => tests,
+        Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
+    };
+    let made = (&request, &plan, &publishing.of_plan(&tests, &plan));
+    let left = match upstream::results(stage, (project, read, asked), made, &Left::default())? {
         Ok(left) => left,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
@@ -103,6 +110,7 @@ pub(super) fn stages(
         described,
         store,
         left,
+        tests,
         publishing,
     };
     let ended = stage5(stage, (project, read, asked), request, ready, output)?;
@@ -123,7 +131,16 @@ fn staged(
     output.report(&passed)?;
     held.extend(late);
     Ok(match ended {
-        Ok((plan, outcome)) => Staged::Ran(Box::new(plan), outcome, held, loads),
+        Ok((plan, outcome, named)) => {
+            let warned = held;
+            Staged::Ran(Box::new(Ran {
+                plan,
+                outcome,
+                warned,
+                loads,
+                named,
+            }))
+        }
         Err(mut diagnostics) => {
             diagnostics.extend(held);
             Staged::Refused(diagnostics)
@@ -191,12 +208,10 @@ struct Ready<'r, 'w> {
     store: Option<Intermediates<'w>>,
     /// The result of each model it reads and leaves out (MG-REQ-0717.1).
     left: Left,
-    publishing: Publishing<'w>,
+    /// The tests of the run, and where it publishes.
+    tests: TestPlan,
+    publishing: Publishing<'r>,
 }
-
-/// The plan a run ended with, and how; or the diagnostics that stopped it once its extractions
-/// were done.
-type Ended = Result<(Plan, Result<Executed, RunError>), Vec<Diagnostic>>;
 
 /// Stage 5: runs the extractions, makes the plan once more with the raw tokens they left, and
 /// executes that plan (MG-REQ-0704.3), each reused model that a computed step reads read
@@ -209,118 +224,81 @@ fn stage5<'w, 'a: 'w>(
     ready: Ready<'_, 'w>,
     output: &mut Output<'_>,
 ) -> Result<Ended, CliError> {
-    let (project, read, asked) = whole;
-    let (cleared, inputs, store) = (ready.cleared, ready.inputs, ready.store);
-    let (first, described, left) = (ready.first, ready.described, ready.left);
+    let read = whole.1;
+    let (inputs, tests, publishing) = (ready.inputs, ready.tests, ready.publishing);
     let stage = (context, cycle, reuse);
-    let extracts = !inputs.extractions().is_empty();
-    match cycle.extract(cleared, inputs.extractions()) {
-        Ok(None) => {}
-        Ok(Some(ended)) => return Ok(Ok((first, Ok(ended)))),
-        Err(error) => return Ok(Ok((first, Err(error)))),
-    }
-    let made = if extracts {
-        plan_again(stage, whole, &mut request, &left, output)?
-    } else {
-        Ok((first, left))
+    let first = (ready.first, ready.left);
+    let again = (ready.cleared, inputs, &tests, publishing);
+    let (plan, left) = match extracted(stage, whole, &mut request, first, again, output)? {
+        Ok(planned) => planned,
+        Err(ended) => return Ok(*ended),
     };
-    let publishing = ready.publishing;
-    let (plan, left) = match whole_results(stage, whole, &mut request, (made, publishing), output)?
-    {
-        Ok(checked) => checked,
+    let tests = publishing.of_plan(&tests, &plan);
+    let named = tests.named(&plan);
+    let results = (ready.store.as_ref(), left);
+    let adopted = match with_results(stage, (&plan, &request), &named, results)? {
+        Ok(adopted) => adopted,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
-    let adopted = match adopt(context, cycle, reuse, &plan)? {
-        Ok(adopted) => stored::given(store.as_ref(), &request, adopted, cycle.scratch())?,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let adopted = match adopted {
-        Ok(adopted) => adopted.with_pinned(left.files),
+    let of_stage5 = match tested::of_stage5(context, (read, &plan), &tests)? {
+        Ok(tests) => tests,
         Err(diagnostic) => return Ok(Err(vec![diagnostic])),
     };
-    output.plan_ready(steps(&plan))?;
-    output.report(&upstream::joined(project, asked, &plan))?;
-    output.report(&lines(&described.numbered))?;
-    let mut work = described.of_plan(context, &plan, inputs);
-    if let Some(store) = store {
+    let adopted = adopted.with_tests(&of_stage5);
+    let columns = lineage::Columns::of(&ready.described);
+    let numbered = lines(&ready.described.numbered);
+    let mut work = ready.described.of_plan(context, &plan, inputs);
+    if let Some(store) = ready.store {
         work.models = store.storing(&plan, work.models);
     }
+    output.plan_ready(steps(&plan))?;
+    output.report(&upstream::joined(whole.0, whole.2, &plan))?;
+    output.report(&numbered)?;
+    let (outcome, computed) = executed((cycle, read), &adopted, ready.cleared, work, output)?;
+    let ended = matches!(outcome, Ok(Executed::Finished { .. }));
+    let written = lineage::written(read, &plan, &computed, ended);
+    lineage::journal(output, context.ports.sql_parser, (read, &columns), &written)?;
+    let named = tested::files(cycle, &adopted, &named);
+    Ok(Ok((plan, outcome, named)))
+}
+
+/// `plan`, made of `request`, adopted with the results that are not in work: those of `prod`
+/// and of the raw `store` that its steps read or that are in `named`, and those of the models it
+/// leaves out, `left`; or the diagnostics of one that cannot be read.
+fn with_results<'p>(
+    (context, cycle, reuse): StageContext<'_, '_>,
+    (plan, request): (&'p Plan, &PlanRequest),
+    named: &BTreeSet<String>,
+    (store, left): (Option<&Intermediates<'_>>, Left),
+) -> Result<Result<Adopted<'p>, Vec<Diagnostic>>, CliError> {
+    let adopted = match adopt(context, cycle, reuse, (plan, named))? {
+        Ok(adopted) => stored::given(store, (request, named), adopted, cycle.scratch())?,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    Ok(adopted
+        .map(|adopted| adopted.with_pinned(left.files))
+        .map_err(|diagnostic| vec![diagnostic]))
+}
+
+/// Runs the steps of the plan `adopted` with `work`, their events written to `output`: how it
+/// ended, and the models whose step succeeded.
+fn executed(
+    (cycle, read): (&Run<'_>, &ReadProject),
+    adopted: &Adopted<'_>,
+    cleared: &Cleared,
+    mut work: Work<'_>,
+    output: &mut Output<'_>,
+) -> Result<(Result<Executed, RunError>, Vec<String>), CliError> {
     let engines = engines(read);
     let mut events = Events::new(output, &engines);
-    let outcome = cycle.execute_with_events(&adopted, cleared, &mut work, &mut events);
+    let mut computed = lineage::Computed {
+        events: &mut events,
+        models: Vec::new(),
+    };
+    let outcome = cycle.execute_with_events(adopted, cleared, &mut work, &mut computed);
+    let computed = computed.models;
     events.end()?;
-    drop(work);
-    Ok(Ok((plan, outcome)))
-}
-
-/// A plan and the results of the models it leaves out, or the diagnostics that stop the run.
-type Made = Result<(Plan, Left), Vec<Diagnostic>>;
-
-/// The plan `made`, once every result kept in work that its computed steps, the
-/// tests or the publication read was checked: one whose rows do not match its checksum is deleted
-/// and the plan made again, which computes its model (MG-REQ-0707.1). Or the diagnostics that
-/// stop the run.
-fn whole_results(
-    stage: StageContext<'_, '_>,
-    whole: Asked<'_>,
-    request: &mut PlanRequest,
-    (made, publishing): (Made, Publishing<'_>),
-    output: &mut Output<'_>,
-) -> Result<Made, CliError> {
-    let (mut plan, mut left) = match made {
-        Ok(made) => made,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let mut checked = BTreeSet::new();
-    loop {
-        let needed = needed_results(&plan);
-        let mut read = publishing.reads(stage.0.ports, whole.1, &plan);
-        let steps = plan.document().steps.iter();
-        let results = steps
-            .filter(|step| step.action == StepAction::Skip)
-            .map(|step| (&step.model, &step.fingerprint))
-            .chain(&left.kept)
-            .filter(|(model, _)| needed.contains(*model));
-        read.extend(results.map(|(_, fingerprint)| fingerprint.clone()));
-        read.retain(|fingerprint| checked.insert(fingerprint.clone()));
-        let damaged = match stage.1.verify(&read) {
-            Ok(damaged) => damaged,
-            Err(error) => return Ok(Err(vec![of_run(&error)?])),
-        };
-        if damaged.is_empty() {
-            return Ok(Ok((plan, left)));
-        }
-        request
-            .available
-            .retain(|fingerprint| !damaged.contains(fingerprint));
-        (plan, left) = match plan_again(stage, whole, request, &left, output)? {
-            Ok(again) => again,
-            Err(diagnostics) => return Ok(Err(diagnostics)),
-        };
-    }
-}
-
-/// The plan of `request` with the raw tokens the extractions left, and the result of each model
-/// it reads and leaves out, of the fingerprint it has now (MG-REQ-0711.2, MG-REQ-0717.1): one
-/// `left` holds may be old. Or the diagnostics that stop the run.
-fn plan_again(
-    stage: StageContext<'_, '_>,
-    whole: Asked<'_>,
-    request: &mut PlanRequest,
-    left: &Left,
-    output: &mut Output<'_>,
-) -> Result<Made, CliError> {
-    let (project, read, _) = whole;
-    request.versions = match tokens(stage.0.ports, read)? {
-        Ok(tokens) => tokens,
-        Err(diagnostic) => return Ok(Err(vec![diagnostic])),
-    };
-    let plan = match plan(project, read, request, output)? {
-        Ok(plan) => plan,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let now = upstream::results(stage, whole, (request, &plan), left)?;
-    Ok(now.map(|left| (plan, left)))
+    Ok((outcome, computed))
 }
 
 /// The tables the models of `read` read, a table once per model that reads it.
@@ -339,9 +317,9 @@ pub(super) fn tokens(
     raw_tokens(ports, place, &read.seeds.seeds, inputs(read))
 }
 
-/// No version of any raw table of `read`, for the plan of a run that stops at stage 4 because
-/// they cannot be read; it executes nothing.
-pub(super) fn unknown(read: &ReadProject) -> Tokens {
+/// No version of any raw table of `read`, for a plan that executes nothing: that of a run that
+/// stops at stage 4 because they cannot be read, or one made only to know the types of raw.
+pub(crate) fn unknown(read: &ReadProject) -> Tokens {
     inputs(read)
         .filter(|input| is_raw(input))
         .map(|input| (input.clone(), None))
@@ -350,7 +328,7 @@ pub(super) fn unknown(read: &ReadProject) -> Tokens {
 
 /// Stage 3: the plan of `request`, kept for the run report (MG-REQ-1106.3), or the
 /// diagnostics of a refresh that cannot be planned.
-fn plan(
+pub(super) fn plan(
     project: &Project,
     read: &ReadProject,
     request: &PlanRequest,

@@ -52,6 +52,18 @@ pub trait ModelWork: Send + Sync {
     ///
     /// Fails with the [`StepFailure`] of the engine.
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure>;
+
+    /// Stores the rows [`ModelWork::run`] left at [`StepContext::output`] where the model keeps
+    /// them besides its candidate, once they passed its tests (MG-REQ-0803.3). The default
+    /// stores nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the [`StepFailure`] of the store.
+    fn keep(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
+        let _ = context;
+        Ok(())
+    }
 }
 
 /// One extraction, run before any segment (MG-REQ-0704): typically the chunk load of one

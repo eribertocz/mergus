@@ -1,5 +1,7 @@
 //! MG-REQ-1355: the work of a command grows with the project, counted on two sizes.
 
+mod budget;
+
 use super::{mergus, project};
 use crate::selection::VISITS;
 

@@ -159,6 +159,17 @@ fn chain(rows: usize) -> SimFileSystem {
     ])
 }
 
+/// `orders`, a test of which names `customers`, and which no step reads.
+fn named() -> SimFileSystem {
+    let options = "[orders]\nchecks = { relationship = { customer = \"customers.id\" } }\n";
+    project(&[
+        ("project.toml", PROJECT),
+        ("models/orders.sql", "SELECT 7 AS customer"),
+        ("models/customers.sql", "SELECT 7 AS id"),
+        ("models/mergus.toml", options),
+    ])
+}
+
 /// A DuckDB in memory.
 fn memory() -> RealDatabase {
     RealDatabase::new(Path::new("/nonexistent"))
@@ -205,6 +216,27 @@ fn mg_req_0707_only_the_results_read_are_checked() {
     let steps = ready[0]["steps"].as_array().unwrap();
     let step = steps.iter().find(|step| step["model"] == "stg").unwrap();
     assert_eq!(step["action"], "compute");
+}
+
+#[test]
+fn mg_req_0707_a_result_a_test_reads_is_checked() {
+    let files = named();
+    let (first, _) = counted(&files, &memory(), 19);
+    assert_eq!(computed(&first), ["customers", "orders"]);
+    let customers = result(&first, "customers");
+    let whole = damage(&files, &customers);
+
+    // No test runs: nothing reads it.
+    let (again, _) = counted(&files, &memory(), 20);
+    assert!(computed(&again).is_empty(), "{again:?}");
+    assert_ne!(files.read(&customers).unwrap(), whole);
+
+    // `orders` changes, and its test reads the rows of `customers`.
+    let orders = Path::new(ROOT).join("models/orders.sql");
+    files.write(&orders, b"SELECT 3 + 4 AS customer").unwrap();
+    let (changed, _) = counted(&files, &memory(), 21);
+    assert_eq!(computed(&changed), ["customers", "orders"], "{changed:?}");
+    assert_eq!(files.read(&customers).unwrap(), whole);
 }
 
 #[test]

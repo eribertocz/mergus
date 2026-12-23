@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 
 use arrow::ipc::reader::FileReader;
 use mergus_plan::Plan;
-use mergus_ports::{FileSystem, PortError, Timestamp};
+use mergus_ports::{FileSystem, PortError};
 
 use super::RunError;
 use super::checksum;
 use super::copy::Copied;
+use super::owners::newest;
 use super::work_zone::{remove_entry, under};
 
 /// The folder of the candidates, relative to the project root (MG-REQ-0705.1).
@@ -32,14 +33,14 @@ pub const RESULT: &str = "result.arrow";
 /// The temporary name the rows are copied to before they are renamed.
 const RESULT_TEMPORARY: &str = "result.arrow.tmp";
 
-/// The folder of the candidates a run is writing, under its scratch directory
+/// The folder of the candidates a run is writing, one per model, under its scratch directory
 /// (MG-REQ-0705.1).
 const STAGED: &str = "candidates";
 
 /// The candidates of the project at `root`, and those the run of `scratch` is writing.
 pub(crate) struct Candidates<'a> {
-    files: &'a dyn FileSystem,
-    root: &'a Path,
+    pub(super) files: &'a dyn FileSystem,
+    pub(super) root: &'a Path,
     dir: PathBuf,
     staged: PathBuf,
 }
@@ -65,7 +66,7 @@ impl<'a> Candidates<'a> {
         }
     }
 
-    fn failed(&self, path: &Path) -> impl Fn(PortError) -> RunError + '_ {
+    pub(super) fn failed(&self, path: &Path) -> impl Fn(PortError) -> RunError + '_ {
         let path = path.to_path_buf();
         move |error| RunError::work(self.root, &path, &error)
     }
@@ -80,16 +81,16 @@ impl<'a> Candidates<'a> {
         self.dir(fingerprint).join(RESULT)
     }
 
-    /// The directory where the run writes the candidate of `fingerprint` until it is
-    /// complete.
-    fn staged(&self, fingerprint: &str) -> PathBuf {
-        self.staged.join(fingerprint)
+    /// The directory where the run writes the candidate of `model` until it is complete: its
+    /// own, so that two models with the same fingerprint are computed side by side.
+    fn staged(&self, model: &str) -> PathBuf {
+        self.staged.join(model)
     }
 
-    /// The file the rows of the candidate of `fingerprint` are copied to, before
+    /// The file the rows of the candidate of `model` are copied to, before
     /// [`Candidates::complete`] renames it.
-    pub(crate) fn result_temporary(&self, fingerprint: &str) -> PathBuf {
-        self.staged(fingerprint).join(RESULT_TEMPORARY)
+    pub(crate) fn result_temporary(&self, model: &str) -> PathBuf {
+        self.staged(model).join(RESULT_TEMPORARY)
     }
 
     /// Whether the candidate of `fingerprint` is complete: its `complete.json` exists.
@@ -128,10 +129,10 @@ impl<'a> Candidates<'a> {
             .and_then(|document| document.get("checksum")?.as_str().map(str::to_owned)))
     }
 
-    /// Whether the candidate of `fingerprint` is complete and its result file opens: its end,
-    /// the footer of the Arrow file, is read, and none of its rows (MG-REQ-0707.1).
+    /// Whether the candidate of `fingerprint` is complete, passed its tests, and its result file
+    /// opens: its end, the footer of the Arrow file, is read, and none of its rows (MG-REQ-0707.1).
     pub(crate) fn opens(&self, fingerprint: &str) -> Result<bool, RunError> {
-        if self.recorded(fingerprint)?.is_none() {
+        if self.is_failed(fingerprint)? || self.recorded(fingerprint)?.is_none() {
             return Ok(false);
         }
         let result = self.result(fingerprint);
@@ -143,7 +144,7 @@ impl<'a> Candidates<'a> {
     }
 
     /// The fingerprints of every candidate, complete or not, sorted.
-    fn fingerprints(&self) -> Result<Vec<String>, RunError> {
+    pub(super) fn fingerprints(&self) -> Result<Vec<String>, RunError> {
         if !self
             .files
             .exists(&self.dir)
@@ -173,10 +174,16 @@ impl<'a> Candidates<'a> {
 
     /// Deletes every candidate that is incomplete or whose result file does not open, and
     /// returns the fingerprints of the others, the results available to the plan
-    /// (MG-REQ-0707.1). Reads no rows: [`Candidates::prune_damaged`] checks those that are read.
+    /// (MG-REQ-0707.1), but for those that failed their tests, which stay until
+    /// [`Candidates::prune_obsolete`]. Reads no rows: [`Candidates::prune_damaged`] checks
+    /// those that are read.
     pub(crate) fn prune_incomplete(&self) -> Result<BTreeSet<String>, RunError> {
         let mut complete = BTreeSet::new();
         for fingerprint in self.fingerprints()? {
+            // Another run may read the rows of one that failed its tests.
+            if self.is_failed(&fingerprint)? {
+                continue;
+            }
             if self.opens(&fingerprint)? {
                 complete.insert(fingerprint);
             } else {
@@ -187,18 +194,22 @@ impl<'a> Candidates<'a> {
     }
 
     /// Reads the rows of the complete candidates among `fingerprints`, deletes each one whose
-    /// rows do not match its checksum, and returns the fingerprints of those deleted
-    /// (MG-REQ-0707.1).
+    /// rows do not match its checksum, but for those marked as failed, and returns the
+    /// fingerprints of all that do not match (MG-REQ-0707.1).
     pub(crate) fn prune_damaged(
         &self,
         fingerprints: &BTreeSet<String>,
     ) -> Result<BTreeSet<String>, RunError> {
         let mut damaged = BTreeSet::new();
         for fingerprint in fingerprints {
-            if self.is_complete(fingerprint)? && !self.is_verified(fingerprint)? {
-                self.remove(fingerprint)?;
-                damaged.insert(fingerprint.clone());
+            if !self.is_complete(fingerprint)? || self.is_verified(fingerprint)? {
+                continue;
             }
+            // The run that marked one may be replacing its rows.
+            if !self.is_failed(fingerprint)? {
+                self.remove(fingerprint)?;
+            }
+            damaged.insert(fingerprint.clone());
         }
         Ok(damaged)
     }
@@ -215,56 +226,30 @@ impl<'a> Candidates<'a> {
         Ok(opening)
     }
 
-    /// Deletes every candidate that no step of `plan` names and whose model is not one of
-    /// `models`, those of the project, or has a newer complete candidate (MG-REQ-0707.2): the
-    /// results of the models left out of the plan stay. A candidate that names no model, as an
-    /// earlier version of Mergus left it, is of none.
+    /// Deletes every candidate that no step of `plan` names and that is the last result of none
+    /// of `models`, those of the project (MG-REQ-0707.2): the results of the models left out of
+    /// the plan stay. A candidate that names no model, as an earlier version of Mergus left it,
+    /// is of none; nor is one whose tests failed, which no step uses.
     pub(crate) fn prune_obsolete(
         &self,
         plan: &Plan,
         models: &BTreeSet<String>,
     ) -> Result<(), RunError> {
-        let named: BTreeSet<&str> = plan
-            .document()
-            .steps
-            .iter()
-            .map(|step| step.fingerprint.as_str())
-            .collect();
-        let mut found = Vec::new();
-        let mut newest: BTreeMap<String, Timestamp> = BTreeMap::new();
+        let steps = plan.document().steps.iter();
+        let named: BTreeSet<&str> = steps.map(|step| step.fingerprint.as_str()).collect();
+        let owned = self.owned()?;
+        let newest = newest(&owned);
         for fingerprint in self.fingerprints()? {
-            let of = self.completed(&fingerprint)?;
-            if let Some((model, at)) = &of {
-                let last = newest.entry(model.clone()).or_insert(*at);
-                *last = (*last).max(*at);
-            }
-            found.push((fingerprint, of));
-        }
-        for (fingerprint, of) in found {
-            let kept = of.is_some_and(|(model, at)| {
-                models.contains(&model) && newest.get(&model) == Some(&at)
+            let mut of = owned.get(&fingerprint).into_iter().flatten();
+            let kept = of.any(|(model, at)| {
+                models.contains(model) && newest.get(model.as_str()) == Some(&at)
             });
-            if !kept && !named.contains(fingerprint.as_str()) {
+            let named = named.contains(fingerprint.as_str()) && !self.is_failed(&fingerprint)?;
+            if !kept && !named {
                 self.remove(&fingerprint)?;
             }
         }
         Ok(())
-    }
-
-    /// The model of the candidate of `fingerprint` and when it was completed; `None` when it is
-    /// not complete or names no model.
-    fn completed(&self, fingerprint: &str) -> Result<Option<(String, Timestamp)>, RunError> {
-        let complete = self.dir(fingerprint).join(COMPLETE);
-        let read = |path: &Path| Ok((self.files.read(path)?, self.files.entry(path)?.modified));
-        let (document, at) = match read(&complete) {
-            Ok(found) => found,
-            Err(PortError::NotFound(_)) => return Ok(None),
-            Err(error) => return Err(RunError::work(self.root, &complete, &error)),
-        };
-        let model = serde_json::from_slice::<serde_json::Value>(&document)
-            .ok()
-            .and_then(|document| document.get("model")?.as_str().map(str::to_owned));
-        Ok(model.map(|model| (model, at)))
     }
 
     /// Records `results`, a fingerprint by name, beside the folder of the candidates, over the
@@ -303,10 +288,10 @@ impl<'a> Candidates<'a> {
         Ok(())
     }
 
-    /// Starts the candidate of `fingerprint` afresh: an empty, incomplete directory in the
+    /// Starts the candidate of `model` afresh: an empty, incomplete directory in the
     /// run's scratch directory.
-    pub(crate) fn start(&self, fingerprint: &str) -> Result<(), RunError> {
-        let dir = self.staged(fingerprint);
+    pub(crate) fn start(&self, model: &str) -> Result<(), RunError> {
+        let dir = self.staged(model);
         if self.files.exists(&dir).map_err(self.failed(&dir))? {
             remove_entry(self.files, &dir).map_err(self.failed(&dir))?;
         }
@@ -326,8 +311,8 @@ impl<'a> Candidates<'a> {
         run_id: &str,
         copied: &Copied,
     ) -> Result<(), RunError> {
-        let rows_temporary = self.result_temporary(fingerprint);
-        let dir = self.staged(fingerprint);
+        let rows_temporary = self.result_temporary(model);
+        let dir = self.staged(model);
         let result = dir.join(RESULT);
         self.files
             .rename(&rows_temporary, &result)
@@ -349,15 +334,18 @@ impl<'a> Candidates<'a> {
         self.files
             .rename(&temporary, &complete)
             .map_err(self.failed(&complete))?;
-        self.publish(fingerprint)
+        self.publish(model, fingerprint)
     }
 
-    /// Moves the complete candidate of `fingerprint` from the run's scratch directory among
-    /// the others by one rename. When another run completed the same fingerprint first, its
-    /// candidate is kept, never touched, and this one deleted: their rows are the same
-    /// result (MG-REQ-0503.3, MG-REQ-0709.1).
-    fn publish(&self, fingerprint: &str) -> Result<(), RunError> {
-        let staged = self.staged(fingerprint);
+    /// Moves the complete candidate of `model` from the run's scratch directory among the
+    /// others, as that of `fingerprint`, by one rename. When another run, or another model of
+    /// this one, completed the same fingerprint first, its candidate is kept, its rows never
+    /// touched, and this one deleted: their rows are the same result (MG-REQ-0503.3,
+    /// MG-REQ-0709.1). One that failed its tests gets the rows of this one, which passed them,
+    /// and so does one whose rows are damaged: a run checks only the results it reads, and this
+    /// is one it computed again (MG-REQ-0707.1).
+    fn publish(&self, model: &str, fingerprint: &str) -> Result<(), RunError> {
+        let staged = self.staged(model);
         let dir = self.dir(fingerprint);
         self.files
             .create_dir_all(&self.dir)
@@ -369,6 +357,11 @@ impl<'a> Candidates<'a> {
                 Err(error) => return Err(RunError::work(self.root, &dir, &error)),
             }
         }
+        let checked = self.recorded(fingerprint)?.is_some();
+        if self.is_failed(fingerprint)? || (checked && !self.is_verified(fingerprint)?) {
+            self.replace_rows(&staged, fingerprint)?;
+        }
+        self.add_model(fingerprint, model)?;
         remove_entry(self.files, &staged).map_err(self.failed(&staged))
     }
 }

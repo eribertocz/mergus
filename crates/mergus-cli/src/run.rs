@@ -68,12 +68,19 @@ impl Ended {
 /// arguments (MG-REQ-1313). The journal lock of the command is released last, after its
 /// idempotency result (MG-REQ-1102.6). With `--project-file` it works on the project of that
 /// file, or stops with `MG-1320` (MG-REQ-1354.2). `--version` alone prints the version and
-/// reads nothing (MG-REQ-1354.1).
+/// reads nothing (MG-REQ-1354.1); so does `--help`, which prints what the binary or a command
+/// accepts.
 pub(crate) fn run(ports: &Ports<'_>, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     let arguments = ports.environment.args();
     if args::wants_version(&arguments) {
         let line = format!("{} {}\n", crate::name::PRODUCT, env!("CARGO_PKG_VERSION"));
         return match stdout.write_all(line.as_bytes()) {
+            Ok(()) => exit::SUCCESS,
+            Err(_) => exit::INTERNAL,
+        };
+    }
+    if let Some(help) = args::help(&arguments) {
+        return match stdout.write_all(help.as_bytes()) {
             Ok(()) => exit::SUCCESS,
             Err(_) => exit::INTERNAL,
         };
@@ -328,7 +335,13 @@ fn dispatch(
         Command::Why => crate::why::command(ports, invocation, output),
         Command::Fmt => crate::fmt::command(ports, invocation, output),
         Command::Migrate => crate::migrate::command(ports, invocation, output),
-        _ => execute(ports, invocation, output).map(|found| (exit::SUCCESS, found)),
+        // MG-REQ-0708: a plan may create the Python environment, which Ctrl-C stops.
+        _ => match execute(ports, invocation, output) {
+            Err(_) if invocation.command == Command::Plan && ports.cancel.is_cancelled() => {
+                Ok((exit::CANCELLED, Vec::new()))
+            }
+            found => found.map(|found| (exit::SUCCESS, found)),
+        },
     }
 }
 

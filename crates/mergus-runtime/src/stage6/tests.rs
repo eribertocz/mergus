@@ -71,7 +71,7 @@ fn entry(read: &ReadProject, plan: &Plan, model: &str) -> Value {
     let name = found.published_name().unwrap();
     json!({
         "name": name, "physical": mergus_plan::physical_name(&name, definition),
-        "definition": definition, "level": "A", "engine": "ducklake", "location": "/gold",
+        "definition": definition, "fingerprint": fingerprint(plan, model), "level": "A", "engine": "ducklake", "location": "/gold",
         "encrypted": false, "live": false, "freshness": {}, "pin": {"kind": "live"},
         "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
         "health": {"status": "healthy"},
@@ -106,7 +106,11 @@ fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
     let same = entry(&read, &skips_one, "one");
     let published = manifest(&[same.clone(), entry(&read, &skips_one, "two")]);
     assert_eq!(written(&skips_one, Some(&published)), BTreeSet::new());
-    for (field, other) in [("physical", "other__1"), ("definition", "other")] {
+    for (field, other) in [
+        ("physical", "other__1"),
+        ("definition", "other"),
+        ("fingerprint", "other"),
+    ] {
         let mut changed = same.clone();
         changed[field] = json!(other);
         let previous = manifest(&[changed]);

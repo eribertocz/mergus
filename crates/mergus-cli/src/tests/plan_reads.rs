@@ -106,4 +106,6 @@ fn mg_req_0707_plan_reads_no_rows_of_a_result() {
         assert!(few > 0, "{args:?}");
         assert_eq!(few, read_by(args, MANY), "{args:?}");
     }
+    // Without `changed` a list needs no result.
+    assert_eq!(read_by(&["ls", "orders"], FEW), 0);
 }
