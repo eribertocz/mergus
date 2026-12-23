@@ -194,6 +194,7 @@ fn trace(ports: &Ports) -> Result<String, PortError> {
         let mut batches = Vec::new();
         if let Ok(mut reader) = ports.source.open("orders") {
             while let Ok(Some(batch)) = reader.next_batch() {
+                assert!(batches.len() < 10, "the source does not end");
                 batches.push(batch);
             }
         }

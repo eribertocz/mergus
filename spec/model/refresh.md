@@ -47,10 +47,13 @@ period:
    the column cannot be followed, or when an input without that column changed.
 5. MG-REQ-0652.5: from phase 0.10 a segment computes only the periods of its step and takes the
    others from the stored result. The table is the same, row by row, as if computed whole.
+6. MG-REQ-0652.6: when such a model is computed whole, `period_start` is bound to
+   `0001-01-01T00:00:00Z` and `period_end` to `9999-12-31T23:59:59.999999Z`, in SQL, in Python and
+   in a preview, so that its filter keeps every row.
 
 - Kind: behavior
 - Verify: test `mg_req_0652_only_affected_periods_recomputed`
-- Decision: 0152
+- Decision: 0152, 0163
 
 ### MG-REQ-0653 · Incremental by key
 
