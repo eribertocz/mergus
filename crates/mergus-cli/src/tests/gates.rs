@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
+use mergus_cycle::{ReadPorts, read_project};
 use mergus_plan::{Gate, GateResult};
-use mergus_runtime::{ReadPorts, read_project};
 
 use super::run::orders;
 use super::{ROOT, SQL_PARSER};

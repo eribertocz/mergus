@@ -1,19 +1,18 @@
 //! `mergus run [<selection>]` and `mergus backfill <model> --from <date> [--to <date>]`
 //! (MG-REQ-0710): stages 1 to 4 as `plan` does them, then stage 5 into candidates in work,
-//! through the run cycle of `mergus-runtime`, then stage 6 when every step succeeded or was
+//! through the run cycle of `mergus-cycle`, then stage 6 when every step succeeded or was
 //! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_cycle::{Run, RunError, Shared, sharing};
+use mergus_engine_polars::child_environment;
 use mergus_plan::PlanRequest;
 use mergus_ports::{Database, Python};
-use mergus_project::{Configuration, RunParameters};
-use mergus_runtime::{
-    Held, PublishTarget, ReadProject, Run, RunError, Shared, child_environment, scratch_dir,
-    sharing,
-};
+use mergus_project::{Configuration, ReadProject, RunParameters};
+use mergus_publish::{Held, PublishTarget, scratch_dir};
 
 pub(crate) mod check;
 mod extracted;
@@ -180,7 +179,7 @@ fn execute<'s>(
         let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
         run.force_reason = crate::force_schema::reason(invocation);
         run.origin = begun.origin;
-        run.lease = held.map(|held| held as &dyn mergus_runtime::PointerLease);
+        run.lease = held.map(|held| held as &dyn mergus_publish::PointerLease);
         let facts = freshness::facts(ports, (&read.root, begun.every), &ran.loads);
         let breaches = freshness::breaches(ports, read, &facts);
         run.breaches = Some(&breaches);
@@ -222,7 +221,7 @@ fn begin<'a>(
     .map(|run| {
         let models = read.models.iter().map(|model| model.options.name.clone());
         run.with_models(models.collect())
-            .with_model_wall_times(mergus_runtime::model_wall_times(read))
+            .with_model_wall_times(mergus_cycle::model_wall_times(read))
     })
 }
 

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use mergus_plan::{Backfill, Instant, PlanRequest};
-use mergus_runtime::ReadProject;
+use mergus_project::ReadProject;
 
 use super::found::selected;
 use super::upstream;

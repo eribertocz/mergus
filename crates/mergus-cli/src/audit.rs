@@ -7,7 +7,7 @@ use std::path::Path;
 use mergus_ops::OpsSettings;
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{Configuration, read_configuration};
-use mergus_runtime::manifest_chain;
+use mergus_publish::manifest_chain;
 use mergus_security::verify_audit;
 
 use crate::diagnostic::{Diagnostic, Location};

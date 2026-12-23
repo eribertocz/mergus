@@ -1792,6 +1792,7 @@ dependencies = [
  "mergus-adapter",
  "mergus-contracts",
  "mergus-ports",
+ "mergus-project",
  "serde_json",
  "thiserror",
 ]
@@ -1829,6 +1830,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "mergus-cycle"
+version = "0.8.0"
+dependencies = [
+ "arrow",
+ "mergus-adapter",
+ "mergus-adapter-ducklake",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-engine-duckdb",
+ "mergus-engine-polars",
+ "mergus-load",
+ "mergus-ops",
+ "mergus-plan",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-publish",
+ "mergus-quality",
+ "mergus-security",
+ "mergus-source",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "mergus-engine-duckdb"
 version = "0.8.0"
 dependencies = [
@@ -1858,19 +1883,44 @@ dependencies = [
  "arrow",
  "ctrlc",
  "libfuzzer-sys",
+ "mergus-adapter-ducklake",
  "mergus-catalog",
  "mergus-contracts",
+ "mergus-cycle",
+ "mergus-engine-duckdb",
  "mergus-engine-polars",
+ "mergus-load",
  "mergus-menura",
  "mergus-ops",
  "mergus-plan",
  "mergus-ports",
  "mergus-project",
- "mergus-runtime",
+ "mergus-publish",
+ "mergus-quality",
+ "mergus-schedule",
  "mergus-security",
  "mergus-sim",
  "mergus-source",
  "rpassword",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mergus-load"
+version = "0.8.0"
+dependencies = [
+ "arrow",
+ "mergus-adapter",
+ "mergus-adapter-ducklake",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-ops",
+ "mergus-plan",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-security",
+ "mergus-source",
  "serde_json",
  "thiserror",
 ]
@@ -1943,6 +1993,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mergus-publish"
+version = "0.8.0"
+dependencies = [
+ "arrow",
+ "mergus-adapter",
+ "mergus-adapter-ducklake",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-menura",
+ "mergus-ops",
+ "mergus-plan",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-quality",
+ "mergus-security",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "mergus-quality"
 version = "0.8.0"
 dependencies = [
@@ -1954,24 +2024,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "mergus-runtime"
+name = "mergus-schedule"
 version = "0.8.0"
 dependencies = [
- "arrow",
- "mergus-adapter",
- "mergus-adapter-ducklake",
  "mergus-catalog",
  "mergus-contracts",
- "mergus-engine-duckdb",
- "mergus-engine-polars",
- "mergus-menura",
+ "mergus-load",
  "mergus-ops",
- "mergus-plan",
  "mergus-ports",
  "mergus-project",
- "mergus-quality",
- "mergus-security",
- "mergus-source",
+ "mergus-publish",
  "serde_json",
  "thiserror",
 ]

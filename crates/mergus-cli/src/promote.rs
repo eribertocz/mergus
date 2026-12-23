@@ -4,11 +4,11 @@
 //! asks the user to confirm before its first change (MG-REQ-1307).
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
-use mergus_project::{PROD, read_configuration};
-use mergus_runtime::{
+use mergus_cycle::{
     PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit, promote,
     read_source, source_commit,
 };
+use mergus_project::{PROD, read_configuration};
 
 use crate::args::{self, Invocation};
 use crate::commands::{DRY_RUN, SOURCE_ENV, TARGET_ENV};

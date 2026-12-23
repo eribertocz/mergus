@@ -81,13 +81,15 @@ fn mg_req_0120_load_and_publish_meet_only_in_the_cycle() {
     let allows = |from: &str, to: &str| layer_allows(find(from).unwrap(), find(to).unwrap());
     assert!(!allows("mergus-load", "mergus-publish"));
     assert!(!allows("mergus-publish", "mergus-load"));
-    for upper in ["mergus-cycle", "mergus-upkeep"] {
+    for upper in ["mergus-cycle", "mergus-schedule", "mergus-upkeep"] {
         assert!(allows(upper, "mergus-load"), "{upper}");
         assert!(allows(upper, "mergus-publish"), "{upper}");
         assert!(allows("mergus-runtime", upper), "{upper}");
         assert!(!allows("mergus-publish", upper), "{upper}");
     }
     assert!(!allows("mergus-cycle", "mergus-upkeep"));
+    assert!(!allows("mergus-cycle", "mergus-schedule"));
+    assert!(!allows("mergus-schedule", "mergus-cycle"));
 }
 
 #[test]
