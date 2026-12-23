@@ -167,7 +167,6 @@ impl<'a> Terminal<'a> {
                 let line = format!("stage {number}: {} ms\n", duration.as_millis());
                 write(&mut self.stderr, &line)
             }
-            Message::Relayed(line) => write(&mut self.stdout, &format!("{line}\n")),
             _ => Ok(()),
         }
     }
