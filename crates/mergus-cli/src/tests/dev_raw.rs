@@ -152,7 +152,7 @@ fn mg_req_1203_6_dev_reuses_all_but_what_reads_its_raw() {
     publish_tables(&files, &tables);
     let reuse = |env: &str| {
         in_environment(&files, None, env, |ports| {
-            let project = models::read(ports).unwrap().unwrap();
+            let project = models::read(ports, "run").unwrap().unwrap().project;
             let every = read_configuration(ports.files, Path::new(ROOT)).unwrap();
             let reuse = reused(ports, &project, &every).unwrap().unwrap();
             reuse.into_iter().collect::<Vec<_>>()

@@ -6,7 +6,6 @@ use std::io::Write;
 use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ops::JournalLock;
 use mergus_ports::FileSystem;
-use mergus_project::read_configuration;
 
 use crate::args::{self, Invocation};
 use crate::audit::audit_verify;
@@ -17,18 +16,20 @@ use crate::diagnostic::{Diagnostic, group};
 use crate::doctor::doctor;
 use crate::environment::{of_environment, undeclared};
 use crate::error::CliError;
+use crate::execution::found::selected;
 use crate::explain::explain;
 use crate::idempotency::{self, Found, Tee};
 use crate::init::{init, next_steps};
 use crate::mode::{colors, detect};
+use crate::models::Whole;
 use crate::ops::Ops;
 use crate::output::{Output, diagnostic_line, log_internal, parameters};
 use crate::planning::plan;
 use crate::project::{self, ProjectEnvironment};
 use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
-use crate::selection::{listed, listing, select};
-use crate::validate::{collect, validate_command};
+use crate::selection::{listed, listing};
+use crate::validate::validate_command;
 use crate::{
     backup, cli_schema, diff, execution, exit, models, promote, python, rollback, run_id,
     run_status, schedule, status,
@@ -309,7 +310,13 @@ fn dispatch(
         Command::Why => crate::why::command(ports, invocation, output),
         Command::Fmt => crate::fmt::command(ports, invocation, output),
         Command::Migrate => crate::migrate::command(ports, invocation, output),
-        _ => execute(ports, invocation, output).map(|found| (exit::SUCCESS, found)),
+        // MG-REQ-0708: a plan may create the Python environment, which Ctrl-C stops.
+        _ => match execute(ports, invocation, output) {
+            Err(_) if invocation.command == Command::Plan && ports.cancel.is_cancelled() => {
+                Ok((exit::CANCELLED, Vec::new()))
+            }
+            found => found.map(|found| (exit::SUCCESS, found)),
+        },
     }
 }
 
@@ -403,40 +410,39 @@ fn ls(
     if invocation.flag(PARAMETERS) {
         return ls_parameters(ports, output);
     }
-    let project = match models::read(ports)? {
-        Ok(project) => project,
+    let Whole {
+        project,
+        read,
+        warnings,
+    } = match models::read(ports, output.run_id())? {
+        Ok(whole) => whole,
         Err(diagnostics) => return Ok(diagnostics),
     };
-    let selected = select(
-        &project,
-        &invocation.values(SELECTION),
-        invocation.value(EXCLUDE),
-    )?;
+    let words = invocation.values(SELECTION);
+    let asked = (words.as_slice(), invocation.value(EXCLUDE));
+    let selected = match selected(ports, &project, &read.configuration, asked)? {
+        Ok(selected) => selected,
+        Err(diagnostics) => return Ok([warnings, diagnostics].concat()),
+    };
     output.set_result(listed(&selected));
-    output.report(&listing(&selected)).map(|()| Vec::new())
+    output.report(&listing(&selected)).map(|()| warnings)
 }
 
 /// `mergus ls --parameters`: every parameter a step may use, with its value for the selected
 /// environment and the models that read it (MG-REQ-0698). Without the project's Python, the
 /// `.py` models that read one are not known, which `MG-0719` says.
 fn ls_parameters(ports: &Ports<'_>, output: &mut Output<'_>) -> Result<Vec<Diagnostic>, CliError> {
-    let mut project = match models::read(ports)? {
-        Ok(project) => project,
+    let Whole {
+        project,
+        read,
+        warnings,
+    } = match models::read(ports, output.run_id())? {
+        Ok(whole) => whole,
         Err(diagnostics) => return Ok(diagnostics),
     };
-    let mut diagnostics = Vec::new();
-    let read = read_configuration(ports.files, &project.root);
-    let Some(configuration) = collect(read, &mut diagnostics)? else {
-        return Ok(diagnostics);
-    };
-    let run_id = output.run_id().to_owned();
-    project.read_whole(ports, &run_id, &mut diagnostics);
-    if diagnostics.iter().any(|found| !found.warning) {
-        return Ok(diagnostics);
-    }
-    let selected = of_environment(ports, &configuration)?;
+    let selected = of_environment(ports, &read.configuration)?;
     let listed = parameters::declared_parameters(&project, &selected.parameters);
     output.report(&parameters::text(&listed))?;
     output.set_result(parameters::result(listed));
-    Ok(diagnostics)
+    Ok(warnings)
 }

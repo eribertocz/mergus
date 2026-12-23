@@ -63,3 +63,12 @@ pub(super) fn blocked(found: &Blocked) -> Vec<Diagnostic> {
         .map(|error| Diagnostic::of_code(error.code, error.to_string()))
         .collect()
 }
+
+/// One diagnostic per column of personal data that reaches gold in `pii` and that its model
+/// does not allow, as the PII gate of [`stage4`] gives them (MG-REQ-1036.1).
+pub(crate) fn gold_pii(pii: &ProjectPii) -> Vec<Diagnostic> {
+    pii.gold_gate()
+        .iter()
+        .map(|error| Diagnostic::of_code(error.code, error.to_string()))
+        .collect()
+}
