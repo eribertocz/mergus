@@ -1,7 +1,8 @@
+// size: one file system: every operation of the port, and the tests of what it writes at once
 //! The local file system.
 
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -53,6 +54,30 @@ impl FileSystem for RealFileSystem {
 
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         fs::write(path, contents).map_err(at("write", path))
+    }
+
+    /// Cuts the file at `length`, writes `contents` there and flushes the file to the disk;
+    /// on Unix it then flushes its directory when the file may be new.
+    fn append(&self, path: &Path, length: u64, contents: &[u8]) -> Result<(), PortError> {
+        let failed = at("append", path);
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(length == 0)
+            .truncate(false)
+            .open(path)
+            .map_err(&failed)?;
+        if file.metadata().map_err(&failed)?.len() < length {
+            return Err(place("append", path).failed("it is shorter than the part to keep"));
+        }
+        file.set_len(length)
+            .and_then(|()| file.seek(SeekFrom::Start(length)))
+            .and_then(|_| file.write_all(contents))
+            .and_then(|()| file.sync_all())
+            .map_err(&failed)?;
+        if length == 0 {
+            sync_directory(path)?;
+        }
+        Ok(())
     }
 
     /// Writes a temporary file of its own next to `path` and flushes it to the disk, then
