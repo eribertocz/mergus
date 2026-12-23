@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::tested::{results, started};
 use super::{diagnosed, gold_project, model, passes};
-use crate::new_rows_run::can_publish;
+use crate::new_rows_run::{actions, can_publish};
 use crate::support::{mergus, write};
 
 const CHECKS: &str = "[a]\nchecks = { not_null = [\"id\"] }\n";
@@ -86,7 +86,10 @@ fn mg_req_0803_3_a_proved_result_is_never_computed_again() {
         if plain {
             without_gold(&root);
         }
+        // `mergus plan` says what that run does.
+        let planned = actions(&passes(&root, &["plan", "--json"]));
         let events = passes(&root, &["run", "--json"]);
+        assert_eq!(actions(&events), planned);
         tested(&events, "passed");
         assert_eq!(started(&events).contains(&"a"), plain, "{events:#?}");
         write(&model(&root, "reader.sql"), "SELECT id + 1 AS id FROM a");
@@ -94,4 +97,41 @@ fn mg_req_0803_3_a_proved_result_is_never_computed_again() {
         assert_eq!(started(&events), ["reader"]);
         assert_eq!(results(&events), []);
     }
+}
+
+/// A run that reuses the table of `prod` proves nothing of the result in work.
+#[test]
+fn mg_req_0803_3_a_reused_table_does_not_prove_the_result_in_work() {
+    if !can_publish() {
+        return;
+    }
+    let files = [
+        ("gold/sales/a.sql", "SELECT 1 AS id"),
+        ("gold/sales/mergus.toml", CHECKS),
+        ("reader.sql", "SELECT id FROM a"),
+    ];
+    let root = gold_project("unproved-reused", &files);
+    let toml = root.join("project.toml");
+    let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
+    text.push_str(
+        "\n[environments.dev-ana]\ngold = { profile = \"local\", location = \"gold\" }\n",
+    );
+    write(&toml, &text);
+    passes(&root, &["run", "--json"]);
+    // `prod` has the table, and its result is computed again by a run that fails before stage 6.
+    let work = root.join(".mergus").join("work").join("candidates");
+    RealFileSystem.remove_dir_all(&work).unwrap();
+    write(
+        &model(&root, "reader.sql"),
+        "SELECT CAST('x' AS INT) AS id FROM a",
+    );
+    let (events, code, _) = mergus(&root, &["run", "--json"]);
+    assert_ne!(code, Some(0), "{events:#?}");
+    assert!(started(&events).contains(&"a"), "{events:#?}");
+    write(&model(&root, "reader.sql"), "SELECT id + 0 AS id FROM a");
+    let events = passes(&root, &["run", "--json", "a", "--env", "dev-ana"]);
+    assert_eq!(started(&events), Vec::<&str>::new());
+    let (events, code, _) = mergus(&root, &["run", "--json", "reader"]);
+    assert_eq!(code, Some(1), "{events:#?}");
+    assert_eq!(diagnosed(&events, "error")[0].0, "MG-0720");
 }

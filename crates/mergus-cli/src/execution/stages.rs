@@ -1,7 +1,7 @@
 //! Stages 2 to 5 of a run inside its run cycle: the plan, the gates, the inputs, the work and
 //! its execution (MG-REQ-0710.1, MG-REQ-0704).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use mergus_plan::{Cleared, Plan, PlanError, PlanRequest};
 use mergus_runtime::{
