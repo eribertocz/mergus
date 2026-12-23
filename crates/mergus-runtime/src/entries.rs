@@ -42,7 +42,8 @@ pub fn perform(
 macro_rules! commands {
     ($($(#[$documentation:meta])* pub fn $function:ident($request:ident) is $command:ident;)*) => {
         use $crate::{
-            Call, Command, CommandError, Done, Listener, Ports, Request, Stopped, perform, request,
+            Argument, Call, Command, CommandError, Done, Listener, Ports, Request, Stopped, perform,
+            request,
         };
 
         $(
@@ -53,10 +54,10 @@ macro_rules! commands {
             impl Request for $request {
                 const COMMAND: Command = Command::$command;
 
-                fn new<W: Into<String>>(
-                    options: impl IntoIterator<Item = W>,
+                fn new<'a>(
+                    arguments: impl IntoIterator<Item = Argument<'a>>,
                 ) -> Result<Self, CommandError> {
-                    request::checked(Self::COMMAND, options).map(Self)
+                    request::checked(Self::COMMAND, arguments).map(Self)
                 }
 
                 fn words(&self) -> &[String] {

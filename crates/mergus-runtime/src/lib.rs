@@ -10,7 +10,8 @@
 //!
 //! - [`Ports`] is the machine: its files, clock, network and databases.
 //! - [`Call`] is who asks: how to cancel the command, and the [`Person`] who can answer.
-//! - A [`Request`] is the options of one command, checked against the one table of commands.
+//! - A [`Request`] is the [`Argument`]s of one command, checked against the one table of
+//!   commands; a value never becomes an option.
 //! - [`Listener`] hears each [`Message`] in order; `run_started` is the first event and carries
 //!   the `run_id`, so an edge that does not wait can answer with it.
 //! - [`Done`] and [`Stopped`] are how it ended.
@@ -38,7 +39,7 @@ pub use entries::*;
 pub use listener::{Listener, Message, Transcript};
 pub use machine::on_this_machine;
 pub use outcome::{Outcome, Setting};
-pub use request::Request;
+pub use request::{Argument, Request};
 
 pub use commands::args::{Presentation, Verbosity};
 pub use commands::diagnostic::Resolved;

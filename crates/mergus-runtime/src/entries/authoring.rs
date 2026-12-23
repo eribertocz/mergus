@@ -14,7 +14,8 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = InitRequest::new(["--name", "shop", "--dry-run"]).unwrap();
+    /// let arguments = [Argument::Option("--name", "shop"), Argument::Flag("--dry-run")];
+    /// let request = InitRequest::new(arguments).unwrap();
     /// let stopped = init(ports, call, &request, listener).unwrap_err();
     /// // This directory holds a project already.
     /// assert_eq!(stopped.error().unwrap().code, "MG-1307");
@@ -33,7 +34,8 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = NewModelRequest::new(["customers", "--dry-run"]).unwrap();
+    /// let arguments = [Argument::Positional("customers"), Argument::Flag("--dry-run")];
+    /// let request = NewModelRequest::new(arguments).unwrap();
     /// let done = new_model(ports, call, &request, listener).unwrap();
     /// assert!(matches!(done.outcome, Some(Outcome::Created { dry_run: true, .. })));
     /// # }) }
@@ -51,7 +53,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = AddSourceRequest::new(["crm"]).unwrap();
+    /// let request = AddSourceRequest::new([Argument::Positional("crm")]).unwrap();
     /// let done = add_source(ports, call, &request, listener).unwrap();
     /// assert!(ports.files.exists("/work/shop/sources/crm.toml".as_ref()).unwrap());
     /// assert!(matches!(done.outcome, Some(Outcome::Created { dry_run: false, .. })));
@@ -70,7 +72,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = SecretSetRequest::new(["shop_password"]).unwrap();
+    /// let request = SecretSetRequest::new([Argument::Positional("shop_password")]).unwrap();
     /// // Nobody gives the value: an empty one is refused.
     /// let stopped = secret_set(ports, call, &request, listener).unwrap_err();
     /// assert_eq!(stopped.error().unwrap().code, "MG-1001");
@@ -90,10 +92,11 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = DoctorRequest::new([""; 0]).unwrap();
+    /// let request = DoctorRequest::new([]).unwrap();
     /// let done = doctor(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Examined { settings, secrets }) = done.outcome else { panic!() };
-    /// assert_eq!((settings[0].name.as_str(), settings[0].value.as_str()), ("environment", "prod"));
+    /// assert_eq!(settings[0].name, "environment");
+    /// assert_eq!(settings[0].value, "prod");
     /// assert!(secrets.is_empty());
     /// # }) }
     /// ```
@@ -110,7 +113,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = FmtRequest::new([""; 0]).unwrap();
+    /// let request = FmtRequest::new([]).unwrap();
     /// let done = fmt(ports, call, &request, listener).unwrap();
     /// assert!(matches!(done.outcome, Some(Outcome::Formatted { .. })));
     /// # }) }
@@ -128,7 +131,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = ValidateRequest::new([""; 0]).unwrap();
+    /// let request = ValidateRequest::new([]).unwrap();
     /// let done = validate(ports, call, &request, listener).unwrap();
     /// assert_eq!(done.exit_code, 0);
     /// # }) }
@@ -146,7 +149,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = SchemaRequest::new(["--all"]).unwrap();
+    /// let request = SchemaRequest::new([Argument::Flag("--all")]).unwrap();
     /// let done = schema(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Document(document)) = done.outcome else { panic!() };
     /// assert_eq!(document.value()["contract"], "mergus_cli");
@@ -165,7 +168,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = PythonStatusRequest::new([""; 0]).unwrap();
+    /// let request = PythonStatusRequest::new([]).unwrap();
     /// let done = python_status(ports, call, &request, listener).unwrap();
     /// assert!(matches!(done.outcome, Some(Outcome::Result(_))));
     /// # }) }
@@ -183,7 +186,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = PythonInstallRequest::new([""; 0]).unwrap();
+    /// let request = PythonInstallRequest::new([]).unwrap();
     /// let done = python_install(ports, call, &request, listener).unwrap();
     /// assert!(matches!(done.outcome, Some(Outcome::Result(_))));
     /// # }) }
@@ -201,7 +204,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = PythonRemoveRequest::new([""; 0]).unwrap();
+    /// let request = PythonRemoveRequest::new([]).unwrap();
     /// let done = python_remove(ports, call, &request, listener).unwrap();
     /// assert!(matches!(done.outcome, Some(Outcome::Result(_))));
     /// # }) }

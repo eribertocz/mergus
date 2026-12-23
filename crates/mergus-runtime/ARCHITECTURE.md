@@ -6,7 +6,8 @@
 |---|---|
 | One function per command, such as `status` | The command: ports, call, request and listener in; `Done` or `Stopped` out |
 | `perform` | The same, for an edge whose caller names the command in words |
-| One request per command, such as `StatusRequest` | The checked words of the command, made with `new` |
+| One request per command, such as `StatusRequest` | The checked arguments of the command, made with `new`; `words` is its command line |
+| `Argument` | A positional value, an option with its value, or a flag; a value never becomes an option |
 | `Ports`, `on_this_machine` | The ports a command uses, and those of this machine |
 | `Call` | What one call has of its own: its two cancel tokens and the person who answers |
 | `Person`, `Asked`, `Answer` | Who answers a question, what is asked, and the answer |

@@ -33,7 +33,8 @@ impl Stopped {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = LineageRequest::new(["no_such_model", "--upstream"]).unwrap();
+    /// let arguments = [Argument::Positional("no_such_model"), Argument::Flag("--upstream")];
+    /// let request = LineageRequest::new(arguments).unwrap();
     /// let stopped = lineage(ports, call, &request, listener).unwrap_err();
     /// assert!(stopped.error().is_some_and(|error| error.code.starts_with("MG-")));
     /// # }) }

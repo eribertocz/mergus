@@ -43,7 +43,7 @@ fn left_after(leaves: usize) -> bool {
             ops_database: Some(&ops),
             ..*machine
         };
-        let request = RunRequest::new([""; 0]).unwrap();
+        let request = RunRequest::new([]).unwrap();
         let mut leaving = Leaving { leaves, heard: 0 };
         let ended = run(&ports, call, &request, &mut leaving);
         left.set(leaving.heard > leaves);

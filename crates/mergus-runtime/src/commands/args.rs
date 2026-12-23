@@ -106,7 +106,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Invocation, CommandError> {
 
 /// Replaces an error that would show a word `secret set` does not take, which may be the
 /// value, by one that shows no word (MG-REQ-1007.5).
-fn hide_value(command: Command, error: CommandError) -> CommandError {
+pub(crate) fn hide_value(command: Command, error: CommandError) -> CommandError {
     match error {
         CommandError::UnknownOption { .. } | CommandError::UnexpectedArgument { .. }
             if command == Command::SecretSet =>
@@ -265,6 +265,17 @@ fn run_status(args: &[String], first: usize) -> Option<usize> {
     }
 }
 
+/// The error of `given`, which `command` does not take as an option, naming the closest one.
+pub(crate) fn unknown_option(command: Command, given: &str) -> CommandError {
+    let arguments = command.arguments().iter();
+    let options = arguments.filter(|spec| spec.kind != Kind::Positional);
+    let names: Vec<&'static str> = options.map(|spec| spec.name).collect();
+    CommandError::UnknownOption {
+        given: given.to_owned(),
+        closest: closest(given, &names),
+    }
+}
+
 /// Reads the option or flag `argument` of `command`, taking the value of an option from
 /// `rest` when it is not written after `=`.
 fn dashed<'a>(
@@ -276,16 +287,7 @@ fn dashed<'a>(
         Some((name, value)) => (name, Some(value)),
         None => (argument, None),
     };
-    let dashed: Vec<&'static str> = command
-        .arguments()
-        .iter()
-        .filter(|spec| spec.kind != Kind::Positional)
-        .map(|spec| spec.name)
-        .collect();
-    let unknown = || CommandError::UnknownOption {
-        given: argument.to_owned(),
-        closest: closest(argument, &dashed),
-    };
+    let unknown = || unknown_option(command, argument);
     let spec = command
         .arguments()
         .iter()

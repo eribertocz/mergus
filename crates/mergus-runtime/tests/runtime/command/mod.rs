@@ -77,7 +77,11 @@ fn answering(
 fn mg_req_0116_a_function_and_its_words_give_the_same_events_and_result() {
     let mut heard = Vec::new();
     on_a_project(|ports, call, listener| {
-        let request = NewModelRequest::new(["customers", "--dry-run"]).unwrap();
+        let request = NewModelRequest::new([
+            Argument::Positional("customers"),
+            Argument::Flag("--dry-run"),
+        ])
+        .unwrap();
         let done = new_model(ports, call, &request, listener).unwrap();
         heard.push((format!("{:?}", done.outcome), listener.0.clone()));
     });
@@ -113,10 +117,10 @@ fn mg_req_1354_1_the_version_is_a_command_of_no_project() {
 
 #[test]
 fn mg_req_0116_1_a_request_names_only_its_command() {
-    let other = ScheduleRequest::new(["pause"]).unwrap_err();
+    let other = ScheduleRequest::new([Argument::Positional("pause")]).unwrap_err();
     assert_eq!(other.code(), "MG-1301");
-    let request = SchedulePauseRequest::new(["--env", "prod"]).unwrap();
-    assert_eq!(request.words(), ["schedule", "pause", "--env", "prod"]);
+    let request = SchedulePauseRequest::new([Argument::Option("--env", "prod")]).unwrap();
+    assert_eq!(request.words(), ["schedule", "pause", "--env=prod"]);
 }
 
 #[test]
@@ -143,7 +147,11 @@ fn mg_req_0116_2_a_person_gives_the_choices_of_init() {
     let name = Answer::Text("bakery".to_owned());
     answering(Asked::Choice, name, |ports, call, listener| {
         let written = place(ports);
-        let request = InitRequest::new(["--profile", "local", "--location", "gold"]).unwrap();
+        let request = InitRequest::new([
+            Argument::Option("--profile", "local"),
+            Argument::Option("--location", "gold"),
+        ])
+        .unwrap();
         init(ports, call, &request, listener).unwrap();
         let text = String::from_utf8(ports.files.read(written).unwrap()).unwrap();
         assert!(text.contains("name = \"bakery\""), "{text}");
@@ -152,7 +160,7 @@ fn mg_req_0116_2_a_person_gives_the_choices_of_init() {
     let name = Answer::Text("bakery".to_owned());
     answering(Asked::Secret, name, |ports, call, listener| {
         let written = place(ports);
-        let request = InitRequest::new([""; 0]).unwrap();
+        let request = InitRequest::new([]).unwrap();
         init(ports, call, &request, listener).unwrap();
         let text = String::from_utf8(ports.files.read(written).unwrap()).unwrap();
         assert!(text.contains("name = \"shop\""), "{text}");
@@ -164,14 +172,14 @@ fn mg_req_0116_2_a_secret_is_given_with_or_without_a_question() {
     for asked in [Asked::Secret, Asked::Confirmation] {
         let value = Answer::Text("hunter2".to_owned());
         answering(asked, value, |ports, call, listener| {
-            let request = SecretSetRequest::new(["shop_password"]).unwrap();
+            let request = SecretSetRequest::new([Argument::Positional("shop_password")]).unwrap();
             secret_set(ports, call, &request, listener).unwrap();
             let stored = ports.keychain.get("mergus", "shop_password").unwrap();
             assert!(stored.is_some());
         });
     }
     answering(Asked::Secret, Answer::Nothing, |ports, call, listener| {
-        let request = SecretSetRequest::new(["shop_password"]).unwrap();
+        let request = SecretSetRequest::new([Argument::Positional("shop_password")]).unwrap();
         let stopped = secret_set(ports, call, &request, listener).unwrap_err();
         assert_eq!(stopped.error().unwrap().code, "MG-1001");
     });
@@ -180,8 +188,11 @@ fn mg_req_0116_2_a_secret_is_given_with_or_without_a_question() {
 #[test]
 fn mg_req_1313_a_key_keeps_what_the_edge_showed() {
     on_a_project(|ports, call, _| {
-        let words = ["customers", "--idempotency-key", "k1"];
-        let request = NewModelRequest::new(words).unwrap();
+        let arguments = [
+            Argument::Positional("customers"),
+            Argument::Option("--idempotency-key", "k1"),
+        ];
+        let request = NewModelRequest::new(arguments).unwrap();
         let mut first = Keeping {
             slow: Some(ports.clock),
             ..Keeping::default()

@@ -14,7 +14,8 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = RunStatusRequest::new(["01ARZ3NDEKTSV4RRFFQ69G5FAV"]).unwrap();
+    /// let arguments = [Argument::Positional("01ARZ3NDEKTSV4RRFFQ69G5FAV")];
+    /// let request = RunStatusRequest::new(arguments).unwrap();
     /// let stopped = run_status(ports, call, &request, listener).unwrap_err();
     /// // There is no such run.
     /// assert_eq!(stopped.0.exit_code, 1);
@@ -33,7 +34,8 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = RollbackRequest::new(["prod", "--dry-run"]).unwrap();
+    /// let arguments = [Argument::Positional("prod"), Argument::Flag("--dry-run")];
+    /// let request = RollbackRequest::new(arguments).unwrap();
     /// let stopped = rollback(ports, call, &request, listener).unwrap_err();
     /// // Nothing was published before.
     /// assert!(stopped.error().is_some());
@@ -53,7 +55,7 @@ commands! {
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
     /// call.cancel.cancel();
-    /// let done = schedule(ports, call, &ScheduleRequest::new([""; 0]).unwrap(), listener).unwrap();
+    /// let done = schedule(ports, call, &ScheduleRequest::new([]).unwrap(), listener).unwrap();
     /// assert_eq!(done.exit_code, 0);
     /// # }) }
     /// ```
@@ -70,7 +72,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = SchedulePauseRequest::new([""; 0]).unwrap();
+    /// let request = SchedulePauseRequest::new([]).unwrap();
     /// let done = schedule_pause(ports, call, &request, listener).unwrap();
     /// assert!(matches!(done.outcome, Some(Outcome::ScheduleChanged { paused: true, .. })));
     /// # }) }
@@ -88,7 +90,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = ScheduleResumeRequest::new([""; 0]).unwrap();
+    /// let request = ScheduleResumeRequest::new([]).unwrap();
     /// let done = schedule_resume(ports, call, &request, listener).unwrap();
     /// assert!(matches!(done.outcome, Some(Outcome::ScheduleChanged { paused: false, .. })));
     /// # }) }
@@ -106,7 +108,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = ScheduleStatusRequest::new([""; 0]).unwrap();
+    /// let request = ScheduleStatusRequest::new([]).unwrap();
     /// let done = schedule_status(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Document(document)) = done.outcome else { panic!() };
     /// assert_eq!(document.value()["contract"], "mergus_schedule");
@@ -125,7 +127,8 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = BackfillRequest::new(["orders", "--from", "2026-01-01"]).unwrap();
+    /// let arguments = [Argument::Positional("orders"), Argument::Option("--from", "2026-01-01")];
+    /// let request = BackfillRequest::new(arguments).unwrap();
     /// let stopped = backfill(ports, call, &request, listener).unwrap_err();
     /// // `orders` is computed whole.
     /// assert!(stopped.error().is_some());
@@ -148,7 +151,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let done = run(ports, call, &RunRequest::new([""; 0]).unwrap(), listener).unwrap();
+    /// let done = run(ports, call, &RunRequest::new([]).unwrap(), listener).unwrap();
     /// // This project has no gold: its results stay as candidates.
     /// assert!(matches!(done.outcome, Some(Outcome::Ran { computed: 1, manifest_id: None, .. })));
     /// # }) }
@@ -166,7 +169,8 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = PromoteRequest::new(["dev-ana", "--to", "prod"]).unwrap();
+    /// let arguments = [Argument::Positional("dev-ana"), Argument::Option("--to", "prod")];
+    /// let request = PromoteRequest::new(arguments).unwrap();
     /// let stopped = promote(ports, call, &request, listener).unwrap_err();
     /// // The project does not declare it.
     /// assert_eq!(stopped.error().unwrap().code, "MG-1201");
@@ -187,7 +191,7 @@ commands! {
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
     /// call.cancel.cancel();
-    /// let done = dev(ports, call, &DevRequest::new([""; 0]).unwrap(), listener).unwrap();
+    /// let done = dev(ports, call, &DevRequest::new([]).unwrap(), listener).unwrap();
     /// assert_eq!(done.exit_code, 0);
     /// # }) }
     /// ```

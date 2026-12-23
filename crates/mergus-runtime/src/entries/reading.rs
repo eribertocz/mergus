@@ -15,7 +15,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = LsRequest::new(["orders"]).unwrap();
+    /// let request = LsRequest::new([Argument::Positional("orders")]).unwrap();
     /// let done = ls(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
     /// assert_eq!(result.models.unwrap()[0].name, "orders");
@@ -35,7 +35,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = ExplainRequest::new(["MG-1310"]).unwrap();
+    /// let request = ExplainRequest::new([Argument::Positional("MG-1310")]).unwrap();
     /// let done = explain(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
     /// assert_eq!(result.catalog.unwrap().code, "MG-1310");
@@ -54,7 +54,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = PlanRequest::new([""; 0]).unwrap();
+    /// let request = PlanRequest::new([]).unwrap();
     /// let done = plan(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Planned { steps, .. }) = done.outcome else { panic!() };
     /// assert_eq!((steps[0].model.as_str(), steps[0].action.as_str()), ("orders", "compute"));
@@ -74,7 +74,8 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = PreviewRequest::new(["orders", "--limit", "5"]).unwrap();
+    /// let arguments = [Argument::Positional("orders"), Argument::Option("--limit", "5")];
+    /// let request = PreviewRequest::new(arguments).unwrap();
     /// let done = preview(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
     /// let shown = result.preview.unwrap();
