@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use arrow::array::{
-    Array, ArrayRef, DurationSecondArray, FixedSizeListArray, Int32Array, Int64Array,
-    LargeBinaryArray, LargeListArray, LargeStringArray, NullArray, RecordBatch, StringViewArray,
-    StructArray, Time64NanosecondArray, TimestampNanosecondArray, TimestampSecondArray,
+    Array, ArrayRef, BinaryViewArray, DurationSecondArray, FixedSizeListArray, Int32Array,
+    Int64Array, LargeBinaryArray, LargeListArray, LargeStringArray, NullArray, RecordBatch,
+    StringViewArray, StructArray, Time64NanosecondArray, TimestampNanosecondArray,
+    TimestampSecondArray,
 };
 use arrow::datatypes::{DataType, Field, Int64Type};
 use arrow::ipc::writer::FileWriter;
@@ -75,7 +76,8 @@ fn mg_req_0680_1_a_page_is_the_rows_asked_for() {
 /// A column of a value and a `NULL`, with the type and the text DuckDB gives them.
 type Form = (ArrayRef, &'static str, &'static str);
 
-/// Each form a result gives a column of one value.
+/// Each form a result gives a column of one value; the last is of no DuckDB type, with the
+/// text Arrow gives it.
 #[cfg(test)]
 fn scalars() -> Vec<Form> {
     let zoned = TimestampSecondArray::from(vec![Some(1), None]).with_timezone("UTC");
@@ -101,6 +103,11 @@ fn scalars() -> Vec<Form> {
             "\\x01",
         ),
         (
+            Arc::new(BinaryViewArray::from(vec![Some(&b"\x02"[..]), None])),
+            "BLOB",
+            "\\x02",
+        ),
+        (
             Arc::new(TimestampNanosecondArray::from(vec![Some(1_000), None])),
             "TIMESTAMP",
             "1970-01-01 00:00:00.000001",
@@ -115,7 +122,6 @@ fn scalars() -> Vec<Form> {
             "TIME",
             "00:00:00.000001",
         ),
-        // DuckDB has no such type: the text Arrow gives it.
         (
             Arc::new(DurationSecondArray::from(vec![Some(1), None])),
             "VARCHAR",
