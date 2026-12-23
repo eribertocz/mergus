@@ -178,12 +178,12 @@ fn shown(
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, Stop> {
     let run_id = output.run_id().to_owned();
-    let asked = |project: &Project| {
+    let asked = |project: &Project, _: &ReadProject| {
         if project.model(name).is_none() {
             let names = project.models.iter().map(|model| model.name());
             return Err(Stop::from(unknown("model", name, names)));
         }
-        Ok(ports.database.ok_or(CliError::NoDatabase)?)
+        Ok(Ok(ports.database.ok_or(CliError::NoDatabase)?))
     };
     let opened = match models::open(ports, &run_id, asked) {
         Err(_) if ports.cancel.is_cancelled() => return Err(Stop::Cancelled),
@@ -560,7 +560,13 @@ impl<'p> Preview<'p> {
         let inputs = valid(loaded_inputs(&self.context, self.read, &plan))?;
         self.loaded(&plan, &inputs)?;
         let plan = self.plan(models.clone(), &BTreeSet::new())?;
-        let found = valid(work(&self.context, self.read, &plan, &inputs))?;
+        let found = valid(work(
+            &self.context,
+            self.read,
+            &plan,
+            &inputs,
+            BTreeMap::new(),
+        ))?;
         Ok(Upstream {
             models,
             found,

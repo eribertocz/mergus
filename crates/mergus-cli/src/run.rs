@@ -16,6 +16,7 @@ use crate::diagnostic::{Diagnostic, group};
 use crate::doctor::doctor;
 use crate::environment::{of_environment, undeclared};
 use crate::error::CliError;
+use crate::execution::found::selected;
 use crate::explain::explain;
 use crate::idempotency::{self, Found, Tee};
 use crate::init::{init, next_steps};
@@ -27,7 +28,7 @@ use crate::planning::plan;
 use crate::project::{self, ProjectEnvironment};
 use crate::scaffold::{add_source, new_model};
 use crate::secret::secret_set;
-use crate::selection::{listed, listing, select};
+use crate::selection::{listed, listing};
 use crate::validate::validate_command;
 use crate::{
     backup, cli_schema, diff, execution, exit, models, promote, python, rollback, run_id,
@@ -404,16 +405,19 @@ fn ls(
         return ls_parameters(ports, output);
     }
     let Whole {
-        project, warnings, ..
+        project,
+        read,
+        warnings,
     } = match models::read(ports, output.run_id())? {
         Ok(whole) => whole,
         Err(diagnostics) => return Ok(diagnostics),
     };
-    let selected = select(
-        &project,
-        &invocation.values(SELECTION),
-        invocation.value(EXCLUDE),
-    )?;
+    let words = invocation.values(SELECTION);
+    let asked = (words.as_slice(), invocation.value(EXCLUDE));
+    let selected = match selected(ports, &project, &read.configuration, asked)? {
+        Ok(selected) => selected,
+        Err(diagnostics) => return Ok([warnings, diagnostics].concat()),
+    };
     output.set_result(listed(&selected));
     output.report(&listing(&selected)).map(|()| warnings)
 }

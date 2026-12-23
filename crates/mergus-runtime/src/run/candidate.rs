@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use mergus_plan::Plan;
-use mergus_ports::{FileSystem, PortError};
+use mergus_ports::{FileSystem, PortError, Timestamp};
 
 use super::RunError;
 use super::checksum;
@@ -174,20 +174,68 @@ impl<'a> Candidates<'a> {
         Ok(complete)
     }
 
-    /// Deletes every candidate whose fingerprint no step of `plan` names (MG-REQ-0707.2).
-    pub(crate) fn prune_unnamed(&self, plan: &Plan) -> Result<(), RunError> {
+    /// The fingerprints of the complete candidates whose rows match their checksum, deleting
+    /// nothing: what a run that starts now would find.
+    pub(crate) fn verified(&self) -> Result<BTreeSet<String>, RunError> {
+        let mut verified = BTreeSet::new();
+        for fingerprint in self.fingerprints()? {
+            if self.is_verified(&fingerprint)? {
+                verified.insert(fingerprint);
+            }
+        }
+        Ok(verified)
+    }
+
+    /// Deletes every candidate that no step of `plan` names and whose model is not one of
+    /// `models`, those of the project, or has a newer complete candidate (MG-REQ-0707.2): the
+    /// results of the models left out of the plan stay. A candidate that names no model, as an
+    /// earlier version of Mergus left it, is of none.
+    pub(crate) fn prune_obsolete(
+        &self,
+        plan: &Plan,
+        models: &BTreeSet<String>,
+    ) -> Result<(), RunError> {
         let named: BTreeSet<&str> = plan
             .document()
             .steps
             .iter()
             .map(|step| step.fingerprint.as_str())
             .collect();
+        let mut found = Vec::new();
+        let mut newest: BTreeMap<String, Timestamp> = BTreeMap::new();
         for fingerprint in self.fingerprints()? {
-            if !named.contains(fingerprint.as_str()) {
+            let of = self.completed(&fingerprint)?;
+            if let Some((model, at)) = &of {
+                let last = newest.entry(model.clone()).or_insert(*at);
+                *last = (*last).max(*at);
+            }
+            found.push((fingerprint, of));
+        }
+        for (fingerprint, of) in found {
+            let kept = of.is_some_and(|(model, at)| {
+                models.contains(&model) && newest.get(&model) == Some(&at)
+            });
+            if !kept && !named.contains(fingerprint.as_str()) {
                 self.remove(&fingerprint)?;
             }
         }
         Ok(())
+    }
+
+    /// The model of the candidate of `fingerprint` and when it was completed; `None` when it is
+    /// not complete or names no model.
+    fn completed(&self, fingerprint: &str) -> Result<Option<(String, Timestamp)>, RunError> {
+        let complete = self.dir(fingerprint).join(COMPLETE);
+        let read = |path: &Path| Ok((self.files.read(path)?, self.files.entry(path)?.modified));
+        let (document, at) = match read(&complete) {
+            Ok(found) => found,
+            Err(PortError::NotFound(_)) => return Ok(None),
+            Err(error) => return Err(RunError::work(self.root, &complete, &error)),
+        };
+        let model = serde_json::from_slice::<serde_json::Value>(&document)
+            .ok()
+            .and_then(|document| document.get("model")?.as_str().map(str::to_owned));
+        Ok(model.map(|model| (model, at)))
     }
 
     /// Records `results`, a fingerprint by name, beside the folder of the candidates, over the
@@ -238,14 +286,14 @@ impl<'a> Candidates<'a> {
 
     /// Completes the candidate of `fingerprint`: renames its rows from `result.arrow.tmp`
     /// to `result.arrow`, which puts them on the disk, then writes `complete.json` with its
-    /// fingerprint, the run id, and the row count and checksum `copied` gives to a temporary
+    /// fingerprint, its `model`, the run id, and the row count and checksum `copied` gives to a temporary
     /// name and renames it, all in the run's scratch directory, then moves the candidate
     /// among the others by one rename (MG-REQ-0705.1). So a `complete.json` never stands
     /// over rows that are not there, rows lost after it are found by their checksum
     /// (MG-REQ-0707.1), and the folder of the candidates holds only complete ones.
     pub(crate) fn complete(
         &self,
-        fingerprint: &str,
+        (model, fingerprint): (&str, &str),
         run_id: &str,
         copied: &Copied,
     ) -> Result<(), RunError> {
@@ -259,6 +307,7 @@ impl<'a> Candidates<'a> {
         let complete = dir.join(COMPLETE);
         let document = serde_json::json!({
             "fingerprint": fingerprint,
+            "model": model,
             "run_id": run_id,
             "rows": copied.rows,
             "checksum": copied.checksum,

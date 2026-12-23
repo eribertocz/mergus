@@ -3,14 +3,16 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
 use arrow::array::AsArray;
 use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use mergus_engine_duckdb::{
     Boundary, EngineError, Segment, SegmentRows, Table, Transport, read_segment,
 };
-use mergus_ports::CancelToken;
-use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem};
+use mergus_ports::{CancelToken, Clock};
 
 /// The segment `sql` of the model `ids`, whose one column `id` is of the type `data_type`.
 #[cfg(test)]
@@ -81,6 +83,30 @@ fn mg_req_0679_a_reader_that_stops_ends_the_query() {
     drop(rows);
     // Also one that read nothing.
     drop(read(segment(ENDLESS, DataType::Int64), &CancelToken::new()).unwrap());
+}
+
+/// A sum of more rows than any test waits for: no batch comes before it ends.
+const NO_BATCH: &str = "SELECT CAST(sum(sin(range)) AS BIGINT) AS id FROM range(1000000000000)";
+
+#[test]
+fn mg_req_0679_a_reader_that_stops_interrupts_a_query_without_a_batch_yet() {
+    let clock = RealClock::new();
+    let started = clock.monotonic().elapsed();
+    let since = |clock: &RealClock| clock.monotonic().elapsed().saturating_sub(started);
+    drop(read(segment(NO_BATCH, DataType::Int64), &CancelToken::new()).unwrap());
+    assert!(since(&clock) < Duration::from_secs(30));
+
+    // The caller's token does so too, while the reader waits for the first batch.
+    let cancel = CancelToken::new();
+    let mut rows = read(segment(NO_BATCH, DataType::Int64), &cancel).unwrap();
+    let set = thread::spawn(move || {
+        RealClock::new().sleep(Duration::from_millis(200));
+        cancel.cancel();
+    });
+    let last = rows.next().and_then(Result::err);
+    assert!(matches!(last, Some(EngineError::Cancelled)), "{last:?}");
+    set.join().unwrap();
+    assert!(since(&clock) < Duration::from_secs(60));
 }
 
 #[test]

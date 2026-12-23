@@ -41,8 +41,8 @@ fn mixed(name: &str) -> Option<PathBuf> {
     Some(root)
 }
 
-/// The steps of the plan document `path` of `root`: each model, its inputs and its fingerprint,
-/// in order.
+/// The steps of the plan `mergus <args>` makes of `root`: each model, its inputs and its
+/// fingerprint, in order.
 #[cfg(test)]
 fn steps(root: &Path, args: &[&str]) -> Vec<(String, Value, Value)> {
     let file = result(root, args)["plan"]["file"].clone();
@@ -210,11 +210,7 @@ fn mg_req_0681_commands_say_when_no_python_reads_the_polars_models() {
     model(&root, "zbase.sql", "SELECT 1 AS id");
     model(&root, "lazy.py", "def lazy(zbase):\n    return zbase\n");
     // The list is still given, with why it does not know what `lazy` reads.
-    for args in [
-        &["ls", "--json"][..],
-        &["explain", "lazy", "--json"],
-        &["plan", "--json"],
-    ] {
+    for args in [&["ls", "--json"][..], &["explain", "lazy", "--json"]] {
         let (events, code, stderr) = mergus(&root, args);
         assert_eq!(code, Some(0), "{args:?}: {stderr}");
         let warned = events
@@ -225,5 +221,8 @@ fn mg_req_0681_commands_say_when_no_python_reads_the_polars_models() {
     // A selection that names no model is refused before the Python of the steps is looked for.
     let unknown = refused(&root, &["run", "nothing"]);
     assert_eq!(unknown[0].0, "MG-1310", "{unknown:?}");
-    assert_eq!(refused(&root, &["run"])[0].0, "MG-0629");
+    // `plan` starts the Python of the steps as `run` does, and fails as it does (MG-REQ-0681).
+    let run = refused(&root, &["run"]);
+    assert_eq!(run[0].0, "MG-0629");
+    assert_eq!(refused(&root, &["plan"]), run);
 }

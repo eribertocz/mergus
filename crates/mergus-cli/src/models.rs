@@ -39,6 +39,8 @@ pub(crate) struct ProjectModel {
     pub(crate) parameters: Vec<String>,
     /// `macro:<name>` to the hash of each macro it uses (MG-REQ-0644.2).
     pub(crate) macros: BTreeMap<String, String>,
+    /// Whether it is published in gold (MG-REQ-0103).
+    pub(crate) published: bool,
 }
 
 impl ProjectModel {
@@ -84,6 +86,13 @@ impl Project {
     /// The project of `read`, one reading for every command: its plan, its selections and what
     /// they show follow its `.py` models as its `.sql` ones.
     pub(crate) fn of(read: &ReadProject) -> Self {
+        let gold: BTreeSet<&str> = read
+            .layout
+            .models
+            .iter()
+            .filter(|model| model.published_name().is_some())
+            .map(|model| model.name.as_str())
+            .collect();
         let model = |model: &ReadModel| ProjectModel {
             options: model.options.clone(),
             identifier: model.identifier.clone(),
@@ -93,6 +102,7 @@ impl Project {
             inputs: model.inputs.clone(),
             parameters: model.parameters.clone(),
             macros: model.macros.clone(),
+            published: gold.contains(model.options.name.as_str()),
         };
         Self {
             root: read.root.clone(),
@@ -220,19 +230,19 @@ pub(crate) struct Opened<T> {
 }
 
 /// Reads the project found from the current directory whole, for the command `run_id`, which
-/// executes its steps, and what it asks of it with `ask`, such as its selection. A project with
+/// plans or executes its steps, and what it asks of it with `ask`, such as its selection. A project with
 /// a `.py` model is read first without Python, so that what is wrong already, in it or in what
 /// is asked, stops the command before an environment is created (MG-REQ-0681.1); a project
 /// without one starts no Python.
 ///
 /// # Errors
 ///
-/// Returns every problem of the project as `Ok(Err(..))`; fails when it cannot be found or
-/// read, when `ask` fails, and when no Python can run its Polars steps.
+/// Returns every problem of the project, or of what is asked, as `Ok(Err(..))`; fails when it
+/// cannot be found or read, when `ask` fails, and when no Python can run its Polars steps.
 pub(crate) fn open<T, E: From<CliError>>(
     ports: &Ports<'_>,
     run_id: &str,
-    ask: impl Fn(&Project) -> Result<T, E>,
+    ask: impl Fn(&Project, &ReadProject) -> Result<Result<T, Vec<Diagnostic>>, E>,
 ) -> Result<Result<Opened<T>, Vec<Diagnostic>>, E> {
     let root = project::find(ports.environment, ports.files)?;
     let mut read = match read_with(ports, &root, None)? {
@@ -240,7 +250,10 @@ pub(crate) fn open<T, E: From<CliError>>(
         Err(problems) => return Ok(Err(problems)),
     };
     let mut project = Project::of(&read);
-    let mut asked = ask(&project)?;
+    let mut asked = match ask(&project, &read)? {
+        Ok(asked) => asked,
+        Err(problems) => return Ok(Err(problems)),
+    };
     let python = interpreter(ports, &project, run_id)?;
     if let Some(python) = &python {
         read = match read_with(ports, &root, Some(python.as_ref()))? {
@@ -249,7 +262,10 @@ pub(crate) fn open<T, E: From<CliError>>(
         };
         project = Project::of(&read);
         // The models a `.py` model reads are known only now.
-        asked = ask(&project)?;
+        asked = match ask(&project, &read)? {
+            Ok(asked) => asked,
+            Err(problems) => return Ok(Err(problems)),
+        };
     }
     Ok(Ok(Opened {
         project,

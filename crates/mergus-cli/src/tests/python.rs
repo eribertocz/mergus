@@ -102,11 +102,19 @@ fn mg_req_0681_1_a_run_creates_the_environment_once() {
     let files = project(&[("project.toml", PROJECT), POLARS]);
     let python = SimPythonInstaller::new(&files);
     // Reading the project creates nothing.
-    for args in [&["validate"][..], &["status"], &["ls"], &["plan"]] {
+    for args in [
+        &["validate"][..],
+        &["status"],
+        &["ls"],
+        &["why", "rates"],
+        &["explain", "rates"],
+    ] {
         mergus(&files, &python, args);
     }
     assert_eq!(python.installs(), Vec::<PathBuf>::new());
-    mergus(&files, &python, &["run"]);
+    // A plan does it as the run it is made for.
+    mergus(&files, &python, &["plan"]);
+    assert_eq!(python.installs(), [managed()]);
     mergus(&files, &python, &["run"]);
     assert_eq!(python.installs(), [managed()]);
     // MG-REQ-0681.4: each use checks the versions.

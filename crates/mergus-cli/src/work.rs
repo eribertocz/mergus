@@ -71,7 +71,8 @@ pub(crate) struct Described<'w> {
 // size: one walk over the plan: each model described with the columns of those before it
 /// The work of every step of `plan` that is not reused from another environment, whose raw
 /// tables and seeds `inputs` extracts first, and the columns of the models' results stored
-/// under a numbered name, in the order of the plan (MG-REQ-0639). A step `plan` skips has its
+/// under a numbered name, in the order of the plan (MG-REQ-0639). `schemas` are those of the
+/// results of the models the plan reads and leaves out (MG-REQ-0717.1). A step `plan` skips has its
 /// work too: the plan made after the extractions can compute it (MG-REQ-0704.3). Every model
 /// is described before anything executes, a raw input with the columns `inputs` gives it, and
 /// its result is stored, carried to the models that read it and published under its stored
@@ -86,11 +87,17 @@ pub(crate) fn work<'w, 'a: 'w>(
     project: &ReadProject,
     plan: &Plan,
     inputs: &RunInputs<'w>,
+    mut schemas: BTreeMap<String, SchemaRef>,
 ) -> Result<Result<Described<'w>, Vec<Diagnostic>>, CliError> {
     let known = project.known();
     let macros = project.macros.texts();
     let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
-    let mut schemas: BTreeMap<String, SchemaRef> = BTreeMap::new();
+    // A seed has its declared columns, whatever its table of raw has more.
+    for seed in &project.seeds.seeds {
+        if let Some(found) = columns.get_mut(&seed.table().to_lowercase()) {
+            found.clone_from(&seed.columns);
+        }
+    }
     let mut models: BTreeMap<String, Box<dyn ModelWork + 'w>> = BTreeMap::new();
     let mut raw = None;
     let mut numbered = Vec::new();

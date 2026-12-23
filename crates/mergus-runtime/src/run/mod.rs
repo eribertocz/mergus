@@ -2,6 +2,7 @@
 //! run's limits, all through ports, with the work zone and the candidates kept as MG-REQ-0503
 //! and MG-REQ-0705 say, and the finalizer at the end (MG-REQ-0709, MG-REQ-0718).
 
+mod adopted;
 mod cancel;
 mod candidate;
 mod checksum;
@@ -23,9 +24,10 @@ mod sql_work;
 mod work;
 mod work_zone;
 
+pub use adopted::Adopted;
 pub use cancel::{CANCELLED_EXIT_CODE, CancelToken};
 pub use candidate::{CANDIDATES, COMPLETE, PREVIEWS, RESULT};
-pub use cycle::{Adopted, Run};
+pub use cycle::Run;
 pub use error::{RunError, StepFailure};
 pub use events::{StepEnd, StepEvents};
 pub use execute::Executed;

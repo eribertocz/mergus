@@ -15,6 +15,12 @@ use crate::output::no_result;
 /// The selected models, by name, each with the reasons it is selected, sorted.
 pub(crate) type Selected = BTreeMap<String, BTreeSet<String>>;
 
+/// The project and its changed models.
+type Seen<'s> = (&'s Project, &'s BTreeSet<String>);
+
+/// The selector of the changed models.
+const CHANGED: &str = "changed";
+
 /// What one selector matches, before `+`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Method {
@@ -33,8 +39,18 @@ struct Selector {
     downstream: bool,
 }
 
-/// Selects the models of `project` that `words` select, without those `exclude` selects.
-/// No word selects every model.
+/// Whether `changed` is among the selectors of `words` or `exclude`: the caller then gives
+/// [`select`] the changed models.
+pub(crate) fn asks_changed(words: &[&str], exclude: Option<&str>) -> bool {
+    let words = words.iter().copied().chain(exclude);
+    words
+        .flat_map(|word| word.split(|c: char| c == ',' || c.is_whitespace()))
+        .any(|selector| selector.trim_matches('+') == CHANGED)
+}
+
+/// Selects the models of `project` that `words` select, without those `exclude` selects, with
+/// `changed` the models without a result of their current fingerprint. No word selects every
+/// model.
 ///
 /// # Errors
 ///
@@ -44,10 +60,13 @@ pub(crate) fn select(
     project: &Project,
     words: &[&str],
     exclude: Option<&str>,
+    changed: &BTreeSet<String>,
 ) -> Result<Selected, CliError> {
+    let project = (project, changed);
     let words = split(words);
     let mut selected = if words.is_empty() {
         project
+            .0
             .models
             .iter()
             .map(|model| {
@@ -98,7 +117,7 @@ fn split<'a>(words: &[&'a str]) -> Vec<&'a str> {
 }
 
 /// The union of what each word selects.
-fn union(project: &Project, words: &[&str]) -> Result<Selected, CliError> {
+fn union(project: Seen<'_>, words: &[&str]) -> Result<Selected, CliError> {
     let mut selected = Selected::new();
     for word in words {
         for (name, reasons) in intersection(project, word)? {
@@ -109,7 +128,7 @@ fn union(project: &Project, words: &[&str]) -> Result<Selected, CliError> {
 }
 
 /// The intersection of the selectors of `word`, joined by commas.
-fn intersection(project: &Project, word: &str) -> Result<Selected, CliError> {
+fn intersection(project: Seen<'_>, word: &str) -> Result<Selected, CliError> {
     let mut parts = word.split(',');
     let first = parts.next().unwrap_or_default();
     let mut selected = matches(project, &parse(word, first)?)?;
@@ -144,7 +163,7 @@ fn parse(word: &str, text: &str) -> Result<Selector, CliError> {
         return Err(invalid("`+` comes only first or last"));
     }
     let method = match core.split_once(':') {
-        None if core == "changed" => Method::Changed,
+        None if core == CHANGED => Method::Changed,
         None => Method::Model(core.to_owned()),
         Some((_, "")) => return Err(invalid("the method has no value")),
         Some(("tag", value)) => Method::Tag(value.to_owned()),
@@ -160,8 +179,8 @@ fn parse(word: &str, text: &str) -> Result<Selector, CliError> {
 }
 
 /// The models `selector` selects, with their reasons.
-fn matches(project: &Project, selector: &Selector) -> Result<Selected, CliError> {
-    let base = base(project, &selector.method)?;
+fn matches((project, changed): Seen<'_>, selector: &Selector) -> Result<Selected, CliError> {
+    let base = base((project, changed), &selector.method)?;
     let mut selected: Selected = base
         .iter()
         .map(|(name, reason)| (name.clone(), BTreeSet::from([reason.clone()])))
@@ -184,7 +203,10 @@ fn matches(project: &Project, selector: &Selector) -> Result<Selected, CliError>
 }
 
 /// The models `method` matches, each with its reason.
-fn base(project: &Project, method: &Method) -> Result<BTreeMap<String, String>, CliError> {
+fn base(
+    (project, changed): Seen<'_>,
+    method: &Method,
+) -> Result<BTreeMap<String, String>, CliError> {
     let names = project.models.iter().map(|model| model.name());
     let found: BTreeMap<String, String> = match method {
         Method::Model(name) => {
@@ -221,12 +243,11 @@ fn base(project: &Project, method: &Method) -> Result<BTreeMap<String, String>, 
             .filter(|model| model.path() == path || model.path().starts_with(&format!("{path}/")))
             .map(|model| (model.name().to_owned(), format!("is under `{path}`")))
             .collect(),
-        Method::Changed => project
-            .models
+        Method::Changed => changed
             .iter()
-            .map(|model| {
-                let reason = "changed: no result of `prod` is available".to_owned();
-                (model.name().to_owned(), reason)
+            .map(|name| {
+                let reason = "changed: no result of `prod` is available";
+                (name.clone(), reason.to_owned())
             })
             .collect(),
     };
