@@ -293,7 +293,9 @@ jobs:
     # every step but the simulation; on `main` they run every step.
     name: ci (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # MG-REQ-0166: on a cold cache Windows alone builds DuckDB for 28 minutes, and a job
+    # cancelled here saves no cache, so every later run would start cold too.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
