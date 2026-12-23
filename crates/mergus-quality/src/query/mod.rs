@@ -8,7 +8,7 @@ mod sample;
 
 use std::collections::BTreeMap;
 
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlText, SqlValue, quote_identifier, quote_qualified, sql};
 
 use crate::Test;
 pub use examples::{EXAMPLE_KEYS, compile_examples, example_columns};
@@ -69,7 +69,7 @@ pub enum Parameter {
 #[derive(Clone, Debug, PartialEq)]
 pub struct QualityQuery {
     /// The SQL text. Values are never written into it (MG-REQ-0007).
-    pub sql: String,
+    pub sql: SqlText,
     /// The parameters, in the order of the placeholders of [`QualityQuery::sql`].
     pub parameters: Vec<Parameter>,
     /// The names of the result columns, in order.
@@ -131,34 +131,25 @@ pub fn compile(
     let mut columns = Vec::new();
     for (index, test) in tests.iter().enumerate() {
         let column = format!("check_{}", index + 1);
-        select.push(format!(
-            "{} AS {}",
-            measures.measure(index, test)?,
-            quote(&column)
+        select.push(sql!(
+            "{measure} AS {name}",
+            measure = measures.measure(index, test)?,
+            name = quote_identifier(&column)
         ));
         columns.push(column);
     }
-    select.push("count(*) FILTER (WHERE t.__mergus_changed) AS \"checked_rows\"".to_owned());
+    select.push(sql!(
+        "count(*) FILTER (WHERE t.__mergus_changed) AS \"checked_rows\""
+    ));
     columns.push("checked_rows".to_owned());
     let mut parameters = std::mem::take(&mut measures.parameters);
     let (changed, periods) = changed(scope);
     parameters.extend(periods);
-    let mut sql = String::from("SELECT ");
-    sql.push_str(&select.join(", "));
-    sql.push_str(" FROM (SELECT *, ");
-    sql.push_str(&changed);
-    sql.push_str(" AS __mergus_changed");
-    for window in &measures.windows {
-        sql.push_str(", ");
-        sql.push_str(window);
-    }
-    sql.push_str(" FROM ");
-    sql.push_str(&qualified(relation.name));
-    sql.push_str(") AS t");
-    for join in &measures.joins {
-        sql.push(' ');
-        sql.push_str(join);
-    }
+    let sql = sql!(
+        "SELECT {select}{from}",
+        select = SqlText::join(select, &sql!(", ")),
+        from = source(relation, &changed, &measures)
+    );
     Ok(Some(QualityQuery {
         sql,
         parameters,
@@ -166,37 +157,38 @@ pub fn compile(
     }))
 }
 
+/// The rows the tests read: ` FROM (<relation> with the flag `changed` and the windows of
+/// `measures`) AS t`, then the joins of `measures`.
+fn source(relation: &Relation<'_>, changed: &SqlText, measures: &Measures<'_>) -> SqlText {
+    let mut sql = sql!(" FROM (SELECT *, {changed} AS __mergus_changed", changed);
+    for window in &measures.windows {
+        sql.push(&sql!(", {window}", window));
+    }
+    let name = quote_qualified(relation.name);
+    sql.push(&sql!(" FROM {name}) AS t", name));
+    for join in &measures.joins {
+        sql.push(&sql!(" {join}", join));
+    }
+    sql
+}
+
 /// The condition of a changed row, and its parameters.
-fn changed(scope: &Scope) -> (String, Vec<Parameter>) {
+fn changed(scope: &Scope) -> (SqlText, Vec<Parameter>) {
     match scope {
-        Scope::Full => ("true".to_owned(), Vec::new()),
-        Scope::Changed { periods, .. } if periods.is_empty() => ("false".to_owned(), Vec::new()),
+        Scope::Full => (sql!("true"), Vec::new()),
+        Scope::Changed { periods, .. } if periods.is_empty() => (sql!("false"), Vec::new()),
         Scope::Changed { column, periods } => {
-            let column = quote(column);
-            let ranges: Vec<String> = periods
+            let column = quote_identifier(column);
+            let ranges = periods
                 .iter()
-                .map(|_| format!("({column} >= ? AND {column} < ?)"))
-                .collect();
+                .map(|_| sql!("({column} >= ? AND {column} < ?)", column));
+            let ranges = SqlText::join(ranges, &sql!(" OR "));
             let parameters = periods
                 .iter()
                 .flat_map(|(start, end)| [start.clone(), end.clone()])
                 .map(Parameter::Value)
                 .collect();
-            (format!("({})", ranges.join(" OR ")), parameters)
+            (sql!("({ranges})", ranges), parameters)
         }
     }
-}
-
-/// The quoted, qualified name of the parts `name`.
-pub(crate) fn qualified(name: &[String]) -> String {
-    let parts: Vec<String> = name.iter().map(|part| quote(part)).collect();
-    parts.join(".")
-}
-
-/// Quotes `identifier` for DuckDB: in double quotes, with each double quote doubled.
-pub(crate) fn quote(identifier: &str) -> String {
-    let mut quoted = String::from("\"");
-    quoted.push_str(&identifier.replace('"', "\"\""));
-    quoted.push('"');
-    quoted
 }

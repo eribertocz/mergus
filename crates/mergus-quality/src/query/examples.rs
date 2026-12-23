@@ -1,8 +1,10 @@
 //! The keys of the rows that fail a test, for the message of a blocked publication
 //! (MG-REQ-0816).
 
+use mergus_ports::{SqlText, quote_integer, sql};
+
 use super::measure::{Measures, column_of};
-use super::{CompileError, QualityQuery, Relation, Scope, changed, qualified};
+use super::{CompileError, QualityQuery, Relation, Scope, changed, source};
 use crate::Test;
 
 /// The most example keys a failure shows.
@@ -26,14 +28,16 @@ pub fn example_columns<'a>(key: &'a [String], tests: &'a [Test]) -> &'a [String]
 
 /// The `VARCHAR` text of the key columns `key` of a row: the value of one column, `(a, b)` for
 /// more, `NULL` for a null part.
-fn key_text(key: &[String]) -> String {
-    let texts: Vec<String> = key
-        .iter()
-        .map(|column| format!("coalesce(CAST({} AS VARCHAR), 'NULL')", column_of(column)))
-        .collect();
-    match texts.as_slice() {
-        [one] => one.clone(),
-        many => format!("'(' || {} || ')'", many.join(" || ', ' || ")),
+fn key_text(key: &[String]) -> SqlText {
+    let texts = key.iter().map(|column| {
+        let column = column_of(column);
+        sql!("coalesce(CAST({column} AS VARCHAR), 'NULL')", column)
+    });
+    let texts = SqlText::join(texts, &sql!(" || ', ' || "));
+    if key.len() == 1 {
+        texts
+    } else {
+        sql!("'(' || {texts} || ')'", texts)
     }
 }
 
@@ -60,36 +64,16 @@ pub fn compile_examples(
     let (changed, mut parameters) = changed(scope);
     parameters.append(&mut measures.parameters);
     let text = key_text(key);
-    let columns: Vec<String> = key.iter().map(|column| column_of(column)).collect();
-    let columns = columns.join(", ");
-    let mut sql = String::from("SELECT ");
-    sql.push_str(&text);
-    sql.push_str(" AS \"key\" FROM (SELECT *, ");
-    sql.push_str(&changed);
-    sql.push_str(" AS __mergus_changed");
-    for window in &measures.windows {
-        sql.push_str(", ");
-        sql.push_str(window);
-    }
-    sql.push_str(" FROM ");
-    sql.push_str(&qualified(relation.name));
-    sql.push_str(") AS t");
-    for join in &measures.joins {
-        sql.push(' ');
-        sql.push_str(join);
-    }
-    for part in [
-        " WHERE t.__mergus_changed AND (",
-        &violation,
-        ") GROUP BY ",
-        &columns,
-        " ORDER BY ",
-        &columns,
-        " LIMIT ",
-        &EXAMPLE_KEYS.to_string(),
-    ] {
-        sql.push_str(part);
-    }
+    let columns = key.iter().map(|column| column_of(column));
+    let sql = sql!(
+        "SELECT {text} AS \"key\"{from} WHERE t.__mergus_changed AND ({violation}) \
+         GROUP BY {columns} ORDER BY {columns} LIMIT {limit}",
+        text,
+        from = source(relation, &changed, &measures),
+        violation,
+        columns = SqlText::join(columns, &sql!(", ")),
+        limit = quote_integer(EXAMPLE_KEYS)
+    );
     Ok(Some(QualityQuery {
         sql,
         parameters,
