@@ -29,12 +29,11 @@ fn largest(batches: &[RecordBatch], column: &str) -> Result<Option<ArrayRef>, Po
         let rows = converter
             .convert_columns(std::slice::from_ref(values))
             .map_err(failed)?;
-        for index in (0..values.len()).filter(|index| !values.is_null(*index)) {
-            let row = rows.row(index);
-            if best.as_ref().is_none_or(|(known, _)| row > known.row()) {
-                best = Some((row.owned(), values.slice(index, 1)));
-            }
-        }
+        let found = (0..values.len())
+            .filter(|index| !values.is_null(*index))
+            .max_by_key(|index| rows.row(*index))
+            .map(|index| (rows.row(index).owned(), values.slice(index, 1)));
+        best = best.into_iter().chain(found).max_by(|a, b| a.0.cmp(&b.0));
     }
     Ok(best.map(|(_, value)| value))
 }
