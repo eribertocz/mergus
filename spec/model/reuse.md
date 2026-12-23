@@ -74,10 +74,14 @@ through another macro:
    - for a table macro, the tree of its `macro_definition`.
 2. MG-REQ-0644.2: a model uses every macro reachable from its calls. Each used macro enters
    the fingerprint's `inputs` as `macro:<name>` (the lowercase name), valued
-   `sha256:<hex of the SHA-256 of its macro_definition>`.
+   `sha256:<hex of the SHA-256 of its statement>`: its `CREATE MACRO` statement as its file
+   writes it, without comments and with each blank outside a literal or a quoted name
+   as one space. So a default value, a parameter's name, order or type count like the body.
+   When the file does not show one statement of that macro, the text of the whole file counts.
 
 - Kind: behavior
 - Verify: test `mg_req_0644_macro_change_refingerprints_callers_only`
+- Decision: 0161
 
 ### MG-REQ-0645 · Seeds
 
