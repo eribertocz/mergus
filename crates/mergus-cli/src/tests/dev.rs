@@ -20,13 +20,13 @@ use super::{
     CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, PROJECT, ROOT, SPAWNER, SQL_PARSER, START, project,
 };
 use crate::args::{Invocation, Verbosity};
-use crate::dev::dev;
 use crate::error::CliError;
 use crate::output::Output;
 use crate::preview::{LastStep, Refresh};
 use crate::run::Ports;
 use crate::terminal::{Style, Terminal};
 use mergus_contracts::Diagnostic;
+use mergus_runtime::commands::dev::dev;
 
 /// One step of a script: a file to save, or Ctrl-C.
 #[derive(Clone, Copy)]

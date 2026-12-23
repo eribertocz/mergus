@@ -2,16 +2,13 @@
 
 use std::io::Write;
 
-use mergus_runtime::commands::cycle::{Ending, perform};
+use mergus_runtime::commands::cycle::perform;
 
-use crate::args::{self, Invocation};
-use crate::commands::{Command, IDEMPOTENCY_KEY};
-use crate::error::CliError;
-use crate::halt::Halt;
+use crate::args::{self};
+use crate::commands::IDEMPOTENCY_KEY;
+use crate::exit;
 use crate::mode::{colors, detect};
-use crate::output::Output;
 use crate::terminal::{Style, Terminal};
-use crate::{exit, promote};
 
 pub(crate) use crate::ports::{Answers, Ports, SecretInput};
 
@@ -39,19 +36,5 @@ pub(crate) fn run(ports: &Ports<'_>, stdout: &mut dyn Write, stderr: &mut dyn Wr
         recorded: parsed.is_some_and(|it| it.flag(IDEMPOTENCY_KEY)),
     };
     let mut terminal = Terminal::new(style, stdout, stderr);
-    perform(ports, &arguments, &mut terminal, &rest).exit_code
-}
-
-/// Runs the command of `invocation` when it is one the runtime does not hold yet.
-fn rest(
-    ports: &Ports<'_>,
-    invocation: &Invocation,
-    output: &mut Output<'_>,
-) -> Option<Result<Ending, CliError>> {
-    let found = match invocation.command {
-        Command::Promote => return Some(promote::command(ports, invocation, output)),
-        Command::Dev => crate::dev::command(ports, invocation, output),
-        _ => return None,
-    };
-    Some(found.map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found))))
+    perform(ports, &arguments, &mut terminal).exit_code
 }

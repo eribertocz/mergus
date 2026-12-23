@@ -5,24 +5,26 @@
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_cycle::{
-    PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit, promote,
+    PromoteError, PromotePorts, PromoteProject, Promotion, Source, check_commit, promote,
     read_source, source_commit,
 };
 use mergus_project::{PROD, read_configuration};
 
-use crate::args::{self, Invocation};
-use crate::commands::{DRY_RUN, SOURCE_ENV, TARGET_ENV};
-use crate::confirm::{confirm, current_line};
-use crate::error::CliError;
-use crate::exit;
-use crate::halt::Halt;
-use crate::output::Output;
-use crate::project;
-use crate::run::Ports;
-use crate::validate::collect;
-use crate::{execution, lease};
+use crate::Outcome;
+use crate::commands::args::{self, Invocation};
+use crate::commands::confirm::{confirm, current_line};
+use crate::commands::error::CliError;
+use crate::commands::exit;
+use crate::commands::halt::Halt;
+use crate::commands::name::VERSION;
+use crate::commands::output::Output;
+use crate::commands::plan::{self, make};
+use crate::commands::ports::Ports;
+use crate::commands::project;
+use crate::commands::table::{DRY_RUN, SOURCE_ENV, TARGET_ENV};
+use crate::commands::validate::collect;
+use crate::commands::{lease, run};
 use mergus_contracts::Diagnostic;
-use mergus_runtime::commands::plan::{self, make};
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";
@@ -35,7 +37,7 @@ type Ended = (u8, Vec<Diagnostic>);
 /// # Errors
 ///
 /// Fails when the project cannot be found or read, or the output cannot be written.
-pub(crate) fn command(
+pub fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
@@ -70,7 +72,7 @@ pub(crate) fn command(
     if source.instant() {
         return checked_instant(ports, invocation, output, project, &source);
     }
-    output.report(&replan_notice(&source))?;
+    output.progress(&replan_notice(&source))?;
     // MG-REQ-1225.2: the run is checked from the working tree before it starts.
     let working = source_commit(ports.process, &root);
     if let Err(error) = check_commit(ports.process, &root, working.as_deref(), branch) {
@@ -189,12 +191,12 @@ fn instant(
 ) -> Result<Ended, CliError> {
     if dry_run {
         let manifest = source.manifest();
-        output.report(&format!(
-            "promote: `prod` would point to the {} tables of the `{}` manifest {}; nothing was changed\n",
-            manifest.tables.len(),
-            source.environment(),
-            manifest.manifest_id
-        ))?;
+        output.outcome(Outcome::Promoted {
+            environment: source.environment().to_owned(),
+            source_manifest_id: manifest.manifest_id.clone(),
+            manifest_id: None,
+            tables: manifest.tables.len(),
+        })?;
         return Ok((exit::SUCCESS, Vec::new()));
     }
     let promote_ports = PromotePorts {
@@ -205,7 +207,7 @@ fn instant(
     let run_id = output.run_id().to_owned();
     let promotion = Promotion {
         run_id: &run_id,
-        mergus_version: env!("CARGO_PKG_VERSION"),
+        mergus_version: VERSION,
     };
     // MG-REQ-0734.1: the run lock, then the lease of `prod`, before anything changes.
     let prod = project
@@ -219,7 +221,12 @@ fn instant(
     match promoted {
         Ok(Ok(promoted)) => {
             output.published(&promoted.manifest_id)?;
-            output.report(&summary(source.environment(), &promoted))?;
+            output.outcome(Outcome::Promoted {
+                environment: source.environment().to_owned(),
+                source_manifest_id: promoted.source_manifest_id,
+                manifest_id: Some(promoted.manifest_id),
+                tables: promoted.tables,
+            })?;
             Ok((exit::SUCCESS, Vec::new()))
         }
         Ok(Err(error)) => stopped(&error),
@@ -231,7 +238,7 @@ fn instant(
 fn replan_notice(source: &Source) -> String {
     format!(
         "promote: `prod` moved from {} to {} since the `{}` manifest {} was planned; `{}` runs \
-         again, with every gate, then its new manifest is promoted\n",
+         again, with every gate, then its new manifest is promoted",
         source
             .manifest()
             .base_manifest_id
@@ -262,7 +269,7 @@ fn replan(
         plan::command(&on_source, &invocation, output)
             .map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found)))
     } else {
-        execution::command(&on_source, &invocation, output)
+        run::command(&on_source, &invocation, output)
     };
     output.set_environment(PROD);
     let (code, diagnostics) = ran?;
@@ -278,13 +285,4 @@ fn replan(
     let mut all = diagnostics;
     all.append(&mut more);
     Ok((code, all))
-}
-
-/// What a promotion prints for a person: the source and new `prod` manifests and the count
-/// of tables it points to (MG-REQ-1222.4).
-fn summary(environment: &str, promoted: &Promoted) -> String {
-    format!(
-        "promote: the `{environment}` manifest {} is now the `prod` manifest {}, pointing to {} tables\n",
-        promoted.source_manifest_id, promoted.manifest_id, promoted.tables
-    )
 }

@@ -14,10 +14,10 @@ use mergus_sim::{
 use serde_json::{Value, json};
 
 use super::FileOps;
-use crate::freshness::{breaches, facts};
 use crate::run::Ports;
 use crate::tests::publish::FakeMenura;
 use crate::tests::{CACHE_DIR, NoInput, NoNetwork, ROOT, SPAWNER, SQL_PARSER, START, project};
+use mergus_runtime::commands::freshness::{breaches, facts};
 
 /// A published model with `fresh = "1h"` that reads two raw tables, in the environment
 /// `dev-ana`.

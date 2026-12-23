@@ -154,4 +154,42 @@ commands! {
     /// # }) }
     /// ```
     pub fn run(RunRequest) is Run;
+
+    /// Moves `prod` to the manifest of another environment (MG-REQ-1222).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = PromoteRequest::new(["dev-ana", "--to", "prod"]).unwrap();
+    /// let stopped = promote(ports, call, &request, listener).unwrap_err();
+    /// // The project does not declare it.
+    /// assert_eq!(stopped.error().unwrap().code, "MG-1201");
+    /// # }) }
+    /// ```
+    pub fn promote(PromoteRequest) is Promote;
+
+    /// Checks the project after each save and shows the models saved, until it is cancelled
+    /// (MG-REQ-1308).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// call.cancel.cancel();
+    /// let done = dev(ports, call, &DevRequest::new([""; 0]).unwrap(), listener).unwrap();
+    /// assert_eq!(done.exit_code, 0);
+    /// # }) }
+    /// ```
+    pub fn dev(DevRequest) is Dev;
 }

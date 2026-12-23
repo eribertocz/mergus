@@ -39,6 +39,17 @@ pub enum Outcome {
         /// The manifest it published; `None` when the results stay as candidates in work.
         manifest_id: Option<String>,
     },
+    /// The manifest `promote` moved `prod` to (MG-REQ-1222.4).
+    Promoted {
+        /// The environment whose tables `prod` points to now.
+        environment: String,
+        /// The manifest of that environment.
+        source_manifest_id: String,
+        /// The new manifest of `prod`; `None` with `--dry-run`, which changes nothing.
+        manifest_id: Option<String>,
+        /// The tables it points to.
+        tables: usize,
+    },
     /// What `init`, `new model` or `add source` creates, a folder with a `/` at its end,
     /// relative to the root of the project; with `--dry-run`, what it would create.
     Created {

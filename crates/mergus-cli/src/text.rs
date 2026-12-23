@@ -47,6 +47,16 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
             skipped,
             manifest_id,
         } => ran((*computed, *skipped), manifest_id.as_deref()),
+        Outcome::Promoted {
+            environment,
+            source_manifest_id,
+            manifest_id,
+            tables,
+        } => promoted(
+            (environment, source_manifest_id),
+            manifest_id.as_deref(),
+            *tables,
+        ),
         Outcome::Created { paths, dry_run } => match (dry_run, command) {
             (true, _) => lines(paths),
             (false, Some(Command::Init)) => next_steps(),
@@ -95,6 +105,21 @@ fn ran((computed, skipped): (usize, usize), manifest: Option<&str>) -> String {
         None => "nothing was published, the results stay as candidates in work".to_owned(),
     };
     format!("run: {computed} computed, {skipped} skipped; {published}\n")
+}
+
+/// The `source` environment and manifest `prod` points to now, or would point to, and how many
+/// tables that is (MG-REQ-1222.4).
+fn promoted((environment, source): (&str, &str), manifest: Option<&str>, tables: usize) -> String {
+    match manifest {
+        Some(manifest) => format!(
+            "promote: the `{environment}` manifest {source} is now the `prod` manifest \
+             {manifest}, pointing to {tables} tables\n"
+        ),
+        None => format!(
+            "promote: `prod` would point to the {tables} tables of the `{environment}` manifest \
+             {source}; nothing was changed\n"
+        ),
+    }
 }
 
 /// The lengths of the chains `audit verify` found whole (MG-REQ-1054.5).

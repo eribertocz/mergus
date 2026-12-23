@@ -12,16 +12,16 @@ use mergus_ports::{CancelToken, Clock};
 
 use watch::{POLL, Saved, Watched};
 
-use crate::args::Invocation;
-use crate::diagnostic::group;
-use crate::environment::undeclared;
-use crate::error::CliError;
-use crate::execution::check;
-use crate::halt::Halt;
-use crate::output::Output;
-use crate::preview::{LastStep, Refresh};
-use crate::project;
-use crate::run::Ports;
+use crate::commands::args::Invocation;
+use crate::commands::diagnostic::group;
+use crate::commands::environment::undeclared;
+use crate::commands::error::CliError;
+use crate::commands::halt::Halt;
+use crate::commands::output::Output;
+use crate::commands::ports::Ports;
+use crate::commands::preview::{LastStep, Refresh};
+use crate::commands::project;
+use crate::commands::run::check;
 use mergus_contracts::Diagnostic;
 
 /// Runs `dev` for `invocation`, showing the last step of each saved model.
@@ -30,7 +30,7 @@ use mergus_contracts::Diagnostic;
 ///
 /// Halts with a parameter it cannot use, when the project cannot be watched, and when the
 /// output cannot be written.
-pub(crate) fn command(
+pub fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
@@ -48,7 +48,7 @@ pub(crate) fn command(
 /// # Errors
 ///
 /// Fails when there is no project, or the output cannot be written.
-pub(crate) fn dev(
+pub fn dev(
     ports: &Ports<'_>,
     invocation: &Invocation,
     preview: &dyn Refresh,

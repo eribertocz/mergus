@@ -37,7 +37,7 @@ pub fn perform(
     listener: &mut dyn Listener,
 ) -> Result<Done, Stopped> {
     let asking = Asking(call.person);
-    cycle::perform(&asking.ports(ports, call), words, listener, &|_, _, _| None).or_stopped()
+    cycle::perform(&asking.ports(ports, call), words, listener).or_stopped()
 }
 
 /// Declares, for each command, its request and its function, whose documentation is given.

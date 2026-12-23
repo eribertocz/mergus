@@ -25,8 +25,8 @@ use super::secret::secret_set;
 use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FILE};
 use super::validate::validate_command;
 use super::{
-    backup, cli_schema, diff, exit, explain, ls, plan, preview, python, rollback, run, run_id,
-    run_status, schedule, status, why,
+    backup, cli_schema, dev, diff, exit, explain, ls, plan, preview, promote, python, rollback,
+    run, run_id, run_status, schedule, status, why,
 };
 use mergus_contracts::Diagnostic;
 
@@ -35,10 +35,6 @@ const INTERNAL_LAST: u8 = 19;
 
 /// The exit code of a command and the diagnostics it ends with.
 pub type Ending = (u8, Vec<Diagnostic>);
-
-/// The commands that are not in this crate yet; `None` for any other.
-pub type Rest<'r> =
-    &'r dyn Fn(&Ports<'_>, &Invocation, &mut Output<'_>) -> Option<Result<Ending, CliError>>;
 
 /// How one call of a command ended.
 struct Ended {
@@ -65,16 +61,11 @@ impl Ended {
 /// arguments (MG-REQ-1313). The journal lock of the command is released last, after its
 /// idempotency result (MG-REQ-1102.6). With `--project-file` it works on the project of that
 /// file, or stops with `MG-1320` (MG-REQ-1354.2).
-pub fn perform(
-    ports: &Ports<'_>,
-    words: &[String],
-    listener: &mut dyn Listener,
-    rest: Rest<'_>,
-) -> Done {
+pub fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Listener) -> Done {
     let parsed = args::parse(words).ok();
     let given = parsed.as_ref().and_then(|it| it.value(PROJECT_FILE));
     let Some(given) = given else {
-        return in_project(ports, (words, parsed), listener, rest);
+        return in_project(ports, (words, parsed), listener);
     };
     let (root, refused) = match project::of_file(ports.environment, ports.files, given) {
         Ok(root) => (Some(root), None),
@@ -86,8 +77,8 @@ pub fn perform(
     };
     let ports = &ports.with_environment(&environment);
     match refused {
-        Some(_) => once(ports, words, refused, listener, rest).release(ports.files),
-        None => in_project(ports, (words, parsed), listener, rest),
+        Some(_) => once(ports, words, refused, listener).release(ports.files),
+        None => in_project(ports, (words, parsed), listener),
     }
 }
 
@@ -97,11 +88,10 @@ fn in_project(
     ports: &Ports<'_>,
     (words, parsed): (&[String], Option<Invocation>),
     listener: &mut dyn Listener,
-    rest: Rest<'_>,
 ) -> Done {
     let keyed = parsed.filter(|invocation| invocation.value(IDEMPOTENCY_KEY).is_some());
     let Some(invocation) = keyed else {
-        return once(ports, words, None, listener, rest).release(ports.files);
+        return once(ports, words, None, listener).release(ports.files);
     };
     let claim = match idempotency::find(ports, &invocation) {
         Ok(Found::Claimed(claim)) => claim,
@@ -119,10 +109,10 @@ fn in_project(
             return done;
         }
         Ok(Found::Refused(error)) | Err(error) => {
-            return once(ports, words, Some(error), listener, rest).release(ports.files);
+            return once(ports, words, Some(error), listener).release(ports.files);
         }
     };
-    let ended = once(ports, words, None, listener, rest);
+    let ended = once(ports, words, None, listener);
     // MG-REQ-1313.3: neither a retryable result nor a refused confirmation is kept, and the
     // claim is released.
     let settled = if !idempotency::is_kept(ended.done.exit_code) || ended.refused {
@@ -165,7 +155,6 @@ fn once(
     words: &[String],
     failure: Option<CliError>,
     listener: &mut dyn Listener,
-    rest: Rest<'_>,
 ) -> Ended {
     let mut output = Output::new(
         Box::new(listener),
@@ -175,7 +164,7 @@ fn once(
     );
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| super::migrate::refused(ports, words));
-    let code = match drive(ports, words, failure, &mut output, rest) {
+    let code = match drive(ports, words, failure, &mut output) {
         Ok(code) => code,
         Err(error) => {
             output.internal(&error);
@@ -208,7 +197,6 @@ fn drive<'a>(
     arguments: &[String],
     failure: Option<CliError>,
     output: &mut Output<'a>,
-    rest: Rest<'_>,
 ) -> Result<u8, CliError> {
     let mut code = exit::SUCCESS;
     let diagnostics = match args::parse(arguments) {
@@ -235,7 +223,7 @@ fn drive<'a>(
             match refused(ports, &invocation, failure)? {
                 Some(diagnostic) => vec![diagnostic],
                 None => {
-                    let (ended, mut found) = dispatch(ports, &invocation, output, rest)
+                    let (ended, mut found) = dispatch(ports, &invocation, output)
                         .unwrap_or_else(|error| (exit::SUCCESS, vec![Diagnostic::from(&error)]));
                     code = ended;
                     found.extend(super::migrate::deprecated(ports, invocation.command));
@@ -258,12 +246,9 @@ fn dispatch(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
-    rest: Rest<'_>,
 ) -> Result<Ending, CliError> {
-    if let Some(ended) = rest(ports, invocation, output) {
-        return ended;
-    }
     match invocation.command {
+        Command::Promote => promote::command(ports, invocation, output),
         Command::Run | Command::Backfill => run::command(ports, invocation, output),
         Command::Rollback => rollback::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
@@ -276,6 +261,7 @@ fn dispatch(
                 Command::Explain => explain::command(ports, invocation, output),
                 Command::Plan => plan::command(ports, invocation, output),
                 Command::Preview => preview::command(ports, invocation, output),
+                Command::Dev => dev::command(ports, invocation, output),
                 Command::Why => why::command(ports, invocation, output),
                 _ => execute(ports, invocation, output).map_err(Halt::from),
             };
