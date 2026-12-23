@@ -69,7 +69,7 @@ A phase is released only when every gate passes in CI on `main`.
 | Phase | Content |
 |---|---|
 | 1.1 | Mergus inside Ceyx (owner, 2026-12-22): the API of its pieces reached over `https` from the server of Ceyx alone, which proves each request with its signed statement (CON-22.3, CON-22.11), before Ceyx 0.17.0 (2027-03-04, an estimate); server-mode sandbox (MG-REQ-1051), `forget` (MG-REQ-1056) |
-| 1.2 | Iceberg and Delta adapters; levels B, C, C+; quarantine action; quality score |
+| 1.2 | Iceberg and Delta adapters; levels B, C, C+; quarantine action; quality score; Nucifraga as a guest of the mini-host when there is no Ceyx (owner, 2026-12-23), on top of MG-REQ-1407: its pieces take the theme, the language and the size of Mergus, their requests go from the server of Mergus to that of Nucifraga alone, and signing a delicate change always opens at the address of Nucifraga, outside any frame. The screens and their code stay in Nucifraga; no AI inside Mergus (MG-REQ-0190) |
 | 1.3 | CDC sources; cloud secret managers; Airbyte declarative manifests; Python escape for REST |
 | 1.4 | Editor extension; the rest of server mode: the UI and the HTTP API reached by people from other machines, with OIDC |
 | 1.5 | ClickHouse adapter; triggers on other projects' publications; shared packages; languages other than English and Spanish |

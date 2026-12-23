@@ -9,8 +9,9 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use arrow::datatypes::SchemaRef;
+use arrow::datatypes::{Field, Schema, SchemaRef};
 
 use mergus_contracts::generated::mergus_plan_v1::Step as PlanStep;
 use mergus_plan::{Numbered, Plan};
@@ -18,8 +19,8 @@ use mergus_ports::{Database, Python, ResultColumn};
 use mergus_project::{KnownTables, LayoutError, RunParameters, read_sql_step, sql_schema};
 use mergus_runtime::{
     Catalog, InPlace, ModelWork, RAW_ALIAS, RawOffTable, ReadModel, ReadProject, RunInputs,
-    SqlCatalog, SqlInput, SqlWork, Work, Zone, measure_raw, raw_catalog, take_raw_snapshot,
-    zone_storage,
+    SqlCatalog, SqlInput, SqlWork, Work, Zone, column_type, measure_raw, raw_catalog,
+    take_raw_snapshot, zone_storage,
 };
 use mergus_security::{ExposeSecret, Reference};
 
@@ -33,6 +34,13 @@ use crate::run::Ports;
 
 /// The code of a column type a segment cannot hold exactly (MG-REQ-0604).
 pub(crate) const UNREPRESENTABLE: &str = "MG-0101";
+
+/// The results already described: the columns of the `.sql` steps, of the raw tables and of the
+/// seeds, and the schemas of the `.py` steps, as their results are stored.
+pub(crate) type Found<'f> = (
+    &'f BTreeMap<String, Vec<ResultColumn>>,
+    &'f BTreeMap<String, SchemaRef>,
+);
 
 /// What the work of a run needs besides the project.
 pub(crate) struct Context<'a> {
@@ -63,7 +71,8 @@ pub(crate) struct Described<'w> {
 // size: one walk over the plan: each model described with the columns of those before it
 /// The work of every step of `plan` that is not reused from another environment, whose raw
 /// tables and seeds `inputs` extracts first, and the columns of the models' results stored
-/// under a numbered name, in the order of the plan (MG-REQ-0639). A step `plan` skips has its
+/// under a numbered name, in the order of the plan (MG-REQ-0639). `schemas` are those of the
+/// results of the models the plan reads and leaves out (MG-REQ-0717.1). A step `plan` skips has its
 /// work too: the plan made after the extractions can compute it (MG-REQ-0704.3). Every model
 /// is described before anything executes, a raw input with the columns `inputs` gives it, and
 /// its result is stored, carried to the models that read it and published under its stored
@@ -71,29 +80,41 @@ pub(crate) struct Described<'w> {
 ///
 /// # Errors
 ///
-/// Fails with [`CliError::Internal`], naming what is missing, for a plan the run cannot
-/// execute yet, a `.sql` model that reads a `.py` one; and when a port fails.
+/// Fails with [`CliError::Internal`] for a plan that does not fit `project`, and when a port
+/// fails.
 pub(crate) fn work<'w, 'a: 'w>(
     context: &Context<'a>,
     project: &ReadProject,
     plan: &Plan,
     inputs: &RunInputs<'w>,
+    mut schemas: BTreeMap<String, SchemaRef>,
 ) -> Result<Result<Described<'w>, Vec<Diagnostic>>, CliError> {
     let known = project.known();
     let macros = project.macros.texts();
     let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
-    let mut schemas: BTreeMap<String, SchemaRef> = BTreeMap::new();
+    // A seed has its declared columns, whatever its table of raw has more.
+    for seed in &project.seeds.seeds {
+        if let Some(found) = columns.get_mut(&seed.table().to_lowercase()) {
+            found.clone_from(&seed.columns);
+        }
+    }
     let mut models: BTreeMap<String, Box<dyn ModelWork + 'w>> = BTreeMap::new();
     let mut raw = None;
     let mut numbered = Vec::new();
     for step in &plan.document().steps {
         let model = model_of(project, step)?;
         if model.options.path.ends_with(".py") {
-            let (work, schema) =
-                match polars_work(context, project, (model, None), &columns, &schemas)? {
-                    Ok(planned) => planned,
-                    Err(diagnostics) => return Ok(Err(diagnostics)),
-                };
+            let (work, schema) = match polars_work(
+                context,
+                project,
+                (model, None),
+                (&columns, &schemas),
+                inputs,
+                &mut raw,
+            )? {
+                Ok(planned) => planned,
+                Err(diagnostics) => return Ok(Err(diagnostics)),
+            };
             let result = work.result();
             let schema = stored_result(&step.model, result, &schema, &mut numbered);
             if !plan.reused(&step.model) {
@@ -109,7 +130,7 @@ pub(crate) fn work<'w, 'a: 'w>(
         // The one step of a `.sql` model is named like the model (MG-REQ-0631.2).
         sql.columns = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
         if !plan.reused(&step.model) {
-            let found = (&sql, &columns, macros.clone());
+            let found = (&sql, (&columns, &schemas), macros.clone());
             let work = match computed(context, project, model, inputs, found, &mut raw)? {
                 Ok(work) => work,
                 Err(diagnostic) => return Ok(Err(vec![diagnostic])),
@@ -150,32 +171,45 @@ impl<'w> Described<'w> {
 }
 
 /// The DuckDB work of the `.sql` model `model`, described as `sql` against
-/// `columns`, with `macros`: the raw catalog it reads, resolved once into `raw`, and the
-/// sources it reads in place.
+/// `columns` and `schemas`, with `macros`: the raw catalog it reads, resolved once into `raw`,
+/// and the sources it reads in place.
 pub(crate) fn computed<'a>(
     context: &Context<'a>,
     project: &ReadProject,
     model: &ReadModel,
     inputs: &RunInputs<'_>,
-    (sql, columns, macros): (&SqlModel, &BTreeMap<String, Vec<ResultColumn>>, Vec<String>),
+    (sql, found, macros): (&SqlModel, Found<'_>, Vec<String>),
     raw: &mut Option<SqlCatalog>,
 ) -> Result<Result<SqlWork<'a>, Diagnostic>, CliError> {
-    let off = read_in_place(model, inputs.raw_off());
-    let catalogs = match raw_catalogs(context, project, model, &off, raw)? {
-        Ok(catalogs) => catalogs,
-        Err(diagnostic) => return Ok(Err(diagnostic)),
-    };
-    let (in_place, catalogs) = match in_place(context.ports, project, model, &off, catalogs)? {
+    let (in_place, catalogs) = match attached(context, project, &model.inputs, inputs, raw)? {
         Ok(attached) => attached,
         Err(diagnostic) => return Ok(Err(diagnostic)),
     };
-    Ok(sql_work(context, model, sql, columns, macros)
+    Ok(sql_work(context, model, sql, found, macros)
         .map(|work| SqlWork {
             catalogs,
             in_place,
             ..work
         })
         .map_err(|diagnostic| *diagnostic))
+}
+
+/// What a segment that reads the tables `read` attaches: the sources of those `inputs` reads in
+/// place, and the raw catalog when it reads another table of raw, resolved once into `raw`. Or
+/// the diagnostic of a source or a catalog that cannot be used.
+pub(crate) fn attached(
+    context: &Context<'_>,
+    project: &ReadProject,
+    read: &[String],
+    inputs: &RunInputs<'_>,
+    raw: &mut Option<SqlCatalog>,
+) -> Result<Result<(InPlace, Vec<SqlCatalog>), Diagnostic>, CliError> {
+    let off = read_in_place(read, inputs.raw_off());
+    let catalogs = match raw_catalogs(context, project, read, &off, raw)? {
+        Ok(catalogs) => catalogs,
+        Err(diagnostic) => return Ok(Err(diagnostic)),
+    };
+    in_place(context.ports, project, read, &off, catalogs)
 }
 
 /// The model of `step`.
@@ -194,13 +228,13 @@ pub(crate) fn is_raw(input: &str) -> bool {
         .is_some_and(|(schema, _)| schema.eq_ignore_ascii_case(RAW_ALIAS))
 }
 
-/// The catalogs `model` reads directly: raw's when it reads `raw.<table>` other than the
-/// tables `off` of sources it reads in place, resolved once into `raw` for the whole run,
+/// The catalogs a segment that reads `inputs` reads directly: raw's when it reads
+/// `raw.<table>` other than the tables `off` of sources it reads in place, resolved once into `raw` for the whole run,
 /// else none. Returns the diagnostic of a raw catalog that cannot be used.
 fn raw_catalogs(
     context: &Context<'_>,
     project: &ReadProject,
-    model: &ReadModel,
+    inputs: &[String],
     off: &[&RawOffTable],
     raw: &mut Option<SqlCatalog>,
 ) -> Result<Result<Vec<SqlCatalog>, Diagnostic>, CliError> {
@@ -208,7 +242,7 @@ fn raw_catalogs(
         let lower = input.to_lowercase();
         is_raw(input) && !off.iter().any(|table| table.table == lower)
     };
-    if !model.inputs.iter().any(in_raw) {
+    if !inputs.iter().any(in_raw) {
         return Ok(Ok(Vec::new()));
     }
     if let Some(found) = raw {
@@ -268,7 +302,9 @@ pub(crate) struct SqlModel {
 }
 
 /// Reads `model` as a step and describes its result against the columns of its inputs:
-/// steps already described, and seeds, with their declared columns.
+/// steps already described, those of Polars with the DuckDB types that hold their results
+/// exactly, and seeds, with their declared columns. Returns the diagnostic of an input DuckDB
+/// has no such type for.
 pub(crate) fn described(
     context: &Context<'_>,
     known: &KnownTables,
@@ -280,10 +316,12 @@ pub(crate) fn described(
     let path = &model.options.path;
     let mut inputs = BTreeMap::new();
     for input in &model.inputs {
-        if schemas.contains_key(input) {
-            return Err(CliError::Internal(format!(
-                "`{path}` reads the Polars model `{input}`, which a SQL segment does not read yet"
-            )));
+        if let Some(schema) = schemas.get(input) {
+            match columns_of(input, schema) {
+                Ok(found) => inputs.insert(input.clone(), found),
+                Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
+            };
+            continue;
         }
         let seed = project
             .seeds
@@ -317,6 +355,32 @@ pub(crate) fn described(
     }))
 }
 
+/// The columns of `schema`, the stored result of the Polars model `name`, as DuckDB holds them.
+fn columns_of(name: &str, schema: &Schema) -> Result<Vec<ResultColumn>, Box<Diagnostic>> {
+    let column = |field: &Arc<Field>| {
+        let data_type = field.data_type();
+        column_type(data_type)
+            .map(|data_type| ResultColumn {
+                name: field.name().clone(),
+                data_type,
+            })
+            .map_err(|_| uncarried(&format!("model `{name}`"), field.name(), data_type))
+    };
+    schema.fields().iter().map(column).collect()
+}
+
+/// The diagnostic of the column `column` of `owner`, of a type a segment cannot hold exactly.
+pub(crate) fn uncarried(
+    owner: &str,
+    column: &str,
+    data_type: &dyn std::fmt::Display,
+) -> Box<Diagnostic> {
+    Box::new(Diagnostic::of_code(
+        UNREPRESENTABLE,
+        format!("{owner}: column `{column}` has type `{data_type}`, which a run cannot carry"),
+    ))
+}
+
 /// The diagnostics of `error`, or the failure of its port.
 fn layout<T>(error: LayoutError) -> Result<Result<T, Vec<Diagnostic>>, CliError> {
     match error {
@@ -327,29 +391,33 @@ fn layout<T>(error: LayoutError) -> Result<Result<T, Vec<Diagnostic>>, CliError>
     }
 }
 
-/// The DuckDB work of `model`, whose inputs are the described steps of `columns`.
+/// The DuckDB work of `model`, whose inputs are the described steps of `columns` and the
+/// planned ones of `schemas`.
 fn sql_work<'a>(
     context: &Context<'a>,
     model: &ReadModel,
     sql: &SqlModel,
-    columns: &BTreeMap<String, Vec<ResultColumn>>,
+    (columns, schemas): Found<'_>,
     macros: Vec<String>,
 ) -> Result<SqlWork<'a>, Box<Diagnostic>> {
     let carried = |name: &str, found: &[ResultColumn]| {
         schema(found).map_err(|(column, data_type)| {
-            Box::new(Diagnostic::of_code(
-                UNREPRESENTABLE,
-                format!("model `{name}`: column `{column}` has type `{data_type}`, which a run cannot carry"),
-            ))
+            uncarried(&format!("model `{name}`"), &column, &data_type)
         })
     };
     let mut inputs = Vec::with_capacity(model.inputs.len());
     // A raw table is read from the raw catalog, not from a boundary.
     for input in model.inputs.iter().filter(|input| !is_raw(input)) {
-        let found = columns.get(input).map(Vec::as_slice).unwrap_or_default();
+        let schema = match schemas.get(input) {
+            Some(planned) => planned.clone(),
+            None => carried(
+                input,
+                columns.get(input).map(Vec::as_slice).unwrap_or_default(),
+            )?,
+        };
         inputs.push(SqlInput {
             name: input.clone(),
-            schema: carried(input, found)?,
+            schema,
             boundary: None,
         });
     }

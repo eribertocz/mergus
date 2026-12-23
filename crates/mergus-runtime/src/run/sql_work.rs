@@ -123,39 +123,9 @@ pub struct SqlWork<'a> {
 
 impl ModelWork for SqlWork<'_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
-        let failure = |code, message| StepFailure {
-            name: context.model.to_owned(),
-            code,
-            message,
-        };
-        let inputs = self
-            .tables(context)
-            .map_err(|message| failure(None, message))?;
-        let segment = Segment {
-            sql: self.sql.clone(),
-            params: self.params.clone(),
-            macros: self.macros.clone(),
-            catalogs: self
-                .catalogs
-                .iter()
-                .map(|raw| raw.catalog.clone())
-                .collect(),
-            snapshot: context.raw_snapshot,
-            duckdb_files: self.in_place.files(),
-            postgres: self.in_place.postgres_sources(),
-            in_place: self.in_place.views(),
-            inputs,
-            output: Table {
-                name: context.model.to_owned(),
-                schema: self.output.clone(),
-                boundary: Boundary {
-                    transport: Transport::SharedMemory,
-                    path: context.output.to_path_buf(),
-                },
-            },
-        };
+        let segment = self.segment(context)?;
         run_segment(self.database, self.files, &segment, context.cancel)
-            .map_err(|error| failure(Self::code(&error), self.redact(error.to_string())))
+            .map_err(|error| self.failure(context, &error))
     }
 }
 
@@ -209,6 +179,39 @@ const DUCKDB_FILE_NOT_ATTACHED: &str = "MG-0404";
 const SOURCE_UNREACHABLE: &str = "MG-0408";
 
 impl SqlWork<'_> {
+    /// The segment of the step of `context`, whose output is its result.
+    pub(super) fn segment(&self, context: &StepContext<'_>) -> Result<Segment, StepFailure> {
+        let catalogs = self.catalogs.iter().map(|raw| raw.catalog.clone());
+        Ok(Segment {
+            sql: self.sql.clone(),
+            params: self.params.clone(),
+            macros: self.macros.clone(),
+            catalogs: catalogs.collect(),
+            snapshot: context.raw_snapshot,
+            duckdb_files: self.in_place.files(),
+            postgres: self.in_place.postgres_sources(),
+            in_place: self.in_place.views(),
+            inputs: self.tables(context)?,
+            output: Table {
+                name: context.model.to_owned(),
+                schema: self.output.clone(),
+                boundary: Boundary {
+                    transport: Transport::SharedMemory,
+                    path: context.output.to_path_buf(),
+                },
+            },
+        })
+    }
+
+    /// The failure of the step of `context` because of `error`, without a secret.
+    pub(super) fn failure(&self, context: &StepContext<'_>, error: &EngineError) -> StepFailure {
+        StepFailure {
+            name: context.model.to_owned(),
+            code: Self::code(error),
+            message: self.redact(error.to_string()),
+        }
+    }
+
     /// The code of `error`: the engine's, else, for a source the segment could not attach,
     /// the code attaching it at extraction reports, else its port error's.
     fn code(error: &EngineError) -> Option<&'static str> {
@@ -222,26 +225,30 @@ impl SqlWork<'_> {
 
     /// The table of each input: at its boundary, or at the result `context` gives a step of
     /// the plan.
-    fn tables(&self, context: &StepContext<'_>) -> Result<Vec<Table>, String> {
-        let mut inputs = Vec::with_capacity(self.inputs.len());
-        for input in &self.inputs {
-            let boundary =
-                match &input.boundary {
-                    Some(boundary) => boundary.clone(),
-                    None => Boundary {
-                        transport: Transport::SharedMemory,
-                        path: context.inputs.get(&input.name).cloned().ok_or_else(|| {
-                            format!("internal error: no result for `{}`", input.name)
-                        })?,
-                    },
-                };
-            inputs.push(Table {
+    fn tables(&self, context: &StepContext<'_>) -> Result<Vec<Table>, StepFailure> {
+        let result = |name: &String| {
+            let path = context.inputs.get(name).cloned();
+            path.ok_or_else(|| StepFailure {
+                name: context.model.to_owned(),
+                code: None,
+                message: format!("internal error: no result for `{name}`"),
+            })
+        };
+        let table = |input: &SqlInput| {
+            let boundary = match &input.boundary {
+                Some(boundary) => boundary.clone(),
+                None => Boundary {
+                    transport: Transport::SharedMemory,
+                    path: result(&input.name)?,
+                },
+            };
+            Ok(Table {
                 name: input.name.clone(),
                 schema: input.schema.clone(),
                 boundary,
-            });
-        }
-        Ok(inputs)
+            })
+        };
+        self.inputs.iter().map(table).collect()
     }
 
     /// `message` with the resolved connection of each of its catalogs replaced by the
@@ -317,10 +324,8 @@ mod tests {
 
     /// `message` as a work over `catalogs` that reads `in_place` reports it.
     fn redacted(catalogs: Vec<SqlCatalog>, in_place: InPlace, message: &str) -> String {
-        let (database, files) = (
-            SimDatabase::new(0, DatabaseFaults::default()),
-            SimFileSystem::new(),
-        );
+        let database = SimDatabase::new(0, DatabaseFaults::default());
+        let files = SimFileSystem::new();
         let work = SqlWork {
             database: &database,
             files: &files,
