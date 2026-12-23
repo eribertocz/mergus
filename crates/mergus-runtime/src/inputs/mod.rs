@@ -159,7 +159,7 @@ impl<'a> RunInputs<'a> {
                             entry.insert(attach(source, &care).map_err(InputError::Source)?)
                         }
                     };
-                    let found = described(connected, item, *raw)?;
+                    let found = described(connected, item, *raw, stores.pii_key.as_ref())?;
                     if !raw {
                         raw_off.push(RawOffTable {
                             table: item.table(),
@@ -216,7 +216,7 @@ impl<'a> RunInputs<'a> {
             };
             let care = SourceCare::of(source, ports.environment);
             let mut attached = attach(source, &care).map_err(InputError::Source)?;
-            let found = described(&mut attached, item, false)?;
+            let found = described(&mut attached, item, false, None)?;
             inputs.columns.insert(item.table(), found);
             inputs.raw_off.push(RawOffTable {
                 table: item.table(),

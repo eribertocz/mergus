@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use mergus_adapter::{AdapterError, StorageAdapter};
 
-use crate::{Faults, Report, Status, concurrency, crash, operations, versions};
+use crate::{
+    Faults, Report, Status, concurrency, crash, operations, some_rows, streaming, versions,
+};
 
 /// What an adapter gives the kit: fresh stores, and clients of a store.
 pub trait Harness: Sync {
@@ -19,7 +21,8 @@ pub trait Harness: Sync {
     fn store(&self) -> Result<Self::Store, AdapterError>;
 
     /// Opens a new client of `store`. Before every storage call of the client, the harness
-    /// MUST ask [`Faults::crashed`] and fail the call when it answers `true`.
+    /// MUST ask [`Faults::crashed`] and fail the call when it answers `true`, and it MUST
+    /// report the rows of each batch the storage gives the client with [`Faults::given`].
     ///
     /// # Errors
     ///
@@ -46,6 +49,10 @@ fn checks<H: Harness>() -> Vec<Check<H>> {
         ("commit returns new versions", operations::new_versions::<H>),
         ("pin_recipe", operations::pin_recipe::<H>),
         ("read_at unknown version", operations::unknown_version::<H>),
+        ("read_at streams", streaming::bounded::<H>),
+        ("read_at of a load", some_rows::read_load::<H>),
+        ("read_at of keys", some_rows::read_keys::<H>),
+        ("write of keys", some_rows::write_keys::<H>),
         ("expire keeps live versions", versions::expire_live::<H>),
         (
             "expire keeps the rollback window",

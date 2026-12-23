@@ -75,8 +75,9 @@ pub use config::{
     CheckList, ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
     DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, DeprecatedValue, Effective, ModelOptions, Origin,
     PROD, ProjectLimits, Schedule, SecretForm, SecretUse, Section, Setting, Source, Trigger,
-    TriggerKind, UndeclaredEnvironment, check_lists, deprecated_values, key_line, parse_positive,
-    parse_wall_time, read_configuration, read_model_options, secret_references, toml_to_json,
+    TriggerKind, UndeclaredEnvironment, check_lists, deprecated_values, is_dev, key_line,
+    parse_positive, parse_wall_time, read_configuration, read_model_options, secret_references,
+    toml_to_json,
 };
 pub use error::{
     LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError, StepEditError,

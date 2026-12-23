@@ -15,6 +15,7 @@ use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{FileSystem, PortError};
 
 use super::candidate::{self, Rows};
+use super::freshness::{self, Members};
 use crate::{GoldTable, ReadProject, gold_capabilities, plan_levels};
 
 /// The engine of every gold table: the DuckLake adapter.
@@ -235,8 +236,13 @@ impl Tables {
     /// The gold tables of stage 6, in the order planned then kept. The model of a kept table
     /// is its name. Each entry says whether gold is `encrypted` (MG-REQ-1053.1) and, unless
     /// it is copied from another environment's manifest, has the `location` of the gold
-    /// catalog (MG-REQ-0254.8).
-    pub(super) fn gold(&self, location: &str, encrypted: bool) -> Vec<GoldTable> {
+    /// catalog (MG-REQ-0254.8) and the `freshness` the project declares (MG-REQ-0259).
+    pub(super) fn gold(
+        &self,
+        location: &str,
+        encrypted: bool,
+        declared: &Members,
+    ) -> Vec<GoldTable> {
         let planned = self.planned.iter().map(|table| {
             let mut entry = table
                 .previous
@@ -245,6 +251,10 @@ impl Tables {
             if !table.copied {
                 entry.encrypted = encrypted;
                 location.clone_into(&mut entry.location);
+            }
+            if !table.copied && !table.reused {
+                let declared = declared.get(&table.name);
+                freshness::update(&mut entry.freshness, declared, table.rows.is_some());
             }
             let write = table.rows.as_ref().map(|rows| {
                 entry.physical.clone_from(&table.physical);
@@ -258,14 +268,19 @@ impl Tables {
                 write,
             }
         });
-        let kept = self.kept.iter().map(|entry| GoldTable {
-            model: entry.name.clone(),
-            entry: Table {
+        let kept = self.kept.iter().map(|entry| {
+            let mut entry = Table {
                 encrypted,
                 location: location.to_owned(),
                 ..entry.clone()
-            },
-            write: None,
+            };
+            let declared = declared.get(&entry.name);
+            freshness::update(&mut entry.freshness, declared, false);
+            GoldTable {
+                model: entry.name.clone(),
+                entry,
+                write: None,
+            }
         });
         planned.chain(kept).collect()
     }
@@ -308,5 +323,73 @@ fn new_entry(name: &str, location: &str) -> Table {
             reason: None,
         },
         pii: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An entry at `/before`, not encrypted, of data of `before`, without a target.
+    fn entry(name: &str) -> Table {
+        let mut entry = new_entry(name, "/before");
+        entry.freshness.data_as_of = Some("before".to_owned());
+        entry
+    }
+
+    /// The gold model `name` of a plan, not written by the run.
+    fn planned(name: &str, copied: bool, reused: bool) -> PlanTable {
+        PlanTable {
+            model: name.to_owned(),
+            name: name.to_owned(),
+            physical: name.to_owned(),
+            definition: String::new(),
+            rows: None,
+            previous: Some(entry(name)),
+            copied,
+            reused,
+        }
+    }
+
+    /// MG-REQ-0259: an entry not written keeps its `data_as_of` and takes the declared target;
+    /// one of `prod` keeps both. Only one copied from another gold keeps where it is.
+    #[test]
+    fn mg_req_0259_only_entries_of_prod_keep_their_target() {
+        let tables = Tables {
+            planned: vec![
+                planned("skipped", false, false),
+                planned("copied", true, false),
+                planned("reused", false, true),
+            ],
+            kept: vec![entry("kept"), entry("removed")],
+            levels: BTreeMap::new(),
+            lineage: BTreeMap::new(),
+        };
+        let declared = Freshness {
+            data_as_of: Some("now".to_owned()),
+            fresh: Some("1d".to_owned()),
+        };
+        let names = ["skipped", "copied", "reused", "kept"];
+        let declared: Members = names.map(|name| (name.to_owned(), declared.clone())).into();
+        let gold = tables.gold("/gold", true, &declared);
+        let found: Vec<_> = gold
+            .iter()
+            .map(|table| {
+                let entry = &table.entry;
+                assert!(table.write.is_none());
+                assert_eq!(entry.freshness.data_as_of.as_deref(), Some("before"));
+                let fresh = entry.freshness.fresh.as_deref();
+                let place = (entry.location.as_str(), entry.encrypted);
+                (entry.name.as_str(), place, fresh)
+            })
+            .collect();
+        let expected = [
+            ("skipped", ("/gold", true), Some("1d")),
+            ("copied", ("/before", false), None),
+            ("reused", ("/gold", true), None),
+            ("kept", ("/gold", true), Some("1d")),
+            ("removed", ("/gold", true), None),
+        ];
+        assert_eq!(found, expected);
     }
 }

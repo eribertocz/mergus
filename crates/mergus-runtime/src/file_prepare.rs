@@ -6,18 +6,21 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::{DatabaseConnection, FileSystem};
 use mergus_source::{
-    Assigned, Dialect, FileColumn, FileFormat, FileOptions, FileReadError, FileScan, RawNames,
-    ReadColumn, common_type, file_columns, hive_partitions, json_layout, lossless,
-    refuse_encrypted, sniff_dialect, sql_type,
+    Assigned, Dialect, FileColumn, FileFormat, FileOptions, FileScan, RawNames, ReadColumn,
+    file_columns, hive_partitions, json_layout, refuse_encrypted, sniff_dialect,
 };
 
 use crate::file_error::FileLoadError;
 use crate::file_pii::{FilePii, Pseudonymized};
 use crate::file_plan::Planned;
 use crate::file_rows::RawTypes;
+use crate::mask::Mask;
 
 /// The type of a column no file gives a type, and of hive columns (MG-REQ-0456.2).
-const VARCHAR: &str = "VARCHAR";
+pub(crate) const VARCHAR: &str = "VARCHAR";
+
+/// The widest type of an integer a file gives.
+const HUGEINT: &str = "HUGEINT";
 
 /// A file to read, with its dialect, its columns and their raw names, and its hive columns.
 #[derive(Clone, Debug)]
@@ -34,6 +37,8 @@ pub(crate) struct Prepared {
     pub(crate) fields: Vec<FileColumn>,
     /// Its columns decided `pseudonymize`, read as `VARCHAR` (MG-REQ-1033).
     pub(crate) pseudonymized: Vec<Pseudonymized>,
+    /// Its columns masked in a `dev-*` environment (MG-REQ-1205.3).
+    pub(crate) masked: BTreeSet<String>,
     /// Its hive columns: raw name and value.
     pub(crate) hive: Vec<(String, String)>,
     /// A JSON file holding one top-level array (MG-REQ-0454.2).
@@ -52,6 +57,20 @@ impl Prepared {
         }
     }
 
+    /// Takes the columns `pii` masks, each of the type raw holds its masked values in
+    /// (MG-REQ-1205.3).
+    fn mask(&mut self, pii: &FilePii<'_>) {
+        for (column, raw) in &mut self.columns {
+            if pii.masks(raw) {
+                column.data_type = Mask::raw_type(&column.data_type);
+                self.masked.insert(raw.clone());
+            }
+        }
+        let hive = self.hive.iter().map(|(raw, _)| raw);
+        self.masked
+            .extend(hive.filter(|raw| pii.masks(raw)).cloned());
+    }
+
     /// Every column of the file, in its order.
     pub(crate) fn fields(&self) -> Vec<FileColumn> {
         self.fields.clone()
@@ -63,11 +82,14 @@ impl Prepared {
             .iter()
             .filter_map(|(column, raw)| {
                 let (_, data_type) = types.iter().find(|(name, _)| name == raw)?;
+                // A masked integer of any size is read whole, and masked into a `BIGINT`.
+                let wide = self.masked.contains(raw) && Mask::of(data_type) == Mask::Integer;
+                let data_type = if wide { HUGEINT } else { data_type };
                 Some(ReadColumn {
                     name: column.name.clone(),
                     file_type: column.data_type.clone(),
                     raw: raw.clone(),
-                    data_type: data_type.clone(),
+                    data_type: data_type.to_owned(),
                 })
             })
             .collect()
@@ -110,6 +132,7 @@ pub(crate) fn prepare(
         columns: Vec::new(),
         fields: Vec::new(),
         pseudonymized: Vec::new(),
+        masked: BTreeSet::new(),
         hive: Vec::new(),
         json_array: false,
     };
@@ -124,6 +147,7 @@ pub(crate) fn prepare(
         // An empty file gives zero rows and no column (MG-REQ-0454.5).
         let assigned = names.assign(&file, &hive_names, &options.rename);
         prepared.hive = kept_hive(names, assigned, hive);
+        prepared.mask(pii);
         return Ok(prepared);
     }
     let dialect = layout((&mut *connection, fs), options, &mut prepared)?;
@@ -139,6 +163,7 @@ pub(crate) fn prepare(
     prepared.pseudonymized = named.pseudonymized;
     prepared.hive = kept_hive(names, hive_assigned, hive);
     prepared.dialect = dialect;
+    prepared.mask(pii);
     Ok(prepared)
 }
 
@@ -264,128 +289,4 @@ fn layout(
             None
         }
     })
-}
-
-/// The raw types of a load: those `held` by raw, followed by the columns raw lacks, each of
-/// the type `columns` declares, else the narrowest type every file's type of it widens to,
-/// else `VARCHAR` (MG-REQ-0456.1, MG-REQ-0456.2, MG-REQ-0456.4). With held types, a Parquet
-/// column whose type does not widen losslessly to its raw type fails (MG-REQ-0456.3).
-pub(crate) fn raw_types(
-    options: &FileOptions,
-    files: &[Prepared],
-    held: Option<&RawTypes>,
-) -> Result<RawTypes, FileLoadError> {
-    let mut types: RawTypes = held.cloned().unwrap_or_default();
-    if let Some(held) = held {
-        incompatible(options, files, held)?;
-    }
-    let (order, mut found) = inferred(files, &types);
-    for raw in order {
-        let inferred = found.remove(&raw).flatten();
-        let data_type = options
-            .columns
-            .get(&raw)
-            .cloned()
-            .or(inferred)
-            .unwrap_or_else(|| VARCHAR.to_owned());
-        types.push((raw, data_type));
-    }
-    for (raw, data_type) in &mut types {
-        if let Some(declared) = options.columns.get(raw) {
-            data_type.clone_from(declared);
-        }
-        // MG-REQ-1031.3: a pseudonym is a `VARCHAR`.
-        if files
-            .iter()
-            .any(|file| file.pseudonymized.iter().any(|(name, _)| name == raw))
-        {
-            VARCHAR.clone_into(data_type);
-        }
-    }
-    declared_types(options, files)?;
-    Ok(types)
-}
-
-/// The type found for each column a load adds: `None` while no file gives one.
-type Found = BTreeMap<String, Option<String>>;
-
-/// The columns of `files` that `known` lacks, in the order they are first found, each with
-/// the narrowest type every file's type of it casts to, `None` when no file gives one
-/// (MG-REQ-0456.2).
-fn inferred(files: &[Prepared], known: &RawTypes) -> (Vec<String>, Found) {
-    let mut found: BTreeMap<String, Option<String>> = BTreeMap::new();
-    let mut order: Vec<String> = Vec::new();
-    for file in files {
-        let hive = file.hive.iter().map(|(raw, _)| (raw, None));
-        let columns = file.columns.iter().map(|(column, raw)| (raw, Some(column)));
-        for (raw, column) in columns.chain(hive) {
-            if known.iter().any(|(name, _)| name == raw) {
-                continue;
-            }
-            if !found.contains_key(raw) {
-                order.push(raw.clone());
-                found.insert(raw.clone(), None);
-            }
-            let Some(column) = column.filter(|column| column.has_values) else {
-                continue;
-            };
-            let next = match found.get(raw).cloned().flatten() {
-                Some(known) => common_type(&known, &column.data_type),
-                None => column.data_type.clone(),
-            };
-            found.insert(raw.clone(), Some(next));
-        }
-    }
-    (order, found)
-}
-
-/// Fails, naming a file that has the column, when a type `columns` declares cannot be
-/// written into SQL (MG-REQ-0007).
-fn declared_types(options: &FileOptions, files: &[Prepared]) -> Result<(), FileLoadError> {
-    for (raw, data_type) in &options.columns {
-        if sql_type(data_type).is_some() {
-            continue;
-        }
-        let file = files
-            .iter()
-            .find(|file| file.columns.iter().any(|(_, name)| name == raw))
-            .map_or_else(String::new, |file| file.planned.file.path.clone());
-        return Err(FileReadError::Malformed {
-            file,
-            message: format!("`{data_type}` is not a DuckDB type"),
-        }
-        .into());
-    }
-    Ok(())
-}
-
-/// The first Parquet column of `files` whose type does not widen losslessly to the type raw
-/// holds (MG-REQ-0456.3); a column of `columns` takes its declared type in every load.
-fn incompatible(
-    options: &FileOptions,
-    files: &[Prepared],
-    held: &RawTypes,
-) -> Result<(), FileLoadError> {
-    if options.format != FileFormat::Parquet {
-        return Ok(());
-    }
-    for file in files {
-        for (column, raw) in &file.columns {
-            if options.columns.contains_key(raw) {
-                continue;
-            }
-            let Some((_, raw_type)) = held.iter().find(|(name, _)| name == raw) else {
-                continue;
-            };
-            if !lossless(&column.data_type, raw_type) {
-                return Err(FileLoadError::Incompatible {
-                    file: file.planned.file.path.clone(),
-                    column: raw.clone(),
-                    raw_type: raw_type.clone(),
-                    file_type: column.data_type.clone(),
-                });
-            }
-        }
-    }
-    Ok(())
 }

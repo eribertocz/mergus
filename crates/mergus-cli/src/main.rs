@@ -45,6 +45,7 @@ mod cli_schema;
 mod commands;
 mod confirm;
 mod detector;
+mod dev;
 mod diagnostic;
 mod diff;
 mod doctor;

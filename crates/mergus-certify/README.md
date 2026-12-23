@@ -13,6 +13,10 @@ Conformance kit every storage adapter must pass.
 - Crashes a client at every storage call from the start of a write, through the time between
   write and commit, to the end of the commit. After each crash a new client finds the
   published version intact and the crashed write published whole or not at all.
+- Reads a version of 16 batches and fails an adapter that holds more than 4 of them in memory
+  (MG-REQ-0279). The harness reports the rows of each batch its storage gives.
+- Reads the rows of a load and of some keys, and writes the rows of some keys: an adapter that
+  narrows these forms gives the same rows as the whole operation (MG-REQ-0285.2).
 - Checks concurrency: a client moved between threads, a later client seeing earlier commits,
   and, when concurrent clients are declared, two clients appending at once without losing
   rows.

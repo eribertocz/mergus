@@ -106,12 +106,14 @@
 #![forbid(unsafe_code)]
 
 mod change;
+mod chunk_finish;
 mod chunk_load;
 mod chunk_names;
 mod chunk_read;
 mod chunk_rows;
 mod chunk_step;
 mod diff;
+mod encrypted;
 mod file_current;
 mod file_describe;
 mod file_error;
@@ -126,6 +128,8 @@ mod file_resume;
 mod file_rows;
 mod file_sample;
 mod file_step;
+mod file_types;
+mod file_write;
 mod freshness;
 mod held;
 mod inputs;
@@ -134,6 +138,7 @@ mod leak;
 mod lease;
 mod load_error;
 mod manifest_chain;
+mod mask;
 mod pii;
 mod pii_labels;
 mod preview;
@@ -143,6 +148,7 @@ mod publish;
 mod raw_error;
 mod raw_load;
 mod raw_open;
+mod raw_reads;
 mod raw_rows;
 mod raw_scan;
 mod raw_write;
@@ -226,8 +232,8 @@ pub use retention::{
 };
 pub use reuse::{
     MIXED_RUN, MixedRun, PROD_UNREADABLE, ProdProject, ReuseError, ReusePorts, SHARED_TABLE,
-    check_shared_writes, mixed_run, prod_manifest, read_reused, reused_definitions, reused_entry,
-    shares_prod_gold,
+    check_shared_writes, masked_models, mixed_run, prod_manifest, read_reused, reused_definitions,
+    reused_entry, shares_prod_gold,
 };
 pub use rollback::{
     NO_PREVIOUS_MANIFEST, PREVIOUS_EXPIRED, ROLLBACK_MOVED, RollbackError, RollbackPlan,

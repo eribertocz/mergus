@@ -3,19 +3,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use arrow::array::{RecordBatch, RecordBatchIterator};
+use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
-use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::VersionRef;
 use mergus_ports::Timestamp;
 use mergus_source::{IncrementalReader, LateRows};
 
 use crate::RawError;
-use crate::chunk_load::{LoadOutcome, Stores, TableLoad, load_rows, rows_error};
+use crate::chunk_finish::{Target, last_commit, live_rows, load_rows};
+use crate::chunk_load::{LoadOutcome, Stores, TableLoad, rows_error};
 use crate::chunk_names::Named;
-use crate::chunk_rows::{Current, deleted_flags, stamped};
 use crate::file_names::stage_names;
 use crate::load_error::LoadError;
-use crate::raw_rows::{Metadata, conform};
+use crate::raw_rows::Metadata;
 use crate::registry::{LoadMode, LoadRecord, LoadResult, checked_record_load, micros};
 
 /// The load in progress.
@@ -48,8 +48,8 @@ impl Step<'_> {
     }
 }
 
-/// The source schema, the raw schema and the current rows of a load that read a schema.
-pub(crate) type Shape = (SchemaRef, SchemaRef, Current);
+/// The source schema and the raw schema of a load that read a schema.
+pub(crate) type Shape = (SchemaRef, SchemaRef);
 
 /// What the chunks of a load did.
 pub(crate) struct Progress {
@@ -59,66 +59,56 @@ pub(crate) struct Progress {
     pub(crate) raw_version: Option<VersionRef>,
     /// The rows read, those committed before a resume included (MG-REQ-0514).
     pub(crate) read: i64,
-    /// The keys read, to find one read twice (MG-REQ-0518.3).
+    /// The keys of the chunk read last, to find one read twice (MG-REQ-0518.3): each chunk
+    /// starts after the largest key of the one before it.
     pub(crate) seen: BTreeSet<arrow::row::OwnedRow>,
 }
 
-/// Ends the load of `step`: appends the deletes of a due `compare` to `changes`, rewrites
-/// `current` from the load's rows in the same commit, then records the load in `ops.loads`
-/// with its watermark (MG-REQ-0418.1, MG-REQ-0413).
+/// Ends the load of `step`: appends the deletes of a due `compare` to `changes` and changes
+/// the rows of `current` whose keys the load touched, in the same commit, then records the
+/// load in `ops.loads` with its watermark (MG-REQ-0418.1, MG-REQ-0413, MG-REQ-0460.4).
 pub(crate) fn finish(
     stores: &mut Stores<'_>,
     reader: &mut IncrementalReader<'_>,
     step: &Step<'_>,
     progress: Progress,
-    changes: &str,
-    current: &str,
+    (changes, current): (&str, &str),
 ) -> Result<LoadOutcome, LoadError> {
-    let load = step.load;
-    let Some((source, schema, rows)) = progress.shape else {
-        let empty = RecordBatch::new_empty(std::sync::Arc::new(arrow::datatypes::Schema::empty()));
-        let ended = Ended {
-            read: 0,
-            checked: None,
-            late: None,
-        };
-        return recorded(stores, reader, step, progress.raw_version, &empty, ended);
-    };
-    let raw_version = progress.raw_version;
-    let loaded = load_rows(stores.raw, changes, raw_version.as_ref(), &step.load_id)?;
-    let loaded = match loaded {
-        Some(loaded) => conform(&loaded, &schema),
-        None => Ok(RecordBatch::new_empty(schema.clone())),
-    }
-    .map_err(|error| rows_error(load, error))?;
-    let compare = reader.compare_due(step.checked, step.extracted_at);
-    let (deletes, new_current, late) =
-        match final_rows(reader, step, compare, (&source, &schema, &rows), &loaded) {
-            Ok(rows) => rows,
-            Err(error) => return Err(record_failed(stores, step, true, error)),
-        };
-    if deletes.num_rows() > 0 {
-        write(stores.raw, changes, WriteMode::Append, deletes)?;
-    }
-    write(stores.raw, current, WriteMode::Replace, new_current)?;
-    let raw_version = Some(stores.raw.commit().map_err(RawError::Storage)?);
-    let checked = compare.then_some(step.extracted_at);
-    let ended = Ended {
+    let mut ended = Ended {
         read: progress.read,
-        checked,
-        late,
+        checked: None,
+        late: None,
     };
-    recorded(stores, reader, step, raw_version, &loaded, ended)
+    let Some((source, schema)) = progress.shape else {
+        ended.read = 0;
+        return recorded(stores, reader, step, progress.raw_version, None, ended);
+    };
+    let target = Target {
+        changes,
+        current,
+        version: progress.raw_version,
+        source,
+        schema,
+    };
+    let highest = highest(stores, reader, step, &target)?;
+    let compare = reader.compare_due(step.checked, step.extracted_at);
+    let (raw_version, late) = match last_commit(stores, reader, step, &target, compare) {
+        Ok(ended) => ended,
+        Err(error) => return Err(record_failed(stores, step, true, error)),
+    };
+    ended.checked = compare.then_some(step.extracted_at);
+    ended.late = late;
+    recorded(stores, reader, step, Some(raw_version), highest, ended)
 }
 
-/// Records the unfinished load of `step` whose last commit was made, its rows `prior`: only
-/// its `ops.loads` row was missing (MG-REQ-0418.2). Whether it compared is known again from
-/// its `_extracted_at` and the last compare.
+/// Records the unfinished load of `step`, whose last commit was made: only its `ops.loads`
+/// row was missing (MG-REQ-0418.2). Whether it compared is known again from its
+/// `_extracted_at` and the last compare.
 pub(crate) fn record_only(
     stores: &mut Stores<'_>,
     reader: &mut IncrementalReader<'_>,
     step: &Step<'_>,
-    prior: &RecordBatch,
+    changes: &str,
 ) -> Result<LoadOutcome, LoadError> {
     let compare = reader.compare_due(step.checked, step.extracted_at);
     let read = reader.rows_through(None)?;
@@ -128,22 +118,44 @@ pub(crate) fn record_only(
         late: None,
     };
     let raw_version = step.load.raw_version.clone();
-    let read = read_rows(reader, prior).map_err(|error| rows_error(step.load, error))?;
-    recorded(stores, reader, step, raw_version, &read, ended)
+    let empty: SchemaRef = std::sync::Arc::new(arrow::datatypes::Schema::empty());
+    let target = Target {
+        changes,
+        current: changes,
+        version: raw_version.clone(),
+        source: std::sync::Arc::clone(&empty),
+        schema: empty,
+    };
+    let highest = highest(stores, reader, step, &target)?;
+    recorded(stores, reader, step, raw_version, highest, ended)
 }
 
-/// The rows of `rows`, a load's rows in `__changes`, that were read from the source: all but
-/// the deletes of a `compare`, which carry the last known values. With `column:<name>` a
-/// delete was read; with another policy every delete comes from a `compare`. These are the
-/// rows `finish` takes the watermark from, before its compare (MG-REQ-0412.1).
-fn read_rows(
+/// The row with the largest incremental value among the rows of the load of `step` that were
+/// read from the source: all but the deletes of a `compare`, which carry the last known
+/// values. With `column:<name>` a delete was read; with another policy every delete comes
+/// from a `compare` (MG-REQ-0412.1).
+fn highest(
+    stores: &Stores<'_>,
     reader: &IncrementalReader<'_>,
-    rows: &RecordBatch,
-) -> Result<RecordBatch, arrow::error::ArrowError> {
-    if let mergus_source::DeletePolicy::Column(_) = reader.options().deletes {
-        return Ok(rows.clone());
+    step: &Step<'_>,
+    target: &Target<'_>,
+) -> Result<Option<RecordBatch>, LoadError> {
+    if step.load.table.incremental.is_none() {
+        return Ok(None);
     }
-    live_rows(rows)
+    let reads_deletes = matches!(
+        reader.options().deletes,
+        mergus_source::DeletePolicy::Column(_)
+    );
+    let mut highest = None;
+    for batch in load_rows(stores, step, target)?.into_iter().flatten() {
+        let mut batch = crate::raw_reads::read(batch)?;
+        if !reads_deletes {
+            batch = live_rows(&batch).map_err(|error| rows_error(step.load, error))?;
+        }
+        highest = reader.highest(highest, &batch)?;
+    }
+    Ok(highest)
 }
 
 /// How a load ended, for its `ops.loads` row.
@@ -156,21 +168,20 @@ struct Ended {
     late: Option<LateRows>,
 }
 
-/// Records the finished load of `step`, whose committed rows are `loaded`, in `ops.loads`, in
-/// one commit with the raw columns it added in `ops.raw_columns` (MG-REQ-0408), with the largest incremental value of `loaded` as `watermark_after`, or the previous
-/// watermark when none has a value (MG-REQ-0412.1, MG-REQ-0413).
+/// Records the finished load of `step` in `ops.loads`, in one commit with the raw columns it
+/// added in `ops.raw_columns` (MG-REQ-0408), with the incremental value of `highest` as
+/// `watermark_after`, or the previous watermark without one (MG-REQ-0412.1, MG-REQ-0413).
 fn recorded(
     stores: &mut Stores<'_>,
     reader: &mut IncrementalReader<'_>,
     step: &Step<'_>,
     raw_version: Option<VersionRef>,
-    loaded: &RecordBatch,
+    highest: Option<RecordBatch>,
     ended: Ended,
 ) -> Result<LoadOutcome, LoadError> {
-    let watermark = if loaded.num_rows() > 0 {
-        reader.watermark(std::slice::from_ref(loaded))?
-    } else {
-        None
+    let watermark = match highest {
+        Some(row) => reader.watermark(&[row])?,
+        None => None,
     };
     let watermark = watermark.or_else(|| step.before.clone());
     let record = record(
@@ -190,82 +201,6 @@ fn recorded(
     outcome.late = ended.late;
     outcome.renumbered.clone_from(&step.named.renumbered);
     Ok(outcome)
-}
-
-/// The deletes of the last commit, the current rows it writes and the very late rows: for a
-/// table without `key`, the load's rows that are not deletes; otherwise the current rows with
-/// the load applied, less what a due `compare` found deleted (MG-REQ-0415.3).
-fn final_rows(
-    reader: &mut IncrementalReader<'_>,
-    step: &Step<'_>,
-    compare: bool,
-    shape: (&SchemaRef, &SchemaRef, &Current),
-    loaded: &RecordBatch,
-) -> Result<(RecordBatch, RecordBatch, Option<LateRows>), LoadError> {
-    let load = step.load;
-    let schema = shape.1;
-    let arrow = |error| LoadError::Raw(rows_error(load, error));
-    let empty = RecordBatch::new_empty(schema.clone());
-    if load.table.key.is_empty() {
-        return Ok((empty, live_rows(loaded).map_err(arrow)?, None));
-    }
-    let merged = shape.2.merged(loaded).map_err(arrow)?;
-    if !compare {
-        return Ok((empty, merged, None));
-    }
-    let found = reader.compare(std::slice::from_ref(&merged), step.extracted_at)?;
-    let metadata = Metadata {
-        load_id: step.load_id.clone(),
-        extracted_at: micros(step.extracted_at),
-    };
-    let (deletes, kept) =
-        apply_deletes(shape, loaded, &merged, &found.deleted, &metadata).map_err(arrow)?;
-    Ok((deletes, kept, found.late))
-}
-
-/// The deletes a `compare` found, as rows of `__changes` with the last known values, minus
-/// the keys this load already holds as deletes, which a resumed load committed before; and
-/// `merged`, the current rows, without their keys.
-fn apply_deletes(
-    (source, schema, current): (&SchemaRef, &SchemaRef, &Current),
-    loaded: &RecordBatch,
-    merged: &RecordBatch,
-    found: &[RecordBatch],
-    metadata: &Metadata,
-) -> Result<(RecordBatch, RecordBatch), arrow::error::ArrowError> {
-    let mask = deleted_flags(loaded)?.into_iter().map(Some).collect();
-    let done = arrow::compute::filter_record_batch(loaded, &mask)?;
-    let done: BTreeSet<_> = current.keys_of(std::slice::from_ref(&done))?;
-    let deletes = stamped(found, source, schema, metadata, true)?;
-    let deletes = current.without(&deletes, &done)?;
-    let gone = current.keys_of(std::slice::from_ref(&deletes))?;
-    let kept = current.without(merged, &gone)?;
-    Ok((deletes, kept))
-}
-
-/// The rows of `loaded` that are not deletes.
-fn live_rows(loaded: &RecordBatch) -> Result<RecordBatch, arrow::error::ArrowError> {
-    let mask = deleted_flags(loaded)?
-        .iter()
-        .map(|deleted| Some(!deleted))
-        .collect();
-    arrow::compute::filter_record_batch(loaded, &mask)
-}
-
-/// Stages `rows` for `table` through `raw`.
-fn write(
-    raw: &mut dyn StorageAdapter,
-    table: &str,
-    mode: WriteMode,
-    rows: RecordBatch,
-) -> Result<(), RawError> {
-    let schema = rows.schema();
-    raw.write(
-        table,
-        mode,
-        Box::new(RecordBatchIterator::new([Ok(rows)], schema)),
-    )?;
-    Ok(())
 }
 
 /// Records `step` as failed with the code of `error` when it committed nothing, and returns

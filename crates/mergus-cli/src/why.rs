@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
+use crate::environment;
 use crate::error::CliError;
 use crate::exit;
 use crate::models::{self, ProjectModel};
@@ -64,7 +65,7 @@ pub(crate) fn command(
     else {
         return Ok((exit::SUCCESS, diagnostics));
     };
-    let seen = match configuration.for_environment(ports.env) {
+    let seen = match environment::seen(ports, &root, &configuration) {
         Ok(seen) => seen,
         Err(error) => return Ok((exit::SUCCESS, vec![undeclared(&error)])),
     };

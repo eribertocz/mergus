@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use mergus_ports::Database;
 use mergus_project::Source;
 use mergus_security::{ExposeSecret, Reference};
 use mergus_source::{
@@ -19,7 +20,7 @@ const DUCKDB: &str = "duckdb";
 /// The `engine` of a PostgreSQL source.
 const POSTGRESQL: &str = "postgresql";
 
-/// Attaches the database source `source` of the project at `root` read-only: PostgreSQL
+/// Attaches the database source `source` of the project at `root` read-only to `database`: PostgreSQL
 /// with the value of [`SourceCare::extraction_reference`] and the budget of `care`, a
 /// DuckDB file at its `location`. Returns `Ok(None)` for a source that is not a database
 /// read by DuckDB.
@@ -30,9 +31,8 @@ const POSTGRESQL: &str = "postgresql";
 /// from the declared one, or of a source that cannot be reached.
 pub(crate) fn attach(
     ports: &Ports<'_>,
-    root: &Path,
-    source: &Source,
-    care: &SourceCare,
+    database: Option<&dyn Database>,
+    (root, source, care): (&Path, &Source, &SourceCare),
 ) -> Result<Option<AttachedSource>, Box<Diagnostic>> {
     let text = |key: &str| source.file.value.get(key).and_then(|value| value.as_str());
     if text("kind") != Some("database") {
@@ -42,7 +42,7 @@ pub(crate) fn attach(
     if engine != Some(POSTGRESQL) && engine != Some(DUCKDB) {
         return Ok(None);
     }
-    let Some(database) = ports.database else {
+    let Some(database) = database else {
         let error = InspectError::Unreachable {
             source_name: source.name.clone(),
             detail: "no DuckDB is available: there is no user cache directory for its extensions"

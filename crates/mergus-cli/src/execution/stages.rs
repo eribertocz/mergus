@@ -10,6 +10,7 @@ use super::reuse::{Reuse, adopt};
 use super::{finish, gates, stored};
 use crate::detector;
 use crate::diagnostic::Diagnostic;
+use crate::environment;
 use crate::error::CliError;
 use crate::inputs::{Tokens, raw_tokens, run_inputs};
 use crate::models::Project;
@@ -59,6 +60,7 @@ pub(super) fn stages(
 ) -> Result<Staged, CliError> {
     let context = stage.0;
     let mut request = request.clone();
+    environment::prepare_own_raw(context.ports, &read.root)?;
     let store = match stored::of_project(context, read)? {
         Ok(store) => store,
         Err(diagnostic) => return Ok(Staged::Refused(vec![diagnostic])),
@@ -130,7 +132,7 @@ fn checked(
         Ok(plan) => plan,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
-    if let Some(diagnostic) = reuse.and_then(|reuse| reuse.shared_write(&plan)) {
+    if let Some(diagnostic) = reuse.and_then(|reuse| reuse.shared_write(context.ports.env, &plan)) {
         return Ok(Err(vec![diagnostic]));
     }
     let pii = match pii::of_read(context.ports.sql_parser, read)? {
@@ -224,14 +226,17 @@ fn inputs(read: &ReadProject) -> impl Iterator<Item = &String> {
 /// The version of each raw table and seed the models of `read` read, selected or not, as the
 /// loads recorded so far leave them (MG-REQ-0711.1), or the diagnostic of why they cannot be
 /// read.
-fn tokens(ports: &Ports<'_>, read: &ReadProject) -> Result<Result<Tokens, Diagnostic>, CliError> {
+pub(super) fn tokens(
+    ports: &Ports<'_>,
+    read: &ReadProject,
+) -> Result<Result<Tokens, Diagnostic>, CliError> {
     let place = (read.root.as_path(), &read.configuration);
     raw_tokens(ports, place, &read.seeds.seeds, inputs(read))
 }
 
 /// No version of any raw table of `read`, for the plan of a run that stops at stage 4 because
 /// they cannot be read; it executes nothing.
-fn unknown(read: &ReadProject) -> Tokens {
+pub(super) fn unknown(read: &ReadProject) -> Tokens {
     inputs(read)
         .filter(|input| is_raw(input))
         .map(|input| (input.clone(), None))

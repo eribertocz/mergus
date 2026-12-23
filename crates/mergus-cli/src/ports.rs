@@ -139,6 +139,14 @@ impl<'a> Ports<'a> {
         }
     }
 
+    /// These ports, whose work `cancel` cancels.
+    pub(crate) fn with_cancel(&self, cancel: CancelToken) -> Ports<'a> {
+        Ports {
+            cancel,
+            ..self.on_environment(self.env)
+        }
+    }
+
     /// These ports, with the environment `environment`.
     pub(crate) fn with_environment<'b>(&self, environment: &'b dyn Environment) -> Ports<'b>
     where

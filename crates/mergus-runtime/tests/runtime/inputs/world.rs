@@ -115,13 +115,7 @@ impl World {
         let mut attach = |source: &Source, care: &SourceCare| {
             assert_eq!(source.name, "erp");
             let chunk = care.budget().chunk_rows.get();
-            Ok(fixture::attach(
-                &rows,
-                Some(chunk),
-                DEFAULT_OVERLAP,
-                None,
-                &ALL,
-            ))
+            Ok(fixture::attach(&rows, Some(chunk), DEFAULT_OVERLAP, &ALL))
         };
         self.inputs_with(project, plan, &mut attach)
     }

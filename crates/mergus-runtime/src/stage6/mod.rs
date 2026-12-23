@@ -6,6 +6,7 @@ mod candidate;
 mod checks;
 mod definitions;
 mod documents;
+mod freshness;
 mod gold;
 mod outputs;
 mod partitions;
@@ -101,6 +102,9 @@ pub struct RunPublication<'a> {
     pub lease: Option<&'a dyn crate::PointerLease>,
     /// The reason of each table in breach at publication, by name (MG-REQ-0732.2).
     pub breaches: &'a std::collections::BTreeMap<String, String>,
+    /// The `_extracted_at` of the newest load the run made of each raw table, which the
+    /// `data_as_of` of the tables it writes comes from (MG-REQ-0259.1).
+    pub extracted: &'a std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
 }
 
 /// Runs stage 6 of the run of `read`, whose stage 5 executed `plan` with no failed step,
@@ -126,9 +130,8 @@ pub fn publish_run(
     let catalog = CatalogStore::local(ports.files, &gold_dir);
     let previous = Previous::read(&catalog, ports.environment)?;
     let manifest = previous.as_ref().map(Previous::manifest);
-    let manifests = (manifest, ports.prod);
-    let tables = tables::tables(ports.files, read, plan, (manifests, ports.shares_prod))
-        .map_err(unusable)?;
+    let manifests = ((manifest, ports.prod), ports.shares_prod);
+    let tables = tables::tables(ports.files, read, plan, manifests).map_err(unusable)?;
     definitions::check_definitions(&catalog, ports.environment, &tables)?;
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
     let lake = gold::catalog(&read.root, &target.gold)
@@ -158,10 +161,11 @@ pub fn publish_run(
         lease: ports.lease,
         breaches: ports.breaches,
     };
-    let model = &target.model;
+    let (model, at) = (&target.model, gold::manifest_location(&gold.catalog));
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
     checks.labels = Some(&labels);
-    let mut gold_tables = tables.gold(&gold::manifest_location(&gold.catalog), target.encrypted);
+    let fresh = freshness::members(read, ports.extracted, ports.clock.now())?;
+    let mut gold_tables = tables.gold(&at, target.encrypted, &fresh);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
     publish(&stage, &mut adapter, gold_tables, &mut checks)
 }

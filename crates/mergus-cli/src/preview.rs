@@ -27,6 +27,7 @@ use crate::args::Invocation;
 use crate::arrow_types::schema;
 use crate::commands::{LIMIT, MODEL, OFFSET, STEP};
 use crate::diagnostic::Diagnostic;
+use crate::environment;
 use crate::error::CliError;
 use crate::execution::reuse::{Reuse, prod_of};
 use crate::execution::{interpreter, of_run, parameters, stored};
@@ -93,7 +94,13 @@ pub(crate) fn command(
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    match shown(ports, invocation, output) {
+    let number = |option| invocation.value(option).and_then(count);
+    let rows = (
+        number(OFFSET).unwrap_or_default(),
+        number(LIMIT).unwrap_or(DEFAULT_LIMIT),
+    );
+    let name = invocation.value(MODEL).unwrap_or_default();
+    match shown(ports, (name, invocation.value(STEP)), rows, output) {
         Ok(diagnostics) => Ok((exit::SUCCESS, diagnostics)),
         Err(Stop::Cancelled) => Ok((exit::CANCELLED, Vec::new())),
         Err(Stop::Refused(diagnostics)) => Ok((exit::SUCCESS, diagnostics)),
@@ -101,16 +108,37 @@ pub(crate) fn command(
     }
 }
 
+/// The preview `mergus dev` refreshes (MG-REQ-1308): the last step of a model, as `mergus
+/// preview <model>` shows it.
+pub(crate) struct LastStep;
+
+impl crate::dev::Preview for LastStep {
+    fn refresh(
+        &self,
+        ports: &Ports<'_>,
+        model: &str,
+        output: &mut Output<'_>,
+    ) -> Result<Option<Vec<Diagnostic>>, CliError> {
+        match shown(ports, (model, None), (0, DEFAULT_LIMIT), output) {
+            Ok(diagnostics) | Err(Stop::Refused(diagnostics)) => Ok(Some(diagnostics)),
+            Err(Stop::Cancelled) => Ok(None),
+            // The output that cannot be written, or a defect of Mergus: nothing to watch for.
+            Err(Stop::Failed(error @ CliError::Internal(_))) => Err(error),
+            Err(Stop::Failed(error)) => Ok(Some(vec![Diagnostic::of_cli(&error)])),
+        }
+    }
+}
+
 // size: one command, read in order: its project, its cycle, its step and what it reports
-/// Reads the project, computes the step in a cycle of its own and reports it; returns the
-/// warnings.
+/// Reads the project, computes the step of the model `name` in a cycle of its own and reports
+/// its `rows`, how many it skips and how many it shows; returns the warnings.
 fn shown(
     ports: &Ports<'_>,
-    invocation: &Invocation,
+    (name, step): (&str, Option<&str>),
+    rows: (u64, u64),
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, Stop> {
     let project = valid(models::read(ports))?;
-    let name = invocation.value(MODEL).unwrap_or_default();
     if project.model(name).is_none() {
         let names = project.models.iter().map(|model| model.name());
         return Err(unknown("model", name, names).into());
@@ -145,12 +173,7 @@ fn shown(
         model,
         request,
     };
-    let number = |option| invocation.value(option).and_then(count);
-    let rows = (
-        number(OFFSET).unwrap_or_default(),
-        number(LIMIT).unwrap_or(DEFAULT_LIMIT),
-    );
-    let page = preview.page(invocation.value(STEP), rows)?;
+    let page = preview.page(step, rows)?;
     output.preview(name, rows.0, &page)?;
     // MG-REQ-0689: the Python functions applied to rows never fail the preview.
     let mut warnings: Vec<Diagnostic> = read.warnings.iter().map(Diagnostic::of_warning).collect();
@@ -191,8 +214,7 @@ fn read(
         ReadError::Unreadable(error) => CliError::Unreadable(error.to_string()).into(),
     })?;
     let original = read.configuration.clone();
-    read.configuration = original
-        .for_environment(ports.env)
+    read.configuration = environment::seen(ports, &project.root, &original)
         .map_err(|error| CliError::Internal(error.to_string()))?;
     Ok((read, original))
 }

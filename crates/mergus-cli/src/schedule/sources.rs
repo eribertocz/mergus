@@ -45,7 +45,7 @@ pub(crate) fn check(
     };
     let mut attach_source = |source: &Source| -> Result<AttachedSource, String> {
         let care = SourceCare::of(source, ports.env);
-        match attach(ports, root, source, &care) {
+        match attach(ports, ports.database, (root, source, &care)) {
             Ok(Some(attached)) => Ok(attached),
             Ok(None) => Err(format!("source `{}` cannot be attached", source.name)),
             Err(diagnostic) => Err(diagnostic.message),

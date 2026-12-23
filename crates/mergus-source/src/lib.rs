@@ -67,6 +67,7 @@ mod brake;
 mod care;
 mod check;
 mod compare;
+mod compare_keys;
 mod copied;
 mod engine;
 mod file_layout;
@@ -100,7 +101,7 @@ mod window;
 pub use brake::{AfterFailure, Brake, SourceIncident, read_with_brake};
 pub use care::{Budget, Load, SourceCare};
 pub use check::{check_pii, check_sources};
-pub use compare::Comparison;
+pub use compare::{Comparison, Found};
 pub use copied::copied_tables;
 pub use engine::{
     AttachedSource, ConnectError, DatabaseEngine, EngineIdentity, attach_duckdb_file,

@@ -15,9 +15,11 @@ use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{Clock, Database, FileSystem};
-use mergus_project::{Configuration, Layout, PROD};
+use mergus_project::{Configuration, Layout, PROD, Source};
+use mergus_security::PiiDecisions;
+use mergus_source::declared_tables;
 
-use crate::raw_open::Encrypted;
+use crate::encrypted::Encrypted;
 use crate::stage6::{gold_catalog, resolve};
 use crate::{Previous, Zone, ZoneStorage, zone_storage};
 
@@ -186,6 +188,39 @@ pub fn reused_definitions(layout: &Layout, prod: &MergusManifest) -> BTreeMap<St
             Some((model.to_owned(), entry.definition.clone()?))
         })
         .collect()
+}
+
+/// Those of `models`, each with the tables it reads, that a `dev-*` environment never reuses from `prod`: those that read,
+/// directly or through other models, a raw table with a column decided `pseudonymize` or
+/// `allow` in `sources`, whose values its own raw holds under its own key (MG-REQ-1203.6).
+#[must_use]
+pub fn masked_models(models: &[(&str, &[String])], sources: &[Source]) -> BTreeSet<String> {
+    let mut masked: BTreeSet<String> = BTreeSet::new();
+    for source in sources {
+        let decisions = PiiDecisions::of(source);
+        for table in declared_tables(source) {
+            let held = decisions.table(&table.name);
+            if held.values().any(|decision| decision.label().is_some()) {
+                let names = table.raw(&source.name);
+                masked.extend([names.current, names.changes].map(|name| name.to_lowercase()));
+            }
+        }
+    }
+    let mut own = BTreeSet::new();
+    loop {
+        let reads =
+            |input: &String| masked.contains(&input.to_lowercase()) || own.contains(input.as_str());
+        let found: BTreeSet<String> = models
+            .iter()
+            .filter(|(_, inputs)| inputs.iter().any(reads))
+            .map(|(name, _)| (*name).to_owned())
+            .collect();
+        // Each round holds what the one before held.
+        if found.len() == own.len() {
+            return own;
+        }
+        own = found;
+    }
 }
 
 /// Checks that `plan`, of the models of `layout`, writes no physical table the `prod`
