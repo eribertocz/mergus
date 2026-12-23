@@ -23,6 +23,12 @@ pub enum Unit {
 
 impl Unit {
     /// Its seconds.
+    ///
+    /// ```
+    /// use mergus_contracts::time::Unit;
+    ///
+    /// assert_eq!(Unit::Hour.seconds(), 3_600);
+    /// ```
     #[must_use]
     pub fn seconds(self) -> u64 {
         match self {
@@ -84,6 +90,15 @@ pub struct Interval {
 impl Interval {
     /// Reads `text` in either form; `None` for any other text, and for a duration DuckDB's
     /// `INTERVAL` cannot hold.
+    ///
+    /// ```
+    /// use mergus_contracts::time::Interval;
+    ///
+    /// let interval = Interval::parse("1 day 12 hours").unwrap();
+    /// assert_eq!(interval.to_string(), "1 day 12 hours");
+    /// assert_eq!(Interval::parse("36h").unwrap().to_string(), "36 hours");
+    /// assert!(Interval::parse("soon").is_none());
+    /// ```
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         Self::interval_form(text).or_else(|| Self::compact_form(text))
@@ -129,18 +144,41 @@ impl Interval {
     }
 
     /// Whether it was read from the deprecated form (MG-REQ-0384.4).
+    ///
+    /// ```
+    /// use mergus_contracts::time::Interval;
+    ///
+    /// assert!(Interval::parse("36h").unwrap().is_deprecated());
+    /// assert!(!Interval::parse("36 hours").unwrap().is_deprecated());
+    /// ```
     #[must_use]
     pub fn is_deprecated(&self) -> bool {
         self.deprecated
     }
 
     /// How long it is.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use mergus_contracts::time::Interval;
+    ///
+    /// let interval = Interval::parse("2 minutes").unwrap();
+    /// assert_eq!(interval.duration(), Duration::from_secs(120));
+    /// ```
     #[must_use]
     pub fn duration(&self) -> Duration {
         Duration::from_secs(self.seconds)
     }
 
     /// The shortest unit it is written with.
+    ///
+    /// ```
+    /// use mergus_contracts::time::{Interval, Unit};
+    ///
+    /// let interval = Interval::parse("1 day 12 hours").unwrap();
+    /// assert_eq!(interval.shortest_unit(), Unit::Hour);
+    /// ```
     #[must_use]
     pub fn shortest_unit(&self) -> Unit {
         let units = self.parts.iter().map(|(_, unit)| *unit);
@@ -149,6 +187,12 @@ impl Interval {
 
     /// Writes it as `<n>s|m|h|d` in its shortest unit, the form of `fresh` in a manifest:
     /// `1 day 12 hours` is `36h`.
+    ///
+    /// ```
+    /// use mergus_contracts::time::Interval;
+    ///
+    /// assert_eq!(Interval::parse("1 day 12 hours").unwrap().compact(), "36h");
+    /// ```
     #[must_use]
     pub fn compact(&self) -> String {
         let unit = self.shortest_unit();
