@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use mergus_ports::{CancelToken, Child, PortError, ProcessCommand, Spawner};
 use mergus_sim::{SimChildScript, SimSpawner};
 
-use super::{Machine, ask, assert_story};
+use super::{Machine, ask, assert_story, flag};
 
 /// Starts the children of a [`SimSpawner`], and gives Ctrl-C once one started.
 pub(super) struct Interrupting<'a>(pub(super) &'a SimSpawner, pub(super) CancelToken);
@@ -46,7 +46,7 @@ fn mg_req_0748_5_the_scheduler_says_its_decisions_and_relays_its_runs() {
         code: Some(0),
         ..SimChildScript::default()
     });
-    ask!(machine, schedule, ScheduleRequest);
+    ask!(machine, schedule, ScheduleRequest, flag("--json"));
     ask!(machine, schedule_status, ScheduleStatusRequest);
     assert_story!(machine, "scheduled");
 }

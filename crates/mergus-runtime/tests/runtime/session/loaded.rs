@@ -99,6 +99,9 @@ fn mg_req_1121_2_a_table_that_is_not_fresh_is_in_breach() {
         .sleep(std::time::Duration::from_secs(3 * 3600));
     ask!(machine, status, StatusRequest);
     ask!(machine, why, WhyRequest, word("sales"));
+    // A project that cannot be read, here for its macros, judges no table.
+    machine.write("macros/one.sql", "CREATE MACRO same(a) AS;\n");
+    ask!(machine, status, StatusRequest);
     assert_story!(machine, "breach");
 }
 

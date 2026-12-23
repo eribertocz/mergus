@@ -274,12 +274,13 @@ fn mg_req_1222_a_promotion_of_an_old_plan_runs_again() {
         return;
     }
     ask!(machine, run, RunRequest);
-    for (model, input) in [("totals", "sales"), ("best", "totals"), ("worst", "best")] {
-        let path = format!("models/gold/trade/{model}.sql");
-        machine.write(
-            &path,
-            &format!("SELECT count(*) AS n, 1 AS one FROM {input}\n"),
-        );
+    // Each reads the one before, so that they run in order.
+    for (path, text) in [
+        ("totals.sql", "SELECT count(*) AS n, 1 AS one FROM sales\n"),
+        ("best.sql", "SELECT max(n) AS n FROM totals\n"),
+        ("worst.sql", "SELECT min(n) AS n FROM best\n"),
+    ] {
+        machine.write(&format!("models/gold/trade/{path}"), text);
     }
     ask!(machine, run, RunRequest, option("--env", "staging"));
     // `prod` moves after `staging` was planned.
