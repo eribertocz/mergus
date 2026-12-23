@@ -68,6 +68,10 @@ sql-concatenation:
 crate-docs:
     cargo xtask crate-docs
 
+# Fails when a crate holds more than 10,000 lines of code (MG-REQ-0117).
+crate-size:
+    cargo xtask crate-size
+
 # Fails when the error catalog of `crates/mergus-cli/errors/` is incomplete, or a code in the
 # code has no file (MG-REQ-1335).
 error-catalog:
