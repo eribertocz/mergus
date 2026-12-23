@@ -290,3 +290,19 @@ pub(crate) fn parameters(request: &PlanRequest) -> RunParameters {
         ..RunParameters::default()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    #[test]
+    fn mg_req_0603_the_run_parameters_are_the_start_of_the_run() {
+        let mut request = PlanRequest::new("0.5.0", "staging", BTreeSet::new());
+        request.run_start = Instant::from_unix_seconds(20_809 * SECONDS_PER_DAY + 3_723);
+        let values = parameters(&request);
+        assert_eq!(values.run_date, 20_809);
+        assert_eq!(values.run_time, (20_809 * 86_400 + 3_723) * 1_000_000);
+    }
+}

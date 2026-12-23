@@ -28,7 +28,7 @@ fn files() -> SimFileSystem {
 
 /// The entry of the table `name`, data as of `data_as_of` with the target `1h`, and
 /// `warned` tests warned.
-fn table(name: &str, data_as_of: &str, warned: i64) -> Value {
+pub(in crate::tests) fn table(name: &str, data_as_of: &str, warned: i64) -> Value {
     let quality = if warned > 0 { "warned" } else { "passed" };
     json!({
         "name": name, "physical": format!("{name}__1"), "level": "A", "engine": "ducklake",
@@ -42,6 +42,13 @@ fn table(name: &str, data_as_of: &str, warned: i64) -> Value {
 
 /// Publishes in `prod` a manifest of the tables `orders`, stale and warned, and `shops`.
 pub(in crate::tests) fn publish(files: &SimFileSystem) -> String {
+    let shops = table("gold.sales.shops", "2026-11-22T23:00:00.000Z", 0);
+    let orders = table("gold.sales.orders", "2026-11-22T20:00:00.000Z", 2);
+    publish_tables(files, &[shops, orders])
+}
+
+/// Publishes in `prod` a manifest of `tables`, each one of [`table`], and returns its id.
+pub(in crate::tests) fn publish_tables(files: &SimFileSystem, tables: &[Value]) -> String {
     let id = "00f067aa0ba902b7a3ce929d0e0e4736";
     let manifest: MergusManifest = serde_json::from_value(json!({
         "contract": "mergus_manifest", "contract_version": 1,
@@ -50,10 +57,7 @@ pub(in crate::tests) fn publish(files: &SimFileSystem) -> String {
         "state_document_id": {"origin": "ducklake:prod", "snapshot": "1"},
         "published_at": "2026-11-22T20:00:00.000Z", "readable_until": "2026-11-29T20:00:00.000Z",
         "catalogs": [],
-        "tables": [
-            table("gold.sales.shops", "2026-11-22T23:00:00.000Z", 0),
-            table("gold.sales.orders", "2026-11-22T20:00:00.000Z", 2),
-        ],
+        "tables": tables,
         "model_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
         "run_id": "0af7651916cd43dd8448eb211c80319c", "mergus_version": "0.8.0", "hash": "",
     }))

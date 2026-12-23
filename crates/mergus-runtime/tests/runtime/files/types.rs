@@ -59,6 +59,23 @@ fn first_load_infers() {
     assert_eq!(sorted(&world.current(), "code"), ["007", "008"]);
 }
 
+/// A declared type that is none stops the table, naming a file that has the column
+/// (MG-REQ-0007).
+#[test]
+fn mg_req_0007_a_declared_type_that_is_none_stops_the_table() {
+    let mut world = World::new("no-type");
+    let orders = source(json!({
+        "path": "*.csv", "format": "csv", "columns": { "amount": "INT); DROP" },
+    }));
+    world.write("a.csv", b"id\n1\n");
+    world.write("b.csv", b"id,amount\n2,20\n");
+    let error = world.load(&orders).unwrap_err().to_string();
+    assert!(
+        error.contains("b.csv") && !error.contains("a.csv"),
+        "{error}"
+    );
+}
+
 /// MG-REQ-0456.3 and .4: later CSV files are read with the raw types; a raw column a file
 /// lacks is NULL and reported; a new column is added.
 fn later_loads_hold() {

@@ -2,6 +2,7 @@
 //! read, from the first load, so that blocked and pseudonymized values never reach raw.
 
 use arrow::array::RecordBatch;
+use arrow::datatypes::DataType;
 use mergus_project::{ConfigFile, Source};
 use mergus_security::{NormalForm, PiiKey, SecretString};
 use serde_json::{Value, json};
@@ -90,6 +91,20 @@ fn mg_req_1031_pii_applied_before_raw_files() {
             ]
         );
     }
+}
+
+/// MG-REQ-1031.3: only the pseudonymized column is a `VARCHAR`; the others keep their type.
+#[test]
+fn mg_req_1031_3_a_pseudonym_is_text_and_the_rest_keep_their_type() {
+    let mut world = World::new("pii-types");
+    world.write("a.csv", b"id,tax_id\n1,123\n");
+    world.pii_key = Some(key());
+    let decided = source(json!({ "orders.tax_id": "pseudonymize" }));
+    world.load(&decided).unwrap();
+    let schema = world.current().schema();
+    let type_of = |name: &str| schema.field_with_name(name).unwrap().data_type().clone();
+    assert_eq!(type_of("tax_id"), DataType::Utf8);
+    assert_eq!(type_of("id"), DataType::Int64);
 }
 
 #[test]
