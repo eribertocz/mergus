@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use arrow::error::ArrowError;
 use mergus_ports::real::{
-    RealDatabase, RealEnvironment, RealFileSystem, RealNetwork, RealProcess, RealPython,
-    RealPythonInstaller, RealRandom,
+    RealDatabase, RealEnvironment, RealFileSystem, RealNetwork, RealPython, RealPythonInstaller,
+    RealRandom,
 };
 use mergus_ports::{
     Cause, Database, DatabaseLocation, Environment, FileSystem, HttpRequest, Network, Place,
-    PortError, PortName, Process, ProcessCommand, PythonInstaller, Random,
+    PortError, PortName, PythonInstaller, Random,
 };
 
 /// A new, empty directory for the test `name`, under the target directory of the tests.
@@ -145,8 +145,11 @@ fn mg_req_0153_arrow_files_are_decoded_or_fail_with_their_kind() {
         "MG-0109",
         &["/data/orders.arrow", "no footer"],
     );
-    let cut = ArrowError::IoError("cut".to_owned(), Error::from(ErrorKind::UnexpectedEof));
-    check(&place().decoding(&cut), "MG-0109", &["/data/orders.arrow"]);
+    // A file shorter than its footer ends early, or is sought before its start.
+    for kind in [ErrorKind::UnexpectedEof, ErrorKind::InvalidInput] {
+        let cut = ArrowError::IoError("cut".to_owned(), Error::from(kind));
+        check(&place().decoding(&cut), "MG-0109", &["/data/orders.arrow"]);
+    }
     let written = ArrowError::IoError("full".to_owned(), full());
     check(&place().encoding(&written), "MG-0106", &[]);
     check(&place().decoding(&written), "MG-0106", &[]);
@@ -279,6 +282,9 @@ fn mg_req_0153_real_file_system_reports_a_full_disk() {
 #[cfg(unix)]
 #[test]
 fn mg_req_0153_real_process_reports_access_denied() {
+    use mergus_ports::real::RealProcess;
+    use mergus_ports::{Process, ProcessCommand};
+
     let program = scratch("process").join("program");
     RealFileSystem.write(&program, b"#!/bin/sh\n").unwrap();
     let shown = program.display().to_string();

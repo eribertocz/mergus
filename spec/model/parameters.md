@@ -70,7 +70,8 @@ MG-REQ-0305 and each value a literal of the type table, which gives the paramete
    and exit code 1 that names the environment, the key and both types.
 3. MG-REQ-0693.3: a model, a raw table, a seed, a step of a `.py` model or a macro named like
    a parameter is a validation error with the next free `MG-06xx` code and exit code 1 that
-   names both.
+   names both. The run parameters count as parameters. The name of a raw table or a seed is the
+   one a step gives it, such as `erp__orders`.
 4. MG-REQ-0693.4: the value a run uses is the environment's, else the one of `[parameters]`.
    No command that writes a table can change it (MG-REQ-0697).
 5. MG-REQ-0693.5: a parameter is a setting, never a secret: a value MUST NOT be a secret
@@ -111,25 +112,29 @@ MG-REQ-0614:
    `datetime.` or `typing.`, or `pl.LazyFrame`, and it does not fit what the argument
    receives, the step is a validation error with the next free `MG-06xx` code and exit code
    1 that names the step, the argument, the annotation and the type received. Other
-   annotations are not checked.
+   annotations are not checked. An annotation fits the type of the same name alone, with one
+   exception: `float` also takes an integer. So `int` takes no `bool` and `date` no `datetime`,
+   which Python would accept and Polars computes otherwise; the items of a `list[...]` too.
 3. MG-REQ-0695.3: `period_start` and `period_end` are rejected outside an incremental model
    with `partition_by`, as MG-REQ-0694.1 says.
 
 - Kind: behavior
 - Verify: test `mg_req_0695_polars_parameters_as_arguments`
-- Decision: 0129
+- Decision: 0129, 0158
 - Depends: MG-REQ-0614, MG-REQ-0679
 
 ### MG-REQ-0696 · A project parameter enters the fingerprint of its users
 
 The fingerprint's `parameters` (MG-REQ-0743) of a model MUST hold each project parameter it
-reads, name to value, the value encoded as canonical JSON (MG-REQ-0208): dates and times as
-their RFC 3339 text. Changing a parameter MUST change only the fingerprints of the models
-that read it, and of their dependents through their inputs.
+reads, name to `{"type", "value"}`: its DuckDB type, such as `DATE`, and its value as canonical
+JSON (MG-REQ-0208), dates and times as their RFC 3339 text. The type is there because the text
+`2026-04-01` and that date, or `1` and `1.0`, are one value in JSON and give different results.
+Changing a parameter MUST change only the fingerprints of the models that read it, and of their
+dependents through their inputs.
 
 - Kind: behavior
 - Verify: test `mg_req_0696_parameter_changes_refingerprint_readers_only`
-- Decision: 0129
+- Decision: 0129, 0158
 
 ### MG-REQ-0697 · Another value only where nothing is published
 

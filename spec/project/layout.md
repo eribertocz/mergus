@@ -128,7 +128,9 @@ rejected construct, with exit code 1, when:
    statement (`json_serialize_sql` accepts only `SELECT`, so `ATTACH`, `COPY`, `INSTALL`,
    `LOAD`, `SET`, `PRAGMA` and every write fail here);
 2. MG-REQ-0374.2: it calls a table function other than `range`, `generate_series` and
-   `unnest` (this rejects `read_csv`, `read_parquet`, `glob`, `query` and the like);
+   `unnest` (this rejects `read_csv`, `read_parquet`, `glob`, `query` and the like). A table
+   macro of the project (MG-REQ-0641) may be called; the body of every macro is held to the
+   points of this rule, so no macro reads what a model cannot;
 3. MG-REQ-0374.3: a base-table name is not a name of MG-REQ-0305 (this rejects `FROM
    'file.csv'` and URLs);
 4. MG-REQ-0374.4: it calls `getenv`, `nextval`, `currval` or `setseed`.
@@ -136,7 +138,7 @@ rejected construct, with exit code 1, when:
 - Kind: behavior
 - Verify: test `mg_req_0374_side_effects_rejected`
 - Depends: MG-REQ-0308, MG-REQ-0193
-- Decision: 0023
+- Decision: 0023, 0158
 
 
 ### MG-REQ-0375 · Models form no cycle
