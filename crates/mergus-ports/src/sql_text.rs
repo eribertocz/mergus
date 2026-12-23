@@ -238,7 +238,7 @@ const fn placeholder(text: &[u8], at: usize) -> Option<usize> {
     let mut end = at + 1;
     while end < text.len() {
         match text[end] {
-            b'}' => return Some(end),
+            b'}' if end > at + 1 => return Some(end),
             b'0'..=b'9' if end == at + 1 => return None,
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' => end += 1,
             _ => return None,

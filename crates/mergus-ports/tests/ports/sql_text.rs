@@ -7,8 +7,9 @@ use mergus_ports::{
 };
 
 /// The text DuckDB returns for the one value of `query`.
+#[cfg(test)]
 fn value(query: &SqlText, params: &[SqlValue]) -> String {
-    let database = RealDatabase::new(&std::env::temp_dir());
+    let database = RealDatabase::new(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")));
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     let rows = connection.query_arrow(query, params).unwrap();
     let column = arrow::array::cast::as_string_array(rows[0].column(0));
@@ -35,7 +36,11 @@ fn mg_req_0151_a_text_is_built_from_constants_and_parts() {
         sql!("SELECT {'a': 1, 'b': '{1}'}, { x }, {one} {", one).as_str(),
         "SELECT {'a': 1, 'b': '{1}'}, { x }, {table} {one} {"
     );
-    assert_eq!(sql!("SELECT {'a': 1}").as_str(), "SELECT {'a': 1}");
+    assert_eq!(sql!("SELECT {'a': 1}, {}").as_str(), "SELECT {'a': 1}, {}");
+    assert_eq!(
+        sql!("SELECT '{}', {one}", one).as_str(),
+        "SELECT '{}', {table} {one}"
+    );
 }
 
 #[test]

@@ -86,11 +86,8 @@ fn mg_req_1102_journal_survives_crash() {
         strings(&mut store, &run),
         [format!("{OTHER} run crashed null")]
     );
-    let steps = strings(
-        &mut store,
-        &sql!("SELECT model || ' ' || \"rows\" FROM steps"),
-    );
-    assert_eq!(steps, ["orders 3"]);
+    let steps = sql!("SELECT model || ' ' || \"rows\" FROM steps");
+    assert_eq!(strings(&mut store, &steps), ["orders 3"]);
     drop(store);
 
     // Loading it twice adds no row twice.
@@ -104,14 +101,12 @@ fn mg_req_1102_journal_survives_crash() {
     )
     .unwrap();
     let mut store = reopen(&root);
-    assert_eq!(
-        strings(&mut store, &sql!("SELECT count(*) FROM runs")),
-        ["1"]
-    );
-    assert_eq!(
-        strings(&mut store, &sql!("SELECT count(*) FROM steps")),
-        ["1"]
-    );
+    for rows in [
+        sql!("SELECT count(*) FROM runs"),
+        sql!("SELECT count(*) FROM steps"),
+    ] {
+        assert_eq!(strings(&mut store, &rows), ["1"], "{rows}");
+    }
     drop(store);
     locked_journals(&root, &settings);
 }

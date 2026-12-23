@@ -117,25 +117,17 @@ fn mg_req_1104_ops_retention_tiers() {
         query(&mut store, &summary, &day),
         ["* 1 1 1500 5 1 1 1", "orders 1 1 20 5 1 1 1"]
     );
-    assert_eq!(strings(&mut store, &sql!("SELECT run_id FROM runs")), [RUN]);
-    assert_eq!(
-        strings(&mut store, &sql!("SELECT count(*) FROM steps")),
-        ["1"]
-    );
-    assert_eq!(
-        strings(&mut store, &sql!("SELECT count(*) FROM quality")),
-        ["0"]
-    );
-    // The open incident stays; the resolved one goes.
-    assert_eq!(
-        strings(&mut store, &sql!("SELECT state FROM incidents")),
-        ["open"]
-    );
-    // Summary rows more than 13 months old go.
-    assert_eq!(
-        strings(&mut store, &sql!("SELECT count(*) FROM daily_summary")),
-        ["3"]
-    );
+    for (rows, expected) in [
+        (sql!("SELECT run_id FROM runs"), RUN),
+        (sql!("SELECT count(*) FROM steps"), "1"),
+        (sql!("SELECT count(*) FROM quality"), "0"),
+        // The open incident stays; the resolved one goes.
+        (sql!("SELECT state FROM incidents"), "open"),
+        // Summary rows more than 13 months old go.
+        (sql!("SELECT count(*) FROM daily_summary"), "3"),
+    ] {
+        assert_eq!(strings(&mut store, &rows), [expected], "{rows}");
+    }
 }
 
 #[cfg(test)]
