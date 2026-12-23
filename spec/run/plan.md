@@ -39,7 +39,9 @@ version of its output contract:
 A model whose fingerprint equals that of an available result (in gold or work) MUST be
 skipped and its result reused. A published model that is skipped while its gold table does not
 hold that result, as after a run that failed before publishing or after a rollback, MUST be
-published from it: a run never leaves old rows as if they were current.
+published from it: a run never leaves old rows as if they were current. For this, each table entry
+of the manifest has the optional member `fingerprint`, that of the result it holds (`mergus_manifest`
+1.5.0); an entry without it counts as another result.
 
 - Kind: behavior
 - Verify: test `mg_req_0712_unchanged_model_skipped`
