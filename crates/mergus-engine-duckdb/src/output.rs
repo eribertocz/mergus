@@ -3,14 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
+use arrow::datatypes::Schema;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText,
     quote_identifier, sql,
 };
 
-use crate::exact::{Zones, conform, nullable};
-use crate::segment::{create_table, path_value, rejected, unless_cancelled};
+use crate::exact::{Zones, conform, duckdb_type, nullable, unrepresentable};
+use crate::segment::{path_value, rejected, unless_cancelled};
 use crate::stored::stored_batch;
 use crate::transport::ArrowSink;
 use crate::{EngineError, Segment};
@@ -173,5 +174,27 @@ fn remove(files: &dyn FileSystem, path: &Path) -> Result<(), EngineError> {
             .remove_dir_all(&spill)
             .map_err(|error| fail(&spill, error))?;
     }
+    Ok(())
+}
+
+/// Creates the table `table` with the columns of `schema`, each in the DuckDB type that holds
+/// it exactly. `label` names the input or output in errors.
+pub(crate) fn create_table(
+    session: &mut dyn DatabaseConnection,
+    label: &str,
+    table: &str,
+    schema: &Schema,
+) -> Result<(), EngineError> {
+    let mut columns = Vec::with_capacity(schema.fields().len());
+    for field in schema.fields() {
+        let data_type = duckdb_type(field.data_type())
+            .map_err(|reason| unrepresentable(label, field.name(), reason))?;
+        let name = quote_identifier(field.name());
+        columns.push(sql!("{name} {data_type}", name, data_type));
+    }
+    let table = quote_identifier(table);
+    let columns = SqlText::join(columns, &sql!(", "));
+    let create = sql!("CREATE TABLE {table} ({columns})", table, columns);
+    session.execute(&create, &[])?;
     Ok(())
 }

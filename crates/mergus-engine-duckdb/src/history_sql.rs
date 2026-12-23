@@ -13,6 +13,32 @@ use crate::history::ChangeDetection;
 /// its value becomes `_valid_from` (MG-REQ-0663.6).
 pub(crate) const BY_TYPES: [&str; 3] = ["DATE", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE"];
 
+/// The staged rows of the changes `input`, whose key is `key`, in the order of their loads: `by` is the
+/// first choice of `_valid_from`.
+pub(crate) fn staged_changes(
+    columns: &SqlText,
+    by: &SqlText,
+    (key, input): (&SqlText, &SqlText),
+) -> SqlText {
+    sql!(
+        "CREATE TEMP TABLE mergus_history_rows AS SELECT {columns}, \
+         COALESCE({by}CAST(\"_extracted_at\" AS TIMESTAMPTZ)) AS _mergus_from, \
+         COALESCE(\"_deleted\", false) AS _mergus_deleted, \
+         COALESCE(CAST(\"_deleted_at\" AS TIMESTAMPTZ), \
+         getvariable('mergus_detected_at')) AS _mergus_at, \
+         CAST(\"_load_id\" AS VARCHAR) AS _mergus_load, \
+         row_number() OVER (PARTITION BY {key} \
+         ORDER BY \"_extracted_at\", \"_load_id\") AS _mergus_round \
+         FROM {input} WHERE \"_load_id\" IN (SELECT load_id FROM mergus_history_ok) \
+         AND (getvariable('mergus_after') IS NULL \
+         OR \"_load_id\" > getvariable('mergus_after'))",
+        columns,
+        by,
+        key,
+        input
+    )
+}
+
 /// The `_valid_from` of a version that `incoming` opens, given `latest`, the key's current
 /// version, a tombstone included: a `by` value that is not later than `latest`'s
 /// `_valid_from` gives way to the detection time, so no range is empty or inverted

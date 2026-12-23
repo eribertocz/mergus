@@ -177,7 +177,7 @@ fn mg_req_0633_output_table_is_apart_from_an_input_of_its_name() {
         "/w/i.parquet",
     );
     let path = SqlValue::Text("/w/i.parquet".to_owned());
-    database.record_execute("SET VARIABLE mergus_input_0 = ?", vec![path], 0);
+    database.record_execute("SET VARIABLE \"mergus_input_0\" = ?", vec![path], 0);
     let file = "read_parquet(getvariable('mergus_input_0'))";
     let names: ArrayRef = Arc::new(StringArray::from(vec!["id"]));
     let types: ArrayRef = Arc::new(StringArray::from(vec!["BIGINT"]));

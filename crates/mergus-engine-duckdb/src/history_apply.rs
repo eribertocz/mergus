@@ -9,7 +9,7 @@ use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, sql}
 
 use crate::EngineError;
 use crate::history::{ChangeDetection, Deletes, History, HistoryInput};
-use crate::history_sql::{BY_TYPES, changed, scalar_i64, scalar_text, valid_from};
+use crate::history_sql::{BY_TYPES, changed, scalar_i64, scalar_text, staged_changes, valid_from};
 
 /// The raw metadata columns of a changes view, never columns of a history table
 /// (MG-REQ-0667.3).
@@ -174,7 +174,7 @@ fn stage(
     history: &History,
     names: &Names,
 ) -> Result<(), EngineError> {
-    let Names { input, key, .. } = names;
+    let input = &names.input;
     let columns = SqlText::join(&names.columns, &sql!(", "));
     let by = match &history.by {
         ChangeDetection::Increases(column) => {
@@ -189,23 +189,7 @@ fn stage(
             let set = sql!("SET VARIABLE mergus_after = CAST(? AS VARCHAR)");
             let after = after.clone().map_or(SqlValue::Null, SqlValue::Text);
             session.execute(&set, &[after])?;
-            sql!(
-                "CREATE TEMP TABLE mergus_history_rows AS SELECT {columns}, \
-                 COALESCE({by}CAST(\"_extracted_at\" AS TIMESTAMPTZ)) AS _mergus_from, \
-                 COALESCE(\"_deleted\", false) AS _mergus_deleted, \
-                 COALESCE(CAST(\"_deleted_at\" AS TIMESTAMPTZ), \
-                 getvariable('mergus_detected_at')) AS _mergus_at, \
-                 CAST(\"_load_id\" AS VARCHAR) AS _mergus_load, \
-                 row_number() OVER (PARTITION BY {key} \
-                 ORDER BY \"_extracted_at\", \"_load_id\") AS _mergus_round \
-                 FROM {input} WHERE \"_load_id\" IN (SELECT load_id FROM mergus_history_ok) \
-                 AND (getvariable('mergus_after') IS NULL \
-                 OR \"_load_id\" > getvariable('mergus_after'))",
-                columns,
-                by,
-                key,
-                input
-            )
+            staged_changes(&columns, &by, (&names.key, input))
         }
         HistoryInput::Other => {
             unique_keys(session, history, names)?;
