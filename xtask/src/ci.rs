@@ -13,7 +13,7 @@ use crate::failure::Failure;
 use crate::{cargo, ci_parts, simulation, traceability, workspace};
 
 /// The steps, in the order they run.
-pub(crate) const STEPS: [&str; 27] = [
+pub(crate) const STEPS: [&str; 28] = [
     "fmt",
     "contracts-generated",
     "schema-documented",
@@ -25,6 +25,7 @@ pub(crate) const STEPS: [&str; 27] = [
     "check-boundaries",
     "language",
     "size",
+    "crate-size",
     "secrets",
     "sql-concatenation",
     "typed-sql",
