@@ -53,7 +53,6 @@ pub(super) fn findings(file: &File) -> Vec<Finding> {
                 let message = "SQL text joined from pieces: build it with `sql!` (MG-REQ-0184)";
                 findings.push(file.finding(token.line, "sql-concatenation", message.to_owned()));
             }
-            continue;
         }
         let is_macro = matches!(
             tokens.get(index + 1),
@@ -139,12 +138,14 @@ fn array(tokens: &[Token]) -> Option<&[Token]> {
     let mut rest = tokens;
     loop {
         let last = rest.last()?;
-        let start = opening(rest)?;
         if is_punct(last, ']') {
-            return rest.get(start..);
+            return rest.get(opening(rest)?..);
+        }
+        if !is_punct(last, ')') {
+            return None;
         }
         // A method and its arguments: its name follows a dot, with or without a turbofish.
-        rest = rest.get(..start)?;
+        rest = rest.get(..opening(rest)?)?;
         if rest.last().is_some_and(|token| is_punct(token, '>')) {
             let types = rest.iter().rposition(|token| is_punct(token, '.'))?;
             rest = rest.get(..types + 2)?;
@@ -159,7 +160,7 @@ fn array(tokens: &[Token]) -> Option<&[Token]> {
     }
 }
 
-/// Returns the index of the delimiter that opens the one `tokens` ends with.
+/// Returns the index of the delimiter that opens the one at the end of `tokens`.
 fn opening(tokens: &[Token]) -> Option<usize> {
     let mut depth = 0_usize;
     for (index, token) in tokens.iter().enumerate().rev() {
@@ -171,7 +172,6 @@ fn opening(tokens: &[Token]) -> Option<usize> {
                     return Some(index);
                 }
             }
-            _ if depth == 0 => return None,
             _ => {}
         }
     }
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn mg_req_0184_formatted_sql_fails() {
-        let expected: Vec<String> = [3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 16, 20]
+        let expected: Vec<String> = [3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 16, 20, 22]
             .iter()
             .map(|line| format!("lib.rs:{line}: {MESSAGE}"))
             .collect();
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn mg_req_0184_sql_joined_from_pieces_fails() {
         let message = "SQL text joined from pieces: build it with `sql!` (MG-REQ-0184)";
-        let expected: Vec<String> = [3, 4, 5, 6, 7, 12, 13, 15, 16, 17, 18]
+        let expected: Vec<String> = [3, 4, 5, 6, 7, 12, 13, 15, 16, 17, 18, 19]
             .iter()
             .map(|line| format!("lib.rs:{line}: sql-concatenation: {message}"))
             .collect();

@@ -19,4 +19,5 @@ fn f(out: &mut String, table: &str, id: u32) -> R {
     let n = format!(
         "SELECT {}", id
     );
+    let o = concat!("SELECT {", "}");
 }

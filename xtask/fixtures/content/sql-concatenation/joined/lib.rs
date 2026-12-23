@@ -16,4 +16,5 @@ fn f(table: &str, id: &str, conditions: &[&str], out: &mut Vec<String>) {
     let j = conditions.iter().map(|it| it.trim()).collect::<Vec<_>>().join(" UNION ALL ");
     let k = [["CREATE SCHEMA ", table].concat(), id.to_owned()].concat();
     let l = ["WITH x AS (", id, ") SELECT * FROM x"].concat();
+    let m = [g(id), " FROM ", table].concat();
 }

@@ -12,4 +12,7 @@ fn f(table: &str, id: &str, names: &[&str], root: &Path) {
     let l = f(["SELECT 1", id]).concat();
     let m = names[0].join("x");
     let n = text(id, "SELECT 1").join(names);
+    let o = join("SELECT 1", id);
+    let p = concat != id && g("SELECT {}");
+    let q = ["SELECT 1", id] + g(id).concat();
 }
