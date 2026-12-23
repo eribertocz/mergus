@@ -1,5 +1,6 @@
 //! The error catalog of `errors/`, compiled into the binary: the exit code, whether it is
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
+// size: one line per code of the catalog, in one table
 
 /// The text of every catalog file, by code.
 const FILES: [(&str, &str); 214] = [
@@ -335,7 +336,8 @@ mod tests {
 
     #[test]
     fn mg_req_0803_blocked_publication_exits_2() {
-        // A failing blocking test ends the run with 2; the same data fails the same way again.
+        // A failing blocking test ends the run with exit code 2; running again with the same
+        // data fails the same way.
         let blocked = entry("MG-0804").unwrap();
         assert_eq!(blocked.exit_code, 2);
         assert!(!blocked.retryable);

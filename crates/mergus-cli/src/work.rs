@@ -32,8 +32,9 @@ use crate::numbering::{stored_columns, stored_result};
 use crate::polars::polars_work;
 use crate::run::Ports;
 
-/// The code of a column type a segment cannot hold exactly (MG-REQ-0604).
-pub(crate) const UNREPRESENTABLE: &str = "MG-0101";
+/// The code of a column a segment cannot hold exactly: one of raw, or one Polars gives
+/// (MG-REQ-0604).
+const UNREPRESENTABLE: &str = "MG-0101";
 
 /// The results already described: the columns of the `.sql` steps, of the raw tables and of the
 /// seeds, and the schemas of the `.py` steps, as their results are stored.

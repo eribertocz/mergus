@@ -23,7 +23,6 @@ mod raw_rows;
 mod read;
 mod read_errors;
 mod report;
-mod result_file;
 mod result_tests;
 mod sql_work;
 mod work;
@@ -41,11 +40,12 @@ pub use handover::WorkZone;
 pub use limits::{Limit, LimitStop, Limits, ModelTimeStop, model_wall_times};
 pub(crate) use owners::discard;
 pub use plan::{add_uses, plan_models, plan_project, with_macros};
-pub use polars_work::{PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork};
+pub use polars_work::{
+    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, stored_schema,
+};
 pub use read::{ReadError, ReadModel, ReadPorts, ReadProject, read_project};
 pub use read_errors::FileErrors;
 pub use report::RunReport;
-pub use result_file::stored_schema;
 pub use result_tests::{ResultRecord, ResultTests, ResultVerdict, TestedResult};
 pub use sql_work::{
     InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlCatalog, SqlInput, SqlWork,

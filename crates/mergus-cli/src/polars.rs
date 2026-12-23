@@ -81,8 +81,8 @@ pub(crate) fn polars_work<'a>(
 /// raw among them.
 type Read<'a> = (BTreeMap<String, SchemaRef>, BTreeMap<String, SqlWork<'a>>);
 
-/// What `steps` read: the results `found`, and the tables of `inputs`. Or the diagnostic of a
-/// table of raw no run carries or of a store that cannot be used.
+/// What `steps` read: the results `found`, and the tables of `inputs`. Or the diagnostic of an
+/// input no run carries or of a store that cannot be used.
 fn read_by<'a>(
     steps: &[PolarsStep],
     (context, project): (&Context<'a>, &ReadProject),

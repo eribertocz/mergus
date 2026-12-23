@@ -119,8 +119,7 @@ pub(crate) fn make(
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     let diagnostics: Vec<Diagnostic> = read.warnings.iter().map(Diagnostic::of_warning).collect();
-    let configuration = read.configuration.clone();
-    if let Err(diagnostics) = with_results(ports, &project, &configuration, &mut request)? {
+    if let Err(diagnostics) = with_results(ports, &project, &read.configuration, &mut request)? {
         return Ok(Err(diagnostics));
     }
     let plan = match planned_models(&project, &request)? {
@@ -131,7 +130,7 @@ pub(crate) fn make(
         Ok(missed) => missed,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
-    let refused = refused_columns(ports, (&project, &configuration), &read)?;
+    let refused = refused_columns(ports, &project, &read)?;
     if !refused.is_empty() {
         return Ok(Err(refused));
     }
@@ -140,28 +139,27 @@ pub(crate) fn make(
         missed,
         plan,
         project,
-        configuration,
+        configuration: read.configuration,
         diagnostics,
     }))
 }
 
-/// The diagnostics of the columns a run of `read` refuses in stage 4, before anything is
-/// extracted: a personal datum without a decision or in gold, else a type no run carries
-/// (MG-REQ-0604.3).
+/// The diagnostics of the columns a run refuses, before anything is extracted: a personal datum
+/// without a decision, else, in the project `read`, a type no run carries (MG-REQ-0604.3).
 fn refused_columns(
     ports: &Ports<'_>,
-    (project, configuration): (&Project, &Configuration),
+    project: &Project,
     read: &ReadProject,
 ) -> Result<Vec<Diagnostic>, CliError> {
-    let found = match pii::of_project(ports.sql_parser, project, &configuration.sources)? {
+    let refused = match pii::of_project(ports.sql_parser, project, &read.configuration.sources)? {
+        // The run of this plan would be refused in stage 4.
         Ok(pii) => gold_pii(&pii),
         Err(found) => found,
     };
-    Ok(if found.is_empty() {
-        uncarried_columns(ports, read, true)
-    } else {
-        found
-    })
+    if refused.is_empty() {
+        return Ok(uncarried_columns(ports, read, true));
+    }
+    Ok(refused)
 }
 
 /// The models `invocation` selects of `project`, and its plan request: these with the
