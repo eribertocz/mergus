@@ -306,8 +306,8 @@ fn none_uncarried(ports: &CyclePorts<'_>, read: &ReadProject) -> Result<(), Stop
 }
 
 /// Stages 1 to 4 alone, executing and keeping nothing: what `mergus dev` runs after each save
-/// (MG-REQ-1308). Checks the run of `request` for `view` and returns the name of each model by its file. No lock is taken, no source read and nothing
-/// published.
+/// (MG-REQ-1308). Checks the run of `request` for `view` and returns the name of each model by
+/// its file. No lock is taken, no source read and nothing published.
 ///
 /// # Errors
 ///

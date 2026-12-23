@@ -51,5 +51,5 @@ libfuzzer_sys::fuzz_target!(|text: &str| {
         Some((words, exclude)) => (words, Some(exclude)),
         None => (text, None),
     };
-    select(&PROJECT, &[words], exclude, &BTreeSet::new()).ok();
+    select(&PROJECT, &[words], exclude, &CHANGED).ok();
 });

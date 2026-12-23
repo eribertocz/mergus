@@ -122,3 +122,25 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
     machine.plan(&["orders"]);
     assert_story!(machine, "own_raw");
 }
+
+/// The columns of raw, as the last load left them, tell the type of a column made from them.
+#[test]
+fn mg_req_0604_a_type_no_run_carries_is_found_through_raw() {
+    let mut machine = Machine::new(&SHOP);
+    if !machine.has_ducklake() {
+        return;
+    }
+    let made = [
+        "CREATE TABLE sales (id BIGINT, amount BIGINT)",
+        "INSERT INTO sales VALUES (1, 10)",
+    ];
+    sold(&machine, &made);
+    machine.run(&["orders"]);
+    machine.write(
+        "models/apart.sql",
+        "SELECT id::VARIANT AS odd FROM raw.till__sales\n",
+    );
+    machine.plan(&["apart"]);
+    machine.check();
+    assert_story!(machine, "carried");
+}

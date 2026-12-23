@@ -1,0 +1,61 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/planned.rs
+---
+$ plan ["report"]
+  Step { model: "report", model_id: "mdl_3qapsuzfr5ttbysm", fingerprint: "<hash 0>", inputs: ["best"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["report"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+joined []
+extracted first []
+Diagnostic { code: "MG-0720", warning: true, message: "model `best` is published and not selected, and there is no result at hand with its current fingerprint; `report` needs it: select it too, with `+report`", location: None, hint: None, next: [], source: None }
+
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 2>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "best", model_id: "mdl_ak3volw54226nigj", fingerprint: "<hash 3>", inputs: ["large"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["best"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "report", model_id: "mdl_3qapsuzfr5ttbysm", fingerprint: "<hash 0>", inputs: ["best"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["report"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 4
+started orders
+finished orders true
+started large
+finished large true
+started best
+finished best true
+started report
+finished report true
+executed
+read {"column_name": Null, "input_column": Null, "input_table": String("large"), "model": String("best")}
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("orders"), "model": String("large")}
+read {"column_name": String("n"), "input_column": String("n"), "input_table": String("best"), "model": String("report")}
+loaded []
+$ run ["+report"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 2>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "best", model_id: "mdl_ak3volw54226nigj", fingerprint: "<hash 3>", inputs: ["large"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["best"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "report", model_id: "mdl_3qapsuzfr5ttbysm", fingerprint: "<hash 0>", inputs: ["best"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["report"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "best": 1,
+                "large": 2,
+                "orders": 3,
+                "report": 1,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ plan ["report"]
+  Step { model: "report", model_id: "mdl_3qapsuzfr5ttbysm", fingerprint: "<hash 0>", inputs: ["best"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["report"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+joined []
+extracted first []
+
+$ plan ["best"]
+refused:
+Diagnostic { code: "MG-1010", warning: false, message: "MG-1010: gate `pii`, model `best`: the gold column `n` is labelled `pii` and is not allowed; fix: pii = { n = { allow = true, reason = \"<why>\" } }", location: None, hint: None, next: [], source: None }
+
+$ check
+refused:
+Diagnostic { code: "MG-1010", warning: false, message: "MG-1010: gate `pii`, model `best`: the gold column `n` is labelled `pii` and is not allowed; fix: pii = { n = { allow = true, reason = \"<why>\" } }", location: None, hint: None, next: [], source: None }

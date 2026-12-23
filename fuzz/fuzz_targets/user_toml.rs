@@ -12,12 +12,15 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
                 .with_current_dir("/work/shop");
         let mergus = directory.join("mergus");
         ports.files.create_dir_all(&mergus).unwrap();
-        ports.files.write(&mergus.join("config.toml"), bytes).unwrap();
+        ports
+            .files
+            .write(&mergus.join("config.toml"), bytes)
+            .unwrap();
         let ports = Ports {
             environment: &environment,
             ..*ports
         };
-        let request = PlanRequest::new([""; 0]).unwrap();
+        let request = PlanRequest::new([]).unwrap();
         plan(&ports, call, &request, listener).ok();
     });
 });

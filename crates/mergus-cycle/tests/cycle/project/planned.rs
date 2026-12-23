@@ -86,3 +86,27 @@ fn mg_req_0702_a_project_that_cannot_run_is_refused_before_it_starts() {
     machine.check();
     assert_story!(machine, "refused");
 }
+
+/// A plan that executes nothing stops at personal data that reaches gold; a published model
+/// without a result is a warning of it (MG-REQ-0717.3).
+#[test]
+fn mg_req_1036_a_plan_stops_at_personal_data() {
+    let mut machine = Machine::new(&SHOP);
+    machine.write("models/report.sql", "SELECT n FROM best\n");
+    machine.plan(&["report"]);
+    machine.run(&["+report"]);
+    machine.plan(&["report"]);
+    machine.write(
+        "sources/erp.toml",
+        "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<directory>/erp.duckdb\"\n\
+         [tables.customers]\nkey = \"id\"\n[pii]\n\
+         \"customers.email\" = { allow = true, reason = \"support\" }\n",
+    );
+    machine.write(
+        "models/gold/trade/best.sql",
+        "SELECT email AS n FROM raw.erp__customers\n",
+    );
+    machine.plan(&["best"]);
+    machine.check();
+    assert_story!(machine, "gated");
+}
