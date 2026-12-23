@@ -38,7 +38,6 @@ enum Step {
 
 /// How many times a thread waits for what does not come before the test ends without it.
 const PATIENCE: u32 = 1_000_000;
-
 /// The most bytes `dev` prints in a test: a loop without end stops there, with an error.
 const PRINTED: usize = 1 << 16;
 
@@ -122,9 +121,8 @@ impl Preview for Asked {
             turns.for_each(|_| thread::yield_now());
             self.computing.store(false, Ordering::SeqCst);
             // A panic here would leave the thread that watches without its end.
-            if ports.cancel.is_cancelled() {
-                self.asked.borrow_mut().push("cancelled".to_owned());
-            }
+            let ended = ports.cancel.is_cancelled().then(|| "cancelled".to_owned());
+            self.asked.borrow_mut().extend(ended);
             return Ok(None);
         }
         output.report(&format!("preview of {model}\n"))?;
