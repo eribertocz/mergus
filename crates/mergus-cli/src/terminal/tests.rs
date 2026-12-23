@@ -125,3 +125,17 @@ fn mg_req_1554_a_program_reads_what_migrate_project_changed_and_left() {
     let both = json!({"changed": ["project.toml"], "left": ["why"]});
     assert_eq!(object(&["why"]), Some(both));
 }
+
+/// Also with `--json`: it is one line of text, not a document.
+#[test]
+fn mg_req_1354_1_every_style_shows_the_version_and_the_help_alone() {
+    let help = Outcome::Help("Usage\n".to_owned());
+    for mode in [Mode::Plain, Mode::Events] {
+        let (stdout, _) = shown((mode, Verbosity::Quiet), |terminal| {
+            let version = Outcome::Version("1.2.3");
+            terminal.hear(Message::Outcome(&version)).unwrap();
+            terminal.hear(Message::Outcome(&help)).unwrap();
+        });
+        assert_eq!(stdout, "mergus 1.2.3\nUsage\n");
+    }
+}

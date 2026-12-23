@@ -10,8 +10,6 @@ mod first_steps_run;
 mod freshness_run;
 mod held_run;
 mod installer;
-#[cfg(target_os = "linux")]
-mod interrupt_run;
 mod limits_run;
 mod load_report_run;
 mod macros_run;
@@ -39,6 +37,8 @@ mod state;
 mod stored_run;
 #[cfg(test)]
 mod support;
+#[cfg(target_os = "linux")]
+mod terminal_run;
 mod types_run;
 mod upstream_run;
 mod value_run;
