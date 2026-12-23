@@ -13,10 +13,10 @@ use mergus_catalog::{
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::names::catalog::{COLUMNS, NAME, NULLABLE, RELATIONS, SOURCE};
-use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
+use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, sql};
 use serde_json::Value;
 
-use super::gold::GOLD_ALIAS;
+use super::place::Place;
 use crate::{CheckResult, CheckStatus};
 
 /// The engine of the gold's origin (MG-REQ-0211.1).
@@ -100,10 +100,11 @@ fn engine_version(connection: &mut dyn DatabaseConnection) -> Result<String, Str
 /// `None`, with their storage types.
 pub(super) fn gold_columns(
     connection: &mut dyn DatabaseConnection,
-    physical: &str,
+    place: Place<'_>,
     version: Option<&VersionRef>,
 ) -> Result<Vec<SchemaColumn>, String> {
-    let table = quote_qualified(&[GOLD_ALIAS, physical]);
+    let (table, physical) = (place.relation(), place.physical);
+    let version = place.pinned().or_else(|| version.cloned());
     let Some(version) = version else {
         return describe(
             connection,

@@ -36,7 +36,7 @@ fn projects(name: &str, options: &str) -> Vec<(PathBuf, bool)> {
 
 /// The model and the status of each test of `events`.
 #[cfg(test)]
-fn results(events: &[Value]) -> Vec<(String, String)> {
+pub(super) fn results(events: &[Value]) -> Vec<(String, String)> {
     let text = |value: &Value| value.as_str().unwrap().to_owned();
     events
         .iter()
@@ -48,7 +48,7 @@ fn results(events: &[Value]) -> Vec<(String, String)> {
 
 /// The names of the models whose step started in `events`.
 #[cfg(test)]
-fn started(events: &[Value]) -> Vec<&str> {
+pub(super) fn started(events: &[Value]) -> Vec<&str> {
     let steps = events.iter().filter(|it| it["type"] == "step_started");
     steps.map(|it| it["model"].as_str().unwrap()).collect()
 }
@@ -208,6 +208,120 @@ fn mg_req_0803_4_a_named_model_left_out_is_computed_or_read() {
     found.sort();
     let passed = |name: &str| (name.to_owned(), "passed".to_owned());
     assert_eq!(found, [passed("b"), passed("orders")]);
+}
+
+/// A result no run tests again needs nothing its tests name; one that is computed, or that gold
+/// does not hold yet, does.
+#[test]
+fn mg_req_0803_4_only_the_tests_that_run_need_the_model_they_name() {
+    if !can_publish() {
+        return;
+    }
+    let related = |model: &str| {
+        let check = "checks = { relationship = { id = \"a.id\" } }";
+        ["[", model, "]\n", check, "\n"].concat()
+    };
+    let (inner, outer) = (related("orders"), related("b"));
+    let files = [
+        ("orders.sql", "SELECT 7 AS id"),
+        ("mergus.toml", inner.as_str()),
+        ("gold/sales/a.sql", "SELECT 7 AS id"),
+        ("gold/sales/b.sql", "SELECT 7 AS id"),
+        ("gold/sales/c.sql", "SELECT 7 AS id"),
+        ("gold/sales/mergus.toml", outer.as_str()),
+    ];
+    let root = gold_project("named-by-tests", &files);
+    let needed = |command: &str, severity: &str| {
+        let (events, _, _) = mergus(&root, &[command, "--json", "orders", "b"]);
+        let found = diagnosed(&events, severity).into_iter();
+        let codes: Vec<String> = found.map(|(code, _)| code.to_owned()).collect();
+        (codes, results(&events))
+    };
+    let nothing = (Vec::new(), Vec::new());
+    let stale = (vec!["MG-0720".to_owned()], Vec::new());
+    passes(&root, &["run", "--json"]);
+    assert_eq!(needed("run", "error"), nothing);
+    // The result of `a` is old from here on, and nothing needs it.
+    write(&model(&root, "gold/sales/a.sql"), "SELECT 6 + 1 AS id");
+    assert_eq!(needed("plan", "warning"), nothing);
+    assert_eq!(needed("run", "error"), nothing);
+    // The new result of `b` is in work, but not in gold, when the test of another model fails.
+    write(&model(&root, "gold/sales/a.sql"), "SELECT 7 AS id");
+    write(&model(&root, "gold/sales/b.sql"), "SELECT 3 + 4 AS id");
+    assert_eq!(needed("plan", "warning"), nothing);
+    write(&model(&root, "gold/sales/c.sql"), "SELECT NULL::INT AS id");
+    let checked = [outer.as_str(), "[c]\nchecks = { not_null = [\"id\"] }\n"].concat();
+    write(&model(&root, "gold/sales/mergus.toml"), &checked);
+    let (events, code, _) = mergus(&root, &["run", "--json"]);
+    assert_eq!(code, Some(2), "{events:#?}");
+    write(&model(&root, "gold/sales/a.sql"), "SELECT 6 + 1 AS id");
+    assert_eq!(needed("run", "error"), stale);
+    // One to compute needs it in a plan too.
+    write(&model(&root, "gold/sales/b.sql"), "SELECT 2 + 5 AS id");
+    assert_eq!(needed("plan", "warning"), stale);
+}
+
+/// The tests see the time the run started, wherever they run.
+#[test]
+fn mg_req_0804_2_the_run_time_of_a_test_is_that_of_the_run() {
+    let expression = "$run_time > TIMESTAMP '2026-01-01' AND $run_time < TIMESTAMP '2200-01-01'";
+    let checks = ["checks = { expect = [\"", expression, "\"] }\n"].concat();
+    let clean = ["[clean]\n", &checks].concat();
+    let plain = has_extensions().then(|| new_project("test-time-plain"));
+    let gold = can_publish().then(|| {
+        let table = ["[a]\n", &checks].concat();
+        let files = [
+            ("gold/sales/a.sql", "SELECT id FROM clean"),
+            ("gold/sales/mergus.toml", table.as_str()),
+        ];
+        gold_project("test-time", &files)
+    });
+    for (root, tested) in [(plain, 1), (gold, 2)] {
+        let Some(root) = root else { continue };
+        write(&model(&root, "clean.sql"), "SELECT 1 AS id");
+        write(&model(&root, "mergus.toml"), &clean);
+        let events = passes(&root, &["run", "--json"]);
+        let found = results(&events);
+        assert_eq!(found.len(), tested, "{events:#?}");
+        assert!(found.iter().all(|(_, status)| status == "passed"));
+    }
+}
+
+/// A run that withholds its publication, since it computes one gold model and reuses another,
+/// tests the computed one in stage 5, against the table of `prod` that the test names.
+#[test]
+fn mg_req_0803_4_a_withheld_run_tests_against_the_model_a_test_names() {
+    if !can_publish() {
+        return;
+    }
+    let files = [
+        ("gold/sales/a.sql", "SELECT 7 AS id"),
+        ("gold/sales/b.sql", "SELECT 7 AS id"),
+        (
+            "gold/sales/mergus.toml",
+            "[b]\nchecks = { relationship = { id = \"a.id\" } }\n",
+        ),
+    ];
+    let root = gold_project("named-withheld", &files);
+    let toml = root.join("project.toml");
+    let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
+    text.push_str("\n[environments.dev-ana]\ngold = { profile = \"local\", location = \"dev\" }\n");
+    write(&toml, &text);
+    passes(&root, &["run", "--json"]);
+    let work = root.join(".mergus").join("work").join("candidates");
+    RealFileSystem.remove_dir_all(&work).unwrap();
+    for (sql, code, status) in [
+        ("SELECT 3 + 4 AS id", 0, "passed"),
+        ("SELECT 4 + 4 AS id", 2, "failed"),
+    ] {
+        write(&model(&root, "gold/sales/b.sql"), sql);
+        let (events, ended, stderr) = mergus(&root, &["run", "--json", "--env", "dev-ana"]);
+        assert_eq!(ended, Some(code), "{events:#?} {stderr}");
+        assert_eq!(results(&events), [("b".to_owned(), status.to_owned())]);
+        let warnings = diagnosed(&events, "warning").into_iter();
+        let withheld = warnings.filter(|(code, _)| *code == "MG-1205").count();
+        assert_eq!(withheld, usize::from(code == 0), "{events:#?}");
+    }
 }
 
 /// The unpublished model a gold test names is read from the result this run computed, then, once

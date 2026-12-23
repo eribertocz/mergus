@@ -7,11 +7,11 @@ use arrow::array::{Array, AsArray};
 use arrow::datatypes::Int64Type;
 use mergus_adapter::VersionRef;
 use mergus_catalog::{Grain, Partitioning, PeriodRows, PeriodVersion, period_tokens};
-use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
+use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, sql};
 use mergus_project::{Effective, PartitionBy};
 use serde_json::Value;
 
-use super::gold::GOLD_ALIAS;
+use super::place::Place;
 use crate::ReadProject;
 
 /// The `partition_by` of the model `model` of `read`: its column and its grain.
@@ -34,8 +34,8 @@ pub(super) fn partition_by(read: &ReadProject, model: &str) -> Option<(String, G
 
 /// One gold table, partitioned by `column` at `grain`.
 pub(super) struct Partitioned<'a> {
-    /// Its table in the gold catalog.
-    pub(super) physical: &'a str,
+    /// Where it is read.
+    pub(super) place: Place<'a>,
     /// The partition column.
     pub(super) column: &'a str,
     /// The grain of its periods.
@@ -111,7 +111,7 @@ fn period_counts(
     version: &VersionRef,
 ) -> Result<Vec<(String, u64)>, String> {
     let period = period_expression(table);
-    let source = quote_qualified(&[GOLD_ALIAS, table.physical]);
+    let (source, version) = (table.place.relation(), table.place.at(version));
     let snapshot: i64 = version
         .as_str()
         .parse()
@@ -127,7 +127,7 @@ fn period_counts(
         .map_err(|error| {
             format!(
                 "the periods of `{}` cannot be read: {error}",
-                table.physical
+                table.place.physical
             )
         })?;
     read_counts(&batches)
@@ -188,10 +188,11 @@ mod tests {
 
     use arrow::array::AsArray;
 
+    use super::super::place::Place;
     use super::{Partitioned, partitioning};
 
-    /// A connection with a DuckLake catalog attached as `gold`, or `None` outside CI when the
-    /// `ducklake` extension cannot be downloaded.
+    /// A connection with a gold catalog attached, or `None` outside CI when the `ducklake`
+    /// extension cannot be downloaded.
     fn gold() -> Option<Box<dyn DatabaseConnection>> {
         let in_ci = RealEnvironment.var("CI").is_some();
         let cache = RealEnvironment.cache_dir()?;
@@ -203,7 +204,7 @@ mod tests {
             .connect(&DatabaseLocation::InMemory)
             .unwrap();
         let catalog = DuckLakeCatalog {
-            alias: "gold".to_owned(),
+            alias: "mergus_gold".to_owned(),
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
         };
@@ -220,7 +221,7 @@ mod tests {
     fn snapshot(connection: &mut dyn DatabaseConnection) -> VersionRef {
         let batches = connection
             .query_arrow(
-                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('gold')"),
+                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_gold')"),
                 &[],
             )
             .unwrap();
@@ -243,7 +244,7 @@ mod tests {
         connection
             .execute(
                 &sql!(
-                    "CREATE TABLE gold.\"gold.s.t\" AS SELECT * FROM (VALUES \
+                    "CREATE TABLE mergus_gold.\"gold.s.t\" AS SELECT * FROM (VALUES \
                  (DATE '2026-01-30', TIMESTAMPTZ '2026-01-26 00:30:00+00'), \
                  (DATE '2026-01-31', TIMESTAMPTZ '2026-02-01 23:30:00+00'), \
                  (DATE '2026-01-31', NULL)) AS rows(sold_on, sold_at)"
@@ -262,7 +263,7 @@ mod tests {
         let connection = connection.as_mut();
         let at = sales(connection);
         let table = |column, grain, token, written, previous| Partitioned {
-            physical: "gold.s.t",
+            place: Place::own("gold.s.t"),
             column,
             grain,
             token,

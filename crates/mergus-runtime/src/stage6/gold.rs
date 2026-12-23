@@ -6,13 +6,16 @@ use std::path::Path;
 use mergus_adapter_ducklake::DuckLakeSession;
 use mergus_ports::DuckLakeCatalog;
 
+use super::place::ProdGold;
+use super::tables::{PlanTable, Tables};
 use super::{PublishTarget, RunPublication, resolve};
 use crate::encrypted::Encrypted;
 use crate::raw_open::is_unencrypted;
 use crate::{Catalog, PublicationStep, PublishError, RawError, Zone, ZoneStorage};
 
-/// The name the gold catalog is attached as.
-pub(super) const GOLD_ALIAS: &str = "gold";
+/// The name the gold catalog is attached as: never `gold`, the first part of the name of each
+/// gold table, which the integrity checks read (MG-REQ-0234.3).
+pub(super) const GOLD_ALIAS: &str = "mergus_gold";
 
 /// The DuckLake catalog of the gold `storage` of the project at `root`: a relative catalog
 /// file or data path is under `root`.
@@ -55,10 +58,13 @@ pub(crate) fn manifest_location(catalog: &DuckLakeCatalog) -> String {
     ["ducklake:", catalog.metadata.as_str()].concat()
 }
 
-/// The data path of the DuckLake catalog `catalog`, by its manifest `location`: the
-/// `data_path` of its `catalogs[]` entry (MG-REQ-0254.8).
-pub(super) fn data_paths(catalog: &DuckLakeCatalog) -> BTreeMap<String, String> {
-    BTreeMap::from([(manifest_location(catalog), catalog.data_path.clone())])
+/// The data path of each of `catalogs`, by its manifest `location`: the `data_path` of its
+/// `catalogs[]` entry (MG-REQ-0254.8).
+fn data_paths(catalogs: Vec<&DuckLakeCatalog>) -> BTreeMap<String, String> {
+    catalogs
+        .into_iter()
+        .map(|catalog| (manifest_location(catalog), catalog.data_path.clone()))
+        .collect()
 }
 
 /// The gold of one publication: its DuckLake catalog, attached once on `session`.
@@ -67,6 +73,9 @@ pub(super) struct GoldLake {
     pub(super) location: String,
     /// The catalog.
     pub(super) catalog: DuckLakeCatalog,
+    /// The data path of it and of the gold of `prod` it copies entries from, by manifest
+    /// location (MG-REQ-0254.8).
+    pub(super) data_paths: BTreeMap<String, String>,
     /// The one connection where it is attached.
     pub(super) session: DuckLakeSession,
 }
@@ -74,7 +83,8 @@ pub(super) struct GoldLake {
 /// Creates the data directory of `catalog`, then attaches it, once for the whole
 /// publication: the adapter and every check borrow the connection of this session, which the
 /// run's cancel token interrupts (MG-REQ-0905.4). It is attached encrypted when `target` is
-/// (MG-REQ-1053.1).
+/// (MG-REQ-1053.1). The gold of `prod` is attached beside it when `tables` copies entries from
+/// there.
 ///
 /// # Errors
 ///
@@ -86,7 +96,7 @@ pub(super) fn open(
     ports: &RunPublication<'_>,
     location: &str,
     catalog: DuckLakeCatalog,
-    target: &PublishTarget,
+    (target, tables, prod): (&PublishTarget, &Tables, Option<&ProdGold>),
 ) -> Result<GoldLake, PublishError> {
     let step = PublicationStep::Commit;
     let data = &catalog.data_path;
@@ -114,8 +124,14 @@ pub(super) fn open(
         }
     })?;
     session.connection().interrupt_on(ports.cancel);
+    let mut stored = vec![&catalog];
+    if let Some(prod) = prod.filter(|_| tables.planned.iter().any(|table| table.elsewhere)) {
+        prod.attach(&session, tables.planned.iter().map(PlanTable::place))?;
+        stored.push(&prod.catalog);
+    }
     Ok(GoldLake {
         location: location.to_owned(),
+        data_paths: data_paths(stored),
         catalog,
         session,
     })
@@ -189,7 +205,7 @@ mod tests {
         writer.attach_ducklake(&lake).unwrap();
         writer
             .execute(
-                &sql!("CREATE TABLE gold.t AS SELECT * FROM range(3) AS r(n)"),
+                &sql!("CREATE TABLE mergus_gold.t AS SELECT * FROM range(3) AS r(n)"),
                 &[],
             )
             .unwrap();

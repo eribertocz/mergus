@@ -292,6 +292,9 @@ impl Entries {
         let mut entry = base.clone();
         entry.name.clone_from(&plan.name);
         entry.physical.clone_from(&plan.name);
+        // It is the result of no model, so a later run keeps it (MG-REQ-0712, MG-REQ-0211.2).
+        entry.definition = None;
+        entry.fingerprint = None;
         entry.row_count = Some(rows);
         reset_quality(&mut entry);
         let level = self

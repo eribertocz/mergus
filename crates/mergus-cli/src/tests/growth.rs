@@ -1,6 +1,7 @@
 //! MG-REQ-1355: the work of a command grows with the project, counted on two sizes.
 
 mod budget;
+pub(super) mod once;
 
 use mergus_ports::{quote_identifier, sql};
 

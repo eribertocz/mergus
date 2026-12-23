@@ -13,6 +13,7 @@ mod gold;
 mod outputs;
 mod partitions;
 mod pii;
+mod place;
 mod quality;
 mod record;
 mod results;
@@ -26,6 +27,7 @@ mod tests;
 mod unchanged;
 
 use mergus_security::{PiiKey, Witness};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,6 +35,7 @@ use std::time::Duration;
 use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_catalog::{CatalogStore, DEFAULT_ROLLBACK_WINDOW};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::{
     CancelToken, Clock, Database, Environment, FileSystem, Process, Random, SqlParser,
@@ -50,6 +53,7 @@ use crate::{
     StepFailure, publish,
 };
 use checks::ProjectChecks;
+use place::ProdGold;
 
 /// The ports and settings of the publication of one run.
 pub struct RunPublication<'a> {
@@ -137,18 +141,18 @@ pub fn publish_run(
     plan: &Plan,
     target: &PublishTarget,
 ) -> Result<Option<Published>, PublishError> {
-    let gold_dir = resolve(&read.root, &target.gold.location);
-    let location = gold_dir.display().to_string();
+    let (gold_dir, location) = gold_place(&read.root, target);
     let catalog = CatalogStore::local(ports.files, &gold_dir);
-    let previous = Previous::read(&catalog, ports.environment)?;
+    let lake = gold::catalog(&read.root, &target.gold)
+        .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
+    let of_prod = ProdGold::of((ports.every, ports.prod), &read.root, &lake);
+    let previous = previous_of(ports, &catalog, of_prod.as_ref())?;
     let manifest = previous.as_ref().map(Previous::manifest);
-    let manifests = ((manifest, ports.prod), ports.shares_prod);
+    let manifests = ((manifest, ports.prod), ports.shares_prod, of_prod.as_ref());
     let tables = tables::tables(ports.files, read, plan, manifests).map_err(unusable)?;
     definitions::check_definitions(&catalog, ports.environment, &tables)?;
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
-    let lake = gold::catalog(&read.root, &target.gold)
-        .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
-    let gold = gold::open(ports, &location, lake, target)?;
+    let gold = gold::open(ports, &location, lake, (target, &tables, of_prod.as_ref()))?;
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let stage = Stage6 {
         catalog: &catalog,
@@ -166,7 +170,7 @@ pub fn publish_run(
         cancel: ports.cancel,
         witness: ports.witness,
         copied: tables.copied(),
-        data_paths: gold::data_paths(&gold.catalog),
+        data_paths: gold.data_paths.clone(),
         reused: tables.reused(),
         base_manifest_id: ports.prod.map(|prod| prod.manifest_id.as_str()),
         source_commit: ports.source_commit,
@@ -184,21 +188,56 @@ pub fn publish_run(
 
 /// The fingerprint of each skipped step of `plan` whose result the publication of the run of
 /// `read` into `target` reads, to test it and write it in gold: those whose table the current
-/// manifest of `environment` does not name with its definition (MG-REQ-1201.5). `prod` and
-/// `shares_prod` are those of [`RunPublication`]. Without a manifest that can be read, every
-/// skipped gold step: the publication reports why.
+/// manifest of `environment` does not name with its definition (MG-REQ-1201.5). `prod`,
+/// `shares_prod` and `every` are those of [`RunPublication`]. Without a manifest that can be
+/// read, every skipped gold step: the publication reports why.
 #[must_use]
 pub fn published_results(
     files: &dyn FileSystem,
     (read, plan): (&ReadProject, &Plan),
     target: &PublishTarget,
     environment: &str,
-    (prod, shares_prod): (Option<&MergusManifest>, bool),
-) -> std::collections::BTreeSet<String> {
-    let catalog = CatalogStore::local(files, &resolve(&read.root, &target.gold.location));
-    let previous = Previous::read(&catalog, environment).ok().flatten();
-    let manifest = previous.as_ref().map(Previous::manifest);
-    tables::written_results(read, plan, ((manifest, prod), shares_prod))
+    (prod, shares_prod, every): (Option<&MergusManifest>, bool, Option<&Configuration>),
+) -> BTreeSet<String> {
+    let (directory, _) = gold_place(&read.root, target);
+    let lake = gold::catalog(&read.root, &target.gold).ok();
+    let of_prod = lake.and_then(|lake| ProdGold::of((every, prod), &read.root, &lake));
+    let previous = Previous::read(&CatalogStore::local(files, &directory), environment);
+    let previous = previous.ok().flatten();
+    let manifests = (previous.as_ref().map(Previous::manifest), prod);
+    written_results(read, plan, (manifests, shares_prod, of_prod.as_ref()))
+}
+
+/// The fingerprint of each skipped step of `plan` whose result a publication from `start` writes
+/// in gold, and so reads.
+fn written_results(read: &ReadProject, plan: &Plan, start: tables::Start<'_>) -> BTreeSet<String> {
+    let steps = plan.document().steps.iter();
+    let skipped: BTreeSet<&str> = steps
+        .filter(|step| step.action == StepAction::Skip)
+        .map(|step| step.fingerprint.as_str())
+        .collect();
+    tables::chosen(read, plan, start)
+        .into_iter()
+        .filter(|chosen| chosen.write && skipped.contains(chosen.table.fingerprint.as_str()))
+        .map(|chosen| chosen.table.fingerprint)
+        .collect()
+}
+
+/// The directory of the gold of `target`, for the project at `root`, and its name in a message.
+fn gold_place(root: &Path, target: &PublishTarget) -> (PathBuf, String) {
+    let directory = resolve(root, &target.gold.location);
+    let location = directory.display().to_string();
+    (directory, location)
+}
+
+/// The current manifest of the environment in `catalog`, whose copies are in the gold `prod`.
+fn previous_of(
+    ports: &RunPublication<'_>,
+    catalog: &CatalogStore<'_>,
+    prod: Option<&ProdGold>,
+) -> Result<Option<Previous>, PublishError> {
+    let previous = Previous::read(catalog, ports.environment)?;
+    Ok(previous.map(|previous| previous.beside(prod.map(ProdGold::at))))
 }
 
 /// The rollback window of the environment (MG-REQ-0904).

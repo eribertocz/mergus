@@ -2,7 +2,7 @@
 //! real DuckDB.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -25,8 +25,9 @@ use super::RunPublication;
 use super::candidate::{Rows, load};
 use super::checks::ProjectChecks;
 use super::documents::{gold_columns, local_columns, schema};
-use super::gold::GoldLake;
+use super::gold::{GOLD_ALIAS, GoldLake};
 use super::outputs::Outputs;
+use super::place::Place;
 use super::record::{MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
 use super::tables::{PlanTable, Tables};
 use crate::{CancelToken, ReadPorts, ReadProject, SummaryPlan, read_project};
@@ -66,7 +67,7 @@ fn gold(name: &str) -> Option<(GoldLake, VersionRef)> {
     let cache = RealEnvironment.cache_dir()?;
     let dir = scratch(name);
     let catalog = DuckLakeCatalog {
-        alias: "gold".to_owned(),
+        alias: GOLD_ALIAS.to_owned(),
         metadata: dir.join("catalog.ducklake").display().to_string(),
         data_path: format!("{}/", dir.join("data").display()),
     };
@@ -83,21 +84,26 @@ fn gold(name: &str) -> Option<(GoldLake, VersionRef)> {
     let session = DuckLakeSession::open(&database, &catalog).unwrap();
     let run = |sql: SqlText| session.connection().execute(&sql, &[]).unwrap();
     run(sql!(
-        "CREATE TABLE gold.\"sales__1\" AS SELECT CAST(range AS BIGINT) AS id FROM range(2)"
+        "CREATE TABLE mergus_gold.\"sales__1\" AS SELECT CAST(range AS BIGINT) AS id FROM range(2)"
     ));
     let batches = session
         .connection()
         .query_arrow(
-            &sql!("SELECT CAST(max(snapshot_id) AS VARCHAR) FROM ducklake_snapshots('gold')"),
+            &sql!(
+                "SELECT CAST(max(snapshot_id) AS VARCHAR) FROM ducklake_snapshots('mergus_gold')"
+            ),
             &[],
         )
         .unwrap();
     let version = arrow::array::cast::as_string_array(batches[0].column(0)).value(0);
     let version = VersionRef::new(version);
-    run(sql!("INSERT INTO gold.\"sales__1\" VALUES (7)"));
-    run(sql!("ALTER TABLE gold.\"sales__1\" ADD COLUMN late DATE"));
+    run(sql!("INSERT INTO mergus_gold.\"sales__1\" VALUES (7)"));
+    run(sql!(
+        "ALTER TABLE mergus_gold.\"sales__1\" ADD COLUMN late DATE"
+    ));
     let lake = GoldLake {
         location: dir.display().to_string(),
+        data_paths: BTreeMap::new(),
         catalog,
         session,
     };
@@ -136,11 +142,11 @@ fn mg_req_0719_2_the_schema_describes_candidates_and_gold() {
     };
     let mut gold = lake.session.connection();
     assert_eq!(
-        gold_columns(gold.as_mut(), "sales__1", Some(&version)).unwrap(),
+        gold_columns(gold.as_mut(), Place::own("sales__1"), Some(&version)).unwrap(),
         [column("id", "BIGINT")]
     );
     assert_eq!(
-        gold_columns(gold.as_mut(), "sales__1", None).unwrap(),
+        gold_columns(gold.as_mut(), Place::own("sales__1"), None).unwrap(),
         [column("id", "BIGINT"), column("late", "DATE")]
     );
 }
@@ -268,10 +274,12 @@ fn mg_req_0237_6_a_summary_check_reads_the_version_it_verifies() {
             previous: None,
             copied: false,
             reused: false,
+            elsewhere: false,
             fingerprint: "sha256:0".to_owned(),
         }],
         kept: Vec::new(),
         levels: BTreeMap::new(),
+        crossed: BTreeSet::new(),
         lineage: BTreeMap::new(),
     };
     let plan = |sql: &str| SummaryPlan {

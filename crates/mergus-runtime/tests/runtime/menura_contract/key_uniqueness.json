@@ -1,0 +1,31 @@
+{
+  "contract": "menura.integrity_checks",
+  "contract_version": "1.5.0",
+  "model_hash": "e37afd1a8dec9100a99ac31796757c0fea2d82f507249e902be732cc0d004e4c",
+  "dialect": "duckdb",
+  "checks": [
+    {
+      "check_id": "key_uniqueness:BUYER",
+      "kind": "key_uniqueness",
+      "target": "BUYER",
+      "definition_hash": "8f0617751cd7e995e828c0d5f1688828fa1f4b888b9423f99102102cf1253d6a",
+      "sql": "WITH\n  \"menura_1_scan\" AS (\n    SELECT\n      \"id\" AS \"ID\"\n    FROM \"gold\".\"big sales\".\"customers-2026\"\n  ),\n  \"menura_2_filter\" AS (\n    SELECT\n      \"ID\"\n    FROM \"menura_1_scan\"\n    WHERE \"ID\" IS NOT NULL\n  ),\n  \"menura_3_aggregate\" AS (\n    SELECT\n      \"ID\" AS \"ID\",\n      CAST(COUNT(*) AS BIGINT) AS \"menura.row_count\"\n    FROM \"menura_2_filter\"\n    GROUP BY 1\n  ),\n  \"menura_4_filter\" AS (\n    SELECT\n      \"ID\",\n      \"menura.row_count\"\n    FROM \"menura_3_aggregate\"\n    WHERE \"menura.row_count\" > 1\n  ),\n  \"menura_5_project\" AS (\n    SELECT\n      \"ID\" AS \"ID\",\n      \"menura.row_count\" AS \"row_count\"\n    FROM \"menura_4_filter\"\n  )\nSELECT\n  \"ID\",\n  \"row_count\"\nFROM \"menura_5_project\"",
+      "parameters": [],
+      "sources": [
+        "gold.big sales.customers-2026"
+      ]
+    },
+    {
+      "check_id": "orphan_keys:BUYER",
+      "kind": "orphan_keys",
+      "target": "BUYER",
+      "definition_hash": "8533ef595306f5539031bddb99d79a73b9e0cc2de1bdfa536097edf3d0742a9e",
+      "sql": "WITH\n  \"menura_1_scan\" AS (\n    SELECT\n      \"customer_id\" AS \"CUSTOMER_ID\"\n    FROM \"gold\".\"big sales\".\"the \"\"orders\"\"\"\n  ),\n  \"menura_2_filter\" AS (\n    SELECT\n      \"CUSTOMER_ID\"\n    FROM \"menura_1_scan\"\n    WHERE \"CUSTOMER_ID\" IS NOT NULL\n  ),\n  \"menura_3_scan\" AS (\n    SELECT\n      \"id\" AS \"BUYER.ID\"\n    FROM \"gold\".\"big sales\".\"customers-2026\"\n  ),\n  \"menura_4_join\" AS (\n    SELECT\n      \"CUSTOMER_ID\",\n      \"BUYER.ID\"\n    FROM \"menura_2_filter\"\n    LEFT JOIN \"menura_3_scan\" ON \"menura_2_filter\".\"CUSTOMER_ID\" = \"menura_3_scan\".\"BUYER.ID\"\n  ),\n  \"menura_5_filter\" AS (\n    SELECT\n      \"CUSTOMER_ID\",\n      \"BUYER.ID\"\n    FROM \"menura_4_join\"\n    WHERE \"BUYER.ID\" IS NULL\n  ),\n  \"menura_6_project\" AS (\n    SELECT\n      \"CUSTOMER_ID\" AS \"CUSTOMER_ID\"\n    FROM \"menura_5_filter\"\n  )\nSELECT\n  \"CUSTOMER_ID\"\nFROM \"menura_6_project\"",
+      "parameters": [],
+      "sources": [
+        "gold.\"big sales\".\"the \"\"orders\"\"\"",
+        "gold.big sales.customers-2026"
+      ]
+    }
+  ]
+}

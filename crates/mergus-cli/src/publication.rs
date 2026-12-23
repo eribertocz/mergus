@@ -94,7 +94,7 @@ pub(crate) struct RunContext<'a> {
 pub(crate) struct Origin {
     pub(crate) shares_prod: bool,
     /// The configuration of every environment.
-    every: Option<Configuration>,
+    pub(crate) every: Option<Configuration>,
     source_commit: Option<String>,
 }
 

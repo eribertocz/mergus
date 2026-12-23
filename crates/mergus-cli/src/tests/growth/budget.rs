@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, PortError, Resources, SessionLimit,
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Resources, SessionLimit,
 };
 use mergus_runtime::Share;
 use mergus_sim::{SimFileSystem, SimRandom};
@@ -128,6 +128,22 @@ fn mg_req_0716_parallelism_respects_budget() {
         assert!(used <= resources(processors).memory / 10 * 7);
         assert!(one.threads.get() * models <= processors);
     }
+}
+
+/// Stage 5 tests the result of each model beside the other models: in a session of its part.
+#[test]
+fn mg_req_0716_the_tests_of_a_model_share_as_the_model() {
+    let of_models = |options: &str| {
+        let files = of(&[("a", ONE), ("b", "SELECT 2 AS id")]);
+        let path = Path::new(ROOT).join("models/mergus.toml");
+        files.write(&path, options.as_bytes()).unwrap();
+        let limits = limits(&files, &["run", "--max-parallel", "2"], 8);
+        let one = share(8, 2);
+        limits.iter().filter(|limit| **limit == one).count()
+    };
+    let check = "checks = { not_null = [\"id\"] }\n";
+    let checks = ["[a]\n", check, "[b]\n", check].concat();
+    assert_eq!(of_models(&checks), of_models("") + 2);
 }
 
 #[test]

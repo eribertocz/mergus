@@ -26,6 +26,10 @@ impl ResultTests for Named {
         named.map(|name| (*name).to_owned()).collect()
     }
 
+    fn left(&self, _: &str) -> bool {
+        false
+    }
+
     fn run(&self, tested: &TestedResult<'_>) -> Result<ResultVerdict, StepFailure> {
         let named: Vec<&str> = tested.named.keys().map(String::as_str).collect();
         let later: Vec<&str> = tested.later.iter().map(String::as_str).collect();

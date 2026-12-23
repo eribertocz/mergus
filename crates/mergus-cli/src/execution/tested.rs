@@ -53,6 +53,11 @@ impl<'s> Publishing<'s> {
             .map_err(|error| publication::failed(&error))
     }
 
+    /// Whether the run of `plan` publishes.
+    pub(super) fn publishes(&self, plan: &Plan) -> bool {
+        self.target.is_some() && !self.withholds(plan)
+    }
+
     /// `tests` for `plan`: those of a run that publishes nothing when it withholds it.
     pub(super) fn of_plan(&self, tests: &TestPlan, plan: &Plan) -> TestPlan {
         let tests = tests.clone();
@@ -76,8 +81,9 @@ impl<'s> Publishing<'s> {
         plan: &Plan,
     ) -> BTreeSet<String> {
         match self.target {
-            Some(target) if !self.withholds(plan) => {
-                let start = (self.prod, self.origin.shares_prod);
+            Some(target) if self.publishes(plan) => {
+                let origin = self.origin;
+                let start = (self.prod, origin.shares_prod, origin.every.as_ref());
                 published_results(ports.files, (read, plan), target, ports.env, start)
             }
             _ => BTreeSet::new(),
