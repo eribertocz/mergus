@@ -155,17 +155,16 @@ where
 fn year_start(days: i64) -> i64 {
     // 1970-01-01 is the day 719_162 from 0001-01-01.
     let from_first = days + 719_162;
-    let start = |year: i64| {
-        // The days before January 1 of `year`, from 0001-01-01.
-        let before = year - 1;
-        before * 365 + before.div_euclid(4) - before.div_euclid(100) + before.div_euclid(400)
+    // The day January 1 is, after `years` whole years from 0001-01-01.
+    let start = |years: i64| {
+        years * 365 + years.div_euclid(4) - years.div_euclid(100) + years.div_euclid(400)
     };
-    // 146_097 days are 400 years: the guess is a year or two early, never late.
-    let mut year = (from_first * 400).div_euclid(146_097);
-    while start(year + 1) <= from_first {
-        year += 1;
+    // 146_097 days are 400 years: the guess is a year early at most, never late.
+    let mut years = (from_first * 400).div_euclid(146_097);
+    while start(years + 1) <= from_first {
+        years += 1;
     }
-    start(year) - 719_162
+    start(years) - 719_162
 }
 
 /// `table` of `source` as a load whose pseudonyms take `key` reads it: whole, as a table
@@ -270,6 +269,34 @@ mod tests {
         let masked = masked.as_primitive::<arrow::datatypes::Int64Type>();
         assert!((0..1_000_000_000_000_000).contains(&masked.value(0)));
         assert!(masked.is_null(1));
+    }
+
+    /// MG-REQ-1205.4: a masked key, incremental or delete column is compared with nothing.
+    #[test]
+    fn mg_req_1205_4_a_masked_compared_column_reads_whole() {
+        let whole = |masked: &str| {
+            let value = serde_json::json!({
+                "kind": "database",
+                "tables": { "sales": {
+                    "key": "id", "incremental": "at", "deletes": "column:gone",
+                } },
+                "pii": { (format!("sales.{masked}")): { "allow": true, "reason": "needed" } },
+            });
+            let source = Source {
+                name: "erp".to_owned(),
+                file: mergus_project::ConfigFile {
+                    path: "sources/erp.toml".to_owned(),
+                    canonical: value.to_string(),
+                    value,
+                },
+            };
+            let table = mergus_source::declared_tables(&source).remove(0);
+            read_whole(&source, &table, Some(&key())).map(|whole| (whole.key, whole.incremental))
+        };
+        for masked in ["id", "at", "gone"] {
+            assert_eq!(whole(masked), Some((Vec::new(), None)), "{masked}");
+        }
+        assert_eq!(whole("city"), None);
     }
 
     fn key() -> PiiKey {
