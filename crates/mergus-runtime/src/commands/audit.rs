@@ -5,9 +5,9 @@
 use mergus_ops::OpsSettings;
 use mergus_project::read_configuration;
 
+use crate::command::Outcome;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
-use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;

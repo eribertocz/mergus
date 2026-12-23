@@ -14,9 +14,9 @@ use mergus_ports::{
 };
 use mergus_project::{Layout, ModelLanguage, read_configuration, read_layout};
 
+use crate::command::Outcome;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
-use crate::commands::outcome::Outcome;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -391,10 +391,10 @@ pub fn command(
         _ => {}
     }
     let shown = show(ports, &place, &env, models);
-    output.outcome(Outcome::Result(CommandResult {
+    output.outcome(Outcome::Result(Box::new(CommandResult {
         python: Some(shown),
         ..no_result()
-    }))?;
+    })))?;
     Ok(diagnostics)
 }
 

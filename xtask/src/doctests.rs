@@ -72,7 +72,11 @@ fn without_example(source: &str) -> Vec<(usize, String)> {
         {
             let end = |character: char| !character.is_alphanumeric() && character != '_';
             let name = item.split(end).next().unwrap_or_default();
-            found.push((number, name.to_owned()));
+            // `$function` is the pattern of a macro: the functions it declares are named, and
+            // documented, where it is called.
+            if !name.is_empty() {
+                found.push((number, name.to_owned()));
+            }
         }
         // An attribute, on one line or more, is between the documentation and its item.
         if text.is_empty() || line.ends_with([';', '{', '}']) {
@@ -158,6 +162,9 @@ mod tests {
         assert_eq!(names(&source), ["stop"]);
         let constant = format!("{example}pub const ONE: u8 = 1;\npub fn run() {{\n}}\n");
         assert_eq!(names(&constant), ["run"]);
+        let declared = "macro_rules! commands {\n    (pub fn $function:ident) => {\n        pub fn \
+                        $function() {}\n    };\n}\ncommands! {\n    pub fn run;\n}\n";
+        assert_eq!(names(declared), ["run"]);
         let tests = "#[cfg(test)]\nmod tests {\n    pub fn helper() {\n    }\n}\n";
         assert_eq!(names(tests), Vec::<String>::new());
     }

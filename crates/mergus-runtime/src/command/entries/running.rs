@@ -1,0 +1,116 @@
+//! The commands that run models, publish them and follow them.
+
+use super::commands;
+
+commands! {
+    /// Gives how a run goes, or waits for its end (MG-REQ-1316).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = RunStatusRequest::new(["01ARZ3NDEKTSV4RRFFQ69G5FAV"]).unwrap();
+    /// let stopped = run_status(ports, call, &request, listener).unwrap_err();
+    /// // There is no such run.
+    /// assert_eq!(stopped.0.exit_code, 1);
+    /// # }) }
+    /// ```
+    pub fn run_status(RunStatusRequest) is RunStatus;
+
+    /// Moves an environment back to its previous manifest (MG-REQ-1226).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = RollbackRequest::new(["prod", "--dry-run"]).unwrap();
+    /// let stopped = rollback(ports, call, &request, listener).unwrap_err();
+    /// // Nothing was published before.
+    /// assert!(stopped.error().is_some());
+    /// # }) }
+    /// ```
+    pub fn rollback(RollbackRequest) is Rollback;
+
+    /// Runs the models when they are due, until it is cancelled (MG-REQ-0748).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// call.cancel.cancel();
+    /// let done = schedule(ports, call, &ScheduleRequest::new([""; 0]).unwrap(), listener).unwrap();
+    /// assert_eq!(done.exit_code, 0);
+    /// # }) }
+    /// ```
+    pub fn schedule(ScheduleRequest) is Schedule;
+
+    /// Pauses the schedule of an environment (MG-REQ-0750).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = SchedulePauseRequest::new([""; 0]).unwrap();
+    /// let done = schedule_pause(ports, call, &request, listener).unwrap();
+    /// assert!(matches!(done.outcome, Some(Outcome::ScheduleChanged { paused: true, .. })));
+    /// # }) }
+    /// ```
+    pub fn schedule_pause(SchedulePauseRequest) is SchedulePause;
+
+    /// Resumes the schedule of an environment (MG-REQ-0750).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = ScheduleResumeRequest::new([""; 0]).unwrap();
+    /// let done = schedule_resume(ports, call, &request, listener).unwrap();
+    /// assert!(matches!(done.outcome, Some(Outcome::ScheduleChanged { paused: false, .. })));
+    /// # }) }
+    /// ```
+    pub fn schedule_resume(ScheduleResumeRequest) is ScheduleResume;
+
+    /// Gives when each model is due next (MG-REQ-0750).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = ScheduleStatusRequest::new([""; 0]).unwrap();
+    /// let done = schedule_status(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::Document(document)) = done.outcome else { panic!() };
+    /// assert_eq!(document.value()["contract"], "mergus_schedule");
+    /// # }) }
+    /// ```
+    pub fn schedule_status(ScheduleStatusRequest) is ScheduleStatus;
+}

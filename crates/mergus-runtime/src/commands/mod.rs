@@ -27,7 +27,6 @@ pub mod lineage;
 pub mod migrate;
 pub mod name;
 pub mod ops;
-pub mod outcome;
 pub mod output;
 pub mod ports;
 pub mod project;

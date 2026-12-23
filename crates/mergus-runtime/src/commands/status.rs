@@ -9,10 +9,10 @@ use mergus_contracts::ValidDocument;
 use mergus_ops::{Checked, OpsSettings};
 use mergus_project::{Configuration, read_configuration, read_layout};
 
+use crate::command::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
-use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;

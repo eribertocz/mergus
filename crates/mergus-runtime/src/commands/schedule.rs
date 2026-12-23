@@ -16,12 +16,12 @@ use mergus_project::{Configuration, read_configuration};
 use world::World;
 pub use world::breach_findings;
 
+use crate::command::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::ops::alerts::Alerts;
-use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;

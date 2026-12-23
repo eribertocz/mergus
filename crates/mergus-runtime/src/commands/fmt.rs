@@ -10,11 +10,11 @@ use mergus_project::{
     read_layout, read_model_options, read_sql_steps,
 };
 
+use crate::command::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
-use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;

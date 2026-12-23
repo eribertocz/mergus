@@ -17,11 +17,11 @@ use mergus_security::{
 };
 use mergus_source::{InspectError, SourceCare, check_indexes};
 
+use crate::command::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::care::attach;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
-use crate::commands::outcome::Outcome;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -66,10 +66,10 @@ pub fn doctor(
         };
         secrets.push(secret(name, origin));
     }
-    output.outcome(Outcome::Result(CommandResult {
+    output.outcome(Outcome::Result(Box::new(CommandResult {
         secrets: Some(secrets),
         ..no_result()
-    }))?;
+    })))?;
     if let Some(layout) = collect(read_layout(ports.files, &root), &mut diagnostics)? {
         diagnostics.extend(confinement(ports, &layout)?);
     }

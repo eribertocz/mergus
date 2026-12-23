@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::commands::Command;
 use crate::name::PRODUCT;
-use crate::outcome::Outcome;
+use mergus_runtime::command::Outcome;
 
 /// What a person reads of `outcome`, made by `command`.
 pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String {

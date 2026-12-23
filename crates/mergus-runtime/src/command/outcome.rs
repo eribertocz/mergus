@@ -14,7 +14,7 @@ pub enum Outcome {
     /// `mergus_schedule` or `mergus_cli`.
     Document(ValidDocument),
     /// What `run_finished` carries as its `result` (MG-REQ-0265).
-    Result(CommandResult),
+    Result(Box<CommandResult>),
     /// What `init`, `new model` or `add source` creates, a folder with a `/` at its end,
     /// relative to the root of the project; with `--dry-run`, what it would create.
     Created {

@@ -4,9 +4,7 @@ use std::time::Duration;
 
 use mergus_contracts::ValidDocument;
 
-use crate::commands::diagnostic::Resolved;
-use crate::commands::error::CliError;
-use crate::commands::outcome::Outcome;
+use super::{CommandError, Outcome, Resolved};
 
 /// One thing a command says, in the order it says them.
 #[derive(Debug)]
@@ -44,7 +42,40 @@ pub enum Message<'m> {
     },
 }
 
-/// Hears a command while it runs.
+/// Hears a command while it runs: the edge that asked for it.
+///
+/// # Examples
+///
+/// ```
+/// use mergus_runtime::command::{CommandError, Listener, Message, Transcript};
+///
+/// /// Keeps each event as a line of JSON.
+/// #[derive(Default)]
+/// struct Lines(String);
+///
+/// impl Listener for Lines {
+///     fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
+///         if let Message::Event(event) = message {
+///             self.0.push_str(&format!("{}\n", event.value()));
+///         }
+///         Ok(())
+///     }
+///
+///     fn transcript(&mut self) -> Transcript {
+///         Transcript { stdout: self.0.clone(), stderr: String::new() }
+///     }
+///
+///     fn replay(&mut self, transcript: &Transcript) -> Result<(), CommandError> {
+///         self.0.clone_from(&transcript.stdout);
+///         Ok(())
+///     }
+/// }
+///
+/// let mut first = Lines("{}\n".to_owned());
+/// let mut second = Lines::default();
+/// second.replay(&first.transcript()).unwrap();
+/// assert_eq!(second.0, "{}\n");
+/// ```
 pub trait Listener {
     /// Hears `message`.
     ///
@@ -52,7 +83,7 @@ pub trait Listener {
     ///
     /// Fails when it cannot pass the message on, which ends the command with an internal
     /// error.
-    fn hear(&mut self, message: Message<'_>) -> Result<(), CliError>;
+    fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError>;
 
     /// What this edge showed, for the record of an idempotency key (MG-REQ-1313).
     fn transcript(&mut self) -> Transcript;
@@ -62,7 +93,7 @@ pub trait Listener {
     /// # Errors
     ///
     /// Fails when it cannot be shown.
-    fn replay(&mut self, transcript: &Transcript) -> Result<(), CliError>;
+    fn replay(&mut self, transcript: &Transcript) -> Result<(), CommandError>;
 }
 
 /// What an edge showed of a command, in its own form: the record of an idempotency key keeps
@@ -76,7 +107,7 @@ pub struct Transcript {
 }
 
 impl<L: Listener + ?Sized> Listener for &mut L {
-    fn hear(&mut self, message: Message<'_>) -> Result<(), CliError> {
+    fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
         (**self).hear(message)
     }
 
@@ -84,7 +115,7 @@ impl<L: Listener + ?Sized> Listener for &mut L {
         (**self).transcript()
     }
 
-    fn replay(&mut self, transcript: &Transcript) -> Result<(), CliError> {
+    fn replay(&mut self, transcript: &Transcript) -> Result<(), CommandError> {
         (**self).replay(transcript)
     }
 }

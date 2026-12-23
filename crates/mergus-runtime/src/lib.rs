@@ -105,6 +105,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod command;
 #[doc(hidden)]
 #[allow(
     missing_docs,

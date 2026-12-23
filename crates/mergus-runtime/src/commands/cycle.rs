@@ -5,6 +5,8 @@ use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ops::JournalLock;
 use mergus_ports::FileSystem;
 
+use crate::command::{Done, Listener, Message, Outcome};
+
 use super::args::{self, Invocation};
 use super::audit::audit_verify;
 use super::diagnostic::{Diagnostic, group};
@@ -14,8 +16,7 @@ use super::error::CliError;
 use super::idempotency::{self, Found};
 use super::init::init;
 use super::ops::Ops;
-use super::outcome::Outcome;
-use super::output::{Listener, Message, Output, diagnostic_line, internal_line};
+use super::output::{Output, diagnostic_line, internal_line};
 use super::ports::Ports;
 use super::project::{self, ProjectEnvironment};
 use super::scaffold::{add_source, new_model};
@@ -38,27 +39,25 @@ pub type Rest<'r> =
 
 /// How one call of a command ended.
 struct Ended {
-    /// Its exit code.
-    code: u8,
+    /// What its caller gets.
+    done: Done,
     /// The lock of its journal, released last (MG-REQ-1102.6).
     lock: Option<JournalLock>,
     /// Whether it stopped on a refused confirmation (MG-REQ-1307.5).
     refused: bool,
-    /// Its `run_id`.
-    run_id: String,
 }
 
 impl Ended {
-    /// Releases the journal lock and returns the exit code.
-    fn release(self, files: &dyn FileSystem) -> u8 {
+    /// Releases the journal lock and returns what the caller gets.
+    fn release(self, files: &dyn FileSystem) -> Done {
         if let Some(lock) = self.lock {
             lock.release(files);
         }
-        self.code
+        self.done
     }
 }
 
-/// Performs the command of `words`, heard by `listener`, and returns its exit code
+/// Performs the command of `words`, heard by `listener`, and returns how it ended
 /// (MG-REQ-0262). A command given `--idempotency-key` runs at most once per key and
 /// arguments (MG-REQ-1313). The journal lock of the command is released last, after its
 /// idempotency result (MG-REQ-1102.6). With `--project-file` it works on the project of that
@@ -68,7 +67,7 @@ pub fn perform(
     words: &[String],
     listener: &mut dyn Listener,
     rest: Rest<'_>,
-) -> u8 {
+) -> Done {
     let parsed = args::parse(words).ok();
     let given = parsed.as_ref().and_then(|it| it.value(PROJECT_FILE));
     let Some(given) = given else {
@@ -96,7 +95,7 @@ fn in_project(
     (words, parsed): (&[String], Option<Invocation>),
     listener: &mut dyn Listener,
     rest: Rest<'_>,
-) -> u8 {
+) -> Done {
     let keyed = parsed.filter(|invocation| invocation.value(IDEMPOTENCY_KEY).is_some());
     let Some(invocation) = keyed else {
         return once(ports, words, None, listener, rest).release(ports.files);
@@ -104,14 +103,17 @@ fn in_project(
     let claim = match idempotency::find(ports, &invocation) {
         Ok(Found::Claimed(claim)) => claim,
         Ok(Found::Replay(kept)) => {
+            let mut done = Done::default();
             if listener.replay(&kept.transcript).is_ok() {
-                return kept.exit_code;
+                done.exit_code = kept.exit_code;
+                return done;
             }
             if let Ok(line) = internal_line(ports.clock, &run_id::draw(ports.random)) {
                 // Nothing is left to report a failure to say it to.
                 let _ = listener.hear(Message::Log(&line));
             }
-            return exit::INTERNAL;
+            done.exit_code = exit::INTERNAL;
+            return done;
         }
         Ok(Found::Refused(error)) | Err(error) => {
             return once(ports, words, Some(error), listener, rest).release(ports.files);
@@ -120,12 +122,12 @@ fn in_project(
     let ended = once(ports, words, None, listener, rest);
     // MG-REQ-1313.3: neither a retryable result nor a refused confirmation is kept, and the
     // claim is released.
-    let settled = if !idempotency::is_kept(ended.code) || ended.refused {
+    let settled = if !idempotency::is_kept(ended.done.exit_code) || ended.refused {
         idempotency::release(ports, &claim)
     } else {
         let kept = idempotency::Kept {
             transcript: listener.transcript(),
-            exit_code: ended.code,
+            exit_code: ended.done.exit_code,
         };
         idempotency::keep(ports, &invocation, &claim.path, &kept)
     };
@@ -133,22 +135,22 @@ fn in_project(
 }
 
 /// Says the failure to keep or release the record of a keyed call, if any, and as a log line
-/// (MG-REQ-1128.2), then releases the journal lock of `ended` and returns its exit code.
+/// (MG-REQ-1128.2), then releases the journal lock of `ended` and returns what the caller gets.
 fn finish(
     settled: Result<(), CliError>,
-    ended: Ended,
+    mut ended: Ended,
     ports: &Ports<'_>,
     listener: &mut dyn Listener,
-) -> u8 {
+) -> Done {
     if let Err(error) = settled {
-        let line = diagnostic_line(ports.clock, &ended.run_id, (error.code(), false));
+        let run_id = ended.done.run_id.as_deref().unwrap_or_default();
+        let line = diagnostic_line(ports.clock, run_id, (error.code(), false));
         let text = format!("error[{}]: {error}\n", error.code());
         let said = line
             .and_then(|line| listener.hear(Message::Log(&line)))
             .and_then(|()| listener.hear(Message::Unexpected(&text)));
         if said.is_err() {
-            ended.release(ports.files);
-            return exit::INTERNAL;
+            ended.done.exit_code = exit::INTERNAL;
         }
     }
     ended.release(ports.files)
@@ -179,8 +181,7 @@ fn once(
     };
     log_if_internal(code, &mut output);
     Ended {
-        code,
-        run_id: output.run_id().to_owned(),
+        done: output.done(code),
         lock: output.take_journal_lock(),
         refused: output.refused(),
     }

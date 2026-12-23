@@ -45,7 +45,7 @@ pub(crate) fn run(ports: &Ports<'_>, stdout: &mut dyn Write, stderr: &mut dyn Wr
         recorded: parsed.is_some_and(|it| it.flag(IDEMPOTENCY_KEY)),
     };
     let mut terminal = Terminal::new(style, stdout, stderr);
-    perform(ports, &arguments, &mut terminal, &rest)
+    perform(ports, &arguments, &mut terminal, &rest).exit_code
 }
 
 /// Runs the command of `invocation` when it is one the runtime does not hold yet.

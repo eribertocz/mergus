@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use mergus_ports::Environment;
 use mergus_project::{ConfigFile, Configuration, Parameters, toml_to_json};
 
+use crate::command::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
-use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::table::DIRECTORY;

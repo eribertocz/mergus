@@ -51,9 +51,16 @@ pub struct Invocation {
     pub verbosity: Verbosity,
     /// The arguments given, by name; a flag has an empty value.
     given: Vec<(&'static str, String)>,
+    /// The words of the command line it was read from.
+    words: Vec<String>,
 }
 
 impl Invocation {
+    /// The words of the command line it was read from, without the name of the binary.
+    pub fn words(&self) -> &[String] {
+        &self.words
+    }
+
     /// Returns whether the flag `name` is given.
     pub fn flag(&self, name: &str) -> bool {
         self.value(name).is_some()
@@ -136,20 +143,12 @@ fn arguments(command: Command, args: &[String], words: &[usize]) -> Result<Invoc
     for (name, value) in &given {
         check_value(command, name, value)?;
     }
-    if let Some(missing) = command
-        .arguments()
-        .iter()
-        .find(|spec| spec.required && !given.iter().any(|(name, _)| *name == spec.name))
-    {
-        return Err(CliError::MissingArgument {
-            argument: missing.name,
-            command: command.name(),
-        });
-    }
+    complete(command, &given)?;
     let invocation = Invocation {
         command,
         verbosity: Verbosity::Normal,
         given,
+        words: args.to_vec(),
     };
     exclusive(&invocation)?;
     crate::commands::force_schema::check(&invocation)?;
@@ -157,6 +156,21 @@ fn arguments(command: Command, args: &[String], words: &[usize]) -> Result<Invoc
         verbosity: verbosity(invocation.flag(QUIET), invocation.flag(VERBOSE))?,
         ..invocation
     })
+}
+
+/// Checks that `given` has every argument `command` needs.
+fn complete(command: Command, given: &[(&'static str, String)]) -> Result<(), CliError> {
+    let missing = command
+        .arguments()
+        .iter()
+        .find(|spec| spec.required && !given.iter().any(|(name, _)| *name == spec.name));
+    match missing {
+        Some(missing) => Err(CliError::MissingArgument {
+            argument: missing.name,
+            command: command.name(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Finds the command: the first word, or the first two for `new model` and `add source`.

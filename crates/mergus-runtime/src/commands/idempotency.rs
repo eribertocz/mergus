@@ -12,10 +12,10 @@ use mergus_contracts::hash::sha256_hex;
 use mergus_ports::{PortError, Random};
 use serde_json::{Value, json};
 
+use crate::command::Transcript;
 use crate::commands::args::Invocation;
 use crate::commands::error::CliError;
 use crate::commands::exit;
-use crate::commands::output::Transcript;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{IDEMPOTENCY_KEY, PROJECT_FILE, RETRIES_LEFT, YES};

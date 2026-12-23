@@ -118,12 +118,12 @@ impl<'a> State<'a> {
             return Err(error);
         }
         for (catalog, _) in &self.catalogs {
-            match catalog.check_state() {
-                Err(
-                    error @ (CatalogError::StateVersion { .. }
-                    | CatalogError::MalformedStateVersion { .. }),
-                ) => return Err((&error).into()),
-                Ok(()) | Err(_) => {}
+            if let Err(
+                error @ (CatalogError::StateVersion { .. }
+                | CatalogError::MalformedStateVersion { .. }),
+            ) = catalog.check_state()
+            {
+                return Err((&error).into());
             }
         }
         Ok(())

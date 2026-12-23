@@ -12,20 +12,18 @@ use mergus_contracts::{Contract, validate_event};
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 
+use crate::command::{Done, Listener, Message, Outcome};
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::ops::Ops;
-use crate::commands::outcome::Outcome;
 use crate::commands::run_id;
 use crate::commands::table::Command;
 
 mod finish;
 mod handover;
-mod listener;
 mod log_lines;
 mod result;
 
-pub use listener::{Listener, Message, Transcript};
 pub use log_lines::{diagnostic_line, internal_line};
 pub use result::no_result;
 
@@ -56,6 +54,10 @@ pub struct Output<'a> {
     handed: handover::Handed,
     /// What the command made, for `run_finished` (MG-REQ-0265).
     result: Option<CommandResult>,
+    /// What the command made, for its caller.
+    outcome: Option<Outcome>,
+    /// The errors and warnings reported, for its caller.
+    diagnostics: Vec<Diagnostic>,
 }
 
 impl<'a> Output<'a> {
@@ -83,6 +85,8 @@ impl<'a> Output<'a> {
             files,
             handed: handover::Handed::default(),
             result: None,
+            outcome: None,
+            diagnostics: Vec::new(),
         }
     }
 
@@ -144,9 +148,11 @@ impl<'a> Output<'a> {
     /// journal have one (MG-REQ-0265.6).
     pub fn outcome(&mut self, outcome: Outcome) -> Result<(), CliError> {
         if let Outcome::Result(result) = &outcome {
-            self.result = Some(result.clone());
+            self.result = Some((**result).clone());
         }
-        self.listener.hear(Message::Outcome(&outcome))
+        self.listener.hear(Message::Outcome(&outcome))?;
+        self.outcome = Some(outcome);
+        Ok(())
     }
 
     /// Says that the command relayed events and has none of its own to show
@@ -164,6 +170,16 @@ impl<'a> Output<'a> {
     /// (MG-REQ-0748.5).
     pub fn passthrough(&mut self, line: &str) -> Result<(), CliError> {
         self.listener.hear(Message::Relayed(line))
+    }
+
+    /// How the command ended with `exit_code`, for its caller.
+    pub fn done(&mut self, exit_code: u8) -> Done {
+        Done {
+            run_id: Some(self.run_id.clone()),
+            exit_code,
+            outcome: self.outcome.take(),
+            diagnostics: std::mem::take(&mut self.diagnostics),
+        }
     }
 
     /// The `run_id` of the events of this run (MG-REQ-0296.1).
@@ -273,6 +289,7 @@ impl<'a> Output<'a> {
             self.emit(&event)?;
         }
         self.listener.hear(Message::Diagnostic(&resolved))?;
+        self.diagnostics.push(diagnostic.clone());
         Ok(resolved.exit_code)
     }
 
@@ -294,13 +311,15 @@ impl<'a> Output<'a> {
     /// MG-REQ-1128.3.
     pub fn internal(&mut self, error: &CliError) {
         // Nothing is left to report a failure to say it to.
-        let _ = match Diagnostic::of_cli(error).resolve() {
+        let diagnostic = Diagnostic::of_cli(error);
+        let _ = match diagnostic.resolve() {
             Ok(resolved) => self.listener.hear(Message::Diagnostic(&resolved)),
             Err(_) => {
                 let text = format!("error[{}]: {error}\n", error.code());
                 self.listener.hear(Message::Unexpected(&text))
             }
         };
+        self.diagnostics.push(diagnostic);
     }
 
     /// An event of `kind` with the common fields, the next sequence number and the time now.

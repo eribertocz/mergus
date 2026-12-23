@@ -69,7 +69,7 @@ pub fn confirm(
         .confirmations
         .filter(|_| ports.stderr_terminal && !output.json());
     let Some(confirmations) = asks else {
-        return Ok(Some((exit::SUCCESS, vec![required(ports, invocation)])));
+        return Ok(Some((exit::SUCCESS, vec![required(invocation)])));
     };
     let mut question: String = lines.iter().map(|line| format!("{line}\n")).collect();
     question.push_str(&format!("Type {environment} to continue: "));
@@ -96,9 +96,9 @@ pub fn confirm(
 
 /// The `MG-1317` of `invocation`, whose `next` is the same command line with `--yes`
 /// (MG-REQ-1307.4).
-fn required(ports: &Ports<'_>, invocation: &Invocation) -> Diagnostic {
+fn required(invocation: &Invocation) -> Diagnostic {
     let mut next = vec![crate::commands::name::PRODUCT.to_owned()];
-    next.extend(ports.environment.args());
+    next.extend_from_slice(invocation.words());
     next.push(YES.to_owned());
     let mut diagnostic = Diagnostic::of_code(
         REQUIRED,

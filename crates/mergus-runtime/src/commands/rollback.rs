@@ -8,13 +8,13 @@ use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
 use mergus_contracts::{Contract, validate};
 use mergus_project::read_configuration;
 
+use crate::command::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::confirm::{Stopped, confirm, current_line};
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
 use crate::commands::lease;
-use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;

@@ -4,7 +4,7 @@
 //! This crate derives everything named after it, such as the prefix of its environment
 //! variables, in [`name`] (MG-REQ-1325).
 //!
-//! `main` wires the real ports and hands them to [`run::run`], which parses the command line
+//! `main` takes the ports of this machine and hands them to [`run::run`], which parses the command line
 //! ([`args`]), runs the command and reports what it found: events on standard output with
 //! `--json` ([`output`]), errors in the layout of [`layout`] on standard error otherwise, with
 //! colors only in the interactive mode ([`mode`]). Every error carries an `MG-####` code whose
@@ -65,23 +65,16 @@ mod work;
 
 pub(crate) use mergus_runtime::commands::{
     args, care, catalog, confirm, diagnostic, environment, error, exit, force_schema, freshness,
-    lease, limits, name, outcome, output, ports, project, python, settings, table as commands,
-    time, validate,
+    lease, limits, name, output, ports, project, python, settings, table as commands, time,
+    validate,
 };
 
 use std::io::{BufRead, IsTerminal, Read};
-use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use mergus_ports::real::{
-    RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealNetwork,
-    RealProcess, RealPythonInstaller, RealRandom, RealSpawner, RealSqlParser,
-};
-use mergus_ports::{Database, Environment};
-use mergus_runtime::CancelToken;
-use mergus_security::Witness;
+use mergus_runtime::command::{CancelToken, on_this_machine};
 
 /// Standard input, locked for each read (MG-REQ-1007).
 struct Stdin;
@@ -157,73 +150,37 @@ fn interrupts() -> (CancelToken, CancelToken) {
     (cancel, cancel_again)
 }
 
-/// The DuckDB of the command run in the environment `started`, `None` without a cache
-/// directory.
-fn database(started: &dyn Environment) -> Option<RealDatabase> {
-    // MG-REQ-1550, MG-REQ-1354.2: the relative locations of the project start at its
-    // directory, wherever the command was run; every other path starts where it was.
-    let project = project::of_command(started, &RealFileSystem);
-    if let Some(root) = &project {
-        // A directory that cannot be entered cannot be read either: the command reports it.
-        RealDatabase::resolve_from(root).ok();
-    }
-    // MG-REQ-1550.2: `[cache] location` replaces `mergus/` under the user cache directory.
-    let cache = project.and_then(|root| project::cache_of(&RealFileSystem, &root));
-    match cache {
-        Some(cache) => Some(RealDatabase::caching_in(&cache)),
-        None => RealEnvironment
-            .cache_dir()
-            .map(|cache_dir| RealDatabase::new(&cache_dir)),
-    }
-}
-
 fn main() -> ExitCode {
-    let random = RealRandom::new();
     let (cancel, cancel_again) = interrupts();
-    let started = project::ProjectEnvironment {
-        inner: &RealEnvironment,
-        root: RealEnvironment.current_dir().ok(),
-    };
-    let database = database(&started);
-    // MG-REQ-0278: `ops.duckdb` loads no extension, so it opens without a user cache too.
-    let ops_database = database
-        .clone()
-        .unwrap_or_else(|| RealDatabase::new(Path::new("")));
-    // MG-REQ-0145, INV-06 asserted at runtime: every secret value read is remembered, and
-    // standard output and error refuse to write one.
-    let witness = Witness::new();
-    let environment = witness.environment(&started);
-    let keychain = witness.keychain(&RealKeychain);
-    let ports = run::Ports {
-        environment: &environment,
-        files: &RealFileSystem,
-        clock: &RealClock::new(),
-        random: &random,
-        sql_parser: &RealSqlParser::new(),
-        terminal: std::io::stdout().is_terminal(),
-        input: std::io::stdin()
-            .is_terminal()
-            .then_some(&Stdin as &dyn run::Answers),
-        confirmations: std::io::stdin()
-            .is_terminal()
-            .then_some(&Stdin as &dyn confirm::Confirmations),
-        stderr_terminal: std::io::stderr().is_terminal(),
-        secret_input: &Stdin,
-        keychain: &keychain,
-        database: database.as_ref().map(|database| database as &dyn Database),
-        cancel,
-        cancel_again,
-        spawner: &RealSpawner,
-        python: &RealPythonInstaller,
-        process: &RealProcess,
-        witness: Some(&witness),
-        ops_database: Some(&ops_database),
-        network: &RealNetwork::new(),
-        env: mergus_project::PROD,
-    };
-    let mut stdout = witness.writer("standard output", std::io::stdout());
-    let mut stderr = witness.writer("standard error", std::io::stderr());
-    let code = run::run(&ports, &mut stdout, &mut stderr);
+    let code = on_this_machine(|machine| {
+        let asks = std::io::stdin().is_terminal();
+        let ports = run::Ports {
+            environment: machine.environment,
+            files: machine.files,
+            clock: machine.clock,
+            random: machine.random,
+            sql_parser: machine.sql_parser,
+            terminal: std::io::stdout().is_terminal(),
+            input: asks.then_some(&Stdin as &dyn run::Answers),
+            confirmations: asks.then_some(&Stdin as &dyn confirm::Confirmations),
+            stderr_terminal: std::io::stderr().is_terminal(),
+            secret_input: &Stdin,
+            keychain: machine.keychain,
+            database: machine.database,
+            cancel,
+            cancel_again,
+            spawner: machine.spawner,
+            python: machine.python,
+            process: machine.process,
+            witness: machine.witness,
+            ops_database: machine.ops_database,
+            network: machine.network,
+            env: mergus_project::PROD,
+        };
+        let mut stdout = machine.guarded("standard output", std::io::stdout());
+        let mut stderr = machine.guarded("standard error", std::io::stderr());
+        run::run(&ports, &mut stdout, &mut stderr)
+    });
     ExitCode::from(code)
 }
 

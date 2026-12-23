@@ -13,12 +13,12 @@ use mergus_ops::{OpsError, OpsSettings, RunState, run_state};
 use mergus_ports::{Database, PortError};
 use mergus_project::parse_wall_time;
 
+use crate::command::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::confirm::Stopped;
 use crate::commands::diagnostic::Diagnostic;
 use crate::commands::error::CliError;
 use crate::commands::exit;
-use crate::commands::outcome::Outcome;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
