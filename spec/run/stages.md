@@ -1,7 +1,7 @@
 ---
 id: run-stages
 title: The six stages of a run, failure semantics and resuming
-crate: mergus-runtime
+crate: mergus-cycle
 phase: "0.4"
 status: draft
 depends_on: [architecture-invariants]
@@ -20,7 +20,7 @@ depends_on: [architecture-invariants]
 | 2 Resolve | Read project, current catalog, Menura documents, adapter capabilities, source schemas | Resolved project: references, types, levels | `mergus-plan` |
 | 3 Plan | Resolved project, previous fingerprints, input versions | Plan | `mergus-plan` |
 | 4 Verify | Plan | Approved plan or errors (`run/gates.md`) | `mergus-plan` |
-| 5 Execute | Approved plan | Candidates in work | `mergus-runtime` |
+| 5 Execute | Approved plan | Candidates in work | `mergus-cycle` |
 | 6 Publish | Candidates | New gold version, catalog, manifest, pointer | `mergus-publish` |
 
 ### MG-REQ-0701 · Stages have defined inputs and outputs
