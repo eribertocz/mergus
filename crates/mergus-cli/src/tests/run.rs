@@ -183,6 +183,18 @@ fn mg_req_0704_raw_without_a_zone_is_a_validation_error() {
 }
 
 #[test]
+fn mg_req_0526_a_run_that_stores_no_intermediate_leaves_raw_alone() {
+    // A raw catalog inside the project is refused when it is opened (MG-REQ-0515.2).
+    let refused = "name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = \"/work/sales/raw\"\n";
+    let files = project(&[
+        ("project.toml", refused),
+        ("models/one.sql", "SELECT 1 AS id"),
+    ]);
+    let outcome = run_on_duckdb(&files, &["run", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+}
+
+#[test]
 fn mg_req_0680_a_preview_needs_no_raw_zone_when_nothing_reads_it() {
     let ops_only = "name = \"sales\"\n[ops]\nprofile = \"local\"\nlocation = \"/srv/ops\"\n";
     let files = project(&[

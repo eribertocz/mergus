@@ -190,12 +190,13 @@ mod tests {
     fn mg_req_0680_4_parameters_are_canonical_json() {
         let values = RunParameters {
             run_date: 20_809,
+            period_start: 1_797_903_000_500_000,
             ..RunParameters::default()
         };
         assert_eq!(parameter_value(&values, "run_date"), "\"2026-12-22\"");
         assert_eq!(
             parameter_value(&values, "period_start"),
-            "\"1970-01-01T00:00:00.000Z\""
+            "\"2026-12-22T01:30:00.500Z\""
         );
     }
 }
