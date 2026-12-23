@@ -35,6 +35,7 @@ mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-project = { path = "../mergus-project" }
 mergus-publish = { path = "../mergus-publish" }
 mergus-quality = { path = "../mergus-quality" }
+mergus-schedule = { path = "../mergus-schedule" }
 mergus-security = { path = "../mergus-security" }
 mergus-source = { path = "../mergus-source" }
 # MG-REQ-1007: `secret set` reads the value typed on a terminal with echo turned off.

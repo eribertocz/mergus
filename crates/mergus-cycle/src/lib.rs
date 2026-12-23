@@ -1,4 +1,4 @@
-//! Run one cycle: plan, compute and preview the models, when their schedule says.
+//! Run one cycle: plan, compute and preview the models.
 //!
 //! It runs the cycle of a run (MG-REQ-0701): [`read_project`] is stage 1 and finds every
 //! error at once (MG-REQ-0702, MG-REQ-0703); [`plan_project`] is stages 2 and 3; a [`Run`]
@@ -31,10 +31,6 @@
 //! [`Intermediates`] stores the intermediates with `materialize = true` in the raw store, apart
 //! from the raw tables (MG-REQ-0526). [`StepModels`] and [`read_page`] preview a step of a
 //! model and the pages of its result (MG-REQ-0680).
-//!
-//! A [`Scheduler`] runs the schedule of one environment (MG-REQ-0748): at each [`tick`] it
-//! judges freshness and triggers through its [`ScheduleWorld`] and starts at most one run; its
-//! [`ScheduleState`] survives a restart (MG-REQ-0749).
 
 #![forbid(unsafe_code)]
 
@@ -47,7 +43,6 @@ mod promote;
 mod reuse;
 mod rollback;
 mod run;
-mod schedule;
 mod separate;
 mod steps;
 
@@ -72,12 +67,6 @@ pub use run::{
     RunLock, RunReport, Share, Shared, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, Work,
     WorkZone, add_uses, judge_results, model_wall_times, plan_models, plan_project, publishes,
     read_project, sharing, stored_schema, with_macros,
-};
-pub use schedule::{
-    Decision, DueCheck, HeldBy, InProgress, NOT_SCHEDULED, Pending, Retry, SCHEDULED,
-    SCHEDULER_RUNNING, ScheduleError, ScheduleFiles, ScheduleOutput, ScheduleState, ScheduleWorld,
-    ScheduledTable, Scheduler, SchedulerPorts, Signals, StatusFacts, TableDecision, Tick,
-    TriggerState, WhyFacts, WhyRun, due_checks, schedule_status, tick, why_document,
 };
 pub use separate::check_storage;
 pub use steps::{EditedModel, edit_model_steps, save_python_model};

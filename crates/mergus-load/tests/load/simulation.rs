@@ -1,5 +1,5 @@
 //! The campaign of the simulation scenarios of `mergus-load` and
-//! `mergus-cycle` that publish no gold
+//! `mergus-schedule` that publish no gold
 //! (MG-REQ-0198, MG-REQ-0129.3): each runs the seeds `cargo xtask simulation` chooses through
 //! the environment, `MERGUS_SIMULATION_FIRST_SEED` and `MERGUS_SIMULATION_SEEDS` (by default
 //! 16 seeds from 0), and prints the lines of its coverage; a failure names its replay command,

@@ -6,11 +6,11 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 use mergus_catalog::Lease;
-use mergus_cycle::{ScheduleWorld, ScheduledTable};
 use mergus_load::{ListedFile, SourceCheck};
 use mergus_ports::Timestamp;
 use mergus_project::{Cron, Schedule, Trigger, TriggerKind};
 use mergus_publish::{FreshTable, Judged};
+use mergus_schedule::{ScheduleWorld, ScheduledTable};
 
 /// What one tick of the world sees and records.
 #[derive(Default)]

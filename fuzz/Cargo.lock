@@ -1897,6 +1897,7 @@ dependencies = [
  "mergus-project",
  "mergus-publish",
  "mergus-quality",
+ "mergus-schedule",
  "mergus-security",
  "mergus-sim",
  "mergus-source",
@@ -2018,6 +2019,21 @@ dependencies = [
  "mergus-contracts",
  "mergus-ports",
  "mergus-project",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mergus-schedule"
+version = "0.8.0"
+dependencies = [
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-load",
+ "mergus-ops",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-publish",
  "serde_json",
  "thiserror",
 ]

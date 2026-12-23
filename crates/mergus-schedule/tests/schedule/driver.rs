@@ -3,11 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use mergus_cycle::{
+use mergus_ports::{FileSystem, Timestamp};
+use mergus_schedule::{
     SCHEDULER_RUNNING, ScheduleError, ScheduleFiles, ScheduleOutput, Scheduler, SchedulerPorts,
     Signals,
 };
-use mergus_ports::{FileSystem, Timestamp};
 use mergus_sim::{ClockFaults, SimChildScript, SimClock, SimFileSystem, SimRandom, SimSpawner};
 
 use super::world::{World, cron, source};
