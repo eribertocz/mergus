@@ -120,26 +120,26 @@ fn mg_req_0374_a_macro_reads_only_what_a_model_may() {
     let model = root.join("models").join("rows.sql");
     write(&model, "FROM private('private.csv')");
     let file = root.join("macros").join("private.sql");
-    // DuckDB itself refuses the first one, in its session without access to files. It cannot
-    // tell the others, whose file only the model that calls them gives.
-    for (body, code) in [
-        ("TABLE FROM read_csv('private.csv')", "MG-0611"),
-        ("TABLE FROM read_csv(name)", "MG-0314"),
-        ("TABLE FROM query('FROM ' || name)", "MG-0314"),
-        ("setseed(length(name))", "MG-0314"),
+    // DuckDB itself refuses the first ones: its session has no access to files, and a default
+    // value is a constant. It cannot tell the others, whose file only the model gives.
+    for (rest, code) in [
+        ("name) AS TABLE FROM read_csv('private.csv')", "MG-0611"),
+        ("name, a := getenv('HOME')) AS a", "MG-0611"),
+        ("name, a := setseed(0.5)) AS a", "MG-0611"),
+        ("name, a := (SELECT 1)) AS a", "MG-0611"),
+        ("name) AS TABLE FROM read_csv(name)", "MG-0314"),
+        ("name) AS TABLE FROM query('FROM ' || name)", "MG-0314"),
+        ("name) AS setseed(length(name))", "MG-0314"),
     ] {
-        write(
-            &file,
-            &["CREATE MACRO private(name) AS ", body, ";\n"].concat(),
-        );
+        write(&file, &["CREATE MACRO private(", rest, ";\n"].concat());
         for command in ["validate", "plan", "run", "ls"] {
             let (events, exit, stderr) = mergus(&root, &[command, "--json"]);
-            assert_eq!(exit, Some(1), "{body} {command}: {events:?}\n{stderr}");
+            assert_eq!(exit, Some(1), "{rest} {command}: {events:?}\n{stderr}");
             let errors = events.iter().filter(|event| event["type"] == "diagnostic");
             let errors: Vec<&Value> = errors.collect();
             // The macro alone is wrong, not also the model that calls it.
-            assert_eq!(errors.len(), 1, "{body} {command}: {events:?}");
-            assert_eq!(errors[0]["code"], code, "{body} {command}");
+            assert_eq!(errors.len(), 1, "{rest} {command}: {events:?}");
+            assert_eq!(errors[0]["code"], code, "{rest} {command}");
             let message = errors[0]["message"].as_str().unwrap();
             assert!(message.contains("macros/private.sql"), "{message}");
         }
