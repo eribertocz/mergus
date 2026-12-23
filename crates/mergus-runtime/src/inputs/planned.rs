@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use mergus_ops::RawTable;
 use mergus_plan::Plan;
 use mergus_project::{Seed, Source};
 use mergus_source::{DeclaredTable, copied_tables};
@@ -32,6 +33,14 @@ impl Item<'_> {
         match self {
             Self::Table { source, table, .. } => table.raw(&source.name).current.to_lowercase(),
             Self::Seed(seed) => seed.table().to_lowercase(),
+        }
+    }
+
+    /// The source and the table its rows of the registries name.
+    pub(crate) fn recorded(&self) -> RawTable {
+        match self {
+            Self::Table { source, table, .. } => (source.name.clone(), table.name.clone()),
+            Self::Seed(seed) => (SEED.to_owned(), seed_table(seed).name),
         }
     }
 

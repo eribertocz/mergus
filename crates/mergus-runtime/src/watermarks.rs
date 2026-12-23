@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_ops::RawTable;
 
-use crate::inputs::connection;
-use crate::registry_read::table_loads;
+use crate::inputs::{Registries, connection};
 use crate::schedule::TriggerCheck;
 use crate::{Zone, open_ops, zone_storage};
 
@@ -49,9 +48,11 @@ pub fn last_watermarks(
     let Some(version) = ops.latest().map_err(|error| error.to_string())? else {
         return Ok(found);
     };
+    let registries = Registries::of(tables.clone());
     for (source, table) in tables {
-        let loads =
-            table_loads(&ops, &version, source, table).map_err(|error| error.to_string())?;
+        let loads = registries
+            .loads((&ops, &version), (source, table))
+            .map_err(|error| error.to_string())?;
         if let Some(watermark) = loads.last.and_then(|last| last.watermark_after) {
             found.insert((source.clone(), table.clone()), watermark);
         }

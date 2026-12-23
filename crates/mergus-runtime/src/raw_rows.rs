@@ -60,6 +60,16 @@ pub(crate) fn raw_schema(source: &Schema) -> SchemaRef {
     Arc::new(Schema::new(fields))
 }
 
+/// Whether a raw table of schema `table` holds every column of `schema`, with its type: rows of
+/// `schema` then change none of its columns.
+pub(crate) fn holds(table: &Schema, schema: &Schema) -> bool {
+    schema.fields().iter().all(|field| {
+        table
+            .field_with_name(field.name())
+            .is_ok_and(|own| own.data_type() == field.data_type())
+    })
+}
+
 /// The first `count` columns of `batch`, the source's, followed by the metadata columns of
 /// `metadata`: `_deleted` is `deleted`, and `_deleted_at` is `_extracted_at` for a delete and
 /// NULL otherwise (MG-REQ-0512.3, MG-REQ-0518.2).
