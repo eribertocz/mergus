@@ -5,7 +5,7 @@ use std::path::Path;
 
 use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{FileSystem, Timestamp};
+use mergus_ports::{FileSystem, SqlValue, Timestamp};
 use mergus_runtime::{CancelToken, ReadPorts, read_project};
 use mergus_sim::{
     ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,
@@ -55,20 +55,18 @@ fn history(files: &SimFileSystem) -> FileOps {
         ("dev-ana", "crm", "23:00:00"),
         ("prod", "erp", "23:10:00"),
     ] {
-        let at = format!("2026-11-22 {at}+00");
-        let run = format!("{environment}-{source}");
-        for sql in [
-            format!(
-                "INSERT INTO runs (run_id, command, environment, started_at, status) \
-                 VALUES ('{run}', 'run', '{environment}', '{at}', 'succeeded')"
-            ),
-            format!(
-                "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at) \
-                 VALUES ('{run}', '{source}', 'orders', 'full', 1, 'succeeded', '{at}')"
-            ),
-        ] {
-            store.connection().execute(&sql, &[]).unwrap();
-        }
+        let run = SqlValue::Text(format!("{environment}-{source}"));
+        let at = SqlValue::Text(format!("2026-11-22 {at}+00"));
+        let ran = "INSERT INTO runs (run_id, command, environment, started_at, status) \
+                   VALUES (?, 'run', ?, CAST(? AS TIMESTAMPTZ), 'succeeded')";
+        let of = SqlValue::Text(environment.to_owned());
+        let params = [run.clone(), of, at.clone()];
+        store.connection().execute(ran, &params).unwrap();
+        let loaded = "INSERT INTO loads (run_id, source, table_name, mode, rows, status, \
+                      started_at) VALUES (?, ?, 'orders', 'full', 1, 'succeeded', \
+                      CAST(? AS TIMESTAMPTZ))";
+        let params = [run, SqlValue::Text(source.to_owned()), at];
+        store.connection().execute(loaded, &params).unwrap();
     }
     drop(store);
     // `ops.duckdb` is a real file of `ops`; the project's ops directory names it.

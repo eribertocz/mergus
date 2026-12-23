@@ -30,6 +30,8 @@ enum Flaw {
     UnfilteredRows,
     /// `write_rows` replaces the whole table.
     ReplacedAll,
+    /// None, but its harness does not count the rows a read gives.
+    Uncounted,
     /// None, but it stores no text exactly.
     NoText,
 }
@@ -188,11 +190,14 @@ impl StorageAdapter for Memory {
             Field::new("load_id", DataType::Utf8, true),
         ]));
         let faults = Arc::clone(&self.faults);
+        let counted = self.flaw != Flaw::Uncounted;
         let of = Arc::clone(&schema);
         // The storage gives 1 000 rows at a time.
         let batches = (0..rows.len()).step_by(1_000).map(move |start| {
             let end = rows.len().min(start + 1_000);
-            faults.given((end - start) as u64);
+            if counted {
+                faults.given((end - start) as u64);
+            }
             let rows = &rows[start..end];
             let ids: ArrayRef = Arc::new(Int64Array::from_iter_values(rows.iter().map(|r| r.0)));
             let loads: StringArray = rows.iter().map(|row| row.1.clone()).collect();
@@ -374,6 +379,12 @@ fn mg_req_0289_kit_fails_an_expire_of_live_versions() {
 #[test]
 fn mg_req_0279_kit_fails_a_read_that_collects_the_version() {
     let failed = failed(Flaw::CollectedRead);
+    assert_eq!(failed, ["read_at streams"], "{failed:?}");
+}
+
+#[test]
+fn mg_req_0279_kit_fails_a_harness_that_does_not_count_the_rows() {
+    let failed = failed(Flaw::Uncounted);
     assert_eq!(failed, ["read_at streams"], "{failed:?}");
 }
 
