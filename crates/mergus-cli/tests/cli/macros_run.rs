@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
+use mergus_ports::{FileSystem, SqlText, sql};
 use serde_json::Value;
 
 use crate::new_rows_run::{actions, both, can_publish, gold_rows, orders_project, succeeded};
@@ -172,7 +172,8 @@ fn mg_req_0374_a_macro_reads_only_what_a_model_may() {
         ("name) AS TABLE FROM query('FROM ' || name)", "MG-0314"),
         ("name) AS setseed(length(name))", "MG-0314"),
     ] {
-        write(&file, &["CREATE MACRO private(", rest, ";\n"].concat());
+        let text = SqlText::external(rest);
+        write(&file, sql!("CREATE MACRO private({text};\n", text).as_str());
         for command in ["validate", "plan", "run", "ls"] {
             let (events, exit, stderr) = mergus(&root, &[command, "--json"]);
             assert_eq!(exit, Some(1), "{rest} {command}: {events:?}\n{stderr}");

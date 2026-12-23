@@ -5,12 +5,18 @@ use std::collections::BTreeMap;
 
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SessionLock,
-    SqlParser, SqlText, SqlValue,
+    SqlParser, SqlText, SqlValue, sql,
 };
 
 use super::tree::Rewrite;
 use super::{KnownTables, walk_sql};
 use crate::{LayoutError, ProjectError};
+
+/// The query of every row of `text`, the SQL of a step of a model, on lines of its own.
+pub(super) fn every_row(text: &str) -> SqlText {
+    let text = SqlText::external(text);
+    sql!("SELECT * FROM (\n{text}\n)", text)
+}
 
 /// A `.sql` model that passed the checks of MG-REQ-0374 and MG-REQ-0603.
 #[derive(Clone, Debug, PartialEq)]

@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{Database, Entry, FileLock, FileSystem, PortError, SeekRead};
+use mergus_ports::{
+    Database, Entry, FileLock, FileSystem, PortError, SeekRead, quote_integer, sql,
+};
 use mergus_sim::SimFileSystem;
 
 use super::publish::{lake, published, publishing, run_on};
@@ -149,10 +151,13 @@ pub(super) fn damage(files: &SimFileSystem, path: &Path) -> Vec<u8> {
 
 /// A chain `stg`, `mid`, `top` and a model `other` that reads `stg`, of `rows` rows each.
 fn chain(rows: usize) -> SimFileSystem {
-    let stg = ["SELECT n FROM range(", &rows.to_string(), ") AS r(n)"].concat();
+    let stg = sql!(
+        "SELECT n FROM range({rows}) AS r(n)",
+        rows = quote_integer(rows)
+    );
     project(&[
         ("project.toml", PROJECT),
-        ("models/stg.sql", &stg),
+        ("models/stg.sql", stg.as_str()),
         ("models/mid.sql", "SELECT n + 1 AS n FROM stg"),
         ("models/top.sql", "SELECT n + 1 AS n FROM mid"),
         ("models/other.sql", "SELECT n - 1 AS n FROM stg"),

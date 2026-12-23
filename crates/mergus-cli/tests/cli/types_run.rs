@@ -295,13 +295,14 @@ fn typed_project(python: Option<&str>) -> PathBuf {
     }
     write(&gold(&root, "from_sql.sql"), from_sql().as_str());
     // The tests of a model read the candidate in the types gold stores.
-    let nulls: Vec<String> = CASES
-        .iter()
-        .map(|case| format!("(position = 3) = (\"{}\" IS NULL)", case.name))
-        .collect();
+    let nulls = CASES.iter().map(|case| {
+        let name = quote_identifier(case.name);
+        sql!("(position = 3) = ({name} IS NULL)", name)
+    });
+    let nulls = SqlText::join(nulls, &sql!(" AND "));
     write(
         &gold(&root, "mergus.toml"),
-        &format!("[from_sql.checks]\nexpect = ['{}']\n", nulls.join(" AND ")),
+        &format!("[from_sql.checks]\nexpect = ['{nulls}']\n"),
     );
     write(&root.join("ossie").join("latest"), "t.yaml\n");
     write(&root.join("ossie").join("t.yaml"), OSSIE);

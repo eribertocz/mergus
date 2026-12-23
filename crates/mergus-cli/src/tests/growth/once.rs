@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{
-    Entry, FileLock, FileSystem, PortError, SqlParser, quote_identifier, quote_integer,
+    Entry, FileLock, FileSystem, PortError, SqlParser, SqlText, quote_identifier, quote_integer,
     quote_qualified, sql,
 };
 use mergus_runtime::CancelToken;
@@ -38,7 +38,8 @@ impl SqlParser for Counting {
     }
 
     fn parse_select_list(&self, expression: &str) -> Result<String, PortError> {
-        let text = ["SELECT ", expression].concat();
+        let expression_text = SqlText::external(expression);
+        let text = sql!("SELECT {expression_text}", expression_text).into();
         PARSED.with_borrow_mut(|parsed| *parsed.entry(text).or_default() += 1);
         self.0.parse_select_list(expression)
     }
