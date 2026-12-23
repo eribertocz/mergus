@@ -150,7 +150,11 @@ fn mg_req_1355_simulated_appends_keep_the_first_bytes() {
         shared.read(log).ok()
     };
     // Only an empty beginning of a missing file can be kept.
-    assert_eq!(appended(1, b"x"), None);
+    let missing = process.append(log, 1, b"x");
+    assert!(
+        matches!(missing, Err(PortError::NotFound(_))),
+        "{missing:?}"
+    );
     assert!(!shared.exists(log).unwrap());
     assert_eq!(appended(0, b"abc").unwrap(), b"abc");
     assert_eq!(appended(3, b"de").unwrap(), b"abcde");

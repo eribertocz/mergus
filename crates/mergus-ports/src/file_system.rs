@@ -128,8 +128,8 @@ pub trait FileSystem: Send + Sync {
     /// file. With `length` 0 the file is created when it does not exist. Its parent must
     /// exist. A crash can leave a part of `contents`.
     ///
-    /// The default reads the whole file and writes it again; the real and simulated file
-    /// systems write only `contents`.
+    /// The default reads the whole file and writes it again, as the simulated file system does
+    /// in one step; the real one writes only `contents`.
     ///
     /// # Errors
     ///
