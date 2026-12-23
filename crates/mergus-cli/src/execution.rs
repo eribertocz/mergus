@@ -39,7 +39,7 @@ use crate::freshness;
 use crate::limits;
 use crate::models::{self, Opened, Project};
 use crate::output::Output;
-use crate::publication::{self, Origin, RunContext};
+use crate::publication::{self, Origin, Publishing, RunContext};
 use crate::python;
 use crate::run::Ports;
 use crate::work::Context;
@@ -129,6 +129,17 @@ struct Begun<'s> {
     gold: Option<&'s str>,
 }
 
+impl<'s> Begun<'s> {
+    /// Where the run publishes, and what from.
+    fn publishing(&self) -> Publishing<'s> {
+        Publishing {
+            target: self.target,
+            prod: self.prod,
+            shares_prod: self.origin.shares_prod,
+        }
+    }
+}
+
 /// The database of `shared`, whose sessions each get their share of the machine, and `cycle`
 /// with no more models at once than there are shares (MG-REQ-0716); both as they are without
 /// one.
@@ -147,14 +158,14 @@ fn with_share<'s>(
 }
 
 /// Stages 2 to 6 of `begun` in its run cycle `cycle`, under its lease renewed every 30
-/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's scratch directory.
+/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's private scratch directory,
+/// removed with it (MG-REQ-1053.2).
 fn execute<'s>(
     ports: &'s Ports<'_>,
     invocation: &Invocation,
     (begun, cycle, database): (Begun<'s>, Run<'s>, &'s dyn Database),
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
     let shared = sharing(database, begun.request.max_parallel).map_err(CliError::Port)?;
@@ -166,10 +177,11 @@ fn execute<'s>(
         scratch: cycle.scratch().to_path_buf(),
         parameters: parameters(begun.request),
     };
+    let publishing = begun.publishing();
     let (stage, held) = ((&context, &cycle, begun.reuse), begun.held.as_ref());
     let renewed = lease::renewing(held, || {
         let (plan, outcome, warned, loads) =
-            match stages(stage, begun.whole, begun.request, output)? {
+            match stages(stage, begun.whole, begun.request, publishing, output)? {
                 Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
                 Staged::Ran(plan, outcome, warned, loads) => (plan, outcome, warned, loads),
             };

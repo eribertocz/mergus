@@ -21,6 +21,7 @@ mod human;
 mod idempotency;
 mod init;
 mod json_stderr;
+mod kept_results;
 mod layout;
 mod lease;
 mod once;

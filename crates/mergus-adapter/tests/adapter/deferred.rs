@@ -297,3 +297,32 @@ fn mg_req_1355_deferred_commits_at_once_without_a_version() {
         ["1"]
     );
 }
+
+#[test]
+fn mg_req_1355_deferred_rows_are_nobody_elses_before_their_commit() {
+    let (store, version) = filled();
+    let found = |version: &VersionRef| ids(store.read_at("loads", version).unwrap());
+    let before = found(&version);
+    let mut ops = Deferred::new(Box::new(store.clone()), Some(version.clone()), held());
+    let row = rows(&[("erp", "orders", "6")]);
+    ops.write("loads", WriteMode::Append, stream(row)).unwrap();
+    ops.commit().unwrap();
+    // Another reader of the store finds neither the rows nor a new version, and the run is not
+    // told that they were committed.
+    assert_eq!(found(&version), before);
+    assert_eq!(store.state().version, 1);
+    assert!(store.state().staged.is_empty());
+    assert!(ops.take_committed().is_empty());
+    assert_eq!(ops.version(), Some(version.clone()));
+    // A crash before the commit leaves the store as it was.
+    drop(ops);
+    assert_eq!(found(&version), before);
+    assert_eq!(store.state().commits, [0; 0]);
+    // Another one starts from there, and only holds its own rows.
+    let mut ops = Deferred::new(Box::new(store.clone()), Some(version), held());
+    let row = rows(&[("erp", "orders", "7")]);
+    ops.write("loads", WriteMode::Append, stream(row)).unwrap();
+    ops.flush().unwrap();
+    let after = found(&ops.version().unwrap());
+    assert_eq!(after, [before, vec!["7".to_owned()]].concat());
+}

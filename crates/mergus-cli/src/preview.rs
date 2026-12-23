@@ -650,13 +650,50 @@ impl<'p> Preview<'p> {
     }
 
     /// The plan of `steps`, which computes only what the step shown needs and no kept result
-    /// gives, and the file of each candidate a run left that it reads.
+    /// gives, and the file of each candidate a run left that it reads. The rows of each result
+    /// it reads are checked: one that does not match its checksum is computed (MG-REQ-0707.1).
     fn reusing(&self, steps: &Steps<'_>) -> Result<(Plan, BTreeMap<String, PathBuf>), Stop> {
-        let mut available = self.cycle.available().clone();
+        let mut damaged = BTreeSet::new();
+        loop {
+            let (plan, pinned) = self.reusing_but(steps, &damaged)?;
+            let needed = needed_results(&plan);
+            let known = damaged.len();
+            for step in &plan.document().steps {
+                let read = needed.contains(&step.model) || step.model == steps.target.0;
+                if step.action == StepAction::Compute || !read {
+                    continue;
+                }
+                let print = &step.fingerprint;
+                let whole = if pinned.contains_key(&step.model) {
+                    self.cycle.candidate_is_whole(print)?
+                } else {
+                    self.cycle
+                        .verify(&BTreeSet::from([print.clone()]))?
+                        .is_empty()
+                };
+                if !whole {
+                    damaged.insert(print.clone());
+                }
+            }
+            if damaged.len() == known {
+                return Ok((plan, pinned));
+            }
+        }
+    }
+
+    /// [`Self::reusing`] with every result but the `damaged` ones, unchecked.
+    fn reusing_but(
+        &self,
+        steps: &Steps<'_>,
+        damaged: &BTreeSet<String>,
+    ) -> Result<(Plan, BTreeMap<String, PathBuf>), Stop> {
+        let kept = self.cycle.available().difference(damaged);
+        let mut available: BTreeSet<String> = kept.cloned().collect();
         let mut pinned = BTreeMap::new();
         let plan = self.plan(steps.models.clone(), &available)?;
         for step in &plan.document().steps {
             if !available.contains(&step.fingerprint)
+                && !damaged.contains(&step.fingerprint)
                 && let Some(file) = self.cycle.candidate(&step.fingerprint)?
             {
                 available.insert(step.fingerprint.clone());

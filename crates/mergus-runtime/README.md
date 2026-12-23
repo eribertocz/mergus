@@ -69,7 +69,8 @@ Run cycle and scheduling; wires ports to crates.
 - `Run` keeps the work zone of a run. `Run::begin` deletes every scratch directory left in
   `.mergus/work/runs/`, creates `.mergus/work/runs/<run_id>/` and deletes incomplete
   candidates; the complete ones are the plan's available results, so their steps are `skip`
-  with `result_available` (MG-REQ-0503.1, MG-REQ-0707.1). `Run::adopt` deletes the complete
+  with `result_available` (MG-REQ-0503.1, MG-REQ-0707.1). `Run::verify` checks the rows of
+  those a computed step, a test or the publication reads, before any is read. `Run::adopt` deletes the complete
   candidates the plan does not name (MG-REQ-0707.2) and returns the `Adopted` plan stage 5
   needs.
 - `Run::execute`, stage 5, runs the extractions in order, then each computed step once every

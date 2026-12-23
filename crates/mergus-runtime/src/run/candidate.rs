@@ -130,7 +130,7 @@ impl<'a> Candidates<'a> {
 
     /// Whether the candidate of `fingerprint` is complete and its result file opens: its end,
     /// the footer of the Arrow file, is read, and none of its rows (MG-REQ-0707.1).
-    fn opens(&self, fingerprint: &str) -> Result<bool, RunError> {
+    pub(crate) fn opens(&self, fingerprint: &str) -> Result<bool, RunError> {
         if self.recorded(fingerprint)?.is_none() {
             return Ok(false);
         }
@@ -171,27 +171,36 @@ impl<'a> Candidates<'a> {
         Ok(())
     }
 
-    /// Deletes every incomplete candidate, and every complete one whose rows do not match
-    /// its checksum, and returns the fingerprints of the others, the results available to
-    /// the plan (MG-REQ-0707.1). Reads the rows of every complete candidate.
-    pub(crate) fn prune_unverified(&self) -> Result<BTreeSet<String>, RunError> {
-        self.prune(|fingerprint| self.is_verified(fingerprint))
-    }
-
-    /// Deletes every candidate `keep` refuses and returns the fingerprints of the others.
-    fn prune(
-        &self,
-        keep: impl Fn(&str) -> Result<bool, RunError>,
-    ) -> Result<BTreeSet<String>, RunError> {
+    /// Deletes every candidate that is incomplete or whose result file does not open, and
+    /// returns the fingerprints of the others, the results available to the plan
+    /// (MG-REQ-0707.1). Reads no rows: [`Candidates::prune_damaged`] checks those that are read.
+    pub(crate) fn prune_incomplete(&self) -> Result<BTreeSet<String>, RunError> {
         let mut complete = BTreeSet::new();
         for fingerprint in self.fingerprints()? {
-            if keep(&fingerprint)? {
+            if self.opens(&fingerprint)? {
                 complete.insert(fingerprint);
             } else {
                 self.remove(&fingerprint)?;
             }
         }
         Ok(complete)
+    }
+
+    /// Reads the rows of the complete candidates among `fingerprints`, deletes each one whose
+    /// rows do not match its checksum, and returns the fingerprints of those deleted
+    /// (MG-REQ-0707.1).
+    pub(crate) fn prune_damaged(
+        &self,
+        fingerprints: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, RunError> {
+        let mut damaged = BTreeSet::new();
+        for fingerprint in fingerprints {
+            if self.is_complete(fingerprint)? && !self.is_verified(fingerprint)? {
+                self.remove(fingerprint)?;
+                damaged.insert(fingerprint.clone());
+            }
+        }
+        Ok(damaged)
     }
 
     /// The fingerprints of the complete candidates whose result file opens, deleting nothing and

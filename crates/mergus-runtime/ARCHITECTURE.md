@@ -127,7 +127,8 @@ window of `raw_retention`: the longest `retention` of the sources without `raw =
 1. `read_project` runs every pass whose inputs are valid, identifiers included. Errors are
    grouped by path in layout order, each group by line. Cycles through a `.py` model are
    found on every model's inputs; a `.sql` reference's line is found by its word (#300).
-2. `Run::begin` empties `.mergus/work/runs/` and deletes candidates without `complete.json`.
+2. `Run::begin` empties `.mergus/work/runs/` and deletes candidates without `complete.json`
+   or whose result file does not open; it reads no rows (MG-REQ-0707.1).
    Stage 5, on scoped threads, starts the first pending step whose planned inputs finished,
    while fewer than `max_parallel` run and none failed. Its work writes into `steps/<model>/`,
    copied batch by batch into a fresh candidate's `result.arrow.tmp`, renamed, then

@@ -112,7 +112,7 @@ impl<'a> Run<'a> {
     ) -> Result<Self, RunError> {
         let (scratch, lock) = open_scratch(files, root, run_id)?;
         let kept = Candidates::at((files, root), &scratch, results.clone());
-        let available = match kept.prune_unverified() {
+        let available = match kept.prune_incomplete() {
             Ok(available) => available,
             Err(error) => {
                 // No run exists to finalize: remove the scratch directory and release the
@@ -168,10 +168,22 @@ impl<'a> Run<'a> {
     }
 
     /// The fingerprints of the complete candidates, for the plan's available results
-    /// (MG-REQ-0707.1).
+    /// (MG-REQ-0707.1). Their rows are not checked: [`Run::verify`] checks those a plan reads.
     #[must_use]
     pub fn available(&self) -> &BTreeSet<String> {
         &self.available
+    }
+
+    /// Checks the rows of the results this run keeps for `fingerprints`, those that a computed
+    /// step, a test or the publication reads, against their checksums, before any is read.
+    /// Deletes each one that does not match and returns its fingerprint: the plan is then made
+    /// again without it (MG-REQ-0707.1).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when one cannot be read or deleted.
+    pub fn verify(&self, fingerprints: &BTreeSet<String>) -> Result<BTreeSet<String>, RunError> {
+        self.candidates().prune_damaged(fingerprints)
     }
 
     /// The run's scratch directory.
@@ -223,16 +235,26 @@ impl<'a> Run<'a> {
         self.candidates().result(fingerprint)
     }
 
-    /// The file of the complete candidate a run left for `fingerprint`, when it has one: a
-    /// preview reads it, and never deletes it.
+    /// The file of the complete candidate a run left for `fingerprint`, when it has one that
+    /// opens: a preview reads it, once [`Run::candidate_is_whole`], and never deletes it.
     ///
     /// # Errors
     ///
     /// Fails with [`RunError::Work`] when it cannot be read.
     pub fn candidate(&self, fingerprint: &str) -> Result<Option<PathBuf>, RunError> {
         let runs = Candidates::new(self.files, self.root, &self.scratch);
-        let verified = runs.is_verified(fingerprint)?;
-        Ok(verified.then(|| runs.result(fingerprint)))
+        let opens = runs.opens(fingerprint)?;
+        Ok(opens.then(|| runs.result(fingerprint)))
+    }
+
+    /// Whether the rows of the candidate a run left for `fingerprint` match its checksum
+    /// (MG-REQ-0707.1): reads them all.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`RunError::Work`] when they cannot be read.
+    pub fn candidate_is_whole(&self, fingerprint: &str) -> Result<bool, RunError> {
+        Candidates::new(self.files, self.root, &self.scratch).is_verified(fingerprint)
     }
 
     /// Records `results`, the fingerprint of each step this preview kept, by name, and deletes

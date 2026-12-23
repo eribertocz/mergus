@@ -1,18 +1,20 @@
 //! Stage 6 of `mergus run` and `mergus backfill` (MG-REQ-0719): whether the run publishes,
 //! checked before anything is executed, and the publication once stage 5 has no failed step.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
 use mergus_project::Configuration;
 use mergus_runtime::{
     Executed, MIXED_RUN, PublishError, PublishTarget, Published, ReadProject, RunError,
-    RunPublication, TargetError, mixed_run, publication_target, publish_run, shares_prod_gold,
-    source_commit,
+    RunPublication, TargetError, mixed_run, publication_target, publish_run, published_results,
+    shares_prod_gold, source_commit,
 };
 use mergus_security::PiiKey;
 
@@ -90,7 +92,7 @@ pub(crate) struct RunContext<'a> {
 /// commit it was built from (MG-REQ-1209.3).
 #[derive(Default)]
 pub(crate) struct Origin {
-    shares_prod: bool,
+    pub(crate) shares_prod: bool,
     source_commit: Option<String>,
 }
 
@@ -128,6 +130,41 @@ impl<'a> RunContext<'a> {
     }
 }
 
+/// Where a run publishes, and what it starts from.
+#[derive(Clone, Copy)]
+pub(crate) struct Publishing<'a> {
+    /// Its gold; `None` when it publishes nothing.
+    pub(crate) target: Option<&'a PublishTarget>,
+    /// The current `prod` manifest, for an environment other than `prod`.
+    pub(crate) prod: Option<&'a MergusManifest>,
+    /// Whether the gold of its environment is `prod`'s (MG-REQ-1206.2).
+    pub(crate) shares_prod: bool,
+}
+
+impl Publishing<'_> {
+    /// Whether stage 6 is withheld for `plan` (MG-REQ-1203.5).
+    fn withholds(&self, plan: &Plan) -> bool {
+        self.prod.is_some() && !self.shares_prod && mixed_run(plan).is_some()
+    }
+
+    /// The fingerprint of each result kept in work that stage 6 of `plan` reads
+    /// (MG-REQ-0707.1).
+    pub(crate) fn reads(
+        &self,
+        ports: &Ports<'_>,
+        read: &ReadProject,
+        plan: &Plan,
+    ) -> BTreeSet<String> {
+        match self.target {
+            Some(target) if !self.withholds(plan) => {
+                let start = (self.prod, self.shares_prod);
+                published_results(ports.files, (read, plan), target, ports.env, start)
+            }
+            _ => BTreeSet::new(),
+        }
+    }
+}
+
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
 /// succeeded or was skipped and the run publishes (MG-REQ-0710.3, MG-REQ-0719), `None`
 /// otherwise. A run of an environment other than `prod` whose gold is not `prod`'s and that
@@ -144,10 +181,13 @@ pub(crate) fn after_stage5(
     outcome: &Result<Executed, RunError>,
     output: &mut Output<'_>,
 ) -> Option<Stage6> {
+    let publishing = Publishing {
+        target,
+        prod: run.prod,
+        shares_prod: run.origin.shares_prod,
+    };
     match (outcome, target) {
-        (Ok(Executed::Finished { .. }), _)
-            if run.prod.is_some() && !run.origin.shares_prod && mixed_run(plan).is_some() =>
-        {
+        (Ok(Executed::Finished { .. }), _) if publishing.withholds(plan) => {
             let message = mixed_run(plan)
                 .map(|mixed| mixed.message())
                 .unwrap_or_default();

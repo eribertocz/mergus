@@ -263,6 +263,7 @@ pub use separate::check_storage;
 pub use stage6::{
     CLOUD_GOLD, ColumnProfile, MonitorHistory, NO_OSSIE_MODEL, NoRecorder, PublishTarget,
     QualityRecord, QualityRecorder, RunPublication, TargetError, publication_target, publish_run,
+    published_results,
 };
 pub use steps::{EditedModel, edit_model_steps, save_python_model};
 pub use unclassified::UnclassifiedPii;

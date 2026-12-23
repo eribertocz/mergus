@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
+use arrow::array::{ArrayRef, RecordBatch, StringArray};
+use arrow::ipc::writer::FileWriter;
 use mergus_contracts::hash::{sha256, sha256_hex};
 use mergus_ports::FileSystem;
 use mergus_runtime::{CancelToken, Run};
@@ -16,16 +19,25 @@ fn preview<'a>(files: &'a SimFileSystem, id: &str, model: &str) -> Run<'a> {
     Run::begin_preview(files, root(), id, CancelToken::new(), model).unwrap()
 }
 
-/// Leaves a complete result of the text `rows` in `directory`, of the project.
+/// The Arrow file of one row, the text `row`.
 #[cfg(test)]
-fn leave(files: &SimFileSystem, directory: &str, rows: &str) {
+fn arrow(row: &str) -> Vec<u8> {
+    let column: ArrayRef = Arc::new(StringArray::from(vec![row]));
+    let batch = RecordBatch::try_from_iter([("row", column)]).unwrap();
+    let mut writer = FileWriter::try_new(Vec::new(), &batch.schema()).unwrap();
+    writer.write(&batch).unwrap();
+    writer.into_inner().unwrap()
+}
+
+/// Leaves a complete result of the row `row` in `directory`, of the project.
+#[cfg(test)]
+fn leave(files: &SimFileSystem, directory: &str, row: &str) {
     let dir = at(directory);
+    let rows = arrow(row);
     files.create_dir_all(&dir).unwrap();
-    files
-        .write(&dir.join("result.arrow"), rows.as_bytes())
-        .unwrap();
+    files.write(&dir.join("result.arrow"), &rows).unwrap();
     // The checksum of a candidate, chained over its one block (MG-REQ-0707.1).
-    let chained = [sha256(&[]).as_slice(), rows.as_bytes()].concat();
+    let chained = [sha256(&[]).as_slice(), &rows].concat();
     let checksum = sha256_hex(&sha256(&chained));
     let document = format!("{{\"checksum\": \"{checksum}\"}}");
     files
@@ -91,15 +103,19 @@ fn mg_req_0680_a_preview_reads_the_candidates_of_the_runs() {
     let files = project(&[]);
     leave(&files, ".mergus/work/candidates/aa", "aa");
     leave(&files, ".mergus/work/candidates/bb", "bb");
-    files
-        .write(&at(".mergus/work/candidates/bb/result.arrow"), b"other")
-        .unwrap();
+    leave(&files, ".mergus/work/candidates/dd", "dd");
+    let result = |name: &str| at(&format!(".mergus/work/candidates/{name}/result.arrow"));
+    files.write(&result("bb"), b"other").unwrap();
+    files.write(&result("dd"), &arrow("other")).unwrap();
     let run = preview(&files, "run1", "totals");
-    let expected = at(".mergus/work/candidates/aa/result.arrow");
-    assert_eq!(run.candidate("aa").unwrap(), Some(expected));
+    assert_eq!(run.candidate("aa").unwrap(), Some(result("aa")));
+    assert!(run.candidate_is_whole("aa").unwrap());
+    // Its end opens, and its rows are others.
+    assert_eq!(run.candidate("dd").unwrap(), Some(result("dd")));
+    assert!(!run.candidate_is_whole("dd").unwrap());
     assert_eq!(run.candidate("bb").unwrap(), None);
     assert_eq!(run.candidate("cc").unwrap(), None);
     end(run);
     // A result that is not complete is not deleted either: it is not the preview's.
-    assert_eq!(kept(&files, ".mergus/work/candidates"), ["aa", "bb"]);
+    assert_eq!(kept(&files, ".mergus/work/candidates"), ["aa", "bb", "dd"]);
 }

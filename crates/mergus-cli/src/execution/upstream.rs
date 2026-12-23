@@ -26,8 +26,14 @@ const NO_CURRENT_RESULT: &str = "MG-0720";
 /// The models a selection names, and the plan request with those they need too.
 pub(crate) type Requested = (BTreeSet<String>, PlanRequest);
 
-/// The result file of each model a plan reads and leaves out, by its name.
-pub(super) type Left = BTreeMap<String, PathBuf>;
+/// The results of the models a plan reads and leaves out.
+#[derive(Default)]
+pub(super) struct Left {
+    /// The file of each, by the name of its model.
+    pub(super) files: BTreeMap<String, PathBuf>,
+    /// The fingerprint of each one kept in work, by its model; the others were read from `prod`.
+    pub(super) kept: BTreeMap<String, String>,
+}
 
 /// The models of `project` in `asked`, and the unpublished ones upstream of them, up to the
 /// first published model.
@@ -133,7 +139,7 @@ pub(crate) fn stale(
 }
 
 /// The file of the current result of each published model that `plan`, made for `request`, reads
-/// and leaves out: its candidate in work, or its pinned table of `prod` when its definition is
+/// and leaves out: its candidate in work, one of the results available to `request`, or its pinned table of `prod` when its definition is
 /// reused, which `earlier` holds once it was read. Or the diagnostics of those that have none,
 /// or that cannot be read.
 ///
@@ -148,11 +154,11 @@ pub(super) fn results(
 ) -> Result<Result<Left, Vec<Diagnostic>>, CliError> {
     let left = left_out(project, plan);
     if left.is_empty() {
-        return Ok(Ok(BTreeMap::new()));
+        return Ok(Ok(Left::default()));
     }
     let mut request = request.clone();
     request.selected.extend(left.iter().cloned());
-    let wide = match plan_project(read, &request, cycle.available()) {
+    let wide = match plan_project(read, &request, &BTreeSet::new()) {
         Ok(wide) => wide,
         Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(project, &errors))),
         Err(error) => return Err(CliError::Internal(error.to_string())),
@@ -161,17 +167,19 @@ pub(super) fn results(
     if !stale.is_empty() {
         return Ok(Err(stale));
     }
-    let (mut files, mut pinned) = (BTreeMap::new(), BTreeSet::new());
-    for step in &wide.document().steps {
-        if !left.contains(&step.model) {
-            continue;
-        }
-        if cycle.available().contains(&step.fingerprint) {
-            files.insert(step.model.clone(), cycle.result(&step.fingerprint));
-        } else if let Some(file) = earlier.get(&step.model) {
-            files.insert(step.model.clone(), file.clone());
+    let (mut found, mut pinned) = (Left::default(), BTreeSet::new());
+    let steps = wide.document().steps.iter();
+    for step in steps.filter(|step| left.contains(&step.model)) {
+        let model = step.model.clone();
+        if request.available.contains(&step.fingerprint) {
+            found
+                .files
+                .insert(model.clone(), cycle.result(&step.fingerprint));
+            found.kept.insert(model, step.fingerprint.clone());
+        } else if let (Some(file), None) = (earlier.files.get(&model), earlier.kept.get(&model)) {
+            found.files.insert(model, file.clone());
         } else {
-            pinned.insert(step.model.clone());
+            pinned.insert(model);
         }
     }
     if let (Some(reuse), false) = (reuse, pinned.is_empty()) {
@@ -182,11 +190,11 @@ pub(super) fn results(
         let reading = plan_project(read, &request, &BTreeSet::new())
             .map_err(|error| CliError::Internal(error.to_string()))?;
         match reuse.pinned(context, &reading, cycle.scratch()) {
-            Ok(found) => files.extend(found),
+            Ok(read) => found.files.extend(read),
             Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
         }
     }
-    Ok(Ok(files))
+    Ok(Ok(found))
 }
 
 /// The schema of each result file of `results`, by model.
@@ -208,5 +216,5 @@ pub(super) fn schemas(
             FileReader::try_new(file, None).map_err(|error| unreadable(error.to_string()))?;
         Ok((model.clone(), rows.schema()))
     };
-    results.iter().map(schema).collect()
+    results.files.iter().map(schema).collect()
 }
