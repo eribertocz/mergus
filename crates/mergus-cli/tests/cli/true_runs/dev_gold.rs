@@ -23,13 +23,29 @@ const TESTS: &str =
 const ONE: &str = "SELECT 1 AS id, DATE '2026-01-01' AS at";
 const TWO: &str = "SELECT 2 AS id, DATE '2026-01-02' AS at";
 
+/// The dataset of `b`, each of whose rows names one of `a`.
+const B: &str = r#"      - name: b
+        source: gold.sales.b
+        primary_key: [id]
+        fields:
+          - name: id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: id}]}
+          - name: a_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: a_id}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+    relationships:
+      - {name: b_a, from: b, to: a, from_columns: [a_id], to_columns: [id]}
+"#;
+
 /// The project `name` with the gold models `a` and `b` and the environment `dev-ana`, whose
 /// gold is its own.
 #[cfg(test)]
 fn project(name: &str) -> PathBuf {
     let files = [
         ("gold/sales/a.sql", ONE),
-        ("gold/sales/b.sql", "SELECT 10 AS id"),
+        ("gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
         ("gold/sales/mergus.toml", TESTS),
         ("reader.sql", "SELECT id FROM a"),
     ];
@@ -38,7 +54,20 @@ fn project(name: &str) -> PathBuf {
     let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
     text.push_str("\n[environments.dev-ana]\ngold = { profile = \"local\", location = \"dev\" }\n");
     write(&toml, &text);
+    write(&root.join("ossie").join("shop.yaml"), &[OSSIE, B].concat());
     root
+}
+
+/// How the check that each row of `b` names one of `a` ended in `events`: whether both tables
+/// were read, and which rows of each.
+#[cfg(test)]
+fn orphans(events: &[Value]) -> (&str, i64) {
+    let mut results = events.iter().filter(|it| it["type"] == "quality_result");
+    let check = |it: &&Value| it["test"].as_str().unwrap().starts_with("orphan_keys");
+    let found = results.find(check);
+    let found = found.unwrap_or_else(|| panic!("no such check: {events:#?}"));
+    let rows = found["failing_rows"].as_i64().unwrap();
+    (found["status"].as_str().unwrap(), rows)
 }
 
 /// The current manifest of `dev-ana`, whose tables a reader finds from it alone.
@@ -80,6 +109,7 @@ fn copies(root: &Path, names: &[&str]) {
     for name in names {
         assert_eq!(entry(&dev, name), entry(&prod, name));
     }
+    assert!(prod.catalogs[0].data_path.is_some());
     assert!(dev.catalogs.contains(&prod.catalogs[0]), "{dev:#?}");
 }
 
@@ -117,11 +147,7 @@ fn mg_req_1202_1_a_gold_of_its_own_publishes_the_tables_of_prod() {
     passes(&root, PROD);
     for _ in 0..2 {
         let events = passes(&root, DEV);
-        assert!(
-            !diagnosed(&events, "warning")
-                .iter()
-                .any(|it| it.0 == "MG-0210")
-        );
+        assert_eq!(orphans(&events), ("passed", 0));
         assert!(actions(&events).iter().all(|(_, action)| action == "skip"));
         copies(&root, &["a", "b"]);
         assert_eq!(periods(&root), ["2026-01-01"]);
@@ -130,7 +156,7 @@ fn mg_req_1202_1_a_gold_of_its_own_publishes_the_tables_of_prod() {
     let before = entry(&of_dev(&root), "a").clone();
     write(&model(&root, "gold/sales/a.sql"), TWO);
     passes(&root, PROD);
-    passes(&root, DEV);
+    assert_eq!(orphans(&passes(&root, DEV)), ("failed", 1));
     copies(&root, &["a", "b"]);
     assert_ne!(entry(&of_dev(&root), "a").physical, before.physical);
     assert_eq!(periods(&root), ["2026-01-02"]);
@@ -221,6 +247,19 @@ fn mg_req_1202_1_an_older_copy_becomes_its_own_table() {
         assert_eq!(dev.catalogs.len(), 2);
         assert_eq!(periods(&root), ["2026-01-01"]);
         assert_eq!(never_null(&root), ["id"]);
+        // `a` of `dev-ana` with `b` of `prod`.
+        assert_eq!(orphans(&events), ("passed", 0));
+    }
+    // A run that leaves one of the two out keeps where it is.
+    let own = entry(&of_dev(&root), "a").clone();
+    for selected in ["a", "b"] {
+        passes(&root, &[DEV, &[selected]].concat());
+        copies(&root, &["b"]);
+        let left = entry(&of_dev(&root), "a").clone();
+        assert_eq!(
+            (left.location, left.physical),
+            (own.location.clone(), own.physical.clone())
+        );
     }
     // It goes back to the table of `prod`.
     write(&model(&root, "gold/sales/a.sql"), TWO);

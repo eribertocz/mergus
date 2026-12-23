@@ -88,3 +88,63 @@ fn broken(reason: String) -> PublishError {
         reason,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use mergus_adapter::VersionRef;
+    use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+    use serde_json::json;
+
+    use super::check_complete;
+
+    /// A manifest of `a`, in the gold of this run at the snapshot 9, and of `b`, in the gold of
+    /// `prod` at 7, which `catalogs[]` says is at `prod`.
+    fn manifest(prod: &str) -> MergusManifest {
+        let table = |name: &str, location: &str, snapshot: &str| {
+            json!({
+                "name": name, "physical": name, "level": "B", "engine": "ducklake",
+                "location": location, "encrypted": false, "live": false, "freshness": {},
+                "data_version": snapshot,
+                "pin": {"kind": "ducklake_snapshot", "snapshot_id": snapshot},
+                "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
+                "health": {"status": "healthy"},
+            })
+        };
+        let catalog = |location: &str, snapshot: &str| json!({"engine": "ducklake", "location": location, "snapshot_id": snapshot});
+        serde_json::from_value(json!({
+            "contract": "mergus_manifest", "contract_version": 1,
+            "manifest_id": "m", "environment": "dev", "published_at": "2026-12-01T00:00:00Z",
+            "run_id": "r", "mergus_version": "0.7.0", "model_hash": "0",
+            "schema_document_id": {"origin": "o", "snapshot": "1"},
+            "state_document_id": {"origin": "o", "snapshot": "1"},
+            "readable_until": "2026-12-08T00:00:00Z", "hash": "sha256:0",
+            "catalogs": [catalog("/dev/", "9"), catalog("/prod/", prod)],
+            "tables": [table("a", "/dev/", "9"), table("b", "/prod/", "7")],
+        }))
+        .unwrap()
+    }
+
+    /// INV-01: only a table copied from another gold is read at another version than the
+    /// committed one, and each gold at the version of its tables (MG-REQ-0258.4).
+    #[test]
+    fn mg_req_1202_1_only_a_copied_table_is_read_at_its_own_pin() {
+        let names = ["a".to_owned(), "b".to_owned()];
+        let check = |prod: &str, copied: &[&str], version: &str| {
+            let copied: BTreeSet<String> = copied.iter().map(|it| (*it).to_owned()).collect();
+            let version = VersionRef::new(version.to_owned());
+            let checked = check_complete(&manifest(prod), (&names, &copied), &version);
+            checked.map_err(|error| error.to_string())
+        };
+        assert_eq!(check("7", &["b"], "9"), Ok(()));
+        for (prod, copied, version, broken) in [
+            ("7", &[][..], "9", "the table `b` is not read at"),
+            ("7", &["b"][..], "8", "the table `a` is not read at"),
+            ("9", &["b"][..], "9", "the catalog `/prod/` is not read at"),
+        ] {
+            let error = check(prod, copied, version).unwrap_err();
+            assert!(error.contains(broken), "{error}");
+        }
+    }
+}

@@ -107,27 +107,29 @@ fn beside(version: &str) -> Vec<GoldTable> {
     tables
 }
 
+/// The manifest of a run of `dev-ana` that publishes `tables`, of which it copies `copied`.
+fn dev(tables: Vec<GoldTable>, copied: &[&str]) -> Result<MergusManifest, String> {
+    let log = Log::default();
+    let files = Files::new(&log);
+    let catalog = catalog(&files);
+    let levels = levels(&["a", "b"]);
+    let (clock, random) = (clock(), SimRandom::new(3));
+    let mut stage = stage(&catalog, &levels, &clock, &random);
+    stage.environment = "dev-ana";
+    stage.previous = None;
+    stage.copied = copied.iter().map(|name| (*name).to_owned()).collect();
+    let (mut gold, mut checks) = (Gold::new(&log), Checks::new(&log));
+    let published = done(publish(&stage, &mut gold, tables, &mut checks));
+    let published = published.map_err(|error| error.to_string())?;
+    let bytes = catalog.read_manifest(&published.manifest_id).unwrap();
+    Ok(serde_json::from_slice(&bytes).unwrap())
+}
+
 /// INV-01 holds each table at its own version: the committed one, or for a copy of another gold
 /// the one its entry pins (MG-REQ-1202.1, MG-REQ-0258.4).
 #[test]
 fn mg_req_1202_1_a_copy_of_another_gold_keeps_its_pin() {
-    let publish = |tables: Vec<GoldTable>, copied: &[&str]| {
-        let log = Log::default();
-        let files = Files::new(&log);
-        let catalog = catalog(&files);
-        let levels = levels(&["a", "b"]);
-        let (clock, random) = (clock(), SimRandom::new(3));
-        let mut stage = stage(&catalog, &levels, &clock, &random);
-        stage.environment = "dev-ana";
-        stage.previous = None;
-        stage.copied = copied.iter().map(|name| (*name).to_owned()).collect();
-        let (mut gold, mut checks) = (Gold::new(&log), Checks::new(&log));
-        done(publish(&stage, &mut gold, tables, &mut checks)).map(|published| {
-            let bytes = catalog.read_manifest(&published.manifest_id).unwrap();
-            serde_json::from_slice::<MergusManifest>(&bytes).unwrap()
-        })
-    };
-    let manifest = publish(beside("7"), &["b"]).unwrap();
+    let manifest = dev(beside("7"), &["b"]).unwrap();
     assert_eq!(manifest.tables[1], beside("7")[1].entry);
     let catalogs = manifest.catalogs.iter();
     let catalogs: Vec<_> = catalogs
@@ -142,7 +144,7 @@ fn mg_req_1202_1_a_copy_of_another_gold_keeps_its_pin() {
     unpinned[1].entry.pin.kind = PinKind::Live;
     unpinned[1].entry.pin.snapshot_id = None;
     for tables in [beside("6"), unpinned] {
-        let error = publish(tables, &["b"]).unwrap_err().to_string();
+        let error = dev(tables, &["b"]).unwrap_err();
         assert!(error.contains("the table `b` is not read at"), "{error}");
     }
 }
