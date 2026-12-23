@@ -160,11 +160,14 @@ fn year_start(days: i64) -> i64 {
         years * 365 + years.div_euclid(4) - years.div_euclid(100) + years.div_euclid(400)
     };
     // 146_097 days are 400 years: the guess is a year early at most, never late.
-    let mut years = (from_first * 400).div_euclid(146_097);
-    while start(years + 1) <= from_first {
-        years += 1;
-    }
-    start(years) - 719_162
+    let guess = (from_first * 400).div_euclid(146_097);
+    let next = start(guess + 1);
+    let first = if next <= from_first {
+        next
+    } else {
+        start(guess)
+    };
+    first - 719_162
 }
 
 /// `table` of `source` as a load whose pseudonyms take `key` reads it: whole, as a table

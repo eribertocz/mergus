@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
@@ -36,8 +36,11 @@ enum Step {
     Interrupt,
 }
 
-/// How many steps a script takes at most, those after its end included.
-const PATIENCE: i128 = 1_000;
+/// How many times a thread waits for what does not come before the test ends without it.
+const PATIENCE: u32 = 1_000_000;
+
+/// The most bytes `dev` prints in a test: a loop without end stops there, with an error.
+const PRINTED: usize = 1 << 16;
 
 /// A clock whose every sleep makes the next step of a script happen, and adds up the time
 /// slept since the last save.
@@ -50,19 +53,16 @@ struct Script<'a> {
     /// step happens in another thread, the one that watches during the preview.
     command: ThreadId,
     computing: &'a AtomicBool,
+    /// The sleeps of a thread that watches while no step can happen.
+    waited: AtomicU32,
 }
 
 impl Script<'_> {
     fn step(&self) {
         let mut state = self.steps.lock().unwrap();
         if state.0.is_empty() {
-            // Neither a script that forgets its end nor a preview that nothing cancels hangs
-            // the test.
+            // A script that forgets its end does not hang the test.
             self.cancel.cancel();
-            state.1 += 1;
-            if state.1 > PATIENCE {
-                self.computing.store(false, Ordering::SeqCst);
-            }
             return;
         }
         state.1 += 1;
@@ -92,8 +92,10 @@ impl Clock for Script<'_> {
         self.inner.sleep(duration);
         if self.command == thread::current().id() || self.computing.load(Ordering::SeqCst) {
             self.step();
-        } else {
+        } else if self.waited.fetch_add(1, Ordering::SeqCst) < PATIENCE {
             thread::yield_now();
+        } else {
+            self.cancel.cancel();
         }
     }
 }
@@ -116,15 +118,13 @@ impl Preview for Asked {
         self.asked.borrow_mut().push(model.to_owned());
         if model == "slow" {
             self.computing.store(true, Ordering::SeqCst);
-            while !ports.cancel.is_cancelled() {
-                if !self.computing.load(Ordering::SeqCst) {
-                    self.asked.borrow_mut().push("never cancelled".to_owned());
-                    return Ok(Some(Vec::new()));
-                }
-                thread::yield_now();
-            }
+            let turns = (0..PATIENCE * 10).take_while(|_| !ports.cancel.is_cancelled());
+            turns.for_each(|_| thread::yield_now());
             self.computing.store(false, Ordering::SeqCst);
-            self.asked.borrow_mut().push("cancelled".to_owned());
+            // A panic here would leave the thread that watches without its end.
+            if ports.cancel.is_cancelled() {
+                self.asked.borrow_mut().push("cancelled".to_owned());
+            }
             return Ok(None);
         }
         output.report(&format!("preview of {model}\n"))?;
@@ -156,6 +156,7 @@ fn dev_showing(
         steps: Mutex::new((steps.to_vec(), 0)),
         command: thread::current().id(),
         computing,
+        waited: AtomicU32::new(0),
     };
     let environment = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None)
         .with_current_dir(ROOT)
@@ -192,20 +193,22 @@ fn dev_showing(
 
 /// Runs `dev` on `ports`: as [`dev_showing`] returns it.
 fn watched(ports: &Ports<'_>, preview: &dyn Preview) -> (String, String) {
-    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let (mut stdout, mut stderr) = ([0; PRINTED], [0; PRINTED]);
+    let (mut out, mut err) = (&mut stdout[..], &mut stderr[..]);
     let invocation = crate::args::parse(&["dev".to_owned()]).unwrap();
     let mut output = Output::new(
         crate::mode::detect(false, false, ports.environment),
         false,
         (ports.clock, ports.files),
         ports.random,
-        &mut stdout,
-        &mut stderr,
+        &mut out,
+        &mut err,
     );
     dev(ports, &invocation, preview, &mut output).unwrap();
     drop(output);
-    let text = |bytes| String::from_utf8(bytes).unwrap();
-    (text(stdout), text(stderr))
+    let (out, err) = (PRINTED - out.len(), PRINTED - err.len());
+    let text = |bytes: &[u8]| std::str::from_utf8(bytes).unwrap().to_owned();
+    (text(&stdout[..out]), text(&stderr[..err]))
 }
 
 /// A project with two models, one of them published.

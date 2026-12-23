@@ -135,10 +135,11 @@ fn show(
         let found = until(ports, watched, &stop, || {
             preview.refresh(&stopping, model, output)
         });
-        if let Some(diagnostics) = found? {
-            shown(diagnostics, output)?;
-            waiting.remove(&file);
-        }
+        let Some(diagnostics) = found? else {
+            break;
+        };
+        shown(diagnostics, output)?;
+        waiting.remove(&file);
         if stop.is_cancelled() {
             break;
         }
