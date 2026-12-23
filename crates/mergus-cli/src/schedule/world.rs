@@ -6,14 +6,15 @@ use std::path::{Path, PathBuf};
 use mergus_adapter_ducklake::{Zone, zone_storage};
 use mergus_catalog::{CatalogStore, Lease};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{ReadPorts, ScheduleWorld, ScheduledTable, current_manifest, read_project};
+use mergus_cycle::{ReadPorts, ScheduleWorld, ScheduledTable, read_project};
 use mergus_load::{ListedFile, SourceCheck};
 use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
 use mergus_ops::{OpsSettings, freshness_facts};
 use mergus_ports::{Python, Timestamp};
 use mergus_project::{Configuration, ReadProject, Schedule, read_configuration};
 use mergus_publish::{
-    FreshTable, Judged, Taker, fresh_tables, judge, live_for_reader, raw_tables, scratch_dir,
+    FreshTable, Judged, Taker, current_manifest, fresh_tables, judge, live_for_reader, raw_tables,
+    scratch_dir,
 };
 
 use crate::environment;

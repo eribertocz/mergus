@@ -13,8 +13,9 @@ use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_project::Configuration;
-use mergus_publish::Previous;
 use serde_json::Value;
+
+use crate::Previous;
 
 /// What the walk of a manifest chain found: how many manifests it read, and every manifest
 /// that breaks the chain (MG-REQ-1054.4).

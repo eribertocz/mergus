@@ -17,7 +17,6 @@
 | `Scheduler`, `ScheduleWorld`, `ScheduleState`, `tick` | The schedule process and its state (MG-REQ-0748, MG-REQ-0749) |
 | `diff`, `promote`, `find_rollback`, `roll_back` | What compares and moves the manifests of environments |
 | `prod_manifest`, `reused_definitions`, `mixed_run` | What an environment reuses from `prod` (MG-REQ-1202) |
-| `manifest_chain`, `current_manifest` | The chain of manifests of an environment |
 
 ## Data flow
 

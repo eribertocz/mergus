@@ -10,11 +10,11 @@ use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::names::catalog::{COLUMNS, NAME, RELATIONS, SOURCE};
-use mergus_cycle::current_manifest;
 use mergus_ops::{Direction, OpsSettings, Traced};
 use mergus_project::{
     Configuration, Layout, ModelLanguage, closest_name, read_configuration, read_layout,
 };
+use mergus_publish::current_manifest;
 use serde_json::Value;
 
 use crate::args::Invocation;

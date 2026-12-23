@@ -11,6 +11,7 @@
 | `publish`, `Stage6`, `GoldTable`, `PublicationChecks`, `Documents`, `Published` | The eight steps, over what the caller judges and documents |
 | `PublicationStep`, `PublishError` | Where and why nothing was published, with its code |
 | `Previous` | The manifest the pointer names, read once |
+| `manifest_chain`, `current_manifest` | The chain of manifests of an environment, from its pointer back (MG-REQ-1054.3) |
 | `Summaries`, `SummaryPlan`, `SummaryRows` | Step 4: the summaries and their checks |
 | `QualityRecord`, `QualityRecorder`, `ColumnProfile`, `MonitorHistory` | The quality outputs, given to the caller as they end |
 | `acquire`, `Held`, `Detached`, `PointerLease`, `LeaseError` | The publisher lease of an environment (MG-REQ-0734) |

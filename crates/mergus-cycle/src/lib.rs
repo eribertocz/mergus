@@ -28,9 +28,6 @@
 //! run is built from (MG-REQ-1209.3). [`roll_back`] moves the pointer of an environment back
 //! to the first earlier manifest never withdrawn, which [`find_rollback`] finds (MG-REQ-1226).
 //!
-//! [`manifest_chain`] walks the manifest chain of an environment for `mergus audit verify`
-//! (MG-REQ-1054.3); [`current_manifest`] reads the manifest its pointer names (MG-REQ-1229).
-//!
 //! [`Intermediates`] stores the intermediates with `materialize = true` in the raw store, apart
 //! from the raw tables (MG-REQ-0526). [`StepModels`] and [`read_page`] preview a step of a
 //! model and the pages of its result (MG-REQ-0680).
@@ -44,7 +41,6 @@
 mod change;
 mod diff;
 mod intermediate;
-mod manifest_chain;
 mod preview;
 mod problem;
 mod promote;
@@ -58,10 +54,6 @@ mod steps;
 pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use intermediate::{IntermediatePorts, Intermediates, first_stored, needed_results};
-pub use manifest_chain::{
-    BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
-    stale_tables,
-};
 pub use preview::{Page, StepModels, as_text, read_page, salted};
 pub use problem::StorageProblem;
 pub use promote::{
