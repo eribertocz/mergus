@@ -115,9 +115,11 @@ mod tests {
     use std::num::NonZeroU32;
 
     use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction, StepReason, StepRefresh};
-    use mergus_ports::Resources;
+    use mergus_ports::real::RealDatabase;
+    use mergus_ports::{Database as _, Resources};
+    use mergus_sim::{DatabaseFaults, SimDatabase};
 
-    use super::{Share, share_of, together};
+    use super::{Share, share_of, sharing, together};
 
     /// The step of `model`, which reads `inputs`.
     fn step(model: &str, inputs: &[&str]) -> Step {
@@ -196,5 +198,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn mg_req_0716_what_runs_beside_no_model_gets_the_whole_share() {
+        let database = RealDatabase::new(std::path::Path::new("cache"));
+        let resources = database.resources().unwrap().unwrap();
+        let shared = sharing(&database).unwrap().unwrap();
+        assert_eq!(shared.resources, resources);
+        let whole = Share::of(resources, NonZeroU32::MIN).session;
+        assert_eq!(shared.database.session_limit(), Some(whole));
+        assert!(
+            sharing(&SimDatabase::new(1, DatabaseFaults::default()))
+                .unwrap()
+                .is_none()
+        );
     }
 }

@@ -18,6 +18,8 @@ mod state;
 mod summaries;
 mod tables;
 mod target;
+#[cfg(test)]
+mod tests;
 mod unchanged;
 
 use mergus_security::{PiiKey, Witness};
