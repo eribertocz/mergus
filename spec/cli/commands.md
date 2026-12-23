@@ -82,10 +82,17 @@ prod is automatic.
 refresh the preview of a saved model on all its rows in work (MG-REQ-0680). It MUST never
 publish.
 
+1. MG-REQ-1308.1: it works on the environment of `--env`, `prod` by default, as `mergus preview`
+   does. It never loads raw: it reads raw as the last loads left it, and `mergus run --env
+   <name>` loads it.
+2. MG-REQ-1308.2: it runs until Ctrl-C, which cancels the preview under way, removes its scratch
+   and exits with 0: stopping is how the command ends, not a cancelled run. An error in the
+   project is shown and the command keeps watching; its exit code stays 0.
+
 - Kind: behavior
 - Verify: test `mg_req_1308_dev_revalidates_and_never_publishes`
 - Phase: 0.9
-- Decision: 0106
+- Decision: 0106, 0157
 
 ### MG-REQ-1309 · Configuration precedence
 

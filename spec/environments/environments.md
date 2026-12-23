@@ -34,7 +34,12 @@ version (hash of canonical code and configuration, without data versions), for e
 1. MG-REQ-1201.1: a model's definition hash is the lowercase hexadecimal SHA-256 of the
    canonical JSON (MG-REQ-0208) of the object `code`, `config` and `output_contract` exactly as
    in its fingerprint (MG-REQ-0743), plus `upstream`: each upstream model's name to its
-   definition hash. Raw tokens, data versions, parameters and engine versions never enter it.
+   definition hash. From phase 0.9 it also takes, only when the model reads any, `parameters`,
+   its project parameters as in its fingerprint (MG-REQ-0696), and `macros`, the name of each
+   macro it uses to that macro's hash (MG-REQ-0644). So an environment with another value, or a
+   branch with another macro, computes the model instead of reading `prod`'s rows, and a model
+   with neither keeps its hash. Raw tokens, data versions, run parameters and engine versions
+   never enter it.
 2. MG-REQ-1201.2: the physical table of a gold model is `<logical>__<h>`, where `<h>` is the
    first 8 characters of its definition hash. Summary tables keep their names of
    MG-REQ-0237.7 in this phase.
@@ -49,7 +54,7 @@ version (hash of canonical code and configuration, without data versions), for e
 
 - Kind: behavior
 - Verify: test `mg_req_1201_physical_table_per_definition`
-- Decision: 0093
+- Decision: 0093, 0158
 
 ### MG-REQ-1202 · Never write another definition's table
 
@@ -79,17 +84,22 @@ dependents; everything else MUST be read from prod pinned to its published versi
    hash by MG-REQ-1201.1 and are computed too;
 3. MG-REQ-1203.3: when `prod` has never published, every model is computed. When the `prod`
    gold location cannot be read, the run stops with `MG-1203`, exit code 3, retryable;
-4. MG-REQ-1203.4: until phase 0.9 every environment reads the project's `[raw]`.
+4. MG-REQ-1203.4: until phase 0.9 every environment reads the project's `[raw]`. From phase
+   0.9 a `dev-*` environment reads its own (MG-REQ-1205.1); every other still reads `[raw]`.
 5. MG-REQ-1203.5: until phase 0.13, a run of an environment whose gold differs from `prod`'s and
    whose plan both reuses a `prod` entry and computes a gold model publishes nothing: it ends
    after stage 5 with a `diagnostic` warning `MG-1205` naming the reused and the computed
    models, keeps its candidates in work, moves no pointer and exits with 0. A run that only
    reuses, or only computes, publishes as usual. A run whose gold equals `prod`'s follows
    MG-REQ-1209.
+6. MG-REQ-1203.6: from phase 0.9, a `dev-*` environment never reuses a model that reads,
+   directly or through other models, a raw table with a column decided `pseudonymize` or
+   `allow`: it computes the model from its own raw. The pseudonyms of `prod` have another key,
+   so they would join with none of dev's, and `allow` values of `prod` are not masked.
 
 - Kind: behavior
 - Verify: test `mg_req_1203_unchanged_models_read_from_prod`
-- Decision: 0093
+- Decision: 0093, 0157
 
 ### MG-REQ-1209 · Mixed manifests in the prod store
 
@@ -147,12 +157,33 @@ a model MUST be classified compatible or breaking, from what the consumers of it
 ### MG-REQ-1205 · Dev raw holds every row, masked
 
 A `dev-*` environment MUST receive every row of every raw table, never a sample, with
-pseudonyms computed with the dev key and `allow` PII masked.
+pseudonyms computed with the dev key and `allow` PII masked. In every rule `dev-*` includes the
+name `dev`. The common case needs no key in `project.toml`:
+
+1. MG-REQ-1205.1: raw and ops of a `dev-*` environment are its own, always local, in `raw/` and
+   `ops/` of `mergus/dev/<h>/<environment>/` under the user cache directory (MG-REQ-0683.5),
+   where `<h>` is the first 16 characters of the SHA-256 of the project root's absolute path.
+   Only the running user can read them. The project's `[raw]` and `[ops]` are neither opened nor
+   written, and their credentials are not resolved. When either of the two is missing, every
+   table loads again from the start. Every command that takes `--env` uses them.
+2. MG-REQ-1205.2: `mergus run --env dev-<person>` fills it from the sources, never from another
+   environment's raw. A source that is not copied into raw is read as in any environment.
+3. MG-REQ-1205.3: a column decided `allow` is masked with the dev key (MG-REQ-1033.4) before
+   raw is written, so equal values stay equal in every table: a text becomes the pseudonym of
+   its value, with no form; an integer of any size becomes a `BIGINT` from 0 to 10^15 − 1, the
+   first 8 bytes of the HMAC of its text, big-endian, modulo 10^15; a date or a timestamp
+   becomes the first instant of its year, in its own type; any other type becomes NULL in its
+   own type. NULL stays NULL. The column keeps its label `pii`.
+4. MG-REQ-1205.4: when an `allow` column is the table's `key`, its `incremental` column or its
+   delete column, each load of that table reads it whole, as a table without `key`
+   (MG-REQ-0418.3), so no masked value is compared with a source; rows the delete column marks
+   are left out before masking.
 
 - Kind: behavior
 - Verify: test `mg_req_1205_dev_raw_all_rows_masked`
 - Phase: 0.9
-- Decision: 0093, 0106
+- Depends: MG-REQ-1033
+- Decision: 0093, 0106, 0157
 
 ### MG-REQ-1206 · Per-environment configuration
 
