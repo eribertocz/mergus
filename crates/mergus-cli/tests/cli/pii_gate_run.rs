@@ -7,7 +7,7 @@
 
 #![cfg(test)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
@@ -15,6 +15,7 @@ use mergus_ports::{
     Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
     ProcessCommand, Random,
 };
+use serde_json::Value;
 
 /// Whether the DuckDB extensions a run loads are cached or can be downloaded. `false` skips
 /// the test, unless `CI` is set: then it fails.
@@ -277,4 +278,75 @@ fn mg_req_1036_2_a_star_over_a_model_that_is_not_followed_is_refused() {
         );
         assert!(stderr.contains("the gold column `amount`"), "{stderr}");
     }
+}
+
+/// The physical table of each table of the published manifest, by name.
+fn published(root: &Path) -> BTreeMap<String, String> {
+    let catalog = root.join("gold").join("catalog");
+    let latest = RealFileSystem
+        .read(&catalog.join("envs").join("prod").join("latest"))
+        .unwrap();
+    let latest: Value = serde_json::from_slice(&latest).unwrap();
+    let id = latest["manifest_id"].as_str().unwrap();
+    let manifest = catalog.join("manifests").join(format!("{id}.json"));
+    let manifest: Value = serde_json::from_slice(&RealFileSystem.read(&manifest).unwrap()).unwrap();
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let tables = manifest["tables"].as_array().unwrap().iter();
+    tables
+        .map(|table| (text(&table["name"]), text(&table["physical"])))
+        .collect()
+}
+
+/// The result of a refused run stays in the store. No later run publishes it: neither one that
+/// computes nothing, nor one of a model below it alone; and a result that is published is
+/// checked again.
+#[test]
+fn mg_req_1036_2_a_refused_result_is_not_published_later() {
+    if !ready() || !has_menura() {
+        return;
+    }
+    let root = demo_with_gold();
+    let gold = root.join("models").join("gold").join("sales");
+    let write = |name: &str, code: &str| {
+        RealFileSystem
+            .write(&gold.join(name), format!("{code}\n").as_bytes())
+            .unwrap();
+    };
+    let runs = |args: &[&str], expected: i32| {
+        let (status, stdout, stderr) = mergus(&root, args);
+        assert_eq!(status, Some(expected), "{args:?}: {stdout}\n{stderr}");
+        let refused = stderr.contains("the gold column `amount`");
+        assert_eq!(refused, expected == 1, "{stderr}");
+    };
+    let none = "none = true, reason = \"a test\"";
+    let entries = format!(
+        "{{ amount = {{ allow = true, reason = \"a test\" }}, id = {{ {none} }}, \
+         ordered_on = {{ {none} }}, n = {{ {none} }} }}"
+    );
+    write(
+        "orders.sql",
+        "SELECT id, ordered_on, amount, (SELECT 1) AS n FROM raw.shop__orders",
+    );
+    write("below.sql", "SELECT count(*) AS total FROM orders");
+    orders_pii(&root, &entries);
+    runs(&["run"], 0);
+    let before = published(&root);
+
+    // It is published, and its entries are gone.
+    write("mergus.toml", "[orders]");
+    runs(&["run"], 1);
+
+    write(
+        "orders.sql",
+        "SELECT id, ordered_on, amount, (SELECT 2) AS n FROM raw.shop__orders",
+    );
+    for args in [["run"].as_slice(), &["run"], &["run", "orders"]] {
+        runs(args, 1);
+        assert_eq!(published(&root), before, "{args:?}");
+    }
+    runs(&["run", "below"], 0);
+    assert_eq!(
+        published(&root)["gold.sales.orders"],
+        before["gold.sales.orders"]
+    );
 }
