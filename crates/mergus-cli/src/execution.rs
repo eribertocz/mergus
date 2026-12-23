@@ -19,8 +19,9 @@ mod finish;
 pub(crate) mod gates;
 pub(crate) mod lease;
 mod request;
-mod reuse;
+pub(crate) mod reuse;
 mod stages;
+pub(crate) mod stored;
 
 use finish::ended;
 use reuse::{Reuse, prod_of};
@@ -98,7 +99,15 @@ pub(crate) fn run(
         held,
         gold,
     };
-    execute(ports, invocation, (begun, cycle, database), output)
+    execute(ports, invocation, (begun, cycle, database), output).map(|ended| warned(ended, &read))
+}
+
+/// `ended` with the warnings of the files of `read`: the Python functions applied to rows never
+/// fail the run (MG-REQ-0689).
+fn warned(ended: (u8, Vec<Diagnostic>), read: &ReadProject) -> (u8, Vec<Diagnostic>) {
+    let (code, mut diagnostics) = ended;
+    diagnostics.extend(read.warnings.iter().map(Diagnostic::of_warning));
+    (code, diagnostics)
 }
 
 /// What a run has once its run lock and its lease are taken.
@@ -195,7 +204,7 @@ fn begin<'a>(
 ///
 /// Fails with [`CliError::Python`] when no Python can run the steps, or when Ctrl-C ended the
 /// creation of the environment, which ends the run as cancelled (MG-REQ-0710.2).
-fn interpreter(
+pub(crate) fn interpreter(
     ports: &Ports<'_>,
     project: &Project,
     run_id: &str,
@@ -269,7 +278,7 @@ pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
 }
 
 /// The run parameters: `$run_date` is the day the run of `request` starts.
-fn parameters(request: &PlanRequest) -> RunParameters {
+pub(crate) fn parameters(request: &PlanRequest) -> RunParameters {
     let days = request
         .run_start
         .map_or(0, Instant::unix_seconds)

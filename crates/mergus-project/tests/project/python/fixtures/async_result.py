@@ -1,6 +1,6 @@
 async def async_result():
-    return "SELECT 1"
+    return _frame(1)
 
 
 def reader(async_result):
-    return "SELECT 2"
+    return _frame(2)

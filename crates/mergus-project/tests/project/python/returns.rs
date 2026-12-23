@@ -1,44 +1,19 @@
-//! The return decides the engine (MG-REQ-0613).
-
-use mergus_project::StepEngine;
+//! Every return of a step is a Polars expression (MG-REQ-0613).
 
 use super::{problems, read, summary};
 
 #[test]
 fn mg_req_0613_return_kind_selects_engine() {
+    // A call and any other expression are Polars; the literals are in `polars_only`.
     let model = read("sales_by_segment").unwrap();
-    let engines: Vec<(&str, &StepEngine)> = model
-        .steps
-        .iter()
-        .map(|step| (step.name.as_str(), &step.engine))
-        .collect();
-    let joined =
-        "\n        SELECT f.*, r.rate FROM fact_sales f JOIN erp__rates r USING (date)\n    ";
-    let result = "SELECT segment, SUM(amount_usd) AS total_usd FROM in_usd GROUP BY ALL";
-    assert_eq!(
-        engines,
-        [
-            (
-                "joined",
-                &StepEngine::DuckDb {
-                    sql: vec![joined.to_owned()]
-                }
-            ),
-            (
-                "sales_by_segment",
-                &StepEngine::DuckDb {
-                    sql: vec![result.to_owned()]
-                }
-            ),
-            ("in_usd", &StepEngine::Polars),
-        ]
-    );
+    let steps: Vec<&str> = model.steps.iter().map(|step| step.name.as_str()).collect();
+    assert_eq!(steps, ["joined", "sales_by_segment", "in_usd"]);
     assert_invalid_returns();
 }
 
 /// Checks the problems of the fixture `returns` (MG-REQ-0613.2).
 fn assert_invalid_returns() {
-    let fix = "return SQL as one string literal, or a Polars LazyFrame";
+    let fix = "return a Polars LazyFrame";
     let invalid = |line: usize, step: &str, what: &str| {
         (
             "MG-0619",
@@ -46,7 +21,7 @@ fn assert_invalid_returns() {
             format!("`models/returns.py` line {line}: step `{step}` returns {what}; {fix}"),
         )
     };
-    // `literal` (adjacent literals) and `frame` (a call) are valid, as is the result.
+    // `literal` and `frame` (calls) are valid, as is the result.
     assert_eq!(
         summary(&problems("returns")),
         [
@@ -65,7 +40,7 @@ fn assert_invalid_returns() {
                 "MG-0619",
                 Some(46),
                 "`models/returns.py` line 46: step `mixed` returns both SQL and a Polars \
-                 expression; every return of a step has one kind"
+                 expression; return a Polars LazyFrame from every `return`"
                     .to_owned(),
             ),
             // Any binary operation, not only one on strings.

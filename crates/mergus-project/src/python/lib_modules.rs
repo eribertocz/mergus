@@ -7,8 +7,8 @@ use std::path::Path;
 use mergus_contracts::hash::sha256_hex;
 use mergus_ports::{FileSystem, Python, PythonImport};
 
-use super::parse;
-use crate::LayoutError;
+use super::{imports, parse, row_functions};
+use crate::{LayoutError, ProjectError, ProjectWarning, PythonModelError};
 
 /// The folder of the shared modules.
 const LIB: &str = "lib";
@@ -25,6 +25,8 @@ pub struct PythonLibModule {
     pub hash: String,
     /// The other `lib` modules it imports directly, by name (MG-REQ-0618.1).
     pub imports: BTreeSet<String>,
+    /// The Python functions it applies to rows (MG-REQ-0689).
+    pub warnings: Vec<ProjectWarning>,
 }
 
 /// The modules of `lib/`, by module name: the stem of the file.
@@ -56,6 +58,28 @@ impl PythonLib {
         inputs
     }
 
+    /// The warnings of the modules of `inputs`, the fingerprint inputs of a file
+    /// (MG-REQ-0689).
+    pub(super) fn warnings(&self, inputs: &BTreeMap<String, String>) -> Vec<ProjectWarning> {
+        inputs
+            .keys()
+            .filter_map(|input| self.modules.get(input.strip_prefix(INPUT_PREFIX)?))
+            .flat_map(|module| module.warnings.iter().cloned())
+            .collect()
+    }
+
+    /// Adds to `problems` every import of the file at `path` that is not allowed
+    /// (MG-REQ-0687.2).
+    pub(super) fn check_imports(
+        &self,
+        path: &str,
+        imports: &[PythonImport],
+        problems: &mut Vec<PythonModelError>,
+    ) {
+        let is_lib = |name: &str| self.modules.contains_key(name);
+        imports::check(path, imports, &is_lib, problems);
+    }
+
     /// The `lib` modules `imports` import directly: each absolute import whose first name
     /// part is a module of `lib` (MG-REQ-0618.1).
     fn imported(&self, imports: &[PythonImport]) -> BTreeSet<String> {
@@ -70,13 +94,17 @@ impl PythonLib {
     }
 }
 
+/// A module of `lib/`: its name, what is kept of it and what it imports.
+type Imported = (String, PythonLibModule, Vec<PythonImport>);
+
 /// Reads every `lib/*.py` of the project at `root` through `python`, which parses each
 /// without importing it (MG-REQ-0618.1). A project without `lib/` has no module.
 ///
 /// # Errors
 ///
 /// Fails with [`LayoutError::Invalid`] carrying the syntax error of every module that is not
-/// valid Python (MG-REQ-0611.1), in the port's order, and with [`LayoutError::Port`] when a
+/// valid Python (MG-REQ-0611.1), in the port's order, or else every import that is not allowed
+/// (MG-REQ-0687.2), and with [`LayoutError::Port`] when a
 /// file cannot be read or `python` fails otherwise.
 pub fn read_python_lib(
     files: &dyn FileSystem,
@@ -104,6 +132,7 @@ pub fn read_python_lib(
             Err(error) => return Err(error),
         };
         let module = PythonLibModule {
+            warnings: row_functions::warnings(&path, &tree),
             path,
             hash: format!("sha256:{}", sha256_hex(&bytes)),
             imports: BTreeSet::new(),
@@ -113,17 +142,33 @@ pub fn read_python_lib(
     if !problems.is_empty() {
         return Err(LayoutError::Invalid(problems));
     }
+    with_imports(&trees)
+}
+
+/// The modules of `trees`, each with the modules of `lib/` it imports.
+///
+/// # Errors
+///
+/// Fails with [`LayoutError::Invalid`] carrying every import that is not allowed
+/// (MG-REQ-0687.2).
+fn with_imports(trees: &[Imported]) -> Result<PythonLib, LayoutError> {
     let mut lib = PythonLib {
         modules: trees
             .iter()
             .map(|(name, module, _)| (name.clone(), module.clone()))
             .collect(),
     };
-    for (name, _, imports) in &trees {
+    let mut foreign = Vec::new();
+    for (name, module, imports) in trees {
+        lib.check_imports(&module.path, imports, &mut foreign);
         let imported = lib.imported(imports);
         if let Some(module) = lib.modules.get_mut(name) {
             module.imports = imported;
         }
+    }
+    if !foreign.is_empty() {
+        let foreign = foreign.into_iter().map(ProjectError::Python).collect();
+        return Err(LayoutError::Invalid(foreign));
     }
     Ok(lib)
 }

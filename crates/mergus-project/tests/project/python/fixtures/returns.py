@@ -4,7 +4,7 @@ TABLE = "orders"
 
 
 def literal():
-    return "SELECT " "1 AS one"
+    return pl.LazyFrame({"one": [1]})
 
 
 def frame(literal):
@@ -51,4 +51,4 @@ def summed(literal):
 
 
 def returns(frame):
-    return "SELECT * FROM frame"
+    return frame.lazy()

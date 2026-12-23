@@ -22,6 +22,7 @@ use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
+use crate::execution::stored;
 use crate::inputs::{extracted_first, last_tokens, raw_summary};
 use crate::models::{self, Project};
 use crate::output::{Output, no_result};
@@ -30,7 +31,7 @@ use crate::run::Ports;
 use crate::selection::select;
 use crate::settings::max_parallel;
 use crate::time::run_start;
-use crate::validate::collect;
+use crate::validate::{collect, whole_project};
 
 /// The folder of the plans, relative to the project root.
 const PLANS: &str = ".mergus/plans";
@@ -62,7 +63,7 @@ pub(crate) fn plan(
         project,
         configuration,
         mut diagnostics,
-    } = match make(ports, invocation)? {
+    } = match make(ports, invocation, output.run_id())? {
         Ok(made) => made,
         Err(diagnostics) => return Ok(diagnostics),
     };
@@ -91,20 +92,23 @@ pub(crate) fn plan(
 pub(crate) fn make(
     ports: &Ports<'_>,
     invocation: &Invocation,
+    run_id: &str,
 ) -> Result<Result<Made, Vec<Diagnostic>>, CliError> {
     let project = match models::read(ports)? {
         Ok(project) => project,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     let mut diagnostics = Vec::new();
-    let Some(configuration) = collect(
-        read_configuration(ports.files, &project.root),
-        &mut diagnostics,
-    )?
-    else {
+    let read = read_configuration(ports.files, &project.root);
+    let Some(configuration) = collect(read, &mut diagnostics)? else {
         return Ok(Err(diagnostics));
     };
     let mut request = plan_request(ports, invocation, &project)?;
+    // MG-REQ-0687, MG-REQ-0689: the `.py` models, read as `validate` does.
+    whole_project(ports, &project.root, run_id, &mut diagnostics);
+    if diagnostics.iter().any(|found| !found.warning) {
+        return Ok(Err(diagnostics));
+    }
     match reuse(ports, &project.root, &configuration)? {
         Ok(reuse) => request.reuse = reuse,
         Err(diagnostics) => return Ok(Err(diagnostics)),
@@ -114,14 +118,16 @@ pub(crate) fn make(
         Ok(tokens) => request.versions = tokens,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     }
-    let planned = planned_models(&project);
-    let plan = match mergus_plan::plan(&planned, &request) {
+    match stored::tables(ports, &project, &configuration)? {
+        Ok(stored) => request.stored = stored,
+        Err(diagnostic) => return Ok(Err(vec![diagnostic])),
+    }
+    let plan = match mergus_plan::plan(&planned_models(&project), &request) {
         Ok(plan) => plan,
         Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(&project, &errors))),
         Err(error) => return Err(CliError::Internal(error.to_string())),
     };
-    let sources = &configuration.sources;
-    if let Err(found) = pii::of_project(ports.sql_parser, &project, sources)? {
+    if let Err(found) = pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
         return Ok(Err(found));
     }
     Ok(Ok(Made {

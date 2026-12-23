@@ -183,6 +183,36 @@ fn mg_req_0704_raw_without_a_zone_is_a_validation_error() {
 }
 
 #[test]
+fn mg_req_0526_a_run_that_stores_no_intermediate_leaves_raw_alone() {
+    // A raw catalog inside the project is refused when it is opened (MG-REQ-0515.2).
+    let refused = "name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = \"/work/sales/raw\"\n";
+    let run = |options: &str| {
+        let files = project(&[
+            ("project.toml", refused),
+            ("models/one.sql", "SELECT 1 AS id"),
+            ("models/mergus.toml", options),
+        ]);
+        run_on_duckdb(&files, &["run", "--json"])
+    };
+    let outcome = run("[one]\nmaterialize = false\n");
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    let stored = run("[one]\nmaterialize = true\n");
+    assert_eq!(stored.exit, 1, "{stored:?}");
+    assert_eq!(stored.of("diagnostic")[0]["code"], "MG-0502", "{stored:?}");
+}
+
+#[test]
+fn mg_req_0680_a_preview_needs_no_raw_zone_when_nothing_reads_it() {
+    let ops_only = "name = \"sales\"\n[ops]\nprofile = \"local\"\nlocation = \"/srv/ops\"\n";
+    let files = project(&[
+        ("project.toml", ops_only),
+        ("models/one.sql", "SELECT 1 AS id"),
+    ]);
+    let outcome = run_on_duckdb(&files, &["preview", "one", "--json"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+}
+
+#[test]
 fn mg_req_0704_a_source_no_model_reads_is_not_extracted() {
     // A source no selected model reads needs no extraction: the run executes.
     let files = project(&[

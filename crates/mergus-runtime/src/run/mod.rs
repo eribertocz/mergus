@@ -23,7 +23,7 @@ mod work;
 mod work_zone;
 
 pub use cancel::{CANCELLED_EXIT_CODE, CancelToken};
-pub use candidate::{CANDIDATES, COMPLETE, RESULT};
+pub use candidate::{CANDIDATES, COMPLETE, PREVIEWS, RESULT};
 pub use cycle::{Adopted, Run};
 pub use error::{RunError, StepFailure};
 pub use events::{StepEnd, StepEvents};

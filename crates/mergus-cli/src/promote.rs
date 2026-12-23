@@ -118,7 +118,7 @@ fn ask_replan(
     output: &mut Output<'_>,
     source: &Source,
 ) -> Result<Option<Ended>, CliError> {
-    let runs = match replanned(ports, source.environment())? {
+    let runs = match replanned(ports, source.environment(), output.run_id())? {
         Ok(runs) => runs,
         Err(diagnostics) => return Ok(Some((exit::SUCCESS, diagnostics))),
     };
@@ -157,11 +157,12 @@ fn ask(
 fn replanned(
     ports: &Ports<'_>,
     environment: &str,
+    run_id: &str,
 ) -> Result<Result<usize, Vec<Diagnostic>>, CliError> {
     let words = ["plan", "--env", environment].map(str::to_owned);
     let invocation = args::parse(&words)?;
     let on_source = ports.on_environment(environment);
-    Ok(make(&on_source, &invocation)?.map(|made| {
+    Ok(make(&on_source, &invocation, run_id)?.map(|made| {
         made.plan
             .document()
             .steps

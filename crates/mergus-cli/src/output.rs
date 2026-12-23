@@ -26,6 +26,7 @@ mod finish;
 mod handover;
 mod held;
 mod log_lines;
+pub(crate) mod preview;
 mod result;
 
 pub(crate) use log_lines::{diagnostic_line, log_internal};

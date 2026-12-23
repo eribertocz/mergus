@@ -376,7 +376,8 @@ fn missing_hint(command: &str, argument: &str) -> String {
 
 /// What to give the limit option `option` (MG-REQ-0718.1).
 fn limit_hint(option: &str) -> &'static str {
-    if option == crate::commands::RETRIES_LEFT {
+    use crate::commands::{LIMIT, OFFSET, RETRIES_LEFT};
+    if [RETRIES_LEFT, LIMIT, OFFSET].contains(&option) {
         "Give an integer from 0, such as `3`."
     } else if option == crate::commands::LIMITS[0] {
         "Give a positive integer and `s`, `m` or `h`, such as `30m`."

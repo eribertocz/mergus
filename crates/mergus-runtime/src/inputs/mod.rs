@@ -37,16 +37,19 @@ use mergus_project::Source;
 use mergus_security::{PiiKey, Witness};
 use mergus_source::{AttachedSource, LateRows, SourceCare};
 
-use crate::{Detected, Extraction, ReadProject, StepFailure};
+use crate::{
+    Detected, Extraction, RAW_ALIAS, ReadProject, SqlCatalog, StepFailure, Zone, zone_storage,
+};
 
 pub use error::InputError;
 pub use open::CatalogSecrets;
-pub(crate) use open::connection;
+pub(crate) use open::{connection, create_directory};
 
-use described::{described, described_files};
+use described::{described, described_files, raw_columns};
 use load::Loader;
 pub(crate) use planned::file_location;
 use planned::{Item, planned};
+pub(crate) use tokens::written;
 
 /// What the loads of a run report besides the PII detector.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -180,6 +183,65 @@ impl<'a> RunInputs<'a> {
             detected,
             report,
         })
+    }
+
+    /// The inputs of `plan` for a preview (MG-REQ-0680), which loads nothing: the tables and
+    /// seeds of raw as the last loads left them in the catalog `raw`, `None` without a raw zone,
+    /// and those of a source with `raw = false` as `attach` finds them. A table that
+    /// was never loaded has no [`RunInputs::columns`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`InputError::Source`] when a source cannot be attached or described, or
+    /// raw cannot be read.
+    pub fn as_loaded(
+        ports: &InputPorts<'a>,
+        project: &'a ReadProject,
+        plan: &Plan,
+        raw: Option<&SqlCatalog>,
+        attach: &mut Attach<'_>,
+    ) -> Result<Self, InputError> {
+        let mut inputs = Self::none();
+        inputs.items = planned(project, plan);
+        let mut loaded = Vec::new();
+        for item in &inputs.items {
+            let Item::Table {
+                source,
+                table,
+                raw: false,
+            } = item
+            else {
+                loaded.extend(item.names());
+                continue;
+            };
+            let care = SourceCare::of(source, ports.environment);
+            let mut attached = attach(source, &care).map_err(InputError::Source)?;
+            let found = described(&mut attached, item, false)?;
+            inputs.columns.insert(item.table(), found);
+            inputs.raw_off.push(RawOffTable {
+                table: item.table(),
+                source: source.name.clone(),
+                source_table: table.name.clone(),
+            });
+        }
+        let raw = raw.filter(|_| {
+            // A catalog that was never written has no table, and nothing of it is created.
+            zone_storage(&project.configuration)
+                .iter()
+                .filter(|storage| storage.zone == Zone::Raw)
+                .any(|storage| written(ports.files, &project.root, &storage.catalog))
+        });
+        if let (Some(raw), false) = (raw, loaded.is_empty()) {
+            let found = raw_columns(ports.database, raw, &loaded).map_err(|error| {
+                InputError::Source(StepFailure {
+                    name: RAW_ALIAS.to_owned(),
+                    code: error.code(),
+                    message: raw.redact(&error.to_string()),
+                })
+            })?;
+            inputs.columns.extend(found);
+        }
+        Ok(inputs)
     }
 
     /// The columns of each raw table and seed the plan reads, by its lowercase name
