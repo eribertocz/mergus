@@ -12,9 +12,6 @@ const KEYWORDS: [&str; 11] = [
     "ATTACH",
 ];
 
-/// The start of the waiver comment; the name of the quoting function follows it.
-const WAIVER: &str = "// sql: identifiers quoted by ";
-
 /// Reports every SQL literal with a `{` placeholder passed to a formatting macro.
 pub(super) fn findings(file: &File) -> Vec<Finding> {
     let Some(text) = &file.text else {
@@ -23,7 +20,6 @@ pub(super) fn findings(file: &File) -> Vec<Finding> {
     if extension(&file.path) != Some("rs") {
         return Vec::new();
     }
-    let lines: Vec<&str> = text.lines().collect();
     let tokens = lexer::tokens(text);
     let mut findings = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
@@ -41,7 +37,7 @@ pub(super) fn findings(file: &File) -> Vec<Finding> {
             continue;
         }
         for (literal, line) in arguments(tokens.get(index + 2..).unwrap_or_default()) {
-            if is_formatted_sql(literal) && !waived(&lines, line) {
+            if is_formatted_sql(literal) {
                 let message = "SQL literal with a `{` placeholder: bind values as parameters \
                                (MG-REQ-0184)";
                 findings.push(file.finding(line, "sql-concatenation", message.to_owned()));
@@ -85,15 +81,6 @@ fn is_formatted_sql(literal: &str) -> bool {
     is_sql && literal.replace("{{", "").contains('{')
 }
 
-/// Returns whether the line directly above `line`, starting at 1, is the waiver naming a
-/// quoting function.
-fn waived(lines: &[&str], line: usize) -> bool {
-    line.checked_sub(2)
-        .and_then(|above| lines.get(above))
-        .and_then(|above| above.trim().strip_prefix(WAIVER))
-        .is_some_and(|function| !function.trim().is_empty())
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::SQL_CONCATENATION;
@@ -111,21 +98,19 @@ mod tests {
     }
 
     #[test]
-    fn mg_req_0184_waived_and_unformatted_sql_pass() {
+    fn mg_req_0184_unformatted_sql_passes() {
         assert_eq!(
             fixture_findings(SQL_CONCATENATION, "clean"),
             Vec::<String>::new()
         );
     }
 
+    /// The waiver ended in phase 0.9 (MG-REQ-0151.3).
     #[test]
-    fn mg_req_0184_waiver_without_function_fails() {
+    fn mg_req_0184_a_waived_literal_fails() {
         assert_eq!(
-            fixture_findings(SQL_CONCATENATION, "bad-waiver"),
-            [
-                format!("lib.rs:3: {MESSAGE}"),
-                format!("lib.rs:7: {MESSAGE}"),
-            ]
+            fixture_findings(SQL_CONCATENATION, "waived"),
+            [format!("lib.rs:3: {MESSAGE}")]
         );
     }
 
