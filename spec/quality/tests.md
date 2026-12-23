@@ -99,11 +99,15 @@ A failing test without prefix MUST block the publication of the whole run (exit 
    computed. A blocking failure ends the run with the code of .1 and exit code 2 before a model that
    reads it is computed and before any commit, also in a project without `[gold]`. A result whose
    blocking test failed is never an available result (MG-REQ-0712).
+4. MG-REQ-0803.4: a test of such a model that names another model (`relationship`) runs once both are
+   computed: the other one goes first, and the models that read the tested one wait for the test.
+   When the other model reads the tested one, only that test waits for it, and it still runs before
+   any commit. A named model left out of the selection follows MG-REQ-0717.
 
 - Kind: behavior
 - Verify: test `mg_req_0803_block_default_warn_publishes`
 - Depends: MG-REQ-0253, MG-REQ-0901
-- Decision: 0163
+- Decision: 0163, 0164
 
 ### MG-REQ-0804 · Tests use run parameters, not clocks
 
