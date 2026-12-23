@@ -78,6 +78,17 @@ pub fn plan(project: &ReadProject, available: &BTreeSet<String>, max_parallel: u
         .iter()
         .map(|model| model.options.name.clone())
         .collect();
+    plan_of(project, available, max_parallel, names)
+}
+
+/// The plan of the models `names` of `project`, as [`plan`] makes that of every model.
+#[cfg(test)]
+pub fn plan_of(
+    project: &ReadProject,
+    available: &BTreeSet<String>,
+    max_parallel: u32,
+    names: BTreeSet<String>,
+) -> Plan {
     let mut request = PlanRequest::new("0.4.0", "dev", names);
     request.max_parallel = max_parallel.try_into().unwrap();
     // Before the first load of each raw table (MG-REQ-0711.1).

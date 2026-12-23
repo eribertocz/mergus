@@ -3,6 +3,7 @@
 
 mod macros;
 mod seeds;
+mod statement;
 
 pub(crate) use macros::function_names;
 pub use macros::{Macro, Macros, read_macros, sql_calls};

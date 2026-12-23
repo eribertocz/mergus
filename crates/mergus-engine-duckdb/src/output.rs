@@ -10,8 +10,9 @@ use mergus_ports::{
     quote_identifier, sql,
 };
 
+use crate::error::rejected;
 use crate::exact::{Zones, conform, duckdb_type, nullable, unrepresentable};
-use crate::segment::{path_value, rejected, unless_cancelled};
+use crate::segment::{path_value, unless_cancelled};
 use crate::stored::stored_batch;
 use crate::transport::ArrowSink;
 use crate::{EngineError, Segment};
@@ -25,7 +26,7 @@ const OUTPUT_TABLE: &str = "mergus_output";
 /// stops at the first batch that comes once `cancel` is set (MG-REQ-0708.1). DuckDB failing
 /// while it computes the rows, for example on a value it cannot convert, is a failure of the
 /// step's SQL (MG-REQ-0134.1); a failure of `sink` keeps its kind.
-fn stream(
+pub(crate) fn stream(
     session: &mut dyn DatabaseConnection,
     segment: &Segment,
     cancel: &CancelToken,

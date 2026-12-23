@@ -7,11 +7,14 @@ use std::sync::Arc;
 use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use mergus_ports::{Database, DatabaseLocation};
 use mergus_project::{ConfigFile, Source};
+use mergus_runtime::{Stores, TableLoad, load_table};
+use mergus_security::{PiiKey, SecretString};
 use mergus_sim::{DatabaseFaults, SimDatabase};
 use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity, declared_tables};
 use serde_json::json;
 
 use crate::incremental::world::{World, texts};
+use crate::pii::KEY;
 
 #[cfg(test)]
 /// The source `erp` declaring `people`, keyed by `id`.
@@ -150,6 +153,43 @@ fn mg_req_0408_source_columns_equal_but_for_case_numbered() {
     let current = world.raw.latest("erp__people");
     assert_eq!(texts(&current, "City"), [Some("Eva".to_owned())]);
     assert_eq!(texts(&current, "city_1"), [Some("eva".to_owned())]);
+}
+
+/// MG-REQ-1033: a decision names the column of the source: it holds for the raw column that is
+/// numbered, and only for it.
+#[test]
+fn mg_req_1033_a_numbered_column_keeps_its_decision() {
+    let mut source = source();
+    source.file.value["pii"] = json!({ "people.city": "pseudonymize" });
+    let table = declared_tables(&source).remove(0);
+    let select = "SELECT \"id\", \"City\", CAST(\"city\" AS VARCHAR) AS \"city_1\" FROM \
+                  \"erp\".\"people\"";
+    let answered = ["id", "City", "city_1"];
+    let (mut attached, _) = attached(["id", "City", "city"], select, answered, (1, "Ana", "ana"));
+    let key = PiiKey::new(SecretString::from(KEY)).unwrap();
+    let mut world = World::new();
+    let load = TableLoad {
+        source: &source,
+        table: &table,
+        chunk_rows: None,
+        raw_version: None,
+        ops_version: None,
+        pii_key: Some(&key),
+    };
+    let mut stores = Stores {
+        raw: &mut world.raw,
+        ops: &mut world.ops,
+        clock: &world.clock,
+        random: &world.random,
+        cancel: None,
+        witness: None,
+    };
+    load_table(&mut stores, &mut attached, &load).unwrap();
+    let current = world.raw.latest("erp__people");
+    assert_eq!(texts(&current, "City"), [Some("Ana".to_owned())]);
+    let pseudonym = key.pseudonym(None, Some("ana"));
+    assert!(pseudonym.is_some());
+    assert_eq!(texts(&current, "city_1"), [pseudonym]);
 }
 
 #[test]

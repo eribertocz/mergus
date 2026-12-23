@@ -3,13 +3,15 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use arrow::array::{ArrayRef, Int64Array, RecordBatch};
 use mergus_adapter::{AdapterError, RowFilter, StorageAdapter, VersionRef, WriteMode};
 use mergus_adapter_ducklake::DuckLakeAdapter;
+use mergus_ports::real::RealClock;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, SqlText, SqlValue, Timestamp,
+    Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
+    LoadedExtension, PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 
@@ -39,6 +41,14 @@ struct Counting {
 struct CountingConnection {
     inner: Box<dyn DatabaseConnection>,
     counting: Counting,
+}
+
+/// A connection takes time to close, as one that ends a query does: who does not wait for it
+/// sees it open.
+impl Drop for CountingConnection {
+    fn drop(&mut self) {
+        RealClock::new().sleep(Duration::from_millis(50));
+    }
 }
 
 impl Database for Counting {
