@@ -19,6 +19,7 @@ mod finish;
 pub(crate) mod found;
 pub(crate) mod gates;
 pub(crate) mod lease;
+mod lineage;
 mod request;
 pub(crate) mod reuse;
 mod stages;

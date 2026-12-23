@@ -10,7 +10,7 @@ use mergus_runtime::{
 
 use super::reuse::{Reuse, adopt};
 use super::upstream::Left;
-use super::{finish, gates, stored, upstream};
+use super::{finish, gates, lineage, stored, upstream};
 use crate::detector;
 use crate::diagnostic::Diagnostic;
 use crate::environment;
@@ -233,15 +233,25 @@ fn stage5<'w, 'a: 'w>(
     output.plan_ready(steps(&plan))?;
     output.report(&upstream::joined(project, asked, &plan))?;
     output.report(&lines(&described.numbered))?;
+    let columns = lineage::Columns::of(&described);
     let mut work = described.of_plan(context, &plan, inputs);
     if let Some(store) = store {
         work.models = store.storing(&plan, work.models);
     }
     let engines = engines(read);
     let mut events = Events::new(output, &engines);
-    let outcome = cycle.execute_with_events(&adopted, cleared, &mut work, &mut events);
+    let mut computed = lineage::Computed {
+        events: &mut events,
+        models: Vec::new(),
+    };
+    let outcome = cycle.execute_with_events(&adopted, cleared, &mut work, &mut computed);
+    let computed = computed.models;
     events.end()?;
     drop(work);
+    let parser = context.ports.sql_parser;
+    let ended = matches!(outcome, Ok(Executed::Finished { .. }));
+    let written = lineage::written(read, &plan, &computed, ended);
+    lineage::journal(output, parser, (read, &columns), &written)?;
     Ok(Ok((plan, outcome)))
 }
 

@@ -4,6 +4,7 @@
 //! Menura is not on `PATH`, and `CI` is unset; in CI they fail instead.
 
 mod documents;
+mod lineage;
 mod parameters;
 mod periods;
 mod starts;
