@@ -31,6 +31,10 @@ failed MG-1304: internal error: the environment `staging` is not declared; the c
   hint None
 $ check
 refused:
+Diagnostic { code: "MG-0309", warning: false, message: "`sources/crm.toml` line 3: key `connection` is not a secret reference; write exactly `{ secret = \"<name>\" }` or `{ file = \"<path>\" }`", location: Some(Location { file: "sources/crm.toml", line: Some(3), column: None }), hint: Some("Store the value in a secret backend and reference it as `{ secret = \"<name>\" }`."), next: [], source: None }
+
+$ check
+refused:
 Diagnostic { code: "MG-0308", warning: false, message: "`models/mergus.toml` line 1: section `others` names no model of this folder; did you mean `other`?", location: Some(Location { file: "models/mergus.toml", line: Some(1), column: None }), hint: None, next: [], source: None }
 Diagnostic { code: "MG-0313", warning: false, message: "`models/other.sql` line 1 column 16: `odrers` is not a model, source table or seed of the project; did you mean `orders`?", location: Some(Location { file: "models/other.sql", line: Some(1), column: Some(16) }), hint: None, next: [], source: None }
 

@@ -1,0 +1,77 @@
+//! The `.py` models, computed by a real Python with Polars (MG-REQ-0617, MG-REQ-0704).
+
+use mergus_cycle::StepRequest;
+use mergus_ports::real::{RealEnvironment, RealPython};
+use mergus_ports::{Environment as _, Python as _};
+
+use super::{Machine, assert_story};
+
+/// A project of a seed and a `.py` model of two steps, which reads it, a model and a parameter.
+const SHOP: [(&str, &str); 5] = [
+    (
+        "project.toml",
+        "name = \"shop\"\n[parameters]\nrate = 2\n[raw]\nprofile = \"local\"\n\
+         location = \"<directory>/raw\"\n[ops]\nprofile = \"local\"\n\
+         location = \"<directory>/ops\"\n[seeds.codes]\n\
+         columns = { id = \"BIGINT\", city = \"VARCHAR\" }\n",
+    ),
+    ("seeds/codes.csv", "id,city\n1,Lima\n2,Cusco\n"),
+    (
+        "models/orders.sql",
+        "SELECT 1::BIGINT AS id, 10 AS amount UNION ALL SELECT 2, 20\n",
+    ),
+    (
+        "models/rated.py",
+        "import polars as pl\n\n\ndef priced(orders, rate):\n    \
+         return orders.with_columns((pl.col(\"amount\") * rate).alias(\"price\"))\n\n\n\
+         def rated(priced, seed__codes):\n    \
+         return priced.join(seed__codes, on=\"id\").sort(\"id\")\n",
+    ),
+    (
+        "models/cities.sql",
+        "SELECT city, price::VARCHAR AS price FROM rated\n",
+    ),
+];
+
+impl Machine {
+    /// Gives it a Python that imports Polars, when there is one. In CI there must be.
+    fn with_polars(mut self) -> Option<Self> {
+        let root = self.root();
+        let shown = root.display().to_string();
+        let command = mergus_security::python_command("python3", &[], &shown, &RealEnvironment);
+        let ci = RealEnvironment.var("CI").is_some();
+        let python = match RealPython::locate(None, &root, command.env) {
+            Err(_) if !ci => return None,
+            located => located.unwrap(),
+        };
+        let imports = "import site\nsite.main()\nimport polars\n";
+        let imported = python.run(imports, &[], &root).unwrap().code == Some(0);
+        assert!(imported || !ci, "the Python of CI cannot import polars");
+        mergus_sim::allow_confined(&python, &root).unwrap();
+        self.python = Some(python);
+        imported.then_some(self)
+    }
+}
+
+#[test]
+fn mg_req_0704_a_python_model_reads_models_seeds_and_parameters() {
+    let Some(mut machine) = Machine::new(&SHOP).with_polars() else {
+        return;
+    };
+    if !machine.has_ducklake() {
+        return;
+    }
+    machine.run(&[]);
+    let asked = |step| StepRequest {
+        model: "rated",
+        step,
+        offset: 0,
+        limit: 10,
+    };
+    machine.preview(&asked(None));
+    machine.preview(&asked(Some("priced")));
+    machine.preview(&asked(Some("prized")));
+    machine.write("models/cities.sql", "SELECT price FROM rated\n");
+    machine.run(&["cities"]);
+    assert_story!(machine, "polars");
+}

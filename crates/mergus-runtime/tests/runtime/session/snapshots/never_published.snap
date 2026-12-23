@@ -46,6 +46,14 @@ event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"fa
 Diagnostic { code: "MG-1103", warning: false, message: "the environment `prod` at `2026-11-22T12:00:00Z`: its pointer named no manifest then", location: None, hint: Some("Give a time after the first publication of `prod`, and a table of the manifest it then had."), next: [], source: None }
 exit code 1
 
+$ audit verify --at=2026-11-22T12:00:00Z
+event {"arguments":["audit","verify","--at=2026-11-22T12:00:00Z"],"command":"audit","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1103","hint":"Give a time after the first publication of `prod`, and a table of the manifest it then had.","message":"the environment `prod` at `2026-11-22T12:00:00Z`: its pointer named no manifest then","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1103", warning: false, message: "the environment `prod` at `2026-11-22T12:00:00Z`: its pointer named no manifest then", location: None, hint: Some("Give a time after the first publication of `prod`, and a table of the manifest it then had."), next: [], source: None }, hint: "Give a time after the first publication of `prod`, and a table of the manifest it then had.", why: "`mergus audit <table> --at <time>` found no manifest of the environment that its pointer named at that time, because the first publication came later, or the manifest it named then does not hold the table. Nothing was changed.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1103", warning: false, message: "the environment `prod` at `2026-11-22T12:00:00Z`: its pointer named no manifest then", location: None, hint: Some("Give a time after the first publication of `prod`, and a table of the manifest it then had."), next: [], source: None }
+exit code 1
+
 $ audit verify
 event {"arguments":["audit","verify"],"command":"audit verify","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}

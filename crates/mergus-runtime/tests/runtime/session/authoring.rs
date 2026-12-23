@@ -106,3 +106,24 @@ fn mg_req_1007_a_secret_is_kept_and_never_told() {
     assert!(!story.contains("hunter2"), "{story}");
     assert_story!(machine, "secret");
 }
+
+#[test]
+fn mg_req_1346_doctor_says_where_each_setting_comes_from() {
+    let mut machine = Machine::new(&[
+        (
+            "project.toml",
+            "name = \"shop\"\n[raw]\nprofile = \"local\"\nlocation = \"raw\"\n\
+             [gold]\nprofile = \"shared\"\nlocation = \"gold\"\ncatalog = \"postgresql\"\n\
+             [environments.staging.gold]\nprofile = \"local\"\nlocation = \"staging\"\n\
+             [environments.dev-ana]\n",
+        ),
+        ("models/orders.sql", "SELECT 1 AS id\n"),
+    ]);
+    ask!(machine, doctor, DoctorRequest);
+    ask!(machine, doctor, DoctorRequest, option("--env", "staging"));
+    ask!(machine, doctor, DoctorRequest, option("--env", "dev-ana"));
+    // No program of this machine can be confined.
+    machine.write("models/rated.py", "def rated(orders):\n    return orders\n");
+    ask!(machine, doctor, DoctorRequest);
+    assert_story!(machine, "doctor");
+}

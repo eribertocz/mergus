@@ -1,0 +1,193 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/polars.rs
+---
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "rated", model_id: "mdl_7viqnqm6v2ubupi5", fingerprint: "<hash 1>", inputs: ["orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 2>", inputs: ["rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "rated", model_id: "mdl_7viqnqm6v2ubupi5", fingerprint: "<hash 1>", inputs: ["orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 2>", inputs: ["rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 3
+started orders
+finished orders true
+started rated
+finished rated true
+started cities
+finished cities true
+executed
+read {"column_name": String("city"), "input_column": String("city"), "input_table": String("rated"), "model": String("cities")}
+read {"column_name": String("price"), "input_column": String("price"), "input_table": String("rated"), "model": String("cities")}
+read {"column_name": Null, "input_column": Null, "input_table": String("orders"), "model": String("rated")}
+read {"column_name": Null, "input_column": Null, "input_table": String("raw.seed__codes"), "model": String("rated")}
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("seed"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("codes"), "watermark": String("sha256:<hash 3>")}]
+$ run []
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "rated", model_id: "mdl_7viqnqm6v2ubupi5", fingerprint: "<hash 1>", inputs: ["orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 2>", inputs: ["rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "cities": 2,
+                "orders": 2,
+                "rated": 2,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ StepRequest { model: "rated", step: None, offset: 0, limit: 10 }
+PreviewedStep {
+    step: "rated",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "id",
+                data_type: "BIGINT",
+            },
+            ResultColumn {
+                name: "amount",
+                data_type: "INTEGER",
+            },
+            ResultColumn {
+                name: "price",
+                data_type: "INTEGER",
+            },
+            ResultColumn {
+                name: "city",
+                data_type: "VARCHAR",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "1",
+                ),
+                Some(
+                    "10",
+                ),
+                Some(
+                    "20",
+                ),
+                Some(
+                    "Lima",
+                ),
+            ],
+            [
+                Some(
+                    "2",
+                ),
+                Some(
+                    "20",
+                ),
+                Some(
+                    "40",
+                ),
+                Some(
+                    "Cusco",
+                ),
+            ],
+        ],
+        row_count: 2,
+    },
+    parameters: [
+        UsedParameter {
+            name: "rate",
+            value: "2",
+            origin: "project.toml",
+        },
+    ],
+    warnings: [],
+}
+$ StepRequest { model: "rated", step: Some("priced"), offset: 0, limit: 10 }
+PreviewedStep {
+    step: "priced",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "id",
+                data_type: "BIGINT",
+            },
+            ResultColumn {
+                name: "amount",
+                data_type: "INTEGER",
+            },
+            ResultColumn {
+                name: "price",
+                data_type: "INTEGER",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "1",
+                ),
+                Some(
+                    "10",
+                ),
+                Some(
+                    "20",
+                ),
+            ],
+            [
+                Some(
+                    "2",
+                ),
+                Some(
+                    "20",
+                ),
+                Some(
+                    "40",
+                ),
+            ],
+        ],
+        row_count: 2,
+    },
+    parameters: [
+        UsedParameter {
+            name: "rate",
+            value: "2",
+            origin: "project.toml",
+        },
+    ],
+    warnings: [],
+}
+$ StepRequest { model: "rated", step: Some("prized"), offset: 0, limit: 10 }
+failed MG-1310: step `prized` does not exist; did you mean `priced`?
+  hint Some("Use `priced`.")
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "rated", model_id: "mdl_7viqnqm6v2ubupi5", fingerprint: "<hash 1>", inputs: ["orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 4>", inputs: ["rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "rated", model_id: "mdl_7viqnqm6v2ubupi5", fingerprint: "<hash 1>", inputs: ["orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 4>", inputs: ["rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 3
+started cities
+finished cities true
+executed
+read {"column_name": String("price"), "input_column": String("price"), "input_table": String("rated"), "model": String("cities")}
+loaded []
+$ run ["cities"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "rated", model_id: "mdl_7viqnqm6v2ubupi5", fingerprint: "<hash 1>", inputs: ["orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 4>", inputs: ["rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "cities": 2,
+            },
+        },
+    ),
+    warnings: [],
+}

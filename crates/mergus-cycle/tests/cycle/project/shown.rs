@@ -1,6 +1,7 @@
 //! The rows of a step (MG-REQ-0680).
 
 use mergus_cycle::StepRequest;
+use mergus_ports::FileSystem as _;
 
 use super::{Machine, assert_story};
 
@@ -43,6 +44,19 @@ fn mg_req_0680_each_step_is_shown_with_what_it_reads() {
     machine.run(&["orders"]);
     machine.preview(&asked("large", None));
     assert_story!(machine, "shown");
+}
+
+/// The preview of a step keeps the results of the other steps of the model.
+#[test]
+fn mg_req_0680_3_a_preview_keeps_the_results_of_other_steps() {
+    let machine = Machine::new(&SHOP);
+    let previews = machine.root().join(".mergus/work/previews/large");
+    let kept = || machine.files.list_dir(&previews).unwrap();
+    machine.preview(&asked("large", Some("twice")));
+    let before = kept();
+    assert!(!before.is_empty());
+    machine.preview(&asked("large", Some("big")));
+    assert_eq!(kept(), before);
 }
 
 #[test]

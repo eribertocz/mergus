@@ -3,34 +3,35 @@
 //! a snapshot.
 
 mod computed;
+mod in_place;
 mod planned;
+mod polars;
 mod shared;
 mod shown;
+mod story;
 
 use std::cell::RefCell;
-use std::fmt::{Debug, Write as _};
+use std::fmt::Write as _;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mergus_contracts::Diagnostic;
-use mergus_contracts::generated::mergus_plan_v1::Step;
 use mergus_cycle::{
-    Asked, CycleError, CyclePorts, Limits, ProjectView, ReadPorts, Reuse, Rows, Run, RunProgress,
-    Stage, StepEnd, StepEvents, StepRequest, Stop, WorkContext, check_run, plan_run, preview_step,
-    read_project, reused, run_parameters, run_stages, selected,
+    Asked, CycleError, CyclePorts, Limits, ProjectView, ReadPorts, Reuse, Run, Stage, StepRequest,
+    Stop, WorkContext, check_run, plan_run, preview_step, read_project, reused, run_parameters,
+    run_stages, selected,
 };
-use mergus_plan::{GateReport, Plan};
 use mergus_ports::real::{
-    RealDatabase, RealEnvironment, RealFileSystem, RealRandom, RealSqlParser,
+    RealDatabase, RealEnvironment, RealFileSystem, RealPython, RealRandom, RealSqlParser,
 };
 use mergus_ports::{
     CancelToken, Database as _, DatabaseLocation, Environment as _, Extension, FileSystem,
-    PortError, Random as _, Timestamp,
+    PortError, Python, Random as _, SqlText, Timestamp,
 };
-use mergus_project::ReadProject;
-use mergus_publish::ResultRecord;
+use mergus_publish::publication_target;
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain, SimRandom};
+
+use story::{Told, lines, named_hashes, shown, steps};
 
 /// 2026-11-22T23:15:14Z.
 const START: i128 = 1_795_389_314_000_000_000;
@@ -58,6 +59,8 @@ struct Machine {
     directory: PathBuf,
     /// The environment its commands name.
     env: &'static str,
+    /// The Python of its `.py` models, for the tests that have some.
+    python: Option<RealPython>,
     /// Set before a run to cancel it.
     cancel: CancelToken,
     limits: Limits,
@@ -87,6 +90,7 @@ impl Machine {
             database: RealDatabase::new(&cache),
             directory,
             env: "prod",
+            python: None,
             cancel: CancelToken::new(),
             limits: Limits::default(),
             runs: 0,
@@ -125,6 +129,10 @@ impl Machine {
         self.files.write(&path, text.as_bytes()).unwrap();
     }
 
+    fn python(&self) -> Option<&dyn Python> {
+        self.python.as_ref().map(|python| python as _)
+    }
+
     fn ports(&self) -> CyclePorts<'_> {
         CyclePorts {
             files: &self.files,
@@ -145,7 +153,7 @@ impl Machine {
         let ports = ReadPorts {
             files: &self.files,
             parser: &self.parser,
-            python: None,
+            python: self.python(),
             database: Some(&self.database),
         };
         let read = read_project(&ports, &self.root())?;
@@ -212,7 +220,7 @@ impl Machine {
     fn preview(&self, asked: &StepRequest<'_>) {
         let given = self.view().and_then(|view| {
             let run = ("preview", &self.cancel);
-            preview_step(&self.ports(), &view, None, run, asked)
+            preview_step(&self.ports(), &view, self.python(), run, asked)
         });
         self.tell(&format!("{asked:?}"), &shown(given));
     }
@@ -243,17 +251,18 @@ impl Machine {
         let context = WorkContext {
             ports,
             database: &self.database,
-            python: None,
+            python: self.python(),
             scratch: run.scratch().to_path_buf(),
             parameters: run_parameters(&asked.request),
         };
+        let target = publication_target(&self.files, &view.read).unwrap();
         let stage = Stage {
             context: &context,
             cycle: &run,
             read: &view.read,
             asked: &asked.models,
             reuse: reuse.as_ref(),
-            target: None,
+            target: target.as_ref(),
         };
         let mut told = Told(String::new());
         let ran = run_stages(&stage, &asked.request, &mut told);
@@ -271,6 +280,29 @@ impl Machine {
         Ok(format!("{said}{:#?}", run.finish(ran.outcome)))
     }
 
+    /// Runs `statements` on the DuckDB file `name` of its directory.
+    fn on_file(&self, name: &str, statements: &[&str]) {
+        let file = DatabaseLocation::File(self.directory.join(name));
+        let mut session = self.database.connect(&file).unwrap();
+        for statement in statements {
+            session
+                .execute(&SqlText::external(*statement), &[])
+                .unwrap();
+        }
+    }
+
+    /// Changes one byte in the middle of the kept result of each model it computed so far.
+    fn damage_results(&self) {
+        let candidates = self.root().join(".mergus/work/candidates");
+        for candidate in self.files.list_dir(&candidates).unwrap() {
+            let result = candidate.join("result.arrow");
+            let mut bytes = self.files.read(&result).unwrap();
+            let middle = bytes.len() / 2;
+            bytes[middle] ^= 0xff;
+            self.files.write(&result, &bytes).unwrap();
+        }
+    }
+
     /// All that happened, with a name in place of its real directory, of its version and of
     /// each hash.
     fn story(&self) -> String {
@@ -283,99 +315,11 @@ impl Machine {
     }
 }
 
-/// What a run says.
-struct Told(String);
-
-impl StepEvents for Told {
-    fn started(&mut self, step: &Step) {
-        writeln!(self.0, "started {}", step.model).unwrap();
-    }
-
-    fn finished(&mut self, step: &Step, end: &StepEnd) {
-        writeln!(self.0, "finished {} {}", step.model, end.succeeded).unwrap();
-    }
-
-    fn tested(&mut self, record: &ResultRecord) {
-        writeln!(self.0, "tested {record:?}").unwrap();
-    }
-}
-
-impl RunProgress for Told {
-    fn planned(&mut self, plan: &Plan, _: &ReadProject) {
-        write!(self.0, "planned\n{}", steps(plan)).unwrap();
-    }
-
-    fn gated(&mut self, gates: &GateReport) {
-        writeln!(self.0, "gated {}", gates.results().len()).unwrap();
-    }
-
-    fn executing(&mut self, plan: &Plan) -> Result<(), CycleError> {
-        writeln!(self.0, "executing {}", plan.document().steps.len()).unwrap();
-        Ok(())
-    }
-
-    fn executed(&mut self) -> Result<(), CycleError> {
-        self.0.push_str("executed\n");
-        Ok(())
-    }
-
-    fn loaded(&mut self, loads: &Rows) -> Result<(), CycleError> {
-        writeln!(self.0, "loaded {loads:?}").unwrap();
-        Ok(())
-    }
-
-    fn read(&mut self, lineage: &Rows) -> Result<(), CycleError> {
-        for row in lineage {
-            writeln!(self.0, "read {row:?}").unwrap();
+impl Drop for Machine {
+    /// A failing test leaves its files to look at.
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = RealFileSystem.remove_dir_all(&self.directory);
         }
-        Ok(())
     }
-
-    fn note(&mut self, line: &str) -> Result<(), CycleError> {
-        writeln!(self.0, "note {line}").unwrap();
-        Ok(())
-    }
-}
-
-/// `given`, written.
-fn shown<T: Debug>(given: Result<T, Stop>) -> Result<String, Stop> {
-    given.map(|given| format!("{given:#?}"))
-}
-
-/// Each of `found`, on a line.
-fn lines(found: &[Diagnostic]) -> String {
-    found.iter().map(|it| format!("{it:?}\n")).collect()
-}
-
-/// The steps of `plan`, each on a line.
-fn steps(plan: &Plan) -> String {
-    let steps = plan.document().steps.iter();
-    steps.map(|it| format!("  {it:?}\n")).collect()
-}
-
-/// `text` with each hash, 64 hexadecimal digits, named by its order.
-fn named_hashes(text: &str) -> String {
-    let mut names: Vec<&str> = Vec::new();
-    let mut named = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find(|it: char| it.is_ascii_hexdigit()) {
-        let digits = &rest[start..];
-        let end = digits
-            .find(|it: char| !it.is_ascii_hexdigit())
-            .unwrap_or(digits.len());
-        named.push_str(&rest[..start]);
-        let hash = &digits[..end];
-        if end == 64 {
-            let at = names.iter().position(|name| *name == hash);
-            let at = at.unwrap_or_else(|| {
-                names.push(hash);
-                names.len() - 1
-            });
-            write!(named, "<hash {at}>").unwrap();
-        } else {
-            named.push_str(hash);
-        }
-        rest = &digits[end..];
-    }
-    named + rest
 }

@@ -239,6 +239,14 @@ fn mg_req_1316_6_words_that_need_others_say_which() {
             let error = stopped.error().unwrap();
             assert!(error.message.contains(needs), "{line}: {}", error.message);
         }
+        for (line, says) in [
+            ("explain", "`explain` needs the argument `argument`"),
+            ("ls --quiet --verbose", "`--quiet`"),
+        ] {
+            let stopped = perform(ports, call, &words(line), listener).unwrap_err();
+            let error = stopped.error().unwrap();
+            assert!(error.message.contains(says), "{line}: {}", error.message);
+        }
         // A run status without `--timeout`, or with both, and another command are whole.
         for line in ["run status r", "run status r --wait --timeout 1s", "ls"] {
             let ended = perform(ports, call, &words(line), listener);
@@ -246,4 +254,14 @@ fn mg_req_1316_6_words_that_need_others_say_which() {
             assert_ne!(code.as_deref(), Some("MG-1301"), "{line}");
         }
     });
+}
+
+/// The machine the process runs on has a DuckDB when its user has a cache directory.
+#[test]
+fn mg_req_0116_this_machine_has_its_database() {
+    use mergus_ports::Environment;
+    use mergus_ports::real::RealEnvironment;
+
+    let has_database = on_this_machine(|ports| ports.database.is_some());
+    assert_eq!(has_database, RealEnvironment.cache_dir().is_some());
 }

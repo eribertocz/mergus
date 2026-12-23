@@ -78,8 +78,16 @@ event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retry
 Diagnostic { code: "MG-1317", warning: false, message: "`rollback` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed", location: None, hint: None, next: [["mergus", "rollback", "prod", "--yes"]], source: None }
 exit code 1
 
-$ rollback prod
-event {"actor":{"id":"sim","kind":"person"},"arguments":["rollback","prod"],"command":"rollback","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+$ rollback prod --idempotency-key=k1
+event {"actor":{"id":"sim","kind":"person"},"arguments":["rollback","prod","--idempotency-key=k1"],"command":"rollback","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1317","hint":"This action cannot be undone, so an agent asks its user first, then runs the command again with `--yes`.","message":"`rollback` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed","next":[["mergus","rollback","prod","--idempotency-key=k1","--yes"]],"sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1317", warning: false, message: "`rollback` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed", location: None, hint: None, next: [["mergus", "rollback", "prod", "--idempotency-key=k1", "--yes"]], source: None }, hint: "This action cannot be undone, so an agent asks its user first, then runs the command again with `--yes`.", why: "An irreversible command, such as `promote --to prod` or `rollback`, asks the user to type the environment name before it changes anything. It cannot ask here: standard input or standard error is not a terminal, or `--json` is given, and `--yes` is not. Nothing was changed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1317", warning: false, message: "`rollback` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed", location: None, hint: None, next: [["mergus", "rollback", "prod", "--idempotency-key=k1", "--yes"]], source: None }
+exit code 1
+
+$ rollback prod --idempotency-key=k1
+event {"actor":{"id":"sim","kind":"person"},"arguments":["rollback","prod","--idempotency-key=k1"],"command":"rollback","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 Question("Environment: prod\nCurrent manifest: f6d0c233a1c4cb77febe023d51d6fc53 (published 2026-11-22T23:15:14.000Z)\nBack to: 022ab1ba804098e6cb293e6770eb3a95 (published 2026-11-22T23:15:14.000Z)\nType prod to continue: ")
 event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"022ab1ba804098e6cb293e6770eb3a95","sequence":2,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
 event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}

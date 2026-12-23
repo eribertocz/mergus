@@ -72,3 +72,35 @@ Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0706", warning: false, 
 event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Diagnostic { code: "MG-0706", warning: false, message: "the backfill ends at `2025-12-31`, before it starts at `2026-01-01`", location: None, hint: None, next: [], source: None }
 exit code 1
+
+$ backfill sales --from=202-01-01
+event {"actor":{"id":"sim","kind":"person"},"arguments":["backfill","sales","--from=202-01-01"],"command":"backfill","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-0706","hint":"Write each date as `YYYY-MM-DD`, for example `--from 2026-01-01`, with `--to` not before it.","message":"`--from` is `202-01-01`, which is not a date `YYYY-MM-DD`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0706", warning: false, message: "`--from` is `202-01-01`, which is not a date `YYYY-MM-DD`", location: None, hint: None, next: [], source: None }, hint: "Write each date as `YYYY-MM-DD`, for example `--from 2026-01-01`, with `--to` not before it.", why: "`--from` or `--to` of `mergus backfill` is not a calendar date written `YYYY-MM-DD`, or `--to` is before `--from`. The range of a backfill is widened to whole periods from these dates, so each must be one and the range must not end before it starts. Nothing is planned or executed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0706", warning: false, message: "`--from` is `202-01-01`, which is not a date `YYYY-MM-DD`", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ backfill sales --from=2026-1-01
+event {"actor":{"id":"sim","kind":"person"},"arguments":["backfill","sales","--from=2026-1-01"],"command":"backfill","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-0706","hint":"Write each date as `YYYY-MM-DD`, for example `--from 2026-01-01`, with `--to` not before it.","message":"`--from` is `2026-1-01`, which is not a date `YYYY-MM-DD`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0706", warning: false, message: "`--from` is `2026-1-01`, which is not a date `YYYY-MM-DD`", location: None, hint: None, next: [], source: None }, hint: "Write each date as `YYYY-MM-DD`, for example `--from 2026-01-01`, with `--to` not before it.", why: "`--from` or `--to` of `mergus backfill` is not a calendar date written `YYYY-MM-DD`, or `--to` is before `--from`. The range of a backfill is widened to whole periods from these dates, so each must be one and the range must not end before it starts. Nothing is planned or executed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0706", warning: false, message: "`--from` is `2026-1-01`, which is not a date `YYYY-MM-DD`", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ backfill sales --from=20260-01-01
+event {"actor":{"id":"sim","kind":"person"},"arguments":["backfill","sales","--from=20260-01-01"],"command":"backfill","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-0706","hint":"Write each date as `YYYY-MM-DD`, for example `--from 2026-01-01`, with `--to` not before it.","message":"`--from` is `20260-01-01`, which is not a date `YYYY-MM-DD`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0706", warning: false, message: "`--from` is `20260-01-01`, which is not a date `YYYY-MM-DD`", location: None, hint: None, next: [], source: None }, hint: "Write each date as `YYYY-MM-DD`, for example `--from 2026-01-01`, with `--to` not before it.", why: "`--from` or `--to` of `mergus backfill` is not a calendar date written `YYYY-MM-DD`, or `--to` is before `--from`. The range of a backfill is widened to whole periods from these dates, so each must be one and the range must not end before it starts. Nothing is planned or executed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0706", warning: false, message: "`--from` is `20260-01-01`, which is not a date `YYYY-MM-DD`", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ backfill sales --from=2026-ab-01
+event {"actor":{"id":"sim","kind":"person"},"arguments":["backfill","sales","--from=2026-ab-01"],"command":"backfill","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-0706","hint":"Write each date as `YYYY-MM-DD`, for example `--from 2026-01-01`, with `--to` not before it.","message":"`--from` is `2026-ab-01`, which is not a date `YYYY-MM-DD`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0706", warning: false, message: "`--from` is `2026-ab-01`, which is not a date `YYYY-MM-DD`", location: None, hint: None, next: [], source: None }, hint: "Write each date as `YYYY-MM-DD`, for example `--from 2026-01-01`, with `--to` not before it.", why: "`--from` or `--to` of `mergus backfill` is not a calendar date written `YYYY-MM-DD`, or `--to` is before `--from`. The range of a backfill is widened to whole periods from these dates, so each must be one and the range must not end before it starts. Nothing is planned or executed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0706", warning: false, message: "`--from` is `2026-ab-01`, which is not a date `YYYY-MM-DD`", location: None, hint: None, next: [], source: None }
+exit code 1

@@ -154,6 +154,15 @@ struct Machine {
     seen: BTreeMap<PathBuf, Vec<u8>>,
 }
 
+impl Drop for Machine {
+    /// A failing test leaves its files to look at.
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = RealFileSystem.remove_dir_all(&self.directory);
+        }
+    }
+}
+
 impl Machine {
     /// A machine whose project holds `entries`, each a path and its text; `<gold>` in a text
     /// is a directory for gold.

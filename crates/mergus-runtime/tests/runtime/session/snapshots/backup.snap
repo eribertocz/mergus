@@ -20,6 +20,17 @@ exit code 1
 
 $ backup verify /copy
 event {"arguments":["backup","verify","/copy"],"command":"backup verify","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0304","hint":"Rename the key to the suggested one, or remove it.","location":{"file":"project.toml","line":1},"message":"`project.toml` line 1: unknown key `colour`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0304", warning: false, message: "`project.toml` line 1: unknown key `colour`", location: Some(Location { file: "project.toml", line: Some(1), column: None }), hint: None, next: [], source: Some("colour = 1") }, hint: "Rename the key to the suggested one, or remove it.", why: "A configuration file holds a key its schema does not allow at that place. Sources are not declared in `project.toml`, and `include` is not a key. The error names the file, the line and the closest allowed key, when one is close enough.", exit_code: 1 })
+event {"code":"MG-1502","hint":"Stop Mergus and copy every place again, each into the directory of its name.","message":"the place `gold` is missing from the copy: `/copy/gold` does not exist","sequence":3,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1502", warning: false, message: "the place `gold` is missing from the copy: `/copy/gold` does not exist", location: None, hint: None, next: [], source: None }, hint: "Stop Mergus and copy every place again, each into the directory of its name.", why: "Found by `mergus backup verify`. A copy holds one directory per durable place of the project, named `project`, `raw`, `gold` and `ops`. The directory of a place that the copied `project.toml` sets is not there, or a key of that file names a path the copy cannot hold: a `catalog` or `data_path` outside the `location` of its zone, or a location that is not a local directory. The error names the place and the key or the path.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":4,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0304", warning: false, message: "`project.toml` line 1: unknown key `colour`", location: Some(Location { file: "project.toml", line: Some(1), column: None }), hint: None, next: [], source: Some("colour = 1") }
+Diagnostic { code: "MG-1502", warning: false, message: "the place `gold` is missing from the copy: `/copy/gold` does not exist", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ backup verify /copy
+event {"arguments":["backup","verify","/copy"],"command":"backup verify","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 BackupWhole {
     directory: "/copy",
@@ -30,7 +41,7 @@ $ run
 event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
 event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"orders","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"f6d0c233a1c4cb77febe023d51d6fc53\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"616750997ac05e226953798876a2c369\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
 event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"orders","rows":1,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
 event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":5,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Ran {

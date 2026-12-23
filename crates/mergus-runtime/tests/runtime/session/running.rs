@@ -101,6 +101,15 @@ fn mg_req_0710_a_run_that_cannot_publish_says_why() {
             option("--to", to)
         );
     }
+    for from in ["202-01-01", "2026-1-01", "20260-01-01", "2026-ab-01"] {
+        ask!(
+            machine,
+            backfill,
+            BackfillRequest,
+            word("sales"),
+            option("--from", from)
+        );
+    }
     assert_story!(machine, "run_refused");
 }
 
@@ -121,6 +130,25 @@ fn mg_req_0710_a_run_that_fails_says_why() {
         word(&run_id),
         flag("--wait")
     );
+    // The source has no such table: nothing says what is wrong with the project.
+    machine.write(
+        "sources/till.toml",
+        "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<gold>/till.duckdb\"\n\
+         [tables.sales]\nkey = \"id\"\n",
+    );
+    machine.write(
+        "project.toml",
+        "name = \"shop\"\n[raw]\nprofile = \"local\"\nlocation = \"<gold>/raw\"\n\
+         [ops]\nprofile = \"local\"\nlocation = \"<gold>/ops\"\n",
+    );
+    machine.write("models/arrivals.sql", "SELECT id FROM raw.till__sales\n");
+    for zone in ["gold/raw", "gold/ops"] {
+        let directory = machine.directory.join(zone);
+        RealFileSystem.create_dir_all(&directory).unwrap();
+    }
+    let till = DatabaseLocation::File(machine.directory.join("gold/till.duckdb"));
+    drop(machine.database.connect(&till).unwrap());
+    ask!(machine, run, RunRequest, word("arrivals"));
     machine.cancelled = true;
     ask!(machine, run, RunRequest, word("orders"));
     assert_story!(machine, "run_failed");
@@ -189,8 +217,11 @@ fn mg_req_1226_an_environment_goes_back_once_confirmed() {
         flag("--dry-run")
     );
     ask!(machine, rollback, RollbackRequest, word("prod"));
+    // A key keeps no refusal: the same words ask again.
+    let key = || option("--idempotency-key", "k1");
+    ask!(machine, rollback, RollbackRequest, word("prod"), key());
     machine.person = Answering(Answer::Text("prod".to_owned()));
-    ask!(machine, rollback, RollbackRequest, word("prod"));
+    ask!(machine, rollback, RollbackRequest, word("prod"), key());
     ask!(
         machine,
         rollback,

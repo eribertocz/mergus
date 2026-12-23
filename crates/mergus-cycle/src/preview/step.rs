@@ -666,3 +666,22 @@ fn port(error: PortError) -> CycleError {
         CycleError::Unreadable(error.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{RunError, warnings};
+    use mergus_plan::StepFailure;
+
+    /// What a preview could not clean does not fail it (MG-REQ-0680).
+    #[test]
+    fn mg_req_0680_what_is_left_uncleaned_is_a_warning() {
+        let left = RunError::Step(StepFailure {
+            name: "orders".to_owned(),
+            code: Some("MG-0708"),
+            message: "it stays".to_owned(),
+        });
+        let found = warnings(&[left]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].warning && found[0].code == "MG-0708", "{found:?}");
+    }
+}

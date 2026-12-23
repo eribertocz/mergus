@@ -46,6 +46,10 @@ fn mg_req_1345_a_project_is_checked_whole() {
         ValidateRequest,
         option("--env", "staging")
     );
+    let source = "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"till\" }\n\
+                  [tables.sales]\nincremental = \"at\"\n";
+    machine.write("sources/till.toml", source);
+    ask!(machine, validate, ValidateRequest);
     machine.write("models/orders.sql", "SELECT id FROM nothing\n");
     machine.write("sources/till.toml", "kind = \"databse\"\n");
     ask!(machine, validate, ValidateRequest);
@@ -80,6 +84,8 @@ fn mg_req_1310_a_code_and_a_model_are_explained() {
     ask!(machine, explain, ExplainRequest, word("cities"));
     ask!(machine, explain, ExplainRequest, word("MG-1301"));
     ask!(machine, explain, ExplainRequest, word("MG-9999"));
+    ask!(machine, explain, ExplainRequest, word("MG-1399"));
+    ask!(machine, explain, ExplainRequest, word("MG-130"));
     ask!(machine, explain, ExplainRequest, word("citis"));
     ask!(machine, schema, SchemaRequest, word("explain"));
     assert_story!(machine, "explain");
@@ -173,6 +179,13 @@ fn mg_req_1229_an_environment_that_never_published_has_nothing_to_show() {
         word("trade.best"),
         option("--at", "2026-11-22T12:00:00Z")
     );
+    ask!(
+        machine,
+        audit,
+        AuditRequest,
+        word("verify"),
+        option("--at", "2026-11-22T12:00:00Z")
+    );
     ask!(machine, audit_verify, AuditVerifyRequest);
     ask!(machine, diff, DiffRequest, word("prod"), word("staging"));
     ask!(
@@ -191,5 +204,6 @@ fn mg_req_0685_the_saved_models_are_shown_until_ctrl_c() {
     let mut machine = shop();
     machine.cancelled = true;
     ask!(machine, dev, DevRequest);
+    ask!(machine, dev, DevRequest, option("--param", "most=1"));
     assert_story!(machine, "dev");
 }

@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use mergus_ports::FileSystem as _;
+
 use super::{Machine, ROOT, ask, assert_story, flag, word};
 
 /// A project whose gold is in the project.
@@ -84,6 +86,12 @@ fn mg_req_1551_a_copy_is_whole_or_says_what_it_lacks() {
     ask!(machine, backup_verify, BackupVerifyRequest, word("/copy"));
     machine.copy(project, &copy.join("project"));
     ask!(machine, backup_verify, BackupVerifyRequest, word("/copy"));
+    // A project it refuses is still read for the other findings.
+    let refused = PROJECT.replace("name", "colour = 1\nname");
+    let written = copy.join("project/project.toml");
+    machine.files.write(&written, refused.as_bytes()).unwrap();
+    ask!(machine, backup_verify, BackupVerifyRequest, word("/copy"));
+    machine.copy(project, &copy.join("project"));
     machine.copy(&project.join("gold"), &copy.join("gold"));
     ask!(machine, backup_verify, BackupVerifyRequest, word("/copy"));
     ask!(machine, run, RunRequest);

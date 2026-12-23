@@ -118,6 +118,15 @@ pub(crate) struct Ops {
     database: RealDatabase,
 }
 
+impl Drop for Ops {
+    /// A failing test leaves its files to look at.
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = RealFileSystem.remove_dir_all(self.file.parent().unwrap());
+        }
+    }
+}
+
 impl Ops {
     pub(crate) fn new() -> Self {
         // The temporary directory of the workspace's target directory.

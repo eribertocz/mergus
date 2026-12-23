@@ -94,6 +94,15 @@ document {
 }
 exit code 0
 
+$ run arrivals
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run","arrivals"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1304","hint":"Report the message in an issue of the Mergus repository, with the command you ran.","message":"internal error: raw.till__sales: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!\nDid you mean \"information_schema.tables\"?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1304", warning: false, message: "internal error: raw.till__sales: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!\nDid you mean \"information_schema.tables\"?", location: None, hint: None, next: [], source: None }, hint: "Report the message in an issue of the Mergus repository, with the command you ran.", why: "Mergus found a defect in itself: a bundled schema cannot be used, an event it built does not match the `mergus_events` contract, or its output cannot be written.", exit_code: 10 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":10,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Log("{\"event\":\"internal_error\",\"fields\":{},\"level\":\"error\",\"message\":\"internal_error\",\"run_id\":\"616750997ac05e226953798876a2c369\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+Diagnostic { code: "MG-1304", warning: false, message: "internal error: raw.till__sales: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!\nDid you mean \"information_schema.tables\"?", location: None, hint: None, next: [], source: None }
+exit code 10
+
 $ run orders
 event {"actor":{"id":"sim","kind":"person"},"arguments":["run","orders"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}

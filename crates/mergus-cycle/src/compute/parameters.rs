@@ -39,5 +39,6 @@ mod tests {
         let values = run_parameters(&request);
         assert_eq!(values.run_date, 20_809);
         assert_eq!(values.run_time, (20_809 * 86_400 + 3_723) * 1_000_000);
+        assert!(values.period_start < 0 && values.period_end > values.run_time);
     }
 }

@@ -196,3 +196,60 @@ fn postgres(
 fn internal(message: String) -> CycleError {
     CycleError::Internal(message)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use mergus_ports::real::RealSqlParser;
+    use mergus_ports::{FileSystem as _, Timestamp};
+    use mergus_project::read_configuration;
+    use mergus_sim::{
+        ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimRandom,
+    };
+
+    use super::postgres;
+    use crate::{CyclePorts, InPlace};
+
+    /// A `PostgreSQL` source is attached with the value of its secret, and named without it.
+    #[test]
+    fn mg_req_0517_1_postgres_is_attached_with_its_secret() {
+        let root = Path::new("/work/shop");
+        let files = SimFileSystem::new();
+        files.create_dir_all(&root.join("sources")).unwrap();
+        let project = b"name = \"shop\"\n";
+        files.write(&root.join("project.toml"), project).unwrap();
+        let source = b"kind = \"database\"\nengine = \"postgresql\"\n\
+                       connection = { secret = \"till\" }\nraw = false\n[tables.sales]\n";
+        files
+            .write(&root.join("sources/till.toml"), source)
+            .unwrap();
+        let secret = "host=localhost dbname=till";
+        let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
+        let clock = Arc::new(clock);
+        let ports = CyclePorts {
+            files: &files,
+            environment: &SimEnvironment::new([("MERGUS_SECRET_TILL", secret)], None),
+            keychain: &SimKeychain::new(),
+            clock: clock.as_ref(),
+            adapter_clock: Arc::clone(&clock) as _,
+            random: &SimRandom::new(1),
+            sql_parser: &RealSqlParser::new(),
+            database: None,
+            witness: None,
+            env: "prod",
+        };
+        let sources = read_configuration(&files, root).unwrap().sources;
+        let mut attached = InPlace::default();
+        postgres(&ports, root, &sources[0], &mut attached).unwrap();
+        let [found] = &attached.postgres[..] else {
+            panic!("{} attached", attached.postgres.len());
+        };
+        assert_eq!(found.source, "till");
+        assert_eq!(found.postgres.alias, "mergus_source_till");
+        assert!(found.postgres.connection.starts_with(secret));
+        assert!(found.shown.starts_with("`till` (`"), "{}", found.shown);
+        assert!(!found.shown.contains(secret), "{}", found.shown);
+    }
+}

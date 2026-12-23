@@ -89,6 +89,15 @@ fn mg_req_0702_a_project_that_cannot_run_is_refused_before_it_starts() {
     machine.write("models/mergus.toml", "");
     machine.env = "staging";
     machine.check();
+    // A secret written where its name goes.
+    machine.env = "prod";
+    machine.write(
+        "sources/crm.toml",
+        "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\", kind = 1 }\n\
+         [tables.customers]\n",
+    );
+    machine.check();
+    machine.write("sources/crm.toml", "kind = \"files\"\nlocation = \".\"\n");
     // Problems of the files, all at once.
     machine.write("models/mergus.toml", "[others]\ntags = [\"daily\"]\n");
     machine.write("models/other.sql", "SELECT id FROM odrers\n");

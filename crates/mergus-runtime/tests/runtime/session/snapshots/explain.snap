@@ -238,6 +238,22 @@ event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"fa
 Diagnostic { code: "MG-1311", warning: false, message: "error code `MG-9999` does not exist", location: None, hint: None, next: [], source: None }
 exit code 1
 
+$ explain MG-1399
+event {"arguments":["explain","MG-1399"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1311","hint":"Use `MG-1309`.","message":"error code `MG-1399` does not exist; did you mean `MG-1309`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1311", warning: false, message: "error code `MG-1399` does not exist; did you mean `MG-1309`?", location: None, hint: Some("Use `MG-1309`."), next: [], source: None }, hint: "Use `MG-1309`.", why: "`mergus explain` was given an argument of the form `MG-` and four digits that is not a code of the error catalog.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1311", warning: false, message: "error code `MG-1399` does not exist; did you mean `MG-1309`?", location: None, hint: Some("Use `MG-1309`."), next: [], source: None }
+exit code 1
+
+$ explain MG-130
+event {"arguments":["explain","MG-130"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1310","hint":"Use the name the message suggests, or run `mergus ls` to list every model.","message":"model `MG-130` does not exist","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1310", warning: false, message: "model `MG-130` does not exist", location: None, hint: None, next: [], source: None }, hint: "Use the name the message suggests, or run `mergus ls` to list every model.", why: "A selector, or `mergus explain`, names a model or a source the project does not have. The command stops before selecting or explaining anything.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1310", warning: false, message: "model `MG-130` does not exist", location: None, hint: None, next: [], source: None }
+exit code 1
+
 $ explain citis
 event {"arguments":["explain","citis"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"code":"MG-1310","hint":"Use `cities`.","message":"model `citis` does not exist; did you mean `cities`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
