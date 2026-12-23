@@ -7,12 +7,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ops::{FreshnessFacts, OpsSettings};
 use mergus_plan::{Instant, PlanRequest};
 use mergus_ports::{Database, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
-    Held, PublishTarget, ReadProject, Run, RunError, child_environment, scratch_dir, with_loads,
+    Held, PublishTarget, ReadProject, Run, RunError, child_environment, scratch_dir,
 };
 
 pub(crate) mod check;
@@ -77,7 +76,6 @@ pub(crate) fn run(
         Err(error) => return Err(error),
     };
     let reuse = prod.as_ref().map(|prod| Reuse::new(prod, &read, &every));
-    let origin = Origin::of(ports, &every, &project.root);
     let mut cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
         Ok(cycle) => cycle,
         Err(error) => return Ok((exit::SUCCESS, vec![of_run(&error)?])),
@@ -94,10 +92,11 @@ pub(crate) fn run(
     };
     let begun = Begun {
         whole: (&project, &read, &asked),
+        every: &every,
         request: &request,
         python: python.as_deref(),
         reuse: reuse.as_ref(),
-        origin,
+        origin: Origin::of(ports, &every, &project.root),
         target: target.as_ref(),
         prod: prod.as_ref(),
         held,
@@ -117,6 +116,8 @@ fn warned(ended: (u8, Vec<Diagnostic>), read: &ReadProject) -> (u8, Vec<Diagnost
 /// What a run has once its run lock and its lease are taken.
 struct Begun<'s> {
     whole: Asked<'s>,
+    /// The configuration of every environment, as `project.toml` declares it.
+    every: &'s Configuration,
     request: &'s PlanRequest,
     python: Option<&'s dyn Python>,
     reuse: Option<&'s Reuse<'s>>,
@@ -160,10 +161,10 @@ fn execute<'s>(
         run.lease = held.map(|held| held as &dyn mergus_runtime::PointerLease);
         // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
         let read = begun.whole.1;
-        let settings = OpsSettings::of_project(&read.root, Some(&read.configuration.project.value));
-        let breaches = freshness::breaches(ports, read, &settings, &loads);
+        let facts = freshness::facts(ports, (&read.root, begun.every), &loads);
+        let breaches = freshness::breaches(ports, read, &facts);
         run.breaches = Some(&breaches);
-        run.extracted = with_loads(FreshnessFacts::default(), &loads).last_checked;
+        run.extracted = facts.last_checked;
         let stage6 =
             publication::after_stage5(ports, &run, read, &plan, begun.target, &outcome, output);
         Ok::<_, CliError>(Ok((plan, outcome, stage6, warned)))

@@ -8,6 +8,7 @@ use mergus_contracts::hash::sha256_hex;
 use mergus_ports::{CatalogMacro, Database, FileSystem, MacroRun, PortError, SqlParser};
 use serde_json::Value;
 
+use super::statement::Statements;
 use crate::sql::{Position, forbidden, forbidden_in};
 use crate::{KnownTables, LayoutError, ProjectError};
 
@@ -33,7 +34,8 @@ pub struct Macro {
     pub definition: String,
     /// Its overloads, each parsed in its own form for its calls (MG-REQ-0644.1).
     pub overloads: Vec<CatalogMacro>,
-    /// `sha256:<hex>`, the SHA-256 of [`Macro::definition`] (MG-REQ-0644.2).
+    /// `sha256:<hex>`, the SHA-256 of its `CREATE MACRO` statement without comments and layout,
+    /// or of its whole file when that statement is not certain (MG-REQ-0644.2).
     pub hash: String,
     /// The macros of the project it calls, lowercase (MG-REQ-0644.1).
     pub calls: BTreeSet<String>,
@@ -233,7 +235,10 @@ impl Read {
                     self.problems.push(forbidden(&found.path, at, construct));
                 }
             }
-            found.calls = calls.intersection(&names).cloned().collect();
+            let written = Statements::read(&found.text);
+            let is_called =
+                |other: &&String| calls.contains(*other) || written.calls(&found.name, other);
+            found.calls = names.iter().filter(is_called).cloned().collect();
         }
         Ok(())
     }
@@ -291,6 +296,7 @@ fn grouped((path, text): (&str, &str), macros: &[CatalogMacro]) -> Vec<Macro> {
             .or_default()
             .push(found);
     }
+    let written = Statements::read(text);
     by_name
         .into_iter()
         .map(|(name, overloads)| {
@@ -299,12 +305,13 @@ fn grouped((path, text): (&str, &str), macros: &[CatalogMacro]) -> Vec<Macro> {
                 .map(|found| found.definition.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
+            let hash = format!("sha256:{}", sha256_hex(written.hashed(&name).as_bytes()));
             Macro {
                 name,
                 path: path.to_owned(),
                 text: text.to_owned(),
                 table: overloads.iter().any(|found| found.table),
-                hash: format!("sha256:{}", sha256_hex(definition.as_bytes())),
+                hash,
                 definition,
                 overloads: overloads.into_iter().cloned().collect(),
                 calls: BTreeSet::new(),

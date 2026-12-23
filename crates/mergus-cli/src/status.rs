@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use mergus_contracts::ValidDocument;
 use mergus_ops::{Checked, OpsSettings};
-use mergus_project::{read_configuration, read_layout};
+use mergus_project::{Configuration, read_configuration, read_layout};
 use mergus_runtime::{ReadPorts, current_manifest, read_project};
 
 use crate::args::{self, Invocation};
@@ -75,7 +75,7 @@ pub(crate) fn document(
         .ops_database
         .ok_or_else(|| CliError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let now = ports.clock.now();
-    let breaches = breaches(ports, (&root, run_id), &seen, &settings, warnings);
+    let breaches = breaches(ports, (&root, run_id), (&seen, &configuration), warnings);
     let checked = Checked {
         manifest: &manifest,
         models: &models,
@@ -94,8 +94,7 @@ pub(crate) fn document(
 fn breaches(
     ports: &Ports<'_>,
     (root, run_id): (&std::path::Path, &str),
-    seen: &mergus_project::Configuration,
-    settings: &OpsSettings,
+    (seen, every): (&Configuration, &Configuration),
     warnings: &mut Vec<Diagnostic>,
 ) -> BTreeMap<String, String> {
     let python = crate::freshness::project_python(ports, root, run_id)
@@ -111,7 +110,8 @@ fn breaches(
     read_project(&read_ports, root)
         .map(|mut read| {
             read.configuration = seen.clone();
-            crate::freshness::breaches(ports, &read, settings, &[])
+            let facts = crate::freshness::facts(ports, (root, every), &[]);
+            crate::freshness::breaches(ports, &read, &facts)
         })
         .unwrap_or_default()
 }

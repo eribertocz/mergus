@@ -9,7 +9,7 @@ mod chained;
 mod cycle;
 mod edit;
 mod known;
-mod lex;
+pub(crate) mod lex;
 mod name;
 mod parameter;
 mod partition_by;

@@ -20,6 +20,10 @@ const GOLD: &str = "gold";
 /// The zones a `dev-*` environment has of its own (MG-REQ-1205.1).
 const OWN_ZONES: [&str; 2] = ["raw", "ops"];
 
+/// The keys of a zone that do not say where it is stored: a `dev-*` environment keeps what
+/// `project.toml` declares for them.
+const NOT_STORAGE: [&str; 3] = ["detail_days", "summary_months", "failing_rows_sample"];
+
 /// The table of `project.toml` that says how `mergus promote` accepts a manifest
 /// (MG-REQ-1225).
 const PROMOTION: &str = "promotion";
@@ -28,7 +32,7 @@ const PROMOTION: &str = "promotion";
 pub const DEFAULT_PROMOTION_BRANCH: &str = "main";
 
 /// Whether the environment `name` is a development one, `dev` or a name that starts with
-/// `dev-`: its raw and ops are its own, and masked (MG-REQ-1205).
+/// `dev-`: its raw and its registry of loads are its own, and masked (MG-REQ-1205).
 #[must_use]
 pub fn is_dev(name: &str) -> bool {
     name == "dev" || name.starts_with("dev-")
@@ -118,8 +122,8 @@ impl Configuration {
     }
 
     /// The configuration with the raw and ops zones local, in `raw/` and `ops/` of
-    /// `directory`, whatever `project.toml` declares for them; `None` leaves it without
-    /// either (MG-REQ-1205.1).
+    /// `directory`, wherever `project.toml` stores them; `None` leaves it without either
+    /// (MG-REQ-1205.1). Its `ops/` holds the registry of loads, never `ops.duckdb`.
     #[must_use]
     pub fn with_own_raw(mut self, directory: Option<&Path>) -> Self {
         if let Value::Object(project) = &mut self.project.value {
@@ -127,7 +131,12 @@ impl Configuration {
                 match directory {
                     Some(directory) => {
                         let location = directory.join(zone).display().to_string();
-                        let own = json!({ "profile": "local", "location": location });
+                        let mut own = json!({ "profile": "local", "location": location });
+                        for key in NOT_STORAGE {
+                            if let Some(value) = project.get(zone).and_then(|zone| zone.get(key)) {
+                                own[key] = value.clone();
+                            }
+                        }
                         project.insert(zone.to_owned(), own);
                     }
                     None => {
