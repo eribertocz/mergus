@@ -2,7 +2,7 @@
 //! `Database` replays recorded batches one by one, and a wrapper counts those it produced.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use arrow::array::{ArrayRef, Int64Array, RecordBatch};
 use mergus_adapter::{AdapterError, RowFilter, StorageAdapter, VersionRef, WriteMode};
@@ -31,6 +31,8 @@ struct Counting {
     inner: SimDatabase,
     produced: Arc<AtomicUsize>,
     fail_after: usize,
+    /// Whether the driver panics where it would fail.
+    panics: Arc<AtomicBool>,
 }
 
 /// A connection of [`Counting`].
@@ -86,6 +88,9 @@ impl DatabaseConnection for CountingConnection {
         let counting = &self.counting;
         self.inner.query_arrow_each(sql, params, &mut |batch| {
             if counting.produced.fetch_add(1, Ordering::SeqCst) == counting.fail_after {
+                if counting.panics.load(Ordering::SeqCst) {
+                    std::panic::resume_unwind(Box::new("a defect of the driver"));
+                }
                 return Err(PortError::Failed("the disk is gone".to_owned()));
             }
             each(batch)
@@ -132,6 +137,7 @@ fn orders(fail_after: usize) -> (Counting, DuckLakeAdapter) {
         inner,
         produced: Arc::default(),
         fail_after,
+        panics: Arc::default(),
     };
     let catalog = DuckLakeCatalog {
         alias: "lake".to_owned(),
@@ -164,9 +170,14 @@ fn mg_req_0279_read_at_streams_in_bounded_memory() {
 #[test]
 fn mg_req_0279_a_dropped_stream_stops_the_read() {
     let (database, adapter) = orders(usize::MAX);
+    let connections = || Arc::strong_count(&database.produced);
+    let before = connections();
     let mut stream = adapter.read_at("orders", &VersionRef::new("1")).unwrap();
     stream.next().unwrap().unwrap();
+    assert!(connections() > before);
     drop(stream);
+    // Its connection is closed once the stream is dropped, not some time later.
+    assert_eq!(connections(), before);
     let produced = database.produced.load(Ordering::SeqCst);
     assert!(produced <= 1 + HELD, "{produced}");
 }
@@ -190,6 +201,43 @@ fn mg_req_0279_a_failure_in_the_stream_is_an_error_never_an_end() {
     assert_eq!(read.len(), 4);
     let error = read[3].as_ref().unwrap_err().to_string();
     assert!(error.contains("the disk is gone"), "{error}");
+    // Nor is the end of a thread that did not finish.
+    let (database, adapter) = orders(3);
+    database.panics.store(true, Ordering::SeqCst);
+    let read: Vec<_> = adapter
+        .read_at("orders", &VersionRef::new("1"))
+        .unwrap()
+        .collect();
+    assert_eq!(read.len(), 4);
+    let error = read[3].as_ref().unwrap_err().to_string();
+    assert!(error.contains("the read of a table stopped"), "{error}");
+}
+
+/// MG-REQ-0285.2: given keys are joined in SQL, and their staging table goes with the read,
+/// whether it ends or fails to start.
+#[test]
+fn mg_req_0285_2_the_stage_of_the_keys_is_dropped() {
+    let drop = "DROP TABLE IF EXISTS \"mergus_stage_0\"";
+    let join = "SELECT t.* FROM (SELECT * FROM \"lake\".\"orders\" AT (VERSION => ?)) AS t \
+                SEMI JOIN \"mergus_stage_0\" AS k ON t.\"id\" IS NOT DISTINCT FROM k.\"id\"";
+    let dropped = |database: &Counting| {
+        let executed = database.inner.executed().into_iter();
+        executed.filter(|(sql, _)| sql == drop).count()
+    };
+    let version = VersionRef::new("1");
+    let keys = RowFilter::Keys(batch(7));
+    let (database, adapter) = orders(BATCHES);
+    database
+        .inner
+        .record_query(join, vec![SqlValue::Integer(1)], vec![batch(7)]);
+    let rows = adapter.read_rows_at("orders", &version, &keys).unwrap();
+    assert_eq!(rows.map(Result::unwrap).collect::<Vec<_>>(), [batch(7)]);
+    assert_eq!(database.inner.appended("mergus_stage_0"), [batch(7)]);
+    assert_eq!(dropped(&database), 1);
+    let (database, adapter) = orders(BATCHES);
+    let unknown = VersionRef::new("none");
+    assert!(adapter.read_rows_at("orders", &unknown, &keys).is_err());
+    assert_eq!(dropped(&database), 1);
 }
 
 /// MG-REQ-0285.2: the narrower forms are SQL predicates with their values bound.
