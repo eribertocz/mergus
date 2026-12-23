@@ -13,7 +13,9 @@ DuckDB shows a default value.
 ## Decision
 The hash is that of the `CREATE MACRO` statement in the file, without comments or layout. When that
 statement is not found with certainty, the whole file counts: a model is computed once more than
-needed, never left stale.
+needed, never left stale. A statement such as `SET VARIABLE` in the file is such a case, because a
+default can read it. A default can call another macro of the file too, so the calls of a macro are
+also read from its statement.
 
 ## Alternatives rejected
 - The text of the whole file always: a comment, or another macro, would compute models again.
