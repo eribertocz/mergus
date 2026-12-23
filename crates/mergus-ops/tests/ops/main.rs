@@ -18,6 +18,9 @@ mod report;
 mod retention;
 mod rows;
 mod run_state;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
 mod status;
 mod store;
 mod why;

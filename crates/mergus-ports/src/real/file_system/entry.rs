@@ -43,12 +43,7 @@ mod tests {
 
     #[test]
     fn real_file_system_describes_entries_without_following_links() {
-        let dir = std::env::temp_dir()
-            .join("mergus-ports-tests")
-            .join(format!("entries-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).unwrap();
-        }
+        let dir = crate::real::scratch::new_in(std::env::temp_dir(), "mergus-entries");
         let fs = RealFileSystem;
         fs.create_dir_all(&dir.join("folder")).unwrap();
         fs.write(&dir.join("data.csv"), b"a,b\n").unwrap();

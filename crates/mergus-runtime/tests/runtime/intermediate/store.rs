@@ -10,12 +10,10 @@ use arrow::datatypes::Int64Type;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_plan::{Plan, PlanRequest, StoredTable};
-use mergus_ports::real::{
-    RealDatabase, RealEnvironment, RealFileSystem, RealRandom, RealSqlParser,
-};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealSqlParser};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Environment,
-    FileSystem, PortError, Random, Timestamp, sql,
+    FileSystem, PortError, Timestamp, sql,
 };
 use mergus_runtime::{
     CancelToken, CatalogSecrets, Executed, IntermediatePorts, Intermediates, ModelWork, ReadPorts,
@@ -78,10 +76,7 @@ impl Store {
     pub fn new() -> Option<Self> {
         let in_ci = RealEnvironment.var("CI").is_some();
         let database = RealDatabase::new(&RealEnvironment.cache_dir()?);
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-            "mergus-intermediate-{:016x}",
-            RealRandom::new().next_u64()
-        ));
+        let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-intermediate");
         let store = Self {
             dir,
             database,

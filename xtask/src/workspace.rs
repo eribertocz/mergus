@@ -125,18 +125,34 @@ fn member(dir: PathBuf) -> Member {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::cell::RefCell;
     use std::fs;
-    use std::path::PathBuf;
-
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use super::{members, rust_files, show};
 
-    /// Creates an empty temporary directory unique to `name`.
+    /// The directories one test made, removed when its thread ends.
+    struct Folders(RefCell<Vec<PathBuf>>);
+
+    impl Drop for Folders {
+        fn drop(&mut self) {
+            for folder in self.0.borrow().iter() {
+                let _ = fs::remove_dir_all(folder);
+            }
+        }
+    }
+
+    thread_local! {
+        static FOLDERS: Folders = const { Folders(RefCell::new(Vec::new())) };
+    }
+
+    /// Creates an empty temporary directory unique to `name`, removed when the test that asks
+    /// for it ends, also when it fails.
     pub(crate) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("mergus-xtask-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
+        FOLDERS.with(|folders| folders.0.borrow_mut().push(dir.clone()));
         dir
     }
 

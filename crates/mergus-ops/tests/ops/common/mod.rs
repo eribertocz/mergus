@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
 use mergus_ops::{Journal, LineKind, OpsSettings, OpsStore, clean, prepare};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{FileSystem, Random, SqlText};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::{FileSystem, SqlText};
 use mergus_ports::{SqlValue, Timestamp};
 use mergus_sim::{ClockFaults, SimClock};
 use serde_json::{Value, json};
@@ -26,10 +26,7 @@ pub const RUN: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 
 /// A new empty directory for one test.
 pub fn temp_root(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("ops-{name}-{:016x}", RealRandom::new().next_u64()));
-    FILES.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &format!("ops-{name}"))
 }
 
 /// The default settings of the project at `root`.

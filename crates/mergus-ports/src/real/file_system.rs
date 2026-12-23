@@ -236,14 +236,7 @@ mod tests {
     use crate::{FileSystem, PortError};
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join("mergus-ports-tests")
-            .join(format!("{name}-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).unwrap();
-        }
-        RealFileSystem.create_dir_all(&dir).unwrap();
-        dir
+        crate::real::scratch::new_in(std::env::temp_dir(), &format!("mergus-{name}"))
     }
 
     #[test]

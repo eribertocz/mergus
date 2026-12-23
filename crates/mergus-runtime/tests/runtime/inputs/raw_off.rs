@@ -7,8 +7,7 @@ use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_adapter::StorageAdapter;
-use mergus_ports::real::{RealFileSystem, RealRandom};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, Random, sql};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, sql};
 use mergus_project::Source;
 use mergus_runtime::{
     CancelToken, Executed, InPlace, InPlaceFile, InPlaceTable, LOADS, ModelWork, Run, RunInputs,
@@ -21,11 +20,7 @@ use crate::inputs::world::{self, ERP, World, column_names, modes};
 /// A DuckDB file holding `sales` with three rows, in a new directory of the test target.
 #[cfg(test)]
 fn erp_file(database: &dyn Database) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-raw-off-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-raw-off");
     let path = dir.join("erp.duckdb");
     let mut file = database
         .connect(&DatabaseLocation::File(path.clone()))

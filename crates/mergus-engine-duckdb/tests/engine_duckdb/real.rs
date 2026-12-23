@@ -13,10 +13,9 @@ use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{
-    CancelToken, Database, DatabaseLocation, FileSystem, Random, SqlText, SqlValue, quote_literal,
-    sql,
+    CancelToken, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, quote_literal, sql,
 };
 
 const MADRID: &str = "Europe/Madrid";
@@ -25,12 +24,7 @@ const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
 /// Returns a new, empty directory under the target directory of the tests.
 #[cfg(test)]
 pub fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-engine-duckdb-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-engine-duckdb")
 }
 
 #[cfg(test)]

@@ -9,9 +9,9 @@ use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_adapter::{AdapterError, StorageAdapter};
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
-use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
-    Clock, Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, PortError, Random,
+    Clock, Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, PortError,
     SqlText, Timestamp, sql,
 };
 use mergus_runtime::{
@@ -186,10 +186,7 @@ fn inside_the_project_is_refused(root: &Path) {
 #[cfg(test)]
 /// A new, empty directory under the target directory of the tests.
 fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("mergus-raw-{:016x}", RealRandom::new().next_u64()));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-raw")
 }
 
 #[cfg(test)]

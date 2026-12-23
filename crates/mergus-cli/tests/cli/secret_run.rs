@@ -77,10 +77,7 @@ fn secret(prefix: &str, len: usize) -> String {
 /// The demo project in a new directory, without its gold zone, so stage 6 needs no Menura,
 /// and whose source gains `contact`, a column of emails decided `pseudonymize`.
 fn demo() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-cli-secret-{:016x}",
-        RealRandom::new().next_u64()
-    ));
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-secret");
     let root = dir.join("demo");
     RealFileSystem.create_dir_all(&root).unwrap();
     let (code, text) = mergus(&root, &["init", "--demo", "--yes"], "");

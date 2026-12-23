@@ -8,18 +8,13 @@ use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use arrow::ipc::reader::FileReader;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, Random, SqlText, sql};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, SqlText, sql};
 
 /// A new, empty directory under the target directory of the tests.
 #[cfg(test)]
 fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-in-place-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-in-place")
 }
 
 /// A DuckDB file at `path`, made by `create`.

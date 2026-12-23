@@ -12,10 +12,10 @@ use mergus_adapter::{
     AdapterError, BatchStream, FileSizes, Retention, StorageAdapter, VersionRef, WriteMode,
 };
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError, file_bytes, latest_snapshot};
-use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem,
-    PortError, Random, sql,
+    PortError, sql,
 };
 
 /// Opens the adapter on `catalog` with the real `Database`, which installs `ducklake` into
@@ -51,12 +51,7 @@ pub fn open(catalog: &DuckLakeCatalog) -> Option<DuckLakeAdapter> {
 /// Returns a new, empty directory under the target directory of the tests.
 #[cfg(test)]
 pub fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-ducklake-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-ducklake")
 }
 
 #[cfg(test)]

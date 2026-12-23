@@ -14,10 +14,7 @@ use crate::{
 
 /// Returns a new, empty directory for one test.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("mergus-protection-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::real::scratch::new_in(std::env::temp_dir(), &format!("mergus-protection-{name}"))
 }
 
 /// Returns the one text value of `sql`.
@@ -374,6 +371,4 @@ fn mg_req_1053_private_dir_and_spilling() {
     );
     assert!(!sorted.is_empty());
     assert!(holds_a_file(&dir), "DuckDB spilled into the directory");
-    drop(connection);
-    fs::remove_dir_all(&root).unwrap();
 }

@@ -7,10 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arrow::datatypes::{DataType, Field, Schema};
-use mergus_ports::real::{RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::real::RealEnvironment;
 use mergus_ports::{
-    Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, PostgresSource,
-    Random, sql,
+    Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, PostgresSource, sql,
 };
 use mergus_runtime::{
     CancelToken, InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, ModelWork, SqlWork,
@@ -25,11 +24,7 @@ const ALIAS: &str = "mergus_source_erp";
 /// A DuckDB file holding the table `sales`, in a new directory of the test target.
 #[cfg(test)]
 fn erp_file(database: &dyn Database) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-in-place-errors-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-in-place-errors");
     let path = dir.join("erp.duckdb");
     let mut file = database
         .connect(&DatabaseLocation::File(path.clone()))

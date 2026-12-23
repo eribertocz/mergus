@@ -6,8 +6,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use std::time::Duration;
 
 use super::RealDatabase;
@@ -22,12 +20,7 @@ const UNREACHABLE: &str = "http://127.0.0.1:1";
 
 /// Returns a new, empty directory for one test.
 fn scratch(name: &str) -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("mergus-db-{}-{name}-{id}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::real::scratch::new_in(std::env::temp_dir(), &format!("mergus-db-{name}"))
 }
 
 /// A database caching extensions under `user_cache` and installing them from `repository`.

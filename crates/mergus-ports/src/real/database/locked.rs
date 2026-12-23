@@ -117,14 +117,7 @@ mod tests {
 
     /// A new, empty directory under the system's temporary directory.
     fn scratch() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "mergus-locked-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::real::scratch::new_in(std::env::temp_dir(), "mergus-locked")
     }
 
     /// The access the locked `session` refused `sql`, which must fail.

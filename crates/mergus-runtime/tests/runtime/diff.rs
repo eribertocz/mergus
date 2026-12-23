@@ -13,10 +13,10 @@ use arrow::datatypes::Int64Type;
 use mergus_catalog::{CatalogStore, Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{OpsSettings, OpsStore};
-use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, Extension, FileSystem, PortError,
-    Random, SqlText, SqlValue, Timestamp, sql,
+    SqlText, SqlValue, Timestamp, sql,
 };
 use mergus_project::read_configuration;
 use mergus_runtime::{Catalog, DiffError, DiffPorts, DiffProject, Zone, diff, zone_storage};
@@ -56,11 +56,7 @@ fn database() -> Option<RealDatabase> {
 
 /// A new project under the target directory of the tests.
 fn project() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-runtime-diff-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&root).unwrap();
+    let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-runtime-diff");
     RealFileSystem
         .write(&root.join("project.toml"), PROJECT.as_bytes())
         .unwrap();

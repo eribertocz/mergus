@@ -5,8 +5,6 @@
 mod changes;
 mod keys;
 
-use std::path::PathBuf;
-
 use arrow::array::{Array, AsArray};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
@@ -14,10 +12,9 @@ use mergus_engine_duckdb::{
     AS_OF, ChangeDetection, Deletes, EngineError, History, HistoryInput, RebuildHistory,
     apply_history, rebuild_history,
 };
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
+use mergus_ports::real::RealDatabase;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, Random, SqlText, SqlValue,
-    Timestamp, sql,
+    Database, DatabaseConnection, DatabaseLocation, SqlText, SqlValue, Timestamp, sql,
 };
 
 /// 2026-03-01 00:00:00 UTC and 2026-04-01 00:00:00 UTC, in seconds.
@@ -27,11 +24,7 @@ const APRIL: i128 = 1_775_001_600;
 /// An in-memory session of the real DuckDB.
 #[cfg(test)]
 fn session() -> Box<dyn DatabaseConnection> {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-engine-duckdb-history-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-engine-duckdb-history");
     RealDatabase::new(&dir.join("cache"))
         .connect(&DatabaseLocation::InMemory)
         .unwrap()

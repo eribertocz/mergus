@@ -24,18 +24,16 @@ use mergus_engine_polars::{
     Input, Model, Output, Parameter, Planned, PolarsError, Rows, Source, Step, child_environment,
     execute_model, plan_model,
 };
-use mergus_ports::real::{RealEnvironment, RealFileSystem, RealPython, RealRandom};
-use mergus_ports::{CancelToken, Entry, Environment, FileSystem, PortError, Python, Random};
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealPython};
+use mergus_ports::{CancelToken, Entry, Environment, FileSystem, PortError, Python};
 
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-polars-{name}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(
+        env!("CARGO_TARGET_TMPDIR"),
+        &format!("mergus-polars-{name}"),
+    )
 }
 
 /// Writes `contents` at `path`, creating its parents.

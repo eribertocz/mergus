@@ -11,10 +11,8 @@ use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
 use mergus_adapter::VersionRef;
-use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{
-    Clock, Database, DatabaseLocation, FileSystem, Random, SqlText, SqlValue, Timestamp,
-};
+use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem};
+use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, Timestamp};
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{FileLoad, FileLoadError, FileOutcome, FilePorts, Stores, load_files};
 use mergus_security::PiiKey;
@@ -47,10 +45,8 @@ impl World {
     /// A world whose project folder is new, under the target directory of the tests, and
     /// empty but for its location.
     pub fn new(name: &str) -> Self {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-            "mergus-files-{name}-{:016x}",
-            RealRandom::new().next_u64()
-        ));
+        let root =
+            crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &format!("mergus-files-{name}"));
         RealFileSystem.create_dir_all(&root.join(LOCATION)).unwrap();
         Self {
             database: RealDatabase::new(&root.join("cache")),

@@ -10,17 +10,12 @@ use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::{DataType, Field, Int32Type, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
 use mergus_engine_duckdb::{Boundary, Segment, Table, Transport, run_segment};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, FileSystem, Random, SqlText, SqlValue};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::{CancelToken, FileSystem, SqlText, SqlValue};
 
 /// Returns a new, empty directory under the target directory of the tests.
 fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-engine-duckdb-numbered-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-engine-duckdb-numbered")
 }
 
 /// A schema of `INTEGER` columns named `names`.

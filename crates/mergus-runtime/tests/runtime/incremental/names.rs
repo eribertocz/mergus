@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, Random, SqlText, SqlValue, sql};
+use mergus_ports::real::RealDatabase;
+use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlText, SqlValue, sql};
 use mergus_project::{Source, read_configuration};
 use mergus_runtime::LoadOutcome;
 use mergus_sim::SimFileSystem;
@@ -110,11 +110,7 @@ struct DuckDbFile {
 #[cfg(test)]
 impl DuckDbFile {
     fn new() -> Self {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-            "mergus-column-names-{:016x}",
-            RealRandom::new().next_u64()
-        ));
-        RealFileSystem.create_dir_all(&root).unwrap();
+        let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-column-names");
         let file = Self {
             database: RealDatabase::new(&root.join("cache")),
             path: root.join("erp.duckdb"),

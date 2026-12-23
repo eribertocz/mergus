@@ -7,6 +7,10 @@
 
 #![forbid(unsafe_code)]
 
+// The unit tests and the integration tests share `tests/scratch`, which names this crate.
+#[cfg(all(test, feature = "real"))]
+extern crate self as mergus_ports;
+
 mod clock;
 mod column;
 mod database;

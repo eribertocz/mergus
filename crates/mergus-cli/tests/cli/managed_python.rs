@@ -7,8 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess, RealRandom};
-use mergus_ports::{Environment, FileSystem, Process, ProcessCommand, Random};
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess};
+use mergus_ports::{Environment, FileSystem, Process, ProcessCommand};
 use serde_json::Value;
 
 /// The cache is in the project, so the test leaves nothing in the user's own.
@@ -29,10 +29,7 @@ fn write(path: &Path, contents: &str) {
 
 /// A new project whose `.venv` and `bin` hold a Python that writes `started` when it runs.
 fn project() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-cli-managed-{:016x}",
-        RealRandom::new().next_u64()
-    ));
+    let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-managed");
     write(&root.join("project.toml"), PROJECT);
     write(&root.join("models").join("orders.py"), MODEL);
     let started = root.join("started").display().to_string();
@@ -146,5 +143,4 @@ fn mg_req_0681_polars_runs_in_managed_environment() {
     let (events, code) = mergus(&root, &["python", "remove"], &proxies);
     assert_eq!(code, Some(0), "{events:?}");
     assert!(!RealFileSystem.exists(&path).unwrap());
-    RealFileSystem.remove_dir_all(&root).unwrap();
 }

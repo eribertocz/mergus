@@ -15,8 +15,7 @@ use std::path::{Path, PathBuf};
 
 use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
-use mergus_ports::Random;
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText, sql,
 };
@@ -35,10 +34,8 @@ pub(super) struct FileOps {
 impl FileOps {
     pub(super) fn new() -> Self {
         // The temporary directory of the workspace's target directory.
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/tmp")
-            .join(format!("cli-ops-{:016x}", RealRandom::new().next_u64()));
-        RealFileSystem.create_dir_all(&dir).unwrap();
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        let dir = super::publish::scratch::new_in(base, "cli-ops");
         Self {
             file: dir.join("ops.duckdb"),
             database: RealDatabase::new(&dir),

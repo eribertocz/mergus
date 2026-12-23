@@ -8,4 +8,7 @@ mod latest;
 mod real;
 mod restore;
 mod row_forms;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
 mod streaming;

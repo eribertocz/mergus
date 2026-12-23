@@ -14,10 +14,10 @@ use arrow::array::RecordBatch;
 use mergus_adapter::{AdapterError, StorageAdapter};
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
 use mergus_certify::{Faults, Harness, certify};
-use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, Extension,
-    FileSystem, LoadedExtension, PortError, Random, ResultColumn, SqlText, SqlValue,
+    FileSystem, LoadedExtension, PortError, ResultColumn, SqlText, SqlValue,
 };
 use mergus_sim::{DatabaseFaults, Rate, SimDatabase};
 
@@ -143,10 +143,7 @@ impl Harness for DuckLake {
     type Store = DuckLakeCatalog;
 
     fn store(&self) -> Result<DuckLakeCatalog, AdapterError> {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-            "mergus-certify-{:016x}",
-            RealRandom::new().next_u64()
-        ));
+        let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-certify");
         RealFileSystem
             .create_dir_all(&dir)
             .map_err(|error| AdapterError::Storage(Box::new(error)))?;

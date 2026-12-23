@@ -11,8 +11,8 @@ use common::race::{RacingFiles, RacingObjects};
 use common::{Recording, RecordingObjects, manifest, manifest_id, objects};
 use mergus_catalog::{CatalogError, CatalogStore, DocumentKind, Publication, Sealed, seal};
 use mergus_contracts::{MANIFEST_POINTER_SCHEMA, Schema};
-use mergus_ports::real::{RealClock, RealFileSystem, RealRandom};
-use mergus_ports::{FileSystem, ObjectStore, Random, Timestamp};
+use mergus_ports::real::{RealClock, RealFileSystem};
+use mergus_ports::{FileSystem, ObjectStore, Timestamp};
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
 
@@ -255,16 +255,12 @@ fn mg_req_0248_lost_race_moves_nothing() {
 #[test]
 fn mg_req_0248_one_concurrent_writer_publishes_on_a_real_disk() {
     for _ in 0..20 {
-        let gold = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-            "mergus-catalog-race-{:016x}",
-            RealRandom::new().next_u64()
-        ));
+        let gold = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-catalog-race");
         let results = race_on_disk(&gold);
         let won = results.iter().filter(|result| result.is_ok()).count();
         assert_eq!(won, 1, "{results:?}");
         let lost = results.into_iter().find(Result::is_err).unwrap();
         assert_lost(lost);
-        RealFileSystem.remove_dir_all(&gold).unwrap();
     }
 }
 

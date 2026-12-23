@@ -1,13 +1,12 @@
 //! MG-REQ-0134.1: DuckDB failing on a value while it computes the rows of a model is an error
 //! of the model's SQL, on the real DuckDB and with both transports.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, FileSystem, Random, sql};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::{CancelToken, FileSystem, sql};
 
 #[test]
 fn mg_req_0134_a_value_the_sql_cannot_convert_is_mg_0708() {
@@ -15,9 +14,7 @@ fn mg_req_0134_a_value_the_sql_cannot_convert_is_mg_0708() {
         (Transport::SharedMemory, "amounts.arrow"),
         (Transport::Parquet, "amounts.parquet"),
     ] {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("values-{:016x}", RealRandom::new().next_u64()));
-        RealFileSystem.create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "values");
         let path = dir.join(file);
         let segment = Segment {
             // The types are right: DuckDB fails only once it reads the third row.

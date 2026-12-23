@@ -12,8 +12,8 @@ use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, RowFilter, StorageAdapter,
     VersionRef, WriteMode,
 };
-use mergus_ports::real::{RealFileSystem, RealRandom, RealSqlParser};
-use mergus_ports::{Clock, FileSystem, Random, quote_qualified, sql};
+use mergus_ports::real::{RealFileSystem, RealSqlParser};
+use mergus_ports::{Clock, FileSystem, quote_qualified, sql};
 use mergus_project::Source;
 use mergus_runtime::{
     CancelToken, InputPorts, InputStores, LOADS, ReadPorts, ReadProject, RunInputs, StepFailure,
@@ -107,10 +107,7 @@ struct Done {
 #[cfg(test)]
 impl Project {
     fn new(count: usize) -> Self {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-            "mergus-bounded-{:016x}",
-            RealRandom::new().next_u64()
-        ));
+        let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-bounded");
         let project = Self {
             root,
             count,
@@ -284,7 +281,6 @@ fn unchanged(count: usize, earlier: usize) -> (BTreeMap<String, usize>, usize, u
         );
     }
     assert_eq!(done.journal.len(), 3 * count);
-    RealFileSystem.remove_dir_all(&project.root).unwrap();
     (done.reads, after.0 - raw, after.1 - ops)
 }
 
@@ -317,7 +313,6 @@ fn mg_req_1355_a_stopped_run_records_the_tables_it_checked() {
         .map(|(source, table)| source + "__" + &table)
         .collect();
     assert_eq!(recorded, done.journal);
-    RealFileSystem.remove_dir_all(&project.root).unwrap();
 }
 
 /// A run that dies at any commit of its loads leaves nothing to the next one but what it had
@@ -347,7 +342,6 @@ fn mg_req_1355_a_crash_before_the_last_commit_repeats_no_load() {
         let recorded = texts(&project.world.ops.latest(LOADS), "load_id");
         let distinct: BTreeSet<&String> = recorded.iter().collect();
         assert_eq!(recorded.len(), distinct.len(), "after {crash} commits");
-        RealFileSystem.remove_dir_all(&project.root).unwrap();
         if ended {
             assert!(crashes > 4, "{crashes}");
             return;
@@ -377,5 +371,4 @@ fn mg_req_1355_a_load_that_changed_raw_is_recorded_at_once() {
             "_source_row BIGINT"
         ]
     );
-    RealFileSystem.remove_dir_all(&project.root).unwrap();
 }
