@@ -4,7 +4,7 @@
 
 mod human;
 mod sources;
-mod world;
+pub(crate) mod world;
 
 use mergus_ops::OpsSettings;
 use mergus_ops::alerts::{AlertKind, Findings, Resolved};

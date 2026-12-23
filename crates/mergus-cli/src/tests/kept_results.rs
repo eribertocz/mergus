@@ -127,7 +127,7 @@ fn computed(outcome: &Outcome) -> Vec<String> {
 }
 
 /// The result file of `model`, which the run of `outcome` computed.
-fn result(outcome: &Outcome, model: &str) -> PathBuf {
+pub(super) fn result(outcome: &Outcome, model: &str) -> PathBuf {
     let started = outcome.of("step_started");
     let step = started.iter().find(|step| step["model"] == model).unwrap();
     Path::new(ROOT)
@@ -138,7 +138,7 @@ fn result(outcome: &Outcome, model: &str) -> PathBuf {
 
 /// Changes one byte in the middle of the file `path`, whose end still opens; returns what it
 /// held.
-fn damage(files: &SimFileSystem, path: &Path) -> Vec<u8> {
+pub(super) fn damage(files: &SimFileSystem, path: &Path) -> Vec<u8> {
     let whole = files.read(path).unwrap();
     let mut damaged = whole.clone();
     let middle = damaged.len() / 2;
