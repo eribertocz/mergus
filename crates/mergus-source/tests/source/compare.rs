@@ -102,6 +102,8 @@ fn found(
     let mut reader = IncrementalReader::open(&mut attached, &source, &table, start).unwrap();
     let now = Timestamp::from_unix_nanos(NOW);
     let mut comparison = reader.comparison(&columns(), now).unwrap();
+    let shown = format!("{comparison:?}");
+    assert_eq!(shown, "Comparison { table: \"sales\", .. }");
     comparison.current(current).unwrap();
     let live = BooleanArray::from(vec![false; loaded.num_rows()]);
     comparison.loaded(loaded, live).unwrap();
@@ -137,6 +139,11 @@ fn mg_req_0460_3_duckdb_finds_the_deleted_and_the_late_keys() {
     let loaded = raw(&[("a", 3, 8), ("a", 4, 8)]);
     let options = json!({});
     let mut found = found(rows, &options, &current, &loaded, "2026-01-08 00:00:00");
+    let shown = format!("{found:?}");
+    assert!(
+        shown.starts_with("Found { deleted: 2, late: Some("),
+        "{shown}"
+    );
     assert_eq!((found.deleted, found.deleted_loaded), (2, 1));
     let key = |shop: &str, id| (shop.to_owned(), id);
     assert_eq!(page(&mut found, 0, 10, None), [key("a", 2), key("a", 3)]);
@@ -150,12 +157,16 @@ fn mg_req_0460_3_duckdb_finds_the_deleted_and_the_late_keys() {
     let mut again = found.again().unwrap();
     let live = again.without_deleted(&loaded).unwrap();
     assert_eq!(live, loaded.slice(1, 1));
+    let none = loaded.slice(0, 0);
+    assert_eq!(again.without_deleted(&none).unwrap(), none);
     let late = found.late.clone().unwrap();
     assert_eq!(
         (late.count, late.oldest.as_str()),
         (2, "2026-01-01 00:00:00")
     );
+    // Every connection sees the tables until the compare is closed.
     found.close().unwrap();
+    again.page(0, 10, None).unwrap_err();
 }
 
 #[test]

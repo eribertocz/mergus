@@ -95,7 +95,7 @@ impl Keys {
         let batches = self.connection.query_arrow(sql, params)?;
         batches
             .into_iter()
-            .find(|batch| batch.num_rows() > 0)
+            .find(|batch| batch.num_rows() != 0)
             .ok_or_else(|| PortError::Failed("DuckDB returned no row of a compare".to_owned()))
     }
 

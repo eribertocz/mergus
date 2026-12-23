@@ -167,3 +167,50 @@ fn mg_req_0285_2_the_first_rows_make_the_table() {
     let version = table.commit().unwrap();
     assert_eq!(amounts(table.read_at("t", &version).unwrap()), [10]);
 }
+
+/// MG-REQ-0285.1: the table keeps the columns the new rows lack and gains those it lacks; a
+/// column is nullable when either side has it so.
+#[test]
+fn mg_req_0285_2_the_replaced_table_has_the_columns_of_both() {
+    let column = |value: i64| -> ArrayRef { Arc::new(Int64Array::from(vec![value])) };
+    let batch = |columns: Vec<(&str, i64, bool)>| {
+        let columns = columns.into_iter();
+        let columns = columns.map(|(name, value, nullable)| (name, column(value), nullable));
+        RecordBatch::try_from_iter_with_nullable(columns).unwrap()
+    };
+    let mut table = Table::default();
+    let held = batch(vec![
+        ("id", 1, false),
+        ("held", 1, false),
+        ("held_null", 1, true),
+        ("data_null", 1, false),
+    ]);
+    table.write("t", WriteMode::Append, stream(held)).unwrap();
+    let version = table.commit().unwrap();
+    let data = batch(vec![
+        ("id", 2, false),
+        ("held_null", 2, false),
+        ("data_null", 2, true),
+        ("added", 2, false),
+    ]);
+    let key = ["id".to_owned()];
+    let replaced = stream(keys(&[Some(2)]));
+    table
+        .write_rows("t", Some(&version), &key, replaced, stream(data))
+        .unwrap();
+    let version = table.commit().unwrap();
+    let schema = table.read_at("t", &version).unwrap().schema();
+    let found: Vec<(&str, bool)> = schema
+        .fields()
+        .iter()
+        .map(|field| (field.name().as_str(), field.is_nullable()))
+        .collect();
+    let expected = [
+        ("id", false),
+        ("held", true),
+        ("held_null", true),
+        ("data_null", true),
+        ("added", true),
+    ];
+    assert_eq!(found, expected);
+}

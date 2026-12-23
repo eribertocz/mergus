@@ -291,10 +291,10 @@ impl Found {
     ///
     /// Fails with [`ExtractError::Port`] when a statement fails.
     pub fn without_deleted(&mut self, batch: &RecordBatch) -> Result<RecordBatch, ExtractError> {
-        let count = i64::try_from(batch.num_rows()).unwrap_or(i64::MAX);
-        if self.deleted_loaded == 0 || count == 0 {
+        if self.deleted_loaded == 0 {
             return Ok(batch.clone());
         }
+        let count = i64::try_from(batch.num_rows()).unwrap_or(i64::MAX);
         let positions: ArrayRef = Arc::new(Int64Array::from_iter_values(0..count));
         let names: Vec<&String> = self.keys.key.iter().collect();
         let rows = Keys::with(&names, batch, vec![(POSITION, positions)])?;
