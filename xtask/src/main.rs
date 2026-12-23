@@ -221,11 +221,24 @@ fn clippy(root: &Path) -> Result<(), Failure> {
     cargo::run(root, &args, &[])
 }
 
+/// The command of the `missing-docs` step. `--lib --bins` are the targets `cargo doc` documents
+/// by itself. No member has an example: `--examples` is there because it makes Cargo count the
+/// development dependencies, as `clippy` and the tests do. Without them `syn` has fewer
+/// features, so every crate above it, DuckDB included, is built a second time.
+const DOC: [&str; 7] = [
+    "doc",
+    "--workspace",
+    "--no-deps",
+    "--locked",
+    "--lib",
+    "--bins",
+    "--examples",
+];
+
 fn missing_docs(root: &Path) -> Result<(), Failure> {
     lints::check("missing-docs", &workspace::members(root)?)?;
     let flags = OsString::from("-D warnings");
-    let args = ["doc", "--workspace", "--no-deps", "--locked"];
-    cargo::run(root, &args, &[("RUSTDOCFLAGS", &flags)])
+    cargo::run(root, &DOC, &[("RUSTDOCFLAGS", &flags)])
 }
 
 /// Prints the findings of the `language` check on standard error, and always succeeds, even
@@ -252,9 +265,18 @@ fn report_warning(warning: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{check, slow_check};
+    use super::{DOC, check, slow_check};
     use crate::failure::Failure;
     use crate::revision::Ran;
+
+    /// The documentation of every library and program, with the dependencies `clippy` and the
+    /// tests already built.
+    #[test]
+    fn mg_req_0175_the_documentation_builds_no_dependency_again() {
+        for flag in ["--workspace", "--lib", "--bins", "--examples"] {
+            assert!(DOC.contains(&flag), "{flag}");
+        }
+    }
 
     /// Each slow check is a command, a recipe of the `justfile` and a job of `ci.yml`.
     #[test]
