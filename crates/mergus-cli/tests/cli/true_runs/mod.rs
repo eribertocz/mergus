@@ -4,6 +4,7 @@
 //! Menura is not on `PATH`, and `CI` is unset; in CI they fail instead.
 
 mod documents;
+mod parameters;
 mod periods;
 
 use std::collections::BTreeMap;

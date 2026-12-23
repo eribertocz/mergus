@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_plan::{Instant, PlanRequest};
+use mergus_plan::PlanRequest;
 use mergus_ports::{Database, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
@@ -42,8 +42,6 @@ use crate::publication::{self, Origin, RunContext};
 use crate::python;
 use crate::run::Ports;
 use crate::work::Context;
-
-const SECONDS_PER_DAY: i64 = 86_400;
 
 /// Runs stages 1 to 5 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
@@ -316,10 +314,9 @@ const LAST_INSTANT: i64 = 253_402_300_799_999_999;
 /// its day, both in UTC (MG-REQ-0603). A run computes every incremental model whole, so its
 /// period is every instant (MG-REQ-0652.6).
 pub(crate) fn parameters(request: &PlanRequest) -> RunParameters {
-    let seconds = request.run_start.map_or(0, Instant::unix_seconds);
     RunParameters {
-        run_date: i32::try_from(seconds.div_euclid(SECONDS_PER_DAY)).unwrap_or_default(),
-        run_time: seconds.saturating_mul(1_000_000),
+        run_date: request.run_date(),
+        run_time: request.run_time(),
         period_start: FIRST_INSTANT,
         period_end: LAST_INSTANT,
     }
