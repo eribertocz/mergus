@@ -258,3 +258,6 @@ fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
         .and_then(|()| out.flush())
         .map_err(|error| CliError::Internal(format!("the output cannot be written: {error}")))
 }
+
+#[cfg(test)]
+mod tests;

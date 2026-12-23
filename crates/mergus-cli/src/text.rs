@@ -245,3 +245,6 @@ fn run_status(document: &Value) -> String {
     }
     lines
 }
+
+#[cfg(test)]
+mod tests;

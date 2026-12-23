@@ -144,7 +144,7 @@ fn table_rows(table: &Value) -> String {
 }
 
 /// A line of the tests section: model, test, then its status on each side.
-fn test(test: &Value) -> String {
+pub(super) fn test(test: &Value) -> String {
     [
         text(&test["model"]),
         text(&test["test"]),
