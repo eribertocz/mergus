@@ -100,6 +100,8 @@ struct Done {
     reads: BTreeMap<String, usize>,
     /// The tables of its `load` journal lines.
     journal: Vec<String>,
+    /// The columns the models read of the first table of the files source.
+    columns: Vec<String>,
 }
 
 #[cfg(test)]
@@ -215,6 +217,7 @@ impl Project {
             row[key].as_str().unwrap().to_owned()
         };
         Done {
+            columns: world::column_names(&inputs.columns()["raw.exports__f0"]),
             result,
             reads: reads.lock().unwrap().clone(),
             journal: inputs
@@ -352,4 +355,27 @@ fn mg_req_1355_a_crash_before_the_last_commit_repeats_no_load() {
         crashes += 1;
     }
     panic!("no run ended");
+}
+
+/// The registry row of a load that changed raw is committed before the next table loads, so
+/// that a run that dies leaves one load unfinished at most.
+#[test]
+fn mg_req_1355_a_load_that_changed_raw_is_recorded_at_once() {
+    let project = Project::new(3);
+    let read = project.read();
+    let done = project.run(&read, Stop::Never);
+    done.result.unwrap();
+    // Those of the database sources and of the files; a source with `raw = false` changes none.
+    let (_, ops) = project.world.commits();
+    assert!(ops >= 6, "{ops} commits");
+    assert_eq!(
+        done.columns[..4],
+        [
+            "id BIGINT",
+            "amount BIGINT",
+            "_source_file VARCHAR",
+            "_source_row BIGINT"
+        ]
+    );
+    RealFileSystem.remove_dir_all(&project.root).unwrap();
 }

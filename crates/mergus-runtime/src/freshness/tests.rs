@@ -1,8 +1,10 @@
 //! The work of freshness grows with the project (MG-REQ-1355).
 
 use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use mergus_ports::FileSystem as _;
 use mergus_ports::real::RealSqlParser;
@@ -113,4 +115,46 @@ fn mg_req_1355_work_grows_with_the_change_in_freshness() {
         let (small, large) = (visits(&project(40, shape)), visits(&project(160, shape)));
         assert!(large <= 4 * small, "{small} visits, then {large}");
     }
+}
+
+/// Models that read raw tables, each other and a `.py` model `py` whose inputs are unknown.
+#[test]
+fn mg_req_1355_one_walk_finds_what_each_model_reaches() {
+    let reads: Vec<(&str, Vec<String>)> = [
+        ("one", vec!["raw.erp__a"]),
+        ("two", vec!["raw.erp__b", "raw.erp__c"]),
+        ("both", vec!["one", "two", "raw.erp__a"]),
+        ("wider", vec!["one", "both"]),
+        ("after", vec!["both", "one"]),
+        ("py", vec![]),
+        ("last", vec!["py", "one"]),
+    ]
+    .into_iter()
+    .map(|(name, inputs)| (name, inputs.into_iter().map(str::to_owned).collect()))
+    .collect();
+    let inputs: BTreeMap<&str, &[String]> = reads
+        .iter()
+        .map(|(name, inputs)| (*name, inputs.as_slice()))
+        .collect();
+    let unread = BTreeSet::from(["py".to_owned()]);
+    let copied = BTreeSet::from(["erp".to_owned()]);
+    let lineage = Lineage::of(inputs, BTreeMap::new(), &copied, &unread);
+    let raw = |model: &str| -> Vec<String> {
+        let raw = lineage.raw(model);
+        raw.iter().map(|(_, table)| table.clone()).collect()
+    };
+    assert_eq!(raw("one"), ["a"]);
+    assert_eq!(raw("two"), ["b", "c"]);
+    for model in ["both", "wider", "after"] {
+        assert_eq!(raw(model), ["a", "b", "c"], "{model}");
+        // The same tables are held once, whatever the number of models.
+        assert!(
+            Arc::ptr_eq(&lineage.raw(model), &lineage.raw("both")),
+            "{model}"
+        );
+    }
+    assert_eq!(raw("last"), ["a"]);
+    let known = |model| lineage.is_known(model);
+    assert!(known("wider") && known("never seen"));
+    assert!(!known("py") && !known("last"));
 }

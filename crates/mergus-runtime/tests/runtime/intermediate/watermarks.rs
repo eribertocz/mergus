@@ -32,6 +32,38 @@ fn load(table: &str, second: i128, watermark: Option<&str>) -> LoadRecord {
     }
 }
 
+/// A clock at the epoch.
+#[cfg(test)]
+fn clock() -> Arc<SimClock> {
+    let start = Timestamp::from_unix_nanos(0);
+    Arc::new(SimClock::new(1, start, ClockFaults::default()))
+}
+
+/// Records loads of four tables in the ops zone of `reader`.
+#[cfg(test)]
+fn record(reader: &TriggerCheck<'_>) {
+    let zones = zone_storage(reader.configuration);
+    let zone = zones.iter().find(|zone| zone.zone == Zone::Ops).unwrap();
+    let opened = open_ops(
+        reader.database,
+        reader.files,
+        zone,
+        reader.root,
+        None,
+        clock(),
+    );
+    let mut ops = opened.unwrap();
+    for record in [
+        load("sales", 2, Some("new")),
+        load("sales", 1, Some("old")),
+        load("stock", 1, Some("7")),
+        load("whole", 1, None),
+        load("other", 3, Some("not asked")),
+    ] {
+        record_load(&mut ops, &record).unwrap();
+    }
+}
+
 #[test]
 fn mg_req_0740_the_last_watermark_of_each_raw_table() {
     let Some(store) = Store::new() else {
@@ -47,13 +79,6 @@ fn mg_req_0740_the_last_watermark_of_each_raw_table() {
         SimEnvironment::new([] as [(&str, &str); 0], None),
         SimKeychain::new(),
     );
-    let clock = || {
-        Arc::new(SimClock::new(
-            1,
-            Timestamp::from_unix_nanos(0),
-            ClockFaults::default(),
-        ))
-    };
     let secrets = CatalogSecrets {
         environment: &environment,
         keychain: &keychain,
@@ -72,27 +97,7 @@ fn mg_req_0740_the_last_watermark_of_each_raw_table() {
     // Never committed: none.
     assert_eq!(last_watermarks(&reader, &asked).unwrap(), BTreeMap::new());
 
-    let zones = zone_storage(&read.configuration);
-    let zone = zones.iter().find(|zone| zone.zone == Zone::Ops).unwrap();
-    let opened = open_ops(
-        &store.database,
-        &RealFileSystem,
-        zone,
-        &read.root,
-        None,
-        clock(),
-    );
-    let mut ops = opened.unwrap();
-    for record in [
-        load("sales", 2, Some("new")),
-        load("sales", 1, Some("old")),
-        load("stock", 1, Some("7")),
-        load("whole", 1, None),
-        load("other", 3, Some("not asked")),
-    ] {
-        record_load(&mut ops, &record).unwrap();
-    }
-    drop(ops);
+    record(&reader);
     let found = last_watermarks(&reader, &asked).unwrap();
     let expected = [("sales", "new"), ("stock", "7")];
     let expected = expected.map(|(table, value)| (key(table), value.to_owned()));

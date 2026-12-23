@@ -83,7 +83,7 @@ impl<'r> Lineage<'r> {
 
     /// Walks `inputs`, the tables each model reads: the sources of `copied` keep raw tables, and
     /// the models of `unread` have an unknown lineage.
-    fn of(
+    pub(super) fn of(
         inputs: BTreeMap<&'r str, &'r [String]>,
         published: BTreeMap<String, String>,
         copied: &BTreeSet<String>,
@@ -174,10 +174,10 @@ impl<'r> Lineage<'r> {
 
 /// Adds `more` to `raw`, sharing the larger of the two when it holds the other.
 fn add(raw: &mut Arc<BTreeSet<RawTable>>, more: &Arc<BTreeSet<RawTable>>) {
-    if Arc::ptr_eq(raw, more) || more.is_empty() {
+    if Arc::ptr_eq(raw, more) {
         return;
     }
-    if raw.is_empty() || (raw.len() < more.len() && raw.is_subset(more)) {
+    if raw.is_subset(more) {
         *raw = Arc::clone(more);
     } else if !more.is_subset(raw) {
         Arc::make_mut(raw).extend(more.iter().cloned());
