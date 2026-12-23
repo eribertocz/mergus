@@ -109,8 +109,8 @@ mod tests {
         assert!(parser.connection.lock().unwrap().is_none());
         *parser.connection.lock().unwrap() = connection;
         let kept = || parser.trees.lock().unwrap().len();
-        for number in kept()..KEPT_TREES {
-            parser.parse(&format!("SELECT {number} AS n")).unwrap();
+        for spaces in kept()..KEPT_TREES {
+            parser.parse(&" ".repeat(spaces)).unwrap();
         }
         assert_eq!(kept(), KEPT_TREES);
         parser.parse("SELECT 1 AS c").unwrap();
