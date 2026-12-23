@@ -144,7 +144,8 @@ impl From<SqlText> for String {
 /// assert_eq!(query.as_str(), "SELECT count(*) FROM \"my orders\"");
 /// ```
 ///
-/// A text that is not a literal, a part of another type and a missing part do not compile:
+/// A text that is not a literal, a part of another type, a missing part and a part of another
+/// name do not compile:
 ///
 /// ```compile_fail
 /// let query = String::from("SELECT 1");
@@ -163,6 +164,11 @@ impl From<SqlText> for String {
 /// ```compile_fail
 /// let table = mergus_ports::quote_identifier("orders");
 /// mergus_ports::sql!("SELECT 1", table);
+/// ```
+///
+/// ```compile_fail
+/// let two = mergus_ports::quote_identifier("orders");
+/// mergus_ports::sql!("SELECT {one}", two);
 /// ```
 #[macro_export]
 macro_rules! sql {

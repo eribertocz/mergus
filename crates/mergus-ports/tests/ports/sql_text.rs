@@ -36,6 +36,8 @@ fn mg_req_0151_a_text_is_built_from_constants_and_parts() {
         sql!("SELECT {'a': 1, 'b': '{1}'}, { x }, {one} {", one).as_str(),
         "SELECT {'a': 1, 'b': '{1}'}, { x }, {table} {one} {"
     );
+    let a1 = quote_integer(7);
+    assert_eq!(sql!("SELECT {a1}", a1).as_str(), "SELECT 7");
     assert_eq!(sql!("SELECT {'a': 1}, {}").as_str(), "SELECT {'a': 1}, {}");
     assert_eq!(
         sql!("SELECT '{}', {one}", one).as_str(),
