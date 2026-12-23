@@ -21,6 +21,7 @@ mod profiles;
 mod publish;
 mod raw;
 mod raw_symlink;
+mod reuse;
 mod run_cycle;
 mod schedule;
 mod schema_gate;
