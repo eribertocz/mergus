@@ -125,3 +125,59 @@ pub(crate) fn check(steps: &[Step]) -> Result<(), PlanError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::check;
+
+    /// What is broken in a step of `segments` and `boundaries`, each `(from, to)`.
+    fn broken(segments: &Value, boundaries: &[(i64, i64)]) -> Option<String> {
+        let boundaries: Vec<Value> = boundaries
+            .iter()
+            .map(
+                |(from, to)| json!({ "from": from, "to": to, "columns": [], "transport": "arrow" }),
+            )
+            .collect();
+        let mut step = json!({
+            "model": "daily_sales", "model_id": "", "fingerprint": "", "inputs": [],
+            "action": "compute", "reason": "no_result", "refresh": "full", "parallel_group": 0,
+        });
+        step["segments"] = segments.clone();
+        step["boundaries"] = Value::from(boundaries);
+        let step = serde_json::from_value(step).unwrap();
+        check(&[step]).err().map(|error| error.to_string())
+    }
+
+    /// A segment of `engine`, with `fields` besides.
+    fn segment(engine: &str, fields: &[(&str, &str)]) -> Value {
+        let mut segment = json!({ "index": 0, "engine": engine, "steps": ["load"] });
+        for (name, value) in fields {
+            segment[name] = json!(value);
+        }
+        json!([segment])
+    }
+
+    #[test]
+    fn mg_req_0747_4_only_a_polars_segment_has_a_level_and_a_reason() {
+        let level = ("polars_level", "subprocess");
+        let reason = ("polars_reason", "not_available");
+        assert_eq!(broken(&segment("polars", &[level, reason]), &[]), None);
+        assert_eq!(broken(&segment("duckdb", &[]), &[]), None);
+        for fields in [&[level][..], &[reason], &[level, reason]] {
+            let found = broken(&segment("duckdb", fields), &[]).unwrap();
+            assert!(found.contains("not Polars has a Polars level"), "{found}");
+        }
+    }
+
+    #[test]
+    fn mg_req_0747_4_boundaries_are_sorted_by_from_then_to_each_once() {
+        let of = |boundaries: &[(i64, i64)]| broken(&segment("duckdb", &[]), boundaries);
+        assert_eq!(of(&[(0, 1), (0, 2), (1, 2)]), None);
+        for boundaries in [[(0, 2), (0, 1)], [(1, 2), (0, 3)], [(0, 1), (0, 1)]] {
+            let found = of(&boundaries).unwrap();
+            assert!(found.contains("not sorted"), "{found}");
+        }
+    }
+}
