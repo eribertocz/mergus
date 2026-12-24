@@ -139,7 +139,10 @@ only with a `none` entry and a reason, which is audited (MG-REQ-1055).
    names every output column is resolved. For a model that is not resolved (a Python model, or a
    SQL model under MG-REQ-1035.3), the `MG-1012` check of clause .5 is not made in stage 2; it is
    made in step 1 of stage 6 (MG-REQ-0901), before any commit, against the model's real output
-   columns, with the same code, exit code and message.
+   columns, with the same code, exit code and message. A model whose `*` passes the columns of a
+   model that is not resolved, or of a `NATURAL` join, is not resolved either; a column merged by
+   `USING` takes the labels of both sides. A repeated name has the one it is stored under
+   (`<name>_<n>`, MG-REQ-0639).
 
 - Kind: behavior
 - Verify: test `mg_req_1035_pii_label_inherited_conservatively`
@@ -157,8 +160,10 @@ Pseudonymized columns pass.
    0.6 on.
 2. MG-REQ-1036.2: stage 4 checks the output columns of MG-REQ-1035.7. A gold model that is not
    resolved is checked again in step 1 of stage 6, before any commit, against its real output
-   columns, each of which takes the labels of MG-REQ-1035.3; a column without its `allow` entry
-   is reported there as in .1, and nothing is published.
+   columns, each of which takes the labels of MG-REQ-1035.3, in every run, whether the run
+   computes the model or skips it; a column without its `allow` entry is reported there as in .1,
+   and nothing is published. The message names the part of the query that lineage does not
+   follow, and gives the `allow` line and the `none` line.
 
 - Kind: behavior
 - Verify: test `mg_req_1036_gold_gate_blocks_allowed_pii`
