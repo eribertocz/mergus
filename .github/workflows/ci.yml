@@ -154,7 +154,9 @@ jobs:
 
   mutation:
     # MG-REQ-0159: a test catches every mutant of the diff, or the pull request explains it. The
-    # shards share the mutants, so that the time follows the largest one.
+    # shards share the mutants, so that the time follows the largest one. nextest runs no
+    # doctest: a mutant that only a doctest catches is a defect, and a unit test must catch it
+    # too.
     name: mutation (${{ matrix.shard }} of 16)
     runs-on: ubuntu-latest
     # A mutant of `mergus-cli` takes about 50 seconds: 680 of them are 36 minutes a shard, after
@@ -191,7 +193,7 @@ jobs:
         if: env.BUILD == 'true'
         uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
-          tool: cargo-mutants
+          tool: cargo-mutants,cargo-nextest
       - name: Install polars for the Python tests
         if: env.BUILD == 'true'
         run: |

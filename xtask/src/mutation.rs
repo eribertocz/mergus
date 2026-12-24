@@ -39,6 +39,18 @@ const NOT_ON_LINUX: [&str; 5] = [
 /// The file in which `cargo mutants` leaves what became of each mutant.
 const OUTCOMES: &str = "outcomes.json";
 
+/// How the tests judge a mutant: the first one that fails ends it, and a crate without tests
+/// catches none, as with `cargo test`.
+const TESTS: [&str; 7] = [
+    "--test-tool",
+    "nextest",
+    "--",
+    "--profile",
+    "mutants",
+    "--fail-fast",
+    "--no-tests=pass",
+];
+
 /// The fewest words that explain why a mutant is equivalent.
 const EXPLANATION_WORDS: usize = 3;
 
@@ -101,6 +113,7 @@ fn changed(
     if let Some(shard) = shard {
         command.args(["--shard", shard, "--sharding", "round-robin"]);
     }
+    command.args(TESTS);
     let code = program(&mut command)?.code;
     // 2: some mutants were not caught. 3: some tests timed out on a mutant.
     if !matches!(code, Some(0 | 2 | 3)) {
@@ -285,7 +298,7 @@ mod tests {
     use std::path::Path;
     use std::process::Command;
 
-    use super::{Tally, USAGE, is_scored, judge, other_systems, run, unexplained};
+    use super::{TESTS, Tally, USAGE, is_scored, judge, other_systems, run, unexplained};
     use crate::failure::Failure;
     use crate::revision::Ran;
     use crate::revision::tests::repository;
@@ -356,8 +369,10 @@ mod tests {
         );
         assert_eq!(args[0], "mutants");
         // Each shard takes its part of every crate, the slow ones too.
+        let (args, tests) = args.split_at(args.len() - TESTS.len());
         let shard = strings(&["--shard", "1/4", "--sharding", "round-robin"]);
         assert!(args.ends_with(&shard), "{args:?}");
+        assert_eq!(tests, TESTS);
 
         let missed = outcomes(&[(MUTANT, "MissedMutant")]);
         let (found, _) = on_change(2, Some(&missed), &[]);
