@@ -18,7 +18,7 @@ const FILE_NAMES: [&str; 6] = [
 
 /// The words that only the full text of a license holds, in lower case and with single
 /// spaces, by SPDX identifier.
-const MARKERS: [(&str, &str); 12] = [
+const MARKERS: [(&str, &str); 13] = [
     (
         "Apache-2.0",
         "terms and conditions for use, reproduction, and distribution",
@@ -32,6 +32,8 @@ const MARKERS: [(&str, &str); 12] = [
     ("BSD-2-Clause", "redistributions of source code must retain"),
     ("BSD-3-Clause", "neither the name of"),
     ("ISC", "permission to use, copy, modify, and"),
+    // The ISC license goes on with a condition here, and a crate may hold only that one.
+    ("0BSD", "fee is hereby granted. the software is provided"),
     ("Zlib", "altered source versions must be plainly marked"),
     ("Unicode-3.0", "unicode license v3"),
     ("MPL-2.0", "mozilla public license version 2.0"),
