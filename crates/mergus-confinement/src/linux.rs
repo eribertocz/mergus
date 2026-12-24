@@ -235,3 +235,50 @@ fn result(done: libc::c_long) -> io::Result<()> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+    use std::path::PathBuf;
+
+    use super::{result, spawn, version};
+    use crate::{Command, ReadPath};
+
+    /// What a confined shell prints for `script`, with this process as its `$1`.
+    fn printed(script: &str) -> String {
+        let command = Command {
+            program: PathBuf::from("/bin/sh"),
+            args: ["-c", script, "sh", &std::process::id().to_string()]
+                .map(str::to_owned)
+                .to_vec(),
+            env: Vec::new(),
+            dir: std::env::temp_dir(),
+            read: ["/bin", "/usr/bin"]
+                .map(|path| ReadPath {
+                    path: PathBuf::from(path),
+                    owned: false,
+                })
+                .to_vec(),
+        };
+        let mut child = spawn(&command).unwrap();
+        let mut pipes = child.take_pipes().unwrap();
+        let mut printed = String::new();
+        pipes.stdout.read_to_string(&mut printed).unwrap();
+        printed
+    }
+
+    #[test]
+    fn mg_req_0688_a_refused_call_and_a_kernel_without_landlock_are_known() {
+        assert!(result(-1).is_err());
+        assert!(result(0).is_ok() && result(1).is_ok());
+        assert!(version().unwrap() >= 1);
+    }
+
+    #[test]
+    fn mg_req_0688_a_child_signals_no_other_process() {
+        let script = "kill -0 $1 && echo other; kill -0 $$ && echo own";
+        // Landlock 6 tells the child from other processes; the filter alone does not.
+        let own = if version().unwrap() < 6 { "" } else { "own\n" };
+        assert_eq!(printed(script), own);
+    }
+}
