@@ -21,11 +21,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::ci::{DOCTESTS, STEPS, TEST, announce, run_step};
+use crate::ci::{DOCTESTS, STEPS, TEST, run_step};
 use crate::failure::Failure;
 use crate::json::Json;
 use crate::simulation::{SCENARIOS, Scenario};
-use crate::{cargo, simulation};
+use crate::{cargo, print, simulation};
 
 /// The parts, as CI's jobs name them.
 pub(crate) const PARTS: [&str; 10] = [
@@ -77,18 +77,18 @@ pub(crate) struct IntegrationTest {
 /// Fails when the part is unknown, or with the failure of the step that fails.
 pub(crate) fn run(root: &Path, part: &str) -> Result<ExitCode, Failure> {
     if let Some((_, indexes)) = SIMULATION_PARTS.iter().find(|(name, _)| *name == part) {
-        announce(part);
+        print::note(&format!("ci: {part}"));
         return simulation::run_pull_request(&scenarios(indexes)?).map(|()| ExitCode::SUCCESS);
     }
     match part {
         "checks" => run_steps(root, checks()),
         ALL_BUT_SIMULATION => run_steps(root, all_but_simulation()),
         "traceability" => {
-            announce(part);
+            print::note(&format!("ci: {part}"));
             run_step(root, part)
         }
         "test-units" | "test-binaries" | "test-others" => {
-            announce(part);
+            print::note(&format!("ci: {part}"));
             test_part(root, part)
         }
         _ => Err(Failure::new(format!(
@@ -105,7 +105,7 @@ pub(crate) fn run(root: &Path, part: &str) -> Result<ExitCode, Failure> {
 /// Fails with the failure of the first step that fails or cannot run.
 fn run_steps(root: &Path, steps: impl Iterator<Item = &'static str>) -> Result<ExitCode, Failure> {
     for step in steps {
-        announce(step);
+        print::note(&format!("ci: {step}"));
         let status = run_step(root, step)?;
         if status != ExitCode::SUCCESS {
             return Ok(status);

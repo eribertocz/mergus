@@ -57,11 +57,11 @@ pub(crate) fn empty_dir(dir: &Path) -> Result<(), Failure> {
 ///
 /// Fails if `git` cannot run, the revision does not exist or the file is not UTF-8.
 pub(crate) fn file_at(root: &Path, revision: &str, file: &str) -> Result<Option<String>, Failure> {
-    let listed = text(root, &["ls-tree", "--name-only", revision, "--", file])?;
+    let listed = git(root, &["ls-tree", "--name-only", revision, "--", file])?;
     if listed.trim().is_empty() {
         return Ok(None);
     }
-    text(root, &["show", &format!("{revision}:{file}")]).map(Some)
+    git(root, &["show", &format!("{revision}:{file}")]).map(Some)
 }
 
 /// The changes since `revision`, those not committed included, as a unified diff.
@@ -79,7 +79,7 @@ pub(crate) fn diff(root: &Path, revision: &str) -> Result<String, Failure> {
         "--dst-prefix=b/",
         revision,
     ];
-    text(root, &args)
+    git(root, &args)
 }
 
 /// The paths of the files that changed since `revision`, those not committed included.
@@ -89,7 +89,7 @@ pub(crate) fn diff(root: &Path, revision: &str) -> Result<String, Failure> {
 /// Fails if `git` cannot run or the revision does not exist.
 pub(crate) fn changed_files(root: &Path, revision: &str) -> Result<Vec<String>, Failure> {
     let args = ["diff", "--name-only", "--no-renames", revision];
-    Ok(text(root, &args)?.lines().map(str::to_owned).collect())
+    Ok(git(root, &args)?.lines().map(str::to_owned).collect())
 }
 
 /// Writes the files of `revision` in `target`, emptied first, without the fixtures of
@@ -107,7 +107,7 @@ pub(crate) fn export(root: &Path, revision: &str, target: &Path) -> Result<(), F
     // The bytes of the commit: Git for Windows changes the line ends of what it writes.
     let bytes = ["-c", "core.autocrlf=false", "-c", "core.eol=lf"];
     let archive_args = ["archive", "--format=tar", &output, revision, ".", fixtures];
-    text(root, &[&bytes[..], &archive_args].concat())?;
+    git(root, &[&bytes[..], &archive_args].concat())?;
     let status = Command::new("tar")
         .arg("-xf")
         .arg(&archive)
@@ -131,24 +131,24 @@ pub(crate) fn export(root: &Path, revision: &str, target: &Path) -> Result<(), F
 ///
 /// Fails if `git` cannot run, `origin` cannot be read or it has no release tag.
 pub(crate) fn last_release(root: &Path) -> Result<([u64; 3], String), Failure> {
-    let tags = text(root, &["ls-remote", "--tags", "--refs", "origin"])?;
+    let tags = git(root, &["ls-remote", "--tags", "--refs", "origin"])?;
     let (version, object) =
         newest(&tags).ok_or_else(|| Failure::new("`origin` has no release tag"))?;
     let commit = format!("{object}^{{commit}}");
-    if text(root, &["cat-file", "-e", &commit]).is_err() {
+    if git(root, &["cat-file", "-e", &commit]).is_err() {
         // Without a destination, so that no tag is created. `--depth` only where the clone is
         // already shallow, as in CI: it would cut the history of a whole one.
-        let shallow = text(root, &["rev-parse", "--is-shallow-repository"])?;
+        let shallow = git(root, &["rev-parse", "--is-shallow-repository"])?;
         let mut args = vec!["fetch", "--quiet", "--no-tags"];
         if shallow.trim() == "true" {
             args.push("--depth=1");
         }
         args.extend(["origin", object]);
-        text(root, &args)?;
+        git(root, &args)?;
     }
     Ok((
         version,
-        text(root, &["rev-parse", &commit])?.trim().to_owned(),
+        git(root, &["rev-parse", &commit])?.trim().to_owned(),
     ))
 }
 
@@ -171,7 +171,11 @@ pub(crate) fn parse_version(text: &str) -> Option<[u64; 3]> {
 }
 
 /// Runs `git <args>` in `root` and returns its standard output.
-fn text(root: &Path, args: &[&str]) -> Result<String, Failure> {
+///
+/// # Errors
+///
+/// Fails if `git` cannot run, fails or prints non-UTF-8 output.
+pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, Failure> {
     let Output {
         status,
         stdout,
@@ -200,7 +204,7 @@ pub(crate) mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::{
-        changed_files, diff, execute, export, file_at, last_release, newest, parse_version, text,
+        changed_files, diff, execute, export, file_at, git, last_release, newest, parse_version,
     };
     use crate::workspace::tests::scratch;
 
@@ -210,7 +214,7 @@ pub(crate) mod tests {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let root = scratch(&format!("{name}-{count}"));
-        text(&root, &["init", "--quiet"]).unwrap();
+        git(&root, &["init", "--quiet"]).unwrap();
         commit(&root, files);
         root
     }
@@ -222,11 +226,11 @@ pub(crate) mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, contents).unwrap();
         }
-        text(root, &["add", "--all"]).unwrap();
+        git(root, &["add", "--all"]).unwrap();
         let identity = ["-c", "user.name=test", "-c", "user.email=test@localhost"];
         let mut args = identity.to_vec();
         args.extend(["-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "x"]);
-        text(root, &args).unwrap();
+        git(root, &args).unwrap();
     }
 
     #[test]
@@ -243,12 +247,12 @@ pub(crate) mod tests {
         let origin = repository("revision-origin", &[("a.txt", "1\n")]);
         let root = repository("revision-clone", &[("b.txt", "1\n")]);
         let url = origin.display().to_string();
-        text(&root, &["remote", "add", "origin", &url]).unwrap();
+        git(&root, &["remote", "add", "origin", &url]).unwrap();
         let failure = last_release(&root).unwrap_err();
         assert_eq!(format!("{failure:?}"), "`origin` has no release tag");
-        let released = text(&origin, &["rev-parse", "HEAD"]).unwrap();
+        let released = git(&origin, &["rev-parse", "HEAD"]).unwrap();
         let released = released.trim();
-        text(&origin, &["update-ref", "refs/tags/v0.8.0", released]).unwrap();
+        git(&origin, &["update-ref", "refs/tags/v0.8.0", released]).unwrap();
         commit(&origin, &[("a.txt", "2\n")]);
         for _ in 0..2 {
             let (version, commit) = last_release(&root).unwrap();
@@ -282,7 +286,7 @@ pub(crate) mod tests {
         let files = [("a.txt", "1\n"), ("xtask/fixtures/Cargo.toml", "")];
         let root = repository("revision-export", &files);
         // As Git for Windows is set up: it writes `\r\n` in the files it checks out.
-        text(&root, &["config", "core.autocrlf", "true"]).unwrap();
+        git(&root, &["config", "core.autocrlf", "true"]).unwrap();
         fs::write(root.join("a.txt"), "2\n").unwrap();
         let target = root.join("target").join("copy");
         fs::create_dir_all(&target).unwrap();

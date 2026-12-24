@@ -50,6 +50,12 @@ impl Json {
             .map(|(_, value)| value)
     }
 
+    /// Returns the string of the member at `path`, one key within the other, or `None`.
+    pub(crate) fn text_at(&self, path: &[&str]) -> Option<&str> {
+        let found = path.iter().try_fold(self, |value, key| value.get(key));
+        found.and_then(Self::as_str)
+    }
+
     /// Returns the string, or `None` for any other value.
     pub(crate) fn as_str(&self) -> Option<&str> {
         match self {

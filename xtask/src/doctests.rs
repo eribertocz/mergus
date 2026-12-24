@@ -163,7 +163,7 @@ mod tests {
     fn mg_req_0106_an_example_belongs_to_its_own_item() {
         let example = "/// ```\n/// run();\n/// ```\n";
         // An attribute of several lines does not separate an item from its documentation.
-        let attribute = "#[expect(\n    clippy::unused,\n    reason = \"none\"\n)]\n";
+        let attribute = "#[deprecated(\n    since = \"1\",\n    note = \"none\"\n)]\n";
         let source = format!("{example}{attribute}pub fn run() {{\n}}\npub fn stop() {{\n}}\n");
         assert_eq!(names(&source), ["stop"]);
         let constant = format!("{example}pub const ONE: u8 = 1;\npub fn run() {{\n}}\n");

@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use crate::failure::Failure;
-use crate::{cargo, ci_parts, simulation, traceability, workspace};
+use crate::{cargo, ci_parts, print, simulation, traceability, workspace};
 
 /// The steps, in the order they run.
 pub(crate) const STEPS: [&str; 28] = [
@@ -65,7 +65,7 @@ pub(crate) fn run(args: &[String]) -> Result<ExitCode, Failure> {
         _ => return Err(Failure::new("usage: cargo xtask ci [--part <part>]")),
     }
     for step in STEPS {
-        announce(step);
+        print::note(&format!("ci: {step}"));
         let status = run_step(&root, step)?;
         if status != ExitCode::SUCCESS {
             return Ok(status);
@@ -113,15 +113,6 @@ fn spec_check(root: &Path) -> Result<(), Failure> {
             "`spec_tool.py check` failed: {status}"
         )))
     }
-}
-
-/// Prints the name of the step that starts on standard error.
-#[expect(
-    clippy::print_stderr,
-    reason = "MG-REQ-0166: `cargo xtask ci` shows which step runs, as `just` did"
-)]
-pub(crate) fn announce(step: &str) {
-    eprintln!("ci: {step}");
 }
 
 #[cfg(test)]
