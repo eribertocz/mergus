@@ -19,6 +19,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 | Source credentials and secrets | The secret chain (MG-REQ-1001); never in a project file |
 | Raw rows, PII included | Raw storage, encrypted (MG-REQ-0515) |
 | Stored intermediates | The raw store, schema `intermediate`, encrypted as raw (MG-REQ-0526) |
+| Dev raw and its ops | `mergus/dev/<h>/<environment>/` under the user cache directory; every personal value masked (MG-REQ-1205) |
 | Raw encryption keys | The raw catalog (MG-REQ-0515.1) |
 | Pseudonym keys | The secret chain (MG-REQ-1033) |
 | Candidates | `.mergus/work/` until published (MG-REQ-0705) |

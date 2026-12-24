@@ -115,7 +115,8 @@ since the previous manifest and stays equal when the table was not written:
 3. MG-REQ-0251.3: level F (`live`): null, so absent (MG-REQ-0253.6), and the entry is marked
    live.
 
-A rewrite with identical rows MAY change the token; equal tokens always mean equal data.
+A rewrite with identical rows MAY change it; between entries of one `physical` and `location`,
+the only ones compared, equal tokens always mean equal data.
 
 - Kind: behavior
 - Verify: test `mg_req_0251_data_token_changes_only_with_data`

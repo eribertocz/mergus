@@ -183,3 +183,15 @@ hand-off is rewritten, this file grows, and nothing is left running.
 - Before giving the merge link of a next-version pull request after a tag, check that the release run is green: once `main` holds a next-version feature, a patch release is no longer possible (MG-REQ-1794).
 - Owner rules given in the chat of 0.8, all still in force: never cancel a run on `main`; file no issue, open no pull request and start no process change the owner did not authorize (answering spec-defects and widening an issue's Files are within the mandate); `.github/workflows/` and `.github/actions/` change only through an `impl` issue the owner labels `owner-authorized`; never put the word "merge" in a `gh api` command or a body file name; campaign dispatch, tags and releases are the owner's; a published tag is never deleted or reused.
 - Issues are medium or large, one area each: CI time hardly depends on an issue's size (a full run costs Linux 6, macOS 7, Windows 13 minutes), but every extra review round reruns it, so aim for one round.
+
+## Learned in phase 0.9 (2026-12-24)
+
+- The mutation job runs only the tests of the crate that holds the mutant: tests live in the crate of the code, and local mutants run with the exact arguments of the job. A mutant that makes a test wait for ever costs five times the baseline and can cut a shard: every test that waits has a bound.
+- Calculate the time limits of CI and every owner-only change of a version at its start, and ask for them once, together. A job cut at its limit saves no cache, so the next one is as slow.
+- Only the owner adds `owner-authorized`, by hand.
+- Later pull requests of a queue can run CI at once when each head holds the earlier one and its base is the branch of the earlier one; after each merge, set the base to `main` and let the guards run again. Git finds no conflict between two of them that do not compile together: build the joined code first.
+- Only merge commits are allowed in the repository settings: a squash makes every later stacked branch conflict (19 files, simulated on 2026-12-24).
+- Rehearse the steps of `release.yml` (notices, SBOM, licenses, sheet) on the joined code before the freeze: this found a license text nobody knew. Run `spec_tool.py status` then too, for rules still open.
+- Subscribe to every pull request, those of the specification too, before giving its link.
+- A second, independent read-only review pays for a wide refactor: it found a defect that only Windows would have shown. Check its finding in the code before acting.
+- "It passes alone" is not a cause: loop the test binary under load until the assertion that fails is known.
