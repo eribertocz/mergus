@@ -247,3 +247,14 @@ fn mg_req_0734_3_only_the_renewal_before_the_move_must_write() {
     ));
     drop(busy);
 }
+
+#[test]
+fn mg_req_0734_2_a_command_that_ends_early_leaves_no_lease() {
+    let files = SimFileSystem::new();
+    let clock = clock();
+    let taker = taker("a1", "alpha");
+    let held = acquire(store(&files), &files, &clock, "prod", taker).unwrap();
+    assert!(files.exists(&lease_path()).unwrap());
+    drop(held);
+    assert!(!files.exists(&lease_path()).unwrap());
+}
