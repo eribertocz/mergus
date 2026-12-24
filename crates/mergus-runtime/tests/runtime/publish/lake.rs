@@ -24,7 +24,7 @@ use mergus_ports::real::{
 };
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, PortError, Process,
-    ProcessCommand, ProcessOutput, Random,
+    ProcessCommand, ProcessOutput, Random, SqlText,
 };
 use mergus_project::Configuration;
 use mergus_runtime::{
@@ -125,8 +125,7 @@ impl Lake {
             assert!(!in_ci, "no user cache directory in CI");
             return None;
         };
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(["lake-", test].concat());
-        let _ = RealFileSystem.remove_dir_all(&dir);
+        let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &["lake-", test].concat());
         let (gold, own) = (dir.join("gold"), dir.join("own"));
         RealFileSystem.create_dir_all(&own.join("data")).unwrap();
         RealFileSystem.create_dir_all(&gold.join("data")).unwrap();
@@ -204,7 +203,7 @@ impl Lake {
     }
 
     /// The columns of the rows of `sql`.
-    fn columns(&self, sql: &str) -> SchemaRef {
+    fn columns(&self, sql: &SqlText) -> SchemaRef {
         let mut connection = self.database.connect(&DatabaseLocation::InMemory).unwrap();
         connection.query_arrow(sql, &[]).unwrap()[0].schema()
     }
@@ -213,16 +212,17 @@ impl Lake {
     fn work(&self, read: &ReadProject) -> Work<'_> {
         let mut models: BTreeMap<String, Box<dyn ModelWork + '_>> = BTreeMap::new();
         for model in &read.models {
+            let sql = SqlText::external(&model.code);
             let work = SqlWork {
                 database: &self.database,
                 files: &self.files,
-                sql: model.code.clone(),
                 params: Vec::new(),
                 macros: Vec::new(),
                 catalogs: Vec::new(),
                 in_place: InPlace::default(),
                 inputs: Vec::new(),
-                output: self.columns(&model.code),
+                output: self.columns(&sql),
+                sql,
             };
             models.insert(model.options.name.clone(), Box::new(work));
         }
