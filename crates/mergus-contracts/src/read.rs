@@ -59,6 +59,26 @@ fn list(violations: &[Violation]) -> String {
 /// Fails with [`ReadError::Schema`] if the schema of the contract cannot be used, with
 /// [`ReadError::Invalid`] if the document does not match it, and with
 /// [`ReadError::Deserialize`] if it cannot be turned into `T`.
+///
+/// ```
+/// use mergus_contracts::{read};
+/// use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
+/// use serde_json::json;
+///
+/// let document = json!({
+///     "contract": "mergus_rollback",
+///     "contract_version": 1,
+///     "environment": "prod",
+///     "withdrawn_manifest_id": "m2",
+///     "manifest_id": "m1",
+///     "published_at": "2026-01-15T10:00:00.000Z",
+///     "dry_run": false,
+/// });
+/// let rollback: MergusRollback = read(&document)?;
+/// assert_eq!(rollback.manifest_id, "m1");
+/// assert!(read::<MergusRollback>(&json!({"contract": "mergus_rollback"})).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn read<T: Contract + DeserializeOwned>(document: &Value) -> Result<T, ReadError> {
     let contract = T::NAME;
     let violations = check_against(T::SCHEMA, document)

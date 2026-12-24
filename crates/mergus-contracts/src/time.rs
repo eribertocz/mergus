@@ -22,6 +22,12 @@ const NANOS_PER_MILLI: i128 = 1_000_000;
 
 /// The `(year, month, day)` of the day `days` after 1970-01-01 (H. Hinnant's
 /// `civil_from_days`).
+///
+/// ```
+/// use mergus_contracts::time::civil_from_days;
+///
+/// assert_eq!(civil_from_days(20_468), (2026, 1, 15));
+/// ```
 #[must_use]
 pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let shifted = days.saturating_add(719_468);
@@ -42,6 +48,13 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 /// The days from 1970-01-01 to `year-month-day` (H. Hinnant's `days_from_civil`). `month` is
 /// 1 to 12; a `day` past the end of its month counts on into the next one.
+///
+/// ```
+/// use mergus_contracts::time::days_from_civil;
+///
+/// assert_eq!(days_from_civil(2026, 1, 15), 20_468);
+/// assert_eq!(days_from_civil(2026, 2, 29), days_from_civil(2026, 3, 1));
+/// ```
 #[must_use]
 pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
@@ -54,6 +67,13 @@ pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 }
 
 /// The days from 1970-01-01 to `year-month-day`, or `None` when there is no such date.
+///
+/// ```
+/// use mergus_contracts::time::days_of_date;
+///
+/// assert_eq!(days_of_date(1970, 1, 2), Some(1));
+/// assert_eq!(days_of_date(2026, 2, 29), None);
+/// ```
 #[must_use]
 pub fn days_of_date(year: i64, month: i64, day: i64) -> Option<i64> {
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
@@ -70,6 +90,12 @@ pub fn days_of_date(year: i64, month: i64, day: i64) -> Option<i64> {
 }
 
 /// The day `days` after 1970-01-01 as `YYYY-MM-DD`.
+///
+/// ```
+/// use mergus_contracts::time::date_text;
+///
+/// assert_eq!(date_text(20_468), "2026-01-15");
+/// ```
 #[must_use]
 pub fn date_text(days: i64) -> String {
     let (year, month, day) = civil_from_days(days);
@@ -77,6 +103,12 @@ pub fn date_text(days: i64) -> String {
 }
 
 /// `seconds` after midnight as `HH:MM:SS`.
+///
+/// ```
+/// use mergus_contracts::time::clock_text;
+///
+/// assert_eq!(clock_text(3_661), "01:01:01");
+/// ```
 #[must_use]
 pub fn clock_text(seconds: i64) -> String {
     format!(
@@ -88,6 +120,13 @@ pub fn clock_text(seconds: i64) -> String {
 }
 
 /// The UTC day of `unix_nanos`, as `YYYY-MM-DD`.
+///
+/// ```
+/// use mergus_contracts::time::utc_day;
+///
+/// assert_eq!(utc_day(0), "1970-01-01");
+/// assert_eq!(utc_day(-1), "1969-12-31");
+/// ```
 #[must_use]
 pub fn utc_day(unix_nanos: i128) -> String {
     date_text(split(unix_nanos).0)
@@ -95,6 +134,12 @@ pub fn utc_day(unix_nanos: i128) -> String {
 
 /// Formats `unix_nanos` as `YYYY-MM-DDTHH:MM:SS.mmmZ`, rounded down to the millisecond, the
 /// form of every time in a document (MG-REQ-0253.8, MG-REQ-0296.3).
+///
+/// ```
+/// use mergus_contracts::time::rfc3339;
+///
+/// assert_eq!(rfc3339(1_999_999), "1970-01-01T00:00:00.001Z");
+/// ```
 #[must_use]
 pub fn rfc3339(unix_nanos: i128) -> String {
     let (days, seconds) = split(unix_nanos);
@@ -105,6 +150,13 @@ pub fn rfc3339(unix_nanos: i128) -> String {
 /// Reads a time as [`rfc3339`] writes it, `YYYY-MM-DDTHH:MM:SS[.f]Z` with up to nine digits of
 /// fraction, as nanoseconds since the epoch; `None` when `text` is not of that form or names
 /// no valid time.
+///
+/// ```
+/// use mergus_contracts::time::parse_rfc3339;
+///
+/// assert_eq!(parse_rfc3339("1970-01-01T00:00:01.5Z"), Some(1_500_000_000));
+/// assert_eq!(parse_rfc3339("1970-01-01"), None);
+/// ```
 #[must_use]
 pub fn parse_rfc3339(text: &str) -> Option<i128> {
     let read = Read::of(text).filter(|read| read.second < 60)?;
@@ -115,6 +167,13 @@ pub fn parse_rfc3339(text: &str) -> Option<i128> {
 
 /// Whether `text` is a time in exactly the form [`rfc3339`] writes, with three digits of
 /// fraction (MG-REQ-0253.8). A leap second, `:60`, is one.
+///
+/// ```
+/// use mergus_contracts::time::is_rfc3339_millis;
+///
+/// assert!(is_rfc3339_millis("2026-01-15T10:00:00.000Z"));
+/// assert!(!is_rfc3339_millis("2026-01-15T10:00:00Z"));
+/// ```
 #[must_use]
 pub fn is_rfc3339_millis(text: &str) -> bool {
     Read::of(text).is_some_and(|read| read.fraction.len() == 3)

@@ -38,6 +38,21 @@ pub struct HeldRows {
 impl HeldRows {
     /// Nothing read yet, for questions about the keys `wanted` of `tables`, whose key columns
     /// are `columns`.
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/adapter/example.rs"));
+    /// # fn main() -> Result<(), AdapterError> {
+    /// let mut store = Memory::default();
+    /// store.write("loads", WriteMode::Append, data(row("erp")?))?;
+    /// let version = store.commit()?;
+    ///
+    /// let wanted = BTreeSet::from([vec!["erp".to_owned()]]);
+    /// let held = HeldRows::new(["loads"], ["source"], wanted);
+    /// let erp = RowFilter::Keys(row("erp")?);
+    /// assert_eq!(count(held.read(&store, ("loads", &version), &erp)?)?, 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn new<'n>(
         tables: impl IntoIterator<Item = &'n str>,
         columns: impl IntoIterator<Item = &'n str>,
@@ -58,6 +73,21 @@ impl HeldRows {
     /// # Errors
     ///
     /// Fails as [`StorageAdapter::read_rows_at`] does.
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/adapter/example.rs"));
+    /// # fn main() -> Result<(), AdapterError> {
+    /// let mut store = Memory::default();
+    /// store.write("loads", WriteMode::Append, data(row("erp")?))?;
+    /// let version = store.commit()?;
+    ///
+    /// let (held, erp) = (held(), RowFilter::Keys(row("erp")?));
+    /// assert_eq!(count(held.read(&store, ("loads", &version), &erp)?)?, 1);
+    /// // The next question reads nothing: an adapter without the table answers it as well.
+    /// assert_eq!(count(held.read(&Memory::default(), ("loads", &version), &erp)?)?, 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn read(
         &self,
         adapter: &dyn StorageAdapter,

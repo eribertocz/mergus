@@ -79,6 +79,14 @@ impl Schema {
     /// Fails if `text` is not JSON, or if the schema uses a keyword outside [`KEYWORDS`],
     /// a `$ref` that names no definition of the same document, or a keyword with a value of
     /// the wrong shape.
+    ///
+    /// ```
+    /// use mergus_contracts::Schema;
+    ///
+    /// assert!(Schema::parse(r#"{"type": "string"}"#).is_ok());
+    /// // A keyword the validator does not check is an error, never ignored.
+    /// assert!(Schema::parse(r#"{"type": "string", "minLength": 1}"#).is_err());
+    /// ```
     pub fn parse(text: &str) -> Result<Self, SchemaError> {
         let document: Value = serde_json::from_str(text).map_err(|error| SchemaError {
             pointer: String::new(),
