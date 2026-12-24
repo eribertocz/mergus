@@ -39,6 +39,29 @@ fn mg_req_1204_1_the_code_is_the_tree_without_its_locations() {
     }
 }
 
+/// DuckDB writes what it keeps in a hash table in an order that depends on the system.
+#[test]
+fn mg_req_1204_1_the_code_is_the_same_on_every_system() {
+    let of = |name: &str, items: [&str; 3]| {
+        let items = items.map(|key| json!({ "key": key, "value": 1 }));
+        sql_code(&json!({ "statements": [{ name: items }] }))
+    };
+    for name in [
+        "exclude_list",
+        "named_param_map",
+        "qualified_exclude_list",
+        "rename_list",
+        "replace_list",
+    ] {
+        let sorted = of(name, ["a", "b", "c"]);
+        assert_eq!(of(name, ["c", "a", "b"]), sorted, "{name}");
+        assert_ne!(of(name, ["a", "b", "d"]), sorted, "{name}");
+    }
+    // The columns of a query are in the order it writes them.
+    let written = of("select_list", ["a", "b", "c"]);
+    assert_ne!(of("select_list", ["c", "a", "b"]), written);
+}
+
 #[test]
 fn mg_req_1201_2_a_physical_table_ends_with_the_start_of_the_definition() {
     assert_eq!(
