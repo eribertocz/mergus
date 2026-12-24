@@ -579,7 +579,7 @@ mod plain;
 ";
 
     /// The files of that crate.
-    const FILES: [(&str, &str); 14] = [
+    const FILES: [(&str, &str); 15] = [
         ("lib.rs", LIB),
         ("linux.rs", ""),
         ("unix.rs", ""),
@@ -591,9 +591,13 @@ mod plain;
         ("windows/process.rs", ""),
         ("macos/mod.rs", "mod inner;\n"),
         ("macos/inner.rs", ""),
-        ("plain.rs", "mod kept;\n#[cfg(windows)]\nmod under;\n"),
+        (
+            "plain.rs",
+            "mod kept;\n#[cfg(windows)]\nmod under;\nmod beside;\n",
+        ),
         ("plain/under/mod.rs", ""),
         ("plain/kept.rs", ""),
+        ("plain/beside.rs", ""),
     ];
 
     /// The `cfg` of a `mod` line holds for the file of the module and those under it; one that
@@ -629,6 +633,7 @@ mod plain;
             "both.rs",
             "plain.rs",
             "plain/kept.rs",
+            "plain/beside.rs",
             "undeclared.rs",
             "windows/gone.rs",
         ] {
