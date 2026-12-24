@@ -110,6 +110,22 @@ pub fn sharing(database: &dyn Database) -> Result<Option<Shared>, PortError> {
     }))
 }
 
+/// The database of `shared`, for what runs beside no model, and `cycle` with its models sharing
+/// the machine (MG-REQ-0716); both as they are without one.
+pub fn with_share<'s>(
+    shared: Option<&'s Shared>,
+    database: &'s dyn Database,
+    cycle: Run<'s>,
+) -> (&'s dyn Database, Run<'s>) {
+    match shared {
+        Some(shared) => (
+            shared.database.as_ref(),
+            cycle.with_resources(shared.resources),
+        ),
+        None => (database, cycle),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroU32;

@@ -1,8 +1,12 @@
 //! MG-REQ-1346: where each line of an error comes from.
 
-use crate::catalog;
-use crate::diagnostic::{Diagnostic, Location};
 use crate::layout::render;
+use mergus_contracts::{Diagnostic, Location};
+use std::path::Path;
+
+use mergus_ports::FileSystem as _;
+use mergus_ports::real::RealFileSystem;
+use mergus_runtime::Resolved;
 
 fn diagnostic(code: &'static str, location: Option<Location>, source: Option<&str>) -> Diagnostic {
     Diagnostic {
@@ -24,8 +28,28 @@ fn at(file: &str, line: Option<usize>, column: Option<usize>) -> Option<Location
     })
 }
 
+/// The cause the catalog gives `code`.
+pub(super) fn why(code: &'static str) -> String {
+    Resolved::of(&diagnostic(code, None, None)).unwrap().why
+}
+
+/// The code of every catalog file, but those of a retired code.
+fn codes() -> Vec<&'static str> {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/errors");
+    let mut codes = Vec::new();
+    for path in RealFileSystem.list_dir(Path::new(directory)).unwrap() {
+        let text = String::from_utf8(RealFileSystem.read(&path).unwrap()).unwrap();
+        if !text.contains("\n- Status: retired\n") {
+            let code = path.file_stem().unwrap().to_str().unwrap().to_owned();
+            codes.push(&*code.leak());
+        }
+    }
+    assert!(codes.len() > 200, "{codes:?}");
+    codes
+}
+
 fn text(diagnostic: &Diagnostic) -> String {
-    render(&diagnostic.resolve().unwrap(), false)
+    render(&Resolved::of(diagnostic).unwrap(), false)
 }
 
 #[test]
@@ -101,20 +125,16 @@ fn error_lines_sources_2() {
 fn error_lines_sources_3() {
     let why = "Two files under `models/` have the same stem. Model names are unique in the \
                project, whatever their folder.";
-    assert_eq!(catalog::entry("MG-0301").unwrap().cause, why);
+    assert_eq!(super::layout::why("MG-0301"), why);
     let shown = text(&diagnostic(
         "MG-0301",
         at("models/b/a.sql", None, None),
         None,
     ));
     assert!(shown.contains(&format!("\n   = why: {why}\n")), "{shown}");
-    for entry in catalog::entries() {
-        let entry = entry.unwrap();
-        assert!(
-            !entry.cause.is_empty() && !entry.cause.contains('\n'),
-            "{}",
-            entry.code
-        );
+    for code in codes() {
+        let cause = super::layout::why(code);
+        assert!(!cause.is_empty() && !cause.contains('\n'), "{code}");
     }
 }
 
@@ -123,7 +143,8 @@ fn error_lines_sources_4() {
     let mut precise = diagnostic("MG-1301", None, None);
     precise.hint = Some("Use `validate`.".to_owned());
     assert!(text(&precise).contains("\n   = fix: Use `validate`.\n"));
-    let catalog_hint = catalog::entry("MG-1302").unwrap().hint;
+    let unexplained = diagnostic("MG-1302", None, None);
+    let catalog_hint = Resolved::of(&unexplained).unwrap().hint;
     let generic = text(&diagnostic("MG-1302", None, None));
     assert!(
         generic.contains(&format!("\n   = fix: {catalog_hint}\n")),
@@ -133,8 +154,7 @@ fn error_lines_sources_4() {
 
 /// MG-REQ-1346.5: `more` is always `mergus explain <code>`.
 fn error_lines_sources_5() {
-    for entry in catalog::entries() {
-        let code = entry.unwrap().code;
+    for code in codes() {
         for location in [None, at("project.toml", Some(1), None)] {
             let shown = text(&diagnostic(code, location, Some("x = 1")));
             let last = shown.trim_end().lines().last().unwrap();

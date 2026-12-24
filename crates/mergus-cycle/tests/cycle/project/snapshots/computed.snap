@@ -1,0 +1,145 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/computed.rs
+---
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 2>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 3>", inputs: ["orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "copied", model_id: "mdl_xorr3rvkvxw66fx5", fingerprint: "<hash 4>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 5, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["copied"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 5>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 2>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 6>", inputs: ["orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "copied", model_id: "mdl_xorr3rvkvxw66fx5", fingerprint: "<hash 7>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 5, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["copied"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 5
+started apart
+finished apart true
+started orders
+finished orders true
+tested Test(TestResult { model: "orders", test: "not_null = \"id\"", action: Block, failing_rows: 0, total_rows: 1, examples: Keys([]) })
+tested Test(TestResult { model: "orders", test: "unique = \"id\"", action: Block, failing_rows: 0, total_rows: 1, examples: Keys([]) })
+started after
+finished after true
+started cities
+finished cities true
+started copied
+finished copied true
+tested Test(TestResult { model: "copied", test: "expect = \"id > 5\"", action: Warn, failing_rows: 1, total_rows: 1, examples: NoKey })
+tested FailingRows { model: "copied", test: "expect = \"id > 5\"", rows: [{"1": String("20"), "Total": String("20"), "id": String("2")}] }
+executed
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("apart"), "model": String("after")}
+read {"column_name": String("city"), "input_column": String("c"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("city"), "input_column": String("c"), "input_table": String("raw.seed__codes"), "model": String("cities")}
+read {"column_name": String("city"), "input_column": String("city"), "input_table": String("raw.seed__codes"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("amount"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("o"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("o"), "input_table": String("raw.seed__codes"), "model": String("cities")}
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("orders"), "model": String("copied")}
+read {"column_name": String("1"), "input_column": String("amount"), "input_table": String("orders"), "model": String("copied")}
+read {"column_name": String("Total"), "input_column": String("amount"), "input_table": String("orders"), "model": String("copied")}
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.till__sales"), "model": String("orders")}
+read {"column_name": String("amount"), "input_column": String("amount"), "input_table": String("raw.till__sales"), "model": String("orders")}
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}, {"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("seed"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("codes"), "watermark": String("sha256:<hash 8>")}]
+$ run []
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 5>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 2>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 6>", inputs: ["orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "copied", model_id: "mdl_xorr3rvkvxw66fx5", fingerprint: "<hash 7>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 5, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["copied"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "after": 1,
+                "apart": 1,
+                "cities": 1,
+                "copied": 1,
+                "orders": 1,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ plan []
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 5>", inputs: ["raw.till__sales"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 2>", inputs: ["apart"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 6>", inputs: ["orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "copied", model_id: "mdl_xorr3rvkvxw66fx5", fingerprint: "<hash 7>", inputs: ["orders"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["copied"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+joined []
+extracted first ["orders", "cities", "copied"]
+
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 5>", inputs: ["raw.till__sales"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 6>", inputs: ["orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 5>", inputs: ["raw.till__sales"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 6>", inputs: ["orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 2
+executed
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}]
+$ run ["cities"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 5>", inputs: ["raw.till__sales"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 6>", inputs: ["orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {},
+        },
+    ),
+    warnings: [],
+}
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 5>", inputs: ["raw.till__sales"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 6>", inputs: ["orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 9>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 10>", inputs: ["orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 2
+note `orders` is computed too: `cities` needs it and it has no current result
+started orders
+finished orders true
+tested Test(TestResult { model: "orders", test: "not_null = \"id\"", action: Block, failing_rows: 0, total_rows: 2, examples: Keys([]) })
+tested Test(TestResult { model: "orders", test: "unique = \"id\"", action: Block, failing_rows: 0, total_rows: 2, examples: Keys([]) })
+started cities
+finished cities true
+executed
+read {"column_name": String("city"), "input_column": String("c"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("city"), "input_column": String("c"), "input_table": String("raw.seed__codes"), "model": String("cities")}
+read {"column_name": String("city"), "input_column": String("city"), "input_table": String("raw.seed__codes"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("amount"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("o"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("o"), "input_table": String("raw.seed__codes"), "model": String("cities")}
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.till__sales"), "model": String("orders")}
+read {"column_name": String("amount"), "input_column": String("amount"), "input_table": String("raw.till__sales"), "model": String("orders")}
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(3), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}]
+$ run ["cities"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 9>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 10>", inputs: ["orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "cities": 1,
+                "orders": 2,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ plan ["cities"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 9>", inputs: ["raw.till__sales"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "cities", model_id: "mdl_fdsllyueonvcsyhg", fingerprint: "<hash 10>", inputs: ["orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+joined []
+extracted first ["orders", "cities"]

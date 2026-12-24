@@ -14,7 +14,7 @@ use mergus_publish::JudgedResults;
 use super::candidate::Candidates;
 use super::owners::discard;
 use super::{Run, RunError};
-use crate::{mixed_run, shares_prod_gold};
+use crate::reuse::{mixed_run, shares_prod_gold};
 
 /// The folder of a candidate with one file per model whose blocking tests are left to stage 6
 /// and did not pass on it yet: two models with the same fingerprint have one candidate. One of

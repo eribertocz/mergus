@@ -3,8 +3,8 @@
 use mergus_sim::{SimEnvironment, SimFileSystem, SimRandom};
 use serde_json::Value;
 
+use super::layout::why;
 use super::{Outcome, PROJECT, ROOT, Setup, broken, project};
-use crate::catalog;
 use crate::mode::{Mode, colors, detect};
 
 /// Runs `mergus <args>` in [`ROOT`] of `files`, standard output a terminal or not.
@@ -82,7 +82,7 @@ fn mg_req_1322_error_layout() {
     let diagnostic = &json.of("diagnostic")[0];
     let message = diagnostic["message"].as_str().unwrap();
     let hint = diagnostic["hint"].as_str().unwrap();
-    let why = catalog::entry("MG-0304").unwrap().cause;
+    let why = why("MG-0304");
     let outcome = human(&files, &["validate"], false, &[]);
     let expected = format!(
         "error[MG-0304]: {message}\n\
@@ -134,7 +134,6 @@ fn mg_req_1323_errors_grouped_by_file() {
         outcome.stderr
     );
     assert_eq!(outcome.stderr.matches("error[").count(), 3);
-    interleaved_errors_are_grouped();
 }
 
 #[test]
@@ -262,32 +261,4 @@ fn modes_and_verbosity_4() {
         "{}",
         human_run.stderr
     );
-}
-
-/// Errors of several files, interleaved, come out grouped by file in order of first
-/// appearance; errors without a file come last.
-fn interleaved_errors_are_grouped() {
-    use crate::diagnostic::{Diagnostic, Location, group};
-    let of = |file: Option<&str>, message: &str| Diagnostic {
-        code: "MG-0304",
-        warning: false,
-        message: message.to_owned(),
-        location: file.map(|file| Location {
-            file: file.to_owned(),
-            line: Some(1),
-            column: None,
-        }),
-        hint: None,
-        next: Vec::new(),
-        source: None,
-    };
-    let grouped = group(vec![
-        of(Some("b.toml"), "1"),
-        of(None, "2"),
-        of(Some("a.toml"), "3"),
-        of(Some("b.toml"), "4"),
-        of(Some("a.toml"), "5"),
-    ]);
-    let order: Vec<&str> = grouped.iter().map(|d| d.message.as_str()).collect();
-    assert_eq!(order, ["1", "4", "3", "5", "2"]);
 }

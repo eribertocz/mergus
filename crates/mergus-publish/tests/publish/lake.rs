@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use arrow::datatypes::SchemaRef;
-use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::generated::mergus_plan_v1::Step;
 use mergus_cycle::{
-    Executed, InPlace, ModelWork, Run, SqlWork, Work, judge_results, plan_project, prod_manifest,
-    reused_definitions, shares_prod_gold,
+    CyclePorts, Executed, InPlace, ModelWork, ProjectView, Run, SqlWork, Work, judge_results,
+    plan_project, reused, shares_prod_gold,
 };
 use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::real::{
@@ -35,7 +35,7 @@ use mergus_publish::{
     MonitorHistory, PublishError, PublishTarget, Published, QualityRecord, QualityRecorder,
     ResultPorts, RunPublication, StageTests, TestPlan, publication_target, publish_run,
 };
-use mergus_sim::{SimEnvironment, SimFileSystem};
+use mergus_sim::{SimEnvironment, SimFileSystem, SimKeychain};
 use serde_json::{Value, json};
 
 use crate::small_project::{at, cleared, end, project, read, root};
@@ -185,6 +185,25 @@ impl Lake {
         project
     }
 
+    /// The manifest of `prod` that a run in `environment` reuses.
+    fn prod(&self, environment: &str) -> Option<MergusManifest> {
+        let ports = CyclePorts {
+            files: &self.files,
+            environment: &SimEnvironment::new([("PATH", "/usr/bin")], None),
+            keychain: &SimKeychain::new(),
+            clock: &RealClock::new(),
+            adapter_clock: Arc::new(RealClock::new()),
+            random: &RealRandom::new(),
+            sql_parser: &RealSqlParser::new(),
+            database: Some(&self.database),
+            witness: None,
+            env: environment,
+        };
+        let view = ProjectView::of(&ports, read(&self.files)).unwrap();
+        let reuse = reused(&ports, &view).unwrap()?;
+        Some(reuse.prod().clone())
+    }
+
     /// The plan of the models `selected` of `read` in `environment`, which reuses the tables of
     /// `prod` when there are some; every model when `selected` is empty.
     fn plan(
@@ -199,7 +218,7 @@ impl Lake {
         let names = names.map(str::to_owned).collect();
         let mut request = PlanRequest::new("0.4.0", environment, names);
         if let Some(prod) = prod {
-            request.reuse = reused_definitions(&read.layout, prod);
+            request.reuse = definitions(prod);
         }
         plan_project(read, &request, available).unwrap()
     }
@@ -240,9 +259,7 @@ impl Lake {
     fn compute(&self, id: &str, environment: &str, selected: &[&str]) -> Computed<'_> {
         let every = read(&self.files).configuration;
         let read = self.read(environment);
-        let prod = (environment != PROD)
-            .then(|| prod_manifest(&self.files, root(), &every).unwrap())
-            .flatten();
+        let prod = self.prod(environment);
         let run = Run::begin(&self.files, root(), id, CancelToken::new()).unwrap();
         let of = (environment, selected);
         let plan = self.plan(&read, run.available(), of, prod.as_ref());
@@ -329,6 +346,17 @@ impl Lake {
             pii_key: None,
         }
     }
+}
+
+/// The definition of each model that `prod` published, by the name of the model.
+#[cfg(test)]
+fn definitions(prod: &MergusManifest) -> BTreeMap<String, String> {
+    let tables = prod.tables.iter();
+    let definition = |table: &Table| {
+        let model = table.name.rsplit('.').next()?;
+        Some((model.to_owned(), table.definition.clone()?))
+    };
+    tables.filter_map(definition).collect()
 }
 
 /// The result file of each model of `plan` that `run` has in work.

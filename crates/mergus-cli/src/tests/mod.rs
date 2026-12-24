@@ -1,6 +1,7 @@
 //! Tests of the binary, run on the simulated ports of `mergus-sim`.
 
 mod alerts;
+mod budget;
 mod care;
 mod contract;
 mod dev;
@@ -14,8 +15,6 @@ mod explain;
 mod finalizer;
 mod fmt;
 mod formats;
-mod gates;
-mod growth;
 mod guarantee;
 mod human;
 mod idempotency;
@@ -24,12 +23,12 @@ mod json_stderr;
 mod kept_results;
 mod layout;
 mod lease;
+mod once;
 mod ops;
 mod ops_failures;
 mod partition_by;
 mod plan;
 mod plan_reads;
-mod port_failures;
 mod preview;
 mod project;
 mod publish;
@@ -53,7 +52,6 @@ mod storage;
 mod summaries;
 mod typing;
 
-use std::cell::RefCell;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -65,8 +63,9 @@ use mergus_sim::{
 };
 use serde_json::Value;
 
-use crate::confirm::Confirmations;
-use crate::run::{Answers, Ports, SecretInput, run};
+use mergus_runtime::{Call, Person, Ports};
+
+use crate::run::run;
 pub(crate) use typing::{MemoryOps, NoInput, NoNetwork};
 
 /// The root of the simulated project.
@@ -81,7 +80,7 @@ pub(crate) const START: i128 = 1_795_389_314_123_000_456;
 
 /// The real SQL parser, shared by every test: `validate` checks `.sql` models with DuckDB's
 /// parser itself (MG-REQ-0193).
-static SQL_PARSER: LazyLock<growth::once::Counting> = LazyLock::new(growth::once::Counting::new);
+static SQL_PARSER: LazyLock<once::Counting> = LazyLock::new(once::Counting::new);
 
 /// The children of every simulated run: none is queued, and its process id is 4242.
 static SPAWNER: LazyLock<mergus_sim::SimSpawner> = LazyLock::new(mergus_sim::SimSpawner::default);
@@ -159,7 +158,7 @@ impl Setup<'_> {
 
     /// Runs the binary on simulated ports, `secret set` reading `stdin` and writing into
     /// `keychain`.
-    pub(crate) fn run_on(&self, keychain: &dyn Keychain, stdin: &dyn SecretInput) -> Outcome {
+    pub(crate) fn run_on(&self, keychain: &dyn Keychain, stdin: &dyn Person) -> Outcome {
         self.run_all(None, keychain, stdin, None)
     }
 
@@ -192,7 +191,7 @@ impl Setup<'_> {
         &self,
         config_dir: Option<&str>,
         keychain: &dyn Keychain,
-        stdin: &dyn SecretInput,
+        stdin: &dyn Person,
         database: Option<&dyn Database>,
     ) -> Outcome {
         let cancel = mergus_ports::CancelToken::new();
@@ -203,7 +202,7 @@ impl Setup<'_> {
         &self,
         config_dir: Option<&str>,
         keychain: &dyn Keychain,
-        stdin: &dyn SecretInput,
+        stdin: &dyn Person,
         database: Option<&dyn Database>,
         cancel: mergus_ports::CancelToken,
     ) -> Outcome {
@@ -233,7 +232,7 @@ impl Setup<'_> {
         &self,
         config_dir: Option<&str>,
         keychain: &dyn Keychain,
-        stdin: &dyn SecretInput,
+        stdin: &dyn Person,
         database: Option<&dyn Database>,
         cancel: mergus_ports::CancelToken,
         process: &dyn mergus_ports::Process,
@@ -248,7 +247,7 @@ impl Setup<'_> {
     fn run_all_ports(
         &self,
         config_dir: Option<&str>,
-        (keychain, stdin): (&dyn Keychain, &dyn SecretInput),
+        (keychain, stdin): (&dyn Keychain, &dyn Person),
         database: Option<&dyn Database>,
         cancel: mergus_ports::CancelToken,
         (process, python): (&dyn mergus_ports::Process, &dyn PythonInstaller),
@@ -264,33 +263,29 @@ impl Setup<'_> {
             Timestamp::from_unix_nanos(START),
             ClockFaults::default(),
         );
-        let input = self.input.map(|typed| RefCell::new(typed.as_bytes()));
-        let typing = self.input.map(typing::Typing::new);
+        let person = typing::Console::new(self.input, self.terminal, stdin);
         let ports = Ports {
             environment: &environment,
             files: self.files,
             clock: &clock,
             random: self.random,
             sql_parser: &*SQL_PARSER,
-            terminal: self.terminal,
-            input: input.as_ref().map(|typed| typed as &dyn Answers),
-            confirmations: typing.as_ref().map(|it| it as &dyn Confirmations),
-            stderr_terminal: self.terminal,
-            secret_input: stdin,
             keychain,
             database,
-            cancel,
-            cancel_again: mergus_ports::CancelToken::new(),
             spawner: &*SPAWNER,
             python,
             process,
             witness: None,
             ops_database: Some(ops),
             network: &NoNetwork,
-            env: mergus_project::PROD,
+        };
+        let call = Call {
+            cancel,
+            person: Some(&person),
+            ..Call::default()
         };
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let exit = run(&ports, &mut stdout, &mut stderr);
+        let exit = run(&ports, &call, self.terminal, (&mut stdout, &mut stderr));
         Outcome {
             stdout: String::from_utf8(stdout).unwrap(),
             stderr: String::from_utf8(stderr).unwrap(),

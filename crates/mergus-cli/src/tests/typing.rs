@@ -8,44 +8,63 @@ use mergus_ports::{
     Connection, Database, HttpRequest, HttpResponse, Network, Place, PortError, PortName,
 };
 
-use crate::confirm::{Confirmations, Typed};
-use crate::run::SecretInput;
+use mergus_runtime::{Answer, Asked, CancelToken, Person};
 
-/// What the user types on a terminal at a question: its lines, in order; the end of the input
-/// after them.
-pub(crate) struct Typing(RefCell<std::vec::IntoIter<String>>);
+/// Who sits at a simulated terminal, and what standard input holds for a secret.
+pub(crate) struct Console<'a> {
+    /// The lines typed at a question, in order, when standard input is a terminal; the end of
+    /// the input after them.
+    typed: Option<RefCell<std::vec::IntoIter<String>>>,
+    /// Whether standard error is a terminal.
+    terminal: bool,
+    /// Who gives a secret.
+    stdin: &'a dyn Person,
+}
 
-impl Typing {
-    /// The lines of `typed`.
-    pub(crate) fn new(typed: &str) -> Self {
-        let lines: Vec<String> = typed.lines().map(str::to_owned).collect();
-        Self(RefCell::new(lines.into_iter()))
+impl<'a> Console<'a> {
+    /// A terminal where the user types `typed`, whose standard error is a `terminal` or not,
+    /// and `stdin`, who gives a secret.
+    pub(crate) fn new(typed: Option<&str>, terminal: bool, stdin: &'a dyn Person) -> Self {
+        let lines = |typed: &str| typed.lines().map(str::to_owned).collect::<Vec<_>>();
+        Self {
+            typed: typed.map(|typed| RefCell::new(lines(typed).into_iter())),
+            terminal,
+            stdin,
+        }
     }
 }
 
-impl Confirmations for Typing {
-    fn answer(&self, cancel: &mergus_ports::CancelToken) -> Typed {
-        if cancel.is_cancelled() {
-            return Typed::Cancelled;
+impl Person for Console<'_> {
+    fn can_answer(&self, asked: Asked) -> bool {
+        match asked {
+            Asked::Choice => self.typed.is_some(),
+            Asked::Confirmation => self.typed.is_some() && self.terminal,
+            Asked::Secret => self.stdin.can_answer(asked),
         }
-        self.0.borrow_mut().next().map_or(Typed::End, Typed::Line)
+    }
+
+    fn answer(&self, asked: Asked, cancel: &CancelToken) -> Answer {
+        if asked == Asked::Secret {
+            return self.stdin.answer(asked, cancel);
+        }
+        if asked == Asked::Confirmation && cancel.is_cancelled() {
+            return Answer::Cancelled;
+        }
+        let line = self.typed.as_ref().and_then(|it| it.borrow_mut().next());
+        line.map_or(Answer::Nothing, Answer::Text)
     }
 }
 
 /// Standard input that is not a terminal and holds nothing.
 pub(crate) struct NoInput;
 
-impl SecretInput for NoInput {
-    fn is_terminal(&self) -> bool {
+impl Person for NoInput {
+    fn can_answer(&self, _: Asked) -> bool {
         false
     }
 
-    fn hidden_line(&self) -> Option<String> {
-        None
-    }
-
-    fn all(&self) -> Option<String> {
-        Some(String::new())
+    fn answer(&self, _: Asked, _: &CancelToken) -> Answer {
+        Answer::Text(String::new())
     }
 }
 

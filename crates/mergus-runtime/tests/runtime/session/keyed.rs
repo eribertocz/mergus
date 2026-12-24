@@ -1,0 +1,40 @@
+//! The commands called with an idempotency key (MG-REQ-1313).
+
+use super::{Machine, ask, assert_story, option, word};
+
+/// A project of one model.
+const PROJECT: [(&str, &str); 2] = [
+    ("project.toml", "name = \"shop\"\n"),
+    ("models/orders.sql", "SELECT 1 AS id\n"),
+];
+
+#[test]
+fn mg_req_1313_3_a_cancelled_call_runs_again_with_its_key() {
+    let mut machine = Machine::new(&PROJECT);
+    let key = || option("--idempotency-key", "k1");
+    machine.cancelled = true;
+    let cancelled = ask!(machine, run, RunRequest, key());
+    machine.cancelled = false;
+    let ran = ask!(machine, run, RunRequest, key());
+    assert_eq!((cancelled.exit_code, ran.exit_code), (7, 0));
+    assert!(ran.run_id.is_some());
+}
+
+#[test]
+fn mg_req_1313_a_key_is_of_its_arguments() {
+    let mut machine = Machine::new(&PROJECT);
+    for model in ["days", "weeks"] {
+        let key = option("--idempotency-key", "k1");
+        ask!(machine, new_model, NewModelRequest, word(model), key);
+    }
+    assert_story!(machine, "key_of_others");
+}
+
+#[test]
+fn mg_req_1313_a_key_that_cannot_be_kept_says_its_record() {
+    let mut machine = Machine::new(&PROJECT);
+    machine.write(".mergus/idempotency", "not a directory");
+    let key = option("--idempotency-key", "k1");
+    ask!(machine, new_model, NewModelRequest, word("days"), key);
+    assert_story!(machine, "key_not_kept");
+}

@@ -1,22 +1,13 @@
 //! The rows `mergus dev` shows (MG-REQ-1308) and the parameters given to it (MG-REQ-0697).
 
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 
+use mergus_ports::FileSystem;
 use mergus_ports::real::RealDatabase;
 
 use super::super::publish::run_on;
 use super::super::{PROJECT, ROOT, project};
 use super::{Step, dev_showing, everything, two_models};
-use crate::args::Invocation;
-use crate::preview::LastStep;
-
-/// `mergus dev` with `args`.
-pub(super) fn invocation(args: &[&str]) -> Invocation {
-    let line = [&["dev"], args].concat();
-    let line: Vec<String> = line.into_iter().map(str::to_owned).collect();
-    crate::args::parse(&line).unwrap()
-}
 
 /// MG-REQ-1308: a saved model shows its rows as `mergus preview` does, what the engine rejects
 /// is shown like an error of the project, and nothing is published nor left in scratch.
@@ -25,14 +16,13 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
     let files = two_models();
     let (stdout, stderr) = dev_showing(
         &files,
+        &[],
         &[
             Step::Save("models/orders.sql", "SELECT 10 AS id"),
             Step::Save("models/orders.sql", "SELECT CAST('ten' AS INTEGER) AS id"),
             Step::Save("models/orders.sql", "SELECT id + 5 AS id FROM slow"),
             Step::Interrupt,
         ],
-        &LastStep::new(&invocation(&[])),
-        &AtomicBool::new(false),
     );
     let shown = stdout.matches("model `orders`, step `_step1`: 1 row(s)");
     assert_eq!(shown.count(), 2, "{stdout}{stderr}");
@@ -44,8 +34,10 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
     let made = left.iter().map(|(name, _)| name.as_str());
     let made: Vec<&str> = made.filter(|name| name.contains(".mergus")).collect();
     let previews = "/work/sales/.mergus/work/previews/";
+    let version = "/work/sales/.mergus/state_version";
     assert!(
-        made.iter().all(|name| name.starts_with(previews)),
+        made.iter()
+            .all(|name| name.starts_with(previews) || *name == version),
         "{made:?}"
     );
 }
@@ -55,9 +47,13 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
 #[test]
 fn mg_req_0697_dev_computes_with_another_value() {
     let files = two_models();
-    let asked = invocation(&["--param", "min_id=30"]);
+    let toml = "name = \"sales\"\n[parameters]\nmin_id = 2\n";
+    files
+        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .unwrap();
     let (stdout, stderr) = dev_showing(
         &files,
+        &["--param", "min_id=30"],
         &[
             Step::Save(
                 "project.toml",
@@ -71,8 +67,6 @@ fn mg_req_0697_dev_computes_with_another_value() {
             Step::Save("models/orders.sql", "SELECT $min_id AS other"),
             Step::Interrupt,
         ],
-        &LastStep::new(&asked),
-        &AtomicBool::new(false),
     );
     assert_eq!(stdout.matches("\n30\n").count(), 1, "{stdout}{stderr}");
     assert!(stdout.contains("--param"), "{stdout}");
@@ -113,14 +107,13 @@ fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
                  AT TIME ZONE 'Asia/Tokyo' AS moment";
     let (stdout, stderr) = dev_showing(
         &files,
+        &[],
         &[
             Step::Save("models/orders.sql", LIST),
             Step::Save("models/orders.sql", "SELECT to_json(['a']) AS tags"),
             Step::Save("models/orders.sql", zoned),
             Step::Interrupt,
         ],
-        &LastStep::new(&invocation(&[])),
-        &AtomicBool::new(false),
     );
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
     // The check itself refuses the list: it passes at the start and after the two others.
