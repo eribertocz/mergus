@@ -14,6 +14,7 @@ use arrow::datatypes::{
     TimestampNanosecondType, TimestampSecondType,
 };
 use arrow::error::ArrowError;
+use mergus_contracts::time::{civil_from_days, days_from_civil};
 use mergus_project::Source;
 use mergus_security::{PiiDecision, PiiDecisions, PiiKey};
 use mergus_source::{DeclaredTable, DeletePolicy, load_options};
@@ -153,21 +154,8 @@ where
 /// The day, counted from 1970-01-01, of January 1 of the year of the day `days`, in the
 /// proleptic Gregorian calendar.
 fn year_start(days: i64) -> i64 {
-    // 1970-01-01 is the day 719_162 from 0001-01-01.
-    let from_first = days + 719_162;
-    // The day January 1 is, after `years` whole years from 0001-01-01.
-    let start = |years: i64| {
-        years * 365 + years.div_euclid(4) - years.div_euclid(100) + years.div_euclid(400)
-    };
-    // 146_097 days are 400 years: the guess is a year early at most, never late.
-    let guess = (from_first * 400).div_euclid(146_097);
-    let next = start(guess + 1);
-    let first = if next <= from_first {
-        next
-    } else {
-        start(guess)
-    };
-    first - 719_162
+    let (year, ..) = civil_from_days(days);
+    days_from_civil(year, 1, 1)
 }
 
 /// `table` of `source` as a load whose pseudonyms take `key` reads it: whole, as a table
