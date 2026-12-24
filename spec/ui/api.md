@@ -155,3 +155,18 @@ and a rename). Undo in the editor (MG-REQ-1408.7, phase 0.11) is a new save and 
 - Verify: test `mg_req_1434_concurrent_edit_is_refused`
 - Depends: MG-REQ-0377
 - Decision: 0144
+
+### MG-REQ-1458 · One number follows a request through the platform
+
+1. MG-REQ-1458.1: the HTTP API accepts the header `traceparent` of W3C Trace Context. Every log
+   record of that request, and the run it starts, carry its trace identifier as `trace_id`, an
+   optional member of their contracts.
+2. MG-REQ-1458.2: a missing or malformed header is ignored: the request goes on, without
+   `trace_id`, and answers the same.
+3. MG-REQ-1458.3: the header is data from outside: it never decides a permission, a result or a
+   fingerprint, and nothing but the identifier is kept from it.
+
+- Kind: behavior
+- Verify: test `mg_req_1458_a_request_is_followed_by_its_trace`
+- Depends: MG-REQ-1433, MG-REQ-0260
+- Decision: 0168
