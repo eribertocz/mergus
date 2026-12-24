@@ -170,7 +170,7 @@ fn others<'a>(seen: &'a str, expected: &str) -> Vec<&'a str> {
 }
 
 /// MG-REQ-0688.9: a process outside keeps its limits, its priority and its processors, and gets
-/// no signal; the child changes its own.
+/// no signal; the child changes its own, but for what the system refuses to every confined child.
 #[test]
 fn mg_req_0688_9_only_the_child_itself_is_changed() {
     let setting = setting("change");
@@ -184,10 +184,14 @@ fn mg_req_0688_9_only_the_child_itself_is_changed() {
     let seen = outcome(&setting, "change", &outside);
     assert_eq!(others(&seen, "PermissionDenied"), Vec::<&str>::new());
     let own = outcome(&setting, "change", "0");
-    // On Linux before Landlock 6 no signal is sent at all.
+    // On Linux before Landlock 6 no signal is sent at all. The sandbox of macOS lets no process
+    // change a priority, its own included.
     let refused = others(&own, "ok");
-    let signal = |call: &&str| cfg!(target_os = "linux") && *call == "signal:PermissionDenied";
-    assert!(refused.iter().all(signal), "{own}");
+    let known = |call: &&str| {
+        (cfg!(target_os = "linux") && *call == "signal:PermissionDenied")
+            || (cfg!(target_os = "macos") && *call == "priority:PermissionDenied")
+    };
+    assert!(refused.iter().all(known), "{own}");
 }
 
 #[cfg(target_os = "linux")]

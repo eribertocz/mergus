@@ -210,8 +210,10 @@ fn work_zone(root: &Path) {
 }
 
 /// A step that sets its own limits, priority and processors, as any program may, and cannot
-/// set those of the process that started it.
+/// set those of the process that started it, nor signal it. The sandbox of macOS refuses the
+/// priority of the step itself too.
 const ON_PROCESSES: &str = r#"import os
+import sys
 
 import polars as pl
 
@@ -224,14 +226,23 @@ def _refused(call, *arguments):
     return False
 
 
+def _set_own_priority(process, nice):
+    try:
+        os.setpriority(os.PRIO_PROCESS, process, nice)
+    except PermissionError:
+        if sys.platform != "darwin":
+            raise
+
+
 def steps(stg_sales):
     parent = os.getppid()
     seen = []
     if hasattr(os, "setpriority"):
         nice = os.getpriority(os.PRIO_PROCESS, 0)
-        os.setpriority(os.PRIO_PROCESS, 0, nice)
-        os.setpriority(os.PRIO_PROCESS, os.getpid(), nice)
+        _set_own_priority(0, nice)
+        _set_own_priority(os.getpid(), nice)
         seen.append(_refused(os.setpriority, os.PRIO_PROCESS, parent, nice))
+        seen.append(_refused(os.kill, parent, 0))
     if hasattr(os, "sched_setaffinity"):
         import resource
 

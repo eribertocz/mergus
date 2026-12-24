@@ -13,7 +13,8 @@ const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 /// The start of the profile. `system.sb` is Apple's own list of what every program needs to
 /// start; the rules after it win over it. The paths are parameters, so that no path is read as
-/// a part of the profile.
+/// a part of the profile. Under it a child cannot change the priority of any process, its own
+/// included.
 const PROFILE: &str = include_str!("macos.sb");
 
 /// Checks that `sandbox-exec` is there.
