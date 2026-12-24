@@ -42,7 +42,8 @@ impl Drop for Folders {
 ///
 /// A test has a thread of its own, and the values of a thread are dropped after every variable
 /// of its test: each connection to a file of the folder is closed by then. A test that starts
-/// threads joins them before it ends.
+/// threads joins them before it ends. A library loaded from the folder is never unloaded, and
+/// Windows cannot delete it: such a folder is not made here, it has a fixed name and stays.
 pub fn remove_at_the_end(folder: PathBuf, remove: Remove) {
     static WATCH: Once = Once::new();
     WATCH.call_once(|| {
