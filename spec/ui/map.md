@@ -90,3 +90,28 @@ gold columns that use it:
 - Verify: test `mg_req_1450_column_lineage_drawn_and_explained`
 - Depends: MG-REQ-1122, MG-REQ-1448
 - Decision: 0144
+
+### MG-REQ-1460 · Every table, model and step is explored, and raw is never changed
+
+A person MUST be able to look at the whole of what each part of the way from raw to gold holds:
+
+1. MG-REQ-1460.1: a raw table, a model of any kind and each step of a model have the same view of their
+   rows: all of them, never a sample, read as the person scrolls and never all at once, with the
+   number of rows, the columns with their types, a jump to a row number, and sort and filter done by
+   the engine on all rows.
+2. MG-REQ-1460.2: the rows of a step are those of `mergus preview` (MG-REQ-0680), and those of the last
+   step are the result of the model. The view says whether what it shows is published, or computed
+   for looking only. A step that is being computed shows its progress and can be stopped.
+3. MG-REQ-1460.3: raw is read only: nothing on the screen, and no action of the API, edits, adds or
+   deletes a row or a column of it. The view says so in words and gives the way that exists:
+   from phase 0.11 "Create a model with these data", whose steps read raw and leave it as it is,
+   and before it the command that makes the model.
+4. MG-REQ-1460.4: columns that hold personal data in raw are masked as MG-REQ-1404 says, also in a
+   filter, which never answers what a masked value is, and in the rows of a step.
+5. MG-REQ-1460.5: with 100 million rows the first rows appear in under 1 second, and the memory of
+   the page and of the server does not grow with the rows seen.
+
+- Kind: behavior
+- Verify: test `mg_req_1460_raw_models_and_steps_explored_read_only`
+- Depends: MG-REQ-0680, MG-REQ-1404, MG-REQ-1433, MG-REQ-1449
+- Decision: 0169
