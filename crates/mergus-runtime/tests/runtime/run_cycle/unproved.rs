@@ -15,6 +15,7 @@ use crate::run_cycle::fixture::{
     BIG, Log, STG, at, cleared, database, end, fingerprint, models, plan, project, read, root,
 };
 use crate::run_cycle::live::live;
+use crate::run_cycle::results::damage;
 
 /// Tests that leave those of the models of `left` to stage 6, and fail that of `blocks`.
 struct Left {
@@ -107,6 +108,29 @@ fn mg_req_0803_3_a_result_is_proved_once_the_tests_of_each_of_its_models_passed(
         // They stay proved whatever a later run does.
         assert_eq!(ran(&files, "run4", &tests), ("run3".into(), true, true));
         assert_eq!(ran(&files, "run5", &NONE), ("run3".into(), true, true));
+    }
+}
+
+/// Rows that replace damaged ones are proved only when their own tests passed (MG-REQ-0707.1).
+#[test]
+fn mg_req_0803_3_a_result_that_replaces_a_damaged_one_waits_for_its_own_tests() {
+    let files = both();
+    let left = Left {
+        left: &["orders_big", "orders_same"],
+        blocks: None,
+    };
+    assert_eq!(ran(&files, "run1", &NONE), ("run1".into(), true, true));
+    let project = read(&files);
+    let shared = fingerprint(&plan(&project, &BTreeSet::new(), 1), "orders_big");
+    let rows = at(".mergus/work/candidates")
+        .join(shared)
+        .join("result.arrow");
+    let whole = files.read(&rows).unwrap();
+    for (id, tests, proved) in [("run2", &left, false), ("run3", &NONE, true)] {
+        damage(&files, &rows);
+        let expected = (id.to_owned(), proved, true);
+        assert_eq!(ran(&files, id, tests), expected);
+        assert_eq!(files.read(&rows).unwrap(), whole);
     }
 }
 

@@ -20,9 +20,12 @@ mod state;
 mod summaries;
 mod tables;
 mod target;
+#[cfg(test)]
+mod tests;
 mod unchanged;
 
 use mergus_security::{PiiKey, Witness};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,6 +33,7 @@ use std::time::Duration;
 use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_catalog::{CatalogStore, DEFAULT_ROLLBACK_WINDOW};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::Plan;
 use mergus_ports::{
     CancelToken, Clock, Database, Environment, FileSystem, Process, Random, SqlParser,
@@ -139,7 +143,7 @@ pub fn publish_run(
     let catalog = CatalogStore::local(ports.files, &gold_dir);
     let lake = gold::catalog(&read.root, &target.gold)
         .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
-    let of_prod = ProdGold::of(ports, &read.root, &lake);
+    let of_prod = ProdGold::of((ports.every, ports.prod), &read.root, &lake);
     let previous = previous_of(ports, &catalog, of_prod.as_ref())?;
     let manifest = previous.as_ref().map(Previous::manifest);
     let manifests = ((manifest, ports.prod), ports.shares_prod, of_prod.as_ref());
@@ -178,6 +182,43 @@ pub fn publish_run(
     let mut gold_tables = tables.gold(&at, target.encrypted, &fresh);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
     publish(&stage, &mut adapter, gold_tables, &mut checks)
+}
+
+/// The fingerprint of each skipped step of `plan` whose result the publication of the run of
+/// `read` into `target` reads, to test it and write it in gold: those whose table the current
+/// manifest of `environment` does not name with its definition (MG-REQ-1201.5). `prod`,
+/// `shares_prod` and `every` are those of [`RunPublication`]. Without a manifest that can be
+/// read, every skipped gold step: the publication reports why.
+#[must_use]
+pub fn published_results(
+    files: &dyn FileSystem,
+    (read, plan): (&ReadProject, &Plan),
+    target: &PublishTarget,
+    environment: &str,
+    (prod, shares_prod, every): (Option<&MergusManifest>, bool, Option<&Configuration>),
+) -> BTreeSet<String> {
+    let (directory, _) = gold_place(&read.root, target);
+    let lake = gold::catalog(&read.root, &target.gold).ok();
+    let of_prod = lake.and_then(|lake| ProdGold::of((every, prod), &read.root, &lake));
+    let previous = Previous::read(&CatalogStore::local(files, &directory), environment);
+    let previous = previous.ok().flatten();
+    let manifests = (previous.as_ref().map(Previous::manifest), prod);
+    written_results(read, plan, (manifests, shares_prod, of_prod.as_ref()))
+}
+
+/// The fingerprint of each skipped step of `plan` whose result a publication from `start` writes
+/// in gold, and so reads.
+fn written_results(read: &ReadProject, plan: &Plan, start: tables::Start<'_>) -> BTreeSet<String> {
+    let steps = plan.document().steps.iter();
+    let skipped: BTreeSet<&str> = steps
+        .filter(|step| step.action == StepAction::Skip)
+        .map(|step| step.fingerprint.as_str())
+        .collect();
+    tables::chosen(read, plan, start)
+        .into_iter()
+        .filter(|chosen| chosen.write && skipped.contains(chosen.table.fingerprint.as_str()))
+        .map(|chosen| chosen.table.fingerprint)
+        .collect()
 }
 
 /// The directory of the gold of `target`, for the project at `root`, and its name in a message.

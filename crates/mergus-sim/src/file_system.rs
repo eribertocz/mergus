@@ -184,6 +184,22 @@ impl FileSystem for SimFileSystem {
         lock(&self.state).store(path, contents).map(|_| ())
     }
 
+    /// Writes the kept bytes and `contents` in one step, then syncs the file and its directory.
+    fn append(&self, path: &Path, length: u64, contents: &[u8]) -> Result<(), PortError> {
+        let mut whole = match self.read(path) {
+            Err(PortError::NotFound(_)) if length == 0 => Vec::new(),
+            read => read?,
+        };
+        let kept = usize::try_from(length).unwrap_or(usize::MAX);
+        if whole.len() < kept {
+            return Err(place("append", path).failed("it is shorter than the part to keep"));
+        }
+        whole.truncate(kept);
+        whole.extend_from_slice(contents);
+        self.write(path, &whole)?;
+        self.sync_file(path)
+    }
+
     /// Creates the file `path` if it does not exist, then locks it unless another holder has
     /// it.
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {

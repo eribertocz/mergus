@@ -112,21 +112,25 @@ impl Plan {
 /// [`PlanError::ExecutionFields`] when a step's execution fields break MG-REQ-0747.4, and with
 /// [`PlanError::Emit`] when the plan does not match its contract.
 pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanError> {
-    let graph = Graph::new(models)?;
+    plan_graph(&Graph::new(models)?, request)
+}
+
+/// Plans the selected models of `graph` for `request`, as [`plan`] says.
+fn plan_graph(graph: &Graph<'_>, request: &PlanRequest) -> Result<Plan, PlanError> {
     let is_unknown = |name: &&String| !graph.models.contains_key(name.as_str());
     if let Some(unknown) = request.selected.iter().find(is_unknown) {
         return Err(PlanError::UnknownSelected(unknown.clone()));
     }
-    let refreshes = incremental::resolve(&graph, request)?;
-    let fingerprints = fingerprints(&graph, request)?;
-    let definitions = definitions(&graph, request);
+    let refreshes = incremental::resolve(graph, request)?;
+    let fingerprints = fingerprints(graph, request)?;
+    let definitions = definitions(graph, request);
     let results = Results {
         request,
         fingerprints: &fingerprints,
         definitions: &definitions,
         storage: &refreshes.storage,
     };
-    let steps = steps(&graph, request, &results, &refreshes);
+    let steps = steps(graph, request, &results, &refreshes);
     execution::check(&steps)?;
     let mut document = MergusPlan {
         contract: MergusPlan::NAME.to_owned(),
@@ -137,7 +141,7 @@ pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanErr
         max_parallel: i64::from(request.max_parallel.get()),
         selected: request.selected.iter().cloned().collect(),
         steps,
-        stale_upstream: stale_upstream(&graph, request, &results),
+        stale_upstream: stale_upstream(graph, request, &results),
         gates: None,
     };
     document.plan_id = plan_id(&validate(&document)?);
@@ -146,7 +150,7 @@ pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanErr
     let numbered = document
         .steps
         .iter()
-        .filter_map(|step| models.iter().find(|model| model.name == step.model))
+        .filter_map(|step| graph.models.get(step.model.as_str()).copied())
         .flat_map(numbered_of)
         .collect();
     let (definitions, reused) = planned_definitions(&document.steps, request, &definitions);
@@ -309,13 +313,8 @@ fn stale_upstream(
     request: &PlanRequest,
     results: &Results<'_, '_>,
 ) -> Vec<Stale> {
-    let mut downstream: BTreeMap<&str, &str> = BTreeMap::new();
-    for selected in &request.selected {
-        for ancestor in graph.ancestors(selected) {
-            downstream.entry(ancestor).or_insert(selected.as_str());
-        }
-    }
-    downstream
+    graph
+        .first_downstream(&request.selected)
         .into_iter()
         .filter(|(model, _)| !request.selected.contains(*model))
         .filter(|(model, _)| !results.is_available(model))
@@ -336,44 +335,4 @@ fn plan_id(document: &ValidDocument) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
-
-    use super::plan;
-    use crate::{PlanModel, PlanRequest};
-
-    /// The fingerprint and step inputs of `fact_margin`, which uses the macro `safe_div`
-    /// valued `hash` and reads the seed `raw.seed__countries` valued `seed`.
-    fn fact_margin(hash: &str, seed: &str) -> (String, Vec<String>) {
-        let inputs = ["macro:safe_div", "raw.seed__countries"];
-        let model = PlanModel {
-            name: "fact_margin".to_owned(),
-            model_id: "mdl_aaaaaaaaaaaaaaaa".to_owned(),
-            code: "SELECT safe_div(1, 2) FROM raw.seed__countries\n".to_owned(),
-            config: BTreeMap::new(),
-            inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
-            published: false,
-            steps: Vec::new(),
-        };
-        let selected = BTreeSet::from(["fact_margin".to_owned()]);
-        let mut request = PlanRequest::new("0.4.0", "dev", selected);
-        request
-            .versions
-            .insert("macro:safe_div".to_owned(), Some(hash.to_owned()));
-        request
-            .versions
-            .insert("raw.seed__countries".to_owned(), Some(seed.to_owned()));
-        let planned = plan(&[model], &request).unwrap();
-        let step = &planned.document().steps[0];
-        (step.fingerprint.clone(), step.inputs.clone())
-    }
-
-    #[test]
-    fn mg_req_0644_macro_and_seed_entries_enter_the_fingerprint_only() {
-        let (base, inputs) = fact_margin("sha256:aa", "sha256:cc");
-        assert_eq!(inputs, ["raw.seed__countries"]);
-        assert_eq!(base, fact_margin("sha256:aa", "sha256:cc").0);
-        assert_ne!(base, fact_margin("sha256:bb", "sha256:cc").0);
-        assert_ne!(base, fact_margin("sha256:aa", "sha256:dd").0);
-    }
-}
+mod tests;

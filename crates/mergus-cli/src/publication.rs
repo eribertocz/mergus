@@ -92,9 +92,9 @@ pub(crate) struct RunContext<'a> {
 /// commit it was built from (MG-REQ-1209.3).
 #[derive(Default)]
 pub(crate) struct Origin {
-    shares_prod: bool,
+    pub(crate) shares_prod: bool,
     /// The configuration of every environment.
-    every: Option<Configuration>,
+    pub(crate) every: Option<Configuration>,
     source_commit: Option<String>,
 }
 

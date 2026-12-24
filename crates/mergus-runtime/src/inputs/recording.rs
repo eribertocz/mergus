@@ -1,70 +1,26 @@
 //! The rows of `ops.loads` of the ops tables (MG-REQ-1102.2, decision 0137): each row of the
 //! load registry a run commits (MG-REQ-0514) is kept as the row of its `load` journal line,
-//! read back from the registry once committed. `table_name` is the registry's `table`,
+//! taken from what was written once it is committed. `table_name` is the registry's `table`,
 //! `watermark` its `watermark_after`, `status` `succeeded` for `ok` and `failed` for `failed`,
 //! and `finished_at` is `started_at` plus `duration_ms`.
 
-use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
-use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_catalog::rfc3339;
 use mergus_ports::Timestamp;
 use serde_json::{Map, Value, json};
 
-use crate::registry::LOADS;
-
 /// The rows of the committed registry rows, in the order they were committed.
 pub(crate) type Committed = Arc<Mutex<Vec<Map<String, Value>>>>;
 
-/// The registry rows a run committed, found by reading the registry at each new version.
-#[derive(Debug, Default)]
-pub(crate) struct Recorded {
-    /// The `load_id` of every registry row seen so far.
-    seen: BTreeSet<String>,
-    /// The rows of the rows committed since the registry was first read.
-    pub(crate) committed: Committed,
-}
-
-impl Recorded {
-    /// The rows of `ops` at `version`, the registry before any load of the run, are not the
-    /// run's.
-    pub(crate) fn before(ops: &dyn StorageAdapter, version: Option<&VersionRef>) -> Self {
-        let mut recorded = Self::default();
-        drop(recorded.rows_at(ops, version));
-        recorded
-    }
-
-    /// Keeps the rows of `ops` at `version` that were not seen yet: those committed since.
-    pub(crate) fn note(&mut self, ops: &dyn StorageAdapter, version: Option<&VersionRef>) {
-        let rows = self.rows_at(ops, version);
-        self.committed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(rows);
-    }
-
-    /// The rows of the registry at `version` not seen yet, now seen; none when it cannot
-    /// be read.
-    fn rows_at(
-        &mut self,
-        ops: &dyn StorageAdapter,
-        version: Option<&VersionRef>,
-    ) -> Vec<Map<String, Value>> {
-        let Some(stream) = version.and_then(|version| ops.read_at(LOADS, version).ok()) else {
-            return Vec::new();
-        };
-        let mut found = Vec::new();
-        for batch in stream.flatten() {
-            for (load_id, row) in rows(&batch) {
-                if self.seen.insert(load_id) {
-                    found.push(row);
-                }
-            }
-        }
-        found
-    }
+/// Adds to `committed` the rows of `batches`, registry rows a commit of the run wrote.
+pub(crate) fn keep(committed: &Committed, batches: &[RecordBatch]) {
+    let rows = batches.iter().flat_map(rows).map(|(_, row)| row);
+    committed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(rows);
 }
 
 /// The `ops.loads` rows of a batch of the registry, each with its `load_id`.

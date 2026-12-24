@@ -9,7 +9,7 @@ use std::sync::Arc;
 use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{EngineError, Segment, read_segment};
 use mergus_engine_polars::{Input, Rows};
-use mergus_ports::{PortError, quote_identifier};
+use mergus_ports::{Database, PortError, quote_identifier};
 
 use super::{SqlWork, StepContext, StepFailure};
 
@@ -103,8 +103,12 @@ impl Input for RawRows<'_> {
 
     fn read(&self, columns: &[usize]) -> Result<Rows<'_>, PortError> {
         let segment = self.projected(columns)?;
-        let (database, files) = (self.work.database, self.work.files);
-        let rows = read_segment(database, files, segment, self.context.cancel)
+        let read = |database: &dyn Database| {
+            read_segment(database, self.work.files, segment, self.context.cancel)
+        };
+        let rows = self
+            .context
+            .on(self.work.database, read)
             .map_err(|error| self.stopped(&error))?;
         Ok(Box::new(
             rows.map(|batch| batch.map_err(|error| self.stopped(&error))),
@@ -254,6 +258,7 @@ mod tests {
                 scratch: Path::new("."),
                 cancel: &CancelToken::new(),
                 raw_snapshot: Some(snapshot),
+                session: None,
             };
             work.run(&context).unwrap();
             let bytes = RealFileSystem.read(&output).unwrap();
@@ -288,6 +293,7 @@ mod tests {
             scratch: Path::new("."),
             cancel: &CancelToken::new(),
             raw_snapshot: None,
+            session: None,
         };
         let failed = Failed::default();
         let rows = RawRows::new("raw.orders", &work, &context, &failed).unwrap();
@@ -335,6 +341,7 @@ mod tests {
             scratch: Path::new("."),
             cancel: &cancel,
             raw_snapshot: None,
+            session: None,
         };
         let failed = Failed::default();
         let rows = RawRows::new("raw.missing", &work, &context, &failed).unwrap();

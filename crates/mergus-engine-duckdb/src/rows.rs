@@ -10,6 +10,7 @@ use mergus_ports::{CancelToken, Database, FileSystem, PortError};
 
 use crate::checks::declared;
 use crate::error::refused;
+use crate::input::Held;
 use crate::output::{StepResult, stream};
 use crate::segment::{locked_session, prepare, unless_cancelled};
 use crate::{EngineError, Segment};
@@ -49,8 +50,10 @@ pub fn read_segment(
         declared(table)?;
     }
     unless_cancelled(cancel)?;
-    let mut session = locked_session(database, &segment, cancel)?;
-    let types = prepare(session.as_mut(), files, &segment, cancel)
+    // It writes no file: what it reads is attached, in place.
+    let held = Held::default();
+    let mut session = locked_session(database, &segment, &held, cancel)?;
+    let types = prepare(session.as_mut(), files, (&segment, &held), cancel)
         .map_err(|error| refused(&segment.output.name, error))?;
     let stop = CancelToken::new();
     session.interrupt_on(&stop);

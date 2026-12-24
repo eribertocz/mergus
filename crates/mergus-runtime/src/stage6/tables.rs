@@ -136,9 +136,15 @@ pub(super) fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
         .collect()
 }
 
-/// The gold models of `plan`, each with the rows of its candidate when it is written. A
-/// reused model's `prod` entry is copied unchanged, or, when the gold is `prod`'s, pinned at
-/// the new snapshot (MG-REQ-1209.1).
+/// One gold model of a plan, before its candidate is read.
+pub(super) struct Chosen {
+    /// It, without its rows.
+    pub(super) table: PlanTable,
+    /// Whether this publication writes its candidate.
+    pub(super) write: bool,
+}
+
+/// The gold models of `plan`, each with the rows of its candidate when it is written.
 ///
 /// # Errors
 ///
@@ -147,13 +153,32 @@ fn planned(
     files: &dyn FileSystem,
     read: &ReadProject,
     plan: &Plan,
-    ((previous, prod), shares_prod, gold): Start<'_>,
+    start: Start<'_>,
 ) -> Result<Vec<PlanTable>, PortError> {
+    let with_rows = |mut chosen: Chosen| {
+        if chosen.write {
+            let rows = candidate::read(files, &read.root, &chosen.table.fingerprint)?;
+            chosen.table.rows = Some(rows);
+        }
+        Ok(chosen.table)
+    };
+    let chosen = chosen(read, plan, start).into_iter();
+    chosen.map(with_rows).collect()
+}
+
+/// The gold models of `plan`, and which of them a publication from the manifests writes. A
+/// reused model's `prod` entry is copied unchanged, or, when the gold is `prod`'s, pinned at
+/// the new snapshot (MG-REQ-1209.1).
+pub(super) fn chosen(
+    read: &ReadProject,
+    plan: &Plan,
+    ((previous, prod), shares_prod, gold): Start<'_>,
+) -> Vec<Chosen> {
     let published = published_names(read);
     let named = |manifest: Option<&MergusManifest>, name: &str| {
         manifest.and_then(|m| m.tables.iter().find(|t| t.name == name).cloned())
     };
-    let mut planned = Vec::new();
+    let mut found = Vec::new();
     for step in &plan.document().steps {
         if plan.storage(&step.model) != Some(Storage::Published) {
             continue;
@@ -175,23 +200,21 @@ fn planned(
                 && !gold.is_some_and(|gold| gold.holds(entry))
         });
         let write = !from_prod && (step.action == StepAction::Compute || !same);
-        let rows = write
-            .then(|| candidate::read(files, &read.root, &step.fingerprint))
-            .transpose()?;
-        planned.push(PlanTable {
+        let table = PlanTable {
             model: step.model.clone(),
             name: name.clone(),
             physical,
             definition: definition.to_owned(),
             fingerprint: step.fingerprint.clone(),
-            rows,
+            rows: None,
             previous,
             copied: from_prod && !shares_prod,
             reused: from_prod && shares_prod,
             elsewhere: from_prod && !shares_prod && gold.is_some(),
-        });
+        };
+        found.push(Chosen { table, write });
     }
-    Ok(planned)
+    found
 }
 
 /// The direct upstream models of each model of `plan`.

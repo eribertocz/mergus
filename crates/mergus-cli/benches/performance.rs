@@ -27,6 +27,25 @@ fn validate_200_models(bencher: Bencher<'_, '_>) {
     bencher.bench(|| succeeds(&root, "validate"));
 }
 
+/// `mergus plan` of a chain of 3,000 models: the longest walk of the graph of its size.
+#[divan::bench(sample_count = 10, sample_size = 1)]
+fn plan_chain_of_3000_models(bencher: Bencher<'_, '_>) {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("benchmark-3000-chain");
+    let written = write_chain(&root);
+    assert!(written.is_ok(), "cannot write the project: {written:?}");
+    bencher.bench(|| succeeds(&root, "plan"));
+}
+
+/// `mergus validate` of 1,000 gold tables with `fresh`, each of which reads raw through the
+/// same silver models.
+#[divan::bench(sample_count = 10, sample_size = 1)]
+fn validate_1000_fresh_gold_tables(bencher: Bencher<'_, '_>) {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("benchmark-1000-fresh");
+    let written = write_fresh(&root);
+    assert!(written.is_ok(), "cannot write the project: {written:?}");
+    bencher.bench(|| succeeds(&root, "validate"));
+}
+
 /// `mergus --help`, in a folder without a project.
 #[divan::bench(sample_count = 40, sample_size = 1)]
 fn help(bencher: Bencher<'_, '_>) {
@@ -61,6 +80,52 @@ fn write_project(root: &Path) -> Result<(), PortError> {
         RealFileSystem.write(&path, sql(model).as_bytes())?;
     }
     Ok(())
+}
+
+/// Writes a project of 3,000 models, each of which reads the one before.
+fn write_chain(root: &Path) -> Result<(), PortError> {
+    let models = root.join("models");
+    RealFileSystem.create_dir_all(&models)?;
+    RealFileSystem.write(&root.join("project.toml"), b"name = \"benchmark\"\n")?;
+    for model in 0..3_000_usize {
+        let sql = match model.checked_sub(1) {
+            // sql: identifiers quoted by name, whose names need no quotes: letters, digits and `_`
+            Some(before) => format!("SELECT id FROM stg_{before:04}\n"),
+            None => "SELECT 1::BIGINT AS id\n".to_owned(),
+        };
+        let path = models.join(format!("stg_{model:04}.sql"));
+        RealFileSystem.write(&path, sql.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Writes a project of 10 silver models in a chain that starts at raw, and 1,000 gold tables
+/// with `fresh` that read the last one.
+fn write_fresh(root: &Path) -> Result<(), PortError> {
+    let gold = root.join("models/gold/shop");
+    RealFileSystem.create_dir_all(&gold)?;
+    RealFileSystem.create_dir_all(&root.join("sources"))?;
+    RealFileSystem.write(&root.join("project.toml"), b"name = \"benchmark\"\n")?;
+    let source = "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n\
+                  [tables.orders]\nkey = \"id\"\nincremental = \"at\"\n";
+    RealFileSystem.write(&root.join("sources/erp.toml"), source.as_bytes())?;
+    for model in 0..10_usize {
+        let sql = match model.checked_sub(1) {
+            // sql: identifiers quoted by name, whose names need no quotes: letters, digits and `_`
+            Some(before) => format!("SELECT id FROM stg_{before}\n"),
+            None => "SELECT id FROM raw.erp__orders\n".to_owned(),
+        };
+        let path = root.join(format!("models/stg_{model}.sql"));
+        RealFileSystem.write(&path, sql.as_bytes())?;
+    }
+    let mut options = String::new();
+    for table in 0..1_000 {
+        let name = format!("dim_{table:04}");
+        options.push_str(&format!("[{name}]\nfresh = \"1d\"\n"));
+        let path = gold.join(format!("{name}.sql"));
+        RealFileSystem.write(&path, b"SELECT id FROM stg_9\n")?;
+    }
+    RealFileSystem.write(&gold.join("mergus.toml"), options.as_bytes())
 }
 
 /// The name of a model: those of the last layer are gold, the others silver.

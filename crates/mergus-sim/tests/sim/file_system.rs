@@ -2,9 +2,10 @@
 //! directory whole, and a crash before or after it on demand; and its exclusive locks.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use mergus_ports::{FileSystem, PortError};
-use mergus_sim::SimFileSystem;
+use mergus_sim::{CrashingFileSystem, SimCrash, SimFileSystem};
 
 #[cfg(test)]
 fn with_temporary() -> SimFileSystem {
@@ -132,4 +133,32 @@ fn sim_file_system_renames_a_directory_whole() {
             .is_err()
     );
     assert!(files.exists(from).unwrap());
+}
+
+/// An append keeps the first bytes of the file, and is on disk when it returns
+/// (MG-REQ-1355.3); a process that has not crashed appends the same.
+#[test]
+fn mg_req_1355_simulated_appends_keep_the_first_bytes() {
+    let files = with_temporary();
+    let shared = Arc::new(files);
+    let inner: Arc<dyn FileSystem> = shared.clone();
+    let process = CrashingFileSystem::new(inner, Arc::new(SimCrash::never()));
+    let log = Path::new("/c/log");
+    let appended = |length, contents: &[u8]| -> Option<Vec<u8>> {
+        process.append(log, length, contents).ok()?;
+        shared.crash(1);
+        shared.read(log).ok()
+    };
+    // Only an empty beginning of a missing file can be kept.
+    let missing = process.append(log, 1, b"x");
+    assert!(
+        matches!(missing, Err(PortError::NotFound(_))),
+        "{missing:?}"
+    );
+    assert!(!shared.exists(log).unwrap());
+    assert_eq!(appended(0, b"abc").unwrap(), b"abc");
+    assert_eq!(appended(3, b"de").unwrap(), b"abcde");
+    assert_eq!(appended(2, b"!").unwrap(), b"ab!");
+    assert_eq!(appended(4, b"x"), None);
+    assert_eq!(shared.read(log).unwrap(), b"ab!");
 }

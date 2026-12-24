@@ -5,6 +5,7 @@ use std::path::Path;
 
 use duckdb::Config;
 
+use super::resources::limited;
 use super::{RealDatabase, failed};
 use crate::{Extension, PortError};
 
@@ -68,6 +69,7 @@ impl RealDatabase {
             .and_then(|config| config.with("extension_directory", dir))
             .map_err(failed)?;
         config = spilling(config, self.temp_directory.as_deref())?;
+        config = limited(config, self.limit)?;
         if let Some(repository) = &self.repository {
             config = config
                 .with("custom_extension_repository", repository)

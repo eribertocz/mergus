@@ -26,7 +26,8 @@ use crate::file_step::FileStep;
 use crate::file_types::raw_types;
 use crate::file_write::{commit_file, replace, stage_changes};
 use crate::held::Detected;
-use crate::raw_reads::{of_load, read as read_back, rows_at};
+use crate::raw_reads::{columns_at, of_load, read as read_back, rows_at};
+use crate::raw_rows::holds;
 use crate::{RawError, Stores};
 
 /// What a file load reads and writes, and how far it went.
@@ -246,8 +247,11 @@ fn rewrite(
     let load = ctx.load;
     let error = |error| rows_error(load, error);
     let step = ctx.step;
-    let loaded = loaded(stores, ctx, &read.again, schema)?;
     let leaving = leaving(plan, ctx.options.vanished);
+    if leaving.is_empty() && is_unchanged(stores, ctx, read, schema)? {
+        return Ok(());
+    }
+    let loaded = loaded(stores, ctx, &read.again, schema)?;
     let gone = gone(stores, ctx, &leaving, schema)?;
     let key = &load.table.key;
     let rows = final_rows(&gone, &loaded, &leaving, key, &step.metadata())
@@ -264,6 +268,22 @@ fn rewrite(
     replace(stores.raw, current, &rows.key, rows.replaced, rows.current)?;
     ctx.raw_version = Some(stores.raw.commit().map_err(RawError::Storage)?);
     Ok(())
+}
+
+/// Whether the load changes nothing in raw: it committed no file, resumes no load, and the
+/// current table already holds each column of `schema`. It then makes no commit of raw
+/// (MG-REQ-1355.2).
+fn is_unchanged(
+    stores: &Stores<'_>,
+    ctx: &Ctx<'_>,
+    read: &Read,
+    schema: &SchemaRef,
+) -> Result<bool, FileLoadError> {
+    if ctx.committed || ctx.step.resumed.is_some() || read.widens {
+        return Ok(false);
+    }
+    let current = columns_at(stores.raw, &ctx.current, ctx.raw_version.as_ref())?;
+    Ok(current.is_some_and(|current| holds(&current.schema(), schema)))
 }
 
 /// The rows the load committed to `__changes` that are not deletes, less those of the files

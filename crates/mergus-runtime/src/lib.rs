@@ -175,8 +175,8 @@ pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
 pub use file_names::RAW_COLUMNS;
 pub use file_registry::{FileRecord, FileStatus, LOAD_FILES};
 pub use freshness::{
-    FRESH_WITHOUT_RAW, FreshTable, Judged, add, breaches, fresh_duration, fresh_tables,
-    fresh_without_raw, judge, raw_tables, with_loads,
+    FRESH_WITHOUT_RAW, FreshTable, Judged, Lineage, Readers, add, breaches, fresh_duration,
+    fresh_tables, fresh_without_raw, judge, with_loads,
 };
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
@@ -247,9 +247,9 @@ pub use run::{
     LimitStop, Limits, ModelTimeStop, ModelWork, PREVIEWS, PolarsModel, PolarsParameter,
     PolarsSource, PolarsStep, PolarsWork, RESULT, RUNS, RawSnapshot, ReadError, ReadModel,
     ReadPorts, ReadProject, ResultRecord, ResultTests, ResultVerdict, Run, RunError, RunLock,
-    RunReport, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents, StepFailure,
-    TestedResult, Work, WorkZone, add_uses, model_wall_times, plan_models, plan_project, publishes,
-    read_project, scratch_dir, stored_schema, with_macros,
+    RunReport, Share, Shared, SqlCatalog, SqlInput, SqlWork, StepContext, StepEnd, StepEvents,
+    StepFailure, TestedResult, Work, WorkZone, add_uses, model_wall_times, plan_models,
+    plan_project, publishes, read_project, scratch_dir, sharing, stored_schema, with_macros,
 };
 pub use schedule::{
     AttachSource, Decision, DueCheck, HeldBy, InProgress, ListedFile, NOT_SCHEDULED, Pending,
@@ -266,7 +266,7 @@ pub use separate::check_storage;
 pub use stage6::{
     CLOUD_GOLD, ColumnProfile, MonitorHistory, NO_OSSIE_MODEL, NoRecorder, PublishTarget,
     QualityRecord, QualityRecorder, ResultPorts, RunPublication, StageTests, TargetError, TestPlan,
-    publication_target, publish_run,
+    publication_target, publish_run, published_results,
 };
 pub use steps::{EditedModel, edit_model_steps, save_python_model};
 pub use unclassified::UnclassifiedPii;

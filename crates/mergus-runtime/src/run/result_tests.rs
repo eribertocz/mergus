@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
+use mergus_ports::SessionLimit;
 use mergus_quality::TestResult;
 use serde_json::{Map, Value};
 
@@ -55,6 +56,8 @@ pub struct TestedResult<'a> {
     pub last: bool,
     /// The run's cancel token.
     pub cancel: &'a CancelToken,
+    /// The limit of the DuckDB session of the tests: the share of one model (MG-REQ-0716).
+    pub session: Option<SessionLimit>,
 }
 
 /// What the tests of a result found.

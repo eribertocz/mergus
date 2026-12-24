@@ -5,14 +5,14 @@ use std::collections::BTreeSet;
 
 use mergus_plan::{Cleared, Plan, PlanError, PlanRequest};
 use mergus_runtime::{
-    Adopted, Executed, Intermediates, ReadProject, Run, RunError, RunInputs, TestPlan, Work,
+    Adopted, Executed, Found, Intermediates, ReadProject, Run, RunError, RunInputs, TestPlan, Work,
     plan_project,
 };
 
 use super::extracted::{Ended, extracted};
 use super::reuse::{Reuse, adopt};
 use super::tested::{self, Publishing};
-use super::upstream::Left;
+use super::upstream::{Files, Left};
 use super::{finish, gates, lineage, stored, upstream};
 use crate::detector;
 use crate::diagnostic::Diagnostic;
@@ -51,7 +51,7 @@ pub(super) struct Ran {
     /// The `ops.loads` rows of its loads (MG-REQ-1102.2).
     pub(super) loads: Loads,
     /// The result file of each model the tests name (MG-REQ-0803.4).
-    pub(super) named: Left,
+    pub(super) named: Files,
 }
 
 /// The context of stages 2 to 5: the run's work context, its cycle, which the caller
@@ -60,6 +60,33 @@ pub(super) type StageContext<'s, 'a> = (&'s Context<'a>, &'s Run<'a>, Option<&'s
 
 /// The project of a run, how it was read, and the models its selection names.
 pub(super) type Asked<'s> = (&'s Project, &'s ReadProject, &'s BTreeSet<String>);
+
+/// What the plans of a run are made of.
+pub(super) struct Basis {
+    /// Its available results are the proved ones of `found`.
+    pub(super) request: PlanRequest,
+    /// The results in work that a plan may take.
+    found: Found,
+}
+
+impl Basis {
+    /// That of `request` and of the results `cycle` found when it started.
+    fn new(request: &PlanRequest, cycle: &Run<'_>) -> Self {
+        let (mut request, found) = (request.clone(), cycle.found().clone());
+        request.available.extend(found.proved.iter().cloned());
+        Self { request, found }
+    }
+
+    /// Takes the results `damaged`, whose rows are not those of their checksum, from every later
+    /// plan (MG-REQ-0707.1).
+    pub(super) fn drop_damaged(&mut self, damaged: &BTreeSet<String>) {
+        let found = &mut self.found;
+        let available = &mut self.request.available;
+        for results in [available, &mut found.proved, &mut found.unproved] {
+            results.retain(|fingerprint| !damaged.contains(fingerprint));
+        }
+    }
+}
 
 /// Stages 2 to 5 inside the run cycle of `stage`, which the caller finishes. The first plan,
 /// made with the raw tokens of the last loads, says what to check and to extract; the one
@@ -72,15 +99,14 @@ pub(super) fn stages(
     (request, publishing): (&PlanRequest, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Staged, CliError> {
-    let context = stage.0;
-    let mut request = request.clone();
+    let (context, mut basis) = (stage.0, Basis::new(request, stage.1));
     environment::prepare_own_raw(context.ports, &read.root)?;
     let store = match stored::of_project(context, read)? {
         Ok(store) => store,
         Err(diagnostic) => return Ok(Staged::Refused(vec![diagnostic])),
     };
     let sources = (project, read, store.as_ref());
-    let checked = checked(stage, sources, (&mut request, publishing), output)?;
+    let checked = checked(stage, sources, (&mut basis, publishing), output)?;
     let (plan, cleared) = match checked {
         Ok(checked) => checked,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
@@ -89,8 +115,8 @@ pub(super) fn stages(
         Ok(tests) => tests,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
-    let made = (&request, &plan, &publishing.of_plan(&tests, &plan));
-    let left = match upstream::results(stage, (project, read, asked), made, &Left::new())? {
+    let made = (&basis.request, &plan, &publishing.of_plan(&tests, &plan));
+    let left = match upstream::results(stage, (project, read, asked), made, &Left::default())? {
         Ok(left) => left,
         Err(diagnostics) => return Ok(Staged::Refused(diagnostics)),
     };
@@ -113,7 +139,7 @@ pub(super) fn stages(
         tests,
         publishing,
     };
-    let ended = stage5(stage, (project, read, asked), request, ready, output)?;
+    let ended = stage5(stage, (project, read, asked), basis, ready, output)?;
     staged(&inputs, ended, output)
 }
 
@@ -148,33 +174,33 @@ fn staged(
     })
 }
 
-/// Stages 3 and 4: the first plan of `request`, given the raw tokens of the last loads, and
+/// Stages 3 and 4: the first plan of `basis`, given the raw tokens of the last loads, and
 /// the proof that it passed the gates; or the diagnostics that refuse it.
 fn checked(
-    (context, cycle, reuse): StageContext<'_, '_>,
+    (context, _, reuse): StageContext<'_, '_>,
     (project, read, store): (&Project, &ReadProject, Option<&Intermediates<'_>>),
-    (request, publishing): (&mut PlanRequest, Publishing<'_>),
+    (basis, publishing): (&mut Basis, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Result<(Plan, Cleared), Vec<Diagnostic>>, CliError> {
     // Why the tokens of the last loads, or the stored intermediates, cannot be read is said
     // once the gates passed: a gate can name the cause.
     let mut unread = match tokens(context.ports, read)? {
         Ok(last) => {
-            request.versions = last;
+            basis.request.versions = last;
             None
         }
         Err(diagnostic) => {
-            request.versions = unknown(read);
+            basis.request.versions = unknown(read);
             Some(diagnostic)
         }
     };
     if let (Some(store), None) = (store, &unread) {
         match store.stored() {
-            Ok(found) => request.stored = found,
+            Ok(found) => basis.request.stored = found,
             Err(failure) => unread = Some(stored::of_failure(failure)?),
         }
     }
-    let plan = match plan((project, read), (request, publishing), cycle, output)? {
+    let plan = match plan((project, read), (basis, publishing), output)? {
         Ok(plan) => plan,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
@@ -219,7 +245,7 @@ struct Ready<'r, 'w> {
 fn stage5<'w, 'a: 'w>(
     (context, cycle, reuse): StageContext<'_, 'a>,
     whole: Asked<'_>,
-    mut request: PlanRequest,
+    mut basis: Basis,
     ready: Ready<'_, 'w>,
     output: &mut Output<'_>,
 ) -> Result<Ended, CliError> {
@@ -228,14 +254,14 @@ fn stage5<'w, 'a: 'w>(
     let stage = (context, cycle, reuse);
     let first = (ready.first, ready.left);
     let again = (ready.cleared, inputs, &tests, publishing);
-    let (plan, left) = match extracted(stage, whole, &mut request, first, again, output)? {
+    let (plan, left) = match extracted(stage, whole, &mut basis, first, again, output)? {
         Ok(planned) => planned,
         Err(ended) => return Ok(*ended),
     };
     let tests = publishing.of_plan(&tests, &plan);
     let named = tests.named(&plan);
     let results = (ready.store.as_ref(), left);
-    let adopted = match with_results(stage, (&plan, &request), &named, results)? {
+    let adopted = match with_results(stage, (&plan, &basis.request), &named, results)? {
         Ok(adopted) => adopted,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
@@ -275,7 +301,7 @@ fn with_results<'p>(
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     Ok(adopted
-        .map(|adopted| adopted.with_pinned(left))
+        .map(|adopted| adopted.with_pinned(left.files))
         .map_err(|diagnostic| vec![diagnostic]))
 }
 
@@ -325,17 +351,16 @@ pub(crate) fn unknown(read: &ReadProject) -> Tokens {
         .collect()
 }
 
-/// Stage 3: the plan of `request`, kept for the run report (MG-REQ-1106.3), or the
+/// Stage 3: the plan of `basis`, kept for the run report (MG-REQ-1106.3), or the
 /// diagnostics of a refresh that cannot be planned.
 pub(super) fn plan(
     (project, read): (&Project, &ReadProject),
-    (request, publishing): (&PlanRequest, Publishing<'_>),
-    cycle: &Run<'_>,
+    (basis, publishing): (&Basis, Publishing<'_>),
     output: &mut Output<'_>,
 ) -> Result<Result<Plan, Vec<Diagnostic>>, CliError> {
     let publishes = |plan: &Plan| publishing.publishes(plan);
-    let made = cycle.found().plan(publishes, |available| {
-        plan_project(read, request, available)
+    let made = basis.found.plan(publishes, |available| {
+        plan_project(read, &basis.request, available)
     });
     match made {
         Ok(plan) => {

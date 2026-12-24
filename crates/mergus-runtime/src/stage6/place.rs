@@ -8,13 +8,14 @@ use std::path::Path;
 use mergus_adapter::VersionRef;
 use mergus_adapter_ducklake::DuckLakeSession;
 use mergus_catalog::PinnedTable;
-use mergus_contracts::generated::mergus_manifest_v1::Table;
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_ports::{DuckLakeCatalog, SqlValue, quote_identifier};
+use mergus_project::Configuration;
 
 use super::documents::gold_columns;
+use super::failed;
 use super::gold::{self, GOLD_ALIAS, manifest_location};
 use super::tables::{PlanTable, Start, published_names};
-use super::{RunPublication, failed};
 use crate::reuse::prod_gold;
 use crate::{PublicationStep, PublishError, ReadProject, ReuseError};
 
@@ -91,14 +92,15 @@ pub(super) struct ProdGold {
 
 impl ProdGold {
     /// The gold of `prod` that the run of the project at `root`, which publishes to `own`,
-    /// copies entries from; `None` when it copies none, or `own` is that gold.
+    /// copies entries from, with the configuration of `every` environment and the
+    /// manifest `prod` they come from; `None` when it
+    /// copies none, or `own` is that gold.
     pub(super) fn of(
-        ports: &RunPublication<'_>,
+        (every, prod): (Option<&Configuration>, Option<&MergusManifest>),
         root: &Path,
         own: &DuckLakeCatalog,
     ) -> Option<Self> {
-        let every = ports.every.filter(|_| ports.prod.is_some())?;
-        let storage = prod_gold(every)?;
+        let storage = prod_gold(every.filter(|_| prod.is_some())?)?;
         let catalog = gold::catalog(root, &storage).ok()?;
         (Path::new(&catalog.metadata) != Path::new(&own.metadata)).then(|| Self {
             location: storage.location.clone(),

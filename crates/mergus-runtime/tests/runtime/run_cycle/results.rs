@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
+use std::path::Path;
 
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
@@ -99,6 +100,74 @@ fn mg_req_0707_a_run_of_some_models_keeps_the_results_of_the_others() {
     end(run);
     // What the plan names stays, whatever the models.
     assert!(kept("stg_orders") && !kept("orders_count"));
+}
+
+/// Changes one byte in the middle of the file `path`, whose end still opens; returns what it
+/// held.
+#[cfg(test)]
+pub fn damage(files: &SimFileSystem, path: &Path) -> Vec<u8> {
+    let whole = files.read(path).unwrap();
+    let mut damaged = whole.clone();
+    let middle = damaged.len() / 2;
+    damaged[middle] ^= 0xff;
+    files.write(path, &damaged).unwrap();
+    whole
+}
+
+/// MG-REQ-0707.1 and MG-REQ-0803.3: a run deletes no result that failed its tests, which another
+/// run may read or replace, whole or damaged; it takes none, and says which are damaged.
+#[test]
+fn mg_req_0707_a_failed_result_is_neither_taken_nor_deleted_by_a_check() {
+    let (files, _, first) = finished();
+    let dir = |model: &str| at(CANDIDATES).join(fingerprint(&first, model));
+    for model in ["orders_big", "orders_count"] {
+        files.write(&dir(model).join("failed"), b"").unwrap();
+    }
+    damage(&files, &dir("orders_big").join("result.arrow"));
+    // One that does not even open stays too.
+    files
+        .write(&dir("orders_count").join("result.arrow"), b"")
+        .unwrap();
+
+    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let whole = BTreeSet::from([fingerprint(&first, "stg_orders")]);
+    assert_eq!(run.available(), &whole);
+    let every: BTreeSet<String> = ["stg_orders", "orders_big", "orders_count"]
+        .map(|model| fingerprint(&first, model))
+        .into();
+    let damaged: BTreeSet<String> = every.difference(&whole).cloned().collect();
+    assert_eq!(run.verify(&every).unwrap(), damaged);
+    assert!(files.exists(&dir("orders_big")).unwrap());
+    assert!(files.exists(&dir("orders_count")).unwrap());
+
+    // Without the mark, the same check deletes it.
+    let mark = dir("orders_big").join("failed");
+    files.remove_file(&mark).unwrap();
+    assert_eq!(run.verify(&every).unwrap(), damaged);
+    assert!(!files.exists(&dir("orders_big")).unwrap());
+    end(run);
+}
+
+/// MG-REQ-0707.1: a result computed again, while a damaged one that no step read is still there,
+/// takes its place, and leaves no mark.
+#[test]
+fn mg_req_0707_a_result_computed_again_replaces_a_damaged_one() {
+    let (files, project, first) = finished();
+    let dir = at(CANDIDATES).join(fingerprint(&first, "orders_big"));
+    let rows = dir.join("result.arrow");
+    let whole = damage(&files, &rows);
+
+    let database = database();
+    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let again = plan(&project, &BTreeSet::new(), 1);
+    let mut work = models(&files, &database, &project, &Log::default(), None);
+    run.execute(&run.adopt(&again).unwrap(), &cleared(), &mut work)
+        .unwrap();
+    drop(work);
+    end(run);
+    assert_eq!(files.read(&rows).unwrap(), whole);
+    assert!(!files.exists(&dir.join("failed")).unwrap());
+    assert_eq!(Run::results(&files, root()).unwrap().proved.len(), 3);
 }
 
 /// MG-REQ-0717.1: a model reads the pinned result of one its plan leaves out, though another

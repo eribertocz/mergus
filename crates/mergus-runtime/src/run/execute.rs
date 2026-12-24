@@ -1,3 +1,4 @@
+// size: the scheduling of the steps and what each one ends with, on the same private state
 //! Stage 5: executes the approved plan exactly (MG-REQ-0704). Extractions run first, in
 //! order, then the snapshot of raw every segment reads is taken once; then each computed
 //! step starts once every step it reads has finished, with at most the plan's
@@ -12,6 +13,7 @@ use std::thread;
 
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_plan::Plan;
+use mergus_ports::{Resources, SessionLimit};
 
 use super::candidate::Candidates;
 use super::events::{StepEnd, StepEvents};
@@ -20,6 +22,7 @@ use super::limits::Meter;
 use super::owners::discard;
 use super::progress::{Job, Progress, Ran};
 use super::result_tests::{ResultTests, TestOrder};
+use super::share::share_of;
 use super::{CancelToken, Extraction, ModelWork, RunError, Work};
 
 /// How stage 5 ended.
@@ -58,6 +61,8 @@ pub(crate) struct Stage<'a> {
     pub(crate) meter: &'a Meter<'a>,
     /// The `wall_time` of each model that declares one (MG-REQ-0739.2).
     pub(crate) model_wall_times: &'a BTreeMap<String, std::time::Duration>,
+    /// What the models share, when the database has limits (MG-REQ-0716).
+    pub(crate) resources: Option<Resources>,
     /// The result file of each skipped model read pinned, used when it has no complete
     /// candidate (MG-REQ-1203.2), and of each model read that the plan leaves out.
     pub(crate) pinned: &'a BTreeMap<String, PathBuf>,
@@ -101,19 +106,17 @@ impl Stage<'_> {
                 return Err(RunError::NoWork(step.model.clone()));
             }
         }
-        let limit = usize::try_from(plan.document().max_parallel)
-            .unwrap_or(1)
-            .max(1);
-        self.schedule(steps, &work.models, limit, snapshot, events)
+        let share = share_of(steps, plan.document().max_parallel, self.resources);
+        self.schedule(steps, &work.models, share, snapshot, events)
     }
 
-    /// Runs the computed steps in dependency order, at most `limit` at once, each reading
-    /// raw at `snapshot`.
+    /// Runs the computed steps in dependency order, at most `limit` at once, each with its
+    /// sessions limited to `session` and reading raw at `snapshot`.
     fn schedule(
         &self,
         steps: &[Step],
         models: &BTreeMap<String, Box<dyn ModelWork + '_>>,
-        limit: usize,
+        (limit, session): (usize, Option<SessionLimit>),
         snapshot: Option<i64>,
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
@@ -130,7 +133,7 @@ impl Stage<'_> {
                     let Some(job) = progress.next_ready(&planned) else {
                         break;
                     };
-                    let given = self.inputs_of(&progress, job.step(), models, snapshot);
+                    let given = self.inputs_of(&progress, job.step(), models, (snapshot, session));
                     let sender = sender.clone();
                     progress.running += 1;
                     if let Job::Compute(step) = &job {
@@ -164,7 +167,7 @@ impl Stage<'_> {
         progress: &Progress<'_>,
         step: &Step,
         models: &'j BTreeMap<String, Box<dyn ModelWork + '_>>,
-        snapshot: Option<i64>,
+        (snapshot, session): (Option<i64>, Option<SessionLimit>),
     ) -> JobInputs<'j> {
         let named = self.tests.map(|tests| tests.named(&step.model));
         JobInputs {
@@ -178,6 +181,7 @@ impl Stage<'_> {
                 .cloned()
                 .unwrap_or_default(),
             snapshot,
+            session,
         }
     }
 

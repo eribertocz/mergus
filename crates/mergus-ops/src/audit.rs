@@ -5,13 +5,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use mergus_contracts::canonical_json;
-use mergus_ports::{Clock, FileSystem, PortError, Timestamp};
-use mergus_security::{PREVIOUS, SEQUENCE, Witness, next_link};
+use mergus_ports::{Clock, FileSystem, Timestamp};
+use mergus_security::{PREVIOUS, SEQUENCE, Witness};
 use serde_json::{Map, Value, json};
 
 use crate::error::OpsError;
 use crate::settings::OpsSettings;
 use crate::time::rfc3339;
+
+mod tail;
 
 /// One audited action, as it ends (MG-REQ-1055.1). It holds no secret and no row value.
 #[derive(Clone, Copy, Debug)]
@@ -54,10 +56,11 @@ impl AuditEntry<'_> {
 
 /// Appends `entry` to the audit log of `settings`, creating it when it is missing: one line,
 /// the canonical JSON of the entry with the `sequence` and `previous` that follow the last line
-/// (MG-REQ-1054.2). The log is rewritten whole through a temporary file renamed onto it, under
-/// the lock of the log, so a reader never sees a part of a line. While another command holds
-/// the lock, it waits on `clock` and tries again until the lock is free: no entry is dropped.
-/// The line is checked by `witness` first (MG-REQ-0145).
+/// (MG-REQ-1054.2). Only the end of the log is read and only the line is written, whatever the
+/// size of the log (MG-REQ-1355.3), under the lock of the log. A last line that an earlier
+/// write left cut is dropped: its entry was never whole. While another command holds the lock,
+/// it waits on `clock` and tries again until the lock is free: no entry is dropped. The line
+/// is checked by `witness` first (MG-REQ-0145).
 ///
 /// # Errors
 ///
@@ -86,12 +89,8 @@ pub fn append_audit(
             None => clock.sleep(LOCK_PAUSE),
         }
     };
-    let mut log = match files.read(&path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(PortError::NotFound(_)) => String::new(),
-        Err(error) => return Err(failed(&path)(error)),
-    };
-    let (sequence, previous) = next_link(&log);
+    let end = tail::end(files, &path).map_err(failed(&path))?;
+    let (sequence, previous) = end.next;
     let mut members = entry.members();
     members.insert(SEQUENCE.to_owned(), json!(sequence));
     members.insert(PREVIOUS.to_owned(), json!(previous));
@@ -102,16 +101,11 @@ pub fn append_audit(
             .check(&output, line.as_bytes())
             .map_err(|leak| OpsError::SecretLeak(leak.to_string()))?;
     }
-    if !log.is_empty() && !log.ends_with('\n') {
-        log.push('\n');
-    }
-    log.push_str(&line);
-    log.push('\n');
-    let temporary = settings.dir.join(TEMPORARY);
+    let feed = if end.fed { "" } else { "\n" };
+    let added = format!("{feed}{line}\n");
     files
-        .write(&temporary, log.as_bytes())
-        .map_err(failed(&temporary))?;
-    files.rename(&temporary, &path).map_err(failed(&path))
+        .append(&path, end.length, added.as_bytes())
+        .map_err(failed(&path))
 }
 
 /// How long an append waits before it tries the lock of the log again.
@@ -119,6 +113,3 @@ const LOCK_PAUSE: Duration = Duration::from_millis(10);
 
 /// The lock file of the audit log, in the ops directory.
 const LOCK: &str = ".audit.jsonl.lock";
-
-/// The temporary file a new audit log is written to before it is renamed onto the log.
-const TEMPORARY: &str = ".audit.jsonl.tmp";

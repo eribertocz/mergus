@@ -8,6 +8,7 @@ use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_sim::SimFileSystem;
 
 use super::{forget_candidates, only_diagnostic, ran, step_of, with_staging, write};
+use crate::tests::kept_results::{damage, result};
 use crate::tests::publish::{lake, run_on};
 use crate::tests::{Outcome, ROOT};
 
@@ -115,4 +116,24 @@ fn mg_req_0717_a_left_out_model_is_read_from_the_gold_of_prod() {
     let message = only_diagnostic(&refused, "MG-0720");
     assert!(message.contains("`+big_orders`"), "{message}");
     assert!(refused.of("step_started").is_empty(), "{refused:?}");
+}
+
+/// MG-REQ-0707.1: a run that both reuses and computes gold publishes nothing, and so reads no
+/// result it keeps.
+#[test]
+fn mg_req_0707_a_withheld_publication_reads_no_kept_result() {
+    let Some((files, database)) = published("reuse-withheld") else {
+        return;
+    };
+    let args = ["run", "--env", "staging", "--json"];
+    let staging = ran(&files, &database, 8, &args);
+    let models = ["orders", "big_orders", "revenue"];
+    assert_eq!(actions(&staging, models), ["skip", "compute", "skip"]);
+    let result = result(&staging, "big_orders");
+    let whole = damage(&files, &result);
+
+    write(&files, "macros/net.sql", "CREATE MACRO net(n) AS n - 2;");
+    let staging = ran(&files, &database, 9, &args);
+    assert_eq!(actions(&staging, models), ["skip", "skip", "compute"]);
+    assert_ne!(files.read(&result).unwrap(), whole);
 }
