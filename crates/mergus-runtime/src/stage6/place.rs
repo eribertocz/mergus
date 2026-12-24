@@ -9,7 +9,7 @@ use mergus_adapter::VersionRef;
 use mergus_adapter_ducklake::DuckLakeSession;
 use mergus_catalog::PinnedTable;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_ports::{DuckLakeCatalog, SqlValue, quote_identifier};
+use mergus_ports::{DuckLakeCatalog, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
 use mergus_project::Configuration;
 
 use super::documents::gold_columns;
@@ -63,12 +63,8 @@ impl<'t> Place<'t> {
     }
 
     /// Its table, quoted, as a query names it.
-    pub(super) fn relation(&self) -> String {
-        let (alias, physical) = (
-            quote_identifier(self.alias),
-            quote_identifier(self.physical),
-        );
-        [alias, physical].join(".")
+    pub(super) fn relation(&self) -> SqlText {
+        quote_qualified(&[self.alias, self.physical])
     }
 
     /// How a session reads it by the logical `name`, in a publication of `version`.
@@ -129,10 +125,9 @@ impl ProdGold {
         session: &DuckLakeSession,
         places: impl Iterator<Item = Place<'t>>,
     ) -> Result<(), PublishError> {
-        let sql = format!(
-            // sql: identifiers quoted by quote_identifier
-            "ATTACH ? AS {} (DATA_PATH ?, READ_ONLY)",
-            quote_identifier(PROD_ALIAS)
+        let attach = sql!(
+            "ATTACH ? AS {alias} (DATA_PATH ?, READ_ONLY)",
+            alias = quote_identifier(PROD_ALIAS)
         );
         let params = [
             SqlValue::Text(self.at()),
@@ -146,7 +141,7 @@ impl ProdGold {
         };
         let mut connection = session.connection();
         connection
-            .execute(&sql, &params)
+            .execute(&attach, &params)
             .map_err(|error| unreadable(error.to_string()))?;
         for place in places.filter(|place| place.alias == PROD_ALIAS) {
             gold_columns(connection.as_mut(), place, None).map_err(unreadable)?;
@@ -217,6 +212,7 @@ mod tests {
     use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
     use mergus_ports::{
         Database, DatabaseLocation, DuckLakeCatalog, Environment, Extension, FileSystem, PortError,
+        sql,
     };
 
     use super::{GOLD_ALIAS, PROD_ALIAS, Place, ProdGold, Table, crossed};
@@ -321,8 +317,8 @@ mod tests {
             data_path: [root.join("data").to_str().unwrap(), "/"].concat(),
         };
         writer.attach_ducklake(&catalog).unwrap();
-        let create = "CREATE TABLE mergus_prod_gold.t AS SELECT 1 AS n";
-        writer.execute(create, &[]).unwrap();
+        let create = sql!("CREATE TABLE mergus_prod_gold.t AS SELECT 1 AS n");
+        writer.execute(&create, &[]).unwrap();
         let location = "gold".to_owned();
         Some((database, ProdGold { location, catalog }))
     }
@@ -348,18 +344,18 @@ mod tests {
         prod.attach(&session, [place(Some("1"))].into_iter())
             .unwrap();
         for write in [
-            "INSERT INTO mergus_prod_gold.t VALUES (2)",
-            "DELETE FROM mergus_prod_gold.t",
-            "DROP TABLE mergus_prod_gold.t",
-            "CREATE TABLE mergus_prod_gold.u AS SELECT 1 AS n",
+            sql!("INSERT INTO mergus_prod_gold.t VALUES (2)"),
+            sql!("DELETE FROM mergus_prod_gold.t"),
+            sql!("DROP TABLE mergus_prod_gold.t"),
+            sql!("CREATE TABLE mergus_prod_gold.u AS SELECT 1 AS n"),
         ] {
-            let error = session.connection().execute(write, &[]).unwrap_err();
+            let error = session.connection().execute(&write, &[]).unwrap_err();
             assert!(error.to_string().contains("read-only"), "{write}: {error}");
         }
         // One it pins at a snapshot that does not hold it.
         session
             .connection()
-            .execute("DETACH mergus_prod_gold", &[])
+            .execute(&sql!("DETACH mergus_prod_gold"), &[])
             .unwrap();
         let missing = prod.attach(&session, [place(Some("0"))].into_iter());
         let error = missing.unwrap_err().to_string();

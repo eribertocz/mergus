@@ -6,7 +6,7 @@ use crate::common;
 use std::collections::BTreeMap;
 
 use arrow::array::{Array, StringArray};
-use mergus_ports::{DatabaseConnection, SqlValue};
+use mergus_ports::{DatabaseConnection, SqlText, SqlValue, sql};
 use mergus_quality::{CompileError, QualityQuery, Relation, Scope, Test, compile};
 
 const SETUP: &str = "
@@ -78,10 +78,15 @@ fn query() -> QualityQuery {
 #[test]
 fn mg_req_0812_single_pass_per_table() {
     let query = query();
-    assert_eq!(query.sql.matches("\"orders\"").count(), 1, "{}", query.sql);
+    assert_eq!(
+        query.sql.as_str().matches("\"orders\"").count(),
+        1,
+        "{}",
+        query.sql
+    );
     for written in ["'open'", "$run_date", "$run_time"] {
         assert!(
-            !query.sql.contains(written),
+            !query.sql.as_str().contains(written),
             "values are bound: {}",
             query.sql
         );
@@ -113,9 +118,12 @@ fn mg_req_0812_single_pass_per_table() {
 }
 
 #[cfg(test)]
-fn explain(connection: &mut Box<dyn DatabaseConnection>, sql: &str, values: &[SqlValue]) -> String {
-    let mut statement = String::from("EXPLAIN ");
-    statement.push_str(sql);
+fn explain(
+    connection: &mut Box<dyn DatabaseConnection>,
+    sql: &SqlText,
+    values: &[SqlValue],
+) -> String {
+    let statement = sql!("EXPLAIN {sql}", sql);
     let batches = connection.query_arrow(&statement, values).unwrap();
     let mut plan = String::new();
     for batch in batches {

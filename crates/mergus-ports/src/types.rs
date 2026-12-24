@@ -4,6 +4,7 @@
 
 use arrow::datatypes::{DataType, TimeUnit};
 
+use crate::SqlText;
 use crate::quote::quote_identifier;
 
 /// The widest precision of a `DECIMAL`.
@@ -120,7 +121,7 @@ pub fn held(data_type: &str) -> Option<(&str, DataType)> {
 /// The DuckDB type that holds every value of the Arrow type `data_type` exactly, `None` when
 /// there is none. An instant is held without the zone it is shown in.
 #[must_use]
-pub fn duckdb_type(data_type: &DataType) -> Option<String> {
+pub fn duckdb_type(data_type: &DataType) -> Option<SqlText> {
     const NAMES: [&str; 21] = [
         "BOOLEAN",
         "TINYINT",
@@ -149,14 +150,13 @@ pub fn duckdb_type(data_type: &DataType) -> Option<String> {
         DataType::LargeBinary | DataType::BinaryView => DataType::Binary,
         DataType::Timestamp(unit, Some(_)) => DataType::Timestamp(*unit, Some(UTC.into())),
         DataType::Decimal128(precision, scale) => {
-            let name = format!("DECIMAL({precision},{scale})");
-            return decimal(&name).map(|_| name);
+            return SqlText::column_type(&format!("DECIMAL({precision},{scale})"));
         }
         other => other.clone(),
     };
     let same = Some(Carried::Same(plain));
     let name = NAMES.into_iter().find(|name| scalar(name) == same)?;
-    Some(name.to_owned())
+    SqlText::column_type(name)
 }
 
 /// The change that carries the column `column` of `data_type`, a type no run carries
@@ -172,7 +172,7 @@ pub fn change(column: &str, data_type: &str) -> String {
     };
     let column = match plain(column) {
         true => column.to_owned(),
-        false => quote_identifier(column),
+        false => quote_identifier(column).into(),
     };
     let nested = ["STRUCT(", "TUPLE(", "MAP(", "UNION("];
     if data_type.ends_with(']') {

@@ -23,7 +23,7 @@ use arrow::datatypes::Int64Type;
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{Database, DatabaseLocation, FileSystem};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlText};
 use serde_json::Value;
 
 use crate::support::{mergus, new_project, write};
@@ -143,7 +143,7 @@ fn documents(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 
 /// The one number `query` gives in the operational state of `root`.
 #[cfg(test)]
-fn counted(root: &Path, query: &str) -> usize {
+fn counted(root: &Path, query: &SqlText) -> usize {
     let path = root.join("lake").join("ops").join("ops.duckdb");
     let database = RealDatabase::new(&root.join("cache"));
     let mut connection = database.connect(&DatabaseLocation::File(path)).unwrap();

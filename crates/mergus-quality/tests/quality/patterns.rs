@@ -1,7 +1,7 @@
 //! MG-REQ-0806.2: the patterns of `not_null` against the `GLOB` of a real DuckDB.
 
 use arrow::array::BooleanArray;
-use mergus_ports::{DatabaseConnection, SqlValue};
+use mergus_ports::{DatabaseConnection, SqlValue, sql};
 use mergus_quality::matches_column;
 use proptest::prelude::*;
 
@@ -10,10 +10,10 @@ use crate::common;
 /// Whether DuckDB's `GLOB` matches `name`, without case; `None` when it refuses the pattern.
 #[cfg(test)]
 fn duckdb(connection: &mut Box<dyn DatabaseConnection>, pattern: &str, name: &str) -> Option<bool> {
-    let sql = "SELECT CAST(? AS VARCHAR) GLOB CAST(? AS VARCHAR) AS found";
+    let sql = sql!("SELECT CAST(? AS VARCHAR) GLOB CAST(? AS VARCHAR) AS found");
     let lower = |text: &str| SqlValue::Text(text.to_ascii_lowercase());
     let batches = connection
-        .query_arrow(sql, &[lower(name), lower(pattern)])
+        .query_arrow(&sql, &[lower(name), lower(pattern)])
         .ok()?;
     let found = batches[0].column(0).as_any().downcast_ref::<BooleanArray>();
     found.map(|found| found.value(0))

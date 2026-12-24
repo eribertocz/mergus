@@ -9,7 +9,7 @@ use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, evaluate};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{FileSystem, ResultColumn, Timestamp};
+use mergus_ports::{FileSystem, ResultColumn, Timestamp, sql};
 use mergus_project::Source;
 use mergus_runtime::{
     Attach, Executed, InPlace, InputPorts, InputStores, ModelWork, ReadError, ReadPorts,
@@ -189,7 +189,7 @@ impl World {
                     inner: SqlWork {
                         database: &self.database,
                         files: &self.files,
-                        sql: "SELECT 1 AS id".to_owned(),
+                        sql: sql!("SELECT 1 AS id"),
                         params: Vec::new(),
                         macros: Vec::new(),
                         inputs: Vec::new(),

@@ -3,7 +3,7 @@
 //! session (MG-REQ-0429), is greater than the table's last `watermark_after`.
 
 use arrow::array::{Array, AsArray};
-use mergus_ports::{PortError, SqlValue, quote_identifier};
+use mergus_ports::{PortError, SqlValue, quote_identifier, quote_qualified, sql};
 
 use crate::engine::AttachedSource;
 use crate::table::DeclaredTable;
@@ -23,22 +23,20 @@ pub fn has_newer(
     let Some(column) = &table.incremental else {
         return Ok(false);
     };
-    let from = format!(
-        "{}.{}",
-        quote_identifier(&attached.alias),
-        quote_identifier(&table.name)
-    );
-    let largest = format!("max({})", quote_identifier(column));
+    let from = quote_qualified(&[&attached.alias, &table.name]);
+    let largest = sql!("max({column})", column = quote_identifier(column));
     // The watermark is a bound parameter.
     let (sql, params) = match watermark {
         Some(watermark) => (
-            // sql: identifiers quoted by quote_identifier
-            format!("SELECT coalesce({largest} > ?, false) FROM {from}"),
+            sql!(
+                "SELECT coalesce({largest} > ?, false) FROM {from}",
+                largest,
+                from
+            ),
             vec![SqlValue::Text(watermark.to_owned())],
         ),
         None => (
-            // sql: identifiers quoted by quote_identifier
-            format!("SELECT {largest} IS NOT NULL FROM {from}"),
+            sql!("SELECT {largest} IS NOT NULL FROM {from}", largest, from),
             Vec::new(),
         ),
     };

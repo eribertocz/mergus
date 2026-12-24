@@ -3,7 +3,7 @@
 
 /// The kind of a token.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     /// An identifier, keyword or number.
     Word(String),
     /// One punctuation character.
@@ -14,16 +14,18 @@ pub(super) enum Kind {
 
 /// A token and the line it starts on, starting at 1.
 #[derive(Debug)]
-pub(super) struct Token {
-    pub(super) kind: Kind,
-    pub(super) line: usize,
+pub(crate) struct Token {
+    /// What it is.
+    pub(crate) kind: Kind,
+    /// The line it starts on.
+    pub(crate) line: usize,
 }
 
 /// The string prefixes of Rust: `b"..."`, `r"..."`, `br#"..."#`, `c"..."`, `cr"..."`.
 const STRING_PREFIXES: [&str; 5] = ["b", "r", "br", "c", "cr"];
 
 /// Splits Rust source into tokens.
-pub(super) fn tokens(source: &str) -> Vec<Token> {
+pub(crate) fn tokens(source: &str) -> Vec<Token> {
     lex(source).tokens
 }
 

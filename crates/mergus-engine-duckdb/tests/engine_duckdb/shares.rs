@@ -13,7 +13,7 @@ use mergus_engine_duckdb::{EngineError, Segment, Transport, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
-    FileSystem, LoadedExtension, PortError, SessionLimit, SessionLock, SqlValue,
+    FileSystem, LoadedExtension, PortError, SessionLimit, SessionLock, SqlText, SqlValue,
 };
 
 use crate::real::{read_ipc, scratch, segment, table};
@@ -74,13 +74,13 @@ impl DatabaseConnection for Session {
         self.inner.lock(lock)
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         self.inner.query_arrow(sql, params)
@@ -88,7 +88,7 @@ impl DatabaseConnection for Session {
 
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {

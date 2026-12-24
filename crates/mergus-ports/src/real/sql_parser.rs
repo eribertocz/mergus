@@ -5,16 +5,16 @@ use std::sync::{Mutex, PoisonError};
 
 use duckdb::{Config, Connection};
 
-use crate::{PortError, SqlParser};
+use crate::{PortError, SqlParser, SqlText, sql};
 
 /// The query that returns the tree of its one bound parameter. The SQL text is bound, never
 /// concatenated (MG-REQ-0007), and `json_serialize_sql` only parses it.
-const SERIALIZE: &str = "SELECT json_serialize_sql(CAST(? AS VARCHAR))::VARCHAR";
+const SERIALIZE: SqlText = sql!("SELECT json_serialize_sql(CAST(? AS VARCHAR))::VARCHAR");
 
 /// The query that returns the tree of `SELECT <its one bound parameter>`: DuckDB joins the
 /// text, the expression is bound, never concatenated by Mergus (MG-REQ-0184).
-const SERIALIZE_SELECT_LIST: &str =
-    "SELECT json_serialize_sql('SELECT ' || CAST(? AS VARCHAR))::VARCHAR";
+const SERIALIZE_SELECT_LIST: SqlText =
+    sql!("SELECT json_serialize_sql('SELECT ' || CAST(? AS VARCHAR))::VARCHAR");
 
 /// The most trees kept. A command reads the text of a model several times, and `dev` reads
 /// new ones for as long as it runs.
@@ -38,7 +38,7 @@ impl RealSqlParser {
 
 impl RealSqlParser {
     /// Runs `query`, one of the serializing queries, with `text` bound.
-    fn serialize(&self, query: &str, text: &str) -> Result<String, PortError> {
+    fn serialize(&self, query: &SqlText, text: &str) -> Result<String, PortError> {
         let mut connection = self
             .connection
             .lock()
@@ -52,7 +52,7 @@ impl RealSqlParser {
             ));
         };
         connection
-            .prepare_cached(query)
+            .prepare_cached(query.as_str())
             .and_then(|mut query| query.query_row([text], |row| row.get::<_, String>(0)))
             .map_err(failed)
     }
@@ -64,7 +64,7 @@ impl SqlParser for RealSqlParser {
         if let Some(tree) = trees().get(sql) {
             return Ok(tree.clone());
         }
-        let tree = self.serialize(SERIALIZE, sql)?;
+        let tree = self.serialize(&SERIALIZE, sql)?;
         let mut trees = trees();
         if trees.len() >= KEPT_TREES {
             trees.clear();
@@ -74,7 +74,7 @@ impl SqlParser for RealSqlParser {
     }
 
     fn parse_select_list(&self, expression: &str) -> Result<String, PortError> {
-        self.serialize(SERIALIZE_SELECT_LIST, expression)
+        self.serialize(&SERIALIZE_SELECT_LIST, expression)
     }
 }
 

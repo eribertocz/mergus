@@ -1,7 +1,7 @@
 //! Reading the rows of a query whose every column is text.
 
 use arrow::array::{Array, StringArray};
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlText, SqlValue};
 
 use crate::error::OpsError;
 use crate::store::OpsStore;
@@ -9,7 +9,7 @@ use crate::store::OpsStore;
 /// The rows of `sql` with `params`, each column a `VARCHAR` read as text, `None` for null.
 pub(super) fn texts(
     store: &mut OpsStore,
-    sql: &str,
+    sql: &SqlText,
     params: &[SqlValue],
 ) -> Result<Vec<Vec<Option<String>>>, OpsError> {
     let batches = store

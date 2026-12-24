@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 use duckdb::{Config, Connection};
 
 use super::{RealDatabase, failed};
-use crate::{PortError, Resources, SessionLimit};
+use crate::{PortError, Resources, SessionLimit, sql};
 
 impl RealDatabase {
     /// The resources DuckDB finds when a session opens: its default `memory_limit` is 80 % of
@@ -19,10 +19,14 @@ impl RealDatabase {
         }
         .config()?;
         let connection = Connection::open_in_memory_with_flags(config).map_err(failed)?;
-        let sql = "SELECT current_setting('memory_limit')::VARCHAR, \
-                   current_setting('threads')::BIGINT";
+        let query = sql!(
+            "SELECT current_setting('memory_limit')::VARCHAR, \
+             current_setting('threads')::BIGINT"
+        );
         let row = |row: &duckdb::Row<'_>| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?));
-        let (memory, threads) = connection.query_row(sql, [], row).map_err(failed)?;
+        let (memory, threads) = connection
+            .query_row(query.as_str(), [], row)
+            .map_err(failed)?;
         let limit = bytes(&memory).ok_or_else(|| {
             PortError::Failed(format!("DuckDB gave `{memory}` as its `memory_limit`"))
         })?;
@@ -75,7 +79,7 @@ mod tests {
 
     use super::bytes;
     use crate::real::RealDatabase;
-    use crate::{Database, DatabaseLocation, SessionLimit};
+    use crate::{Database, DatabaseLocation, SessionLimit, sql};
 
     #[test]
     fn mg_req_0716_the_sizes_duckdb_writes_are_read() {
@@ -144,9 +148,11 @@ mod tests {
         let spilling = limited.spilling_to(&spill).unwrap();
         for database in [&limited, &spilling] {
             let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-            let sql = "SELECT 1 WHERE current_setting('memory_limit')::VARCHAR = '64.0 MiB' \
-                       AND current_setting('threads')::BIGINT = 1";
-            let rows = session.query_arrow(sql, &[]).unwrap();
+            let query = sql!(
+                "SELECT 1 WHERE current_setting('memory_limit')::VARCHAR = '64.0 MiB' \
+                 AND current_setting('threads')::BIGINT = 1"
+            );
+            let rows = session.query_arrow(&query, &[]).unwrap();
             assert_eq!(rows.iter().map(|batch| batch.num_rows()).sum::<usize>(), 1);
         }
     }

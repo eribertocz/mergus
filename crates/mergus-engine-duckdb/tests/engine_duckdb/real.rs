@@ -13,8 +13,10 @@ use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, Random, SqlValue};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::{
+    CancelToken, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, quote_literal, sql,
+};
 
 const MADRID: &str = "Europe/Madrid";
 const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
@@ -22,12 +24,7 @@ const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
 /// Returns a new, empty directory under the target directory of the tests.
 #[cfg(test)]
 pub fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-engine-duckdb-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-engine-duckdb")
 }
 
 #[cfg(test)]
@@ -71,7 +68,7 @@ pub fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -
 #[cfg(test)]
 pub fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
     Segment {
-        sql: sql.to_owned(),
+        sql: SqlText::external(sql),
         params: vec![],
         macros: vec![MACRO.to_owned()],
         catalogs: Vec::new(),
@@ -186,12 +183,12 @@ fn mg_req_0180_parquet_input_of_another_type_fails_on_duckdb() {
 
 /// The rows of `sql`, a query of the one column `n`, held as `held`, or why it failed.
 #[cfg(test)]
-fn held(sql: &str, held: DataType) -> Result<ArrayRef, EngineError> {
+fn held(sql: &SqlText, held: DataType) -> Result<ArrayRef, EngineError> {
     let dir = scratch();
     let out = dir.join("held.arrow");
     let schema = Arc::new(Schema::new(vec![Field::new("n", held, true)]));
     let output = table("held", schema, Transport::SharedMemory, &out);
-    run(&dir, &segment(sql, vec![], output))?;
+    run(&dir, &segment(sql.as_str(), vec![], output))?;
     let (_, batches) = read_ipc(&out);
     assert_eq!(batches.len(), 1);
     Ok(Arc::clone(batches[0].column(0)))
@@ -203,26 +200,32 @@ fn mg_req_0604_2_an_integer_of_more_than_38_digits_fails() {
     let decimal = DataType::Decimal128(38, 0);
     let most = "9".repeat(38);
     for (value, data_type) in [
-        (most.clone(), "HUGEINT"),
-        (format!("-{most}"), "HUGEINT"),
-        (most.clone(), "UHUGEINT"),
+        (most.clone(), sql!("HUGEINT")),
+        (format!("-{most}"), sql!("HUGEINT")),
+        (most.clone(), sql!("UHUGEINT")),
     ] {
-        // sql: identifiers quoted by no function: each is a constant of this test
-        let sql = format!("SELECT '{value}'::{data_type} AS n");
+        let sql = sql!(
+            "SELECT {value}::{data_type} AS n",
+            value = quote_literal(&value),
+            data_type
+        );
         let found = held(&sql, decimal.clone()).unwrap();
         let found = found.as_primitive::<Decimal128Type>();
         assert_eq!(found.value(0).to_string(), value);
     }
     let one_more = format!("1{}", "0".repeat(38));
     for (value, data_type) in [
-        (one_more.clone(), "HUGEINT"),
-        (format!("-{one_more}"), "HUGEINT"),
-        (one_more, "UHUGEINT"),
+        (one_more.clone(), sql!("HUGEINT")),
+        (format!("-{one_more}"), sql!("HUGEINT")),
+        (one_more, sql!("UHUGEINT")),
         // What Arrow takes for -1.
-        (u128::MAX.to_string(), "UHUGEINT"),
+        (u128::MAX.to_string(), sql!("UHUGEINT")),
     ] {
-        // sql: identifiers quoted by no function: each is a constant of this test
-        let sql = format!("SELECT NULL::{data_type} AS n UNION ALL SELECT '{value}'::{data_type}");
+        let sql = sql!(
+            "SELECT NULL::{data_type} AS n UNION ALL SELECT {value}::{data_type}",
+            value = quote_literal(&value),
+            data_type
+        );
         let error = held(&sql, decimal.clone()).unwrap_err();
         assert_eq!(error.code(), Some("MG-0101"));
         let expected = format!(
@@ -237,15 +240,20 @@ fn mg_req_0604_2_an_integer_of_more_than_38_digits_fails() {
 fn mg_req_0604_2_text_and_untyped_nulls_are_held_on_duckdb() {
     let id = "00000000-0000-0000-0000-0000000000ff";
     for (sql, expected) in [
-        // sql: identifiers quoted by no function: each is a constant of this test
-        (format!("SELECT '{id}'::UUID AS n"), id),
-        ("SELECT '{\"a\": 1}'::JSON AS n".to_owned(), "{\"a\": 1}"),
-        ("SELECT 'b'::ENUM('a', 'b') AS n".to_owned(), "b"),
+        (sql!("SELECT {id}::UUID AS n", id = quote_literal(id)), id),
+        (
+            sql!(
+                "SELECT {json}::JSON AS n",
+                json = quote_literal("{\"a\": 1}")
+            ),
+            "{\"a\": 1}",
+        ),
+        (sql!("SELECT 'b'::ENUM('a', 'b') AS n"), "b"),
     ] {
         let found = held(&sql, DataType::Utf8).unwrap();
         assert_eq!(found.as_string::<i32>().value(0), expected);
     }
-    let found = held("SELECT NULL AS n", DataType::Int32).unwrap();
+    let found = held(&sql!("SELECT NULL AS n"), DataType::Int32).unwrap();
     assert_eq!((found.len(), found.null_count()), (1, 1));
 }
 
@@ -280,7 +288,7 @@ fn mg_req_0633_duckdb_streams_a_result_in_several_batches() {
     let mut rows = 0;
     session
         .query_arrow_each(
-            "SELECT range AS id FROM range(?)",
+            &sql!("SELECT range AS id FROM range(?)"),
             &[SqlValue::Integer(10_000)],
             &mut |batch| {
                 calls += 1;

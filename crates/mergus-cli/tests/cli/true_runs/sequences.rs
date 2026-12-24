@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_catalog::{CatalogStore, DocumentKind};
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
+use mergus_ports::{FileSystem, quote_integer, sql};
 use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::select;
@@ -71,13 +71,13 @@ fn store(root: &Path, texts: &Texts) {
             }
             continue;
         };
-        let text = text.to_string();
+        let text = quote_integer((*text).into());
         let sql = match name {
-            "clean" => ["SELECT ", &text, " AS id, NULL::INT AS x"].concat(),
-            "c" => ["SELECT ", &text, " AS id"].concat(),
-            _ => ["SELECT id, x + ", &text, " AS x FROM clean"].concat(),
+            "clean" => sql!("SELECT {text} AS id, NULL::INT AS x", text),
+            "c" => sql!("SELECT {text} AS id", text),
+            _ => sql!("SELECT id, x + {text} AS x FROM clean", text),
         };
-        write(&path, &sql);
+        write(&path, sql.as_str());
         if name != "clean" {
             checks.push_str(&format!("[{name}]\nchecks = {{ not_null = [\"id\"] }}\n\n"));
         }

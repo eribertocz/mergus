@@ -12,7 +12,7 @@ mod limits;
 mod live;
 mod model_time;
 mod race;
-mod raw_inputs;
+pub(crate) mod raw_inputs;
 mod results;
 mod resume;
 mod same_result;

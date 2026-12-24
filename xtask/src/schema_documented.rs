@@ -204,15 +204,13 @@ mod tests {
     /// A key of a file that lacks its documentation fails the check, with the name of the file.
     #[test]
     fn mg_req_0385_a_key_without_documentation_fails() {
-        let name = format!("mergus-xtask-{}-schemas", std::process::id());
-        let dir = std::env::temp_dir().join(name);
+        let dir = crate::workspace::tests::scratch("schemas");
         for path in SCHEMAS {
             let path = dir.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, "{\"properties\": {\"key\": {}}}").unwrap();
         }
         let failure = format!("{:?}", super::check(&dir).unwrap_err());
-        std::fs::remove_dir_all(&dir).unwrap();
         for path in SCHEMAS {
             assert!(
                 failure.contains(&format!("{path}: `#/properties/key`")),

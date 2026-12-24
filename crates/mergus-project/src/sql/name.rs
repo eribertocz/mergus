@@ -1,5 +1,7 @@
 //! The names of steps as SQL writes them: quoted only when they must be.
 
+use mergus_ports::quote_identifier;
+
 /// The keywords DuckDB does not accept as a bare name of a table (`duckdb_keywords()`, the
 /// categories `reserved` and `type_function`).
 #[rustfmt::skip]
@@ -29,7 +31,7 @@ pub(crate) fn identifier(name: &str) -> String {
     if bare {
         name.to_owned()
     } else {
-        format!("\"{}\"", name.replace('"', "\"\""))
+        quote_identifier(name).into()
     }
 }
 

@@ -2,6 +2,7 @@
 //! grouped, the owner carried, and the incident resolved by a later run that passes
 //! (MG-REQ-1125).
 
+use mergus_ports::sql;
 use std::time::Duration;
 
 use crate::alerts::common::alerts::{Bench, URL, findings, journal, kinds, pair, webhook};
@@ -61,21 +62,27 @@ fn mg_req_1125_alerts_grouped_by_root_cause() {
             ),
         ]
     );
-    let ids = bench.rows("SELECT incident_id FROM incidents ORDER BY incident_id");
+    let ids = bench.rows(&sql!(
+        "SELECT incident_id FROM incidents ORDER BY incident_id"
+    ));
     assert_eq!(ids.len(), 2);
     let hex =
         |id: &String| id.len() == 32 && id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
     assert!(ids.iter().all(hex));
     assert_eq!(
-        bench.rows("SELECT alert_id FROM alerts ORDER BY alert_id"),
+        bench.rows(&sql!("SELECT alert_id FROM alerts ORDER BY alert_id")),
         ids
     );
     assert_eq!(
-        bench.rows("SELECT coalesce(owner, 'NULL') FROM incidents ORDER BY owner"),
+        bench.rows(&sql!(
+            "SELECT coalesce(owner, 'NULL') FROM incidents ORDER BY owner"
+        )),
         ["sales-data", "NULL"]
     );
     assert_eq!(
-        bench.rows("SELECT model || ' ' || message FROM alerts ORDER BY model"),
+        bench.rows(&sql!(
+            "SELECT model || ' ' || message FROM alerts ORDER BY model"
+        )),
         [
             "silver.customers A secret is missing",
             "silver.orders A secret is missing"
@@ -93,7 +100,7 @@ fn mg_req_1125_repeats_grouped_and_resolved_by_a_passing_run() {
     bench.clock.advance(Duration::from_secs(60));
     bench.check("prod", findings(&three(false), 1, 10), Some(&hook));
     assert_eq!(bench.requests().len(), 0);
-    assert_eq!(bench.rows("SELECT count(*) FROM incidents"), ["2"]);
+    assert_eq!(bench.rows(&sql!("SELECT count(*) FROM incidents")), ["2"]);
     // A later run in which the root models succeed resolves both.
     bench.clock.advance(Duration::from_secs(60));
     bench.check("prod", findings(&three(true), 0, 10), Some(&hook));
@@ -110,7 +117,7 @@ fn mg_req_1125_repeats_grouped_and_resolved_by_a_passing_run() {
             .all(|alert| alert["resolved_at"] == "2026-11-22T23:17:14.000Z")
     );
     assert_eq!(
-        bench.rows("SELECT DISTINCT state FROM incidents"),
+        bench.rows(&sql!("SELECT DISTINCT state FROM incidents")),
         ["resolved"]
     );
 }

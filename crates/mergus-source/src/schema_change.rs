@@ -5,10 +5,9 @@ use std::fmt;
 use arrow::array::{Array, AsArray};
 use arrow::datatypes::DataType;
 use arrow::record_batch::RecordBatch;
-use mergus_ports::PortError;
+use mergus_ports::{PortError, quote_qualified, sql};
 
 use crate::engine::AttachedSource;
-use crate::read::quote_identifier;
 use crate::table::DeclaredTable;
 
 /// A column of a source table, with its type as DuckDB names it.
@@ -114,11 +113,10 @@ pub fn source_columns(
     attached: &mut AttachedSource,
     table: &DeclaredTable,
 ) -> Result<Vec<SourceColumn>, PortError> {
-    let sql = format!(
-        // sql: identifiers quoted by quote_identifier
-        "SELECT column_name, column_type FROM (DESCRIBE {}.{})",
-        quote_identifier(&attached.alias),
-        quote_identifier(&table.name)
+    let name = quote_qualified(&[&attached.alias, &table.name]);
+    let sql = sql!(
+        "SELECT column_name, column_type FROM (DESCRIBE {name})",
+        name
     );
     let batches = attached.connection.query_arrow(&sql, &[])?;
     let mut columns = Vec::new();

@@ -4,6 +4,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use mergus_ports::sql;
+
 use super::{gold_project, model};
 use crate::new_rows_run::{actions, can_publish};
 use crate::support::{mergus, write};
@@ -99,7 +101,10 @@ fn mg_req_1122_6_the_run_that_publishes_the_results_of_another_holds_their_linea
     assert_eq!(code, Some(2), "{events:#?}\n{stderr}");
     write(&b, "SELECT 1 AS id");
     // What a run that failed computed is in the operational state too.
-    let computed = super::counted(&root, "SELECT count(DISTINCT model) FROM ops.ops.lineage");
+    let computed = super::counted(
+        &root,
+        &sql!("SELECT count(DISTINCT model) FROM ops.ops.lineage"),
+    );
     assert_eq!(computed, 2);
     let steps = actions(&super::passes(&root, &["run", "--json"]));
     let skipped = steps.iter().filter(|(_, action)| action == "skip");

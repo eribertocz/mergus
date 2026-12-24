@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use arrow::util::display::array_value_to_string;
 use mergus_plan::stored_names;
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation};
+use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlText};
 use mergus_project::{ConfigFile, ModelOptions, Publication, Source};
 use mergus_runtime::{PiiModel, ProjectPii};
 use queries::{FOLLOWED, OPAQUE};
@@ -101,7 +101,7 @@ fn options(name: &str, publication: Publication) -> ModelOptions {
 /// The columns of `query` under their stored names (MG-REQ-0639), and those that hold the mark.
 fn run(session: &mut dyn DatabaseConnection, query: &str) -> (Vec<String>, BTreeSet<String>) {
     let batches = session
-        .query_arrow(query, &[])
+        .query_arrow(&SqlText::external(query), &[])
         .unwrap_or_else(|error| panic!("{query}: {error}"));
     let schema = batches[0].schema();
     let names: Vec<&String> = schema.fields().iter().map(|field| field.name()).collect();
@@ -124,7 +124,7 @@ fn session() -> (Box<dyn DatabaseConnection>, RealSqlParser) {
     let database = RealDatabase::new(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")));
     let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
     for table in TABLES {
-        session.execute(table, &[]).unwrap();
+        session.execute(&SqlText::external(table), &[]).unwrap();
     }
     (session, RealSqlParser::new())
 }
@@ -170,7 +170,7 @@ fn labels(
             inputs: &raw,
         });
         let create = "CREATE OR REPLACE TABLE stg AS {query}".replace("{query}", upstream);
-        session.execute(&create, &[]).unwrap();
+        session.execute(&SqlText::external(create), &[]).unwrap();
     }
     project.push(PiiModel {
         options: &models[1],

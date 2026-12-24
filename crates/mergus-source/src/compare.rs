@@ -11,7 +11,9 @@ use std::sync::Arc;
 use arrow::array::{ArrayRef, AsArray, BooleanArray, Int64Array, RecordBatch};
 use arrow::compute::{cast, filter_record_batch};
 use arrow::datatypes::{DataType, Int64Type};
-use mergus_ports::{PortError, ResultColumn, SqlValue, Timestamp};
+use mergus_ports::{
+    PortError, ResultColumn, SqlText, SqlValue, Timestamp, quote_identifier, quote_qualified, sql,
+};
 
 use crate::compare_keys::{
     BATCH, DELETED, GONE, Keys, LOADED, POSITION, RAW, SOURCE, counted, failed, list,
@@ -19,7 +21,6 @@ use crate::compare_keys::{
 use crate::incremental::IncrementalReader;
 use crate::incremental_error::{ExtractError, LateRows};
 use crate::options::DeletePolicy;
-use crate::read::quote_identifier;
 use crate::temporal::Temporal;
 
 /// A `compare` whose sides are being written: the keys of the source are, those of raw are
@@ -128,16 +129,18 @@ impl IncrementalReader<'_> {
         columns: &[String],
         window: Option<&String>,
     ) -> Result<(), PortError> {
-        let selected = list("", columns);
-        let alias = quote_identifier(&self.attached.alias);
-        let table = quote_identifier(&self.table.name);
-        // sql: identifiers quoted by quote_identifier
-        let mut sql = format!("CREATE TABLE {SOURCE} AS SELECT {selected} FROM {alias}.{table}");
+        let mut sql = sql!(
+            "CREATE TABLE {table} AS SELECT {selected} FROM {from}",
+            table = quote_identifier(SOURCE),
+            selected = list(&sql!(""), columns),
+            from = quote_qualified(&[&self.attached.alias, &self.table.name])
+        );
         let mut params = Vec::new();
         if let (Some(column), Some(since)) = (&self.table.incremental, window) {
-            sql.push_str(" WHERE ");
-            sql.push_str(&quote_identifier(column));
-            sql.push_str(" >= ?");
+            sql.push(&sql!(
+                " WHERE {column} >= ?",
+                column = quote_identifier(column)
+            ));
             params.push(SqlValue::Text(since.clone()));
         }
         keys.connection.execute(&sql, &params).map(|_| ())
@@ -193,31 +196,45 @@ impl Comparison {
     ///
     /// Fails with [`ExtractError::Port`] when a statement fails.
     pub fn find(mut self) -> Result<Found, ExtractError> {
-        let (columns, same) = (list("m.", &self.keys.key), self.keys.same("s", "m"));
+        let (columns, same) = (
+            list(&sql!("m."), &self.keys.key),
+            self.keys.same(&sql!("s"), &sql!("m")),
+        );
         let merged = self.keys.merged();
-        let mut sql = format!(
-            // sql: identifiers quoted by quote_identifier
-            "CREATE TABLE {DELETED} AS SELECT {columns}, m.{LOADED} FROM ({merged}) AS m \
-             WHERE NOT EXISTS (SELECT 1 FROM {SOURCE} AS s WHERE {same})"
+        let (loaded, deleted) = (quote_identifier(LOADED), quote_identifier(DELETED));
+        let mut sql = sql!(
+            "CREATE TABLE {deleted} AS SELECT {columns}, m.{loaded} FROM ({merged}) AS m \
+             WHERE NOT EXISTS (SELECT 1 FROM {source} AS s WHERE {same})",
+            deleted,
+            columns,
+            loaded,
+            merged,
+            source = quote_identifier(SOURCE),
+            same
         );
         let mut params = Vec::new();
         if let Some((column, Some(window), _)) = &self.incremental {
-            sql.push_str(" AND m.");
-            sql.push_str(&quote_identifier(column));
-            sql.push_str(" >= ?");
+            sql.push(&sql!(
+                " AND m.{column} >= ?",
+                column = quote_identifier(column)
+            ));
             params.push(SqlValue::Text(window.clone()));
         }
         self.keys.connection.execute(&sql, &params)?;
-        let key = list("", &self.keys.key);
-        let batch = format!(
-            // sql: identifiers quoted by quote_identifier
-            "CREATE TABLE {BATCH} AS SELECT {key}, CAST(0 AS BIGINT) AS {POSITION} \
-             FROM {RAW} LIMIT 0"
+        let batch = sql!(
+            "CREATE TABLE {batch} AS SELECT {key}, CAST(0 AS BIGINT) AS {position} \
+             FROM {raw} LIMIT 0",
+            batch = quote_identifier(BATCH),
+            key = list(&sql!(""), &self.keys.key),
+            position = quote_identifier(POSITION),
+            raw = quote_identifier(RAW)
         );
         self.keys.connection.execute(&batch, &[])?;
-        let (loaded, deleted) = (quote_identifier(LOADED), quote_identifier(DELETED));
-        // sql: identifiers quoted by quote_identifier
-        let counts = format!("SELECT count(*), count(*) FILTER ({loaded}) FROM {deleted}");
+        let counts = sql!(
+            "SELECT count(*), count(*) FILTER ({loaded}) FROM {deleted}",
+            loaded,
+            deleted
+        );
         let counts = self.keys.one_row(&counts, &[])?;
         let late = self.late(&merged, &same)?;
         Ok(Found {
@@ -230,15 +247,18 @@ impl Comparison {
 
     /// The source rows missing from raw, `merged`, whose incremental value is older than the
     /// start of the reads (MG-REQ-0420.1).
-    fn late(&mut self, merged: &str, same: &str) -> Result<Option<LateRows>, PortError> {
+    fn late(&mut self, merged: &SqlText, same: &SqlText) -> Result<Option<LateRows>, PortError> {
         let Some((column, _, Some(since))) = &self.incremental else {
             return Ok(None);
         };
         let column = quote_identifier(column);
-        let sql = format!(
-            // sql: identifiers quoted by quote_identifier
-            "SELECT count(*), CAST(min(s.{column}) AS VARCHAR) FROM {SOURCE} AS s \
-             WHERE s.{column} < ? AND NOT EXISTS (SELECT 1 FROM ({merged}) AS m WHERE {same})"
+        let sql = sql!(
+            "SELECT count(*), CAST(min(s.{column}) AS VARCHAR) FROM {source} AS s \
+             WHERE s.{column} < ? AND NOT EXISTS (SELECT 1 FROM ({merged}) AS m WHERE {same})",
+            column,
+            source = quote_identifier(SOURCE),
+            merged,
+            same
         );
         let found = self.keys.one_row(&sql, &[SqlValue::Text(since.clone())])?;
         let count = counted(&found, 0)?;
@@ -270,12 +290,15 @@ impl Found {
         rows: i64,
         loaded: Option<bool>,
     ) -> Result<Vec<RecordBatch>, ExtractError> {
-        let key = list("", &self.keys.key);
-        // sql: identifiers quoted by quote_identifier
-        let mut sql = format!("SELECT {key} FROM {DELETED} WHERE rowid >= ? AND rowid < ?");
+        let mut sql = sql!(
+            "SELECT {key} FROM {deleted} WHERE rowid >= ? AND rowid < ?",
+            key = list(&sql!(""), &self.keys.key),
+            deleted = quote_identifier(DELETED)
+        );
+        let column = quote_identifier(LOADED);
         match loaded {
-            Some(true) => sql.push_str(&[" AND ", LOADED].concat()),
-            Some(false) => sql.push_str(&[" AND NOT ", LOADED].concat()),
+            Some(true) => sql.push(&sql!(" AND {column}", column)),
+            Some(false) => sql.push(&sql!(" AND NOT {column}", column)),
             None => {}
         }
         let params = [
@@ -299,15 +322,16 @@ impl Found {
         let names: Vec<&String> = self.keys.key.iter().collect();
         let rows = Keys::with(&names, batch, vec![(POSITION, positions)])?;
         let table = quote_identifier(BATCH);
-        // sql: identifiers quoted by quote_identifier
-        let empty = format!("DELETE FROM {table}");
+        let empty = sql!("DELETE FROM {table}", table);
         self.keys.connection.execute(&empty, &[])?;
         self.keys.connection.append_arrow(BATCH, &rows)?;
-        let same = self.keys.same("d", "b");
-        let sql = format!(
-            // sql: identifiers quoted by quote_identifier
-            "SELECT b.{POSITION} FROM {BATCH} AS b \
-             WHERE EXISTS (SELECT 1 FROM {DELETED} AS d WHERE {same})"
+        let sql = sql!(
+            "SELECT b.{position} FROM {table} AS b \
+             WHERE EXISTS (SELECT 1 FROM {deleted} AS d WHERE {same})",
+            position = quote_identifier(POSITION),
+            table,
+            deleted = quote_identifier(DELETED),
+            same = self.keys.same(&sql!("d"), &sql!("b"))
         );
         let mut keep = vec![true; batch.num_rows()];
         for found in self.keys.connection.query_arrow(&sql, &[])? {

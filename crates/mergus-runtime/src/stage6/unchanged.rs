@@ -4,14 +4,16 @@
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
 use mergus_adapter::VersionRef;
-use mergus_ports::{DatabaseConnection, SqlValue};
+use mergus_ports::{DatabaseConnection, SqlText, SqlValue, sql};
 
 use super::gold::GOLD_ALIAS;
 
 /// The count, at most one, of the rows of the table of the catalog bound first, in its schema
 /// bound second, named third, that the snapshots from the fourth to the fifth changed.
-const CHANGES: &str = "SELECT count(*) AS changes FROM (SELECT 1 FROM \
-                       ducklake_table_changes(?, ?, ?, ?, ?) LIMIT 1)";
+const CHANGES: SqlText = sql!(
+    "SELECT count(*) AS changes FROM (SELECT 1 FROM \
+                       ducklake_table_changes(?, ?, ?, ?, ?) LIMIT 1)"
+);
 
 /// The schema of every gold table.
 const SCHEMA: &str = "main";
@@ -45,7 +47,7 @@ pub(super) fn unchanged(
         SqlValue::Integer(at),
     ];
     let batches = connection
-        .query_arrow(CHANGES, &params)
+        .query_arrow(&CHANGES, &params)
         .map_err(|error| format!("the changes of `{physical}` cannot be read: {error}"))?;
     let changes = batches
         .first()
@@ -65,7 +67,7 @@ mod tests {
     use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
     use mergus_ports::{
         Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, Extension,
-        FileSystem, PortError,
+        FileSystem, PortError, SqlText, sql,
     };
 
     use super::unchanged;
@@ -74,7 +76,7 @@ mod tests {
     fn snapshot(connection: &mut dyn DatabaseConnection) -> VersionRef {
         let batches = connection
             .query_arrow(
-                "SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_gold')",
+                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_gold')"),
                 &[],
             )
             .unwrap();
@@ -112,26 +114,25 @@ mod tests {
             data_path: format!("{}/", root.join("data").display()),
         };
         connection.attach_ducklake(&lake).unwrap();
-        let run = |connection: &mut Box<dyn DatabaseConnection>, sql: &str| {
-            connection.execute(sql, &[]).unwrap();
+        // The snapshot that `sql` makes.
+        let after = |connection: &mut dyn DatabaseConnection, sql: SqlText| {
+            connection.execute(&sql, &[]).unwrap();
+            snapshot(connection)
         };
-        run(
-            &mut connection,
-            "CREATE TABLE mergus_gold.t AS SELECT * FROM range(3) AS r(n)",
+        let connection = connection.as_mut();
+        let written = after(
+            connection,
+            sql!("CREATE TABLE mergus_gold.t AS SELECT * FROM range(3) AS r(n)"),
         );
-        let written = snapshot(connection.as_mut());
-        run(
-            &mut connection,
-            "CREATE TABLE mergus_gold.other AS SELECT 1 AS n",
+        let other = after(
+            connection,
+            sql!("CREATE TABLE mergus_gold.other AS SELECT 1 AS n"),
         );
-        let other = snapshot(connection.as_mut());
-        assert!(unchanged(connection.as_mut(), "t", &written, &other).unwrap());
-        run(&mut connection, "INSERT INTO mergus_gold.t VALUES (9)");
-        let rewritten = snapshot(connection.as_mut());
-        assert!(!unchanged(connection.as_mut(), "t", &written, &rewritten).unwrap());
-        assert!(unchanged(connection.as_mut(), "t", &rewritten, &rewritten).unwrap());
-        run(&mut connection, "DELETE FROM mergus_gold.t WHERE n = 0");
-        let deleted = snapshot(connection.as_mut());
-        assert!(!unchanged(connection.as_mut(), "t", &rewritten, &deleted).unwrap());
+        assert!(unchanged(connection, "t", &written, &other).unwrap());
+        let rewritten = after(connection, sql!("INSERT INTO mergus_gold.t VALUES (9)"));
+        assert!(!unchanged(connection, "t", &written, &rewritten).unwrap());
+        assert!(unchanged(connection, "t", &rewritten, &rewritten).unwrap());
+        let deleted = after(connection, sql!("DELETE FROM mergus_gold.t WHERE n = 0"));
+        assert!(!unchanged(connection, "t", &rewritten, &deleted).unwrap());
     }
 }

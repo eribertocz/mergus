@@ -3,6 +3,7 @@
 //! (MG-REQ-0804.1), reads only the row it tests (MG-REQ-0807) and uses no parameter but
 //! `$run_date` and `$run_time` (MG-REQ-0804.2).
 
+use mergus_ports::{SqlText, sql};
 use serde_json::{Map, Value};
 
 use crate::{ExprParameter, RunParameter, row};
@@ -39,8 +40,8 @@ const PREFIX: usize = "SELECT ".len();
 
 /// The violation of the condition `text` as the query writes it: false or null. The
 /// newline ends a line comment the text may end with.
-pub(crate) fn negated(text: &str) -> String {
-    format!("NOT coalesce(({text}\n), false)")
+pub(crate) fn negated(text: &SqlText) -> SqlText {
+    sql!("NOT coalesce(({text}\n), false)", text)
 }
 
 /// Whether the tree `tree` of [`negated`] has no parse error: a clause the tree of

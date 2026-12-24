@@ -3,10 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random,
+    ProcessCommand,
 };
 use serde_json::Value;
 
@@ -49,12 +49,7 @@ const CODES: &str = "id\n7\n8\n";
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-cli-{name}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &format!("mergus-cli-{name}"))
 }
 
 #[cfg(test)]

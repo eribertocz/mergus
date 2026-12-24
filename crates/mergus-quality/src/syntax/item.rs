@@ -2,11 +2,10 @@
 //! with and enters a fingerprint with (MG-REQ-0806.8), whichever form writes it.
 
 use mergus_contracts::time::Unit;
-use mergus_ports::{PortError, SqlParser, SqlValue};
+use mergus_ports::{PortError, SqlParser, SqlValue, quote_identifier};
 use serde_json::Value;
 
 use super::table::EXPECT;
-use crate::query::quote;
 use crate::{Action, Check, Test};
 
 /// The seconds of a minute.
@@ -170,7 +169,11 @@ fn sql_name(name: &str, parser: &dyn SqlParser) -> Result<String, PortError> {
     // Only a reference to a column has `column_names`.
     let read = column.and_then(|column| column.pointer("/column_names/0"));
     let bare = read.and_then(Value::as_str) == Some(name);
-    Ok(if bare { name.to_owned() } else { quote(name) })
+    Ok(if bare {
+        name.to_owned()
+    } else {
+        quote_identifier(name).into()
+    })
 }
 
 /// An accepted value as JSON.

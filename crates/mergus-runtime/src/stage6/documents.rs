@@ -13,7 +13,7 @@ use mergus_catalog::{
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::names::catalog::{COLUMNS, NAME, NULLABLE, RELATIONS, SOURCE};
-use mergus_ports::{DatabaseConnection, SqlValue, quote_identifier};
+use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, sql};
 use serde_json::Value;
 
 use super::place::Place;
@@ -81,7 +81,7 @@ fn same_structure(left: &Value, right: &Value) -> bool {
 /// The version of the DuckDB of `connection`, without its leading `v`.
 fn engine_version(connection: &mut dyn DatabaseConnection) -> Result<String, String> {
     let batches = connection
-        .query_arrow("SELECT version()", &[])
+        .query_arrow(&sql!("SELECT version()"), &[])
         .map_err(|error| error.to_string())?;
     let text = batches
         .first()
@@ -106,15 +106,18 @@ pub(super) fn gold_columns(
     let (table, physical) = (place.relation(), place.physical);
     let version = place.pinned().or_else(|| version.cloned());
     let Some(version) = version else {
-        // sql: identifiers quoted by quote_identifier
-        return describe(connection, physical, &format!("SELECT * FROM {table}"), &[]);
+        return describe(
+            connection,
+            physical,
+            &sql!("SELECT * FROM {table}", table),
+            &[],
+        );
     };
     let snapshot: i64 = version
         .as_str()
         .parse()
         .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))?;
-    // sql: identifiers quoted by quote_identifier
-    let sql = format!("SELECT * FROM {table} AT (VERSION => ?)");
+    let sql = sql!("SELECT * FROM {table} AT (VERSION => ?)", table);
     describe(connection, physical, &sql, &[SqlValue::Integer(snapshot)])
 }
 
@@ -124,8 +127,7 @@ pub(super) fn local_columns(
     connection: &mut dyn DatabaseConnection,
     table: &str,
 ) -> Result<Vec<SchemaColumn>, String> {
-    // sql: identifiers quoted by quote_identifier
-    let sql = format!("SELECT * FROM {}", quote_identifier(table));
+    let sql = sql!("SELECT * FROM {name}", name = quote_identifier(table));
     describe(connection, table, &sql, &[])
 }
 
@@ -134,7 +136,7 @@ pub(super) fn local_columns(
 fn describe(
     connection: &mut dyn DatabaseConnection,
     name: &str,
-    sql: &str,
+    sql: &SqlText,
     params: &[SqlValue],
 ) -> Result<Vec<SchemaColumn>, String> {
     let described = connection

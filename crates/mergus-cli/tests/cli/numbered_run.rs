@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random,
+    ProcessCommand,
 };
 use serde_json::Value;
 
@@ -65,10 +65,7 @@ const LINES: [&str; 4] = [
 
 /// A new project of the two models, under the target directory of the tests.
 fn project() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-cli-numbered-{:016x}",
-        RealRandom::new().next_u64()
-    ));
+    let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-numbered");
     write(&root.join("project.toml"), PROJECT);
     let models = root.join("models").join("gold").join("hr");
     write(&models.join("people.sql"), PEOPLE);

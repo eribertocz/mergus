@@ -16,7 +16,7 @@ use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
     Extension, LoadedExtension, MacroRun, PortError, Resources, ResultColumn, SessionLimit,
-    SessionLock, SqlValue, verified_catalog,
+    SessionLock, SqlText, SqlValue, sql, verified_catalog,
 };
 use locked::checked;
 use protection::not_loaded;
@@ -36,6 +36,12 @@ mod zones;
 
 /// The host DuckDB downloads its extensions from (MG-REQ-0194.1).
 const HOST: &str = "extensions.duckdb.org";
+
+/// Whether an extension is installed, and its version.
+const STATUS: SqlText = sql!(
+    "SELECT installed, coalesce(extension_version, '') FROM duckdb_extensions() \
+     WHERE extension_name = ? OR list_contains(aliases, ?)"
+);
 
 /// How often a running statement looks at its cancel token.
 const POLL: Duration = Duration::from_millis(10);
@@ -168,7 +174,7 @@ impl Database for RealDatabase {
 
     /// Opens the session with the configuration of every connection, then turns external
     /// access off and locks the configuration.
-    fn run_macros(&self, script: &str) -> Result<MacroRun, PortError> {
+    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
         sandbox::run(self.config()?, script)
     }
 }
@@ -193,12 +199,9 @@ impl RealConnection {
     fn status(&self, extension: Extension) -> Result<(bool, String), PortError> {
         let name = extension.name();
         self.connection
-            .query_row(
-                "SELECT installed, coalesce(extension_version, '') FROM duckdb_extensions() \
-                 WHERE extension_name = ? OR list_contains(aliases, ?)",
-                [name, name],
-                |row| Ok((row.get::<_, bool>(0)?, row.get::<_, String>(1)?)),
-            )
+            .query_row(STATUS.as_str(), [name, name], |row| {
+                Ok((row.get::<_, bool>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(failed)
     }
 }
@@ -212,23 +215,26 @@ impl DatabaseConnection for RealConnection {
         locked::lock(&self.connection, self.spill.as_deref(), lock).map(|()| self.locked = true)
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
             connection
-                .execute(sql, duckdb::params_from_iter(params.iter().map(value)))
+                .execute(
+                    sql.as_str(),
+                    duckdb::params_from_iter(params.iter().map(value)),
+                )
                 .map_err(failed)
         })
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
-            let mut statement = connection.prepare(sql).map_err(&failed)?;
+            let mut statement = connection.prepare(sql.as_str()).map_err(&failed)?;
             let batches = statement
                 .query_arrow(duckdb::params_from_iter(params.iter().map(value)))
                 .map_err(failed)?
@@ -242,13 +248,13 @@ impl DatabaseConnection for RealConnection {
     /// returned, never a panic.
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
         let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
-            let mut statement = connection.prepare(sql).map_err(&failed)?;
+            let mut statement = connection.prepare(sql.as_str()).map_err(&failed)?;
             let batches = statement
                 .stream_arrow(duckdb::params_from_iter(params.iter().map(value)))
                 .map_err(&failed)?;
@@ -273,11 +279,17 @@ impl DatabaseConnection for RealConnection {
 
     /// Binds `sql` with `params` under `DESCRIBE`, which gives the names and types of its
     /// result and runs none of it.
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
-        // The text is a query, never a value: values are only ever bound (MG-REQ-0007).
-        let describe = format!("DESCRIBE {sql}");
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
+        let describe = sql!("DESCRIBE {sql}", sql);
         let refused = checked(self.locked, unprepared);
-        let mut statement = self.connection.prepare(&describe).map_err(&refused)?;
+        let mut statement = self
+            .connection
+            .prepare(describe.as_str())
+            .map_err(&refused)?;
         statement
             .query_map(duckdb::params_from_iter(params.iter().map(value)), |row| {
                 Ok(ResultColumn {
@@ -302,14 +314,14 @@ impl DatabaseConnection for RealConnection {
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
         let name = extension.name();
+        let quoted = quote_identifier(name);
         let (installed, _) = self.status(extension)?;
         if !installed {
             // Made here, so that a cache that cannot be written keeps its kind.
             std::fs::create_dir_all(&self.extension_dir)
                 .map_err(|error| files::place("create", &self.extension_dir).io(&error))?;
-            // The names are those of `Extension`, never user text.
             self.connection
-                .execute_batch(&format!("INSTALL {name}"))
+                .execute_batch(sql!("INSTALL {quoted}", quoted).as_str())
                 .map_err(|_| PortError::ExtensionUnavailable {
                     extension: name.to_owned(),
                     host: self.host.clone(),
@@ -317,7 +329,7 @@ impl DatabaseConnection for RealConnection {
                 })?;
         }
         self.connection
-            .execute_batch(&format!("LOAD {name}"))
+            .execute_batch(sql!("LOAD {quoted}", quoted).as_str())
             .map_err(|error| not_loaded(extension, &self.extension_dir, error))?;
         let (_, version) = self.status(extension)?;
         self.loaded.retain(|loaded| loaded.extension != extension);
@@ -333,10 +345,12 @@ impl DatabaseConnection for RealConnection {
         let metadata = format!("ducklake:{}", verified_catalog(&catalog.metadata)?);
         self.load_extension(Extension::DuckLake)?;
         let alias = quote_identifier(&catalog.alias);
-        // sql: identifiers quoted by quote_identifier
-        let attach = format!("ATTACH ? AS {alias} (DATA_PATH ?)");
+        let attach = sql!("ATTACH ? AS {alias} (DATA_PATH ?)", alias);
         self.connection
-            .execute(&attach, [metadata.as_str(), catalog.data_path.as_str()])
+            .execute(
+                attach.as_str(),
+                [metadata.as_str(), catalog.data_path.as_str()],
+            )
             .map(|_| ())
             .map_err(failed)
     }
@@ -356,18 +370,17 @@ impl DatabaseConnection for RealConnection {
         ];
         // Data inlining stays off, so that no row is kept in the catalog instead of in an
         // encrypted data file.
-        let mut options = "DATA_PATH ?, ENCRYPTED, DATA_INLINING_ROW_LIMIT 0".to_owned();
+        let mut options = sql!("DATA_PATH ?, ENCRYPTED, DATA_INLINING_ROW_LIMIT 0");
         if access.read_only {
-            options.push_str(", READ_ONLY");
+            options.push(&sql!(", READ_ONLY"));
         }
         if let Some(snapshot) = access.snapshot {
-            options.push_str(", SNAPSHOT_VERSION ?");
+            options.push(&sql!(", SNAPSHOT_VERSION ?"));
             params.push(duckdb::types::Value::BigInt(snapshot));
         }
-        // sql: identifiers quoted by quote_identifier
-        let attach = format!("ATTACH ? AS {alias} ({options})");
+        let attach = sql!("ATTACH ? AS {alias} ({options})", alias, options);
         self.connection
-            .execute(&attach, duckdb::params_from_iter(params))
+            .execute(attach.as_str(), duckdb::params_from_iter(params))
             .map(|_| ())
             .map_err(|error| {
                 if error.to_string().contains(NOT_ENCRYPTED) {

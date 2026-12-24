@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use mergus_ports::FileSystem as _;
 use mergus_ports::real::RealSqlParser;
+use mergus_ports::{FileSystem as _, SqlText, quote_identifier, quote_qualified, sql};
 use mergus_sim::SimFileSystem;
 
 use super::{Lineage, fresh_tables, fresh_without_raw, published_names};
@@ -39,11 +39,14 @@ fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
     );
     let mut options = String::new();
     for at in 0..count {
-        let reads: Vec<String> = inputs(at)
-            .into_iter()
-            .enumerate()
-            .map(|(alias, input)| format!("(SELECT 1 FROM {input} AS i{alias})"))
-            .collect();
+        let reads = inputs(at).into_iter().enumerate().map(|(alias, input)| {
+            sql!(
+                "(SELECT 1 FROM {input} AS {alias})",
+                input = quote_qualified(&input.split('.').collect::<Vec<_>>()),
+                alias = quote_identifier(&format!("i{alias}"))
+            )
+        });
+        let reads = SqlText::join(reads, &sql!(" + "));
         let folder = if at % 2 == 0 {
             "models/gold/sales"
         } else {
@@ -51,8 +54,7 @@ fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
         };
         write(
             &format!("{folder}/{}.sql", name(at)),
-            // sql: identifiers quoted by name, whose names need no quotes: letters, digits and `_`
-            &format!("SELECT {} AS n", reads.join(" + ")),
+            sql!("SELECT {reads} AS n", reads).as_str(),
         );
         if at % 4 == 0 {
             writeln!(options, "[{}]\nfresh = \"6h\"", name(at)).unwrap();

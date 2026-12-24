@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use arrow::array::AsArray;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, SqlValue,
-    quote_identifier,
+    Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, SqlText, SqlValue,
+    quote_identifier, quote_literal, quote_qualified, sql,
 };
 use serde_json::Value;
 
@@ -137,37 +137,32 @@ const CASES: [Case; 28] = [
     as_other("json", "JSON", "VARCHAR", ["{\"a\":[1,null]}", "\"z\""]),
 ];
 
-/// `value` as a DuckDB text.
-fn text(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
-
 /// The model of `case`: its smallest value, its largest one and none, by position.
-fn sql(case: &Case) -> String {
-    let [smallest, largest] = case.values.map(text);
-    format!(
-        // sql: identifiers quoted by no function: each is a constant of this test
-        "SELECT position, value::{} AS value FROM (VALUES (1, {smallest}), (2, {largest}), \
-         (3, NULL)) AS v (position, value)",
-        case.data_type
+fn case_model(case: &Case) -> SqlText {
+    let [smallest, largest] = case.values.map(quote_literal);
+    sql!(
+        "SELECT position, value::{data_type} AS value FROM (VALUES (1, {smallest}), \
+         (2, {largest}), (3, NULL)) AS v (position, value)",
+        data_type = SqlText::external(case.data_type),
+        smallest,
+        largest
     )
 }
 
 /// The gold model that reads every case by its position, in SQL.
-fn from_sql() -> String {
-    let columns: Vec<String> = CASES
+fn from_sql() -> SqlText {
+    let table = |case: &Case| quote_identifier(&format!("t_{}", case.name));
+    let columns = CASES.iter().map(|case| {
+        let name = quote_identifier(case.name);
+        sql!("{table}.value AS {name}", table = table(case), name)
+    });
+    let joins = CASES
         .iter()
-        .map(|case| format!("t_{0}.value AS \"{0}\"", case.name))
-        .collect();
-    let joins: Vec<String> = CASES
-        .iter()
-        .map(|case| format!("JOIN t_{} USING (position)", case.name))
-        .collect();
-    format!(
-        // sql: identifiers quoted by no function: each is a constant of this test
-        "SELECT position, {}\nFROM (SELECT unnest([1, 2, 3]) AS position) AS p\n{}",
-        columns.join(", "),
-        joins.join("\n")
+        .map(|case| sql!("JOIN {table} USING (position)", table = table(case)));
+    sql!(
+        "SELECT position, {columns}\nFROM (SELECT unnest([1, 2, 3]) AS position) AS p\n{joins}",
+        columns = SqlText::join(columns, &sql!(", ")),
+        joins = SqlText::join(joins, &sql!("\n"))
     )
 }
 
@@ -211,20 +206,23 @@ fn published(root: &Path, table: &str) -> (Vec<String>, Vec<Vec<Option<String>>>
     session.attach_ducklake(&catalog).unwrap();
     let physical = session
         .query_arrow(
-            "SELECT table_name FROM duckdb_tables() WHERE database_name = 'gold' \
-             AND table_name LIKE ? || '%' ORDER BY table_oid DESC",
+            &sql!(
+                "SELECT table_name FROM duckdb_tables() WHERE database_name = 'gold' \
+                 AND table_name LIKE ? || '%' ORDER BY table_oid DESC"
+            ),
             &[SqlValue::Text(format!("gold.t.{table}"))],
         )
         .unwrap();
     let physical = physical[0].column(0).as_string::<i32>().value(0).to_owned();
-    let physical = format!("gold.{}", quote_identifier(&physical));
+    let physical = quote_qualified(&["gold", &physical]);
     let types = session
-        // sql: identifiers quoted by quote_identifier
-        .describe(&format!("SELECT * FROM {physical}"), &[])
+        .describe(&sql!("SELECT * FROM {physical}", physical), &[])
         .unwrap();
     let types = types.into_iter().map(|column| column.data_type).collect();
-    // sql: identifiers quoted by quote_identifier
-    let query = format!("SELECT CAST(COLUMNS(*) AS VARCHAR) FROM {physical} ORDER BY position");
+    let query = sql!(
+        "SELECT CAST(COLUMNS(*) AS VARCHAR) FROM {physical} ORDER BY position",
+        physical
+    );
     let mut rows = Vec::new();
     for batch in session.query_arrow(&query, &[]).unwrap() {
         for row in 0..batch.num_rows() {
@@ -290,17 +288,18 @@ fn typed_project(python: Option<&str>) -> PathBuf {
     write(&file, &project);
     for case in &CASES {
         let model = root.join("models").join(format!("t_{}.sql", case.name));
-        write(&model, &sql(case));
+        write(&model, case_model(case).as_str());
     }
-    write(&gold(&root, "from_sql.sql"), &from_sql());
+    write(&gold(&root, "from_sql.sql"), from_sql().as_str());
     // The tests of a model read the candidate in the types gold stores.
-    let nulls: Vec<String> = CASES
-        .iter()
-        .map(|case| format!("(position = 3) = (\"{}\" IS NULL)", case.name))
-        .collect();
+    let nulls = CASES.iter().map(|case| {
+        let name = quote_identifier(case.name);
+        sql!("(position = 3) = ({name} IS NULL)", name)
+    });
+    let nulls = SqlText::join(nulls, &sql!(" AND "));
     write(
         &gold(&root, "mergus.toml"),
-        &format!("[from_sql.checks]\nexpect = ['{}']\n", nulls.join(" AND ")),
+        &format!("[from_sql.checks]\nexpect = ['{nulls}']\n"),
     );
     write(&root.join("ossie").join("latest"), "t.yaml\n");
     write(&root.join("ossie").join("t.yaml"), OSSIE);
@@ -494,8 +493,10 @@ fn mg_req_0604_3_a_type_no_run_carries_is_refused_with_a_change_that_runs() {
     let root = new_project("types-refused");
     let model = root.join("models").join("tagged.sql");
     for (value, data_type, changes) in REFUSED {
-        // sql: identifiers quoted by no function: each is a constant of this test
-        let first = format!("WITH found AS (SELECT 1 AS id, {value} AS tags)\nSELECT id, ");
+        let first = sql!(
+            "WITH found AS (SELECT 1 AS id, {value} AS tags)\nSELECT id, ",
+            value = SqlText::external(value)
+        );
         write(&model, &format!("{first}tags FROM found"));
         let error = refused(&root, &["validate", "--json"]);
         assert_eq!(error["code"], "MG-0657", "{error}");
@@ -579,8 +580,8 @@ fn mg_req_0604_3_the_last_load_gives_the_types_of_raw() {
     let database = RealDatabase::new(&root.join("cache"));
     let location = DatabaseLocation::File(root.join("erp.duckdb"));
     let mut erp = database.connect(&location).unwrap();
-    let table = "CREATE TABLE orders AS SELECT 1::BIGINT AS id, 2::BIGINT AS amount";
-    erp.execute(table, &[]).unwrap();
+    let table = sql!("CREATE TABLE orders AS SELECT 1::BIGINT AS id, 2::BIGINT AS amount");
+    erp.execute(&table, &[]).unwrap();
     drop(erp);
     let source = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
                   [tables.orders]\nkey = \"id\"\n";

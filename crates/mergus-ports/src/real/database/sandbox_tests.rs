@@ -5,12 +5,12 @@ use std::path::Path;
 
 use super::RealDatabase;
 use crate::real::RealFileSystem;
-use crate::{CatalogMacro, Database, FileSystem, MacroRun};
+use crate::{CatalogMacro, Database, FileSystem, MacroRun, SqlText};
 
 /// Runs `script` in the sandboxed session of a real database.
 fn run(script: &str) -> MacroRun {
     RealDatabase::new(&std::env::temp_dir().join("mergus-db-sandbox"))
-        .run_macros(script)
+        .run_macros(&SqlText::external(script))
         .unwrap()
 }
 

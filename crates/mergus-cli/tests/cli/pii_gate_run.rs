@@ -10,10 +10,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random,
+    ProcessCommand,
 };
 use serde_json::Value;
 
@@ -85,12 +85,7 @@ fn demo() -> PathBuf {
 
 /// A new demo project whose source allows `orders.amount`.
 fn demo_with_gold() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!(
-            "mergus-cli-pii-{:016x}",
-            RealRandom::new().next_u64()
-        ))
-        .join("demo");
+    let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-pii").join("demo");
     RealFileSystem.create_dir_all(&root).unwrap();
     let (code, _, stderr) = mergus(&root, &["init", "--demo", "--yes"]);
     assert_eq!(code, Some(0), "{stderr}");

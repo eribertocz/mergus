@@ -12,7 +12,7 @@ use mergus_menura::{IntegrityChecks, IntegrityInputs, Menura};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment,
-    FileSystem, PortError,
+    FileSystem, PortError, SqlText, quote_identifier, quote_qualified, sql,
 };
 use mergus_runtime::{CheckEvent, CheckSession, CheckStatus, pin_sources, run_checks};
 use serde_json::Value;
@@ -54,23 +54,30 @@ fn lake(dir: &Path) -> Option<Box<dyn DatabaseConnection>> {
 
 /// Writes `rows` in the table `name` of the lake, whose columns are those of `relation`.
 fn write(connection: &mut dyn DatabaseConnection, name: &str, relation: &Relation, rows: &str) {
-    let columns: Vec<String> = relation
-        .columns
-        .iter()
-        .map(|(column, storage)| [column, " ", storage].concat())
-        .collect();
-    let table = [LAKE, ".", name].concat();
-    let columns = columns.join(", ");
-    let create = ["CREATE OR REPLACE TABLE ", &table, " (", &columns, ")"].concat();
+    let columns = relation.columns.iter().map(|(column, storage)| {
+        sql!(
+            "{column} {storage}",
+            column = quote_identifier(column),
+            storage = SqlText::column_type(storage).unwrap()
+        )
+    });
+    let table = quote_qualified(&[LAKE, name]);
+    let columns = SqlText::join(columns, &sql!(", "));
+    let create = sql!(
+        "CREATE OR REPLACE TABLE {table} ({columns})",
+        table,
+        columns
+    );
     connection.execute(&create, &[]).unwrap();
-    let insert = ["INSERT INTO ", &table, " VALUES ", rows].concat();
+    let rows = SqlText::external(rows);
+    let insert = sql!("INSERT INTO {table} VALUES {rows}", table, rows);
     connection.execute(&insert, &[]).unwrap();
 }
 
 /// The latest version of the lake.
 fn version(connection: &mut dyn DatabaseConnection) -> VersionRef {
-    let latest = "SELECT max(snapshot_id)::VARCHAR FROM lake.snapshots()";
-    let batches = connection.query_arrow(latest, &[]).unwrap();
+    let latest = sql!("SELECT max(snapshot_id)::VARCHAR FROM lake.snapshots()");
+    let batches = connection.query_arrow(&latest, &[]).unwrap();
     let ids = arrow::array::AsArray::as_string::<i32>(batches[0].column(0));
     VersionRef::new(ids.value(0))
 }

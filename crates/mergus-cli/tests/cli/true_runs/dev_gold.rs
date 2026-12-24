@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use mergus_catalog::{CatalogStore, DocumentKind, Pending, pinned_tables};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
+use mergus_ports::{FileSystem, quote_integer, sql};
 use serde_json::Value;
 
 use super::{OSSIE, diagnosed, gold_project, manifest, model, passes};
@@ -228,9 +228,12 @@ fn mg_req_0234_3_an_own_table_is_checked_against_a_copied_one() {
     }
     let root = project("dev-gold-own");
     passes(&root, PROD);
-    for (parent, found) in [("5", ("failed", 1)), ("1", ("passed", 0))] {
-        let child = ["SELECT 11 AS id, ", parent, " AS a_id"].concat();
-        write(&model(&root, "gold/sales/b.sql"), &child);
+    for (parent, found) in [(5, ("failed", 1)), (1, ("passed", 0))] {
+        let child = sql!(
+            "SELECT 11 AS id, {parent} AS a_id",
+            parent = quote_integer(parent)
+        );
+        write(&model(&root, "gold/sales/b.sql"), child.as_str());
         // The run that computes `b` publishes nothing yet (`MG-1205`); the next one, its result.
         let events = passes(&root, DEV);
         assert!(

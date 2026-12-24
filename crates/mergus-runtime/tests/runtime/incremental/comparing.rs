@@ -8,7 +8,7 @@ use arrow::array::RecordBatch;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, ResultColumn, SqlValue,
+    PortError, ResultColumn, SqlText, SqlValue, sql,
 };
 
 /// What every table of a compare is named after.
@@ -39,15 +39,17 @@ impl Comparing {
         if self.real.is_none() {
             let database = RealDatabase::new(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")));
             let mut real = database.connect(&DatabaseLocation::InMemory)?;
-            real.execute("CREATE SCHEMA erp", &[])?;
+            real.execute(&sql!("CREATE SCHEMA erp"), &[])?;
             real.execute(
-                "CREATE TABLE erp.sales (sale_id BIGINT, amount BIGINT, \
-                 updated_at TIMESTAMP, removed BOOLEAN)",
+                &sql!(
+                    "CREATE TABLE erp.sales (sale_id BIGINT, amount BIGINT, \
+                 updated_at TIMESTAMP, removed BOOLEAN)"
+                ),
                 &[],
             )?;
-            real.execute("CREATE TABLE rows_of_sales AS FROM erp.sales", &[])?;
+            real.execute(&sql!("CREATE TABLE rows_of_sales AS FROM erp.sales"), &[])?;
             real.append_arrow("rows_of_sales", &self.sales)?;
-            real.execute("INSERT INTO erp.sales FROM rows_of_sales", &[])?;
+            real.execute(&sql!("INSERT INTO erp.sales FROM rows_of_sales"), &[])?;
             self.real = Some(real);
         }
         self.real
@@ -75,20 +77,24 @@ impl DatabaseConnection for Comparing {
         }))
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.of(sql)?.execute(sql, params)
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.of(sql.as_str())?.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.of(sql)?.query_arrow(sql, params)
+        self.of(sql.as_str())?.query_arrow(sql, params)
     }
 
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
-        self.of(sql)?.describe(sql, params)
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
+        self.of(sql.as_str())?.describe(sql, params)
     }
 
     fn create_empty_table(

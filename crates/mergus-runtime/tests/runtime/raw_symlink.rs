@@ -7,8 +7,8 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mergus_ports::real::{RealFileSystem, RealRandom};
-use mergus_ports::{Clock, FileSystem, Random, Timestamp};
+use mergus_ports::real::RealFileSystem;
+use mergus_ports::{Clock, FileSystem, Timestamp};
 use mergus_runtime::{
     Catalog, Clients, Profile, RawError, Zone, ZoneStorage, open_raw, raw_catalog,
 };
@@ -41,12 +41,7 @@ fn local(file: &Path) -> ZoneStorage {
 /// A new, empty directory under the target directory of the tests.
 #[cfg(test)]
 fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-raw-link-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-raw-link")
 }
 
 #[cfg(test)]
@@ -106,7 +101,6 @@ fn mg_req_0515_2_symlink_into_project_refused() {
     )
     .unwrap();
     assert_eq!(database.attached_encrypted().len(), 1);
-    let _ = RealFileSystem.remove_dir_all(&dir);
 }
 
 #[test]
@@ -121,5 +115,4 @@ fn mg_req_0515_2_raw_catalog_resolves_links() {
     let outside = dir.join("outside").join("catalog.ducklake");
     let catalog = raw_catalog(&RealFileSystem, &local(&outside), &root, None).unwrap();
     assert_eq!(catalog.metadata, outside.display().to_string());
-    let _ = RealFileSystem.remove_dir_all(&dir);
 }

@@ -15,7 +15,7 @@ use arrow::datatypes::{Field, Schema, SchemaRef};
 
 use mergus_contracts::generated::mergus_plan_v1::Step as PlanStep;
 use mergus_plan::{Numbered, Plan};
-use mergus_ports::{Database, Python, ResultColumn};
+use mergus_ports::{Database, Python, ResultColumn, SqlText};
 use mergus_project::{KnownTables, LayoutError, RunParameters, read_sql_step, sql_schema};
 use mergus_runtime::{
     Catalog, InPlace, ModelWork, RAW_ALIAS, RawOffTable, ReadModel, ReadProject, RunInputs,
@@ -297,7 +297,7 @@ pub(crate) fn raw_input(
 
 /// A `.sql` model read as a step, with the columns of its result.
 pub(crate) struct SqlModel {
-    sql: String,
+    sql: SqlText,
     params: Vec<mergus_ports::SqlValue>,
     /// The names of the parameters it reads, of the project and of the run.
     pub(crate) parameters: Vec<String>,
@@ -365,7 +365,7 @@ fn columns_of(name: &str, schema: &Schema) -> Result<Vec<ResultColumn>, Box<Diag
         column_type(data_type)
             .map(|data_type| ResultColumn {
                 name: field.name().clone(),
-                data_type,
+                data_type: data_type.into(),
             })
             .map_err(|_| uncarried(&format!("model `{name}`"), field.name(), data_type))
     };

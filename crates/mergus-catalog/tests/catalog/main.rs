@@ -16,6 +16,9 @@ mod pins;
 mod properties;
 mod publish;
 mod schema_document;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
 mod snapshots;
 mod state_document;
 mod state_rules;

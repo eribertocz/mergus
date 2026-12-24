@@ -3,6 +3,8 @@
 mod budget;
 pub(super) mod once;
 
+use mergus_ports::{quote_identifier, sql};
+
 use super::{mergus, project};
 use crate::selection::VISITS;
 
@@ -33,12 +35,13 @@ fn layered(at: usize) -> Vec<usize> {
 fn files(count: usize, inputs: fn(usize) -> Vec<usize>) -> Vec<(String, String)> {
     let mut files = vec![("project.toml".to_owned(), "name = \"shop\"\n".to_owned())];
     for at in 0..count {
-        let reads = inputs(at)
-            .into_iter()
-            .map(|input| format!(" + (SELECT max(n) FROM {})", name(input)));
-        // sql: identifiers quoted by name, whose names need no quotes: letters, digits and `_`
-        let sql = format!("SELECT 1{} AS n\n", reads.collect::<String>());
-        files.push((format!("models/{}.sql", name(at)), sql));
+        let mut sum = sql!("1");
+        for input in inputs(at) {
+            let input = quote_identifier(&name(input));
+            sum.push(&sql!(" + (SELECT max(n) FROM {input})", input));
+        }
+        let query = sql!("SELECT {sum} AS n\n", sum);
+        files.push((format!("models/{}.sql", name(at)), query.into()));
     }
     files
 }

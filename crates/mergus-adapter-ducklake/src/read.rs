@@ -3,7 +3,7 @@
 
 use arrow::array::RecordBatchIterator;
 use mergus_adapter::{AdapterError, BatchStream, RowFilter, StorageAdapter, VersionRef};
-use mergus_ports::{SqlValue, quote_identifier};
+use mergus_ports::{SqlText, SqlValue, quote_identifier};
 
 use crate::adapter::described;
 use crate::error::port;
@@ -57,8 +57,8 @@ impl DuckLakeAdapter {
         &self,
         table: &str,
         version: &VersionRef,
-        (query, value): (String, Option<SqlValue>),
-        last: Option<String>,
+        (query, value): (SqlText, Option<SqlValue>),
+        last: Option<SqlText>,
     ) -> Result<BatchStream, AdapterError> {
         let unavailable = || AdapterError::VersionUnavailable {
             table: table.to_owned(),

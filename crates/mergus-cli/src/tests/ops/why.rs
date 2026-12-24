@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use mergus_ops::OpsSettings;
-use mergus_ports::{Database, DatabaseLocation, FileSystem};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, sql};
 use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
@@ -30,10 +30,10 @@ fn why(files: &dyn FileSystem, model: &str, ops: &FileOps) -> Value {
 /// Moves every run of `ops` one hour back, so that the next run is the newest.
 fn age_runs(ops: &FileOps) {
     let mut connection = ops.connect(&DatabaseLocation::InMemory).unwrap();
-    connection.execute("USE ops.ops", &[]).unwrap();
+    connection.execute(&sql!("USE ops.ops"), &[]).unwrap();
     connection
         .execute(
-            "UPDATE runs SET started_at = started_at - INTERVAL 1 HOUR",
+            &sql!("UPDATE runs SET started_at = started_at - INTERVAL 1 HOUR"),
             &[],
         )
         .unwrap();

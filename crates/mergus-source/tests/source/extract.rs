@@ -8,7 +8,7 @@ use arrow::array::{ArrayRef, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, SqlValue,
+    PortError, SqlText, SqlValue,
 };
 use mergus_project::{ConfigFile, Source};
 use mergus_sim::{DatabaseFaults, SimDatabase};
@@ -27,17 +27,17 @@ struct Recording {
 }
 
 impl DatabaseConnection for Recording {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         if let Ok(mut queries) = self.queries.lock() {
-            queries.push((sql.to_owned(), params.to_vec()));
+            queries.push((sql.to_string(), params.to_vec()));
         }
         self.inner.query_arrow(sql, params)
     }
@@ -197,6 +197,28 @@ fn mg_req_0404_identifiers_quoted() {
     let (mut attached, _) = attach(&database).unwrap();
     let options = ReadOptions {
         projection: Projection::Columns(vec!["a\"b".to_owned()]),
+        ..whole()
+    };
+    let sales = table("sales", &[], None);
+    let read: Result<Vec<_>, _> = read_table(&mut attached, &sales, &options).collect();
+    assert_eq!(read.unwrap().len(), 1);
+}
+
+#[test]
+fn mg_req_0408_each_column_read_under_its_raw_name() {
+    let database = sim();
+    let sql = "SELECT \"a\", CAST(\"B\" AS VARCHAR) AS \"b_1\", \"C\" AS \"c_1\", \
+               CAST(\"d\" AS VARCHAR) AS \"d\" FROM \"erp\".\"sales\"";
+    database.record_query(sql, Vec::new(), ids(&[1]));
+    let (mut attached, _) = attach(&database).unwrap();
+    let texts = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+    let named = |name: &str, raw: &str| (name.to_owned(), raw.to_owned());
+    let options = ReadOptions {
+        projection: Projection::Text {
+            columns: texts(&["a", "B", "C", "d"]),
+            as_text: texts(&["B", "d"]),
+            raw_names: vec![named("B", "b_1"), named("C", "c_1")],
+        },
         ..whole()
     };
     let sales = table("sales", &[], None);

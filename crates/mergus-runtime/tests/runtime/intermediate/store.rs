@@ -10,12 +10,10 @@ use arrow::datatypes::Int64Type;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_plan::{Plan, PlanRequest, StoredTable};
-use mergus_ports::real::{
-    RealDatabase, RealEnvironment, RealFileSystem, RealRandom, RealSqlParser,
-};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealSqlParser};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Environment,
-    FileSystem, PortError, Random, Timestamp,
+    FileSystem, PortError, Timestamp, sql,
 };
 use mergus_runtime::{
     CancelToken, CatalogSecrets, Executed, IntermediatePorts, Intermediates, ModelWork, ReadPorts,
@@ -78,10 +76,7 @@ impl Store {
     pub fn new() -> Option<Self> {
         let in_ci = RealEnvironment.var("CI").is_some();
         let database = RealDatabase::new(&RealEnvironment.cache_dir()?);
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-            "mergus-intermediate-{:016x}",
-            RealRandom::new().next_u64()
-        ));
+        let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-intermediate");
         let store = Self {
             dir,
             database,
@@ -238,10 +233,12 @@ impl Store {
     /// The model, the environment and the use, in microseconds, of each stored table.
     pub fn rows(&self) -> Vec<(String, String, i64)> {
         let mut session = self.attach(&self.dir.join("raw"), true).unwrap();
-        let query = "SELECT model, environment, epoch_us(used_at) \
-                     FROM raw.intermediate.mergus_stored ORDER BY model";
+        let query = sql!(
+            "SELECT model, environment, epoch_us(used_at) \
+                     FROM raw.intermediate.mergus_stored ORDER BY model"
+        );
         let mut rows = Vec::new();
-        for batch in session.query_arrow(query, &[]).unwrap() {
+        for batch in session.query_arrow(&query, &[]).unwrap() {
             let (models, owners) = (batch.column(0), batch.column(1));
             for row in 0..batch.num_rows() {
                 rows.push((

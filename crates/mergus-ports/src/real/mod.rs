@@ -15,6 +15,11 @@ mod python;
 mod python_installer;
 mod python_pins;
 mod random;
+#[cfg(test)]
+#[path = "../../tests/scratch/mod.rs"]
+mod scratch;
+#[cfg(test)]
+mod scratch_tests;
 mod spawn;
 mod sql_parser;
 mod uv_archive;

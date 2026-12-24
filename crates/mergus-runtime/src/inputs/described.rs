@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeAccess, PortError, ResultColumn, SqlValue, quote_identifier,
+    Database, DatabaseLocation, DuckLakeAccess, PortError, ResultColumn, SqlValue,
+    quote_identifier, sql,
 };
 use mergus_project::Source;
 use mergus_security::PiiKey;
@@ -161,8 +162,10 @@ pub(super) fn raw_columns(
             .split_once('.')
             .map_or(table.as_str(), |(_, name)| name);
         let held = session.query_arrow(
-            "SELECT 1 FROM information_schema.tables \
-             WHERE table_catalog = ? AND table_schema = 'main' AND lower(table_name) = ?",
+            &sql!(
+                "SELECT 1 FROM information_schema.tables \
+             WHERE table_catalog = ? AND table_schema = 'main' AND lower(table_name) = ?"
+            ),
             &[
                 SqlValue::Text(alias.clone()),
                 SqlValue::Text(name.to_owned()),
@@ -172,8 +175,7 @@ pub(super) fn raw_columns(
             continue;
         }
         let (alias, name) = (quote_identifier(alias), quote_identifier(name));
-        // sql: identifiers quoted by quote_identifier
-        let query = format!("SELECT * FROM {alias}.main.{name}");
+        let query = sql!("SELECT * FROM {alias}.main.{name}", alias, name);
         found.insert(table.clone(), session.describe(&query, &[])?);
     }
     Ok(found)

@@ -124,20 +124,31 @@ fn member(dir: PathBuf) -> Member {
 }
 
 #[cfg(test)]
+#[path = "../../crates/mergus-ports/tests/scratch/folders.rs"]
+mod folders;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use std::fs;
-    use std::path::PathBuf;
-
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use super::{members, rust_files, show};
 
-    /// Creates an empty temporary directory unique to `name`.
+    /// Creates an empty temporary directory unique to `name`, removed when the test that asks
+    /// for it ends, also when it fails.
     pub(crate) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("mergus-xtask-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
+        super::folders::remove_at_the_end(dir.clone(), remove);
         dir
+    }
+
+    fn remove(dir: &Path) -> Result<(), String> {
+        match fs::remove_dir_all(dir) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        }
     }
 
     #[test]

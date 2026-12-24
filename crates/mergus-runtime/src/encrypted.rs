@@ -3,7 +3,7 @@
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, LoadedExtension, PortError, ResultColumn, SessionLock, SqlValue,
+    Extension, LoadedExtension, PortError, ResultColumn, SessionLock, SqlText, SqlValue,
 };
 
 /// A `Database` whose connections attach every DuckLake catalog encrypted.
@@ -32,7 +32,7 @@ impl DatabaseConnection for EncryptedConnection {
 
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
@@ -43,13 +43,13 @@ impl DatabaseConnection for EncryptedConnection {
         Ok(Box::new(Self(self.0.connect_again()?)))
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.0.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         self.0.query_arrow(sql, params)
@@ -82,7 +82,11 @@ impl DatabaseConnection for EncryptedConnection {
         self.0.loaded_extensions()
     }
 
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
         self.0.describe(sql, params)
     }
 
@@ -103,8 +107,8 @@ mod tests {
     use arrow::record_batch::RecordBatch;
     use mergus_ports::{
         CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess,
-        DuckLakeCatalog, Extension, LoadedExtension, PortError, ResultColumn, SessionLock,
-        SqlValue,
+        DuckLakeCatalog, Extension, LoadedExtension, PortError, ResultColumn, SessionLock, SqlText,
+        SqlValue, sql,
     };
     use mergus_sim::{DatabaseFaults, SimDatabase};
 
@@ -127,7 +131,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             connection
-                .describe("SELECT id FROM raw.t", &params)
+                .describe(&sql!("SELECT id FROM raw.t"), &params)
                 .unwrap(),
             columns
         );
@@ -163,10 +167,14 @@ mod tests {
             self.note(format!("lock {:?}", lock.allowed_paths));
             Ok(())
         }
-        fn execute(&mut self, _: &str, _: &[SqlValue]) -> Result<usize, PortError> {
+        fn execute(&mut self, _: &SqlText, _: &[SqlValue]) -> Result<usize, PortError> {
             Ok(0)
         }
-        fn query_arrow(&mut self, _: &str, _: &[SqlValue]) -> Result<Vec<RecordBatch>, PortError> {
+        fn query_arrow(
+            &mut self,
+            _: &SqlText,
+            _: &[SqlValue],
+        ) -> Result<Vec<RecordBatch>, PortError> {
             Ok(Vec::new())
         }
         fn append_arrow(&mut self, _: &str, _: &RecordBatch) -> Result<(), PortError> {

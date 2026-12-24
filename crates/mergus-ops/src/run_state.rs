@@ -4,8 +4,8 @@
 
 use arrow::array::{Array, Int64Array, StringArray};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlValue,
-    quote_identifier,
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText, SqlValue,
+    quote_qualified, sql,
 };
 use serde_json::Value;
 
@@ -165,21 +165,20 @@ fn current_steps(events: &[Value]) -> Vec<CurrentStep> {
 
 /// The quoted name of `ops.runs` in the database `connection` opened: its catalog, the schema
 /// `ops` and the table.
-fn runs_table(connection: &mut dyn DatabaseConnection) -> Result<String, PortError> {
+fn runs_table(connection: &mut dyn DatabaseConnection) -> Result<SqlText, PortError> {
     let catalog = connection
-        .query_arrow("SELECT current_database()", &[])?
+        .query_arrow(&sql!("SELECT current_database()"), &[])?
         .first()
         .and_then(|batch| {
             let column = batch.column(0).as_any().downcast_ref::<StringArray>()?;
             (!column.is_empty() && column.is_valid(0)).then(|| column.value(0).to_owned())
         })
         .ok_or_else(|| PortError::Failed("no current database".to_owned()))?;
-    Ok(format!(
-        "{}.{}.{}",
-        quote_identifier(&catalog),
-        quote_identifier(crate::tables::SCHEMA),
-        quote_identifier(crate::tables::RUNS.name)
-    ))
+    Ok(quote_qualified(&[
+        catalog.as_str(),
+        crate::tables::SCHEMA,
+        crate::tables::RUNS.name,
+    ]))
 }
 
 /// The status, exit code, command and environment of `run_id` in `ops.runs`, `ops.duckdb`
@@ -205,10 +204,10 @@ fn runs_row(
         Err(source) => return Err(failed(source)),
     };
     let table = runs_table(connection.as_mut()).map_err(failed)?;
-    let sql = format!(
-        // sql: identifiers quoted by quote_identifier
+    let sql = sql!(
         "SELECT status, CAST(exit_code AS BIGINT), command, environment FROM {table} \
-         WHERE run_id = ?"
+         WHERE run_id = ?",
+        table
     );
     let batches = connection
         .query_arrow(&sql, &[SqlValue::Text(run_id.to_owned())])
