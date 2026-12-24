@@ -98,6 +98,13 @@ fn mg_req_0676_1_a_recursive_query_of_a_step_reads_itself() {
                  SELECT id FROM a UNION ALL SELECT id + 1 FROM r WHERE id < 3\n    )\n    \
                  SELECT * FROM r\n)\nSELECT * FROM b\n";
     assert_eq!(found(model), []);
+    // So the first relation it reads is another one, which the next step reads without it.
+    assert_edit(
+        "WITH a AS (\n    WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL SELECT id + 1 FROM r)\n    \
+         SELECT * FROM r JOIN stg_orders USING (id)\n)\nSELECT * FROM a\n",
+        &delete("a"),
+        "SELECT * FROM stg_orders\n",
+    );
 }
 
 #[test]
