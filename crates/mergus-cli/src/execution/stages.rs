@@ -3,11 +3,11 @@
 
 use std::collections::BTreeSet;
 
-use mergus_plan::{Cleared, Plan, PlanError, PlanRequest};
-use mergus_runtime::{
+use mergus_cycle::{
     Adopted, Executed, Found, Intermediates, ReadProject, Run, RunError, RunInputs, TestPlan, Work,
     plan_project,
 };
+use mergus_plan::{Cleared, Plan, PlanError, PlanRequest};
 
 use super::extracted::{Ended, extracted};
 use super::reuse::{Reuse, adopt};

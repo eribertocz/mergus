@@ -11,13 +11,13 @@ use std::sync::Arc;
 use mergus_catalog::rfc3339;
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_why_v1::Source;
-use mergus_ops::{FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_facts, newest_run};
-use mergus_ports::real::RealClock;
-use mergus_project::{Configuration, closest_name};
-use mergus_runtime::{
+use mergus_cycle::{
     CatalogSecrets, FreshTable, Judged, Lineage, ReadProject, ScheduleFiles, TriggerCheck,
     WhyFacts, WhyRun, current_manifest, fresh_tables, judge, last_watermarks, why_document,
 };
+use mergus_ops::{FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_facts, newest_run};
+use mergus_ports::real::RealClock;
+use mergus_project::{Configuration, closest_name};
 use serde_json::Value;
 
 use crate::args::Invocation;
@@ -106,7 +106,7 @@ struct Facts<'f> {
 }
 
 impl Facts<'_> {
-    /// The `mergus_why` document of `model`, whose inputs are `inputs`: the facts read here, decided and assembled by `mergus-runtime`.
+    /// The `mergus_why` document of `model`, whose inputs are `inputs`: the facts read here, decided and assembled by `mergus-cycle`.
     fn document(
         &self,
         ports: &Ports<'_>,

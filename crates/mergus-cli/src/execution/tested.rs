@@ -4,11 +4,11 @@
 use std::collections::BTreeSet;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_plan::Plan;
-use mergus_runtime::{
+use mergus_cycle::{
     Adopted, PublishTarget, ReadProject, ResultPorts, Run, RunError, StageTests, TestPlan,
     published_results,
 };
+use mergus_plan::Plan;
 
 use super::of_run;
 use super::upstream::Files;

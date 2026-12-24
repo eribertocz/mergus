@@ -4,11 +4,11 @@ use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use mergus_cycle::Share;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Resources, SessionLimit,
 };
-use mergus_runtime::Share;
 use mergus_sim::{SimFileSystem, SimRandom};
 
 use crate::tests::{PROJECT, ROOT, Setup, project};

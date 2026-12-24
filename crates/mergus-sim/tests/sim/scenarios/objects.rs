@@ -15,7 +15,7 @@ use mergus_sim::{
     SimCrash, SimObjectStore, Violation,
 };
 
-use mergus_runtime::{PublishError, Published};
+use mergus_cycle::{PublishError, Published};
 
 use crate::scenarios::pointer::{
     Fault, Publication, checks_of, draw_fault, draw_writes, gold_faults, moved_on,

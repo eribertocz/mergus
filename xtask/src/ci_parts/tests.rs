@@ -77,7 +77,7 @@ fn mg_req_0166_the_test_parts_select_every_target_once() {
     let tests = integration_tests(&root).unwrap();
     let (binaries, others) = split(&tests);
     assert!(binaries.contains(&"cli".to_owned()));
-    assert!(others.contains(&"runtime".to_owned()));
+    assert!(others.contains(&"cycle".to_owned()));
     let mut selected: Vec<String> = binaries.iter().chain(&others).cloned().collect();
     selected.sort();
     let all: Vec<String> = tests

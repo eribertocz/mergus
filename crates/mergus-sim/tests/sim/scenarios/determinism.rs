@@ -3,7 +3,7 @@
 //! of three gold models is planned and published twice, its models and its rows given in an
 //! order a seed shuffles; what it outputs is compared byte for byte with the outputs of Linux
 //! x86_64, committed in
-//! `crates/mergus-runtime/tests/fixtures/determinism/linux-x86_64.txt`. CI runs this test on
+//! `crates/mergus-cycle/tests/fixtures/determinism/linux-x86_64.txt`. CI runs this test on
 //! every platform of MG-REQ-1606.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,13 +12,13 @@ use std::time::Duration;
 use mergus_adapter::{VersionRef, WriteMode};
 use mergus_catalog::{EngineVersion, SchemaColumn, SchemaRelation, document_id};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
-use mergus_plan::{PlanModel, PlanRequest, plan};
-use mergus_ports::{Random, SqlText, sql};
-use mergus_quality::Gate;
-use mergus_runtime::{
+use mergus_cycle::{
     CancelToken, Documents, Integrity, Previous, PublicationChecks, Stage6, StepFailure, Verified,
     publish,
 };
+use mergus_plan::{PlanModel, PlanRequest, plan};
+use mergus_ports::{Random, SqlText, sql};
+use mergus_quality::Gate;
 use mergus_sim::{Scenario, SimRandom, Violation};
 use serde_json::Value;
 
@@ -29,7 +29,7 @@ use mergus_catalog::CatalogStore;
 
 /// The outputs of Linux x86_64, the reference of every platform (MG-REQ-0149).
 const LINUX_X86_64: &[u8] =
-    include_bytes!("../../../../mergus-runtime/tests/fixtures/determinism/linux-x86_64.txt");
+    include_bytes!("../../../../mergus-cycle/tests/fixtures/determinism/linux-x86_64.txt");
 
 /// The models of the project: name, level and the tables it reads.
 const PROJECT: [(&str, TableLevel, &[&str]); 3] = [
@@ -139,7 +139,7 @@ impl Run<'_> {
             }
             let mut entry = entry(name);
             entry.row_count = counts.get(name).copied();
-            mergus_runtime::GoldTable {
+            mergus_cycle::GoldTable {
                 model: name.clone(),
                 entry,
                 write: rows.map(|rows| (WriteMode::Replace, stream(rows))),
@@ -249,7 +249,7 @@ impl PublicationChecks for Recorded {
             schema: None,
             model_hash: "sha256:00".to_owned(),
             summary_checks: Vec::new(),
-            summaries: mergus_runtime::Summaries::default(),
+            summaries: mergus_cycle::Summaries::default(),
         })
     }
 
