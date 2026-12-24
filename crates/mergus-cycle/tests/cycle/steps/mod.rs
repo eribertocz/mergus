@@ -1,19 +1,17 @@
-//! The steps of a model: what they are (MG-REQ-0671 to MG-REQ-0676), the form of their file
-//! (MG-REQ-0677, MG-REQ-0678) and the operations on them (MG-REQ-0377), on DuckDB's parser.
+//! The steps of a model as its files hold them: the operations that write a file (MG-REQ-0377),
+//! the code of its fingerprint (MG-REQ-0678) and the schema of a step (MG-REQ-0674), on DuckDB's
+//! parser. What an operation does to the text is tested in `mergus-project`.
 
 #![cfg(test)]
 
 mod edit;
-mod form;
-mod hidden;
+mod fingerprint;
 mod model;
 mod python;
 
 use std::path::Path;
 
 use mergus_ports::FileSystem;
-use mergus_ports::real::RealSqlParser;
-use mergus_project::{KnownTables, ProjectError, check_sql, read_configuration, read_layout};
 use mergus_sim::SimFileSystem;
 
 /// The root of every project of these tests.
@@ -46,32 +44,4 @@ pub fn project(text: &str) -> SimFileSystem {
         files.write(&path, text.as_bytes()).unwrap();
     }
     files
-}
-
-/// The errors of the model `fact_sales` holding `text`.
-pub fn errors(text: &str) -> Vec<ProjectError> {
-    let (files, root) = (project(text), Path::new(ROOT));
-    let layout = read_layout(&files, root).unwrap();
-    let configuration = read_configuration(&files, root).unwrap();
-    let known = KnownTables::new(&layout, &configuration);
-    check_sql(PATH, text.as_bytes(), &known, &RealSqlParser::new()).unwrap()
-}
-
-/// The code, the line and the message of each error of `text`.
-pub fn found(text: &str) -> Vec<(&'static str, Option<usize>, String)> {
-    let errors = errors(text);
-    let shown = errors.iter();
-    shown
-        .map(|error| (error.code(), error.line(), error.to_string()))
-        .collect()
-}
-
-/// Asserts that `text` has exactly one error, `code` at `line`, whose message holds `says`.
-pub fn assert_error(text: &str, code: &str, line: usize, says: &str) {
-    let found = found(text);
-    assert_eq!(found.len(), 1, "{text}\n{found:#?}");
-    let (given, at, message) = &found[0];
-    assert_eq!((*given, *at), (code, Some(line)), "{text}\n{message}");
-    assert!(message.contains(PATH), "{message}");
-    assert!(message.contains(says), "{message}\nlacks {says}");
 }

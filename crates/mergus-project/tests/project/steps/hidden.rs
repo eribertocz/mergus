@@ -4,6 +4,7 @@
 use mergus_project::StepEdit;
 
 use super::edit::{add, after, assert_edit, assert_refused, delete, edit, rename, shift};
+use super::found;
 
 /// Asserts that `edit` is refused because the step `step` would read another table by `name`.
 fn captured(before: &str, edit: &StepEdit, step: &str, name: &str) {
@@ -88,5 +89,42 @@ fn mg_req_0377_2_a_step_after_a_model_between_parentheses() {
         ),
         "WITH b AS (\n    SELECT * FROM stg_orders\n)\nSELECT * FROM (\n\
          ((WITH a AS (SELECT * FROM b) SELECT * FROM a))\n)\n",
+    );
+}
+
+#[test]
+fn mg_req_0676_1_a_recursive_query_of_a_step_reads_itself() {
+    let model = "WITH a AS (SELECT * FROM erp__sales),\nb AS (\n    WITH RECURSIVE r AS (\n        \
+                 SELECT id FROM a UNION ALL SELECT id + 1 FROM r WHERE id < 3\n    )\n    \
+                 SELECT * FROM r\n)\nSELECT * FROM b\n";
+    assert_eq!(found(model), []);
+    // So the first relation it reads is another one, which the next step reads without it.
+    assert_edit(
+        "WITH a AS (\n    WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL SELECT id + 1 FROM r)\n    \
+         SELECT * FROM r JOIN stg_orders USING (id)\n)\nSELECT * FROM a\n",
+        &delete("a"),
+        "SELECT * FROM stg_orders\n",
+    );
+}
+
+#[test]
+fn mg_req_0377_3_only_the_qualifier_of_a_column_is_renamed() {
+    // A column with the name of its step.
+    assert_edit(
+        "WITH id AS (\n    SELECT 1 AS id\n)\nSELECT id, id.id FROM id\n",
+        &rename("id", "base"),
+        "WITH base AS (\n    SELECT 1 AS id\n)\nSELECT id, base.id FROM base\n",
+    );
+    // A qualifier with its schema is one name, and that of another schema is not it.
+    assert_edit(
+        "SELECT raw.erp__sales.id FROM raw.erp__sales\n",
+        &add(None),
+        "WITH _step1 AS (\n    SELECT * FROM raw.erp__sales\n)\nSELECT _step1.id FROM _step1\n",
+    );
+    // A table DuckDB reads without a place in the text.
+    assert_edit(
+        "WITH a AS (\n    SELECT 1 AS id\n)\nFROM (DESCRIBE a)\n",
+        &rename("a", "base"),
+        "WITH base AS (\n    SELECT 1 AS id\n)\nFROM (DESCRIBE base)\n",
     );
 }
